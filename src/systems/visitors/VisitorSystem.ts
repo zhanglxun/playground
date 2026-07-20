@@ -1,0 +1,329 @@
+import type { FacilityDefinition, FacilityInstance } from '../../domain/facilities/Facility'
+import type { GridCoordinate } from '../../domain/world/MapGrid'
+import type { VisitorInstance } from '../../domain/visitors/Visitor'
+import { VisitorPool } from '../../domain/visitors/VisitorPool'
+import { RoadPathfinder } from '../pathfinding/RoadPathfinder'
+
+export interface VisitorSystemOptions {
+  entrance: GridCoordinate
+  targetVisitorCount?: number
+  spawnIntervalSeconds?: number
+  walkingCellsPerSecond?: number
+  nameFactory?: (sequence: number) => string
+  definitions?: Readonly<Record<string, FacilityDefinition>>
+}
+
+const DEFAULT_NAMES = ['米娅', '奥利弗', '艾拉', '诺亚', '露比', '利奥', '莉莉', '杰克']
+
+export class VisitorSystem {
+  private readonly entrance: GridCoordinate
+  private readonly targetVisitorCount: number
+  private readonly spawnIntervalSeconds: number
+  private readonly walkingCellsPerSecond: number
+  private readonly nameFactory: (sequence: number) => string
+  private readonly definitions: Readonly<Record<string, FacilityDefinition>>
+  private spawnAccumulator = 0
+  private nextSequence = 1
+
+  constructor(
+    private readonly pool: VisitorPool,
+    private readonly pathfinder: RoadPathfinder,
+    private readonly getFacilities: () => readonly FacilityInstance[],
+    options: VisitorSystemOptions,
+  ) {
+    this.entrance = { ...options.entrance }
+    this.targetVisitorCount = options.targetVisitorCount ?? 20
+    this.spawnIntervalSeconds = options.spawnIntervalSeconds ?? 1.5
+    this.walkingCellsPerSecond = options.walkingCellsPerSecond ?? 1.6
+    this.nameFactory =
+      options.nameFactory ?? ((sequence) => DEFAULT_NAMES[(sequence - 1) % DEFAULT_NAMES.length]!)
+    this.definitions = options.definitions ?? {}
+    if (
+      this.targetVisitorCount < 0 ||
+      this.spawnIntervalSeconds <= 0 ||
+      this.walkingCellsPerSecond <= 0
+    ) {
+      throw new RangeError('游客系统数量、生成间隔和移动速度配置无效')
+    }
+  }
+
+  update(deltaSeconds: number, elapsedGameSeconds: number): void {
+    if (!Number.isFinite(deltaSeconds) || deltaSeconds < 0)
+      throw new RangeError('游客更新时间步无效')
+    this.spawnAccumulator += deltaSeconds
+    if (this.spawnAccumulator >= this.spawnIntervalSeconds) {
+      this.spawnAccumulator %= this.spawnIntervalSeconds
+      this.trySpawn(elapsedGameSeconds)
+    }
+
+    const toRelease: string[] = []
+    for (const visitor of this.pool.getActiveVisitors()) {
+      this.updateVisitor(visitor, deltaSeconds)
+      if (visitor.state === 'exited') toRelease.push(visitor.id)
+    }
+    toRelease.forEach((visitorId) => this.pool.release(visitorId))
+  }
+
+  spawnNow(elapsedGameSeconds: number): VisitorInstance | null {
+    return this.trySpawn(elapsedGameSeconds)
+  }
+
+  beginRide(visitorId: string, definition?: FacilityDefinition): boolean {
+    const visitor = this.pool.getActive(visitorId)
+    if (!visitor || visitor.state !== 'queueing') return false
+    visitor.state =
+      definition?.type === 'bench'
+        ? 'resting'
+        : definition?.type === 'ice-cream-shop'
+          ? 'shopping'
+          : definition?.category === 'public-facility'
+            ? 'using-facility'
+            : 'riding'
+    return true
+  }
+
+  finishRide(visitorId: string): boolean {
+    const visitor = this.pool.getActive(visitorId)
+    if (!visitor || visitor.state !== 'riding' || visitor.target?.kind !== 'facility') return false
+    if (visitor.target.entityId && !visitor.visitedFacilityIds.includes(visitor.target.entityId)) {
+      visitor.visitedFacilityIds.push(visitor.target.entityId)
+    }
+    visitor.happiness = Math.min(visitor.happiness + 15, 100)
+    visitor.energy = Math.max(visitor.energy - 8, 0)
+    visitor.target = null
+    visitor.currentPath = []
+    visitor.pathIndex = 0
+    visitor.pathProgress = 0
+    visitor.state = 'choosing-target'
+    return true
+  }
+
+  chargeAndFinishRide(
+    visitorId: string,
+    ticketPrice: number,
+    definition?: FacilityDefinition,
+  ): boolean {
+    const visitor = this.pool.getActive(visitorId)
+    const validState = ['riding', 'resting', 'shopping', 'using-facility'].includes(
+      visitor?.state ?? '',
+    )
+    if (!visitor || !validState || ticketPrice < 0 || visitor.budget < ticketPrice) {
+      return false
+    }
+    visitor.budget -= ticketPrice
+    if (!definition || definition.category === 'ride') return this.finishRide(visitorId)
+    if (visitor.target?.entityId && !visitor.visitedFacilityIds.includes(visitor.target.entityId)) {
+      visitor.visitedFacilityIds.push(visitor.target.entityId)
+    }
+    if (definition.type === 'bench') {
+      visitor.energy = Math.min(visitor.energy + 30, 100)
+      visitor.happiness = Math.min(visitor.happiness + 3, 100)
+    } else if (definition.type === 'ice-cream-shop') {
+      visitor.hunger = Math.max(visitor.hunger - 40, 0)
+      visitor.happiness = Math.min(visitor.happiness + 5, 100)
+    } else {
+      visitor.happiness = Math.min(visitor.happiness + 2, 100)
+    }
+    visitor.target = null
+    visitor.currentPath = []
+    visitor.pathIndex = 0
+    visitor.pathProgress = 0
+    visitor.state = 'choosing-target'
+    return true
+  }
+
+  getActiveVisitors(): readonly VisitorInstance[] {
+    return this.pool.getActiveVisitors()
+  }
+
+  requestLeave(visitorId: string): boolean {
+    const visitor = this.pool.getActive(visitorId)
+    if (!visitor) return false
+    return this.planPath(
+      visitor,
+      this.entrance,
+      { kind: 'exit', coordinate: this.entrance },
+      'leaving',
+    )
+  }
+
+  private trySpawn(elapsedGameSeconds: number): VisitorInstance | null {
+    if (this.pool.getStats().active >= this.targetVisitorCount) return null
+    const reachable = this.findBestFacility(this.entrance, 80)
+    if (!reachable) return null
+    const sequence = this.nextSequence++
+    const visitorTypes = ['child', 'family', 'adventure', 'sightseeing'] as const
+    return this.pool.acquire({
+      id: `visitor-${sequence}`,
+      name: this.nameFactory(sequence),
+      entrance: this.entrance,
+      enteredAtGameSeconds: elapsedGameSeconds,
+      budget: 80,
+      type: visitorTypes[(sequence - 1) % visitorTypes.length],
+    })
+  }
+
+  private updateVisitor(visitor: VisitorInstance, deltaSeconds: number): void {
+    if (visitor.state === 'entering') visitor.state = 'choosing-target'
+    if (visitor.state === 'choosing-target') this.chooseTarget(visitor)
+
+    if (visitor.state === 'walking' || visitor.state === 'leaving') {
+      if (
+        visitor.target?.kind === 'facility' &&
+        !this.isFacilityAvailable(visitor.target.entityId)
+      ) {
+        visitor.target = null
+        visitor.currentPath = []
+        visitor.state = 'choosing-target'
+        this.chooseTarget(visitor)
+      }
+      this.advanceWalking(visitor, deltaSeconds)
+    } else if (
+      visitor.state === 'queueing' &&
+      !this.isFacilityAvailable(visitor.target?.entityId)
+    ) {
+      visitor.target = null
+      visitor.state = 'choosing-target'
+    }
+
+    visitor.hunger = Math.min(visitor.hunger + deltaSeconds * 0.08, 100)
+    if (visitor.state === 'walking' || visitor.state === 'leaving') {
+      visitor.energy = Math.max(visitor.energy - deltaSeconds * 0.12, 0)
+    }
+  }
+
+  private chooseTarget(visitor: VisitorInstance): void {
+    const choice = this.findBestFacility(
+      visitor.currentGridPosition,
+      visitor.budget,
+      visitor.visitedFacilityIds,
+      visitor,
+    )
+    if (!choice) {
+      this.requestLeave(visitor.id)
+      return
+    }
+    this.planPath(
+      visitor,
+      choice.entrance,
+      { kind: 'facility', entityId: choice.facility.id, coordinate: choice.entrance },
+      'walking',
+    )
+  }
+
+  private findBestFacility(
+    start: GridCoordinate,
+    budget: number,
+    excludedFacilityIds: readonly string[] = [],
+    visitor?: VisitorInstance,
+  ): { facility: FacilityInstance; entrance: GridCoordinate; pathLength: number } | null {
+    let best: { facility: FacilityInstance; entrance: GridCoordinate; pathLength: number } | null =
+      null
+    for (const facility of this.getFacilities()) {
+      if (excludedFacilityIds.includes(facility.id)) continue
+      if (facility.status !== 'idle' || !facility.entranceNodeId) continue
+      const definition = this.definitions[facility.definitionId]
+      if (definition?.capacity === 0 || (definition && budget < definition.ticketPrice)) continue
+      const entrance = this.parseRoadNode(facility.entranceNodeId)
+      if (!entrance) continue
+      const route = this.pathfinder.findPath(start, entrance)
+      if (!route.success) continue
+      if (budget < 0) continue
+      const candidate = { facility, entrance, pathLength: route.path.length }
+      const score = this.scoreFacility(definition, route.path.length, visitor)
+      const bestScore = best
+        ? this.scoreFacility(this.definitions[best.facility.definitionId], best.pathLength, visitor)
+        : Number.NEGATIVE_INFINITY
+      if (
+        !best ||
+        score > bestScore ||
+        (score === bestScore && candidate.pathLength < best.pathLength)
+      )
+        best = candidate
+    }
+    return best
+  }
+
+  private planPath(
+    visitor: VisitorInstance,
+    destination: GridCoordinate,
+    target: NonNullable<VisitorInstance['target']>,
+    state: 'walking' | 'leaving',
+  ): boolean {
+    const result = this.pathfinder.findPath(visitor.currentGridPosition, destination)
+    if (!result.success) {
+      visitor.state = 'wandering'
+      visitor.target = null
+      visitor.currentPath = []
+      return false
+    }
+    visitor.target = { ...target, coordinate: { ...target.coordinate } }
+    visitor.currentPath = result.path
+    visitor.pathIndex = 0
+    visitor.pathProgress = 0
+    visitor.state = state
+    return true
+  }
+
+  private advanceWalking(visitor: VisitorInstance, deltaSeconds: number): void {
+    if (visitor.currentPath.length === 0) return
+    visitor.pathProgress += deltaSeconds * this.walkingCellsPerSecond
+    while (visitor.pathProgress >= 1 && visitor.pathIndex < visitor.currentPath.length - 1) {
+      visitor.pathProgress -= 1
+      visitor.pathIndex += 1
+      visitor.currentGridPosition = { ...visitor.currentPath[visitor.pathIndex]! }
+    }
+    if (visitor.pathIndex < visitor.currentPath.length - 1) return
+    visitor.pathProgress = 0
+    visitor.currentPath = []
+    visitor.pathIndex = 0
+    if (visitor.target?.kind === 'exit') visitor.state = 'exited'
+    else if (visitor.target?.kind === 'facility') visitor.state = 'queueing'
+    else visitor.state = 'choosing-target'
+  }
+
+  private isFacilityAvailable(facilityId: string | undefined): boolean {
+    return Boolean(
+      facilityId &&
+      this.getFacilities().some(
+        (facility) =>
+          facility.id === facilityId &&
+          !['closed', 'broken', 'repairing'].includes(facility.status),
+      ),
+    )
+  }
+
+  private parseRoadNode(nodeId: string): GridCoordinate | null {
+    const match = /^road:(-?\d+):(-?\d+)$/.exec(nodeId)
+    return match ? { x: Number(match[1]), y: Number(match[2]) } : null
+  }
+
+  private scoreFacility(
+    definition: FacilityDefinition | undefined,
+    pathLength: number,
+    visitor?: VisitorInstance,
+  ): number {
+    if (!definition) return -pathLength
+    const distanceScore = Math.max(30 - pathLength, 0)
+    const needScore =
+      definition.type === 'ice-cream-shop'
+        ? (visitor?.hunger ?? 15) * 0.7
+        : definition.type === 'bench'
+          ? (100 - (visitor?.energy ?? 90)) * 0.7
+          : definition.category === 'ride'
+            ? (100 - (visitor?.happiness ?? 75)) * 0.7
+            : 8
+    const preferenceScore =
+      visitor?.type === 'child' && definition.type === 'carousel'
+        ? 25
+        : visitor?.type === 'family' &&
+            ['bench', 'ice-cream-shop', 'toilet'].includes(definition.type)
+          ? 22
+          : visitor?.type === 'adventure' && definition.category === 'ride'
+            ? 18
+            : visitor?.type === 'sightseeing' && definition.scenery > 5
+              ? 18
+              : 8
+    return needScore + preferenceScore + distanceScore * 0.5
+  }
+}

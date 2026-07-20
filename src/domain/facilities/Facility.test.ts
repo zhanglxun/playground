@@ -4,6 +4,7 @@ import { FACILITY_DEFINITIONS, getFacilityDefinition } from '../../data/faciliti
 import {
   createFacilityInstance,
   getFacilityOccupiedCells,
+  getFacilityEntranceCoordinate,
   getRotatedFootprint,
   validateFacilityDefinition,
 } from './Facility'
@@ -44,6 +45,27 @@ describe('Facility', () => {
       { x: 12, y: 9 },
       { x: 12, y: 10 },
     ])
+  })
+
+  it('rotates the external entrance road cell with the facility', () => {
+    const definition = getFacilityDefinition('carousel')
+    const base = { id: 'x', definitionId: 'carousel', gridPosition: { x: 10, y: 20 } } as const
+    expect(getFacilityEntranceCoordinate({ ...base, rotation: 0 }, definition)).toEqual({
+      x: 11,
+      y: 24,
+    })
+    expect(getFacilityEntranceCoordinate({ ...base, rotation: 90 }, definition)).toEqual({
+      x: 9,
+      y: 21,
+    })
+    expect(getFacilityEntranceCoordinate({ ...base, rotation: 180 }, definition)).toEqual({
+      x: 12,
+      y: 19,
+    })
+    expect(getFacilityEntranceCoordinate({ ...base, rotation: 270 }, definition)).toEqual({
+      x: 14,
+      y: 22,
+    })
   })
 
   it('provides configured carousel and bench definitions', () => {

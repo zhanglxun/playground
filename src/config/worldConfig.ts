@@ -16,3 +16,5 @@ export const MAP_GRID_CONFIG = {
   originWorldZ: -50,
   buildableRadius: WORLD_CONFIG.playableHalfSize,
 } as const
+
+export const PARK_ENTRANCE_GRID = { x: 24, y: 44 } as const

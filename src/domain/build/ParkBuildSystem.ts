@@ -1,8 +1,13 @@
 import type { FacilityDefinition, FacilityInstance, FacilityRotation } from '../facilities/Facility'
-import { createFacilityInstance, getFacilityOccupiedCells } from '../facilities/Facility'
+import {
+  createFacilityInstance,
+  getFacilityEntranceCoordinate,
+  getFacilityOccupiedCells,
+} from '../facilities/Facility'
 import type { GridCoordinate } from '../world/MapGrid'
 import type { PlacementFailureReason } from '../world/MapOccupancy'
 import { MapOccupancy } from '../world/MapOccupancy'
+import { RoadNetwork } from '../world/RoadNetwork'
 
 export type BuildFailureReason =
   PlacementFailureReason | 'insufficient-funds' | 'facility-not-found' | 'definition-not-found'
@@ -134,11 +139,111 @@ export class ParkBuildSystem {
     return instance ? cloneFacility(instance) : null
   }
 
+  canAfford(cost: number): boolean {
+    return Number.isFinite(cost) && cost >= 0 && this.coins >= cost
+  }
+
+  spend(cost: number): boolean {
+    if (!this.canAfford(cost)) return false
+    this.coins -= cost
+    this.undoBuildIds.length = 0
+    return true
+  }
+
+  grantCoins(amount: number): void {
+    if (!Number.isFinite(amount) || amount < 0) throw new RangeError('金币奖励必须是非负有限数')
+    this.coins += amount
+  }
+
+  enqueueVisitor(facilityId: string, visitorId: string): boolean {
+    const facility = this.facilities.get(facilityId)
+    if (!facility || facility.status === 'closed') return false
+    if (
+      facility.queueVisitorIds.includes(visitorId) ||
+      facility.ridingVisitorIds.includes(visitorId)
+    )
+      return false
+    facility.queueVisitorIds.push(visitorId)
+    return true
+  }
+
+  pruneFacilityVisitors(activeVisitorIds: ReadonlySet<string>): void {
+    for (const facility of this.facilities.values()) {
+      facility.queueVisitorIds = facility.queueVisitorIds.filter((id) => activeVisitorIds.has(id))
+      facility.ridingVisitorIds = facility.ridingVisitorIds.filter((id) => activeVisitorIds.has(id))
+    }
+  }
+
+  setFacilityStatus(facilityId: string, status: FacilityInstance['status']): boolean {
+    const facility = this.facilities.get(facilityId)
+    if (!facility) return false
+    facility.status = status
+    return true
+  }
+
+  beginRideBatch(facilityId: string, capacity: number): string[] {
+    const facility = this.facilities.get(facilityId)
+    if (!facility || capacity <= 0 || facility.ridingVisitorIds.length > 0) return []
+    const batch = facility.queueVisitorIds.splice(0, capacity)
+    facility.ridingVisitorIds = batch
+    return [...batch]
+  }
+
+  finishRideBatch(
+    facilityId: string,
+    paidVisitorIds: readonly string[],
+    ticketPrice: number,
+  ): number {
+    const facility = this.facilities.get(facilityId)
+    if (!facility) return 0
+    const riders = new Set(facility.ridingVisitorIds)
+    const paidCount = new Set(paidVisitorIds.filter((id) => riders.has(id))).size
+    const revenue = paidCount * ticketPrice
+    facility.ridingVisitorIds = []
+    facility.totalRevenue += revenue
+    this.coins += revenue
+    return revenue
+  }
+
+  refreshRoadConnections(roads: RoadNetwork): boolean {
+    let changed = false
+    for (const [facilityId, facility] of this.facilities) {
+      const definition = this.definitions[facility.definitionId]
+      if (!definition) continue
+      const entrance = getFacilityEntranceCoordinate(facility, definition)
+      const connected = roads.hasRoad(entrance)
+      const entranceNodeId = connected ? `road:${entrance.x}:${entrance.y}` : undefined
+      const status = connected
+        ? facility.status === 'closed'
+          ? 'idle'
+          : facility.status
+        : 'closed'
+      if (facility.entranceNodeId === entranceNodeId && facility.status === status) continue
+      this.facilities.set(facilityId, { ...facility, entranceNodeId, status })
+      changed = true
+    }
+    return changed
+  }
+
   getSnapshot(): ParkBuildSnapshot {
     return {
       coins: this.coins,
       facilities: [...this.facilities.values()].map(cloneFacility),
       canUndo: this.undoBuildIds.length > 0,
+    }
+  }
+
+  restore(snapshot: Pick<ParkBuildSnapshot, 'coins' | 'facilities'>): void {
+    for (const facilityId of this.facilities.keys()) this.occupancy.release(facilityId)
+    this.facilities.clear()
+    this.undoBuildIds.length = 0
+    this.coins = snapshot.coins
+    for (const source of snapshot.facilities) {
+      const definition = this.definitions[source.definitionId]
+      if (!definition) continue
+      const facility = cloneFacility(source)
+      this.occupancy.occupyFacility(facility, definition)
+      this.facilities.set(facility.id, facility)
     }
   }
 }

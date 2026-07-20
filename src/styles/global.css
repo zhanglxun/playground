@@ -173,6 +173,63 @@ button {
   line-height: 1.55;
 }
 
+.mission-objectives {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0;
+  padding: 0;
+  list-style: none;
+  color: #587184;
+  font-size: 0.8rem;
+}
+
+.mission-objectives li {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+}
+
+.mission-objectives li.completed {
+  color: #218452;
+}
+.mission-objectives b {
+  margin-left: auto;
+}
+.mission-reward {
+  color: #a05d24;
+  font-weight: 800;
+  margin-bottom: 10px;
+}
+
+.income-feedback {
+  position: absolute;
+  top: 88px;
+  left: 50%;
+  padding: 10px 16px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: rgb(45 137 83 / 92%);
+  color: #fff;
+  font-weight: 900;
+  animation: income-pop 2.4s ease both;
+}
+
+@keyframes income-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 10px) scale(0.85);
+  }
+  15%,
+  75% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -18px) scale(0.95);
+  }
+}
+
 .mission-card button {
   align-self: flex-start;
   padding: 0 16px;
@@ -268,6 +325,11 @@ button {
 .facility-cards,
 .build-actions {
   gap: 8px;
+}
+
+.facility-cards {
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 
 .facility-card {
@@ -413,6 +475,14 @@ button {
   margin: 0;
   font-weight: 800;
   text-align: right;
+}
+
+.connection-state.connected {
+  color: #218452;
+}
+
+.connection-state.disconnected {
+  color: #c74343;
 }
 
 .object-action {

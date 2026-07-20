@@ -9,6 +9,8 @@ interface RenderedFacility {
   group: THREE.Group
   geometries: THREE.BufferGeometry[]
   materials: THREE.MeshStandardMaterial[]
+  entranceMaterial: THREE.MeshStandardMaterial
+  animatedRoot: THREE.Group | null
 }
 
 export class PlacedFacilityRenderer {
@@ -37,6 +39,11 @@ export class PlacedFacilityRenderer {
       const rendered =
         this.rendered.get(instance.id) ?? this.createRendered(instance.id, definition)
       this.positionRendered(rendered.group, instance, definition)
+      const connected = instance.status !== 'closed' && Boolean(instance.entranceNodeId)
+      rendered.entranceMaterial.color.setHex(connected ? 0x43cc72 : 0xf05a52)
+      rendered.entranceMaterial.emissive.setHex(connected ? 0x165a31 : 0x6e1717)
+      if (rendered.animatedRoot)
+        rendered.animatedRoot.userData.running = instance.status === 'running'
     })
 
     this.applySelectionHighlight()
@@ -75,6 +82,14 @@ export class PlacedFacilityRenderer {
     if (rendered) rendered.group.visible = visible
   }
 
+  update(deltaSeconds: number): void {
+    for (const rendered of this.rendered.values()) {
+      if (rendered.animatedRoot?.userData.running === true) {
+        rendered.animatedRoot.rotation.y += deltaSeconds * 0.9
+      }
+    }
+  }
+
   dispose(): void {
     for (const [facilityId, rendered] of this.rendered) {
       this.removeRendered(facilityId, rendered)
@@ -82,16 +97,27 @@ export class PlacedFacilityRenderer {
   }
 
   private createRendered(facilityId: string, definition: FacilityDefinition): RenderedFacility {
+    const entranceMaterial = new THREE.MeshStandardMaterial({
+      color: 0xf05a52,
+      emissive: 0x6e1717,
+      emissiveIntensity: 0.35,
+    })
     const rendered: RenderedFacility = {
       group: new THREE.Group(),
       geometries: [],
       materials: [],
+      entranceMaterial,
+      animatedRoot: null,
     }
     rendered.group.name = `Facility ${facilityId}`
     rendered.group.userData.facilityId = facilityId
 
     if (definition.type === 'carousel') this.createCarousel(rendered, definition)
     else if (definition.type === 'bench') this.createBench(rendered, definition)
+    else if (definition.type === 'ice-cream-shop') this.createIceCreamShop(rendered, definition)
+    else if (definition.type === 'toilet') this.createToilet(rendered, definition)
+    else if (definition.type === 'trash-bin') this.createTrashBin(rendered)
+    this.createEntranceMarker(rendered, definition)
 
     rendered.group.traverse((object) => {
       object.userData.facilityId = facilityId
@@ -109,6 +135,10 @@ export class PlacedFacilityRenderer {
     const gold = this.createMaterial(rendered, 0xffcc5c)
     const blue = this.createMaterial(rendered, 0x52b9cf)
     const cream = this.createMaterial(rendered, 0xfff1d1)
+    const rideRoot = new THREE.Group()
+    rideRoot.name = 'Carousel Animated Ride'
+    rendered.animatedRoot = rideRoot
+    rendered.group.add(rideRoot)
 
     this.addMesh(
       rendered,
@@ -117,6 +147,7 @@ export class PlacedFacilityRenderer {
       0,
       0.34,
       0,
+      rideRoot,
     )
     this.addMesh(
       rendered,
@@ -125,6 +156,7 @@ export class PlacedFacilityRenderer {
       0,
       size * 0.3,
       0,
+      rideRoot,
     )
     this.addMesh(
       rendered,
@@ -133,6 +165,7 @@ export class PlacedFacilityRenderer {
       0,
       size * 0.68,
       0,
+      rideRoot,
     )
 
     for (let index = 0; index < 6; index += 1) {
@@ -146,8 +179,17 @@ export class PlacedFacilityRenderer {
         x,
         size * 0.3,
         z,
+        rideRoot,
       )
-      this.addMesh(rendered, new THREE.BoxGeometry(0.46, 0.34, 0.22), cream, x, size * 0.25, z)
+      this.addMesh(
+        rendered,
+        new THREE.BoxGeometry(0.46, 0.34, 0.22),
+        cream,
+        x,
+        size * 0.25,
+        z,
+        rideRoot,
+      )
     }
   }
 
@@ -178,6 +220,60 @@ export class PlacedFacilityRenderer {
     this.addMesh(rendered, new THREE.BoxGeometry(0.16, 0.58, 0.16), steel, seatWidth * 0.36, 0.3, 0)
   }
 
+  private createIceCreamShop(rendered: RenderedFacility, definition: FacilityDefinition): void {
+    const size = definition.footprint.width * this.grid.cellSize
+    const cream = this.createMaterial(rendered, 0xfff0cf)
+    const pink = this.createMaterial(rendered, 0xf47f9b)
+    const mint = this.createMaterial(rendered, 0x65c7a1)
+    this.addMesh(rendered, new THREE.BoxGeometry(size * 0.78, 1.8, size * 0.7), cream, 0, 0.9, 0)
+    this.addMesh(rendered, new THREE.ConeGeometry(size * 0.55, 1.2, 8), pink, 0, 2.35, 0)
+    this.addMesh(
+      rendered,
+      new THREE.BoxGeometry(size * 0.45, 0.6, 0.15),
+      mint,
+      0,
+      1.05,
+      size * 0.36,
+    )
+  }
+
+  private createToilet(rendered: RenderedFacility, definition: FacilityDefinition): void {
+    const size = definition.footprint.width * this.grid.cellSize
+    const blue = this.createMaterial(rendered, 0x75b9d1)
+    const cream = this.createMaterial(rendered, 0xf7f1df)
+    const dark = this.createMaterial(rendered, 0x315a69)
+    this.addMesh(rendered, new THREE.BoxGeometry(size * 0.82, 2.4, size * 0.72), blue, 0, 1.2, 0)
+    this.addMesh(rendered, new THREE.BoxGeometry(size * 0.92, 0.25, size * 0.82), cream, 0, 2.5, 0)
+    this.addMesh(rendered, new THREE.BoxGeometry(0.8, 1.65, 0.16), dark, 0, 0.85, size * 0.37)
+  }
+
+  private createTrashBin(rendered: RenderedFacility): void {
+    const green = this.createMaterial(rendered, 0x3f9b68)
+    const dark = this.createMaterial(rendered, 0x254f46)
+    this.addMesh(rendered, new THREE.CylinderGeometry(0.46, 0.4, 1.05, 8), green, 0, 0.55, 0)
+    this.addMesh(rendered, new THREE.CylinderGeometry(0.52, 0.52, 0.16, 8), dark, 0, 1.12, 0)
+  }
+
+  private createEntranceMarker(rendered: RenderedFacility, definition: FacilityDefinition): void {
+    const geometry = new THREE.CylinderGeometry(
+      this.grid.cellSize * 0.28,
+      this.grid.cellSize * 0.28,
+      0.14,
+      16,
+    )
+    rendered.geometries.push(geometry)
+    rendered.materials.push(rendered.entranceMaterial)
+    const marker = new THREE.Mesh(geometry, rendered.entranceMaterial)
+    marker.name = 'Facility Entrance'
+    marker.position.set(
+      (definition.entranceOffset.x + 0.5 - definition.footprint.width / 2) * this.grid.cellSize,
+      0.16,
+      (definition.entranceOffset.y + 0.5 - definition.footprint.height / 2) * this.grid.cellSize,
+    )
+    marker.receiveShadow = true
+    rendered.group.add(marker)
+  }
+
   private positionRendered(
     group: THREE.Group,
     instance: FacilityInstance,
@@ -200,13 +296,14 @@ export class PlacedFacilityRenderer {
     x: number,
     y: number,
     z: number,
+    parent: THREE.Group = rendered.group,
   ): void {
     rendered.geometries.push(geometry)
     const mesh = new THREE.Mesh(geometry, material)
     mesh.position.set(x, y, z)
     mesh.castShadow = true
     mesh.receiveShadow = true
-    rendered.group.add(mesh)
+    parent.add(mesh)
   }
 
   private createMaterial(rendered: RenderedFacility, color: number): THREE.MeshStandardMaterial {

@@ -27,6 +27,8 @@ export interface FacilityDefinition {
   buildCost: number
   refundRate: number
   footprint: FacilityFootprint
+  /** 0° 朝向下，入口是相对锚点且位于设施占地外的道路格。 */
+  entranceOffset: GridCoordinate
   capacity: number
   cycleDurationSeconds: number
   ticketPrice: number
@@ -74,6 +76,12 @@ export function validateFacilityDefinition(definition: FacilityDefinition): void
   if (!definition.name.trim()) throw new Error('设施定义必须包含名称')
   assertPositiveInteger(definition.footprint.width, 'footprint.width')
   assertPositiveInteger(definition.footprint.height, 'footprint.height')
+  if (
+    !Number.isInteger(definition.entranceOffset.x) ||
+    !Number.isInteger(definition.entranceOffset.y)
+  ) {
+    throw new TypeError('entranceOffset 必须使用整数网格坐标')
+  }
 
   if (definition.buildCost < 0 || definition.ticketPrice < 0) {
     throw new RangeError('设施价格不能为负数')
@@ -133,4 +141,28 @@ export function getFacilityOccupiedCells(
   }
 
   return cells
+}
+
+export function getFacilityEntranceCoordinate(
+  instance: Pick<FacilityInstance, 'gridPosition' | 'rotation'>,
+  definition: Pick<FacilityDefinition, 'footprint' | 'entranceOffset'>,
+): GridCoordinate {
+  const { width, height } = definition.footprint
+  const { x, y } = definition.entranceOffset
+  const rotated = (() => {
+    switch (instance.rotation) {
+      case 0:
+        return { x, y }
+      case 90:
+        return { x: height - 1 - y, y: x }
+      case 180:
+        return { x: width - 1 - x, y: height - 1 - y }
+      case 270:
+        return { x: y, y: width - 1 - x }
+    }
+  })()
+  return {
+    x: instance.gridPosition.x + rotated.x,
+    y: instance.gridPosition.y + rotated.y,
+  }
 }

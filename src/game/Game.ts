@@ -1,12 +1,25 @@
 import { ParkCameraController } from '../camera/ParkCameraController'
+import { PARK_ENTRANCE_GRID } from '../config/worldConfig'
 import { FACILITY_DEFINITIONS, type AvailableFacilityDefinitionId } from '../data/facilities'
 import { ParkBuildSystem, type BuildFailureReason } from '../domain/build/ParkBuildSystem'
 import { createDefaultMapGrid } from '../domain/world/createDefaultMapGrid'
 import { MapOccupancy } from '../domain/world/MapOccupancy'
+import { RoadNetwork } from '../domain/world/RoadNetwork'
+import type { CreateVisitorOptions, VisitorInstance } from '../domain/visitors/Visitor'
+import { VisitorPool } from '../domain/visitors/VisitorPool'
+import { TutorialMissionSystem } from '../domain/missions/TutorialMissionSystem'
 import { BuildPreviewController, type BuildPreviewSnapshot } from '../input/BuildPreviewController'
+import { RoadDrawController, type RoadPreviewSnapshot } from '../input/RoadDrawController'
 import { PlacedFacilityRenderer } from '../rendering/facilities/PlacedFacilityRenderer'
+import { RoadRenderer } from '../rendering/roads/RoadRenderer'
+import { VisitorRenderer } from '../rendering/visitors/VisitorRenderer'
+import { ParkEntranceRenderer } from '../rendering/visitors/ParkEntranceRenderer'
 import { SceneManager } from '../rendering/SceneManager'
 import { useGameStore } from '../store/gameStore'
+import { createGameSave, IndexedDbGameSaveRepository } from '../save'
+import { RoadPathfinder, type PathfindingResult } from '../systems/pathfinding/RoadPathfinder'
+import { VisitorSystem } from '../systems/visitors/VisitorSystem'
+import { FacilitySystem } from '../systems/facilities/FacilitySystem'
 import { EventBus } from './EventBus'
 import { GameClock, type GameSpeed } from './GameClock'
 import type { GameEvents } from './gameEvents'
@@ -18,24 +31,91 @@ export class Game {
   private readonly mapGrid = createDefaultMapGrid()
   private readonly mapOccupancy = new MapOccupancy(this.mapGrid)
   private readonly parkBuildSystem = new ParkBuildSystem(this.mapOccupancy, FACILITY_DEFINITIONS)
+  private readonly roadNetwork = new RoadNetwork(this.mapGrid, this.mapOccupancy)
+  private readonly roadPathfinder = new RoadPathfinder(this.roadNetwork)
+  private readonly visitorPool = new VisitorPool({ initialSize: 20, maxSize: 80 })
+  private readonly visitorSystem: VisitorSystem
+  private readonly facilitySystem: FacilitySystem
+  private readonly tutorialMissions: TutorialMissionSystem
+  private readonly saveRepository = new IndexedDbGameSaveRepository()
   private readonly sceneManager: SceneManager
   private readonly cameraController: ParkCameraController
   private readonly buildPreviewController: BuildPreviewController
   private readonly placedFacilityRenderer: PlacedFacilityRenderer
+  private readonly roadRenderer: RoadRenderer
+  private readonly roadDrawController: RoadDrawController
+  private readonly visitorRenderer: VisitorRenderer
+  private readonly parkEntranceRenderer: ParkEntranceRenderer
   private readonly loop: GameLoop
   private pointerDownPosition: { x: number; y: number } | null = null
   private hiddenMovingFacilityId: string | null = null
   private elapsedSinceDebugUpdate = 0
   private frameCountSinceDebugUpdate = 0
+  private lastFacilityProjectionKey = ''
+  private autosaveElapsed = 0
+  private savePromise: Promise<void> | null = null
+  private persistenceReady = false
   private disposed = false
 
   constructor(private readonly canvas: HTMLCanvasElement) {
+    this.tutorialMissions = new TutorialMissionSystem((mission) => {
+      this.parkBuildSystem.grantCoins(mission.reward.coins)
+      this.setActionMessage(`任务完成：${mission.title}，${mission.rewardLabel}`)
+      this.syncMissionState()
+      this.syncFacilityRuntimeState()
+    })
     this.sceneManager = new SceneManager(canvas, this.mapGrid)
-    this.cameraController = new ParkCameraController(canvas)
+    this.cameraController = new ParkCameraController(canvas, {
+      onMove: () => {
+        this.tutorialMissions.recordCameraMoved()
+        this.syncMissionState()
+      },
+      onZoom: () => {
+        this.tutorialMissions.recordCameraZoomed()
+        this.syncMissionState()
+      },
+    })
     this.placedFacilityRenderer = new PlacedFacilityRenderer(
       this.sceneManager.scene,
       this.mapGrid,
       FACILITY_DEFINITIONS,
+    )
+    this.roadRenderer = new RoadRenderer(this.mapGrid, this.sceneManager.scene)
+    this.visitorRenderer = new VisitorRenderer(this.sceneManager.scene, this.mapGrid, 20)
+    this.parkEntranceRenderer = new ParkEntranceRenderer(
+      this.sceneManager.scene,
+      this.mapGrid,
+      PARK_ENTRANCE_GRID,
+    )
+    this.roadNetwork.addPath([PARK_ENTRANCE_GRID])
+    this.roadRenderer.sync(this.roadNetwork.getSnapshot().cells)
+    this.visitorSystem = new VisitorSystem(
+      this.visitorPool,
+      this.roadPathfinder,
+      () => this.parkBuildSystem.getSnapshot().facilities,
+      { entrance: PARK_ENTRANCE_GRID, targetVisitorCount: 20, definitions: FACILITY_DEFINITIONS },
+    )
+    this.facilitySystem = new FacilitySystem(
+      this.parkBuildSystem,
+      FACILITY_DEFINITIONS,
+      {
+        getActiveVisitors: () => this.visitorSystem.getActiveVisitors(),
+        beginRide: (visitorId, definition) => this.visitorSystem.beginRide(visitorId, definition),
+        chargeAndFinishRide: (visitorId, ticketPrice, definition) =>
+          this.visitorSystem.chargeAndFinishRide(visitorId, ticketPrice, definition),
+      },
+      {
+        onRevenue: (_facilityId, amount, visitorCount) => {
+          useGameStore.getState().showIncomeFeedback(amount, visitorCount)
+          this.syncFacilityRuntimeState()
+        },
+        onRideCompleted: (facilityId, visitorCount) => {
+          if (this.parkBuildSystem.getFacility(facilityId)?.definitionId === 'carousel') {
+            this.tutorialMissions.recordCarouselRides(visitorCount)
+            this.syncMissionState()
+          }
+        },
+      },
     )
     this.buildPreviewController = new BuildPreviewController(
       canvas,
@@ -45,8 +125,18 @@ export class Game {
       this.sceneManager.scene,
       this.handleBuildPreviewChange,
     )
+    this.roadDrawController = new RoadDrawController(
+      canvas,
+      this.cameraController.camera,
+      this.mapGrid,
+      this.roadNetwork,
+      this.roadRenderer,
+      (cost) => this.parkBuildSystem.canAfford(cost),
+      this.handleRoadPreviewChange,
+      this.commitRoadPath,
+    )
     this.loop = new GameLoop(this.clock, {
-      fixedUpdate: () => this.fixedUpdate(),
+      fixedUpdate: (deltaSeconds) => this.fixedUpdate(deltaSeconds),
       render: (_alpha, realDeltaSeconds) => this.render(realDeltaSeconds),
     })
 
@@ -56,12 +146,20 @@ export class Game {
     this.resize()
     this.publishClock()
     this.publishParkBuildState()
+    this.syncMissionState()
+    const initialRoads = this.roadNetwork.getSnapshot()
+    useGameStore.getState().setRoadState(initialRoads.cells.length, initialRoads.version)
     useGameStore.getState().setGridInfo(this.mapGrid.cellSize, this.mapGrid.countBuildableCells())
   }
 
   start(): void {
     this.loop.start()
     this.events.emit('game:started', undefined)
+    void this.loadGame()
+      .catch(() => this.setActionMessage('未能读取旧存档，本次将从新乐园开始。'))
+      .finally(() => {
+        this.persistenceReady = true
+      })
   }
 
   setPaused(paused: boolean): void {
@@ -76,6 +174,8 @@ export class Game {
 
   resetCamera(): void {
     this.cameraController.reset()
+    this.tutorialMissions.recordCameraReset()
+    this.syncMissionState()
   }
 
   setGridVisible(visible: boolean): void {
@@ -83,11 +183,97 @@ export class Game {
     useGameStore.getState().setGridVisible(visible)
   }
 
+  findRoadPath(start: { x: number; y: number }, end: { x: number; y: number }): PathfindingResult {
+    return this.roadPathfinder.findPath(start, end)
+  }
+
+  acquireVisitor(options: CreateVisitorOptions): VisitorInstance | null {
+    const visitor = this.visitorPool.acquire(options)
+    this.syncVisitors()
+    return visitor
+  }
+
+  releaseVisitor(visitorId: string): boolean {
+    const released = this.visitorPool.release(visitorId)
+    if (released) this.syncVisitors()
+    return released
+  }
+
+  async saveGame(): Promise<void> {
+    if (this.savePromise) return this.savePromise
+    this.savePromise = this.persistCurrentGame()
+    try {
+      await this.savePromise
+    } finally {
+      this.savePromise = null
+    }
+  }
+
+  async requestSaveGame(): Promise<void> {
+    await this.saveGame()
+    await this.persistCurrentGame()
+    this.setActionMessage('游戏已保存。')
+  }
+
+  async loadGame(): Promise<boolean> {
+    const save = await this.saveRepository.load('autosave')
+    if (!save || this.disposed) return false
+    this.parkBuildSystem.restore({ coins: save.resources.coins, facilities: [] })
+    this.roadNetwork.restore(
+      save.roads.length > 0 ? save.roads : [{ coordinate: PARK_ENTRANCE_GRID, visitorCount: 0 }],
+    )
+    this.parkBuildSystem.restore({ coins: save.resources.coins, facilities: save.facilities })
+    this.tutorialMissions.restore(save.missions)
+    this.visitorPool.restore(save.visitors)
+    this.clock.restoreElapsedGameSeconds(save.statistics.elapsedGameSeconds)
+    this.roadRenderer.sync(this.roadNetwork.getSnapshot().cells)
+    this.syncPlacedFacilities()
+    this.syncVisitors()
+    this.publishClock()
+    this.setActionMessage('自动存档已恢复。')
+    return true
+  }
+
+  private async persistCurrentGame(): Promise<void> {
+    const build = this.parkBuildSystem.getSnapshot()
+    const missions = this.tutorialMissions.getSnapshot()
+    await this.saveRepository.save(
+      'autosave',
+      createGameSave({
+        resources: { coins: build.coins, happyStars: missions.happyStars },
+        facilities: build.facilities,
+        roads: this.roadNetwork.getSnapshot().cells,
+        missions,
+        visitors: this.visitorPool.getSnapshot(),
+        statistics: {
+          elapsedGameSeconds: this.clock.getSnapshot().elapsedGameSeconds,
+          totalVisitors: this.visitorPool.getStats().active,
+          completedRides: missions.completedCarouselRides,
+          totalRevenue: build.facilities.reduce((sum, facility) => sum + facility.totalRevenue, 0),
+        },
+      }),
+    )
+  }
+
   startBuilding(definitionId: AvailableFacilityDefinitionId): void {
+    if (!this.tutorialMissions.isFacilityUnlocked(definitionId)) {
+      this.setActionMessage('完成“欢迎第一批游客”任务后解锁长椅。')
+      return
+    }
     this.cancelBuilding()
     this.selectFacility(null)
     this.buildPreviewController.start(FACILITY_DEFINITIONS[definitionId])
     this.setActionMessage('移动鼠标选择位置，点击公园完成建造。')
+  }
+
+  startBuildingRoad(): void {
+    this.cancelBuilding()
+    this.selectFacility(null)
+    this.roadDrawController.start()
+    this.cameraController.setInputEnabled(false)
+    this.sceneManager.setGridVisible(true)
+    useGameStore.getState().setGridVisible(true)
+    this.setActionMessage('在地图上按住并拖动鼠标铺路，每格需要 2 金币。')
   }
 
   rotateBuildPreview(): void {
@@ -96,6 +282,7 @@ export class Game {
 
   cancelBuilding(): void {
     this.buildPreviewController.cancel()
+    this.roadDrawController?.cancel()
     this.setActionMessage(null)
   }
 
@@ -150,6 +337,7 @@ export class Game {
 
   dispose(): void {
     if (this.disposed) return
+    if (this.persistenceReady) void this.saveGame()
     this.disposed = true
 
     this.loop.stop()
@@ -157,6 +345,10 @@ export class Game {
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown)
     this.canvas.removeEventListener('click', this.handleCanvasClick)
     this.buildPreviewController.dispose()
+    this.roadDrawController.dispose()
+    this.roadRenderer.dispose()
+    this.visitorRenderer.dispose()
+    this.parkEntranceRenderer.dispose()
     this.placedFacilityRenderer.dispose()
     this.cameraController.dispose()
     this.sceneManager.dispose()
@@ -164,8 +356,18 @@ export class Game {
     this.events.clear()
   }
 
-  private fixedUpdate(): void {
+  private fixedUpdate(deltaSeconds: number): void {
     this.sceneManager.update(this.clock.getSnapshot().elapsedGameSeconds)
+    this.visitorSystem.update(deltaSeconds, this.clock.getSnapshot().elapsedGameSeconds)
+    this.facilitySystem.update(deltaSeconds)
+    this.placedFacilityRenderer.update(deltaSeconds)
+    this.syncVisitors()
+    this.syncFacilityRuntimeState()
+    this.autosaveElapsed += deltaSeconds
+    if (this.autosaveElapsed >= 10) {
+      this.autosaveElapsed = 0
+      void this.saveGame().catch(() => this.setActionMessage('自动存档失败，将稍后重试。'))
+    }
   }
 
   private render(realDeltaSeconds: number): void {
@@ -203,10 +405,12 @@ export class Game {
   }
 
   private readonly handlePointerDown = (event: PointerEvent): void => {
+    if (this.roadDrawController.isActive()) return
     this.pointerDownPosition = { x: event.clientX, y: event.clientY }
   }
 
   private readonly handleCanvasClick = (event: MouseEvent): void => {
+    if (this.roadDrawController.isActive()) return
     if (this.pointerDownPosition) {
       const movedDistance = Math.hypot(
         event.clientX - this.pointerDownPosition.x,
@@ -260,13 +464,82 @@ export class Game {
   }
 
   private syncPlacedFacilities(): void {
+    this.parkBuildSystem.refreshRoadConnections(this.roadNetwork)
     const snapshot = this.parkBuildSystem.getSnapshot()
     this.placedFacilityRenderer.sync(snapshot.facilities)
     useGameStore.getState().setParkBuildState(snapshot.coins, snapshot.facilities, snapshot.canUndo)
+    this.lastFacilityProjectionKey = this.createFacilityProjectionKey(snapshot)
+    this.tutorialMissions.updateFacilities(snapshot.facilities)
+    this.syncMissionState()
+  }
+
+  private readonly handleRoadPreviewChange = (snapshot: RoadPreviewSnapshot): void => {
+    useGameStore.getState().setRoadPreview(snapshot)
+    if (!snapshot.active) {
+      this.cameraController.setInputEnabled(true)
+      const facilityBuildActive =
+        this.buildPreviewController.getSnapshot().activeDefinitionId !== null
+      this.sceneManager.setGridVisible(facilityBuildActive)
+      useGameStore.getState().setGridVisible(facilityBuildActive)
+    }
+  }
+
+  private readonly commitRoadPath = (path: { x: number; y: number }[]): void => {
+    const validation = this.roadNetwork.validatePath(path)
+    if (!validation.success) {
+      this.setActionMessage(this.getBuildFailureMessage(validation.reason))
+      return
+    }
+    if (validation.added.length === 0) {
+      this.setActionMessage('这段道路已经铺设完成。')
+      return
+    }
+    if (!this.parkBuildSystem.spend(validation.cost)) {
+      this.setActionMessage('金币不足，无法铺设这段道路。')
+      return
+    }
+    const result = this.roadNetwork.addPath(path)
+    if (!result.success) return
+    this.roadRenderer.sync(this.roadNetwork.getSnapshot().cells)
+    const roadSnapshot = this.roadNetwork.getSnapshot()
+    useGameStore.getState().setRoadState(roadSnapshot.cells.length, roadSnapshot.version)
+    this.syncPlacedFacilities()
+    this.setActionMessage(`道路铺设完成：${result.added.length} 格，花费 ${result.cost} 金币。`)
   }
 
   private publishParkBuildState(): void {
     this.syncPlacedFacilities()
+  }
+
+  private syncVisitors(): void {
+    const activeVisitors = this.visitorPool.getActiveVisitors()
+    this.visitorRenderer.sync(activeVisitors)
+    if (useGameStore.getState().visitorCount !== activeVisitors.length) {
+      useGameStore.getState().setVisitorCount(activeVisitors.length)
+    }
+  }
+
+  private syncFacilityRuntimeState(): void {
+    const snapshot = this.parkBuildSystem.getSnapshot()
+    const key = this.createFacilityProjectionKey(snapshot)
+    if (key === this.lastFacilityProjectionKey) return
+    this.lastFacilityProjectionKey = key
+    useGameStore.getState().setParkBuildState(snapshot.coins, snapshot.facilities, snapshot.canUndo)
+  }
+
+  private createFacilityProjectionKey(
+    snapshot: ReturnType<ParkBuildSystem['getSnapshot']>,
+  ): string {
+    return `${snapshot.coins}|${snapshot.canUndo}|${snapshot.facilities
+      .map(
+        (facility) =>
+          `${facility.id}:${facility.status}:${facility.queueVisitorIds.join(',')}:${facility.ridingVisitorIds.join(',')}:${facility.totalRevenue}`,
+      )
+      .join('|')}`
+  }
+
+  private syncMissionState(): void {
+    useGameStore.getState().setMissions(this.tutorialMissions.getSnapshot())
   }
 
   private setActionMessage(message: string | null): void {

@@ -5,10 +5,25 @@ interface BuildMenuProps {
   onCancel: () => void
   onRotate: () => void
   onSelectFacility: (definitionId: AvailableFacilityDefinitionId) => void
+  onSelectRoad: () => void
   onUndo: () => void
 }
 
-const BUILD_MENU_ITEMS: AvailableFacilityDefinitionId[] = ['carousel', 'bench']
+const BUILD_MENU_ITEMS: AvailableFacilityDefinitionId[] = [
+  'carousel',
+  'bench',
+  'ice-cream-shop',
+  'toilet',
+  'trash-bin',
+]
+
+const FACILITY_ICONS: Record<AvailableFacilityDefinitionId, string> = {
+  carousel: '🎠',
+  bench: '🪑',
+  'ice-cream-shop': '🍦',
+  toilet: '🚻',
+  'trash-bin': '🗑️',
+}
 
 const FAILURE_MESSAGES = {
   'out-of-bounds': '设施超出了地图边界',
@@ -16,7 +31,13 @@ const FAILURE_MESSAGES = {
   occupied: '这里已经有其他设施',
 } as const
 
-export function BuildMenu({ onCancel, onRotate, onSelectFacility, onUndo }: BuildMenuProps) {
+export function BuildMenu({
+  onCancel,
+  onRotate,
+  onSelectFacility,
+  onSelectRoad,
+  onUndo,
+}: BuildMenuProps) {
   const {
     actionMessage,
     activeDefinitionId,
@@ -27,10 +48,19 @@ export function BuildMenu({ onCancel, onRotate, onSelectFacility, onUndo }: Buil
     isValid,
     movingFacilityId,
     rotation,
+    roadModeActive,
+    roadPreviewCost,
+    roadPreviewValid,
+    missions,
   } = useGameStore()
 
   const statusMessage = (() => {
-    if (!activeDefinitionId) return '选择一个设施，开始规划你的乐园。'
+    if (roadModeActive) {
+      if (roadPreviewValid === false) return '道路不能穿过设施或不可建造区域'
+      if (roadPreviewValid) return `松开鼠标铺设道路 · 🪙 ${roadPreviewCost}`
+      return '在地图上按住并拖动鼠标铺设道路。'
+    }
+    if (!activeDefinitionId) return '选择设施或道路，开始规划你的乐园。'
     if (isValid === null) return '移动鼠标到公园中预览位置。'
     if (!isValid && failureReason) return FAILURE_MESSAGES[failureReason]
     if (anchor) return `位置可用 · 网格 ${anchor.x}, ${anchor.y}`
@@ -43,20 +73,28 @@ export function BuildMenu({ onCancel, onRotate, onSelectFacility, onUndo }: Buil
         <div>
           <span className="panel-label">建造模式</span>
           <strong>
-            {movingFacilityId
-              ? '移动已建设施'
-              : activeDefinitionId
-                ? '选择建造位置'
-                : '建设你的乐园'}
+            {roadModeActive
+              ? '铺设步行道路'
+              : movingFacilityId
+                ? '移动已建设施'
+                : activeDefinitionId
+                  ? '选择建造位置'
+                  : '建设你的乐园'}
           </strong>
         </div>
         <span
           className={
-            isValid === null
-              ? 'placement-status'
-              : isValid
-                ? 'placement-status valid'
-                : 'placement-status invalid'
+            roadModeActive
+              ? roadPreviewValid === null
+                ? 'placement-status'
+                : roadPreviewValid
+                  ? 'placement-status valid'
+                  : 'placement-status invalid'
+              : isValid === null
+                ? 'placement-status'
+                : isValid
+                  ? 'placement-status valid'
+                  : 'placement-status invalid'
           }
           role="status"
         >
@@ -69,38 +107,58 @@ export function BuildMenu({ onCancel, onRotate, onSelectFacility, onUndo }: Buil
           {BUILD_MENU_ITEMS.map((definitionId) => {
             const definition = FACILITY_DEFINITIONS[definitionId]
             const selected = activeDefinitionId === definitionId
+            const unlocked = missions.unlockedFacilityIds.includes(definitionId)
             return (
               <button
                 className={selected ? 'facility-card selected' : 'facility-card'}
                 type="button"
                 aria-pressed={selected}
-                disabled={coins < definition.buildCost && !selected}
+                disabled={!unlocked || (coins < definition.buildCost && !selected)}
                 key={definitionId}
                 onClick={() => onSelectFacility(definitionId)}
               >
                 <span className="facility-icon" aria-hidden="true">
-                  {definition.type === 'carousel' ? '🎠' : '🪑'}
+                  {FACILITY_ICONS[definitionId]}
                 </span>
                 <span>
                   <strong>{definition.name}</strong>
-                  <small>🪙 {definition.buildCost}</small>
+                  <small>{unlocked ? `🪙 ${definition.buildCost}` : '🔒 完成游客任务解锁'}</small>
                 </span>
               </button>
             )
           })}
+          <button
+            className={
+              roadModeActive ? 'facility-card selected road-card' : 'facility-card road-card'
+            }
+            type="button"
+            aria-pressed={roadModeActive}
+            disabled={coins < 2 && !roadModeActive}
+            onClick={onSelectRoad}
+          >
+            <span className="facility-icon" aria-hidden="true">
+              🛤️
+            </span>
+            <span>
+              <strong>步行道路</strong>
+              <small>🪙 2 / 格</small>
+            </span>
+          </button>
         </div>
 
-        {activeDefinitionId && (
+        {(activeDefinitionId || roadModeActive) && (
           <div className="build-actions">
-            <button type="button" onClick={onRotate}>
-              ↻ 旋转 {rotation}°
-            </button>
+            {activeDefinitionId && (
+              <button type="button" onClick={onRotate}>
+                ↻ 旋转 {rotation}°
+              </button>
+            )}
             <button className="cancel-button" type="button" onClick={onCancel}>
-              取消建造
+              取消
             </button>
           </div>
         )}
-        {!activeDefinitionId && (
+        {!activeDefinitionId && !roadModeActive && (
           <div className="build-actions">
             <button type="button" disabled={!canUndoBuild} onClick={onUndo}>
               ↶ 撤销上次建造

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { FACILITY_DEFINITIONS } from '../../data/facilities'
 import { createDefaultMapGrid } from '../world/createDefaultMapGrid'
 import { MapOccupancy } from '../world/MapOccupancy'
+import { RoadNetwork } from '../world/RoadNetwork'
 import { ParkBuildSystem } from './ParkBuildSystem'
 
 function createSystem(initialCoins = 500) {
@@ -12,7 +13,7 @@ function createSystem(initialCoins = 500) {
     initialCoins,
     idFactory: () => `test-facility-${nextId++}`,
   })
-  return { occupancy, system }
+  return { occupancy, system, grid: createDefaultMapGrid() }
 }
 
 describe('ParkBuildSystem', () => {
@@ -113,5 +114,25 @@ describe('ParkBuildSystem', () => {
     })
     expect(system.getSnapshot()).toEqual({ coins: 480, facilities: [], canUndo: false })
     expect(occupancy.getOccupiedCellCount()).toBe(0)
+  })
+
+  it('opens only facilities whose rotated entrance cell has a road', () => {
+    const grid = createDefaultMapGrid()
+    const occupancy = new MapOccupancy(grid)
+    const system = new ParkBuildSystem(occupancy, FACILITY_DEFINITIONS, {
+      idFactory: () => 'carousel-1',
+    })
+    const roads = new RoadNetwork(grid, occupancy)
+    const placed = system.place('carousel', { x: 23, y: 23 }, 90)
+    if (!placed.success) throw new Error('测试设施放置失败')
+
+    system.refreshRoadConnections(roads)
+    expect(system.getFacility('carousel-1')).toMatchObject({ status: 'closed' })
+    roads.addPath([{ x: 22, y: 24 }])
+    expect(system.refreshRoadConnections(roads)).toBe(true)
+    expect(system.getFacility('carousel-1')).toMatchObject({
+      status: 'idle',
+      entranceNodeId: 'road:22:24',
+    })
   })
 })

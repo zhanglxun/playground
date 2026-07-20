@@ -3,6 +3,8 @@ import { create } from 'zustand'
 import type { ClockSnapshot, GameSpeed } from '../game/GameClock'
 import type { BuildPreviewSnapshot } from '../input/BuildPreviewController'
 import type { FacilityInstance } from '../domain/facilities/Facility'
+import type { RoadPreviewSnapshot } from '../input/RoadDrawController'
+import type { TutorialMissionSnapshot } from '../domain/missions/TutorialMissionSystem'
 
 interface DebugSnapshot {
   camera: { x: number; y: number; z: number }
@@ -18,6 +20,15 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   buildableCellCount: number
   gridCellSize: number
   isGridVisible: boolean
+  roadModeActive: boolean
+  roadDrawing: boolean
+  roadPreviewCost: number
+  roadPreviewValid: boolean | null
+  roadCellCount: number
+  roadGraphVersion: number
+  visitorCount: number
+  missions: TutorialMissionSnapshot
+  incomeFeedback: { id: number; amount: number; visitorCount: number } | null
   setClock: (snapshot: ClockSnapshot) => void
   setBuildPreview: (snapshot: BuildPreviewSnapshot) => void
   setParkBuildState: (coins: number, facilities: FacilityInstance[], canUndoBuild: boolean) => void
@@ -26,6 +37,11 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   setDebug: (snapshot: DebugSnapshot) => void
   setGridInfo: (cellSize: number, buildableCellCount: number) => void
   setGridVisible: (visible: boolean) => void
+  setRoadPreview: (snapshot: RoadPreviewSnapshot) => void
+  setRoadState: (cellCount: number, graphVersion: number) => void
+  setVisitorCount: (count: number) => void
+  setMissions: (snapshot: TutorialMissionSnapshot) => void
+  showIncomeFeedback: (amount: number, visitorCount: number) => void
   setSpeed: (speed: GameSpeed) => void
 }
 
@@ -38,6 +54,21 @@ export const useGameStore = create<GameUiState>((set) => ({
   buildableCellCount: 0,
   gridCellSize: 0,
   isGridVisible: false,
+  roadModeActive: false,
+  roadDrawing: false,
+  roadPreviewCost: 0,
+  roadPreviewValid: null,
+  roadCellCount: 0,
+  roadGraphVersion: 0,
+  visitorCount: 0,
+  missions: {
+    currentMission: null,
+    completedMissionIds: [],
+    happyStars: 0,
+    unlockedFacilityIds: ['carousel'],
+    completedCarouselRides: 0,
+  },
+  incomeFeedback: null,
   activeDefinitionId: null,
   anchor: null,
   hoveredCell: null,
@@ -58,5 +89,19 @@ export const useGameStore = create<GameUiState>((set) => ({
   setDebug: (snapshot) => set(snapshot),
   setGridInfo: (gridCellSize, buildableCellCount) => set({ gridCellSize, buildableCellCount }),
   setGridVisible: (isGridVisible) => set({ isGridVisible }),
+  setRoadPreview: (snapshot) =>
+    set({
+      roadModeActive: snapshot.active,
+      roadDrawing: snapshot.drawing,
+      roadPreviewCost: snapshot.cost,
+      roadPreviewValid: snapshot.isValid,
+    }),
+  setRoadState: (roadCellCount, roadGraphVersion) => set({ roadCellCount, roadGraphVersion }),
+  setVisitorCount: (visitorCount) => set({ visitorCount }),
+  setMissions: (missions) => set({ missions }),
+  showIncomeFeedback: (amount, visitorCount) =>
+    set((state) => ({
+      incomeFeedback: { id: (state.incomeFeedback?.id ?? 0) + 1, amount, visitorCount },
+    })),
   setSpeed: (speed) => set({ speed }),
 }))

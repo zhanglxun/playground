@@ -7,6 +7,7 @@ interface HudProps {
   onPauseChange: (paused: boolean) => void
   onResetCamera: () => void
   onSpeedChange: (speed: GameSpeed) => void
+  onSave: () => void
 }
 
 function formatGameTime(elapsedSeconds: number): string {
@@ -21,6 +22,7 @@ export function Hud({
   onPauseChange,
   onResetCamera,
   onSpeedChange,
+  onSave,
 }: HudProps) {
   const {
     buildableCellCount,
@@ -32,6 +34,9 @@ export function Hud({
     isPaused,
     coins,
     speed,
+    visitorCount,
+    missions,
+    incomeFeedback,
   } = useGameStore()
 
   return (
@@ -44,8 +49,8 @@ export function Hud({
 
         <div className="resource-list" aria-label="公园资源">
           <span>🪙 {coins}</span>
-          <span>⭐ 0</span>
-          <span>👨‍👩‍👧 10</span>
+          <span>⭐ {missions.happyStars}</span>
+          <span>👨‍👩‍👧 {visitorCount}</span>
           <span>🏅 Lv.1</span>
         </div>
 
@@ -73,9 +78,24 @@ export function Hud({
       </header>
 
       <aside className="mission-card">
-        <span className="panel-label">准备阶段</span>
-        <strong>欢迎来到悉尼港</strong>
-        <p>拖动画面参观公园，滚轮可以缩放。</p>
+        <span className="panel-label">{missions.currentMission ? '教程任务' : '教程完成'}</span>
+        <strong>{missions.currentMission?.title ?? '你已经会经营乐园了！'}</strong>
+        {missions.currentMission ? (
+          <ul className="mission-objectives">
+            {missions.currentMission.objectives.map((objective) => (
+              <li className={objective.completed ? 'completed' : ''} key={objective.id}>
+                <span>{objective.completed ? '✓' : '○'}</span>
+                {objective.label}
+                {objective.progress && <b>{objective.progress}</b>}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>继续自由建设你的悉尼港乐园。</p>
+        )}
+        {missions.currentMission && (
+          <small className="mission-reward">{missions.currentMission.rewardLabel}</small>
+        )}
         <button type="button" onClick={onResetCamera}>
           回到公园中心
         </button>
@@ -86,6 +106,9 @@ export function Hud({
           onClick={() => onGridVisibilityChange(!isGridVisible)}
         >
           {isGridVisible ? '隐藏建造网格' : '显示建造网格'}
+        </button>
+        <button className="secondary-button" type="button" onClick={onSave}>
+          保存游戏
         </button>
       </aside>
 
@@ -101,6 +124,11 @@ export function Hud({
       </aside>
 
       <div className="interaction-hint">左键拖动平移 · 中键拖动旋转 · 滚轮缩放</div>
+      {incomeFeedback && (
+        <div className="income-feedback" key={incomeFeedback.id} role="status">
+          +{incomeFeedback.amount} 🪙 · {incomeFeedback.visitorCount} 位游客完成游玩
+        </div>
+      )}
     </div>
   )
 }

@@ -20,6 +20,18 @@ export function ObjectPanel({ onClose, onDemolish, onMove }: ObjectPanelProps) {
   if (!definition) return null
   const refund = Math.floor(definition.buildCost * definition.refundRate)
   const confirming = confirmingFacilityId === facility.id
+  const connectedToRoad = facility.status !== 'closed' && Boolean(facility.entranceNodeId)
+  const statusLabels = {
+    closed: '未连接道路 · 无法营业',
+    idle: '等待游客',
+    boarding: '游客上车中',
+    'safety-check': '安全检查',
+    running: '运行中',
+    unloading: '游客下车中',
+    cleaning: '清洁准备中',
+    broken: '设施故障',
+    repairing: '维修中',
+  } as const
 
   return (
     <aside className="object-panel" aria-label="设施信息">
@@ -36,7 +48,17 @@ export function ObjectPanel({ onClose, onDemolish, onMove }: ObjectPanelProps) {
       <dl className="facility-facts">
         <div>
           <dt>状态</dt>
-          <dd>等待连接道路</dd>
+          <dd
+            className={
+              connectedToRoad ? 'connection-state connected' : 'connection-state disconnected'
+            }
+          >
+            {statusLabels[facility.status]}
+          </dd>
+        </div>
+        <div>
+          <dt>入口</dt>
+          <dd>{facility.entranceNodeId ?? '请在入口外铺路'}</dd>
         </div>
         <div>
           <dt>网格</dt>
@@ -47,6 +69,16 @@ export function ObjectPanel({ onClose, onDemolish, onMove }: ObjectPanelProps) {
         <div>
           <dt>方向</dt>
           <dd>{facility.rotation}°</dd>
+        </div>
+        <div>
+          <dt>队列 / 乘坐</dt>
+          <dd>
+            {facility.queueVisitorIds.length} / {facility.ridingVisitorIds.length}
+          </dd>
+        </div>
+        <div>
+          <dt>累计收入</dt>
+          <dd>🪙 {facility.totalRevenue}</dd>
         </div>
       </dl>
 

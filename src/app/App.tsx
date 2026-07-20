@@ -42,6 +42,9 @@ export function App() {
         onGridVisibilityChange={(visible) => gameRef.current?.setGridVisible(visible)}
         onPauseChange={(paused) => gameRef.current?.setPaused(paused)}
         onResetCamera={() => gameRef.current?.resetCamera()}
+        onSave={() => {
+          void gameRef.current?.requestSaveGame()
+        }}
         onSpeedChange={handleSpeedChange}
       />
       <BuildMenu
@@ -50,6 +53,7 @@ export function App() {
         onSelectFacility={(definitionId: AvailableFacilityDefinitionId) =>
           gameRef.current?.startBuilding(definitionId)
         }
+        onSelectRoad={() => gameRef.current?.startBuildingRoad()}
         onUndo={() => gameRef.current?.undoLastBuild()}
       />
       <ObjectPanel

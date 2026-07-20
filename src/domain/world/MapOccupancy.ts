@@ -3,7 +3,7 @@ import { getFacilityOccupiedCells } from '../facilities/Facility'
 import type { GridCoordinate } from './MapGrid'
 import { MapGrid } from './MapGrid'
 
-export type OccupantKind = 'facility' | 'reserved'
+export type OccupantKind = 'facility' | 'road' | 'reserved'
 
 export interface CellOccupant {
   entityId: string

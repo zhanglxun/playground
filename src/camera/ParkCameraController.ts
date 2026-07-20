@@ -5,11 +5,22 @@ import { WORLD_CONFIG } from '../config/worldConfig'
 
 const VIEW_HEIGHT = 76
 
+export interface ParkCameraInteractionCallbacks {
+  onMove?: () => void
+  onZoom?: () => void
+}
+
 export class ParkCameraController {
   readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 400)
   private readonly controls: OrbitControls
+  private readyForInteraction = false
+  private lastZoom = 1
+  private lastPosition = new THREE.Vector3()
 
-  constructor(domElement: HTMLElement) {
+  constructor(
+    domElement: HTMLElement,
+    private readonly interaction: ParkCameraInteractionCallbacks = {},
+  ) {
     this.camera.position.set(74, 70, 74)
     this.camera.zoom = 1
 
@@ -29,7 +40,11 @@ export class ParkCameraController {
     this.controls.touches.ONE = THREE.TOUCH.PAN
     this.controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE
     this.controls.addEventListener('change', this.clampTarget)
+    this.controls.addEventListener('change', this.reportInteraction)
     this.controls.update()
+    this.lastZoom = this.camera.zoom
+    this.lastPosition.copy(this.camera.position)
+    this.readyForInteraction = true
   }
 
   update(): void {
@@ -57,8 +72,13 @@ export class ParkCameraController {
     return this.camera.position
   }
 
+  setInputEnabled(enabled: boolean): void {
+    this.controls.enabled = enabled
+  }
+
   dispose(): void {
     this.controls.removeEventListener('change', this.clampTarget)
+    this.controls.removeEventListener('change', this.reportInteraction)
     this.controls.dispose()
   }
 
@@ -75,5 +95,14 @@ export class ParkCameraController {
       -cameraBoundary,
       cameraBoundary,
     )
+  }
+
+  private readonly reportInteraction = (): void => {
+    if (!this.readyForInteraction) return
+    if (Math.abs(this.camera.zoom - this.lastZoom) > 0.001) this.interaction.onZoom?.()
+    if (this.camera.position.distanceToSquared(this.lastPosition) > 0.01)
+      this.interaction.onMove?.()
+    this.lastZoom = this.camera.zoom
+    this.lastPosition.copy(this.camera.position)
   }
 }

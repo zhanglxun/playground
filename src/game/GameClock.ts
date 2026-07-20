@@ -36,6 +36,13 @@ export class GameClock {
     this.speed = speed
   }
 
+  restoreElapsedGameSeconds(elapsedGameSeconds: number): void {
+    if (!Number.isFinite(elapsedGameSeconds) || elapsedGameSeconds < 0) {
+      throw new RangeError('恢复的游戏时间必须是非负有限数')
+    }
+    this.elapsedGameSeconds = elapsedGameSeconds
+  }
+
   getSnapshot(): ClockSnapshot {
     return {
       elapsedGameSeconds: this.elapsedGameSeconds,

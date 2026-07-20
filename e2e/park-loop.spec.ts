@@ -1,0 +1,52 @@
+import { expect, test } from '@playwright/test'
+
+test('completes the first playable park loop and restores its save', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByText('欢迎来到悉尼港', { exact: true })).toBeVisible()
+
+  await page.mouse.move(700, 350)
+  await page.mouse.down()
+  await page.mouse.move(750, 350, { steps: 4 })
+  await page.mouse.up()
+  await page.mouse.wheel(0, -420)
+  await page.getByRole('button', { name: '回到公园中心' }).click()
+  await expect(page.getByText('第一座游乐设施', { exact: true })).toBeVisible()
+  await expect(page.getByText('🪙 550', { exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: '保存游戏' }).click()
+  await expect(page.getByText('游戏已保存。', { exact: true })).toBeVisible()
+  const savedMissionIds = await page.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('sydney-junior-park-manager', 1)
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    return new Promise<string[]>((resolve, reject) => {
+      const request = database.transaction('game-saves').objectStore('game-saves').get('autosave')
+      request.onsuccess = () => resolve(request.result.save.missions.completedMissionIds)
+      request.onerror = () => reject(request.error)
+    })
+  })
+  expect(savedMissionIds).toEqual(['tutorial-1'])
+  await page.reload()
+  await expect(page.getByText('第一座游乐设施', { exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: /欢乐旋转木马/ }).click()
+  await page.mouse.move(500, 400)
+  await page.mouse.click(500, 400)
+  await page.getByRole('button', { name: '取消' }).click()
+  await page.getByRole('button', { name: /步行道路/ }).click()
+  await page.mouse.move(370, 500)
+  await page.mouse.down()
+  await page.mouse.move(452, 422, { steps: 8 })
+  await page.mouse.up()
+
+  await expect(page.getByText('欢迎第一批游客', { exact: true })).toBeVisible()
+  await expect(page.getByText('⭐ 1', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '4×' }).click()
+  await expect(page.getByText('你已经会经营乐园了！', { exact: true })).toBeVisible({
+    timeout: 30_000,
+  })
+  await expect(page.getByRole('button', { name: /彩色长椅/ })).toBeEnabled()
+  await expect(page.getByText(/位游客完成游玩/)).toBeVisible()
+})
