@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 
+import type { AvailableFacilityDefinitionId } from '../data/facilities'
 import { Game } from '../game/Game'
 import type { GameSpeed } from '../game/GameClock'
+import { BuildMenu } from '../ui/BuildMenu'
 import { Hud } from '../ui/Hud'
+import { ObjectPanel } from '../ui/ObjectPanel'
 
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -40,6 +43,19 @@ export function App() {
         onPauseChange={(paused) => gameRef.current?.setPaused(paused)}
         onResetCamera={() => gameRef.current?.resetCamera()}
         onSpeedChange={handleSpeedChange}
+      />
+      <BuildMenu
+        onCancel={() => gameRef.current?.cancelBuilding()}
+        onRotate={() => gameRef.current?.rotateBuildPreview()}
+        onSelectFacility={(definitionId: AvailableFacilityDefinitionId) =>
+          gameRef.current?.startBuilding(definitionId)
+        }
+        onUndo={() => gameRef.current?.undoLastBuild()}
+      />
+      <ObjectPanel
+        onClose={() => gameRef.current?.selectFacility(null)}
+        onDemolish={(facilityId) => gameRef.current?.demolishFacility(facilityId)}
+        onMove={(facilityId) => gameRef.current?.startMovingFacility(facilityId)}
       />
       {startupError && (
         <section className="error-card" role="alert">

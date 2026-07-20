@@ -30,6 +30,7 @@ export function Hud({
     gridCellSize,
     isGridVisible,
     isPaused,
+    coins,
     speed,
   } = useGameStore()
 
@@ -42,7 +43,7 @@ export function Hud({
         </div>
 
         <div className="resource-list" aria-label="公园资源">
-          <span>🪙 500</span>
+          <span>🪙 {coins}</span>
           <span>⭐ 0</span>
           <span>👨‍👩‍👧 10</span>
           <span>🏅 Lv.1</span>

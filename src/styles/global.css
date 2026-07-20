@@ -44,6 +44,10 @@ button {
   touch-action: none;
 }
 
+.game-canvas.building {
+  cursor: crosshair;
+}
+
 .hud {
   position: absolute;
   inset: 0;
@@ -178,8 +182,8 @@ button {
 
 .debug-panel {
   position: absolute;
+  top: 98px;
   right: 16px;
-  bottom: 16px;
   display: flex;
   gap: 14px;
   padding: 9px 13px;
@@ -192,7 +196,7 @@ button {
 
 .interaction-hint {
   position: absolute;
-  bottom: 18px;
+  bottom: 156px;
   left: 50%;
   padding: 10px 16px;
   transform: translateX(-50%);
@@ -202,6 +206,235 @@ button {
   font-size: 0.78rem;
   font-weight: 700;
   white-space: nowrap;
+}
+
+.build-menu {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  z-index: 3;
+  width: min(680px, calc(100% - 32px));
+  padding: 12px 14px;
+  transform: translateX(-50%);
+  border: 2px solid rgb(255 255 255 / 82%);
+  border-radius: 20px;
+  background: rgb(255 255 255 / 92%);
+  box-shadow: 0 14px 34px rgb(23 50 77 / 22%);
+  backdrop-filter: blur(12px);
+}
+
+.build-menu-header,
+.build-menu-content,
+.facility-cards,
+.build-actions {
+  display: flex;
+  align-items: center;
+}
+
+.build-menu-header,
+.build-menu-content {
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.build-menu-header {
+  margin-bottom: 9px;
+}
+
+.build-menu-header > div {
+  display: flex;
+  flex-direction: column;
+}
+
+.build-menu-header .panel-label {
+  margin-bottom: 2px;
+}
+
+.placement-status {
+  color: #587184;
+  font-size: 0.78rem;
+  font-weight: 750;
+  text-align: right;
+}
+
+.placement-status.valid {
+  color: #218452;
+}
+
+.placement-status.invalid {
+  color: #c74343;
+}
+
+.facility-cards,
+.build-actions {
+  gap: 8px;
+}
+
+.facility-card {
+  display: flex;
+  min-width: 178px;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 11px;
+  border: 2px solid transparent;
+  border-radius: 13px;
+  background: #edf5f4;
+  color: #24465c;
+  text-align: left;
+}
+
+.facility-card:hover,
+.facility-card.selected {
+  border-color: #4da976;
+  background: #e1f5e7;
+}
+
+.facility-card:disabled,
+.build-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.facility-card:disabled:hover,
+.build-actions button:disabled:hover {
+  border-color: transparent;
+  background: #edf5f4;
+}
+
+.facility-card > span:last-child {
+  display: flex;
+  flex-direction: column;
+}
+
+.facility-card small {
+  margin-top: 2px;
+  color: #688194;
+  font-size: 0.72rem;
+}
+
+.facility-icon {
+  font-size: 1.65rem;
+}
+
+.build-actions button {
+  padding: 0 13px;
+  border-radius: 12px;
+  background: #e6f0f3;
+  color: #294d63;
+  font-weight: 800;
+}
+
+.build-actions button:hover {
+  background: #d8eaee;
+}
+
+.build-actions .cancel-button {
+  background: #fff0eb;
+  color: #a84636;
+}
+
+.park-action-message {
+  position: absolute;
+  bottom: calc(100% + 9px);
+  left: 50%;
+  width: max-content;
+  max-width: min(520px, calc(100vw - 32px));
+  padding: 9px 14px;
+  transform: translateX(-50%);
+  border: 2px solid rgb(255 255 255 / 78%);
+  border-radius: 999px;
+  background: rgb(37 83 99 / 90%);
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 750;
+  text-align: center;
+  box-shadow: 0 8px 20px rgb(23 50 77 / 20%);
+}
+
+.object-panel {
+  position: absolute;
+  top: 150px;
+  right: 16px;
+  z-index: 2;
+  display: flex;
+  width: 260px;
+  flex-direction: column;
+  gap: 9px;
+  padding: 16px;
+  border: 2px solid rgb(255 255 255 / 78%);
+  border-radius: 18px;
+  background: rgb(255 255 255 / 92%);
+  box-shadow: 0 12px 28px rgb(23 50 77 / 18%);
+  backdrop-filter: blur(12px);
+}
+
+.object-panel-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.object-panel-heading > div {
+  display: flex;
+  flex-direction: column;
+}
+
+.object-panel .icon-button {
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 10px;
+  background: #e9f2f4;
+  color: #36586b;
+  font-size: 1.2rem;
+}
+
+.facility-facts {
+  display: grid;
+  gap: 6px;
+  margin: 3px 0 5px;
+}
+
+.facility-facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: #edf5f4;
+  font-size: 0.78rem;
+}
+
+.facility-facts dt {
+  color: #688194;
+}
+
+.facility-facts dd {
+  margin: 0;
+  font-weight: 800;
+  text-align: right;
+}
+
+.object-action {
+  width: 100%;
+  border-radius: 12px;
+  font-size: 0.84rem;
+  font-weight: 850;
+}
+
+.object-action.primary {
+  background: #4da976;
+  color: #fff;
+}
+
+.object-action.danger {
+  background: #fff0eb;
+  color: #a84636;
+}
+
+.object-action.danger.confirming {
+  background: #c84f3e;
+  color: #fff;
 }
 
 .error-card {
@@ -235,6 +468,14 @@ button {
   .interaction-hint {
     display: none;
   }
+
+  .build-menu {
+    width: min(600px, calc(100% - 20px));
+  }
+
+  .facility-card {
+    min-width: 150px;
+  }
 }
 
 @media (max-width: 650px) {
@@ -267,8 +508,38 @@ button {
 
   .debug-panel {
     right: 8px;
-    bottom: 8px;
+    top: 142px;
     flex-direction: column;
     gap: 2px;
+  }
+
+  .object-panel {
+    top: 224px;
+    right: 8px;
+    width: min(250px, calc(100% - 16px));
+  }
+
+  .build-menu-header,
+  .build-menu-content {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .placement-status {
+    text-align: left;
+  }
+
+  .facility-cards,
+  .build-actions {
+    width: 100%;
+  }
+
+  .facility-card {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .build-actions button {
+    flex: 1;
   }
 }
