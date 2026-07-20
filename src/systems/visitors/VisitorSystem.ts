@@ -151,6 +151,7 @@ export class VisitorSystem {
     if (this.pool.getStats().active >= this.targetVisitorCount) return null
     const reachable = this.findBestFacility(this.entrance, 80)
     if (!reachable) return null
+    while (this.pool.getActive(`visitor-${this.nextSequence}`)) this.nextSequence += 1
     const sequence = this.nextSequence++
     const visitorTypes = ['child', 'family', 'adventure', 'sightseeing'] as const
     return this.pool.acquire({
@@ -168,6 +169,13 @@ export class VisitorSystem {
     if (visitor.state === 'choosing-target') this.chooseTarget(visitor)
 
     if (visitor.state === 'walking' || visitor.state === 'leaving') {
+      if (visitor.pathRoadVersion !== this.pathfinder.getRoadVersion()) {
+        const target = visitor.target
+        if (!target || !this.planPath(visitor, target.coordinate, target, visitor.state)) {
+          visitor.target = null
+          visitor.state = 'choosing-target'
+        }
+      }
       if (
         visitor.target?.kind === 'facility' &&
         !this.isFacilityAvailable(visitor.target.entityId)
@@ -262,6 +270,7 @@ export class VisitorSystem {
     visitor.pathIndex = 0
     visitor.pathProgress = 0
     visitor.state = state
+    visitor.pathRoadVersion = this.pathfinder.getRoadVersion()
     return true
   }
 

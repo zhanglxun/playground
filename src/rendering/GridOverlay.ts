@@ -63,15 +63,24 @@ export class GridOverlay {
     const gridLines = new THREE.LineSegments(gridGeometry, gridMaterial)
 
     const boundaryPoints: THREE.Vector3[] = []
-    for (let index = 0; index < 96; index += 1) {
-      const angle = (index / 96) * Math.PI * 2
+    if (grid.buildableHalfWidth !== undefined && grid.buildableHalfDepth !== undefined) {
       boundaryPoints.push(
-        new THREE.Vector3(
-          Math.cos(angle) * grid.buildableRadius,
-          y + 0.012,
-          Math.sin(angle) * grid.buildableRadius,
-        ),
+        new THREE.Vector3(-grid.buildableHalfWidth, y + 0.012, -grid.buildableHalfDepth),
+        new THREE.Vector3(grid.buildableHalfWidth, y + 0.012, -grid.buildableHalfDepth),
+        new THREE.Vector3(grid.buildableHalfWidth, y + 0.012, grid.buildableHalfDepth),
+        new THREE.Vector3(-grid.buildableHalfWidth, y + 0.012, grid.buildableHalfDepth),
       )
+    } else {
+      for (let index = 0; index < 96; index += 1) {
+        const angle = (index / 96) * Math.PI * 2
+        boundaryPoints.push(
+          new THREE.Vector3(
+            Math.cos(angle) * grid.buildableRadius,
+            y + 0.012,
+            Math.sin(angle) * grid.buildableRadius,
+          ),
+        )
+      }
     }
     const boundaryGeometry = new THREE.BufferGeometry().setFromPoints(boundaryPoints)
     const boundaryMaterial = new THREE.LineBasicMaterial({

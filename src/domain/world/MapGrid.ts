@@ -17,6 +17,8 @@ export interface MapGridConfig {
   originWorldX: number
   originWorldZ: number
   buildableRadius: number
+  buildableHalfWidth?: number
+  buildableHalfDepth?: number
 }
 
 function assertPositiveInteger(value: number, name: string): void {
@@ -32,6 +34,8 @@ export class MapGrid {
   readonly originWorldX: number
   readonly originWorldZ: number
   readonly buildableRadius: number
+  readonly buildableHalfWidth?: number
+  readonly buildableHalfDepth?: number
 
   constructor(config: MapGridConfig) {
     assertPositiveInteger(config.width, 'width')
@@ -51,6 +55,16 @@ export class MapGrid {
     this.originWorldX = config.originWorldX
     this.originWorldZ = config.originWorldZ
     this.buildableRadius = config.buildableRadius
+    this.buildableHalfWidth = config.buildableHalfWidth
+    this.buildableHalfDepth = config.buildableHalfDepth
+    if (
+      (this.buildableHalfWidth !== undefined &&
+        (!Number.isFinite(this.buildableHalfWidth) || this.buildableHalfWidth <= 0)) ||
+      (this.buildableHalfDepth !== undefined &&
+        (!Number.isFinite(this.buildableHalfDepth) || this.buildableHalfDepth <= 0))
+    ) {
+      throw new RangeError('可建造矩形范围必须大于 0')
+    }
   }
 
   isInBounds(coordinate: GridCoordinate): boolean {
@@ -115,6 +129,9 @@ export class MapGrid {
     const halfCell = this.cellSize / 2
     const farthestX = Math.abs(center.x) + halfCell
     const farthestZ = Math.abs(center.z) + halfCell
+    if (this.buildableHalfWidth !== undefined && this.buildableHalfDepth !== undefined) {
+      return farthestX <= this.buildableHalfWidth && farthestZ <= this.buildableHalfDepth
+    }
     return Math.hypot(farthestX, farthestZ) <= this.buildableRadius
   }
 

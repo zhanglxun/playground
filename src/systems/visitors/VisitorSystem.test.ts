@@ -65,6 +65,18 @@ describe('VisitorSystem', () => {
     expect(available.pool.getSnapshot()[0]).toMatchObject({ state: 'walking', name: '米娅' })
   })
 
+  it('skips visitor ids already restored from a save', () => {
+    const { pool, system } = setup()
+    pool.acquire({
+      id: 'visitor-1',
+      name: '已恢复游客',
+      entrance: { x: 1, y: 4 },
+      enteredAtGameSeconds: 0,
+    })
+
+    expect(system.spawnNow(1)?.id).toBe('visitor-2')
+  })
+
   it('walks along the A* path and arrives in the logical queue', () => {
     const { pool, system } = setup()
     const visitor = system.spawnNow(0)!

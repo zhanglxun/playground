@@ -36,6 +36,7 @@ export interface VisitorInstance {
   currentGridPosition: GridCoordinate
   visitedFacilityIds: string[]
   enteredAtGameSeconds: number
+  pathRoadVersion: number
 }
 
 export interface CreateVisitorOptions {
@@ -74,6 +75,7 @@ export function createVisitorInstance(options: CreateVisitorOptions): VisitorIns
     currentGridPosition: { ...options.entrance },
     visitedFacilityIds: [],
     enteredAtGameSeconds: options.enteredAtGameSeconds,
+    pathRoadVersion: -1,
   }
 }
 

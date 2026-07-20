@@ -62,7 +62,13 @@ export class ParkBuildSystem {
       return { success: false, reason: 'insufficient-funds' }
     }
 
-    const instance = createFacilityInstance(this.idFactory(), definition, anchor, rotation)
+    let instanceId = this.idFactory()
+    let attempts = 0
+    while (this.facilities.has(instanceId)) {
+      if (attempts++ >= 10_000) throw new Error('无法生成唯一设施 id')
+      instanceId = this.idFactory()
+    }
+    const instance = createFacilityInstance(instanceId, definition, anchor, rotation)
     const cells = getFacilityOccupiedCells(instance, definition)
     const placement = this.occupancy.checkPlacement(cells)
     if (!placement.valid) return { success: false, reason: placement.reason }
@@ -238,12 +244,16 @@ export class ParkBuildSystem {
     this.facilities.clear()
     this.undoBuildIds.length = 0
     this.coins = snapshot.coins
+    let highestGeneratedId = 0
     for (const source of snapshot.facilities) {
       const definition = this.definitions[source.definitionId]
       if (!definition) continue
       const facility = cloneFacility(source)
       this.occupancy.occupyFacility(facility, definition)
       this.facilities.set(facility.id, facility)
+      const generatedId = /^facility-(\d+)$/.exec(facility.id)
+      if (generatedId) highestGeneratedId = Math.max(highestGeneratedId, Number(generatedId[1]))
     }
+    this.nextId = highestGeneratedId + 1
   }
 }

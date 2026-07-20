@@ -44,7 +44,7 @@ test('completes the first playable park loop and restores its save', async ({ pa
   await expect(page.getByText('欢迎第一批游客', { exact: true })).toBeVisible()
   await expect(page.getByText('⭐ 1', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '4×' }).click()
-  await expect(page.getByText('你已经会经营乐园了！', { exact: true })).toBeVisible({
+  await expect(page.getByText('游客累了', { exact: true })).toBeVisible({
     timeout: 30_000,
   })
   await expect(page.getByRole('button', { name: /彩色长椅/ })).toBeEnabled()

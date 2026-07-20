@@ -20,6 +20,10 @@ import { createGameSave, IndexedDbGameSaveRepository } from '../save'
 import { RoadPathfinder, type PathfindingResult } from '../systems/pathfinding/RoadPathfinder'
 import { VisitorSystem } from '../systems/visitors/VisitorSystem'
 import { FacilitySystem } from '../systems/facilities/FacilitySystem'
+import { ProgressionSystem } from '../systems/progression/ProgressionSystem'
+import { FacilityMaintenanceSystem } from '../domain/events/FacilityMaintenance'
+import { ParkEventSystem } from '../systems/events/ParkEventSystem'
+import { PARK_EVENT_DEFINITIONS } from '../data/events'
 import { EventBus } from './EventBus'
 import { GameClock, type GameSpeed } from './GameClock'
 import type { GameEvents } from './gameEvents'
@@ -36,6 +40,9 @@ export class Game {
   private readonly visitorPool = new VisitorPool({ initialSize: 20, maxSize: 80 })
   private readonly visitorSystem: VisitorSystem
   private readonly facilitySystem: FacilitySystem
+  private readonly progressionSystem = new ProgressionSystem()
+  private readonly maintenanceSystem: FacilityMaintenanceSystem
+  private readonly parkEventSystem: ParkEventSystem
   private readonly tutorialMissions: TutorialMissionSystem
   private readonly saveRepository = new IndexedDbGameSaveRepository()
   private readonly sceneManager: SceneManager
@@ -53,6 +60,9 @@ export class Game {
   private frameCountSinceDebugUpdate = 0
   private lastFacilityProjectionKey = ''
   private autosaveElapsed = 0
+  private uiPublishElapsed = 0
+  private lastPublishedCleanliness = -1
+  private cleanliness = 75
   private savePromise: Promise<void> | null = null
   private persistenceReady = false
   private disposed = false
@@ -60,6 +70,11 @@ export class Game {
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.tutorialMissions = new TutorialMissionSystem((mission) => {
       this.parkBuildSystem.grantCoins(mission.reward.coins)
+      this.progressionSystem.claimReward(mission.id, {
+        happyStars: mission.reward.happyStars,
+        experience: 100,
+      })
+      this.publishProgression()
       this.setActionMessage(`任务完成：${mission.title}，${mission.rewardLabel}`)
       this.syncMissionState()
       this.syncFacilityRuntimeState()
@@ -110,13 +125,36 @@ export class Game {
           this.syncFacilityRuntimeState()
         },
         onRideCompleted: (facilityId, visitorCount) => {
-          if (this.parkBuildSystem.getFacility(facilityId)?.definitionId === 'carousel') {
+          const definitionId = this.parkBuildSystem.getFacility(facilityId)?.definitionId
+          if (!definitionId) return
+          if (definitionId === 'carousel') {
             this.tutorialMissions.recordCarouselRides(visitorCount)
-            this.syncMissionState()
           }
+          this.tutorialMissions.recordFacilityUses(definitionId, visitorCount)
+          if (definitionId === 'ice-cream-shop') this.cleanliness -= visitorCount * 1.5
+          this.updateCleanliness(true)
         },
       },
     )
+    this.maintenanceSystem = new FacilityMaintenanceSystem({
+      setFacilityBroken: (id) => this.parkBuildSystem.setFacilityStatus(id, 'broken'),
+      setFacilityRepairing: (id) => this.parkBuildSystem.setFacilityStatus(id, 'repairing'),
+      setFacilityRepaired: (id) => this.parkBuildSystem.setFacilityStatus(id, 'idle'),
+    })
+    this.parkEventSystem = new ParkEventSystem(PARK_EVENT_DEFINITIONS, this.maintenanceSystem, {
+      getBreakdownCandidateIds: () =>
+        this.parkBuildSystem
+          .getSnapshot()
+          .facilities.filter(
+            (facility) => !['closed', 'broken', 'repairing'].includes(facility.status),
+          )
+          .map(({ id }) => id),
+      onEventStarted: (event) => {
+        useGameStore.getState().setActiveEventLabel(PARK_EVENT_DEFINITIONS[event.type].name)
+        if (event.facilityId) this.maintenanceSystem.startRepair(event.facilityId)
+      },
+      onEventEnded: () => useGameStore.getState().setActiveEventLabel(null),
+    })
     this.buildPreviewController = new BuildPreviewController(
       canvas,
       this.cameraController.camera,
@@ -135,10 +173,20 @@ export class Game {
       this.handleRoadPreviewChange,
       this.commitRoadPath,
     )
-    this.loop = new GameLoop(this.clock, {
-      fixedUpdate: (deltaSeconds) => this.fixedUpdate(deltaSeconds),
-      render: (_alpha, realDeltaSeconds) => this.render(realDeltaSeconds),
-    })
+    this.loop = new GameLoop(
+      this.clock,
+      {
+        fixedUpdate: (deltaSeconds) => this.fixedUpdate(deltaSeconds),
+        render: (_alpha, realDeltaSeconds) => this.render(realDeltaSeconds),
+      },
+      {
+        maxFixedUpdatesPerFrame: 8,
+        onError: (error) => {
+          console.error('游戏循环已从异常中恢复', error)
+          this.setActionMessage('运行中出现异常，游戏已自动恢复。')
+        },
+      },
+    )
 
     window.addEventListener('resize', this.resize)
     canvas.addEventListener('pointerdown', this.handlePointerDown)
@@ -147,6 +195,8 @@ export class Game {
     this.publishClock()
     this.publishParkBuildState()
     this.syncMissionState()
+    useGameStore.getState().setCleanliness(this.cleanliness)
+    this.publishProgression()
     const initialRoads = this.roadNetwork.getSnapshot()
     useGameStore.getState().setRoadState(initialRoads.cells.length, initialRoads.version)
     useGameStore.getState().setGridInfo(this.mapGrid.cellSize, this.mapGrid.countBuildableCells())
@@ -224,6 +274,11 @@ export class Game {
     )
     this.parkBuildSystem.restore({ coins: save.resources.coins, facilities: save.facilities })
     this.tutorialMissions.restore(save.missions)
+    this.cleanliness = Math.min(
+      Math.max(save.resources.cleanliness ?? save.missions.cleanliness ?? 75, 0),
+      100,
+    )
+    this.updateCleanliness(true)
     this.visitorPool.restore(save.visitors)
     this.clock.restoreElapsedGameSeconds(save.statistics.elapsedGameSeconds)
     this.roadRenderer.sync(this.roadNetwork.getSnapshot().cells)
@@ -240,7 +295,11 @@ export class Game {
     await this.saveRepository.save(
       'autosave',
       createGameSave({
-        resources: { coins: build.coins, happyStars: missions.happyStars },
+        resources: {
+          coins: build.coins,
+          happyStars: missions.happyStars,
+          cleanliness: this.cleanliness,
+        },
         facilities: build.facilities,
         roads: this.roadNetwork.getSnapshot().cells,
         missions,
@@ -276,6 +335,16 @@ export class Game {
     this.setActionMessage('在地图上按住并拖动鼠标铺路，每格需要 2 金币。')
   }
 
+  startRemovingRoad(): void {
+    this.cancelBuilding()
+    this.selectFacility(null)
+    this.roadDrawController.start('remove')
+    this.cameraController.setInputEnabled(false)
+    this.sceneManager.setGridVisible(true)
+    useGameStore.getState().setGridVisible(true)
+    this.setActionMessage('拖动选择要拆除的道路，入口道路会自动保留。')
+  }
+
   rotateBuildPreview(): void {
     this.buildPreviewController.rotate()
   }
@@ -303,6 +372,12 @@ export class Game {
   selectFacility(facilityId: string | null): void {
     this.placedFacilityRenderer.setSelected(facilityId)
     useGameStore.getState().setSelectedFacility(facilityId)
+  }
+
+  selectVisitor(visitorId: string | null): void {
+    this.selectFacility(null)
+    this.visitorRenderer.setSelected(visitorId)
+    useGameStore.getState().setSelectedVisitor(visitorId)
   }
 
   startMovingFacility(facilityId: string): void {
@@ -360,8 +435,18 @@ export class Game {
     this.sceneManager.update(this.clock.getSnapshot().elapsedGameSeconds)
     this.visitorSystem.update(deltaSeconds, this.clock.getSnapshot().elapsedGameSeconds)
     this.facilitySystem.update(deltaSeconds)
+    this.maintenanceSystem.update(deltaSeconds)
+    this.parkEventSystem.update(deltaSeconds)
+    const trashBinCount = this.parkBuildSystem
+      .getSnapshot()
+      .facilities.filter((facility) => facility.definitionId === 'trash-bin').length
+    this.cleanliness = Math.min(100, this.cleanliness + trashBinCount * deltaSeconds * 0.35)
+    this.uiPublishElapsed += deltaSeconds
+    const publishUi = this.uiPublishElapsed >= 0.25
+    if (publishUi) this.uiPublishElapsed %= 0.25
+    this.updateCleanliness(publishUi)
     this.placedFacilityRenderer.update(deltaSeconds)
-    this.syncVisitors()
+    this.syncVisitors(publishUi)
     this.syncFacilityRuntimeState()
     this.autosaveElapsed += deltaSeconds
     if (this.autosaveElapsed >= 10) {
@@ -431,8 +516,19 @@ export class Game {
       this.cameraController.camera,
       this.canvas,
     )
-    this.selectFacility(facilityId)
-    if (facilityId) this.setActionMessage('已选择设施，可以移动、旋转或拆除。')
+    if (facilityId) {
+      this.selectVisitor(null)
+      this.selectFacility(facilityId)
+      this.setActionMessage('已选择设施，可以移动、旋转或拆除。')
+      return
+    }
+    const visitorId = this.visitorRenderer.pickVisitor(
+      event,
+      this.cameraController.camera,
+      this.canvas,
+    )
+    this.selectVisitor(visitorId)
+    if (visitorId) this.setActionMessage('已查看游客详情。')
   }
 
   private confirmBuildPreview(preview: BuildPreviewSnapshot): void {
@@ -484,7 +580,25 @@ export class Game {
     }
   }
 
-  private readonly commitRoadPath = (path: { x: number; y: number }[]): void => {
+  private readonly commitRoadPath = (
+    path: { x: number; y: number }[],
+    mode: 'build' | 'remove',
+  ): void => {
+    if (mode === 'remove') {
+      const removed = this.roadNetwork.removePath(path, [PARK_ENTRANCE_GRID])
+      if (removed.length === 0) {
+        this.setActionMessage('选中区域没有可拆除的道路。')
+        return
+      }
+      const refund = removed.length
+      this.parkBuildSystem.grantCoins(refund)
+      this.roadRenderer.sync(this.roadNetwork.getSnapshot().cells)
+      const snapshot = this.roadNetwork.getSnapshot()
+      useGameStore.getState().setRoadState(snapshot.cells.length, snapshot.version)
+      this.syncPlacedFacilities()
+      this.setActionMessage(`已拆除 ${removed.length} 格道路，返还 ${refund} 金币。`)
+      return
+    }
     const validation = this.roadNetwork.validatePath(path)
     if (!validation.success) {
       this.setActionMessage(this.getBuildFailureMessage(validation.reason))
@@ -511,9 +625,17 @@ export class Game {
     this.syncPlacedFacilities()
   }
 
-  private syncVisitors(): void {
+  private syncVisitors(publishUi = true): void {
     const activeVisitors = this.visitorPool.getActiveVisitors()
     this.visitorRenderer.sync(activeVisitors)
+    if (publishUi) {
+      useGameStore.getState().setVisitors(activeVisitors.map((visitor) => structuredClone(visitor)))
+    }
+    const selectedVisitorId = useGameStore.getState().selectedVisitorId
+    if (selectedVisitorId && !activeVisitors.some((visitor) => visitor.id === selectedVisitorId)) {
+      useGameStore.getState().setSelectedVisitor(null)
+      this.visitorRenderer.setSelected(null)
+    }
     if (useGameStore.getState().visitorCount !== activeVisitors.length) {
       useGameStore.getState().setVisitorCount(activeVisitors.length)
     }
@@ -540,6 +662,20 @@ export class Game {
 
   private syncMissionState(): void {
     useGameStore.getState().setMissions(this.tutorialMissions.getSnapshot())
+  }
+
+  private updateCleanliness(forcePublish = false): void {
+    this.cleanliness = Math.min(Math.max(this.cleanliness, 0), 100)
+    if (!forcePublish && Math.abs(this.cleanliness - this.lastPublishedCleanliness) < 0.1) return
+    this.lastPublishedCleanliness = this.cleanliness
+    this.tutorialMissions.updateCleanliness(this.cleanliness)
+    useGameStore.getState().setCleanliness(this.cleanliness)
+    this.syncMissionState()
+  }
+
+  private publishProgression(): void {
+    const progression = this.progressionSystem.getSnapshot()
+    useGameStore.getState().setProgression(progression.parkLevel, progression.experience)
   }
 
   private setActionMessage(message: string | null): void {

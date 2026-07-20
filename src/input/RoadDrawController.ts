@@ -12,6 +12,7 @@ export interface RoadPreviewSnapshot {
   path: GridCoordinate[]
   isValid: boolean | null
   cost: number
+  mode: 'build' | 'remove'
 }
 
 export class RoadDrawController {
@@ -28,6 +29,7 @@ export class RoadDrawController {
     path: [],
     isValid: null,
     cost: 0,
+    mode: 'build',
   }
 
   constructor(
@@ -38,7 +40,7 @@ export class RoadDrawController {
     private readonly renderer: RoadRenderer,
     private readonly canAfford: (cost: number) => boolean,
     private readonly onChange: (snapshot: RoadPreviewSnapshot) => void,
-    private readonly onCommit: (path: GridCoordinate[]) => void,
+    private readonly onCommit: (path: GridCoordinate[], mode: 'build' | 'remove') => void,
   ) {
     canvas.addEventListener('pointerdown', this.onPointerDown)
     canvas.addEventListener('pointermove', this.onPointerMove)
@@ -46,10 +48,10 @@ export class RoadDrawController {
     window.addEventListener('keydown', this.onKeyDown)
   }
 
-  start(): void {
+  start(mode: 'build' | 'remove' = 'build'): void {
     this.active = true
     this.canvas.classList.add('building')
-    this.publish({ active: true, drawing: false, path: [], isValid: null, cost: 0 })
+    this.publish({ active: true, drawing: false, path: [], isValid: null, cost: 0, mode })
   }
 
   cancel(): void {
@@ -58,7 +60,14 @@ export class RoadDrawController {
     this.startCell = null
     this.renderer.clearPreview()
     this.canvas.classList.remove('building')
-    this.publish({ active: false, drawing: false, path: [], isValid: null, cost: 0 })
+    this.publish({
+      active: false,
+      drawing: false,
+      path: [],
+      isValid: null,
+      cost: 0,
+      mode: this.snapshot.mode,
+    })
   }
 
   isActive(): boolean {
@@ -97,10 +106,21 @@ export class RoadDrawController {
     event.stopImmediatePropagation()
     this.drawing = false
     const path = this.snapshot.path
-    if (this.snapshot.isValid && path.length > 0) this.onCommit(path.map((cell) => ({ ...cell })))
+    if (this.snapshot.isValid && path.length > 0)
+      this.onCommit(
+        path.map((cell) => ({ ...cell })),
+        this.snapshot.mode,
+      )
     this.startCell = null
     this.renderer.clearPreview()
-    this.publish({ active: true, drawing: false, path: [], isValid: null, cost: 0 })
+    this.publish({
+      active: true,
+      drawing: false,
+      path: [],
+      isValid: null,
+      cost: 0,
+      mode: this.snapshot.mode,
+    })
   }
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
@@ -110,12 +130,25 @@ export class RoadDrawController {
   private updatePath(end: GridCoordinate): void {
     if (!this.startCell) return
     const path = createOrthogonalRoadPath(this.startCell, end)
+    if (this.snapshot.mode === 'remove') {
+      const removable = path.some((cell) => this.roads.hasRoad(cell))
+      this.renderer.showPreview(path, removable)
+      this.publish({
+        active: true,
+        drawing: true,
+        path,
+        isValid: removable,
+        cost: 0,
+        mode: 'remove',
+      })
+      return
+    }
     const validation = this.roads.validatePath(path)
     const valid =
       validation.success && validation.added.length > 0 && this.canAfford(validation.cost)
     const cost = validation.success ? validation.cost : 0
     this.renderer.showPreview(path, valid)
-    this.publish({ active: true, drawing: true, path, isValid: valid, cost })
+    this.publish({ active: true, drawing: true, path, isValid: valid, cost, mode: 'build' })
   }
 
   private eventToCell(event: PointerEvent): GridCoordinate | null {

@@ -6,6 +6,7 @@ interface BuildMenuProps {
   onRotate: () => void
   onSelectFacility: (definitionId: AvailableFacilityDefinitionId) => void
   onSelectRoad: () => void
+  onRemoveRoad: () => void
   onUndo: () => void
 }
 
@@ -36,6 +37,7 @@ export function BuildMenu({
   onRotate,
   onSelectFacility,
   onSelectRoad,
+  onRemoveRoad,
   onUndo,
 }: BuildMenuProps) {
   const {
@@ -142,6 +144,15 @@ export function BuildMenu({
             <span>
               <strong>步行道路</strong>
               <small>🪙 2 / 格</small>
+            </span>
+          </button>
+          <button className="facility-card road-card" type="button" onClick={onRemoveRoad}>
+            <span className="facility-icon" aria-hidden="true">
+              🚧
+            </span>
+            <span>
+              <strong>拆除道路</strong>
+              <small>返还 🪙 1 / 格</small>
             </span>
           </button>
         </div>

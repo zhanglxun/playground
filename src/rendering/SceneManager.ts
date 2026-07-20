@@ -45,6 +45,25 @@ export class SceneManager {
     if (waterMaterial instanceof THREE.MeshStandardMaterial) {
       waterMaterial.opacity = 0.84 + Math.sin(elapsedGameSeconds * 0.7) * 0.035
     }
+    for (const vehicle of this.world.trafficVehicles) {
+      const direction = vehicle.userData.direction as number
+      const speed = vehicle.userData.speed as number
+      vehicle.position.x =
+        THREE.MathUtils.euclideanModulo(
+          elapsedGameSeconds * speed * direction + vehicle.id * 13 + 65,
+          130,
+        ) - 65
+      const x = vehicle.position.x
+      vehicle.position.y =
+        x >= 5 && x <= 43
+          ? 1.8
+          : x > -3 && x < 5
+            ? 0.22 + ((x + 3) / 8) * 1.58
+            : x > 43 && x < 51
+              ? 1.8 - ((x - 43) / 8) * 1.58
+              : 0.22
+      vehicle.rotation.y = direction < 0 ? Math.PI : 0
+    }
   }
 
   render(camera: THREE.Camera): void {

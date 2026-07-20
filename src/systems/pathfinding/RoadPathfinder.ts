@@ -99,6 +99,10 @@ export class RoadPathfinder {
     return this.cache.size
   }
 
+  getRoadVersion(): number {
+    return this.roads.getVersion()
+  }
+
   private invalidateForRoadChanges(): void {
     const version = this.roads.getVersion()
     if (version === this.cachedRoadVersion) return

@@ -65,4 +65,25 @@ describe('RoadNetwork', () => {
     })
     expect(roads.hasRoad({ x: 1, y: 2 })).toBe(false)
   })
+
+  it('removes roads, releases occupancy and preserves protected cells', () => {
+    const { occupancy, roads } = createNetwork()
+    roads.addPath([
+      { x: 1, y: 1 },
+      { x: 2, y: 1 },
+    ])
+    const version = roads.getVersion()
+    expect(
+      roads.removePath(
+        [
+          { x: 1, y: 1 },
+          { x: 2, y: 1 },
+        ],
+        [{ x: 1, y: 1 }],
+      ),
+    ).toEqual([{ coordinate: { x: 2, y: 1 }, visitorCount: 0 }])
+    expect(roads.hasRoad({ x: 1, y: 1 })).toBe(true)
+    expect(occupancy.getOccupant({ x: 2, y: 1 })).toBeNull()
+    expect(roads.getVersion()).toBe(version + 1)
+  })
 })

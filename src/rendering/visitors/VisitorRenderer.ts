@@ -11,6 +11,8 @@ interface VisitorModel {
 }
 
 export class VisitorRenderer {
+  private readonly raycaster = new THREE.Raycaster()
+  private readonly pointer = new THREE.Vector2()
   private readonly active = new Map<string, VisitorModel>()
   private readonly available: VisitorModel[] = []
   private readonly allModels: VisitorModel[] = []
@@ -50,6 +52,24 @@ export class VisitorRenderer {
         THREE.MathUtils.lerp(current.z, next.z, progress),
       )
     })
+  }
+
+  pickVisitor(event: MouseEvent, camera: THREE.Camera, canvas: HTMLCanvasElement): string | null {
+    const bounds = canvas.getBoundingClientRect()
+    this.pointer.set(
+      ((event.clientX - bounds.left) / bounds.width) * 2 - 1,
+      -((event.clientY - bounds.top) / bounds.height) * 2 + 1,
+    )
+    this.raycaster.setFromCamera(this.pointer, camera)
+    const roots = [...this.active.values()].map((model) => model.root)
+    const hit = this.raycaster.intersectObjects(roots, true)[0]?.object
+    let object: THREE.Object3D | null = hit ?? null
+    while (object && typeof object.userData.visitorId !== 'string') object = object.parent
+    return typeof object?.userData.visitorId === 'string' ? object.userData.visitorId : null
+  }
+
+  setSelected(visitorId: string | null): void {
+    for (const [id, model] of this.active) model.root.scale.setScalar(id === visitorId ? 1.2 : 1)
   }
 
   getStats(): { active: number; available: number; allocated: number } {

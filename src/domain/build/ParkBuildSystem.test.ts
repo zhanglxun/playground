@@ -95,7 +95,7 @@ describe('ParkBuildSystem', () => {
     const placed = system.place('carousel', { x: 23, y: 23 }, 0)
     if (!placed.success) throw new Error('测试设施放置失败')
 
-    expect(system.move(placed.value.id, { x: 3, y: 23 }, 90)).toEqual({
+    expect(system.move(placed.value.id, { x: 0, y: 23 }, 90)).toEqual({
       success: false,
       reason: 'not-buildable',
     })
@@ -114,6 +114,24 @@ describe('ParkBuildSystem', () => {
     })
     expect(system.getSnapshot()).toEqual({ coins: 480, facilities: [], canUndo: false })
     expect(occupancy.getOccupiedCellCount()).toBe(0)
+  })
+
+  it('continues generated facility ids after restoring a save', () => {
+    const firstOccupancy = new MapOccupancy(createDefaultMapGrid())
+    const first = {
+      system: new ParkBuildSystem(firstOccupancy, FACILITY_DEFINITIONS),
+    }
+    const placed = first.system.place('bench', { x: 20, y: 20 }, 0)
+    if (!placed.success) throw new Error('测试设施放置失败')
+    const restoredOccupancy = new MapOccupancy(createDefaultMapGrid())
+    const restored = {
+      system: new ParkBuildSystem(restoredOccupancy, FACILITY_DEFINITIONS),
+    }
+    restored.system.restore(first.system.getSnapshot())
+
+    const next = restored.system.place('bench', { x: 26, y: 26 }, 0)
+
+    expect(next).toMatchObject({ success: true, value: { id: 'facility-2' } })
   })
 
   it('opens only facilities whose rotated entrance cell has a road', () => {

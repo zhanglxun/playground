@@ -8,6 +8,7 @@ export const CURRENT_GAME_SAVE_VERSION = 1 as const
 export interface GameSaveResources {
   coins: number
   happyStars: number
+  cleanliness?: number
 }
 
 export interface GameSaveStatistics {
@@ -54,7 +55,8 @@ export function validateGameSave(value: unknown): asserts value is GameSave {
   if (
     !isRecord(value.resources) ||
     !isNonNegativeFinite(value.resources.coins) ||
-    !isNonNegativeFinite(value.resources.happyStars)
+    !isNonNegativeFinite(value.resources.happyStars) ||
+    (value.resources.cleanliness !== undefined && !isNonNegativeFinite(value.resources.cleanliness))
   ) {
     throw new TypeError('存档资源无效')
   }

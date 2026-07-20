@@ -109,11 +109,11 @@ describe('first park operating loop', () => {
     expect(builds.getSnapshot().coins).toBe(628)
     expect(pool.getActiveVisitors().every(({ budget }) => budget === 72)).toBe(true)
     expect(missions.getSnapshot()).toMatchObject({
-      currentMission: null,
+      currentMission: { id: 'tutorial-4' },
       completedMissionIds: ['tutorial-1', 'tutorial-2', 'tutorial-3'],
       completedCarouselRides: 5,
       happyStars: 1,
-      unlockedFacilityIds: ['carousel', 'bench', 'ice-cream-shop', 'toilet', 'trash-bin'],
+      unlockedFacilityIds: ['carousel', 'bench', 'ice-cream-shop', 'toilet'],
     })
     expect(reward).toHaveBeenCalledTimes(3)
 

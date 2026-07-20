@@ -54,7 +54,7 @@ describe('BuildPlacementPlanner', () => {
   it('returns the exact invalid reason at park boundaries', () => {
     const plan = planFacilityPlacement(
       FACILITY_DEFINITIONS.carousel,
-      { x: 4, y: 25 },
+      { x: 1, y: 25 },
       0,
       new MapOccupancy(createDefaultMapGrid()),
     )

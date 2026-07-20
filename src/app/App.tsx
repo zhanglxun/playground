@@ -6,6 +6,7 @@ import type { GameSpeed } from '../game/GameClock'
 import { BuildMenu } from '../ui/BuildMenu'
 import { Hud } from '../ui/Hud'
 import { ObjectPanel } from '../ui/ObjectPanel'
+import { VisitorPanel } from '../ui/VisitorPanel'
 
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -54,6 +55,7 @@ export function App() {
           gameRef.current?.startBuilding(definitionId)
         }
         onSelectRoad={() => gameRef.current?.startBuildingRoad()}
+        onRemoveRoad={() => gameRef.current?.startRemovingRoad()}
         onUndo={() => gameRef.current?.undoLastBuild()}
       />
       <ObjectPanel
@@ -61,6 +63,7 @@ export function App() {
         onDemolish={(facilityId) => gameRef.current?.demolishFacility(facilityId)}
         onMove={(facilityId) => gameRef.current?.startMovingFacility(facilityId)}
       />
+      <VisitorPanel onClose={() => gameRef.current?.selectVisitor(null)} />
       {startupError && (
         <section className="error-card" role="alert">
           <strong>场景暂时无法启动</strong>

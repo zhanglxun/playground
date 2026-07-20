@@ -53,10 +53,10 @@ describe('MapOccupancy', () => {
       reason: 'out-of-bounds',
       coordinate: { x: 50, y: 25 },
     })
-    expect(occupancy.checkPlacement([{ x: 4, y: 25 }])).toEqual({
+    expect(occupancy.checkPlacement([{ x: 0, y: 25 }])).toEqual({
       valid: false,
       reason: 'not-buildable',
-      coordinate: { x: 4, y: 25 },
+      coordinate: { x: 0, y: 25 },
     })
   })
 

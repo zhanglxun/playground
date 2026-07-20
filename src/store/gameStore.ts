@@ -5,6 +5,7 @@ import type { BuildPreviewSnapshot } from '../input/BuildPreviewController'
 import type { FacilityInstance } from '../domain/facilities/Facility'
 import type { RoadPreviewSnapshot } from '../input/RoadDrawController'
 import type { TutorialMissionSnapshot } from '../domain/missions/TutorialMissionSystem'
+import type { VisitorInstance } from '../domain/visitors/Visitor'
 
 interface DebugSnapshot {
   camera: { x: number; y: number; z: number }
@@ -27,6 +28,12 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   roadCellCount: number
   roadGraphVersion: number
   visitorCount: number
+  visitors: VisitorInstance[]
+  selectedVisitorId: string | null
+  cleanliness: number
+  parkLevel: number
+  experience: number
+  activeEventLabel: string | null
   missions: TutorialMissionSnapshot
   incomeFeedback: { id: number; amount: number; visitorCount: number } | null
   setClock: (snapshot: ClockSnapshot) => void
@@ -40,6 +47,11 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   setRoadPreview: (snapshot: RoadPreviewSnapshot) => void
   setRoadState: (cellCount: number, graphVersion: number) => void
   setVisitorCount: (count: number) => void
+  setVisitors: (visitors: VisitorInstance[]) => void
+  setSelectedVisitor: (visitorId: string | null) => void
+  setCleanliness: (cleanliness: number) => void
+  setProgression: (parkLevel: number, experience: number) => void
+  setActiveEventLabel: (label: string | null) => void
   setMissions: (snapshot: TutorialMissionSnapshot) => void
   showIncomeFeedback: (amount: number, visitorCount: number) => void
   setSpeed: (speed: GameSpeed) => void
@@ -61,12 +73,21 @@ export const useGameStore = create<GameUiState>((set) => ({
   roadCellCount: 0,
   roadGraphVersion: 0,
   visitorCount: 0,
+  visitors: [],
+  selectedVisitorId: null,
+  cleanliness: 75,
+  parkLevel: 1,
+  experience: 0,
+  activeEventLabel: null,
   missions: {
     currentMission: null,
     completedMissionIds: [],
     happyStars: 0,
     unlockedFacilityIds: ['carousel'],
     completedCarouselRides: 0,
+    completedRests: 0,
+    completedIceCreamSales: 0,
+    cleanliness: 75,
   },
   incomeFeedback: null,
   activeDefinitionId: null,
@@ -98,6 +119,11 @@ export const useGameStore = create<GameUiState>((set) => ({
     }),
   setRoadState: (roadCellCount, roadGraphVersion) => set({ roadCellCount, roadGraphVersion }),
   setVisitorCount: (visitorCount) => set({ visitorCount }),
+  setVisitors: (visitors) => set({ visitors }),
+  setSelectedVisitor: (selectedVisitorId) => set({ selectedVisitorId }),
+  setCleanliness: (cleanliness) => set({ cleanliness }),
+  setProgression: (parkLevel, experience) => set({ parkLevel, experience }),
+  setActiveEventLabel: (activeEventLabel) => set({ activeEventLabel }),
   setMissions: (missions) => set({ missions }),
   showIncomeFeedback: (amount, visitorCount) =>
     set((state) => ({

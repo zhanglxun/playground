@@ -29,14 +29,48 @@ describe('TutorialMissionSystem', () => {
     missions.recordCameraReset()
     expect(reward).toHaveBeenCalledTimes(3)
     expect(missions.getSnapshot()).toMatchObject({
-      currentMission: null,
+      currentMission: { id: 'tutorial-4' },
       completedMissionIds: ['tutorial-1', 'tutorial-2', 'tutorial-3'],
       happyStars: 1,
-      unlockedFacilityIds: ['carousel', 'bench', 'ice-cream-shop', 'toilet', 'trash-bin'],
+      unlockedFacilityIds: ['carousel', 'bench', 'ice-cream-shop', 'toilet'],
     })
     missions.recordCameraReset()
     missions.recordCarouselRides(2)
     expect(reward).toHaveBeenCalledTimes(3)
+  })
+
+  it('completes public-service missions and unlocks trash bins', () => {
+    const reward = vi.fn()
+    const missions = new TutorialMissionSystem(reward)
+    missions.updateFacilities([
+      carousel(true),
+      { ...carousel(true), id: 'bench-1', definitionId: 'bench' },
+      { ...carousel(true), id: 'bench-2', definitionId: 'bench' },
+      { ...carousel(true), id: 'shop-1', definitionId: 'ice-cream-shop' },
+      { ...carousel(true), id: 'bin-1', definitionId: 'trash-bin' },
+      { ...carousel(true), id: 'bin-2', definitionId: 'trash-bin' },
+    ])
+    missions.recordCarouselRides(5)
+    missions.recordCameraMoved()
+    missions.recordCameraZoomed()
+    missions.recordCameraReset()
+    missions.recordFacilityUses('bench', 3)
+    missions.recordFacilityUses('ice-cream-shop', 5)
+    missions.updateCleanliness(80)
+    expect(missions.getSnapshot()).toMatchObject({
+      currentMission: null,
+      completedMissionIds: [
+        'tutorial-1',
+        'tutorial-2',
+        'tutorial-3',
+        'tutorial-4',
+        'tutorial-5',
+        'tutorial-6',
+      ],
+      happyStars: 4,
+    })
+    expect(missions.isFacilityUnlocked('trash-bin')).toBe(true)
+    expect(reward).toHaveBeenCalledTimes(6)
   })
 
   it('reports objective progress and keeps the bench locked initially', () => {

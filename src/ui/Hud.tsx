@@ -37,6 +37,10 @@ export function Hud({
     visitorCount,
     missions,
     incomeFeedback,
+    cleanliness,
+    parkLevel,
+    experience,
+    activeEventLabel,
   } = useGameStore()
 
   return (
@@ -51,7 +55,10 @@ export function Hud({
           <span>🪙 {coins}</span>
           <span>⭐ {missions.happyStars}</span>
           <span>👨‍👩‍👧 {visitorCount}</span>
-          <span>🏅 Lv.1</span>
+          <span>🧹 {Math.round(cleanliness)}%</span>
+          <span>
+            🏅 Lv.{parkLevel} · XP {experience}
+          </span>
         </div>
 
         <div className="time-controls" aria-label="时间控制">
@@ -127,6 +134,11 @@ export function Hud({
       {incomeFeedback && (
         <div className="income-feedback" key={incomeFeedback.id} role="status">
           +{incomeFeedback.amount} 🪙 · {incomeFeedback.visitorCount} 位游客完成游玩
+        </div>
+      )}
+      {activeEventLabel && (
+        <div className="income-feedback" role="status">
+          ⚡ {activeEventLabel}
         </div>
       )}
     </div>

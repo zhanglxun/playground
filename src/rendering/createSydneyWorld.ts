@@ -58,8 +58,8 @@ function createOperaHouse(): THREE.Group {
     group.add(mesh)
   }
 
-  group.position.set(-29, 0, -22)
-  group.rotation.y = -0.2
+  group.position.set(-38, 0, -36)
+  group.rotation.y = 0.18
   enableShadows(group)
   return group
 }
@@ -69,7 +69,7 @@ function createHarbourBridge(): THREE.Group {
   group.name = 'Sydney Harbour Bridge'
 
   const deck = new THREE.Mesh(new THREE.BoxGeometry(38, 1.2, 4), sharedMaterials.darkSteel)
-  deck.position.y = 5.8
+  deck.position.y = 1.2
   group.add(deck)
 
   const archHeightAt = (x: number): number => 6 + 13 * (1 - (Math.abs(x) / 19) ** 1.7)
@@ -90,12 +90,12 @@ function createHarbourBridge(): THREE.Group {
   }
 
   for (let x = -15; x <= 15; x += 5) {
-    const height = archHeightAt(x) - 6.4
+    const height = archHeightAt(x) - 1.9
     const hanger = new THREE.Mesh(
       new THREE.CylinderGeometry(0.12, 0.12, height, 5),
       sharedMaterials.darkSteel,
     )
-    hanger.position.set(x, 6.4 + height / 2, 0)
+    hanger.position.set(x, 1.9 + height / 2, 0)
     group.add(hanger)
 
     const crossBeam = new THREE.Mesh(
@@ -118,8 +118,7 @@ function createHarbourBridge(): THREE.Group {
     }
   }
 
-  group.position.set(17, 0, -32)
-  group.rotation.y = 0.08
+  group.position.set(24, 0, -62)
   enableShadows(group)
   return group
 }
@@ -130,8 +129,6 @@ function createSkyline(): THREE.Group {
   const colors = [0x8aa6b3, 0xb3c7ce, 0x7694a3, 0xd2dee1, 0x6f8794]
 
   for (let index = 0; index < 34; index += 1) {
-    const angle = (index / 34) * Math.PI * 1.65 + 0.65
-    const radius = 58 + ((index * 17) % 25)
     const width = 3.3 + (index % 3) * 1.05
     const height = 7 + ((index * 11) % 22)
     const depth = 3.8 + (index % 2) * 1.4
@@ -140,11 +137,7 @@ function createSkyline(): THREE.Group {
       roughness: 0.85,
     })
     const building = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material)
-    building.position.set(
-      -12 + Math.cos(angle) * radius,
-      height / 2,
-      -48 + Math.sin(angle) * radius * 0.42,
-    )
+    building.position.set(-76 + (index % 17) * 9.5, height / 2, -82 - Math.floor(index / 17) * 9)
     building.castShadow = true
     building.receiveShadow = true
     group.add(building)
@@ -168,7 +161,7 @@ function createSkyline(): THREE.Group {
     sharedMaterials.darkSteel,
   )
   spire.position.y = 34.5
-  tower.position.set(-57, 0, -63)
+  tower.position.set(45, 0, -35)
   tower.add(shaft, observation, spire)
   group.add(tower)
 
@@ -180,7 +173,7 @@ function createTrees(): THREE.Group {
   const positions: Array<readonly [number, number]> = []
   for (let index = 0; index < 38; index += 1) {
     const angle = (index / 38) * Math.PI * 2
-    const radius = 35 + (index % 4) * 3.3
+    const radius = 45 + (index % 4) * 3.3
     positions.push([Math.cos(angle) * radius, Math.sin(angle) * radius])
   }
 
@@ -220,9 +213,62 @@ function createTrees(): THREE.Group {
   return group
 }
 
+interface HarbourTraffic {
+  root: THREE.Group
+  vehicles: THREE.Group[]
+}
+
+function createHarbourTraffic(): HarbourTraffic {
+  const root = new THREE.Group()
+  root.name = 'Harbour Perimeter Traffic'
+  const asphalt = new THREE.MeshStandardMaterial({ color: 0x4c5962, roughness: 0.95 })
+  const marking = new THREE.MeshStandardMaterial({ color: 0xf7d76d, roughness: 0.8 })
+  const addRoadSegment = (width: number, x: number, y = 0.1, rotationZ = 0): void => {
+    const road = new THREE.Mesh(new THREE.BoxGeometry(width, 0.25, 7), asphalt)
+    road.position.set(x, y, -62)
+    road.rotation.z = rotationZ
+    const centreLine = new THREE.Mesh(new THREE.BoxGeometry(width, 0.05, 0.18), marking)
+    centreLine.position.set(x, y + 0.15, -62)
+    centreLine.rotation.z = rotationZ
+    root.add(road, centreLine)
+  }
+  addRoadSegment(62, -34)
+  addRoadSegment(8, 1, 1, 0.19)
+  addRoadSegment(8, 47, 1, -0.19)
+  addRoadSegment(14, 58)
+
+  const vehicles: THREE.Group[] = []
+  const colors = [0xe85d4a, 0x4f86d9, 0xf2c94c, 0xf4f1e8, 0x52a66f]
+  for (let index = 0; index < 8; index += 1) {
+    const vehicle = new THREE.Group()
+    vehicle.userData.speed = 4.5 + (index % 3) * 1.2
+    vehicle.userData.direction = index % 2 === 0 ? 1 : -1
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(index % 4 === 0 ? 3.4 : 2.4, 0.85, 1.35),
+      new THREE.MeshStandardMaterial({
+        color: colors[index % colors.length],
+        roughness: 0.65,
+      }),
+    )
+    body.position.y = 0.72
+    const cabin = new THREE.Mesh(
+      new THREE.BoxGeometry(index % 4 === 0 ? 1.8 : 1.25, 0.62, 1.15),
+      sharedMaterials.glass,
+    )
+    cabin.position.set(index % 4 === 0 ? -0.3 : 0, 1.38, 0)
+    vehicle.add(body, cabin)
+    vehicle.position.set(-55 + index * 15, 0.22, -60.3 - (index % 2) * 3.4)
+    enableShadows(vehicle)
+    vehicles.push(vehicle)
+    root.add(vehicle)
+  }
+  return { root, vehicles }
+}
+
 export interface SydneyWorld {
   root: THREE.Group
   animatedWater: THREE.Mesh
+  trafficVehicles: THREE.Group[]
 }
 
 export function createSydneyWorld(): SydneyWorld {
@@ -234,22 +280,35 @@ export function createSydneyWorld(): SydneyWorld {
   water.position.set(0, WORLD_CONFIG.waterLevel, -38)
   water.receiveShadow = true
 
-  const island = new THREE.Mesh(new THREE.CylinderGeometry(52, 56, 1.4, 10), sharedMaterials.sand)
+  const island = new THREE.Mesh(new THREE.BoxGeometry(104, 1.4, 92), sharedMaterials.sand)
   island.position.y = -0.6
   island.receiveShadow = true
 
-  const park = new THREE.Mesh(new THREE.CylinderGeometry(47, 49, 0.8, 10), sharedMaterials.grass)
+  const park = new THREE.Mesh(new THREE.BoxGeometry(96, 0.8, 84), sharedMaterials.grass)
   park.position.y = 0
   park.receiveShadow = true
 
-  const path = new THREE.Mesh(
-    new THREE.RingGeometry(26, 29, 10),
-    new THREE.MeshStandardMaterial({ color: 0xf2c87d, roughness: 1 }),
-  )
-  path.rotation.x = -Math.PI / 2
-  path.position.y = 0.42
-  path.receiveShadow = true
+  const pathMaterial = new THREE.MeshStandardMaterial({ color: 0xf2c87d, roughness: 1 })
+  const path = new THREE.Group()
+  path.name = 'Park Promenade'
+  const promenadeParts = [
+    { width: 80, depth: 4, x: 0, z: -27 },
+    { width: 80, depth: 4, x: 0, z: 27 },
+    { width: 4, depth: 58, x: -38, z: 0 },
+    { width: 4, depth: 58, x: 38, z: 0 },
+    { width: 4, depth: 12, x: -38, z: -33 },
+  ]
+  for (const part of promenadeParts) {
+    const segment = new THREE.Mesh(
+      new THREE.BoxGeometry(part.width, 0.12, part.depth),
+      pathMaterial,
+    )
+    segment.position.set(part.x, 0.48, part.z)
+    segment.receiveShadow = true
+    path.add(segment)
+  }
 
+  const traffic = createHarbourTraffic()
   root.add(
     water,
     island,
@@ -259,6 +318,7 @@ export function createSydneyWorld(): SydneyWorld {
     createSkyline(),
     createOperaHouse(),
     createHarbourBridge(),
+    traffic.root,
   )
-  return { root, animatedWater: water }
+  return { root, animatedWater: water, trafficVehicles: traffic.vehicles }
 }

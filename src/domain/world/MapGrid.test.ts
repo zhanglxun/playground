@@ -21,13 +21,14 @@ describe('MapGrid', () => {
     expect(grid.worldToGrid({ x: 50, z: 0 })).toBeNull()
   })
 
-  it('only marks cells fully contained by the circular park as buildable', () => {
+  it('marks cells fully contained by the rectangular default park as buildable', () => {
     const grid = createDefaultMapGrid()
 
     expect(grid.isBuildable({ x: 25, y: 25 })).toBe(true)
     expect(grid.getTerrain({ x: 25, y: 25 })).toBe('buildable')
-    expect(grid.isBuildable({ x: 4, y: 25 })).toBe(false)
-    expect(grid.getTerrain({ x: 4, y: 25 })).toBe('background')
+    expect(grid.isBuildable({ x: 1, y: 25 })).toBe(true)
+    expect(grid.getTerrain({ x: 1, y: 25 })).toBe('buildable')
+    expect(grid.isBuildable({ x: 0, y: 25 })).toBe(false)
     expect(grid.isBuildable({ x: 0, y: 0 })).toBe(false)
   })
 
@@ -55,8 +56,8 @@ describe('MapGrid', () => {
 
     grid.forEachBuildableCell(({ x, y }) => visited.push(`${x}:${y}`))
 
-    expect(grid.countBuildableCells()).toBe(1288)
-    expect(visited).toHaveLength(1288)
+    expect(grid.countBuildableCells()).toBe(2016)
+    expect(visited).toHaveLength(2016)
     expect(visited).toContain('25:25')
     expect(visited).not.toContain('0:0')
   })

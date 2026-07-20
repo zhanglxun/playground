@@ -1,6 +1,7 @@
 import type { FacilityInstance } from '../facilities/Facility'
 
-export type TutorialMissionId = 'tutorial-1' | 'tutorial-2' | 'tutorial-3'
+export type TutorialMissionId =
+  'tutorial-1' | 'tutorial-2' | 'tutorial-3' | 'tutorial-4' | 'tutorial-5' | 'tutorial-6'
 
 export interface MissionObjectiveSnapshot {
   id: string
@@ -20,6 +21,9 @@ export interface TutorialMissionSnapshot {
   happyStars: number
   unlockedFacilityIds: string[]
   completedCarouselRides: number
+  completedRests: number
+  completedIceCreamSales: number
+  cleanliness: number
 }
 
 export interface MissionReward {
@@ -43,6 +47,12 @@ export class TutorialMissionSystem {
   private carouselBuilt = false
   private carouselConnected = false
   private completedCarouselRides = 0
+  private completedRests = 0
+  private completedIceCreamSales = 0
+  private cleanliness = 75
+  private benchCount = 0
+  private iceCreamShopCount = 0
+  private trashBinCount = 0
   private happyStars = 0
   private readonly completed = new Set<TutorialMissionId>()
   private readonly unlocked = new Set<string>(['carousel'])
@@ -68,6 +78,13 @@ export class TutorialMissionSystem {
     this.carouselConnected = carousels.some(
       ({ status, entranceNodeId }) => status !== 'closed' && Boolean(entranceNodeId),
     )
+    this.benchCount = facilities.filter(({ definitionId }) => definitionId === 'bench').length
+    this.iceCreamShopCount = facilities.filter(
+      ({ definitionId }) => definitionId === 'ice-cream-shop',
+    ).length
+    this.trashBinCount = facilities.filter(
+      ({ definitionId }) => definitionId === 'trash-bin',
+    ).length
     this.completeReadyMissions()
   }
 
@@ -75,6 +92,19 @@ export class TutorialMissionSystem {
     if (!Number.isInteger(count) || count < 0)
       throw new RangeError('完成游玩的游客数必须是非负整数')
     this.completedCarouselRides += count
+    this.completeReadyMissions()
+  }
+
+  recordFacilityUses(definitionId: string, count: number): void {
+    if (!Number.isInteger(count) || count < 0) throw new RangeError('设施服务次数必须是非负整数')
+    if (definitionId === 'bench') this.completedRests += count
+    if (definitionId === 'ice-cream-shop') this.completedIceCreamSales += count
+    this.completeReadyMissions()
+  }
+
+  updateCleanliness(cleanliness: number): void {
+    if (!Number.isFinite(cleanliness)) throw new RangeError('清洁度必须是有限数')
+    this.cleanliness = Math.min(Math.max(cleanliness, 0), 100)
     this.completeReadyMissions()
   }
 
@@ -97,6 +127,9 @@ export class TutorialMissionSystem {
       happyStars: this.happyStars,
       unlockedFacilityIds: [...this.unlocked],
       completedCarouselRides: this.completedCarouselRides,
+      completedRests: this.completedRests,
+      completedIceCreamSales: this.completedIceCreamSales,
+      cleanliness: this.cleanliness,
     }
   }
 
@@ -105,6 +138,9 @@ export class TutorialMissionSystem {
     snapshot.completedMissionIds.forEach((id) => this.completed.add(id))
     this.happyStars = snapshot.happyStars
     this.completedCarouselRides = snapshot.completedCarouselRides
+    this.completedRests = snapshot.completedRests ?? 0
+    this.completedIceCreamSales = snapshot.completedIceCreamSales ?? 0
+    this.cleanliness = snapshot.cleanliness ?? 75
     this.unlocked.clear()
     snapshot.unlockedFacilityIds.forEach((id) => this.unlocked.add(id))
     const objectives = snapshot.currentMission?.objectives ?? []
@@ -159,7 +195,7 @@ export class TutorialMissionSystem {
         rewardLabel: '奖励：50 金币、解锁长椅',
         reward: {
           coins: 50,
-          unlockFacilityIds: ['bench', 'ice-cream-shop', 'toilet', 'trash-bin'],
+          unlockFacilityIds: ['bench', 'ice-cream-shop', 'toilet'],
         },
         objectives: () => [
           {
@@ -167,6 +203,65 @@ export class TutorialMissionSystem {
             label: '让 5 位游客完成旋转木马体验',
             completed: this.completedCarouselRides >= 5,
             progress: `${Math.min(this.completedCarouselRides, 5)}/5`,
+          },
+        ],
+      },
+      {
+        id: 'tutorial-4',
+        title: '游客累了',
+        rewardLabel: '奖励：80 金币、1 颗快乐星星',
+        reward: { coins: 80, happyStars: 1 },
+        objectives: () => [
+          {
+            id: 'build-benches',
+            label: '建造两个长椅',
+            completed: this.benchCount >= 2,
+            progress: `${Math.min(this.benchCount, 2)}/2`,
+          },
+          {
+            id: 'complete-rests',
+            label: '让 3 位游客完成休息',
+            completed: this.completedRests >= 3,
+            progress: `${Math.min(this.completedRests, 3)}/3`,
+          },
+        ],
+      },
+      {
+        id: 'tutorial-5',
+        title: '甜甜的冰淇淋',
+        rewardLabel: '奖励：100 金币、解锁垃圾桶',
+        reward: { coins: 100, unlockFacilityIds: ['trash-bin'] },
+        objectives: () => [
+          {
+            id: 'build-ice-cream-shop',
+            label: '建造冰淇淋店',
+            completed: this.iceCreamShopCount >= 1,
+          },
+          {
+            id: 'complete-sales',
+            label: '完成 5 次销售',
+            completed: this.completedIceCreamSales >= 5,
+            progress: `${Math.min(this.completedIceCreamSales, 5)}/5`,
+          },
+        ],
+      },
+      {
+        id: 'tutorial-6',
+        title: '保持公园整洁',
+        rewardLabel: '奖励：2 颗快乐星星',
+        reward: { coins: 0, happyStars: 2 },
+        objectives: () => [
+          {
+            id: 'build-trash-bins',
+            label: '建造两个垃圾桶',
+            completed: this.trashBinCount >= 2,
+            progress: `${Math.min(this.trashBinCount, 2)}/2`,
+          },
+          {
+            id: 'raise-cleanliness',
+            label: '将清洁度提升到 80',
+            completed: this.cleanliness >= 80,
+            progress: `${Math.floor(this.cleanliness)}/80`,
           },
         ],
       },

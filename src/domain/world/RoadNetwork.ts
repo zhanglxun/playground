@@ -69,6 +69,24 @@ export class RoadNetwork {
     return { ...result, added: result.added.map((cell) => this.cloneCell(cell)) }
   }
 
+  removePath(
+    path: readonly GridCoordinate[],
+    protectedCoordinates: readonly GridCoordinate[] = [],
+  ): RoadCell[] {
+    const protectedKeys = new Set(protectedCoordinates.map(keyOf))
+    const removed: RoadCell[] = []
+    for (const coordinate of path) {
+      const key = keyOf(coordinate)
+      const cell = this.cells.get(key)
+      if (!cell || protectedKeys.has(key)) continue
+      this.occupancy.release(`road:${key}`)
+      this.cells.delete(key)
+      removed.push(this.cloneCell(cell))
+    }
+    if (removed.length > 0) this.version += 1
+    return removed
+  }
+
   hasRoad(coordinate: GridCoordinate): boolean {
     return this.cells.has(keyOf(coordinate))
   }

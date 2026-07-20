@@ -28,6 +28,7 @@ describe('Visitor model and pool', () => {
       currentGridPosition: { x: 2, y: 3 },
       visitedFacilityIds: [],
       enteredAtGameSeconds: 10,
+      pathRoadVersion: -1,
     })
   })
 
