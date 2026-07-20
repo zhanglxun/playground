@@ -1,0 +1,380 @@
+
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>Sydney Harbour Theme Park Tycoon</title>
+  <style>
+    :root{
+      --panel:rgba(9,20,33,.82);--panel2:rgba(15,34,52,.78);--line:rgba(255,255,255,.12);
+      --text:#eff8ff;--muted:#9eb5c8;--accent:#4de0c1;--warn:#ffc55c;--danger:#ff6f7d;
+    }
+    *{box-sizing:border-box} html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#79cfee;font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--text)}
+    canvas{display:block;touch-action:none}
+    #app{position:fixed;inset:0}
+    .glass{background:linear-gradient(180deg,var(--panel),rgba(8,18,30,.72));border:1px solid var(--line);box-shadow:0 12px 34px rgba(0,0,0,.28);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+    #topbar{position:absolute;left:14px;right:14px;top:14px;height:58px;border-radius:16px;display:flex;align-items:center;gap:12px;padding:8px 12px;z-index:5}
+    .brand{display:flex;align-items:center;gap:10px;min-width:260px}.logo{width:38px;height:38px;border-radius:12px;background:linear-gradient(135deg,#46e6c8,#4d8cff);display:grid;place-items:center;font-size:21px;box-shadow:0 8px 20px rgba(73,185,223,.3)}
+    .brand strong{display:block;font-size:14px;letter-spacing:.3px}.brand small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+    .metrics{display:grid;grid-template-columns:repeat(6,minmax(90px,1fr));gap:7px;flex:1}.metric{background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.07);border-radius:10px;padding:6px 9px;min-width:0}.metric span{font-size:10px;color:var(--muted);display:block;white-space:nowrap}.metric b{font-size:14px;display:block;margin-top:2px;overflow:hidden;text-overflow:ellipsis}
+    #side{position:absolute;top:84px;left:14px;width:282px;bottom:78px;border-radius:16px;z-index:5;overflow:auto;padding:12px}
+    #side::-webkit-scrollbar{width:5px}#side::-webkit-scrollbar-thumb{background:rgba(255,255,255,.16);border-radius:8px}
+    .section{margin-bottom:13px}.section h3{font-size:11px;letter-spacing:.9px;color:#c7dced;margin:0 0 8px;text-transform:uppercase}
+    .grid2{display:grid;grid-template-columns:1fr 1fr;gap:7px}.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+    button,select,input{font:inherit}
+    button,.select{border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.065);color:var(--text);border-radius:10px;min-height:34px;padding:7px 9px;cursor:pointer;transition:.18s}
+    button:hover{background:rgba(255,255,255,.12);transform:translateY(-1px)}button.active{background:rgba(77,224,193,.2);border-color:rgba(77,224,193,.55);color:#b9fff2}
+    button.danger{border-color:rgba(255,111,125,.35)} select{width:100%;outline:none} option{color:#111}
+    label.row{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;font-size:11px;color:var(--muted);margin:7px 1px} input[type=range]{width:112px;accent-color:#4de0c1}
+    .facility{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding:8px;border-radius:10px;background:rgba(255,255,255,.045);margin-bottom:6px;border:1px solid rgba(255,255,255,.055)}
+    .facility b{font-size:11px}.facility small{font-size:9px;color:var(--muted);display:block;margin-top:2px}.dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;background:#4de0c1}.dot.off{background:#ff6f7d}.toggle{min-height:27px;font-size:10px;padding:4px 8px}
+    #bottom{position:absolute;left:308px;right:14px;bottom:14px;height:52px;border-radius:15px;z-index:5;display:flex;align-items:center;gap:7px;padding:8px;overflow-x:auto}
+    #bottom button{white-space:nowrap;min-height:34px}
+    #toast{position:absolute;left:50%;top:84px;transform:translateX(-50%);z-index:8;padding:10px 16px;border-radius:12px;background:rgba(8,20,30,.9);border:1px solid rgba(255,255,255,.13);opacity:0;pointer-events:none;transition:.25s;font-size:12px}
+    #eventCard{position:absolute;right:14px;top:84px;width:238px;border-radius:15px;padding:12px;z-index:5}.eventTitle{font-size:12px;font-weight:800}.eventBody{font-size:10px;color:var(--muted);line-height:1.45;margin-top:4px}
+    .bar{height:5px;background:rgba(255,255,255,.08);border-radius:10px;overflow:hidden;margin-top:5px}.bar i{display:block;height:100%;width:60%;background:linear-gradient(90deg,#4de0c1,#4d8cff)}
+    #help{position:absolute;right:14px;bottom:78px;width:238px;padding:10px 12px;border-radius:14px;z-index:5;font-size:10px;color:var(--muted);line-height:1.55}
+    @media(max-width:980px){
+      #topbar{height:auto;right:8px;left:8px;top:8px}.brand{min-width:190px}.metrics{grid-template-columns:repeat(3,1fr)}.metrics .metric:nth-child(n+4){display:none}
+      #side{left:8px;top:78px;width:230px;bottom:66px}#eventCard,#help{display:none}#bottom{left:246px;right:8px;bottom:8px}
+    }
+    @media(max-width:680px){
+      #topbar{padding:7px}.brand{min-width:0}.brand small{display:none}.brand strong{font-size:12px}.logo{width:32px;height:32px}.metrics{grid-template-columns:repeat(2,1fr)}.metrics .metric:nth-child(n+3){display:none}
+      #side{top:auto;left:8px;right:8px;bottom:66px;width:auto;height:190px;display:grid;grid-template-columns:1fr 1fr;gap:10px;overflow:auto}.section{margin:0}.section:nth-child(n+3){display:none}
+      #bottom{left:8px;bottom:8px;height:50px}.metric b{font-size:12px}
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+  <div id="topbar" class="glass">
+    <div class="brand"><div class="logo">🎡</div><div><strong>SYDNEY HARBOUR TYCOON</strong><small>Low Poly Waterfront Simulation</small></div></div>
+    <div class="metrics">
+      <div class="metric"><span>游客</span><b id="mVisitors">0</b></div>
+      <div class="metric"><span>今日收入</span><b id="mRevenue">$0</b></div>
+      <div class="metric"><span>满意度</span><b id="mHappy">--</b></div>
+      <div class="metric"><span>时间</span><b id="mTime">08:00</b></div>
+      <div class="metric"><span>天气</span><b id="mWeather">晴朗</b></div>
+      <div class="metric"><span>最长排队</span><b id="mQueue">0 min</b></div>
+    </div>
+  </div>
+
+  <aside id="side" class="glass">
+    <div class="section">
+      <h3>模拟控制</h3>
+      <div class="grid2"><button id="pauseBtn">⏸ 暂停</button><button id="fireworksBtn">🎆 灯光秀</button></div>
+      <div class="grid3" style="margin-top:7px">
+        <button data-speed=".5">0.5×</button><button class="active" data-speed="1">1×</button><button data-speed="2">2×</button>
+      </div>
+      <button data-speed="4" style="width:100%;margin-top:6px">4× 快进</button>
+      <label class="row"><span>游客密度</span><input id="density" type="range" min="20" max="180" value="85"></label>
+      <label class="row"><span>票价 A$ <b id="ticketLabel">79</b></span><input id="ticket" type="range" min="39" max="159" value="79"></label>
+      <label class="row"><span>消费水平</span><input id="spend" type="range" min="50" max="180" value="100"></label>
+      <div class="grid2"><button id="addVisitors">＋游客</button><button id="eventBtn">随机事件</button></div>
+    </div>
+    <div class="section">
+      <h3>环境</h3>
+      <select id="weatherSelect" class="select">
+        <option value="sunny">☀ 晴朗海风</option><option value="cloudy">☁ 多云</option>
+        <option value="rain">🌦 阵雨</option><option value="night">🌙 夜间模式</option>
+      </select>
+      <label class="row"><span>时间</span><input id="timeSlider" type="range" min="0" max="24" step=".1" value="10"></label>
+      <div class="grid2"><button id="dayBtn">白天</button><button id="nightBtn">夜景</button></div>
+    </div>
+    <div class="section">
+      <h3>设施运营</h3>
+      <div id="facilities"></div>
+    </div>
+    <div class="section">
+      <h3>运营状态</h3>
+      <div class="facility"><div><b>园区负载</b><div class="bar"><i id="loadBar"></i></div></div><small id="loadText">0%</small></div>
+      <div class="facility"><div><b>能源储备</b><div class="bar"><i id="powerBar"></i></div></div><small id="powerText">100%</small></div>
+      <div class="facility"><div><b>清洁指数</b><div class="bar"><i id="cleanBar"></i></div></div><small id="cleanText">94%</small></div>
+      <div class="facility"><div><b>安保指数</b><div class="bar"><i id="securityBar"></i></div></div><small id="securityText">97%</small></div>
+      <div class="facility"><div><b>港湾交通</b><div class="bar"><i id="harbourBar"></i></div></div><small id="harbourText">畅通</small></div>
+    </div>
+  </aside>
+
+  <div id="eventCard" class="glass"><div class="eventTitle" id="eventTitle">📣 今日运营提示</div><div class="eventBody" id="eventBody">晴朗天气提升了港湾观光与水上项目需求。</div></div>
+  <div id="help" class="glass">左键拖动：旋转 · 滚轮：缩放 · 右键拖动：平移<br>触控：单指旋转 · 双指缩放和平移</div>
+  <div id="bottom" class="glass"></div>
+  <div id="toast"></div>
+</div>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.185.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.185.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const app = document.getElementById('app');
+const renderer = new THREE.WebGLRenderer({antialias:true, powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+app.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x79cff1);
+scene.fog = new THREE.Fog(0x9edcf0, 140, 420);
+const camera = new THREE.PerspectiveCamera(48, innerWidth/innerHeight, .1, 900);
+camera.position.set(115,95,145);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0,8,0); controls.enableDamping=true; controls.dampingFactor=.065;
+controls.minDistance=8; controls.maxDistance=280; controls.maxPolarAngle=Math.PI*.49;
+controls.mouseButtons.LEFT=THREE.MOUSE.ROTATE; controls.mouseButtons.RIGHT=THREE.MOUSE.PAN;
+controls.touches.ONE=THREE.TOUCH.ROTATE; controls.touches.TWO=THREE.TOUCH.DOLLY_PAN;
+
+const hemi = new THREE.HemisphereLight(0xc8efff,0x557052,2.2); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff1c4,3.2); sun.position.set(-90,130,60); sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048); sun.shadow.camera.left=-180; sun.shadow.camera.right=180; sun.shadow.camera.top=180; sun.shadow.camera.bottom=-180; scene.add(sun);
+const ambientNight = new THREE.AmbientLight(0x6e82c8,0); scene.add(ambientNight);
+
+const C={grass:0x6fbd69,water:0x43a9cf,sand:0xe9d59f,path:0xd7c6a4,road:0x40515c,white:0xf3eee2,
+red:0xe55c55,blue:0x418bce,yellow:0xf4c44d,pink:0xe987a8,orange:0xee8b3d,dark:0x253746,green:0x3e9363};
+const mat=(color,rough=.82,metal=.03)=>new THREE.MeshStandardMaterial({color,roughness:rough,metalness:metal,flatShading:true});
+const M={grass:mat(C.grass),water:mat(C.water,.35,.05),sand:mat(C.sand),path:mat(C.path),road:mat(C.road),white:mat(C.white),red:mat(C.red),blue:mat(C.blue),yellow:mat(C.yellow),pink:mat(C.pink),orange:mat(C.orange),dark:mat(C.dark),green:mat(C.green)};
+function mesh(geo,material,x=0,y=0,z=0,cast=true,receive=true){const o=new THREE.Mesh(geo,material);o.position.set(x,y,z);o.castShadow=cast;o.receiveShadow=receive;scene.add(o);return o}
+function box(w,h,d,material,x,y,z){return mesh(new THREE.BoxGeometry(w,h,d),material,x,y,z)}
+function cyl(r1,r2,h,seg,material,x,y,z){return mesh(new THREE.CylinderGeometry(r1,r2,h,seg),material,x,y,z)}
+function groupAt(x=0,y=0,z=0){const g=new THREE.Group();g.position.set(x,y,z);scene.add(g);return g}
+
+// Islands, harbour and park land
+box(500,4,500,M.water,0,-5,0).receiveShadow=true;
+const land=mesh(new THREE.CylinderGeometry(118,132,7,12),M.grass,-5,-1,5);
+const cityLand=mesh(new THREE.CylinderGeometry(94,105,8,9),mat(0x789c70),-96,-1,-62);
+const parkDeck=box(145,1.5,94,M.sand,28,2,18);
+const promenade=box(142,.6,10,M.path,28,3,62);
+const road=box(156,.55,12,M.road,-12,3,-42);
+for(let i=-82;i<65;i+=14) box(7,.58,.6,M.white,i,3.35,-42,false,false);
+
+// Sydney Opera House
+const opera=groupAt(-72,4,40);
+const podium=new THREE.Mesh(new THREE.BoxGeometry(38,4,24),M.white);podium.position.y=2;podium.castShadow=true;podium.receiveShadow=true;opera.add(podium);
+function shell(x,z,s,rot){const geo=new THREE.SphereGeometry(s,4,3,0,Math.PI);const sh=new THREE.Mesh(geo,M.white);sh.scale.set(.48,1.45,.28);sh.rotation.z=rot;sh.position.set(x,7,z);sh.castShadow=true;opera.add(sh)}
+shell(-10,-3,12,-.35);shell(0,0,15,-.28);shell(11,2,12,-.22);shell(5,-7,9,-.3);
+
+// Harbour Bridge
+const bridge=groupAt(-78,3,-13);
+const deck= new THREE.Mesh(new THREE.BoxGeometry(105,3,8),M.dark); deck.position.y=13; bridge.add(deck);
+for(const z of [-3,3]){const curve=new THREE.CatmullRomCurve3([new THREE.Vector3(-48,13,z),new THREE.Vector3(-25,45,z),new THREE.Vector3(0,53,z),new THREE.Vector3(25,45,z),new THREE.Vector3(48,13,z)]);
+ const tube=new THREE.Mesh(new THREE.TubeGeometry(curve,28,1.15,6,false),M.dark);bridge.add(tube)}
+for(let x=-45;x<=45;x+=9){const h=13+39*(1-Math.pow(Math.abs(x)/48,1.7));const p=new THREE.Mesh(new THREE.BoxGeometry(.6,h-13,.6),M.dark);p.position.set(x,(h+13)/2,0);bridge.add(p)}
+for(const x of [-50,50]){const p=new THREE.Mesh(new THREE.BoxGeometry(7,18,12),mat(0xb4aa91));p.position.set(x,9,0);bridge.add(p)}
+
+// Skyline
+for(let i=0;i<38;i++){const a=i/38*Math.PI*2,r=45+Math.random()*34,x=-105+Math.cos(a)*r,z=-68+Math.sin(a)*r*.55,h=8+Math.random()*42;
+ const b=box(7+Math.random()*8,h,7+Math.random()*8,mat([0x748da0,0x859aa8,0xb0b6b0,0x617e92][i%4]),x,3+h/2,z);
+ if(i%4===0){const cap=box(b.geometry.parameters.width*.65,2,b.geometry.parameters.depth*.65,M.blue,x,4+h,z);}
+}
+const tower=cyl(5,7,42,8,M.white,-106,24,-55);cyl(1,1,18,8,M.dark,-106,54,-55);cyl(8,8,4,12,M.yellow,-106,42,-55);
+
+// Trees
+function tree(x,z,s=1,palm=false){
+ const g=groupAt(x,3,z); const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.45,.65,5*s,6),mat(0x8a5b35));trunk.position.y=2.5*s;g.add(trunk);
+ if(palm){for(let i=0;i<6;i++){const leaf=new THREE.Mesh(new THREE.ConeGeometry(1.15*s,5*s,4),M.green);leaf.position.y=5.5*s;leaf.rotation.z=Math.PI/2;leaf.rotation.y=i*Math.PI/3;leaf.position.x=Math.cos(i*Math.PI/3)*1.7*s;leaf.position.z=Math.sin(i*Math.PI/3)*1.7*s;g.add(leaf)}}
+ else {const crown=new THREE.Mesh(new THREE.IcosahedronGeometry(2.5*s,0),M.green);crown.position.y=6*s;g.add(crown)}
+}
+for(let i=0;i<65;i++){const x=-35+Math.random()*125,z=-25+Math.random()*95;if(Math.abs(z-18)<18&&x>-10)continue;tree(x,z,.65+Math.random()*.6,i%5===0)}
+for(let i=0;i<20;i++) tree(-70+Math.random()*120,68+Math.random()*18,.7+Math.random()*.4,true);
+
+// Paths
+for(const [x,z,w,d] of [[25,15,125,8],[25,-5,8,48],[58,32,8,45],[-8,35,8,55],[83,3,8,48]]) box(w,.35,d,M.path,x,3.1,z);
+
+// Ride factory
+const rides={}, animated=[], focusTargets={};
+function registerRide(id,name,group,capacity=30){rides[id]={id,name,group,on:true,queue:Math.floor(Math.random()*12),capacity,status:'运行中',health:100};focusTargets[id]=group.position.clone()}
+function ferris(){
+ const g=groupAt(65,4,31); const wheel=new THREE.Group();wheel.position.y=21;g.add(wheel);
+ const rim=new THREE.Mesh(new THREE.TorusGeometry(18,1.1,6,24),M.red);wheel.add(rim);
+ for(let i=0;i<12;i++){const a=i/12*Math.PI*2;const spoke=new THREE.Mesh(new THREE.BoxGeometry(.45,36,.45),M.white);spoke.rotation.z=a;wheel.add(spoke);
+  const cab=new THREE.Mesh(new THREE.BoxGeometry(3.2,2.6,3.2),[M.yellow,M.blue,M.pink][i%3]);cab.position.set(Math.cos(a)*18,Math.sin(a)*18,0);wheel.add(cab)}
+ for(const x of [-7,7]){const leg=new THREE.Mesh(new THREE.BoxGeometry(1.4,31,1.4),M.dark);leg.position.set(x,8,0);leg.rotation.z=x>0?-.38:.38;g.add(leg)}
+ animated.push({type:'spin',obj:wheel,axis:'z',speed:.08,id:'ferris'});registerRide('ferris','海港摩天轮',g,48);
+}
+ferris();
+function carousel(){
+ const g=groupAt(2,4,31);const base=new THREE.Mesh(new THREE.CylinderGeometry(9,10,2,16),M.pink);g.add(base);
+ const roof=new THREE.Mesh(new THREE.ConeGeometry(10,5,12),M.red);roof.position.y=8;g.add(roof);const hub=new THREE.Mesh(new THREE.CylinderGeometry(1,1,8,8),M.yellow);hub.position.y=4;g.add(hub);
+ for(let i=0;i<10;i++){const a=i/10*Math.PI*2;const pole=new THREE.Mesh(new THREE.CylinderGeometry(.12,.12,6,5),M.white);pole.position.set(Math.cos(a)*6,4,Math.sin(a)*6);g.add(pole);const horse=new THREE.Mesh(new THREE.BoxGeometry(1.8,1.2,.8),i%2?M.blue:M.yellow);horse.position.set(Math.cos(a)*6,2.2,Math.sin(a)*6);horse.rotation.y=-a;g.add(horse)}
+ animated.push({type:'spin',obj:g,axis:'y',speed:.18,id:'carousel'});registerRide('carousel','旋转木马',g,32);
+}
+carousel();
+function dropTower(){
+ const g=groupAt(30,4,-4);const mast=new THREE.Mesh(new THREE.CylinderGeometry(1,1.5,42,8),M.dark);mast.position.y=21;g.add(mast);const ring=new THREE.Mesh(new THREE.CylinderGeometry(5,5,2,12),M.orange);ring.position.y=25;g.add(ring);const top=new THREE.Mesh(new THREE.ConeGeometry(4,5,8),M.yellow);top.position.y=44;g.add(top);
+ animated.push({type:'drop',obj:ring,t:0,id:'drop'});registerRide('drop','海风跳楼机',g,20);
+}
+dropTower();
+function coaster(){
+ const g=groupAt(27,4,-1);const pts=[];for(let i=0;i<34;i++){const a=i/34*Math.PI*2;pts.push(new THREE.Vector3(Math.cos(a)*32,8+Math.sin(a*2)*7+(i>20&&i<26?12:0),Math.sin(a)*19))}
+ pts.push(pts[0]);const curve=new THREE.CatmullRomCurve3(pts,true);const track=new THREE.Mesh(new THREE.TubeGeometry(curve,180,.55,5,true),M.blue);g.add(track);
+ const train=new THREE.Group();for(let i=0;i<4;i++){const c=new THREE.Mesh(new THREE.BoxGeometry(3,1.4,2),M.red);c.position.z=i*2.1;train.add(c)}g.add(train);
+ animated.push({type:'path',obj:train,curve,t:0,speed:.025,id:'coaster'});rides.coasterCurve=curve;registerRide('coaster','悉尼湾过山车',g,28);
+}
+coaster();
+function waterRide(){
+ const g=groupAt(83,4,-10);const pool=new THREE.Mesh(new THREE.CylinderGeometry(15,15,1,16),M.water);g.add(pool);const island=new THREE.Mesh(new THREE.CylinderGeometry(4,5,2,8),M.sand);island.position.y=1;g.add(island);const boat=new THREE.Mesh(new THREE.BoxGeometry(4,1.2,2),M.yellow);boat.position.set(10,1.6,0);g.add(boat);animated.push({type:'orbit',obj:boat,r:10,t:0,speed:.28,id:'water'});registerRide('water','激流环湾',g,24);
+}
+waterRide();
+function towerRide(){const g=groupAt(-30,4,-4);cyl(2,3,36,8,M.white,-30,22,-4);const pod=cyl(6,6,3,12,M.blue,-30,34,-4);animated.push({type:'tower',obj:pod,t:0,id:'tower'});registerRide('tower','港湾观景塔',g,36)}
+towerRide();
+
+// shops and amenities
+const shops=[];
+for(let i=0;i<10;i++){const x=-12+i%5*22,z=53-Math.floor(i/5)*55;const g=groupAt(x,3,z);const body=new THREE.Mesh(new THREE.BoxGeometry(10,5,7),[M.orange,M.blue,M.pink,M.yellow][i%4]);body.position.y=2.5;g.add(body);const roof=new THREE.Mesh(new THREE.ConeGeometry(7,3,4),M.white);roof.position.y=6;roof.rotation.y=Math.PI/4;g.add(roof);shops.push(g)}
+
+// Boats
+const boats=[];
+function boat(color,rad,phase,speed,y=0){const g=groupAt();const hull=new THREE.Mesh(new THREE.BoxGeometry(7,1.4,2.6),mat(color));hull.position.y=.7;g.add(hull);const cabin=new THREE.Mesh(new THREE.BoxGeometry(3,1.8,2),M.white);cabin.position.y=2;g.add(cabin);boats.push({g,rad,phase,speed,y});return g}
+boat(0xffffff,112,0,.025);boat(0xf4c44d,135,2,.017);boat(0xe55c55,155,4,.012);boat(0x418bce,92,5,.03);
+
+// road traffic and light rail
+const traffic=[];
+for(let i=0;i<18;i++){const b=box(i%5===0?7:3.5,1.8,2,[M.red,M.yellow,M.blue,M.white][i%4],-80+i*9,4.2,-42);traffic.push({obj:b,dir:i%2?1:-1,speed:5+Math.random()*7})}
+const tram=box(14,2.8,3,M.red,-40,4.8,-36);traffic.push({obj:tram,dir:1,speed:8,tram:true});
+
+// visitors
+const visitors=[], visitorGeo=new THREE.CapsuleGeometry(.38,.8,3,5);
+const visitorMats=[mat(0x276fbf),mat(0xe15a5a),mat(0xf2b33d),mat(0x5cab70),mat(0x8656ad),mat(0xffffff)];
+const waypoints=[new THREE.Vector3(-15,3.7,15),new THREE.Vector3(65,3.7,30),new THREE.Vector3(2,3.7,31),new THREE.Vector3(30,3.7,-4),new THREE.Vector3(82,3.7,-10),new THREE.Vector3(-28,3.7,-4),new THREE.Vector3(-15,3.7,55),new THREE.Vector3(65,3.7,55),new THREE.Vector3(-8,3.7,-5),new THREE.Vector3(58,3.7,8)];
+function spawnVisitor(){
+ const o=new THREE.Mesh(visitorGeo,visitorMats[Math.floor(Math.random()*visitorMats.length)]);o.position.set(-40+Math.random()*15,3.8,55+Math.random()*5);o.castShadow=true;scene.add(o);
+ const type=['家庭','情侣','儿童','观光'][Math.floor(Math.random()*4)];
+ visitors.push({obj:o,target:waypoints[Math.floor(Math.random()*waypoints.length)].clone(),speed:1.6+Math.random()*1.8,mood:70+Math.random()*28,type,spent:0,wait:0});
+}
+for(let i=0;i<85;i++)spawnVisitor();
+
+// lamps
+const lamps=[];
+for(let i=-32;i<98;i+=13){for(const z of [58,-24]){const pole=cyl(.13,.18,5,6,M.dark,i,5.5,z);const bulb=mesh(new THREE.SphereGeometry(.45,6,5),mat(0xffe498),i,8,z);const light=new THREE.PointLight(0xffd889,0,20,2);light.position.set(i,8,z);scene.add(light);lamps.push({bulb,light})}}
+
+// fireworks
+const fireworks=[], fireGroup=new THREE.Group();scene.add(fireGroup);
+function burst(){
+ const origin=new THREE.Vector3(-55+Math.random()*110,48+Math.random()*35,-15+Math.random()*50);const color=new THREE.Color().setHSL(Math.random(),.85,.62);
+ for(let i=0;i<34;i++){const p=new THREE.Mesh(new THREE.SphereGeometry(.22,4,3),new THREE.MeshBasicMaterial({color}));p.position.copy(origin);fireGroup.add(p);const v=new THREE.Vector3().randomDirection().multiplyScalar(8+Math.random()*15);fireworks.push({p,v,life:1.5+Math.random()});}
+}
+
+// state
+const state={paused:false,speed:1,time:10,weather:'sunny',density:85,ticket:79,spend:1,revenue:0,satisfaction:86,power:98,clean:94,security:97,fireworks:false,eventTimer:0};
+const weatherNames={sunny:'晴朗海风',cloudy:'多云',rain:'阵雨',night:'夜间'};
+const cameraViews={
+ '城市鸟瞰':{p:[150,125,180],t:[-20,5,-5]},
+ '主题公园全景':{p:[105,72,105],t:[25,7,15]},
+ '游客低机位':{p:[-18,7,52],t:[12,5,20]},
+ '悉尼歌剧院':{p:[-38,30,82],t:[-72,10,40]},
+ '海港大桥':{p:[-20,72,-8],t:[-78,26,-13]},
+ '摩天轮座舱':{p:[65,29,33],t:[5,10,10]},
+ '过山车跟随':{p:[25,17,3],t:[38,8,-2]},
+ '观光船':{p:[0,12,128],t:[-50,9,20]},
+ '夜景观赏':{p:[128,55,128],t:[-30,12,2],night:true}
+};
+let camTween=null;
+function setView(v){const d=cameraViews[v];if(d.night){state.time=20.5;document.getElementById('timeSlider').value=20.5}camTween={fromP:camera.position.clone(),toP:new THREE.Vector3(...d.p),fromT:controls.target.clone(),toT:new THREE.Vector3(...d.t),t:0};toast(v)}
+const bottom=document.getElementById('bottom');
+Object.keys(cameraViews).forEach(v=>{const b=document.createElement('button');b.textContent=v;b.onclick=()=>setView(v);bottom.appendChild(b)});
+
+// facilities UI
+const fbox=document.getElementById('facilities');
+Object.values(rides).filter(r=>r.id).forEach(r=>{const e=document.createElement('div');e.className='facility';e.innerHTML=`<div><b><i class="dot"></i>${r.name}</b><small class="fs">运行中 · 排队 ${r.queue} 分钟</small></div><button class="toggle">关闭</button>`;const btn=e.querySelector('button'),dot=e.querySelector('.dot');
+ btn.onclick=()=>{r.on=!r.on;btn.textContent=r.on?'关闭':'开启';dot.classList.toggle('off',!r.on);toast(`${r.name}${r.on?'已开启':'已停运'}`)};e.onclick=(ev)=>{if(ev.target!==btn)setView(r.name==='海港摩天轮'?'摩天轮座舱':r.id==='coaster'?'过山车跟随':'主题公园全景')};r.ui=e;fbox.appendChild(e)});
+
+function toast(s){const t=document.getElementById('toast');t.textContent=s;t.style.opacity=1;clearTimeout(t._x);t._x=setTimeout(()=>t.style.opacity=0,1600)}
+document.getElementById('pauseBtn').onclick=()=>{state.paused=!state.paused;document.getElementById('pauseBtn').textContent=state.paused?'▶ 继续':'⏸ 暂停'};
+document.querySelectorAll('[data-speed]').forEach(b=>b.onclick=()=>{state.speed=+b.dataset.speed;document.querySelectorAll('[data-speed]').forEach(x=>x.classList.toggle('active',x===b));toast(`模拟速度 ${state.speed}×`)});
+document.getElementById('density').oninput=e=>state.density=+e.target.value;
+document.getElementById('ticket').oninput=e=>{state.ticket=+e.target.value;document.getElementById('ticketLabel').textContent=state.ticket};
+document.getElementById('spend').oninput=e=>state.spend=+e.target.value/100;
+document.getElementById('addVisitors').onclick=()=>{for(let i=0;i<18;i++)spawnVisitor();state.density=Math.min(180,state.density+10);document.getElementById('density').value=state.density;toast('旅游团抵达：+18 游客')};
+document.getElementById('weatherSelect').onchange=e=>{state.weather=e.target.value;if(state.weather==='night')state.time=21;toast(weatherNames[state.weather])};
+document.getElementById('timeSlider').oninput=e=>state.time=+e.target.value;
+document.getElementById('dayBtn').onclick=()=>{state.time=10;document.getElementById('timeSlider').value=10};
+document.getElementById('nightBtn').onclick=()=>{state.time=21;document.getElementById('timeSlider').value=21};
+document.getElementById('fireworksBtn').onclick=()=>{state.fireworks=!state.fireworks;toast(state.fireworks?'跨年灯光秀开启':'灯光秀关闭')};
+document.getElementById('eventBtn').onclick=randomEvent;
+
+const events=[
+ ['🌦 突发阵雨','阵雨使水上项目需求下降，但餐饮消费上升。',()=>{state.weather='rain';state.satisfaction-=4;}],
+ ['🚌 旅游团到访','大型观光团从环形码头入园，短时客流快速增加。',()=>{for(let i=0;i<28;i++)spawnVisitor();state.revenue+=28*state.ticket;}],
+ ['🔧 设施检修','跳楼机触发预防性检修，排队游客被分流。',()=>{rides.drop.on=false;rides.drop.health=72;}],
+ ['🎉 港湾节庆','灯光秀与现场音乐提升满意度和夜间消费。',()=>{state.fireworks=true;state.time=20;state.satisfaction+=7;}],
+ ['🧹 清洁挑战','午后高峰产生额外垃圾，清洁指数下降。',()=>{state.clean-=12;}],
+ ['⛴ 轮渡加班次','港湾交通运力提升，观光客流增长。',()=>{state.density+=12;state.security+=1;}]
+];
+function randomEvent(){const e=events[Math.floor(Math.random()*events.length)];document.getElementById('eventTitle').textContent=e[0];document.getElementById('eventBody').textContent=e[1];e[2]();toast(e[0])}
+
+function updateEnvironment(){
+ const hour=state.time%24, daylight=Math.max(0,Math.sin((hour-5)/14*Math.PI));
+ const night=daylight<.18||state.weather==='night';
+ let sky=new THREE.Color(0x79cff1);if(state.weather==='cloudy')sky.set(0x9bb5c2);if(state.weather==='rain')sky.set(0x6f8792);
+ if(night)sky.set(0x07152d);scene.background.lerp(sky,.08);scene.fog.color.copy(scene.background);
+ sun.intensity=(state.weather==='rain'?.55:state.weather==='cloudy'?1.4:3.2)*daylight;
+ hemi.intensity=night?.35:state.weather==='rain'?1.0:2.2;ambientNight.intensity=night?1.05:0;
+ const lampPower=night?2.4:0;lamps.forEach(l=>{l.light.intensity=lampPower;l.bulb.material.emissive=new THREE.Color(night?0xffb648:0x000000);l.bulb.material.emissiveIntensity=night?2:0});
+ renderer.toneMappingExposure=night?.72:1;
+}
+function updateVisitors(dt){
+ const desired=Math.floor(state.density*(state.weather==='rain'?.65:1)*(state.ticket>110?.78:1));
+ while(visitors.length<desired&&visitors.length<230)spawnVisitor();
+ while(visitors.length>desired+8){const v=visitors.pop();scene.remove(v.obj)}
+ visitors.forEach(v=>{const d=v.target.clone().sub(v.obj.position);d.y=0;if(d.length()<1.2){v.target.copy(waypoints[Math.floor(Math.random()*waypoints.length)]);if(Math.random()<.35){const spend=(5+Math.random()*18)*state.spend;v.spent+=spend;state.revenue+=spend}v.mood+=Math.random()*4-2}else{d.normalize();v.obj.position.addScaledVector(d,v.speed*dt);v.obj.rotation.y=Math.atan2(d.x,d.z)}});
+}
+function updateRides(dt,t){
+ animated.forEach(a=>{const r=rides[a.id];if(r&&!r.on)return;
+  if(a.type==='spin')a.obj.rotation[a.axis]+=a.speed*dt;
+  if(a.type==='drop'){a.t+=dt*.35;a.obj.position.y=10+Math.abs(Math.sin(a.t))*30}
+  if(a.type==='orbit'){a.t+=dt*a.speed;a.obj.position.set(Math.cos(a.t)*a.r,1.6,Math.sin(a.t)*a.r);a.obj.rotation.y=-a.t}
+  if(a.type==='tower'){a.t+=dt*.22;a.obj.position.y=18+Math.sin(a.t)*14}
+  if(a.type==='path'){a.t=(a.t+dt*a.speed)%1;const p=a.curve.getPointAt(a.t),q=a.curve.getPointAt((a.t+.006)%1);a.obj.position.copy(p);a.obj.lookAt(q)}
+ });
+ Object.values(rides).filter(r=>r.id).forEach(r=>{const demand=state.density/85*(state.weather==='rain'&&r.id==='water'?.35:1);r.queue=Math.max(0,Math.round(r.queue+(Math.random()-.48)*demand));if(!r.on)r.queue=Math.max(0,r.queue-1);r.health=Math.max(55,Math.min(100,r.health+(r.on?-.002:.02)*dt));r.status=r.on?'运行中':'停运';if(r.ui)r.ui.querySelector('.fs').textContent=`${r.status} · 排队 ${r.queue} 分钟 · ${Math.round(r.health)}%`})
+}
+function updateTraffic(dt){
+ traffic.forEach(v=>{v.obj.position.x+=v.dir*v.speed*dt;if(v.obj.position.x>78)v.obj.position.x=-90;if(v.obj.position.x<-90)v.obj.position.x=78});
+ boats.forEach(b=>{b.phase+=dt*b.speed;const x=Math.cos(b.phase)*b.rad-20,z=Math.sin(b.phase)*b.rad*.55+35;b.g.position.set(x,-1,z);b.g.rotation.y=-b.phase});
+}
+function updateFireworks(dt){
+ if(state.fireworks&&state.time>18&&Math.random()<dt*.7)burst();
+ for(let i=fireworks.length-1;i>=0;i--){const f=fireworks[i];f.life-=dt;f.v.y-=4*dt;f.p.position.addScaledVector(f.v,dt);f.p.scale.setScalar(Math.max(.1,f.life));if(f.life<=0){fireGroup.remove(f.p);fireworks.splice(i,1)}}
+}
+function updateStats(dt){
+ const weatherFactor=state.weather==='rain'?.72:state.weather==='cloudy'?.92:1.05;
+ const open=Object.values(rides).filter(r=>r.id&&r.on).length,total=Object.values(rides).filter(r=>r.id).length;
+ const queueMax=Math.max(...Object.values(rides).filter(r=>r.id).map(r=>r.queue));
+ state.satisfaction+=(86 - queueMax*.38 + open/total*8 + (state.clean-85)*.08 - (state.ticket-79)*.07 - state.satisfaction)*dt*.025;
+ state.satisfaction=Math.max(30,Math.min(99,state.satisfaction));
+ state.clean=Math.max(45,Math.min(100,state.clean+dt*(.035-visitors.length*.00015)));
+ state.power=Math.max(40,Math.min(100,state.power+dt*(.025-open*.006-(state.fireworks?.012:0))));
+ state.security=Math.max(70,Math.min(100,state.security+dt*.005));
+ state.revenue+=visitors.length*weatherFactor*state.ticket/6500*dt;
+ document.getElementById('mVisitors').textContent=visitors.length.toLocaleString();
+ document.getElementById('mRevenue').textContent='A$'+Math.round(state.revenue).toLocaleString();
+ document.getElementById('mHappy').textContent=Math.round(state.satisfaction)+'%';
+ const h=Math.floor(state.time)%24,m=Math.floor((state.time%1)*60);document.getElementById('mTime').textContent=String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');
+ document.getElementById('mWeather').textContent=weatherNames[state.weather];
+ document.getElementById('mQueue').textContent=queueMax+' min';
+ const load=Math.min(100,visitors.length/180*100);
+ setBar('load',load,Math.round(load)+'%');setBar('power',state.power,Math.round(state.power)+'%');setBar('clean',state.clean,Math.round(state.clean)+'%');setBar('security',state.security,Math.round(state.security)+'%');setBar('harbour',state.weather==='rain'?55:88,state.weather==='rain'?'减速':'畅通');
+}
+function setBar(id,val,text){document.getElementById(id+'Bar').style.width=Math.max(0,val)+'%';document.getElementById(id+'Text').textContent=text}
+function updateCam(dt){
+ if(!camTween)return;camTween.t=Math.min(1,camTween.t+dt*.7);const s=camTween.t*camTween.t*(3-2*camTween.t);camera.position.lerpVectors(camTween.fromP,camTween.toP,s);controls.target.lerpVectors(camTween.fromT,camTween.toT,s);if(camTween.t>=1)camTween=null
+}
+
+const clock=new THREE.Clock();let simClock=0,uiClock=0;
+function animate(){
+ requestAnimationFrame(animate);const raw=Math.min(.05,clock.getDelta()),dt=state.paused?0:raw*state.speed;simClock+=dt;uiClock+=raw;
+ if(dt){state.time=(state.time+dt*.035)%24;document.getElementById('timeSlider').value=state.time;updateVisitors(dt);updateRides(dt,simClock);updateTraffic(dt);updateFireworks(dt);if(Math.random()<dt*.003)randomEvent()}
+ updateEnvironment();updateCam(raw);controls.update();if(uiClock>.3){updateStats(uiClock);uiClock=0}renderer.render(scene,camera);
+}
+animate();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+
+// initial event
+setTimeout(()=>toast('悉尼港主题公园开始营业'),700);
+</script>
+</body>
+</html>

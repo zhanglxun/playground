@@ -1,0 +1,45 @@
+import { describe, expect, it, vi } from 'vitest'
+
+import { GameClock } from './GameClock'
+import { GameLoop } from './GameLoop'
+
+describe('GameLoop', () => {
+  it('runs simulation with a fixed step and renders once per frame', () => {
+    const fixedUpdate = vi.fn()
+    const render = vi.fn()
+    const loop = new GameLoop(new GameClock(), { fixedUpdate, render }, { fixedStepSeconds: 0.05 })
+
+    loop.step(0.12)
+
+    expect(fixedUpdate).toHaveBeenCalledTimes(2)
+    expect(fixedUpdate).toHaveBeenNthCalledWith(1, 0.05)
+    expect(render).toHaveBeenCalledOnce()
+    expect(render.mock.calls[0]?.[0]).toBeCloseTo(0.4)
+  })
+
+  it('stops simulation updates while paused but still renders', () => {
+    const clock = new GameClock()
+    const fixedUpdate = vi.fn()
+    const render = vi.fn()
+    const loop = new GameLoop(clock, { fixedUpdate, render })
+
+    clock.setPaused(true)
+    loop.step(0.2)
+
+    expect(fixedUpdate).not.toHaveBeenCalled()
+    expect(render).toHaveBeenCalledOnce()
+  })
+
+  it('caps long frames to avoid a simulation spiral', () => {
+    const fixedUpdate = vi.fn()
+    const loop = new GameLoop(
+      new GameClock(),
+      { fixedUpdate, render: vi.fn() },
+      { fixedStepSeconds: 0.05, maxFrameDeltaSeconds: 0.25 },
+    )
+
+    loop.step(10)
+
+    expect(fixedUpdate).toHaveBeenCalledTimes(5)
+  })
+})

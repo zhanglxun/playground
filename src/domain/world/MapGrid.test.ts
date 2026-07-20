@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest'
+
+import { MapGrid } from './MapGrid'
+import { createDefaultMapGrid } from './createDefaultMapGrid'
+
+describe('MapGrid', () => {
+  it('converts grid cells to their world-space centers', () => {
+    const grid = createDefaultMapGrid()
+
+    expect(grid.gridToWorld({ x: 0, y: 0 })).toEqual({ x: -49, z: -49 })
+    expect(grid.gridToWorld({ x: 25, y: 25 })).toEqual({ x: 1, z: 1 })
+    expect(grid.gridToWorld({ x: 49, y: 49 })).toEqual({ x: 49, z: 49 })
+  })
+
+  it('converts world positions back to grid cells', () => {
+    const grid = createDefaultMapGrid()
+
+    expect(grid.worldToGrid({ x: -50, z: -50 })).toEqual({ x: 0, y: 0 })
+    expect(grid.worldToGrid({ x: 0, z: 0 })).toEqual({ x: 25, y: 25 })
+    expect(grid.worldToGrid({ x: 49.99, z: 49.99 })).toEqual({ x: 49, y: 49 })
+    expect(grid.worldToGrid({ x: 50, z: 0 })).toBeNull()
+  })
+
+  it('only marks cells fully contained by the circular park as buildable', () => {
+    const grid = createDefaultMapGrid()
+
+    expect(grid.isBuildable({ x: 25, y: 25 })).toBe(true)
+    expect(grid.getTerrain({ x: 25, y: 25 })).toBe('buildable')
+    expect(grid.isBuildable({ x: 4, y: 25 })).toBe(false)
+    expect(grid.getTerrain({ x: 4, y: 25 })).toBe('background')
+    expect(grid.isBuildable({ x: 0, y: 0 })).toBe(false)
+  })
+
+  it('rejects invalid coordinates and configuration', () => {
+    const grid = createDefaultMapGrid()
+
+    expect(grid.isInBounds({ x: 1.5, y: 2 })).toBe(false)
+    expect(() => grid.gridToWorld({ x: -1, y: 0 })).toThrow(RangeError)
+    expect(
+      () =>
+        new MapGrid({
+          width: 0,
+          height: 10,
+          cellSize: 2,
+          originWorldX: 0,
+          originWorldZ: 0,
+          buildableRadius: 5,
+        }),
+    ).toThrow(RangeError)
+  })
+
+  it('iterates exactly the buildable cells', () => {
+    const grid = createDefaultMapGrid()
+    const visited: string[] = []
+
+    grid.forEachBuildableCell(({ x, y }) => visited.push(`${x}:${y}`))
+
+    expect(grid.countBuildableCells()).toBe(1288)
+    expect(visited).toHaveLength(1288)
+    expect(visited).toContain('25:25')
+    expect(visited).not.toContain('0:0')
+  })
+})
