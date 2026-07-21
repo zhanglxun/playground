@@ -9,6 +9,23 @@ import {
   type LargeRideModel,
   type M3LargeRideModelKey,
 } from './m3/LargeRideModels'
+import { dropTowerHeightFraction, observationTowerHeightFraction, waterRideBoatPose } from './motionProfiles'
+
+/**
+ * Per-facility decorative motion. Each kind maps to a distinct physical
+ * behaviour (spin in place, travel up/down a mast, drift along a path) so
+ * rides read as doing what they are instead of sharing one generic spin.
+ * See docs/design/specs/设施动效规范.md.
+ */
+type RideAnimation =
+  | { kind: 'spin'; speed: number }
+  | {
+      kind: 'vertical-bob'
+      baseY: number
+      travel: number
+      heightFraction: (elapsedSeconds: number) => number
+    }
+  | { kind: 'orbit-path'; semiAxisX: number; semiAxisZ: number; baseY: number }
 
 interface RenderedFacility {
   group: THREE.Group
@@ -16,6 +33,8 @@ interface RenderedFacility {
   materials: THREE.MeshStandardMaterial[]
   entranceMaterial: THREE.MeshStandardMaterial
   animatedRoot: THREE.Group | null
+  animation: RideAnimation | null
+  animationTime: number
   largeRideModel: LargeRideModel | null
 }
 
@@ -92,13 +111,32 @@ export class PlacedFacilityRenderer {
 
   update(deltaSeconds: number): void {
     for (const rendered of this.rendered.values()) {
-      if (rendered.animatedRoot?.userData.running === true) {
-        rendered.animatedRoot.rotation.y += deltaSeconds * 0.9
+      const running = rendered.animatedRoot?.userData.running === true
+      if (rendered.animatedRoot && rendered.animation && running) {
+        rendered.animationTime += deltaSeconds
+        this.applyAnimation(rendered.animatedRoot, rendered.animation, rendered.animationTime)
       }
       rendered.largeRideModel?.update(
         deltaSeconds,
         rendered.largeRideModel.group.userData.running === true,
       )
+    }
+  }
+
+  private applyAnimation(root: THREE.Group, animation: RideAnimation, elapsedSeconds: number): void {
+    switch (animation.kind) {
+      case 'spin':
+        root.rotation.y = elapsedSeconds * animation.speed
+        return
+      case 'vertical-bob':
+        root.position.y = animation.baseY + animation.travel * animation.heightFraction(elapsedSeconds)
+        return
+      case 'orbit-path': {
+        const pose = waterRideBoatPose(elapsedSeconds, animation.semiAxisX, animation.semiAxisZ, animation.baseY)
+        root.position.set(pose.x, pose.y, pose.z)
+        root.rotation.y = pose.headingRadians
+        return
+      }
     }
   }
 
@@ -120,6 +158,8 @@ export class PlacedFacilityRenderer {
       materials: [],
       entranceMaterial,
       animatedRoot: null,
+      animation: null,
+      animationTime: 0,
       largeRideModel: null,
     }
     rendered.group.name = `Facility ${facilityId}`
@@ -138,7 +178,8 @@ export class PlacedFacilityRenderer {
     else if (definition.type === 'ferris-wheel' || definition.type === 'roller-coaster') {
       const model = createM3LargeRideModel(
         definition.modelKey as M3LargeRideModelKey,
-        this.grid.cellSize,
+        definition.footprint.width * this.grid.cellSize,
+        definition.footprint.height * this.grid.cellSize,
       )
       rendered.largeRideModel = model
       rendered.group.add(model.group)
@@ -164,6 +205,7 @@ export class PlacedFacilityRenderer {
     const rideRoot = new THREE.Group()
     rideRoot.name = 'Carousel Animated Ride'
     rendered.animatedRoot = rideRoot
+    rendered.animation = { kind: 'spin', speed: 0.9 }
     rendered.group.add(rideRoot)
 
     this.addMesh(
@@ -249,10 +291,48 @@ export class PlacedFacilityRenderer {
   private createIceCreamShop(rendered: RenderedFacility, definition: FacilityDefinition): void {
     const size = definition.footprint.width * this.grid.cellSize
     const cream = this.createMaterial(rendered, 0xfff0cf)
-    const pink = this.createMaterial(rendered, 0xf47f9b)
     const mint = this.createMaterial(rendered, 0x65c7a1)
+    const waffle = this.createMaterial(rendered, 0xdba468)
+    const scoopPink = this.createMaterial(rendered, 0xf47f9b)
+    const scoopCream = this.createMaterial(rendered, 0xfff6e0)
+    const cherryRed = this.createMaterial(rendered, 0xd8465a)
     this.addMesh(rendered, new THREE.BoxGeometry(size * 0.78, 1.8, size * 0.7), cream, 0, 0.9, 0)
-    this.addMesh(rendered, new THREE.ConeGeometry(size * 0.55, 1.2, 8), pink, 0, 2.35, 0)
+
+    // The roof itself is an oversized ice-cream cone (tip down, scoops on
+    // top) so the silhouette reads as "ice cream" at a glance instead of a
+    // generic cone roof shared with every other kiosk. See
+    // docs/design/specs/场景与设施尺度规范.md.
+    const coneApexY = 1.85
+    const coneHeight = size * 0.22
+    const coneRadius = size * 0.2
+    this.addMesh(
+      rendered,
+      new THREE.ConeGeometry(coneRadius, coneHeight, 8),
+      waffle,
+      0,
+      coneApexY + coneHeight / 2,
+      0,
+      rendered.group,
+      new THREE.Euler(Math.PI, 0, 0),
+    )
+    const coneTopY = coneApexY + coneHeight
+    const scoop1Radius = size * 0.15
+    const scoop1Y = coneTopY + scoop1Radius * 0.4
+    this.addMesh(rendered, new THREE.SphereGeometry(scoop1Radius, 10, 8), scoopPink, 0, scoop1Y, 0)
+    const scoop2Radius = size * 0.11
+    const scoop2Y = scoop1Y + scoop1Radius * 0.75 + scoop2Radius * 0.6
+    this.addMesh(
+      rendered,
+      new THREE.SphereGeometry(scoop2Radius, 10, 8),
+      scoopCream,
+      size * 0.04,
+      scoop2Y,
+      -size * 0.03,
+    )
+    const cherryRadius = size * 0.04
+    const cherryY = scoop2Y + scoop2Radius * 0.7 + cherryRadius * 0.6
+    this.addMesh(rendered, new THREE.SphereGeometry(cherryRadius, 8, 6), cherryRed, 0, cherryY, 0)
+
     this.addMesh(
       rendered,
       new THREE.BoxGeometry(size * 0.45, 0.6, 0.15),
@@ -294,12 +374,21 @@ export class PlacedFacilityRenderer {
     )
     const gondola = new THREE.Group()
     rendered.animatedRoot = gondola
+    const minY = size * 0.32
+    const maxY = size * 1.3
+    rendered.animation = {
+      kind: 'vertical-bob',
+      baseY: minY,
+      travel: maxY - minY,
+      heightFraction: dropTowerHeightFraction,
+    }
+    gondola.position.y = minY
     this.addMesh(
       rendered,
       new THREE.CylinderGeometry(1.35, 1.35, 0.55, 12),
       coral,
       0,
-      size * 1.25,
+      0,
       0,
       gondola,
     )
@@ -324,15 +413,13 @@ export class PlacedFacilityRenderer {
       this.addMesh(rendered, new THREE.BoxGeometry(0.5, 1.1, depth * 0.82), rock, x, 0.5, 0)
     const boat = new THREE.Group()
     rendered.animatedRoot = boat
-    this.addMesh(
-      rendered,
-      new THREE.BoxGeometry(1.5, 0.5, 2.5),
-      boatMaterial,
-      width * 0.25,
-      0.65,
-      0,
-      boat,
-    )
+    rendered.animation = {
+      kind: 'orbit-path',
+      semiAxisX: width * 0.45,
+      semiAxisZ: depth * 0.38,
+      baseY: 0.65,
+    }
+    this.addMesh(rendered, new THREE.BoxGeometry(1.5, 0.5, 2.5), boatMaterial, 0, 0, 0, boat)
     rendered.group.add(boat)
   }
 
@@ -350,12 +437,21 @@ export class PlacedFacilityRenderer {
     )
     const deck = new THREE.Group()
     rendered.animatedRoot = deck
+    const minY = size * 0.55
+    const maxY = size * 1.65
+    rendered.animation = {
+      kind: 'vertical-bob',
+      baseY: minY,
+      travel: maxY - minY,
+      heightFraction: observationTowerHeightFraction,
+    }
+    deck.position.y = minY
     this.addMesh(
       rendered,
       new THREE.CylinderGeometry(2.1, 1.8, 0.75, 14),
       gold,
       0,
-      size * 1.65,
+      0,
       0,
       deck,
     )
@@ -367,6 +463,8 @@ export class PlacedFacilityRenderer {
     const sandstone = this.createMaterial(rendered, 0xe0bd8d)
     const orange = this.createMaterial(rendered, 0xe87948)
     const glass = this.createMaterial(rendered, 0x79b6c8)
+    const cupWhite = this.createMaterial(rendered, 0xfaf6ec)
+    const steamWhite = this.createMaterial(rendered, 0xf3f7f8)
     this.addMesh(
       rendered,
       new THREE.BoxGeometry(size * 0.74, 2.1, size * 0.7),
@@ -375,7 +473,9 @@ export class PlacedFacilityRenderer {
       1.05,
       0,
     )
-    this.addMesh(rendered, new THREE.ConeGeometry(size * 0.56, 1.6, 8), orange, 0, 2.85, 0)
+    const roofHeight = 1.6
+    const roofY = 2.85
+    this.addMesh(rendered, new THREE.ConeGeometry(size * 0.56, roofHeight, 8), orange, 0, roofY, 0)
     this.addMesh(
       rendered,
       new THREE.BoxGeometry(size * 0.38, 0.7, 0.15),
@@ -384,6 +484,42 @@ export class PlacedFacilityRenderer {
       1.2,
       size * 0.36,
     )
+
+    // A rooftop coffee-cup ornament — distinct silhouette from the ice cream
+    // shop's cone-and-scoops roof so the two kiosks read apart at a glance
+    // even though both keep a conical roof. See
+    // docs/design/specs/场景与设施尺度规范.md.
+    const roofApexY = roofY + roofHeight / 2
+    const cupHeight = size * 0.09
+    const cupY = roofApexY + cupHeight / 2 + 0.05
+    this.addMesh(
+      rendered,
+      new THREE.CylinderGeometry(size * 0.07, size * 0.055, cupHeight, 10),
+      cupWhite,
+      0,
+      cupY,
+      0,
+    )
+    this.addMesh(
+      rendered,
+      new THREE.TorusGeometry(size * 0.035, size * 0.012, 6, 12),
+      cupWhite,
+      size * 0.08,
+      cupY,
+      0,
+      rendered.group,
+      new THREE.Euler(0, Math.PI / 2, 0),
+    )
+    for (const offset of [0, 1]) {
+      this.addMesh(
+        rendered,
+        new THREE.TorusGeometry(size * 0.025, size * 0.008, 6, 10),
+        steamWhite,
+        size * 0.02 * (offset === 0 ? 1 : -1),
+        cupY + cupHeight / 2 + 0.12 + offset * 0.16,
+        0,
+      )
+    }
   }
 
   private createEntranceMarker(rendered: RenderedFacility, definition: FacilityDefinition): void {
@@ -429,10 +565,12 @@ export class PlacedFacilityRenderer {
     y: number,
     z: number,
     parent: THREE.Group = rendered.group,
+    rotation: THREE.Euler | null = null,
   ): void {
     rendered.geometries.push(geometry)
     const mesh = new THREE.Mesh(geometry, material)
     mesh.position.set(x, y, z)
+    if (rotation) mesh.rotation.copy(rotation)
     mesh.castShadow = true
     mesh.receiveShadow = true
     parent.add(mesh)

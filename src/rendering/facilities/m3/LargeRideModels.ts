@@ -56,8 +56,13 @@ function createModel(
   }
 }
 
-/** Creates a wheel whose axle runs along the local Z axis; its entrance faces +Z. */
-export function createFerrisWheelModel(cellSize = 1): LargeRideModel {
+/**
+ * Creates a wheel whose axle runs along the local Z axis; its entrance faces +Z.
+ * Sized from the facility's reserved world-space footprint (see
+ * docs/design/specs/场景与设施尺度规范.md) so the wheel fills its build pad and
+ * reads as the park's tallest ride silhouette instead of a fixed prop size.
+ */
+export function createFerrisWheelModel(footprintWidth = 12, footprintDepth = 6): LargeRideModel {
   const group = new THREE.Group()
   group.name = 'M3 Ferris Wheel'
   const resources: ModelResources = { geometries: [], materials: [] }
@@ -65,22 +70,21 @@ export function createFerrisWheelModel(cellSize = 1): LargeRideModel {
   const coral = material(resources, 0xf06c61)
   const cream = material(resources, 0xffe8ba)
   const turquoise = material(resources, 0x53c5b3)
-  const radius = cellSize * 1.15
-  const hubHeight = cellSize * 1.45
+  const radius = footprintWidth * 0.375
+  const hubHeight = radius * 2.2
+  const baseWidth = footprintWidth * 0.6
+  const baseDepth = footprintDepth * 0.55
+  const legHeight = hubHeight * 0.85
 
-  const base = mesh(resources, new THREE.BoxGeometry(cellSize * 3.6, 0.2, cellSize * 1.7), cream)
+  const base = mesh(resources, new THREE.BoxGeometry(baseWidth, 0.2, baseDepth), cream)
   base.position.y = 0.1
   group.add(base)
 
   for (const z of [-0.42, 0.42]) {
-    for (const x of [-0.82, 0.82]) {
-      const support = mesh(
-        resources,
-        new THREE.CylinderGeometry(0.09, 0.12, cellSize * 1.75, 8),
-        navy,
-      )
-      support.position.set(x * cellSize, hubHeight * 0.55, z * cellSize)
-      support.rotation.z = x > 0 ? -0.48 : 0.48
+    for (const x of [-0.36, 0.36]) {
+      const support = mesh(resources, new THREE.CylinderGeometry(0.14, 0.2, legHeight, 8), navy)
+      support.position.set(x * footprintWidth, legHeight * 0.55, z * baseDepth)
+      support.rotation.z = x > 0 ? -0.42 : 0.42
       group.add(support)
     }
   }
@@ -89,22 +93,29 @@ export function createFerrisWheelModel(cellSize = 1): LargeRideModel {
   wheel.name = 'Ferris Wheel Animated Root'
   wheel.position.y = hubHeight
   group.add(wheel)
-  const rim = mesh(resources, new THREE.TorusGeometry(radius, 0.09, 8, 28), turquoise)
+  const rim = mesh(resources, new THREE.TorusGeometry(radius, radius * 0.04, 8, 28), turquoise)
   wheel.add(rim)
-  const hub = mesh(resources, new THREE.CylinderGeometry(0.18, 0.18, cellSize * 0.95, 12), coral)
+  const hub = mesh(resources, new THREE.CylinderGeometry(0.18, 0.18, baseDepth * 0.56, 12), coral)
   hub.rotation.x = Math.PI / 2
   wheel.add(hub)
 
   const cabins: THREE.Group[] = []
+  const cabinWidth = radius * 0.2
+  const cabinHeight = radius * 0.16
+  const cabinDepth = radius * 0.21
   for (let index = 0; index < 10; index += 1) {
     const angle = (index / 10) * Math.PI * 2
-    const spoke = mesh(resources, new THREE.BoxGeometry(0.045, radius * 2, 0.045), cream)
+    const spoke = mesh(resources, new THREE.BoxGeometry(radius * 0.02, radius * 2, radius * 0.02), cream)
     spoke.rotation.z = angle
     wheel.add(spoke)
     const cabin = new THREE.Group()
     cabin.position.set(Math.sin(angle) * radius, Math.cos(angle) * radius, 0)
-    const body = mesh(resources, new THREE.BoxGeometry(0.45, 0.36, 0.48), index % 2 ? coral : cream)
-    body.position.y = -0.2
+    const body = mesh(
+      resources,
+      new THREE.BoxGeometry(cabinWidth, cabinHeight, cabinDepth),
+      index % 2 ? coral : cream,
+    )
+    body.position.y = -cabinHeight * 0.55
     cabin.add(body)
     wheel.add(cabin)
     cabins.push(cabin)
@@ -120,7 +131,14 @@ export function createFerrisWheelModel(cellSize = 1): LargeRideModel {
   })
 }
 
-function createCoasterCurve(cellSize: number): THREE.CatmullRomCurve3 {
+/** Height is a deliberate design constant, not footprint-derived: footprint is a floor
+ * plan and does not dictate how dramatic the drop should read. See
+ * docs/design/specs/场景与设施尺度规范.md. */
+const COASTER_HEIGHT_SCALE = 4.3
+
+function createCoasterCurve(footprintWidth: number, footprintDepth: number): THREE.CatmullRomCurve3 {
+  const scaleX = (footprintWidth * 0.78) / 6.5
+  const scaleZ = (footprintDepth * 0.78) / 4.3
   const points = [
     new THREE.Vector3(-3.25, 0.55, 1.8),
     new THREE.Vector3(-2.6, 0.7, -1.7),
@@ -130,12 +148,17 @@ function createCoasterCurve(cellSize: number): THREE.CatmullRomCurve3 {
     new THREE.Vector3(3.25, 1.55, 1.55),
     new THREE.Vector3(1.0, 0.65, 2.15),
     new THREE.Vector3(-1.65, 1.25, 1.8),
-  ].map((point) => point.multiplyScalar(cellSize))
+  ].map((point) => new THREE.Vector3(point.x * scaleX, point.y * COASTER_HEIGHT_SCALE, point.z * scaleZ))
   return new THREE.CatmullRomCurve3(points, true, 'catmullrom', 0.35)
 }
 
-/** Creates a compact fixed-track coaster; its station/entrance faces +Z. */
-export function createRollerCoasterModel(cellSize = 1): LargeRideModel {
+/**
+ * Creates a compact fixed-track coaster; its station/entrance faces +Z. Sized
+ * from the facility's reserved world-space footprint so the track fills its
+ * build pad and the drop reads as dramatic against the skyline (see
+ * docs/design/specs/场景与设施尺度规范.md).
+ */
+export function createRollerCoasterModel(footprintWidth = 16, footprintDepth = 12): LargeRideModel {
   const group = new THREE.Group()
   group.name = 'M3 Fixed Track Roller Coaster'
   const resources: ModelResources = { geometries: [], materials: [] }
@@ -143,11 +166,12 @@ export function createRollerCoasterModel(cellSize = 1): LargeRideModel {
   const supportMaterial = material(resources, 0x29566d)
   const trainMaterial = material(resources, 0xffd45b)
   const stationMaterial = material(resources, 0x5dc5af)
-  const curve = createCoasterCurve(cellSize)
+  const curve = createCoasterCurve(footprintWidth, footprintDepth)
+  const detailScale = (footprintWidth / 8 + footprintDepth / 6) / 2
 
   const track = mesh(
     resources,
-    new THREE.TubeGeometry(curve, 128, cellSize * 0.075, 6, true),
+    new THREE.TubeGeometry(curve, 128, detailScale * 0.075, 6, true),
     trackMaterial,
   )
   group.add(track)
@@ -155,7 +179,7 @@ export function createRollerCoasterModel(cellSize = 1): LargeRideModel {
     const point = curve.getPointAt(index / 16)
     const support = mesh(
       resources,
-      new THREE.CylinderGeometry(cellSize * 0.045, cellSize * 0.075, point.y, 6),
+      new THREE.CylinderGeometry(detailScale * 0.045, detailScale * 0.075, point.y, 6),
       supportMaterial,
     )
     support.position.set(point.x, point.y / 2, point.z)
@@ -164,18 +188,22 @@ export function createRollerCoasterModel(cellSize = 1): LargeRideModel {
 
   const station = mesh(
     resources,
-    new THREE.BoxGeometry(cellSize * 2.1, 0.24, cellSize * 1.1),
+    new THREE.BoxGeometry(detailScale * 2.1, 0.24, detailScale * 1.1),
     stationMaterial,
   )
-  station.position.set(-cellSize * 1.8, 0.3, cellSize * 1.75)
+  station.position.set(-detailScale * 1.8, 0.3, detailScale * 1.75)
   group.add(station)
 
   const train = new THREE.Group()
   train.name = 'Coaster Train Animated Root'
   group.add(train)
   for (let index = 0; index < 3; index += 1) {
-    const car = mesh(resources, new THREE.BoxGeometry(0.55, 0.35, 0.72), trainMaterial)
-    car.position.z = index * 0.55
+    const car = mesh(
+      resources,
+      new THREE.BoxGeometry(detailScale * 0.55, detailScale * 0.35, detailScale * 0.72),
+      trainMaterial,
+    )
+    car.position.z = index * detailScale * 0.55
     train.add(car)
   }
   let progress = 0
@@ -193,15 +221,20 @@ export function createRollerCoasterModel(cellSize = 1): LargeRideModel {
   })
 }
 
-/** Registry entry point for renderers that dispatch from FacilityDefinition.modelKey. */
+/**
+ * Registry entry point for renderers that dispatch from FacilityDefinition.modelKey.
+ * `footprintWidth`/`footprintDepth` are the facility's reserved world-space
+ * footprint (already multiplied by grid cell size), not a raw cell count.
+ */
 export function createM3LargeRideModel(
   modelKey: M3LargeRideModelKey,
-  cellSize = 1,
+  footprintWidth = 12,
+  footprintDepth = 6,
 ): LargeRideModel {
   switch (modelKey) {
     case 'ferris-wheel-harbour-low-poly':
-      return createFerrisWheelModel(cellSize)
+      return createFerrisWheelModel(footprintWidth, footprintDepth)
     case 'harbour-coaster-fixed-track-low-poly':
-      return createRollerCoasterModel(cellSize)
+      return createRollerCoasterModel(footprintWidth, footprintDepth)
   }
 }

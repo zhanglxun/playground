@@ -1,3 +1,4 @@
+import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -6,9 +7,14 @@ import {
   createRollerCoasterModel,
 } from './LargeRideModels'
 
+function measure(group: THREE.Group): { width: number; height: number } {
+  const box = new THREE.Box3().setFromObject(group)
+  return { width: box.max.x - box.min.x, height: box.max.y - box.min.y }
+}
+
 describe('M3 large ride models', () => {
   it('animates the ferris wheel only while running', () => {
-    const model = createFerrisWheelModel()
+    const model = createFerrisWheelModel(12, 6)
     const wheel = model.group.getObjectByName('Ferris Wheel Animated Root')
     expect(wheel).toBeDefined()
     model.update(1, false)
@@ -19,7 +25,7 @@ describe('M3 large ride models', () => {
   })
 
   it('moves the coaster train around its fixed track', () => {
-    const model = createRollerCoasterModel()
+    const model = createRollerCoasterModel(16, 12)
     const train = model.group.getObjectByName('Coaster Train Animated Root')
     const before = train?.position.clone()
     model.update(1, true)
@@ -28,8 +34,36 @@ describe('M3 large ride models', () => {
   })
 
   it('dispatches models by their facility model key', () => {
-    const model = createM3LargeRideModel('ferris-wheel-harbour-low-poly')
+    const model = createM3LargeRideModel('ferris-wheel-harbour-low-poly', 12, 6)
     expect(model.group.name).toBe('M3 Ferris Wheel')
+    model.dispose()
+  })
+
+  it('scales the ferris wheel footprint with the reserved facility footprint', () => {
+    const small = createFerrisWheelModel(8, 4)
+    const large = createFerrisWheelModel(16, 8)
+    expect(measure(large.group).width).toBeGreaterThan(measure(small.group).width * 1.5)
+    small.dispose()
+    large.dispose()
+  })
+
+  it('reads clearly taller than the near-field skyline landmarks at production scale', () => {
+    const model = createFerrisWheelModel(12, 6)
+    expect(measure(model.group).height).toBeGreaterThan(9)
+    model.dispose()
+  })
+
+  it('scales the coaster footprint with the reserved facility footprint', () => {
+    const small = createRollerCoasterModel(8, 6)
+    const large = createRollerCoasterModel(16, 12)
+    expect(measure(large.group).width).toBeGreaterThan(measure(small.group).width * 1.5)
+    small.dispose()
+    large.dispose()
+  })
+
+  it('raises the coaster peak well above the previous flat profile at production scale', () => {
+    const model = createRollerCoasterModel(16, 12)
+    expect(measure(model.group).height).toBeGreaterThan(8)
     model.dispose()
   })
 })
