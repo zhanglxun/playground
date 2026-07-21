@@ -8,6 +8,7 @@ import { MapGrid } from '../domain/world/MapGrid'
 import { MapOccupancy } from '../domain/world/MapOccupancy'
 import { validateMissionDefinitions } from '../domain/missions/TutorialMissionSystem'
 import type { ThemePack } from './types'
+import { validateThemeExtensionDefinitions } from './validateThemeExtensions'
 
 export function validateThemePack(theme: ThemePack): void {
   if (!theme.id.trim()) throw new Error('主题必须包含 id')
@@ -24,6 +25,7 @@ export function validateThemePack(theme: ThemePack): void {
   validateCamera(theme)
   validateSaveMigrations(theme)
   validateScene(theme, grid)
+  validateThemeExtensionDefinitions(theme.id, theme.scene, theme.extensions ?? [])
   if (!grid.isBuildable(theme.world.entrance)) throw new Error(`主题 ${theme.id} 的入口不可建造`)
 
   const supportedModelKeys = new Set(theme.models.facilityModelKeys)

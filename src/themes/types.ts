@@ -125,6 +125,41 @@ export interface ThemeSaveMigration {
   migrate(save: GameSave): GameSave
 }
 
+interface ThemeExtensionBase {
+  id: string
+  name: string
+}
+
+export interface AnimalPopulationExtension extends ThemeExtensionBase {
+  kind: 'animal-population'
+  speciesId: string
+  habitatElementId: string
+  initialCount: number
+  maximumCount: number
+  movementRadius: number
+  visitorAppeal: number
+}
+
+export interface ExplorationSiteExtension extends ThemeExtensionBase {
+  kind: 'exploration-site'
+  siteElementId: string
+  discoveries: readonly {
+    id: string
+    label: string
+  }[]
+}
+
+export interface EnvironmentalModifierExtension extends ThemeExtensionBase {
+  kind: 'environmental-modifier'
+  modifier: 'sandstorm' | 'eco-season'
+  targetElementIds: readonly string[]
+  durationSeconds: number
+  intensity: number
+}
+
+export type ThemeExtensionDefinition =
+  AnimalPopulationExtension | ExplorationSiteExtension | EnvironmentalModifierExtension
+
 export interface ThemePack {
   id: ThemeId
   version: number
@@ -137,5 +172,6 @@ export interface ThemePack {
   missions: ThemeMissionSet
   events: Readonly<Record<ParkEventType, ParkEventDefinition>>
   initialState: InitialParkState
+  extensions?: readonly ThemeExtensionDefinition[]
   saveMigrations?: readonly ThemeSaveMigration[]
 }

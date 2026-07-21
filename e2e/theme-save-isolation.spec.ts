@@ -1,11 +1,17 @@
 import { expect, test } from '@playwright/test'
 
 async function completeCameraIntroduction(page: import('@playwright/test').Page): Promise<void> {
-  await page.mouse.move(700, 350)
+  await expect(page.getByLabel(/主题公园三维场景/)).toBeVisible()
+  await page.waitForTimeout(300)
+  await page.mouse.move(650, 400)
   await page.mouse.down()
-  await page.mouse.move(760, 350, { steps: 4 })
+  for (const x of [670, 690, 710, 730, 750]) {
+    await page.mouse.move(x, 400)
+    await page.waitForTimeout(60)
+  }
   await page.mouse.up()
   await page.mouse.wheel(0, -420)
+  await page.waitForTimeout(100)
   await page.getByRole('button', { name: '回到公园中心' }).click()
 }
 

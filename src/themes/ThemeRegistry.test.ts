@@ -31,6 +31,44 @@ describe('validateThemePack', () => {
     expect(() => validateThemePack(SYDNEY_THEME)).not.toThrow()
   })
 
+  it('accepts valid optional theme extensions and validates their scene references', () => {
+    const valid = themeWith({
+      id: 'theme-with-extension',
+      extensions: [
+        {
+          id: 'coastal-birds',
+          name: '海岸鸟群',
+          kind: 'animal-population',
+          speciesId: 'silver-gull',
+          habitatElementId: 'sydney-vegetation',
+          initialCount: 6,
+          maximumCount: 18,
+          movementRadius: 16,
+          visitorAppeal: 12,
+        },
+      ],
+    })
+    expect(() => validateThemePack(valid)).not.toThrow()
+
+    const invalid = themeWith({
+      id: 'theme-with-invalid-extension',
+      extensions: [
+        {
+          id: 'coastal-birds',
+          name: '海岸鸟群',
+          kind: 'animal-population',
+          speciesId: 'silver-gull',
+          habitatElementId: 'missing-habitat',
+          initialCount: 6,
+          maximumCount: 18,
+          movementRadius: 16,
+          visitorAppeal: 12,
+        },
+      ],
+    })
+    expect(() => validateThemePack(invalid)).toThrow('动物群扩展')
+  })
+
   it('maps Sydney landmarks to protected, non-buildable terrain', () => {
     const grid = new MapGrid(SYDNEY_THEME.world.mapGrid)
 
