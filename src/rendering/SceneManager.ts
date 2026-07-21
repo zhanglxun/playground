@@ -109,6 +109,8 @@ export class SceneManager {
   }
 
   dispose(): void {
+    this.streetlightGlowController.dispose()
+    this.seasonTintController.dispose()
     this.gridOverlay.dispose()
     this.scene.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return

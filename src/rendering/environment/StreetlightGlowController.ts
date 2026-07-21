@@ -26,6 +26,9 @@ export class StreetlightGlowController {
   }
 
   dispose(): void {
+    for (const bulb of this.bulbs) {
+      bulb.material.emissiveIntensity = bulb.nightIntensity
+    }
     this.bulbs.length = 0
   }
 }

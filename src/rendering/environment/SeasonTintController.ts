@@ -25,4 +25,13 @@ export class SeasonTintController {
       material.color.copy(baseColor).multiply(tintColor)
     })
   }
+
+  /** Restores every tracked material to the pristine color captured at construction. */
+  dispose(): void {
+    this.materials.forEach((material, index) => {
+      const baseColor = this.baseColors[index]
+      if (!baseColor) return
+      material.color.copy(baseColor)
+    })
+  }
 }
