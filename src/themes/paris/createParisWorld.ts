@@ -177,7 +177,15 @@ function createBridge(x: number, groundY: number): THREE.Group {
   return bridge
 }
 
-function createTreeInstances(groundY: number): THREE.Group {
+interface TreeInstances {
+  root: THREE.Group
+  /** Shared foliage material for the crown InstancedMesh covering the entire street-tree
+   * field (~40+ tree positions via per-instance transforms) — a genuine season-tintable
+   * material, unlike the brown trunk material which should stay untinted. */
+  crownMaterial: THREE.MeshStandardMaterial
+}
+
+function createTreeInstances(groundY: number): TreeInstances {
   const root = register(new THREE.Group(), 'paris-street-trees')
   // Not tagged isSwayGroup: trees here are batched via InstancedMesh (trunk + crown),
   // so WindSwayController would rotate each entire batch as one rigid body around the
@@ -193,9 +201,10 @@ function createTreeInstances(groundY: number): THREE.Group {
     new THREE.MeshStandardMaterial({ color: 0x6f4d39, roughness: 1 }),
     positions.length,
   )
+  const crownMaterial = new THREE.MeshStandardMaterial({ color: 0x557e4c, roughness: 0.95 })
   const crown = new THREE.InstancedMesh(
     new THREE.IcosahedronGeometry(1.5, 1),
-    new THREE.MeshStandardMaterial({ color: 0x557e4c, roughness: 0.95 }),
+    crownMaterial,
     positions.length,
   )
   const matrix = new THREE.Matrix4()
@@ -212,7 +221,7 @@ function createTreeInstances(groundY: number): THREE.Group {
   trunk.castShadow = true
   crown.castShadow = true
   root.add(trunk, crown)
-  return root
+  return { root, crownMaterial }
 }
 
 function createSkyline(groundY: number): THREE.Group {
@@ -281,7 +290,7 @@ export function createParisWorld(definition: Readonly<WorldDefinition>): WorldRu
   const louvre = createLouvre(groundY)
   const pyramid = createGlassPyramid(groundY)
   const eiffel = createEiffelTower(groundY)
-  const trees = createTreeInstances(groundY)
+  const { root: trees, crownMaterial: treeCrownMaterial } = createTreeInstances(groundY)
   const skyline = createSkyline(groundY)
 
   const entrance = register(new THREE.Group(), 'paris-park-entrance')
@@ -360,12 +369,17 @@ export function createParisWorld(definition: Readonly<WorldDefinition>): WorldRu
     lamps,
   )
 
-  // Paris has no module-scope shared vegetation material like Sydney/Guangzhou: every
-  // mesh (lawn, trees, riverbanks) gets a fresh `new THREE.MeshStandardMaterial(...)`
-  // from the local `box()` helper or inline construction. Only the main lawn ground
-  // material is exposed here as a reasonable partial-coverage choice for season tinting.
+  // Paris has no module-scope shared vegetation material like Sydney/Guangzhou: most
+  // meshes (riverbanks, entrance, etc.) get a fresh `new THREE.MeshStandardMaterial(...)`
+  // from the local `box()` helper or inline construction. The main lawn ground material
+  // and the street-tree crown InstancedMesh material (shared foliage color across the
+  // whole tree field) are both genuinely reusable and exposed here for season tinting.
+  // The trunk material is intentionally excluded (brown bark tone, not seasonal foliage),
+  // matching the Sydney/Guangzhou convention.
   const seasonalMaterials: readonly THREE.MeshStandardMaterial[] =
-    lawn.material instanceof THREE.MeshStandardMaterial ? [lawn.material] : []
+    lawn.material instanceof THREE.MeshStandardMaterial
+      ? [lawn.material, treeCrownMaterial]
+      : [treeCrownMaterial]
 
   return {
     root,
