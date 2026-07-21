@@ -473,6 +473,50 @@ button:disabled {
   font-size: 0.72rem;
 }
 
+.debug-weather-panel {
+  position: absolute;
+  top: 144px;
+  right: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 13px;
+  border-radius: 12px;
+  background: rgb(19 42 57 / 78%);
+  color: #eafff3;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+}
+
+.debug-weather-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.debug-weather-row-label {
+  width: 32px;
+  color: #9fd8c8;
+}
+
+.debug-weather-button {
+  padding: 2px 8px;
+  border: 1px solid rgb(234 255 243 / 35%);
+  border-radius: 8px;
+  background: rgb(255 255 255 / 8%);
+  color: #eafff3;
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.debug-weather-button:hover {
+  border-color: #f06c61;
+  background: #f06c61;
+  color: #fff;
+}
+
 .interaction-hint {
   position: absolute;
   bottom: 20px;
@@ -886,6 +930,11 @@ button:disabled {
     top: 142px;
     flex-direction: column;
     gap: 2px;
+  }
+
+  .debug-weather-panel {
+    right: 8px;
+    top: 210px;
   }
 
   .object-panel {

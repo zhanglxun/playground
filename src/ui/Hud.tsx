@@ -1,7 +1,29 @@
+import { BASE_WEATHERS, SEASONS, WIND_LEVELS } from '../domain/weather/Weather'
+import type { BaseWeather, Season, WindLevel } from '../domain/weather/Weather'
 import type { GameSpeed } from '../game/GameClock'
 import { GAME_SPEEDS } from '../game/GameClock'
 import { useGameStore } from '../store/gameStore'
 import type { ThemeBranding } from '../themes/types'
+
+const WEATHER_LABELS: Record<BaseWeather, string> = {
+  sunny: '晴',
+  cloudy: '多云',
+  rain: '雨',
+  fog: '雾',
+}
+
+const WIND_LABELS: Record<WindLevel, string> = {
+  calm: '无风',
+  breezy: '微风',
+  gusty: '大风',
+}
+
+const SEASON_LABELS: Record<Season, string> = {
+  spring: '春',
+  summer: '夏',
+  autumn: '秋',
+  winter: '冬',
+}
 
 interface HudProps {
   branding: ThemeBranding
@@ -10,6 +32,12 @@ interface HudProps {
   onResetCamera: () => void
   onSpeedChange: (speed: GameSpeed) => void
   onSave: () => void
+  onDebugForceWeather?: (overrides: {
+    baseWeather?: BaseWeather
+    windLevel?: WindLevel
+    season?: Season
+  }) => void
+  onDebugSetHourOfDay?: (hour: number) => void
 }
 
 function formatGameTime(elapsedSeconds: number): string {
@@ -26,6 +54,8 @@ export function Hud({
   onResetCamera,
   onSpeedChange,
   onSave,
+  onDebugForceWeather,
+  onDebugSetHourOfDay,
 }: HudProps) {
   const {
     buildableCellCount,
@@ -138,6 +168,67 @@ export function Hud({
           <span>
             网格 {gridCellSize}u · 可建 {buildableCellCount}
           </span>
+        </aside>
+      )}
+
+      {import.meta.env.DEV && onDebugForceWeather && onDebugSetHourOfDay && (
+        <aside className="debug-weather-panel" aria-label="开发天气调试">
+          <div className="debug-weather-row">
+            <span className="debug-weather-row-label">天气</span>
+            {BASE_WEATHERS.map((weather) => (
+              <button
+                key={weather}
+                type="button"
+                className="debug-weather-button"
+                onClick={() => onDebugForceWeather({ baseWeather: weather })}
+              >
+                {WEATHER_LABELS[weather]}
+              </button>
+            ))}
+          </div>
+          <div className="debug-weather-row">
+            <span className="debug-weather-row-label">风力</span>
+            {WIND_LEVELS.map((wind) => (
+              <button
+                key={wind}
+                type="button"
+                className="debug-weather-button"
+                onClick={() => onDebugForceWeather({ windLevel: wind })}
+              >
+                {WIND_LABELS[wind]}
+              </button>
+            ))}
+          </div>
+          <div className="debug-weather-row">
+            <span className="debug-weather-row-label">季节</span>
+            {SEASONS.map((season) => (
+              <button
+                key={season}
+                type="button"
+                className="debug-weather-button"
+                onClick={() => onDebugForceWeather({ season })}
+              >
+                {SEASON_LABELS[season]}
+              </button>
+            ))}
+          </div>
+          <div className="debug-weather-row">
+            <span className="debug-weather-row-label">时间</span>
+            <button
+              type="button"
+              className="debug-weather-button"
+              onClick={() => onDebugSetHourOfDay(12)}
+            >
+              白天
+            </button>
+            <button
+              type="button"
+              className="debug-weather-button"
+              onClick={() => onDebugSetHourOfDay(22)}
+            >
+              夜晚
+            </button>
+          </div>
         </aside>
       )}
 

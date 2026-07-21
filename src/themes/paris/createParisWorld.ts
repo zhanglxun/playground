@@ -242,8 +242,20 @@ function createBridge(x: number, groundY: number): THREE.Group {
   return bridge
 }
 
-function createTreeInstances(groundY: number): THREE.Group {
+interface TreeInstances {
+  root: THREE.Group
+  /** Shared foliage material for the crown InstancedMesh covering the entire street-tree
+   * field (~40+ tree positions via per-instance transforms) — a genuine season-tintable
+   * material, unlike the brown trunk material which should stay untinted. */
+  crownMaterial: THREE.MeshStandardMaterial
+}
+
+function createTreeInstances(groundY: number): TreeInstances {
   const root = register(new THREE.Group(), 'paris-street-trees')
+  // Not tagged isSwayGroup: trees here are batched via InstancedMesh (trunk + crown),
+  // so WindSwayController would rotate each entire batch as one rigid body around the
+  // group origin instead of giving individual trees a subtle lean, producing a visible
+  // whole-field sweep and trunk/crown misalignment. See task-9-report.md follow-up.
   const positions: Array<[number, number]> = []
   for (let x = -68; x <= 68; x += 6) positions.push([x, -28], [x, -48])
   for (let z = -20; z <= 48; z += 7) positions.push([-65, z], [47, z])
@@ -254,9 +266,10 @@ function createTreeInstances(groundY: number): THREE.Group {
     new THREE.MeshStandardMaterial({ color: 0x6f4d39, roughness: 1 }),
     positions.length,
   )
+  const crownMaterial = new THREE.MeshStandardMaterial({ color: 0x557e4c, roughness: 0.95 })
   const crown = new THREE.InstancedMesh(
     new THREE.IcosahedronGeometry(1.55, 1),
-    new THREE.MeshStandardMaterial({ color: 0x557e4c, roughness: 0.95 }),
+    crownMaterial,
     positions.length,
   )
   const matrix = new THREE.Matrix4()
@@ -291,7 +304,7 @@ function createTreeInstances(groundY: number): THREE.Group {
   trunk.castShadow = true
   crown.castShadow = true
   root.add(trunk, crown)
-  return root
+  return { root, crownMaterial }
 }
 
 function createLandmarkGardens(groundY: number): THREE.Group {
@@ -505,7 +518,7 @@ export function createParisWorld(definition: Readonly<WorldDefinition>): WorldRu
   const pyramid = createGlassPyramid(groundY)
   const eiffel = createEiffelTower(groundY)
   const arc = createArcDeTriomphe(groundY)
-  const trees = createTreeInstances(groundY)
+  const { root: trees, crownMaterial: treeCrownMaterial } = createTreeInstances(groundY)
   const gardens = createLandmarkGardens(groundY)
   const skyline = createSkyline(groundY)
 
@@ -590,7 +603,11 @@ export function createParisWorld(definition: Readonly<WorldDefinition>): WorldRu
 
   const lamps = register(new THREE.Group(), 'paris-iron-lamps')
   const lampMaterial = new THREE.MeshStandardMaterial({ color: 0x344039 })
-  const lightMaterial = new THREE.MeshStandardMaterial({ color: 0xffd791, emissive: 0x5c3510 })
+  const lightMaterial = new THREE.MeshStandardMaterial({
+    color: 0xffd791,
+    emissive: 0x5c3510,
+    emissiveIntensity: 1,
+  })
   const lampPositions: Array<[number, number]> = []
   for (let x = -67; x <= 67; x += 8) lampPositions.push([x, -28.1], [x, -47.9])
   for (let z = -12; z <= 48; z += 8) lampPositions.push([46, z], [58, z])
@@ -598,6 +615,7 @@ export function createParisWorld(definition: Readonly<WorldDefinition>): WorldRu
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 3.25, 8), lampMaterial)
     pole.position.set(x, groundY + 1.62, z)
     const light = new THREE.Mesh(new THREE.SphereGeometry(0.25, 8, 6), lightMaterial)
+    light.userData.isLampBulb = true
     light.position.set(x, groundY + 3.23, z)
     lamps.add(pole, light)
   }
@@ -624,8 +642,21 @@ export function createParisWorld(definition: Readonly<WorldDefinition>): WorldRu
     lamps,
   )
 
+  // Paris has no module-scope shared vegetation material like Sydney/Guangzhou: most
+  // meshes (riverbanks, entrance, etc.) get a fresh `new THREE.MeshStandardMaterial(...)`
+  // from the local `box()` helper or inline construction. The main lawn ground material
+  // and the street-tree crown InstancedMesh material (shared foliage color across the
+  // whole tree field) are both genuinely reusable and exposed here for season tinting.
+  // The trunk material is intentionally excluded (brown bark tone, not seasonal foliage),
+  // matching the Sydney/Guangzhou convention.
+  const seasonalMaterials: readonly THREE.MeshStandardMaterial[] =
+    lawn.material instanceof THREE.MeshStandardMaterial
+      ? [lawn.material, treeCrownMaterial]
+      : [treeCrownMaterial]
+
   return {
     root,
+    seasonalMaterials,
     update(elapsedGameSeconds: number) {
       riverMaterial.opacity = 0.93 + Math.sin(elapsedGameSeconds * 0.7) * 0.025
       avenueCars.forEach((car, index) => {

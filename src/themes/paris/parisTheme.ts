@@ -6,6 +6,7 @@ import { PARIS_EVENTS } from './parisEvents'
 import { PARIS_FACILITIES } from './parisFacilities'
 import { PARIS_MISSIONS } from './parisMissions'
 import { PARIS_SAVE_MIGRATIONS } from './parisSaveMigrations'
+import { parisWeatherPalette } from './parisWeather'
 import { PARIS_FACILITY_SKINS, PARIS_ZONES } from './parisZones'
 
 function rectangleCells(minX: number, maxX: number, minY: number, maxY: number) {
@@ -147,6 +148,7 @@ export const PARIS_THEME: ThemePack = {
   },
   events: PARIS_EVENTS,
   saveMigrations: PARIS_SAVE_MIGRATIONS,
+  weatherPalette: parisWeatherPalette,
   content: {
     zonePacks: PARIS_ZONES,
     decorations: PARIS_DECORATIONS,

@@ -1,3 +1,4 @@
+import { DEFAULT_WEATHER_SAVE_STATE } from '../domain/weather/Weather'
 import { CURRENT_GAME_SAVE_VERSION, validateGameSave, type GameSave } from './GameSave'
 
 /**
@@ -11,6 +12,7 @@ export function migrateGameSave(value: unknown): GameSave {
   if (version === 1) return migrateV1(value)
   if (version === 2) return migrateV2(value)
   if (version === 3) return migrateV3(value)
+  if (version === 4) return migrateV4(value)
   if (version !== CURRENT_GAME_SAVE_VERSION) {
     throw new Error(
       typeof version === 'number' && version > CURRENT_GAME_SAVE_VERSION
@@ -78,10 +80,19 @@ function migrateV2(value: Record<string, unknown>): GameSave {
 function migrateV3(value: Record<string, unknown>): GameSave {
   const migrated = {
     ...value,
-    version: CURRENT_GAME_SAVE_VERSION,
+    version: 4,
     decorations: [],
     facilitySkinSelections: {},
     completedZonePackIds: [],
+  }
+  return migrateV4(migrated)
+}
+
+function migrateV4(value: Record<string, unknown>): GameSave {
+  const migrated = {
+    ...value,
+    version: CURRENT_GAME_SAVE_VERSION,
+    weather: DEFAULT_WEATHER_SAVE_STATE,
   }
   validateGameSave(migrated)
   return structuredClone(migrated)

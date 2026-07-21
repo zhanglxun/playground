@@ -2,6 +2,7 @@ import { createSydneyWorld } from './createSydneyWorld'
 import { SYDNEY_EVENT_DEFINITIONS } from './sydneyEvents'
 import { SYDNEY_FACILITY_CATALOG } from './sydneyFacilities'
 import { SYDNEY_INITIAL_UNLOCKED_FACILITY_IDS, SYDNEY_MISSIONS } from './sydneyMissions'
+import { sydneyWeatherPalette } from './sydneyWeather'
 import type { ThemePack } from '../types'
 
 function rectangleCells(minX: number, maxX: number, minY: number, maxY: number) {
@@ -158,6 +159,7 @@ export const SYDNEY_THEME = {
     ],
   },
   events: SYDNEY_EVENT_DEFINITIONS,
+  weatherPalette: sydneyWeatherPalette,
   initialState: {
     layoutVersion: 2,
     coins: 500,

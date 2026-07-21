@@ -300,6 +300,7 @@ function createVegetation(): THREE.Group {
     shrub.scale.y = 0.72
     group.add(shrub)
   }
+  group.userData.isSwayGroup = true
   return group
 }
 
@@ -327,6 +328,7 @@ function createRiversideLighting(): THREE.Group {
     materials.lampGlow,
     positions.length,
   )
+  bulbs.userData.isLampBulb = true
   const identity = new THREE.Quaternion()
   const unitScale = new THREE.Vector3(1, 1, 1)
   positions.forEach(([x, z, direction], index) => {
@@ -570,8 +572,16 @@ export function createGuangzhouWorld(definition: Readonly<WorldDefinition>): Wor
   )
   enableShadows(root)
 
+  const seasonalMaterials: readonly THREE.MeshStandardMaterial[] = [
+    materials.grass,
+    materials.foliage,
+    materials.shrub,
+    materials.kapok,
+  ]
+
   return {
     root,
+    seasonalMaterials,
     update(elapsedGameSeconds) {
       river.material.opacity = 0.86 + Math.sin(elapsedGameSeconds * 0.55) * 0.04
       tower.rotation.y = Math.sin(elapsedGameSeconds * 0.05) * 0.015

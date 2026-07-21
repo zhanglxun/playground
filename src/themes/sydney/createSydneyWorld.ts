@@ -283,6 +283,7 @@ function createTrees(): THREE.Group {
     group.add(shrub)
   }
 
+  group.userData.isSwayGroup = true
   return registerSceneElement(group, 'sydney-vegetation')
 }
 
@@ -302,6 +303,7 @@ function createParkLighting(): THREE.Group {
     const cap = new THREE.Mesh(new THREE.ConeGeometry(0.52, 0.48, 6), sharedMaterials.darkSteel)
     cap.position.set(x, 5.25, z)
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.31, 7, 5), sharedMaterials.lampGlow)
+    bulb.userData.isLampBulb = true
     bulb.position.set(x, 4.95, z)
     group.add(pole, cap, bulb)
   }
@@ -412,8 +414,15 @@ export function createSydneyWorld(definition: Readonly<WorldDefinition>): WorldR
     createHarbourBridge(),
     traffic.root,
   )
+  const seasonalMaterials: readonly THREE.MeshStandardMaterial[] = [
+    sharedMaterials.grass,
+    sharedMaterials.shrub,
+    ...sharedMaterials.foliage,
+  ]
+
   return {
     root,
+    seasonalMaterials,
     update(elapsedGameSeconds) {
       if (water.material instanceof THREE.MeshStandardMaterial) {
         water.material.opacity = 0.84 + Math.sin(elapsedGameSeconds * 0.7) * 0.035

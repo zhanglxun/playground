@@ -2,6 +2,7 @@ import { createGuangzhouWorld } from './createGuangzhouWorld'
 import { GUANGZHOU_EVENT_DEFINITIONS } from './guangzhouEvents'
 import { GUANGZHOU_FACILITY_CATALOG } from './guangzhouFacilities'
 import { GUANGZHOU_INITIAL_UNLOCKED_FACILITY_IDS, GUANGZHOU_MISSIONS } from './guangzhouMissions'
+import { guangzhouWeatherPalette } from './guangzhouWeather'
 import type { ThemePack } from '../types'
 
 function rectangleCells(minX: number, maxX: number, minY: number, maxY: number) {
@@ -179,6 +180,7 @@ export const GUANGZHOU_THEME = {
     ],
   },
   events: GUANGZHOU_EVENT_DEFINITIONS,
+  weatherPalette: guangzhouWeatherPalette,
   initialState: {
     layoutVersion: 1,
     coins: 500,

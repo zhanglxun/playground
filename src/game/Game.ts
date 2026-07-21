@@ -33,6 +33,8 @@ import { FacilitySystem } from '../systems/facilities/FacilitySystem'
 import { ProgressionSystem } from '../systems/progression/ProgressionSystem'
 import { FacilityMaintenanceSystem } from '../domain/events/FacilityMaintenance'
 import { ParkEventSystem } from '../systems/events/ParkEventSystem'
+import { WeatherSystem } from '../systems/weather/WeatherSystem'
+import { SEASONS, type BaseWeather, type Season, type WindLevel } from '../domain/weather/Weather'
 import type { ThemePack } from '../themes/types'
 import { createInitialParkSnapshot } from '../themes/createInitialParkSnapshot'
 import { isInitialFacilityActionAllowed } from '../themes/initialFacilityPolicy'
@@ -58,6 +60,7 @@ export class Game {
   private readonly progressionSystem = new ProgressionSystem()
   private readonly maintenanceSystem: FacilityMaintenanceSystem
   private readonly parkEventSystem: ParkEventSystem
+  private readonly weatherSystem: WeatherSystem
   private readonly tutorialMissions: TutorialMissionSystem
   private readonly saveRepository: GameSaveRepository
   private readonly saveSlotId: string
@@ -144,7 +147,13 @@ export class Game {
         this.syncFacilityRuntimeState()
       },
     )
-    this.sceneManager = new SceneManager(canvas, this.mapGrid, world, theme.createWorld)
+    this.sceneManager = new SceneManager(
+      canvas,
+      this.mapGrid,
+      world,
+      theme.createWorld,
+      theme.weatherPalette,
+    )
     this.cameraController = new ParkCameraController(canvas, world.camera, {
       onMove: () => {
         this.tutorialMissions.recordCameraMoved()
@@ -257,6 +266,7 @@ export class Game {
         this.refreshEventEffects()
       },
     })
+    this.weatherSystem = new WeatherSystem(theme.weatherPalette)
     this.buildPreviewController = new BuildPreviewController(
       canvas,
       this.cameraController.camera,
@@ -345,6 +355,41 @@ export class Game {
     this.publishClock()
   }
 
+  /**
+   * 开发调试专用：立即强制天气/风力/季节，跳过渐变过渡。
+   * 仅用于开发环境下的调试面板，生产环境下调用无效果。
+   */
+  debugForceWeather(overrides: {
+    baseWeather?: BaseWeather
+    windLevel?: WindLevel
+    season?: Season
+  }): void {
+    if (!import.meta.env.DEV) return
+    const snapshot = this.weatherSystem.getSnapshot()
+    this.weatherSystem.restore({
+      ...snapshot,
+      baseWeather: overrides.baseWeather ?? snapshot.baseWeather,
+      windLevel: overrides.windLevel ?? snapshot.windLevel,
+      seasonIndex: overrides.season ? SEASONS.indexOf(overrides.season) : snapshot.seasonIndex,
+    })
+  }
+
+  /**
+   * 开发调试专用：将游戏时钟跳转到当前游戏日的指定小时（0~24），用于快速预览昼夜光照。
+   * 仅用于开发环境下的调试面板，生产环境下调用无效果。
+   */
+  debugSetHourOfDay(hour: number): void {
+    if (!import.meta.env.DEV) return
+    if (!Number.isFinite(hour) || hour < 0 || hour >= 24) return
+    const dayLengthSeconds = this.weatherSystem.dayLengthSeconds
+    const currentElapsedSeconds = this.clock.getSnapshot().elapsedGameSeconds
+    const currentDay = Math.floor(currentElapsedSeconds / dayLengthSeconds)
+    this.clock.restoreElapsedGameSeconds(
+      currentDay * dayLengthSeconds + (hour / 24) * dayLengthSeconds,
+    )
+    this.publishClock()
+  }
+
   resetCamera(): void {
     this.cameraController.reset()
     useGameStore.getState().setFollowTarget(null)
@@ -429,6 +474,7 @@ export class Game {
     this.progressionSystem.restore(save.progression)
     this.maintenanceSystem.restore(save.maintenance)
     this.parkEventSystem.restore(save.events)
+    this.weatherSystem.restore(save.weather)
     this.activeEventTypes.clear()
     save.events.activeEvents.forEach(({ type }) => this.activeEventTypes.add(type))
     this.refreshEventEffects()
@@ -481,6 +527,7 @@ export class Game {
         },
         progression: this.progressionSystem.serialize(),
         events: this.parkEventSystem.getSnapshot(),
+        weather: this.weatherSystem.getSnapshot(),
         maintenance: this.maintenanceSystem.getSnapshot(),
         decorations: this.decorationBuildSystem.getSnapshot(),
         facilitySkinSelections: Object.fromEntries(this.facilitySkinSelections),
@@ -652,8 +699,15 @@ export class Game {
   }
 
   private fixedUpdate(deltaSeconds: number): void {
-    this.sceneManager.update(this.clock.getSnapshot().elapsedGameSeconds)
-    this.visitorSystem.update(deltaSeconds, this.clock.getSnapshot().elapsedGameSeconds)
+    const elapsedGameSeconds = this.clock.getSnapshot().elapsedGameSeconds
+    this.weatherSystem.update(deltaSeconds, elapsedGameSeconds)
+    this.sceneManager.update(
+      elapsedGameSeconds,
+      deltaSeconds,
+      this.weatherSystem.getState(),
+      this.weatherSystem.dayLengthSeconds,
+    )
+    this.visitorSystem.update(deltaSeconds, elapsedGameSeconds)
     this.facilitySystem.update(deltaSeconds)
     this.maintenanceSystem.update(deltaSeconds)
     this.parkEventSystem.update(deltaSeconds)
