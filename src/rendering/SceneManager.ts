@@ -1,9 +1,11 @@
 import * as THREE from 'three'
 
+import { computeWeatherIntensity } from '../domain/weather/Weather'
 import type { WeatherPalette, WeatherState } from '../domain/weather/Weather'
 import type { MapGrid } from '../domain/world/MapGrid'
 import type { WorldDefinition, WorldFactory, WorldRuntime } from '../themes/types'
 import { EnvironmentRenderer } from './environment/EnvironmentRenderer'
+import { RainParticles } from './environment/RainParticles'
 import { StreetlightGlowController } from './environment/StreetlightGlowController'
 import { GridOverlay } from './GridOverlay'
 
@@ -16,6 +18,7 @@ export class SceneManager {
   private readonly sun: THREE.DirectionalLight
   private readonly environmentRenderer: EnvironmentRenderer
   private readonly streetlightGlowController: StreetlightGlowController
+  private readonly rainParticles: RainParticles
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -56,12 +59,18 @@ export class SceneManager {
       weatherPalette,
     )
     this.streetlightGlowController = new StreetlightGlowController(this.scene)
+    this.rainParticles = new RainParticles(this.scene, environment.groundSurfaceY)
   }
 
-  update(elapsedGameSeconds: number, weatherState: WeatherState): void {
+  update(elapsedGameSeconds: number, deltaSeconds: number, weatherState: WeatherState): void {
     this.world.update(elapsedGameSeconds)
     this.environmentRenderer.update(weatherState)
     this.streetlightGlowController.update(weatherState.daylight)
+    this.rainParticles.update(
+      deltaSeconds,
+      computeWeatherIntensity(weatherState, 'rain'),
+      weatherState.windLevel,
+    )
   }
 
   render(camera: THREE.Camera): void {
@@ -85,6 +94,7 @@ export class SceneManager {
       const materials = Array.isArray(object.material) ? object.material : [object.material]
       materials.forEach((material) => material.dispose())
     })
+    this.rainParticles.dispose()
     this.world.dispose()
     this.renderer.dispose()
   }

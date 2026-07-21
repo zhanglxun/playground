@@ -665,7 +665,7 @@ export class Game {
   private fixedUpdate(deltaSeconds: number): void {
     const elapsedGameSeconds = this.clock.getSnapshot().elapsedGameSeconds
     this.weatherSystem.update(deltaSeconds, elapsedGameSeconds)
-    this.sceneManager.update(elapsedGameSeconds, this.weatherSystem.getState())
+    this.sceneManager.update(elapsedGameSeconds, deltaSeconds, this.weatherSystem.getState())
     this.visitorSystem.update(deltaSeconds, elapsedGameSeconds)
     this.facilitySystem.update(deltaSeconds)
     this.maintenanceSystem.update(deltaSeconds)
