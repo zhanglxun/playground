@@ -33,6 +33,7 @@ import { FacilitySystem } from '../systems/facilities/FacilitySystem'
 import { ProgressionSystem } from '../systems/progression/ProgressionSystem'
 import { FacilityMaintenanceSystem } from '../domain/events/FacilityMaintenance'
 import { ParkEventSystem } from '../systems/events/ParkEventSystem'
+import { WeatherSystem } from '../systems/weather/WeatherSystem'
 import type { ThemePack } from '../themes/types'
 import { createInitialParkSnapshot } from '../themes/createInitialParkSnapshot'
 import { isInitialFacilityActionAllowed } from '../themes/initialFacilityPolicy'
@@ -58,6 +59,7 @@ export class Game {
   private readonly progressionSystem = new ProgressionSystem()
   private readonly maintenanceSystem: FacilityMaintenanceSystem
   private readonly parkEventSystem: ParkEventSystem
+  private readonly weatherSystem: WeatherSystem
   private readonly tutorialMissions: TutorialMissionSystem
   private readonly saveRepository: GameSaveRepository
   private readonly saveSlotId: string
@@ -257,6 +259,7 @@ export class Game {
         this.refreshEventEffects()
       },
     })
+    this.weatherSystem = new WeatherSystem(theme.weatherPalette)
     this.buildPreviewController = new BuildPreviewController(
       canvas,
       this.cameraController.camera,
@@ -429,6 +432,7 @@ export class Game {
     this.progressionSystem.restore(save.progression)
     this.maintenanceSystem.restore(save.maintenance)
     this.parkEventSystem.restore(save.events)
+    this.weatherSystem.restore(save.weather)
     this.activeEventTypes.clear()
     save.events.activeEvents.forEach(({ type }) => this.activeEventTypes.add(type))
     this.refreshEventEffects()
@@ -481,6 +485,7 @@ export class Game {
         },
         progression: this.progressionSystem.serialize(),
         events: this.parkEventSystem.getSnapshot(),
+        weather: this.weatherSystem.getSnapshot(),
         maintenance: this.maintenanceSystem.getSnapshot(),
         decorations: this.decorationBuildSystem.getSnapshot(),
         facilitySkinSelections: Object.fromEntries(this.facilitySkinSelections),
@@ -652,8 +657,10 @@ export class Game {
   }
 
   private fixedUpdate(deltaSeconds: number): void {
-    this.sceneManager.update(this.clock.getSnapshot().elapsedGameSeconds)
-    this.visitorSystem.update(deltaSeconds, this.clock.getSnapshot().elapsedGameSeconds)
+    const elapsedGameSeconds = this.clock.getSnapshot().elapsedGameSeconds
+    this.weatherSystem.update(deltaSeconds, elapsedGameSeconds)
+    this.sceneManager.update(elapsedGameSeconds, this.weatherSystem.getState())
+    this.visitorSystem.update(deltaSeconds, elapsedGameSeconds)
     this.facilitySystem.update(deltaSeconds)
     this.maintenanceSystem.update(deltaSeconds)
     this.parkEventSystem.update(deltaSeconds)
