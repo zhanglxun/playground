@@ -33,6 +33,30 @@ describe('M3 large ride models', () => {
     model.dispose()
   })
 
+  it('exposes a ferris wheel cabin as the follow target and moves it as the wheel spins', () => {
+    const model = createFerrisWheelModel(12, 6)
+    expect(model.followTarget).not.toBeNull()
+    const before = new THREE.Vector3()
+    model.followTarget?.getWorldPosition(before)
+    model.update(1, true)
+    const after = new THREE.Vector3()
+    model.followTarget?.getWorldPosition(after)
+    expect(after.equals(before)).toBe(false)
+    model.dispose()
+  })
+
+  it('exposes the coaster train as the follow target and moves it along the track', () => {
+    const model = createRollerCoasterModel(16, 12)
+    expect(model.followTarget).not.toBeNull()
+    const before = new THREE.Vector3()
+    model.followTarget?.getWorldPosition(before)
+    model.update(1, true)
+    const after = new THREE.Vector3()
+    model.followTarget?.getWorldPosition(after)
+    expect(after.equals(before)).toBe(false)
+    model.dispose()
+  })
+
   it('dispatches models by their facility model key', () => {
     const model = createM3LargeRideModel('ferris-wheel-harbour-low-poly', 12, 6)
     expect(model.group.name).toBe('M3 Ferris Wheel')

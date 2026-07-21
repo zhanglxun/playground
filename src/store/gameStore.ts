@@ -36,6 +36,7 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   activeEventLabel: string | null
   missions: TutorialMissionSnapshot
   incomeFeedback: { id: number; amount: number; visitorCount: number } | null
+  followTarget: { type: 'facility' | 'visitor'; id: string } | null
   setClock: (snapshot: ClockSnapshot) => void
   setBuildPreview: (snapshot: BuildPreviewSnapshot) => void
   setParkBuildState: (coins: number, facilities: FacilityInstance[], canUndoBuild: boolean) => void
@@ -55,6 +56,7 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   setMissions: (snapshot: TutorialMissionSnapshot) => void
   showIncomeFeedback: (amount: number, visitorCount: number) => void
   setSpeed: (speed: GameSpeed) => void
+  setFollowTarget: (target: { type: 'facility' | 'visitor'; id: string } | null) => void
 }
 
 export const useGameStore = create<GameUiState>((set) => ({
@@ -96,6 +98,7 @@ export const useGameStore = create<GameUiState>((set) => ({
     freeBuildUnlocked: false,
   },
   incomeFeedback: null,
+  followTarget: null,
   activeDefinitionId: null,
   anchor: null,
   hoveredCell: null,
@@ -136,4 +139,5 @@ export const useGameStore = create<GameUiState>((set) => ({
       incomeFeedback: { id: (state.incomeFeedback?.id ?? 0) + 1, amount, visitorCount },
     })),
   setSpeed: (speed) => set({ speed }),
+  setFollowTarget: (followTarget) => set({ followTarget }),
 }))

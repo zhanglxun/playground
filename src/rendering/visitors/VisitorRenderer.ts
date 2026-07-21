@@ -72,6 +72,17 @@ export class VisitorRenderer {
     for (const [id, model] of this.active) model.root.scale.setScalar(id === visitorId ? 1.2 : 1)
   }
 
+  /**
+   * World-space position of this visitor's model, for the camera follow
+   * feature. Returns null once the visitor leaves the park and is released
+   * back to the pool. See docs/design/specs/相机跟随视角规范.md.
+   */
+  getFollowWorldPosition(visitorId: string): THREE.Vector3 | null {
+    const model = this.active.get(visitorId)
+    if (!model) return null
+    return model.root.getWorldPosition(new THREE.Vector3())
+  }
+
   getStats(): { active: number; available: number; allocated: number } {
     return {
       active: this.active.size,

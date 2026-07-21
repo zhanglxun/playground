@@ -3,15 +3,35 @@ import { useState } from 'react'
 import { FACILITY_DEFINITIONS } from '../data/facilities'
 import { useGameStore } from '../store/gameStore'
 
+// Facility types with an animated moving part worth pointing the camera
+// follow feature at. See docs/design/specs/相机跟随视角规范.md 规则四.
+const FOLLOWABLE_FACILITY_TYPES = new Set([
+  'carousel',
+  'drop-tower',
+  'water-ride',
+  'observation-tower',
+  'ferris-wheel',
+  'roller-coaster',
+])
+
 interface ObjectPanelProps {
   onClose: () => void
   onDemolish: (facilityId: string) => void
   onMove: (facilityId: string) => void
   onRepair: (facilityId: string) => void
+  onFollow: (facilityId: string) => void
+  onStopFollow: () => void
 }
 
-export function ObjectPanel({ onClose, onDemolish, onMove, onRepair }: ObjectPanelProps) {
-  const { facilities, selectedFacilityId } = useGameStore()
+export function ObjectPanel({
+  onClose,
+  onDemolish,
+  onMove,
+  onRepair,
+  onFollow,
+  onStopFollow,
+}: ObjectPanelProps) {
+  const { facilities, selectedFacilityId, followTarget } = useGameStore()
   const [confirmingFacilityId, setConfirmingFacilityId] = useState<string | null>(null)
   const facility = facilities.find(({ id }) => id === selectedFacilityId)
   if (!facility) return null
@@ -83,6 +103,20 @@ export function ObjectPanel({ onClose, onDemolish, onMove, onRepair }: ObjectPan
         </div>
       </dl>
 
+      {FOLLOWABLE_FACILITY_TYPES.has(definition.type) &&
+        (followTarget?.type === 'facility' && followTarget.id === facility.id ? (
+          <button className="object-action primary" type="button" onClick={onStopFollow}>
+            🛑 退出跟随
+          </button>
+        ) : (
+          <button
+            className="object-action primary"
+            type="button"
+            onClick={() => onFollow(facility.id)}
+          >
+            🎥 跟随视角
+          </button>
+        ))}
       {facility.status === 'broken' && (
         <button
           className="object-action primary"

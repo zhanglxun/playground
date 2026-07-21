@@ -154,7 +154,9 @@ export function BuildMenu({
               type="button"
               role="tab"
               aria-selected={activeCategory === tab.key}
-              className={activeCategory === tab.key ? 'menu-category-tab active' : 'menu-category-tab'}
+              className={
+                activeCategory === tab.key ? 'menu-category-tab active' : 'menu-category-tab'
+              }
               onClick={() => setActiveCategory(tab.key)}
             >
               <span aria-hidden="true">{tab.icon}</span>

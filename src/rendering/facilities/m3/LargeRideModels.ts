@@ -2,6 +2,12 @@ import * as THREE from 'three'
 
 export interface LargeRideModel {
   readonly group: THREE.Group
+  /**
+   * A moving part suitable for the camera follow feature (a ferris wheel
+   * cabin, a coaster train), or null if this ride has no single moving
+   * part worth following. See docs/design/specs/相机跟随视角规范.md.
+   */
+  readonly followTarget: THREE.Object3D | null
   /** Advance the ride animation. Paused rides retain their current pose. */
   update(deltaSeconds: number, running: boolean): void
   /** Release GPU resources owned by the model. */
@@ -38,10 +44,12 @@ function createModel(
   group: THREE.Group,
   resources: ModelResources,
   update: (deltaSeconds: number, running: boolean) => void,
+  followTarget: THREE.Object3D | null = null,
 ): LargeRideModel {
   let disposed = false
   return {
     group,
+    followTarget,
     update(deltaSeconds, running) {
       if (!disposed && deltaSeconds > 0) update(deltaSeconds, running)
     },
@@ -105,7 +113,11 @@ export function createFerrisWheelModel(footprintWidth = 12, footprintDepth = 6):
   const cabinDepth = radius * 0.21
   for (let index = 0; index < 10; index += 1) {
     const angle = (index / 10) * Math.PI * 2
-    const spoke = mesh(resources, new THREE.BoxGeometry(radius * 0.02, radius * 2, radius * 0.02), cream)
+    const spoke = mesh(
+      resources,
+      new THREE.BoxGeometry(radius * 0.02, radius * 2, radius * 0.02),
+      cream,
+    )
     spoke.rotation.z = angle
     wheel.add(spoke)
     const cabin = new THREE.Group()
@@ -121,14 +133,19 @@ export function createFerrisWheelModel(footprintWidth = 12, footprintDepth = 6):
     cabins.push(cabin)
   }
 
-  return createModel(group, resources, (deltaSeconds, running) => {
-    if (!running) return
-    wheel.rotation.z -= deltaSeconds * 0.24
-    // Cabins stay upright while their parent wheel turns.
-    cabins.forEach((cabin) => {
-      cabin.rotation.z = -wheel.rotation.z
-    })
-  })
+  return createModel(
+    group,
+    resources,
+    (deltaSeconds, running) => {
+      if (!running) return
+      wheel.rotation.z -= deltaSeconds * 0.24
+      // Cabins stay upright while their parent wheel turns.
+      cabins.forEach((cabin) => {
+        cabin.rotation.z = -wheel.rotation.z
+      })
+    },
+    cabins[0] ?? null,
+  )
 }
 
 /** Height is a deliberate design constant, not footprint-derived: footprint is a floor
@@ -136,7 +153,10 @@ export function createFerrisWheelModel(footprintWidth = 12, footprintDepth = 6):
  * docs/design/specs/场景与设施尺度规范.md. */
 const COASTER_HEIGHT_SCALE = 4.3
 
-function createCoasterCurve(footprintWidth: number, footprintDepth: number): THREE.CatmullRomCurve3 {
+function createCoasterCurve(
+  footprintWidth: number,
+  footprintDepth: number,
+): THREE.CatmullRomCurve3 {
   const scaleX = (footprintWidth * 0.78) / 6.5
   const scaleZ = (footprintDepth * 0.78) / 4.3
   const points = [
@@ -148,7 +168,10 @@ function createCoasterCurve(footprintWidth: number, footprintDepth: number): THR
     new THREE.Vector3(3.25, 1.55, 1.55),
     new THREE.Vector3(1.0, 0.65, 2.15),
     new THREE.Vector3(-1.65, 1.25, 1.8),
-  ].map((point) => new THREE.Vector3(point.x * scaleX, point.y * COASTER_HEIGHT_SCALE, point.z * scaleZ))
+  ].map(
+    (point) =>
+      new THREE.Vector3(point.x * scaleX, point.y * COASTER_HEIGHT_SCALE, point.z * scaleZ),
+  )
   return new THREE.CatmullRomCurve3(points, true, 'catmullrom', 0.35)
 }
 
@@ -210,15 +233,20 @@ export function createRollerCoasterModel(footprintWidth = 16, footprintDepth = 1
   const forward = new THREE.Vector3()
   const up = new THREE.Vector3(0, 1, 0)
 
-  return createModel(group, resources, (deltaSeconds, running) => {
-    if (!running) return
-    progress = (progress + deltaSeconds * 0.045) % 1
-    train.position.copy(curve.getPointAt(progress))
-    forward.copy(curve.getTangentAt(progress)).normalize()
-    train.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), forward)
-    // Keep roll restrained for a friendly family coaster.
-    if (train.up.dot(up) < 0) train.rotateZ(Math.PI)
-  })
+  return createModel(
+    group,
+    resources,
+    (deltaSeconds, running) => {
+      if (!running) return
+      progress = (progress + deltaSeconds * 0.045) % 1
+      train.position.copy(curve.getPointAt(progress))
+      forward.copy(curve.getTangentAt(progress)).normalize()
+      train.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), forward)
+      // Keep roll restrained for a friendly family coaster.
+      if (train.up.dot(up) < 0) train.rotateZ(Math.PI)
+    },
+    train,
+  )
 }
 
 /**

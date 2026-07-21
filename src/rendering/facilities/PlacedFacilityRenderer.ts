@@ -9,7 +9,11 @@ import {
   type LargeRideModel,
   type M3LargeRideModelKey,
 } from './m3/LargeRideModels'
-import { dropTowerHeightFraction, observationTowerHeightFraction, waterRideBoatPose } from './motionProfiles'
+import {
+  dropTowerHeightFraction,
+  observationTowerHeightFraction,
+  waterRideBoatPose,
+} from './motionProfiles'
 
 /**
  * Per-facility decorative motion. Each kind maps to a distinct physical
@@ -109,6 +113,20 @@ export class PlacedFacilityRenderer {
     if (rendered) rendered.group.visible = visible
   }
 
+  /**
+   * World-space position of this facility's moving part, for the camera
+   * follow feature. Returns null once the facility is demolished, or for
+   * facility types with no animated part. See
+   * docs/design/specs/相机跟随视角规范.md.
+   */
+  getFollowWorldPosition(facilityId: string): THREE.Vector3 | null {
+    const rendered = this.rendered.get(facilityId)
+    if (!rendered) return null
+    const target = rendered.animatedRoot ?? rendered.largeRideModel?.followTarget ?? null
+    if (!target) return null
+    return target.getWorldPosition(new THREE.Vector3())
+  }
+
   update(deltaSeconds: number): void {
     for (const rendered of this.rendered.values()) {
       const running = rendered.animatedRoot?.userData.running === true
@@ -123,16 +141,26 @@ export class PlacedFacilityRenderer {
     }
   }
 
-  private applyAnimation(root: THREE.Group, animation: RideAnimation, elapsedSeconds: number): void {
+  private applyAnimation(
+    root: THREE.Group,
+    animation: RideAnimation,
+    elapsedSeconds: number,
+  ): void {
     switch (animation.kind) {
       case 'spin':
         root.rotation.y = elapsedSeconds * animation.speed
         return
       case 'vertical-bob':
-        root.position.y = animation.baseY + animation.travel * animation.heightFraction(elapsedSeconds)
+        root.position.y =
+          animation.baseY + animation.travel * animation.heightFraction(elapsedSeconds)
         return
       case 'orbit-path': {
-        const pose = waterRideBoatPose(elapsedSeconds, animation.semiAxisX, animation.semiAxisZ, animation.baseY)
+        const pose = waterRideBoatPose(
+          elapsedSeconds,
+          animation.semiAxisX,
+          animation.semiAxisZ,
+          animation.baseY,
+        )
         root.position.set(pose.x, pose.y, pose.z)
         root.rotation.y = pose.headingRadians
         return
@@ -446,15 +474,7 @@ export class PlacedFacilityRenderer {
       heightFraction: observationTowerHeightFraction,
     }
     deck.position.y = minY
-    this.addMesh(
-      rendered,
-      new THREE.CylinderGeometry(2.1, 1.8, 0.75, 14),
-      gold,
-      0,
-      0,
-      0,
-      deck,
-    )
+    this.addMesh(rendered, new THREE.CylinderGeometry(2.1, 1.8, 0.75, 14), gold, 0, 0, 0, deck)
     rendered.group.add(deck)
   }
 

@@ -92,6 +92,7 @@ export class Game {
         this.tutorialMissions.recordCameraZoomed()
         this.syncMissionState()
       },
+      onFollowLost: () => useGameStore.getState().setFollowTarget(null),
     })
     this.placedFacilityRenderer = new PlacedFacilityRenderer(
       this.sceneManager.scene,
@@ -241,8 +242,28 @@ export class Game {
 
   resetCamera(): void {
     this.cameraController.reset()
+    useGameStore.getState().setFollowTarget(null)
     this.tutorialMissions.recordCameraReset()
     this.syncMissionState()
+  }
+
+  startFollowingFacility(facilityId: string): void {
+    const started = this.cameraController.startFollow(() =>
+      this.placedFacilityRenderer.getFollowWorldPosition(facilityId),
+    )
+    if (started) useGameStore.getState().setFollowTarget({ type: 'facility', id: facilityId })
+  }
+
+  startFollowingVisitor(visitorId: string): void {
+    const started = this.cameraController.startFollow(() =>
+      this.visitorRenderer.getFollowWorldPosition(visitorId),
+    )
+    if (started) useGameStore.getState().setFollowTarget({ type: 'visitor', id: visitorId })
+  }
+
+  stopFollowing(): void {
+    this.cameraController.stopFollow()
+    useGameStore.getState().setFollowTarget(null)
   }
 
   setGridVisible(visible: boolean): void {
@@ -401,11 +422,13 @@ export class Game {
   }
 
   selectFacility(facilityId: string | null): void {
+    if (this.cameraController.isFollowing()) this.stopFollowing()
     this.placedFacilityRenderer.setSelected(facilityId)
     useGameStore.getState().setSelectedFacility(facilityId)
   }
 
   selectVisitor(visitorId: string | null): void {
+    if (this.cameraController.isFollowing()) this.stopFollowing()
     this.selectFacility(null)
     this.visitorRenderer.setSelected(visitorId)
     useGameStore.getState().setSelectedVisitor(visitorId)
@@ -496,7 +519,7 @@ export class Game {
   }
 
   private render(realDeltaSeconds: number): void {
-    this.cameraController.update()
+    this.cameraController.update(realDeltaSeconds)
     this.sceneManager.render(this.cameraController.camera)
     this.updateDebugState(realDeltaSeconds)
   }

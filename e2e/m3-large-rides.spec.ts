@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 test('migrates an M2 save and exposes a buildable ferris wheel', async ({ page }) => {
+  test.setTimeout(75_000)
   await page.goto('/')
   await page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -66,6 +67,15 @@ test('migrates an M2 save and exposes a buildable ferris wheel', async ({ page }
   ).toBeVisible()
   await page.getByRole('button', { name: '🔨 建造' }).click()
   await page.getByRole('button', { name: '取消' }).click()
+  await page.getByRole('button', { name: '收起建造菜单' }).click()
+
+  await page.mouse.click(720, 360)
+  await expect(page.getByRole('button', { name: '🎥 跟随视角' })).toBeVisible()
+  await page.getByRole('button', { name: '🎥 跟随视角' }).click()
+  await expect(page.getByRole('button', { name: '🛑 退出跟随' })).toBeVisible()
+  await page.getByRole('button', { name: '回到公园中心' }).click()
+  await expect(page.getByRole('button', { name: '🎥 跟随视角' })).toBeVisible()
+
   await page.getByRole('button', { name: '保存游戏' }).click()
 
   const stored = await page.evaluate(async () => {

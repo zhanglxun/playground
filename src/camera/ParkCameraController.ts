@@ -2,13 +2,22 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 
 import { WORLD_CONFIG } from '../config/worldConfig'
+import { smoothFollowPosition } from './followSmoothing'
 
 const VIEW_HEIGHT = 76
 
 export interface ParkCameraInteractionCallbacks {
   onMove?: () => void
   onZoom?: () => void
+  /** Called when a follow target's position getter starts returning null
+   * (facility demolished, visitor left the park). See
+   * docs/design/specs/相机跟随视角规范.md. */
+  onFollowLost?: () => void
 }
+
+/** Returns the current world position of the follow target, or null once it
+ * no longer exists. */
+export type FollowTargetPositionGetter = () => THREE.Vector3 | null
 
 export class ParkCameraController {
   readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 400)
@@ -16,6 +25,8 @@ export class ParkCameraController {
   private readyForInteraction = false
   private lastZoom = 1
   private lastPosition = new THREE.Vector3()
+  private followGetter: FollowTargetPositionGetter | null = null
+  private readonly followSmoothedTarget = new THREE.Vector3()
 
   constructor(
     domElement: HTMLElement,
@@ -47,8 +58,47 @@ export class ParkCameraController {
     this.readyForInteraction = true
   }
 
-  update(): void {
+  update(deltaSeconds = 0): void {
+    if (this.followGetter) {
+      const desired = this.followGetter()
+      if (!desired) {
+        this.followGetter = null
+        this.interaction.onFollowLost?.()
+      } else {
+        const previous = this.followSmoothedTarget.clone()
+        this.followSmoothedTarget.copy(
+          smoothFollowPosition(this.followSmoothedTarget, desired, deltaSeconds),
+        )
+        this.camera.position.add(this.followSmoothedTarget.clone().sub(previous))
+        this.controls.target.copy(this.followSmoothedTarget)
+      }
+    }
     this.controls.update()
+  }
+
+  /**
+   * Starts a damped follow of a moving world-space point (a visitor, a
+   * ferris wheel cabin, a coaster train). Manual orbit/zoom stays active —
+   * the camera keeps its current offset to the target as it moves. Returns
+   * false without changing anything if the target has no position right
+   * now. See docs/design/specs/相机跟随视角规范.md.
+   */
+  startFollow(getPosition: FollowTargetPositionGetter): boolean {
+    const initial = getPosition()
+    if (!initial) return false
+    this.followGetter = getPosition
+    // Ease from the camera's current look-at rather than snapping, so
+    // switching targets (or entering follow for the first time) is smooth.
+    this.followSmoothedTarget.copy(this.controls.target)
+    return true
+  }
+
+  stopFollow(): void {
+    this.followGetter = null
+  }
+
+  isFollowing(): boolean {
+    return this.followGetter !== null
   }
 
   resize(width: number, height: number): void {
@@ -61,6 +111,7 @@ export class ParkCameraController {
   }
 
   reset(): void {
+    this.stopFollow()
     this.camera.position.set(74, 70, 74)
     this.camera.zoom = 1
     this.camera.updateProjectionMatrix()
@@ -83,6 +134,11 @@ export class ParkCameraController {
   }
 
   private readonly clampTarget = (): void => {
+    // While following, the target is driven every frame by the follow
+    // logic in update() and may legitimately sit above ground level (a
+    // drop-tower gondola, a ferris wheel cabin) — the ground-plane/boundary
+    // clamp below is only correct for the free-roam camera.
+    if (this.followGetter) return
     const { cameraBoundary } = WORLD_CONFIG
     this.controls.target.x = THREE.MathUtils.clamp(
       this.controls.target.x,

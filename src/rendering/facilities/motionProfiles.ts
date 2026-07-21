@@ -9,7 +9,7 @@ export const OBSERVATION_TOWER_CYCLE_SECONDS = 10
 export const WATER_RIDE_CYCLE_SECONDS = 14
 
 function cyclePhase(elapsedSeconds: number, cycleSeconds: number): number {
-  return ((elapsedSeconds % cycleSeconds) + cycleSeconds) % cycleSeconds / cycleSeconds
+  return (((elapsedSeconds % cycleSeconds) + cycleSeconds) % cycleSeconds) / cycleSeconds
 }
 
 function easeInOutCubic(x: number): number {

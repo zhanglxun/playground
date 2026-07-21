@@ -21,10 +21,17 @@ const STATE_LABELS: Record<string, string> = {
   exited: '已离园',
 }
 
-export function VisitorPanel({ onClose }: { onClose: () => void }) {
-  const { selectedVisitorId, visitors, facilities } = useGameStore()
+interface VisitorPanelProps {
+  onClose: () => void
+  onFollow: (visitorId: string) => void
+  onStopFollow: () => void
+}
+
+export function VisitorPanel({ onClose, onFollow, onStopFollow }: VisitorPanelProps) {
+  const { selectedVisitorId, visitors, facilities, followTarget } = useGameStore()
   const visitor = visitors.find(({ id }) => id === selectedVisitorId)
   if (!visitor) return null
+  const isFollowing = followTarget?.type === 'visitor' && followTarget.id === visitor.id
   const targetFacility = facilities.find(({ id }) => id === visitor.target?.entityId)
   const targetName = targetFacility
     ? FACILITY_DEFINITIONS[targetFacility.definitionId as keyof typeof FACILITY_DEFINITIONS]?.name
@@ -65,6 +72,19 @@ export function VisitorPanel({ onClose }: { onClose: () => void }) {
       </dl>
       <small>目标：{targetName}</small>
       <small>已体验 {visitor.visitedFacilityIds.length} 个设施</small>
+      {isFollowing ? (
+        <button className="object-action primary" type="button" onClick={onStopFollow}>
+          🛑 退出跟随
+        </button>
+      ) : (
+        <button
+          className="object-action primary"
+          type="button"
+          onClick={() => onFollow(visitor.id)}
+        >
+          🎥 跟随视角
+        </button>
+      )}
     </aside>
   )
 }

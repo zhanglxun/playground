@@ -55,8 +55,14 @@ export function App() {
           onDemolish={(facilityId) => gameRef.current?.demolishFacility(facilityId)}
           onMove={(facilityId) => gameRef.current?.startMovingFacility(facilityId)}
           onRepair={(facilityId) => gameRef.current?.repairFacility(facilityId)}
+          onFollow={(facilityId) => gameRef.current?.startFollowingFacility(facilityId)}
+          onStopFollow={() => gameRef.current?.stopFollowing()}
         />
-        <VisitorPanel onClose={() => gameRef.current?.selectVisitor(null)} />
+        <VisitorPanel
+          onClose={() => gameRef.current?.selectVisitor(null)}
+          onFollow={(visitorId) => gameRef.current?.startFollowingVisitor(visitorId)}
+          onStopFollow={() => gameRef.current?.stopFollowing()}
+        />
         {startupError && (
           <section className="error-card" role="alert">
             <strong>场景暂时无法启动</strong>
