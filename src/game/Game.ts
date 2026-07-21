@@ -146,7 +146,13 @@ export class Game {
         this.syncFacilityRuntimeState()
       },
     )
-    this.sceneManager = new SceneManager(canvas, this.mapGrid, world, theme.createWorld)
+    this.sceneManager = new SceneManager(
+      canvas,
+      this.mapGrid,
+      world,
+      theme.createWorld,
+      theme.weatherPalette,
+    )
     this.cameraController = new ParkCameraController(canvas, world.camera, {
       onMove: () => {
         this.tutorialMissions.recordCameraMoved()
