@@ -5,6 +5,7 @@ import { PARIS_DECORATIONS, PARIS_DECORATION_MODEL_KEYS } from './parisDecoratio
 import { PARIS_EVENTS } from './parisEvents'
 import { PARIS_FACILITIES } from './parisFacilities'
 import { PARIS_MISSIONS } from './parisMissions'
+import { PARIS_SAVE_MIGRATIONS } from './parisSaveMigrations'
 import { PARIS_FACILITY_SKINS, PARIS_ZONES } from './parisZones'
 
 function rectangleCells(minX: number, maxX: number, minY: number, maxY: number) {
@@ -15,12 +16,31 @@ function rectangleCells(minX: number, maxX: number, minY: number, maxY: number) 
   return cells
 }
 
-const seineCells = rectangleCells(0, 49, 5, 10)
-const louvreCells = rectangleCells(8, 16, 12, 18)
+function circleCells(centerX: number, centerY: number, radius: number) {
+  const cells: Array<{ x: number; y: number }> = []
+  const minX = Math.floor(centerX - radius)
+  const maxX = Math.ceil(centerX + radius)
+  const minY = Math.floor(centerY - radius)
+  const maxY = Math.ceil(centerY + radius)
+  const radiusSquared = radius * radius
+  for (let y = minY; y <= maxY; y += 1) {
+    for (let x = minX; x <= maxX; x += 1) {
+      const distanceSquared = (x - centerX) ** 2 + (y - centerY) ** 2
+      if (distanceSquared <= radiusSquared) cells.push({ x, y })
+    }
+  }
+  return cells
+}
+
+const seineCells = rectangleCells(0, 71, 5, 10)
+const louvreCells = rectangleCells(5, 17, 14, 38)
+const eiffelCells = rectangleCells(59, 71, 18, 30)
+// 凯旋门位于两个网格中心之间（61.5, 39.5）；保护区只覆盖环岛本身，避免空地被误锁。
+const triumphCells = circleCells(61.5, 39.5, 7)
 
 export const PARIS_THEME: ThemePack = {
   id: 'paris',
-  version: 1,
+  version: 2,
   branding: {
     cityName: '巴黎',
     gameTitle: '小小乐园经理',
@@ -29,32 +49,34 @@ export const PARIS_THEME: ThemePack = {
   },
   world: {
     mapGrid: {
-      width: 50,
-      height: 50,
+      width: 72,
+      height: 54,
       cellSize: 2,
-      originWorldX: -50,
-      originWorldZ: -50,
-      buildableRadius: 42,
-      buildableHalfWidth: 48,
-      buildableHalfDepth: 42,
+      originWorldX: -72,
+      originWorldZ: -54,
+      buildableRadius: 68,
+      buildableHalfWidth: 68,
+      buildableHalfDepth: 50,
       terrainOverrides: [
         ...seineCells.map((coordinate) => ({ coordinate, terrain: 'water' as const })),
         ...louvreCells.map((coordinate) => ({ coordinate, terrain: 'protected' as const })),
+        ...eiffelCells.map((coordinate) => ({ coordinate, terrain: 'protected' as const })),
+        ...triumphCells.map((coordinate) => ({ coordinate, terrain: 'protected' as const })),
       ],
     },
-    entrance: { x: 24, y: 44 },
+    entrance: { x: 35, y: 46 },
     environment: {
       groundSurfaceY: 0.42,
       waterLevel: -0.55,
       backgroundColor: 0xc7ddea,
-      fogNear: 110,
-      fogFar: 230,
+      fogNear: 135,
+      fogFar: 280,
     },
     camera: {
-      boundary: 46,
-      initialPosition: [64, 58, 70],
-      initialTarget: [2, 0, -9],
-      viewHeight: 58,
+      boundary: 68,
+      initialPosition: [0, 96, 112],
+      initialTarget: [0, 0, -4],
+      viewHeight: 100,
       minPolarAngleDegrees: 28,
       maxPolarAngleDegrees: 80,
       minZoom: 0.7,
@@ -67,21 +89,29 @@ export const PARIS_THEME: ThemePack = {
         id: 'louvre-palace',
         name: '卢浮宫',
         kind: 'architecture',
-        worldPosition: [-25, 0, -20],
+        worldPosition: [-50, 0, 1],
         protectedZoneId: 'louvre-zone',
       },
       {
         id: 'louvre-glass-pyramid',
         name: '卢浮宫玻璃金字塔',
         kind: 'architecture',
-        worldPosition: [-10, 0, -19],
+        worldPosition: [-42.7, 0, 1],
         protectedZoneId: 'louvre-zone',
       },
       {
         id: 'eiffel-tower-silhouette',
-        name: '远景埃菲尔铁塔',
+        name: '埃菲尔铁塔',
         kind: 'architecture',
-        worldPosition: [24, 0, -50],
+        worldPosition: [65, 0, 0],
+        protectedZoneId: 'eiffel-zone',
+      },
+      {
+        id: 'arc-de-triomphe',
+        name: '凯旋门',
+        kind: 'architecture',
+        worldPosition: [52, 0, 26],
+        protectedZoneId: 'triumph-zone',
       },
     ],
     ambientElements: [
@@ -95,8 +125,14 @@ export const PARIS_THEME: ThemePack = {
       { id: 'paris-road-traffic', name: '巴黎道路车辆', kind: 'traffic' },
       { id: 'seine-boats', name: '塞纳河游船', kind: 'watercraft' },
       { id: 'paris-iron-lamps', name: '巴黎铁艺路灯', kind: 'lighting' },
+      { id: 'paris-city-avenues', name: '巴黎林荫大道与凯旋门环岛', kind: 'traffic' },
+      { id: 'paris-landmark-gardens', name: '地标花园与乔木', kind: 'vegetation' },
     ],
-    protectedZones: [{ id: 'louvre-zone', name: '卢浮宫保护区', cells: louvreCells }],
+    protectedZones: [
+      { id: 'louvre-zone', name: '卢浮宫文化景观区', cells: louvreCells },
+      { id: 'eiffel-zone', name: '埃菲尔铁塔景观区', cells: eiffelCells },
+      { id: 'triumph-zone', name: '凯旋门与林荫大道景观区', cells: triumphCells },
+    ],
   },
   createWorld: createParisWorld,
   facilities: PARIS_FACILITIES,
@@ -110,29 +146,30 @@ export const PARIS_THEME: ThemePack = {
     referencedFacilityIds: Object.keys(FACILITY_DEFINITIONS),
   },
   events: PARIS_EVENTS,
+  saveMigrations: PARIS_SAVE_MIGRATIONS,
   content: {
     zonePacks: PARIS_ZONES,
     decorations: PARIS_DECORATIONS,
     facilitySkins: PARIS_FACILITY_SKINS,
   },
   initialState: {
-    layoutVersion: 2,
+    layoutVersion: 3,
     coins: 500,
     cleanliness: 78,
     roads: [
-      { x: 24, y: 44 },
-      { x: 24, y: 43 },
-      { x: 24, y: 42 },
-      { x: 24, y: 41 },
-      { x: 24, y: 40 },
-      { x: 23, y: 40 },
-      { x: 22, y: 40 },
+      { x: 35, y: 46 },
+      { x: 35, y: 45 },
+      { x: 35, y: 44 },
+      { x: 35, y: 43 },
+      { x: 35, y: 42 },
+      { x: 34, y: 42 },
+      { x: 33, y: 42 },
     ],
     facilities: [
       {
         id: 'paris-art-carousel',
         definitionId: 'carousel',
-        gridPosition: { x: 21, y: 36 },
+        gridPosition: { x: 32, y: 38 },
         rotation: 0,
         movable: false,
         demolishable: false,
@@ -142,18 +179,18 @@ export const PARIS_THEME: ThemePack = {
       {
         id: 'paris-guide-easel',
         definitionId: 'artist-easel',
-        gridPosition: { x: 18, y: 39 },
+        gridPosition: { x: 29, y: 41 },
         rotation: 0,
       },
       {
         id: 'paris-guide-shrub',
         definitionId: 'trimmed-shrub',
-        gridPosition: { x: 19, y: 39 },
+        gridPosition: { x: 30, y: 41 },
         rotation: 0,
       },
     ],
     cameraFocusTargetId: 'louvre-glass-pyramid',
-    guide: { targetId: 'paris-art-carousel', approachRoad: { x: 22, y: 40 } },
+    guide: { targetId: 'paris-art-carousel', approachRoad: { x: 33, y: 42 } },
     minimumBuildableRatio: 0.6,
   },
 }
