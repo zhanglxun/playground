@@ -5,6 +5,7 @@ import type { WeatherPalette, WeatherState } from '../domain/weather/Weather'
 import type { MapGrid } from '../domain/world/MapGrid'
 import type { WorldDefinition, WorldFactory, WorldRuntime } from '../themes/types'
 import { EnvironmentRenderer } from './environment/EnvironmentRenderer'
+import { FireworksBurst } from './environment/FireworksBurst'
 import { RainbowEffect } from './environment/RainbowEffect'
 import { RainParticles } from './environment/RainParticles'
 import { StreetlightGlowController } from './environment/StreetlightGlowController'
@@ -23,6 +24,7 @@ export class SceneManager {
   private readonly rainParticles: RainParticles
   private readonly windSwayController: WindSwayController
   private readonly rainbowEffect: RainbowEffect
+  private readonly fireworksBurst: FireworksBurst
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -66,9 +68,15 @@ export class SceneManager {
     this.rainParticles = new RainParticles(this.scene, environment.groundSurfaceY)
     this.windSwayController = new WindSwayController(this.scene)
     this.rainbowEffect = new RainbowEffect(this.scene, environment.groundSurfaceY)
+    this.fireworksBurst = new FireworksBurst(this.scene, environment.groundSurfaceY)
   }
 
-  update(elapsedGameSeconds: number, deltaSeconds: number, weatherState: WeatherState): void {
+  update(
+    elapsedGameSeconds: number,
+    deltaSeconds: number,
+    weatherState: WeatherState,
+    dayLengthSeconds: number,
+  ): void {
     this.world.update(elapsedGameSeconds)
     this.environmentRenderer.update(weatherState)
     this.streetlightGlowController.update(weatherState.daylight)
@@ -79,6 +87,8 @@ export class SceneManager {
     )
     this.windSwayController.update(deltaSeconds, weatherState.windLevel)
     this.rainbowEffect.update(weatherState.rainbowActive, weatherState.rainbowRemainingSeconds, 40)
+    const dayIndex = Math.floor(elapsedGameSeconds / dayLengthSeconds)
+    this.fireworksBurst.update(deltaSeconds, weatherState.daylight, dayIndex)
   }
 
   render(camera: THREE.Camera): void {
@@ -104,6 +114,7 @@ export class SceneManager {
     })
     this.rainParticles.dispose()
     this.rainbowEffect.dispose()
+    this.fireworksBurst.dispose()
     this.world.dispose()
     this.renderer.dispose()
   }
