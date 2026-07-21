@@ -179,7 +179,10 @@ function createBridge(x: number, groundY: number): THREE.Group {
 
 function createTreeInstances(groundY: number): THREE.Group {
   const root = register(new THREE.Group(), 'paris-street-trees')
-  root.userData.isSwayGroup = true
+  // Not tagged isSwayGroup: trees here are batched via InstancedMesh (trunk + crown),
+  // so WindSwayController would rotate each entire batch as one rigid body around the
+  // group origin instead of giving individual trees a subtle lean, producing a visible
+  // whole-field sweep and trunk/crown misalignment. See task-9-report.md follow-up.
   const positions: Array<[number, number]> = []
   for (let x = -45; x <= 45; x += 6) {
     positions.push([x, -26], [x, -45])
