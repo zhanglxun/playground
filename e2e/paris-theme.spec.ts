@@ -159,5 +159,5 @@ test('巴黎主题完成艺术花园、拆除、铺装与 V4 存档恢复闭环'
       },
     )
   })
-  expect(saved).toMatchObject({ version: 4, themeId: 'paris', completedZones: ['art-garden'] })
+  expect(saved).toMatchObject({ version: 5, themeId: 'paris', completedZones: ['art-garden'] })
 })
