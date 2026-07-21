@@ -58,7 +58,7 @@ describe('TutorialMissionSystem', () => {
     missions.recordFacilityUses('ice-cream-shop', 5)
     missions.updateCleanliness(80)
     expect(missions.getSnapshot()).toMatchObject({
-      currentMission: null,
+      currentMission: { id: 'tutorial-7' },
       completedMissionIds: [
         'tutorial-1',
         'tutorial-2',
@@ -68,9 +68,44 @@ describe('TutorialMissionSystem', () => {
         'tutorial-6',
       ],
       happyStars: 4,
+      unlockedFacilityIds: expect.arrayContaining(['ferris-wheel']),
     })
     expect(missions.isFacilityUnlocked('trash-bin')).toBe(true)
     expect(reward).toHaveBeenCalledTimes(6)
+  })
+
+  it('completes M3 large-ride, event and free-build missions', () => {
+    const missions = new TutorialMissionSystem(() => undefined)
+    const facilities = [
+      carousel(true),
+      { ...carousel(true), id: 'bench-1', definitionId: 'bench' },
+      { ...carousel(true), id: 'bench-2', definitionId: 'bench' },
+      { ...carousel(true), id: 'shop-1', definitionId: 'ice-cream-shop' },
+      { ...carousel(true), id: 'bin-1', definitionId: 'trash-bin' },
+      { ...carousel(true), id: 'bin-2', definitionId: 'trash-bin' },
+      { ...carousel(true), id: 'wheel-1', definitionId: 'ferris-wheel' },
+      { ...carousel(true), id: 'coaster-1', definitionId: 'roller-coaster' },
+    ]
+    missions.updateFacilities(facilities)
+    missions.recordCameraMoved()
+    missions.recordCameraZoomed()
+    missions.recordCameraReset()
+    missions.recordCarouselRides(5)
+    missions.recordFacilityUses('bench', 3)
+    missions.recordFacilityUses('ice-cream-shop', 5)
+    missions.updateCleanliness(80)
+    missions.recordFacilityUses('ferris-wheel', 12)
+    missions.recordFacilityUses('roller-coaster', 8)
+    missions.recordParkEvent()
+    missions.recordRepairCompleted()
+    missions.updateParkLevel(3)
+
+    expect(missions.getSnapshot()).toMatchObject({
+      currentMission: null,
+      freeBuildUnlocked: true,
+      happyStars: 9,
+    })
+    expect(missions.isFacilityUnlocked('roller-coaster')).toBe(true)
   })
 
   it('reports objective progress and keeps the bench locked initially', () => {

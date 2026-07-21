@@ -7,9 +7,10 @@ interface ObjectPanelProps {
   onClose: () => void
   onDemolish: (facilityId: string) => void
   onMove: (facilityId: string) => void
+  onRepair: (facilityId: string) => void
 }
 
-export function ObjectPanel({ onClose, onDemolish, onMove }: ObjectPanelProps) {
+export function ObjectPanel({ onClose, onDemolish, onMove, onRepair }: ObjectPanelProps) {
   const { facilities, selectedFacilityId } = useGameStore()
   const [confirmingFacilityId, setConfirmingFacilityId] = useState<string | null>(null)
   const facility = facilities.find(({ id }) => id === selectedFacilityId)
@@ -82,9 +83,20 @@ export function ObjectPanel({ onClose, onDemolish, onMove }: ObjectPanelProps) {
         </div>
       </dl>
 
-      <button className="object-action primary" type="button" onClick={() => onMove(facility.id)}>
-        移动或旋转
-      </button>
+      {facility.status === 'broken' && (
+        <button
+          className="object-action primary"
+          type="button"
+          onClick={() => onRepair(facility.id)}
+        >
+          开始维修
+        </button>
+      )}
+      {facility.status !== 'repairing' && (
+        <button className="object-action primary" type="button" onClick={() => onMove(facility.id)}>
+          移动或旋转
+        </button>
+      )}
       <button
         className={confirming ? 'object-action danger confirming' : 'object-action danger'}
         type="button"

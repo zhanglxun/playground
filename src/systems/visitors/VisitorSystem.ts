@@ -24,6 +24,8 @@ export class VisitorSystem {
   private readonly definitions: Readonly<Record<string, FacilityDefinition>>
   private spawnAccumulator = 0
   private nextSequence = 1
+  private targetVisitorBonus = 0
+  private walkingSpeedMultiplier = 1
 
   constructor(
     private readonly pool: VisitorPool,
@@ -68,6 +70,11 @@ export class VisitorSystem {
     return this.trySpawn(elapsedGameSeconds)
   }
 
+  setEventModifiers(targetVisitorBonus: number, walkingSpeedMultiplier: number): void {
+    this.targetVisitorBonus = Math.max(0, Math.floor(targetVisitorBonus))
+    this.walkingSpeedMultiplier = Math.min(Math.max(walkingSpeedMultiplier, 0.25), 2)
+  }
+
   beginRide(visitorId: string, definition?: FacilityDefinition): boolean {
     const visitor = this.pool.getActive(visitorId)
     if (!visitor || visitor.state !== 'queueing') return false
@@ -76,9 +83,11 @@ export class VisitorSystem {
         ? 'resting'
         : definition?.type === 'ice-cream-shop'
           ? 'shopping'
-          : definition?.category === 'public-facility'
-            ? 'using-facility'
-            : 'riding'
+          : definition?.category === 'shop'
+            ? 'shopping'
+            : definition?.category === 'public-facility'
+              ? 'using-facility'
+              : 'riding'
     return true
   }
 
@@ -148,7 +157,8 @@ export class VisitorSystem {
   }
 
   private trySpawn(elapsedGameSeconds: number): VisitorInstance | null {
-    if (this.pool.getStats().active >= this.targetVisitorCount) return null
+    if (this.pool.getStats().active >= this.targetVisitorCount + this.targetVisitorBonus)
+      return null
     const reachable = this.findBestFacility(this.entrance, 80)
     if (!reachable) return null
     while (this.pool.getActive(`visitor-${this.nextSequence}`)) this.nextSequence += 1
@@ -276,7 +286,7 @@ export class VisitorSystem {
 
   private advanceWalking(visitor: VisitorInstance, deltaSeconds: number): void {
     if (visitor.currentPath.length === 0) return
-    visitor.pathProgress += deltaSeconds * this.walkingCellsPerSecond
+    visitor.pathProgress += deltaSeconds * this.walkingCellsPerSecond * this.walkingSpeedMultiplier
     while (visitor.pathProgress >= 1 && visitor.pathIndex < visitor.currentPath.length - 1) {
       visitor.pathProgress -= 1
       visitor.pathIndex += 1
@@ -315,7 +325,7 @@ export class VisitorSystem {
     if (!definition) return -pathLength
     const distanceScore = Math.max(30 - pathLength, 0)
     const needScore =
-      definition.type === 'ice-cream-shop'
+      definition.category === 'shop'
         ? (visitor?.hunger ?? 15) * 0.7
         : definition.type === 'bench'
           ? (100 - (visitor?.energy ?? 90)) * 0.7

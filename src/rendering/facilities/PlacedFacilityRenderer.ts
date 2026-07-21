@@ -4,6 +4,11 @@ import { WORLD_CONFIG } from '../../config/worldConfig'
 import type { FacilityDefinition, FacilityInstance } from '../../domain/facilities/Facility'
 import { getRotatedFootprint } from '../../domain/facilities/Facility'
 import { MapGrid } from '../../domain/world/MapGrid'
+import {
+  createM3LargeRideModel,
+  type LargeRideModel,
+  type M3LargeRideModelKey,
+} from './m3/LargeRideModels'
 
 interface RenderedFacility {
   group: THREE.Group
@@ -11,6 +16,7 @@ interface RenderedFacility {
   materials: THREE.MeshStandardMaterial[]
   entranceMaterial: THREE.MeshStandardMaterial
   animatedRoot: THREE.Group | null
+  largeRideModel: LargeRideModel | null
 }
 
 export class PlacedFacilityRenderer {
@@ -44,6 +50,8 @@ export class PlacedFacilityRenderer {
       rendered.entranceMaterial.emissive.setHex(connected ? 0x165a31 : 0x6e1717)
       if (rendered.animatedRoot)
         rendered.animatedRoot.userData.running = instance.status === 'running'
+      if (rendered.largeRideModel)
+        rendered.largeRideModel.group.userData.running = instance.status === 'running'
     })
 
     this.applySelectionHighlight()
@@ -87,6 +95,10 @@ export class PlacedFacilityRenderer {
       if (rendered.animatedRoot?.userData.running === true) {
         rendered.animatedRoot.rotation.y += deltaSeconds * 0.9
       }
+      rendered.largeRideModel?.update(
+        deltaSeconds,
+        rendered.largeRideModel.group.userData.running === true,
+      )
     }
   }
 
@@ -108,6 +120,7 @@ export class PlacedFacilityRenderer {
       materials: [],
       entranceMaterial,
       animatedRoot: null,
+      largeRideModel: null,
     }
     rendered.group.name = `Facility ${facilityId}`
     rendered.group.userData.facilityId = facilityId
@@ -117,6 +130,19 @@ export class PlacedFacilityRenderer {
     else if (definition.type === 'ice-cream-shop') this.createIceCreamShop(rendered, definition)
     else if (definition.type === 'toilet') this.createToilet(rendered, definition)
     else if (definition.type === 'trash-bin') this.createTrashBin(rendered)
+    else if (definition.type === 'drop-tower') this.createDropTower(rendered, definition)
+    else if (definition.type === 'water-ride') this.createWaterRide(rendered, definition)
+    else if (definition.type === 'observation-tower')
+      this.createObservationTower(rendered, definition)
+    else if (definition.type === 'harbour-cafe') this.createHarbourCafe(rendered, definition)
+    else if (definition.type === 'ferris-wheel' || definition.type === 'roller-coaster') {
+      const model = createM3LargeRideModel(
+        definition.modelKey as M3LargeRideModelKey,
+        this.grid.cellSize,
+      )
+      rendered.largeRideModel = model
+      rendered.group.add(model.group)
+    }
     this.createEntranceMarker(rendered, definition)
 
     rendered.group.traverse((object) => {
@@ -254,6 +280,112 @@ export class PlacedFacilityRenderer {
     this.addMesh(rendered, new THREE.CylinderGeometry(0.52, 0.52, 0.16, 8), dark, 0, 1.12, 0)
   }
 
+  private createDropTower(rendered: RenderedFacility, definition: FacilityDefinition): void {
+    const size = definition.footprint.width * this.grid.cellSize
+    const steel = this.createMaterial(rendered, 0x315d73)
+    const coral = this.createMaterial(rendered, 0xf06f5e)
+    this.addMesh(
+      rendered,
+      new THREE.CylinderGeometry(0.28, 0.5, size * 1.8, 8),
+      steel,
+      0,
+      size * 0.9,
+      0,
+    )
+    const gondola = new THREE.Group()
+    rendered.animatedRoot = gondola
+    this.addMesh(
+      rendered,
+      new THREE.CylinderGeometry(1.35, 1.35, 0.55, 12),
+      coral,
+      0,
+      size * 1.25,
+      0,
+      gondola,
+    )
+    rendered.group.add(gondola)
+  }
+
+  private createWaterRide(rendered: RenderedFacility, definition: FacilityDefinition): void {
+    const width = definition.footprint.width * this.grid.cellSize
+    const depth = definition.footprint.height * this.grid.cellSize
+    const water = this.createMaterial(rendered, 0x48bddd)
+    const rock = this.createMaterial(rendered, 0x9c8064)
+    const boatMaterial = this.createMaterial(rendered, 0xffcc55)
+    this.addMesh(
+      rendered,
+      new THREE.BoxGeometry(width * 0.9, 0.25, depth * 0.76),
+      water,
+      0,
+      0.18,
+      0,
+    )
+    for (const x of [-width * 0.43, width * 0.43])
+      this.addMesh(rendered, new THREE.BoxGeometry(0.5, 1.1, depth * 0.82), rock, x, 0.5, 0)
+    const boat = new THREE.Group()
+    rendered.animatedRoot = boat
+    this.addMesh(
+      rendered,
+      new THREE.BoxGeometry(1.5, 0.5, 2.5),
+      boatMaterial,
+      width * 0.25,
+      0.65,
+      0,
+      boat,
+    )
+    rendered.group.add(boat)
+  }
+
+  private createObservationTower(rendered: RenderedFacility, definition: FacilityDefinition): void {
+    const size = definition.footprint.width * this.grid.cellSize
+    const cream = this.createMaterial(rendered, 0xe8e4d5)
+    const gold = this.createMaterial(rendered, 0xe5b94f)
+    this.addMesh(
+      rendered,
+      new THREE.CylinderGeometry(0.42, 0.7, size * 2.2, 10),
+      cream,
+      0,
+      size * 1.1,
+      0,
+    )
+    const deck = new THREE.Group()
+    rendered.animatedRoot = deck
+    this.addMesh(
+      rendered,
+      new THREE.CylinderGeometry(2.1, 1.8, 0.75, 14),
+      gold,
+      0,
+      size * 1.65,
+      0,
+      deck,
+    )
+    rendered.group.add(deck)
+  }
+
+  private createHarbourCafe(rendered: RenderedFacility, definition: FacilityDefinition): void {
+    const size = definition.footprint.width * this.grid.cellSize
+    const sandstone = this.createMaterial(rendered, 0xe0bd8d)
+    const orange = this.createMaterial(rendered, 0xe87948)
+    const glass = this.createMaterial(rendered, 0x79b6c8)
+    this.addMesh(
+      rendered,
+      new THREE.BoxGeometry(size * 0.74, 2.1, size * 0.7),
+      sandstone,
+      0,
+      1.05,
+      0,
+    )
+    this.addMesh(rendered, new THREE.ConeGeometry(size * 0.56, 1.6, 8), orange, 0, 2.85, 0)
+    this.addMesh(
+      rendered,
+      new THREE.BoxGeometry(size * 0.38, 0.7, 0.15),
+      glass,
+      0,
+      1.2,
+      size * 0.36,
+    )
+  }
+
   private createEntranceMarker(rendered: RenderedFacility, definition: FacilityDefinition): void {
     const geometry = new THREE.CylinderGeometry(
       this.grid.cellSize * 0.28,
@@ -324,6 +456,7 @@ export class PlacedFacilityRenderer {
 
   private removeRendered(facilityId: string, rendered: RenderedFacility): void {
     this.scene.remove(rendered.group)
+    rendered.largeRideModel?.dispose()
     rendered.geometries.forEach((geometry) => geometry.dispose())
     rendered.materials.forEach((material) => material.dispose())
     this.rendered.delete(facilityId)

@@ -41,6 +41,7 @@ export class ParkBuildSystem {
   private readonly idFactory: () => string
   private nextId = 1
   private coins: number
+  private freeBuildEnabled = false
 
   constructor(
     private readonly occupancy: MapOccupancy,
@@ -58,7 +59,7 @@ export class ParkBuildSystem {
   ): BuildOperationResult<FacilityInstance> {
     const definition = this.definitions[definitionId]
     if (!definition) return { success: false, reason: 'definition-not-found' }
-    if (this.coins < definition.buildCost) {
+    if (!this.freeBuildEnabled && this.coins < definition.buildCost) {
       return { success: false, reason: 'insufficient-funds' }
     }
 
@@ -75,7 +76,7 @@ export class ParkBuildSystem {
 
     this.occupancy.occupyFacility(instance, definition)
     this.facilities.set(instance.id, instance)
-    this.coins -= definition.buildCost
+    if (!this.freeBuildEnabled) this.coins -= definition.buildCost
     this.undoBuildIds.push(instance.id)
     return { success: true, value: cloneFacility(instance) }
   }
@@ -114,7 +115,9 @@ export class ParkBuildSystem {
     const definition = this.definitions[instance.definitionId]
     if (!definition) return { success: false, reason: 'definition-not-found' }
 
-    const refund = Math.floor(definition.buildCost * definition.refundRate)
+    const refund = this.freeBuildEnabled
+      ? 0
+      : Math.floor(definition.buildCost * definition.refundRate)
     this.occupancy.release(facilityId)
     this.facilities.delete(facilityId)
     this.coins += refund
@@ -133,10 +136,11 @@ export class ParkBuildSystem {
 
     this.occupancy.release(facilityId)
     this.facilities.delete(facilityId)
-    this.coins += definition.buildCost
+    const refund = this.freeBuildEnabled ? 0 : definition.buildCost
+    this.coins += refund
     return {
       success: true,
-      value: { facilityId, refund: definition.buildCost },
+      value: { facilityId, refund },
     }
   }
 
@@ -146,14 +150,18 @@ export class ParkBuildSystem {
   }
 
   canAfford(cost: number): boolean {
-    return Number.isFinite(cost) && cost >= 0 && this.coins >= cost
+    return Number.isFinite(cost) && cost >= 0 && (this.freeBuildEnabled || this.coins >= cost)
   }
 
   spend(cost: number): boolean {
     if (!this.canAfford(cost)) return false
-    this.coins -= cost
+    if (!this.freeBuildEnabled) this.coins -= cost
     this.undoBuildIds.length = 0
     return true
+  }
+
+  setFreeBuildEnabled(enabled: boolean): void {
+    this.freeBuildEnabled = enabled
   }
 
   grantCoins(amount: number): void {

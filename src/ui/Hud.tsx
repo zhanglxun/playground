@@ -59,6 +59,7 @@ export function Hud({
           <span>
             🏅 Lv.{parkLevel} · XP {experience}
           </span>
+          {missions.freeBuildUnlocked && <span>✨ 自由建造</span>}
         </div>
 
         <div className="time-controls" aria-label="时间控制">

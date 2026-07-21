@@ -19,6 +19,12 @@ const makeSave = () =>
       completedRests: 0,
       completedIceCreamSales: 0,
       cleanliness: 75,
+      completedFerrisWheelRides: 0,
+      completedCoasterRides: 0,
+      experiencedEventCount: 0,
+      completedRepairs: 0,
+      parkLevel: 1,
+      freeBuildUnlocked: false,
     },
     visitors: [],
     statistics: { elapsedGameSeconds: 30, totalVisitors: 2, completedRides: 0, totalRevenue: 0 },
@@ -53,7 +59,7 @@ describe('GameSaveRepository', () => {
   })
 
   it('rejects future and malformed saves during migration', () => {
-    expect(() => migrateGameSave({ ...makeSave(), version: 2 })).toThrow('高于当前支持版本')
+    expect(() => migrateGameSave({ ...makeSave(), version: 3 })).toThrow('高于当前支持版本')
     expect(() =>
       migrateGameSave({ ...makeSave(), resources: { coins: -1, happyStars: 0 } }),
     ).toThrow('存档资源无效')
@@ -65,7 +71,23 @@ describe('GameSaveRepository', () => {
     const legacyWithoutResources: Record<string, unknown> = { ...legacy }
     delete legacyWithoutResources.resources
     const migrated = migrateGameSave(legacyWithoutResources)
-    expect(migrated.version).toBe(1)
+    expect(migrated.version).toBe(2)
     expect(migrated.resources).toEqual({ coins: 321, happyStars: 2 })
+  })
+
+  it('adds M3 progression, event, and maintenance state when migrating V1', () => {
+    const current = makeSave()
+    const legacy: Record<string, unknown> = { ...current, version: 1 }
+    delete legacy.progression
+    delete legacy.events
+    delete legacy.maintenance
+
+    const migrated = migrateGameSave(legacy)
+
+    expect(migrated.version).toBe(2)
+    expect(migrated.progression.unlockedFacilityIds).toContain('carousel')
+    expect(migrated.progression.claimedRewardIds).toEqual(['tutorial-1'])
+    expect(migrated.events.activeEvents).toEqual([])
+    expect(migrated.maintenance.faults).toEqual([])
   })
 })

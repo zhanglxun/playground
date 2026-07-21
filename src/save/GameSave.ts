@@ -2,8 +2,11 @@ import type { FacilityInstance } from '../domain/facilities/Facility'
 import type { TutorialMissionSnapshot } from '../domain/missions/TutorialMissionSystem'
 import type { VisitorInstance } from '../domain/visitors/Visitor'
 import type { RoadCell } from '../domain/world/RoadNetwork'
+import type { ProgressionSnapshot } from '../domain/progression/Progression'
+import type { ParkEventState } from '../domain/events/ParkEvent'
+import type { FacilityMaintenanceState } from '../domain/events/FacilityMaintenance'
 
-export const CURRENT_GAME_SAVE_VERSION = 1 as const
+export const CURRENT_GAME_SAVE_VERSION = 2 as const
 
 export interface GameSaveResources {
   coins: number
@@ -19,7 +22,7 @@ export interface GameSaveStatistics {
 }
 
 /** The complete, JSON-serializable payload needed to resume a park. */
-export interface GameSaveV1 {
+export interface GameSaveV2 {
   version: typeof CURRENT_GAME_SAVE_VERSION
   savedAt: string
   resources: GameSaveResources
@@ -28,19 +31,38 @@ export interface GameSaveV1 {
   missions: TutorialMissionSnapshot
   visitors: VisitorInstance[]
   statistics: GameSaveStatistics
+  progression: ProgressionSnapshot
+  events: ParkEventState
+  maintenance: FacilityMaintenanceState
 }
 
-export type GameSave = GameSaveV1
+export type GameSave = GameSaveV2
 
-export interface CreateGameSaveInput extends Omit<GameSaveV1, 'version' | 'savedAt'> {
+export interface CreateGameSaveInput extends Omit<
+  GameSaveV2,
+  'version' | 'savedAt' | 'progression' | 'events' | 'maintenance'
+> {
   savedAt?: string
+  progression?: ProgressionSnapshot
+  events?: ParkEventState
+  maintenance?: FacilityMaintenanceState
 }
 
-export function createGameSave(input: CreateGameSaveInput): GameSaveV1 {
-  const save: GameSaveV1 = {
+export function createGameSave(input: CreateGameSaveInput): GameSaveV2 {
+  const save: GameSaveV2 = {
     ...structuredClone(input),
     version: CURRENT_GAME_SAVE_VERSION,
     savedAt: input.savedAt ?? new Date().toISOString(),
+    progression: input.progression ?? createDefaultProgression(input.missions),
+    events: input.events ?? {
+      elapsedSeconds: 0,
+      nextEventInSeconds: 120,
+      nextEventSequence: 1,
+      activeEvents: [],
+      history: [],
+      cooldowns: {},
+    },
+    maintenance: input.maintenance ?? { elapsedSeconds: 0, faults: [] },
   }
   validateGameSave(save)
   return save
@@ -68,6 +90,9 @@ export function validateGameSave(value: unknown): asserts value is GameSave {
     throw new TypeError('存档实体列表无效')
   }
   if (!isRecord(value.missions)) throw new TypeError('存档任务状态无效')
+  if (!isRecord(value.progression) || !isRecord(value.events) || !isRecord(value.maintenance)) {
+    throw new TypeError('M3 存档状态无效')
+  }
   if (
     !isRecord(value.statistics) ||
     !isNonNegativeFinite(value.statistics.elapsedGameSeconds) ||
@@ -83,3 +108,14 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null
 const isNonNegativeFinite = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0
+
+function createDefaultProgression(missions: TutorialMissionSnapshot): ProgressionSnapshot {
+  return {
+    happyStars: missions.happyStars,
+    experience: missions.completedMissionIds.length * 100,
+    parkLevel: missions.parkLevel ?? 1,
+    unlockedFacilityIds: [...missions.unlockedFacilityIds],
+    freeBuildUnlocked: missions.freeBuildUnlocked ?? false,
+    claimedRewardIds: [...missions.completedMissionIds],
+  }
+}

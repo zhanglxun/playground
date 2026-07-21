@@ -1,6 +1,7 @@
 import type { FacilityDefinition } from '../domain/facilities/Facility'
+import { M3_FACILITY_DEFINITIONS } from './m3Facilities'
 
-export const FACILITY_DEFINITIONS = {
+const M1_FACILITY_DEFINITIONS = {
   carousel: {
     id: 'carousel',
     type: 'carousel',
@@ -100,6 +101,11 @@ export const FACILITY_DEFINITIONS = {
   'carousel' | 'bench' | 'ice-cream-shop' | 'toilet' | 'trash-bin',
   FacilityDefinition
 >
+
+export const FACILITY_DEFINITIONS = {
+  ...M1_FACILITY_DEFINITIONS,
+  ...M3_FACILITY_DEFINITIONS,
+} as const satisfies Record<string, FacilityDefinition>
 
 export type AvailableFacilityDefinitionId = keyof typeof FACILITY_DEFINITIONS
 

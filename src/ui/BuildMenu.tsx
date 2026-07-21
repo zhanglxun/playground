@@ -16,6 +16,12 @@ const BUILD_MENU_ITEMS: AvailableFacilityDefinitionId[] = [
   'ice-cream-shop',
   'toilet',
   'trash-bin',
+  'ferris-wheel',
+  'roller-coaster',
+  'drop-tower',
+  'water-ride',
+  'observation-tower',
+  'harbour-cafe',
 ]
 
 const FACILITY_ICONS: Record<AvailableFacilityDefinitionId, string> = {
@@ -24,6 +30,12 @@ const FACILITY_ICONS: Record<AvailableFacilityDefinitionId, string> = {
   'ice-cream-shop': '🍦',
   toilet: '🚻',
   'trash-bin': '🗑️',
+  'ferris-wheel': '🎡',
+  'roller-coaster': '🎢',
+  'drop-tower': '⬆️',
+  'water-ride': '🌊',
+  'observation-tower': '🗼',
+  'harbour-cafe': '☕',
 }
 
 const FAILURE_MESSAGES = {
@@ -115,7 +127,10 @@ export function BuildMenu({
                 className={selected ? 'facility-card selected' : 'facility-card'}
                 type="button"
                 aria-pressed={selected}
-                disabled={!unlocked || (coins < definition.buildCost && !selected)}
+                disabled={
+                  !missions.freeBuildUnlocked &&
+                  (!unlocked || (coins < definition.buildCost && !selected))
+                }
                 key={definitionId}
                 onClick={() => onSelectFacility(definitionId)}
               >
@@ -124,7 +139,13 @@ export function BuildMenu({
                 </span>
                 <span>
                   <strong>{definition.name}</strong>
-                  <small>{unlocked ? `🪙 ${definition.buildCost}` : '🔒 完成游客任务解锁'}</small>
+                  <small>
+                    {missions.freeBuildUnlocked
+                      ? '✨ 自由建造'
+                      : unlocked
+                        ? `🪙 ${definition.buildCost}`
+                        : '🔒 完成游客任务解锁'}
+                  </small>
                 </span>
               </button>
             )
@@ -135,7 +156,7 @@ export function BuildMenu({
             }
             type="button"
             aria-pressed={roadModeActive}
-            disabled={coins < 2 && !roadModeActive}
+            disabled={!missions.freeBuildUnlocked && coins < 2 && !roadModeActive}
             onClick={onSelectRoad}
           >
             <span className="facility-icon" aria-hidden="true">

@@ -1,7 +1,16 @@
 import type { FacilityInstance } from '../facilities/Facility'
 
 export type TutorialMissionId =
-  'tutorial-1' | 'tutorial-2' | 'tutorial-3' | 'tutorial-4' | 'tutorial-5' | 'tutorial-6'
+  | 'tutorial-1'
+  | 'tutorial-2'
+  | 'tutorial-3'
+  | 'tutorial-4'
+  | 'tutorial-5'
+  | 'tutorial-6'
+  | 'tutorial-7'
+  | 'tutorial-8'
+  | 'tutorial-9'
+  | 'tutorial-10'
 
 export interface MissionObjectiveSnapshot {
   id: string
@@ -24,12 +33,19 @@ export interface TutorialMissionSnapshot {
   completedRests: number
   completedIceCreamSales: number
   cleanliness: number
+  completedFerrisWheelRides: number
+  completedCoasterRides: number
+  experiencedEventCount: number
+  completedRepairs: number
+  parkLevel: number
+  freeBuildUnlocked: boolean
 }
 
 export interface MissionReward {
   coins: number
   happyStars?: number
   unlockFacilityIds?: string[]
+  unlockFreeBuild?: boolean
 }
 
 export interface MissionDefinition {
@@ -53,6 +69,16 @@ export class TutorialMissionSystem {
   private benchCount = 0
   private iceCreamShopCount = 0
   private trashBinCount = 0
+  private ferrisWheelBuilt = false
+  private ferrisWheelConnected = false
+  private rollerCoasterBuilt = false
+  private rollerCoasterConnected = false
+  private completedFerrisWheelRides = 0
+  private completedCoasterRides = 0
+  private experiencedEventCount = 0
+  private completedRepairs = 0
+  private parkLevel = 1
+  private freeBuildUnlocked = false
   private happyStars = 0
   private readonly completed = new Set<TutorialMissionId>()
   private readonly unlocked = new Set<string>(['carousel'])
@@ -85,6 +111,16 @@ export class TutorialMissionSystem {
     this.trashBinCount = facilities.filter(
       ({ definitionId }) => definitionId === 'trash-bin',
     ).length
+    const ferrisWheels = facilities.filter(({ definitionId }) => definitionId === 'ferris-wheel')
+    this.ferrisWheelBuilt = ferrisWheels.length > 0
+    this.ferrisWheelConnected = ferrisWheels.some(
+      ({ status, entranceNodeId }) => status !== 'closed' && Boolean(entranceNodeId),
+    )
+    const coasters = facilities.filter(({ definitionId }) => definitionId === 'roller-coaster')
+    this.rollerCoasterBuilt = coasters.length > 0
+    this.rollerCoasterConnected = coasters.some(
+      ({ status, entranceNodeId }) => status !== 'closed' && Boolean(entranceNodeId),
+    )
     this.completeReadyMissions()
   }
 
@@ -99,7 +135,28 @@ export class TutorialMissionSystem {
     if (!Number.isInteger(count) || count < 0) throw new RangeError('设施服务次数必须是非负整数')
     if (definitionId === 'bench') this.completedRests += count
     if (definitionId === 'ice-cream-shop') this.completedIceCreamSales += count
+    if (definitionId === 'ferris-wheel') this.completedFerrisWheelRides += count
+    if (definitionId === 'roller-coaster') this.completedCoasterRides += count
     this.completeReadyMissions()
+  }
+
+  recordParkEvent(): void {
+    this.experiencedEventCount += 1
+    this.completeReadyMissions()
+  }
+
+  recordRepairCompleted(): void {
+    this.completedRepairs += 1
+    this.completeReadyMissions()
+  }
+
+  updateParkLevel(level: number): void {
+    this.parkLevel = Math.max(1, Math.floor(level))
+    this.completeReadyMissions()
+  }
+
+  isFreeBuildUnlocked(): boolean {
+    return this.freeBuildUnlocked
   }
 
   updateCleanliness(cleanliness: number): void {
@@ -130,6 +187,12 @@ export class TutorialMissionSystem {
       completedRests: this.completedRests,
       completedIceCreamSales: this.completedIceCreamSales,
       cleanliness: this.cleanliness,
+      completedFerrisWheelRides: this.completedFerrisWheelRides,
+      completedCoasterRides: this.completedCoasterRides,
+      experiencedEventCount: this.experiencedEventCount,
+      completedRepairs: this.completedRepairs,
+      parkLevel: this.parkLevel,
+      freeBuildUnlocked: this.freeBuildUnlocked,
     }
   }
 
@@ -141,8 +204,17 @@ export class TutorialMissionSystem {
     this.completedRests = snapshot.completedRests ?? 0
     this.completedIceCreamSales = snapshot.completedIceCreamSales ?? 0
     this.cleanliness = snapshot.cleanliness ?? 75
+    this.completedFerrisWheelRides = snapshot.completedFerrisWheelRides ?? 0
+    this.completedCoasterRides = snapshot.completedCoasterRides ?? 0
+    this.experiencedEventCount = snapshot.experiencedEventCount ?? 0
+    this.completedRepairs = snapshot.completedRepairs ?? 0
+    this.parkLevel = snapshot.parkLevel ?? 1
+    this.freeBuildUnlocked = snapshot.freeBuildUnlocked ?? false
     this.unlocked.clear()
     snapshot.unlockedFacilityIds.forEach((id) => this.unlocked.add(id))
+    if (this.completed.has('tutorial-6')) this.unlocked.add('ferris-wheel')
+    if (this.completed.has('tutorial-7')) this.unlocked.add('roller-coaster')
+    if (this.completed.has('tutorial-10')) this.freeBuildUnlocked = true
     const objectives = snapshot.currentMission?.objectives ?? []
     this.cameraMoved =
       objectives.find(({ id }) => id === 'move-camera')?.completed ??
@@ -162,6 +234,7 @@ export class TutorialMissionSystem {
       this.completed.add(mission.id)
       this.happyStars += mission.reward.happyStars ?? 0
       mission.reward.unlockFacilityIds?.forEach((definitionId) => this.unlocked.add(definitionId))
+      if (mission.reward.unlockFreeBuild) this.freeBuildUnlocked = true
       this.onReward(mission)
     }
   }
@@ -249,7 +322,7 @@ export class TutorialMissionSystem {
         id: 'tutorial-6',
         title: '保持公园整洁',
         rewardLabel: '奖励：2 颗快乐星星',
-        reward: { coins: 0, happyStars: 2 },
+        reward: { coins: 0, happyStars: 2, unlockFacilityIds: ['ferris-wheel'] },
         objectives: () => [
           {
             id: 'build-trash-bins',
@@ -262,6 +335,94 @@ export class TutorialMissionSystem {
             label: '将清洁度提升到 80',
             completed: this.cleanliness >= 80,
             progress: `${Math.floor(this.cleanliness)}/80`,
+          },
+        ],
+      },
+      {
+        id: 'tutorial-7',
+        title: '点亮海港天际线',
+        rewardLabel: '奖励：200 金币、2 颗快乐星星、解锁过山车',
+        reward: {
+          coins: 200,
+          happyStars: 2,
+          unlockFacilityIds: ['roller-coaster', 'harbour-cafe'],
+        },
+        objectives: () => [
+          { id: 'build-ferris-wheel', label: '建造摩天轮', completed: this.ferrisWheelBuilt },
+          {
+            id: 'connect-ferris-wheel',
+            label: '连接摩天轮入口',
+            completed: this.ferrisWheelConnected,
+          },
+          {
+            id: 'ride-ferris-wheel',
+            label: '让 12 位游客乘坐摩天轮',
+            completed: this.completedFerrisWheelRides >= 12,
+            progress: `${Math.min(this.completedFerrisWheelRides, 12)}/12`,
+          },
+        ],
+      },
+      {
+        id: 'tutorial-8',
+        title: '海港速度与激情',
+        rewardLabel: '奖励：300 金币、2 颗快乐星星',
+        reward: { coins: 300, happyStars: 2, unlockFacilityIds: ['drop-tower'] },
+        objectives: () => [
+          { id: 'build-coaster', label: '建造固定轨道过山车', completed: this.rollerCoasterBuilt },
+          {
+            id: 'connect-coaster',
+            label: '连接过山车入口',
+            completed: this.rollerCoasterConnected,
+          },
+          {
+            id: 'ride-coaster',
+            label: '让 8 位游客乘坐过山车',
+            completed: this.completedCoasterRides >= 8,
+            progress: `${Math.min(this.completedCoasterRides, 8)}/8`,
+          },
+        ],
+      },
+      {
+        id: 'tutorial-9',
+        title: '沉着应对突发状况',
+        rewardLabel: '奖励：250 金币、1 颗快乐星星',
+        reward: {
+          coins: 250,
+          happyStars: 1,
+          unlockFacilityIds: ['water-ride', 'observation-tower'],
+        },
+        objectives: () => [
+          {
+            id: 'experience-event',
+            label: '经历一次公园事件',
+            completed: this.experiencedEventCount >= 1,
+            progress: `${Math.min(this.experiencedEventCount, 1)}/1`,
+          },
+          {
+            id: 'complete-repair',
+            label: '完成一次设施维修',
+            completed: this.completedRepairs >= 1,
+            progress: `${Math.min(this.completedRepairs, 1)}/1`,
+          },
+        ],
+      },
+      {
+        id: 'tutorial-10',
+        title: '三星海港乐园',
+        rewardLabel: '奖励：解锁自由建造模式',
+        reward: { coins: 0, unlockFreeBuild: true },
+        objectives: () => [
+          {
+            id: 'reach-level-3',
+            label: '公园达到 3 级',
+            completed: this.parkLevel >= 3,
+            progress: `Lv.${this.parkLevel}/3`,
+          },
+          {
+            id: 'earn-eight-stars',
+            label: '累计获得 8 颗快乐星星',
+            completed: this.happyStars >= 8,
+            progress: `${Math.min(this.happyStars, 8)}/8`,
           },
         ],
       },

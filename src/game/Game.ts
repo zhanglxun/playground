@@ -66,6 +66,7 @@ export class Game {
   private savePromise: Promise<void> | null = null
   private persistenceReady = false
   private disposed = false
+  private readonly activeEventTypes = new Set<string>()
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.tutorialMissions = new TutorialMissionSystem((mission) => {
@@ -75,6 +76,7 @@ export class Game {
         experience: 100,
       })
       this.publishProgression()
+      this.tutorialMissions.updateParkLevel(this.progressionSystem.getParkLevel())
       this.setActionMessage(`任务完成：${mission.title}，${mission.rewardLabel}`)
       this.syncMissionState()
       this.syncFacilityRuntimeState()
@@ -139,7 +141,11 @@ export class Game {
     this.maintenanceSystem = new FacilityMaintenanceSystem({
       setFacilityBroken: (id) => this.parkBuildSystem.setFacilityStatus(id, 'broken'),
       setFacilityRepairing: (id) => this.parkBuildSystem.setFacilityStatus(id, 'repairing'),
-      setFacilityRepaired: (id) => this.parkBuildSystem.setFacilityStatus(id, 'idle'),
+      setFacilityRepaired: (id) => {
+        const repaired = this.parkBuildSystem.setFacilityStatus(id, 'idle')
+        if (repaired) this.tutorialMissions.recordRepairCompleted()
+        return repaired
+      },
     })
     this.parkEventSystem = new ParkEventSystem(PARK_EVENT_DEFINITIONS, this.maintenanceSystem, {
       getBreakdownCandidateIds: () =>
@@ -150,10 +156,17 @@ export class Game {
           )
           .map(({ id }) => id),
       onEventStarted: (event) => {
-        useGameStore.getState().setActiveEventLabel(PARK_EVENT_DEFINITIONS[event.type].name)
-        if (event.facilityId) this.maintenanceSystem.startRepair(event.facilityId)
+        this.activeEventTypes.add(event.type)
+        this.tutorialMissions.recordParkEvent()
+        this.refreshEventEffects()
+        if (event.facilityId) {
+          this.setActionMessage('设施发生故障！选择故障设施并点击“开始维修”。')
+        }
       },
-      onEventEnded: () => useGameStore.getState().setActiveEventLabel(null),
+      onEventEnded: (event) => {
+        this.activeEventTypes.delete(event.type)
+        this.refreshEventEffects()
+      },
     })
     this.buildPreviewController = new BuildPreviewController(
       canvas,
@@ -274,6 +287,14 @@ export class Game {
     )
     this.parkBuildSystem.restore({ coins: save.resources.coins, facilities: save.facilities })
     this.tutorialMissions.restore(save.missions)
+    this.progressionSystem.restore(save.progression)
+    this.maintenanceSystem.restore(save.maintenance)
+    this.parkEventSystem.restore(save.events)
+    this.activeEventTypes.clear()
+    save.events.activeEvents.forEach(({ type }) => this.activeEventTypes.add(type))
+    this.refreshEventEffects()
+    this.tutorialMissions.updateParkLevel(this.progressionSystem.getParkLevel())
+    this.publishProgression()
     this.cleanliness = Math.min(
       Math.max(save.resources.cleanliness ?? save.missions.cleanliness ?? 75, 0),
       100,
@@ -310,13 +331,19 @@ export class Game {
           completedRides: missions.completedCarouselRides,
           totalRevenue: build.facilities.reduce((sum, facility) => sum + facility.totalRevenue, 0),
         },
+        progression: this.progressionSystem.serialize(),
+        events: this.parkEventSystem.getSnapshot(),
+        maintenance: this.maintenanceSystem.getSnapshot(),
       }),
     )
   }
 
   startBuilding(definitionId: AvailableFacilityDefinitionId): void {
-    if (!this.tutorialMissions.isFacilityUnlocked(definitionId)) {
-      this.setActionMessage('完成“欢迎第一批游客”任务后解锁长椅。')
+    if (
+      !this.tutorialMissions.isFreeBuildUnlocked() &&
+      !this.tutorialMissions.isFacilityUnlocked(definitionId)
+    ) {
+      this.setActionMessage('完成当前教程任务后解锁该设施。')
       return
     }
     this.cancelBuilding()
@@ -408,6 +435,15 @@ export class Game {
     this.selectFacility(null)
     this.syncPlacedFacilities()
     this.setActionMessage(`设施已拆除，返还 ${result.value.refund} 金币。`)
+  }
+
+  repairFacility(facilityId: string): void {
+    if (this.maintenanceSystem.startRepair(facilityId)) {
+      this.syncPlacedFacilities()
+      this.setActionMessage('维修已经开始，设施会在游戏时间推进后恢复营业。')
+      return
+    }
+    this.setActionMessage('该设施当前不需要维修。')
   }
 
   dispose(): void {
@@ -661,7 +697,9 @@ export class Game {
   }
 
   private syncMissionState(): void {
-    useGameStore.getState().setMissions(this.tutorialMissions.getSnapshot())
+    const missions = this.tutorialMissions.getSnapshot()
+    this.parkBuildSystem.setFreeBuildEnabled(missions.freeBuildUnlocked)
+    useGameStore.getState().setMissions(missions)
   }
 
   private updateCleanliness(forcePublish = false): void {
@@ -676,6 +714,18 @@ export class Game {
   private publishProgression(): void {
     const progression = this.progressionSystem.getSnapshot()
     useGameStore.getState().setProgression(progression.parkLevel, progression.experience)
+  }
+
+  private refreshEventEffects(): void {
+    const rain = this.activeEventTypes.has('rain-shower')
+    const surge = this.activeEventTypes.has('visitor-surge')
+    this.visitorSystem.setEventModifiers(surge ? 10 : 0, rain ? 0.7 : 1)
+    const labels: string[] = []
+    if (rain) labels.push('海港阵雨：游客步行减速')
+    if (surge) labels.push('游客高峰：入园上限 +10')
+    if (this.activeEventTypes.has('facility-breakdown')) labels.push('设施故障：正在维修')
+    useGameStore.getState().setActiveEventLabel(labels.join(' · ') || null)
+    this.syncMissionState()
   }
 
   private setActionMessage(message: string | null): void {

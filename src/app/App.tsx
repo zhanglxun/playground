@@ -62,6 +62,7 @@ export function App() {
         onClose={() => gameRef.current?.selectFacility(null)}
         onDemolish={(facilityId) => gameRef.current?.demolishFacility(facilityId)}
         onMove={(facilityId) => gameRef.current?.startMovingFacility(facilityId)}
+        onRepair={(facilityId) => gameRef.current?.repairFacility(facilityId)}
       />
       <VisitorPanel onClose={() => gameRef.current?.selectVisitor(null)} />
       {startupError && (
