@@ -183,6 +183,14 @@ export function App() {
             void gameRef.current?.requestSaveGame()
           }}
           onSpeedChange={handleSpeedChange}
+          onDebugForceWeather={
+            import.meta.env.DEV
+              ? (overrides) => gameRef.current?.debugForceWeather(overrides)
+              : undefined
+          }
+          onDebugSetHourOfDay={
+            import.meta.env.DEV ? (hour) => gameRef.current?.debugSetHourOfDay(hour) : undefined
+          }
         />
         <button className="theme-exit-button" type="button" onClick={() => setActivePark(null)}>
           ← 主题选择
