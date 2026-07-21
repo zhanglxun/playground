@@ -5,6 +5,7 @@ import { PARIS_DECORATIONS, PARIS_DECORATION_MODEL_KEYS } from './parisDecoratio
 import { PARIS_EVENTS } from './parisEvents'
 import { PARIS_FACILITIES } from './parisFacilities'
 import { PARIS_MISSIONS } from './parisMissions'
+import { parisWeatherPalette } from './parisWeather'
 import { PARIS_FACILITY_SKINS, PARIS_ZONES } from './parisZones'
 
 function rectangleCells(minX: number, maxX: number, minY: number, maxY: number) {
@@ -110,6 +111,7 @@ export const PARIS_THEME: ThemePack = {
     referencedFacilityIds: Object.keys(FACILITY_DEFINITIONS),
   },
   events: PARIS_EVENTS,
+  weatherPalette: parisWeatherPalette,
   content: {
     zonePacks: PARIS_ZONES,
     decorations: PARIS_DECORATIONS,

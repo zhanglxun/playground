@@ -7,6 +7,7 @@ import type { GridCoordinate, MapGridConfig } from '../domain/world/MapGrid'
 import type { ThemeFacilityCatalog } from './createThemeFacilityCatalog'
 import type { GameSave } from '../save/GameSave'
 import type { DecorationDefinition, DecorationInstance } from '../domain/decorations/Decoration'
+import type { WeatherPalette } from '../domain/weather/Weather'
 
 export type ThemeId = string
 
@@ -202,6 +203,7 @@ export interface ThemePack {
   models: ThemeModelCatalog
   missions: ThemeMissionSet
   events: Readonly<Record<ParkEventType, ParkEventDefinition>>
+  weatherPalette: WeatherPalette
   initialState: InitialParkState
   content?: ThemeContent
   extensions?: readonly ThemeExtensionDefinition[]
