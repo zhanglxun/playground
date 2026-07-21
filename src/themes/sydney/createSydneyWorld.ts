@@ -283,6 +283,7 @@ function createTrees(): THREE.Group {
     group.add(shrub)
   }
 
+  group.userData.isSwayGroup = true
   return registerSceneElement(group, 'sydney-vegetation')
 }
 

@@ -179,6 +179,7 @@ function createBridge(x: number, groundY: number): THREE.Group {
 
 function createTreeInstances(groundY: number): THREE.Group {
   const root = register(new THREE.Group(), 'paris-street-trees')
+  root.userData.isSwayGroup = true
   const positions: Array<[number, number]> = []
   for (let x = -45; x <= 45; x += 6) {
     positions.push([x, -26], [x, -45])

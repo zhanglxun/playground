@@ -300,6 +300,7 @@ function createVegetation(): THREE.Group {
     shrub.scale.y = 0.72
     group.add(shrub)
   }
+  group.userData.isSwayGroup = true
   return group
 }
 

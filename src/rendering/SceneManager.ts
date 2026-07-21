@@ -7,6 +7,7 @@ import type { WorldDefinition, WorldFactory, WorldRuntime } from '../themes/type
 import { EnvironmentRenderer } from './environment/EnvironmentRenderer'
 import { RainParticles } from './environment/RainParticles'
 import { StreetlightGlowController } from './environment/StreetlightGlowController'
+import { WindSwayController } from './environment/WindSwayController'
 import { GridOverlay } from './GridOverlay'
 
 export class SceneManager {
@@ -19,6 +20,7 @@ export class SceneManager {
   private readonly environmentRenderer: EnvironmentRenderer
   private readonly streetlightGlowController: StreetlightGlowController
   private readonly rainParticles: RainParticles
+  private readonly windSwayController: WindSwayController
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -60,6 +62,7 @@ export class SceneManager {
     )
     this.streetlightGlowController = new StreetlightGlowController(this.scene)
     this.rainParticles = new RainParticles(this.scene, environment.groundSurfaceY)
+    this.windSwayController = new WindSwayController(this.scene)
   }
 
   update(elapsedGameSeconds: number, deltaSeconds: number, weatherState: WeatherState): void {
@@ -71,6 +74,7 @@ export class SceneManager {
       computeWeatherIntensity(weatherState, 'rain'),
       weatherState.windLevel,
     )
+    this.windSwayController.update(deltaSeconds, weatherState.windLevel)
   }
 
   render(camera: THREE.Camera): void {
