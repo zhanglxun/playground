@@ -52,14 +52,19 @@ export function Hud({
         </div>
 
         <div className="resource-list" aria-label="公园资源">
-          <span>🪙 {coins}</span>
-          <span>⭐ {missions.happyStars}</span>
-          <span>👨‍👩‍👧 {visitorCount}</span>
-          <span>🧹 {Math.round(cleanliness)}%</span>
-          <span>
-            🏅 Lv.{parkLevel} · XP {experience}
-          </span>
-          {missions.freeBuildUnlocked && <span>✨ 自由建造</span>}
+          <span className="resource-coins">🪙 {coins}</span>
+          <span className="resource-visitors">👨‍👩‍👧 {visitorCount}</span>
+          {/* 星星/清洁度/等级在教程阶段先隐藏，减少新玩家一次性要看的数字；教程完成后再全部露出。 */}
+          {!missions.currentMission && (
+            <>
+              <span className="resource-stars">⭐ {missions.happyStars}</span>
+              <span className="resource-cleanliness">🧹 {Math.round(cleanliness)}%</span>
+              <span className="resource-level">
+                🏅 Lv.{parkLevel} · XP {experience}
+              </span>
+            </>
+          )}
+          {missions.freeBuildUnlocked && <span className="resource-freebuild">✨ 自由建造</span>}
         </div>
 
         <div className="time-controls" aria-label="时间控制">
@@ -120,16 +125,18 @@ export function Hud({
         </button>
       </aside>
 
-      <aside className="debug-panel" aria-label="开发调试信息">
-        <span>FPS {fps}</span>
-        <span>游戏时间 {formatGameTime(elapsedGameSeconds)}</span>
-        <span>
-          镜头 {camera.x.toFixed(0)}, {camera.y.toFixed(0)}, {camera.z.toFixed(0)}
-        </span>
-        <span>
-          网格 {gridCellSize}u · 可建 {buildableCellCount}
-        </span>
-      </aside>
+      {import.meta.env.DEV && (
+        <aside className="debug-panel" aria-label="开发调试信息">
+          <span>FPS {fps}</span>
+          <span>游戏时间 {formatGameTime(elapsedGameSeconds)}</span>
+          <span>
+            镜头 {camera.x.toFixed(0)}, {camera.y.toFixed(0)}, {camera.z.toFixed(0)}
+          </span>
+          <span>
+            网格 {gridCellSize}u · 可建 {buildableCellCount}
+          </span>
+        </aside>
+      )}
 
       <div className="interaction-hint">左键拖动平移 · 中键拖动旋转 · 滚轮缩放</div>
       {incomeFeedback && (

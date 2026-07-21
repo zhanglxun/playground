@@ -28,19 +28,24 @@ button {
   cursor: pointer;
 }
 
-.game-shell,
-.game-canvas {
-  width: 100%;
+.game-shell {
+  display: flex;
   height: 100%;
+  background: #7dcbe6;
+  overflow: hidden;
 }
 
-.game-shell {
+.viewport-area {
   position: relative;
-  background: #7dcbe6;
+  min-width: 0;
+  height: 100%;
+  flex: 1;
 }
 
 .game-canvas {
   display: block;
+  width: 100%;
+  height: 100%;
   touch-action: none;
 }
 
@@ -103,11 +108,37 @@ button {
 }
 
 .resource-list span {
-  padding: 8px 10px;
-  border-radius: 12px;
-  background: #edf6f5;
+  padding: 7px 12px;
+  border: 3px solid #cfe0e6;
+  border-radius: 999px;
+  background: #fff;
+  color: #174a66;
   font-weight: 800;
   white-space: nowrap;
+}
+
+.resource-list .resource-coins {
+  border-color: #53c5b3;
+}
+
+.resource-list .resource-visitors {
+  border-color: #174a66;
+}
+
+.resource-list .resource-stars {
+  border-color: #f06c61;
+}
+
+.resource-list .resource-cleanliness {
+  border-color: #4da976;
+}
+
+.resource-list .resource-level {
+  border-color: #e5b94f;
+}
+
+.resource-list .resource-freebuild {
+  border-color: #53c5b3;
 }
 
 .time-controls {
@@ -117,10 +148,10 @@ button {
 .control-button,
 .speed-button,
 .mission-card button {
-  border: 2px solid transparent;
-  border-radius: 12px;
-  background: #eaf3f5;
-  color: #24465c;
+  border: 3px solid #d9e7e3;
+  border-radius: 14px;
+  background: #fff;
+  color: #174a66;
   font-weight: 850;
 }
 
@@ -146,10 +177,10 @@ button {
 .mission-card button:hover,
 .control-button.active,
 .speed-button.active {
-  border-color: #fff;
-  background: #f28b54;
+  border-color: #f06c61;
+  background: #f06c61;
   color: #fff;
-  box-shadow: 0 5px 12px rgb(223 100 59 / 28%);
+  box-shadow: 0 5px 12px rgb(240 108 97 / 32%);
 }
 
 .mission-card {
@@ -253,7 +284,7 @@ button {
 
 .interaction-hint {
   position: absolute;
-  bottom: 156px;
+  bottom: 20px;
   left: 50%;
   padding: 10px 16px;
   transform: translateX(-50%);
@@ -265,53 +296,68 @@ button {
   white-space: nowrap;
 }
 
-.build-menu {
+.build-drawer-toggle {
   position: absolute;
+  right: 16px;
   bottom: 16px;
-  left: 50%;
-  z-index: 3;
-  width: min(680px, calc(100% - 32px));
-  padding: 12px 14px;
-  transform: translateX(-50%);
-  border: 2px solid rgb(255 255 255 / 82%);
-  border-radius: 20px;
-  background: rgb(255 255 255 / 92%);
-  box-shadow: 0 14px 34px rgb(23 50 77 / 22%);
-  backdrop-filter: blur(12px);
+  z-index: 4;
+  padding: 0 22px;
+  border: 3px solid #fff;
+  border-radius: 999px;
+  background: #f06c61;
+  color: #fff;
+  font-size: 0.95rem;
+  font-weight: 900;
+  box-shadow: 0 10px 26px rgb(240 108 97 / 38%);
+  pointer-events: auto;
 }
 
-.build-menu-header,
-.build-menu-content,
-.facility-cards,
-.build-actions {
+.build-drawer {
+  z-index: 5;
+  width: 0;
+  height: 100%;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-left: 2px solid rgb(255 255 255 / 82%);
+  background: rgb(255 255 255 / 96%);
+  box-shadow: -12px 0 30px rgb(23 50 77 / 18%);
+  transition: width 0.22s ease;
+}
+
+.build-drawer.open {
+  width: 340px;
+}
+
+.build-drawer-inner {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  width: 340px;
+  height: 100%;
+  padding: 16px;
 }
 
-.build-menu-header,
-.build-menu-content {
+.build-drawer-header {
+  display: flex;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-}
-
-.build-menu-header {
   margin-bottom: 9px;
 }
 
-.build-menu-header > div {
+.build-drawer-header > div {
   display: flex;
   flex-direction: column;
 }
 
-.build-menu-header .panel-label {
+.build-drawer-header .panel-label {
   margin-bottom: 2px;
 }
 
 .placement-status {
+  margin-bottom: 9px;
   color: #587184;
   font-size: 0.78rem;
   font-weight: 750;
-  text-align: right;
 }
 
 .placement-status.valid {
@@ -322,33 +368,59 @@ button {
   color: #c74343;
 }
 
-.facility-cards,
-.build-actions {
-  gap: 8px;
+.menu-category-tabs {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.menu-category-tab {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border: 2px solid #d9e7e3;
+  border-radius: 14px;
+  background: #fff;
+  color: #174a66;
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.menu-category-tab.active {
+  border-color: #174a66;
+  background: #174a66;
+  color: #fff;
 }
 
 .facility-cards {
-  overflow-x: auto;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+  overflow-y: auto;
   scrollbar-width: thin;
 }
 
 .facility-card {
   display: flex;
-  min-width: 178px;
   align-items: center;
   gap: 9px;
-  padding: 8px 11px;
-  border: 2px solid transparent;
-  border-radius: 13px;
-  background: #edf5f4;
-  color: #24465c;
+  padding: 9px 12px;
+  border: 3px solid #e6d7b3;
+  border-radius: 18px;
+  background: #fff8ea;
+  color: #174a66;
   text-align: left;
 }
 
 .facility-card:hover,
 .facility-card.selected {
-  border-color: #4da976;
-  background: #e1f5e7;
+  border-color: #174a66;
+  background: #eafaf3;
 }
 
 .facility-card:disabled,
@@ -359,8 +431,8 @@ button {
 
 .facility-card:disabled:hover,
 .build-actions button:disabled:hover {
-  border-color: transparent;
-  background: #edf5f4;
+  border-color: #e6d7b3;
+  background: #fff8ea;
 }
 
 .facility-card > span:last-child {
@@ -370,15 +442,22 @@ button {
 
 .facility-card small {
   margin-top: 2px;
-  color: #688194;
+  color: #6f8194;
   font-size: 0.72rem;
 }
 
 .facility-icon {
-  font-size: 1.65rem;
+  font-size: 1.85rem;
+}
+
+.build-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
 }
 
 .build-actions button {
+  flex: 1;
   padding: 0 13px;
   border-radius: 12px;
   background: #e6f0f3;
@@ -396,9 +475,10 @@ button {
 }
 
 .park-action-message {
-  position: absolute;
-  bottom: calc(100% + 9px);
+  position: fixed;
+  bottom: 20px;
   left: 50%;
+  z-index: 6;
   width: max-content;
   max-width: min(520px, calc(100vw - 32px));
   padding: 9px 14px;
@@ -442,7 +522,7 @@ button {
   flex-direction: column;
 }
 
-.object-panel .icon-button {
+.icon-button {
   min-width: 34px;
   min-height: 34px;
   border-radius: 10px;
@@ -538,14 +618,6 @@ button {
   .interaction-hint {
     display: none;
   }
-
-  .build-menu {
-    width: min(600px, calc(100% - 20px));
-  }
-
-  .facility-card {
-    min-width: 150px;
-  }
 }
 
 @media (max-width: 650px) {
@@ -589,27 +661,11 @@ button {
     width: min(250px, calc(100% - 16px));
   }
 
-  .build-menu-header,
-  .build-menu-content {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .placement-status {
-    text-align: left;
-  }
-
-  .facility-cards,
-  .build-actions {
+  .build-drawer.open {
     width: 100%;
   }
 
-  .facility-card {
-    min-width: 0;
-    flex: 1;
-  }
-
-  .build-actions button {
-    flex: 1;
+  .build-drawer-inner {
+    width: 100%;
   }
 }

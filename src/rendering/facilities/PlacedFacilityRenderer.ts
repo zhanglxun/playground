@@ -522,24 +522,48 @@ export class PlacedFacilityRenderer {
     }
   }
 
+  /**
+   * A flat disc alone reads as an easy-to-miss dot from the game's elevated
+   * default camera. Adding a pole + flag gives the entrance a vertical
+   * silhouette that's visible from any zoom level, while still sharing the
+   * same red/green connection-state material as before. See
+   * docs/design/reviews/2026-07-21-场景建筑与建造菜单体验评审.md P2 第 10 条.
+   */
   private createEntranceMarker(rendered: RenderedFacility, definition: FacilityDefinition): void {
-    const geometry = new THREE.CylinderGeometry(
-      this.grid.cellSize * 0.28,
-      this.grid.cellSize * 0.28,
-      0.14,
-      16,
+    const cell = this.grid.cellSize
+    const entranceGroup = new THREE.Group()
+    entranceGroup.name = 'Facility Entrance'
+    entranceGroup.position.set(
+      (definition.entranceOffset.x + 0.5 - definition.footprint.width / 2) * cell,
+      0,
+      (definition.entranceOffset.y + 0.5 - definition.footprint.height / 2) * cell,
     )
-    rendered.geometries.push(geometry)
     rendered.materials.push(rendered.entranceMaterial)
-    const marker = new THREE.Mesh(geometry, rendered.entranceMaterial)
-    marker.name = 'Facility Entrance'
-    marker.position.set(
-      (definition.entranceOffset.x + 0.5 - definition.footprint.width / 2) * this.grid.cellSize,
-      0.16,
-      (definition.entranceOffset.y + 0.5 - definition.footprint.height / 2) * this.grid.cellSize,
-    )
-    marker.receiveShadow = true
-    rendered.group.add(marker)
+
+    const discGeometry = new THREE.CylinderGeometry(cell * 0.4, cell * 0.4, 0.14, 20)
+    rendered.geometries.push(discGeometry)
+    const disc = new THREE.Mesh(discGeometry, rendered.entranceMaterial)
+    disc.position.y = 0.16
+    disc.receiveShadow = true
+    entranceGroup.add(disc)
+
+    const poleHeight = cell * 1.1
+    const poleGeometry = new THREE.CylinderGeometry(cell * 0.02, cell * 0.03, poleHeight, 6)
+    rendered.geometries.push(poleGeometry)
+    const pole = new THREE.Mesh(poleGeometry, rendered.entranceMaterial)
+    pole.position.y = poleHeight / 2
+    pole.castShadow = true
+    entranceGroup.add(pole)
+
+    const flagWidth = cell * 0.36
+    const flagGeometry = new THREE.BoxGeometry(flagWidth, cell * 0.22, 0.02)
+    rendered.geometries.push(flagGeometry)
+    const flag = new THREE.Mesh(flagGeometry, rendered.entranceMaterial)
+    flag.position.set(flagWidth / 2, poleHeight * 0.82, 0)
+    flag.castShadow = true
+    entranceGroup.add(flag)
+
+    rendered.group.add(entranceGroup)
   }
 
   private positionRendered(

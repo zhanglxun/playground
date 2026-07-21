@@ -31,9 +31,11 @@ test('completes the first playable park loop and restores its save', async ({ pa
   await page.reload()
   await expect(page.getByText('第一座游乐设施', { exact: true })).toBeVisible()
 
+  await page.getByRole('button', { name: '🔨 建造' }).click()
   await page.getByRole('button', { name: /欢乐旋转木马/ }).click()
   await page.mouse.move(500, 400)
   await page.mouse.click(500, 400)
+  await page.getByRole('button', { name: '🔨 建造' }).click()
   await page.getByRole('button', { name: '取消' }).click()
   await page.getByRole('button', { name: /步行道路/ }).click()
   await page.mouse.move(370, 500)

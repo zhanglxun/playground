@@ -31,9 +31,9 @@ export class ParkCameraController {
     this.controls.enablePan = true
     this.controls.screenSpacePanning = false
     this.controls.minPolarAngle = THREE.MathUtils.degToRad(28)
-    this.controls.maxPolarAngle = THREE.MathUtils.degToRad(70)
+    this.controls.maxPolarAngle = THREE.MathUtils.degToRad(80)
     this.controls.minZoom = 0.7
-    this.controls.maxZoom = 2.5
+    this.controls.maxZoom = 4.5
     this.controls.mouseButtons.LEFT = THREE.MOUSE.PAN
     this.controls.mouseButtons.MIDDLE = THREE.MOUSE.ROTATE
     this.controls.mouseButtons.RIGHT = THREE.MOUSE.PAN

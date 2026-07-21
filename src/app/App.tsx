@@ -12,6 +12,7 @@ export function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const gameRef = useRef<Game | null>(null)
   const [startupError, setStartupError] = useState<string | null>(null)
+  const [buildDrawerOpen, setBuildDrawerOpen] = useState(false)
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -38,17 +39,43 @@ export function App() {
 
   return (
     <main className="game-shell">
-      <canvas ref={canvasRef} className="game-canvas" aria-label="悉尼主题公园三维场景" />
-      <Hud
-        onGridVisibilityChange={(visible) => gameRef.current?.setGridVisible(visible)}
-        onPauseChange={(paused) => gameRef.current?.setPaused(paused)}
-        onResetCamera={() => gameRef.current?.resetCamera()}
-        onSave={() => {
-          void gameRef.current?.requestSaveGame()
-        }}
-        onSpeedChange={handleSpeedChange}
-      />
+      <div className="viewport-area">
+        <canvas ref={canvasRef} className="game-canvas" aria-label="悉尼主题公园三维场景" />
+        <Hud
+          onGridVisibilityChange={(visible) => gameRef.current?.setGridVisible(visible)}
+          onPauseChange={(paused) => gameRef.current?.setPaused(paused)}
+          onResetCamera={() => gameRef.current?.resetCamera()}
+          onSave={() => {
+            void gameRef.current?.requestSaveGame()
+          }}
+          onSpeedChange={handleSpeedChange}
+        />
+        <ObjectPanel
+          onClose={() => gameRef.current?.selectFacility(null)}
+          onDemolish={(facilityId) => gameRef.current?.demolishFacility(facilityId)}
+          onMove={(facilityId) => gameRef.current?.startMovingFacility(facilityId)}
+          onRepair={(facilityId) => gameRef.current?.repairFacility(facilityId)}
+        />
+        <VisitorPanel onClose={() => gameRef.current?.selectVisitor(null)} />
+        {startupError && (
+          <section className="error-card" role="alert">
+            <strong>场景暂时无法启动</strong>
+            <span>{startupError}</span>
+          </section>
+        )}
+        {!buildDrawerOpen && (
+          <button
+            className="build-drawer-toggle"
+            type="button"
+            onClick={() => setBuildDrawerOpen(true)}
+          >
+            🔨 建造
+          </button>
+        )}
+      </div>
       <BuildMenu
+        open={buildDrawerOpen}
+        onClose={() => setBuildDrawerOpen(false)}
         onCancel={() => gameRef.current?.cancelBuilding()}
         onRotate={() => gameRef.current?.rotateBuildPreview()}
         onSelectFacility={(definitionId: AvailableFacilityDefinitionId) =>
@@ -58,19 +85,6 @@ export function App() {
         onRemoveRoad={() => gameRef.current?.startRemovingRoad()}
         onUndo={() => gameRef.current?.undoLastBuild()}
       />
-      <ObjectPanel
-        onClose={() => gameRef.current?.selectFacility(null)}
-        onDemolish={(facilityId) => gameRef.current?.demolishFacility(facilityId)}
-        onMove={(facilityId) => gameRef.current?.startMovingFacility(facilityId)}
-        onRepair={(facilityId) => gameRef.current?.repairFacility(facilityId)}
-      />
-      <VisitorPanel onClose={() => gameRef.current?.selectVisitor(null)} />
-      {startupError && (
-        <section className="error-card" role="alert">
-          <strong>场景暂时无法启动</strong>
-          <span>{startupError}</span>
-        </section>
-      )}
     </main>
   )
 }

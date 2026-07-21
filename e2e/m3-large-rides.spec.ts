@@ -54,6 +54,7 @@ test('migrates an M2 save and exposes a buildable ferris wheel', async ({ page }
   await page.reload()
 
   await expect(page.getByText('点亮海港天际线', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '🔨 建造' }).click()
   const ferrisWheel = page.getByRole('button', { name: /悉尼港摩天轮/ })
   await expect(ferrisWheel).toBeEnabled()
   await expect(page.getByRole('button', { name: /海港冲浪过山车/ })).toBeDisabled()
@@ -63,6 +64,7 @@ test('migrates an M2 save and exposes a buildable ferris wheel', async ({ page }
   await expect(
     page.getByText('建造成功！继续移动鼠标可以连续建造。', { exact: true }),
   ).toBeVisible()
+  await page.getByRole('button', { name: '🔨 建造' }).click()
   await page.getByRole('button', { name: '取消' }).click()
   await page.getByRole('button', { name: '保存游戏' }).click()
 

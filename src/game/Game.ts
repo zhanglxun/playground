@@ -67,6 +67,7 @@ export class Game {
   private persistenceReady = false
   private disposed = false
   private readonly activeEventTypes = new Set<string>()
+  private readonly resizeObserver = new ResizeObserver(() => this.resize())
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.tutorialMissions = new TutorialMissionSystem((mission) => {
@@ -201,7 +202,10 @@ export class Game {
       },
     )
 
-    window.addEventListener('resize', this.resize)
+    // Observing the canvas box (rather than window resize) also catches
+    // layout-only changes, e.g. the build drawer opening/closing narrows the
+    // canvas without the window itself resizing.
+    this.resizeObserver.observe(canvas)
     canvas.addEventListener('pointerdown', this.handlePointerDown)
     canvas.addEventListener('click', this.handleCanvasClick)
     this.resize()
@@ -452,7 +456,7 @@ export class Game {
     this.disposed = true
 
     this.loop.stop()
-    window.removeEventListener('resize', this.resize)
+    this.resizeObserver.disconnect()
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown)
     this.canvas.removeEventListener('click', this.handleCanvasClick)
     this.buildPreviewController.dispose()

@@ -1,7 +1,21 @@
+import { useState } from 'react'
+
 import { FACILITY_DEFINITIONS, type AvailableFacilityDefinitionId } from '../data/facilities'
 import { useGameStore } from '../store/gameStore'
 
+type MenuCategory = 'all' | 'ride' | 'shop' | 'public-facility' | 'road'
+
+const CATEGORY_TABS: Array<{ key: MenuCategory; label: string; icon: string }> = [
+  { key: 'all', label: '全部', icon: '✨' },
+  { key: 'ride', label: '游乐设施', icon: '🎡' },
+  { key: 'shop', label: '商店', icon: '🍦' },
+  { key: 'public-facility', label: '公共设施', icon: '🚻' },
+  { key: 'road', label: '道路', icon: '🛤️' },
+]
+
 interface BuildMenuProps {
+  open: boolean
+  onClose: () => void
   onCancel: () => void
   onRotate: () => void
   onSelectFacility: (definitionId: AvailableFacilityDefinitionId) => void
@@ -45,6 +59,8 @@ const FAILURE_MESSAGES = {
 } as const
 
 export function BuildMenu({
+  open,
+  onClose,
   onCancel,
   onRotate,
   onSelectFacility,
@@ -67,6 +83,17 @@ export function BuildMenu({
     roadPreviewValid,
     missions,
   } = useGameStore()
+  const [activeCategory, setActiveCategory] = useState<MenuCategory>('all')
+
+  const showFacilities = activeCategory !== 'road'
+  const showRoadTools = activeCategory === 'all' || activeCategory === 'road'
+  const visibleFacilityIds = showFacilities
+    ? BUILD_MENU_ITEMS.filter(
+        (definitionId) =>
+          activeCategory === 'all' ||
+          FACILITY_DEFINITIONS[definitionId].category === activeCategory,
+      )
+    : []
 
   const statusMessage = (() => {
     if (roadModeActive) {
@@ -82,19 +109,24 @@ export function BuildMenu({
   })()
 
   return (
-    <section className="build-menu" aria-label="建造菜单">
-      <div className="build-menu-header">
-        <div>
-          <span className="panel-label">建造模式</span>
-          <strong>
-            {roadModeActive
-              ? '铺设步行道路'
-              : movingFacilityId
-                ? '移动已建设施'
-                : activeDefinitionId
-                  ? '选择建造位置'
-                  : '建设你的乐园'}
-          </strong>
+    <section className={open ? 'build-drawer open' : 'build-drawer'} aria-label="建造菜单">
+      <div className="build-drawer-inner" inert={!open}>
+        <div className="build-drawer-header">
+          <div>
+            <span className="panel-label">建造模式</span>
+            <strong>
+              {roadModeActive
+                ? '铺设步行道路'
+                : movingFacilityId
+                  ? '移动已建设施'
+                  : activeDefinitionId
+                    ? '选择建造位置'
+                    : '建设你的乐园'}
+            </strong>
+          </div>
+          <button className="icon-button" type="button" aria-label="收起建造菜单" onClick={onClose}>
+            ×
+          </button>
         </div>
         <span
           className={
@@ -114,11 +146,24 @@ export function BuildMenu({
         >
           {statusMessage}
         </span>
-      </div>
 
-      <div className="build-menu-content">
+        <div className="menu-category-tabs" role="tablist" aria-label="设施分类">
+          {CATEGORY_TABS.map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={activeCategory === tab.key}
+              className={activeCategory === tab.key ? 'menu-category-tab active' : 'menu-category-tab'}
+              onClick={() => setActiveCategory(tab.key)}
+            >
+              <span aria-hidden="true">{tab.icon}</span>
+              {tab.label}
+            </button>
+          ))}
+        </div>
         <div className="facility-cards">
-          {BUILD_MENU_ITEMS.map((definitionId) => {
+          {visibleFacilityIds.map((definitionId) => {
             const definition = FACILITY_DEFINITIONS[definitionId]
             const selected = activeDefinitionId === definitionId
             const unlocked = missions.unlockedFacilityIds.includes(definitionId)
@@ -132,7 +177,10 @@ export function BuildMenu({
                   (!unlocked || (coins < definition.buildCost && !selected))
                 }
                 key={definitionId}
-                onClick={() => onSelectFacility(definitionId)}
+                onClick={() => {
+                  onSelectFacility(definitionId)
+                  onClose()
+                }}
               >
                 <span className="facility-icon" aria-hidden="true">
                   {FACILITY_ICONS[definitionId]}
@@ -150,32 +198,46 @@ export function BuildMenu({
               </button>
             )
           })}
-          <button
-            className={
-              roadModeActive ? 'facility-card selected road-card' : 'facility-card road-card'
-            }
-            type="button"
-            aria-pressed={roadModeActive}
-            disabled={!missions.freeBuildUnlocked && coins < 2 && !roadModeActive}
-            onClick={onSelectRoad}
-          >
-            <span className="facility-icon" aria-hidden="true">
-              🛤️
-            </span>
-            <span>
-              <strong>步行道路</strong>
-              <small>🪙 2 / 格</small>
-            </span>
-          </button>
-          <button className="facility-card road-card" type="button" onClick={onRemoveRoad}>
-            <span className="facility-icon" aria-hidden="true">
-              🚧
-            </span>
-            <span>
-              <strong>拆除道路</strong>
-              <small>返还 🪙 1 / 格</small>
-            </span>
-          </button>
+          {showRoadTools && (
+            <>
+              <button
+                className={
+                  roadModeActive ? 'facility-card selected road-card' : 'facility-card road-card'
+                }
+                type="button"
+                aria-pressed={roadModeActive}
+                disabled={!missions.freeBuildUnlocked && coins < 2 && !roadModeActive}
+                onClick={() => {
+                  onSelectRoad()
+                  onClose()
+                }}
+              >
+                <span className="facility-icon" aria-hidden="true">
+                  🛤️
+                </span>
+                <span>
+                  <strong>步行道路</strong>
+                  <small>🪙 2 / 格</small>
+                </span>
+              </button>
+              <button
+                className="facility-card road-card"
+                type="button"
+                onClick={() => {
+                  onRemoveRoad()
+                  onClose()
+                }}
+              >
+                <span className="facility-icon" aria-hidden="true">
+                  🚧
+                </span>
+                <span>
+                  <strong>拆除道路</strong>
+                  <small>返还 🪙 1 / 格</small>
+                </span>
+              </button>
+            </>
+          )}
         </div>
 
         {(activeDefinitionId || roadModeActive) && (
