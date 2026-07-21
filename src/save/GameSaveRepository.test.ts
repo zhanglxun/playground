@@ -62,7 +62,7 @@ describe('GameSaveRepository', () => {
   })
 
   it('rejects future and malformed saves during migration', () => {
-    expect(() => migrateGameSave({ ...makeSave(), version: 5 })).toThrow('高于当前支持版本')
+    expect(() => migrateGameSave({ ...makeSave(), version: 6 })).toThrow('高于当前支持版本')
     expect(() =>
       migrateGameSave({ ...makeSave(), resources: { coins: -1, happyStars: 0 } }),
     ).toThrow('存档资源无效')
@@ -74,7 +74,7 @@ describe('GameSaveRepository', () => {
     const legacyWithoutResources: Record<string, unknown> = { ...legacy }
     delete legacyWithoutResources.resources
     const migrated = migrateGameSave(legacyWithoutResources)
-    expect(migrated.version).toBe(4)
+    expect(migrated.version).toBe(CURRENT_GAME_SAVE_VERSION)
     expect(migrated.resources).toEqual({ coins: 321, happyStars: 2 })
   })
 
@@ -87,7 +87,7 @@ describe('GameSaveRepository', () => {
 
     const migrated = migrateGameSave(legacy)
 
-    expect(migrated.version).toBe(4)
+    expect(migrated.version).toBe(CURRENT_GAME_SAVE_VERSION)
     expect(migrated.progression.unlockedFacilityIds).toContain('carousel')
     expect(migrated.progression.claimedRewardIds).toEqual(['tutorial-1'])
     expect(migrated.events.activeEvents).toEqual([])
@@ -128,7 +128,7 @@ describe('GameSaveRepository', () => {
     const migrated = migrateGameSave(legacy)
 
     expect(migrated).toMatchObject({
-      version: 4,
+      version: CURRENT_GAME_SAVE_VERSION,
       themeId: 'sydney',
       themeVersion: 1,
       initialSceneVersion: 1,

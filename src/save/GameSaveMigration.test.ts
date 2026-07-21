@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest'
+import { migrateGameSave } from './GameSaveMigration'
+import { CURRENT_GAME_SAVE_VERSION } from './GameSave'
+
+function v4Fixture(): Record<string, unknown> {
+  return {
+    version: 4,
+    themeId: 'sydney',
+    themeVersion: 1,
+    initialSceneVersion: 1,
+    savedAt: new Date().toISOString(),
+    resources: { coins: 100, happyStars: 0 },
+    facilities: [],
+    roads: [],
+    missions: {},
+    visitors: [],
+    statistics: { elapsedGameSeconds: 0, totalVisitors: 0, completedRides: 0, totalRevenue: 0 },
+    progression: {
+      happyStars: 0,
+      experience: 0,
+      parkLevel: 1,
+      unlockedFacilityIds: [],
+      freeBuildUnlocked: false,
+      claimedRewardIds: [],
+    },
+    events: {
+      elapsedSeconds: 0,
+      nextEventInSeconds: 120,
+      nextEventSequence: 1,
+      activeEvents: [],
+      history: [],
+      cooldowns: {},
+    },
+    maintenance: { elapsedSeconds: 0, faults: [] },
+    decorations: [],
+    facilitySkinSelections: {},
+    completedZonePackIds: [],
+  }
+}
+
+describe('migrateGameSave weather field', () => {
+  it('backfills a default sunny/calm/spring weather state for a V4 save', () => {
+    const migrated = migrateGameSave(v4Fixture())
+    expect(migrated.version).toBe(CURRENT_GAME_SAVE_VERSION)
+    expect(migrated.weather).toEqual({
+      baseWeather: 'sunny',
+      stateElapsedSeconds: 0,
+      nextTransitionInSeconds: 90,
+      windLevel: 'calm',
+      seasonIndex: 0,
+      seasonElapsedDays: 0,
+    })
+  })
+
+  it('passes through an already-current save unchanged', () => {
+    const current = { ...v4Fixture(), version: CURRENT_GAME_SAVE_VERSION, weather: {
+      baseWeather: 'rain',
+      stateElapsedSeconds: 12,
+      nextTransitionInSeconds: 30,
+      windLevel: 'gusty',
+      seasonIndex: 2,
+      seasonElapsedDays: 1.5,
+    } }
+    const migrated = migrateGameSave(current)
+    expect(migrated.weather.baseWeather).toBe('rain')
+  })
+})
