@@ -41,6 +41,9 @@ export function BuildMenu({
     actionMessage,
     activeDefinitionId,
     activeDecorationDefinitionId,
+    decorationAnchor,
+    decorationFailureReason,
+    decorationIsValid,
     anchor,
     canUndoBuild,
     coins,
@@ -74,221 +77,220 @@ export function BuildMenu({
       if (roadPreviewValid) return `松开鼠标铺设道路 · 🪙 ${roadPreviewCost}`
       return '在地图上按住并拖动鼠标铺设道路。'
     }
-    if (!activeDefinitionId) return '选择设施或道路，开始规划你的乐园。'
-    if (isValid === null) return '移动鼠标到公园中预览位置。'
-    if (!isValid && failureReason) return FAILURE_MESSAGES[failureReason]
-    if (anchor) return `位置可用 · 网格 ${anchor.x}, ${anchor.y}`
+    if (!activeDefinitionId && !activeDecorationDefinitionId)
+      return '选择设施、装饰或道路，开始规划你的乐园。'
+    const previewValid = activeDecorationDefinitionId ? decorationIsValid : isValid
+    const previewFailure = activeDecorationDefinitionId ? decorationFailureReason : failureReason
+    const previewAnchor = activeDecorationDefinitionId ? decorationAnchor : anchor
+    if (previewValid === null) return '移动鼠标到公园中预览位置。'
+    if (!previewValid && previewFailure) return FAILURE_MESSAGES[previewFailure]
+    if (previewAnchor) return `位置可用 · 网格 ${previewAnchor.x}, ${previewAnchor.y}`
     return '移动鼠标到公园中预览位置。'
   })()
 
   return (
-    <section className={open ? 'build-drawer open' : 'build-drawer'} aria-label="建造菜单">
-      <div className="build-drawer-inner" inert={!open}>
-        <div className="build-drawer-header">
-          <div>
-            <span className="panel-label">建造模式</span>
-            <strong>
-              {roadModeActive
-                ? '铺设步行道路'
-                : movingFacilityId
-                  ? '移动已建设施'
-                  : activeDefinitionId
-                    ? '选择建造位置'
-                    : '建设你的乐园'}
-            </strong>
-          </div>
-          <button className="icon-button" type="button" aria-label="收起建造菜单" onClick={onClose}>
-            ×
-          </button>
-        </div>
-        <span
-          className={
-            roadModeActive
-              ? roadPreviewValid === null
-                ? 'placement-status'
-                : roadPreviewValid
-                  ? 'placement-status valid'
-                  : 'placement-status invalid'
-              : isValid === null
-                ? 'placement-status'
-                : isValid
-                  ? 'placement-status valid'
-                  : 'placement-status invalid'
-          }
-          role="status"
-        >
-          {statusMessage}
-        </span>
-
-        <div className="menu-category-tabs" role="tablist" aria-label="设施分类">
-          {[
-            { id: 'all', label: '全部', icon: '✨' },
-            ...catalog.categories.map(({ id, label, icon }) => ({ id, label, icon })),
-            ...(content ? [{ id: 'decoration', label: '装饰', icon: '🌿' }] : []),
-          ].map((tab) => (
+    <>
+      <section className={open ? 'build-drawer open' : 'build-drawer'} aria-label="建造菜单">
+        <div className="build-drawer-inner" inert={!open}>
+          <div className="build-drawer-header">
+            <div>
+              <span className="panel-label">建造模式</span>
+              <strong>
+                {roadModeActive
+                  ? '铺设步行道路'
+                  : movingFacilityId
+                    ? '移动已建设施'
+                    : activeDefinitionId || activeDecorationDefinitionId
+                      ? '选择建造位置'
+                      : '建设你的乐园'}
+              </strong>
+            </div>
             <button
-              key={tab.id}
+              className="icon-button"
               type="button"
-              role="tab"
-              aria-selected={activeCategory === tab.id}
-              className={
-                activeCategory === tab.id ? 'menu-category-tab active' : 'menu-category-tab'
-              }
-              onClick={() => setActiveCategory(tab.id)}
+              aria-label="收起建造菜单"
+              onClick={onClose}
             >
-              <span aria-hidden="true">{tab.icon}</span>
-              {tab.label}
+              ×
             </button>
-          ))}
-        </div>
-        {decorationCategory && content && (
-          <div className="decoration-zone-filters" aria-label="主题区筛选">
-            {[{ id: 'all', name: '全部装饰' }, ...content.zonePacks].map((zone) => (
+          </div>
+          <span
+            className={
+              roadModeActive
+                ? roadPreviewValid === null
+                  ? 'placement-status'
+                  : roadPreviewValid
+                    ? 'placement-status valid'
+                    : 'placement-status invalid'
+                : (activeDecorationDefinitionId ? decorationIsValid : isValid) === null
+                  ? 'placement-status'
+                  : activeDecorationDefinitionId
+                    ? decorationIsValid
+                      ? 'placement-status valid'
+                      : 'placement-status invalid'
+                    : isValid
+                      ? 'placement-status valid'
+                      : 'placement-status invalid'
+            }
+            role="status"
+          >
+            {statusMessage}
+          </span>
+
+          <div className="menu-category-tabs" role="tablist" aria-label="设施分类">
+            {[
+              { id: 'all', label: '全部', icon: '✨' },
+              ...catalog.categories.map(({ id, label, icon }) => ({ id, label, icon })),
+              ...(content ? [{ id: 'decoration', label: '装饰', icon: '🌿' }] : []),
+            ].map((tab) => (
               <button
+                key={tab.id}
                 type="button"
-                key={zone.id}
-                className={activeZone === zone.id ? 'active' : ''}
-                onClick={() => setActiveZone(zone.id)}
+                role="tab"
+                aria-selected={activeCategory === tab.id}
+                className={
+                  activeCategory === tab.id ? 'menu-category-tab active' : 'menu-category-tab'
+                }
+                onClick={() => setActiveCategory(tab.id)}
               >
-                {zone.name}
+                <span aria-hidden="true">{tab.icon}</span>
+                {tab.label}
               </button>
             ))}
           </div>
-        )}
-        <div className="facility-cards">
-          {decorationCategory &&
-            content &&
-            Object.values(content.decorations)
-              .filter((item) => activeZone === 'all' || item.zonePackId === activeZone)
-              .map((definition) => (
+          {decorationCategory && content && (
+            <div className="decoration-zone-filters" aria-label="主题区筛选">
+              {[{ id: 'all', name: '全部装饰' }, ...content.zonePacks].map((zone) => (
                 <button
-                  className={
-                    activeDecorationDefinitionId === definition.id
-                      ? 'facility-card selected'
-                      : 'facility-card'
-                  }
                   type="button"
-                  key={definition.id}
-                  disabled={coins < definition.buildCost && !missions.freeBuildUnlocked}
-                  onClick={() => {
-                    onSelectDecoration(definition.id)
-                    onClose()
-                  }}
+                  key={zone.id}
+                  className={activeZone === zone.id ? 'active' : ''}
+                  onClick={() => setActiveZone(zone.id)}
+                >
+                  {zone.name}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="facility-cards">
+            {decorationCategory &&
+              content &&
+              Object.values(content.decorations)
+                .filter((item) => activeZone === 'all' || item.zonePackId === activeZone)
+                .map((definition) => (
+                  <button
+                    className={
+                      activeDecorationDefinitionId === definition.id
+                        ? 'facility-card selected'
+                        : 'facility-card'
+                    }
+                    type="button"
+                    key={definition.id}
+                    disabled={coins < definition.buildCost && !missions.freeBuildUnlocked}
+                    onClick={() => onSelectDecoration(definition.id)}
+                  >
+                    <span className="facility-icon" aria-hidden="true">
+                      🌿
+                    </span>
+                    <span>
+                      <strong>{definition.name}</strong>
+                      <small>
+                        {missions.freeBuildUnlocked ? '✨ 自由建造' : `🪙 ${definition.buildCost}`}
+                      </small>
+                    </span>
+                  </button>
+                ))}
+            {visibleFacilityItems.map(({ definitionId, icon }) => {
+              const definition = catalog.definitions[definitionId]
+              if (!definition) return null
+              const selected = activeDefinitionId === definitionId
+              const unlocked = missions.unlockedFacilityIds.includes(definitionId)
+              return (
+                <button
+                  className={selected ? 'facility-card selected' : 'facility-card'}
+                  type="button"
+                  aria-pressed={selected}
+                  disabled={
+                    !missions.freeBuildUnlocked &&
+                    (!unlocked || (coins < definition.buildCost && !selected))
+                  }
+                  key={definitionId}
+                  onClick={() => onSelectFacility(definitionId)}
                 >
                   <span className="facility-icon" aria-hidden="true">
-                    🌿
+                    {icon}
                   </span>
                   <span>
                     <strong>{definition.name}</strong>
                     <small>
-                      {missions.freeBuildUnlocked ? '✨ 自由建造' : `🪙 ${definition.buildCost}`}
+                      {missions.freeBuildUnlocked
+                        ? '✨ 自由建造'
+                        : unlocked
+                          ? `🪙 ${definition.buildCost}`
+                          : '🔒 完成游客任务解锁'}
                     </small>
                   </span>
                 </button>
-              ))}
-          {visibleFacilityItems.map(({ definitionId, icon }) => {
-            const definition = catalog.definitions[definitionId]
-            if (!definition) return null
-            const selected = activeDefinitionId === definitionId
-            const unlocked = missions.unlockedFacilityIds.includes(definitionId)
-            return (
-              <button
-                className={selected ? 'facility-card selected' : 'facility-card'}
-                type="button"
-                aria-pressed={selected}
-                disabled={
-                  !missions.freeBuildUnlocked &&
-                  (!unlocked || (coins < definition.buildCost && !selected))
-                }
-                key={definitionId}
-                onClick={() => {
-                  onSelectFacility(definitionId)
-                  onClose()
-                }}
-              >
-                <span className="facility-icon" aria-hidden="true">
-                  {icon}
-                </span>
-                <span>
-                  <strong>{definition.name}</strong>
-                  <small>
-                    {missions.freeBuildUnlocked
-                      ? '✨ 自由建造'
-                      : unlocked
-                        ? `🪙 ${definition.buildCost}`
-                        : '🔒 完成游客任务解锁'}
-                  </small>
-                </span>
+              )
+            })}
+            {showRoadTools && (
+              <>
+                <button
+                  className={
+                    roadModeActive ? 'facility-card selected road-card' : 'facility-card road-card'
+                  }
+                  type="button"
+                  aria-pressed={roadModeActive}
+                  disabled={!missions.freeBuildUnlocked && coins < 2 && !roadModeActive}
+                  onClick={onSelectRoad}
+                >
+                  <span className="facility-icon" aria-hidden="true">
+                    🛤️
+                  </span>
+                  <span>
+                    <strong>步行道路</strong>
+                    <small>🪙 2 / 格</small>
+                  </span>
+                </button>
+                <button className="facility-card road-card" type="button" onClick={onRemoveRoad}>
+                  <span className="facility-icon" aria-hidden="true">
+                    🚧
+                  </span>
+                  <span>
+                    <strong>拆除道路</strong>
+                    <small>返还 🪙 1 / 格</small>
+                  </span>
+                </button>
+              </>
+            )}
+          </div>
+
+          {(activeDefinitionId || activeDecorationDefinitionId || roadModeActive) && (
+            <div className="build-actions">
+              {(activeDefinitionId || activeDecorationDefinitionId) && (
+                <button type="button" onClick={onRotate}>
+                  ↻ 旋转 {rotation}°
+                </button>
+              )}
+              <button className="cancel-button" type="button" onClick={onCancel}>
+                取消
               </button>
-            )
-          })}
-          {showRoadTools && (
-            <>
-              <button
-                className={
-                  roadModeActive ? 'facility-card selected road-card' : 'facility-card road-card'
-                }
-                type="button"
-                aria-pressed={roadModeActive}
-                disabled={!missions.freeBuildUnlocked && coins < 2 && !roadModeActive}
-                onClick={() => {
-                  onSelectRoad()
-                  onClose()
-                }}
-              >
-                <span className="facility-icon" aria-hidden="true">
-                  🛤️
-                </span>
-                <span>
-                  <strong>步行道路</strong>
-                  <small>🪙 2 / 格</small>
-                </span>
+            </div>
+          )}
+          {!activeDefinitionId && !roadModeActive && (
+            <div className="build-actions">
+              <button type="button" disabled={!canUndoBuild} onClick={onUndo}>
+                ↶ 撤销上次建造
               </button>
-              <button
-                className="facility-card road-card"
-                type="button"
-                onClick={() => {
-                  onRemoveRoad()
-                  onClose()
-                }}
-              >
-                <span className="facility-icon" aria-hidden="true">
-                  🚧
-                </span>
-                <span>
-                  <strong>拆除道路</strong>
-                  <small>返还 🪙 1 / 格</small>
-                </span>
-              </button>
-            </>
+            </div>
           )}
         </div>
-
-        {(activeDefinitionId || activeDecorationDefinitionId || roadModeActive) && (
-          <div className="build-actions">
-            {(activeDefinitionId || activeDecorationDefinitionId) && (
-              <button type="button" onClick={onRotate}>
-                ↻ 旋转 {rotation}°
-              </button>
-            )}
-            <button className="cancel-button" type="button" onClick={onCancel}>
-              取消
-            </button>
-          </div>
-        )}
-        {!activeDefinitionId && !roadModeActive && (
-          <div className="build-actions">
-            <button type="button" disabled={!canUndoBuild} onClick={onUndo}>
-              ↶ 撤销上次建造
-            </button>
-          </div>
-        )}
-      </div>
+      </section>
       {actionMessage && (
         <div className="park-action-message" aria-live="polite">
           {actionMessage}
         </div>
       )}
-    </section>
+    </>
   )
 }

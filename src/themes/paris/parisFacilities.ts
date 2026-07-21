@@ -1,0 +1,51 @@
+import { FACILITY_DEFINITIONS } from '../../data/facilities'
+import { createThemeFacilityCatalog, splitFacilityDefinitions } from '../createThemeFacilityCatalog'
+
+const menuMetadata = {
+  carousel: { icon: '🎠', menuOrder: 10, followable: true },
+  bench: { icon: '🪑', menuOrder: 20 },
+  'ice-cream-shop': { icon: '🍨', menuOrder: 30 },
+  toilet: { icon: '🚻', menuOrder: 40 },
+  'trash-bin': { icon: '🗑️', menuOrder: 50 },
+  'ferris-wheel': { icon: '🎡', menuOrder: 60, followable: true },
+  'roller-coaster': { icon: '🎢', menuOrder: 70, followable: true },
+  'drop-tower': { icon: '⬆️', menuOrder: 80, followable: true },
+  'water-ride': { icon: '🌊', menuOrder: 90, followable: true },
+  'observation-tower': { icon: '🗼', menuOrder: 100, followable: true },
+  'harbour-cafe': { icon: '☕', menuOrder: 110 },
+} as const
+
+const sharedFacilities = splitFacilityDefinitions(FACILITY_DEFINITIONS, menuMetadata)
+
+export const PARIS_FACILITIES = createThemeFacilityCatalog({
+  categories: [
+    { id: 'ride', label: '游乐设施', icon: '🎡', order: 10, kind: 'facility' },
+    { id: 'shop', label: '法式餐饮', icon: '🥐', order: 20, kind: 'facility' },
+    { id: 'public-facility', label: '公共设施', icon: '🚻', order: 30, kind: 'facility' },
+    { id: 'road', label: '道路', icon: '🛤️', order: 40, kind: 'road' },
+  ],
+  sharedRules: sharedFacilities.rules,
+  sharedPresentations: sharedFacilities.presentations,
+  presentationOverrides: {
+    carousel: {
+      name: '巴黎艺术旋转木马',
+      description: '以金色雕花和艺术画框装饰的塞纳河畔旋转木马。',
+      accentColor: '#c49a55',
+    },
+    'ice-cream-shop': {
+      name: '塞纳河冰淇淋亭',
+      description: '提供法式水果冰淇淋的河畔小亭。',
+      accentColor: '#cf7890',
+    },
+    'ferris-wheel': {
+      name: '杜乐丽观景摩天轮',
+      description: '在高处俯瞰卢浮宫、玻璃金字塔与塞纳河。',
+      accentColor: '#6d91aa',
+    },
+    'harbour-cafe': {
+      name: '左岸咖啡亭',
+      description: '提供可颂和热饮的巴黎街角咖啡亭。',
+      accentColor: '#8e6245',
+    },
+  },
+})

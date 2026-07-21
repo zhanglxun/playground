@@ -85,6 +85,7 @@ export class Game {
   private cleanliness: number
   private savePromise: Promise<void> | null = null
   private persistenceReady = false
+  private readonly onEntitySelected: () => void
   private disposed = false
   private readonly activeEventTypes = new Set<string>()
   private readonly completedZonePackIds = new Set<string>()
@@ -97,12 +98,14 @@ export class Game {
     options: {
       saveRepository?: GameSaveRepository
       loadExistingSave?: boolean
+      onEntitySelected?: () => void
     } = {},
   ) {
     validateThemePack(theme)
     this.saveRepository = options.saveRepository ?? new IndexedDbGameSaveRepository()
     this.saveSlotId = getThemeAutosaveSlot(theme.id)
     this.loadExistingSave = options.loadExistingSave ?? true
+    this.onEntitySelected = options.onEntitySelected ?? (() => undefined)
     const { world, initialState } = theme
     const facilities = theme.facilities.definitions
     const initialPark = createInitialParkSnapshot(theme)
@@ -271,7 +274,7 @@ export class Game {
       this.sceneManager.scene,
       groundSurfaceY,
       (snapshot) => {
-        useGameStore.getState().setDecorationPreview(snapshot.activeDecorationDefinitionId)
+        useGameStore.getState().setDecorationPreview(snapshot)
         this.sceneManager.setGridVisible(snapshot.activeDecorationDefinitionId !== null)
       },
     )
@@ -758,6 +761,7 @@ export class Game {
       this.canvas,
     )
     if (facilityId) {
+      this.onEntitySelected()
       this.selectVisitor(null)
       this.selectFacility(facilityId)
       this.setActionMessage('已选择设施，可以移动、旋转或拆除。')
@@ -770,6 +774,7 @@ export class Game {
     )
     useGameStore.getState().setSelectedDecoration(decorationId)
     if (decorationId) {
+      this.onEntitySelected()
       this.selectFacility(null)
       this.setActionMessage('已选择装饰。')
       return
@@ -780,7 +785,10 @@ export class Game {
       this.canvas,
     )
     this.selectVisitor(visitorId)
-    if (visitorId) this.setActionMessage('已查看游客详情。')
+    if (visitorId) {
+      this.onEntitySelected()
+      this.setActionMessage('已查看游客详情。')
+    }
   }
 
   private confirmBuildPreview(preview: BuildPreviewSnapshot): void {
@@ -814,7 +822,10 @@ export class Game {
   private syncPlacedFacilities(): void {
     this.parkBuildSystem.refreshRoadConnections(this.roadNetwork)
     const snapshot = this.parkBuildSystem.getSnapshot()
-    this.placedFacilityRenderer.sync(snapshot.facilities)
+    this.placedFacilityRenderer.sync(
+      snapshot.facilities,
+      Object.fromEntries(this.facilitySkinSelections),
+    )
     useGameStore.getState().setParkBuildState(snapshot.coins, snapshot.facilities, snapshot.canUndo)
     this.lastFacilityProjectionKey = this.createFacilityProjectionKey(snapshot)
     this.tutorialMissions.updateFacilities(snapshot.facilities)
@@ -835,8 +846,18 @@ export class Game {
     const formedZones = this.computeFormedZones()
     formedZones.forEach(({ zonePackId }) => this.completedZonePackIds.add(zonePackId))
     this.applyAvailableFacilitySkins(formedZones)
+    this.placedFacilityRenderer.sync(
+      this.parkBuildSystem.getSnapshot().facilities,
+      Object.fromEntries(this.facilitySkinSelections),
+    )
     this.zoneGroundOverlayRenderer.sync(formedZones, this.theme.content?.zonePacks ?? [])
     useGameStore.getState().setDecorations(decorations)
+    useGameStore
+      .getState()
+      .setThemeZoneState(
+        [...new Set(formedZones.map(({ zonePackId }) => zonePackId))],
+        [...new Set(this.facilitySkinSelections.values())],
+      )
     for (const zoneId of formedZones.map(({ zonePackId }) => zonePackId))
       this.tutorialMissions.setMetric(`zone:formed:${zoneId}`, 1)
     this.syncMissionState()

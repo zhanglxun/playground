@@ -66,10 +66,15 @@ test('migrates an M2 save and exposes a buildable ferris wheel', async ({ page }
   await expect(
     page.getByText('建造成功！继续移动鼠标可以连续建造。', { exact: true }),
   ).toBeVisible()
-  await page.getByRole('button', { name: '🔨 建造' }).click()
   await page.getByRole('button', { name: '取消' }).click()
   await page.getByRole('button', { name: '收起建造菜单' }).click()
 
+  await page.mouse.click(720, 360)
+  await expect(page.getByRole('button', { name: '🎥 跟随视角' })).toBeVisible()
+  await page.getByRole('button', { name: '🔨 建造' }).click()
+  await expect(page.getByRole('button', { name: '🎥 跟随视角' })).toBeHidden()
+  await expect(page.getByRole('button', { name: '收起建造菜单' })).toBeVisible()
+  await page.getByRole('button', { name: '收起建造菜单' }).click()
   await page.mouse.click(720, 360)
   await expect(page.getByRole('button', { name: '🎥 跟随视角' })).toBeVisible()
   await page.getByRole('button', { name: '🎥 跟随视角' }).click()

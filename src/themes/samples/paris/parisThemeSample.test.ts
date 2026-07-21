@@ -11,10 +11,9 @@ describe('PARIS_THEME_SAMPLE', () => {
   })
 
   it('configures Louvre, Seine, themed facilities, missions and events without a new domain system', () => {
-    expect(PARIS_THEME_SAMPLE.scene.landmarks.map(({ id }) => id)).toEqual([
-      'louvre-palace',
-      'louvre-glass-pyramid',
-    ])
+    expect(PARIS_THEME_SAMPLE.scene.landmarks.map(({ id }) => id)).toEqual(
+      expect.arrayContaining(['louvre-palace', 'louvre-glass-pyramid', 'eiffel-tower-silhouette']),
+    )
     expect(PARIS_THEME_SAMPLE.scene.ambientElements).toEqual(
       expect.arrayContaining([expect.objectContaining({ id: 'seine-river', kind: 'water' })]),
     )

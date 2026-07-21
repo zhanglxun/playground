@@ -32,6 +32,8 @@ interface ActivePark {
 export function App() {
   const selectedDecorationId = useGameStore((state) => state.selectedDecorationId)
   const decorations = useGameStore((state) => state.decorations)
+  const formedZonePackIds = useGameStore((state) => state.formedZonePackIds)
+  const activeFacilitySkinIds = useGameStore((state) => state.activeFacilitySkinIds)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const gameRef = useRef<Game | null>(null)
   const [saveRepository] = useState<GameSaveRepository>(() => new IndexedDbGameSaveRepository())
@@ -90,6 +92,7 @@ export function App() {
       const game = new Game(canvas, theme, {
         saveRepository,
         loadExistingSave: activePark.loadExistingSave,
+        onEntitySelected: () => setBuildDrawerOpen(false),
       })
       gameRef.current = game
       game.start()
@@ -153,6 +156,12 @@ export function App() {
   const handleDecorationDemolish = (decorationId: string): void => {
     gameRef.current?.demolishDecoration(decorationId)
   }
+  const openBuildDrawer = (): void => {
+    gameRef.current?.selectFacility(null)
+    gameRef.current?.selectVisitor(null)
+    useGameStore.getState().setSelectedDecoration(null)
+    setBuildDrawerOpen(true)
+  }
 
   return (
     <main className="game-shell">
@@ -161,6 +170,9 @@ export function App() {
           ref={canvasRef}
           className="game-canvas"
           aria-label={activeTheme.branding.sceneAriaLabel}
+          data-decoration-count={decorations.length}
+          data-formed-zones={formedZonePackIds.join(' ')}
+          data-facility-skins={activeFacilitySkinIds.join(' ')}
         />
         <Hud
           branding={activeTheme.branding}
@@ -229,11 +241,7 @@ export function App() {
           </section>
         )}
         {!buildDrawerOpen && (
-          <button
-            className="build-drawer-toggle"
-            type="button"
-            onClick={() => setBuildDrawerOpen(true)}
-          >
+          <button className="build-drawer-toggle" type="button" onClick={openBuildDrawer}>
             🔨 建造
           </button>
         )}

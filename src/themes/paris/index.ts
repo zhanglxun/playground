@@ -1,3 +1,6 @@
 export { PARIS_THEME } from './parisTheme'
 export { PARIS_DECORATIONS } from './parisDecorations'
+export { PARIS_EVENTS } from './parisEvents'
+export { PARIS_FACILITIES } from './parisFacilities'
+export { PARIS_MISSIONS } from './parisMissions'
 export { PARIS_ZONES, PARIS_FACILITY_SKINS } from './parisZones'

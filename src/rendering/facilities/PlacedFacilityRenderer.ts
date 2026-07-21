@@ -31,6 +31,7 @@ type RideAnimation =
   | { kind: 'orbit-path'; semiAxisX: number; semiAxisZ: number; baseY: number }
 
 interface RenderedFacility {
+  skinId: string | null
   group: THREE.Group
   geometries: THREE.BufferGeometry[]
   materials: THREE.MeshStandardMaterial[]
@@ -54,7 +55,10 @@ export class PlacedFacilityRenderer {
     private readonly groundSurfaceY: number,
   ) {}
 
-  sync(instances: readonly FacilityInstance[]): void {
+  sync(
+    instances: readonly FacilityInstance[],
+    skinSelections: Readonly<Record<string, string>> = {},
+  ): void {
     const activeIds = new Set(instances.map((instance) => instance.id))
 
     for (const [facilityId, rendered] of this.rendered) {
@@ -65,8 +69,11 @@ export class PlacedFacilityRenderer {
       const definition = this.definitions[instance.definitionId]
       if (!definition) return
 
+      const skinId = skinSelections[instance.id] ?? null
+      const existing = this.rendered.get(instance.id)
+      if (existing && existing.skinId !== skinId) this.removeRendered(instance.id, existing)
       const rendered =
-        this.rendered.get(instance.id) ?? this.createRendered(instance.id, definition)
+        this.rendered.get(instance.id) ?? this.createRendered(instance.id, definition, skinId)
       this.positionRendered(rendered.group, instance, definition)
       const connected = instance.status !== 'closed' && Boolean(instance.entranceNodeId)
       rendered.entranceMaterial.color.setHex(connected ? 0x43cc72 : 0xf05a52)
@@ -174,13 +181,18 @@ export class PlacedFacilityRenderer {
     }
   }
 
-  private createRendered(facilityId: string, definition: FacilityDefinition): RenderedFacility {
+  private createRendered(
+    facilityId: string,
+    definition: FacilityDefinition,
+    skinId: string | null,
+  ): RenderedFacility {
     const entranceMaterial = new THREE.MeshStandardMaterial({
       color: 0xf05a52,
       emissive: 0x6e1717,
       emissiveIntensity: 0.35,
     })
     const rendered: RenderedFacility = {
+      skinId,
       group: new THREE.Group(),
       geometries: [],
       materials: [],
@@ -212,6 +224,7 @@ export class PlacedFacilityRenderer {
       rendered.largeRideModel = model
       rendered.group.add(model.group)
     }
+    this.createThemeSkinDetails(rendered, definition, skinId)
     this.createEntranceMarker(rendered, definition)
 
     rendered.group.traverse((object) => {
@@ -220,6 +233,69 @@ export class PlacedFacilityRenderer {
     this.scene.add(rendered.group)
     this.rendered.set(facilityId, rendered)
     return rendered
+  }
+
+  private createThemeSkinDetails(
+    rendered: RenderedFacility,
+    definition: FacilityDefinition,
+    skinId: string | null,
+  ): void {
+    if (!skinId) return
+    rendered.group.userData.facilitySkinId = skinId
+    const width = definition.footprint.width * this.grid.cellSize
+    const depth = definition.footprint.height * this.grid.cellSize
+
+    if (skinId === 'art-carousel') {
+      const gold = this.createMaterial(rendered, 0xd3a849)
+      const burgundy = this.createMaterial(rendered, 0x8f3045)
+      this.addMesh(
+        rendered,
+        new THREE.TorusGeometry(Math.min(width, depth) * 0.43, 0.1, 8, 24),
+        gold,
+        0,
+        Math.min(width, depth) * 0.7,
+        0,
+        rendered.group,
+        new THREE.Euler(Math.PI / 2, 0, 0),
+      )
+      for (const x of [-width * 0.34, width * 0.34]) {
+        this.addMesh(rendered, new THREE.BoxGeometry(0.12, 1.4, 0.12), gold, x, 1.05, -depth * 0.36)
+        this.addMesh(
+          rendered,
+          new THREE.BoxGeometry(0.62, 0.42, 0.08),
+          burgundy,
+          x,
+          1.55,
+          -depth * 0.36,
+        )
+      }
+      return
+    }
+
+    if (skinId === 'riverside-wheel') {
+      const iron = this.createMaterial(rendered, 0x315e59)
+      const flower = this.createMaterial(rendered, 0xa63f57)
+      const gold = this.createMaterial(rendered, 0xcaa557)
+      for (const x of [-width * 0.32, width * 0.32]) {
+        this.addMesh(
+          rendered,
+          new THREE.BoxGeometry(width * 0.22, 0.48, depth * 0.18),
+          iron,
+          x,
+          0.3,
+          depth * 0.36,
+        )
+        this.addMesh(rendered, new THREE.SphereGeometry(0.22, 8, 6), flower, x, 0.68, depth * 0.36)
+      }
+      this.addMesh(
+        rendered,
+        new THREE.TorusGeometry(width * 0.34, 0.1, 8, 20, Math.PI),
+        gold,
+        0,
+        width * 0.35,
+        depth * 0.4,
+      )
+    }
   }
 
   private createCarousel(rendered: RenderedFacility, definition: FacilityDefinition): void {

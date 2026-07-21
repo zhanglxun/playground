@@ -7,6 +7,7 @@ import type { RoadPreviewSnapshot } from '../input/RoadDrawController'
 import type { TutorialMissionSnapshot } from '../domain/missions/TutorialMissionSystem'
 import type { VisitorInstance } from '../domain/visitors/Visitor'
 import type { DecorationInstance } from '../domain/decorations/Decoration'
+import type { DecorationPreviewSnapshot } from '../input/DecorationPreviewController'
 
 interface DebugSnapshot {
   camera: { x: number; y: number; z: number }
@@ -17,7 +18,13 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   coins: number
   facilities: FacilityInstance[]
   decorations: DecorationInstance[]
+  formedZonePackIds: string[]
+  activeFacilitySkinIds: string[]
   activeDecorationDefinitionId: string | null
+  decorationAnchor: DecorationPreviewSnapshot['anchor']
+  decorationIsValid: DecorationPreviewSnapshot['isValid']
+  decorationFailureReason: DecorationPreviewSnapshot['failureReason']
+  decorationRotation: DecorationPreviewSnapshot['rotation']
   selectedDecorationId: string | null
   canUndoBuild: boolean
   selectedFacilityId: string | null
@@ -46,7 +53,8 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   setParkBuildState: (coins: number, facilities: FacilityInstance[], canUndoBuild: boolean) => void
   setSelectedFacility: (facilityId: string | null) => void
   setDecorations: (decorations: DecorationInstance[]) => void
-  setDecorationPreview: (definitionId: string | null) => void
+  setThemeZoneState: (formedZonePackIds: string[], activeFacilitySkinIds: string[]) => void
+  setDecorationPreview: (snapshot: DecorationPreviewSnapshot) => void
   setSelectedDecoration: (decorationId: string | null) => void
   setActionMessage: (message: string | null) => void
   setDebug: (snapshot: DebugSnapshot) => void
@@ -116,7 +124,13 @@ export const useGameStore = create<GameUiState>((set) => ({
   coins: 500,
   facilities: [],
   decorations: [],
+  formedZonePackIds: [],
+  activeFacilitySkinIds: [],
   activeDecorationDefinitionId: null,
+  decorationAnchor: null,
+  decorationIsValid: null,
+  decorationFailureReason: null,
+  decorationRotation: 0,
   selectedDecorationId: null,
   canUndoBuild: false,
   selectedFacilityId: null,
@@ -126,7 +140,16 @@ export const useGameStore = create<GameUiState>((set) => ({
   setParkBuildState: (coins, facilities, canUndoBuild) => set({ coins, facilities, canUndoBuild }),
   setSelectedFacility: (selectedFacilityId) => set({ selectedFacilityId }),
   setDecorations: (decorations) => set({ decorations }),
-  setDecorationPreview: (activeDecorationDefinitionId) => set({ activeDecorationDefinitionId }),
+  setThemeZoneState: (formedZonePackIds, activeFacilitySkinIds) =>
+    set({ formedZonePackIds, activeFacilitySkinIds }),
+  setDecorationPreview: (snapshot) =>
+    set({
+      activeDecorationDefinitionId: snapshot.activeDecorationDefinitionId,
+      decorationAnchor: snapshot.anchor,
+      decorationIsValid: snapshot.isValid,
+      decorationFailureReason: snapshot.failureReason,
+      decorationRotation: snapshot.rotation,
+    }),
   setSelectedDecoration: (selectedDecorationId) => set({ selectedDecorationId }),
   setActionMessage: (actionMessage) => set({ actionMessage }),
   setDebug: (snapshot) => set(snapshot),
