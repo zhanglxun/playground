@@ -414,8 +414,15 @@ export function createSydneyWorld(definition: Readonly<WorldDefinition>): WorldR
     createHarbourBridge(),
     traffic.root,
   )
+  const seasonalMaterials: readonly THREE.MeshStandardMaterial[] = [
+    sharedMaterials.grass,
+    sharedMaterials.shrub,
+    ...sharedMaterials.foliage,
+  ]
+
   return {
     root,
+    seasonalMaterials,
     update(elapsedGameSeconds) {
       if (water.material instanceof THREE.MeshStandardMaterial) {
         water.material.opacity = 0.84 + Math.sin(elapsedGameSeconds * 0.7) * 0.035

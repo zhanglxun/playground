@@ -8,6 +8,7 @@ import { EnvironmentRenderer } from './environment/EnvironmentRenderer'
 import { FireworksBurst } from './environment/FireworksBurst'
 import { RainbowEffect } from './environment/RainbowEffect'
 import { RainParticles } from './environment/RainParticles'
+import { SeasonTintController } from './environment/SeasonTintController'
 import { StreetlightGlowController } from './environment/StreetlightGlowController'
 import { WindSwayController } from './environment/WindSwayController'
 import { GridOverlay } from './GridOverlay'
@@ -25,6 +26,7 @@ export class SceneManager {
   private readonly windSwayController: WindSwayController
   private readonly rainbowEffect: RainbowEffect
   private readonly fireworksBurst: FireworksBurst
+  private readonly seasonTintController: SeasonTintController
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -69,6 +71,7 @@ export class SceneManager {
     this.windSwayController = new WindSwayController(this.scene)
     this.rainbowEffect = new RainbowEffect(this.scene, environment.groundSurfaceY)
     this.fireworksBurst = new FireworksBurst(this.scene, environment.groundSurfaceY)
+    this.seasonTintController = new SeasonTintController(this.world.seasonalMaterials ?? [], weatherPalette)
   }
 
   update(
@@ -89,6 +92,7 @@ export class SceneManager {
     this.rainbowEffect.update(weatherState.rainbowActive, weatherState.rainbowRemainingSeconds, 40)
     const dayIndex = Math.floor(elapsedGameSeconds / dayLengthSeconds)
     this.fireworksBurst.update(deltaSeconds, weatherState.daylight, dayIndex)
+    this.seasonTintController.update(weatherState.season)
   }
 
   render(camera: THREE.Camera): void {

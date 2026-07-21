@@ -572,8 +572,16 @@ export function createGuangzhouWorld(definition: Readonly<WorldDefinition>): Wor
   )
   enableShadows(root)
 
+  const seasonalMaterials: readonly THREE.MeshStandardMaterial[] = [
+    materials.grass,
+    materials.foliage,
+    materials.shrub,
+    materials.kapok,
+  ]
+
   return {
     root,
+    seasonalMaterials,
     update(elapsedGameSeconds) {
       river.material.opacity = 0.86 + Math.sin(elapsedGameSeconds * 0.55) * 0.04
       tower.rotation.y = Math.sin(elapsedGameSeconds * 0.05) * 0.015

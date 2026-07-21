@@ -108,6 +108,8 @@ export interface WorldRuntime {
   root: THREE.Group
   update(elapsedGameSeconds: number): void
   dispose(): void
+  /** Shared vegetation/ground materials for SeasonTintController; omitted if a theme has none to register. */
+  seasonalMaterials?: readonly THREE.MeshStandardMaterial[]
 }
 
 export type WorldFactory = (definition: Readonly<WorldDefinition>) => WorldRuntime

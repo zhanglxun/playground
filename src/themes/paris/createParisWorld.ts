@@ -360,8 +360,16 @@ export function createParisWorld(definition: Readonly<WorldDefinition>): WorldRu
     lamps,
   )
 
+  // Paris has no module-scope shared vegetation material like Sydney/Guangzhou: every
+  // mesh (lawn, trees, riverbanks) gets a fresh `new THREE.MeshStandardMaterial(...)`
+  // from the local `box()` helper or inline construction. Only the main lawn ground
+  // material is exposed here as a reasonable partial-coverage choice for season tinting.
+  const seasonalMaterials: readonly THREE.MeshStandardMaterial[] =
+    lawn.material instanceof THREE.MeshStandardMaterial ? [lawn.material] : []
+
   return {
     root,
+    seasonalMaterials,
     update(elapsedGameSeconds: number) {
       riverMaterial.opacity = 0.88 + Math.sin(elapsedGameSeconds * 0.7) * 0.04
       cars.forEach((car, index) => {
