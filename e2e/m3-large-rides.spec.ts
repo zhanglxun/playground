@@ -100,6 +100,6 @@ test('migrates an M2 save and exposes a buildable ferris wheel', async ({ page }
       request.onerror = () => reject(request.error)
     })
   })
-  expect(stored.version).toBe(3)
+  expect(stored.version).toBe(4)
   expect(stored.definitionIds).toContain('ferris-wheel')
 })

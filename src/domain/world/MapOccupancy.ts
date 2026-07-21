@@ -1,9 +1,11 @@
 import type { FacilityDefinition, FacilityInstance } from '../facilities/Facility'
 import { getFacilityOccupiedCells } from '../facilities/Facility'
+import type { DecorationDefinition, DecorationInstance } from '../decorations/Decoration'
+import { getDecorationOccupiedCells } from '../decorations/Decoration'
 import type { GridCoordinate } from './MapGrid'
 import { MapGrid } from './MapGrid'
 
-export type OccupantKind = 'facility' | 'road' | 'reserved'
+export type OccupantKind = 'facility' | 'decoration' | 'road' | 'reserved'
 
 export interface CellOccupant {
   entityId: string
@@ -95,6 +97,12 @@ export class MapOccupancy {
     }
 
     this.occupy(instance.id, getFacilityOccupiedCells(instance, definition), 'facility')
+  }
+
+  occupyDecoration(instance: DecorationInstance, definition: DecorationDefinition): void {
+    if (instance.definitionId !== definition.id)
+      throw new Error(`装饰实例 ${instance.id} 与定义 ${definition.id} 不匹配`)
+    this.occupy(instance.id, getDecorationOccupiedCells(instance, definition), 'decoration')
   }
 
   release(entityId: string): boolean {

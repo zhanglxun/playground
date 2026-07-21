@@ -10,6 +10,7 @@ export function migrateGameSave(value: unknown): GameSave {
   if (version === 0) return migrateV0(value)
   if (version === 1) return migrateV1(value)
   if (version === 2) return migrateV2(value)
+  if (version === 3) return migrateV3(value)
   if (version !== CURRENT_GAME_SAVE_VERSION) {
     throw new Error(
       typeof version === 'number' && version > CURRENT_GAME_SAVE_VERSION
@@ -66,10 +67,21 @@ function migrateV1(value: Record<string, unknown>): GameSave {
 function migrateV2(value: Record<string, unknown>): GameSave {
   const migrated = {
     ...value,
-    version: CURRENT_GAME_SAVE_VERSION,
+    version: 3,
     themeId: 'sydney',
     themeVersion: 1,
     initialSceneVersion: 1,
+  }
+  return migrateV3(migrated)
+}
+
+function migrateV3(value: Record<string, unknown>): GameSave {
+  const migrated = {
+    ...value,
+    version: CURRENT_GAME_SAVE_VERSION,
+    decorations: [],
+    facilitySkinSelections: {},
+    completedZonePackIds: [],
   }
   validateGameSave(migrated)
   return structuredClone(migrated)

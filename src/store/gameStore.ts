@@ -6,6 +6,7 @@ import type { FacilityInstance } from '../domain/facilities/Facility'
 import type { RoadPreviewSnapshot } from '../input/RoadDrawController'
 import type { TutorialMissionSnapshot } from '../domain/missions/TutorialMissionSystem'
 import type { VisitorInstance } from '../domain/visitors/Visitor'
+import type { DecorationInstance } from '../domain/decorations/Decoration'
 
 interface DebugSnapshot {
   camera: { x: number; y: number; z: number }
@@ -15,6 +16,9 @@ interface DebugSnapshot {
 interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot {
   coins: number
   facilities: FacilityInstance[]
+  decorations: DecorationInstance[]
+  activeDecorationDefinitionId: string | null
+  selectedDecorationId: string | null
   canUndoBuild: boolean
   selectedFacilityId: string | null
   actionMessage: string | null
@@ -41,6 +45,9 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   setBuildPreview: (snapshot: BuildPreviewSnapshot) => void
   setParkBuildState: (coins: number, facilities: FacilityInstance[], canUndoBuild: boolean) => void
   setSelectedFacility: (facilityId: string | null) => void
+  setDecorations: (decorations: DecorationInstance[]) => void
+  setDecorationPreview: (definitionId: string | null) => void
+  setSelectedDecoration: (decorationId: string | null) => void
   setActionMessage: (message: string | null) => void
   setDebug: (snapshot: DebugSnapshot) => void
   setGridInfo: (cellSize: number, buildableCellCount: number) => void
@@ -108,6 +115,9 @@ export const useGameStore = create<GameUiState>((set) => ({
   movingFacilityId: null,
   coins: 500,
   facilities: [],
+  decorations: [],
+  activeDecorationDefinitionId: null,
+  selectedDecorationId: null,
   canUndoBuild: false,
   selectedFacilityId: null,
   actionMessage: null,
@@ -115,6 +125,9 @@ export const useGameStore = create<GameUiState>((set) => ({
   setBuildPreview: (snapshot) => set(snapshot),
   setParkBuildState: (coins, facilities, canUndoBuild) => set({ coins, facilities, canUndoBuild }),
   setSelectedFacility: (selectedFacilityId) => set({ selectedFacilityId }),
+  setDecorations: (decorations) => set({ decorations }),
+  setDecorationPreview: (activeDecorationDefinitionId) => set({ activeDecorationDefinitionId }),
+  setSelectedDecoration: (selectedDecorationId) => set({ selectedDecorationId }),
   setActionMessage: (actionMessage) => set({ actionMessage }),
   setDebug: (snapshot) => set(snapshot),
   setGridInfo: (gridCellSize, buildableCellCount) => set({ gridCellSize, buildableCellCount }),

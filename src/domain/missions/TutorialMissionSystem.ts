@@ -15,6 +15,8 @@ export const MISSION_METRICS = {
   facilityBuilt: (definitionId: string) => `facility:built:${definitionId}`,
   facilityConnected: (definitionId: string) => `facility:connected:${definitionId}`,
   facilityUsed: (definitionId: string) => `facility:used:${definitionId}`,
+  decorationBuilt: (definitionId: string) => `decoration:built:${definitionId}`,
+  zoneFormed: (zonePackId: string) => `zone:formed:${zonePackId}`,
 } as const
 
 export interface MissionObjectiveSnapshot {

@@ -6,6 +6,7 @@ import type { ParkEventDefinition, ParkEventType } from '../domain/events/ParkEv
 import type { GridCoordinate, MapGridConfig } from '../domain/world/MapGrid'
 import type { ThemeFacilityCatalog } from './createThemeFacilityCatalog'
 import type { GameSave } from '../save/GameSave'
+import type { DecorationDefinition, DecorationInstance } from '../domain/decorations/Decoration'
 
 export type ThemeId = string
 
@@ -93,6 +94,7 @@ export interface InitialParkState {
   cleanliness: number
   roads: readonly GridCoordinate[]
   facilities: readonly InitialFacilityState[]
+  decorations?: readonly DecorationInstance[]
   cameraFocusTargetId: string
   guide: {
     targetId: string
@@ -117,6 +119,35 @@ export interface ThemeMissionSet {
 
 export interface ThemeModelCatalog {
   facilityModelKeys: readonly string[]
+  decorationModelKeys?: readonly string[]
+}
+
+export interface ZonePack {
+  id: string
+  name: string
+  icon: string
+  scope: 'universal' | ThemeId
+  palette: string
+  groundPavingKey: string
+  decorations: readonly string[]
+  facilitySkins: readonly string[]
+  unlock: { requiredHappyStars?: number; requiredParkRating?: number; achievementId?: string }
+  zoneDetection: { minCount: number; adjacency: 4 | 8 }
+}
+
+export interface FacilitySkinOverride {
+  id: string
+  baseFacilityType: string
+  zonePackId: string
+  name: string
+  modelKey: string
+  palette?: string
+}
+
+export interface ThemeContent {
+  zonePacks: readonly ZonePack[]
+  decorations: Readonly<Record<string, DecorationDefinition>>
+  facilitySkins: Readonly<Record<string, FacilitySkinOverride>>
 }
 
 export interface ThemeSaveMigration {
@@ -172,6 +203,7 @@ export interface ThemePack {
   missions: ThemeMissionSet
   events: Readonly<Record<ParkEventType, ParkEventDefinition>>
   initialState: InitialParkState
+  content?: ThemeContent
   extensions?: readonly ThemeExtensionDefinition[]
   saveMigrations?: readonly ThemeSaveMigration[]
 }

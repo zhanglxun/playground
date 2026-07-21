@@ -26,4 +26,12 @@ export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
     icon: '🌆',
     availability: 'playable',
   },
+  {
+    id: 'paris',
+    cityName: '巴黎',
+    title: '塞纳河艺术乐园',
+    description: '在卢浮宫、玻璃金字塔与塞纳河畔建设优雅的艺术主题乐园。',
+    icon: '🗼',
+    availability: 'playable',
+  },
 ]

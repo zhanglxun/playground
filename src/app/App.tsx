@@ -22,6 +22,7 @@ import { Hud } from '../ui/Hud'
 import { ObjectPanel } from '../ui/ObjectPanel'
 import { ThemeSelectionScreen, type ThemeSaveStatus } from '../ui/ThemeSelectionScreen'
 import { VisitorPanel } from '../ui/VisitorPanel'
+import { useGameStore } from '../store/gameStore'
 
 interface ActivePark {
   themeId: string
@@ -29,6 +30,8 @@ interface ActivePark {
 }
 
 export function App() {
+  const selectedDecorationId = useGameStore((state) => state.selectedDecorationId)
+  const decorations = useGameStore((state) => state.decorations)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const gameRef = useRef<Game | null>(null)
   const [saveRepository] = useState<GameSaveRepository>(() => new IndexedDbGameSaveRepository())
@@ -147,6 +150,9 @@ export function App() {
   const handleSpeedChange = (speed: GameSpeed): void => {
     gameRef.current?.setSpeed(speed)
   }
+  const handleDecorationDemolish = (decorationId: string): void => {
+    gameRef.current?.demolishDecoration(decorationId)
+  }
 
   return (
     <main className="game-shell">
@@ -184,6 +190,38 @@ export function App() {
           onFollow={(visitorId) => gameRef.current?.startFollowingVisitor(visitorId)}
           onStopFollow={() => gameRef.current?.stopFollowing()}
         />
+        {selectedDecorationId &&
+          (() => {
+            const instance = decorations.find(({ id }) => id === selectedDecorationId)
+            const definition = instance
+              ? activeTheme.content?.decorations[instance.definitionId]
+              : undefined
+            return definition ? (
+              <section className="object-panel decoration-panel" aria-label="装饰详情">
+                <button
+                  className="icon-button"
+                  type="button"
+                  aria-label="关闭装饰详情"
+                  onClick={() => useGameStore.getState().setSelectedDecoration(null)}
+                >
+                  ×
+                </button>
+                <span className="panel-label">主题装饰</span>
+                <strong>{definition.name}</strong>
+                <p>{definition.description}</p>
+                <small>
+                  魅力 +{definition.charm ?? 0} · 半径 {definition.charmRadius ?? 0} 格
+                </small>
+                <button
+                  className="danger-button"
+                  type="button"
+                  onClick={() => handleDecorationDemolish(selectedDecorationId)}
+                >
+                  拆除装饰
+                </button>
+              </section>
+            ) : null
+          })()}
         {startupError && (
           <section className="error-card" role="alert">
             <strong>场景暂时无法启动</strong>
@@ -202,11 +240,15 @@ export function App() {
       </div>
       <BuildMenu
         catalog={activeTheme.facilities}
+        content={activeTheme.content}
         open={buildDrawerOpen}
         onClose={() => setBuildDrawerOpen(false)}
         onCancel={() => gameRef.current?.cancelBuilding()}
         onRotate={() => gameRef.current?.rotateBuildPreview()}
         onSelectFacility={(definitionId) => gameRef.current?.startBuilding(definitionId)}
+        onSelectDecoration={(definitionId) =>
+          gameRef.current?.startBuildingDecoration(definitionId)
+        }
         onSelectRoad={() => gameRef.current?.startBuildingRoad()}
         onRemoveRoad={() => gameRef.current?.startRemovingRoad()}
         onUndo={() => gameRef.current?.undoLastBuild()}

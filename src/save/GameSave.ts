@@ -5,8 +5,9 @@ import type { RoadCell } from '../domain/world/RoadNetwork'
 import type { ProgressionSnapshot } from '../domain/progression/Progression'
 import type { ParkEventState } from '../domain/events/ParkEvent'
 import type { FacilityMaintenanceState } from '../domain/events/FacilityMaintenance'
+import type { DecorationInstance } from '../domain/decorations/Decoration'
 
-export const CURRENT_GAME_SAVE_VERSION = 3 as const
+export const CURRENT_GAME_SAVE_VERSION = 4 as const
 
 export interface GameSaveResources {
   coins: number
@@ -22,7 +23,7 @@ export interface GameSaveStatistics {
 }
 
 /** The complete, JSON-serializable payload needed to resume a park. */
-export interface GameSaveV3 {
+export interface GameSaveV4 {
   version: typeof CURRENT_GAME_SAVE_VERSION
   themeId: string
   themeVersion: number
@@ -37,22 +38,35 @@ export interface GameSaveV3 {
   progression: ProgressionSnapshot
   events: ParkEventState
   maintenance: FacilityMaintenanceState
+  decorations: DecorationInstance[]
+  facilitySkinSelections: Record<string, string>
+  completedZonePackIds: string[]
 }
 
-export type GameSave = GameSaveV3
+export type GameSave = GameSaveV4
 
 export interface CreateGameSaveInput extends Omit<
-  GameSaveV3,
-  'version' | 'savedAt' | 'progression' | 'events' | 'maintenance'
+  GameSaveV4,
+  | 'version'
+  | 'savedAt'
+  | 'progression'
+  | 'events'
+  | 'maintenance'
+  | 'decorations'
+  | 'facilitySkinSelections'
+  | 'completedZonePackIds'
 > {
   savedAt?: string
   progression?: ProgressionSnapshot
   events?: ParkEventState
   maintenance?: FacilityMaintenanceState
+  decorations?: DecorationInstance[]
+  facilitySkinSelections?: Record<string, string>
+  completedZonePackIds?: string[]
 }
 
-export function createGameSave(input: CreateGameSaveInput): GameSaveV3 {
-  const save: GameSaveV3 = {
+export function createGameSave(input: CreateGameSaveInput): GameSaveV4 {
+  const save: GameSaveV4 = {
     ...structuredClone(input),
     version: CURRENT_GAME_SAVE_VERSION,
     savedAt: input.savedAt ?? new Date().toISOString(),
@@ -66,6 +80,9 @@ export function createGameSave(input: CreateGameSaveInput): GameSaveV3 {
       cooldowns: {},
     },
     maintenance: input.maintenance ?? { elapsedSeconds: 0, faults: [] },
+    decorations: input.decorations ?? [],
+    facilitySkinSelections: input.facilitySkinSelections ?? {},
+    completedZonePackIds: input.completedZonePackIds ?? [],
   }
   validateGameSave(save)
   return save
@@ -108,6 +125,12 @@ export function validateGameSave(value: unknown): asserts value is GameSave {
   if (!isRecord(value.progression) || !isRecord(value.events) || !isRecord(value.maintenance)) {
     throw new TypeError('M3 存档状态无效')
   }
+  if (
+    !Array.isArray(value.decorations) ||
+    !isRecord(value.facilitySkinSelections) ||
+    !Array.isArray(value.completedZonePackIds)
+  )
+    throw new TypeError('M6 存档状态无效')
   if (
     !isRecord(value.statistics) ||
     !isNonNegativeFinite(value.statistics.elapsedGameSeconds) ||

@@ -11,6 +11,7 @@ export interface VisitorSystemOptions {
   walkingCellsPerSecond?: number
   nameFactory?: (sequence: number) => string
   definitions?: Readonly<Record<string, FacilityDefinition>>
+  getFacilityCharmBonus?: (facility: FacilityInstance, entrance: GridCoordinate) => number
 }
 
 const DEFAULT_NAMES = ['米娅', '奥利弗', '艾拉', '诺亚', '露比', '利奥', '莉莉', '杰克']
@@ -22,6 +23,10 @@ export class VisitorSystem {
   private readonly walkingCellsPerSecond: number
   private readonly nameFactory: (sequence: number) => string
   private readonly definitions: Readonly<Record<string, FacilityDefinition>>
+  private readonly getFacilityCharmBonus: (
+    facility: FacilityInstance,
+    entrance: GridCoordinate,
+  ) => number
   private spawnAccumulator = 0
   private nextSequence = 1
   private targetVisitorBonus = 0
@@ -40,6 +45,7 @@ export class VisitorSystem {
     this.nameFactory =
       options.nameFactory ?? ((sequence) => DEFAULT_NAMES[(sequence - 1) % DEFAULT_NAMES.length]!)
     this.definitions = options.definitions ?? {}
+    this.getFacilityCharmBonus = options.getFacilityCharmBonus ?? (() => 0)
     if (
       this.targetVisitorCount < 0 ||
       this.spawnIntervalSeconds <= 0 ||
@@ -248,9 +254,15 @@ export class VisitorSystem {
       if (!route.success) continue
       if (budget < 0) continue
       const candidate = { facility, entrance, pathLength: route.path.length }
-      const score = this.scoreFacility(definition, route.path.length, visitor)
+      const score =
+        this.scoreFacility(definition, route.path.length, visitor) +
+        Math.min(Math.max(this.getFacilityCharmBonus(facility, entrance), 0), 12)
       const bestScore = best
-        ? this.scoreFacility(this.definitions[best.facility.definitionId], best.pathLength, visitor)
+        ? this.scoreFacility(
+            this.definitions[best.facility.definitionId],
+            best.pathLength,
+            visitor,
+          ) + Math.min(Math.max(this.getFacilityCharmBonus(best.facility, best.entrance), 0), 12)
         : Number.NEGATIVE_INFINITY
       if (
         !best ||

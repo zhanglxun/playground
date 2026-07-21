@@ -96,7 +96,7 @@ test('无损迁移 V2 悉尼存档到主题槽位并继续游玩', async ({ page
 
   expect(storage.legacyExists).toBe(false)
   expect(storage.save).toMatchObject({
-    version: 3,
+    version: 4,
     themeId: 'sydney',
     themeVersion: 1,
     initialSceneVersion: 1,

@@ -566,6 +566,29 @@ button:disabled {
   margin-bottom: 10px;
 }
 
+.decoration-zone-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 0 12px;
+}
+.decoration-zone-filters button {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 3px solid #3b4058;
+  border-radius: 18px;
+  background: #fff8e7;
+  font-weight: 800;
+}
+.decoration-zone-filters button.active {
+  background: #dbead6;
+  border-color: #52775a;
+}
+.decoration-panel {
+  display: grid;
+  gap: 10px;
+}
+
 .menu-category-tab {
   display: flex;
   align-items: center;

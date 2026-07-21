@@ -2,14 +2,17 @@ import { useState } from 'react'
 
 import { useGameStore } from '../store/gameStore'
 import type { ThemeFacilityCatalog } from '../themes/createThemeFacilityCatalog'
+import type { ThemeContent } from '../themes/types'
 
 interface BuildMenuProps {
   catalog: ThemeFacilityCatalog
+  content?: ThemeContent
   open: boolean
   onClose: () => void
   onCancel: () => void
   onRotate: () => void
   onSelectFacility: (definitionId: string) => void
+  onSelectDecoration: (definitionId: string) => void
   onSelectRoad: () => void
   onRemoveRoad: () => void
   onUndo: () => void
@@ -23,11 +26,13 @@ const FAILURE_MESSAGES = {
 
 export function BuildMenu({
   catalog,
+  content,
   open,
   onClose,
   onCancel,
   onRotate,
   onSelectFacility,
+  onSelectDecoration,
   onSelectRoad,
   onRemoveRoad,
   onUndo,
@@ -35,6 +40,7 @@ export function BuildMenu({
   const {
     actionMessage,
     activeDefinitionId,
+    activeDecorationDefinitionId,
     anchor,
     canUndoBuild,
     coins,
@@ -48,9 +54,11 @@ export function BuildMenu({
     missions,
   } = useGameStore()
   const [activeCategory, setActiveCategory] = useState('all')
+  const [activeZone, setActiveZone] = useState('all')
 
   const activeCategoryDefinition = catalog.categories.find(({ id }) => id === activeCategory)
-  const showFacilities = activeCategoryDefinition?.kind !== 'road'
+  const decorationCategory = activeCategory === 'decoration'
+  const showFacilities = activeCategoryDefinition?.kind !== 'road' && !decorationCategory
   const showRoadTools = activeCategory === 'all' || activeCategoryDefinition?.kind === 'road'
   const visibleFacilityItems = showFacilities
     ? catalog.menuItems.filter(
@@ -116,6 +124,7 @@ export function BuildMenu({
           {[
             { id: 'all', label: '全部', icon: '✨' },
             ...catalog.categories.map(({ id, label, icon }) => ({ id, label, icon })),
+            ...(content ? [{ id: 'decoration', label: '装饰', icon: '🌿' }] : []),
           ].map((tab) => (
             <button
               key={tab.id}
@@ -132,7 +141,51 @@ export function BuildMenu({
             </button>
           ))}
         </div>
+        {decorationCategory && content && (
+          <div className="decoration-zone-filters" aria-label="主题区筛选">
+            {[{ id: 'all', name: '全部装饰' }, ...content.zonePacks].map((zone) => (
+              <button
+                type="button"
+                key={zone.id}
+                className={activeZone === zone.id ? 'active' : ''}
+                onClick={() => setActiveZone(zone.id)}
+              >
+                {zone.name}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="facility-cards">
+          {decorationCategory &&
+            content &&
+            Object.values(content.decorations)
+              .filter((item) => activeZone === 'all' || item.zonePackId === activeZone)
+              .map((definition) => (
+                <button
+                  className={
+                    activeDecorationDefinitionId === definition.id
+                      ? 'facility-card selected'
+                      : 'facility-card'
+                  }
+                  type="button"
+                  key={definition.id}
+                  disabled={coins < definition.buildCost && !missions.freeBuildUnlocked}
+                  onClick={() => {
+                    onSelectDecoration(definition.id)
+                    onClose()
+                  }}
+                >
+                  <span className="facility-icon" aria-hidden="true">
+                    🌿
+                  </span>
+                  <span>
+                    <strong>{definition.name}</strong>
+                    <small>
+                      {missions.freeBuildUnlocked ? '✨ 自由建造' : `🪙 ${definition.buildCost}`}
+                    </small>
+                  </span>
+                </button>
+              ))}
           {visibleFacilityItems.map(({ definitionId, icon }) => {
             const definition = catalog.definitions[definitionId]
             if (!definition) return null
@@ -211,9 +264,9 @@ export function BuildMenu({
           )}
         </div>
 
-        {(activeDefinitionId || roadModeActive) && (
+        {(activeDefinitionId || activeDecorationDefinitionId || roadModeActive) && (
           <div className="build-actions">
-            {activeDefinitionId && (
+            {(activeDefinitionId || activeDecorationDefinitionId) && (
               <button type="button" onClick={onRotate}>
                 ↻ 旋转 {rotation}°
               </button>

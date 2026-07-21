@@ -1,6 +1,7 @@
 import { createFacilityInstance, type FacilityInstance } from '../domain/facilities/Facility'
 import type { RoadCell } from '../domain/world/RoadNetwork'
 import type { ThemePack } from './types'
+import type { DecorationInstance } from '../domain/decorations/Decoration'
 
 export interface InitialParkSnapshot {
   themeId: string
@@ -10,6 +11,7 @@ export interface InitialParkSnapshot {
   cleanliness: number
   facilities: FacilityInstance[]
   roads: RoadCell[]
+  decorations: DecorationInstance[]
 }
 
 export function createInitialParkSnapshot(theme: ThemePack): InitialParkSnapshot {
@@ -29,6 +31,7 @@ export function createInitialParkSnapshot(theme: ThemePack): InitialParkSnapshot
         facility.rotation,
       )
     }),
+    decorations: [...structuredClone(theme.initialState.decorations ?? [])],
     roads: theme.initialState.roads.map((coordinate) => ({
       coordinate: { ...coordinate },
       visitorCount: 0,

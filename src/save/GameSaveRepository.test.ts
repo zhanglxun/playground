@@ -62,7 +62,7 @@ describe('GameSaveRepository', () => {
   })
 
   it('rejects future and malformed saves during migration', () => {
-    expect(() => migrateGameSave({ ...makeSave(), version: 4 })).toThrow('高于当前支持版本')
+    expect(() => migrateGameSave({ ...makeSave(), version: 5 })).toThrow('高于当前支持版本')
     expect(() =>
       migrateGameSave({ ...makeSave(), resources: { coins: -1, happyStars: 0 } }),
     ).toThrow('存档资源无效')
@@ -74,7 +74,7 @@ describe('GameSaveRepository', () => {
     const legacyWithoutResources: Record<string, unknown> = { ...legacy }
     delete legacyWithoutResources.resources
     const migrated = migrateGameSave(legacyWithoutResources)
-    expect(migrated.version).toBe(3)
+    expect(migrated.version).toBe(4)
     expect(migrated.resources).toEqual({ coins: 321, happyStars: 2 })
   })
 
@@ -87,14 +87,14 @@ describe('GameSaveRepository', () => {
 
     const migrated = migrateGameSave(legacy)
 
-    expect(migrated.version).toBe(3)
+    expect(migrated.version).toBe(4)
     expect(migrated.progression.unlockedFacilityIds).toContain('carousel')
     expect(migrated.progression.claimedRewardIds).toEqual(['tutorial-1'])
     expect(migrated.events.activeEvents).toEqual([])
     expect(migrated.maintenance.faults).toEqual([])
   })
 
-  it('将 V2 悉尼存档迁移为带主题元数据的 V3', () => {
+  it('将 V2 悉尼存档连续迁移为带 M6 数据的 V4', () => {
     const current = makeSave()
     const legacy: Record<string, unknown> = {
       ...current,
@@ -128,7 +128,7 @@ describe('GameSaveRepository', () => {
     const migrated = migrateGameSave(legacy)
 
     expect(migrated).toMatchObject({
-      version: 3,
+      version: 4,
       themeId: 'sydney',
       themeVersion: 1,
       initialSceneVersion: 1,
@@ -141,5 +141,8 @@ describe('GameSaveRepository', () => {
     expect(migrated.events).toEqual(legacy.events)
     expect(migrated.maintenance).toEqual(legacy.maintenance)
     expect(migrated.statistics).toEqual(legacy.statistics)
+    expect(migrated.decorations).toEqual([])
+    expect(migrated.facilitySkinSelections).toEqual({})
+    expect(migrated.completedZonePackIds).toEqual([])
   })
 })

@@ -1,14 +1,20 @@
 import { ParkCameraController } from '../camera/ParkCameraController'
 import { ParkBuildSystem, type BuildFailureReason } from '../domain/build/ParkBuildSystem'
+import { DecorationBuildSystem } from '../domain/decorations/DecorationBuildSystem'
 import { MapGrid } from '../domain/world/MapGrid'
 import { MapOccupancy } from '../domain/world/MapOccupancy'
 import { RoadNetwork } from '../domain/world/RoadNetwork'
+import { CharmField } from '../domain/world/CharmField'
+import { detectZones, type FormedZone } from '../domain/world/ZoneDetector'
 import type { CreateVisitorOptions, VisitorInstance } from '../domain/visitors/Visitor'
 import { VisitorPool } from '../domain/visitors/VisitorPool'
 import { TutorialMissionSystem } from '../domain/missions/TutorialMissionSystem'
 import { BuildPreviewController, type BuildPreviewSnapshot } from '../input/BuildPreviewController'
+import { DecorationPreviewController } from '../input/DecorationPreviewController'
 import { RoadDrawController, type RoadPreviewSnapshot } from '../input/RoadDrawController'
 import { PlacedFacilityRenderer } from '../rendering/facilities/PlacedFacilityRenderer'
+import { PlacedDecorationRenderer } from '../rendering/decorations/PlacedDecorationRenderer'
+import { ZoneGroundOverlayRenderer } from '../rendering/decorations/ZoneGroundOverlayRenderer'
 import { RoadRenderer } from '../rendering/roads/RoadRenderer'
 import { VisitorRenderer } from '../rendering/visitors/VisitorRenderer'
 import { ParkEntranceRenderer } from '../rendering/visitors/ParkEntranceRenderer'
@@ -42,6 +48,8 @@ export class Game {
   private readonly mapGrid: MapGrid
   private readonly mapOccupancy: MapOccupancy
   private readonly parkBuildSystem: ParkBuildSystem
+  private readonly decorationBuildSystem: DecorationBuildSystem
+  private readonly charmField = new CharmField(30)
   private readonly roadNetwork: RoadNetwork
   private readonly roadPathfinder: RoadPathfinder
   private readonly visitorPool = new VisitorPool({ initialSize: 20, maxSize: 80 })
@@ -57,7 +65,10 @@ export class Game {
   private readonly sceneManager: SceneManager
   private readonly cameraController: ParkCameraController
   private readonly buildPreviewController: BuildPreviewController
+  private readonly decorationPreviewController: DecorationPreviewController
   private readonly placedFacilityRenderer: PlacedFacilityRenderer
+  private readonly placedDecorationRenderer: PlacedDecorationRenderer
+  private readonly zoneGroundOverlayRenderer: ZoneGroundOverlayRenderer
   private readonly roadRenderer: RoadRenderer
   private readonly roadDrawController: RoadDrawController
   private readonly visitorRenderer: VisitorRenderer
@@ -76,6 +87,8 @@ export class Game {
   private persistenceReady = false
   private disposed = false
   private readonly activeEventTypes = new Set<string>()
+  private readonly completedZonePackIds = new Set<string>()
+  private readonly facilitySkinSelections = new Map<string, string>()
   private readonly resizeObserver = new ResizeObserver(() => this.resize())
 
   constructor(
@@ -99,12 +112,18 @@ export class Game {
     this.parkBuildSystem = new ParkBuildSystem(this.mapOccupancy, facilities, {
       initialCoins: initialState.coins,
     })
+    this.decorationBuildSystem = new DecorationBuildSystem(
+      this.mapOccupancy,
+      theme.content?.decorations ?? {},
+      this.parkBuildSystem,
+    )
     this.roadNetwork = new RoadNetwork(this.mapGrid, this.mapOccupancy)
     this.roadPathfinder = new RoadPathfinder(this.roadNetwork)
     this.parkBuildSystem.restore({
       coins: initialPark.coins,
       facilities: initialPark.facilities,
     })
+    this.decorationBuildSystem.restore(initialPark.decorations)
     this.cleanliness = initialPark.cleanliness
     this.tutorialMissions = new TutorialMissionSystem(
       theme.missions.definitions,
@@ -140,6 +159,17 @@ export class Game {
       facilities,
       groundSurfaceY,
     )
+    this.placedDecorationRenderer = new PlacedDecorationRenderer(
+      this.sceneManager.scene,
+      this.mapGrid,
+      theme.content?.decorations ?? {},
+      groundSurfaceY,
+    )
+    this.zoneGroundOverlayRenderer = new ZoneGroundOverlayRenderer(
+      this.sceneManager.scene,
+      this.mapGrid,
+      groundSurfaceY,
+    )
     this.roadRenderer = new RoadRenderer(this.mapGrid, this.sceneManager.scene, groundSurfaceY)
     this.visitorRenderer = new VisitorRenderer(
       this.sceneManager.scene,
@@ -159,7 +189,17 @@ export class Game {
       this.visitorPool,
       this.roadPathfinder,
       () => this.parkBuildSystem.getSnapshot().facilities,
-      { entrance: world.entrance, targetVisitorCount: 20, definitions: facilities },
+      {
+        entrance: world.entrance,
+        targetVisitorCount: 20,
+        definitions: facilities,
+        getFacilityCharmBonus: (_facility, entrance) =>
+          this.charmField.getCharmAt(
+            entrance,
+            this.decorationBuildSystem.getSnapshot(),
+            this.theme.content?.decorations ?? {},
+          ),
+      },
     )
     this.facilitySystem = new FacilitySystem(
       this.parkBuildSystem,
@@ -223,6 +263,18 @@ export class Game {
       groundSurfaceY,
       this.handleBuildPreviewChange,
     )
+    this.decorationPreviewController = new DecorationPreviewController(
+      canvas,
+      this.cameraController.camera,
+      this.mapGrid,
+      this.mapOccupancy,
+      this.sceneManager.scene,
+      groundSurfaceY,
+      (snapshot) => {
+        useGameStore.getState().setDecorationPreview(snapshot.activeDecorationDefinitionId)
+        this.sceneManager.setGridVisible(snapshot.activeDecorationDefinitionId !== null)
+      },
+    )
     this.roadDrawController = new RoadDrawController(
       canvas,
       this.cameraController.camera,
@@ -258,6 +310,7 @@ export class Game {
     this.resize()
     this.publishClock()
     this.syncPlacedFacilities()
+    this.syncPlacedDecorations()
     useGameStore.getState().setCleanliness(this.cleanliness)
     this.publishProgression()
     const initialRoads = this.roadNetwork.getSnapshot()
@@ -362,6 +415,13 @@ export class Game {
         : [{ coordinate: { ...this.theme.world.entrance }, visitorCount: 0 }],
     )
     this.parkBuildSystem.restore({ coins: save.resources.coins, facilities: save.facilities })
+    this.decorationBuildSystem.restore(save.decorations)
+    this.completedZonePackIds.clear()
+    save.completedZonePackIds.forEach((id) => this.completedZonePackIds.add(id))
+    this.facilitySkinSelections.clear()
+    Object.entries(save.facilitySkinSelections).forEach(([id, skinId]) =>
+      this.facilitySkinSelections.set(id, skinId),
+    )
     this.tutorialMissions.restore(save.missions)
     this.progressionSystem.restore(save.progression)
     this.maintenanceSystem.restore(save.maintenance)
@@ -385,6 +445,7 @@ export class Game {
     this.clock.restoreElapsedGameSeconds(save.statistics.elapsedGameSeconds)
     this.roadRenderer.sync(this.roadNetwork.getSnapshot().cells)
     this.syncPlacedFacilities()
+    this.syncPlacedDecorations()
     this.syncVisitors()
     this.publishClock()
     this.setActionMessage('自动存档已恢复。')
@@ -418,6 +479,9 @@ export class Game {
         progression: this.progressionSystem.serialize(),
         events: this.parkEventSystem.getSnapshot(),
         maintenance: this.maintenanceSystem.getSnapshot(),
+        decorations: this.decorationBuildSystem.getSnapshot(),
+        facilitySkinSelections: Object.fromEntries(this.facilitySkinSelections),
+        completedZonePackIds: [...this.completedZonePackIds],
       }),
     )
   }
@@ -441,6 +505,18 @@ export class Game {
     this.setActionMessage('移动鼠标选择位置，点击公园完成建造。')
   }
 
+  startBuildingDecoration(definitionId: string): void {
+    this.cancelBuilding()
+    this.selectFacility(null)
+    const definition = this.theme.content?.decorations[definitionId]
+    if (!definition) {
+      this.setActionMessage('找不到装饰配置。')
+      return
+    }
+    this.decorationPreviewController.start(definition)
+    this.setActionMessage('移动鼠标选择位置，点击公园放置装饰。')
+  }
+
   startBuildingRoad(): void {
     this.cancelBuilding()
     this.selectFacility(null)
@@ -462,11 +538,14 @@ export class Game {
   }
 
   rotateBuildPreview(): void {
-    this.buildPreviewController.rotate()
+    if (this.decorationPreviewController.getSnapshot().activeDecorationDefinitionId)
+      this.decorationPreviewController.rotate()
+    else this.buildPreviewController.rotate()
   }
 
   cancelBuilding(): void {
     this.buildPreviewController.cancel()
+    this.decorationPreviewController.cancel()
     this.roadDrawController?.cancel()
     this.setActionMessage(null)
   }
@@ -555,11 +634,14 @@ export class Game {
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown)
     this.canvas.removeEventListener('click', this.handleCanvasClick)
     this.buildPreviewController.dispose()
+    this.decorationPreviewController.dispose()
     this.roadDrawController.dispose()
     this.roadRenderer.dispose()
     this.visitorRenderer.dispose()
     this.parkEntranceRenderer.dispose()
     this.placedFacilityRenderer.dispose()
+    this.placedDecorationRenderer.dispose()
+    this.zoneGroundOverlayRenderer.dispose()
     this.cameraController.dispose()
     this.sceneManager.dispose()
     this.events.emit('game:stopped', undefined)
@@ -645,6 +727,30 @@ export class Game {
       this.confirmBuildPreview(preview)
       return
     }
+    const decorationPreview = this.decorationPreviewController.getSnapshot()
+    if (decorationPreview.activeDecorationDefinitionId) {
+      if (!decorationPreview.isValid || !decorationPreview.anchor) {
+        this.setActionMessage('这里不能放置装饰。')
+        return
+      }
+      const result = this.decorationBuildSystem.place(
+        decorationPreview.activeDecorationDefinitionId,
+        decorationPreview.anchor,
+        decorationPreview.rotation,
+      )
+      if (!result.success) {
+        this.setActionMessage(
+          result.reason === 'insufficient-funds'
+            ? '金币不足，无法建造这个装饰。'
+            : '这里不能放置装饰。',
+        )
+        return
+      }
+      this.tutorialMissions.recordMetric(`decoration:built:${result.value.definitionId}`)
+      this.syncPlacedDecorations()
+      this.setActionMessage('装饰放置成功！')
+      return
+    }
 
     const facilityId = this.placedFacilityRenderer.pickFacility(
       event,
@@ -655,6 +761,17 @@ export class Game {
       this.selectVisitor(null)
       this.selectFacility(facilityId)
       this.setActionMessage('已选择设施，可以移动、旋转或拆除。')
+      return
+    }
+    const decorationId = this.placedDecorationRenderer.pick(
+      event,
+      this.cameraController.camera,
+      this.canvas,
+    )
+    useGameStore.getState().setSelectedDecoration(decorationId)
+    if (decorationId) {
+      this.selectFacility(null)
+      this.setActionMessage('已选择装饰。')
       return
     }
     const visitorId = this.visitorRenderer.pickVisitor(
@@ -702,6 +819,47 @@ export class Game {
     this.lastFacilityProjectionKey = this.createFacilityProjectionKey(snapshot)
     this.tutorialMissions.updateFacilities(snapshot.facilities)
     this.syncMissionState()
+  }
+
+  demolishDecoration(id: string): void {
+    const result = this.decorationBuildSystem.demolish(id)
+    if (!result.success) return
+    useGameStore.getState().setSelectedDecoration(null)
+    this.syncPlacedDecorations()
+    this.setActionMessage(`装饰已拆除，返还 ${result.value.refund} 金币。`)
+  }
+
+  private syncPlacedDecorations(): void {
+    const decorations = this.decorationBuildSystem.getSnapshot()
+    this.placedDecorationRenderer.sync(decorations)
+    const formedZones = this.computeFormedZones()
+    formedZones.forEach(({ zonePackId }) => this.completedZonePackIds.add(zonePackId))
+    this.applyAvailableFacilitySkins(formedZones)
+    this.zoneGroundOverlayRenderer.sync(formedZones, this.theme.content?.zonePacks ?? [])
+    useGameStore.getState().setDecorations(decorations)
+    for (const zoneId of formedZones.map(({ zonePackId }) => zonePackId))
+      this.tutorialMissions.setMetric(`zone:formed:${zoneId}`, 1)
+    this.syncMissionState()
+  }
+
+  private computeFormedZones(): FormedZone[] {
+    const content = this.theme.content
+    if (!content) return []
+    const decorations = this.decorationBuildSystem.getSnapshot()
+    return content.zonePacks.flatMap((zone) => detectZones(zone, decorations, content.decorations))
+  }
+
+  private applyAvailableFacilitySkins(formedZones: readonly FormedZone[]): void {
+    const content = this.theme.content
+    if (!content) return
+    const formedIds = new Set(formedZones.map(({ zonePackId }) => zonePackId))
+    const facilities = this.parkBuildSystem.getSnapshot().facilities
+    for (const skin of Object.values(content.facilitySkins)) {
+      if (!formedIds.has(skin.zonePackId)) continue
+      const target = facilities.find((facility) => facility.definitionId === skin.baseFacilityType)
+      if (target && !this.facilitySkinSelections.has(target.id))
+        this.facilitySkinSelections.set(target.id, skin.id)
+    }
   }
 
   private readonly handleRoadPreviewChange = (snapshot: RoadPreviewSnapshot): void => {

@@ -9,6 +9,7 @@ import { MapOccupancy } from '../domain/world/MapOccupancy'
 import { validateMissionDefinitions } from '../domain/missions/TutorialMissionSystem'
 import type { ThemePack } from './types'
 import { validateThemeExtensionDefinitions } from './validateThemeExtensions'
+import { validateDecorationDefinition } from '../domain/decorations/Decoration'
 
 export function validateThemePack(theme: ThemePack): void {
   if (!theme.id.trim()) throw new Error('主题必须包含 id')
@@ -109,6 +110,50 @@ export function validateThemePack(theme: ThemePack): void {
   }
 
   validateInitialState(theme, grid)
+  validateContent(theme)
+}
+
+function validateContent(theme: ThemePack): void {
+  if (!theme.content) return
+  const zoneIds = new Set<string>()
+  const decorationModelKeys = new Set(theme.models.decorationModelKeys ?? [])
+  for (const zone of theme.content.zonePacks) {
+    if (!zone.id.trim() || !zone.name.trim() || zoneIds.has(zone.id))
+      throw new Error(`主题 ${theme.id} 的主题区配置无效`)
+    if (zone.scope !== 'universal' && zone.scope !== theme.id)
+      throw new Error(`主题区 ${zone.id} 的作用域无效`)
+    if (
+      !Number.isInteger(zone.zoneDetection.minCount) ||
+      zone.zoneDetection.minCount < 1 ||
+      ![4, 8].includes(zone.zoneDetection.adjacency)
+    )
+      throw new Error(`主题区 ${zone.id} 的成区参数无效`)
+    zoneIds.add(zone.id)
+  }
+  for (const [id, definition] of Object.entries(theme.content.decorations)) {
+    if (id !== definition.id) throw new Error(`装饰键 ${id} 与定义 id 不一致`)
+    validateDecorationDefinition(definition)
+    if (!decorationModelKeys.has(definition.modelKey))
+      throw new Error(`装饰 ${id} 引用了未注册模型 ${definition.modelKey}`)
+    if (definition.zonePackId && !zoneIds.has(definition.zonePackId))
+      throw new Error(`装饰 ${id} 引用了未知主题区`)
+  }
+  for (const zone of theme.content.zonePacks) {
+    for (const id of zone.decorations)
+      if (!theme.content.decorations[id]) throw new Error(`主题区 ${zone.id} 引用了未知装饰 ${id}`)
+    for (const id of zone.facilitySkins)
+      if (!theme.content.facilitySkins[id])
+        throw new Error(`主题区 ${zone.id} 引用了未知皮肤 ${id}`)
+  }
+  for (const [id, skin] of Object.entries(theme.content.facilitySkins)) {
+    if (
+      skin.id !== id ||
+      !zoneIds.has(skin.zonePackId) ||
+      !theme.facilities.definitions[skin.baseFacilityType] ||
+      !theme.models.facilityModelKeys.includes(skin.modelKey)
+    )
+      throw new Error(`设施皮肤 ${id} 配置无效`)
+  }
 }
 
 function validateSaveMigrations(theme: ThemePack): void {
@@ -193,6 +238,12 @@ function validateInitialState(theme: ThemePack, grid: MapGrid): void {
     occupiedBuildableCells += getFacilityOccupiedCells(instance, definition).length
     const entrance = getFacilityEntranceCoordinate(instance, definition)
     facilityEntrances.set(facility.id, `${entrance.x}:${entrance.y}`)
+  }
+  for (const decoration of initialState.decorations ?? []) {
+    const definition = theme.content?.decorations[decoration.definitionId]
+    if (!definition) throw new Error(`预置装饰 ${decoration.id} 引用了未知装饰`)
+    occupancy.occupyDecoration(decoration, definition)
+    occupiedBuildableCells += definition.footprint.width * definition.footprint.height
   }
 
   const roadKeys = new Set<string>()
