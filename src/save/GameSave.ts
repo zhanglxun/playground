@@ -6,7 +6,7 @@ import type { ProgressionSnapshot } from '../domain/progression/Progression'
 import type { ParkEventState } from '../domain/events/ParkEvent'
 import type { FacilityMaintenanceState } from '../domain/events/FacilityMaintenance'
 import type { DecorationInstance } from '../domain/decorations/Decoration'
-import type { WeatherSaveState } from '../domain/weather/Weather'
+import { DEFAULT_WEATHER_SAVE_STATE, type WeatherSaveState } from '../domain/weather/Weather'
 
 export const CURRENT_GAME_SAVE_VERSION = 5 as const
 
@@ -87,14 +87,7 @@ export function createGameSave(input: CreateGameSaveInput): GameSaveV5 {
     decorations: input.decorations ?? [],
     facilitySkinSelections: input.facilitySkinSelections ?? {},
     completedZonePackIds: input.completedZonePackIds ?? [],
-    weather: input.weather ?? {
-      baseWeather: 'sunny',
-      stateElapsedSeconds: 0,
-      nextTransitionInSeconds: 90,
-      windLevel: 'calm',
-      seasonIndex: 0,
-      seasonElapsedDays: 0,
-    },
+    weather: input.weather ?? { ...DEFAULT_WEATHER_SAVE_STATE },
   }
   validateGameSave(save)
   return save

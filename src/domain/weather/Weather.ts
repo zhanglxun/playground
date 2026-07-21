@@ -36,6 +36,16 @@ export interface WeatherSaveState {
   seasonElapsedDays: number
 }
 
+/** 缺省天气存档状态：新建存档与 V4→V5 迁移共用同一份初始值。 */
+export const DEFAULT_WEATHER_SAVE_STATE: WeatherSaveState = {
+  baseWeather: 'sunny',
+  stateElapsedSeconds: 0,
+  nextTransitionInSeconds: 90,
+  windLevel: 'calm',
+  seasonIndex: 0,
+  seasonElapsedDays: 0,
+}
+
 /** 主题包提供的纯数据调色板，渲染层照单插值，不写渲染代码。 */
 export interface WeatherPalette {
   sky: Record<BaseWeather, { day: number; night: number }>

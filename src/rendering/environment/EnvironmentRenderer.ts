@@ -6,6 +6,7 @@ export class EnvironmentRenderer {
   private readonly currentSky = new THREE.Color()
   private readonly fromSky = new THREE.Color()
   private readonly toSky = new THREE.Color()
+  private readonly backgroundColor = new THREE.Color()
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -25,7 +26,8 @@ export class EnvironmentRenderer {
     this.fromSky.set(lerpHex(fromEntry.night, fromEntry.day, state.daylight))
     this.toSky.set(lerpHex(toEntry.night, toEntry.day, state.daylight))
     this.currentSky.copy(this.fromSky).lerp(this.toSky, progress)
-    this.scene.background = this.currentSky.clone()
+    this.backgroundColor.copy(this.currentSky)
+    this.scene.background = this.backgroundColor
 
     const fog = this.scene.fog as THREE.FogExp2
     fog.color.copy(this.currentSky)

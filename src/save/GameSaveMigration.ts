@@ -1,3 +1,4 @@
+import { DEFAULT_WEATHER_SAVE_STATE } from '../domain/weather/Weather'
 import { CURRENT_GAME_SAVE_VERSION, validateGameSave, type GameSave } from './GameSave'
 
 /**
@@ -91,14 +92,7 @@ function migrateV4(value: Record<string, unknown>): GameSave {
   const migrated = {
     ...value,
     version: CURRENT_GAME_SAVE_VERSION,
-    weather: {
-      baseWeather: 'sunny',
-      stateElapsedSeconds: 0,
-      nextTransitionInSeconds: 90,
-      windLevel: 'calm',
-      seasonIndex: 0,
-      seasonElapsedDays: 0,
-    },
+    weather: DEFAULT_WEATHER_SAVE_STATE,
   }
   validateGameSave(migrated)
   return structuredClone(migrated)
