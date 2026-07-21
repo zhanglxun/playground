@@ -4,6 +4,7 @@ import type { WeatherPalette, WeatherState } from '../domain/weather/Weather'
 import type { MapGrid } from '../domain/world/MapGrid'
 import type { WorldDefinition, WorldFactory, WorldRuntime } from '../themes/types'
 import { EnvironmentRenderer } from './environment/EnvironmentRenderer'
+import { StreetlightGlowController } from './environment/StreetlightGlowController'
 import { GridOverlay } from './GridOverlay'
 
 export class SceneManager {
@@ -14,6 +15,7 @@ export class SceneManager {
   private readonly hemisphere: THREE.HemisphereLight
   private readonly sun: THREE.DirectionalLight
   private readonly environmentRenderer: EnvironmentRenderer
+  private readonly streetlightGlowController: StreetlightGlowController
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -53,11 +55,13 @@ export class SceneManager {
       this.sun,
       weatherPalette,
     )
+    this.streetlightGlowController = new StreetlightGlowController(this.scene)
   }
 
   update(elapsedGameSeconds: number, weatherState: WeatherState): void {
     this.world.update(elapsedGameSeconds)
     this.environmentRenderer.update(weatherState)
+    this.streetlightGlowController.update(weatherState.daylight)
   }
 
   render(camera: THREE.Camera): void {

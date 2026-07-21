@@ -302,6 +302,7 @@ function createParkLighting(): THREE.Group {
     const cap = new THREE.Mesh(new THREE.ConeGeometry(0.52, 0.48, 6), sharedMaterials.darkSteel)
     cap.position.set(x, 5.25, z)
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.31, 7, 5), sharedMaterials.lampGlow)
+    bulb.userData.isLampBulb = true
     bulb.position.set(x, 4.95, z)
     group.add(pole, cap, bulb)
   }

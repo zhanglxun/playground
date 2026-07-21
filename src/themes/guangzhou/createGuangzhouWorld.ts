@@ -327,6 +327,7 @@ function createRiversideLighting(): THREE.Group {
     materials.lampGlow,
     positions.length,
   )
+  bulbs.userData.isLampBulb = true
   const identity = new THREE.Quaternion()
   const unitScale = new THREE.Vector3(1, 1, 1)
   positions.forEach(([x, z, direction], index) => {

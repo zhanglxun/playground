@@ -326,8 +326,13 @@ export function createParisWorld(definition: Readonly<WorldDefinition>): WorldRu
       pole.position.set(x, groundY + 1.62, z)
       const light = new THREE.Mesh(
         new THREE.SphereGeometry(0.25, 8, 6),
-        new THREE.MeshStandardMaterial({ color: 0xffd791, emissive: 0x5c3510 }),
+        new THREE.MeshStandardMaterial({
+          color: 0xffd791,
+          emissive: 0x5c3510,
+          emissiveIntensity: 1,
+        }),
       )
+      light.userData.isLampBulb = true
       light.position.set(x, groundY + 3.23, z)
       lamps.add(pole, light)
     }
