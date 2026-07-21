@@ -3,6 +3,12 @@ export type ParkEventType = 'rain-shower' | 'visitor-surge' | 'facility-breakdow
 export interface ParkEventDefinition {
   id: ParkEventType
   name: string
+  kind: 'timed' | 'facility-breakdown'
+  activeLabel: string
+  effects: {
+    visitorTargetBonus?: number
+    walkingSpeedMultiplier?: number
+  }
   durationSeconds: number
   cooldownSeconds: number
   weight: number

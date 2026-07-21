@@ -1,4 +1,4 @@
-import { FACILITY_DEFINITIONS } from '../data/facilities'
+import type { FacilityDefinition } from '../domain/facilities/Facility'
 import { useGameStore } from '../store/gameStore'
 
 const TYPE_LABELS = {
@@ -22,19 +22,20 @@ const STATE_LABELS: Record<string, string> = {
 }
 
 interface VisitorPanelProps {
+  definitions: Readonly<Record<string, FacilityDefinition>>
   onClose: () => void
   onFollow: (visitorId: string) => void
   onStopFollow: () => void
 }
 
-export function VisitorPanel({ onClose, onFollow, onStopFollow }: VisitorPanelProps) {
+export function VisitorPanel({ definitions, onClose, onFollow, onStopFollow }: VisitorPanelProps) {
   const { selectedVisitorId, visitors, facilities, followTarget } = useGameStore()
   const visitor = visitors.find(({ id }) => id === selectedVisitorId)
   if (!visitor) return null
   const isFollowing = followTarget?.type === 'visitor' && followTarget.id === visitor.id
   const targetFacility = facilities.find(({ id }) => id === visitor.target?.entityId)
   const targetName = targetFacility
-    ? FACILITY_DEFINITIONS[targetFacility.definitionId as keyof typeof FACILITY_DEFINITIONS]?.name
+    ? definitions[targetFacility.definitionId]?.name
     : visitor.target?.kind === 'exit'
       ? '公园出口'
       : '暂无'

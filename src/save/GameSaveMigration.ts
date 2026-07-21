@@ -9,6 +9,7 @@ export function migrateGameSave(value: unknown): GameSave {
   const version = value.version
   if (version === 0) return migrateV0(value)
   if (version === 1) return migrateV1(value)
+  if (version === 2) return migrateV2(value)
   if (version !== CURRENT_GAME_SAVE_VERSION) {
     throw new Error(
       typeof version === 'number' && version > CURRENT_GAME_SAVE_VERSION
@@ -37,7 +38,7 @@ function migrateV1(value: Record<string, unknown>): GameSave {
     : []
   const migrated = {
     ...value,
-    version: CURRENT_GAME_SAVE_VERSION,
+    version: 2,
     progression: {
       happyStars: typeof missions.happyStars === 'number' ? missions.happyStars : 0,
       experience: completedMissionIds.length * 100,
@@ -57,6 +58,18 @@ function migrateV1(value: Record<string, unknown>): GameSave {
       cooldowns: {},
     },
     maintenance: { elapsedSeconds: 0, faults: [] },
+  }
+  return migrateV2(migrated)
+}
+
+/** V2 predates multiple themes, so every existing park is a Sydney park. */
+function migrateV2(value: Record<string, unknown>): GameSave {
+  const migrated = {
+    ...value,
+    version: CURRENT_GAME_SAVE_VERSION,
+    themeId: 'sydney',
+    themeVersion: 1,
+    initialSceneVersion: 1,
   }
   validateGameSave(migrated)
   return structuredClone(migrated)

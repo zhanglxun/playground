@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest'
+
+import { MISSION_METRICS } from '../../domain/missions/TutorialMissionSystem'
+import { MapGrid } from '../../domain/world/MapGrid'
+import { SYDNEY_BACKGROUND_ELEMENT_IDS, SYDNEY_THEME } from './sydneyTheme'
+
+describe('Sydney theme scene inventory', () => {
+  it('registers every required Sydney background element in configuration and runtime', () => {
+    const configuredIds = new Set([
+      ...SYDNEY_THEME.scene.landmarks.map(({ id }) => id),
+      ...SYDNEY_THEME.scene.ambientElements.map(({ id }) => id),
+    ])
+    expect(SYDNEY_BACKGROUND_ELEMENT_IDS.every((id) => configuredIds.has(id))).toBe(true)
+
+    const runtime = SYDNEY_THEME.createWorld(SYDNEY_THEME.world)
+    const runtimeIds = new Set<string>()
+    runtime.root.traverse((object) => {
+      if (typeof object.userData.sceneElementId === 'string') {
+        runtimeIds.add(object.userData.sceneElementId)
+      }
+    })
+
+    expect(SYDNEY_BACKGROUND_ELEMENT_IDS.every((id) => runtimeIds.has(id))).toBe(true)
+    runtime.dispose()
+  })
+
+  it('uses layered Australian planting and registers promenade lighting', () => {
+    const runtime = SYDNEY_THEME.createWorld(SYDNEY_THEME.world)
+    const vegetationKinds = new Set<string>()
+    let hasLighting = false
+    runtime.root.traverse((object) => {
+      if (typeof object.userData.plantKind === 'string') {
+        vegetationKinds.add(object.userData.plantKind)
+      }
+      if (object.userData.sceneElementId === 'sydney-park-lighting') hasLighting = true
+    })
+    expect(vegetationKinds).toEqual(new Set(['eucalyptus', 'palm', 'norfolk-pine', 'bottlebrush']))
+    expect(hasLighting).toBe(true)
+    runtime.dispose()
+  })
+
+  it('keeps foreground landmarks out of the buildable park and maps their protection zones', () => {
+    const grid = new MapGrid(SYDNEY_THEME.world.mapGrid)
+    const protectedLandmarks = SYDNEY_THEME.scene.landmarks.flatMap((landmark) =>
+      'protectedZoneId' in landmark
+        ? [{ id: landmark.id, name: landmark.name, protectedZoneId: landmark.protectedZoneId }]
+        : [],
+    )
+
+    expect(protectedLandmarks.map(({ id }) => id)).toEqual(['sydney-opera-house', 'sydney-tower'])
+    for (const landmark of protectedLandmarks) {
+      const zone = SYDNEY_THEME.scene.protectedZones.find(
+        ({ id }) => id === landmark.protectedZoneId,
+      )
+      expect(zone, `${landmark.name} must resolve a protection zone`).toBeDefined()
+      expect(zone?.cells.every((cell) => grid.getTerrain(cell) === 'protected')).toBe(true)
+      expect(zone?.cells.every((cell) => !grid.isBuildable(cell))).toBe(true)
+    }
+
+    expect(
+      SYDNEY_THEME.scene.ambientElements.filter(({ kind }) =>
+        ['water', 'vegetation', 'traffic', 'skyline'].includes(kind),
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'sydney-harbour-water' }),
+        expect.objectContaining({ id: 'sydney-vegetation' }),
+        expect.objectContaining({ id: 'harbour-traffic' }),
+        expect.objectContaining({ id: 'sydney-skyline' }),
+      ]),
+    )
+  })
+})
+
+describe('Sydney starter guidance', () => {
+  it('provides a short connected entrance path to a low-pressure guide point', () => {
+    expect(SYDNEY_THEME.initialState.roads).toEqual([
+      { x: 24, y: 44 },
+      { x: 24, y: 43 },
+      { x: 24, y: 42 },
+      { x: 24, y: 41 },
+    ])
+    expect(SYDNEY_THEME.initialState.guide).toEqual({
+      targetId: 'harbour-welcome-gate',
+      approachRoad: { x: 24, y: 41 },
+    })
+    expect(
+      SYDNEY_THEME.scene.ambientElements.find(({ id }) => id === 'harbour-welcome-gate'),
+    ).toMatchObject({ interactionAnchor: { x: 24, y: 41 } })
+  })
+
+  it('does not prebuild a carousel and keeps the first construction mission player-driven', () => {
+    expect(SYDNEY_THEME.initialState.facilities).toEqual([])
+    const constructionMission = SYDNEY_THEME.missions.definitions.find(
+      ({ id }) => id === 'tutorial-2',
+    )
+    expect(constructionMission?.objectives).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ metric: MISSION_METRICS.facilityBuilt('carousel') }),
+        expect.objectContaining({ metric: MISSION_METRICS.facilityConnected('carousel') }),
+      ]),
+    )
+  })
+})

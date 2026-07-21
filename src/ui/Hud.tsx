@@ -1,8 +1,10 @@
 import type { GameSpeed } from '../game/GameClock'
 import { GAME_SPEEDS } from '../game/GameClock'
 import { useGameStore } from '../store/gameStore'
+import type { ThemeBranding } from '../themes/types'
 
 interface HudProps {
+  branding: ThemeBranding
   onGridVisibilityChange: (visible: boolean) => void
   onPauseChange: (paused: boolean) => void
   onResetCamera: () => void
@@ -18,6 +20,7 @@ function formatGameTime(elapsedSeconds: number): string {
 }
 
 export function Hud({
+  branding,
   onGridVisibilityChange,
   onPauseChange,
   onResetCamera,
@@ -47,8 +50,8 @@ export function Hud({
     <div className="hud">
       <header className="top-bar">
         <div className="brand-block">
-          <span className="brand-kicker">悉尼港</span>
-          <strong>小小乐园经理</strong>
+          <span className="brand-kicker">{branding.cityName}</span>
+          <strong>{branding.gameTitle}</strong>
         </div>
 
         <div className="resource-list" aria-label="公园资源">
@@ -104,7 +107,7 @@ export function Hud({
             ))}
           </ul>
         ) : (
-          <p>继续自由建设你的悉尼港乐园。</p>
+          <p>{branding.tutorialCompleteMessage}</p>
         )}
         {missions.currentMission && (
           <small className="mission-reward">{missions.currentMission.rewardLabel}</small>

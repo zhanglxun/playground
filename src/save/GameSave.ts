@@ -6,7 +6,7 @@ import type { ProgressionSnapshot } from '../domain/progression/Progression'
 import type { ParkEventState } from '../domain/events/ParkEvent'
 import type { FacilityMaintenanceState } from '../domain/events/FacilityMaintenance'
 
-export const CURRENT_GAME_SAVE_VERSION = 2 as const
+export const CURRENT_GAME_SAVE_VERSION = 3 as const
 
 export interface GameSaveResources {
   coins: number
@@ -22,8 +22,11 @@ export interface GameSaveStatistics {
 }
 
 /** The complete, JSON-serializable payload needed to resume a park. */
-export interface GameSaveV2 {
+export interface GameSaveV3 {
   version: typeof CURRENT_GAME_SAVE_VERSION
+  themeId: string
+  themeVersion: number
+  initialSceneVersion: number
   savedAt: string
   resources: GameSaveResources
   facilities: FacilityInstance[]
@@ -36,10 +39,10 @@ export interface GameSaveV2 {
   maintenance: FacilityMaintenanceState
 }
 
-export type GameSave = GameSaveV2
+export type GameSave = GameSaveV3
 
 export interface CreateGameSaveInput extends Omit<
-  GameSaveV2,
+  GameSaveV3,
   'version' | 'savedAt' | 'progression' | 'events' | 'maintenance'
 > {
   savedAt?: string
@@ -48,8 +51,8 @@ export interface CreateGameSaveInput extends Omit<
   maintenance?: FacilityMaintenanceState
 }
 
-export function createGameSave(input: CreateGameSaveInput): GameSaveV2 {
-  const save: GameSaveV2 = {
+export function createGameSave(input: CreateGameSaveInput): GameSaveV3 {
+  const save: GameSaveV3 = {
     ...structuredClone(input),
     version: CURRENT_GAME_SAVE_VERSION,
     savedAt: input.savedAt ?? new Date().toISOString(),
@@ -72,6 +75,18 @@ export function validateGameSave(value: unknown): asserts value is GameSave {
   if (!isRecord(value)) throw new TypeError('存档必须是对象')
   if (value.version !== CURRENT_GAME_SAVE_VERSION)
     throw new Error(`不支持的存档版本：${String(value.version)}`)
+  if (
+    typeof value.themeId !== 'string' ||
+    !value.themeId.trim() ||
+    typeof value.themeVersion !== 'number' ||
+    !Number.isInteger(value.themeVersion) ||
+    value.themeVersion < 1 ||
+    typeof value.initialSceneVersion !== 'number' ||
+    !Number.isInteger(value.initialSceneVersion) ||
+    value.initialSceneVersion < 1
+  ) {
+    throw new TypeError('存档主题元数据无效')
+  }
   if (typeof value.savedAt !== 'string' || Number.isNaN(Date.parse(value.savedAt)))
     throw new TypeError('存档时间无效')
   if (

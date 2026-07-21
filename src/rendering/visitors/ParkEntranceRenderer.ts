@@ -1,6 +1,5 @@
 import * as THREE from 'three'
 
-import { WORLD_CONFIG } from '../../config/worldConfig'
 import type { GridCoordinate } from '../../domain/world/MapGrid'
 import { MapGrid } from '../../domain/world/MapGrid'
 
@@ -9,10 +8,15 @@ export class ParkEntranceRenderer {
   private readonly geometries: THREE.BufferGeometry[] = []
   private readonly materials: THREE.MeshStandardMaterial[] = []
 
-  constructor(scene: THREE.Scene, grid: MapGrid, coordinate: GridCoordinate) {
+  constructor(
+    scene: THREE.Scene,
+    grid: MapGrid,
+    coordinate: GridCoordinate,
+    groundSurfaceY: number,
+  ) {
     const world = grid.gridToWorld(coordinate)
     this.root.name = 'Park Visitor Entrance'
-    this.root.position.set(world.x, WORLD_CONFIG.groundSurfaceY, world.z)
+    this.root.position.set(world.x, groundSurfaceY, world.z)
     const coral = this.material(0xf06f5e)
     const cream = this.material(0xfff0c9)
     const postGeometry = this.geometry(new THREE.BoxGeometry(0.28, 2.4, 0.28))

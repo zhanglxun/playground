@@ -6,6 +6,9 @@ import { MemoryGameSaveRepository } from './GameSaveRepository'
 
 const makeSave = () =>
   createGameSave({
+    themeId: 'sydney',
+    themeVersion: 1,
+    initialSceneVersion: 1,
     savedAt: '2026-07-20T00:00:00.000Z',
     resources: { coins: 500, happyStars: 1 },
     facilities: [],
@@ -59,7 +62,7 @@ describe('GameSaveRepository', () => {
   })
 
   it('rejects future and malformed saves during migration', () => {
-    expect(() => migrateGameSave({ ...makeSave(), version: 3 })).toThrow('高于当前支持版本')
+    expect(() => migrateGameSave({ ...makeSave(), version: 4 })).toThrow('高于当前支持版本')
     expect(() =>
       migrateGameSave({ ...makeSave(), resources: { coins: -1, happyStars: 0 } }),
     ).toThrow('存档资源无效')
@@ -71,7 +74,7 @@ describe('GameSaveRepository', () => {
     const legacyWithoutResources: Record<string, unknown> = { ...legacy }
     delete legacyWithoutResources.resources
     const migrated = migrateGameSave(legacyWithoutResources)
-    expect(migrated.version).toBe(2)
+    expect(migrated.version).toBe(3)
     expect(migrated.resources).toEqual({ coins: 321, happyStars: 2 })
   })
 
@@ -84,10 +87,59 @@ describe('GameSaveRepository', () => {
 
     const migrated = migrateGameSave(legacy)
 
-    expect(migrated.version).toBe(2)
+    expect(migrated.version).toBe(3)
     expect(migrated.progression.unlockedFacilityIds).toContain('carousel')
     expect(migrated.progression.claimedRewardIds).toEqual(['tutorial-1'])
     expect(migrated.events.activeEvents).toEqual([])
     expect(migrated.maintenance.faults).toEqual([])
+  })
+
+  it('将 V2 悉尼存档迁移为带主题元数据的 V3', () => {
+    const current = makeSave()
+    const legacy: Record<string, unknown> = {
+      ...current,
+      version: 2,
+      resources: { coins: 777, happyStars: 3, cleanliness: 82 },
+      facilities: [
+        {
+          id: 'legacy-carousel',
+          definitionId: 'carousel',
+          gridPosition: { x: 20, y: 20 },
+          rotation: 90,
+          status: 'idle',
+          connectedRoadNodeId: 'road:20:23',
+          queueVisitorIds: [],
+          activeVisitorIds: [],
+          revenue: 24,
+        },
+      ],
+      roads: [{ coordinate: { x: 24, y: 44 }, visitorCount: 2 }],
+      statistics: {
+        elapsedGameSeconds: 480,
+        totalVisitors: 12,
+        completedRides: 6,
+        totalRevenue: 24,
+      },
+    }
+    delete legacy.themeId
+    delete legacy.themeVersion
+    delete legacy.initialSceneVersion
+
+    const migrated = migrateGameSave(legacy)
+
+    expect(migrated).toMatchObject({
+      version: 3,
+      themeId: 'sydney',
+      themeVersion: 1,
+      initialSceneVersion: 1,
+    })
+    expect(migrated.resources).toEqual(legacy.resources)
+    expect(migrated.facilities).toEqual(legacy.facilities)
+    expect(migrated.roads).toEqual(legacy.roads)
+    expect(migrated.missions).toEqual(legacy.missions)
+    expect(migrated.progression).toEqual(legacy.progression)
+    expect(migrated.events).toEqual(legacy.events)
+    expect(migrated.maintenance).toEqual(legacy.maintenance)
+    expect(migrated.statistics).toEqual(legacy.statistics)
   })
 })

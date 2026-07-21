@@ -1,6 +1,5 @@
 import * as THREE from 'three'
 
-import { WORLD_CONFIG } from '../config/worldConfig'
 import type { GridCoordinate } from '../domain/world/MapGrid'
 import { MapGrid } from '../domain/world/MapGrid'
 import { createOrthogonalRoadPath, RoadNetwork } from '../domain/world/RoadNetwork'
@@ -18,7 +17,7 @@ export interface RoadPreviewSnapshot {
 export class RoadDrawController {
   private readonly raycaster = new THREE.Raycaster()
   private readonly pointer = new THREE.Vector2()
-  private readonly plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -WORLD_CONFIG.groundSurfaceY)
+  private readonly plane: THREE.Plane
   private readonly intersection = new THREE.Vector3()
   private active = false
   private drawing = false
@@ -38,10 +37,12 @@ export class RoadDrawController {
     private readonly grid: MapGrid,
     private readonly roads: RoadNetwork,
     private readonly renderer: RoadRenderer,
+    groundSurfaceY: number,
     private readonly canAfford: (cost: number) => boolean,
     private readonly onChange: (snapshot: RoadPreviewSnapshot) => void,
     private readonly onCommit: (path: GridCoordinate[], mode: 'build' | 'remove') => void,
   ) {
+    this.plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -groundSurfaceY)
     canvas.addEventListener('pointerdown', this.onPointerDown)
     canvas.addEventListener('pointermove', this.onPointerMove)
     canvas.addEventListener('pointerup', this.onPointerUp)

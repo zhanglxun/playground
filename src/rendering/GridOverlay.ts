@@ -1,6 +1,5 @@
 import * as THREE from 'three'
 
-import { WORLD_CONFIG } from '../config/worldConfig'
 import type { MapGrid } from '../domain/world/MapGrid'
 
 export class GridOverlay {
@@ -8,14 +7,14 @@ export class GridOverlay {
   private readonly materials: THREE.Material[] = []
   private readonly geometries: THREE.BufferGeometry[] = []
 
-  constructor(grid: MapGrid) {
+  constructor(grid: MapGrid, groundSurfaceY: number) {
     this.root.name = 'Buildable Grid Overlay'
     this.root.visible = false
     this.root.renderOrder = 5
 
     const linePositions: number[] = []
     const halfCell = grid.cellSize / 2
-    const y = WORLD_CONFIG.groundSurfaceY + 0.035
+    const y = groundSurfaceY + 0.035
 
     grid.forEachBuildableCell((coordinate) => {
       const center = grid.gridToWorld(coordinate)

@@ -1,20 +1,10 @@
 import { useState } from 'react'
 
-import { FACILITY_DEFINITIONS } from '../data/facilities'
 import { useGameStore } from '../store/gameStore'
-
-// Facility types with an animated moving part worth pointing the camera
-// follow feature at. See docs/design/specs/相机跟随视角规范.md 规则四.
-const FOLLOWABLE_FACILITY_TYPES = new Set([
-  'carousel',
-  'drop-tower',
-  'water-ride',
-  'observation-tower',
-  'ferris-wheel',
-  'roller-coaster',
-])
+import type { ThemeFacilityCatalog } from '../themes/createThemeFacilityCatalog'
 
 interface ObjectPanelProps {
+  catalog: ThemeFacilityCatalog
   onClose: () => void
   onDemolish: (facilityId: string) => void
   onMove: (facilityId: string) => void
@@ -24,6 +14,7 @@ interface ObjectPanelProps {
 }
 
 export function ObjectPanel({
+  catalog,
   onClose,
   onDemolish,
   onMove,
@@ -36,8 +27,7 @@ export function ObjectPanel({
   const facility = facilities.find(({ id }) => id === selectedFacilityId)
   if (!facility) return null
 
-  const definition =
-    FACILITY_DEFINITIONS[facility.definitionId as keyof typeof FACILITY_DEFINITIONS]
+  const definition = catalog.definitions[facility.definitionId]
   if (!definition) return null
   const refund = Math.floor(definition.buildCost * definition.refundRate)
   const confirming = confirmingFacilityId === facility.id
@@ -103,7 +93,7 @@ export function ObjectPanel({
         </div>
       </dl>
 
-      {FOLLOWABLE_FACILITY_TYPES.has(definition.type) &&
+      {catalog.presentations[facility.definitionId]?.followable &&
         (followTarget?.type === 'facility' && followTarget.id === facility.id ? (
           <button className="object-action primary" type="button" onClick={onStopFollow}>
             🛑 退出跟随

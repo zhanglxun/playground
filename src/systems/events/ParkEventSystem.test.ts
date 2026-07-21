@@ -8,6 +8,9 @@ function definitions(only: ParkEventType): Record<ParkEventType, ParkEventDefini
     'rain-shower': {
       id: 'rain-shower',
       name: '雨',
+      kind: 'timed',
+      activeLabel: '减速',
+      effects: { walkingSpeedMultiplier: 0.7 },
       durationSeconds: 5,
       cooldownSeconds: 10,
       weight: only === 'rain-shower' ? 1 : 0,
@@ -15,6 +18,9 @@ function definitions(only: ParkEventType): Record<ParkEventType, ParkEventDefini
     'visitor-surge': {
       id: 'visitor-surge',
       name: '高峰',
+      kind: 'timed',
+      activeLabel: '增加游客',
+      effects: { visitorTargetBonus: 10 },
       durationSeconds: 8,
       cooldownSeconds: 10,
       weight: only === 'visitor-surge' ? 1 : 0,
@@ -22,6 +28,9 @@ function definitions(only: ParkEventType): Record<ParkEventType, ParkEventDefini
     'facility-breakdown': {
       id: 'facility-breakdown',
       name: '故障',
+      kind: 'facility-breakdown',
+      activeLabel: '维修',
+      effects: {},
       durationSeconds: 0,
       cooldownSeconds: 10,
       weight: only === 'facility-breakdown' ? 1 : 0,

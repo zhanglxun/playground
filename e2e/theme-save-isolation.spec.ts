@@ -1,0 +1,66 @@
+import { expect, test } from '@playwright/test'
+
+async function completeCameraIntroduction(page: import('@playwright/test').Page): Promise<void> {
+  await page.mouse.move(700, 350)
+  await page.mouse.down()
+  await page.mouse.move(760, 350, { steps: 4 })
+  await page.mouse.up()
+  await page.mouse.wheel(0, -420)
+  await page.getByRole('button', { name: '回到公园中心' }).click()
+}
+
+test('悉尼和广州保存、刷新、切换及重建完全隔离', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.goto('/')
+
+  const sydneyCard = page.getByRole('article', { name: '悉尼主题' })
+  await sydneyCard.getByRole('button', { name: '新建乐园' }).click()
+  await completeCameraIntroduction(page)
+  await expect(page.getByText('🪙 550', { exact: true })).toBeVisible()
+  await expect(page.getByText('第一座游乐设施', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '保存游戏' }).click()
+  await page.getByRole('button', { name: '← 主题选择' }).click()
+
+  const guangzhouCard = page.getByRole('article', { name: '广州主题' })
+  await guangzhouCard.getByRole('button', { name: '新建乐园' }).click()
+  await completeCameraIntroduction(page)
+  await expect(page.getByText('🪙 580', { exact: true })).toBeVisible()
+  await expect(page.getByText('启动岭南花车', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '保存游戏' }).click()
+  await page.getByRole('button', { name: '← 主题选择' }).click()
+
+  await expect(page.getByText('📕 已到访 2 个主题', { exact: true })).toBeVisible()
+  await page.reload()
+
+  await page
+    .getByRole('article', { name: '悉尼主题' })
+    .getByRole('button', { name: '继续乐园' })
+    .click()
+  await expect(page.getByText('🪙 550', { exact: true })).toBeVisible()
+  await expect(page.getByText('第一座游乐设施', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '← 主题选择' }).click()
+
+  await page
+    .getByRole('article', { name: '广州主题' })
+    .getByRole('button', { name: '继续乐园' })
+    .click()
+  await expect(page.getByText('🪙 580', { exact: true })).toBeVisible()
+  await expect(page.getByText('启动岭南花车', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '← 主题选择' }).click()
+
+  await page
+    .getByRole('article', { name: '广州主题' })
+    .getByRole('button', { name: '重建乐园' })
+    .click()
+  await page.getByRole('button', { name: '确认重建' }).click()
+  await expect(page.getByText('🪙 500', { exact: true })).toBeVisible()
+  await expect(page.getByText('欢迎来到珠江两岸', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '← 主题选择' }).click()
+
+  await page
+    .getByRole('article', { name: '悉尼主题' })
+    .getByRole('button', { name: '继续乐园' })
+    .click()
+  await expect(page.getByText('🪙 550', { exact: true })).toBeVisible()
+  await expect(page.getByText('第一座游乐设施', { exact: true })).toBeVisible()
+})

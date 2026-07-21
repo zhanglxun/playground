@@ -1,0 +1,29 @@
+import type { ThemeId } from './types'
+
+export interface ThemeCatalogEntry {
+  id: ThemeId
+  cityName: string
+  title: string
+  description: string
+  icon: string
+  availability: 'playable' | 'planned'
+}
+
+export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
+  {
+    id: 'sydney',
+    cityName: '悉尼',
+    title: '海港小小乐园',
+    description: '在歌剧院、海港大桥和滨水天际线之间建设亲子主题乐园。',
+    icon: '🌉',
+    availability: 'playable',
+  },
+  {
+    id: 'guangzhou',
+    cityName: '广州',
+    title: '珠江岭南乐园',
+    description: '沿珠江探索广州塔、珠江新城与岭南绿化主题。',
+    icon: '🌆',
+    availability: 'playable',
+  },
+]

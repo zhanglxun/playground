@@ -8,7 +8,12 @@ export interface WorldCoordinate {
   z: number
 }
 
-export type CellTerrain = 'buildable' | 'background'
+export type CellTerrain = 'buildable' | 'background' | 'water' | 'protected'
+
+export interface CellTerrainOverride {
+  coordinate: GridCoordinate
+  terrain: Exclude<CellTerrain, 'buildable'>
+}
 
 export interface MapGridConfig {
   width: number
@@ -19,6 +24,7 @@ export interface MapGridConfig {
   buildableRadius: number
   buildableHalfWidth?: number
   buildableHalfDepth?: number
+  terrainOverrides?: readonly CellTerrainOverride[]
 }
 
 function assertPositiveInteger(value: number, name: string): void {
@@ -36,6 +42,7 @@ export class MapGrid {
   readonly buildableRadius: number
   readonly buildableHalfWidth?: number
   readonly buildableHalfDepth?: number
+  private readonly terrainOverrides = new Map<string, CellTerrain>()
 
   constructor(config: MapGridConfig) {
     assertPositiveInteger(config.width, 'width')
@@ -64,6 +71,16 @@ export class MapGrid {
         (!Number.isFinite(this.buildableHalfDepth) || this.buildableHalfDepth <= 0))
     ) {
       throw new RangeError('可建造矩形范围必须大于 0')
+    }
+    for (const override of config.terrainOverrides ?? []) {
+      if (!this.isInBounds(override.coordinate)) {
+        throw new RangeError(
+          `地形覆盖坐标越界: (${override.coordinate.x}, ${override.coordinate.y})`,
+        )
+      }
+      const key = this.coordinateKey(override.coordinate)
+      if (this.terrainOverrides.has(key)) throw new Error(`地形覆盖坐标重复: ${key}`)
+      this.terrainOverrides.set(key, override.terrain)
     }
   }
 
@@ -100,11 +117,13 @@ export class MapGrid {
 
   getTerrain(coordinate: GridCoordinate): CellTerrain {
     this.assertInBounds(coordinate)
+    const override = this.terrainOverrides.get(this.coordinateKey(coordinate))
+    if (override) return override
     return this.isCellFullyInsideBuildableArea(coordinate) ? 'buildable' : 'background'
   }
 
   isBuildable(coordinate: GridCoordinate): boolean {
-    return this.isInBounds(coordinate) && this.isCellFullyInsideBuildableArea(coordinate)
+    return this.isInBounds(coordinate) && this.getTerrain(coordinate) === 'buildable'
   }
 
   forEachBuildableCell(visitor: (coordinate: GridCoordinate) => void): void {
@@ -139,5 +158,9 @@ export class MapGrid {
     if (!this.isInBounds(coordinate)) {
       throw new RangeError(`网格坐标越界: (${coordinate.x}, ${coordinate.y})`)
     }
+  }
+
+  private coordinateKey(coordinate: GridCoordinate): string {
+    return `${coordinate.x}:${coordinate.y}`
   }
 }

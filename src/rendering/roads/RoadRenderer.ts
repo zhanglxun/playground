@@ -1,6 +1,5 @@
 import * as THREE from 'three'
 
-import { WORLD_CONFIG } from '../../config/worldConfig'
 import type { GridCoordinate } from '../../domain/world/MapGrid'
 import { MapGrid } from '../../domain/world/MapGrid'
 import type { RoadCell } from '../../domain/world/RoadNetwork'
@@ -27,6 +26,7 @@ export class RoadRenderer {
   constructor(
     private readonly grid: MapGrid,
     scene: THREE.Scene,
+    private readonly groundSurfaceY: number,
   ) {
     this.root.name = 'Park Roads'
     this.roadGeometry = new THREE.BoxGeometry(grid.cellSize * 0.92, 0.12, grid.cellSize * 0.92)
@@ -69,7 +69,7 @@ export class RoadRenderer {
   ): THREE.Mesh {
     const world = this.grid.gridToWorld(coordinate)
     const tile = new THREE.Mesh(this.roadGeometry, material)
-    tile.position.set(world.x, WORLD_CONFIG.groundSurfaceY + height, world.z)
+    tile.position.set(world.x, this.groundSurfaceY + height, world.z)
     tile.receiveShadow = true
     return tile
   }

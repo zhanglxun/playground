@@ -61,4 +61,55 @@ describe('MapGrid', () => {
     expect(visited).toContain('25:25')
     expect(visited).not.toContain('0:0')
   })
+
+  it('applies irregular water and protected-cell terrain masks', () => {
+    const grid = new MapGrid({
+      width: 5,
+      height: 5,
+      cellSize: 1,
+      originWorldX: 0,
+      originWorldZ: 0,
+      buildableRadius: 10,
+      terrainOverrides: [
+        { coordinate: { x: 1, y: 1 }, terrain: 'water' },
+        { coordinate: { x: 2, y: 2 }, terrain: 'protected' },
+        { coordinate: { x: 3, y: 3 }, terrain: 'background' },
+      ],
+    })
+
+    expect(grid.getTerrain({ x: 1, y: 1 })).toBe('water')
+    expect(grid.getTerrain({ x: 2, y: 2 })).toBe('protected')
+    expect(grid.getTerrain({ x: 3, y: 3 })).toBe('background')
+    expect(grid.isBuildable({ x: 1, y: 1 })).toBe(false)
+    expect(grid.countBuildableCells()).toBe(22)
+  })
+
+  it('rejects duplicate and out-of-bounds terrain overrides', () => {
+    const base = {
+      width: 2,
+      height: 2,
+      cellSize: 1,
+      originWorldX: 0,
+      originWorldZ: 0,
+      buildableRadius: 10,
+    }
+
+    expect(
+      () =>
+        new MapGrid({
+          ...base,
+          terrainOverrides: [{ coordinate: { x: 2, y: 0 }, terrain: 'water' }],
+        }),
+    ).toThrow('地形覆盖坐标越界')
+    expect(
+      () =>
+        new MapGrid({
+          ...base,
+          terrainOverrides: [
+            { coordinate: { x: 1, y: 1 }, terrain: 'water' },
+            { coordinate: { x: 1, y: 1 }, terrain: 'protected' },
+          ],
+        }),
+    ).toThrow('地形覆盖坐标重复')
+  })
 })

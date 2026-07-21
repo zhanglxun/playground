@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 
-import { WORLD_CONFIG } from '../config/worldConfig'
+import type { WorldDefinition, WorldRuntime } from '../types'
 
 const sharedMaterials = {
   grass: new THREE.MeshStandardMaterial({ color: 0x8dcc78, roughness: 0.95 }),
@@ -18,6 +18,16 @@ const sharedMaterials = {
   glass: new THREE.MeshStandardMaterial({ color: 0x79a9ba, roughness: 0.45, metalness: 0.08 }),
   sandstone: new THREE.MeshStandardMaterial({ color: 0xb8aa8c, roughness: 0.9 }),
   trunk: new THREE.MeshStandardMaterial({ color: 0x8a5a3b, roughness: 1 }),
+  paleTrunk: new THREE.MeshStandardMaterial({ color: 0xc4b49b, roughness: 1 }),
+  bottlebrush: new THREE.MeshStandardMaterial({ color: 0xd95143, roughness: 0.86 }),
+  shrub: new THREE.MeshStandardMaterial({ color: 0x60a766, roughness: 1 }),
+  lamp: new THREE.MeshStandardMaterial({ color: 0x324d5c, roughness: 0.55 }),
+  lampGlow: new THREE.MeshStandardMaterial({
+    color: 0xffefbb,
+    emissive: 0xffbd55,
+    emissiveIntensity: 0.68,
+    roughness: 0.35,
+  }),
   foliage: [0x3c9a5f, 0x50ad68, 0x2f8858].map(
     (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.95 }),
   ),
@@ -30,6 +40,11 @@ function enableShadows(root: THREE.Object3D): void {
       child.receiveShadow = true
     }
   })
+}
+
+function registerSceneElement<T extends THREE.Object3D>(element: T, sceneElementId: string): T {
+  element.userData.sceneElementId = sceneElementId
+  return element
 }
 
 function createOperaHouse(): THREE.Group {
@@ -61,7 +76,7 @@ function createOperaHouse(): THREE.Group {
   group.position.set(-38, 0, -36)
   group.rotation.y = 0.18
   enableShadows(group)
-  return group
+  return registerSceneElement(group, 'sydney-opera-house')
 }
 
 function createHarbourBridge(): THREE.Group {
@@ -120,7 +135,7 @@ function createHarbourBridge(): THREE.Group {
 
   group.position.set(24, 0, -62)
   enableShadows(group)
-  return group
+  return registerSceneElement(group, 'sydney-harbour-bridge')
 }
 
 function createSkyline(): THREE.Group {
@@ -163,53 +178,133 @@ function createSkyline(): THREE.Group {
   spire.position.y = 34.5
   tower.position.set(45, 0, -35)
   tower.add(shaft, observation, spire)
+  registerSceneElement(tower, 'sydney-tower')
   group.add(tower)
 
-  return group
+  return registerSceneElement(group, 'sydney-skyline')
+}
+
+type SydneyPlantKind = 'eucalyptus' | 'palm' | 'norfolk-pine' | 'bottlebrush'
+
+function createSydneyPlant(
+  x: number,
+  z: number,
+  scale: number,
+  kind: SydneyPlantKind,
+  materialIndex: number,
+): THREE.Group {
+  const tree = new THREE.Group()
+  tree.userData.plantKind = kind
+  const foliage = sharedMaterials.foliage[materialIndex % sharedMaterials.foliage.length]
+  const trunkHeight = (kind === 'norfolk-pine' ? 6.2 : kind === 'palm' ? 5.2 : 4.2) * scale
+  const trunk = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.2 * scale, 0.42 * scale, trunkHeight, 6),
+    kind === 'eucalyptus' ? sharedMaterials.paleTrunk : sharedMaterials.trunk,
+  )
+  trunk.position.y = trunkHeight / 2
+  tree.add(trunk)
+
+  if (kind === 'palm') {
+    for (let leafIndex = 0; leafIndex < 7; leafIndex += 1) {
+      const angle = (leafIndex / 7) * Math.PI * 2
+      const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.58 * scale, 3.6 * scale, 4), foliage)
+      leaf.position.set(
+        Math.cos(angle) * 1.25 * scale,
+        trunkHeight + 0.12,
+        Math.sin(angle) * 1.25 * scale,
+      )
+      leaf.rotation.set(0, -angle, Math.PI / 2)
+      tree.add(leaf)
+    }
+  } else if (kind === 'norfolk-pine') {
+    for (let tier = 0; tier < 5; tier += 1) {
+      const crown = new THREE.Mesh(
+        new THREE.ConeGeometry((2.1 - tier * 0.28) * scale, 2.6 * scale, 7),
+        foliage,
+      )
+      crown.position.y = 2.4 * scale + tier * 1.08 * scale
+      tree.add(crown)
+    }
+  } else {
+    const crownCount = kind === 'eucalyptus' ? 3 : 4
+    for (let crownIndex = 0; crownIndex < crownCount; crownIndex += 1) {
+      const angle = (crownIndex / crownCount) * Math.PI * 2
+      const crown = new THREE.Mesh(
+        new THREE.IcosahedronGeometry((kind === 'eucalyptus' ? 1.35 : 1.15) * scale, 0),
+        foliage,
+      )
+      crown.scale.set(1.15, kind === 'eucalyptus' ? 0.72 : 0.9, 0.92)
+      crown.position.set(
+        Math.cos(angle) * 0.65 * scale,
+        trunkHeight + (crownIndex % 2) * 0.45,
+        Math.sin(angle) * 0.55 * scale,
+      )
+      tree.add(crown)
+      if (kind === 'bottlebrush') {
+        const flowers = new THREE.Mesh(
+          new THREE.IcosahedronGeometry(0.29 * scale, 0),
+          sharedMaterials.bottlebrush,
+        )
+        flowers.position.copy(crown.position).add(new THREE.Vector3(0.35, 0.35, 0.2))
+        tree.add(flowers)
+      }
+    }
+  }
+  tree.position.set(x, 0, z)
+  enableShadows(tree)
+  return tree
 }
 
 function createTrees(): THREE.Group {
   const group = new THREE.Group()
-  const positions: Array<readonly [number, number]> = []
-  for (let index = 0; index < 38; index += 1) {
-    const angle = (index / 38) * Math.PI * 2
-    const radius = 45 + (index % 4) * 3.3
-    positions.push([Math.cos(angle) * radius, Math.sin(angle) * radius])
+  const kinds: SydneyPlantKind[] = ['eucalyptus', 'palm', 'norfolk-pine', 'bottlebrush']
+  for (let index = 0; index < 52; index += 1) {
+    const angle = (index / 52) * Math.PI * 2 + (index % 3) * 0.025
+    const radius = 44 + (index % 5) * 2.65
+    const x = Math.cos(angle) * radius
+    const z = Math.sin(angle) * radius
+    const scale = 0.62 + (index % 7) * 0.085
+    group.add(createSydneyPlant(x, z, scale, kinds[index % kinds.length]!, index))
   }
 
-  positions.forEach(([x, z], index) => {
-    const tree = new THREE.Group()
-    const scale = 0.78 + (index % 5) * 0.07
-    const trunk = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.3, 0.48, 3.6 * scale, 6),
-      sharedMaterials.trunk,
+  for (let index = 0; index < 36; index += 1) {
+    const shrub = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.42 + (index % 4) * 0.11, 0),
+      index % 6 === 0 ? sharedMaterials.bottlebrush : sharedMaterials.shrub,
     )
-    trunk.position.y = 1.8 * scale
-    tree.position.set(x, 0, z)
-    tree.add(trunk)
-    if (index % 5 === 0) {
-      for (let leafIndex = 0; leafIndex < 6; leafIndex += 1) {
-        const angle = (leafIndex / 6) * Math.PI * 2
-        const leaf = new THREE.Mesh(
-          new THREE.ConeGeometry(0.62 * scale, 3.5 * scale, 4),
-          sharedMaterials.foliage[(index + leafIndex) % sharedMaterials.foliage.length],
-        )
-        leaf.position.set(Math.cos(angle) * 1.2 * scale, 4.1 * scale, Math.sin(angle) * 1.2 * scale)
-        leaf.rotation.set(0, -angle, Math.PI / 2)
-        tree.add(leaf)
-      }
-    } else {
-      const crown = new THREE.Mesh(
-        new THREE.IcosahedronGeometry((1.65 + (index % 3) * 0.18) * scale, 0),
-        sharedMaterials.foliage[index % sharedMaterials.foliage.length],
-      )
-      crown.position.y = 4.2 * scale
-      tree.add(crown)
-    }
-    enableShadows(tree)
-    group.add(tree)
-  })
+    const edge = index % 4
+    const offset = -38 + (index % 9) * 9.5
+    shrub.position.set(
+      edge < 2 ? offset : edge === 2 ? -40 : 40,
+      0.72,
+      edge < 2 ? (edge === 0 ? -28.5 : 28.5) : offset * 0.72,
+    )
+    shrub.scale.y = 0.72
+    group.add(shrub)
+  }
 
+  return registerSceneElement(group, 'sydney-vegetation')
+}
+
+function createParkLighting(): THREE.Group {
+  const group = registerSceneElement(new THREE.Group(), 'sydney-park-lighting')
+  group.name = 'Sydney Park Promenade Lighting'
+  const lampPositions: Array<readonly [number, number]> = []
+  for (let x = -34; x <= 34; x += 11.3) {
+    lampPositions.push([x, -27], [x, 27])
+  }
+  for (let z = -17; z <= 17; z += 11.3) {
+    lampPositions.push([-38, z], [38, z])
+  }
+  for (const [x, z] of lampPositions) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.15, 4.8, 6), sharedMaterials.lamp)
+    pole.position.set(x, 2.85, z)
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.52, 0.48, 6), sharedMaterials.darkSteel)
+    cap.position.set(x, 5.25, z)
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.31, 7, 5), sharedMaterials.lampGlow)
+    bulb.position.set(x, 4.95, z)
+    group.add(pole, cap, bulb)
+  }
   return group
 }
 
@@ -262,22 +357,17 @@ function createHarbourTraffic(): HarbourTraffic {
     vehicles.push(vehicle)
     root.add(vehicle)
   }
-  return { root, vehicles }
+  return { root: registerSceneElement(root, 'harbour-traffic'), vehicles }
 }
 
-export interface SydneyWorld {
-  root: THREE.Group
-  animatedWater: THREE.Mesh
-  trafficVehicles: THREE.Group[]
-}
-
-export function createSydneyWorld(): SydneyWorld {
+export function createSydneyWorld(definition: Readonly<WorldDefinition>): WorldRuntime {
   const root = new THREE.Group()
   root.name = 'Sydney World'
 
   const water = new THREE.Mesh(new THREE.PlaneGeometry(260, 220), sharedMaterials.water)
+  registerSceneElement(water, 'sydney-harbour-water')
   water.rotation.x = -Math.PI / 2
-  water.position.set(0, WORLD_CONFIG.waterLevel, -38)
+  water.position.set(0, definition.environment.waterLevel, -38)
   water.receiveShadow = true
 
   const island = new THREE.Mesh(new THREE.BoxGeometry(104, 1.4, 92), sharedMaterials.sand)
@@ -291,6 +381,7 @@ export function createSydneyWorld(): SydneyWorld {
   const pathMaterial = new THREE.MeshStandardMaterial({ color: 0xf2c87d, roughness: 1 })
   const path = new THREE.Group()
   path.name = 'Park Promenade'
+  registerSceneElement(path, 'harbour-promenade')
   const promenadeParts = [
     { width: 80, depth: 4, x: 0, z: -27 },
     { width: 80, depth: 4, x: 0, z: 27 },
@@ -314,11 +405,41 @@ export function createSydneyWorld(): SydneyWorld {
     island,
     park,
     path,
+    createParkLighting(),
     createTrees(),
     createSkyline(),
     createOperaHouse(),
     createHarbourBridge(),
     traffic.root,
   )
-  return { root, animatedWater: water, trafficVehicles: traffic.vehicles }
+  return {
+    root,
+    update(elapsedGameSeconds) {
+      if (water.material instanceof THREE.MeshStandardMaterial) {
+        water.material.opacity = 0.84 + Math.sin(elapsedGameSeconds * 0.7) * 0.035
+      }
+      for (const vehicle of traffic.vehicles) {
+        const direction = vehicle.userData.direction as number
+        const speed = vehicle.userData.speed as number
+        vehicle.position.x =
+          THREE.MathUtils.euclideanModulo(
+            elapsedGameSeconds * speed * direction + vehicle.id * 13 + 65,
+            130,
+          ) - 65
+        const x = vehicle.position.x
+        vehicle.position.y =
+          x >= 5 && x <= 43
+            ? 1.8
+            : x > -3 && x < 5
+              ? 0.22 + ((x + 3) / 8) * 1.58
+              : x > 43 && x < 51
+                ? 1.8 - ((x - 43) / 8) * 1.58
+                : 0.22
+        vehicle.rotation.y = direction < 0 ? Math.PI : 0
+      }
+    },
+    dispose() {
+      root.removeFromParent()
+    },
+  }
 }

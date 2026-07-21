@@ -1,6 +1,5 @@
 import * as THREE from 'three'
 
-import { WORLD_CONFIG } from '../config/worldConfig'
 import type { FacilityDefinition, FacilityRotation } from '../domain/facilities/Facility'
 import { planFacilityPlacement } from '../domain/build/BuildPlacementPlanner'
 import type { GridCoordinate } from '../domain/world/MapGrid'
@@ -29,10 +28,7 @@ const ROTATIONS: FacilityRotation[] = [0, 90, 180, 270]
 export class BuildPreviewController {
   private readonly raycaster = new THREE.Raycaster()
   private readonly pointer = new THREE.Vector2()
-  private readonly groundPlane = new THREE.Plane(
-    new THREE.Vector3(0, 1, 0),
-    -WORLD_CONFIG.groundSurfaceY,
-  )
+  private readonly groundPlane: THREE.Plane
   private readonly intersection = new THREE.Vector3()
   private readonly renderer: BuildPreviewRenderer
   private activeDefinition: FacilityDefinition | null = null
@@ -55,9 +51,11 @@ export class BuildPreviewController {
     private readonly grid: MapGrid,
     private readonly occupancy: MapOccupancy,
     scene: THREE.Scene,
+    groundSurfaceY: number,
     private readonly onChange: (snapshot: BuildPreviewSnapshot) => void,
   ) {
-    this.renderer = new BuildPreviewRenderer(scene, grid)
+    this.groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -groundSurfaceY)
+    this.renderer = new BuildPreviewRenderer(scene, grid, groundSurfaceY)
     canvas.addEventListener('pointermove', this.onPointerMove)
     canvas.addEventListener('pointerleave', this.onPointerLeave)
     window.addEventListener('keydown', this.onKeyDown)

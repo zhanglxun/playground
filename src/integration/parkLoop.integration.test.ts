@@ -10,6 +10,10 @@ import { createOrthogonalRoadPath, RoadNetwork } from '../domain/world/RoadNetwo
 import { FacilitySystem } from '../systems/facilities/FacilitySystem'
 import { RoadPathfinder } from '../systems/pathfinding/RoadPathfinder'
 import { VisitorSystem } from '../systems/visitors/VisitorSystem'
+import {
+  SYDNEY_INITIAL_UNLOCKED_FACILITY_IDS,
+  SYDNEY_MISSIONS,
+} from '../themes/sydney/sydneyMissions'
 
 describe('first park operating loop', () => {
   it('builds, connects, routes five visitors, earns revenue, and grants each tutorial reward once', () => {
@@ -38,7 +42,11 @@ describe('first park operating loop', () => {
     const reward = vi.fn((mission: { reward: { coins: number } }) => {
       builds.grantCoins(mission.reward.coins)
     })
-    const missions = new TutorialMissionSystem(reward)
+    const missions = new TutorialMissionSystem(
+      SYDNEY_MISSIONS,
+      SYDNEY_INITIAL_UNLOCKED_FACILITY_IDS,
+      reward,
+    )
 
     missions.recordCameraMoved()
     missions.recordCameraZoomed()
@@ -93,7 +101,7 @@ describe('first park operating loop', () => {
       unloadingSeconds: 0.1,
       cleaningSeconds: 0.1,
       onRevenue: revenue,
-      onRideCompleted: (_facilityId, count) => missions.recordCarouselRides(count),
+      onRideCompleted: (_facilityId, count) => missions.recordFacilityUses('carousel', count),
     })
     facilities.update(0)
     facilities.update(0.1)
@@ -118,7 +126,7 @@ describe('first park operating loop', () => {
     expect(reward).toHaveBeenCalledTimes(3)
 
     missions.updateFacilities(builds.getSnapshot().facilities)
-    missions.recordCarouselRides(0)
+    missions.recordFacilityUses('carousel', 0)
     expect(reward).toHaveBeenCalledTimes(3)
     expect(builds.getSnapshot().coins).toBe(628)
   })

@@ -1,6 +1,5 @@
 import * as THREE from 'three'
 
-import { WORLD_CONFIG } from '../../config/worldConfig'
 import type { FacilityDefinition, FacilityRotation } from '../../domain/facilities/Facility'
 import { getRotatedFootprint } from '../../domain/facilities/Facility'
 import type { GridCoordinate } from '../../domain/world/MapGrid'
@@ -24,6 +23,7 @@ export class BuildPreviewRenderer {
   constructor(
     private readonly scene: THREE.Scene,
     private readonly grid: MapGrid,
+    private readonly groundSurfaceY: number,
   ) {
     this.root.name = 'Facility Build Preview'
     this.root.visible = false
@@ -54,7 +54,7 @@ export class BuildPreviewRenderer {
     const centerZ = this.grid.originWorldZ + (anchor.y + footprint.height / 2) * this.grid.cellSize
 
     this.material.color.setHex(valid ? VALID_COLOR : INVALID_COLOR)
-    this.root.position.set(centerX, WORLD_CONFIG.groundSurfaceY + 0.035, centerZ)
+    this.root.position.set(centerX, this.groundSurfaceY + 0.035, centerZ)
     this.root.rotation.y = THREE.MathUtils.degToRad(-rotation)
     this.root.visible = true
   }

@@ -28,6 +28,196 @@ button {
   cursor: pointer;
 }
 
+button:disabled {
+  cursor: not-allowed;
+}
+
+.theme-selection-shell,
+.theme-selection-loading {
+  min-height: 100%;
+  overflow: auto;
+  background:
+    radial-gradient(circle at 18% 12%, rgb(255 255 255 / 72%), transparent 30%),
+    linear-gradient(145deg, #8bd2e8 0%, #c4e9d3 46%, #f7d898 100%);
+}
+
+.theme-selection-loading {
+  display: grid;
+  place-items: center;
+  font-size: 1.1rem;
+  font-weight: 850;
+}
+
+.theme-selection-heading {
+  width: min(1080px, calc(100% - 40px));
+  margin: 0 auto;
+  padding: 56px 0 26px;
+}
+
+.theme-selection-heading h1 {
+  max-width: 720px;
+  margin: 4px 0 12px;
+  color: #17324d;
+  font-size: clamp(2rem, 5vw, 3.8rem);
+  line-height: 1.05;
+}
+
+.theme-selection-heading p {
+  max-width: 720px;
+  color: #41657a;
+  line-height: 1.7;
+}
+
+.passport-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.passport-summary span {
+  padding: 8px 14px;
+  border: 2px solid rgb(255 255 255 / 76%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 72%);
+  font-weight: 800;
+}
+
+.theme-card-grid {
+  display: grid;
+  width: min(1080px, calc(100% - 40px));
+  margin: 0 auto;
+  padding-bottom: 56px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+}
+
+.theme-card {
+  display: grid;
+  min-height: 420px;
+  padding: 28px;
+  border: 3px solid rgb(255 255 255 / 78%);
+  border-radius: 30px;
+  background: rgb(255 255 255 / 84%);
+  box-shadow: 0 20px 55px rgb(23 50 77 / 18%);
+  grid-template-rows: auto 1fr auto;
+  backdrop-filter: blur(14px);
+}
+
+.theme-card-guangzhou {
+  background: linear-gradient(160deg, rgb(255 255 255 / 88%), rgb(247 230 194 / 90%));
+}
+
+.theme-card-visual {
+  display: grid;
+  width: 84px;
+  height: 84px;
+  place-items: center;
+  border-radius: 24px;
+  background: #d9f2f6;
+  font-size: 3rem;
+}
+
+.theme-card-guangzhou .theme-card-visual {
+  background: #f7e3bc;
+}
+
+.theme-card-copy {
+  padding: 22px 0;
+}
+
+.theme-city {
+  color: #df643b;
+  font-size: 0.75rem;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+}
+
+.theme-card h2 {
+  margin: 6px 0 10px;
+  font-size: 1.65rem;
+}
+
+.theme-card p {
+  color: #567082;
+  line-height: 1.65;
+}
+
+.theme-card small {
+  color: #43708a;
+  font-weight: 750;
+}
+
+.theme-save-error,
+.theme-selection-error {
+  color: #a33e38;
+}
+
+.theme-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.theme-card-actions button {
+  padding: 0 18px;
+  border: 2px solid #c9ddd9;
+  border-radius: 14px;
+  background: #eff6f4;
+  color: #174a66;
+  font-weight: 850;
+}
+
+.theme-card-actions button:disabled {
+  opacity: 0.62;
+}
+
+.theme-card-actions .theme-primary-action {
+  border-color: #174a66;
+  background: #174a66;
+  color: #fff;
+}
+
+.theme-card-actions .theme-danger-action {
+  border-color: #bc4b43;
+  background: #bc4b43;
+  color: #fff;
+}
+
+.theme-selection-error {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 12px 30px rgb(23 50 77 / 20%);
+  font-weight: 800;
+}
+
+.theme-exit-button {
+  position: absolute;
+  left: 18px;
+  bottom: 18px;
+  z-index: 8;
+  padding: 0 14px;
+  border: 2px solid rgb(255 255 255 / 78%);
+  border-radius: 14px;
+  background: rgb(23 74 102 / 88%);
+  color: #fff;
+  font-weight: 850;
+}
+
+@media (max-width: 760px) {
+  .theme-card-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .theme-selection-heading {
+    padding-top: 32px;
+  }
+}
+
 .game-shell {
   display: flex;
   height: 100%;

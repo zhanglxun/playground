@@ -105,7 +105,7 @@ export class ParkEventSystem {
     )
     while (eligible.length > 0) {
       const definition = chooseWeighted(eligible, this.random)
-      if (definition.id !== 'facility-breakdown') return this.startTimedEvent(definition)
+      if (definition.kind !== 'facility-breakdown') return this.startTimedEvent(definition)
       const candidates = this.port
         .getBreakdownCandidateIds()
         .filter((id) => !this.maintenance.getFault(id))

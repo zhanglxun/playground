@@ -53,6 +53,7 @@ test('migrates an M2 save and exposes a buildable ferris wheel', async ({ page }
     database.close()
   })
   await page.reload()
+  await page.getByRole('button', { name: '继续乐园' }).click()
 
   await expect(page.getByText('点亮海港天际线', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '🔨 建造' }).click()
@@ -85,7 +86,10 @@ test('migrates an M2 save and exposes a buildable ferris wheel', async ({ page }
       request.onerror = () => reject(request.error)
     })
     return new Promise<{ version: number; definitionIds: string[] }>((resolve, reject) => {
-      const request = database.transaction('game-saves').objectStore('game-saves').get('autosave')
+      const request = database
+        .transaction('game-saves')
+        .objectStore('game-saves')
+        .get('park:sydney:autosave')
       request.onsuccess = () =>
         resolve({
           version: request.result.save.version,
@@ -96,6 +100,6 @@ test('migrates an M2 save and exposes a buildable ferris wheel', async ({ page }
       request.onerror = () => reject(request.error)
     })
   })
-  expect(stored.version).toBe(2)
+  expect(stored.version).toBe(3)
   expect(stored.definitionIds).toContain('ferris-wheel')
 })

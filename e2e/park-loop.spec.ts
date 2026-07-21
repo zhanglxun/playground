@@ -1,7 +1,12 @@
 import { expect, test } from '@playwright/test'
 
 test('completes the first playable park loop and restores its save', async ({ page }) => {
+  test.setTimeout(90_000)
   await page.goto('/')
+  await page
+    .getByRole('article', { name: '悉尼主题' })
+    .getByRole('button', { name: '新建乐园' })
+    .click()
   await expect(page.getByText('欢迎来到悉尼港', { exact: true })).toBeVisible()
 
   await page.mouse.move(700, 350)
@@ -22,13 +27,17 @@ test('completes the first playable park loop and restores its save', async ({ pa
       request.onerror = () => reject(request.error)
     })
     return new Promise<string[]>((resolve, reject) => {
-      const request = database.transaction('game-saves').objectStore('game-saves').get('autosave')
+      const request = database
+        .transaction('game-saves')
+        .objectStore('game-saves')
+        .get('park:sydney:autosave')
       request.onsuccess = () => resolve(request.result.save.missions.completedMissionIds)
       request.onerror = () => reject(request.error)
     })
   })
   expect(savedMissionIds).toEqual(['tutorial-1'])
   await page.reload()
+  await page.getByRole('button', { name: '继续乐园' }).click()
   await expect(page.getByText('第一座游乐设施', { exact: true })).toBeVisible()
 
   await page.getByRole('button', { name: '🔨 建造' }).click()
@@ -44,10 +53,12 @@ test('completes the first playable park loop and restores its save', async ({ pa
   await page.mouse.up()
 
   await expect(page.getByText('欢迎第一批游客', { exact: true })).toBeVisible()
-  await expect(page.getByText('⭐ 1', { exact: true })).toBeVisible()
+  // Tutorial-time HUD intentionally hides stars until all tutorial missions
+  // finish; coins remain the visible reward signal during this phase.
+  await expect(page.getByText('🪙 530', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '4×' }).click()
   await expect(page.getByText('游客累了', { exact: true })).toBeVisible({
-    timeout: 30_000,
+    timeout: 60_000,
   })
   await expect(page.getByRole('button', { name: /彩色长椅/ })).toBeEnabled()
   await expect(page.getByText(/位游客完成游玩/)).toBeVisible()

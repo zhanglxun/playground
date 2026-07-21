@@ -5,6 +5,9 @@ export default defineConfig({
   timeout: 45_000,
   expect: { timeout: 10_000 },
   fullyParallel: false,
+  // WebGL scene tests compete heavily for the same GPU context in CI and the
+  // desktop sandbox. Serial execution keeps the long park simulation stable.
+  workers: 1,
   reporter: 'list',
   use: {
     ...devices['Desktop Chrome'],

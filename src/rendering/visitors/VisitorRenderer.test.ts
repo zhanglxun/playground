@@ -9,7 +9,7 @@ describe('VisitorRenderer follow target', () => {
   it('tracks the rendered visitor position and disappears when the visitor leaves', () => {
     const scene = new THREE.Scene()
     const grid = createDefaultMapGrid()
-    const renderer = new VisitorRenderer(scene, grid, 0)
+    const renderer = new VisitorRenderer(scene, grid, 0.42, 0)
     const visitor = createVisitorInstance({
       id: 'visitor-follow',
       name: 'Mia',

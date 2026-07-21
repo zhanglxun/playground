@@ -1,10 +1,8 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 
-import { WORLD_CONFIG } from '../config/worldConfig'
+import type { WorldCameraDefinition } from '../themes/types'
 import { smoothFollowPosition } from './followSmoothing'
-
-const VIEW_HEIGHT = 76
 
 export interface ParkCameraInteractionCallbacks {
   onMove?: () => void
@@ -30,21 +28,22 @@ export class ParkCameraController {
 
   constructor(
     domElement: HTMLElement,
+    private readonly config: Readonly<WorldCameraDefinition>,
     private readonly interaction: ParkCameraInteractionCallbacks = {},
   ) {
-    this.camera.position.set(74, 70, 74)
+    this.camera.position.set(...config.initialPosition)
     this.camera.zoom = 1
 
     this.controls = new OrbitControls(this.camera, domElement)
-    this.controls.target.set(0, 0, 0)
+    this.controls.target.set(...config.initialTarget)
     this.controls.enableDamping = true
     this.controls.dampingFactor = 0.08
     this.controls.enablePan = true
     this.controls.screenSpacePanning = false
-    this.controls.minPolarAngle = THREE.MathUtils.degToRad(28)
-    this.controls.maxPolarAngle = THREE.MathUtils.degToRad(80)
-    this.controls.minZoom = 0.7
-    this.controls.maxZoom = 4.5
+    this.controls.minPolarAngle = THREE.MathUtils.degToRad(config.minPolarAngleDegrees)
+    this.controls.maxPolarAngle = THREE.MathUtils.degToRad(config.maxPolarAngleDegrees)
+    this.controls.minZoom = config.minZoom
+    this.controls.maxZoom = config.maxZoom
     this.controls.mouseButtons.LEFT = THREE.MOUSE.PAN
     this.controls.mouseButtons.MIDDLE = THREE.MOUSE.ROTATE
     this.controls.mouseButtons.RIGHT = THREE.MOUSE.PAN
@@ -103,19 +102,19 @@ export class ParkCameraController {
 
   resize(width: number, height: number): void {
     const aspect = width / Math.max(height, 1)
-    this.camera.left = (-VIEW_HEIGHT * aspect) / 2
-    this.camera.right = (VIEW_HEIGHT * aspect) / 2
-    this.camera.top = VIEW_HEIGHT / 2
-    this.camera.bottom = -VIEW_HEIGHT / 2
+    this.camera.left = (-this.config.viewHeight * aspect) / 2
+    this.camera.right = (this.config.viewHeight * aspect) / 2
+    this.camera.top = this.config.viewHeight / 2
+    this.camera.bottom = -this.config.viewHeight / 2
     this.camera.updateProjectionMatrix()
   }
 
   reset(): void {
     this.stopFollow()
-    this.camera.position.set(74, 70, 74)
+    this.camera.position.set(...this.config.initialPosition)
     this.camera.zoom = 1
     this.camera.updateProjectionMatrix()
-    this.controls.target.set(0, 0, 0)
+    this.controls.target.set(...this.config.initialTarget)
     this.controls.update()
   }
 
@@ -139,7 +138,7 @@ export class ParkCameraController {
     // drop-tower gondola, a ferris wheel cabin) — the ground-plane/boundary
     // clamp below is only correct for the free-roam camera.
     if (this.followGetter) return
-    const { cameraBoundary } = WORLD_CONFIG
+    const cameraBoundary = this.config.boundary
     this.controls.target.x = THREE.MathUtils.clamp(
       this.controls.target.x,
       -cameraBoundary,

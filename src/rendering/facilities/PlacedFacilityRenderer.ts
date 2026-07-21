@@ -1,6 +1,5 @@
 import * as THREE from 'three'
 
-import { WORLD_CONFIG } from '../../config/worldConfig'
 import type { FacilityDefinition, FacilityInstance } from '../../domain/facilities/Facility'
 import { getRotatedFootprint } from '../../domain/facilities/Facility'
 import { MapGrid } from '../../domain/world/MapGrid'
@@ -52,6 +51,7 @@ export class PlacedFacilityRenderer {
     private readonly scene: THREE.Scene,
     private readonly grid: MapGrid,
     private readonly definitions: Readonly<Record<string, FacilityDefinition>>,
+    private readonly groundSurfaceY: number,
   ) {}
 
   sync(instances: readonly FacilityInstance[]): void {
@@ -597,7 +597,7 @@ export class PlacedFacilityRenderer {
     const centerZ =
       this.grid.originWorldZ + (instance.gridPosition.y + footprint.height / 2) * this.grid.cellSize
 
-    group.position.set(centerX, WORLD_CONFIG.groundSurfaceY, centerZ)
+    group.position.set(centerX, this.groundSurfaceY, centerZ)
     group.rotation.y = THREE.MathUtils.degToRad(-instance.rotation)
   }
 

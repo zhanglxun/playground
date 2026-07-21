@@ -1,0 +1,141 @@
+import type * as THREE from 'three'
+
+import type { FacilityRotation } from '../domain/facilities/Facility'
+import type { MissionDefinition } from '../domain/missions/TutorialMissionSystem'
+import type { ParkEventDefinition, ParkEventType } from '../domain/events/ParkEvent'
+import type { GridCoordinate, MapGridConfig } from '../domain/world/MapGrid'
+import type { ThemeFacilityCatalog } from './createThemeFacilityCatalog'
+import type { GameSave } from '../save/GameSave'
+
+export type ThemeId = string
+
+export interface ThemeBranding {
+  cityName: string
+  gameTitle: string
+  sceneAriaLabel: string
+  tutorialCompleteMessage: string
+}
+
+export interface WorldEnvironmentDefinition {
+  groundSurfaceY: number
+  waterLevel: number
+  backgroundColor: number
+  fogNear: number
+  fogFar: number
+}
+
+export interface WorldCameraDefinition {
+  boundary: number
+  initialPosition: readonly [x: number, y: number, z: number]
+  initialTarget: readonly [x: number, y: number, z: number]
+  viewHeight: number
+  minPolarAngleDegrees: number
+  maxPolarAngleDegrees: number
+  minZoom: number
+  maxZoom: number
+}
+
+export interface WorldDefinition {
+  mapGrid: MapGridConfig
+  entrance: GridCoordinate
+  environment: WorldEnvironmentDefinition
+  camera: WorldCameraDefinition
+}
+
+export interface LandmarkDefinition {
+  id: string
+  name: string
+  kind: 'architecture' | 'natural' | 'infrastructure'
+  worldPosition: readonly [x: number, y: number, z: number]
+  protectedZoneId?: string
+  interactionAnchor?: GridCoordinate
+}
+
+export interface AmbientElementDefinition {
+  id: string
+  name: string
+  kind:
+    | 'water'
+    | 'watercraft'
+    | 'vegetation'
+    | 'traffic'
+    | 'lighting'
+    | 'promenade'
+    | 'skyline'
+    | 'entrance'
+  interactionAnchor?: GridCoordinate
+}
+
+export interface ProtectedZone {
+  id: string
+  name: string
+  cells: readonly GridCoordinate[]
+}
+
+export interface ThemeSceneDefinition {
+  landmarks: readonly LandmarkDefinition[]
+  ambientElements: readonly AmbientElementDefinition[]
+  protectedZones: readonly ProtectedZone[]
+}
+
+export interface InitialFacilityState {
+  id: string
+  definitionId: string
+  gridPosition: GridCoordinate
+  rotation: FacilityRotation
+  movable: boolean
+  demolishable: boolean
+}
+
+export interface InitialParkState {
+  layoutVersion: number
+  coins: number
+  cleanliness: number
+  roads: readonly GridCoordinate[]
+  facilities: readonly InitialFacilityState[]
+  cameraFocusTargetId: string
+  guide: {
+    targetId: string
+    approachRoad: GridCoordinate
+  }
+  minimumBuildableRatio: number
+}
+
+export interface WorldRuntime {
+  root: THREE.Group
+  update(elapsedGameSeconds: number): void
+  dispose(): void
+}
+
+export type WorldFactory = (definition: Readonly<WorldDefinition>) => WorldRuntime
+
+export interface ThemeMissionSet {
+  definitions: readonly MissionDefinition[]
+  initialUnlockedFacilityIds: readonly string[]
+  referencedFacilityIds: readonly string[]
+}
+
+export interface ThemeModelCatalog {
+  facilityModelKeys: readonly string[]
+}
+
+export interface ThemeSaveMigration {
+  fromVersion: number
+  toVersion: number
+  migrate(save: GameSave): GameSave
+}
+
+export interface ThemePack {
+  id: ThemeId
+  version: number
+  branding: ThemeBranding
+  world: WorldDefinition
+  scene: ThemeSceneDefinition
+  createWorld: WorldFactory
+  facilities: ThemeFacilityCatalog
+  models: ThemeModelCatalog
+  missions: ThemeMissionSet
+  events: Readonly<Record<ParkEventType, ParkEventDefinition>>
+  initialState: InitialParkState
+  saveMigrations?: readonly ThemeSaveMigration[]
+}

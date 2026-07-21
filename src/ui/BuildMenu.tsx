@@ -1,55 +1,18 @@
 import { useState } from 'react'
 
-import { FACILITY_DEFINITIONS, type AvailableFacilityDefinitionId } from '../data/facilities'
 import { useGameStore } from '../store/gameStore'
-
-type MenuCategory = 'all' | 'ride' | 'shop' | 'public-facility' | 'road'
-
-const CATEGORY_TABS: Array<{ key: MenuCategory; label: string; icon: string }> = [
-  { key: 'all', label: '全部', icon: '✨' },
-  { key: 'ride', label: '游乐设施', icon: '🎡' },
-  { key: 'shop', label: '商店', icon: '🍦' },
-  { key: 'public-facility', label: '公共设施', icon: '🚻' },
-  { key: 'road', label: '道路', icon: '🛤️' },
-]
+import type { ThemeFacilityCatalog } from '../themes/createThemeFacilityCatalog'
 
 interface BuildMenuProps {
+  catalog: ThemeFacilityCatalog
   open: boolean
   onClose: () => void
   onCancel: () => void
   onRotate: () => void
-  onSelectFacility: (definitionId: AvailableFacilityDefinitionId) => void
+  onSelectFacility: (definitionId: string) => void
   onSelectRoad: () => void
   onRemoveRoad: () => void
   onUndo: () => void
-}
-
-const BUILD_MENU_ITEMS: AvailableFacilityDefinitionId[] = [
-  'carousel',
-  'bench',
-  'ice-cream-shop',
-  'toilet',
-  'trash-bin',
-  'ferris-wheel',
-  'roller-coaster',
-  'drop-tower',
-  'water-ride',
-  'observation-tower',
-  'harbour-cafe',
-]
-
-const FACILITY_ICONS: Record<AvailableFacilityDefinitionId, string> = {
-  carousel: '🎠',
-  bench: '🪑',
-  'ice-cream-shop': '🍦',
-  toilet: '🚻',
-  'trash-bin': '🗑️',
-  'ferris-wheel': '🎡',
-  'roller-coaster': '🎢',
-  'drop-tower': '⬆️',
-  'water-ride': '🌊',
-  'observation-tower': '🗼',
-  'harbour-cafe': '☕',
 }
 
 const FAILURE_MESSAGES = {
@@ -59,6 +22,7 @@ const FAILURE_MESSAGES = {
 } as const
 
 export function BuildMenu({
+  catalog,
   open,
   onClose,
   onCancel,
@@ -83,15 +47,16 @@ export function BuildMenu({
     roadPreviewValid,
     missions,
   } = useGameStore()
-  const [activeCategory, setActiveCategory] = useState<MenuCategory>('all')
+  const [activeCategory, setActiveCategory] = useState('all')
 
-  const showFacilities = activeCategory !== 'road'
-  const showRoadTools = activeCategory === 'all' || activeCategory === 'road'
-  const visibleFacilityIds = showFacilities
-    ? BUILD_MENU_ITEMS.filter(
-        (definitionId) =>
+  const activeCategoryDefinition = catalog.categories.find(({ id }) => id === activeCategory)
+  const showFacilities = activeCategoryDefinition?.kind !== 'road'
+  const showRoadTools = activeCategory === 'all' || activeCategoryDefinition?.kind === 'road'
+  const visibleFacilityItems = showFacilities
+    ? catalog.menuItems.filter(
+        ({ definitionId }) =>
           activeCategory === 'all' ||
-          FACILITY_DEFINITIONS[definitionId].category === activeCategory,
+          catalog.definitions[definitionId]?.category === activeCategory,
       )
     : []
 
@@ -148,16 +113,19 @@ export function BuildMenu({
         </span>
 
         <div className="menu-category-tabs" role="tablist" aria-label="设施分类">
-          {CATEGORY_TABS.map((tab) => (
+          {[
+            { id: 'all', label: '全部', icon: '✨' },
+            ...catalog.categories.map(({ id, label, icon }) => ({ id, label, icon })),
+          ].map((tab) => (
             <button
-              key={tab.key}
+              key={tab.id}
               type="button"
               role="tab"
-              aria-selected={activeCategory === tab.key}
+              aria-selected={activeCategory === tab.id}
               className={
-                activeCategory === tab.key ? 'menu-category-tab active' : 'menu-category-tab'
+                activeCategory === tab.id ? 'menu-category-tab active' : 'menu-category-tab'
               }
-              onClick={() => setActiveCategory(tab.key)}
+              onClick={() => setActiveCategory(tab.id)}
             >
               <span aria-hidden="true">{tab.icon}</span>
               {tab.label}
@@ -165,8 +133,9 @@ export function BuildMenu({
           ))}
         </div>
         <div className="facility-cards">
-          {visibleFacilityIds.map((definitionId) => {
-            const definition = FACILITY_DEFINITIONS[definitionId]
+          {visibleFacilityItems.map(({ definitionId, icon }) => {
+            const definition = catalog.definitions[definitionId]
+            if (!definition) return null
             const selected = activeDefinitionId === definitionId
             const unlocked = missions.unlockedFacilityIds.includes(definitionId)
             return (
@@ -185,7 +154,7 @@ export function BuildMenu({
                 }}
               >
                 <span className="facility-icon" aria-hidden="true">
-                  {FACILITY_ICONS[definitionId]}
+                  {icon}
                 </span>
                 <span>
                   <strong>{definition.name}</strong>

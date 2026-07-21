@@ -1,6 +1,5 @@
 import * as THREE from 'three'
 
-import { WORLD_CONFIG } from '../../config/worldConfig'
 import type { VisitorInstance } from '../../domain/visitors/Visitor'
 import { MapGrid } from '../../domain/world/MapGrid'
 
@@ -20,6 +19,7 @@ export class VisitorRenderer {
   constructor(
     private readonly scene: THREE.Scene,
     private readonly grid: MapGrid,
+    private readonly groundSurfaceY: number,
     initialSize = 20,
   ) {
     for (let index = 0; index < initialSize; index += 1) this.available.push(this.createModel())
@@ -48,7 +48,7 @@ export class VisitorRenderer {
       const progress = Math.min(Math.max(visitor.pathProgress, 0), 1)
       model.root.position.set(
         THREE.MathUtils.lerp(current.x, next.x, progress),
-        WORLD_CONFIG.groundSurfaceY,
+        this.groundSurfaceY,
         THREE.MathUtils.lerp(current.z, next.z, progress),
       )
     })
