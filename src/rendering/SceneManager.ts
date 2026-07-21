@@ -5,6 +5,7 @@ import type { WeatherPalette, WeatherState } from '../domain/weather/Weather'
 import type { MapGrid } from '../domain/world/MapGrid'
 import type { WorldDefinition, WorldFactory, WorldRuntime } from '../themes/types'
 import { EnvironmentRenderer } from './environment/EnvironmentRenderer'
+import { RainbowEffect } from './environment/RainbowEffect'
 import { RainParticles } from './environment/RainParticles'
 import { StreetlightGlowController } from './environment/StreetlightGlowController'
 import { WindSwayController } from './environment/WindSwayController'
@@ -21,6 +22,7 @@ export class SceneManager {
   private readonly streetlightGlowController: StreetlightGlowController
   private readonly rainParticles: RainParticles
   private readonly windSwayController: WindSwayController
+  private readonly rainbowEffect: RainbowEffect
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -63,6 +65,7 @@ export class SceneManager {
     this.streetlightGlowController = new StreetlightGlowController(this.scene)
     this.rainParticles = new RainParticles(this.scene, environment.groundSurfaceY)
     this.windSwayController = new WindSwayController(this.scene)
+    this.rainbowEffect = new RainbowEffect(this.scene, environment.groundSurfaceY)
   }
 
   update(elapsedGameSeconds: number, deltaSeconds: number, weatherState: WeatherState): void {
@@ -75,6 +78,7 @@ export class SceneManager {
       weatherState.windLevel,
     )
     this.windSwayController.update(deltaSeconds, weatherState.windLevel)
+    this.rainbowEffect.update(weatherState.rainbowActive, weatherState.rainbowRemainingSeconds, 40)
   }
 
   render(camera: THREE.Camera): void {
@@ -99,6 +103,7 @@ export class SceneManager {
       materials.forEach((material) => material.dispose())
     })
     this.rainParticles.dispose()
+    this.rainbowEffect.dispose()
     this.world.dispose()
     this.renderer.dispose()
   }
