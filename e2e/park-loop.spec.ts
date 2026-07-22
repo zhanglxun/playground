@@ -22,15 +22,22 @@ test('completes the first playable park loop and restores its save', async ({ pa
   await expect(page.getByText('游戏已保存。', { exact: true })).toBeVisible()
   const savedMissionIds = await page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('sydney-junior-park-manager', 1)
+      const request = indexedDB.open('sydney-junior-park-manager')
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })
+    const slots = await new Promise<Array<{ ownerScope: string; id: string; themeId: string }>>(
+      (resolve, reject) => {
+        const request = database.transaction('save-slots').objectStore('save-slots').getAll()
+        request.onsuccess = () => resolve(request.result)
+        request.onerror = () => reject(request.error)
+      },
+    )
+    const slot = slots.find(({ themeId }) => themeId === 'sydney')
+    if (!slot) throw new Error('找不到悉尼乐园槽位')
+    const storageKey = `park-slot:${encodeURIComponent(slot.ownerScope)}:${slot.id}`
     return new Promise<string[]>((resolve, reject) => {
-      const request = database
-        .transaction('game-saves')
-        .objectStore('game-saves')
-        .get('park:sydney:autosave')
+      const request = database.transaction('game-saves').objectStore('game-saves').get(storageKey)
       request.onsuccess = () => resolve(request.result.save.missions.completedMissionIds)
       request.onerror = () => reject(request.error)
     })

@@ -3,9 +3,10 @@ import { expect, test } from '@playwright/test'
 test('migrates an M2 save and exposes a buildable ferris wheel', async ({ page }) => {
   test.setTimeout(75_000)
   await page.goto('/')
+  await expect(page.getByRole('heading', { name: '选择你要经营的主题乐园' })).toBeVisible()
   await page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('sydney-junior-park-manager', 1)
+      const request = indexedDB.open('sydney-junior-park-manager', 2)
       request.onupgradeneeded = () =>
         request.result.createObjectStore('game-saves', { keyPath: 'slotId' })
       request.onsuccess = () => resolve(request.result)
@@ -86,22 +87,21 @@ test('migrates an M2 save and exposes a buildable ferris wheel', async ({ page }
 
   const stored = await page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('sydney-junior-park-manager', 1)
+      const request = indexedDB.open('sydney-junior-park-manager', 2)
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })
     return new Promise<{ version: number; definitionIds: string[] }>((resolve, reject) => {
-      const request = database
-        .transaction('game-saves')
-        .objectStore('game-saves')
-        .get('park:sydney:autosave')
-      request.onsuccess = () =>
+      const request = database.transaction('game-saves').objectStore('game-saves').getAll()
+      request.onsuccess = () => {
+        const record = request.result.find(({ save }) => save?.themeId === 'sydney')
         resolve({
-          version: request.result.save.version,
-          definitionIds: request.result.save.facilities.map(
+          version: record.save.version,
+          definitionIds: record.save.facilities.map(
             (item: { definitionId: string }) => item.definitionId,
           ),
         })
+      }
       request.onerror = () => reject(request.error)
     })
   })

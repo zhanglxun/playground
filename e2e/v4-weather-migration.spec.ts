@@ -16,9 +16,10 @@ test('v4 (pre-weather) autosave migrates cleanly and gains a weather field', asy
   page.on('pageerror', (error) => pageErrors.push(error.message))
 
   await page.goto('/')
+  await expect(page.getByRole('heading', { name: '选择你要经营的主题乐园' })).toBeVisible()
   await page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('sydney-junior-park-manager', 1)
+      const request = indexedDB.open('sydney-junior-park-manager', 2)
       request.onupgradeneeded = () =>
         request.result.createObjectStore('game-saves', { keyPath: 'slotId' })
       request.onsuccess = () => resolve(request.result)
@@ -110,22 +111,19 @@ test('v4 (pre-weather) autosave migrates cleanly and gains a weather field', asy
 
   const persistedWeather = await page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('sydney-junior-park-manager', 1)
+      const request = indexedDB.open('sydney-junior-park-manager', 2)
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })
-    const record = await new Promise<{ save: Record<string, unknown> } | undefined>(
+    const records = await new Promise<Array<{ save: Record<string, unknown> }>>(
       (resolve, reject) => {
-        const request = database
-          .transaction('game-saves')
-          .objectStore('game-saves')
-          .get('park:sydney:autosave')
+        const request = database.transaction('game-saves').objectStore('game-saves').getAll()
         request.onsuccess = () => resolve(request.result)
         request.onerror = () => reject(request.error)
       },
     )
     database.close()
-    return record?.save.weather
+    return records.find(({ save }) => save.themeId === 'sydney')?.save.weather
   })
 
   // migrateV4 defaults to sunny/calm/spring (seasonIndex 0) when no

@@ -36,6 +36,21 @@ export function unlockThemes(profile: PlayerProfile, themeIds: readonly string[]
   }
 }
 
+export function mergePlayerProfiles(
+  primary: PlayerProfile,
+  secondary: PlayerProfile,
+): PlayerProfile {
+  validatePlayerProfile(primary)
+  validatePlayerProfile(secondary)
+  return {
+    version: CURRENT_PLAYER_PROFILE_VERSION,
+    unlockedThemeIds: unique([...primary.unlockedThemeIds, ...secondary.unlockedThemeIds]),
+    badges: unique([...primary.badges, ...secondary.badges]),
+    passportStamps: unique([...primary.passportStamps, ...secondary.passportStamps]),
+    lastPlayedThemeId: primary.lastPlayedThemeId ?? secondary.lastPlayedThemeId,
+  }
+}
+
 export function validatePlayerProfile(value: unknown): asserts value is PlayerProfile {
   if (
     typeof value !== 'object' ||

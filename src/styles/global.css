@@ -83,6 +83,56 @@ button:disabled {
   font-weight: 800;
 }
 
+.cloud-auth-panel {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  align-items: center;
+  padding: 12px 14px;
+  margin-top: 14px;
+  border: 2px solid rgb(255 255 255 / 76%);
+  border-radius: 18px;
+  background: rgb(255 255 255 / 72%);
+  gap: 10px;
+}
+
+.cloud-auth-panel form,
+.cloud-auth-panel div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.cloud-auth-panel div {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cloud-auth-panel input {
+  min-width: min(260px, 46vw);
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px solid #a8c9cf;
+  border-radius: 12px;
+  font: inherit;
+}
+
+.cloud-auth-panel button {
+  min-height: 42px;
+  padding: 0 14px;
+  border-radius: 12px;
+  background: #174a66;
+  color: #fff;
+  font-weight: 800;
+}
+
+.cloud-auth-panel small,
+.cloud-auth-message {
+  color: #43708a;
+  font-weight: 750;
+}
+
 .theme-card-grid {
   display: grid;
   width: min(1080px, calc(100% - 40px));
@@ -146,6 +196,100 @@ button:disabled {
 .theme-card small {
   color: #43708a;
   font-weight: 750;
+}
+
+.save-slot-list {
+  display: grid;
+  padding: 0;
+  margin: 18px 0 0;
+  gap: 10px;
+  list-style: none;
+}
+
+.save-slot-item {
+  display: grid;
+  padding: 12px;
+  border: 1px solid rgb(23 74 102 / 14%);
+  border-radius: 16px;
+  background: rgb(239 246 244 / 82%);
+  gap: 10px;
+}
+
+.save-slot-summary {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.save-slot-summary strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.save-slot-summary .save-sync-state {
+  color: #58747f;
+  font-size: 0.72rem;
+}
+
+.save-slot-summary .save-sync-state-synced {
+  color: #28785d;
+}
+
+.save-slot-summary .save-sync-state-conflict,
+.save-slot-summary .save-sync-state-error {
+  color: #a33e38;
+}
+
+.save-conflict-actions {
+  align-items: center;
+  background: #fff7e8;
+  border: 1px solid #e3b36d;
+  border-radius: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 8px;
+}
+
+.save-conflict-actions span {
+  color: #8b5417;
+  font-size: 0.78rem;
+}
+
+.save-slot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.save-slot-actions button {
+  min-height: 36px;
+  padding: 0 11px;
+  border: 1px solid #c9ddd9;
+  border-radius: 10px;
+  background: #fff;
+  color: #174a66;
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.save-slot-actions .theme-primary-action {
+  border-color: #174a66;
+  background: #174a66;
+  color: #fff;
+}
+
+.save-slot-actions .theme-danger-action,
+.save-slot-actions .save-slot-delete-action {
+  border-color: #bc4b43;
+  color: #9b332e;
+}
+
+.save-slot-actions .theme-danger-action {
+  background: #bc4b43;
+  color: #fff;
 }
 
 .theme-save-error,
@@ -215,6 +359,17 @@ button:disabled {
 
   .theme-selection-heading {
     padding-top: 32px;
+  }
+
+  .cloud-auth-panel,
+  .cloud-auth-panel form {
+    width: 100%;
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .cloud-auth-panel input {
+    width: 100%;
   }
 }
 

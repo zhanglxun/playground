@@ -2,9 +2,10 @@ import { expect, test } from '@playwright/test'
 
 test('无损迁移 V2 悉尼存档到主题槽位并继续游玩', async ({ page }) => {
   await page.goto('/')
+  await expect(page.getByRole('heading', { name: '选择你要经营的主题乐园' })).toBeVisible()
   await page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('sydney-junior-park-manager', 1)
+      const request = indexedDB.open('sydney-junior-park-manager', 2)
       request.onupgradeneeded = () =>
         request.result.createObjectStore('game-saves', { keyPath: 'slotId' })
       request.onsuccess = () => resolve(request.result)
@@ -79,19 +80,20 @@ test('无损迁移 V2 悉尼存档到主题槽位并继续游玩', async ({ page
 
   const storage = await page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('sydney-junior-park-manager', 1)
+      const request = indexedDB.open('sydney-junior-park-manager', 2)
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })
-    const read = (slotId: string) =>
-      new Promise<{ save: Record<string, unknown> } | undefined>((resolve, reject) => {
-        const request = database.transaction('game-saves').objectStore('game-saves').get(slotId)
+    const records = await new Promise<Array<{ slotId: string; save: Record<string, unknown> }>>(
+      (resolve, reject) => {
+        const request = database.transaction('game-saves').objectStore('game-saves').getAll()
         request.onsuccess = () => resolve(request.result)
         request.onerror = () => reject(request.error)
-      })
-    const [legacy, themed] = await Promise.all([read('autosave'), read('park:sydney:autosave')])
+      },
+    )
+    const themed = records.find(({ save }) => save.themeId === 'sydney')
     database.close()
-    return { legacyExists: Boolean(legacy), save: themed?.save }
+    return { legacyExists: records.some(({ slotId }) => slotId === 'autosave'), save: themed?.save }
   })
 
   expect(storage.legacyExists).toBe(false)

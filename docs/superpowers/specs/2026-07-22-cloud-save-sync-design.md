@@ -1,199 +1,399 @@
-# 存档云同步与多存档设计（Supabase）
+# 云存档同步与多乐园设计（Supabase）
 
-- 状态：已批准，待写实施计划
-- 背景问题：存档目前保存在浏览器本地 IndexedDB，跨设备（如公司电脑与家里电脑）不同步；且每个主题只能有一个自动存档，无法并行经营多个园区
-- 交付形式：本文档面向 Codex 实现（该环境已具备 Supabase 接入与插件），此处只定设计与验收标准，不产出实现代码
-- 关联代码：`src/save/`（存档层）、`src/profile/`（玩家护照层）、`src/app/App.tsx`（应用入口）、`src/game/Game.ts`（自动存档触发）、`src/ui/ThemeSelectionScreen.tsx`（首页场景选择）
+> 状态：方案已确认，阶段 A～E 改造执行中
+>
+> 评审日期：2026-07-22
+>
+> 文档边界：本文记录产品语义、同步协议、安全边界和验收门槛；实际进度以关联实施计划为准
+>
+> 关联代码：`src/save/`、`src/profile/`、`src/app/App.tsx`、`src/game/Game.ts`、`src/ui/ThemeSelectionScreen.tsx`
 
-## 1. 背景与现状（已核实）
+## 1. 结论摘要
 
-- 存档（`GameSave`，[src/save/GameSave.ts:27](../../../src/save/GameSave.ts)）通过 `IndexedDbGameSaveRepository`（[src/save/GameSaveRepository.ts:44](../../../src/save/GameSaveRepository.ts)）存入浏览器 IndexedDB，数据库名 `sydney-junior-park-manager`，对象仓库 `game-saves`，按 `slotId` 存取。
-- 槽位命名当前固定为每主题一个：`park:{themeId}:autosave`（[src/save/ThemeSaveManager.ts:7](../../../src/save/ThemeSaveManager.ts)），游戏运行时的所有保存都覆盖写入这同一个槽位，没有创建/切换多个存档的机制。
-- `Game.ts` 中自动存档每 10 秒触发一次（`autosaveElapsed >= 10`，[src/game/Game.ts:725](../../../src/game/Game.ts)），调用 `persistCurrentGame()`（[src/game/Game.ts:504](../../../src/game/Game.ts)）写入 `saveRepository`。
-- 玩家护照 `PlayerProfile`（已解锁主题、徽章、护照印章，[src/profile/PlayerProfile.ts](../../../src/profile/PlayerProfile.ts)）存在浏览器 `localStorage`（[src/profile/PlayerProfileRepository.ts:31](../../../src/profile/PlayerProfileRepository.ts)），同样是设备本地、不同步。
-- 存档带版本号迁移机制（当前 `CURRENT_GAME_SAVE_VERSION = 5`，`migrateGameSave` 逐版本升级，[src/save/GameSaveMigration.ts](../../../src/save/GameSaveMigration.ts)），云同步方案必须复用而非绕过这套迁移逻辑。
-- 首页 [ThemeSelectionScreen.tsx](../../../src/ui/ThemeSelectionScreen.tsx) 当前每个主题卡片只显示一个存档状态（`ThemeSaveStatus { save, error }`），操作是"继续乐园 / 新建乐园 / 重建乐园"，没有存档列表概念。
-- 项目当前无任何后端依赖（纯前端 Vite + React + Three.js），也无 `.env` 或 Supabase 客户端代码。
+初稿方向“本地优先 + Supabase + 冲突不静默覆盖”是正确的，但不能直接进入实施。以下问题若不先收敛，最容易造成真实的数据丢失或跨账号数据串用：
 
-## 2. 范围边界（Out of scope）
+1. **“自动存档”与“存档槽位”概念混淆**：当前 `Game` 会持续保存正在游玩的槽位，因此正确产品模型是“一个槽位代表一个乐园，每个乐园都自动保存”，而不是额外展示一个名为 `autosave` 的乐园。
+2. **时间戳不足以承担并发控制**：`savedAt` 是客户端时间，`updated_at` 只说明服务器最后写入时间；两者都不能证明一次上传基于哪个云端版本。
+3. **普通 upsert 会覆盖并发进度**：同步写入必须携带 `base_revision`，只允许更新仍处于该 revision 的云端行；失败后进入冲突流程。
+4. **删除不是普通 CRUD**：离线设备可能把已删除乐园重新上传，必须用可同步的墓碑记录（tombstone），不能立刻硬删除所有痕迹。
+5. **本地数据缺少账号命名空间**：用户 A 登出后用户 B 登录，不能默认看到或上传 A 的缓存；游客存档导入账号也必须显式确认。
+6. **持久化层不应等待 UI 决策**：Repository 只负责存取；同步编排、冲突状态和玩家选择应由独立 `SaveSyncService` 管理。
+7. **10 秒改 30 秒没有证据**：本地保存频率与云端同步频率是两件事。在性能数据证明有必要前，保留现有 10 秒本地回滚窗口。
+8. **玩家护照不能直接“最后写入者胜”**：当前数组字段都是单调累积数据，应做集合并集；`lastPlayedThemeId` 才按较新的客户端记录选择。
 
-- 不做多人协作或"分享存档给他人"的能力。
-- 不做存档历史版本回滚，只保留每个存档槽位的最新一份；发生冲突时保留双方各一份供玩家选择（见 §6），选择后另一份即被丢弃，不做归档。
-- 不做离线队列的复杂重试/断点续传机制，用简单的"失败即跳过、等待下一次同步时机"兜底，不额外引入队列持久化。
-- 不做 OAuth（GitHub/Google）登录，只做邮箱 Magic Link。
-- 不做后台管理面板/多用户运营功能。
+因此，本方案建议**有条件通过**：先接受本文修订后的协议和门槛，再拆分实施计划；不建议按初稿中的 `SyncingGameSaveRepository + 时间戳比较 + 普通 upsert` 直接开发。
 
-## 3. 已确定的关键决策
+## 2. 背景与已核实基线
 
-1. **登录方式**：Supabase 邮箱 Magic Link（一次性登录链接，无密码）。
-2. **功能范围**：云同步与多存档一起做，不分阶段。
-3. **存储架构**：本地优先（local-first）——IndexedDB 继续承接高频本地写入，Supabase 只在关键时机同步，不是每次本地写入都触云端。
-4. **本地自动存档间隔**：从 10 秒调整为 **30 秒**（可接受的最大回滚窗口从 10 秒放宽到 30 秒，换取更少的序列化与 I/O 开销）。
-5. **冲突处理**：不做"时间戳新者胜"的静默覆盖，检测到本地与云端互相比对方新时，弹窗让玩家对比关键指标后选择使用哪一份。
+- `GameSave` 当前版本为 V5，存档通过 `migrateGameSave()` 迁移和校验。
+- `IndexedDbGameSaveRepository` 使用 IndexedDB 数据库 `sydney-junior-park-manager`、object store `game-saves`，按字符串 `slotId` 存取。
+- 当前主题槽位固定为 `park:{themeId}:autosave`；悉尼还兼容旧键 `autosave`。
+- `Game.fixedUpdate()` 每 10 秒调用一次 `saveGame()`；`persistCurrentGame()` 保存传入 `Game` 的当前 `saveSlotId`。
+- `App` 负责组装 `IndexedDbGameSaveRepository` 并传给 `Game`；`Game` 不应自行决定云同步实现。
+- 首页当前每主题只读取一个存档，退出按钮直接卸载游戏，尚无“先完成本地保存再退出”的等待流程。
+- `PlayerProfile` V1 存在 `localStorage`，其中 `unlockedThemeIds`、`badges`、`passportStamps` 都是可做集合并集的累积字段。
+- 项目当前无 Supabase SDK、环境变量、后端目录或远端项目配置。
 
-## 4. 数据模型（Supabase / Postgres）
+## 3. 目标、非目标与不变量
+
+### 3.1 目标
+
+- 未登录时支持本地多乐园，离线始终可玩。
+- 登录后在多设备之间同步乐园与玩家护照。
+- 并发修改、删除、旧客户端和网络失败时，不静默丢失有效进度。
+- 云功能未配置或不可用时，不破坏本地存档能力。
+
+### 3.2 非目标
+
+- 多人共同经营、公开分享存档。
+- 任意历史版本浏览和长期回滚。
+- 实时同步游戏画面或每次本地保存都上传云端。
+- OAuth、后台管理面板、复杂持久化任务队列。
+- 自动合并两份 `GameSave` 的设施、道路、游客等领域对象。
+
+### 3.3 必须始终成立的不变量
+
+1. **本地保存成功不依赖网络、登录态或云端成功。**
+2. **一个乐园只有一个稳定 UUID；改名不改变身份。**
+3. **乐园的 `themeId` 创建后不可改变。**
+4. **任何云端覆盖都必须基于已知 revision；未知基线不得静默覆盖。**
+5. **较新客户端可以迁移旧存档；旧客户端不得覆盖无法理解的新版本存档。**
+6. **登录账号之间的本地列表默认隔离；游客数据只在确认后导入账号。**
+7. **玩家解决冲突前，至少保留两份候选 payload；选择动作失败不得丢掉任一候选。**
+
+## 4. 产品模型：多乐园，而不是“多个手动存档”
+
+### 4.1 乐园槽位
+
+每条 `SaveSlot` 表示一个独立乐园：
+
+```ts
+interface SaveSlotIdentity {
+  id: string // UUID，在本地创建并在云端沿用
+  themeId: string
+  name: string
+}
+```
+
+- 进入任一乐园后，本地自动保存始终写回该乐园的 UUID。
+- “保存”按钮表示立即保存当前乐园，不创建新槽位。
+- “新建乐园”才创建新 UUID 和初始存档。
+- 所有乐园均支持改名、删除；UI 不展示技术名称 `autosave`。
+- 现有 `park:{themeId}:autosave` 在 IndexedDB 升级时迁移为该主题的“默认乐园”，分配 UUID，并记录一次性迁移标记；不得删除旧记录后才写入新记录。
+
+### 4.2 首页交互
+
+```text
+悉尼主题
+├─ 我的第一个乐园      🪙 12,400  2026-07-20
+├─ 悉尼海港扩建版      🪙  3,200  2026-07-18
+└─ ＋ 新建乐园
+```
+
+- 点击乐园：先从本地立即读取并展示摘要；若已登录，完成同步预检后再启动游戏。网络不可用时明确降级为本地版本并允许进入。
+- 云端出现仅云端乐园：先进入本地列表，下载完成后才允许游玩。
+- 重建乐园：是危险操作，应创建一份新的初始 payload 并推进 revision；确认文案需说明旧进度会被覆盖。
+- 删除乐园：先二次确认，再写本地墓碑；云端失败时显示“待同步删除”，不能显示为删除已完全完成。
+- 退出园区：先等待一次本地保存完成，再卸载 `Game`；云端上传可以后台继续，不阻塞返回首页。
+
+## 5. 本地数据模型与账号隔离
+
+IndexedDB 升级后至少包含：
+
+```ts
+interface LocalSaveRecord {
+  ownerScope: string // guest:{installationId} | user:{userId}
+  id: string
+  themeId: string
+  name: string
+  payload: unknown | null
+  payloadHash: string | null
+  savedAt: string | null
+  deletedAt: string | null
+  dirty: boolean
+  baseCloudRevision: number | null
+  baseCloudHash: string | null
+  lastSyncErrorCode: string | null
+}
+```
+
+建议使用复合主键 `[ownerScope, id]`，并为 `[ownerScope, themeId]` 建索引。同步元数据与 payload 可以同表原子更新，避免“存档写成功但同步元数据写失败”造成伪冲突；若仍拆 store，则相关更新必须在同一个 IndexedDB transaction 内完成。
+
+账号边界：
+
+- 未登录时只显示 `guest:{installationId}`。
+- 登录后只显示 `user:{userId}`，不会自动显示其他账号缓存。
+- 首次登录若发现游客乐园，弹出“导入本机游客乐园”选择；默认不导入。
+- 导入采用复制：始终生成新的账号内 UUID 后写入当前账号 scope，游客原件保留，直到玩家明确清理。这样同一游客乐园先后导入不同账号时不会争用同一个云端主键。
+- 登出只切换 scope，不清空数据；另提供“清除此账号在本机的数据”操作。
+- 该隔离只防止应用层误串号，不等同于抵御能读取浏览器存储的本机攻击者；敏感终端仍需浏览器/系统账号隔离。
+
+## 6. 云端数据模型
+
+以下 SQL 是设计约束示例，正式实施时必须通过 migration 生成、在真实 Supabase 项目验证，并以当时官方文档为准。
 
 ```sql
-create table public.saves (
-  id uuid primary key default gen_random_uuid(),
+create table public.game_saves (
+  id uuid primary key,
   user_id uuid not null references auth.users(id) on delete cascade,
-  theme_id text not null,
-  slot_id text not null,           -- 'autosave' 或用户自定义槽位标识，如 'harbor-expansion'
-  slot_name text not null,         -- 玩家可见的显示名，如 "悉尼海港扩建版"
-  payload jsonb not null,          -- 完整 GameSave 结构（含 version 字段）
-  save_version int not null,       -- 冗余 payload.version，便于不解析 jsonb 直接查询/迁移
-  updated_at timestamptz not null default now(),
+  theme_id text not null check (length(theme_id) between 1 and 64),
+  slot_name text not null check (length(slot_name) between 1 and 80),
+  payload jsonb,
+  payload_hash text,
+  save_version integer,
+  summary jsonb,
+  revision bigint not null default 1 check (revision > 0),
+  saved_at timestamptz,
+  deleted_at timestamptz,
   created_at timestamptz not null default now(),
-  unique (user_id, theme_id, slot_id)
+  updated_at timestamptz not null default now(),
+  constraint game_saves_payload_state_check check (
+    (deleted_at is null and payload is not null and payload_hash is not null and save_version is not null)
+    or
+    (deleted_at is not null and payload is null)
+  )
 );
 
-create table public.profiles (
+create index game_saves_user_theme_idx
+  on public.game_saves (user_id, theme_id, updated_at desc);
+
+create table public.player_profiles (
   user_id uuid primary key references auth.users(id) on delete cascade,
-  payload jsonb not null,          -- 完整 PlayerProfile 结构
+  payload jsonb not null,
+  profile_version integer not null,
+  revision bigint not null default 1 check (revision > 0),
+  client_saved_at timestamptz not null,
+  created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
-
-alter table public.saves enable row level security;
-alter table public.profiles enable row level security;
-
-create policy "saves_owner_all" on public.saves
-  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
-
-create policy "profiles_owner_all" on public.profiles
-  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 ```
 
-要点：
-- `payload` 直接存整份 `GameSave`/`PlayerProfile` JSON，不拆字段，避免云端 schema 与本地 TS 类型双重维护。
-- `save_version` 冗余存储，供后续做"云端存档版本低于客户端支持版本"时的迁移判断，无需每次拉取全量 payload 再解析。
-- `unique(user_id, theme_id, slot_id)` 是多存档的核心约束：同一用户同一主题下，`slot_id` 唯一标识一个存档槽位。
-- 自动存档固定使用 `slot_id = 'autosave'`；手动新建的存档使用玩家输入生成的 slug（如时间戳或随机短 id），`slot_name` 单独存展示名，允许改名而不影响 `slot_id`。
+设计说明：
 
-## 5. 认证流程
+- UUID 由客户端生成，离线创建后无需换 ID；`slot_name` 只用于展示。
+- `summary` 只服务列表页，避免拉取完整 payload；payload 仍是恢复游戏的唯一事实来源。
+- `saved_at` / `client_saved_at` 只用于展示和辅助判断，不能作为并发控制条件。
+- `updated_at` 必须由数据库触发器维护，不能信任客户端传值。
+- 更新触发器必须把 `revision` 设置为 `old.revision + 1`，不能接受客户端自行指定的新 revision。
+- 更新触发器必须拒绝修改 `id`、`user_id` 和 `theme_id`，落实乐园身份与主题不可变约束。
+- 删除写墓碑：`deleted_at` 非空并清空 payload。V1 不做自动硬删除；后续若加清理任务，保留期必须覆盖受支持设备的最长离线时间。
+- 列表查询只选择身份、名称、summary、版本、revision、时间和删除状态，不使用 `select('*')`。
+- V1 客户端 payload 体积预算为 1,000,000 字节；超限必须在本地保存成功后给出明确云同步错误。每账号槽位上限在真实使用数据形成后再收敛，不能以静默删档代替配额提示。
 
-- 首页新增"登录同步"入口（非强制）：未登录时游戏完全可玩，只是不同步；点击后弹出邮箱输入框，调用 Supabase `signInWithOtp({ email })` 发送 Magic Link。
-- 玩家在任意设备打开邮件中的链接 → 回跳到本应用 → Supabase SDK 自动完成会话建立 → 触发一次"云端拉取"（见 §6）。
-- 登录状态用 Supabase 客户端本地持久化 session 即可，不需要额外自建 token 存储。
-- 登出：清除 Supabase session，本地 IndexedDB/localStorage 数据保留不动（登出不等于清空本地进度）。
+## 7. RLS、授权与认证
 
-## 6. 同步架构与时机
+### 7.1 数据访问
 
+- `public.game_saves` 和 `public.player_profiles` 必须启用 RLS。
+- V1 只给 `authenticated` 角色显式授予需要的 `select, insert, update`；不给 `anon` 表权限，也不给客户端 `delete` 权限。用户删除通过 UPDATE 写墓碑，未来硬清理由受控的服务端任务执行。
+- SELECT、INSERT、UPDATE 分开写 policy；全部带 `to authenticated` 和 `(select auth.uid()) = user_id` 所有权判断。
+- UPDATE 同时包含 `using` 与 `with check`；并保留 SELECT policy，否则 RLS 下更新可能匹配不到行。
+- 前端只使用 Supabase URL + publishable key，严禁 service role/secret key。
+- RLS 是行隔离，GRANT 是对象访问，两者都要配置并分别验证。
+
+### 7.2 Magic Link
+
+- 使用 `signInWithOtp({ email, options: { emailRedirectTo } })`。
+- 本地、预览、生产 URL 都必须加入 Supabase Auth 允许的 Redirect URLs；回跳路径固定，例如 `/auth/callback`。
+- UI 文案避免泄露邮箱是否已注册；发送按钮有冷却时间，错误可重试但不循环发送。
+- 监听认证状态变化只负责切换账号 scope 和触发同步，不在回调中直接覆盖当前游戏。
+- 多标签页收到相同 auth 事件时，同一乐园只能有一个同步写入者。
+
+## 8. 同步协议
+
+### 8.1 两种版本
+
+- `save_version`：payload schema 版本，决定客户端能否解析和迁移。
+- `revision`：云端该乐园的并发版本，每次写入加 1，决定本次更新是否仍基于同一云端状态。
+
+两者不可混用。
+
+### 8.2 内容哈希
+
+对规范化序列化后的 payload 计算 `payloadHash`：
+
+- 判断规范化后的完整 payload 是否真实变化，避免只因 JSON 键顺序或云端元数据变化产生无意义冲突。
+- 校验上传/下载内容与元数据一致。
+- 哈希不是安全签名，不替代 RLS 和输入校验。
+
+实现计划必须明确规范化算法；在算法稳定前不得用普通 `JSON.stringify()` 的偶然键顺序作为跨版本协议。
+
+### 8.3 上传：比较并交换（CAS）
+
+1. 本地保存先成功落盘，并把记录标记为 `dirty`。
+2. 若云端不存在该 UUID，尝试 INSERT revision 1。
+3. 若本地 `baseCloudRevision = N`，执行带条件的 UPDATE：`id = ? and revision = N`。
+4. 数据库触发器生成 revision `N + 1`、服务器 `updated_at`，客户端读取返回行。
+5. 恰好更新 1 行才算成功；本地原子写入新 revision/hash 并清除 `dirty`。
+6. 更新 0 行时重新拉取云端元数据；不得直接 upsert 覆盖，进入 §8.5 决策。
+
+首个 INSERT 可以用原子 `insert ... on conflict` 处理竞争，但冲突后的 UPDATE 仍必须走 CAS，不能用无条件 upsert。
+
+### 8.4 下载
+
+1. 先拉列表元数据，不下载所有 payload。
+2. 仅云端 revision/hash 与本地基线不同，且确实需要展示或进入时，才下载 payload。
+3. 下载后先校验结构、主题、hash 和兼容性，再写入本地临时记录。
+4. 校验全部通过后，单事务替换正式本地记录。
+
+### 8.5 冲突判定矩阵
+
+| 本地状态 | 云端相对基线 | 动作 |
+|---|---|---|
+| 无本地记录 | 有有效云端记录 | 下载并建立本地基线 |
+| 有 dirty 本地 | 云端 revision 未变 | CAS 上传 |
+| 本地未变 | 云端 revision 已变 | 校验后下载覆盖本地 |
+| 本地与云端 hash 相同 | revision 不同 | 接受云端 revision，清除伪冲突 |
+| 本地 dirty | 云端 revision 已变且 hash 不同 | 真冲突，等待玩家选择 |
+| 本地有效记录 | 云端为更新后的墓碑 | 本地未变则删除；本地已变则按“删除 vs 保留”冲突处理 |
+| 本地墓碑 | 云端 revision 未变 | CAS 上传墓碑 |
+| 本地墓碑 | 云端已被其他设备修改 | “删除 vs 保留”冲突 |
+| 云端 `save_version` 高于客户端支持版本 | 任意 | 禁止覆盖，提示升级客户端 |
+
+### 8.6 冲突解决
+
+冲突 UI 显示：设备来源、保存时间、游戏时长、金币、设施数、存档版本；时间必须标明“仅供参考”。动作包括：
+
+- 使用本机版本：基于最新云端 revision 做一次 CAS 覆盖。
+- 使用云端版本：校验后覆盖本地。
+- 保留两份：复制本机候选为新 UUID/名称，再接受云端原 UUID。**这是默认推荐动作。**
+- 暂不处理：保留冲突状态，允许返回列表，但不应继续在同一冲突槽位上产生更多覆盖写入。
+
+玩家确认前，两份候选都必须可恢复。即使产品不提供长期历史版本，也应把被替换候选放入本地短期恢复区，至少保留到下一次成功同步；实现计划再确定容量和清理策略。
+
+### 8.7 同步时机与单写者
+
+- 启动/恢复登录：同步列表元数据。
+- 进入乐园前：同步该乐园；若离线则直接使用本地。
+- 游戏中：本地仍每 10 秒保存；云端按 2～3 分钟节流上传 dirty 记录。
+- 点击保存：立即本地保存，并请求一次云同步；云失败不影响“本地已保存”结果。
+- 退出园区：等待本地保存，随后请求云同步。
+- `pagehide` / `visibilitychange`：只做 best-effort 调度，不把 `beforeunload` 异步请求当作可靠保障。
+- 同一浏览器同一账号同一乐园只允许一个活动写入者；优先使用 Web Locks，缺失时用 `BroadcastChannel` 心跳降级。第二个标签页应拒绝进入或只读，而不是并行保存。
+
+失败后不做高频重试；下一次上述同步时机再尝试，并使用指数退避和随机抖动限制连续请求。V1 不要求持久化通用任务队列，但 `dirty`、墓碑、revision 和错误码必须持久化，否则刷新页面后无法恢复同步意图。
+
+## 9. 玩家护照同步
+
+玩家护照与乐园存档使用相同 revision/CAS 原则，但冲突策略不同：
+
+- `unlockedThemeIds`、`badges`、`passportStamps`：集合并集后排序/去重。
+- `lastPlayedThemeId`：选择 `client_saved_at` 较新的候选；相同时间时使用确定性规则。
+- 合并结果经过 `validatePlayerProfile()` 后，再基于最新 revision 上传。
+- 未来若出现可撤销字段，不得沿用集合并集，需为该字段单独定义协议。
+- 云端 payload 必须有 `profile_version`；新版本客户端迁移后再写回，旧版本客户端不得降级覆盖。
+
+## 10. 客户端职责拆分
+
+```text
+React UI / App orchestration
+├─ AuthSessionController       登录、scope 切换、游客导入
+├─ SaveSyncService             同步状态机、CAS、冲突编排、节流
+├─ SaveSlotService             新建、改名、删除、重建、列表摘要
+├─ LocalGameSaveRepository     IndexedDB，本地事实来源
+├─ CloudGameSaveGateway        Supabase Data API，只做远端 I/O
+└─ PlayerProfileSyncService    护照合并与同步
 ```
-┌─────────────┐   每 30 秒写入   ┌──────────────┐
-│  Game.ts    │ ───────────────▶│ IndexedDB     │  本地实时层，离线可玩
-└─────────────┘                  └──────────────┘
-       │
-       │ 关键时机同步（见下）
-       ▼
-┌───────────────────┐
-│ Supabase           │
-│  - auth (magic link)
-│  - table: saves     │  每存档一行，slot_id 支持多存档
-│  - table: profiles  │  已解锁主题/徽章，替代 localStorage
-└───────────────────┘
-```
 
-**触发云端同步的时机**（仅在已登录状态下生效）：
-1. 进入某个存档槽位时（先尝试拉取云端最新版本，见下方冲突判断）
-2. 退出园区回到首页时
-3. 玩家点击手动保存按钮时（[Hud.tsx](../../../src/ui/Hud.tsx) 的 `onSave`）
-4. 游玩过程中每 2～3 分钟一次后台上传
-5. 页面 `beforeunload` 前尽力而为（best-effort，不保证送达，不阻塞卸载）
+- `GameSaveRepository` 保持纯本地核心接口；不要让 `save()` 等待网络或 UI 冲突选择。
+- 列表、改名、墓碑、同步元数据不应硬塞进现有三方法接口，可新增明确的 `LocalSaveSlotRepository`。
+- `CloudGameSaveGateway` 不是 `GameSaveRepository` 的等价替代，因为它暴露 revision、条件更新、列表元数据和墓碑语义。
+- `Game` 继续通过构造参数接收当前乐园的本地 repository/slot ID；Supabase 组装与同步触发留在 `App`/service 层。
+- UI 统一展示 `local-only / synced / syncing / pending-delete / conflict / error / incompatible` 状态。
 
-**未登录状态**：完全跳过云端逻辑，行为与现状一致（仅 IndexedDB）。
+## 11. 迁移与兼容策略
 
-**同步元数据**：仅比较 `local.updatedAt` 与 `cloud.updatedAt` 的大小不足以判断是否冲突——本地在上次同步后又正常保存一次，`local.updatedAt` 自然会比 `cloud.updatedAt` 新，但这不是冲突。因此每个本地存档槽位除 `GameSave` 本体外，需额外记录一个同步元数据 `lastSyncedCloudUpdatedAt`（即"最近一次成功同步时，云端 `updated_at` 的值"，与 `GameSave.savedAt` 分开存储，不进入 `GameSave` schema 本身，避免污染存档结构和版本迁移）。
+迁移分两层，顺序不能颠倒：
 
-**进入存档时的拉取与比较逻辑**：
-1. 读取本地 IndexedDB 中该 `slot_id` 的 `GameSave.savedAt` 与 `lastSyncedCloudUpdatedAt`。
-2. 拉取云端该 `(theme_id, slot_id)` 行的 `updated_at`。
-3. 三种情况：
-   - 仅本地有 / 仅云端有 → 直接使用有的那份，另一侧无需确认，静默补齐（写入缺失的一侧），并写入 `lastSyncedCloudUpdatedAt`。
-   - 云端 `updated_at` 等于本地记录的 `lastSyncedCloudUpdatedAt`（即云端自上次同步后未被其他设备更新过）→ 本地是唯一的更新来源，静默上传本地，无需确认。
-   - 云端 `updated_at` **不等于**本地记录的 `lastSyncedCloudUpdatedAt`（即云端自上次同步后被其他设备更新过）：
-     - 若本地 `GameSave.savedAt` 自上次同步后也发生了变化（即本地也有新进度）→ **真正冲突**，触发冲突弹窗（见下）。
-     - 若本地自上次同步后没有新进度 → 云端是唯一的更新来源，静默拉取云端覆盖本地，并更新 `lastSyncedCloudUpdatedAt`。
+1. **本地容器迁移**：IndexedDB schema 升级、旧字符串槽位转 UUID、账号 scope 和同步元数据初始化。先复制并验证，再删除旧键；迁移可重复执行且不会产生重复乐园。
+2. **payload 迁移**：下载或本地读取后调用既有 `migrateGameSave()`，再做主题级 `migrateSaveForTheme()`。
 
-**冲突弹窗**：展示双方关键指标对比后由玩家选择：
+兼容规则：
 
-```
-检测到两份不同步的进度，请选择保留哪一份：
+- 旧 payload → 当前客户端：迁移、验证、生成新 hash；是否上传由同步状态决定。
+- 当前 payload → 当前客户端：验证后使用。
+- 新于当前客户端的 payload：保留原始数据，禁止载入和覆盖，提示升级。
+- 迁移或验证失败：标记 `incompatible/error`，保留原始记录并提供诊断信息，不创建“空白乐园”覆盖它。
+- `save_version` 必须与 payload 内 `version` 一致；不一致视为损坏或协议错误。
 
-┌─────────────────┬─────────────────┐
-│ 本地（这台设备）    │ 云端（上次同步）   │
-├─────────────────┼─────────────────┤
-│ 保存时间：07-22 14:30 │ 保存时间：07-21 20:10 │
-│ 金币：12,400        │ 金币：9,800         │
-│ 设施数：18          │ 设施数：15          │
-│ 游戏时长：3h20m     │ 游戏时长：2h50m     │
-└─────────────────┴─────────────────┘
-  [使用本地进度]        [使用云端进度]
-```
-选择后，被舍弃的一侧直接被覆盖（不保留副本），符合 §2 "不做历史版本回滚"的范围边界。
+## 12. 错误、状态与可观测性
 
-## 7. 多存档 UX
+### 12.1 玩家可见语义
 
-首页每个主题卡片从"单一存档状态"改为"存档列表"：
+- “已保存到本机”与“已同步到云端”分开显示，不能用一个“保存成功”混淆两者。
+- 网络/限流/会话过期：保留 dirty 状态，给非阻断提示。
+- 权限/RLS/协议/校验错误：标为不可自动重试，记录稳定错误码并提示重新登录或升级。
+- 删除失败：显示“待同步删除”，不能让已删除乐园悄悄重新出现。
 
-```
-🗼 悉尼主题
-  ├─ 📁 我的第一个乐园        🪙 12,400  上次游玩 2026-07-20
-  ├─ 📁 悉尼海港扩建版        🪙 3,200   上次游玩 2026-07-18
-  ├─ 📁 autosave（自动存档）  🪙 8,900   上次游玩 2026-07-22
-  └─ ➕ 新建乐园
-```
+### 12.2 最小诊断字段
 
-- 点击某个存档条目 → 加载该 `slot_id` 进入游戏。
-- "新建乐园" → 要求输入 `slot_name`（或提供默认名如"新乐园 N"），生成新的 `slot_id`，创建空白存档。
-- 每个非 `autosave` 槽位支持**改名**（只改 `slot_name`，`slot_id` 不变）与**删除**（本地 + 云端一并删除）。
-- `autosave` 槽位不可删除/改名，语义与现有"重建乐园"一致（[ThemeSelectionScreen.tsx:79-106](../../../src/ui/ThemeSelectionScreen.tsx)的"继续/重建"逻辑保留，套用到 `autosave` 槽位上）。
-- 未登录时，多存档功能本地同样可用（`GameSaveRepository` 本身按 `slotId` 存取，不依赖登录），只是不会跨设备。
+日志不得包含完整 payload、邮箱或 token。至少记录：操作类型、slot UUID 后 6 位、owner scope 类型、base/current revision、payload size、耗时、结果码和冲突原因。开发环境应提供同步状态调试面板或结构化日志。
 
-## 8. 客户端改动面
+## 13. 分阶段交付建议
 
-原则：不推翻现有抽象，新增实现类，改动集中在组装层。
+产品上可以把“云同步 + 多乐园”作为一个版本目标，但工程上不得一次性替换：
 
-- **`SupabaseGameSaveRepository implements GameSaveRepository`**：新文件 `src/save/SupabaseGameSaveRepository.ts`，实现 `save/load/delete(slotId)`（接口定义见 [GameSaveRepository.ts:4-8](../../../src/save/GameSaveRepository.ts)），内部把 `slotId` 拆成 `theme_id + slot_id` 查询 `saves` 表。
-- **`SyncingGameSaveRepository implements GameSaveRepository`**：新文件，组合 `IndexedDbGameSaveRepository` + `SupabaseGameSaveRepository`，内部实现 §6 的拉取/比较/冲突判断逻辑；未登录时退化为纯本地行为。冲突时通过回调/事件把双方摘要交给 UI 层弹窗，等待玩家选择后再继续。§6 提到的 `lastSyncedCloudUpdatedAt` 同步元数据由该仓库自行维护，存放在 IndexedDB 内一个独立的 `sync-metadata` objectStore（key 为 `slotId`），不侵入 `game-saves` objectStore 或 `GameSave` 类型本身。
-- **`SupabasePlayerProfileRepository implements PlayerProfileRepository`**：新文件 `src/profile/SupabasePlayerProfileRepository.ts`，接口见 [PlayerProfileRepository.ts:7-10](../../../src/profile/PlayerProfileRepository.ts)。同样用一个组合仓库包住 `LocalStoragePlayerProfileRepository`。
-- **`ThemeSaveManager.ts`**：`getThemeAutosaveSlot` 之外新增支持任意 `slotId` 的构造函数（如 `getThemeSlotId(themeId, slotId)`），以及**列出某主题下所有存档槽位**的能力——这需要仓库接口新增一个 `list(themeId): Promise<SaveSlotSummary[]>` 方法（`GameSaveRepository` 接口需要扩展这一个方法，IndexedDB 实现用 cursor 遍历 objectStore，Supabase 实现用 `select * where theme_id = ?`）。
-- **`Game.ts`**：`autosaveElapsed >= 10` 改为 `>= 30`（[Game.ts:726](../../../src/game/Game.ts)）；构造函数继续接受注入的 `saveRepository`，改为默认注入 `SyncingGameSaveRepository` 而非裸的 `IndexedDbGameSaveRepository`（[Game.ts:108](../../../src/game/Game.ts)）。
-- **`App.tsx`**：
-  - 新增登录状态与邮箱输入 UI（Magic Link 触发/回跳处理）。
-  - `saveStatuses: Record<themeId, ThemeSaveStatus>` 改为 `Record<themeId, SaveSlotSummary[]>`，`ThemeSelectionScreen` 需要相应改造 props 与渲染（[ThemeSelectionScreen.tsx:10-19](../../../src/ui/ThemeSelectionScreen.tsx)）。
-  - 新增新建/改名/删除存档槽位的处理函数，接入 `SyncingGameSaveRepository`。
-  - 新增冲突弹窗组件，订阅 `SyncingGameSaveRepository` 抛出的冲突事件。
-- **配置**：新增 `.env` 支持 `VITE_SUPABASE_URL` / `VITE_SUPABASE_PUBLISHABLE_KEY`（前端可暴露的 publishable key，不是 service role key），未配置时（如本地未接入）整个 Supabase 相关逻辑应静默禁用、回退纯本地模式，不能导致应用崩溃。
+1. **阶段 A——本地多乐园与安全迁移**：UUID、列表、当前槽位自动保存、改名/重建/删除、退出前本地保存；完全不接云。
+2. **阶段 B——Supabase 基础设施与认证**：migration、触发器、GRANT、RLS、Magic Link、账号 scope；先用独立测试数据验证。
+3. **阶段 C——单向云备份试运行**：列表、上传、下载、版本拒绝和状态展示；默认不做无条件覆盖。
+4. **阶段 D——双向同步**：CAS、墓碑、冲突矩阵、保留两份、短期恢复区、多标签单写者。
+5. **阶段 E——玩家护照同步与完整 E2E**：集合合并、跨设备、离线恢复、安全回归。
 
-## 9. 存档迁移兼容性
+每阶段保持本地模式可运行，并用功能开关控制云入口。阶段验收通过后再进入下一阶段。
 
-- 云端 `saves.payload` 存的是完整 `GameSave`，本身带 `version` 字段。拉取后必须经过现有 `migrateGameSave`（[GameSaveMigration.ts](../../../src/save/GameSaveMigration.ts)）流程再进入游戏，与本地 IndexedDB 读取路径完全一致，不允许绕过。
-- `SupabaseGameSaveRepository.load()` 的实现应直接复用 `migrateGameSave`，保持与 `IndexedDbGameSaveRepository.load()`（[GameSaveRepository.ts:63-69](../../../src/save/GameSaveRepository.ts)）同样的行为约定。
+## 14. 验收清单
 
-## 10. 错误处理与降级
+### 14.1 本地与迁移
 
-- Supabase 请求失败（网络错误、未认证、限流等）：不阻塞游戏本身的保存/加载流程，本地 IndexedDB 读写永远优先成功；云端同步失败只记录一次性提示（如"云同步失败，下次会重试"），不重试风暴、不弹窗打断玩家。
-- 未配置 Supabase 环境变量：整个云同步/登录入口在 UI 上不显示，等同于功能开关关闭。
-- Magic Link 邮件未收到/链接过期：走 Supabase 标准报错回传，前端展示"链接已过期，请重新发送"，不做自定义重试算法。
+- [ ] 未配置 Supabase 时，本地多乐园完整可用且应用不报错。
+- [ ] 同一主题可创建至少 3 个乐园，各自自动保存且互不覆盖。
+- [ ] 现有主题 autosave 安全迁移成“默认乐园”，重复启动不重复迁移。
+- [ ] 点击退出后最后一次本地保存完成；强制刷新最多损失当前约定的 10 秒进度窗口。
+- [ ] 改名不改变 UUID；重建与删除都有明确确认和可测试结果。
 
-## 11. 验收标准
+### 14.2 同步与冲突
 
-- [ ] 未登录时，游戏行为与当前版本完全一致（本地 IndexedDB 存取、单主题多存档可用）。
-- [ ] 登录后，在设备 A 创建/修改存档，设备 B 登录同一账号后能看到并加载到该存档（允许有限的同步延迟，不要求实时）。
-- [ ] 同一主题下可以创建至少 2 个手动存档槽位 + 1 个自动存档槽位，三者互不覆盖，首页可分别加载。
-- [ ] 存档槽位支持改名与删除，删除后本地与云端都不再出现该槽位。
-- [ ] 人为制造"双端都比对方新"的场景时，能正确弹出冲突对比框，且选择任一侧后不会导致数据损坏或应用崩溃。
-- [ ] 断网状态下打开应用仍可正常游玩、本地存档正常读写，恢复联网后能自动补齐同步（无需手动触发）。
-- [ ] 旧版本（云端未接入前）产生的本地存档，登录后能被正确迁移识别并可选择上传到云端，不因新增字段报错。
+- [ ] A 设备上传后，B 设备能在列表看到摘要并按需下载完整 payload。
+- [ ] 双端基于同一 revision 修改时，只有一个 CAS 更新成功，另一个进入冲突，不发生静默覆盖。
+- [ ] 冲突选择本机、云端、保留两份三条路径均不会丢失未选择前的候选。
+- [ ] 离线删除后恢复联网能同步墓碑；旧离线设备不会让乐园静默复活。
+- [ ] 内容相同但 revision 不同不会产生无意义冲突。
+- [ ] 云端版本高于客户端时，旧客户端拒绝覆盖并提示升级。
+- [ ] 页面刷新、网络抖动、限流后 dirty/墓碑状态仍在，下次时机可继续同步。
+- [ ] 两个标签页不能同时写同一账号的同一乐园。
 
-## 12. 交给 Codex 的实现建议顺序
+### 14.3 账号与安全
 
-1. Supabase 项目建表（§4）+ RLS 策略，确认策略生效（无法越权读取他人存档）。
-2. `SupabaseGameSaveRepository` / `SupabasePlayerProfileRepository`（先不接同步逻辑，只保证基本 CRUD 正确，可复用现有 repository 的单元测试模式，如 [GameSaveRepository.test.ts](../../../src/save/GameSaveRepository.test.ts)）。
-3. `GameSaveRepository` 接口新增 `list(themeId)` 方法，两个实现（IndexedDB + Supabase）都补上。
-4. `SyncingGameSaveRepository`（本地优先 + 关键时机同步 + 冲突检测，先不做 UI，先用回调/Promise 暴露冲突信息）。
-5. Magic Link 登录 UI + Supabase Auth 接入。
-6. 首页多存档列表 UI + 新建/改名/删除交互。
-7. 冲突对比弹窗 UI，接入 `SyncingGameSaveRepository` 的冲突回调。
-8. `Game.ts` 自动存档间隔 10→30 秒调整，`saveRepository` 默认实现切换。
-9. 端到端验证 §11 全部验收项。
+- [ ] A 登出、B 登录后，B 默认看不到也不会上传 A 的本地缓存。
+- [ ] 游客乐园只有在明确确认后才导入当前账号。
+- [ ] `anon` 无法访问两张业务表；已认证用户无法 SELECT/INSERT/UPDATE 他人的行，且客户端角色对业务表没有 DELETE 权限。
+- [ ] UPDATE 不能把 `user_id` 改成他人；RLS 和 GRANT 均有真实匿名/双用户验证。
+- [ ] 前端产物和源码中不存在 service role/secret key。
+- [ ] Magic Link 在本地、预览、生产允许的回跳 URL 上均可完成会话建立。
+
+### 14.4 护照、容量与回归
+
+- [ ] 双端护照的解锁、徽章、印章做并集且不回退，最后游玩主题选择稳定。
+- [ ] 超过 payload/槽位预算时，本地仍保存成功，云同步给出清晰错误。
+- [ ] `format:check`、`typecheck`、`lint`、单元/集成测试、build 全部通过。
+- [ ] Playwright 使用单 worker 验证未登录、本地多乐园、登录、跨上下文同步、冲突与退出保存。
+- [ ] 至少在真实浏览器手工验证一次 Magic Link 和断网恢复，不只依赖 mock 测试。
+
+## 15. 进入实施计划前必须确认的决策
+
+以下五项确认后即可写下一步改造计划：
+
+1. 接受“**一个乐园一个 UUID，每个乐园都自动保存**”，取消 UI 中特殊 `autosave` 槽位。
+2. 本地自动保存暂时维持 **10 秒**；云同步独立节流为 2～3 分钟，后续用性能数据再决定是否调整。
+3. 接受基于 **revision + payload hash + CAS** 的同步协议，不用客户端时间戳判定并发。
+4. 接受**墓碑删除、账号 scope 隔离、游客导入确认、多标签单写者**作为 V1 数据安全门槛。
+5. 接受工程分 A～E 阶段落地，整体功能验收完成后再默认开启云同步入口。
+
+## 16. 参考依据
+
+- [Supabase JavaScript `signInWithOtp`](https://supabase.com/docs/reference/javascript/auth-signinwithotp)：Magic Link 支持 `emailRedirectTo`。
+- [Supabase Auth Redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls)：回跳 URL 必须列入允许列表。
+- [Supabase Securing your API](https://supabase.com/docs/guides/api/securing-your-api)：GRANT 与 RLS 是两层独立控制，应遵循最小权限。
+- [Supabase Securing your data](https://supabase.com/docs/guides/database/secure-data)：前端可使用 publishable key，service role/secret key 不能暴露。
+- [Supabase Row Level Security](https://supabase.com/docs/guides/database/postgres/row-level-security)：policy 应指定 `to authenticated`；UPDATE 同时使用 `using` 与 `with check`，并需要 SELECT policy。
+- [PostgreSQL `INSERT ... ON CONFLICT`](https://www.postgresql.org/docs/current/sql-insert.html#SQL-ON-CONFLICT)：首次插入采用原子冲突处理，避免“先查后写”竞态。

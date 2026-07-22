@@ -1,31 +1,49 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { Game } from '../game/Game'
 import type { GameSpeed } from '../game/GameClock'
 import {
+  CloudPlayerProfileGateway,
   createDefaultPlayerProfile,
+  getScopedPlayerProfileKey,
   LocalStoragePlayerProfileRepository,
+  mergePlayerProfiles,
+  migrateLegacyPlayerProfile,
   recordThemeVisit,
   unlockThemes,
   type PlayerProfile,
+  PlayerProfileSyncService,
 } from '../profile'
+import { useSupabaseAuth } from '../auth/useSupabaseAuth'
 import {
-  deleteThemeSave,
+  createSaveSlot,
+  CloudGameSaveGateway,
+  getGuestOwnerScope,
+  getSaveSlotStorageKey,
   IndexedDbGameSaveRepository,
-  loadThemeSave,
+  IndexedDbSaveSlotRepository,
+  migrateLegacySaveSlots,
+  renameSaveSlot,
+  SaveSyncService,
   type GameSaveRepository,
+  type SaveSlot,
+  type SaveSlotSummary,
 } from '../save'
+import { getSupabaseClient } from '../supabase/client'
 import { themeRegistry } from '../themes'
 import { THEME_CATALOG } from '../themes/themeCatalog'
 import { BuildMenu } from '../ui/BuildMenu'
+import { AuthPanel } from '../ui/AuthPanel'
 import { Hud } from '../ui/Hud'
 import { ObjectPanel } from '../ui/ObjectPanel'
-import { ThemeSelectionScreen, type ThemeSaveStatus } from '../ui/ThemeSelectionScreen'
+import { ThemeSelectionScreen } from '../ui/ThemeSelectionScreen'
 import { VisitorPanel } from '../ui/VisitorPanel'
 import { useGameStore } from '../store/gameStore'
 
 interface ActivePark {
   themeId: string
+  slotId: string
+  saveStorageKey: string
   loadExistingSave: boolean
 }
 
@@ -36,16 +54,42 @@ export function App() {
   const activeFacilitySkinIds = useGameStore((state) => state.activeFacilitySkinIds)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const gameRef = useRef<Game | null>(null)
+  const auth = useSupabaseAuth()
   const [saveRepository] = useState<GameSaveRepository>(() => new IndexedDbGameSaveRepository())
-  const [profileRepository] = useState(() => new LocalStoragePlayerProfileRepository())
+  const [slotRepository] = useState(() => new IndexedDbSaveSlotRepository())
+  const syncService = useMemo(() => {
+    const client = getSupabaseClient()
+    return client
+      ? new SaveSyncService(saveRepository, slotRepository, new CloudGameSaveGateway(client))
+      : null
+  }, [saveRepository, slotRepository])
+  const [guestOwnerScope] = useState(() => {
+    const scope = getGuestOwnerScope()
+    migrateLegacyPlayerProfile(localStorage, scope)
+    return scope
+  })
+  const ownerScope = auth.session ? `user:${auth.session.user.id}` : guestOwnerScope
+  const profileRepository = useMemo(
+    () =>
+      new LocalStoragePlayerProfileRepository(localStorage, getScopedPlayerProfileKey(ownerScope)),
+    [ownerScope],
+  )
+  const profileSyncService = useMemo(() => {
+    const client = getSupabaseClient()
+    return client
+      ? new PlayerProfileSyncService(profileRepository, new CloudPlayerProfileGateway(client))
+      : null
+  }, [profileRepository])
   const [profile, setProfile] = useState<PlayerProfile>(createDefaultPlayerProfile)
-  const [saveStatuses, setSaveStatuses] = useState<Record<string, ThemeSaveStatus | undefined>>({})
+  const [saveSlots, setSaveSlots] = useState<Record<string, SaveSlotSummary[] | undefined>>({})
   const [selectionLoading, setSelectionLoading] = useState(true)
   const [selectionError, setSelectionError] = useState<string | null>(null)
-  const [confirmingRebuildThemeId, setConfirmingRebuildThemeId] = useState<string | null>(null)
+  const [confirmingRebuildSlotId, setConfirmingRebuildSlotId] = useState<string | null>(null)
   const [activePark, setActivePark] = useState<ActivePark | null>(null)
   const [startupError, setStartupError] = useState<string | null>(null)
   const [buildDrawerOpen, setBuildDrawerOpen] = useState(false)
+  const [exitingPark, setExitingPark] = useState(false)
+  const [guestImportAvailable, setGuestImportAvailable] = useState(false)
 
   const refreshSelection = useCallback(async () => {
     setSelectionLoading(true)
@@ -56,27 +100,62 @@ export function App() {
         THEME_CATALOG.filter(({ availability }) => availability === 'playable').map(({ id }) => id),
       )
       await profileRepository.save(loadedProfile)
-      const statuses: Record<string, ThemeSaveStatus> = {}
+      await migrateLegacySaveSlots({
+        ownerScope,
+        themes: themeRegistry.list(),
+        saveRepository,
+        slotRepository,
+      })
+      const slotsByTheme: Record<string, SaveSlotSummary[]> = {}
       await Promise.all(
         themeRegistry.list().map(async (theme) => {
-          try {
-            statuses[theme.id] = { save: await loadThemeSave(saveRepository, theme) }
-          } catch (error) {
-            statuses[theme.id] = {
-              save: null,
-              error: error instanceof Error ? error.message : '无法读取主题存档',
-            }
-          }
+          const slots = (await slotRepository.list(ownerScope, theme.id)).filter(
+            (slot) => !slot.deletedAt,
+          )
+          slotsByTheme[theme.id] = await Promise.all(
+            slots.map(async (slot) => {
+              try {
+                const save = await saveRepository.load(
+                  getSaveSlotStorageKey(slot.ownerScope, slot.id),
+                )
+                const updatedSlot =
+                  save && slot.updatedAt !== save.savedAt
+                    ? { ...slot, updatedAt: save.savedAt }
+                    : slot
+                if (updatedSlot !== slot) await slotRepository.save(updatedSlot)
+                return { ...updatedSlot, save }
+              } catch (error) {
+                return {
+                  ...slot,
+                  save: null,
+                  error: error instanceof Error ? error.message : '无法读取乐园存档',
+                }
+              }
+            }),
+          )
         }),
       )
       setProfile(loadedProfile)
-      setSaveStatuses(statuses)
+      setSaveSlots(slotsByTheme)
+      if (auth.session) {
+        const importKey = `theme-park:guest-imported:${auth.session.user.id}:${guestOwnerScope}`
+        const guestSlotCounts = await Promise.all(
+          themeRegistry
+            .list()
+            .map((theme) =>
+              slotRepository.list(guestOwnerScope, theme.id).then((slots) => slots.length),
+            ),
+        )
+        setGuestImportAvailable(!localStorage.getItem(importKey) && guestSlotCounts.some(Boolean))
+      } else {
+        setGuestImportAvailable(false)
+      }
     } catch (error) {
       setSelectionError(error instanceof Error ? error.message : '无法读取玩家档案')
     } finally {
       setSelectionLoading(false)
     }
-  }, [profileRepository, saveRepository])
+  }, [auth.session, guestOwnerScope, ownerScope, profileRepository, saveRepository, slotRepository])
 
   useEffect(() => {
     if (!activePark) queueMicrotask(() => void refreshSelection())
@@ -91,8 +170,20 @@ export function App() {
     try {
       const game = new Game(canvas, theme, {
         saveRepository,
+        saveSlotId: activePark.saveStorageKey,
         loadExistingSave: activePark.loadExistingSave,
         onEntitySelected: () => setBuildDrawerOpen(false),
+        onSavePersisted: async (save) => {
+          const slot = await slotRepository.get(ownerScope, activePark.slotId)
+          if (!slot) return
+          await slotRepository.save({
+            ...slot,
+            updatedAt: save.savedAt,
+            dirty: true,
+            syncState: slot.cloudRevision === undefined ? 'local-only' : 'syncing',
+            lastSyncErrorCode: undefined,
+          })
+        },
       })
       gameRef.current = game
       game.start()
@@ -105,24 +196,232 @@ export function App() {
       const message = error instanceof Error ? error.message : 'Web3D 场景启动失败'
       queueMicrotask(() => setStartupError(message))
     }
-  }, [activePark, saveRepository])
+  }, [activePark, ownerScope, saveRepository, slotRepository])
 
-  const enterTheme = async (themeId: string, loadExistingSave: boolean): Promise<void> => {
+  useEffect(() => {
+    const userId = auth.session?.user.id
+    if (!userId || !syncService || activePark) return
+    let cancelled = false
+    void Promise.all([
+      syncService.syncAll(
+        ownerScope,
+        userId,
+        themeRegistry.list().map(({ id }) => id),
+      ),
+      profileSyncService?.sync(userId),
+    ])
+      .then(() => {
+        if (!cancelled) return refreshSelection()
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setSelectionError(error instanceof Error ? error.message : '云同步失败')
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [
+    activePark,
+    auth.session?.user.id,
+    ownerScope,
+    profileSyncService,
+    refreshSelection,
+    syncService,
+  ])
+
+  const enterPark = async (slot: SaveSlot, loadExistingSave: boolean): Promise<void> => {
     setSelectionError(null)
     try {
-      const theme = themeRegistry.get(themeId)
-      if (!loadExistingSave) await deleteThemeSave(saveRepository, theme.id)
+      const theme = themeRegistry.get(slot.themeId)
       const nextProfile = recordThemeVisit(profile, theme.id)
       await profileRepository.save(nextProfile)
       setProfile(nextProfile)
       setStartupError(null)
       setBuildDrawerOpen(false)
-      setConfirmingRebuildThemeId(null)
-      setActivePark({ themeId, loadExistingSave })
+      setConfirmingRebuildSlotId(null)
+      setActivePark({
+        themeId: theme.id,
+        slotId: slot.id,
+        saveStorageKey: getSaveSlotStorageKey(slot.ownerScope, slot.id),
+        loadExistingSave,
+      })
     } catch (error) {
       setSelectionError(error instanceof Error ? error.message : '无法进入主题乐园')
     }
   }
+
+  const createPark = async (themeId: string): Promise<void> => {
+    try {
+      const sequence = (saveSlots[themeId]?.length ?? 0) + 1
+      const slot = createSaveSlot({
+        ownerScope,
+        themeId,
+        name: `新乐园 ${sequence}`,
+      })
+      await slotRepository.save(slot)
+      await enterPark(slot, false)
+    } catch (error) {
+      setSelectionError(error instanceof Error ? error.message : '无法新建乐园')
+    }
+  }
+
+  const getSlot = async (themeId: string, slotId: string): Promise<SaveSlot> => {
+    const slot = await slotRepository.get(ownerScope, slotId)
+    if (!slot || slot.themeId !== themeId) throw new Error('找不到指定的乐园')
+    return slot
+  }
+
+  const continuePark = async (themeId: string, slotId: string): Promise<void> => {
+    try {
+      await enterPark(await getSlot(themeId, slotId), true)
+    } catch (error) {
+      setSelectionError(error instanceof Error ? error.message : '无法进入乐园')
+    }
+  }
+
+  const rebuildPark = async (themeId: string, slotId: string): Promise<void> => {
+    try {
+      const slot = await getSlot(themeId, slotId)
+      await saveRepository.delete(getSaveSlotStorageKey(slot.ownerScope, slot.id))
+      await enterPark(slot, false)
+    } catch (error) {
+      setSelectionError(error instanceof Error ? error.message : '无法重建乐园')
+    }
+  }
+
+  const renamePark = async (themeId: string, slotId: string): Promise<void> => {
+    try {
+      const slot = await getSlot(themeId, slotId)
+      const name = window.prompt('请输入新的乐园名称', slot.name)
+      if (name === null || name.trim() === slot.name) return
+      await slotRepository.save(renameSaveSlot(slot, name))
+      await refreshSelection()
+    } catch (error) {
+      setSelectionError(error instanceof Error ? error.message : '无法重命名乐园')
+    }
+  }
+
+  const deletePark = async (themeId: string, slotId: string): Promise<void> => {
+    try {
+      const slot = await getSlot(themeId, slotId)
+      if (!window.confirm(`确定删除“${slot.name}”吗？本机进度将被删除。`)) return
+      await saveRepository.delete(getSaveSlotStorageKey(slot.ownerScope, slot.id))
+      if (auth.session && slot.ownerScope === ownerScope) {
+        await slotRepository.save({
+          ...slot,
+          deletedAt: new Date().toISOString(),
+          dirty: true,
+          syncState: 'pending-delete',
+        })
+        void syncService?.syncSlot(ownerScope, auth.session.user.id, slot.id)
+      } else {
+        await slotRepository.delete(ownerScope, slot.id)
+      }
+      await refreshSelection()
+    } catch (error) {
+      setSelectionError(error instanceof Error ? error.message : '无法删除乐园')
+    }
+  }
+
+  const importGuestParks = async (): Promise<void> => {
+    if (!auth.session || !guestImportAvailable) return
+    if (!window.confirm('把本机游客乐园复制到当前云同步账号吗？游客原件会继续保留。')) return
+    setSelectionLoading(true)
+    try {
+      for (const theme of themeRegistry.list()) {
+        const guestSlots = await slotRepository.list(guestOwnerScope, theme.id)
+        for (const guestSlot of guestSlots) {
+          const accountSlot = createSaveSlot({
+            ownerScope,
+            themeId: guestSlot.themeId,
+            name: guestSlot.name,
+          })
+          const guestSave = await saveRepository.load(
+            getSaveSlotStorageKey(guestSlot.ownerScope, guestSlot.id),
+          )
+          await slotRepository.save(accountSlot)
+          if (guestSave) {
+            await saveRepository.save(
+              getSaveSlotStorageKey(accountSlot.ownerScope, accountSlot.id),
+              guestSave,
+            )
+          }
+        }
+      }
+      const guestProfileRepository = new LocalStoragePlayerProfileRepository(
+        localStorage,
+        getScopedPlayerProfileKey(guestOwnerScope),
+      )
+      const mergedProfile = mergePlayerProfiles(
+        await profileRepository.load(),
+        await guestProfileRepository.load(),
+      )
+      await profileRepository.save(mergedProfile)
+      localStorage.setItem(
+        `theme-park:guest-imported:${auth.session.user.id}:${guestOwnerScope}`,
+        new Date().toISOString(),
+      )
+      await refreshSelection()
+    } catch (error) {
+      setSelectionError(error instanceof Error ? error.message : '无法导入游客乐园')
+    } finally {
+      setSelectionLoading(false)
+    }
+  }
+
+  const resolveConflict = async (
+    themeId: string,
+    slotId: string,
+    choice: 'local' | 'cloud' | 'both',
+  ): Promise<void> => {
+    const userId = auth.session?.user.id
+    if (!userId || !syncService) return
+    setSelectionLoading(true)
+    setSelectionError(null)
+    try {
+      await getSlot(themeId, slotId)
+      if (choice === 'local') {
+        await syncService.resolveConflictWithLocal(ownerScope, userId, slotId)
+      } else if (choice === 'cloud') {
+        await syncService.resolveConflictWithCloud(ownerScope, userId, slotId)
+      } else {
+        await syncService.resolveConflictKeepingBoth(ownerScope, userId, slotId)
+      }
+      await refreshSelection()
+    } catch (error) {
+      setSelectionError(error instanceof Error ? error.message : '无法处理存档冲突')
+    } finally {
+      setSelectionLoading(false)
+    }
+  }
+
+  const exitPark = async (): Promise<void> => {
+    if (exitingPark) return
+    setExitingPark(true)
+    try {
+      await gameRef.current?.requestSaveGame()
+      if (auth.session && activePark && syncService) {
+        void syncService.syncSlot(ownerScope, auth.session.user.id, activePark.slotId)
+      }
+      setActivePark(null)
+    } catch (error) {
+      setStartupError(error instanceof Error ? error.message : '退出前保存失败')
+    } finally {
+      setExitingPark(false)
+    }
+  }
+
+  useEffect(() => {
+    const userId = auth.session?.user.id
+    if (!activePark || !userId || !syncService) return
+    const interval = window.setInterval(() => {
+      void gameRef.current
+        ?.requestSaveGame()
+        .then(() => syncService.syncSlot(ownerScope, userId, activePark.slotId))
+    }, 180_000)
+    return () => window.clearInterval(interval)
+  }, [activePark, auth.session?.user.id, ownerScope, syncService])
 
   if (!activePark) {
     if (selectionLoading) {
@@ -133,12 +432,25 @@ export function App() {
         <ThemeSelectionScreen
           entries={THEME_CATALOG}
           profile={profile}
-          saveStatuses={saveStatuses}
-          confirmingRebuildThemeId={confirmingRebuildThemeId}
-          onContinue={(themeId) => void enterTheme(themeId, true)}
-          onNew={(themeId) => void enterTheme(themeId, false)}
-          onRequestRebuild={setConfirmingRebuildThemeId}
-          onCancelRebuild={() => setConfirmingRebuildThemeId(null)}
+          authPanel={
+            <AuthPanel
+              auth={auth}
+              guestImportAvailable={guestImportAvailable}
+              onImportGuest={() => void importGuestParks()}
+            />
+          }
+          saveSlots={saveSlots}
+          confirmingRebuildSlotId={confirmingRebuildSlotId}
+          onContinue={(themeId, slotId) => void continuePark(themeId, slotId)}
+          onNew={(themeId) => void createPark(themeId)}
+          onRename={(themeId, slotId) => void renamePark(themeId, slotId)}
+          onDelete={(themeId, slotId) => void deletePark(themeId, slotId)}
+          onResolveConflict={(themeId, slotId, choice) =>
+            void resolveConflict(themeId, slotId, choice)
+          }
+          onRequestRebuild={setConfirmingRebuildSlotId}
+          onConfirmRebuild={(themeId, slotId) => void rebuildPark(themeId, slotId)}
+          onCancelRebuild={() => setConfirmingRebuildSlotId(null)}
         />
         {selectionError && (
           <div className="theme-selection-error" role="alert">
@@ -152,6 +464,12 @@ export function App() {
   const activeTheme = themeRegistry.get(activePark.themeId)
   const handleSpeedChange = (speed: GameSpeed): void => {
     gameRef.current?.setSpeed(speed)
+  }
+  const saveAndSyncCurrentPark = async (): Promise<void> => {
+    await gameRef.current?.requestSaveGame()
+    if (auth.session && syncService) {
+      await syncService.syncSlot(ownerScope, auth.session.user.id, activePark.slotId)
+    }
   }
   const handleDecorationDemolish = (decorationId: string): void => {
     gameRef.current?.demolishDecoration(decorationId)
@@ -180,7 +498,7 @@ export function App() {
           onPauseChange={(paused) => gameRef.current?.setPaused(paused)}
           onResetCamera={() => gameRef.current?.resetCamera()}
           onSave={() => {
-            void gameRef.current?.requestSaveGame()
+            void saveAndSyncCurrentPark()
           }}
           onSpeedChange={handleSpeedChange}
           onDebugForceWeather={
@@ -192,8 +510,13 @@ export function App() {
             import.meta.env.DEV ? (hour) => gameRef.current?.debugSetHourOfDay(hour) : undefined
           }
         />
-        <button className="theme-exit-button" type="button" onClick={() => setActivePark(null)}>
-          ← 主题选择
+        <button
+          className="theme-exit-button"
+          type="button"
+          disabled={exitingPark}
+          onClick={() => void exitPark()}
+        >
+          {exitingPark ? '正在保存…' : '← 主题选择'}
         </button>
         <ObjectPanel
           catalog={activeTheme.facilities}

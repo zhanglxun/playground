@@ -9,6 +9,19 @@ export interface PlayerProfileRepository {
   save(profile: PlayerProfile): Promise<void>
 }
 
+export const LEGACY_PLAYER_PROFILE_KEY = 'theme-park:player-profile'
+
+export function getScopedPlayerProfileKey(ownerScope: string): string {
+  if (!ownerScope.trim()) throw new Error('玩家档案所属范围不能为空')
+  return `${LEGACY_PLAYER_PROFILE_KEY}:${encodeURIComponent(ownerScope)}`
+}
+
+export function migrateLegacyPlayerProfile(storage: Storage, guestOwnerScope: string): void {
+  const scopedKey = getScopedPlayerProfileKey(guestOwnerScope)
+  if (storage.getItem(scopedKey) || !storage.getItem(LEGACY_PLAYER_PROFILE_KEY)) return
+  storage.setItem(scopedKey, storage.getItem(LEGACY_PLAYER_PROFILE_KEY)!)
+}
+
 export class MemoryPlayerProfileRepository implements PlayerProfileRepository {
   private value: unknown
 
@@ -31,7 +44,7 @@ export class MemoryPlayerProfileRepository implements PlayerProfileRepository {
 export class LocalStoragePlayerProfileRepository implements PlayerProfileRepository {
   constructor(
     private readonly storage: Storage = globalThis.localStorage,
-    private readonly key = 'theme-park:player-profile',
+    private readonly key = LEGACY_PLAYER_PROFILE_KEY,
   ) {}
 
   async load(): Promise<PlayerProfile> {

@@ -24,7 +24,8 @@ import {
   createGameSave,
   getThemeAutosaveSlot,
   IndexedDbGameSaveRepository,
-  loadThemeSave,
+  loadSaveForTheme,
+  type GameSave,
   type GameSaveRepository,
 } from '../save'
 import { RoadPathfinder, type PathfindingResult } from '../systems/pathfinding/RoadPathfinder'
@@ -89,6 +90,7 @@ export class Game {
   private savePromise: Promise<void> | null = null
   private persistenceReady = false
   private readonly onEntitySelected: () => void
+  private readonly onSavePersisted: (save: GameSave) => void | Promise<void>
   private disposed = false
   private readonly activeEventTypes = new Set<string>()
   private readonly completedZonePackIds = new Set<string>()
@@ -100,15 +102,18 @@ export class Game {
     private readonly theme: ThemePack,
     options: {
       saveRepository?: GameSaveRepository
+      saveSlotId?: string
       loadExistingSave?: boolean
       onEntitySelected?: () => void
+      onSavePersisted?: (save: GameSave) => void | Promise<void>
     } = {},
   ) {
     validateThemePack(theme)
     this.saveRepository = options.saveRepository ?? new IndexedDbGameSaveRepository()
-    this.saveSlotId = getThemeAutosaveSlot(theme.id)
+    this.saveSlotId = options.saveSlotId ?? getThemeAutosaveSlot(theme.id)
     this.loadExistingSave = options.loadExistingSave ?? true
     this.onEntitySelected = options.onEntitySelected ?? (() => undefined)
+    this.onSavePersisted = options.onSavePersisted ?? (() => undefined)
     const { world, initialState } = theme
     const facilities = theme.facilities.definitions
     const initialPark = createInitialParkSnapshot(theme)
@@ -449,12 +454,11 @@ export class Game {
 
   async requestSaveGame(): Promise<void> {
     await this.saveGame()
-    await this.persistCurrentGame()
     this.setActionMessage('游戏已保存。')
   }
 
   async loadGame(): Promise<boolean> {
-    const save = await loadThemeSave(this.saveRepository, this.theme)
+    const save = await loadSaveForTheme(this.saveRepository, this.saveSlotId, this.theme)
     if (!save || this.disposed) return false
     this.parkBuildSystem.restore({ coins: save.resources.coins, facilities: [] })
     this.roadNetwork.restore(
@@ -504,36 +508,35 @@ export class Game {
   private async persistCurrentGame(): Promise<void> {
     const build = this.parkBuildSystem.getSnapshot()
     const missions = this.tutorialMissions.getSnapshot()
-    await this.saveRepository.save(
-      this.saveSlotId,
-      createGameSave({
-        themeId: this.theme.id,
-        themeVersion: this.theme.version,
-        initialSceneVersion: this.theme.initialState.layoutVersion,
-        resources: {
-          coins: build.coins,
-          happyStars: missions.happyStars,
-          cleanliness: this.cleanliness,
-        },
-        facilities: build.facilities,
-        roads: this.roadNetwork.getSnapshot().cells,
-        missions,
-        visitors: this.visitorPool.getSnapshot(),
-        statistics: {
-          elapsedGameSeconds: this.clock.getSnapshot().elapsedGameSeconds,
-          totalVisitors: this.visitorPool.getStats().active,
-          completedRides: missions.completedCarouselRides,
-          totalRevenue: build.facilities.reduce((sum, facility) => sum + facility.totalRevenue, 0),
-        },
-        progression: this.progressionSystem.serialize(),
-        events: this.parkEventSystem.getSnapshot(),
-        weather: this.weatherSystem.getSnapshot(),
-        maintenance: this.maintenanceSystem.getSnapshot(),
-        decorations: this.decorationBuildSystem.getSnapshot(),
-        facilitySkinSelections: Object.fromEntries(this.facilitySkinSelections),
-        completedZonePackIds: [...this.completedZonePackIds],
-      }),
-    )
+    const save = createGameSave({
+      themeId: this.theme.id,
+      themeVersion: this.theme.version,
+      initialSceneVersion: this.theme.initialState.layoutVersion,
+      resources: {
+        coins: build.coins,
+        happyStars: missions.happyStars,
+        cleanliness: this.cleanliness,
+      },
+      facilities: build.facilities,
+      roads: this.roadNetwork.getSnapshot().cells,
+      missions,
+      visitors: this.visitorPool.getSnapshot(),
+      statistics: {
+        elapsedGameSeconds: this.clock.getSnapshot().elapsedGameSeconds,
+        totalVisitors: this.visitorPool.getStats().active,
+        completedRides: missions.completedCarouselRides,
+        totalRevenue: build.facilities.reduce((sum, facility) => sum + facility.totalRevenue, 0),
+      },
+      progression: this.progressionSystem.serialize(),
+      events: this.parkEventSystem.getSnapshot(),
+      weather: this.weatherSystem.getSnapshot(),
+      maintenance: this.maintenanceSystem.getSnapshot(),
+      decorations: this.decorationBuildSystem.getSnapshot(),
+      facilitySkinSelections: Object.fromEntries(this.facilitySkinSelections),
+      completedZonePackIds: [...this.completedZonePackIds],
+    })
+    await this.saveRepository.save(this.saveSlotId, save)
+    await this.onSavePersisted(save)
   }
 
   startBuilding(definitionId: string): void {

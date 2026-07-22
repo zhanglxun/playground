@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+  createSaveSlot,
+  getGuestOwnerScope,
+  getSaveSlotStorageKey,
+  renameSaveSlot,
+} from './SaveSlot'
+import { MemorySaveSlotRepository } from './SaveSlotRepository'
+
+describe('SaveSlot', () => {
+  it('creates a stable UUID identity and renames without changing it', () => {
+    const slot = createSaveSlot({
+      ownerScope: 'guest:test',
+      themeId: 'sydney',
+      name: '海港乐园',
+      id: 'f273f611-a326-481b-ae7d-38179052c5f0',
+      now: '2026-07-22T01:00:00.000Z',
+    })
+    const renamed = renameSaveSlot(slot, '海港乐园二号', '2026-07-22T02:00:00.000Z')
+    expect(renamed).toMatchObject({
+      id: slot.id,
+      themeId: 'sydney',
+      name: '海港乐园二号',
+      createdAt: slot.createdAt,
+      updatedAt: '2026-07-22T02:00:00.000Z',
+    })
+    expect(getSaveSlotStorageKey(slot.ownerScope, slot.id)).toContain(slot.id)
+  })
+
+  it('persists one guest installation scope', () => {
+    const values = new Map<string, string>()
+    const storage: Storage = {
+      get length() {
+        return values.size
+      },
+      clear: () => values.clear(),
+      getItem: (key: string) => values.get(key) ?? null,
+      key: (index: number) => [...values.keys()][index] ?? null,
+      removeItem: (key: string) => {
+        values.delete(key)
+      },
+      setItem: (key: string, value: string) => {
+        values.set(key, value)
+      },
+    }
+    expect(getGuestOwnerScope(storage, () => 'installation-1')).toBe('guest:installation-1')
+    expect(getGuestOwnerScope(storage, () => 'installation-2')).toBe('guest:installation-1')
+  })
+
+  it('lists slots by owner and theme without leaking another scope', async () => {
+    const repository = new MemorySaveSlotRepository()
+    const first = createSaveSlot({
+      ownerScope: 'guest:a',
+      themeId: 'sydney',
+      name: 'A',
+      id: 'a',
+      now: '2026-07-22T01:00:00.000Z',
+    })
+    const second = createSaveSlot({
+      ownerScope: 'guest:b',
+      themeId: 'sydney',
+      name: 'B',
+      id: 'b',
+      now: '2026-07-22T02:00:00.000Z',
+    })
+    await repository.save(first)
+    await repository.save(second)
+    expect(await repository.list('guest:a', 'sydney')).toEqual([first])
+  })
+})

@@ -9,6 +9,23 @@ export function getThemeAutosaveSlot(themeId: string): string {
   return `park:${themeId}:autosave`
 }
 
+export async function loadSaveForTheme(
+  repository: GameSaveRepository,
+  slotId: string,
+  theme: ThemePack,
+): Promise<GameSave | null> {
+  const save = await repository.load(slotId)
+  if (!save) return null
+  const migrated = migrateSaveForTheme(save, theme)
+  if (
+    migrated.themeVersion !== save.themeVersion ||
+    migrated.initialSceneVersion !== save.initialSceneVersion
+  ) {
+    await repository.save(slotId, migrated)
+  }
+  return migrated
+}
+
 export async function loadThemeSave(
   repository: GameSaveRepository,
   theme: ThemePack,
@@ -25,15 +42,7 @@ export async function loadThemeSave(
     }
   }
 
-  if (!save) return null
-  const migrated = migrateSaveForTheme(save, theme)
-  if (
-    migrated.themeVersion !== save.themeVersion ||
-    migrated.initialSceneVersion !== save.initialSceneVersion
-  ) {
-    await repository.save(slotId, migrated)
-  }
-  return migrated
+  return save ? loadSaveForTheme(repository, slotId, theme) : null
 }
 
 export async function deleteThemeSave(

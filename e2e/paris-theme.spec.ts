@@ -108,22 +108,21 @@ test('巴黎主题完成艺术花园、拆除、铺装与 V4 存档恢复闭环'
 
   const saved = await page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('sydney-junior-park-manager', 1)
+      const request = indexedDB.open('sydney-junior-park-manager', 2)
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })
     return new Promise<{ version: number; themeId: string; completedZones: string[] }>(
       (resolve, reject) => {
-        const request = database
-          .transaction('game-saves')
-          .objectStore('game-saves')
-          .get('park:paris:autosave')
-        request.onsuccess = () =>
+        const request = database.transaction('game-saves').objectStore('game-saves').getAll()
+        request.onsuccess = () => {
+          const record = request.result.find(({ save }) => save?.themeId === 'paris')
           resolve({
-            version: request.result.save.version,
-            themeId: request.result.save.themeId,
-            completedZones: request.result.save.completedZonePackIds,
+            version: record.save.version,
+            themeId: record.save.themeId,
+            completedZones: record.save.completedZonePackIds,
           })
+        }
         request.onerror = () => reject(request.error)
       },
     )
