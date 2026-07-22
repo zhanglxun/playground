@@ -51,6 +51,9 @@ export function ThemeSelectionScreen({
       <section className="theme-card-grid" aria-label="主题乐园列表">
         {entries.map((entry) => {
           const slots = saveSlots[entry.id] ?? []
+          const orderedSlots = [...slots].sort(
+            (left, right) => getLastPlayedAt(right) - getLastPlayedAt(left),
+          )
           const playable = entry.availability === 'playable'
           const unlocked = profile.unlockedThemeIds.includes(entry.id)
           return (
@@ -59,76 +62,121 @@ export function ThemeSelectionScreen({
               aria-label={`${entry.cityName}主题`}
               key={entry.id}
             >
-              <div className="theme-card-visual" aria-hidden="true">
-                {entry.icon}
+              <div className="theme-card-identity">
+                <div className="theme-card-visual" aria-hidden="true">
+                  {entry.icon}
+                </div>
+                <div>
+                  <span className="theme-city">{entry.cityName}</span>
+                  <h2>{entry.title}</h2>
+                  <small className="theme-availability">
+                    {playable ? (unlocked ? '可以进入' : '尚未解锁') : '主题建设中'}
+                  </small>
+                </div>
               </div>
               <div className="theme-card-copy">
-                <span className="theme-city">{entry.cityName}</span>
-                <h2>{entry.title}</h2>
                 <p>{entry.description}</p>
-                {!playable ? (
-                  <small>主题场景正在建设中</small>
+                <small>独立保存设施、道路、金币与任务进度</small>
+              </div>
+              <div className="theme-card-parks">
+                <div className="theme-card-parks-header">
+                  <div>
+                    <strong>乐园档案</strong>
+                    <span>{slots.length}</span>
+                  </div>
+                  {playable && unlocked && (
+                    <button type="button" onClick={() => onNew(entry.id)}>
+                      ＋ 新建乐园
+                    </button>
+                  )}
+                </div>
+                {!playable || !unlocked ? (
+                  <div className="theme-card-unavailable">
+                    <span>{playable ? '完成前置主题后开放' : '更多内容正在准备中'}</span>
+                    <button type="button" disabled>
+                      {entry.availability === 'planned' ? '建设中' : '尚未解锁'}
+                    </button>
+                  </div>
                 ) : slots.length === 0 ? (
-                  <small>还没有建立乐园</small>
+                  <div className="theme-card-empty">
+                    <span>还没有建立乐园</span>
+                    <small>从一个全新的主题乐园开始经营。</small>
+                  </div>
                 ) : (
                   <ul className="save-slot-list" aria-label={`${entry.cityName}乐园存档`}>
-                    {slots.map((slot) => {
+                    {orderedSlots.map((slot, index) => {
                       const confirming = confirmingRebuildSlotId === slot.id
                       return (
                         <li className="save-slot-item" key={slot.id}>
                           <div className="save-slot-summary">
-                            <strong>{slot.name}</strong>
+                            <div className="save-slot-title-line">
+                              <strong>{slot.name}</strong>
+                              <small
+                                className={`save-sync-state save-sync-state-${slot.syncState}`}
+                              >
+                                {getSyncStateLabel(slot.syncState)}
+                              </small>
+                            </div>
                             {slot.error ? (
                               <small className="theme-save-error">{slot.error}</small>
                             ) : slot.save ? (
                               <small>
                                 🪙 {slot.save.resources.coins} ·{' '}
-                                {new Date(slot.save.savedAt).toLocaleDateString('zh-CN')}
+                                {formatRecentTime(slot.save.savedAt)}
                               </small>
                             ) : (
                               <small>尚未保存进度</small>
                             )}
-                            <small className={`save-sync-state save-sync-state-${slot.syncState}`}>
-                              {getSyncStateLabel(slot.syncState)}
-                            </small>
                           </div>
                           <div className="save-slot-actions">
                             <button
                               type="button"
-                              className="theme-primary-action"
+                              className={index === 0 ? 'theme-primary-action' : undefined}
                               disabled={Boolean(slot.error) || !slot.save}
                               onClick={() => onContinue(entry.id, slot.id)}
                             >
-                              继续乐园
+                              继续
                             </button>
-                            <button type="button" onClick={() => onRename(entry.id, slot.id)}>
-                              改名
-                            </button>
-                            {confirming ? (
-                              <>
+                            <details className="save-slot-more">
+                              <summary
+                                role="button"
+                                aria-label={`乐园操作：${slot.name}`}
+                                title="乐园操作"
+                              >
+                                •••
+                              </summary>
+                              <div className="save-slot-menu">
+                                <button type="button" onClick={() => onRename(entry.id, slot.id)}>
+                                  重命名
+                                </button>
+                                {confirming ? (
+                                  <>
+                                    <small>重建会清除当前经营进度。</small>
+                                    <button
+                                      type="button"
+                                      className="theme-danger-action"
+                                      onClick={() => onConfirmRebuild(entry.id, slot.id)}
+                                    >
+                                      确认重建
+                                    </button>
+                                    <button type="button" onClick={onCancelRebuild}>
+                                      取消
+                                    </button>
+                                  </>
+                                ) : (
+                                  <button type="button" onClick={() => onRequestRebuild(slot.id)}>
+                                    重建乐园
+                                  </button>
+                                )}
                                 <button
                                   type="button"
-                                  className="theme-danger-action"
-                                  onClick={() => onConfirmRebuild(entry.id, slot.id)}
+                                  className="save-slot-delete-action"
+                                  onClick={() => onDelete(entry.id, slot.id)}
                                 >
-                                  确认重建
+                                  删除乐园
                                 </button>
-                                <button type="button" onClick={onCancelRebuild}>
-                                  取消
-                                </button>
-                              </>
-                            ) : (
-                              <button type="button" onClick={() => onRequestRebuild(slot.id)}>
-                                重建乐园
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              className="save-slot-delete-action"
-                              onClick={() => onDelete(entry.id, slot.id)}
-                            >
-                              删除
-                            </button>
+                              </div>
+                            </details>
                           </div>
                           {slot.syncState === 'conflict' && (
                             <div className="save-conflict-actions" aria-label="存档冲突处理">
@@ -159,21 +207,6 @@ export function ThemeSelectionScreen({
                   </ul>
                 )}
               </div>
-              <div className="theme-card-actions">
-                {!playable || !unlocked ? (
-                  <button type="button" disabled>
-                    {entry.availability === 'planned' ? '建设中' : '尚未解锁'}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="theme-primary-action"
-                    onClick={() => onNew(entry.id)}
-                  >
-                    ＋ 新建乐园
-                  </button>
-                )}
-              </div>
             </article>
           )
         })}
@@ -185,16 +218,39 @@ export function ThemeSelectionScreen({
 function getSyncStateLabel(state: SaveSlotSummary['syncState']): string {
   switch (state) {
     case 'synced':
-      return '☁️ 已同步'
+      return '● 已同步'
     case 'syncing':
-      return '↻ 等待云同步'
+      return '◌ 同步中'
     case 'pending-delete':
-      return '↻ 待同步删除'
+      return '◌ 待删除'
     case 'conflict':
-      return '⚠️ 需要选择冲突版本'
+      return '! 存档冲突'
     case 'error':
-      return '⚠️ 云同步失败'
+      return '! 同步失败'
     default:
-      return '仅保存在本机'
+      return '● 仅本机'
   }
+}
+
+function getLastPlayedAt(slot: SaveSlotSummary): number {
+  const timestamp = Date.parse(slot.save?.savedAt ?? slot.updatedAt)
+  return Number.isNaN(timestamp) ? 0 : timestamp
+}
+
+function formatRecentTime(value: string, now = new Date()): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '时间未知'
+
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate())
+  const daysAgo = Math.round((startOfToday.getTime() - startOfDate.getTime()) / 86_400_000)
+  const time = date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+
+  if (daysAgo === 0) return `今天 ${time}`
+  if (daysAgo === 1) return `昨天 ${time}`
+  return date.toLocaleDateString('zh-CN', {
+    month: 'numeric',
+    day: 'numeric',
+    ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+  })
 }
