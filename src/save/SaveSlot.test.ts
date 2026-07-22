@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   createSaveSlot,
@@ -8,7 +8,19 @@ import {
 } from './SaveSlot'
 import { MemorySaveSlotRepository } from './SaveSlotRepository'
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
 describe('SaveSlot', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('falls back to getRandomValues when crypto.randomUUID is unavailable (insecure-context HTTP deploys)', () => {
+    vi.stubGlobal('crypto', { getRandomValues: globalThis.crypto.getRandomValues.bind(globalThis.crypto) })
+    const slot = createSaveSlot({ ownerScope: 'guest:test', themeId: 'sydney', name: '海港乐园' })
+    expect(slot.id).toMatch(UUID_PATTERN)
+  })
+
   it('creates a stable UUID identity and renames without changing it', () => {
     const slot = createSaveSlot({
       ownerScope: 'guest:test',

@@ -289,8 +289,10 @@ export class Game {
       this.sceneManager.scene,
       groundSurfaceY,
       (snapshot) => {
+        const isPlacingDecoration = snapshot.activeDecorationDefinitionId !== null
         useGameStore.getState().setDecorationPreview(snapshot)
-        this.sceneManager.setGridVisible(snapshot.activeDecorationDefinitionId !== null)
+        this.sceneManager.setGridVisible(isPlacingDecoration)
+        this.cameraController.setInputEnabled(!isPlacingDecoration)
       },
     )
     this.roadDrawController = new RoadDrawController(
@@ -759,6 +761,10 @@ export class Game {
     this.sceneManager.setGridVisible(isBuilding)
     useGameStore.getState().setGridVisible(isBuilding)
     useGameStore.getState().setBuildPreview(snapshot)
+    // OrbitControls treats a single-finger drag as a camera pan (touches.ONE
+    // = PAN), which otherwise fights the same touchmove stream a touch user
+    // drags across to position the build preview.
+    this.cameraController.setInputEnabled(!isBuilding)
 
     if (snapshot.activeDefinitionId === null && this.hiddenMovingFacilityId) {
       this.placedFacilityRenderer.setVisible(this.hiddenMovingFacilityId, true)

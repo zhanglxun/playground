@@ -18,6 +18,8 @@ interface ThemeSelectionScreenProps {
   onRequestRebuild: (slotId: string) => void
   onConfirmRebuild: (themeId: string, slotId: string) => void
   onCancelRebuild: () => void
+  onManualSync?: () => void
+  manualSyncing?: boolean
 }
 
 export function ThemeSelectionScreen({
@@ -34,6 +36,8 @@ export function ThemeSelectionScreen({
   onRequestRebuild,
   onConfirmRebuild,
   onCancelRebuild,
+  onManualSync,
+  manualSyncing,
 }: ThemeSelectionScreenProps) {
   return (
     <main className="theme-selection-shell">
@@ -44,6 +48,16 @@ export function ThemeSelectionScreen({
         <div className="passport-summary" aria-label="旅行护照摘要">
           <span>📕 已到访 {profile.passportStamps.length} 个主题</span>
           <span>🎖️ 徽章 {profile.badges.length}</span>
+          {onManualSync && (
+            <button
+              type="button"
+              className="manual-sync-button"
+              onClick={onManualSync}
+              disabled={manualSyncing}
+            >
+              {manualSyncing ? '同步中…' : '🔄 手动同步'}
+            </button>
+          )}
         </div>
         {authPanel}
       </header>
@@ -113,12 +127,17 @@ export function ThemeSelectionScreen({
                               <strong>{slot.name}</strong>
                               <small
                                 className={`save-sync-state save-sync-state-${slot.syncState}`}
+                                title={slot.lastSyncErrorCode}
                               >
                                 {getSyncStateLabel(slot.syncState)}
                               </small>
                             </div>
                             {slot.error ? (
                               <small className="theme-save-error">{slot.error}</small>
+                            ) : slot.syncState === 'error' && slot.lastSyncErrorCode ? (
+                              <small className="theme-save-error">
+                                云同步失败：{slot.lastSyncErrorCode}
+                              </small>
                             ) : slot.save ? (
                               <small>
                                 🪙 {slot.save.resources.coins} ·{' '}

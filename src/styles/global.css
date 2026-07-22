@@ -87,6 +87,20 @@ button:disabled {
   font-weight: 800;
 }
 
+.manual-sync-button {
+  min-height: 0;
+  padding: 8px 14px;
+  border: 2px solid rgb(255 255 255 / 76%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 72%);
+  color: #17324d;
+  font-weight: 800;
+}
+
+.manual-sync-button:disabled {
+  opacity: 0.6;
+}
+
 .cloud-auth-panel {
   position: absolute;
   z-index: 20;

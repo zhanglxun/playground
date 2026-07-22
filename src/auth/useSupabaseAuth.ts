@@ -48,10 +48,11 @@ export function useSupabaseAuth(): SupabaseAuthState {
       setMessage(null)
       const { error: signInError } = await client.auth.signInWithOtp({
         email: email.trim(),
-        options: { emailRedirectTo: `${window.location.origin}/` },
+        options: { emailRedirectTo: window.location.origin },
       })
       if (signInError) {
-        setError('登录链接发送失败，请稍后再试。')
+        console.error('[cloud-auth] sendMagicLink failed:', signInError)
+        setError(`登录链接发送失败：${signInError.message}`)
         return
       }
       setMessage('登录链接已发送，请检查邮箱。')

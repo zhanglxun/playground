@@ -90,6 +90,7 @@ export function App() {
   const [buildDrawerOpen, setBuildDrawerOpen] = useState(false)
   const [exitingPark, setExitingPark] = useState(false)
   const [guestImportAvailable, setGuestImportAvailable] = useState(false)
+  const [manualSyncing, setManualSyncing] = useState(false)
 
   const refreshSelection = useCallback(async () => {
     setSelectionLoading(true)
@@ -198,37 +199,27 @@ export function App() {
     }
   }, [activePark, ownerScope, saveRepository, slotRepository])
 
-  useEffect(() => {
+  const runManualSync = async (): Promise<void> => {
     const userId = auth.session?.user.id
-    if (!userId || !syncService || activePark) return
-    let cancelled = false
-    void Promise.all([
-      syncService.syncAll(
-        ownerScope,
-        userId,
-        themeRegistry.list().map(({ id }) => id),
-      ),
-      profileSyncService?.sync(userId),
-    ])
-      .then(() => {
-        if (!cancelled) return refreshSelection()
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setSelectionError(error instanceof Error ? error.message : '云同步失败')
-        }
-      })
-    return () => {
-      cancelled = true
+    if (!userId || !syncService || manualSyncing) return
+    setManualSyncing(true)
+    setSelectionError(null)
+    try {
+      await Promise.all([
+        syncService.syncAll(
+          ownerScope,
+          userId,
+          themeRegistry.list().map(({ id }) => id),
+        ),
+        profileSyncService?.sync(userId),
+      ])
+      await refreshSelection()
+    } catch (error) {
+      setSelectionError(error instanceof Error ? error.message : '云同步失败')
+    } finally {
+      setManualSyncing(false)
     }
-  }, [
-    activePark,
-    auth.session?.user.id,
-    ownerScope,
-    profileSyncService,
-    refreshSelection,
-    syncService,
-  ])
+  }
 
   const enterPark = async (slot: SaveSlot, loadExistingSave: boolean): Promise<void> => {
     setSelectionError(null)
@@ -451,6 +442,8 @@ export function App() {
           onRequestRebuild={setConfirmingRebuildSlotId}
           onConfirmRebuild={(themeId, slotId) => void rebuildPark(themeId, slotId)}
           onCancelRebuild={() => setConfirmingRebuildSlotId(null)}
+          onManualSync={auth.session ? () => void runManualSync() : undefined}
+          manualSyncing={manualSyncing}
         />
         {selectionError && (
           <div className="theme-selection-error" role="alert">
