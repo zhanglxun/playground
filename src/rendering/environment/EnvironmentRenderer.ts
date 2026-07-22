@@ -43,7 +43,7 @@ export class EnvironmentRenderer {
       progress,
     )
     this.sun.intensity = sunIntensity * state.daylight
-    this.hemisphere.intensity = 0.6 + state.daylight * 1.5
+    this.hemisphere.intensity = 1 + state.daylight * 1.3
     this.renderer.toneMappingExposure = 0.72 + state.daylight * 0.28
   }
 }

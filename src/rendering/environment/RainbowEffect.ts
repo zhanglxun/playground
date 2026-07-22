@@ -12,15 +12,19 @@ export class RainbowEffect {
     groundY: number,
   ) {
     this.meshes = RAINBOW_COLORS.map((color, index) => {
-      const radius = 38 + index * 1.4
-      const geometry = new THREE.TorusGeometry(radius, 0.5, 6, 48, Math.PI)
+      const radius = 20 + index * 1.1
+      const geometry = new THREE.TorusGeometry(radius, 0.4, 6, 48, Math.PI)
       const material = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0 })
       const mesh = new THREE.Mesh(geometry, material)
       this.group.add(mesh)
       return mesh
     })
-    this.group.position.set(0, groundY + 0.1, -60)
-    this.group.rotation.x = Math.PI / 2
+    // TorusGeometry's arc already sweeps through the vertical XY plane (0 ->
+    // +X, PI/2 -> +Y, PI -> -X), i.e. a proper rainbow shape with both feet
+    // on the ground — no rotation needed to stand it up. Kept close enough
+    // to the park (not out past the camera's ~38-unit ortho half-extent)
+    // that the arc actually lands inside the visible frustum.
+    this.group.position.set(0, groundY, -34)
     this.group.visible = false
     scene.add(this.group)
   }

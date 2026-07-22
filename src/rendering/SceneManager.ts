@@ -9,6 +9,7 @@ import { FireworksBurst } from './environment/FireworksBurst'
 import { RainbowEffect } from './environment/RainbowEffect'
 import { RainParticles } from './environment/RainParticles'
 import { SeasonTintController } from './environment/SeasonTintController'
+import { SnowParticles } from './environment/SnowParticles'
 import { StreetlightGlowController } from './environment/StreetlightGlowController'
 import { WindSwayController } from './environment/WindSwayController'
 import { GridOverlay } from './GridOverlay'
@@ -23,6 +24,7 @@ export class SceneManager {
   private readonly environmentRenderer: EnvironmentRenderer
   private readonly streetlightGlowController: StreetlightGlowController
   private readonly rainParticles: RainParticles
+  private readonly snowParticles: SnowParticles
   private readonly windSwayController: WindSwayController
   private readonly rainbowEffect: RainbowEffect
   private readonly fireworksBurst: FireworksBurst
@@ -68,6 +70,7 @@ export class SceneManager {
     )
     this.streetlightGlowController = new StreetlightGlowController(this.scene)
     this.rainParticles = new RainParticles(this.scene, environment.groundSurfaceY)
+    this.snowParticles = new SnowParticles(this.scene, environment.groundSurfaceY)
     this.windSwayController = new WindSwayController(this.scene)
     this.rainbowEffect = new RainbowEffect(this.scene, environment.groundSurfaceY)
     this.fireworksBurst = new FireworksBurst(this.scene, environment.groundSurfaceY)
@@ -88,6 +91,7 @@ export class SceneManager {
       computeWeatherIntensity(weatherState, 'rain'),
       weatherState.windLevel,
     )
+    this.snowParticles.update(deltaSeconds, weatherState.season === 'winter', weatherState.windLevel)
     this.windSwayController.update(deltaSeconds, weatherState.windLevel)
     this.rainbowEffect.update(weatherState.rainbowActive, weatherState.rainbowRemainingSeconds, 40)
     const dayIndex = Math.floor(elapsedGameSeconds / dayLengthSeconds)
@@ -119,6 +123,7 @@ export class SceneManager {
       materials.forEach((material) => material.dispose())
     })
     this.rainParticles.dispose()
+    this.snowParticles.dispose()
     this.rainbowEffect.dispose()
     this.fireworksBurst.dispose()
     this.world.dispose()

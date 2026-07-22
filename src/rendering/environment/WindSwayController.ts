@@ -2,7 +2,7 @@ import * as THREE from 'three'
 
 import type { WindLevel } from '../../domain/weather/Weather'
 
-const WIND_SWAY_AMPLITUDE: Record<WindLevel, number> = { calm: 0.01, breezy: 0.035, gusty: 0.07 }
+const WIND_SWAY_AMPLITUDE: Record<WindLevel, number> = { calm: 0.03, breezy: 0.12, gusty: 0.24 }
 
 export class WindSwayController {
   private readonly targets: THREE.Object3D[] = []
