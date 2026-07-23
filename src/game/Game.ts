@@ -387,6 +387,10 @@ export class Game {
    */
   debugSetHourOfDay(hour: number): void {
     if (!import.meta.env.DEV) return
+    this.applyHourOfDay(hour)
+  }
+
+  private applyHourOfDay(hour: number): void {
     if (!Number.isFinite(hour) || hour < 0 || hour >= 24) return
     const dayLengthSeconds = this.weatherSystem.dayLengthSeconds
     const currentElapsedSeconds = this.clock.getSnapshot().elapsedGameSeconds
@@ -395,6 +399,38 @@ export class Game {
       currentDay * dayLengthSeconds + (hour / 24) * dayLengthSeconds,
     )
     this.publishClock()
+  }
+
+  /**
+   * 正式玩法「天气魔法」。chargeStars 为 true 时扣 1 快乐星（余额不足则不施法返回 false）；
+   * debug 面板传 chargeStars:false 表示不扣星、无限制。
+   */
+  castWeatherMagic(
+    overrides: {
+      baseWeather?: BaseWeather
+      windLevel?: WindLevel
+      season?: Season
+      hourOfDay?: number
+    },
+    options: { chargeStars?: boolean } = {},
+  ): boolean {
+    const chargeStars = options.chargeStars ?? true
+    if (chargeStars && !this.progressionSystem.spendHappyStars(1)) {
+      return false
+    }
+    this.weatherSystem.forceWeather(
+      {
+        baseWeather: overrides.baseWeather,
+        windLevel: overrides.windLevel,
+        season: overrides.season,
+      },
+      this.weatherSystem.dayLengthSeconds,
+    )
+    if (overrides.hourOfDay !== undefined) {
+      this.applyHourOfDay(overrides.hourOfDay)
+    }
+    if (chargeStars) this.publishProgression()
+    return true
   }
 
   resetCamera(): void {
@@ -1050,7 +1086,13 @@ export class Game {
 
   private publishProgression(): void {
     const progression = this.progressionSystem.getSnapshot()
-    useGameStore.getState().setProgression(progression.parkLevel, progression.experience)
+    useGameStore
+      .getState()
+      .setProgression(
+        progression.parkLevel,
+        progression.experience,
+        this.progressionSystem.getAvailableHappyStars(),
+      )
   }
 
   private refreshEventEffects(): void {

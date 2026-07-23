@@ -246,6 +246,7 @@ export class WeatherSystem {
     this.transitionElapsedSeconds = this.options.transitionDurationSeconds
     this.rainbowActive = false
     this.rainbowRemainingSeconds = 0
+    this.forcedLockRemainingSeconds = 0
   }
 }
 
