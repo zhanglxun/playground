@@ -44,6 +44,7 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   cleanliness: number
   parkLevel: number
   experience: number
+  availableHappyStars: number
   activeEventLabel: string | null
   missions: TutorialMissionSnapshot
   incomeFeedback: { id: number; amount: number; visitorCount: number } | null
@@ -66,7 +67,7 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   setVisitors: (visitors: VisitorInstance[]) => void
   setSelectedVisitor: (visitorId: string | null) => void
   setCleanliness: (cleanliness: number) => void
-  setProgression: (parkLevel: number, experience: number) => void
+  setProgression: (parkLevel: number, experience: number, availableHappyStars: number) => void
   setActiveEventLabel: (label: string | null) => void
   setMissions: (snapshot: TutorialMissionSnapshot) => void
   showIncomeFeedback: (amount: number, visitorCount: number) => void
@@ -95,6 +96,7 @@ export const useGameStore = create<GameUiState>((set) => ({
   cleanliness: 75,
   parkLevel: 1,
   experience: 0,
+  availableHappyStars: 0,
   activeEventLabel: null,
   missions: {
     currentMission: null,
@@ -167,7 +169,8 @@ export const useGameStore = create<GameUiState>((set) => ({
   setVisitors: (visitors) => set({ visitors }),
   setSelectedVisitor: (selectedVisitorId) => set({ selectedVisitorId }),
   setCleanliness: (cleanliness) => set({ cleanliness }),
-  setProgression: (parkLevel, experience) => set({ parkLevel, experience }),
+  setProgression: (parkLevel, experience, availableHappyStars) =>
+    set({ parkLevel, experience, availableHappyStars }),
   setActiveEventLabel: (activeEventLabel) => set({ activeEventLabel }),
   setMissions: (missions) => set({ missions }),
   showIncomeFeedback: (amount, visitorCount) =>

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { BASE_WEATHERS, SEASONS, WIND_LEVELS } from '../domain/weather/Weather'
 import type { BaseWeather, Season, WindLevel } from '../domain/weather/Weather'
 import type { GameSpeed } from '../game/GameClock'
@@ -32,12 +33,14 @@ interface HudProps {
   onResetCamera: () => void
   onSpeedChange: (speed: GameSpeed) => void
   onSave: () => void
-  onDebugForceWeather?: (overrides: {
+  onCastWeatherMagic?: (overrides: {
     baseWeather?: BaseWeather
     windLevel?: WindLevel
     season?: Season
+    hourOfDay?: number
   }) => void
-  onDebugSetHourOfDay?: (hour: number) => void
+  /** dev 环境：无视余额、始终可施法且不扣星 */
+  weatherMagicUnlimited?: boolean
 }
 
 function formatGameTime(elapsedSeconds: number): string {
@@ -54,8 +57,8 @@ export function Hud({
   onResetCamera,
   onSpeedChange,
   onSave,
-  onDebugForceWeather,
-  onDebugSetHourOfDay,
+  onCastWeatherMagic,
+  weatherMagicUnlimited,
 }: HudProps) {
   const {
     buildableCellCount,
@@ -74,6 +77,7 @@ export function Hud({
     parkLevel,
     experience,
     activeEventLabel,
+    availableHappyStars,
   } = useGameStore()
 
   return (
@@ -87,16 +91,18 @@ export function Hud({
         <div className="resource-list" aria-label="公园资源">
           <span className="resource-coins">🪙 {coins}</span>
           <span className="resource-visitors">👨‍👩‍👧 {visitorCount}</span>
-          {/* 星星/清洁度/等级在教程阶段先隐藏，减少新玩家一次性要看的数字；教程完成后再全部露出。 */}
-          {!missions.currentMission && (
-            <>
-              <span className="resource-stars">⭐ {missions.happyStars}</span>
-              <span className="resource-cleanliness">🧹 {Math.round(cleanliness)}%</span>
-              <span className="resource-level">
-                🏅 Lv.{parkLevel} · XP {experience}
-              </span>
-            </>
+          <span className="resource-stars">⭐ {availableHappyStars}</span>
+          {onCastWeatherMagic && (
+            <WeatherMagicButton
+              availableHappyStars={availableHappyStars}
+              unlimited={weatherMagicUnlimited ?? false}
+              onCast={onCastWeatherMagic}
+            />
           )}
+          <span className="resource-cleanliness">🧹 {Math.round(cleanliness)}%</span>
+          <span className="resource-level">
+            🏅 Lv.{parkLevel} · XP {experience}
+          </span>
           {missions.freeBuildUnlocked && <span className="resource-freebuild">✨ 自由建造</span>}
         </div>
 
@@ -171,16 +177,81 @@ export function Hud({
         </aside>
       )}
 
-      {import.meta.env.DEV && onDebugForceWeather && onDebugSetHourOfDay && (
-        <aside className="debug-weather-panel" aria-label="开发天气调试">
+      <div className="interaction-hint">左键拖动平移 · 中键拖动旋转 · 滚轮缩放</div>
+      {incomeFeedback && (
+        <div className="income-feedback" key={incomeFeedback.id} role="status">
+          +{incomeFeedback.amount} 🪙 · {incomeFeedback.visitorCount} 位游客完成游玩
+        </div>
+      )}
+      {activeEventLabel && (
+        <div className="income-feedback" role="status">
+          ⚡ {activeEventLabel}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function WeatherMagicButton({
+  availableHappyStars,
+  unlimited,
+  onCast,
+}: {
+  availableHappyStars: number
+  unlimited: boolean
+  onCast: (overrides: {
+    baseWeather?: BaseWeather
+    windLevel?: WindLevel
+    season?: Season
+    hourOfDay?: number
+  }) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [pending, setPending] = useState<{
+    baseWeather?: BaseWeather
+    windLevel?: WindLevel
+    season?: Season
+    hourOfDay?: number
+  }>({})
+
+  const canCast = unlimited || availableHappyStars >= 1
+  const hasSelection = Object.keys(pending).length > 0
+
+  const cast = () => {
+    if (!canCast || !hasSelection) return
+    onCast(pending)
+    setPending({})
+    setOpen(false)
+  }
+
+  return (
+    <div className="weather-magic">
+      <button
+        type="button"
+        className="weather-magic-toggle"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        🪄 天气魔法
+      </button>
+      {open && (
+        <div className="weather-magic-panel" aria-label="天气魔法">
+          <div className="weather-magic-head">
+            <strong>🪄 天气魔法</strong>
+            <span>花费 1⭐</span>
+          </div>
           <div className="debug-weather-row">
             <span className="debug-weather-row-label">天气</span>
             {BASE_WEATHERS.map((weather) => (
               <button
                 key={weather}
                 type="button"
-                className="debug-weather-button"
-                onClick={() => onDebugForceWeather({ baseWeather: weather })}
+                className={
+                  pending.baseWeather === weather
+                    ? 'debug-weather-button active'
+                    : 'debug-weather-button'
+                }
+                onClick={() => setPending((p) => ({ ...p, baseWeather: weather }))}
               >
                 {WEATHER_LABELS[weather]}
               </button>
@@ -192,8 +263,12 @@ export function Hud({
               <button
                 key={wind}
                 type="button"
-                className="debug-weather-button"
-                onClick={() => onDebugForceWeather({ windLevel: wind })}
+                className={
+                  pending.windLevel === wind
+                    ? 'debug-weather-button active'
+                    : 'debug-weather-button'
+                }
+                onClick={() => setPending((p) => ({ ...p, windLevel: wind }))}
               >
                 {WIND_LABELS[wind]}
               </button>
@@ -205,8 +280,12 @@ export function Hud({
               <button
                 key={season}
                 type="button"
-                className="debug-weather-button"
-                onClick={() => onDebugForceWeather({ season })}
+                className={
+                  pending.season === season
+                    ? 'debug-weather-button active'
+                    : 'debug-weather-button'
+                }
+                onClick={() => setPending((p) => ({ ...p, season }))}
               >
                 {SEASON_LABELS[season]}
               </button>
@@ -216,31 +295,31 @@ export function Hud({
             <span className="debug-weather-row-label">时间</span>
             <button
               type="button"
-              className="debug-weather-button"
-              onClick={() => onDebugSetHourOfDay(12)}
+              className={
+                pending.hourOfDay === 12 ? 'debug-weather-button active' : 'debug-weather-button'
+              }
+              onClick={() => setPending((p) => ({ ...p, hourOfDay: 12 }))}
             >
-              白天
+              🌞白天
             </button>
             <button
               type="button"
-              className="debug-weather-button"
-              onClick={() => onDebugSetHourOfDay(22)}
+              className={
+                pending.hourOfDay === 22 ? 'debug-weather-button active' : 'debug-weather-button'
+              }
+              onClick={() => setPending((p) => ({ ...p, hourOfDay: 22 }))}
             >
-              夜晚
+              🌙夜晚
             </button>
           </div>
-        </aside>
-      )}
-
-      <div className="interaction-hint">左键拖动平移 · 中键拖动旋转 · 滚轮缩放</div>
-      {incomeFeedback && (
-        <div className="income-feedback" key={incomeFeedback.id} role="status">
-          +{incomeFeedback.amount} 🪙 · {incomeFeedback.visitorCount} 位游客完成游玩
-        </div>
-      )}
-      {activeEventLabel && (
-        <div className="income-feedback" role="status">
-          ⚡ {activeEventLabel}
+          <button
+            type="button"
+            className="weather-magic-cast"
+            disabled={!canCast || !hasSelection}
+            onClick={cast}
+          >
+            🪄 施法 -1⭐
+          </button>
         </div>
       )}
     </div>

@@ -4,6 +4,7 @@ import {
   SEASONS,
   WIND_LEVELS,
   type BaseWeather,
+  type Season,
   type WeatherPalette,
   type WeatherSaveState,
   type WeatherState,
@@ -53,6 +54,8 @@ export class WeatherSystem {
   private rainbowActive = false
   private rainbowRemainingSeconds = 0
 
+  private forcedLockRemainingSeconds = 0
+
   constructor(
     private readonly palette: WeatherPalette,
     private readonly random: () => number = Math.random,
@@ -76,6 +79,30 @@ export class WeatherSystem {
     return this.options.dayLengthSeconds
   }
 
+  /**
+   * 正式玩法「天气魔法」：立即强制天气/风力/季节，并锁定 lockSeconds。
+   * 锁定期跳过随机过渡，到期后重排下一次过渡自然恢复模拟。
+   */
+  forceWeather(
+    overrides: { baseWeather?: BaseWeather; windLevel?: WindLevel; season?: Season },
+    lockSeconds: number,
+  ): void {
+    if (overrides.baseWeather !== undefined) {
+      this.baseWeather = overrides.baseWeather
+      this.previousWeather = overrides.baseWeather
+      this.transitionElapsedSeconds = this.options.transitionDurationSeconds
+      this.stateElapsedSeconds = 0
+    }
+    if (overrides.windLevel !== undefined) {
+      this.windLevel = overrides.windLevel
+    }
+    if (overrides.season !== undefined) {
+      this.seasonIndex = SEASONS.indexOf(overrides.season)
+      this.seasonElapsedDays = 0
+    }
+    this.forcedLockRemainingSeconds = Math.max(0, lockSeconds)
+  }
+
   update(deltaSeconds: number, elapsedGameSeconds: number): void {
     if (!Number.isFinite(deltaSeconds) || deltaSeconds < 0) {
       throw new RangeError('deltaSeconds 必须是非负有限数')
@@ -96,6 +123,24 @@ export class WeatherSystem {
         this.rainbowActive = false
         this.rainbowRemainingSeconds = 0
       }
+    }
+
+    if (this.forcedLockRemainingSeconds > 0) {
+      this.forcedLockRemainingSeconds = Math.max(0, this.forcedLockRemainingSeconds - deltaSeconds)
+      if (this.forcedLockRemainingSeconds === 0) {
+        // 锁定到期：重排下一次天气/风力过渡，恢复随机模拟
+        this.nextTransitionInSeconds = randomBetween(
+          this.options.minWeatherDurationSeconds,
+          this.options.maxWeatherDurationSeconds,
+          this.random,
+        )
+        this.nextWindChangeInSeconds = randomBetween(
+          this.options.minWindDurationSeconds,
+          this.options.maxWindDurationSeconds,
+          this.random,
+        )
+      }
+      return
     }
 
     this.nextTransitionInSeconds -= deltaSeconds
@@ -201,6 +246,7 @@ export class WeatherSystem {
     this.transitionElapsedSeconds = this.options.transitionDurationSeconds
     this.rainbowActive = false
     this.rainbowRemainingSeconds = 0
+    this.forcedLockRemainingSeconds = 0
   }
 }
 
