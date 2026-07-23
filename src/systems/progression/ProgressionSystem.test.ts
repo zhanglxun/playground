@@ -145,4 +145,14 @@ describe('ProgressionSystem 可用余额与扣星', () => {
     legacy.restore(legacySnapshot as typeof snapshot)
     expect(legacy.getAvailableHappyStars()).toBe(4)
   })
+
+  it('拒绝 spentHappyStars 大于 happyStars 的篡改/损坏存档', () => {
+    const original = new ProgressionSystem()
+    original.claimReward('r1', { happyStars: 3 })
+    const snapshot = original.serialize()
+    const corrupted = { ...snapshot, spentHappyStars: snapshot.happyStars + 1 }
+
+    const system = new ProgressionSystem()
+    expect(() => system.restore(corrupted)).toThrow(RangeError)
+  })
 })

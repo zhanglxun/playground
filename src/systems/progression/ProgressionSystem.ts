@@ -140,7 +140,9 @@ export class ProgressionSystem {
     }
     if (
       snapshot.spentHappyStars !== undefined &&
-      (!Number.isInteger(snapshot.spentHappyStars) || snapshot.spentHappyStars < 0)
+      (!Number.isInteger(snapshot.spentHappyStars) ||
+        snapshot.spentHappyStars < 0 ||
+        snapshot.spentHappyStars > snapshot.happyStars)
     ) {
       throw new RangeError('成长存档无效')
     }
