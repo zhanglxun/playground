@@ -32,13 +32,19 @@ interface TrackedBulb {
 
 export class StreetlightGlowController {
   private readonly bulbs: TrackedBulb[] = []
-  private readonly glowSprites: THREE.Sprite[] = []
+  private glowPoints: THREE.Points | null = null
 
   constructor(private readonly scene: THREE.Scene) {
     // Additive glow sprites (not real THREE.PointLights) — a per-pixel
     // dynamic light for every lamp tanked framerate (~28fps -> ~5fps with
     // 20+ lamps), since every standard-material fragment in the scene has to
     // iterate all active lights. A billboarded glow costs one blended quad.
+    //
+    // A separate Sprite per lamp still costs one draw call each (transparent
+    // objects can't batch), which adds up across a whole promenade of lamps.
+    // Every lamp shares the same opacity every frame, so all of them fit in
+    // a single THREE.Points draw call instead.
+    const positions: number[] = []
     scene.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return
       if (!object.userData.isLampBulb) return
@@ -47,22 +53,27 @@ export class StreetlightGlowController {
         this.bulbs.push({ material, nightIntensity: material.emissiveIntensity })
       }
 
-      const spriteMaterial = new THREE.SpriteMaterial({
+      const worldPosition = new THREE.Vector3()
+      object.getWorldPosition(worldPosition)
+      positions.push(worldPosition.x, worldPosition.y, worldPosition.z)
+    })
+
+    if (positions.length > 0) {
+      const geometry = new THREE.BufferGeometry()
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+      const material = new THREE.PointsMaterial({
         map: getGlowTexture(),
         color: GLOW_COLOR,
+        size: GLOW_SCALE,
+        sizeAttenuation: true,
         transparent: true,
         opacity: 0,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       })
-      const sprite = new THREE.Sprite(spriteMaterial)
-      sprite.scale.setScalar(GLOW_SCALE)
-      const worldPosition = new THREE.Vector3()
-      object.getWorldPosition(worldPosition)
-      sprite.position.copy(worldPosition)
-      scene.add(sprite)
-      this.glowSprites.push(sprite)
-    })
+      this.glowPoints = new THREE.Points(geometry, material)
+      scene.add(this.glowPoints)
+    }
   }
 
   update(daylight: number): void {
@@ -70,8 +81,8 @@ export class StreetlightGlowController {
     for (const bulb of this.bulbs) {
       bulb.material.emissiveIntensity = bulb.nightIntensity * glow
     }
-    for (const sprite of this.glowSprites) {
-      ;(sprite.material as THREE.SpriteMaterial).opacity = glow * 0.85
+    if (this.glowPoints) {
+      ;(this.glowPoints.material as THREE.PointsMaterial).opacity = glow * 0.85
     }
   }
 
@@ -79,11 +90,12 @@ export class StreetlightGlowController {
     for (const bulb of this.bulbs) {
       bulb.material.emissiveIntensity = bulb.nightIntensity
     }
-    for (const sprite of this.glowSprites) {
-      this.scene.remove(sprite)
-      ;(sprite.material as THREE.SpriteMaterial).dispose()
+    if (this.glowPoints) {
+      this.scene.remove(this.glowPoints)
+      this.glowPoints.geometry.dispose()
+      ;(this.glowPoints.material as THREE.PointsMaterial).dispose()
+      this.glowPoints = null
     }
     this.bulbs.length = 0
-    this.glowSprites.length = 0
   }
 }
