@@ -102,7 +102,7 @@
 
 | 模块 | 改动 |
 |---|---|
-| `ProgressionSystem` | 新增 `spendHappyStars(n): boolean`（余额不足返回 false 不扣）；星星发放接口供新来源统一调用 |
+| `ProgressionSystem` | 新增**可用余额模型**：`spentHappyStars` 字段 + `spendHappyStars(n): boolean`（余额不足返回 false 不扣）+ `getAvailableHappyStars()`。**累计获得 `happyStars` 保持单调**（用于设施解锁与教程「累计 8 颗」指标 [sydneyMissions.ts:218](../../../src/themes/sydney/sydneyMissions.ts)，不受花费回退）；显示与天气魔法用「可用余额 = 累计获得 − 已花费」。星星发放接口供新来源统一调用 |
 | `WeatherSystem` | 新增 `forceWeather(overrides, lockSeconds)`（锁定期跳过随机过渡，到时恢复模拟） |
 | `Game` | 新增 `castWeatherMagic(overrides)`：校验 → `spendHappyStars(1)` → `forceWeather(...)` →（含时间则跳时钟）；保留 `debugForceWeather` 走不扣星路径。新增每日目标/里程碑/成区/成就的星星发放钩子 |
 | `Hud` / `App` | debug 天气面板升级为正式「天气魔法」面板组件 + 🪄 入口按钮，按 §2.1 环境规则渲染；解除 §4 顶部栏门控 |
