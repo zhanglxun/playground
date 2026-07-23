@@ -305,7 +305,11 @@ export function App() {
           dirty: true,
           syncState: 'pending-delete',
         })
-        void syncService?.syncSlot(ownerScope, auth.session.user.id, slot.id)
+        void syncService
+          ?.syncSlot(ownerScope, auth.session.user.id, slot.id)
+          .catch((error: unknown) =>
+            setSelectionError(error instanceof Error ? error.message : '云端删除同步失败'),
+          )
       } else {
         await slotRepository.delete(ownerScope, slot.id)
       }
@@ -393,7 +397,18 @@ export function App() {
     try {
       await gameRef.current?.requestSaveGame()
       if (auth.session && activePark && syncService) {
-        void syncService.syncSlot(ownerScope, auth.session.user.id, activePark.slotId)
+        const userId = auth.session.user.id
+        const themeId = activePark.themeId
+        // Exiting a park is an infrequent, deliberate moment — a good place
+        // to also pick up parks created on another device for this theme,
+        // without adding chatter to the frequent background sync paths.
+        void syncService
+          .syncSlot(ownerScope, userId, activePark.slotId)
+          .then(() => syncService.downloadNewRemoteSlots(ownerScope, themeId))
+          .then(() => refreshSelection())
+          .catch((error: unknown) =>
+            setSelectionError(error instanceof Error ? error.message : '退出同步失败'),
+          )
       }
       setActivePark(null)
     } catch (error) {
@@ -410,6 +425,9 @@ export function App() {
       void gameRef.current
         ?.requestSaveGame()
         .then(() => syncService.syncSlot(ownerScope, userId, activePark.slotId))
+        .catch((error: unknown) => {
+          console.error('[cloud-sync] background sync failed:', error)
+        })
     }, 180_000)
     return () => window.clearInterval(interval)
   }, [activePark, auth.session?.user.id, ownerScope, syncService])
@@ -461,7 +479,13 @@ export function App() {
   const saveAndSyncCurrentPark = async (): Promise<void> => {
     await gameRef.current?.requestSaveGame()
     if (auth.session && syncService) {
-      await syncService.syncSlot(ownerScope, auth.session.user.id, activePark.slotId)
+      try {
+        await syncService.syncSlot(ownerScope, auth.session.user.id, activePark.slotId)
+      } catch (error) {
+        useGameStore
+          .getState()
+          .setActionMessage(error instanceof Error ? error.message : '云同步失败')
+      }
     }
   }
   const handleDecorationDemolish = (decorationId: string): void => {

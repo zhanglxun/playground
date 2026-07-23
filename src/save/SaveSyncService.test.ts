@@ -70,6 +70,69 @@ describe('SaveSyncService', () => {
     ).toBe(880)
   })
 
+  it('downloadNewRemoteSlots pulls a cross-device park on its own, without touching existing local slots', async () => {
+    const fixture = await createFixture()
+    await fixture.service.syncSlot(OWNER_SCOPE, USER_ID, fixture.slot.id) // existing local slot, already synced
+
+    const remoteSave = makeSaveForSyncTest(400)
+    fixture.cloud.rows.set(
+      'other-device-slot',
+      makeRemoteRecord('other-device-slot', remoteSave, await hashGameSave(remoteSave)),
+    )
+
+    await fixture.service.downloadNewRemoteSlots(OWNER_SCOPE, 'sydney')
+
+    const downloaded = await fixture.slots.get(OWNER_SCOPE, 'other-device-slot')
+    expect(downloaded).toMatchObject({ dirty: false, cloudRevision: 1 })
+    expect(
+      (await fixture.saves.load(getSaveSlotStorageKey(OWNER_SCOPE, 'other-device-slot')))
+        ?.resources.coins,
+    ).toBe(400)
+    // The pre-existing slot is untouched — this call only downloads, it
+    // doesn't also re-sync everything already local (that's syncAll's job).
+    expect(await fixture.slots.get(OWNER_SCOPE, fixture.slot.id)).toMatchObject({
+      cloudRevision: 1,
+    })
+  })
+
+  it('never runs two syncSlot calls for the same slot concurrently', async () => {
+    const fixture = await createFixture()
+    await fixture.service.syncSlot(OWNER_SCOPE, USER_ID, fixture.slot.id) // baseline: revision 1
+
+    // Simulate the 3-minute background timer and the 保存游戏 button firing
+    // within milliseconds of each other. Each syncSlot call makes exactly one
+    // cloud.load() call early on — if two calls are ever genuinely concurrent,
+    // this hook observes both "inside load()" at once.
+    let concurrentLoads = 0
+    let maxConcurrentLoads = 0
+    let releaseFirstLoad: () => void = () => {}
+    const firstLoadGate = new Promise<void>((resolve) => {
+      releaseFirstLoad = resolve
+    })
+    let loadCallCount = 0
+    fixture.cloud.onLoad = async () => {
+      concurrentLoads += 1
+      maxConcurrentLoads = Math.max(maxConcurrentLoads, concurrentLoads)
+      loadCallCount += 1
+      if (loadCallCount === 1) await firstLoadGate // stall only the first call
+      concurrentLoads -= 1
+    }
+
+    const callA = fixture.service.syncSlot(OWNER_SCOPE, USER_ID, fixture.slot.id)
+    const callB = fixture.service.syncSlot(OWNER_SCOPE, USER_ID, fixture.slot.id)
+    // Release only after a macrotask boundary, so every microtask-chained
+    // step both calls can reach without the gate (including, unlocked,
+    // reaching their own load()) has already happened.
+    setTimeout(releaseFirstLoad, 0)
+    const [resultA, resultB] = await Promise.all([callA, callB])
+
+    // The lock's core guarantee: at no point were two syncSlot bodies for the
+    // same slot both inside their cloud.load() call at once.
+    expect(maxConcurrentLoads).toBe(1)
+    expect(resultA.status).not.toBe('conflict')
+    expect(resultB.status).not.toBe('conflict')
+  })
+
   it('keeps both conflict versions by preserving the UUID for cloud and creating a local copy', async () => {
     const fixture = await createFixture()
     await fixture.service.syncSlot(OWNER_SCOPE, USER_ID, fixture.slot.id)
@@ -121,12 +184,17 @@ async function createFixture() {
 
 class FakeCloudGateway implements CloudGameSavePort {
   readonly rows = new Map<string, CloudSaveRecord>()
+  /** Test hook invoked on every load() call, before it resolves — lets a
+   * test observe/force concurrency around the one real network-ish call
+   * every sync path makes early on. */
+  onLoad: (() => Promise<void>) | null = null
 
   async list(themeId: string): Promise<CloudSaveSummary[]> {
     return [...this.rows.values()].filter((row) => row.themeId === themeId)
   }
 
   async load(slotId: string): Promise<CloudSaveRecord | null> {
+    if (this.onLoad) await this.onLoad()
     return structuredClone(this.rows.get(slotId) ?? null)
   }
 

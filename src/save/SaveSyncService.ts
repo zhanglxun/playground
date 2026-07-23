@@ -23,6 +23,18 @@ export interface CloudGameSavePort {
 }
 
 export class SaveSyncService {
+  /**
+   * Serializes every slot-mutating operation (sync + all three conflict
+   * resolutions) per slotId. Without this, the 3-minute background sync, the
+   * 保存游戏 button, exit-park, and delete can all fire syncSlot for the same
+   * slot within milliseconds of each other; each reads local/remote state
+   * independently, and the interleaving produces spurious "conflict" results
+   * even on a single device with nobody else touching the save. Queuing
+   * guarantees each operation starts from state the previous one finished
+   * writing, so there's no window left to race in.
+   */
+  private readonly slotLocks = new Map<string, Promise<unknown>>()
+
   constructor(
     private readonly localSaves: GameSaveRepository,
     private readonly localSlots: SaveSlotRepository,
@@ -32,14 +44,34 @@ export class SaveSyncService {
   async syncAll(ownerScope: string, userId: string, themeIds: readonly string[]): Promise<void> {
     this.assertOwner(ownerScope, userId)
     for (const themeId of themeIds) {
-      const remoteSlots = await this.cloud.list(themeId)
-      await this.downloadRemoteOnly(ownerScope, remoteSlots)
+      await this.downloadNewRemoteSlots(ownerScope, themeId)
       const localSlots = await this.localSlots.list(ownerScope, themeId)
       for (const slot of localSlots) await this.syncSlot(ownerScope, userId, slot.id)
     }
   }
 
+  /**
+   * Pulls in parks that exist in the cloud for this theme but not locally yet
+   * (e.g. created on another device). Deliberately not part of syncSlot —
+   * that runs on frequent, chatty paths (3-minute timer, save button) where
+   * an extra cloud.list() per call isn't worth it. Callers should invoke
+   * this at infrequent, meaningful moments instead (manual sync, exiting a
+   * park back to the theme list).
+   */
+  async downloadNewRemoteSlots(ownerScope: string, themeId: string): Promise<void> {
+    const remoteSlots = await this.cloud.list(themeId)
+    await this.downloadRemoteOnly(ownerScope, remoteSlots)
+  }
+
   async syncSlot(ownerScope: string, userId: string, slotId: string): Promise<SaveSyncResult> {
+    return this.withSlotLock(slotId, () => this.performSyncSlot(ownerScope, userId, slotId))
+  }
+
+  private async performSyncSlot(
+    ownerScope: string,
+    userId: string,
+    slotId: string,
+  ): Promise<SaveSyncResult> {
     this.assertOwner(ownerScope, userId)
     const slot = await this.localSlots.get(ownerScope, slotId)
     if (!slot) throw new Error('找不到需要同步的乐园')
@@ -108,6 +140,16 @@ export class SaveSyncService {
     userId: string,
     slotId: string,
   ): Promise<SaveSlot> {
+    return this.withSlotLock(slotId, () =>
+      this.performResolveConflictWithCloud(ownerScope, userId, slotId),
+    )
+  }
+
+  private async performResolveConflictWithCloud(
+    ownerScope: string,
+    userId: string,
+    slotId: string,
+  ): Promise<SaveSlot> {
     this.assertOwner(ownerScope, userId)
     const slot = await this.requireSlot(ownerScope, slotId)
     const remote = await this.cloud.load(slotId)
@@ -116,6 +158,16 @@ export class SaveSyncService {
   }
 
   async resolveConflictWithLocal(
+    ownerScope: string,
+    userId: string,
+    slotId: string,
+  ): Promise<SaveSlot> {
+    return this.withSlotLock(slotId, () =>
+      this.performResolveConflictWithLocal(ownerScope, userId, slotId),
+    )
+  }
+
+  private async performResolveConflictWithLocal(
     ownerScope: string,
     userId: string,
     slotId: string,
@@ -150,6 +202,16 @@ export class SaveSyncService {
     userId: string,
     slotId: string,
   ): Promise<{ cloudSlot: SaveSlot; localCopy: SaveSlot }> {
+    return this.withSlotLock(slotId, () =>
+      this.performResolveConflictKeepingBoth(ownerScope, userId, slotId),
+    )
+  }
+
+  private async performResolveConflictKeepingBoth(
+    ownerScope: string,
+    userId: string,
+    slotId: string,
+  ): Promise<{ cloudSlot: SaveSlot; localCopy: SaveSlot }> {
     this.assertOwner(ownerScope, userId)
     const slot = await this.requireSlot(ownerScope, slotId)
     const localSave = await this.localSaves.load(getSaveSlotStorageKey(ownerScope, slotId))
@@ -161,7 +223,9 @@ export class SaveSyncService {
     })
     await this.localSaves.save(getSaveSlotStorageKey(ownerScope, localCopy.id), localSave)
     await this.localSlots.save(localCopy)
-    const cloudSlot = await this.resolveConflictWithCloud(ownerScope, userId, slotId)
+    // Already holding slotId's lock — call the unlocked variant directly to
+    // avoid deadlocking against ourselves.
+    const cloudSlot = await this.performResolveConflictWithCloud(ownerScope, userId, slotId)
     return { cloudSlot, localCopy }
   }
 
@@ -234,5 +298,15 @@ export class SaveSyncService {
     const slot = await this.localSlots.get(ownerScope, slotId)
     if (!slot) throw new Error('找不到需要处理的乐园')
     return slot
+  }
+
+  private withSlotLock<T>(slotId: string, task: () => Promise<T>): Promise<T> {
+    const previous = this.slotLocks.get(slotId) ?? Promise.resolve()
+    const next = previous.then(task, task)
+    this.slotLocks.set(
+      slotId,
+      next.catch(() => undefined),
+    )
+    return next
   }
 }
