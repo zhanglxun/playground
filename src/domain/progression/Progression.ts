@@ -24,6 +24,7 @@ export interface ProgressionSnapshot {
   unlockedFacilityIds: string[]
   freeBuildUnlocked: boolean
   claimedRewardIds: string[]
+  spentHappyStars?: number
 }
 
 export const DEFAULT_PROGRESSION_CONFIG: ProgressionConfig = {

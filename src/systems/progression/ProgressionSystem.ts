@@ -15,6 +15,7 @@ const cloneSnapshot = (snapshot: ProgressionSnapshot): ProgressionSnapshot => ({
 export class ProgressionSystem {
   private happyStars = 0
   private experience = 0
+  private spentHappyStars = 0
   private readonly unlockedFacilityIds = new Set<string>()
   private readonly claimedRewardIds = new Set<string>()
   private freeBuildUnlocked = false
@@ -34,6 +35,24 @@ export class ProgressionSystem {
     this.happyStars += reward.happyStars ?? 0
     this.experience += reward.experience ?? 0
     this.refreshUnlocks()
+    return true
+  }
+
+  /** 当前可花费的快乐星（累计获得 − 已花费）。 */
+  getAvailableHappyStars(): number {
+    return this.happyStars - this.spentHappyStars
+  }
+
+  /**
+   * 花费快乐星。余额足够则扣减并返回 true；不足则不改变状态返回 false。
+   * 仅增加 spentHappyStars，不回退累计获得——保持设施解锁与教程指标单调。
+   */
+  spendHappyStars(count: number): boolean {
+    if (!Number.isInteger(count) || count <= 0) {
+      throw new RangeError('花费快乐星数量必须是正整数')
+    }
+    if (this.getAvailableHappyStars() < count) return false
+    this.spentHappyStars += count
     return true
   }
 
@@ -62,12 +81,14 @@ export class ProgressionSystem {
       unlockedFacilityIds: [...this.unlockedFacilityIds],
       freeBuildUnlocked: this.freeBuildUnlocked,
       claimedRewardIds: [...this.claimedRewardIds],
+      spentHappyStars: this.spentHappyStars,
     }
   }
 
   restore(snapshot: ProgressionSnapshot): void {
     this.validateSnapshot(snapshot)
     this.happyStars = snapshot.happyStars
+    this.spentHappyStars = snapshot.spentHappyStars ?? 0
     this.experience = snapshot.experience
     this.unlockedFacilityIds.clear()
     snapshot.unlockedFacilityIds.forEach((id) => this.unlockedFacilityIds.add(id))
@@ -114,6 +135,12 @@ export class ProgressionSystem {
       snapshot.experience < 0 ||
       !Array.isArray(snapshot.unlockedFacilityIds) ||
       !Array.isArray(snapshot.claimedRewardIds)
+    ) {
+      throw new RangeError('成长存档无效')
+    }
+    if (
+      snapshot.spentHappyStars !== undefined &&
+      (!Number.isInteger(snapshot.spentHappyStars) || snapshot.spentHappyStars < 0)
     ) {
       throw new RangeError('成长存档无效')
     }

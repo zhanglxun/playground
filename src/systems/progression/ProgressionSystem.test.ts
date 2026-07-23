@@ -82,3 +82,67 @@ describe('ProgressionSystem', () => {
     ).toThrow(RangeError)
   })
 })
+
+describe('ProgressionSystem 可用余额与扣星', () => {
+  it('初始可用余额为 0', () => {
+    const system = new ProgressionSystem()
+    expect(system.getAvailableHappyStars()).toBe(0)
+  })
+
+  it('花费后可用余额下降但累计获得不变', () => {
+    const system = new ProgressionSystem()
+    system.claimReward('r1', { happyStars: 3 })
+    expect(system.getAvailableHappyStars()).toBe(3)
+
+    expect(system.spendHappyStars(1)).toBe(true)
+    expect(system.getAvailableHappyStars()).toBe(2)
+    // 累计获得（设施解锁/教程指标用）不受花费影响
+    expect(system.getSnapshot().happyStars).toBe(3)
+    expect(system.getSnapshot().spentHappyStars).toBe(1)
+  })
+
+  it('余额不足时拒绝扣减且不改变状态', () => {
+    const system = new ProgressionSystem()
+    system.claimReward('r1', { happyStars: 1 })
+    system.spendHappyStars(1)
+    expect(system.getAvailableHappyStars()).toBe(0)
+    expect(system.spendHappyStars(1)).toBe(false)
+    expect(system.getAvailableHappyStars()).toBe(0)
+  })
+
+  it('花费金额必须为正整数', () => {
+    const system = new ProgressionSystem()
+    system.claimReward('r1', { happyStars: 5 })
+    expect(() => system.spendHappyStars(0)).toThrow(RangeError)
+    expect(() => system.spendHappyStars(-1)).toThrow(RangeError)
+    expect(() => system.spendHappyStars(1.5)).toThrow(RangeError)
+  })
+
+  it('花费后不会反锁已解锁设施', () => {
+    const system = new ProgressionSystem()
+    // ferris-wheel 需 3 星 + 2 级；给足经验与星星
+    system.claimReward('r1', { happyStars: 3, experience: 100 })
+    expect(system.isFacilityUnlocked('ferris-wheel')).toBe(true)
+    system.spendHappyStars(3)
+    expect(system.isFacilityUnlocked('ferris-wheel')).toBe(true)
+  })
+
+  it('快照可携带并恢复 spentHappyStars；旧快照缺失时默认 0', () => {
+    const system = new ProgressionSystem()
+    system.claimReward('r1', { happyStars: 4 })
+    system.spendHappyStars(1)
+    const snapshot = system.serialize()
+    expect(snapshot.spentHappyStars).toBe(1)
+
+    const restored = new ProgressionSystem()
+    restored.restore(snapshot)
+    expect(restored.getAvailableHappyStars()).toBe(3)
+
+    // 旧存档无 spentHappyStars 字段
+    const legacy = new ProgressionSystem()
+    const { spentHappyStars, ...legacySnapshot } = snapshot
+    void spentHappyStars
+    legacy.restore(legacySnapshot as typeof snapshot)
+    expect(legacy.getAvailableHappyStars()).toBe(4)
+  })
+})
