@@ -963,6 +963,66 @@ button:disabled {
   color: #fff;
 }
 
+.weather-magic {
+  position: relative;
+  display: inline-flex;
+}
+
+.weather-magic-toggle {
+  padding: 2px 10px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  background: #7b61ff;
+  color: #fff;
+  font-weight: 800;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.weather-magic-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 13px;
+  border-radius: 12px;
+  background: rgb(19 42 57 / 92%);
+  color: #eafff3;
+  font-size: 0.72rem;
+}
+
+.weather-magic-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 2px;
+}
+
+.debug-weather-button.active {
+  border-color: #f06c61;
+  background: #f06c61;
+  color: #fff;
+}
+
+.weather-magic-cast {
+  margin-top: 4px;
+  padding: 6px 10px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  background: #f06c61;
+  color: #fff;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.weather-magic-cast:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .interaction-hint {
   position: absolute;
   bottom: 20px;

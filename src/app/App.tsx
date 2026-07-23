@@ -518,14 +518,10 @@ export function App() {
             void saveAndSyncCurrentPark()
           }}
           onSpeedChange={handleSpeedChange}
-          onDebugForceWeather={
-            import.meta.env.DEV
-              ? (overrides) => gameRef.current?.debugForceWeather(overrides)
-              : undefined
+          onCastWeatherMagic={(overrides) =>
+            gameRef.current?.castWeatherMagic(overrides, { chargeStars: !import.meta.env.DEV })
           }
-          onDebugSetHourOfDay={
-            import.meta.env.DEV ? (hour) => gameRef.current?.debugSetHourOfDay(hour) : undefined
-          }
+          weatherMagicUnlimited={import.meta.env.DEV}
         />
         <button
           className="theme-exit-button"
