@@ -5,6 +5,7 @@ import {
   SYDNEY_INITIAL_UNLOCKED_FACILITY_IDS,
   SYDNEY_MISSIONS,
 } from '../../themes/sydney/sydneyMissions'
+import type { MissionDefinition } from './TutorialMissionSystem'
 import { MISSION_METRICS, TutorialMissionSystem } from './TutorialMissionSystem'
 
 const createSydneyMissions = (
@@ -201,5 +202,83 @@ describe('TutorialMissionSystem', () => {
       happyStars: 1,
     })
     expect(reward).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('每日任务', () => {
+  const dailyDef = (id: string, metric: string, target: number): MissionDefinition => ({
+    id,
+    category: 'daily',
+    title: id,
+    rewardLabel: '⭐×1',
+    reward: { coins: 20, happyStars: 1 },
+    objectives: [{ id: `${id}-obj`, label: id, metric, target, progress: 'fraction' }],
+  })
+
+  it('startNewDay 设置当日任务并清零其 daily 指标', () => {
+    const rewarded: string[] = []
+    const system = new TutorialMissionSystem([], [], () => {}, (t) => rewarded.push(t.id))
+    system.recordMetric('daily:rides', 99)
+    system.startNewDay(3, [dailyDef('d1', 'daily:rides', 5)])
+    const snap = system.getSnapshot()
+    expect(snap.daily?.dayIndex).toBe(3)
+    expect(snap.daily?.tasks.map((t) => t.id)).toEqual(['d1'])
+    // 指标被清零，任务未完成
+    expect(snap.daily?.tasks[0]?.completed).toBe(false)
+    expect(rewarded).toEqual([])
+  })
+
+  it('达标后触发 onDailyReward，且不重复', () => {
+    const rewarded: string[] = []
+    const system = new TutorialMissionSystem([], [], () => {}, (t) => rewarded.push(t.id))
+    system.startNewDay(1, [dailyDef('d1', 'daily:rides', 5)])
+    system.recordMetric('daily:rides', 5)
+    expect(rewarded).toEqual(['d1'])
+    expect(system.getSnapshot().daily?.completedIds).toEqual(['d1'])
+    system.recordMetric('daily:rides', 3)
+    expect(rewarded).toEqual(['d1']) // 不重复发
+  })
+
+  it('全部完成触发 onDailyAllClear 一次', () => {
+    let allClear = 0
+    const system = new TutorialMissionSystem([], [], () => {}, () => {}, () => { allClear += 1 })
+    system.startNewDay(1, [dailyDef('d1', 'daily:rides', 2), dailyDef('d2', 'daily:coins', 10)])
+    system.recordMetric('daily:rides', 2)
+    expect(allClear).toBe(0)
+    system.recordMetric('daily:coins', 10)
+    expect(allClear).toBe(1)
+    system.recordMetric('daily:coins', 5)
+    expect(allClear).toBe(1) // 不重复
+  })
+
+  it('新的一天重置完成与 allClear', () => {
+    let allClear = 0
+    const system = new TutorialMissionSystem([], [], () => {}, () => {}, () => { allClear += 1 })
+    system.startNewDay(1, [dailyDef('d1', 'daily:rides', 2)])
+    system.recordMetric('daily:rides', 2)
+    expect(allClear).toBe(1)
+    system.startNewDay(2, [dailyDef('d1', 'daily:rides', 2)])
+    expect(system.getSnapshot().daily?.completedIds).toEqual([])
+    expect(system.getSnapshot().daily?.allClearRewarded).toBe(false)
+  })
+
+  it('每日快照可存档并恢复', () => {
+    const system = new TutorialMissionSystem([], [], () => {}, () => {})
+    system.startNewDay(4, [dailyDef('d1', 'daily:rides', 5)])
+    system.recordMetric('daily:rides', 5)
+    const snap = system.getSnapshot()
+    const restored = new TutorialMissionSystem([], [], () => {}, () => {})
+    restored.restore(snap)
+    expect(restored.getSnapshot().daily?.dayIndex).toBe(4)
+    expect(restored.getSnapshot().daily?.completedIds).toEqual(['d1'])
+  })
+
+  it('旧快照无 daily 字段可安全恢复', () => {
+    const system = new TutorialMissionSystem([], [], () => {}, () => {})
+    const legacy = system.getSnapshot()
+    delete (legacy as { daily?: unknown }).daily
+    const restored = new TutorialMissionSystem([], [], () => {}, () => {})
+    expect(() => restored.restore(legacy)).not.toThrow()
+    expect(restored.getSnapshot().daily?.dayIndex).toBe(-1)
   })
 })

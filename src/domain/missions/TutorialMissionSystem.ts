@@ -26,6 +26,23 @@ export interface MissionObjectiveSnapshot {
   progress?: string
 }
 
+export type TaskCategory = 'tutorial' | 'daily' | 'achievement' | 'collection'
+
+export interface DailyTaskSnapshot {
+  id: string
+  title: string
+  objectives: MissionObjectiveSnapshot[]
+  rewardLabel: string
+  completed: boolean
+}
+
+export interface DailyStateSnapshot {
+  dayIndex: number
+  tasks: DailyTaskSnapshot[]
+  completedIds: string[]
+  allClearRewarded: boolean
+}
+
 export interface TutorialMissionSnapshot {
   currentMission: {
     id: TutorialMissionId
@@ -47,6 +64,7 @@ export interface TutorialMissionSnapshot {
   parkLevel: number
   freeBuildUnlocked: boolean
   metrics?: Record<MissionMetric, number>
+  daily?: DailyStateSnapshot
 }
 
 export interface MissionReward {
@@ -70,6 +88,7 @@ export interface MissionDefinition {
   rewardLabel: string
   reward: MissionReward
   objectives: readonly MissionObjectiveDefinition[]
+  category?: TaskCategory
 }
 
 export class TutorialMissionSystem {
@@ -82,11 +101,17 @@ export class TutorialMissionSystem {
   private readonly unlocked: Set<string>
   private happyStars = 0
   private freeBuildUnlocked = false
+  private dailyTasks: readonly MissionDefinition[] = []
+  private dailyDayIndex = -1
+  private readonly completedDaily = new Set<TutorialMissionId>()
+  private dailyAllClearRewarded = false
 
   constructor(
     private readonly missionDefinitions: readonly MissionDefinition[],
     initialUnlockedFacilityIds: readonly string[],
     private readonly onReward: (mission: MissionDefinition) => void,
+    private readonly onDailyReward: (task: MissionDefinition) => void = () => {},
+    private readonly onDailyAllClear: () => void = () => {},
   ) {
     validateMissionDefinitions(missionDefinitions)
     this.unlocked = new Set(initialUnlockedFacilityIds)
@@ -96,12 +121,32 @@ export class TutorialMissionSystem {
     if (!Number.isFinite(amount) || amount < 0) throw new RangeError('任务进度增量必须是非负有限数')
     this.metrics.set(metric, this.metric(metric) + amount)
     this.completeReadyMissions()
+    this.completeReadyDailyTasks()
   }
 
   setMetric(metric: MissionMetric, value: number): void {
     if (!Number.isFinite(value) || value < 0) throw new RangeError('任务进度必须是非负有限数')
     this.metrics.set(metric, value)
     this.completeReadyMissions()
+    this.completeReadyDailyTasks()
+  }
+
+  startNewDay(dayIndex: number, tasks: readonly MissionDefinition[]): void {
+    this.dailyDayIndex = dayIndex
+    this.dailyTasks = tasks
+    this.completedDaily.clear()
+    this.dailyAllClearRewarded = false
+    // 清零当日任务引用到的 daily:* 指标
+    for (const task of tasks) {
+      for (const objective of task.objectives) {
+        if (objective.metric.startsWith('daily:')) this.metrics.set(objective.metric, 0)
+      }
+    }
+  }
+
+  /** 读档后回填当日任务定义，保留已恢复的完成集与指标（不触发发奖回调）。 */
+  restoreDailyTasks(tasks: readonly MissionDefinition[]): void {
+    this.dailyTasks = tasks
   }
 
   recordCameraMoved(): void {
@@ -193,6 +238,18 @@ export class TutorialMissionSystem {
       parkLevel: this.metric(MISSION_METRICS.parkLevel),
       freeBuildUnlocked: this.freeBuildUnlocked,
       metrics: Object.fromEntries(this.metrics),
+      daily: {
+        dayIndex: this.dailyDayIndex,
+        tasks: this.dailyTasks.map((task) => ({
+          id: task.id,
+          title: task.title,
+          rewardLabel: task.rewardLabel,
+          completed: this.completedDaily.has(task.id),
+          objectives: task.objectives.map((objective) => this.objectiveSnapshot(objective)),
+        })),
+        completedIds: [...this.completedDaily],
+        allClearRewarded: this.dailyAllClearRewarded,
+      },
     }
   }
 
@@ -215,6 +272,12 @@ export class TutorialMissionSystem {
       this.restoreLegacyMetrics(snapshot)
     }
     this.metrics.set(MISSION_METRICS.happyStars, this.happyStars)
+    this.dailyDayIndex = snapshot.daily?.dayIndex ?? -1
+    this.dailyAllClearRewarded = snapshot.daily?.allClearRewarded ?? false
+    this.completedDaily.clear()
+    snapshot.daily?.completedIds?.forEach((id) => this.completedDaily.add(id))
+    // 注意：dailyTasks 定义不入存档；Game 读档后按当前 dayIndex 重新生成/校准（见 Task 4）。
+    this.dailyTasks = []
   }
 
   private completeReadyMissions(): void {
@@ -227,6 +290,23 @@ export class TutorialMissionSystem {
       mission.reward.unlockFacilityIds?.forEach((definitionId) => this.unlocked.add(definitionId))
       if (mission.reward.unlockFreeBuild) this.freeBuildUnlocked = true
       this.onReward(mission)
+    }
+  }
+
+  private completeReadyDailyTasks(): void {
+    for (const task of this.dailyTasks) {
+      if (this.completedDaily.has(task.id)) continue
+      if (task.objectives.some(({ metric, target }) => this.metric(metric) < target)) continue
+      this.completedDaily.add(task.id)
+      this.onDailyReward(task)
+    }
+    if (
+      !this.dailyAllClearRewarded &&
+      this.dailyTasks.length > 0 &&
+      this.completedDaily.size === this.dailyTasks.length
+    ) {
+      this.dailyAllClearRewarded = true
+      this.onDailyAllClear()
     }
   }
 

@@ -5,6 +5,7 @@ import type { GameSpeed } from '../game/GameClock'
 import { GAME_SPEEDS } from '../game/GameClock'
 import { useGameStore } from '../store/gameStore'
 import type { ThemeBranding } from '../themes/types'
+import { TaskBoard } from './TaskBoard'
 
 const WEATHER_LABELS: Record<BaseWeather, string> = {
   sunny: '晴',
@@ -79,6 +80,7 @@ export function Hud({
     activeEventLabel,
     availableHappyStars,
   } = useGameStore()
+  const [taskBoardOpen, setTaskBoardOpen] = useState(false)
 
   return (
     <div className="hud">
@@ -126,6 +128,14 @@ export function Hud({
               {gameSpeed}×
             </button>
           ))}
+          <button
+            type="button"
+            className="task-board-toggle"
+            aria-expanded={taskBoardOpen}
+            onClick={() => setTaskBoardOpen((v) => !v)}
+          >
+            📋 任务
+          </button>
         </div>
       </header>
 
@@ -163,6 +173,8 @@ export function Hud({
           保存游戏
         </button>
       </aside>
+
+      {taskBoardOpen && <TaskBoard onClose={() => setTaskBoardOpen(false)} />}
 
       {import.meta.env.DEV && (
         <aside className="debug-panel" aria-label="开发调试信息">
