@@ -139,7 +139,8 @@ export function Hud({
         </div>
       </header>
 
-      <aside className="mission-card">
+      <div className="hud-left">
+        <aside className="mission-card">
         <span className="panel-label">{missions.currentMission ? '教程任务' : '教程完成'}</span>
         <strong>{missions.currentMission?.title ?? '你已经会经营乐园了！'}</strong>
         {missions.currentMission ? (
@@ -174,7 +175,8 @@ export function Hud({
         </button>
       </aside>
 
-      {taskBoardOpen && <TaskBoard onClose={() => setTaskBoardOpen(false)} />}
+        {taskBoardOpen && <TaskBoard onClose={() => setTaskBoardOpen(false)} />}
+      </div>
 
       {import.meta.env.DEV && (
         <aside className="debug-panel" aria-label="开发调试信息">

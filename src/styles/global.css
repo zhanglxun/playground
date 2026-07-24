@@ -820,18 +820,30 @@ button:disabled {
   box-shadow: 0 5px 12px rgb(240 108 97 / 32%);
 }
 
-.mission-card {
+.hud-left {
   position: absolute;
   top: 98px;
   left: 16px;
+  z-index: 6;
   display: flex;
   width: min(290px, calc(100% - 32px));
   flex-direction: column;
+  gap: 12px;
+  max-height: calc(100vh - 170px);
+  pointer-events: none;
+}
+
+.mission-card {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  flex-shrink: 0;
   padding: 18px;
   border: 2px solid rgb(255 255 255 / 78%);
   border-radius: 20px;
   background: rgb(255 255 255 / 90%);
   box-shadow: 0 12px 28px rgb(23 50 77 / 15%);
+  pointer-events: auto;
 }
 
 .mission-card p {
@@ -1425,7 +1437,7 @@ button:disabled {
     justify-content: center;
   }
 
-  .mission-card {
+  .hud-left {
     top: 142px;
     left: 8px;
     width: 250px;
@@ -1472,17 +1484,17 @@ button:disabled {
 }
 
 .task-board {
-  position: absolute;
-  top: 64px;
-  right: 16px;
-  z-index: 7;
-  width: 280px;
-  max-height: 60vh;
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: rgb(19 42 57 / 94%);
-  color: #eafff3;
+  padding: 16px;
+  border: 2px solid rgb(255 255 255 / 78%);
+  border-radius: 20px;
+  background: rgb(255 255 255 / 92%);
+  box-shadow: 0 12px 28px rgb(23 50 77 / 15%);
+  color: #33505f;
+  pointer-events: auto;
 }
 
 .task-board-head {
@@ -1495,7 +1507,7 @@ button:disabled {
 .task-board-close {
   border: none;
   background: transparent;
-  color: #eafff3;
+  color: #567082;
   font-size: 1rem;
   cursor: pointer;
 }
@@ -1512,7 +1524,7 @@ button:disabled {
 .task-item {
   padding: 8px 10px;
   border-radius: 10px;
-  background: rgb(255 255 255 / 8%);
+  background: rgb(23 74 102 / 6%);
   font-size: 0.78rem;
 }
 
@@ -1527,7 +1539,8 @@ button:disabled {
 }
 
 .task-reward {
-  color: #ffd479;
+  color: #a05d24;
+  font-weight: 700;
 }
 
 .task-board-empty {
@@ -1544,10 +1557,10 @@ button:disabled {
 .task-tab {
   flex: 1;
   padding: 4px 8px;
-  border: 1px solid rgb(255 255 255 / 25%);
+  border: 1px solid rgb(23 74 102 / 22%);
   border-radius: 8px;
-  background: rgb(255 255 255 / 6%);
-  color: #eafff3;
+  background: rgb(23 74 102 / 5%);
+  color: #567082;
   font-weight: 700;
   font-size: 0.75rem;
   cursor: pointer;
@@ -1560,7 +1573,7 @@ button:disabled {
 }
 
 .task-progress b {
-  color: #9fd8c8;
+  color: #567082;
 }
 
 .badge-wall {
@@ -1577,6 +1590,6 @@ button:disabled {
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  background: rgb(255 255 255 / 10%);
+  background: rgb(23 74 102 / 8%);
   font-size: 1.1rem;
 }
