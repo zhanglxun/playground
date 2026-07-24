@@ -65,6 +65,7 @@ export interface TutorialMissionSnapshot {
   freeBuildUnlocked: boolean
   metrics?: Record<MissionMetric, number>
   daily?: DailyStateSnapshot
+  achievements?: { completedIds: string[]; tasks: DailyTaskSnapshot[] }
 }
 
 export interface MissionReward {
@@ -105,6 +106,7 @@ export class TutorialMissionSystem {
   private dailyDayIndex = -1
   private readonly completedDaily = new Set<TutorialMissionId>()
   private dailyAllClearRewarded = false
+  private readonly completedAchievements = new Set<TutorialMissionId>()
 
   constructor(
     private readonly missionDefinitions: readonly MissionDefinition[],
@@ -113,6 +115,8 @@ export class TutorialMissionSystem {
     private readonly onDailyReward: (task: MissionDefinition) => void = () => {},
     private readonly onDailyAllClear: () => void = () => {},
     private readonly getAccumulatedHappyStars?: () => number,
+    private readonly achievementDefinitions: readonly MissionDefinition[] = [],
+    private readonly onAchievementReward: (task: MissionDefinition) => void = () => {},
   ) {
     validateMissionDefinitions(missionDefinitions)
     this.unlocked = new Set(initialUnlockedFacilityIds)
@@ -123,6 +127,7 @@ export class TutorialMissionSystem {
     this.metrics.set(metric, this.metric(metric) + amount)
     this.completeReadyMissions()
     this.completeReadyDailyTasks()
+    this.completeReadyAchievements()
   }
 
   setMetric(metric: MissionMetric, value: number): void {
@@ -130,6 +135,7 @@ export class TutorialMissionSystem {
     this.metrics.set(metric, value)
     this.completeReadyMissions()
     this.completeReadyDailyTasks()
+    this.completeReadyAchievements()
   }
 
   startNewDay(dayIndex: number, tasks: readonly MissionDefinition[]): void {
@@ -254,6 +260,16 @@ export class TutorialMissionSystem {
         completedIds: [...this.completedDaily],
         allClearRewarded: this.dailyAllClearRewarded,
       },
+      achievements: {
+        completedIds: [...this.completedAchievements],
+        tasks: this.achievementDefinitions.map((task) => ({
+          id: task.id,
+          title: task.title,
+          rewardLabel: task.rewardLabel,
+          completed: this.completedAchievements.has(task.id),
+          objectives: task.objectives.map((objective) => this.objectiveSnapshot(objective)),
+        })),
+      },
     }
   }
 
@@ -282,6 +298,8 @@ export class TutorialMissionSystem {
     snapshot.daily?.completedIds?.forEach((id) => this.completedDaily.add(id))
     // 注意：dailyTasks 定义不入存档；Game 读档后按当前 dayIndex 重新生成/校准（见 Task 4）。
     this.dailyTasks = []
+    this.completedAchievements.clear()
+    snapshot.achievements?.completedIds?.forEach((id) => this.completedAchievements.add(id))
   }
 
   private completeReadyMissions(): void {
@@ -311,6 +329,15 @@ export class TutorialMissionSystem {
     ) {
       this.dailyAllClearRewarded = true
       this.onDailyAllClear()
+    }
+  }
+
+  private completeReadyAchievements(): void {
+    for (const task of this.achievementDefinitions) {
+      if (this.completedAchievements.has(task.id)) continue
+      if (task.objectives.some(({ metric, target }) => this.metric(metric) < target)) continue
+      this.completedAchievements.add(task.id)
+      this.onAchievementReward(task)
     }
   }
 

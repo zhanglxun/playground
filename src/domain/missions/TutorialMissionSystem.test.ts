@@ -320,4 +320,68 @@ describe('快乐星累计指标统一', () => {
     // 注意 startNewDay 只清零 daily:* 指标，不动 park:happy-stars
     expect(system.getSnapshot().daily?.completedIds).toEqual(['y'])
   })
+
+  describe('成就', () => {
+    const achv = (id: string, metric: string, target: number, stars: number): MissionDefinition => ({
+      id,
+      category: 'achievement',
+      title: id,
+      rewardLabel: `⭐×${stars}`,
+      reward: { coins: 0, happyStars: stars },
+      objectives: [{ id: `${id}-o`, label: id, metric, target, progress: 'fraction' }],
+    })
+
+    it('达标触发 onAchievementReward，一次性去重', () => {
+      const rewarded: string[] = []
+      const system = new TutorialMissionSystem(
+        [], [], () => {}, () => {}, () => {}, undefined,
+        [achv('a1', 'achv:rides', 50, 1)],
+        (t) => rewarded.push(t.id),
+      )
+      system.recordMetric('achv:rides', 50)
+      expect(rewarded).toEqual(['a1'])
+      system.recordMetric('achv:rides', 10)
+      expect(rewarded).toEqual(['a1']) // 不重复
+      expect(system.getSnapshot().achievements?.completedIds).toEqual(['a1'])
+    })
+
+    it('分档：低档先达成，高档后达成', () => {
+      const rewarded: string[] = []
+      const system = new TutorialMissionSystem(
+        [], [], () => {}, () => {}, () => {}, undefined,
+        [achv('a1', 'achv:rides', 50, 1), achv('a2', 'achv:rides', 200, 2)],
+        (t) => rewarded.push(t.id),
+      )
+      system.recordMetric('achv:rides', 50)
+      expect(rewarded).toEqual(['a1'])
+      system.recordMetric('achv:rides', 150) // 累计 200
+      expect(rewarded).toEqual(['a1', 'a2'])
+    })
+
+    it('成就完成永久，存档恢复', () => {
+      const system = new TutorialMissionSystem(
+        [], [], () => {}, () => {}, () => {}, undefined,
+        [achv('a1', 'achv:rides', 50, 1)], () => {},
+      )
+      system.recordMetric('achv:rides', 50)
+      const snap = system.getSnapshot()
+      expect(snap.achievements?.completedIds).toEqual(['a1'])
+      const restored = new TutorialMissionSystem(
+        [], [], () => {}, () => {}, () => {}, undefined,
+        [achv('a1', 'achv:rides', 50, 1)], () => {},
+      )
+      restored.restore(snap)
+      expect(restored.getSnapshot().achievements?.completedIds).toEqual(['a1'])
+      // 恢复后不重复发奖：再次记录不触发
+    })
+
+    it('旧快照无 achievements 字段安全恢复', () => {
+      const system = new TutorialMissionSystem([], [], () => {})
+      const legacy = system.getSnapshot()
+      delete (legacy as { achievements?: unknown }).achievements
+      const restored = new TutorialMissionSystem([], [], () => {})
+      expect(() => restored.restore(legacy)).not.toThrow()
+      expect(restored.getSnapshot().achievements?.completedIds).toEqual([])
+    })
+  })
 })
