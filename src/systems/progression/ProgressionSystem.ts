@@ -10,6 +10,7 @@ const cloneSnapshot = (snapshot: ProgressionSnapshot): ProgressionSnapshot => ({
   ...snapshot,
   unlockedFacilityIds: [...snapshot.unlockedFacilityIds],
   claimedRewardIds: [...snapshot.claimedRewardIds],
+  badgeIds: [...(snapshot.badgeIds ?? [])],
 })
 
 export class ProgressionSystem {
@@ -18,6 +19,7 @@ export class ProgressionSystem {
   private spentHappyStars = 0
   private readonly unlockedFacilityIds = new Set<string>()
   private readonly claimedRewardIds = new Set<string>()
+  private readonly badgeIds = new Set<string>()
   private freeBuildUnlocked = false
 
   constructor(private readonly config: ProgressionConfig = DEFAULT_PROGRESSION_CONFIG) {
@@ -65,6 +67,12 @@ export class ProgressionSystem {
     this.refreshUnlocks()
   }
 
+  /** 发放徽章（去重、单调）。 */
+  grantBadge(id: string): void {
+    if (!id.trim()) throw new Error('徽章 ID 不能为空')
+    this.badgeIds.add(id)
+  }
+
   isFacilityUnlocked(facilityId: string): boolean {
     return this.unlockedFacilityIds.has(facilityId)
   }
@@ -91,6 +99,7 @@ export class ProgressionSystem {
       freeBuildUnlocked: this.freeBuildUnlocked,
       claimedRewardIds: [...this.claimedRewardIds],
       spentHappyStars: this.spentHappyStars,
+      badgeIds: [...this.badgeIds],
     }
   }
 
@@ -103,6 +112,8 @@ export class ProgressionSystem {
     snapshot.unlockedFacilityIds.forEach((id) => this.unlockedFacilityIds.add(id))
     this.claimedRewardIds.clear()
     snapshot.claimedRewardIds.forEach((id) => this.claimedRewardIds.add(id))
+    this.badgeIds.clear()
+    snapshot.badgeIds?.forEach((id) => this.badgeIds.add(id))
     // Unlocks are monotonic and recalculated so older saves receive newly eligible content.
     this.freeBuildUnlocked = snapshot.freeBuildUnlocked
     this.refreshUnlocks()
@@ -153,6 +164,9 @@ export class ProgressionSystem {
         snapshot.spentHappyStars < 0 ||
         snapshot.spentHappyStars > snapshot.happyStars)
     ) {
+      throw new RangeError('成长存档无效')
+    }
+    if (snapshot.badgeIds !== undefined && !Array.isArray(snapshot.badgeIds)) {
       throw new RangeError('成长存档无效')
     }
   }
