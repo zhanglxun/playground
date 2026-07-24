@@ -282,3 +282,42 @@ describe('每日任务', () => {
     expect(restored.getSnapshot().daily?.dayIndex).toBe(-1)
   })
 })
+
+describe('快乐星累计指标统一', () => {
+  it('注入 getter 时 happyStars 指标读外部累计值', () => {
+    let total = 0
+    const system = new TutorialMissionSystem([], [], () => {}, () => {}, () => {}, () => total)
+    total = 7
+    // 通过一个以 happyStars 为目标的每日任务验证指标取值来自 getter
+    system.startNewDay(0, [
+      {
+        id: 'x',
+        category: 'daily',
+        title: 'x',
+        rewardLabel: '',
+        reward: { coins: 0, happyStars: 0 },
+        objectives: [{ id: 'o', label: 'o', metric: 'park:happy-stars', target: 5, progress: 'fraction' }],
+      },
+    ])
+    // getter=7 ≥ target 5 → 该任务应判定完成
+    expect(system.getSnapshot().daily?.completedIds).toEqual(['x'])
+  })
+
+  it('未注入 getter 时回落到内部 metric（不破坏旧行为）', () => {
+    const system = new TutorialMissionSystem([], [], () => {})
+    system.setMetric('park:happy-stars', 3)
+    // 无 getter：读 map。用每日任务验证目标 3 达成
+    system.startNewDay(0, [
+      {
+        id: 'y',
+        category: 'daily',
+        title: 'y',
+        rewardLabel: '',
+        reward: { coins: 0, happyStars: 0 },
+        objectives: [{ id: 'o', label: 'o', metric: 'park:happy-stars', target: 3, progress: 'fraction' }],
+      },
+    ])
+    // 注意 startNewDay 只清零 daily:* 指标，不动 park:happy-stars
+    expect(system.getSnapshot().daily?.completedIds).toEqual(['y'])
+  })
+})

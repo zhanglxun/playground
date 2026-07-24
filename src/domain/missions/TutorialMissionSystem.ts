@@ -112,6 +112,7 @@ export class TutorialMissionSystem {
     private readonly onReward: (mission: MissionDefinition) => void,
     private readonly onDailyReward: (task: MissionDefinition) => void = () => {},
     private readonly onDailyAllClear: () => void = () => {},
+    private readonly getAccumulatedHappyStars?: () => number,
   ) {
     validateMissionDefinitions(missionDefinitions)
     this.unlocked = new Set(initialUnlockedFacilityIds)
@@ -142,6 +143,9 @@ export class TutorialMissionSystem {
         if (objective.metric.startsWith('daily:')) this.metrics.set(objective.metric, 0)
       }
     }
+    // 非 daily:* 指标（如 park:happy-stars）在切换到新一天时不会被重置，
+    // 需立即校验一次，使已达标的每日任务（例如累计快乐星目标）在当天开始时即可判定完成。
+    this.completeReadyDailyTasks()
   }
 
   /** 读档后回填当日任务定义，保留已恢复的完成集与指标（不触发发奖回调）。 */
@@ -358,6 +362,9 @@ export class TutorialMissionSystem {
   }
 
   private metric(metric: MissionMetric): number {
+    if (metric === MISSION_METRICS.happyStars && this.getAccumulatedHappyStars) {
+      return this.getAccumulatedHappyStars()
+    }
     return this.metrics.get(metric) ?? 0
   }
 }

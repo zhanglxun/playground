@@ -167,6 +167,7 @@ export class Game {
         this.setActionMessage('今日每日任务全部完成，额外 ⭐×1！')
         this.syncMissionState()
       },
+      () => this.progressionSystem.getSnapshot().happyStars,
     )
     this.sceneManager = new SceneManager(
       canvas,
