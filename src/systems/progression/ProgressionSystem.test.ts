@@ -155,4 +155,20 @@ describe('ProgressionSystem 可用余额与扣星', () => {
     const system = new ProgressionSystem()
     expect(() => system.restore(corrupted)).toThrow(RangeError)
   })
+
+  it('grantHappyStars 累加累计并提升可用余额', () => {
+    const system = new ProgressionSystem()
+    system.grantHappyStars(2)
+    expect(system.getSnapshot().happyStars).toBe(2)
+    expect(system.getAvailableHappyStars()).toBe(2)
+    system.grantHappyStars(3)
+    expect(system.getAvailableHappyStars()).toBe(5)
+  })
+
+  it('grantHappyStars 金额必须为正整数', () => {
+    const system = new ProgressionSystem()
+    expect(() => system.grantHappyStars(0)).toThrow(RangeError)
+    expect(() => system.grantHappyStars(-1)).toThrow(RangeError)
+    expect(() => system.grantHappyStars(1.5)).toThrow(RangeError)
+  })
 })

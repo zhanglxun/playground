@@ -56,6 +56,15 @@ export class ProgressionSystem {
     return true
   }
 
+  /** 发放快乐星（可重复，用于每日/成就等来源）。累计单调递增。 */
+  grantHappyStars(amount: number): void {
+    if (!Number.isInteger(amount) || amount <= 0) {
+      throw new RangeError('发放快乐星数量必须是正整数')
+    }
+    this.happyStars += amount
+    this.refreshUnlocks()
+  }
+
   isFacilityUnlocked(facilityId: string): boolean {
     return this.unlockedFacilityIds.has(facilityId)
   }
