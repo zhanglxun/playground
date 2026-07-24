@@ -16,6 +16,7 @@ interface DebugSnapshot {
 
 interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot {
   coins: number
+  badges: string[]
   facilities: FacilityInstance[]
   decorations: DecorationInstance[]
   formedZonePackIds: string[]
@@ -73,6 +74,7 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   showIncomeFeedback: (amount: number, visitorCount: number) => void
   setSpeed: (speed: GameSpeed) => void
   setFollowTarget: (target: { type: 'facility' | 'visitor'; id: string } | null) => void
+  setBadges: (badges: string[]) => void
 }
 
 export const useGameStore = create<GameUiState>((set) => ({
@@ -124,6 +126,7 @@ export const useGameStore = create<GameUiState>((set) => ({
   rotation: 0,
   movingFacilityId: null,
   coins: 500,
+  badges: [],
   facilities: [],
   decorations: [],
   formedZonePackIds: [],
@@ -179,4 +182,5 @@ export const useGameStore = create<GameUiState>((set) => ({
     })),
   setSpeed: (speed) => set({ speed }),
   setFollowTarget: (followTarget) => set({ followTarget }),
+  setBadges: (badges) => set({ badges }),
 }))

@@ -52,7 +52,7 @@ export const ACHIEVEMENT_DEFINITIONS: readonly MissionDefinition[] = GROUPS.flat
     category: 'achievement' as const,
     title: group.name(tier.target),
     rewardLabel: `⭐×${tier.stars}`,
-    reward: { coins: 0, happyStars: tier.stars },
+    reward: { coins: 0, happyStars: tier.stars, badgeId: `achv:${group.group}:${tier.target}` },
     objectives: [
       {
         id: `${group.group}-${tier.target}`,

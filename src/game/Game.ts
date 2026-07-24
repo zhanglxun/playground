@@ -8,9 +8,10 @@ import { CharmField } from '../domain/world/CharmField'
 import { detectZones, type FormedZone } from '../domain/world/ZoneDetector'
 import type { CreateVisitorOptions, VisitorInstance } from '../domain/visitors/Visitor'
 import { VisitorPool } from '../domain/visitors/VisitorPool'
-import { TutorialMissionSystem } from '../domain/missions/TutorialMissionSystem'
+import { TutorialMissionSystem, type MissionDefinition } from '../domain/missions/TutorialMissionSystem'
 import { generateDailyTasks } from '../domain/missions/DailyTaskGenerator'
 import { ACHIEVEMENT_DEFINITIONS } from '../domain/missions/achievementDefinitions'
+import { generateCollectionTasks } from '../domain/missions/collectionTasks'
 import { BuildPreviewController, type BuildPreviewSnapshot } from '../input/BuildPreviewController'
 import { DecorationPreviewController } from '../input/DecorationPreviewController'
 import { RoadDrawController, type RoadPreviewSnapshot } from '../input/RoadDrawController'
@@ -65,6 +66,7 @@ export class Game {
   private readonly parkEventSystem: ParkEventSystem
   private readonly weatherSystem: WeatherSystem
   private readonly tutorialMissions: TutorialMissionSystem
+  private readonly oneTimeTaskDefinitions: readonly MissionDefinition[]
   private readonly saveRepository: GameSaveRepository
   private readonly saveSlotId: string
   private readonly loadExistingSave: boolean
@@ -140,6 +142,11 @@ export class Game {
     })
     this.decorationBuildSystem.restore(initialPark.decorations)
     this.cleanliness = initialPark.cleanliness
+    const oneTimeTaskDefinitions = [
+      ...ACHIEVEMENT_DEFINITIONS,
+      ...generateCollectionTasks(theme.content?.zonePacks ?? []),
+    ]
+    this.oneTimeTaskDefinitions = oneTimeTaskDefinitions
     this.tutorialMissions = new TutorialMissionSystem(
       theme.missions.definitions,
       theme.missions.initialUnlockedFacilityIds,
@@ -169,11 +176,12 @@ export class Game {
         this.syncMissionState()
       },
       () => this.progressionSystem.getSnapshot().happyStars,
-      ACHIEVEMENT_DEFINITIONS,
+      oneTimeTaskDefinitions,
       (task) => {
         if (task.reward.happyStars) this.progressionSystem.grantHappyStars(task.reward.happyStars)
+        if (task.reward.badgeId) this.progressionSystem.grantBadge(task.reward.badgeId)
         this.publishProgression()
-        this.setActionMessage(`成就达成：${task.title}，${task.rewardLabel}`)
+        this.setActionMessage(`${task.category === 'collection' ? '收集完成' : '成就达成'}：${task.title}，${task.rewardLabel}`)
         this.syncMissionState()
       },
     )
@@ -545,6 +553,15 @@ export class Game {
     this.tutorialMissions.restore(save.missions)
     this.dailyCleanlinessPeak = save.missions.metrics?.['daily:cleanliness-peak'] ?? 0
     this.progressionSystem.restore(save.progression)
+    const completedOneTime = new Set(
+      this.tutorialMissions.getSnapshot().achievements?.completedIds ?? [],
+    )
+    for (const def of this.oneTimeTaskDefinitions) {
+      if (def.reward.badgeId && completedOneTime.has(def.id)) {
+        this.progressionSystem.grantBadge(def.reward.badgeId)
+      }
+    }
+    this.publishProgression()
     this.maintenanceSystem.restore(save.maintenance)
     this.parkEventSystem.restore(save.events)
     this.weatherSystem.restore(save.weather)
@@ -1157,6 +1174,7 @@ export class Game {
         progression.experience,
         this.progressionSystem.getAvailableHappyStars(),
       )
+    useGameStore.getState().setBadges(progression.badgeIds ?? [])
   }
 
   private refreshEventEffects(): void {

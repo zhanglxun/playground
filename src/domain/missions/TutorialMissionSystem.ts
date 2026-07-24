@@ -34,6 +34,7 @@ export interface DailyTaskSnapshot {
   objectives: MissionObjectiveSnapshot[]
   rewardLabel: string
   completed: boolean
+  category?: TaskCategory
 }
 
 export interface DailyStateSnapshot {
@@ -73,6 +74,7 @@ export interface MissionReward {
   happyStars?: number
   unlockFacilityIds?: readonly string[]
   unlockFreeBuild?: boolean
+  badgeId?: string
 }
 
 export interface MissionObjectiveDefinition {
@@ -257,6 +259,7 @@ export class TutorialMissionSystem {
           rewardLabel: task.rewardLabel,
           completed: this.completedDaily.has(task.id),
           objectives: task.objectives.map((objective) => this.objectiveSnapshot(objective)),
+          category: task.category,
         })),
         completedIds: [...this.completedDaily],
         allClearRewarded: this.dailyAllClearRewarded,
@@ -269,6 +272,7 @@ export class TutorialMissionSystem {
           rewardLabel: task.rewardLabel,
           completed: this.completedAchievements.has(task.id),
           objectives: task.objectives.map((objective) => this.objectiveSnapshot(objective)),
+          category: task.category,
         })),
       },
     }

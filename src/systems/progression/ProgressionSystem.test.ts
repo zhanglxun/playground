@@ -171,4 +171,32 @@ describe('ProgressionSystem 可用余额与扣星', () => {
     expect(() => system.grantHappyStars(-1)).toThrow(RangeError)
     expect(() => system.grantHappyStars(1.5)).toThrow(RangeError)
   })
+
+  it('grantBadge 去重累加并入快照', () => {
+    const system = new ProgressionSystem()
+    system.grantBadge('b1')
+    system.grantBadge('b1')
+    system.grantBadge('b2')
+    expect(system.getSnapshot().badgeIds).toEqual(['b1', 'b2'])
+  })
+
+  it('grantBadge 拒绝空 id', () => {
+    const system = new ProgressionSystem()
+    expect(() => system.grantBadge('')).toThrow()
+  })
+
+  it('徽章可存档恢复；旧快照无 badgeIds 默认空', () => {
+    const system = new ProgressionSystem()
+    system.grantBadge('b1')
+    const snap = system.serialize()
+    const restored = new ProgressionSystem()
+    restored.restore(snap)
+    expect(restored.getSnapshot().badgeIds).toEqual(['b1'])
+
+    const legacy = new ProgressionSystem()
+    const { badgeIds, ...legacySnap } = snap
+    void badgeIds
+    legacy.restore(legacySnap as typeof snap)
+    expect(legacy.getSnapshot().badgeIds).toEqual([])
+  })
 })

@@ -1,6 +1,7 @@
 export interface ProgressionReward {
   happyStars?: number
   experience?: number
+  badgeId?: string
 }
 
 export interface FacilityUnlockRule {
@@ -25,6 +26,7 @@ export interface ProgressionSnapshot {
   freeBuildUnlocked: boolean
   claimedRewardIds: string[]
   spentHappyStars?: number
+  badgeIds?: string[]
 }
 
 export const DEFAULT_PROGRESSION_CONFIG: ProgressionConfig = {
