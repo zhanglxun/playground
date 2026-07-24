@@ -321,6 +321,22 @@ describe('快乐星累计指标统一', () => {
     expect(system.getSnapshot().daily?.completedIds).toEqual(['y'])
   })
 
+  describe('任务快照 category', () => {
+    it('成就快照带 category', () => {
+      const system = new TutorialMissionSystem(
+        [], [], () => {}, () => {}, () => {}, undefined,
+        [{
+          id: 'c1', category: 'collection', title: 'c1', rewardLabel: '',
+          reward: { coins: 0, happyStars: 1, badgeId: 'badge-c1' },
+          objectives: [{ id: 'o', label: 'o', metric: 'zone:formed:x', target: 1, progress: 'fraction' }],
+        }],
+        () => {},
+      )
+      const t = system.getSnapshot().achievements?.tasks[0]
+      expect(t?.category).toBe('collection')
+    })
+  })
+
   describe('成就', () => {
     const achv = (id: string, metric: string, target: number, stars: number): MissionDefinition => ({
       id,
