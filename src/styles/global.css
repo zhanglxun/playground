@@ -1534,3 +1534,31 @@ button:disabled {
   font-size: 0.8rem;
   opacity: 0.8;
 }
+
+.task-board-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.task-tab {
+  flex: 1;
+  padding: 4px 8px;
+  border: 1px solid rgb(255 255 255 / 25%);
+  border-radius: 8px;
+  background: rgb(255 255 255 / 6%);
+  color: #eafff3;
+  font-weight: 700;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.task-tab.active {
+  background: #4c8bf5;
+  border-color: #4c8bf5;
+  color: #fff;
+}
+
+.task-progress b {
+  color: #9fd8c8;
+}
