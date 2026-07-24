@@ -1,4 +1,4 @@
-import type { MissionDefinition } from './TutorialMissionSystem'
+import { MISSION_METRICS, type MissionDefinition } from './TutorialMissionSystem'
 
 interface ZoneLike {
   id: string
@@ -19,7 +19,7 @@ export function generateCollectionTasks(zonePacks: readonly ZoneLike[]): Mission
       {
         id: `zone-${zone.id}`,
         label: `建成${zone.name}`,
-        metric: `zone:formed:${zone.id}`,
+        metric: MISSION_METRICS.zoneFormed(zone.id),
         target: 1,
         progress: 'fraction' as const,
       },
@@ -35,7 +35,7 @@ export function generateCollectionTasks(zonePacks: readonly ZoneLike[]): Mission
     objectives: zonePacks.map((zone) => ({
       id: `all-${zone.id}`,
       label: zone.name,
-      metric: `zone:formed:${zone.id}`,
+      metric: MISSION_METRICS.zoneFormed(zone.id),
       target: 1,
       progress: 'fraction' as const,
     })),
