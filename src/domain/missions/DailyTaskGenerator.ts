@@ -8,6 +8,7 @@ interface DailyTemplate {
   reward: { coins: number; happyStars: number }
 }
 
+// 不变量：每日任务的目标指标必须是 daily:* 前缀（startNewDay 会在日初清零它们）。否则该任务会在新一天开始时被 completeReadyDailyTasks 立即判定完成并发奖。
 const TEMPLATES: readonly DailyTemplate[] = [
   { key: 'rides', metric: 'daily:rides', target: 12, title: (n) => `今日完成 ${n} 次游乐乘坐`, reward: { coins: 40, happyStars: 1 } },
   { key: 'coins', metric: 'daily:coins', target: 400, title: (n) => `今日赚取 ${n} 金币`, reward: { coins: 0, happyStars: 1 } },

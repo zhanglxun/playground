@@ -366,13 +366,16 @@ describe('快乐星累计指标统一', () => {
       system.recordMetric('achv:rides', 50)
       const snap = system.getSnapshot()
       expect(snap.achievements?.completedIds).toEqual(['a1'])
+      const restoredRewarded: string[] = []
       const restored = new TutorialMissionSystem(
         [], [], () => {}, () => {}, () => {}, undefined,
-        [achv('a1', 'achv:rides', 50, 1)], () => {},
+        [achv('a1', 'achv:rides', 50, 1)], (t) => restoredRewarded.push(t.id),
       )
       restored.restore(snap)
       expect(restored.getSnapshot().achievements?.completedIds).toEqual(['a1'])
       // 恢复后不重复发奖：再次记录不触发
+      restored.recordMetric('achv:rides', 100)
+      expect(restoredRewarded).toEqual([])
     })
 
     it('旧快照无 achievements 字段安全恢复', () => {

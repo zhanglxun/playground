@@ -151,6 +151,7 @@ export class TutorialMissionSystem {
     }
     // 非 daily:* 指标（如 park:happy-stars）在切换到新一天时不会被重置，
     // 需立即校验一次，使已达标的每日任务（例如累计快乐星目标）在当天开始时即可判定完成。
+    // 依赖不变量：每日任务目标均为 daily:*（上方已清零），故此处不会在日初误发奖。
     this.completeReadyDailyTasks()
   }
 
