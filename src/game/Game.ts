@@ -11,6 +11,7 @@ import { VisitorPool } from '../domain/visitors/VisitorPool'
 import { TutorialMissionSystem } from '../domain/missions/TutorialMissionSystem'
 import { generateDailyTasks } from '../domain/missions/DailyTaskGenerator'
 import { ACHIEVEMENT_DEFINITIONS } from '../domain/missions/achievementDefinitions'
+import { generateCollectionTasks } from '../domain/missions/collectionTasks'
 import { BuildPreviewController, type BuildPreviewSnapshot } from '../input/BuildPreviewController'
 import { DecorationPreviewController } from '../input/DecorationPreviewController'
 import { RoadDrawController, type RoadPreviewSnapshot } from '../input/RoadDrawController'
@@ -169,11 +170,12 @@ export class Game {
         this.syncMissionState()
       },
       () => this.progressionSystem.getSnapshot().happyStars,
-      ACHIEVEMENT_DEFINITIONS,
+      [...ACHIEVEMENT_DEFINITIONS, ...generateCollectionTasks(theme.content?.zonePacks ?? [])],
       (task) => {
         if (task.reward.happyStars) this.progressionSystem.grantHappyStars(task.reward.happyStars)
+        if (task.reward.badgeId) this.progressionSystem.grantBadge(task.reward.badgeId)
         this.publishProgression()
-        this.setActionMessage(`成就达成：${task.title}，${task.rewardLabel}`)
+        this.setActionMessage(`${task.category === 'collection' ? '收集完成' : '成就达成'}：${task.title}，${task.rewardLabel}`)
         this.syncMissionState()
       },
     )
@@ -1157,6 +1159,7 @@ export class Game {
         progression.experience,
         this.progressionSystem.getAvailableHappyStars(),
       )
+    useGameStore.getState().setBadges(progression.badgeIds ?? [])
   }
 
   private refreshEventEffects(): void {
