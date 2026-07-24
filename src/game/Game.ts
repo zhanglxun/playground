@@ -9,6 +9,7 @@ import { detectZones, type FormedZone } from '../domain/world/ZoneDetector'
 import type { CreateVisitorOptions, VisitorInstance } from '../domain/visitors/Visitor'
 import { VisitorPool } from '../domain/visitors/VisitorPool'
 import { TutorialMissionSystem } from '../domain/missions/TutorialMissionSystem'
+import { generateDailyTasks } from '../domain/missions/DailyTaskGenerator'
 import { BuildPreviewController, type BuildPreviewSnapshot } from '../input/BuildPreviewController'
 import { DecorationPreviewController } from '../input/DecorationPreviewController'
 import { RoadDrawController, type RoadPreviewSnapshot } from '../input/RoadDrawController'
@@ -96,6 +97,8 @@ export class Game {
   private readonly completedZonePackIds = new Set<string>()
   private readonly facilitySkinSelections = new Map<string, string>()
   private readonly resizeObserver = new ResizeObserver(() => this.resize())
+  private currentDayIndex = -1
+  private dailyCleanlinessPeak = 0
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -150,6 +153,19 @@ export class Game {
         this.setActionMessage(`任务完成：${mission.title}，${mission.rewardLabel}`)
         this.syncMissionState()
         this.syncFacilityRuntimeState()
+      },
+      (task) => {
+        if (task.reward.coins) this.parkBuildSystem.grantCoins(task.reward.coins)
+        if (task.reward.happyStars) this.progressionSystem.grantHappyStars(task.reward.happyStars)
+        this.publishProgression()
+        this.setActionMessage(`每日任务完成：${task.title}，${task.rewardLabel}`)
+        this.syncMissionState()
+      },
+      () => {
+        this.progressionSystem.grantHappyStars(1)
+        this.publishProgression()
+        this.setActionMessage('今日每日任务全部完成，额外 ⭐×1！')
+        this.syncMissionState()
       },
     )
     this.sceneManager = new SceneManager(
@@ -230,12 +246,14 @@ export class Game {
       {
         onRevenue: (_facilityId, amount, visitorCount) => {
           useGameStore.getState().showIncomeFeedback(amount, visitorCount)
+          this.tutorialMissions.recordMetric('daily:coins', amount)
           this.syncFacilityRuntimeState()
         },
         onRideCompleted: (facilityId, visitorCount) => {
           const definitionId = this.parkBuildSystem.getFacility(facilityId)?.definitionId
           if (!definitionId) return
           this.tutorialMissions.recordFacilityUses(definitionId, visitorCount)
+          this.tutorialMissions.recordMetric('daily:rides', visitorCount)
           if (definitionId === 'ice-cream-shop') this.cleanliness -= visitorCount * 1.5
           this.updateCleanliness(true)
         },
@@ -513,6 +531,7 @@ export class Game {
       this.facilitySkinSelections.set(id, skinId),
     )
     this.tutorialMissions.restore(save.missions)
+    this.dailyCleanlinessPeak = save.missions.metrics?.['daily:cleanliness-peak'] ?? 0
     this.progressionSystem.restore(save.progression)
     this.maintenanceSystem.restore(save.maintenance)
     this.parkEventSystem.restore(save.events)
@@ -534,6 +553,20 @@ export class Game {
     this.updateCleanliness(true)
     this.visitorPool.restore(save.visitors)
     this.clock.restoreElapsedGameSeconds(save.statistics.elapsedGameSeconds)
+    const storedDayIndex = save.missions.daily?.dayIndex ?? -1
+    const nowDayIndex = Math.floor(
+      this.clock.getSnapshot().elapsedGameSeconds / this.weatherSystem.dayLengthSeconds,
+    )
+    if (storedDayIndex === nowDayIndex && storedDayIndex >= 0) {
+      // 同一游戏日：回填定义、沿用存档完成集（restore 已恢复 completedDaily 与 daily:* 指标）
+      this.currentDayIndex = storedDayIndex
+      this.tutorialMissions.restoreDailyTasks(generateDailyTasks(storedDayIndex, this.theme.id))
+      this.syncMissionState()
+    } else {
+      // 跨日或无每日存档：生成新一天的任务（会清空完成集）
+      this.currentDayIndex = -1
+      this.ensureDailyTasks(this.clock.getSnapshot().elapsedGameSeconds)
+    }
     this.roadRenderer.sync(this.roadNetwork.getSnapshot().cells)
     this.syncPlacedFacilities()
     this.syncPlacedDecorations()
@@ -739,9 +772,19 @@ export class Game {
     this.events.clear()
   }
 
+  private ensureDailyTasks(elapsedGameSeconds: number): void {
+    const dayIndex = Math.floor(elapsedGameSeconds / this.weatherSystem.dayLengthSeconds)
+    if (dayIndex === this.currentDayIndex) return
+    this.currentDayIndex = dayIndex
+    this.dailyCleanlinessPeak = 0
+    this.tutorialMissions.startNewDay(dayIndex, generateDailyTasks(dayIndex, this.theme.id))
+    this.syncMissionState()
+  }
+
   private fixedUpdate(deltaSeconds: number): void {
     const elapsedGameSeconds = this.clock.getSnapshot().elapsedGameSeconds
     this.weatherSystem.update(deltaSeconds, elapsedGameSeconds)
+    this.ensureDailyTasks(elapsedGameSeconds)
     this.sceneManager.update(
       elapsedGameSeconds,
       deltaSeconds,
@@ -849,6 +892,7 @@ export class Game {
         return
       }
       this.tutorialMissions.recordMetric(`decoration:built:${result.value.definitionId}`)
+      this.tutorialMissions.recordMetric('daily:decorations-built', 1)
       this.syncPlacedDecorations()
       this.setActionMessage('装饰放置成功！')
       return
@@ -913,6 +957,7 @@ export class Game {
       this.selectFacility(movedId)
       this.setActionMessage('设施已移动到新位置。')
     } else {
+      this.tutorialMissions.recordMetric('daily:facilities-built', 1)
       this.setActionMessage('建造成功！继续移动鼠标可以连续建造。')
       this.buildPreviewController.refresh()
     }
@@ -1077,6 +1122,10 @@ export class Game {
 
   private updateCleanliness(forcePublish = false): void {
     this.cleanliness = Math.min(Math.max(this.cleanliness, 0), 100)
+    if (this.cleanliness > this.dailyCleanlinessPeak) {
+      this.dailyCleanlinessPeak = this.cleanliness
+      this.tutorialMissions.setMetric('daily:cleanliness-peak', this.dailyCleanlinessPeak)
+    }
     if (!forcePublish && Math.abs(this.cleanliness - this.lastPublishedCleanliness) < 0.1) return
     this.lastPublishedCleanliness = this.cleanliness
     this.tutorialMissions.updateCleanliness(this.cleanliness)
