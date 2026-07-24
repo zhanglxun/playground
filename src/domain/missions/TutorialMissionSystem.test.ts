@@ -282,3 +282,109 @@ describe('每日任务', () => {
     expect(restored.getSnapshot().daily?.dayIndex).toBe(-1)
   })
 })
+
+describe('快乐星累计指标统一', () => {
+  it('注入 getter 时 happyStars 指标读外部累计值', () => {
+    let total = 0
+    const system = new TutorialMissionSystem([], [], () => {}, () => {}, () => {}, () => total)
+    total = 7
+    // 通过一个以 happyStars 为目标的每日任务验证指标取值来自 getter
+    system.startNewDay(0, [
+      {
+        id: 'x',
+        category: 'daily',
+        title: 'x',
+        rewardLabel: '',
+        reward: { coins: 0, happyStars: 0 },
+        objectives: [{ id: 'o', label: 'o', metric: 'park:happy-stars', target: 5, progress: 'fraction' }],
+      },
+    ])
+    // getter=7 ≥ target 5 → 该任务应判定完成
+    expect(system.getSnapshot().daily?.completedIds).toEqual(['x'])
+  })
+
+  it('未注入 getter 时回落到内部 metric（不破坏旧行为）', () => {
+    const system = new TutorialMissionSystem([], [], () => {})
+    system.setMetric('park:happy-stars', 3)
+    // 无 getter：读 map。用每日任务验证目标 3 达成
+    system.startNewDay(0, [
+      {
+        id: 'y',
+        category: 'daily',
+        title: 'y',
+        rewardLabel: '',
+        reward: { coins: 0, happyStars: 0 },
+        objectives: [{ id: 'o', label: 'o', metric: 'park:happy-stars', target: 3, progress: 'fraction' }],
+      },
+    ])
+    // 注意 startNewDay 只清零 daily:* 指标，不动 park:happy-stars
+    expect(system.getSnapshot().daily?.completedIds).toEqual(['y'])
+  })
+
+  describe('成就', () => {
+    const achv = (id: string, metric: string, target: number, stars: number): MissionDefinition => ({
+      id,
+      category: 'achievement',
+      title: id,
+      rewardLabel: `⭐×${stars}`,
+      reward: { coins: 0, happyStars: stars },
+      objectives: [{ id: `${id}-o`, label: id, metric, target, progress: 'fraction' }],
+    })
+
+    it('达标触发 onAchievementReward，一次性去重', () => {
+      const rewarded: string[] = []
+      const system = new TutorialMissionSystem(
+        [], [], () => {}, () => {}, () => {}, undefined,
+        [achv('a1', 'achv:rides', 50, 1)],
+        (t) => rewarded.push(t.id),
+      )
+      system.recordMetric('achv:rides', 50)
+      expect(rewarded).toEqual(['a1'])
+      system.recordMetric('achv:rides', 10)
+      expect(rewarded).toEqual(['a1']) // 不重复
+      expect(system.getSnapshot().achievements?.completedIds).toEqual(['a1'])
+    })
+
+    it('分档：低档先达成，高档后达成', () => {
+      const rewarded: string[] = []
+      const system = new TutorialMissionSystem(
+        [], [], () => {}, () => {}, () => {}, undefined,
+        [achv('a1', 'achv:rides', 50, 1), achv('a2', 'achv:rides', 200, 2)],
+        (t) => rewarded.push(t.id),
+      )
+      system.recordMetric('achv:rides', 50)
+      expect(rewarded).toEqual(['a1'])
+      system.recordMetric('achv:rides', 150) // 累计 200
+      expect(rewarded).toEqual(['a1', 'a2'])
+    })
+
+    it('成就完成永久，存档恢复', () => {
+      const system = new TutorialMissionSystem(
+        [], [], () => {}, () => {}, () => {}, undefined,
+        [achv('a1', 'achv:rides', 50, 1)], () => {},
+      )
+      system.recordMetric('achv:rides', 50)
+      const snap = system.getSnapshot()
+      expect(snap.achievements?.completedIds).toEqual(['a1'])
+      const restoredRewarded: string[] = []
+      const restored = new TutorialMissionSystem(
+        [], [], () => {}, () => {}, () => {}, undefined,
+        [achv('a1', 'achv:rides', 50, 1)], (t) => restoredRewarded.push(t.id),
+      )
+      restored.restore(snap)
+      expect(restored.getSnapshot().achievements?.completedIds).toEqual(['a1'])
+      // 恢复后不重复发奖：再次记录不触发
+      restored.recordMetric('achv:rides', 100)
+      expect(restoredRewarded).toEqual([])
+    })
+
+    it('旧快照无 achievements 字段安全恢复', () => {
+      const system = new TutorialMissionSystem([], [], () => {})
+      const legacy = system.getSnapshot()
+      delete (legacy as { achievements?: unknown }).achievements
+      const restored = new TutorialMissionSystem([], [], () => {})
+      expect(() => restored.restore(legacy)).not.toThrow()
+      expect(restored.getSnapshot().achievements?.completedIds).toEqual([])
+    })
+  })
+})

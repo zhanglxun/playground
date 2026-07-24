@@ -10,6 +10,7 @@ import type { CreateVisitorOptions, VisitorInstance } from '../domain/visitors/V
 import { VisitorPool } from '../domain/visitors/VisitorPool'
 import { TutorialMissionSystem } from '../domain/missions/TutorialMissionSystem'
 import { generateDailyTasks } from '../domain/missions/DailyTaskGenerator'
+import { ACHIEVEMENT_DEFINITIONS } from '../domain/missions/achievementDefinitions'
 import { BuildPreviewController, type BuildPreviewSnapshot } from '../input/BuildPreviewController'
 import { DecorationPreviewController } from '../input/DecorationPreviewController'
 import { RoadDrawController, type RoadPreviewSnapshot } from '../input/RoadDrawController'
@@ -167,6 +168,14 @@ export class Game {
         this.setActionMessage('今日每日任务全部完成，额外 ⭐×1！')
         this.syncMissionState()
       },
+      () => this.progressionSystem.getSnapshot().happyStars,
+      ACHIEVEMENT_DEFINITIONS,
+      (task) => {
+        if (task.reward.happyStars) this.progressionSystem.grantHappyStars(task.reward.happyStars)
+        this.publishProgression()
+        this.setActionMessage(`成就达成：${task.title}，${task.rewardLabel}`)
+        this.syncMissionState()
+      },
     )
     this.sceneManager = new SceneManager(
       canvas,
@@ -247,6 +256,7 @@ export class Game {
         onRevenue: (_facilityId, amount, visitorCount) => {
           useGameStore.getState().showIncomeFeedback(amount, visitorCount)
           this.tutorialMissions.recordMetric('daily:coins', amount)
+          this.tutorialMissions.recordMetric('achv:coins', amount)
           this.syncFacilityRuntimeState()
         },
         onRideCompleted: (facilityId, visitorCount) => {
@@ -254,6 +264,7 @@ export class Game {
           if (!definitionId) return
           this.tutorialMissions.recordFacilityUses(definitionId, visitorCount)
           this.tutorialMissions.recordMetric('daily:rides', visitorCount)
+          this.tutorialMissions.recordMetric('achv:rides', visitorCount)
           if (definitionId === 'ice-cream-shop') this.cleanliness -= visitorCount * 1.5
           this.updateCleanliness(true)
         },
@@ -448,6 +459,7 @@ export class Game {
       this.applyHourOfDay(overrides.hourOfDay)
     }
     if (chargeStars) this.publishProgression()
+    this.tutorialMissions.recordMetric('achv:weather-magic', 1)
     return true
   }
 
@@ -893,6 +905,7 @@ export class Game {
       }
       this.tutorialMissions.recordMetric(`decoration:built:${result.value.definitionId}`)
       this.tutorialMissions.recordMetric('daily:decorations-built', 1)
+      this.tutorialMissions.recordMetric('achv:decorations', 1)
       this.syncPlacedDecorations()
       this.setActionMessage('装饰放置成功！')
       return
@@ -973,6 +986,7 @@ export class Game {
     useGameStore.getState().setParkBuildState(snapshot.coins, snapshot.facilities, snapshot.canUndo)
     this.lastFacilityProjectionKey = this.createFacilityProjectionKey(snapshot)
     this.tutorialMissions.updateFacilities(snapshot.facilities)
+    this.tutorialMissions.setMetric('achv:facilities', snapshot.facilities.length)
     this.syncMissionState()
   }
 
@@ -1004,6 +1018,7 @@ export class Game {
       )
     for (const zoneId of formedZones.map(({ zonePackId }) => zonePackId))
       this.tutorialMissions.setMetric(`zone:formed:${zoneId}`, 1)
+    this.tutorialMissions.setMetric('achv:zones', this.completedZonePackIds.size)
     this.syncMissionState()
   }
 
