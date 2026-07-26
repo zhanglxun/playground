@@ -295,6 +295,108 @@ export class PlacedFacilityRenderer {
         width * 0.35,
         depth * 0.4,
       )
+      return
+    }
+
+    if (skinId === 'ocean-ferris-wheel') {
+      const navy = this.createMaterial(rendered, 0x1f3a5f)
+      const white = this.createMaterial(rendered, 0xf2f4f6)
+      for (const x of [-width * 0.32, width * 0.32]) {
+        this.addMesh(
+          rendered,
+          new THREE.BoxGeometry(width * 0.2, 0.5, depth * 0.18),
+          navy,
+          x,
+          0.32,
+          depth * 0.36,
+        )
+        this.addMesh(
+          rendered,
+          new THREE.SphereGeometry(0.18, 8, 6),
+          white,
+          x,
+          0.55,
+          depth * 0.36 + 0.1,
+        )
+      }
+      this.addMesh(
+        rendered,
+        new THREE.TorusGeometry(width * 0.34, 0.09, 8, 20, Math.PI),
+        white,
+        0,
+        width * 0.35,
+        depth * 0.4,
+      )
+      return
+    }
+
+    if (skinId === 'jungle-carousel') {
+      const terracotta = this.createMaterial(rendered, 0xa8613c)
+      const leafGreen = this.createMaterial(rendered, 0x5f8a4f)
+      this.addMesh(
+        rendered,
+        new THREE.TorusGeometry(Math.min(width, depth) * 0.43, 0.1, 8, 24),
+        terracotta,
+        0,
+        Math.min(width, depth) * 0.7,
+        0,
+        rendered.group,
+        new THREE.Euler(Math.PI / 2, 0, 0),
+      )
+      for (const x of [-width * 0.34, width * 0.34]) {
+        this.addMesh(
+          rendered,
+          new THREE.SphereGeometry(0.32, 8, 6),
+          leafGreen,
+          x,
+          1.65,
+          -depth * 0.36,
+        )
+      }
+      return
+    }
+
+    if (skinId === 'water-town-ice-cream-kiosk') {
+      const greyBrick = this.createMaterial(rendered, 0x8d8880)
+      const vermillion = this.createMaterial(rendered, 0xb23a2f)
+      this.addMesh(
+        rendered,
+        new THREE.BoxGeometry(width * 0.9, 0.14, depth * 0.35),
+        greyBrick,
+        0,
+        1.55,
+        -depth * 0.2,
+      )
+      for (const x of [-width * 0.28, width * 0.28]) {
+        this.addMesh(
+          rendered,
+          new THREE.CylinderGeometry(0.06, 0.06, 0.5, 8),
+          vermillion,
+          x,
+          1.3,
+          -depth * 0.2,
+        )
+      }
+      return
+    }
+
+    if (skinId === 'lion-dance-carousel') {
+      const red = this.createMaterial(rendered, 0xb23a2f)
+      const gold = this.createMaterial(rendered, 0xd9a840)
+      this.addMesh(
+        rendered,
+        new THREE.TorusGeometry(Math.min(width, depth) * 0.43, 0.11, 8, 24),
+        gold,
+        0,
+        Math.min(width, depth) * 0.7,
+        0,
+        rendered.group,
+        new THREE.Euler(Math.PI / 2, 0, 0),
+      )
+      for (const x of [-width * 0.32, width * 0.32]) {
+        this.addMesh(rendered, new THREE.SphereGeometry(0.3, 8, 6), red, x, 1.6, -depth * 0.36)
+        this.addMesh(rendered, new THREE.ConeGeometry(0.16, 0.3, 8), gold, x, 1.95, -depth * 0.36)
+      }
     }
   }
 

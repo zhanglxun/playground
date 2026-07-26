@@ -126,3 +126,20 @@ describe('GUANGZHOU_THEME', () => {
     expect(GUANGZHOU_THEME.events['visitor-surge'].name).toBe('花城游客潮')
   })
 })
+
+describe('Guangzhou signature zones', () => {
+  it('注册岭南水乡区与醒狮童趣区内容包并通过完整主题校验', () => {
+    expect(() => validateThemePack(GUANGZHOU_THEME)).not.toThrow()
+    expect(GUANGZHOU_THEME.content?.zonePacks.map(({ id }) => id)).toEqual([
+      'lingnan-water-town',
+      'lion-dance-playground',
+    ])
+    expect(Object.keys(GUANGZHOU_THEME.content?.decorations ?? {})).toHaveLength(12)
+    expect(GUANGZHOU_THEME.content?.facilitySkins).toHaveProperty('water-town-ice-cream-kiosk')
+    expect(GUANGZHOU_THEME.content?.facilitySkins).toHaveProperty('lion-dance-carousel')
+    for (const zone of GUANGZHOU_THEME.content?.zonePacks ?? []) {
+      expect(zone.scope).toBe('guangzhou')
+      expect(zone.zoneDetection).toEqual({ minCount: 4, adjacency: 8 })
+    }
+  })
+})

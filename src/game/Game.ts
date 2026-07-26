@@ -8,7 +8,10 @@ import { CharmField } from '../domain/world/CharmField'
 import { detectZones, type FormedZone } from '../domain/world/ZoneDetector'
 import type { CreateVisitorOptions, VisitorInstance } from '../domain/visitors/Visitor'
 import { VisitorPool } from '../domain/visitors/VisitorPool'
-import { TutorialMissionSystem, type MissionDefinition } from '../domain/missions/TutorialMissionSystem'
+import {
+  TutorialMissionSystem,
+  type MissionDefinition,
+} from '../domain/missions/TutorialMissionSystem'
 import { generateDailyTasks } from '../domain/missions/DailyTaskGenerator'
 import { ACHIEVEMENT_DEFINITIONS } from '../domain/missions/achievementDefinitions'
 import { generateCollectionTasks } from '../domain/missions/collectionTasks'
@@ -181,7 +184,9 @@ export class Game {
         if (task.reward.happyStars) this.progressionSystem.grantHappyStars(task.reward.happyStars)
         if (task.reward.badgeId) this.progressionSystem.grantBadge(task.reward.badgeId)
         this.publishProgression()
-        this.setActionMessage(`${task.category === 'collection' ? '收集完成' : '成就达成'}：${task.title}，${task.rewardLabel}`)
+        this.setActionMessage(
+          `${task.category === 'collection' ? '收集完成' : '成就达成'}：${task.title}，${task.rewardLabel}`,
+        )
         this.syncMissionState()
       },
     )
@@ -814,12 +819,14 @@ export class Game {
     const elapsedGameSeconds = this.clock.getSnapshot().elapsedGameSeconds
     this.weatherSystem.update(deltaSeconds, elapsedGameSeconds)
     this.ensureDailyTasks(elapsedGameSeconds)
+    const weatherState = this.weatherSystem.getState()
     this.sceneManager.update(
       elapsedGameSeconds,
       deltaSeconds,
-      this.weatherSystem.getState(),
+      weatherState,
       this.weatherSystem.dayLengthSeconds,
     )
+    this.placedDecorationRenderer.update(elapsedGameSeconds, weatherState.daylight)
     this.visitorSystem.update(deltaSeconds, elapsedGameSeconds)
     this.facilitySystem.update(deltaSeconds)
     this.maintenanceSystem.update(deltaSeconds)
@@ -1013,6 +1020,18 @@ export class Game {
     useGameStore.getState().setSelectedDecoration(null)
     this.syncPlacedDecorations()
     this.setActionMessage(`装饰已拆除，返还 ${result.value.refund} 金币。`)
+  }
+
+  interactWithDecoration(id: string): void {
+    const instance = this.decorationBuildSystem.getSnapshot().find((item) => item.id === id)
+    if (!instance) return
+    const definition = this.theme.content?.decorations[instance.definitionId]
+    if (!definition?.interaction || definition.interaction === 'none') return
+    this.setActionMessage(
+      definition.interaction === 'photo'
+        ? `📷 和${definition.name}合影留念！`
+        : `✨ 向${definition.name}许下一个心愿！`,
+    )
   }
 
   private syncPlacedDecorations(): void {

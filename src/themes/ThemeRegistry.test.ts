@@ -34,6 +34,10 @@ describe('validateThemePack', () => {
   it('accepts valid optional theme extensions and validates their scene references', () => {
     const valid = themeWith({
       id: 'theme-with-extension',
+      // Zone packs are scoped to their owning theme id (see validateContent);
+      // this test only exercises extensions, so drop content when cloning
+      // Sydney under a different id.
+      content: undefined,
       extensions: [
         {
           id: 'coastal-birds',
@@ -52,6 +56,7 @@ describe('validateThemePack', () => {
 
     const invalid = themeWith({
       id: 'theme-with-invalid-extension',
+      content: undefined,
       extensions: [
         {
           id: 'coastal-birds',

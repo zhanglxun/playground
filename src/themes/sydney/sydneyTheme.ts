@@ -1,7 +1,9 @@
 import { createSydneyWorld } from './createSydneyWorld'
+import { SYDNEY_DECORATIONS, SYDNEY_DECORATION_MODEL_KEYS } from './sydneyDecorations'
 import { SYDNEY_EVENT_DEFINITIONS } from './sydneyEvents'
 import { SYDNEY_FACILITY_CATALOG } from './sydneyFacilities'
 import { SYDNEY_INITIAL_UNLOCKED_FACILITY_IDS, SYDNEY_MISSIONS } from './sydneyMissions'
+import { SYDNEY_FACILITY_SKINS, SYDNEY_ZONES } from './sydneyZones'
 import { sydneyWeatherPalette } from './sydneyWeather'
 import type { ThemePack } from '../types'
 
@@ -140,6 +142,7 @@ export const SYDNEY_THEME = {
       'observation-tower-low-poly',
       'harbour-cafe-low-poly',
     ],
+    decorationModelKeys: SYDNEY_DECORATION_MODEL_KEYS,
   },
   missions: {
     definitions: SYDNEY_MISSIONS,
@@ -160,6 +163,11 @@ export const SYDNEY_THEME = {
   },
   events: SYDNEY_EVENT_DEFINITIONS,
   weatherPalette: sydneyWeatherPalette,
+  content: {
+    zonePacks: SYDNEY_ZONES,
+    decorations: SYDNEY_DECORATIONS,
+    facilitySkins: SYDNEY_FACILITY_SKINS,
+  },
   initialState: {
     layoutVersion: 2,
     coins: 500,

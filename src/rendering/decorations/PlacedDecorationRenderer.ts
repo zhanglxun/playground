@@ -5,9 +5,15 @@ import {
   type DecorationInstance,
 } from '../../domain/decorations/Decoration'
 import { MapGrid } from '../../domain/world/MapGrid'
+import {
+  DECORATION_MODEL_REGISTRY,
+  type DecorationModelBuilder,
+  type DecorationModelInstance,
+} from './decorationModels/decorationModelRegistry'
 
 export class PlacedDecorationRenderer {
   private readonly rendered = new Map<string, THREE.Group>()
+  private readonly modelInstances = new Map<string, DecorationModelInstance>()
   private readonly raycaster = new THREE.Raycaster()
   private readonly pointer = new THREE.Vector2()
   constructor(
@@ -15,13 +21,16 @@ export class PlacedDecorationRenderer {
     private readonly grid: MapGrid,
     private readonly definitions: Readonly<Record<string, DecorationDefinition>>,
     private readonly groundY: number,
+    private readonly modelRegistry: Readonly<
+      Record<string, DecorationModelBuilder>
+    > = DECORATION_MODEL_REGISTRY,
   ) {}
   sync(instances: readonly DecorationInstance[]): void {
     const ids = new Set(instances.map(({ id }) => id))
     for (const [id, group] of this.rendered)
       if (!ids.has(id)) {
         this.scene.remove(group)
-        disposeGroup(group)
+        this.disposeInstance(id, group)
         this.rendered.delete(id)
       }
     for (const item of instances) {
@@ -61,18 +70,51 @@ export class PlacedDecorationRenderer {
     }
     return null
   }
+  /** Advances animated/nightGlow decoration models. `daylight`: 0 at deep night, 1 at noon. */
+  update(elapsedGameSeconds: number, daylight: number): void {
+    for (const instance of this.modelInstances.values())
+      instance.update?.(elapsedGameSeconds, daylight)
+  }
   dispose(): void {
-    for (const group of this.rendered.values()) {
+    for (const [id, group] of this.rendered) {
       this.scene.remove(group)
-      disposeGroup(group)
+      this.disposeInstance(id, group)
     }
     this.rendered.clear()
+    this.modelInstances.clear()
+  }
+  private disposeInstance(id: string, group: THREE.Group): void {
+    const modelInstance = this.modelInstances.get(id)
+    if (modelInstance) {
+      modelInstance.dispose()
+      this.modelInstances.delete(id)
+      return
+    }
+    disposeGroup(group)
   }
   private create(item: DecorationInstance, definition: DecorationDefinition): THREE.Group {
+    const builder = this.modelRegistry[definition.modelKey]
+    if (builder) {
+      const modelInstance = builder()
+      const wrapper = new THREE.Group()
+      wrapper.name = `Decoration ${item.id}`
+      wrapper.add(modelInstance.group)
+      wrapper.traverse((object) => {
+        object.userData.decorationId = item.id
+      })
+      this.scene.add(wrapper)
+      this.rendered.set(item.id, wrapper)
+      this.modelInstances.set(item.id, modelInstance)
+      return wrapper
+    }
     const group = new THREE.Group()
     group.userData.decorationId = item.id
     group.name = `Decoration ${item.id}`
-    const accent = definition.zonePackId === 'art-garden' ? 0xd5b66f : 0x416b50
+    // Unregistered modelKey: a neutral placeholder (not any theme's real
+    // palette) so a decoration that's missing from the registry reads as
+    // obviously incomplete during development instead of silently borrowing
+    // Paris's art-garden colors.
+    const accent = 0x9a8f7c
     const add = (
       geometry: THREE.BufferGeometry,
       color: number,

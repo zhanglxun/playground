@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 
 import type { WorldDefinition, WorldRuntime } from '../types'
+import { createOperaHouseModel, type OperaHouseModel } from './opera/createOperaHouseModel'
 
 const sharedMaterials = {
   grass: new THREE.MeshStandardMaterial({ color: 0x8dcc78, roughness: 0.95 }),
@@ -47,36 +48,17 @@ function registerSceneElement<T extends THREE.Object3D>(element: T, sceneElement
   return element
 }
 
-function createOperaHouse(): THREE.Group {
-  const group = new THREE.Group()
-  group.name = 'Sydney Opera House'
+// The refined, procedural Opera House (img2threejs methodology) is authored at a
+// ~50-unit preview scale; this shrinks it to sit alongside the 38-unit bridge and
+// the park without overpowering them — footprint ≈ 19 × 12, apex ≈ 8.5 tall.
+const OPERA_SCALE = 0.38
 
-  const podium = new THREE.Mesh(new THREE.BoxGeometry(15, 1.3, 8), sharedMaterials.concrete)
-  podium.position.y = 0.65
-  group.add(podium)
-
-  const sails = [
-    { x: -4.7, z: -0.4, scale: 1, tilt: -0.34 },
-    { x: -0.5, z: 0.5, scale: 1.28, tilt: -0.27 },
-    { x: 4.3, z: 0.9, scale: 0.9, tilt: -0.21 },
-    { x: 2.1, z: -2.1, scale: 0.68, tilt: -0.3 },
-  ]
-
-  for (const sail of sails) {
-    // A low-segment spherical wedge reads much closer to Utzon's shell geometry
-    // than a cone while retaining the deliberately faceted art direction.
-    const shell = new THREE.SphereGeometry(4.8, 8, 5, 0, Math.PI, 0, Math.PI * 0.58)
-    const mesh = new THREE.Mesh(shell, sharedMaterials.operaShell)
-    mesh.position.set(sail.x, 2.1 + 2.1 * sail.scale, sail.z)
-    mesh.rotation.set(0, -0.16, sail.tilt)
-    mesh.scale.set(0.48 * sail.scale, 1.5 * sail.scale, 0.34 * sail.scale)
-    group.add(mesh)
-  }
-
-  group.position.set(-38, 0, -36)
-  group.rotation.y = 0.18
-  enableShadows(group)
-  return registerSceneElement(group, 'sydney-opera-house')
+function createOperaHouse(): OperaHouseModel {
+  const model = createOperaHouseModel({ scale: OPERA_SCALE })
+  model.group.position.set(-38, 0, -36)
+  model.group.rotation.y = 0.18
+  registerSceneElement(model.group, 'sydney-opera-house')
+  return model
 }
 
 function createHarbourBridge(): THREE.Group {
@@ -402,6 +384,7 @@ export function createSydneyWorld(definition: Readonly<WorldDefinition>): WorldR
   }
 
   const traffic = createHarbourTraffic()
+  const opera = createOperaHouse()
   root.add(
     water,
     island,
@@ -410,7 +393,7 @@ export function createSydneyWorld(definition: Readonly<WorldDefinition>): WorldR
     createParkLighting(),
     createTrees(),
     createSkyline(),
-    createOperaHouse(),
+    opera.group,
     createHarbourBridge(),
     traffic.root,
   )
@@ -448,6 +431,7 @@ export function createSydneyWorld(definition: Readonly<WorldDefinition>): WorldR
       }
     },
     dispose() {
+      opera.dispose()
       root.removeFromParent()
     },
   }

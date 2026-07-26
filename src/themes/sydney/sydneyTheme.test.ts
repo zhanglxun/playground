@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { MISSION_METRICS } from '../../domain/missions/TutorialMissionSystem'
 import { MapGrid } from '../../domain/world/MapGrid'
+import { validateThemePack } from '../validateThemePack'
 import { SYDNEY_BACKGROUND_ELEMENT_IDS, SYDNEY_THEME } from './sydneyTheme'
 
 describe('Sydney theme scene inventory', () => {
@@ -69,6 +70,23 @@ describe('Sydney theme scene inventory', () => {
         expect.objectContaining({ id: 'sydney-skyline' }),
       ]),
     )
+  })
+})
+
+describe('Sydney signature zones', () => {
+  it('注册海港海洋区与澳洲丛林区内容包并通过完整主题校验', () => {
+    expect(() => validateThemePack(SYDNEY_THEME)).not.toThrow()
+    expect(SYDNEY_THEME.content?.zonePacks.map(({ id }) => id)).toEqual([
+      'harbour-ocean',
+      'australian-bush',
+    ])
+    expect(Object.keys(SYDNEY_THEME.content?.decorations ?? {})).toHaveLength(12)
+    expect(SYDNEY_THEME.content?.facilitySkins).toHaveProperty('ocean-ferris-wheel')
+    expect(SYDNEY_THEME.content?.facilitySkins).toHaveProperty('jungle-carousel')
+    for (const zone of SYDNEY_THEME.content?.zonePacks ?? []) {
+      expect(zone.scope).toBe('sydney')
+      expect(zone.zoneDetection).toEqual({ minCount: 4, adjacency: 8 })
+    }
   })
 })
 

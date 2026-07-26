@@ -1,7 +1,9 @@
 import { createGuangzhouWorld } from './createGuangzhouWorld'
+import { GUANGZHOU_DECORATIONS, GUANGZHOU_DECORATION_MODEL_KEYS } from './guangzhouDecorations'
 import { GUANGZHOU_EVENT_DEFINITIONS } from './guangzhouEvents'
 import { GUANGZHOU_FACILITY_CATALOG } from './guangzhouFacilities'
 import { GUANGZHOU_INITIAL_UNLOCKED_FACILITY_IDS, GUANGZHOU_MISSIONS } from './guangzhouMissions'
+import { GUANGZHOU_FACILITY_SKINS, GUANGZHOU_ZONES } from './guangzhouZones'
 import { guangzhouWeatherPalette } from './guangzhouWeather'
 import type { ThemePack } from '../types'
 
@@ -161,6 +163,7 @@ export const GUANGZHOU_THEME = {
       'observation-tower-low-poly',
       'harbour-cafe-low-poly',
     ],
+    decorationModelKeys: GUANGZHOU_DECORATION_MODEL_KEYS,
   },
   missions: {
     definitions: GUANGZHOU_MISSIONS,
@@ -181,6 +184,11 @@ export const GUANGZHOU_THEME = {
   },
   events: GUANGZHOU_EVENT_DEFINITIONS,
   weatherPalette: guangzhouWeatherPalette,
+  content: {
+    zonePacks: GUANGZHOU_ZONES,
+    decorations: GUANGZHOU_DECORATIONS,
+    facilitySkins: GUANGZHOU_FACILITY_SKINS,
+  },
   initialState: {
     layoutVersion: 1,
     coins: 500,

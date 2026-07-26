@@ -491,6 +491,9 @@ export function App() {
   const handleDecorationDemolish = (decorationId: string): void => {
     gameRef.current?.demolishDecoration(decorationId)
   }
+  const handleDecorationInteract = (decorationId: string): void => {
+    gameRef.current?.interactWithDecoration(decorationId)
+  }
   const openBuildDrawer = (): void => {
     gameRef.current?.selectFacility(null)
     gameRef.current?.selectVisitor(null)
@@ -568,6 +571,15 @@ export function App() {
                 <small>
                   魅力 +{definition.charm ?? 0} · 半径 {definition.charmRadius ?? 0} 格
                 </small>
+                {definition.interaction && definition.interaction !== 'none' && (
+                  <button
+                    className="secondary-button"
+                    type="button"
+                    onClick={() => handleDecorationInteract(selectedDecorationId)}
+                  >
+                    {definition.interaction === 'photo' ? '📷 拍照留念' : '✨ 许下心愿'}
+                  </button>
+                )}
                 <button
                   className="danger-button"
                   type="button"

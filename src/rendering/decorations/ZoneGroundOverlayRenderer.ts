@@ -4,6 +4,21 @@ import type { FormedZone } from '../../domain/world/ZoneDetector'
 import { MapGrid } from '../../domain/world/MapGrid'
 import type { ZonePack } from '../../themes/types'
 
+/**
+ * groundPavingKey -> overlay tint. Unknown keys fall back to the original
+ * beige (`DEFAULT_PAVING_COLOR`), which is also `light-gravel`'s color —
+ * kept as a named entry so it isn't just an implicit fallback.
+ */
+const DEFAULT_PAVING_COLOR = 0xd8c9a9
+const GROUND_PAVING_COLORS: Readonly<Record<string, number>> = {
+  cobblestone: 0xaaa79e,
+  'light-gravel': DEFAULT_PAVING_COLOR,
+  'wood-boardwalk': 0xc9a876,
+  'red-dirt': 0xa8613c,
+  'grey-brick': 0x8d8880,
+  'red-gold-tile': 0xb23a34,
+}
+
 export class ZoneGroundOverlayRenderer {
   private readonly root = new THREE.Group()
   private readonly meshes: THREE.Mesh[] = []
@@ -22,7 +37,7 @@ export class ZoneGroundOverlayRenderer {
       const zone = zoneById.get(formed.zonePackId)
       if (!zone) continue
       const material = new THREE.MeshStandardMaterial({
-        color: zone.groundPavingKey === 'cobblestone' ? 0xaaa79e : 0xd8c9a9,
+        color: GROUND_PAVING_COLORS[zone.groundPavingKey] ?? DEFAULT_PAVING_COLOR,
         roughness: 0.95,
         transparent: true,
         opacity: 0.82,

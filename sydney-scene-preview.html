@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>悉尼场景 · 歌剧院比例校验</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #9adcf7;
+      }
+      #hud {
+        position: fixed;
+        left: 14px;
+        top: 14px;
+        z-index: 5;
+        font: 12px/1.5 system-ui, sans-serif;
+        color: #08202f;
+        background: rgba(255, 255, 255, 0.6);
+        padding: 8px 11px;
+        border-radius: 9px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="hud"><b>悉尼场景 · 歌剧院比例校验</b><br />拖拽旋转 · 滚轮缩放 · 对比海港大桥/树木尺度</div>
+    <script type="module" src="/src/themes/sydney/opera/sydneyScenePreview.ts"></script>
+  </body>
+</html>
