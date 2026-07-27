@@ -40,6 +40,8 @@ describe('ZoneGroundOverlayRenderer paving colors', () => {
       'red-dirt',
       'grey-brick',
       'red-gold-tile',
+      'sand',
+      'woven-rug',
       'cobblestone',
       'light-gravel',
     ]

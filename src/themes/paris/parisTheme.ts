@@ -33,6 +33,33 @@ function circleCells(centerX: number, centerY: number, radius: number) {
   return cells
 }
 
+/** Straight road run between two grid cells, inclusive of both ends. */
+function roadRun(fromX: number, fromY: number, toX: number, toY: number) {
+  const cells: Array<{ x: number; y: number }> = []
+  const stepX = Math.sign(toX - fromX)
+  const stepY = Math.sign(toY - fromY)
+  const length = Math.max(Math.abs(toX - fromX), Math.abs(toY - fromY))
+  for (let step = 0; step <= length; step += 1) {
+    cells.push({ x: fromX + stepX * step, y: fromY + stepY * step })
+  }
+  return cells
+}
+
+/** De-duplicates overlapping road runs; the validator rejects repeated cells. */
+function joinRoads(...runs: Array<ReadonlyArray<{ x: number; y: number }>>) {
+  const seen = new Set<string>()
+  const cells: Array<{ x: number; y: number }> = []
+  for (const run of runs) {
+    for (const cell of run) {
+      const key = `${cell.x}:${cell.y}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      cells.push(cell)
+    }
+  }
+  return cells
+}
+
 const seineCells = rectangleCells(0, 71, 5, 10)
 const louvreCells = rectangleCells(5, 17, 14, 38)
 const eiffelCells = rectangleCells(59, 71, 18, 30)
@@ -69,7 +96,7 @@ export const PARIS_THEME: ThemePack = {
     environment: {
       groundSurfaceY: 0.42,
       waterLevel: -0.55,
-      backgroundColor: 0xc7ddea,
+      backgroundColor: 0xa9d8f2,
       fogNear: 135,
       fogFar: 280,
     },
@@ -155,18 +182,19 @@ export const PARIS_THEME: ThemePack = {
     facilitySkins: PARIS_FACILITY_SKINS,
   },
   initialState: {
-    layoutVersion: 3,
+    layoutVersion: 4,
     coins: 500,
     cleanliness: 78,
-    roads: [
-      { x: 35, y: 46 },
-      { x: 35, y: 45 },
-      { x: 35, y: 44 },
-      { x: 35, y: 43 },
-      { x: 35, y: 42 },
-      { x: 34, y: 42 },
-      { x: 33, y: 42 },
-    ],
+    // Tuileries-style circuit: an entrance stem up to the south allée, two
+    // tree-lined avenues, and side connectors closing the loop so visitors
+    // circulate instead of walking a dead end.
+    roads: joinRoads(
+      roadRun(35, 46, 35, 42),
+      roadRun(22, 42, 50, 42),
+      roadRun(22, 30, 50, 30),
+      roadRun(22, 30, 22, 42),
+      roadRun(50, 30, 50, 42),
+    ),
     facilities: [
       {
         id: 'paris-art-carousel',
@@ -176,7 +204,108 @@ export const PARIS_THEME: ThemePack = {
         movable: false,
         demolishable: false,
       },
+      // South allée frontage — the big rides, read left to right.
+      {
+        id: 'paris-glacier-kiosk',
+        definitionId: 'ice-cream-shop',
+        gridPosition: { x: 24, y: 40 },
+        rotation: 0,
+        movable: true,
+        demolishable: true,
+      },
+      {
+        id: 'paris-allee-restroom',
+        definitionId: 'toilet',
+        gridPosition: { x: 26, y: 40 },
+        rotation: 0,
+        movable: true,
+        demolishable: true,
+      },
+      {
+        id: 'paris-tuileries-wheel',
+        definitionId: 'ferris-wheel',
+        gridPosition: { x: 36, y: 39 },
+        rotation: 0,
+        movable: true,
+        demolishable: true,
+      },
+      {
+        id: 'paris-grand-coaster',
+        definitionId: 'roller-coaster',
+        gridPosition: { x: 42, y: 36 },
+        rotation: 0,
+        movable: true,
+        demolishable: true,
+      },
+      // North allée frontage.
+      {
+        id: 'paris-seine-water-ride',
+        definitionId: 'water-ride',
+        gridPosition: { x: 24, y: 25 },
+        rotation: 0,
+        movable: true,
+        demolishable: true,
+      },
+      {
+        id: 'paris-bin-west',
+        definitionId: 'trash-bin',
+        gridPosition: { x: 31, y: 29 },
+        rotation: 0,
+        movable: true,
+        demolishable: true,
+      },
+      {
+        id: 'paris-concorde-drop-tower',
+        definitionId: 'drop-tower',
+        gridPosition: { x: 32, y: 26 },
+        rotation: 0,
+        movable: true,
+        demolishable: true,
+      },
+      {
+        id: 'paris-allee-bench-west',
+        definitionId: 'bench',
+        gridPosition: { x: 36, y: 29 },
+        rotation: 0,
+        movable: true,
+        demolishable: true,
+      },
+      {
+        id: 'paris-garden-restroom',
+        definitionId: 'toilet',
+        gridPosition: { x: 38, y: 28 },
+        rotation: 0,
+        movable: true,
+        demolishable: true,
+      },
+      {
+        id: 'paris-allee-bench-east',
+        definitionId: 'bench',
+        gridPosition: { x: 40, y: 29 },
+        rotation: 0,
+        movable: true,
+        demolishable: true,
+      },
+      {
+        id: 'paris-bin-east',
+        definitionId: 'trash-bin',
+        gridPosition: { x: 42, y: 29 },
+        rotation: 0,
+        movable: true,
+        demolishable: true,
+      },
+      {
+        id: 'paris-montparnasse-tower',
+        definitionId: 'observation-tower',
+        gridPosition: { x: 43, y: 26 },
+        rotation: 0,
+        movable: true,
+        demolishable: true,
+      },
     ],
+    // Every preset decoration is kept at least two cells from any other member
+    // of the same zone pack, so no starting cluster reaches `minCount` and the
+    // 艺术花园 / 塞纳河畔 missions still have to be earned by the player.
     decorations: [
       {
         id: 'paris-guide-easel',
@@ -187,7 +316,49 @@ export const PARIS_THEME: ThemePack = {
       {
         id: 'paris-guide-shrub',
         definitionId: 'trimmed-shrub',
-        gridPosition: { x: 30, y: 41 },
+        gridPosition: { x: 24, y: 43 },
+        rotation: 0,
+      },
+      {
+        id: 'paris-allee-lamp-1',
+        definitionId: 'iron-streetlamp',
+        gridPosition: { x: 27, y: 43 },
+        rotation: 0,
+      },
+      {
+        id: 'paris-allee-lamp-2',
+        definitionId: 'iron-streetlamp',
+        gridPosition: { x: 31, y: 43 },
+        rotation: 0,
+      },
+      {
+        id: 'paris-allee-lamp-3',
+        definitionId: 'iron-streetlamp',
+        gridPosition: { x: 39, y: 43 },
+        rotation: 0,
+      },
+      {
+        id: 'paris-allee-lamp-4',
+        definitionId: 'iron-streetlamp',
+        gridPosition: { x: 43, y: 43 },
+        rotation: 0,
+      },
+      {
+        id: 'paris-allee-lamp-5',
+        definitionId: 'iron-streetlamp',
+        gridPosition: { x: 47, y: 43 },
+        rotation: 0,
+      },
+      {
+        id: 'paris-allee-shrub-1',
+        definitionId: 'trimmed-shrub',
+        gridPosition: { x: 33, y: 43 },
+        rotation: 0,
+      },
+      {
+        id: 'paris-allee-shrub-2',
+        definitionId: 'trimmed-shrub',
+        gridPosition: { x: 45, y: 43 },
         rotation: 0,
       },
     ],

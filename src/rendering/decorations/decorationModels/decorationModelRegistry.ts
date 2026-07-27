@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 
 import { GUANGZHOU_LION_DANCE_DECORATION_MODELS } from './guangzhouLionDanceModels'
+import { EGYPT_EXPLORATION_DECORATION_MODELS } from './egyptExplorationModels'
+import { EGYPT_MARKET_OASIS_DECORATION_MODELS } from './egyptMarketOasisModels'
 import { GUANGZHOU_WATER_TOWN_DECORATION_MODELS } from './guangzhouWaterTownModels'
 import { SYDNEY_BUSH_DECORATION_MODELS } from './sydneyBushModels'
 import { SYDNEY_HARBOUR_DECORATION_MODELS } from './sydneyHarbourModels'
@@ -35,4 +37,6 @@ export const DECORATION_MODEL_REGISTRY: Record<string, DecorationModelBuilder> =
   ...SYDNEY_BUSH_DECORATION_MODELS,
   ...GUANGZHOU_WATER_TOWN_DECORATION_MODELS,
   ...GUANGZHOU_LION_DANCE_DECORATION_MODELS,
+  ...EGYPT_EXPLORATION_DECORATION_MODELS,
+  ...EGYPT_MARKET_OASIS_DECORATION_MODELS,
 }

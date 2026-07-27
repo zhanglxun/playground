@@ -153,4 +153,74 @@ describe('PlacedFacilityRenderer theme skins', () => {
 
     renderer.dispose()
   })
+
+  it('rebuilds an observation tower with recognizable Egypt desert skin details', () => {
+    const scene = new THREE.Scene()
+    const grid = new MapGrid({
+      width: 20,
+      height: 20,
+      cellSize: 2,
+      originWorldX: -20,
+      originWorldZ: -20,
+      buildableRadius: 18,
+    })
+    const renderer = new PlacedFacilityRenderer(scene, grid, FACILITY_DEFINITIONS, 0)
+    const tower = {
+      id: 'observation-tower-1',
+      definitionId: 'observation-tower',
+      gridPosition: { x: 7, y: 7 },
+      rotation: 0 as const,
+      status: 'running' as const,
+      entranceNodeId: undefined,
+      movable: true,
+      demolishable: true,
+      level: 1,
+      durability: 100,
+      queueVisitorIds: [],
+      ridingVisitorIds: [],
+      totalRevenue: 0,
+    }
+
+    renderer.sync([tower], { 'observation-tower-1': 'desert-observation-tower' })
+    const skinned = scene.getObjectByName('Facility observation-tower-1')
+    expect(skinned?.userData.facilitySkinId).toBe('desert-observation-tower')
+    expect(skinned?.children.length).toBeGreaterThan(4)
+
+    renderer.dispose()
+  })
+
+  it('rebuilds a carousel with recognizable Egypt market-oasis skin details', () => {
+    const scene = new THREE.Scene()
+    const grid = new MapGrid({
+      width: 20,
+      height: 20,
+      cellSize: 2,
+      originWorldX: -20,
+      originWorldZ: -20,
+      buildableRadius: 18,
+    })
+    const renderer = new PlacedFacilityRenderer(scene, grid, FACILITY_DEFINITIONS, 0)
+    const carousel = {
+      id: 'carousel-3',
+      definitionId: 'carousel',
+      gridPosition: { x: 7, y: 7 },
+      rotation: 0 as const,
+      status: 'running' as const,
+      entranceNodeId: undefined,
+      movable: true,
+      demolishable: true,
+      level: 1,
+      durability: 100,
+      queueVisitorIds: [],
+      ridingVisitorIds: [],
+      totalRevenue: 0,
+    }
+
+    renderer.sync([carousel], { 'carousel-3': 'market-carousel' })
+    const skinned = scene.getObjectByName('Facility carousel-3')
+    expect(skinned?.userData.facilitySkinId).toBe('market-carousel')
+    expect(skinned?.children.length).toBeGreaterThan(4)
+
+    renderer.dispose()
+  })
 })

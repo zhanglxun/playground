@@ -2,9 +2,65 @@ import * as THREE from 'three'
 
 import type { WorldDefinition, WorldRuntime } from '../types'
 
+/**
+ * Paris art direction palette.
+ *
+ * The scene is keyed on three ideas: warm cream *pierre de taille* limestone,
+ * the blue-grey zinc roofs that give the city its silhouette, and the
+ * `BLEU / BLANC / ROUGE` tricolour used as the accent that repeats through
+ * flags, parterres, awnings, bunting and boats. Greens are deliberately
+ * fresher than a naturalistic park so the tricolour still reads against them.
+ */
+const BLEU = 0x0b4ea2
+const BLANC = 0xf6f5f1
+const ROUGE = 0xe0323c
+const LIMESTONE = 0xefe1c4
+const LIMESTONE_SHADE = 0xdccdaa
+const ZINC = 0x9db0bd
+const GOLD = 0xd8a94e
+const BLOSSOM_PINK = 0xeda2ba
+const BLOSSOM_CREAM = 0xf3cbb6
+
 const register = <T extends THREE.Object3D>(object: T, id: string): T => {
   object.userData.sceneElementId = id
   return object
+}
+
+/**
+ * Mown-stripe lawn texture.
+ *
+ * A flat green plate this large reads as dead space from the game's near
+ * top-down camera. Broad alternating mow bands with a faint gravel fleck give
+ * the park a groundskeeper's grain without competing with anything the player
+ * builds on top. Falls back to a plain colour where there is no DOM (tests).
+ */
+function createLawnMaterial(): THREE.MeshStandardMaterial {
+  const base = 0x92cc76
+  if (typeof document === 'undefined')
+    return new THREE.MeshStandardMaterial({ color: base, roughness: 0.94 })
+  const size = 128
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = size
+  const context = canvas.getContext('2d')
+  if (!context) return new THREE.MeshStandardMaterial({ color: base, roughness: 0.94 })
+  context.fillStyle = '#92cc76'
+  context.fillRect(0, 0, size, size)
+  context.fillStyle = '#8cc770'
+  for (let y = 0; y < size; y += 64) context.fillRect(0, y, size, 32)
+  context.fillStyle = 'rgba(168, 216, 138, 0.35)'
+  for (let index = 0; index < 400; index += 1) {
+    const x = (index * 61) % size
+    const y = (index * 37) % size
+    context.fillRect(x, y, 2, 2)
+  }
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.wrapS = THREE.RepeatWrapping
+  texture.wrapT = THREE.RepeatWrapping
+  texture.repeat.set(9, 7)
+  texture.anisotropy = 8
+  return new THREE.MeshStandardMaterial({ map: texture, roughness: 0.94 })
 }
 
 function box(
@@ -21,6 +77,37 @@ function box(
   mesh.castShadow = true
   mesh.receiveShadow = true
   return mesh
+}
+
+/**
+ * Sloped mansard roof over a rectangular footprint.
+ *
+ * A four-sided cylinder rotated 45° gives a square frustum; scaling the two
+ * horizontal axes independently stretches it to any rectangle. Flat roof slabs
+ * were what made the Louvre read as a warehouse from the game camera — the
+ * inward slope is what says "Paris" at a glance.
+ */
+function mansardRoof(
+  width: number,
+  depth: number,
+  height: number,
+  color: number,
+  taper = 0.62,
+): THREE.Mesh {
+  // The 45° turn is baked into the geometry, not the mesh: three.js applies
+  // scale before rotation, so rotating the mesh would skew the footprint.
+  const geometry = new THREE.CylinderGeometry(taper, 1, height, 4)
+  geometry.rotateY(Math.PI / 4)
+  const roof = new THREE.Mesh(
+    geometry,
+    new THREE.MeshStandardMaterial({ color, roughness: 0.68, metalness: 0.14 }),
+  )
+  // The turned cross-section is a square of side r*√2, so each axis scale is
+  // the wanted span divided by that side.
+  roof.scale.set(width / Math.SQRT2, 1, depth / Math.SQRT2)
+  roof.castShadow = true
+  roof.receiveShadow = true
+  return roof
 }
 
 function beamBetween(
@@ -40,14 +127,199 @@ function beamBetween(
   return beam
 }
 
+interface AnimatedScenery {
+  root: THREE.Group
+  update(elapsedGameSeconds: number): void
+}
+
+/**
+ * Instanced field of fluttering `bleu-blanc-rouge` flags.
+ *
+ * Every flag is four instances (mast + three cloth bands) spread over four
+ * `InstancedMesh` objects, so lining a whole avenue with flags costs four
+ * draw calls instead of one per flag. The flutter is produced by re-composing
+ * the cloth matrices each frame: each band is swung around its mast by an
+ * angle that grows toward the free end, which reads as a travelling ripple
+ * rather than a rigid plate rotating.
+ */
+function createTricolorFlagField(
+  positions: readonly (readonly [x: number, z: number])[],
+  groundY: number,
+  options: { poleHeight?: number; clothLength?: number; facing?: number } = {},
+): AnimatedScenery {
+  const poleHeight = options.poleHeight ?? 6
+  const clothLength = options.clothLength ?? 3.2
+  const facing = options.facing ?? 0
+  const bandLength = clothLength / 3
+  const clothHeight = clothLength * 0.66
+  const root = new THREE.Group()
+
+  const masts = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.075, 0.1, poleHeight, 6),
+    new THREE.MeshStandardMaterial({ color: 0xe8e4da, roughness: 0.5, metalness: 0.3 }),
+    positions.length,
+  )
+  const bands = [BLEU, BLANC, ROUGE].map(
+    (color) =>
+      new THREE.InstancedMesh(
+        new THREE.BoxGeometry(bandLength, clothHeight, 0.05),
+        new THREE.MeshStandardMaterial({ color, roughness: 0.72, side: THREE.DoubleSide }),
+        positions.length,
+      ),
+  )
+  masts.castShadow = true
+  bands.forEach((band) => {
+    band.castShadow = true
+  })
+
+  const matrix = new THREE.Matrix4()
+  const quaternion = new THREE.Quaternion()
+  const unitScale = new THREE.Vector3(1, 1, 1)
+  const axisY = new THREE.Vector3(0, 1, 0)
+  positions.forEach(([x, z], index) => {
+    matrix.compose(
+      new THREE.Vector3(x, groundY + poleHeight / 2, z),
+      new THREE.Quaternion(),
+      unitScale,
+    )
+    masts.setMatrixAt(index, matrix)
+  })
+  masts.instanceMatrix.needsUpdate = true
+  root.add(masts, ...bands)
+
+  const clothTop = groundY + poleHeight - clothHeight * 0.62
+  return {
+    root,
+    update(elapsedGameSeconds: number) {
+      positions.forEach(([x, z], index) => {
+        const phase = index * 1.37
+        const swing = Math.sin(elapsedGameSeconds * 1.7 + phase) * 0.26
+        bands.forEach((band, bandIndex) => {
+          // Sway accumulates along the cloth so the tip travels farthest.
+          const reach = (bandIndex + 0.5) / 3
+          const angle = facing + swing * reach
+          const distance = (bandIndex + 0.5) * bandLength
+          quaternion.setFromAxisAngle(axisY, angle)
+          matrix.compose(
+            new THREE.Vector3(
+              x + Math.cos(angle) * distance,
+              clothTop + Math.sin(elapsedGameSeconds * 2.1 + phase + reach) * 0.06 * reach,
+              z + Math.sin(angle) * distance,
+            ),
+            quaternion,
+            unitScale,
+          )
+          band.setMatrixAt(index, matrix)
+        })
+      })
+      bands.forEach((band) => {
+        band.instanceMatrix.needsUpdate = true
+      })
+    },
+  }
+}
+
+/**
+ * Single-mesh `bleu-blanc-rouge` cloth, used everywhere a real flag is hung
+ * flat: the Arc's vault, the Louvre's central pavilion, the park gate, boat
+ * ensigns, bridge parapets.
+ *
+ * The stripes come from a three-column canvas texture rather than three boxes.
+ * A box face maps the full 0..1 UV, so the same texture reads correctly whether
+ * the long axis is X (drapes) or Z (parapet banners), and the whole scene's
+ * tricolour cloth costs one object per banner instead of three. The texture is
+ * built per call so a park teardown can never dispose another park's material.
+ */
+function createTricolorBanner(size: readonly [number, number, number]): THREE.Mesh {
+  const material = new THREE.MeshStandardMaterial({ color: BLANC, roughness: 0.74 })
+  if (typeof document !== 'undefined') {
+    const canvas = document.createElement('canvas')
+    canvas.width = 48
+    canvas.height = 16
+    const context = canvas.getContext('2d')
+    if (context) {
+      ;[BLEU, BLANC, ROUGE].forEach((color, index) => {
+        context.fillStyle = `#${color.toString(16).padStart(6, '0')}`
+        context.fillRect(index * 16, 0, 16, 16)
+      })
+      const texture = new THREE.CanvasTexture(canvas)
+      texture.colorSpace = THREE.SRGBColorSpace
+      texture.magFilter = THREE.NearestFilter
+      material.map = texture
+      material.color.set(0xffffff)
+    }
+  }
+  const banner = new THREE.Mesh(new THREE.BoxGeometry(...size), material)
+  banner.castShadow = true
+  return banner
+}
+
+/**
+ * Catenary `guinguette` light strings between the promenade lamps.
+ *
+ * The cable is one `LineSegments` and every bulb across every span is one
+ * `InstancedMesh`, so the whole riverside gets its warm evening sparkle for
+ * two objects. Bulbs carry `isLampBulb` so `StreetlightGlowController` fades
+ * them in at dusk with the rest of the city lighting.
+ */
+function createFestoonLights(
+  spans: readonly (readonly [x: number, z: number, length: number])[],
+  height: number,
+): THREE.Group {
+  const root = new THREE.Group()
+  const bulbsPerSpan = 7
+  const sagDepth = 0.75
+  const cablePoints: number[] = []
+  const bulbPositions: THREE.Vector3[] = []
+  for (const [x, z, length] of spans) {
+    let previous: THREE.Vector3 | null = null
+    for (let step = 0; step <= bulbsPerSpan + 1; step += 1) {
+      const t = step / (bulbsPerSpan + 1)
+      const point = new THREE.Vector3(
+        x + (t - 0.5) * length,
+        height - Math.sin(t * Math.PI) * sagDepth,
+        z,
+      )
+      if (previous) cablePoints.push(previous.x, previous.y, previous.z, point.x, point.y, point.z)
+      previous = point
+      if (step > 0 && step <= bulbsPerSpan) bulbPositions.push(point.clone().setY(point.y - 0.16))
+    }
+  }
+  const cableGeometry = new THREE.BufferGeometry()
+  cableGeometry.setAttribute('position', new THREE.Float32BufferAttribute(cablePoints, 3))
+  root.add(new THREE.LineSegments(cableGeometry, new THREE.LineBasicMaterial({ color: 0x4a4239 })))
+
+  const bulbs = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(0.17, 6, 5),
+    new THREE.MeshStandardMaterial({
+      color: 0xffe6ac,
+      emissive: 0xc27f1c,
+      emissiveIntensity: 1,
+      roughness: 0.4,
+    }),
+    bulbPositions.length,
+  )
+  bulbs.userData.isLampBulb = true
+  const matrix = new THREE.Matrix4()
+  const identity = new THREE.Quaternion()
+  const unitScale = new THREE.Vector3(1, 1, 1)
+  bulbPositions.forEach((position, index) => {
+    matrix.compose(position, identity, unitScale)
+    bulbs.setMatrixAt(index, matrix)
+  })
+  bulbs.instanceMatrix.needsUpdate = true
+  root.add(bulbs)
+  return root
+}
+
 function createLouvre(groundY: number): THREE.Group {
   const root = register(new THREE.Group(), 'louvre-palace')
   root.name = '卢浮宫左侧文化景观翼'
   root.position.set(-50, 0, 1)
   root.rotation.y = Math.PI / 2
-  const limestone = 0xd8c8a8
-  const roof = 0x52616a
-  const gold = 0xb99146
+  const limestone = LIMESTONE
+  const roof = ZINC
+  const gold = GOLD
   const wings = [
     { size: [31, 5.8, 6] as const, position: [0, groundY + 2.9, -6] as const },
     { size: [6, 5.8, 18] as const, position: [-15.5, groundY + 2.9, 0] as const },
@@ -55,14 +327,17 @@ function createLouvre(groundY: number): THREE.Group {
   ]
   for (const wing of wings) {
     root.add(box(wing.size, limestone, wing.position))
-    const roofMesh = box(
-      [wing.size[0] + 0.8, 1.15, wing.size[2] + 0.8],
-      roof,
-      [wing.position[0], groundY + 6.25, wing.position[2]],
-      0.62,
+    const roofMesh = mansardRoof(wing.size[0] + 0.8, wing.size[2] + 0.8, 2.1, roof)
+    roofMesh.position.set(wing.position[0], groundY + 6.85, wing.position[2])
+    // Gilded cornice under every eave: the palace was reading as one grey mass
+    // from the game camera, and this line separates roof from facade.
+    const cornice = box(
+      [wing.size[0] + 1.1, 0.28, wing.size[2] + 1.1],
+      gold,
+      [wing.position[0], groundY + 5.72, wing.position[2]],
+      0.45,
     )
-    roofMesh.scale.y = 0.72
-    root.add(roofMesh)
+    root.add(roofMesh, cornice)
   }
   for (const x of [-15.5, 0, 15.5]) {
     root.add(box([7.3, 7.1, 7.1], limestone, [x, groundY + 3.55, -6]))
@@ -82,16 +357,67 @@ function createLouvre(groundY: number): THREE.Group {
     root.add(finial)
   }
 
-  const windowMaterial = new THREE.MeshStandardMaterial({ color: 0x40596a, roughness: 0.35 })
+  // Tall arched windows with gilded surrounds; the glass is a warm sky tint so
+  // the facade sparkles instead of being punched with dark holes.
+  const windowMaterial = new THREE.MeshStandardMaterial({
+    color: 0x9fc9dd,
+    roughness: 0.18,
+    metalness: 0.2,
+    emissive: 0x2c4453,
+    emissiveIntensity: 0.35,
+  })
+  const windowFrameMaterial = new THREE.MeshStandardMaterial({
+    color: gold,
+    roughness: 0.5,
+    metalness: 0.45,
+  })
+  const windowPositions: Array<[number, number]> = []
   for (const z of [-2.9, -9.1]) {
-    for (let x = -12; x <= 12; x += 3) {
-      const window = new THREE.Mesh(new THREE.BoxGeometry(0.72, 1.45, 0.12), windowMaterial)
-      window.position.set(x, groundY + 3.15, z)
-      root.add(window)
-    }
+    for (let x = -12; x <= 12; x += 3) windowPositions.push([x, z])
   }
-  for (let index = 0; index < 7; index += 1)
-    root.add(box([0.4, 2.7, 0.5], limestone, [-9 + index * 3, groundY + 1.35, -2.65]))
+  const windowFrames = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.94, 1.68, 0.1),
+    windowFrameMaterial,
+    windowPositions.length,
+  )
+  const windowPanes = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.72, 1.45, 0.14),
+    windowMaterial,
+    windowPositions.length,
+  )
+  const windowMatrix = new THREE.Matrix4()
+  const identity = new THREE.Quaternion()
+  const unitScale = new THREE.Vector3(1, 1, 1)
+  windowPositions.forEach(([x, z], index) => {
+    windowMatrix.compose(new THREE.Vector3(x, groundY + 3.15, z), identity, unitScale)
+    windowFrames.setMatrixAt(index, windowMatrix)
+    windowPanes.setMatrixAt(index, windowMatrix)
+  })
+  windowFrames.instanceMatrix.needsUpdate = true
+  windowPanes.instanceMatrix.needsUpdate = true
+  root.add(windowFrames, windowPanes)
+
+  const pilasters = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.4, 2.7, 0.5),
+    new THREE.MeshStandardMaterial({ color: limestone, roughness: 0.82 }),
+    7,
+  )
+  pilasters.castShadow = true
+  for (let index = 0; index < 7; index += 1) {
+    windowMatrix.compose(
+      new THREE.Vector3(-9 + index * 3, groundY + 1.35, -2.65),
+      identity,
+      unitScale,
+    )
+    pilasters.setMatrixAt(index, windowMatrix)
+  }
+  pilasters.instanceMatrix.needsUpdate = true
+  root.add(pilasters)
+
+  // Tricolour hung from the central pavilion, as the palace does on fête days.
+  const drape = createTricolorBanner([3.9, 3.4, 0.18])
+  drape.position.set(0, groundY + 4.4, -2.3)
+  root.add(drape)
   return root
 }
 
@@ -134,16 +460,23 @@ function createEiffelTower(groundY: number): THREE.Group {
   const root = register(new THREE.Group(), 'eiffel-tower-silhouette')
   root.name = '埃菲尔铁塔'
   root.position.set(65, groundY, 0)
+  // The real tower is painted "brun Eiffel", a warm bronze that lifts to gold
+  // under sunlight — the previous near-black iron was the single biggest source
+  // of the scene reading as gloomy, so the lattice is keyed warm and the
+  // decorative bracing glows gold to sell the evening illumination.
   const iron = new THREE.MeshStandardMaterial({
-    color: 0x4b423d,
-    roughness: 0.62,
-    metalness: 0.28,
+    color: 0x9a7a4f,
+    roughness: 0.52,
+    metalness: 0.34,
+    emissive: 0x3a2607,
+    emissiveIntensity: 0.32,
   })
   const warmIron = new THREE.MeshStandardMaterial({
-    color: 0x806343,
-    emissive: 0x2b1708,
-    emissiveIntensity: 0.22,
-    roughness: 0.58,
+    color: 0xc9a05a,
+    emissive: 0x8a5a12,
+    emissiveIntensity: 0.62,
+    roughness: 0.44,
+    metalness: 0.3,
   })
 
   const signs = [-1, 1] as const
@@ -166,7 +499,7 @@ function createEiffelTower(groundY: number): THREE.Group {
     [17.1, 5.5, 0.58],
     [27.2, 2.65, 0.46],
   ] as const) {
-    root.add(box([width, thickness, width], 0x5a4b42, [0, height, 0], 0.58))
+    root.add(box([width, thickness, width], 0xb08a54, [0, height, 0], 0.5))
   }
 
   for (const z of [-4.5, 4.5]) {
@@ -182,7 +515,11 @@ function createEiffelTower(groundY: number): THREE.Group {
     )
   }
 
-  const lowerArchMaterial = new THREE.MeshStandardMaterial({ color: 0x574941, roughness: 0.65 })
+  const lowerArchMaterial = new THREE.MeshStandardMaterial({
+    color: 0xa8834e,
+    roughness: 0.55,
+    metalness: 0.25,
+  })
   for (const rotationY of [0, Math.PI / 2]) {
     const arch = new THREE.Mesh(
       new THREE.TorusGeometry(4.1, 0.24, 7, 22, Math.PI),
@@ -199,6 +536,24 @@ function createEiffelTower(groundY: number): THREE.Group {
   const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.18, 5.5, 6), warmIron)
   spire.position.y = 37.3
   root.add(spire)
+
+  // Tricolour beacon stack on the mast, mirroring the tower's national-day
+  // floodlighting: three emissive rings that stay legible even top-down.
+  ;[BLEU, BLANC, ROUGE].forEach((color, index) => {
+    const beacon = new THREE.Mesh(
+      new THREE.TorusGeometry(0.55, 0.16, 6, 14),
+      new THREE.MeshStandardMaterial({
+        color,
+        emissive: color,
+        emissiveIntensity: 0.75,
+        roughness: 0.5,
+      }),
+    )
+    beacon.rotation.x = Math.PI / 2
+    beacon.position.y = 33.2 + index * 0.85
+    beacon.userData.isLampBulb = true
+    root.add(beacon)
+  })
   return root
 }
 
@@ -206,8 +561,8 @@ function createArcDeTriomphe(groundY: number): THREE.Group {
   const root = register(new THREE.Group(), 'arc-de-triomphe')
   root.name = '凯旋门与通车拱道'
   root.position.set(52, groundY, 26)
-  const stone = 0xd7c5a4
-  const shadowStone = 0xbca887
+  const stone = LIMESTONE
+  const shadowStone = LIMESTONE_SHADE
   root.add(
     box([5.2, 12, 4], stone, [-5.5, 6, 0]),
     box([5.2, 12, 4], stone, [5.5, 6, 0]),
@@ -221,7 +576,7 @@ function createArcDeTriomphe(groundY: number): THREE.Group {
     arch.position.set(0, 8.2, z)
     root.add(arch)
   }
-  const reliefMaterial = new THREE.MeshStandardMaterial({ color: 0xc5b18e, roughness: 0.9 })
+  const reliefMaterial = new THREE.MeshStandardMaterial({ color: 0xe4d3ae, roughness: 0.9 })
   for (const x of [-5.5, 5.5]) {
     for (const z of [-2.08, 2.08]) {
       const relief = new THREE.Mesh(new THREE.BoxGeometry(2.2, 3.1, 0.2), reliefMaterial)
@@ -229,16 +584,62 @@ function createArcDeTriomphe(groundY: number): THREE.Group {
       root.add(relief)
     }
   }
-  root.add(box([11.8, 0.28, 7.2], 0xc4b292, [0, 0.24, 0]))
+  root.add(box([11.8, 0.28, 7.2], 0xd6c4a2, [0, 0.24, 0]))
+
+  // The giant tricolour hung inside the vault is the Arc's signature national
+  // image; it also gives the monument a strong colour note from any camera angle.
+  const drape = createTricolorBanner([5.4, 6.6, 0.16])
+  drape.position.set(0, 8.4, 0)
+  root.add(drape)
+  // Gilded cornice band, so the crown catches light instead of going flat.
+  root.add(box([17.4, 0.3, 4.4], GOLD, [0, 14.6, 0], 0.45))
   return root
 }
 
+/**
+ * Seine crossing in the spirit of the Pont des Arts: pale stone deck, ironwork
+ * parapets, a haze of brass "love locks" on the railings and a tricolour
+ * pennant line strung the length of the span.
+ */
 function createBridge(x: number, groundY: number): THREE.Group {
   const bridge = new THREE.Group()
   bridge.position.x = x
-  bridge.add(box([8.2, 0.75, 15], 0xbfae91, [0, groundY + 1.15, -38]))
+  bridge.add(box([8.2, 0.75, 15], 0xe0d1b4, [0, groundY + 1.15, -38]))
   for (const side of [-4.25, 4.25])
-    bridge.add(box([0.25, 1.15, 15], 0x6d6258, [side, groundY + 2, -38]))
+    bridge.add(box([0.25, 1.15, 15], 0x50565a, [side, groundY + 2, -38]))
+
+  const locks = new THREE.InstancedMesh(
+    new THREE.TorusGeometry(0.13, 0.045, 5, 8),
+    new THREE.MeshStandardMaterial({ color: 0xe3c274, metalness: 0.65, roughness: 0.38 }),
+    48,
+  )
+  const matrix = new THREE.Matrix4()
+  const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2)
+  const unitScale = new THREE.Vector3(1, 1, 1)
+  for (let index = 0; index < 48; index += 1) {
+    const side = index % 2 === 0 ? -4.25 : 4.25
+    const row = Math.floor(index / 2)
+    matrix.compose(
+      new THREE.Vector3(
+        side,
+        groundY + 1.85 + (row % 3) * 0.24,
+        -44.6 + row * 0.56 + (index % 2) * 0.18,
+      ),
+      rotation,
+      unitScale,
+    )
+    locks.setMatrixAt(index, matrix)
+  }
+  locks.instanceMatrix.needsUpdate = true
+  bridge.add(locks)
+
+  // Tricolour banner faced onto the outside of both parapets; the stripes run
+  // along the span because a box's ±X faces map their UV along Z.
+  for (const side of [-4.44, 4.44]) {
+    const banner = createTricolorBanner([0.18, 0.92, 14.6])
+    banner.position.set(side, groundY + 2.05, -38)
+    bridge.add(banner)
+  }
   return bridge
 }
 
@@ -252,21 +653,27 @@ interface TreeInstances {
 
 function createTreeInstances(groundY: number): TreeInstances {
   const root = register(new THREE.Group(), 'paris-street-trees')
-  // Not tagged isSwayGroup: trees here are batched via InstancedMesh (trunk + crown),
-  // so WindSwayController would rotate each entire batch as one rigid body around the
-  // group origin instead of giving individual trees a subtle lean, producing a visible
-  // whole-field sweep and trunk/crown misalignment. See task-9-report.md follow-up.
+  // Tagged isSwayGroup: WindSwayController now leans each InstancedMesh instance
+  // about its own ground point (see its per-instance pivot handling), instead of
+  // rotating the whole batch as one rigid body — the whole-field sweep this
+  // comment used to warn about is fixed at the controller level.
   const positions: Array<[number, number]> = []
   for (let x = -68; x <= 68; x += 6) positions.push([x, -28], [x, -48])
   for (let z = -20; z <= 48; z += 7) positions.push([-65, z], [47, z])
   for (const z of [-19, -11, -3, 5, 13, 21]) positions.push([-57, z], [-63, z])
   for (const z of [-5, 5, 15, 37, 47]) positions.push([46, z], [70, z])
+  // Blossom alleys framing the park's open middle, so the green belt reads as
+  // a designed avenue rather than a hedge at the map border.
+  for (let x = -62; x <= 62; x += 8) positions.push([x, -24.2])
+  for (let x = -40; x <= 34; x += 9) positions.push([x, 52])
   const trunk = new THREE.InstancedMesh(
     new THREE.CylinderGeometry(0.22, 0.34, 3.3, 7),
     new THREE.MeshStandardMaterial({ color: 0x6f4d39, roughness: 1 }),
     positions.length,
   )
-  const crownMaterial = new THREE.MeshStandardMaterial({ color: 0x557e4c, roughness: 0.95 })
+  // Base colour is left white so per-instance colours are the only tint; the
+  // material is still the single season-tintable foliage handle for the field.
+  const crownMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 })
   const crown = new THREE.InstancedMesh(
     new THREE.IcosahedronGeometry(1.55, 1),
     crownMaterial,
@@ -274,7 +681,11 @@ function createTreeInstances(groundY: number): TreeInstances {
   )
   const matrix = new THREE.Matrix4()
   const rotation = new THREE.Quaternion()
-  const crownColors = [0x4f7b49, 0x5e884f, 0x477344, 0x6b9257]
+  // Chestnut / lime / plane-tree greens lifted well above the old muted set,
+  // with two blossom tones woven in every seventh tree for the spring-in-Paris
+  // read the scene was missing.
+  const crownColors = [0x6da35a, 0x84bb63, 0x5c9351, 0x93c96e, 0x74ab5c]
+  const blossomColors = [BLOSSOM_PINK, BLOSSOM_CREAM]
   positions.forEach(([x, z], index) => {
     const isFormalLouvreRow = x >= -58 && x <= -32 && z >= -22 && z <= 24
     const jitterAmount = isFormalLouvreRow ? 0.16 : 0.72
@@ -296,7 +707,15 @@ function createTreeInstances(groundY: number): TreeInstances {
       new THREE.Vector3(index % 2 ? 0.78 : 0.94, 1.18 + (index % 4) * 0.1, index % 3 ? 0.84 : 1),
     )
     crown.setMatrixAt(index, matrix)
-    crown.setColorAt(index, new THREE.Color(crownColors[index % crownColors.length]!))
+    const isBlossom = index % 7 === 3
+    crown.setColorAt(
+      index,
+      new THREE.Color(
+        isBlossom
+          ? blossomColors[Math.floor(index / 7) % 2]!
+          : crownColors[index % crownColors.length]!,
+      ),
+    )
   })
   trunk.instanceMatrix.needsUpdate = true
   crown.instanceMatrix.needsUpdate = true
@@ -304,13 +723,203 @@ function createTreeInstances(groundY: number): TreeInstances {
   trunk.castShadow = true
   crown.castShadow = true
   root.add(trunk, crown)
+  root.userData.isSwayGroup = true
   return { root, crownMaterial }
+}
+
+/**
+ * Tuileries-style *parterre de broderie*: a gravel panel, a clipped box hedge
+ * outline, four topiary cones at the corners and a tricolour flower infill.
+ *
+ * All beds across every parterre share three instanced meshes (one per
+ * tricolour band) and the cones share one more, so the formal gardens stay
+ * cheap while carrying most of the scene's colour.
+ */
+function createParterreField(
+  panels: readonly (readonly [x: number, z: number, width: number, depth: number])[],
+  groundY: number,
+): THREE.Group {
+  const root = new THREE.Group()
+  const gravel = new THREE.MeshStandardMaterial({ color: 0xdfd3b6, roughness: 0.98 })
+  const hedge = new THREE.MeshStandardMaterial({ color: 0x3f7a44, roughness: 0.95 })
+
+  const bedTransforms: THREE.Matrix4[][] = [[], [], []]
+  const coneTransforms: THREE.Matrix4[] = []
+  const panelTransforms: THREE.Matrix4[] = []
+  const railTransforms: THREE.Matrix4[] = []
+  const identity = new THREE.Quaternion()
+  const unitScale = new THREE.Vector3(1, 1, 1)
+
+  for (const [x, z, width, depth] of panels) {
+    panelTransforms.push(
+      new THREE.Matrix4().compose(
+        new THREE.Vector3(x, groundY + 0.07, z),
+        identity,
+        new THREE.Vector3(width, 1, depth),
+      ),
+    )
+
+    // Hedge outline drawn as four low rails rather than a solid ring.
+    for (const [ox, oz, sx, sz] of [
+      [0, -depth / 2 + 0.35, width, 0.5],
+      [0, depth / 2 - 0.35, width, 0.5],
+      [-width / 2 + 0.35, 0, 0.5, depth],
+      [width / 2 - 0.35, 0, 0.5, depth],
+    ] as const) {
+      railTransforms.push(
+        new THREE.Matrix4().compose(
+          new THREE.Vector3(x + ox, groundY + 0.4, z + oz),
+          identity,
+          new THREE.Vector3(sx, 1, sz),
+        ),
+      )
+    }
+
+    // Three tricolour bands running the length of the panel.
+    const bandDepth = (depth - 1.8) / 3
+    for (let band = 0; band < 3; band += 1) {
+      bedTransforms[band]!.push(
+        new THREE.Matrix4().compose(
+          new THREE.Vector3(x, groundY + 0.28, z + (band - 1) * bandDepth),
+          identity,
+          new THREE.Vector3(width - 1.6, 1, bandDepth * 0.82),
+        ),
+      )
+    }
+    for (const cx of [-width / 2 + 0.35, width / 2 - 0.35]) {
+      for (const cz of [-depth / 2 + 0.35, depth / 2 - 0.35]) {
+        coneTransforms.push(
+          new THREE.Matrix4().compose(
+            new THREE.Vector3(x + cx, groundY + 1.05, z + cz),
+            identity,
+            unitScale,
+          ),
+        )
+      }
+    }
+  }
+
+  const gravelPanels = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1, 0.14, 1),
+    gravel,
+    panelTransforms.length,
+  )
+  panelTransforms.forEach((matrix, index) => gravelPanels.setMatrixAt(index, matrix))
+  gravelPanels.instanceMatrix.needsUpdate = true
+  gravelPanels.receiveShadow = true
+
+  const rails = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1, 0.55, 1),
+    hedge,
+    railTransforms.length,
+  )
+  railTransforms.forEach((matrix, index) => rails.setMatrixAt(index, matrix))
+  rails.instanceMatrix.needsUpdate = true
+  rails.castShadow = true
+  root.add(gravelPanels, rails)
+
+  ;[BLEU, BLANC, ROUGE].forEach((color, band) => {
+    const transforms = bedTransforms[band]!
+    const bed = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(1, 0.3, 1),
+      new THREE.MeshStandardMaterial({ color, roughness: 0.92 }),
+      transforms.length,
+    )
+    transforms.forEach((matrix, index) => bed.setMatrixAt(index, matrix))
+    bed.instanceMatrix.needsUpdate = true
+    bed.receiveShadow = true
+    root.add(bed)
+  })
+
+  const cones = new THREE.InstancedMesh(
+    new THREE.ConeGeometry(0.62, 2.1, 7),
+    new THREE.MeshStandardMaterial({ color: 0x38713d, roughness: 0.95 }),
+    coneTransforms.length,
+  )
+  coneTransforms.forEach((matrix, index) => cones.setMatrixAt(index, matrix))
+  cones.instanceMatrix.needsUpdate = true
+  cones.castShadow = true
+  root.add(cones)
+  return root
+}
+
+/** Circular basin with a jet plume — the focal point of each formal garden. */
+function createFountainBasin(x: number, z: number, groundY: number, radius: number): THREE.Group {
+  const fountain = new THREE.Group()
+  const rim = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius, radius, 0.62, 20),
+    new THREE.MeshStandardMaterial({ color: 0xeee2c9, roughness: 0.8 }),
+  )
+  rim.position.set(x, groundY + 0.31, z)
+  rim.castShadow = true
+  rim.receiveShadow = true
+  const water = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius - 0.35, radius - 0.35, 0.66, 20),
+    new THREE.MeshPhysicalMaterial({
+      color: 0x63bfe0,
+      roughness: 0.12,
+      metalness: 0.05,
+      transparent: true,
+      opacity: 0.88,
+    }),
+  )
+  water.position.set(x, groundY + 0.38, z)
+  const jet = new THREE.Mesh(
+    new THREE.ConeGeometry(0.34, 2.6, 8),
+    new THREE.MeshPhysicalMaterial({
+      color: 0xd8f2fb,
+      roughness: 0.05,
+      transparent: true,
+      opacity: 0.62,
+    }),
+  )
+  jet.position.set(x, groundY + 1.85, z)
+  fountain.add(rim, water, jet)
+  return fountain
+}
+
+/** Instanced run of stone flower troughs, used to edge plazas and terraces. */
+function createFlowerBorder(
+  positions: readonly (readonly [x: number, z: number])[],
+  groundY: number,
+  yaw: number,
+): THREE.Group {
+  const root = new THREE.Group()
+  const troughs = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1.9, 0.46, 0.9),
+    new THREE.MeshStandardMaterial({ color: 0xe7dcc2, roughness: 0.9 }),
+    positions.length,
+  )
+  const blooms = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1.65, 0.34, 0.68),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }),
+    positions.length,
+  )
+  // Deliberately *not* tricolour: the flag/parterre accents own bleu-blanc-rouge,
+  // so the borders stay in soft garden pastels and the hierarchy holds.
+  const bloomColors = [0xe58aa5, 0xf3e2be, 0xac91c9, 0xef9a6f, 0xf6f1e6]
+  const matrix = new THREE.Matrix4()
+  const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw)
+  const unitScale = new THREE.Vector3(1, 1, 1)
+  positions.forEach(([x, z], index) => {
+    matrix.compose(new THREE.Vector3(x, groundY + 0.31, z), rotation, unitScale)
+    troughs.setMatrixAt(index, matrix)
+    matrix.compose(new THREE.Vector3(x, groundY + 0.66, z), rotation, unitScale)
+    blooms.setMatrixAt(index, matrix)
+    blooms.setColorAt(index, new THREE.Color(bloomColors[index % bloomColors.length]!))
+  })
+  for (const mesh of [troughs, blooms]) {
+    mesh.castShadow = true
+    mesh.instanceMatrix.needsUpdate = true
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+  }
+  root.add(troughs, blooms)
+  return root
 }
 
 function createLandmarkGardens(groundY: number): THREE.Group {
   const root = register(new THREE.Group(), 'paris-landmark-gardens')
-  const green = new THREE.MeshStandardMaterial({ color: 0x477a46, roughness: 0.95 })
-  const flowerColors = [0x9b304b, 0xe1b34b, 0xf0dfc1]
+  const green = new THREE.MeshStandardMaterial({ color: 0x4f9151, roughness: 0.95 })
   for (const [x, z] of [
     [-63, -15],
     [-63, 15],
@@ -327,58 +936,277 @@ function createLandmarkGardens(groundY: number): THREE.Group {
     shrub.castShadow = true
     root.add(shrub)
   }
-  for (let index = 0; index < 12; index += 1) {
-    const flowerbed = box([2.4, 0.36, 1.2], flowerColors[index % flowerColors.length]!, [
-      -57 + (index % 3) * 8,
-      groundY + 0.25,
-      -20 + Math.floor(index / 3) * 12,
-    ])
-    root.add(flowerbed)
-  }
+
+  // Two narrow parterres thread the Louvre courtyard between the palace wings
+  // and the pyramid apron; the wider pair fills the Champ-de-Mars apron west of
+  // the Eiffel Tower. Every panel sits inside its landmark's protected cells so
+  // the formal gardens never squat on ground the player can build on.
+  root.add(
+    createParterreField(
+      [
+        [-50.7, -8, 3, 5],
+        [-50.7, 10, 3, 5],
+        [51.5, -15, 8.4, 5],
+      ],
+      groundY,
+    ),
+    createFountainBasin(51.5, -8, groundY, 2.4),
+    createFountainBasin(-50.5, 1, groundY, 1.6),
+  )
+
+  // Flower troughs edge the Louvre forecourt and the Champ-de-Mars apron, which
+  // is where the courtyard gravel used to read as empty pale ground.
+  const louvreBorder: Array<[number, number]> = []
+  for (let z = -19; z <= 21; z += 4) louvreBorder.push([-38.8, z])
+  const eiffelBorder: Array<[number, number]> = []
+  for (let z = -17.5; z <= -4.5; z += 3.2) eiffelBorder.push([46.9, z])
+  root.add(
+    createFlowerBorder(louvreBorder, groundY, Math.PI / 2),
+    createFlowerBorder(eiffelBorder, groundY, Math.PI / 2),
+  )
   return root
 }
 
-function createSkyline(groundY: number): THREE.Group {
+/**
+ * Haussmann skyline backdrop.
+ *
+ * Three instanced layers carry the whole street wall: cream limestone blocks,
+ * blue-grey zinc mansards, and the ground-floor café awnings that supply the
+ * scene's chatter of saturated colour. A rooftop tricolour is planted on every
+ * fifth building so the national accent carries all the way to the horizon.
+ */
+/**
+ * City blocks laid out around the whole park, not just along the north bank.
+ *
+ * Each entry is a street run; `yaw` turns the block (and therefore its awnings
+ * and balconies) to face the park, so the surrounding city always presents its
+ * frontage inward. Everything stays outside the 72x54 map footprint and outside
+ * the camera's 68-unit pan boundary, so it never competes with the playfield.
+ */
+function createSkylineBlockPositions(): Array<[x: number, z: number, yaw: number]> {
+  const blocks: Array<[number, number, number]> = []
+  for (let index = 0; index < 30; index += 1) {
+    blocks.push([-82 + index * 5.6, -61 - (index % 2) * 3, 0])
+  }
+  for (let index = 0; index < 30; index += 1) {
+    blocks.push([-118 + index * 7.6, -78 - (index % 2) * 4, 0])
+  }
+  for (let index = 0; index < 22; index += 1) {
+    const z = -50 + index * 6.4
+    blocks.push([-86 - (index % 2) * 3.5, z, Math.PI / 2])
+    blocks.push([86 + (index % 2) * 3.5, z, -Math.PI / 2])
+  }
+  for (let index = 0; index < 28; index += 1) {
+    blocks.push([-98 + index * 7, 74 + (index % 2) * 4, Math.PI])
+  }
+  return blocks
+}
+
+function createSkyline(groundY: number): AnimatedScenery {
   const root = register(new THREE.Group(), 'paris-city-skyline')
-  const colors = [0xcab99a, 0xd8c7aa, 0xbfae91, 0xe1d4bd]
+  const blocks = createSkylineBlockPositions()
+  const count = blocks.length
+  // Warm limestone range, several stops brighter than the old grey-beige mix.
+  const facadeColors = [0xf0e4c8, 0xe7d9ba, 0xf6ecd6, 0xdfd0af]
+  const awningColors = [ROUGE, 0x2f6d55, BLEU, 0xd8863c, 0x7c4a63]
   const buildings = new THREE.InstancedMesh(
     new THREE.BoxGeometry(1, 1, 1),
     new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 }),
-    30,
+    count,
   )
   const roofs = new THREE.InstancedMesh(
     new THREE.ConeGeometry(0.72, 1.8, 4),
-    new THREE.MeshStandardMaterial({ color: 0x667178, roughness: 0.8 }),
-    30,
+    new THREE.MeshStandardMaterial({ color: ZINC, roughness: 0.72, metalness: 0.16 }),
+    count,
+  )
+  const awnings = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1, 0.42, 1.5),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }),
+    count,
+  )
+  const balconies = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1, 0.16, 0.55),
+    new THREE.MeshStandardMaterial({ color: 0x4b5157, roughness: 0.6, metalness: 0.4 }),
+    count,
   )
   const matrix = new THREE.Matrix4()
-  const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 4)
-  for (let index = 0; index < 30; index += 1) {
+  const blockRotation = new THREE.Quaternion()
+  const roofRotation = new THREE.Quaternion()
+  const axisY = new THREE.Vector3(0, 1, 0)
+  const frontOffset = new THREE.Vector3()
+  const flagPositions: Array<[number, number]> = []
+  blocks.forEach(([x, z, yaw], index) => {
     const width = 4 + (index % 4) * 1.2
     const height = 4.5 + (index % 5) * 1.15
-    const x = -82 + index * 5.6
-    const z = -61 - (index % 2) * 3
+    blockRotation.setFromAxisAngle(axisY, yaw)
+    roofRotation.setFromAxisAngle(axisY, yaw + Math.PI / 4)
     matrix.compose(
       new THREE.Vector3(x, groundY + height / 2, z),
-      new THREE.Quaternion(),
+      blockRotation,
       new THREE.Vector3(width, height, 5.8),
     )
     buildings.setMatrixAt(index, matrix)
-    buildings.setColorAt(index, new THREE.Color(colors[index % colors.length]!))
+    buildings.setColorAt(index, new THREE.Color(facadeColors[index % facadeColors.length]!))
     matrix.compose(
       new THREE.Vector3(x, groundY + height + 0.9, z),
-      rotation,
+      roofRotation,
       new THREE.Vector3(width, 1, width),
     )
     roofs.setMatrixAt(index, matrix)
+    // Awning and balcony hang off the block's local +Z face, which `yaw` has
+    // already turned to point at the park.
+    frontOffset.set(0, 0, 3.2).applyQuaternion(blockRotation)
+    matrix.compose(
+      new THREE.Vector3(x + frontOffset.x, groundY + 2.05, z + frontOffset.z),
+      blockRotation,
+      new THREE.Vector3(width * 0.72, 1, 1),
+    )
+    awnings.setMatrixAt(index, matrix)
+    awnings.setColorAt(index, new THREE.Color(awningColors[index % awningColors.length]!))
+    frontOffset.set(0, 0, 2.98).applyQuaternion(blockRotation)
+    matrix.compose(
+      new THREE.Vector3(x + frontOffset.x, groundY + height * 0.62, z + frontOffset.z),
+      blockRotation,
+      new THREE.Vector3(width * 0.86, 1, 1),
+    )
+    balconies.setMatrixAt(index, matrix)
+    // Only the tallest variant (index % 5 === 4) gets a roof flag, which keeps
+    // every mast planted on an identical ridge height.
+    if (index % 5 === 4) flagPositions.push([x, z])
+  })
+  for (const mesh of [buildings, roofs, awnings, balconies]) {
+    mesh.castShadow = true
+    mesh.instanceMatrix.needsUpdate = true
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
   }
-  buildings.castShadow = true
   buildings.receiveShadow = true
-  roofs.castShadow = true
-  buildings.instanceMatrix.needsUpdate = true
-  roofs.instanceMatrix.needsUpdate = true
-  if (buildings.instanceColor) buildings.instanceColor.needsUpdate = true
-  root.add(buildings, roofs)
+  root.add(buildings, roofs, awnings, balconies)
+
+  // Wooded squares filling the gaps between the outer streets, so the ground
+  // beyond the park is a city with parks in it rather than an endless lawn.
+  const groveCount = 90
+  const groves = new THREE.InstancedMesh(
+    new THREE.IcosahedronGeometry(1, 1),
+    new THREE.MeshStandardMaterial({ color: 0x5d9152, roughness: 0.96 }),
+    groveCount,
+  )
+  for (let index = 0; index < groveCount; index += 1) {
+    // Deterministic scatter across the four outer bands, skipping the map area.
+    const band = index % 4
+    const along = ((index * 37) % 100) / 100
+    const depth = ((index * 53) % 100) / 100
+    const x =
+      band === 0 || band === 3
+        ? -120 + along * 240
+        : band === 1
+          ? -78 - depth * 34
+          : 78 + depth * 34
+    const z = band === 0 ? -58 - depth * 34 : band === 3 ? 62 + depth * 32 : -56 + along * 128
+    const scale = 2.6 + ((index * 29) % 7) * 0.55
+    matrix.compose(
+      new THREE.Vector3(x, groundY + scale * 0.55, z),
+      new THREE.Quaternion(),
+      new THREE.Vector3(scale, scale * 0.72, scale),
+    )
+    groves.setMatrixAt(index, matrix)
+  }
+  groves.instanceMatrix.needsUpdate = true
+  groves.castShadow = true
+  root.add(groves)
+
+  const rooftopFlags = createTricolorFlagField(flagPositions, groundY + 10.9, {
+    poleHeight: 3.4,
+    clothLength: 1.9,
+  })
+  root.add(rooftopFlags.root)
+  return { root, update: rooftopFlags.update }
+}
+
+/**
+ * Seine promenade dressing: striped café parasols with their tables, the dark
+ * green `bouquiniste` book boxes of the quays, and geranium planters.
+ *
+ * Everything repeats through instanced meshes keyed to a shared position list,
+ * so a full riverside of terraces costs six objects.
+ */
+function createRiversideTerraces(groundY: number): THREE.Group {
+  const root = register(new THREE.Group(), 'paris-riverside-terraces')
+  const parasols: Array<[number, number]> = []
+  const stalls: Array<[number, number, number]> = []
+  const planters: Array<[number, number]> = []
+  for (let x = -62; x <= 62; x += 11) {
+    // South quay faces the river, north quay backs onto the boulevard.
+    parasols.push([x, -25.4], [x + 5.5, -50.6])
+    stalls.push([x + 2.6, -27.4, 0], [x - 2.6, -48.6, Math.PI])
+    planters.push([x - 4.4, -25.4], [x + 1.1, -50.6])
+  }
+
+  const canopyColors = [ROUGE, BLANC, BLEU, 0x2f6d55]
+  const canopies = new THREE.InstancedMesh(
+    new THREE.ConeGeometry(1.75, 0.85, 8),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }),
+    parasols.length,
+  )
+  const masts = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.07, 0.07, 2.6, 5),
+    new THREE.MeshStandardMaterial({ color: 0x8d7754, roughness: 0.8 }),
+    parasols.length,
+  )
+  const tables = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.62, 0.5, 0.12, 10),
+    new THREE.MeshStandardMaterial({ color: 0xf1ead8, roughness: 0.6 }),
+    parasols.length,
+  )
+  const matrix = new THREE.Matrix4()
+  const identity = new THREE.Quaternion()
+  const unitScale = new THREE.Vector3(1, 1, 1)
+  parasols.forEach(([x, z], index) => {
+    matrix.compose(new THREE.Vector3(x, groundY + 2.75, z), identity, unitScale)
+    canopies.setMatrixAt(index, matrix)
+    canopies.setColorAt(index, new THREE.Color(canopyColors[index % canopyColors.length]!))
+    matrix.compose(new THREE.Vector3(x, groundY + 1.3, z), identity, unitScale)
+    masts.setMatrixAt(index, matrix)
+    matrix.compose(new THREE.Vector3(x, groundY + 0.78, z), identity, unitScale)
+    tables.setMatrixAt(index, matrix)
+  })
+
+  const bookBoxes = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(2.3, 0.85, 0.9),
+    new THREE.MeshStandardMaterial({ color: 0x2c5c46, roughness: 0.72 }),
+    stalls.length,
+  )
+  const bookLids = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(2.4, 0.14, 1.5),
+    new THREE.MeshStandardMaterial({ color: 0x24493a, roughness: 0.66 }),
+    stalls.length,
+  )
+  const rotation = new THREE.Quaternion()
+  stalls.forEach(([x, z, yaw], index) => {
+    rotation.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw)
+    matrix.compose(new THREE.Vector3(x, groundY + 0.85, z), rotation, unitScale)
+    bookBoxes.setMatrixAt(index, matrix)
+    matrix.compose(new THREE.Vector3(x, groundY + 1.34, z + 0.3), rotation, unitScale)
+    bookLids.setMatrixAt(index, matrix)
+  })
+
+  const geraniums = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1.5, 0.62, 0.62),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }),
+    planters.length,
+  )
+  const planterColors = [ROUGE, 0xf0a3b6, BLANC]
+  planters.forEach(([x, z], index) => {
+    matrix.compose(new THREE.Vector3(x, groundY + 0.4, z), identity, unitScale)
+    geraniums.setMatrixAt(index, matrix)
+    geraniums.setColorAt(index, new THREE.Color(planterColors[index % planterColors.length]!))
+  })
+
+  for (const mesh of [canopies, masts, tables, bookBoxes, bookLids, geraniums]) {
+    mesh.castShadow = true
+    mesh.instanceMatrix.needsUpdate = true
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+  }
+  root.add(canopies, masts, tables, bookBoxes, bookLids, geraniums)
   return root
 }
 
@@ -404,7 +1232,7 @@ function createSeineBoat(index: number): THREE.Group {
     index % 3 === 0 ? '塞纳河双层观光船' : index % 3 === 1 ? '塞纳河游览船' : '塞纳河通勤船'
   const lengths = [9.2, 7.4, 6.4, 8.6, 7, 9.8]
   const widths = [2.65, 2.25, 2, 2.5, 2.15, 2.8]
-  const hullColors = [0x8f2639, 0xf0eadc, 0x245f82, 0xd7c9ad, 0x315f50, 0x7f2737]
+  const hullColors = [ROUGE, 0xf7f2e4, BLEU, 0xe8d6ad, 0x2f8067, 0xd8863c]
   const length = lengths[index % lengths.length]!
   const width = widths[index % widths.length]!
   const hullMaterial = new THREE.MeshStandardMaterial({
@@ -453,6 +1281,12 @@ function createSeineBoat(index: number): THREE.Group {
     lifebuoy.rotation.x = Math.PI / 2
     boat.add(lifebuoy)
   }
+  // Stern tricolour — every bateau-mouche on the Seine flies one.
+  const ensign = createTricolorBanner([1.1, 0.7, 0.06])
+  ensign.rotation.y = Math.PI / 2
+  ensign.position.set(-length * 0.52, 1.75, 0)
+  boat.add(ensign)
+
   boat.userData.direction = index % 2 === 0 ? 1 : -1
   boat.rotation.y = boat.userData.direction < 0 ? Math.PI : 0
   return boat
@@ -467,29 +1301,44 @@ export function createParisWorld(definition: Readonly<WorldDefinition>): WorldRu
   const groundCenterX = definition.mapGrid.originWorldX + mapWidth / 2
   const groundCenterZ = definition.mapGrid.originWorldZ + mapDepth / 2
   const waterSurfaceY = groundY + 0.1
-  const lawn = box([mapWidth, 0.8, mapDepth], 0x83b970, [
-    groundCenterX,
-    groundY - 0.4,
-    groundCenterZ,
-  ])
+  // Greater Paris continuing past the map edge, split upstream and downstream
+  // of the Seine so the river runs on to both horizons instead of stopping at
+  // the map boundary. Without this the park plate and the Haussmann skyline
+  // behind it both hang in empty sky once the player pans out.
+  const outskirts = new THREE.Group()
+  outskirts.name = 'Greater Paris Surrounds'
+  for (const [depth, centerZ] of [
+    [260, 100],
+    [204, -148],
+  ] as const) {
+    const slab = box([460, 0.9, depth], 0x7fae6a, [0, groundY - 0.47, centerZ], 0.98)
+    slab.castShadow = false
+    outskirts.add(slab)
+  }
+
+  const lawn = new THREE.Mesh(new THREE.BoxGeometry(mapWidth, 0.8, mapDepth), createLawnMaterial())
+  lawn.position.set(groundCenterX, groundY - 0.4, groundCenterZ)
+  lawn.receiveShadow = true
   lawn.name = 'Expanded Main Park Ground'
 
   const riverMaterial = new THREE.MeshPhysicalMaterial({
-    color: 0x3186b2,
-    roughness: 0.24,
-    metalness: 0.05,
+    color: 0x46a8d8,
+    roughness: 0.18,
+    metalness: 0.06,
     transparent: true,
-    opacity: 0.96,
+    opacity: 0.94,
     depthWrite: true,
   })
+  // The Seine spans far wider than the map so it reads as a river flowing
+  // through a city rather than a rectangle of water sitting inside the park.
   const riverbed = new THREE.Mesh(
-    new THREE.BoxGeometry(mapWidth + 6, 0.18, 12.8),
-    new THREE.MeshStandardMaterial({ color: 0x24698d, roughness: 0.72 }),
+    new THREE.BoxGeometry(460, 0.18, 12.8),
+    new THREE.MeshStandardMaterial({ color: 0x2f7fa8, roughness: 0.72 }),
   )
   riverbed.name = 'Seine Blue Riverbed'
   riverbed.position.set(0, waterSurfaceY - 0.2, -38)
   const river = register(
-    new THREE.Mesh(new THREE.BoxGeometry(mapWidth + 6, 0.38, 13), riverMaterial),
+    new THREE.Mesh(new THREE.BoxGeometry(460, 0.38, 13), riverMaterial),
     'seine-river',
   )
   river.position.set(0, waterSurfaceY, -38)
@@ -497,22 +1346,22 @@ export function createParisWorld(definition: Readonly<WorldDefinition>): WorldRu
 
   const banks = register(new THREE.Group(), 'seine-riverbanks')
   banks.add(
-    box([mapWidth + 3, 1.5, 1.6], 0xb8a98f, [0, groundY - 0.28, -30.7]),
-    box([mapWidth + 3, 1.5, 1.6], 0xb8a98f, [0, groundY - 0.28, -45.3]),
-    box([mapWidth + 3, 0.16, 3.3], 0xd0c1a6, [0, groundY + 0.1, -28.4]),
-    box([mapWidth + 3, 0.16, 3.3], 0xd0c1a6, [0, groundY + 0.1, -47.6]),
+    box([460, 1.5, 1.6], 0xdccbab, [0, groundY - 0.28, -30.7]),
+    box([460, 1.5, 1.6], 0xdccbab, [0, groundY - 0.28, -45.3]),
+    box([mapWidth + 3, 0.16, 3.3], 0xeadcc0, [0, groundY + 0.1, -28.4]),
+    box([mapWidth + 3, 0.16, 3.3], 0xeadcc0, [0, groundY + 0.1, -47.6]),
   )
 
   const promenade = register(new THREE.Group(), 'paris-art-promenade')
   promenade.add(
-    box([mapWidth - 3, 0.14, 2.7], 0xd6c9b0, [0, groundY + 0.08, -26.1]),
-    box([mapWidth - 3, 0.14, 2.7], 0xd6c9b0, [0, groundY + 0.08, -49.9]),
+    box([mapWidth - 3, 0.14, 2.7], 0xe6dbc3, [0, groundY + 0.08, -26.1]),
+    box([mapWidth - 3, 0.14, 2.7], 0xe6dbc3, [0, groundY + 0.08, -49.9]),
   )
 
   const bridges = register(new THREE.Group(), 'paris-bridges')
   bridges.add(createBridge(-8, groundY), createBridge(27, groundY))
 
-  const plaza = box([24, 0.16, 43], 0xd8ccb7, [-50, groundY + 0.08, 1])
+  const plaza = box([24, 0.16, 43], 0xe9dec5, [-50, groundY + 0.08, 1])
   plaza.name = 'Louvre Cultural Wing Courtyard'
   const louvre = createLouvre(groundY)
   const pyramid = createGlassPyramid(groundY)
@@ -521,6 +1370,7 @@ export function createParisWorld(definition: Readonly<WorldDefinition>): WorldRu
   const { root: trees, crownMaterial: treeCrownMaterial } = createTreeInstances(groundY)
   const gardens = createLandmarkGardens(groundY)
   const skyline = createSkyline(groundY)
+  const terraces = createRiversideTerraces(groundY)
 
   const avenues = register(new THREE.Group(), 'paris-city-avenues')
   avenues.add(
@@ -568,11 +1418,14 @@ export function createParisWorld(definition: Readonly<WorldDefinition>): WorldRu
   const entrance = register(new THREE.Group(), 'paris-park-entrance')
   entrance.position.set(-1, groundY, 39)
   entrance.add(
-    box([0.7, 4.2, 0.7], 0xd3c19e, [-3.2, 2.1, 0]),
-    box([0.7, 4.2, 0.7], 0xd3c19e, [3.2, 2.1, 0]),
-    box([7, 0.65, 0.8], 0xb58f51, [0, 4.15, 0]),
-    box([4.8, 1.2, 0.35], 0x6d2235, [0, 4.25, 0]),
+    box([0.7, 4.2, 0.7], 0xe9d8b4, [-3.2, 2.1, 0]),
+    box([0.7, 4.2, 0.7], 0xe9d8b4, [3.2, 2.1, 0]),
+    box([7, 0.65, 0.8], GOLD, [0, 4.15, 0]),
+    box([4.8, 1.2, 0.35], 0x8e2b40, [0, 4.25, 0]),
   )
+  const entranceDrape = createTricolorBanner([4.2, 1.15, 0.2])
+  entranceDrape.position.set(0, 3.05, 0)
+  entrance.add(entranceDrape)
 
   const traffic = register(new THREE.Group(), 'paris-road-traffic')
   const avenueCars: THREE.Group[] = []
@@ -601,6 +1454,42 @@ export function createParisWorld(definition: Readonly<WorldDefinition>): WorldRu
     boatItems.push(boat)
   }
 
+  // Champs-Élysées flag avenue: two facing rows down the boulevard, closed by a
+  // ring of masts around the Étoile roundabout on the diagonals that the road
+  // arms leave free.
+  const westFlagPositions: Array<[number, number]> = []
+  const eastFlagPositions: Array<[number, number]> = []
+  for (let z = -14; z <= 46; z += 8) {
+    westFlagPositions.push([46.2, z])
+    eastFlagPositions.push([57.8, z])
+  }
+  for (const degrees of [30, 60, 120, 150]) {
+    const radians = THREE.MathUtils.degToRad(degrees)
+    westFlagPositions.push([52 + Math.cos(radians) * 14.6, 26 + Math.sin(radians) * 14.6])
+    eastFlagPositions.push([52 - Math.cos(radians) * 14.6, 26 - Math.sin(radians) * 14.6])
+  }
+  westFlagPositions.push([-39, -6], [-39, 8])
+  eastFlagPositions.push([-39, -18], [-39, 20])
+  const westFlags = createTricolorFlagField(westFlagPositions, groundY, { facing: Math.PI })
+  const eastFlags = createTricolorFlagField(eastFlagPositions, groundY, { facing: 0 })
+  // Gate flags are their own field: the park entrance is a 4.2m arch, so avenue
+  // masts scaled next to it would tower over the thing they frame.
+  const gateFlags = createTricolorFlagField(
+    [
+      [-5.4, 39],
+      [3.4, 39],
+    ],
+    groundY,
+    { poleHeight: 4.4, clothLength: 2.1, facing: Math.PI / 2 },
+  )
+  const flags = register(new THREE.Group(), 'paris-tricolor-flags')
+  flags.add(westFlags.root, eastFlags.root, gateFlags.root)
+
+  // Guinguette light strings over both quays, hung between the lamp posts.
+  const festoonSpans: Array<[number, number, number]> = []
+  for (let x = -63; x <= 63; x += 8) festoonSpans.push([x, -28.1, 8], [x, -47.9, 8])
+  const festoon = register(createFestoonLights(festoonSpans, groundY + 3.6), 'paris-festoon-lights')
+
   const lamps = register(new THREE.Group(), 'paris-iron-lamps')
   const lampMaterial = new THREE.MeshStandardMaterial({ color: 0x344039 })
   const lightMaterial = new THREE.MeshStandardMaterial({
@@ -611,16 +1500,36 @@ export function createParisWorld(definition: Readonly<WorldDefinition>): WorldRu
   const lampPositions: Array<[number, number]> = []
   for (let x = -67; x <= 67; x += 8) lampPositions.push([x, -28.1], [x, -47.9])
   for (let z = -12; z <= 48; z += 8) lampPositions.push([46, z], [58, z])
-  for (const [x, z] of lampPositions) {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 3.25, 8), lampMaterial)
-    pole.position.set(x, groundY + 1.62, z)
-    const light = new THREE.Mesh(new THREE.SphereGeometry(0.25, 8, 6), lightMaterial)
-    light.userData.isLampBulb = true
-    light.position.set(x, groundY + 3.23, z)
-    lamps.add(pole, light)
-  }
+  // Batched: 50+ lamp posts as individual meshes dominated the world's object
+  // count. StreetlightGlowController expands instanced bulbs into per-instance
+  // glow sprites, so the night look is unchanged.
+  const lampPoles = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.09, 0.13, 3.25, 8),
+    lampMaterial,
+    lampPositions.length,
+  )
+  const lampBulbs = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(0.25, 8, 6),
+    lightMaterial,
+    lampPositions.length,
+  )
+  lampBulbs.userData.isLampBulb = true
+  lampPoles.castShadow = true
+  const lampMatrix = new THREE.Matrix4()
+  const lampRotation = new THREE.Quaternion()
+  const lampScale = new THREE.Vector3(1, 1, 1)
+  lampPositions.forEach(([x, z], index) => {
+    lampMatrix.compose(new THREE.Vector3(x, groundY + 1.62, z), lampRotation, lampScale)
+    lampPoles.setMatrixAt(index, lampMatrix)
+    lampMatrix.compose(new THREE.Vector3(x, groundY + 3.23, z), lampRotation, lampScale)
+    lampBulbs.setMatrixAt(index, lampMatrix)
+  })
+  lampPoles.instanceMatrix.needsUpdate = true
+  lampBulbs.instanceMatrix.needsUpdate = true
+  lamps.add(lampPoles, lampBulbs)
 
   root.add(
+    outskirts,
     lawn,
     riverbed,
     river,
@@ -632,14 +1541,17 @@ export function createParisWorld(definition: Readonly<WorldDefinition>): WorldRu
     pyramid,
     eiffel,
     arc,
-    skyline,
+    skyline.root,
     trees,
     gardens,
+    terraces,
     avenues,
     entrance,
     traffic,
     boats,
     lamps,
+    flags,
+    festoon,
   )
 
   // Paris has no module-scope shared vegetation material like Sydney/Guangzhou: most
@@ -672,6 +1584,10 @@ export function createParisWorld(definition: Readonly<WorldDefinition>): WorldRu
         boat.position.x = direction > 0 ? wrappedX : -wrappedX
         boat.position.y = waterSurfaceY + 0.28 + Math.sin(elapsedGameSeconds * 1.3 + index) * 0.07
       })
+      westFlags.update(elapsedGameSeconds)
+      eastFlags.update(elapsedGameSeconds)
+      gateFlags.update(elapsedGameSeconds)
+      skyline.update(elapsedGameSeconds)
     },
     dispose() {
       root.removeFromParent()

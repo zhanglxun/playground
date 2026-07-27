@@ -1,0 +1,1202 @@
+import * as THREE from 'three'
+
+import type { WorldDefinition, WorldRuntime } from '../types'
+
+function createCanvas(w: number, h: number): CanvasRenderingContext2D | null {
+  if (typeof document === 'undefined') return null
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  return canvas.getContext('2d')
+}
+
+/** Sandstone block coursing for the flagship pyramid, wrapped around its 4 lateral faces. */
+function createPyramidStoneTexture(): THREE.MeshStandardMaterial {
+  const w = 256
+  const h = 256
+  const g = createCanvas(w, h)
+  if (!g) return new THREE.MeshStandardMaterial({ color: 0xd9b877, roughness: 0.92 })
+  g.fillStyle = '#dbb87a'
+  g.fillRect(0, 0, w, h)
+  const rows = 14
+  const rowH = h / rows
+  for (let row = 0; row < rows; row++) {
+    const y = row * rowH
+    const offset = (row % 2) * (w / 8)
+    g.fillStyle = row % 2 === 0 ? '#e0bf82' : '#d3af6f'
+    g.fillRect(0, y, w, rowH - 1)
+    g.strokeStyle = 'rgba(120,92,52,0.4)'
+    g.lineWidth = 1.5
+    g.beginPath()
+    g.moveTo(0, y)
+    g.lineTo(w, y)
+    g.stroke()
+    for (let x = -offset; x < w; x += w / 4) {
+      g.beginPath()
+      g.moveTo(x, y)
+      g.lineTo(x, y + rowH)
+      g.stroke()
+    }
+  }
+  const tex = new THREE.CanvasTexture(g.canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.wrapS = THREE.RepeatWrapping
+  tex.wrapT = THREE.RepeatWrapping
+  tex.repeat.set(4, 3)
+  tex.anisotropy = 8
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.88 })
+}
+
+/**
+ * Wind-rippled desert sand.
+ *
+ * A single flat colour over a 112x78 plate is what made the park read as an
+ * empty parking lot from the game camera. Long shallow dune ripples plus a few
+ * broad tonal drifts give the sand a direction and a grain, and cost one
+ * texture.
+ */
+function createSandTexture(): THREE.MeshStandardMaterial {
+  const size = 256
+  const g = createCanvas(size, size)
+  if (!g) return new THREE.MeshStandardMaterial({ color: 0xe8ce96, roughness: 0.96 })
+  g.fillStyle = '#e8ce96'
+  g.fillRect(0, 0, size, size)
+  g.fillStyle = 'rgba(214, 180, 122, 0.32)'
+  for (let index = 0; index < 7; index += 1) {
+    const cx = (index * 71) % size
+    const cy = (index * 113) % size
+    g.beginPath()
+    g.ellipse(cx, cy, 54, 30, index * 0.4, 0, Math.PI * 2)
+    g.fill()
+  }
+  g.strokeStyle = 'rgba(202, 166, 108, 0.45)'
+  g.lineWidth = 2
+  for (let y = 0; y < size; y += 11) {
+    g.beginPath()
+    for (let x = 0; x <= size; x += 8) {
+      const wobble = Math.sin((x / size) * Math.PI * 4 + y * 0.15) * 3.5
+      if (x === 0) g.moveTo(x, y + wobble)
+      else g.lineTo(x, y + wobble)
+    }
+    g.stroke()
+  }
+  const tex = new THREE.CanvasTexture(g.canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.wrapS = THREE.RepeatWrapping
+  tex.wrapT = THREE.RepeatWrapping
+  tex.repeat.set(7, 5)
+  tex.anisotropy = 8
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.96 })
+}
+
+function createOuterDesertMaterial(): THREE.MeshStandardMaterial {
+  const material = createSandTexture()
+  material.color.set(0xd7b477)
+  if (material.map) material.map.repeat.set(26, 26)
+  return material
+}
+
+/** Cultivated Nile-valley farmland: crop rows banded across a fertile green. */
+function createFarmlandTexture(): THREE.MeshStandardMaterial {
+  const size = 128
+  const g = createCanvas(size, size)
+  if (!g) return new THREE.MeshStandardMaterial({ color: 0x76a94f, roughness: 0.94 })
+  g.fillStyle = '#76a94f'
+  g.fillRect(0, 0, size, size)
+  const rows = ['#8cbe5c', '#689a46', '#9ccb69', '#7fb254']
+  for (let index = 0; index * 8 < size; index += 1) {
+    g.fillStyle = rows[index % rows.length]!
+    g.fillRect(0, index * 8, size, 5)
+  }
+  g.fillStyle = 'rgba(56, 92, 40, 0.28)'
+  for (let index = 0; index < 90; index += 1) {
+    g.fillRect((index * 47) % size, (index * 29) % size, 3, 2)
+  }
+  const tex = new THREE.CanvasTexture(g.canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.wrapS = THREE.RepeatWrapping
+  tex.wrapT = THREE.RepeatWrapping
+  tex.repeat.set(10, 1.6)
+  tex.anisotropy = 8
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.94 })
+}
+
+const materials = {
+  sand: createSandTexture(),
+  farBank: new THREE.MeshStandardMaterial({ color: 0xdcbc7e, roughness: 0.95 }),
+  farmland: createFarmlandTexture(),
+  /** Fertile turf between the farmland and the water; the valley's green edge. */
+  fertile: new THREE.MeshStandardMaterial({ color: 0x6ea653, roughness: 0.94 }),
+  river: new THREE.MeshStandardMaterial({
+    color: 0x2f93ad,
+    roughness: 0.18,
+    metalness: 0.06,
+    transparent: true,
+    opacity: 0.9,
+  }),
+  /** Sunlit shallows hugging both banks — the read that says "warm, swimmable water". */
+  shallows: new THREE.MeshStandardMaterial({
+    color: 0x6fc9c9,
+    roughness: 0.16,
+    metalness: 0.05,
+    transparent: true,
+    opacity: 0.82,
+  }),
+  oasisWater: new THREE.MeshStandardMaterial({
+    color: 0x49bcc0,
+    roughness: 0.14,
+    metalness: 0.06,
+    transparent: true,
+    opacity: 0.88,
+  }),
+  papyrusStalk: new THREE.MeshStandardMaterial({ color: 0x6f9c48, roughness: 0.92 }),
+  papyrusTuft: new THREE.MeshStandardMaterial({ color: 0x9dc463, roughness: 0.9 }),
+  lotusPad: new THREE.MeshStandardMaterial({ color: 0x4f9556, roughness: 0.9 }),
+  lotusBloom: new THREE.MeshStandardMaterial({ color: 0xf2b5cd, roughness: 0.72 }),
+  quayStone: new THREE.MeshStandardMaterial({ color: 0xd9c294, roughness: 0.9 }),
+  mudBrick: new THREE.MeshStandardMaterial({ color: 0xe8d7b6, roughness: 0.95 }),
+  templeStone: new THREE.MeshStandardMaterial({ color: 0xdcbc84, roughness: 0.9 }),
+  paintedTrim: new THREE.MeshStandardMaterial({ color: 0x2f9c9e, roughness: 0.7 }),
+  paintedAccent: new THREE.MeshStandardMaterial({ color: 0xc9552f, roughness: 0.72 }),
+  lapis: new THREE.MeshStandardMaterial({ color: 0x2a55a0, roughness: 0.6 }),
+  duneRidge: new THREE.MeshStandardMaterial({ color: 0xd8b06c, roughness: 0.98 }),
+  /**
+   * Open desert continuing past the map edge so the park is not a floating
+   * slab. Same ripple texture as the playfield but tiled far coarser and keyed
+   * a shade deeper, which separates "the park" from "the desert it sits in"
+   * without drawing a hard line between them.
+   */
+  outerDesert: createOuterDesertMaterial(),
+  promenade: new THREE.MeshStandardMaterial({ color: 0xceb27c, roughness: 0.9 }),
+  smallPyramid: new THREE.MeshStandardMaterial({ color: 0xc9a465, roughness: 0.9 }),
+  pyramidCap: new THREE.MeshStandardMaterial({
+    color: 0xe8c96a,
+    metalness: 0.35,
+    roughness: 0.35,
+  }),
+  sphinxStone: new THREE.MeshStandardMaterial({ color: 0xcfa96e, roughness: 0.85 }),
+  palmTrunk: new THREE.MeshStandardMaterial({ color: 0x8a6a45, roughness: 0.92 }),
+  palmFrond: new THREE.MeshStandardMaterial({ color: 0x5f8a4f, roughness: 0.85 }),
+  gate: new THREE.MeshStandardMaterial({ color: 0xc9915a, roughness: 0.7 }),
+  gateGold: new THREE.MeshStandardMaterial({ color: 0xd9a840, metalness: 0.4, roughness: 0.35 }),
+  torchPole: new THREE.MeshStandardMaterial({ color: 0x4a3a28, roughness: 0.85 }),
+  torchFlame: new THREE.MeshStandardMaterial({
+    color: 0xff9d3d,
+    emissive: 0xff6a1f,
+    emissiveIntensity: 0.65,
+    roughness: 0.4,
+  }),
+  hull: new THREE.MeshStandardMaterial({ color: 0x8a6a45, roughness: 0.8 }),
+  sail: new THREE.MeshStandardMaterial({ color: 0xf2ede0, side: THREE.DoubleSide, roughness: 0.7 }),
+  camelBody: new THREE.MeshStandardMaterial({ color: 0xc9a06a, roughness: 0.85 }),
+}
+
+function register<T extends THREE.Object3D>(object: T, sceneElementId: string): T {
+  object.userData.sceneElementId = sceneElementId
+  return object
+}
+
+function enableShadows(root: THREE.Object3D): void {
+  root.traverse((child) => {
+    if (child instanceof THREE.Mesh) {
+      child.castShadow = child.userData.skipShadow !== true
+      child.receiveShadow = true
+    }
+  })
+}
+
+/** Focal: the flagship pyramid — square-pyramid cone geometry with the sandstone block texture. */
+function createGreatPyramid(): THREE.Group {
+  const group = new THREE.Group()
+  group.name = '胡夫金字塔'
+  const stone = createPyramidStoneTexture()
+  const body = new THREE.Mesh(new THREE.ConeGeometry(11, 13.5, 4), stone)
+  body.rotation.y = Math.PI / 4
+  body.position.y = 6.75
+  const capstone = new THREE.Mesh(new THREE.ConeGeometry(0.9, 1.1, 4), materials.pyramidCap)
+  capstone.rotation.y = Math.PI / 4
+  capstone.position.y = 13.5
+  group.add(body, capstone)
+  return group
+}
+
+function createSmallPyramid(radius: number, height: number): THREE.Mesh {
+  const mesh = new THREE.Mesh(new THREE.ConeGeometry(radius, height, 4), materials.smallPyramid)
+  mesh.rotation.y = Math.PI / 4
+  mesh.position.y = height / 2
+  return mesh
+}
+
+function createPyramids(): THREE.Group {
+  const group = register(new THREE.Group(), 'giza-pyramids')
+  group.name = '吉萨金字塔群'
+  const great = createGreatPyramid()
+  great.position.set(0, 0, 0)
+  const second = createSmallPyramid(7.5, 9.5)
+  second.position.set(15, 0, 3)
+  const third = createSmallPyramid(5, 6.5)
+  third.position.set(-13, 0, 5)
+  group.add(great, second, third)
+  return group
+}
+
+/** Blue/gold nemes-stripe headdress texture, so the sphinx reads distinctly from a building even top-down. */
+function createNemesTexture(): THREE.MeshStandardMaterial {
+  const size = 64
+  const g = createCanvas(size, size)
+  if (!g) return new THREE.MeshStandardMaterial({ color: 0x2f5f8c, roughness: 0.5 })
+  g.fillStyle = '#e8c96a'
+  g.fillRect(0, 0, size, size)
+  g.fillStyle = '#2f5f8c'
+  const band = size / 6
+  for (let i = 0; i < size; i += band * 2) {
+    g.fillRect(0, i, size, band)
+  }
+  const tex = new THREE.CanvasTexture(g.canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.wrapS = THREE.RepeatWrapping
+  tex.wrapT = THREE.RepeatWrapping
+  tex.repeat.set(1, 3)
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55 })
+}
+
+/**
+ * City-level Sphinx landmark: reclining lion body + human head with nemes
+ * headdress. Paws extend well forward of the body and the headdress uses a
+ * gold/blue striped texture distinct from the sandstone body, so the
+ * silhouette reads as "a creature lying down" rather than "a small building"
+ * even from the game's steep top-down default camera (scale spec rule 4:
+ * differentiate via silhouette/color, not just shape labels).
+ */
+function createSphinx(): THREE.Group {
+  const group = register(new THREE.Group(), 'great-sphinx')
+  group.name = '狮身人面像'
+  const stone = materials.sphinxStone
+  const nemes = createNemesTexture()
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(8, 2.4, 3.2), stone)
+  body.position.set(0.6, 1.5, 0)
+  const chest = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.8, 3.0), stone)
+  chest.position.set(-3.6, 1.9, 0)
+  group.add(body, chest)
+  for (const z of [-1.15, 1.15]) {
+    const paw = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.7, 1.05), stone)
+    paw.position.set(-5.9, 0.45, z)
+    group.add(paw)
+  }
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(1.35, 12, 8), stone)
+  head.scale.set(0.85, 1, 0.85)
+  head.position.set(-4.1, 4.1, 0)
+  group.add(head)
+
+  const crown = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.15, 1.6, 12), nemes)
+  crown.position.set(-4.1, 4.6, 0)
+  group.add(crown)
+  const brow = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.35, 1.75), nemes)
+  brow.position.set(-4.1, 5.15, 0)
+  group.add(brow)
+  for (const z of [-1.2, 1.2]) {
+    const lappet = new THREE.Mesh(new THREE.BoxGeometry(1.0, 2.6, 0.85), nemes)
+    lappet.position.set(-3.2, 2.9, z)
+    group.add(lappet)
+  }
+  const beard = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 1.5, 8), stone)
+  beard.position.set(-4.55, 3.0, 0)
+  beard.rotation.z = 0.15
+  group.add(beard)
+
+  group.position.set(24, 0, -6)
+  return group
+}
+
+type OasisPlantKind = 'date-palm' | 'shrub'
+
+function createOasisPlant(x: number, z: number, scale: number, kind: OasisPlantKind): THREE.Group {
+  const tree = new THREE.Group()
+  tree.userData.plantKind = kind
+  if (kind === 'shrub') {
+    const shrub = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.55 * scale, 0),
+      materials.palmFrond,
+    )
+    shrub.position.y = 0.5 * scale
+    shrub.scale.y = 0.72
+    tree.add(shrub)
+  } else {
+    const trunkHeight = 4.6 * scale
+    const trunk = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.22 * scale, 0.4 * scale, trunkHeight, 7),
+      materials.palmTrunk,
+    )
+    trunk.position.y = trunkHeight / 2
+    trunk.rotation.z = 0.05
+    tree.add(trunk)
+    for (let leafIndex = 0; leafIndex < 7; leafIndex += 1) {
+      const angle = (leafIndex / 7) * Math.PI * 2
+      const leaf = new THREE.Mesh(
+        new THREE.ConeGeometry(0.5 * scale, 3.2 * scale, 4),
+        materials.palmFrond,
+      )
+      leaf.position.set(
+        Math.cos(angle) * 1.0 * scale,
+        trunkHeight + 0.1,
+        Math.sin(angle) * 1.0 * scale,
+      )
+      leaf.rotation.set(0, -angle, Math.PI / 2)
+      tree.add(leaf)
+    }
+    const dateCluster = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.28 * scale, 0),
+      materials.gateGold,
+    )
+    dateCluster.position.y = trunkHeight - 0.3
+    tree.add(dateCluster)
+  }
+  tree.position.set(x, 0.4, z)
+  return tree
+}
+
+type PlantPlacement = readonly [x: number, z: number, scale: number, kind: OasisPlantKind]
+
+/**
+ * Batched palm/shrub field.
+ *
+ * A single palm from `createOasisPlant` is nine meshes (trunk, seven fronds, a
+ * date cluster). The valley now wants sixty-odd of them along the banks and
+ * around every oasis, which as individual meshes would have tripled the world's
+ * draw calls — here the whole field is four `InstancedMesh` objects instead.
+ * `createOasisPlant` is kept for the handful of hand-placed park trees whose
+ * per-plant `plantKind` grouping other code reads.
+ */
+function createPalmField(plants: readonly PlantPlacement[], groundY: number): THREE.Group {
+  const group = new THREE.Group()
+  const palms = plants.filter(([, , , kind]) => kind === 'date-palm')
+  const shrubs = plants.filter(([, , , kind]) => kind === 'shrub')
+  const frondsPerPalm = 7
+
+  const trunks = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.22, 0.4, 4.6, 7),
+    materials.palmTrunk,
+    Math.max(palms.length, 1),
+  )
+  const fronds = new THREE.InstancedMesh(
+    new THREE.ConeGeometry(0.5, 3.2, 4),
+    materials.palmFrond,
+    Math.max(palms.length * frondsPerPalm, 1),
+  )
+  const clusters = new THREE.InstancedMesh(
+    new THREE.IcosahedronGeometry(0.28, 0),
+    materials.gateGold,
+    Math.max(palms.length, 1),
+  )
+  const bushes = new THREE.InstancedMesh(
+    new THREE.IcosahedronGeometry(0.55, 0),
+    materials.palmFrond,
+    Math.max(shrubs.length, 1),
+  )
+
+  const matrix = new THREE.Matrix4()
+  const rotation = new THREE.Quaternion()
+  const euler = new THREE.Euler()
+  palms.forEach(([x, z, scale], index) => {
+    const trunkHeight = 4.6 * scale
+    const uniform = new THREE.Vector3(scale, scale, scale)
+    rotation.setFromEuler(euler.set(0, 0, 0.05))
+    matrix.compose(new THREE.Vector3(x, groundY + trunkHeight / 2, z), rotation, uniform)
+    trunks.setMatrixAt(index, matrix)
+    for (let frond = 0; frond < frondsPerPalm; frond += 1) {
+      const angle = (frond / frondsPerPalm) * Math.PI * 2
+      rotation.setFromEuler(euler.set(0, -angle, Math.PI / 2))
+      matrix.compose(
+        new THREE.Vector3(
+          x + Math.cos(angle) * scale,
+          groundY + trunkHeight + 0.1,
+          z + Math.sin(angle) * scale,
+        ),
+        rotation,
+        uniform,
+      )
+      fronds.setMatrixAt(index * frondsPerPalm + frond, matrix)
+    }
+    rotation.identity()
+    matrix.compose(new THREE.Vector3(x, groundY + trunkHeight - 0.3, z), rotation, uniform)
+    clusters.setMatrixAt(index, matrix)
+  })
+  rotation.identity()
+  shrubs.forEach(([x, z, scale], index) => {
+    matrix.compose(
+      new THREE.Vector3(x, groundY + 0.5 * scale, z),
+      rotation,
+      new THREE.Vector3(scale, scale * 0.72, scale),
+    )
+    bushes.setMatrixAt(index, matrix)
+  })
+
+  for (const mesh of [trunks, fronds, clusters, bushes]) {
+    mesh.instanceMatrix.needsUpdate = true
+    group.add(mesh)
+  }
+  group.userData.isSwayGroup = true
+  return group
+}
+
+function createOasisVegetation(): THREE.Group {
+  const group = register(new THREE.Group(), 'egypt-oasis-vegetation')
+  group.name = '棕榈绿洲植被'
+  const positions: ReadonlyArray<readonly [number, number, number, OasisPlantKind]> = [
+    [-46, 30, 1.1, 'date-palm'],
+    [-40, 22, 0.85, 'date-palm'],
+    [-44, 12, 0.7, 'shrub'],
+    [40, 26, 1.0, 'date-palm'],
+    [45, 16, 0.8, 'date-palm'],
+    [42, 6, 0.65, 'shrub'],
+    [-30, 40, 0.9, 'date-palm'],
+    [30, 38, 0.95, 'date-palm'],
+    [10, 43, 0.7, 'shrub'],
+    [-10, 43, 0.7, 'shrub'],
+    [0, -2, 1.05, 'date-palm'],
+    [8, -3, 0.6, 'shrub'],
+  ]
+  positions.forEach(([x, z, scale, kind]) => group.add(createOasisPlant(x, z, scale, kind)))
+  group.userData.isSwayGroup = true
+  return group
+}
+
+/**
+ * Date-palm groves worked into the far-bank farmland and behind the village, so
+ * the fertile strip has canopy height and not just flat green.
+ */
+const NILE_GROVE_PLANTS: readonly PlantPlacement[] = [
+  [-52, -42.5, 1.05, 'date-palm'],
+  [-44, -41.5, 0.9, 'date-palm'],
+  [-36, -42.8, 1, 'date-palm'],
+  [-22, -41.8, 0.95, 'date-palm'],
+  [-14, -42.6, 0.85, 'date-palm'],
+  [16, -41.6, 1, 'date-palm'],
+  [24, -42.8, 0.9, 'date-palm'],
+  [34, -41.5, 1.05, 'date-palm'],
+  [48, -42.4, 0.95, 'date-palm'],
+  [-49, -56, 1.1, 'date-palm'],
+  [-35, -56.4, 0.95, 'date-palm'],
+  [-9, -50, 1, 'date-palm'],
+  [12, -51, 1.05, 'date-palm'],
+  [38, -56.2, 0.9, 'date-palm'],
+  [53, -55.4, 1, 'date-palm'],
+  [-18, -46, 0.6, 'shrub'],
+  [20, -46.4, 0.6, 'shrub'],
+  [-56, -46, 0.65, 'shrub'],
+]
+
+/**
+ * The green Nile.
+ *
+ * Egypt is a desert with a ribbon of farmland down the middle, and the scene
+ * was missing the ribbon entirely. Both banks get a fertile turf edge and, on
+ * the far side, banded crop fields — which is also what makes the sand around
+ * them read as desert instead of as blank ground.
+ */
+function createNileGreenBelt(groundY: number): THREE.Group {
+  const group = register(new THREE.Group(), 'nile-green-belt')
+  group.name = '尼罗河两岸绿洲农田'
+
+  const farField = new THREE.Mesh(new THREE.BoxGeometry(200, 0.3, 7.6), materials.farmland)
+  farField.position.set(0, groundY - 0.06, -44)
+  // The turf lips run the full width of the backdrop, so the fertile ribbon
+  // follows the river off both horizons the way the real valley does.
+  const farEdge = new THREE.Mesh(new THREE.BoxGeometry(420, 0.34, 2.6), materials.fertile)
+  farEdge.position.set(0, groundY - 0.04, -39.3)
+
+  // Near bank: a narrower turf lip so the player's buildable sand starts right
+  // behind it rather than being swallowed by scenery.
+  const nearEdge = new THREE.Mesh(new THREE.BoxGeometry(420, 0.34, 3), materials.fertile)
+  nearEdge.position.set(0, groundY - 0.04, -24.6)
+
+  group.add(farField, farEdge, nearEdge)
+  return group
+}
+
+/** Instanced papyrus thicket: a stalk bundle plus its splayed fan crown. */
+function createPapyrusBeds(groundY: number): THREE.Group {
+  const group = register(new THREE.Group(), 'nile-papyrus-beds')
+  group.name = '尼罗河纸莎草丛'
+  const clumps: Array<[number, number, number]> = []
+  for (let x = -54; x <= 54; x += 4.5) {
+    const jitter = ((x * 7) % 5) * 0.3
+    clumps.push([x + jitter, -26.6 - ((x * 3) % 3) * 0.35, 0.85 + ((x * 11) % 4) * 0.12])
+    clumps.push([x - jitter, -37.4 + ((x * 5) % 3) * 0.35, 0.8 + ((x * 13) % 4) * 0.12])
+  }
+
+  const stalks = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.07, 0.11, 2.5, 5),
+    materials.papyrusStalk,
+    clumps.length * 3,
+  )
+  const tufts = new THREE.InstancedMesh(
+    new THREE.IcosahedronGeometry(0.42, 0),
+    materials.papyrusTuft,
+    clumps.length * 3,
+  )
+  const matrix = new THREE.Matrix4()
+  const rotation = new THREE.Quaternion()
+  const axis = new THREE.Vector3(0, 0, 1)
+  clumps.forEach(([x, z, scale], clumpIndex) => {
+    for (let stalk = 0; stalk < 3; stalk += 1) {
+      const index = clumpIndex * 3 + stalk
+      const lean = (stalk - 1) * 0.12
+      const offsetX = (stalk - 1) * 0.32
+      const offsetZ = (stalk % 2 === 0 ? 0.2 : -0.22) * scale
+      rotation.setFromAxisAngle(axis, lean)
+      matrix.compose(
+        new THREE.Vector3(x + offsetX, groundY + 1.2 * scale, z + offsetZ),
+        rotation,
+        new THREE.Vector3(scale, scale, scale),
+      )
+      stalks.setMatrixAt(index, matrix)
+      matrix.compose(
+        new THREE.Vector3(x + offsetX + lean * 2, groundY + 2.45 * scale, z + offsetZ),
+        rotation,
+        new THREE.Vector3(scale, scale * 0.8, scale),
+      )
+      tufts.setMatrixAt(index, matrix)
+    }
+  })
+  stalks.instanceMatrix.needsUpdate = true
+  tufts.instanceMatrix.needsUpdate = true
+  group.add(stalks, tufts)
+  group.userData.isSwayGroup = true
+  return group
+}
+
+/** Floating lotus pads with the occasional bloom, scattered over still water. */
+function createLotusRafts(
+  spots: readonly (readonly [x: number, z: number])[],
+  waterY: number,
+): THREE.Group {
+  const group = new THREE.Group()
+  const pads = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.62, 0.62, 0.06, 9),
+    materials.lotusPad,
+    spots.length,
+  )
+  const bloomSpots = spots.filter((_, index) => index % 3 === 0)
+  const blooms = new THREE.InstancedMesh(
+    new THREE.ConeGeometry(0.24, 0.42, 6),
+    materials.lotusBloom,
+    bloomSpots.length,
+  )
+  const matrix = new THREE.Matrix4()
+  const identity = new THREE.Quaternion()
+  const unitScale = new THREE.Vector3(1, 1, 1)
+  spots.forEach(([x, z], index) => {
+    const scale = 0.8 + ((index * 7) % 5) * 0.12
+    matrix.compose(
+      new THREE.Vector3(x, waterY + 0.32, z),
+      identity,
+      new THREE.Vector3(scale, 1, scale),
+    )
+    pads.setMatrixAt(index, matrix)
+  })
+  bloomSpots.forEach(([x, z], index) => {
+    matrix.compose(new THREE.Vector3(x + 0.2, waterY + 0.55, z + 0.15), identity, unitScale)
+    blooms.setMatrixAt(index, matrix)
+  })
+  pads.instanceMatrix.needsUpdate = true
+  blooms.instanceMatrix.needsUpdate = true
+  pads.userData.skipShadow = true
+  blooms.userData.skipShadow = true
+  group.add(pads, blooms)
+  return group
+}
+
+/**
+ * Spring-fed oasis pool: turquoise water in a damp green rim, ringed by date
+ * palms. Scaled from a single disc so the same builder makes both the small
+ * sacred pool by the pyramids and the long lagoons at the map edges.
+ */
+function createOasisPool(
+  x: number,
+  z: number,
+  radiusX: number,
+  radiusZ: number,
+  groundY: number,
+): THREE.Group {
+  const pool = new THREE.Group()
+  // Three stacked discs whose *top* faces are 2cm apart: damp green rim lowest,
+  // then the turquoise shallow shelf, then the deeper centre. Ordering by top
+  // face (not by centre) is what keeps the water visible instead of letting the
+  // taller rim swallow it.
+  const rim = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.5, 24), materials.fertile)
+  rim.position.set(x, groundY - 0.15, z)
+  rim.scale.set(radiusX + 1.9, 1, radiusZ + 1.9)
+  rim.receiveShadow = true
+
+  const shallow = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.5, 24), materials.shallows)
+  shallow.position.set(x, groundY - 0.13, z)
+  shallow.scale.set(radiusX, 1, radiusZ)
+
+  const deep = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.5, 24), materials.oasisWater)
+  deep.position.set(x, groundY - 0.12, z)
+  deep.scale.set(radiusX * 0.62, 1, radiusZ * 0.62)
+
+  pool.add(rim, shallow, deep)
+  return pool
+}
+
+/**
+ * Palm/shrub ring that frames an oasis pool. Returned as placements rather than
+ * meshes so every pool's greenery joins the one batched palm field.
+ */
+function oasisRingPlants(x: number, z: number, radiusX: number, radiusZ: number): PlantPlacement[] {
+  const ring: PlantPlacement[] = []
+  const count = 7
+  for (let index = 0; index < count; index += 1) {
+    // The alternating scale keeps the ring from reading as a mechanical circle.
+    const angle = (index / count) * Math.PI * 2 + 0.4
+    ring.push([
+      x + Math.cos(angle) * (radiusX + 2.4),
+      z + Math.sin(angle) * (radiusZ + 2.4),
+      index % 3 === 2 ? 0.6 : 0.85 + (index % 2) * 0.2,
+      index % 3 === 2 ? 'shrub' : 'date-palm',
+    ])
+  }
+  return ring
+}
+
+/**
+ * Nubian riverside village.
+ *
+ * Whitewashed mud-brick cubes under shallow domes, each banded in one of the
+ * painted colours real Nubian houses use — indigo, turquoise, ochre, terracotta.
+ * This is the localised architecture the desert bank was missing, and it is the
+ * only strongly chromatic mass on the far side of the water.
+ */
+function createNubianVillage(groundY: number): THREE.Group {
+  const group = register(new THREE.Group(), 'nubian-river-village')
+  group.name = '努比亚河畔村落'
+  const trims = [materials.lapis, materials.paintedTrim, materials.paintedAccent]
+  const houses: Array<[x: number, z: number, width: number, yaw: number]> = [
+    [-46, -49.6, 4.4, 0.2],
+    [-40, -47.4, 3.4, -0.15],
+    [-40.5, -53, 3.8, 0.32],
+    [-33.5, -49.8, 3, -0.22],
+    [-27, -47.6, 3.6, 0.12],
+    [-28.5, -53.4, 3.2, -0.3],
+    [30, -48.2, 4.2, -0.28],
+    [31, -53.4, 3.2, 0.18],
+    [37.5, -50.4, 3.6, -0.1],
+    [44, -47.8, 3, 0.26],
+    [45, -53, 3.8, -0.18],
+    [51, -50, 3.4, 0.22],
+  ]
+  houses.forEach(([x, z, width, yaw], index) => {
+    const house = new THREE.Group()
+    const height = 2.6 + (index % 3) * 0.5
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(width, height, width * 0.82),
+      materials.mudBrick,
+    )
+    body.position.y = height / 2
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(width * 0.42, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+      materials.mudBrick,
+    )
+    dome.position.y = height
+    // Painted band at the eaves plus a matching door — the village's colour note.
+    const band = new THREE.Mesh(
+      new THREE.BoxGeometry(width + 0.16, 0.42, width * 0.82 + 0.16),
+      trims[index % trims.length]!,
+    )
+    band.position.y = height - 0.34
+    const door = new THREE.Mesh(
+      new THREE.BoxGeometry(width * 0.26, height * 0.52, 0.14),
+      trims[(index + 1) % trims.length]!,
+    )
+    door.position.set(0, height * 0.26, width * 0.41 + 0.06)
+    house.add(body, dome, band, door)
+    house.position.set(x, groundY, z)
+    house.rotation.y = yaw
+    group.add(house)
+  })
+  return group
+}
+
+/**
+ * Riverside temple: pylon gate, painted papyrus-capital colonnade, and a pair
+ * of gilded obelisks. Gives the far bank a landmark of its own so the eye has
+ * somewhere to travel beyond the pyramids.
+ */
+function createRiverTemple(groundY: number): THREE.Group {
+  const group = register(new THREE.Group(), 'nile-river-temple')
+  group.name = '尼罗河神庙'
+
+  // Raised stone terrace tying the whole precinct together.
+  const terrace = new THREE.Mesh(new THREE.BoxGeometry(21, 0.7, 9.4), materials.templeStone)
+  terrace.position.set(0, 0.35, -1.4)
+  group.add(terrace)
+
+  // Battered pylon towers flanking the river-facing gateway.
+  for (const side of [-1, 1]) {
+    const tower = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.4, 3.4, 8.6, 4),
+      materials.templeStone,
+    )
+    tower.rotation.y = Math.PI / 4
+    tower.position.set(side * 5.2, 5, 2)
+    tower.scale.z = 0.55
+    group.add(tower)
+    // Painted flagstaff banners on the pylon face, as the temples carried.
+    const banner = new THREE.Mesh(new THREE.BoxGeometry(0.62, 5, 0.24), materials.paintedAccent)
+    banner.position.set(side * 5.2, 6.2, 3.35)
+    group.add(banner)
+  }
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.5, 2.6), materials.templeStone)
+  lintel.position.set(0, 7.15, 2)
+  const wingedDisc = new THREE.Mesh(new THREE.BoxGeometry(4, 0.85, 0.28), materials.paintedTrim)
+  wingedDisc.position.set(0, 7.15, 3.4)
+  group.add(lintel, wingedDisc)
+
+  // Hypostyle colonnade behind the gate, capitals painted in alternating hues,
+  // capped by an architrave so the six columns read as one hall.
+  const capitalMaterials = [materials.paintedTrim, materials.paintedAccent, materials.lapis]
+  for (let index = 0; index < 6; index += 1) {
+    const columnX = -5 + (index % 3) * 5
+    const columnZ = -1.6 - Math.floor(index / 3) * 3.6
+    const shaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.78, 0.98, 6, 10),
+      materials.templeStone,
+    )
+    shaft.position.set(columnX, 3.7, columnZ)
+    const capital = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.35, 0.78, 1.5, 10),
+      capitalMaterials[index % capitalMaterials.length]!,
+    )
+    capital.position.set(columnX, 7.45, columnZ)
+    group.add(shaft, capital)
+  }
+  for (const architraveZ of [-1.6, -5.2]) {
+    const architrave = new THREE.Mesh(new THREE.BoxGeometry(13, 0.85, 2.4), materials.templeStone)
+    architrave.position.set(0, 8.6, architraveZ)
+    group.add(architrave)
+  }
+
+  for (const side of [-1, 1]) {
+    const obelisk = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.36, 0.68, 8.4, 4),
+      materials.templeStone,
+    )
+    obelisk.rotation.y = Math.PI / 4
+    obelisk.position.set(side * 9.2, 4.9, 4.2)
+    const pyramidion = new THREE.Mesh(new THREE.ConeGeometry(0.56, 1, 4), materials.pyramidCap)
+    pyramidion.rotation.y = Math.PI / 4
+    pyramidion.position.set(side * 9.2, 9.6, 4.2)
+    group.add(obelisk, pyramidion)
+  }
+
+  group.position.set(2, groundY, -44)
+  return group
+}
+
+/**
+ * Stone landing stage on the near bank: stepped quay down to the water with
+ * mooring posts, so the promenade meets the Nile instead of just stopping.
+ */
+function createRiverQuay(groundY: number, waterLevel: number): THREE.Group {
+  const group = register(new THREE.Group(), 'nile-stone-quay')
+  group.name = '尼罗河石砌码头'
+  for (const centerX of [-30, 16]) {
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(13, 0.5, 3.4), materials.quayStone)
+    deck.position.set(centerX, groundY - 0.05, -25.4)
+    group.add(deck)
+    for (let step = 0; step < 3; step += 1) {
+      const tread = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.34, 1), materials.quayStone)
+      tread.position.set(centerX, groundY - 0.24 - step * 0.3, -26.6 - step * 0.9)
+      group.add(tread)
+    }
+    for (const offset of [-5.6, 5.6]) {
+      const bollard = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.24, 0.3, 1.1, 8),
+        materials.quayStone,
+      )
+      bollard.position.set(centerX + offset, groundY + 0.5, -25.4)
+      group.add(bollard)
+    }
+  }
+  const mooredHull = new THREE.Mesh(new THREE.BoxGeometry(4, 0.55, 1.2), materials.hull)
+  mooredHull.position.set(-24, waterLevel + 0.45, -28.4)
+  group.add(mooredHull)
+  return group
+}
+
+/**
+ * Low dune ridges on the far horizon.
+ *
+ * Kept deliberately shallow and set well outside the 112x96 map footprint: they
+ * exist to close the horizon behind the valley, and anything taller reads as a
+ * wall of sand crowding the park rather than as distance.
+ */
+function createDistantDunes(groundY: number): THREE.Group {
+  const group = register(new THREE.Group(), 'egypt-distant-dunes')
+  group.name = '远景沙丘'
+  const ridges: Array<[x: number, z: number, width: number, height: number]> = [
+    // Far horizon.
+    [-62, -76, 46, 4.5],
+    [-8, -82, 56, 5.5],
+    [48, -74, 44, 4],
+    [-104, 0, 30, 4],
+    [104, 14, 32, 4.5],
+    [-26, 86, 54, 4.5],
+    [46, 90, 44, 4],
+    // Mid distance, hugging the flanks of the playfield so the eye has
+    // something between the park boundary and the horizon.
+    [-76, -12, 20, 2.6],
+    [-70, 26, 17, 2.2],
+    [74, -6, 19, 2.4],
+    [80, 34, 16, 2],
+    [-20, 62, 26, 2.4],
+    [30, 60, 22, 2.2],
+  ]
+  for (const [x, z, width, height] of ridges) {
+    const ridge = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 8), materials.duneRidge)
+    ridge.position.set(x, groundY - height * 0.55, z)
+    ridge.scale.set(width, height, width * 0.34)
+    ridge.userData.skipShadow = true
+    group.add(ridge)
+  }
+  return group
+}
+
+function createRiverPromenadeLighting(): THREE.Group {
+  const group = register(new THREE.Group(), 'egypt-promenade-lighting')
+  group.name = '尼罗河步道火把'
+  // Torches used to stand at z = 12.5, out in the middle of the buildable sand
+  // rather than on the riverside walk they are named for. They now line the
+  // promenade paving at z = -25.5, alternating sides of the path.
+  const positions: Array<readonly [number, number]> = []
+  for (let x = -48; x <= 48; x += 8) positions.push([x, x % 16 === 0 ? -24.1 : -26.9])
+  const poles = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.08, 0.12, 2.4, 6),
+    materials.torchPole,
+    positions.length,
+  )
+  const flames = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(0.22, 7, 5),
+    materials.torchFlame,
+    positions.length,
+  )
+  flames.userData.isLampBulb = true
+  const identity = new THREE.Quaternion()
+  const unitScale = new THREE.Vector3(1, 1, 1)
+  positions.forEach(([x, z], index) => {
+    poles.setMatrixAt(
+      index,
+      new THREE.Matrix4().compose(new THREE.Vector3(x, 1.2, z), identity, unitScale),
+    )
+    flames.setMatrixAt(
+      index,
+      new THREE.Matrix4().compose(new THREE.Vector3(x, 2.5, z), identity, unitScale),
+    )
+  })
+  poles.instanceMatrix.needsUpdate = true
+  flames.instanceMatrix.needsUpdate = true
+  poles.userData.skipShadow = true
+  flames.userData.skipShadow = true
+  group.add(poles, flames)
+  return group
+}
+
+interface MovingFelucca {
+  root: THREE.Group
+  speed: number
+  phase: number
+  baseZ: number
+  floatY: number
+}
+
+function createFelucca(z: number, phase: number, waterLevel: number): MovingFelucca {
+  const root = new THREE.Group()
+  root.userData.watercraftKind = 'felucca'
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.6, 1.3), materials.hull)
+  hull.position.y = 0.32
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 4.4, 6), materials.torchPole)
+  mast.position.y = 2.6
+  const sailShape = new THREE.Shape()
+  sailShape.moveTo(0, 0)
+  sailShape.lineTo(-3.4, 3.4)
+  sailShape.lineTo(0, 4.2)
+  sailShape.closePath()
+  const sail = new THREE.Mesh(new THREE.ShapeGeometry(sailShape), materials.sail)
+  sail.position.set(0.1, 0.6, 0)
+  root.add(hull, mast, sail)
+  root.position.set(0, waterLevel + 0.1, z)
+  return { root, speed: 1.6, phase, baseZ: z, floatY: waterLevel + 0.1 }
+}
+
+/**
+ * The feluccas used to sail at z ≈ 9 — the middle of the buildable sand, some
+ * 40 units from the Nile — and floated at y ≈ 0, above the waterline. They now
+ * track the river channel (z ∈ [-38, -26]) at the water's surface.
+ */
+function createNileWatercraft(waterLevel: number): { root: THREE.Group; craft: MovingFelucca[] } {
+  const root = register(new THREE.Group(), 'nile-watercraft')
+  root.name = '尼罗河费鲁卡帆船'
+  const craft = [
+    createFelucca(-29.4, 0, waterLevel),
+    createFelucca(-34.6, 42, waterLevel),
+    createFelucca(-31.8, 84, waterLevel),
+  ]
+  craft.forEach(({ root: boat }) => root.add(boat))
+  return { root, craft }
+}
+
+function createEntrance(): THREE.Group {
+  const group = register(new THREE.Group(), 'egypt-park-entrance')
+  group.name = '绿洲入口广场'
+  for (const x of [-4, 4]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(1.3, 6.5, 1.3), materials.gate)
+    post.position.set(x, 3.25, 0)
+    group.add(post)
+  }
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(9.6, 1.1, 1.3), materials.gateGold)
+  beam.position.y = 6.4
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(10.4, 0.5, 1.6), materials.gate)
+  cap.position.y = 7.1
+  group.add(beam, cap)
+  group.position.set(28, 0.4, 44)
+  return group
+}
+
+interface Caravan {
+  group: THREE.Group
+  speed: number
+}
+
+function createCamel(): THREE.Group {
+  const camel = new THREE.Group()
+  const body = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.0, 0.85), materials.camelBody)
+  body.position.y = 1.4
+  const hump = new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 6), materials.camelBody)
+  hump.position.set(0, 2.0, 0)
+  hump.scale.set(0.8, 1, 0.8)
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 1.3, 6), materials.camelBody)
+  neck.position.set(1.25, 2.0, 0)
+  neck.rotation.z = -0.7
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.35, 0.35), materials.camelBody)
+  head.position.set(1.85, 2.55, 0)
+  camel.add(body, hump, neck, head)
+  for (const [x, z] of [
+    [-0.8, -0.35],
+    [-0.8, 0.35],
+    [0.8, -0.35],
+    [0.8, 0.35],
+  ] as const) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 1.3, 6), materials.camelBody)
+    leg.position.set(x, 0.65, z)
+    camel.add(leg)
+  }
+  return camel
+}
+
+function createCaravan(): { root: THREE.Group; caravan: Caravan[] } {
+  const root = register(new THREE.Group(), 'egypt-camel-caravan')
+  root.name = '骆驼商队'
+  const caravan: Caravan[] = []
+  for (let index = 0; index < 3; index += 1) {
+    const group = createCamel()
+    group.position.set(-50 + index * 14, 0, 11)
+    root.add(group)
+    caravan.push({ group, speed: 1.1 + index * 0.15 })
+  }
+  return { root, caravan }
+}
+
+export function createEgyptWorld(definition: Readonly<WorldDefinition>): WorldRuntime {
+  const root = new THREE.Group()
+  root.name = 'Egypt Theme World'
+
+  // Open desert well past the playfield, split into slabs upstream and
+  // downstream of the water so the Nile itself runs on to both horizons rather
+  // than stopping at the map edge. Their surface sits 2cm under the park plate
+  // to avoid coplanar flicker with it and with the far bank.
+  const outerDesert = new THREE.Group()
+  outerDesert.name = '外围沙漠'
+  for (const [depth, centerZ] of [
+    [240, 94],
+    [220, -148],
+  ] as const) {
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(420, 0.9, depth), materials.outerDesert)
+    slab.position.set(0, definition.environment.groundSurfaceY - 0.47, centerZ)
+    slab.receiveShadow = true
+    slab.userData.skipShadow = true
+    outerDesert.add(slab)
+  }
+
+  const parkGround = new THREE.Mesh(new THREE.BoxGeometry(112, 0.8, 78), materials.sand)
+  parkGround.name = '绿洲乐园场地'
+  parkGround.position.set(0, definition.environment.groundSurfaceY - 0.4, 13)
+  // The far bank is deepened from 10 to 20 units. Only the first 10 are inside
+  // the grid's `background` cells; the rest is pure backdrop, and it is what
+  // gives the village, temple and palm groves room to sit as a real landscape
+  // instead of being crammed into a strip.
+  const farBank = new THREE.Mesh(new THREE.BoxGeometry(112, 0.8, 20), materials.farBank)
+  farBank.name = '尼罗河对岸沙丘'
+  farBank.position.set(0, definition.environment.groundSurfaceY - 0.4, -48)
+
+  const waterLevel = definition.environment.waterLevel
+  const river = register(new THREE.Group(), 'nile-river')
+  river.name = '尼罗河水域'
+  // The water spans far wider than the map: a Nile that stops at the map edge
+  // reads as a pond, one that runs off both horizons reads as a river valley.
+  const riverSurface = new THREE.Mesh(new THREE.BoxGeometry(420, 0.55, 12), materials.river)
+  riverSurface.position.set(0, waterLevel, -32)
+  // Sunlit shelves along both banks: a single flat teal band read as a canal,
+  // the two-tone water is what makes it read as a wide, warm river.
+  const shallowNear = new THREE.Mesh(new THREE.BoxGeometry(420, 0.57, 2.8), materials.shallows)
+  shallowNear.position.set(0, waterLevel + 0.01, -27.2)
+  const shallowFar = new THREE.Mesh(new THREE.BoxGeometry(420, 0.57, 2.8), materials.shallows)
+  shallowFar.position.set(0, waterLevel + 0.01, -36.8)
+  river.add(riverSurface, shallowNear, shallowFar)
+
+  const promenade = register(new THREE.Group(), 'nile-promenade')
+  promenade.name = '尼罗河步道'
+  const path = new THREE.Mesh(new THREE.BoxGeometry(112, 0.25, 2.2), materials.promenade)
+  path.position.set(0, definition.environment.groundSurfaceY + 0.1, -25.5)
+  promenade.add(path)
+
+  const pyramids = createPyramids()
+  pyramids.position.set(-10, 0.4, -8)
+  register(pyramids, 'giza-pyramids')
+
+  const sphinx = createSphinx()
+
+  const vegetation = createOasisVegetation()
+  const lighting = createRiverPromenadeLighting()
+  const watercraft = createNileWatercraft(waterLevel)
+  const entrance = createEntrance()
+  const caravanRig = createCaravan()
+
+  const groundY = definition.environment.groundSurfaceY
+  const greenBelt = createNileGreenBelt(groundY)
+  const papyrus = createPapyrusBeds(groundY)
+  const village = createNubianVillage(groundY)
+  const temple = createRiverTemple(groundY)
+  const quay = createRiverQuay(groundY, waterLevel)
+  const dunes = createDistantDunes(groundY)
+
+  // Lotus drifts on the still water near both banks and on the sacred pool.
+  const lotusSpots: Array<[number, number]> = []
+  for (let x = -50; x <= 50; x += 6.5) {
+    lotusSpots.push([x, -27.6 - ((x * 5) % 3) * 0.4], [x + 3, -36.4 + ((x * 7) % 3) * 0.4])
+  }
+  river.add(createLotusRafts(lotusSpots, waterLevel))
+
+  // Oasis waters: a sacred pool tucked into the pyramid precinct, plus lagoons
+  // along the two map edges the player cannot build on.
+  const oases = register(new THREE.Group(), 'egypt-oasis-waters')
+  oases.name = '绿洲水源'
+  const poolLayouts: ReadonlyArray<readonly [number, number, number, number]> = [
+    [-30, -16, 4.6, 3.6],
+    [-52.5, 18, 3, 9.5],
+    [52.5, 6, 3, 8.5],
+  ]
+  const ringPlants: PlantPlacement[] = []
+  for (const [poolX, poolZ, radiusX, radiusZ] of poolLayouts) {
+    oases.add(createOasisPool(poolX, poolZ, radiusX, radiusZ, groundY))
+    ringPlants.push(...oasisRingPlants(poolX, poolZ, radiusX, radiusZ))
+  }
+  const palmField = createPalmField([...NILE_GROVE_PLANTS, ...ringPlants], groundY)
+
+  // Irrigation channel drawing the Nile down into the sacred pool: the detail
+  // that explains why there is green in the middle of a desert, and it stays
+  // wholly inside the pyramid precinct's protected cells.
+  const canalBank = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.5, 12), materials.fertile)
+  canalBank.position.set(-31, groundY - 0.15, -21)
+  canalBank.receiveShadow = true
+  const canalWater = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.5, 12), materials.shallows)
+  canalWater.position.set(-31, groundY - 0.13, -21)
+  oases.add(canalBank, canalWater)
+  // `createOasisPool` puts its water surface 0.13 above ground level, and
+  // `createLotusRafts` floats pads 0.32 above the level it is handed.
+  const oasisSurfaceY = groundY + 0.13 - 0.32
+  oases.add(
+    createLotusRafts(
+      [
+        [-30, -16],
+        [-28.4, -14.6],
+        [-31.6, -17.2],
+        [-52.5, 14],
+        [-52.5, 21],
+        [52.5, 3],
+        [52.5, 9.5],
+      ],
+      oasisSurfaceY,
+    ),
+  )
+
+  root.add(
+    outerDesert,
+    parkGround,
+    farBank,
+    dunes,
+    greenBelt,
+    river,
+    papyrus,
+    promenade,
+    quay,
+    oases,
+    pyramids,
+    sphinx,
+    village,
+    temple,
+    vegetation,
+    palmField,
+    lighting,
+    watercraft.root,
+    entrance,
+    caravanRig.root,
+  )
+  enableShadows(root)
+
+  const seasonalMaterials: readonly THREE.MeshStandardMaterial[] = [
+    materials.sand,
+    materials.palmFrond,
+    materials.fertile,
+    materials.farmland,
+  ]
+
+  return {
+    root,
+    seasonalMaterials,
+    update(elapsedGameSeconds) {
+      const swell = Math.sin(elapsedGameSeconds * 0.5) * 0.05
+      materials.river.opacity = 0.85 + swell
+      materials.shallows.opacity = 0.78 + swell
+      materials.oasisWater.opacity = 0.84 - swell
+      for (const [index, boat] of watercraft.craft.entries()) {
+        boat.root.position.x =
+          THREE.MathUtils.euclideanModulo(elapsedGameSeconds * boat.speed + boat.phase, 122) - 61
+        boat.root.position.z = boat.baseZ + Math.sin(elapsedGameSeconds * 0.3 + index) * 0.2
+        boat.root.position.y = boat.floatY + Math.sin(elapsedGameSeconds * 0.9 + index) * 0.03
+      }
+      for (const [index, camel] of caravanRig.caravan.entries()) {
+        camel.group.position.x =
+          THREE.MathUtils.euclideanModulo(elapsedGameSeconds * camel.speed + index * 14 + 56, 112) -
+          56
+        camel.group.position.y = Math.abs(Math.sin(elapsedGameSeconds * camel.speed * 1.6)) * 0.06
+      }
+    },
+    dispose() {
+      root.removeFromParent()
+      root.traverse((child) => {
+        if (child instanceof THREE.Mesh) {
+          child.geometry.dispose()
+          if (!Object.values(materials).includes(child.material as never)) {
+            const childMaterials = Array.isArray(child.material) ? child.material : [child.material]
+            childMaterials.forEach((material) => material.dispose())
+          }
+        }
+      })
+      Object.values(materials).forEach((material) => material.dispose())
+    },
+  }
+}

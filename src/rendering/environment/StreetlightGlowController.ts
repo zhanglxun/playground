@@ -45,6 +45,8 @@ export class StreetlightGlowController {
     // Every lamp shares the same opacity every frame, so all of them fit in
     // a single THREE.Points draw call instead.
     const positions: number[] = []
+    const instanceMatrix = new THREE.Matrix4()
+    const worldPosition = new THREE.Vector3()
     scene.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return
       if (!object.userData.isLampBulb) return
@@ -53,7 +55,20 @@ export class StreetlightGlowController {
         this.bulbs.push({ material, nightIntensity: material.emissiveIntensity })
       }
 
-      const worldPosition = new THREE.Vector3()
+      // Batched lamp fields (a whole promenade of torches or festoon bulbs in
+      // one InstancedMesh) must contribute one glow per instance — taking the
+      // object's world position would collapse them all onto the batch origin.
+      if (object instanceof THREE.InstancedMesh) {
+        object.updateWorldMatrix(true, false)
+        for (let index = 0; index < object.count; index += 1) {
+          object.getMatrixAt(index, instanceMatrix)
+          instanceMatrix.premultiply(object.matrixWorld)
+          worldPosition.setFromMatrixPosition(instanceMatrix)
+          positions.push(worldPosition.x, worldPosition.y, worldPosition.z)
+        }
+        return
+      }
+
       object.getWorldPosition(worldPosition)
       positions.push(worldPosition.x, worldPosition.y, worldPosition.z)
     })

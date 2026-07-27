@@ -51,6 +51,13 @@ import { GameClock, type GameSpeed } from './GameClock'
 import type { GameEvents } from './gameEvents'
 import { GameLoop } from './GameLoop'
 
+/**
+ * Time of day a brand-new park opens at, on the 0–24 clock the daylight curve
+ * uses (`sin(((hour - 5) / 14) * PI)`, so daylight peaks at noon). 9am puts the
+ * first frame in bright morning light rather than at midnight.
+ */
+const NEW_PARK_OPENING_HOUR = 9
+
 export class Game {
   private readonly clock = new GameClock()
   private readonly events = new EventBus<GameEvents>()
@@ -314,6 +321,14 @@ export class Game {
       },
     })
     this.weatherSystem = new WeatherSystem(theme.weatherPalette)
+    // A fresh park used to open at elapsed time 0, which the daylight curve
+    // reads as midnight — every new park's very first frame was a night scene.
+    // Start new parks at mid-morning instead. Restoring a save overwrites this
+    // from `save.statistics.elapsedGameSeconds`, so continued parks keep their
+    // own time of day.
+    this.clock.restoreElapsedGameSeconds(
+      (NEW_PARK_OPENING_HOUR / 24) * this.weatherSystem.dayLengthSeconds,
+    )
     this.buildPreviewController = new BuildPreviewController(
       canvas,
       this.cameraController.camera,

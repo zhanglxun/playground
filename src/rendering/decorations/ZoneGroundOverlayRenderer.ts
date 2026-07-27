@@ -17,6 +17,8 @@ const GROUND_PAVING_COLORS: Readonly<Record<string, number>> = {
   'red-dirt': 0xa8613c,
   'grey-brick': 0x8d8880,
   'red-gold-tile': 0xb23a34,
+  sand: 0xe0c17e,
+  'woven-rug': 0xc26a3f,
 }
 
 export class ZoneGroundOverlayRenderer {

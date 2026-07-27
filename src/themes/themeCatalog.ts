@@ -34,4 +34,12 @@ export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
     icon: '🗼',
     availability: 'playable',
   },
+  {
+    id: 'egypt',
+    cityName: '埃及',
+    title: '金字塔绿洲乐园',
+    description: '在吉萨金字塔、狮身人面像与尼罗河畔建设阳光沙漠主题乐园。',
+    icon: '🐫',
+    availability: 'playable',
+  },
 ]

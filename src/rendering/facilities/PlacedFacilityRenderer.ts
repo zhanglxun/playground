@@ -397,6 +397,58 @@ export class PlacedFacilityRenderer {
         this.addMesh(rendered, new THREE.SphereGeometry(0.3, 8, 6), red, x, 1.6, -depth * 0.36)
         this.addMesh(rendered, new THREE.ConeGeometry(0.16, 0.3, 8), gold, x, 1.95, -depth * 0.36)
       }
+      return
+    }
+
+    if (skinId === 'desert-observation-tower') {
+      const gold = this.createMaterial(rendered, 0xe8c96a)
+      const lapis = this.createMaterial(rendered, 0x2f5f8c)
+      const towerHeight = Math.min(width, depth) * 2.2
+      this.addMesh(rendered, new THREE.ConeGeometry(0.5, 0.9, 4), gold, 0, towerHeight + 0.45, 0)
+      for (const x of [-width * 0.3, width * 0.3]) {
+        this.addMesh(
+          rendered,
+          new THREE.BoxGeometry(0.1, 1.1, 0.7),
+          lapis,
+          x,
+          towerHeight * 0.55,
+          0,
+        )
+      }
+      return
+    }
+
+    if (skinId === 'market-carousel') {
+      const terracotta = this.createMaterial(rendered, 0xc9432f)
+      const camelTan = this.createMaterial(rendered, 0xc9a06a)
+      this.addMesh(
+        rendered,
+        new THREE.TorusGeometry(Math.min(width, depth) * 0.43, 0.1, 8, 24),
+        terracotta,
+        0,
+        Math.min(width, depth) * 0.7,
+        0,
+        rendered.group,
+        new THREE.Euler(Math.PI / 2, 0, 0),
+      )
+      for (const x of [-width * 0.32, width * 0.32]) {
+        this.addMesh(
+          rendered,
+          new THREE.SphereGeometry(0.22, 8, 6),
+          camelTan,
+          x,
+          1.7,
+          -depth * 0.36,
+        )
+        this.addMesh(
+          rendered,
+          new THREE.SphereGeometry(0.14, 6, 5),
+          camelTan,
+          x,
+          2.0,
+          -depth * 0.36,
+        )
+      }
     }
   }
 
