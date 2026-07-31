@@ -1,9 +1,11 @@
 export const DEFAULT_SAVE_DATABASE_NAME = 'sydney-junior-park-manager'
-export const SAVE_DATABASE_VERSION = 2
+export const SAVE_DATABASE_VERSION = 3
 export const GAME_SAVES_STORE = 'game-saves'
 export const SAVE_SLOTS_STORE = 'save-slots'
 export const SAVE_SLOTS_BY_OWNER_THEME_INDEX = 'by-owner-theme'
 export const SAVE_SLOTS_BY_OWNER_LEGACY_INDEX = 'by-owner-legacy-slot'
+export const RECOVERY_CANDIDATES_STORE = 'recovery-candidates'
+export const RECOVERY_CANDIDATES_BY_OWNER_SLOT_INDEX = 'by-owner-slot'
 
 interface OpenSaveDatabaseOptions {
   databaseName?: string
@@ -28,6 +30,10 @@ export function openSaveDatabase(options: OpenSaveDatabaseOptions = {}): Promise
         })
         store.createIndex(SAVE_SLOTS_BY_OWNER_THEME_INDEX, ['ownerScope', 'themeId'])
         store.createIndex(SAVE_SLOTS_BY_OWNER_LEGACY_INDEX, ['ownerScope', 'legacySlotId'])
+      }
+      if (!database.objectStoreNames.contains(RECOVERY_CANDIDATES_STORE)) {
+        const store = database.createObjectStore(RECOVERY_CANDIDATES_STORE, { keyPath: 'id' })
+        store.createIndex(RECOVERY_CANDIDATES_BY_OWNER_SLOT_INDEX, ['ownerScope', 'slotId'])
       }
     }
     request.onsuccess = () => resolve(request.result)

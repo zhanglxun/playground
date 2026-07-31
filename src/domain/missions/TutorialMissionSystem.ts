@@ -22,6 +22,7 @@ export const MISSION_METRICS = {
 export interface MissionObjectiveSnapshot {
   id: string
   label: string
+  metric: MissionMetric
   completed: boolean
   progress?: string
 }
@@ -307,6 +308,19 @@ export class TutorialMissionSystem {
     snapshot.achievements?.completedIds?.forEach((id) => this.completedAchievements.add(id))
   }
 
+  /** 玩家主动跳过教程：不看目标是否达成，按顺序发放全部剩余教程奖励并标记完成。 */
+  skipTutorial(): void {
+    for (const mission of this.missionDefinitions) {
+      if (this.completed.has(mission.id)) continue
+      this.completed.add(mission.id)
+      this.happyStars += mission.reward.happyStars ?? 0
+      this.metrics.set(MISSION_METRICS.happyStars, this.happyStars)
+      mission.reward.unlockFacilityIds?.forEach((definitionId) => this.unlocked.add(definitionId))
+      if (mission.reward.unlockFreeBuild) this.freeBuildUnlocked = true
+      this.onReward(mission)
+    }
+  }
+
   private completeReadyMissions(): void {
     for (const mission of this.missionDefinitions) {
       if (this.completed.has(mission.id)) continue
@@ -351,6 +365,7 @@ export class TutorialMissionSystem {
     return {
       id: objective.id,
       label: objective.label,
+      metric: objective.metric,
       completed: value >= objective.target,
       ...(objective.progress
         ? {

@@ -108,7 +108,7 @@ test('巴黎主题完成艺术花园、拆除、铺装与 V4 存档恢复闭环'
 
   const saved = await page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('sydney-junior-park-manager', 2)
+      const request = indexedDB.open('sydney-junior-park-manager')
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })

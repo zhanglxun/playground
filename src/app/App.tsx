@@ -17,15 +17,18 @@ import {
 import { useSupabaseAuth } from '../auth/useSupabaseAuth'
 import {
   createSaveSlot,
+  createParkWriteLockCoordinator,
   CloudGameSaveGateway,
   getGuestOwnerScope,
   getSaveSlotStorageKey,
   IndexedDbGameSaveRepository,
+  IndexedDbRecoveryCandidateRepository,
   IndexedDbSaveSlotRepository,
   migrateLegacySaveSlots,
   renameSaveSlot,
   SaveSyncService,
   type GameSaveRepository,
+  type ParkWriteLockPort,
   type SaveSlot,
   type SaveSlotSummary,
 } from '../save'
@@ -57,12 +60,19 @@ export function App() {
   const auth = useSupabaseAuth()
   const [saveRepository] = useState<GameSaveRepository>(() => new IndexedDbGameSaveRepository())
   const [slotRepository] = useState(() => new IndexedDbSaveSlotRepository())
+  const [recoveryCandidateRepository] = useState(() => new IndexedDbRecoveryCandidateRepository())
+  const [writeLockCoordinator] = useState<ParkWriteLockPort>(() => createParkWriteLockCoordinator())
   const syncService = useMemo(() => {
     const client = getSupabaseClient()
     return client
-      ? new SaveSyncService(saveRepository, slotRepository, new CloudGameSaveGateway(client))
+      ? new SaveSyncService(
+          saveRepository,
+          slotRepository,
+          new CloudGameSaveGateway(client),
+          recoveryCandidateRepository,
+        )
       : null
-  }, [saveRepository, slotRepository])
+  }, [saveRepository, slotRepository, recoveryCandidateRepository])
   const [guestOwnerScope] = useState(() => {
     const scope = getGuestOwnerScope()
     migrateLegacyPlayerProfile(localStorage, scope)
@@ -168,36 +178,52 @@ export function App() {
     if (!canvas) return
     const theme = themeRegistry.get(activePark.themeId)
 
-    try {
-      const game = new Game(canvas, theme, {
-        saveRepository,
-        saveSlotId: activePark.saveStorageKey,
-        loadExistingSave: activePark.loadExistingSave,
-        onEntitySelected: () => setBuildDrawerOpen(false),
-        onSavePersisted: async (save) => {
-          const slot = await slotRepository.get(ownerScope, activePark.slotId)
-          if (!slot) return
-          await slotRepository.save({
-            ...slot,
-            updatedAt: save.savedAt,
-            dirty: true,
-            syncState: slot.cloudRevision === undefined ? 'local-only' : 'syncing',
-            lastSyncErrorCode: undefined,
-          })
-        },
-      })
-      gameRef.current = game
-      game.start()
+    let cancelled = false
+    let writeLock: { release: () => void } | null = null
 
-      return () => {
-        game.dispose()
-        gameRef.current = null
+    void (async () => {
+      writeLock = await writeLockCoordinator.acquire(`${ownerScope}:${activePark.slotId}`)
+      if (cancelled) {
+        writeLock?.release()
+        return
       }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Web3D 场景启动失败'
-      queueMicrotask(() => setStartupError(message))
+      if (!writeLock) {
+        setStartupError('这个乐园正在另一个浏览器标签页中打开，请先关闭那边的标签页再回到这里。')
+        return
+      }
+      try {
+        const game = new Game(canvas, theme, {
+          saveRepository,
+          saveSlotId: activePark.saveStorageKey,
+          loadExistingSave: activePark.loadExistingSave,
+          onEntitySelected: () => setBuildDrawerOpen(false),
+          onSavePersisted: async (save) => {
+            const slot = await slotRepository.get(ownerScope, activePark.slotId)
+            if (!slot) return
+            await slotRepository.save({
+              ...slot,
+              updatedAt: save.savedAt,
+              dirty: true,
+              syncState: slot.cloudRevision === undefined ? 'local-only' : 'syncing',
+              lastSyncErrorCode: undefined,
+            })
+          },
+        })
+        gameRef.current = game
+        game.start()
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Web3D 场景启动失败'
+        setStartupError(message)
+      }
+    })()
+
+    return () => {
+      cancelled = true
+      gameRef.current?.dispose()
+      gameRef.current = null
+      writeLock?.release()
     }
-  }, [activePark, ownerScope, saveRepository, slotRepository])
+  }, [activePark, ownerScope, saveRepository, slotRepository, writeLockCoordinator])
 
   const runManualSync = async (): Promise<void> => {
     const userId = auth.session?.user.id
@@ -517,6 +543,7 @@ export function App() {
           onGridVisibilityChange={(visible) => gameRef.current?.setGridVisible(visible)}
           onPauseChange={(paused) => gameRef.current?.setPaused(paused)}
           onResetCamera={() => gameRef.current?.resetCamera()}
+          onSkipTutorial={() => gameRef.current?.skipTutorial()}
           onSave={() => {
             void saveAndSyncCurrentPark()
           }}
@@ -597,7 +624,12 @@ export function App() {
           </section>
         )}
         {!buildDrawerOpen && (
-          <button className="build-drawer-toggle" type="button" onClick={openBuildDrawer}>
+          <button
+            className="build-drawer-toggle"
+            type="button"
+            data-tutorial-target="build-drawer-toggle"
+            onClick={openBuildDrawer}
+          >
             🔨 建造
           </button>
         )}

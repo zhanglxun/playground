@@ -217,7 +217,12 @@ describe('每日任务', () => {
 
   it('startNewDay 设置当日任务并清零其 daily 指标', () => {
     const rewarded: string[] = []
-    const system = new TutorialMissionSystem([], [], () => {}, (t) => rewarded.push(t.id))
+    const system = new TutorialMissionSystem(
+      [],
+      [],
+      () => {},
+      (t) => rewarded.push(t.id),
+    )
     system.recordMetric('daily:rides', 99)
     system.startNewDay(3, [dailyDef('d1', 'daily:rides', 5)])
     const snap = system.getSnapshot()
@@ -230,7 +235,12 @@ describe('每日任务', () => {
 
   it('达标后触发 onDailyReward，且不重复', () => {
     const rewarded: string[] = []
-    const system = new TutorialMissionSystem([], [], () => {}, (t) => rewarded.push(t.id))
+    const system = new TutorialMissionSystem(
+      [],
+      [],
+      () => {},
+      (t) => rewarded.push(t.id),
+    )
     system.startNewDay(1, [dailyDef('d1', 'daily:rides', 5)])
     system.recordMetric('daily:rides', 5)
     expect(rewarded).toEqual(['d1'])
@@ -241,7 +251,15 @@ describe('每日任务', () => {
 
   it('全部完成触发 onDailyAllClear 一次', () => {
     let allClear = 0
-    const system = new TutorialMissionSystem([], [], () => {}, () => {}, () => { allClear += 1 })
+    const system = new TutorialMissionSystem(
+      [],
+      [],
+      () => {},
+      () => {},
+      () => {
+        allClear += 1
+      },
+    )
     system.startNewDay(1, [dailyDef('d1', 'daily:rides', 2), dailyDef('d2', 'daily:coins', 10)])
     system.recordMetric('daily:rides', 2)
     expect(allClear).toBe(0)
@@ -253,7 +271,15 @@ describe('每日任务', () => {
 
   it('新的一天重置完成与 allClear', () => {
     let allClear = 0
-    const system = new TutorialMissionSystem([], [], () => {}, () => {}, () => { allClear += 1 })
+    const system = new TutorialMissionSystem(
+      [],
+      [],
+      () => {},
+      () => {},
+      () => {
+        allClear += 1
+      },
+    )
     system.startNewDay(1, [dailyDef('d1', 'daily:rides', 2)])
     system.recordMetric('daily:rides', 2)
     expect(allClear).toBe(1)
@@ -263,21 +289,41 @@ describe('每日任务', () => {
   })
 
   it('每日快照可存档并恢复', () => {
-    const system = new TutorialMissionSystem([], [], () => {}, () => {})
+    const system = new TutorialMissionSystem(
+      [],
+      [],
+      () => {},
+      () => {},
+    )
     system.startNewDay(4, [dailyDef('d1', 'daily:rides', 5)])
     system.recordMetric('daily:rides', 5)
     const snap = system.getSnapshot()
-    const restored = new TutorialMissionSystem([], [], () => {}, () => {})
+    const restored = new TutorialMissionSystem(
+      [],
+      [],
+      () => {},
+      () => {},
+    )
     restored.restore(snap)
     expect(restored.getSnapshot().daily?.dayIndex).toBe(4)
     expect(restored.getSnapshot().daily?.completedIds).toEqual(['d1'])
   })
 
   it('旧快照无 daily 字段可安全恢复', () => {
-    const system = new TutorialMissionSystem([], [], () => {}, () => {})
+    const system = new TutorialMissionSystem(
+      [],
+      [],
+      () => {},
+      () => {},
+    )
     const legacy = system.getSnapshot()
     delete (legacy as { daily?: unknown }).daily
-    const restored = new TutorialMissionSystem([], [], () => {}, () => {})
+    const restored = new TutorialMissionSystem(
+      [],
+      [],
+      () => {},
+      () => {},
+    )
     expect(() => restored.restore(legacy)).not.toThrow()
     expect(restored.getSnapshot().daily?.dayIndex).toBe(-1)
   })
@@ -286,7 +332,14 @@ describe('每日任务', () => {
 describe('快乐星累计指标统一', () => {
   it('注入 getter 时 happyStars 指标读外部累计值', () => {
     let total = 0
-    const system = new TutorialMissionSystem([], [], () => {}, () => {}, () => {}, () => total)
+    const system = new TutorialMissionSystem(
+      [],
+      [],
+      () => {},
+      () => {},
+      () => {},
+      () => total,
+    )
     total = 7
     // 通过一个以 happyStars 为目标的每日任务验证指标取值来自 getter
     system.startNewDay(0, [
@@ -296,7 +349,9 @@ describe('快乐星累计指标统一', () => {
         title: 'x',
         rewardLabel: '',
         reward: { coins: 0, happyStars: 0 },
-        objectives: [{ id: 'o', label: 'o', metric: 'park:happy-stars', target: 5, progress: 'fraction' }],
+        objectives: [
+          { id: 'o', label: 'o', metric: 'park:happy-stars', target: 5, progress: 'fraction' },
+        ],
       },
     ])
     // getter=7 ≥ target 5 → 该任务应判定完成
@@ -314,7 +369,9 @@ describe('快乐星累计指标统一', () => {
         title: 'y',
         rewardLabel: '',
         reward: { coins: 0, happyStars: 0 },
-        objectives: [{ id: 'o', label: 'o', metric: 'park:happy-stars', target: 3, progress: 'fraction' }],
+        objectives: [
+          { id: 'o', label: 'o', metric: 'park:happy-stars', target: 3, progress: 'fraction' },
+        ],
       },
     ])
     // 注意 startNewDay 只清零 daily:* 指标，不动 park:happy-stars
@@ -324,12 +381,24 @@ describe('快乐星累计指标统一', () => {
   describe('任务快照 category', () => {
     it('成就快照带 category', () => {
       const system = new TutorialMissionSystem(
-        [], [], () => {}, () => {}, () => {}, undefined,
-        [{
-          id: 'c1', category: 'collection', title: 'c1', rewardLabel: '',
-          reward: { coins: 0, happyStars: 1, badgeId: 'badge-c1' },
-          objectives: [{ id: 'o', label: 'o', metric: 'zone:formed:x', target: 1, progress: 'fraction' }],
-        }],
+        [],
+        [],
+        () => {},
+        () => {},
+        () => {},
+        undefined,
+        [
+          {
+            id: 'c1',
+            category: 'collection',
+            title: 'c1',
+            rewardLabel: '',
+            reward: { coins: 0, happyStars: 1, badgeId: 'badge-c1' },
+            objectives: [
+              { id: 'o', label: 'o', metric: 'zone:formed:x', target: 1, progress: 'fraction' },
+            ],
+          },
+        ],
         () => {},
       )
       const t = system.getSnapshot().achievements?.tasks[0]
@@ -338,7 +407,12 @@ describe('快乐星累计指标统一', () => {
   })
 
   describe('成就', () => {
-    const achv = (id: string, metric: string, target: number, stars: number): MissionDefinition => ({
+    const achv = (
+      id: string,
+      metric: string,
+      target: number,
+      stars: number,
+    ): MissionDefinition => ({
       id,
       category: 'achievement',
       title: id,
@@ -350,7 +424,12 @@ describe('快乐星累计指标统一', () => {
     it('达标触发 onAchievementReward，一次性去重', () => {
       const rewarded: string[] = []
       const system = new TutorialMissionSystem(
-        [], [], () => {}, () => {}, () => {}, undefined,
+        [],
+        [],
+        () => {},
+        () => {},
+        () => {},
+        undefined,
         [achv('a1', 'achv:rides', 50, 1)],
         (t) => rewarded.push(t.id),
       )
@@ -364,7 +443,12 @@ describe('快乐星累计指标统一', () => {
     it('分档：低档先达成，高档后达成', () => {
       const rewarded: string[] = []
       const system = new TutorialMissionSystem(
-        [], [], () => {}, () => {}, () => {}, undefined,
+        [],
+        [],
+        () => {},
+        () => {},
+        () => {},
+        undefined,
         [achv('a1', 'achv:rides', 50, 1), achv('a2', 'achv:rides', 200, 2)],
         (t) => rewarded.push(t.id),
       )
@@ -376,16 +460,28 @@ describe('快乐星累计指标统一', () => {
 
     it('成就完成永久，存档恢复', () => {
       const system = new TutorialMissionSystem(
-        [], [], () => {}, () => {}, () => {}, undefined,
-        [achv('a1', 'achv:rides', 50, 1)], () => {},
+        [],
+        [],
+        () => {},
+        () => {},
+        () => {},
+        undefined,
+        [achv('a1', 'achv:rides', 50, 1)],
+        () => {},
       )
       system.recordMetric('achv:rides', 50)
       const snap = system.getSnapshot()
       expect(snap.achievements?.completedIds).toEqual(['a1'])
       const restoredRewarded: string[] = []
       const restored = new TutorialMissionSystem(
-        [], [], () => {}, () => {}, () => {}, undefined,
-        [achv('a1', 'achv:rides', 50, 1)], (t) => restoredRewarded.push(t.id),
+        [],
+        [],
+        () => {},
+        () => {},
+        () => {},
+        undefined,
+        [achv('a1', 'achv:rides', 50, 1)],
+        (t) => restoredRewarded.push(t.id),
       )
       restored.restore(snap)
       expect(restored.getSnapshot().achievements?.completedIds).toEqual(['a1'])
@@ -401,6 +497,47 @@ describe('快乐星累计指标统一', () => {
       const restored = new TutorialMissionSystem([], [], () => {})
       expect(() => restored.restore(legacy)).not.toThrow()
       expect(restored.getSnapshot().achievements?.completedIds).toEqual([])
+    })
+  })
+
+  describe('skipTutorial', () => {
+    it('未达成任何目标时也能一次性发放全部教程奖励并标记完成', () => {
+      const rewarded: string[] = []
+      const missions = createSydneyMissions((mission) => rewarded.push(mission.id))
+      missions.skipTutorial()
+      const snapshot = missions.getSnapshot()
+      expect(snapshot.currentMission).toBeNull()
+      expect(rewarded).toEqual(SYDNEY_MISSIONS.map(({ id }) => id))
+      expect(snapshot.freeBuildUnlocked).toBe(true)
+      const allUnlockedFacilityIds = new Set(
+        (SYDNEY_MISSIONS as readonly MissionDefinition[]).flatMap(
+          ({ reward }) => reward.unlockFacilityIds ?? [],
+        ),
+      )
+      for (const id of allUnlockedFacilityIds) {
+        expect(missions.isFacilityUnlocked(id)).toBe(true)
+      }
+    })
+
+    it('已完成部分教程时跳过，不重复发放已拿到的奖励', () => {
+      const rewarded: string[] = []
+      const missions = createSydneyMissions((mission) => rewarded.push(mission.id))
+      missions.recordCameraMoved()
+      missions.recordCameraZoomed()
+      missions.recordCameraReset()
+      expect(rewarded).toEqual(['tutorial-1'])
+      missions.skipTutorial()
+      expect(rewarded).toEqual(SYDNEY_MISSIONS.map(({ id }) => id))
+      expect(missions.getSnapshot().currentMission).toBeNull()
+    })
+
+    it('教程已全部完成时再次跳过是无操作', () => {
+      const rewarded: string[] = []
+      const missions = createSydneyMissions((mission) => rewarded.push(mission.id))
+      missions.skipTutorial()
+      const rewardedAfterFirstSkip = [...rewarded]
+      missions.skipTutorial()
+      expect(rewarded).toEqual(rewardedAfterFirstSkip)
     })
   })
 })

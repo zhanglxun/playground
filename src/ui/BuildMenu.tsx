@@ -186,6 +186,7 @@ export function BuildMenu({
                     }
                     type="button"
                     key={definition.id}
+                    data-facility-id={definition.id}
                     disabled={coins < definition.buildCost && !missions.freeBuildUnlocked}
                     onClick={() => onSelectDecoration(definition.id)}
                   >
@@ -215,6 +216,7 @@ export function BuildMenu({
                     (!unlocked || (coins < definition.buildCost && !selected))
                   }
                   key={definitionId}
+                  data-facility-id={definitionId}
                   onClick={() => onSelectFacility(definitionId)}
                 >
                   <span className="facility-icon" aria-hidden="true">
@@ -241,6 +243,7 @@ export function BuildMenu({
                   }
                   type="button"
                   aria-pressed={roadModeActive}
+                  data-tutorial-target="road-tool"
                   disabled={!missions.freeBuildUnlocked && coins < 2 && !roadModeActive}
                   onClick={onSelectRoad}
                 >

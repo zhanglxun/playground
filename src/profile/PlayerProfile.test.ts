@@ -39,22 +39,55 @@ describe('PlayerProfile', () => {
     expect(profile.passportStamps).toEqual([])
   })
 
-  it('导入游客护照时合并所有单调累积字段', () => {
+  it('导入游客护照时合并所有单调累积字段，lastPlayedThemeId 取时间较新的一侧', () => {
     const account = {
-      ...createDefaultPlayerProfile(),
+      ...recordThemeVisit(createDefaultPlayerProfile(), 'sydney', '2026-07-30T00:00:00.000Z'),
       badges: ['sydney-builder'],
-      lastPlayedThemeId: 'sydney',
     }
     const guest = {
-      ...recordThemeVisit(createDefaultPlayerProfile(), 'guangzhou'),
+      ...recordThemeVisit(createDefaultPlayerProfile(), 'guangzhou', '2026-07-31T00:00:00.000Z'),
       badges: ['guangzhou-builder'],
     }
     expect(mergePlayerProfiles(account, guest)).toMatchObject({
       unlockedThemeIds: ['sydney', 'guangzhou'],
       badges: ['sydney-builder', 'guangzhou-builder'],
-      passportStamps: ['guangzhou'],
-      lastPlayedThemeId: 'sydney',
+      passportStamps: ['sydney', 'guangzhou'],
+      lastPlayedThemeId: 'guangzhou',
+      lastPlayedThemeIdUpdatedAt: '2026-07-31T00:00:00.000Z',
     })
+    // 反过来传参，结果必须一致——不依赖调用顺序
+    expect(mergePlayerProfiles(guest, account)).toMatchObject({
+      lastPlayedThemeId: 'guangzhou',
+      lastPlayedThemeIdUpdatedAt: '2026-07-31T00:00:00.000Z',
+    })
+  })
+
+  it('lastPlayedThemeId 时间戳相同时按 themeId 字典序确定性取胜，双向合并结果一致', () => {
+    const a = recordThemeVisit(
+      createDefaultPlayerProfile(),
+      'guangzhou',
+      '2026-07-31T00:00:00.000Z',
+    )
+    const b = recordThemeVisit(createDefaultPlayerProfile(), 'paris', '2026-07-31T00:00:00.000Z')
+    expect(mergePlayerProfiles(a, b).lastPlayedThemeId).toBe('paris')
+    expect(mergePlayerProfiles(b, a).lastPlayedThemeId).toBe('paris')
+  })
+
+  it('一侧从未记录访问时间时，另一侧（哪怕是 primary）胜出', () => {
+    const noTimestamp = { ...createDefaultPlayerProfile(), lastPlayedThemeId: 'sydney' }
+    const withTimestamp = recordThemeVisit(createDefaultPlayerProfile(), 'guangzhou')
+    expect(mergePlayerProfiles(noTimestamp, withTimestamp).lastPlayedThemeId).toBe('guangzhou')
+    expect(mergePlayerProfiles(withTimestamp, noTimestamp).lastPlayedThemeId).toBe('guangzhou')
+  })
+
+  it('旧档案缺少 lastPlayedThemeIdUpdatedAt 字段时按 null 兼容读取', () => {
+    const legacy = { ...createDefaultPlayerProfile(), lastPlayedThemeId: 'sydney' } as Record<
+      string,
+      unknown
+    >
+    delete legacy.lastPlayedThemeIdUpdatedAt
+    const fresh = recordThemeVisit(createDefaultPlayerProfile(), 'guangzhou')
+    expect(mergePlayerProfiles(legacy as never, fresh).lastPlayedThemeId).toBe('guangzhou')
   })
 
   it('把旧档案复制到游客 scope 且不覆盖已有 scoped 档案', () => {

@@ -7,7 +7,7 @@ export const GUEST_INSTALLATION_ID_KEY = 'theme-park:guest-installation-id'
  * so plain-HTTP deployments need a fallback built on `getRandomValues`, which
  * has no such restriction.
  */
-function createUuid(): string {
+export function createUuid(): string {
   if (typeof globalThis.crypto?.randomUUID === 'function') return globalThis.crypto.randomUUID()
   const bytes = new Uint8Array(16)
   globalThis.crypto.getRandomValues(bytes)

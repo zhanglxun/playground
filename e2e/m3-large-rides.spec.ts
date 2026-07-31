@@ -5,10 +5,14 @@ test('migrates an M2 save and exposes a buildable ferris wheel', async ({ page }
   await page.goto('/')
   await expect(page.getByRole('heading', { name: '选择你要经营的主题乐园' })).toBeVisible()
   await page.evaluate(async () => {
+    // 不传版本号：打开成应用已经建好的当前版本数据库，见 v2-v3-migration.spec.ts 的说明。
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('sydney-junior-park-manager', 2)
-      request.onupgradeneeded = () =>
-        request.result.createObjectStore('game-saves', { keyPath: 'slotId' })
+      const request = indexedDB.open('sydney-junior-park-manager')
+      request.onupgradeneeded = () => {
+        if (!request.result.objectStoreNames.contains('game-saves')) {
+          request.result.createObjectStore('game-saves', { keyPath: 'slotId' })
+        }
+      }
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })
@@ -87,7 +91,7 @@ test('migrates an M2 save and exposes a buildable ferris wheel', async ({ page }
 
   const stored = await page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('sydney-junior-park-manager', 2)
+      const request = indexedDB.open('sydney-junior-park-manager')
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })

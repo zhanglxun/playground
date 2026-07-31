@@ -498,6 +498,15 @@ export class Game {
     this.syncMissionState()
   }
 
+  /** 玩家主动跳过引导教程：一次性发放剩余教程奖励（金币/星/设施解锁/自由建造），直接进入自由建造。 */
+  skipTutorial(): void {
+    if (!this.tutorialMissions.getSnapshot().currentMission) return
+    this.tutorialMissions.skipTutorial()
+    this.setActionMessage('已跳过教程，尽情建造你的乐园吧！')
+    this.syncMissionState()
+    this.syncFacilityRuntimeState()
+  }
+
   startFollowingFacility(facilityId: string): void {
     const started = this.cameraController.startFollow(() =>
       this.placedFacilityRenderer.getFollowWorldPosition(facilityId),

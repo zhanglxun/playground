@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { CloudSaveRecord, CloudSaveSummary, CloudSaveWrite } from './CloudGameSaveGateway'
 import { MemoryGameSaveRepository } from './GameSaveRepository'
 import { hashGameSave } from './GameSaveHash'
+import { MemoryRecoveryCandidateRepository } from './RecoveryCandidateRepository'
 import { createSaveSlot, getSaveSlotStorageKey } from './SaveSlot'
 import { MemorySaveSlotRepository } from './SaveSlotRepository'
 import { SaveSyncService, type CloudGameSavePort } from './SaveSyncService'
@@ -59,7 +60,12 @@ describe('SaveSyncService', () => {
       'remote-slot',
       makeRemoteRecord('remote-slot', remoteSave, await hashGameSave(remoteSave)),
     )
-    const service = new SaveSyncService(saves, slots, cloud)
+    const service = new SaveSyncService(
+      saves,
+      slots,
+      cloud,
+      new MemoryRecoveryCandidateRepository(),
+    )
 
     await service.syncAll(OWNER_SCOPE, USER_ID, ['sydney'])
 
@@ -85,8 +91,8 @@ describe('SaveSyncService', () => {
     const downloaded = await fixture.slots.get(OWNER_SCOPE, 'other-device-slot')
     expect(downloaded).toMatchObject({ dirty: false, cloudRevision: 1 })
     expect(
-      (await fixture.saves.load(getSaveSlotStorageKey(OWNER_SCOPE, 'other-device-slot')))
-        ?.resources.coins,
+      (await fixture.saves.load(getSaveSlotStorageKey(OWNER_SCOPE, 'other-device-slot')))?.resources
+        .coins,
     ).toBe(400)
     // The pre-existing slot is untouched — this call only downloads, it
     // doesn't also re-sync everything already local (that's syncAll's job).
@@ -165,12 +171,75 @@ describe('SaveSyncService', () => {
         .coins,
     ).toBe(700)
   })
+
+  it('使用云端版本会把即将被覆盖的本机内容存进短期恢复候选', async () => {
+    const fixture = await createFixture()
+    await createConflict(fixture, 700, 900)
+
+    await fixture.service.resolveConflictWithCloud(OWNER_SCOPE, USER_ID, fixture.slot.id)
+
+    const candidates = await fixture.recoveryCandidates.list(OWNER_SCOPE, fixture.slot.id)
+    expect(candidates).toHaveLength(1)
+    expect(candidates[0]).toMatchObject({ source: 'local' })
+    expect(candidates[0]?.payload?.resources.coins).toBe(700)
+    // 云端版本已经生效
+    expect(
+      (await fixture.saves.load(getSaveSlotStorageKey(OWNER_SCOPE, fixture.slot.id)))?.resources
+        .coins,
+    ).toBe(900)
+  })
+
+  it('使用本机版本会把即将被覆盖的云端内容存进短期恢复候选', async () => {
+    const fixture = await createFixture()
+    await createConflict(fixture, 700, 900)
+
+    await fixture.service.resolveConflictWithLocal(OWNER_SCOPE, USER_ID, fixture.slot.id)
+
+    const candidates = await fixture.recoveryCandidates.list(OWNER_SCOPE, fixture.slot.id)
+    expect(candidates).toHaveLength(1)
+    expect(candidates[0]).toMatchObject({ source: 'cloud' })
+    expect(candidates[0]?.payload?.resources.coins).toBe(900)
+  })
+
+  it('冲突解决后立刻恢复候选还在；下一次干净同步之后才清空', async () => {
+    const fixture = await createFixture()
+    await createConflict(fixture, 700, 900)
+    await fixture.service.resolveConflictWithCloud(OWNER_SCOPE, USER_ID, fixture.slot.id)
+    expect(await fixture.recoveryCandidates.list(OWNER_SCOPE, fixture.slot.id)).toHaveLength(1)
+
+    const result = await fixture.service.syncSlot(OWNER_SCOPE, USER_ID, fixture.slot.id)
+
+    expect(result.status).toBe('synced')
+    expect(await fixture.recoveryCandidates.list(OWNER_SCOPE, fixture.slot.id)).toHaveLength(0)
+  })
 })
+
+/** 造出一个"本机 dirty + 云端已被其他设备改过"的真实冲突状态，供 D-04 用例复用。 */
+async function createConflict(
+  fixture: Awaited<ReturnType<typeof createFixture>>,
+  localCoins: number,
+  remoteCoins: number,
+): Promise<void> {
+  await fixture.service.syncSlot(OWNER_SCOPE, USER_ID, fixture.slot.id)
+  const localSave = makeSaveForSyncTest(localCoins)
+  await fixture.saves.save(getSaveSlotStorageKey(OWNER_SCOPE, fixture.slot.id), localSave)
+  const synced = await fixture.slots.get(OWNER_SCOPE, fixture.slot.id)
+  await fixture.slots.save({ ...synced!, dirty: true, syncState: 'syncing' })
+  const remoteSave = makeSaveForSyncTest(remoteCoins)
+  fixture.cloud.rows.set(fixture.slot.id, {
+    ...fixture.cloud.rows.get(fixture.slot.id)!,
+    payload: remoteSave,
+    payloadHash: await hashGameSave(remoteSave),
+    revision: 2,
+  })
+  await fixture.service.syncSlot(OWNER_SCOPE, USER_ID, fixture.slot.id)
+}
 
 async function createFixture() {
   const saves = new MemoryGameSaveRepository()
   const slots = new MemorySaveSlotRepository()
   const cloud = new FakeCloudGateway()
+  const recoveryCandidates = new MemoryRecoveryCandidateRepository()
   const slot = createSaveSlot({
     ownerScope: OWNER_SCOPE,
     themeId: 'sydney',
@@ -179,7 +248,14 @@ async function createFixture() {
   })
   await slots.save(slot)
   await saves.save(getSaveSlotStorageKey(OWNER_SCOPE, slot.id), makeSaveForSyncTest())
-  return { saves, slots, cloud, slot, service: new SaveSyncService(saves, slots, cloud) }
+  return {
+    saves,
+    slots,
+    cloud,
+    recoveryCandidates,
+    slot,
+    service: new SaveSyncService(saves, slots, cloud, recoveryCandidates),
+  }
 }
 
 class FakeCloudGateway implements CloudGameSavePort {

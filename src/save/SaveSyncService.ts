@@ -6,6 +6,8 @@ import {
   type CloudSaveSummary,
   type CloudSaveWrite,
 } from './CloudGameSaveGateway'
+import { createRecoveryCandidate } from './RecoveryCandidate'
+import type { RecoveryCandidateRepository } from './RecoveryCandidateRepository'
 import { createSaveSlot, getSaveSlotStorageKey, type SaveSlot } from './SaveSlot'
 import type { SaveSlotRepository } from './SaveSlotRepository'
 
@@ -39,6 +41,7 @@ export class SaveSyncService {
     private readonly localSaves: GameSaveRepository,
     private readonly localSlots: SaveSlotRepository,
     private readonly cloud: CloudGameSavePort,
+    private readonly recoveryCandidates: RecoveryCandidateRepository,
   ) {}
 
   async syncAll(ownerScope: string, userId: string, themeIds: readonly string[]): Promise<void> {
@@ -77,6 +80,12 @@ export class SaveSyncService {
     if (!slot) throw new Error('找不到需要同步的乐园')
     const syncing = { ...slot, syncState: 'syncing' as const, lastSyncErrorCode: undefined }
     await this.localSlots.save(syncing)
+    // 只有这个乐园干净地同步完成（没有待处理冲突），才清掉上一次冲突解决时
+    // 留下的短期恢复候选——正好对应 design §8.6"至少保留到下一次成功同步"。
+    const synced = async (settledSlot: SaveSlot): Promise<SaveSyncResult> => {
+      await this.recoveryCandidates.clear(ownerScope, settledSlot.id)
+      return { status: 'synced', slot: settledSlot }
+    }
     try {
       const storageKey = getSaveSlotStorageKey(ownerScope, slot.id)
       const localSave = slot.deletedAt ? null : await this.localSaves.load(storageKey)
@@ -91,17 +100,17 @@ export class SaveSyncService {
           payload: localSave,
           payloadHash: localHash,
         })
-        return { status: 'synced', slot: await this.acceptRemoteMetadata(slot, inserted) }
+        return synced(await this.acceptRemoteMetadata(slot, inserted))
       }
 
       if (remote.payloadHash === localHash && remote.deletedAt === (slot.deletedAt ?? null)) {
-        return { status: 'synced', slot: await this.acceptRemoteMetadata(slot, remote) }
+        return synced(await this.acceptRemoteMetadata(slot, remote))
       }
 
       const dirty = slot.dirty !== false
       if (!dirty) {
         const downloaded = await this.acceptRemoteContent(slot, remote)
-        return { status: 'synced', slot: downloaded }
+        return synced(downloaded)
       }
 
       if (slot.cloudRevision === remote.revision) {
@@ -110,13 +119,13 @@ export class SaveSyncService {
           remote.revision,
         )
         if (updated) {
-          return { status: 'synced', slot: await this.acceptRemoteMetadata(slot, updated) }
+          return synced(await this.acceptRemoteMetadata(slot, updated))
         }
       }
 
       const latest = await this.cloud.load(slot.id)
       if (latest?.payloadHash === localHash && latest.deletedAt === (slot.deletedAt ?? null)) {
-        return { status: 'synced', slot: await this.acceptRemoteMetadata(slot, latest) }
+        return synced(await this.acceptRemoteMetadata(slot, latest))
       }
       if (!latest) throw new Error('云端乐园在同步过程中消失')
       const conflict = { ...slot, syncState: 'conflict' as const }
@@ -154,6 +163,15 @@ export class SaveSyncService {
     const slot = await this.requireSlot(ownerScope, slotId)
     const remote = await this.cloud.load(slotId)
     if (!remote) throw new Error('云端冲突版本不存在')
+    // 即将被云端版本覆盖的本机内容，玩家确认前必须仍可恢复（design §8.6）。
+    const localSave = slot.deletedAt
+      ? null
+      : await this.localSaves.load(getSaveSlotStorageKey(ownerScope, slotId))
+    if (localSave) {
+      await this.recoveryCandidates.save(
+        createRecoveryCandidate({ ownerScope, slotId, source: 'local', payload: localSave }),
+      )
+    }
     return this.acceptRemoteContent(slot, remote)
   }
 
@@ -194,7 +212,18 @@ export class SaveSyncService {
       await this.localSlots.save(conflict)
       throw new Error('云端版本再次变化，请重新选择冲突版本')
     }
+    // 刚刚被本机版本覆盖掉的云端内容，玩家确认前必须仍可恢复（design §8.6）。
+    if (remote.payload) {
+      await this.recoveryCandidates.save(
+        createRecoveryCandidate({ ownerScope, slotId, source: 'cloud', payload: remote.payload }),
+      )
+    }
     return this.acceptRemoteMetadata(slot, updated)
+  }
+
+  /** 供冲突恢复 UI 查询某个乐园当前可恢复的候选（按创建时间倒序）。 */
+  async listRecoveryCandidates(ownerScope: string, slotId: string) {
+    return this.recoveryCandidates.list(ownerScope, slotId)
   }
 
   async resolveConflictKeepingBoth(

@@ -6,6 +6,7 @@ import { GAME_SPEEDS } from '../game/GameClock'
 import { useGameStore } from '../store/gameStore'
 import type { ThemeBranding } from '../themes/types'
 import { TaskBoard } from './TaskBoard'
+import { TutorialSpotlight } from './TutorialSpotlight'
 
 const WEATHER_LABELS: Record<BaseWeather, string> = {
   sunny: '晴',
@@ -32,6 +33,7 @@ interface HudProps {
   onGridVisibilityChange: (visible: boolean) => void
   onPauseChange: (paused: boolean) => void
   onResetCamera: () => void
+  onSkipTutorial: () => void
   onSpeedChange: (speed: GameSpeed) => void
   onSave: () => void
   onCastWeatherMagic?: (overrides: {
@@ -56,6 +58,7 @@ export function Hud({
   onGridVisibilityChange,
   onPauseChange,
   onResetCamera,
+  onSkipTutorial,
   onSpeedChange,
   onSave,
   onCastWeatherMagic,
@@ -81,6 +84,7 @@ export function Hud({
     availableHappyStars,
   } = useGameStore()
   const [taskBoardOpen, setTaskBoardOpen] = useState(false)
+  const [confirmingSkip, setConfirmingSkip] = useState(false)
 
   return (
     <div className="hud">
@@ -141,42 +145,62 @@ export function Hud({
 
       <div className="hud-left">
         <aside className="mission-card">
-        <span className="panel-label">{missions.currentMission ? '教程任务' : '教程完成'}</span>
-        <strong>{missions.currentMission?.title ?? '你已经会经营乐园了！'}</strong>
-        {missions.currentMission ? (
-          <ul className="mission-objectives">
-            {missions.currentMission.objectives.map((objective) => (
-              <li className={objective.completed ? 'completed' : ''} key={objective.id}>
-                <span>{objective.completed ? '✓' : '○'}</span>
-                {objective.label}
-                {objective.progress && <b>{objective.progress}</b>}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p>{branding.tutorialCompleteMessage}</p>
-        )}
-        {missions.currentMission && (
-          <small className="mission-reward">{missions.currentMission.rewardLabel}</small>
-        )}
-        <button type="button" onClick={onResetCamera}>
-          回到公园中心
-        </button>
-        <button
-          className="secondary-button"
-          type="button"
-          aria-pressed={isGridVisible}
-          onClick={() => onGridVisibilityChange(!isGridVisible)}
-        >
-          {isGridVisible ? '隐藏建造网格' : '显示建造网格'}
-        </button>
-        <button className="secondary-button" type="button" onClick={onSave}>
-          保存游戏
-        </button>
-      </aside>
+          <span className="panel-label">{missions.currentMission ? '教程任务' : '教程完成'}</span>
+          <strong>{missions.currentMission?.title ?? '你已经会经营乐园了！'}</strong>
+          {missions.currentMission ? (
+            <ul className="mission-objectives">
+              {missions.currentMission.objectives.map((objective) => (
+                <li className={objective.completed ? 'completed' : ''} key={objective.id}>
+                  <span>{objective.completed ? '✓' : '○'}</span>
+                  {objective.label}
+                  {objective.progress && <b>{objective.progress}</b>}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>{branding.tutorialCompleteMessage}</p>
+          )}
+          {missions.currentMission && (
+            <small className="mission-reward">{missions.currentMission.rewardLabel}</small>
+          )}
+          <button type="button" data-tutorial-target="reset-camera" onClick={onResetCamera}>
+            回到公园中心
+          </button>
+          <button
+            className="secondary-button"
+            type="button"
+            aria-pressed={isGridVisible}
+            onClick={() => onGridVisibilityChange(!isGridVisible)}
+          >
+            {isGridVisible ? '隐藏建造网格' : '显示建造网格'}
+          </button>
+          <button className="secondary-button" type="button" onClick={onSave}>
+            保存游戏
+          </button>
+          {missions.currentMission && (
+            <button
+              className={
+                confirmingSkip ? 'skip-tutorial-button confirming' : 'skip-tutorial-button'
+              }
+              type="button"
+              onBlur={() => setConfirmingSkip(false)}
+              onClick={() => {
+                if (confirmingSkip) {
+                  onSkipTutorial()
+                  setConfirmingSkip(false)
+                } else {
+                  setConfirmingSkip(true)
+                }
+              }}
+            >
+              {confirmingSkip ? '确定跳过？直接自由建造' : '跳过教程'}
+            </button>
+          )}
+        </aside>
 
         {taskBoardOpen && <TaskBoard onClose={() => setTaskBoardOpen(false)} />}
       </div>
+      <TutorialSpotlight />
 
       {import.meta.env.DEV && (
         <aside className="debug-panel" aria-label="开发调试信息">
@@ -295,9 +319,7 @@ function WeatherMagicButton({
                 key={season}
                 type="button"
                 className={
-                  pending.season === season
-                    ? 'debug-weather-button active'
-                    : 'debug-weather-button'
+                  pending.season === season ? 'debug-weather-button active' : 'debug-weather-button'
                 }
                 onClick={() => setPending((p) => ({ ...p, season }))}
               >

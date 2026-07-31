@@ -4,10 +4,16 @@ test('无损迁移 V2 悉尼存档到主题槽位并继续游玩', async ({ page
   await page.goto('/')
   await expect(page.getByRole('heading', { name: '选择你要经营的主题乐园' })).toBeVisible()
   await page.evaluate(async () => {
+    // 不传版本号：打开成应用已经建好的当前版本数据库（首屏加载时应用自己已经
+    // open 过一次），直接往已存在的 game-saves store 里写旧版 V2 存档即可，
+    // 不需要也不能再手动指定一个比当前数据库版本更低的数字。
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('sydney-junior-park-manager', 2)
-      request.onupgradeneeded = () =>
-        request.result.createObjectStore('game-saves', { keyPath: 'slotId' })
+      const request = indexedDB.open('sydney-junior-park-manager')
+      request.onupgradeneeded = () => {
+        if (!request.result.objectStoreNames.contains('game-saves')) {
+          request.result.createObjectStore('game-saves', { keyPath: 'slotId' })
+        }
+      }
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })
@@ -80,7 +86,7 @@ test('无损迁移 V2 悉尼存档到主题槽位并继续游玩', async ({ page
 
   const storage = await page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('sydney-junior-park-manager', 2)
+      const request = indexedDB.open('sydney-junior-park-manager')
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })
