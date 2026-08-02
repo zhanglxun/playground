@@ -17,7 +17,11 @@ export class FireworksBurst {
     private readonly groundY: number,
   ) {
     const geometry = new THREE.SphereGeometry(0.18, 5, 4)
-    const material = new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, opacity: 0.9 })
+    const material = new THREE.MeshBasicMaterial({
+      color: 0xfff2b0,
+      transparent: true,
+      opacity: 0.9,
+    })
     this.pool = new THREE.InstancedMesh(geometry, material, MAX_PARTICLES)
     this.pool.visible = false
     for (let index = 0; index < MAX_PARTICLES; index += 1) {
@@ -57,7 +61,11 @@ export class FireworksBurst {
     for (let index = 0; index < MAX_PARTICLES; index += 1) {
       const angle = Math.random() * Math.PI * 2
       const speed = 6 + Math.random() * 4
-      this.velocities[index]?.set(Math.cos(angle) * speed, 8 + Math.random() * 4, Math.sin(angle) * speed)
+      this.velocities[index]?.set(
+        Math.cos(angle) * speed,
+        8 + Math.random() * 4,
+        Math.sin(angle) * speed,
+      )
       this.lives[index] = PARTICLE_LIFETIME_SECONDS
       this.dummy.position.copy(origin)
       this.dummy.scale.setScalar(1)

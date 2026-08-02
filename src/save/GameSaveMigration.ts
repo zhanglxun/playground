@@ -1,5 +1,10 @@
 import { DEFAULT_WEATHER_SAVE_STATE } from '../domain/weather/Weather'
-import { CURRENT_GAME_SAVE_VERSION, validateGameSave, type GameSave } from './GameSave'
+import {
+  CURRENT_GAME_SAVE_VERSION,
+  DEFAULT_THEME_EXTENSION_SAVE_STATE,
+  validateGameSave,
+  type GameSave,
+} from './GameSave'
 
 /**
  * Normalizes persisted data before it enters the game. Future schema upgrades are
@@ -13,6 +18,7 @@ export function migrateGameSave(value: unknown): GameSave {
   if (version === 2) return migrateV2(value)
   if (version === 3) return migrateV3(value)
   if (version === 4) return migrateV4(value)
+  if (version === 5) return migrateV5(value)
   if (version !== CURRENT_GAME_SAVE_VERSION) {
     throw new Error(
       typeof version === 'number' && version > CURRENT_GAME_SAVE_VERSION
@@ -91,8 +97,18 @@ function migrateV3(value: Record<string, unknown>): GameSave {
 function migrateV4(value: Record<string, unknown>): GameSave {
   const migrated = {
     ...value,
-    version: CURRENT_GAME_SAVE_VERSION,
+    version: 5,
     weather: DEFAULT_WEATHER_SAVE_STATE,
+  }
+  return migrateV5(migrated)
+}
+
+/** V5 predates the generic theme-extension runtime (animal populations, exploration sites). */
+function migrateV5(value: Record<string, unknown>): GameSave {
+  const migrated = {
+    ...value,
+    version: CURRENT_GAME_SAVE_VERSION,
+    extensions: structuredClone(DEFAULT_THEME_EXTENSION_SAVE_STATE),
   }
   validateGameSave(migrated)
   return structuredClone(migrated)

@@ -34,7 +34,6 @@ export const NEW_ZEALAND_EXTENSION_SAMPLE = [
     kind: 'environmental-modifier',
     modifier: 'eco-season',
     targetElementIds: ['south-island-pasture', 'alpine-discovery-trail'],
-    durationSeconds: 180,
     intensity: 0.65,
   },
   {

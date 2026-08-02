@@ -122,6 +122,13 @@ export class ParkCameraController {
     return this.camera.position
   }
 
+  /** Ground point the camera is currently orbiting/panned to. A clone, since
+   * callers (shadow/precipitation recentering) must not mutate live controls
+   * state. */
+  getTarget(): THREE.Vector3 {
+    return this.controls.target.clone()
+  }
+
   setInputEnabled(enabled: boolean): void {
     this.controls.enabled = enabled
   }

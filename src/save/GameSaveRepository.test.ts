@@ -62,7 +62,9 @@ describe('GameSaveRepository', () => {
   })
 
   it('rejects future and malformed saves during migration', () => {
-    expect(() => migrateGameSave({ ...makeSave(), version: 6 })).toThrow('高于当前支持版本')
+    expect(() =>
+      migrateGameSave({ ...makeSave(), version: CURRENT_GAME_SAVE_VERSION + 1 }),
+    ).toThrow('高于当前支持版本')
     expect(() =>
       migrateGameSave({ ...makeSave(), resources: { coins: -1, happyStars: 0 } }),
     ).toThrow('存档资源无效')

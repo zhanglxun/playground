@@ -19,6 +19,10 @@ const GROUND_PAVING_COLORS: Readonly<Record<string, number>> = {
   'red-gold-tile': 0xb23a34,
   sand: 0xe0c17e,
   'woven-rug': 0xc26a3f,
+  // 田园牧场区 `pasture-green`：草原花丛铺装，浅绿点缀野花.
+  'wildflower-meadow': 0x8fbf5e,
+  // 精灵森林区 `forest-glow`：苔藓石阶铺装，深绿带荧光青紫暗调.
+  'moss-steps': 0x3f6b4a,
 }
 
 export class ZoneGroundOverlayRenderer {

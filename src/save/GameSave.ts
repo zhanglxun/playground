@@ -7,8 +7,24 @@ import type { ParkEventState } from '../domain/events/ParkEvent'
 import type { FacilityMaintenanceState } from '../domain/events/FacilityMaintenance'
 import type { DecorationInstance } from '../domain/decorations/Decoration'
 import { DEFAULT_WEATHER_SAVE_STATE, type WeatherSaveState } from '../domain/weather/Weather'
+import type { AnimalPopulationSaveState } from '../domain/extensions/AnimalPopulationSystem'
+import type { ExplorationSiteSaveState } from '../domain/extensions/ExplorationSiteSystem'
 
-export const CURRENT_GAME_SAVE_VERSION = 5 as const
+export const CURRENT_GAME_SAVE_VERSION = 6 as const
+
+/**
+ * 通用主题扩展运行时状态：动物群数量/种子、探索点已发现集合。任何主题只要声明
+ * 对应 extensions 就会写入这里；不声明扩展的主题该字段两个数组恒为空。
+ */
+export interface ThemeExtensionSaveState {
+  animalPopulations: AnimalPopulationSaveState[]
+  explorationSites: ExplorationSiteSaveState[]
+}
+
+export const DEFAULT_THEME_EXTENSION_SAVE_STATE: ThemeExtensionSaveState = {
+  animalPopulations: [],
+  explorationSites: [],
+}
 
 export interface GameSaveResources {
   coins: number
@@ -24,7 +40,7 @@ export interface GameSaveStatistics {
 }
 
 /** The complete, JSON-serializable payload needed to resume a park. */
-export interface GameSaveV5 {
+export interface GameSaveV6 {
   version: typeof CURRENT_GAME_SAVE_VERSION
   themeId: string
   themeVersion: number
@@ -43,12 +59,13 @@ export interface GameSaveV5 {
   facilitySkinSelections: Record<string, string>
   completedZonePackIds: string[]
   weather: WeatherSaveState
+  extensions: ThemeExtensionSaveState
 }
 
-export type GameSave = GameSaveV5
+export type GameSave = GameSaveV6
 
 export interface CreateGameSaveInput extends Omit<
-  GameSaveV5,
+  GameSaveV6,
   | 'version'
   | 'savedAt'
   | 'progression'
@@ -58,6 +75,7 @@ export interface CreateGameSaveInput extends Omit<
   | 'facilitySkinSelections'
   | 'completedZonePackIds'
   | 'weather'
+  | 'extensions'
 > {
   savedAt?: string
   progression?: ProgressionSnapshot
@@ -67,10 +85,11 @@ export interface CreateGameSaveInput extends Omit<
   facilitySkinSelections?: Record<string, string>
   completedZonePackIds?: string[]
   weather?: WeatherSaveState
+  extensions?: ThemeExtensionSaveState
 }
 
-export function createGameSave(input: CreateGameSaveInput): GameSaveV5 {
-  const save: GameSaveV5 = {
+export function createGameSave(input: CreateGameSaveInput): GameSaveV6 {
+  const save: GameSaveV6 = {
     ...structuredClone(input),
     version: CURRENT_GAME_SAVE_VERSION,
     savedAt: input.savedAt ?? new Date().toISOString(),
@@ -88,6 +107,7 @@ export function createGameSave(input: CreateGameSaveInput): GameSaveV5 {
     facilitySkinSelections: input.facilitySkinSelections ?? {},
     completedZonePackIds: input.completedZonePackIds ?? [],
     weather: input.weather ?? { ...DEFAULT_WEATHER_SAVE_STATE },
+    extensions: input.extensions ?? structuredClone(DEFAULT_THEME_EXTENSION_SAVE_STATE),
   }
   validateGameSave(save)
   return save
@@ -141,6 +161,12 @@ export function validateGameSave(value: unknown): asserts value is GameSave {
     !Array.isArray(value.completedZonePackIds)
   )
     throw new TypeError('M6 存档状态无效')
+  if (
+    !isRecord(value.extensions) ||
+    !Array.isArray(value.extensions.animalPopulations) ||
+    !Array.isArray(value.extensions.explorationSites)
+  )
+    throw new TypeError('M9 主题扩展存档状态无效')
   if (
     !isRecord(value.statistics) ||
     !isNonNegativeFinite(value.statistics.elapsedGameSeconds) ||

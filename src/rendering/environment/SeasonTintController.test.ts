@@ -22,7 +22,12 @@ function createPalette(seasonTint: WeatherPalette['seasonTint']): WeatherPalette
 describe('SeasonTintController', () => {
   it('multiplies the pristine base color by the season tint on update()', () => {
     const material = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x808080) })
-    const palette = createPalette({ spring: 0xffffff, summer: 0xffffff, autumn: 0xff0000, winter: 0xffffff })
+    const palette = createPalette({
+      spring: 0xffffff,
+      summer: 0xffffff,
+      autumn: 0xff0000,
+      winter: 0xffffff,
+    })
 
     const controller = new SeasonTintController([material], palette)
     controller.update('autumn')
@@ -35,7 +40,12 @@ describe('SeasonTintController', () => {
   it('restores the shared material to its pristine authored color on dispose()', () => {
     const originalColor = new THREE.Color(0x336699)
     const material = new THREE.MeshStandardMaterial({ color: originalColor.clone() })
-    const palette = createPalette({ spring: 0xffffff, summer: 0xffffff, autumn: 0x552200, winter: 0xffffff })
+    const palette = createPalette({
+      spring: 0xffffff,
+      summer: 0xffffff,
+      autumn: 0x552200,
+      winter: 0xffffff,
+    })
 
     // Simulate the module-level shared-material bug: a controller from a previous
     // Game/world instance already tinted this material.

@@ -1,7 +1,7 @@
 import { ParkCameraController } from '../camera/ParkCameraController'
 import { ParkBuildSystem, type BuildFailureReason } from '../domain/build/ParkBuildSystem'
 import { DecorationBuildSystem } from '../domain/decorations/DecorationBuildSystem'
-import { MapGrid } from '../domain/world/MapGrid'
+import { MapGrid, type GridCoordinate } from '../domain/world/MapGrid'
 import { MapOccupancy } from '../domain/world/MapOccupancy'
 import { RoadNetwork } from '../domain/world/RoadNetwork'
 import { CharmField } from '../domain/world/CharmField'
@@ -10,11 +10,27 @@ import type { CreateVisitorOptions, VisitorInstance } from '../domain/visitors/V
 import { VisitorPool } from '../domain/visitors/VisitorPool'
 import {
   TutorialMissionSystem,
+  MISSION_METRICS,
   type MissionDefinition,
 } from '../domain/missions/TutorialMissionSystem'
 import { generateDailyTasks } from '../domain/missions/DailyTaskGenerator'
 import { ACHIEVEMENT_DEFINITIONS } from '../domain/missions/achievementDefinitions'
-import { generateCollectionTasks } from '../domain/missions/collectionTasks'
+import {
+  generateCollectionTasks,
+  generateExplorationCollectionTasks,
+} from '../domain/missions/collectionTasks'
+import { AnimalPopulationSystem } from '../domain/extensions/AnimalPopulationSystem'
+import { EnvironmentalModifierSystem } from '../domain/extensions/EnvironmentalModifierSystem'
+import {
+  ExplorationSiteSystem,
+  type ExplorationDiscoverResult,
+} from '../domain/extensions/ExplorationSiteSystem'
+import { resolveSceneElementAnchors } from '../domain/extensions/resolveSceneElementAnchors'
+import type {
+  AnimalPopulationExtension,
+  EnvironmentalModifierExtension,
+  ExplorationSiteExtension,
+} from '../themes/types'
 import { BuildPreviewController, type BuildPreviewSnapshot } from '../input/BuildPreviewController'
 import { DecorationPreviewController } from '../input/DecorationPreviewController'
 import { RoadDrawController, type RoadPreviewSnapshot } from '../input/RoadDrawController'
@@ -66,6 +82,12 @@ export class Game {
   private readonly parkBuildSystem: ParkBuildSystem
   private readonly decorationBuildSystem: DecorationBuildSystem
   private readonly charmField = new CharmField(30)
+  private readonly animalPopulationSystem: AnimalPopulationSystem
+  private readonly environmentalModifierSystem: EnvironmentalModifierSystem
+  private readonly explorationSiteSystem: ExplorationSiteSystem
+  private readonly sceneElementAnchors: Readonly<Record<string, GridCoordinate>>
+  private readonly explorationSiteAnchors = new Map<string, GridCoordinate>()
+  private lastRoadVersionForExploration = -1
   private readonly roadNetwork: RoadNetwork
   private readonly roadPathfinder: RoadPathfinder
   private readonly visitorPool = new VisitorPool({ initialSize: 20, maxSize: 80 })
@@ -136,6 +158,25 @@ export class Game {
     const groundSurfaceY = world.environment.groundSurfaceY
     this.mapGrid = new MapGrid(world.mapGrid)
     this.mapOccupancy = new MapOccupancy(this.mapGrid)
+    const themeExtensions = theme.extensions ?? []
+    const animalExtensions = themeExtensions.filter(
+      (extension): extension is AnimalPopulationExtension => extension.kind === 'animal-population',
+    )
+    const environmentalExtensions = themeExtensions.filter(
+      (extension): extension is EnvironmentalModifierExtension =>
+        extension.kind === 'environmental-modifier',
+    )
+    const explorationExtensions = themeExtensions.filter(
+      (extension): extension is ExplorationSiteExtension => extension.kind === 'exploration-site',
+    )
+    this.animalPopulationSystem = new AnimalPopulationSystem(animalExtensions)
+    this.environmentalModifierSystem = new EnvironmentalModifierSystem(environmentalExtensions)
+    this.explorationSiteSystem = new ExplorationSiteSystem(explorationExtensions)
+    this.sceneElementAnchors = resolveSceneElementAnchors(theme.scene, this.mapGrid)
+    for (const extension of explorationExtensions) {
+      const anchor = this.sceneElementAnchors[extension.siteElementId]
+      if (anchor) this.explorationSiteAnchors.set(extension.id, anchor)
+    }
     this.parkBuildSystem = new ParkBuildSystem(this.mapOccupancy, facilities, {
       initialCoins: initialState.coins,
     })
@@ -155,6 +196,7 @@ export class Game {
     const oneTimeTaskDefinitions = [
       ...ACHIEVEMENT_DEFINITIONS,
       ...generateCollectionTasks(theme.content?.zonePacks ?? []),
+      ...generateExplorationCollectionTasks(explorationExtensions),
     ]
     this.oneTimeTaskDefinitions = oneTimeTaskDefinitions
     this.tutorialMissions = new TutorialMissionSystem(
@@ -260,6 +302,7 @@ export class Game {
             entrance,
             this.decorationBuildSystem.getSnapshot(),
             this.theme.content?.decorations ?? {},
+            this.animalPopulationSystem.getCharmSources(this.sceneElementAnchors),
           ),
       },
     )
@@ -594,6 +637,10 @@ export class Game {
     this.maintenanceSystem.restore(save.maintenance)
     this.parkEventSystem.restore(save.events)
     this.weatherSystem.restore(save.weather)
+    this.animalPopulationSystem.restore(save.extensions.animalPopulations)
+    this.explorationSiteSystem.restore(save.extensions.explorationSites)
+    this.lastRoadVersionForExploration = -1
+    this.refreshExplorationConnectivity()
     this.activeEventTypes.clear()
     save.events.activeEvents.forEach(({ type }) => this.activeEventTypes.add(type))
     this.refreshEventEffects()
@@ -663,6 +710,10 @@ export class Game {
       decorations: this.decorationBuildSystem.getSnapshot(),
       facilitySkinSelections: Object.fromEntries(this.facilitySkinSelections),
       completedZonePackIds: [...this.completedZonePackIds],
+      extensions: {
+        animalPopulations: this.animalPopulationSystem.getSnapshot(),
+        explorationSites: this.explorationSiteSystem.getSnapshot(),
+      },
     })
     await this.saveRepository.save(this.saveSlotId, save)
     await this.onSavePersisted(save)
@@ -839,16 +890,55 @@ export class Game {
     this.syncMissionState()
   }
 
+  /** 道路网络变化后才重算探索点连通性，`extensions` 为空时 isActive 恒为 false，零成本。 */
+  private refreshExplorationConnectivity(): void {
+    if (!this.explorationSiteSystem.isActive) return
+    const roadVersion = this.roadNetwork.getVersion()
+    if (roadVersion === this.lastRoadVersionForExploration) return
+    this.lastRoadVersionForExploration = roadVersion
+    for (const [extensionId, anchor] of this.explorationSiteAnchors) {
+      const connected =
+        this.roadNetwork.hasRoad(anchor) || this.roadNetwork.getNeighbors(anchor).length > 0
+      this.explorationSiteSystem.setConnected(extensionId, connected)
+    }
+  }
+
+  /**
+   * 生态季节响应表：由已有 WeatherSystem 的四季时钟驱动（不自带时钟），供渲染层
+   * 按 elementId 查询该季节下的响应强度。`extensions` 为空时返回空数组。
+   */
+  getEnvironmentalElementResponses() {
+    return this.environmentalModifierSystem.getElementResponses(
+      this.weatherSystem.getState().season,
+    )
+  }
+
+  /** 玩家触发的探索点发现交互：无失败、无计时，成功时接上收集任务与快乐星奖励经济。 */
+  discoverExplorationSite(extensionId: string): ExplorationDiscoverResult {
+    const result = this.explorationSiteSystem.discoverNext(extensionId)
+    if (result.success) {
+      this.tutorialMissions.recordMetric(
+        MISSION_METRICS.explorationDiscovered(extensionId, result.discoveryId),
+        1,
+      )
+      this.syncMissionState()
+    }
+    return result
+  }
+
   private fixedUpdate(deltaSeconds: number): void {
     const elapsedGameSeconds = this.clock.getSnapshot().elapsedGameSeconds
     this.weatherSystem.update(deltaSeconds, elapsedGameSeconds)
     this.ensureDailyTasks(elapsedGameSeconds)
+    if (this.animalPopulationSystem.isActive) this.animalPopulationSystem.update(deltaSeconds)
+    this.refreshExplorationConnectivity()
     const weatherState = this.weatherSystem.getState()
     this.sceneManager.update(
       elapsedGameSeconds,
       deltaSeconds,
       weatherState,
       this.weatherSystem.dayLengthSeconds,
+      this.cameraController.getTarget(),
     )
     this.placedDecorationRenderer.update(elapsedGameSeconds, weatherState.daylight)
     this.visitorSystem.update(deltaSeconds, elapsedGameSeconds)

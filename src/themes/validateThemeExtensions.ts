@@ -52,8 +52,6 @@ export function validateThemeExtensionDefinitions(
     if (
       extension.targetElementIds.length === 0 ||
       extension.targetElementIds.some((id) => !sceneElementIds.has(id)) ||
-      !Number.isFinite(extension.durationSeconds) ||
-      extension.durationSeconds <= 0 ||
       !Number.isFinite(extension.intensity) ||
       extension.intensity <= 0 ||
       extension.intensity > 1

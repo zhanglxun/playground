@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest'
+import type { SupabaseClient } from '@supabase/supabase-js'
+
+import { CURRENT_GAME_SAVE_VERSION } from './GameSave'
+import { CloudGameSaveGateway, CloudSaveError } from './CloudGameSaveGateway'
+
+/** Minimal chainable fake matching only the query-builder methods the gateway
+ * actually calls (`.from().select().eq().maybeSingle()` etc). */
+function fakeClient(row: Record<string, unknown> | null): SupabaseClient {
+  const builder = {
+    select: () => builder,
+    eq: () => builder,
+    order: () => Promise.resolve({ data: row ? [row] : [], error: null }),
+    maybeSingle: () => Promise.resolve({ data: row, error: null }),
+  }
+  return { from: () => builder } as unknown as SupabaseClient
+}
+
+function v4PayloadFixture(): Record<string, unknown> {
+  return {
+    themeId: 'sydney',
+    themeVersion: 1,
+    initialSceneVersion: 1,
+    savedAt: '2026-07-22T00:00:00.000Z',
+    resources: { coins: 100, happyStars: 0 },
+    facilities: [],
+    roads: [],
+    missions: {},
+    visitors: [],
+    statistics: { elapsedGameSeconds: 0, totalVisitors: 0, completedRides: 0, totalRevenue: 0 },
+    progression: {
+      happyStars: 0,
+      experience: 0,
+      parkLevel: 1,
+      unlockedFacilityIds: [],
+      freeBuildUnlocked: false,
+      claimedRewardIds: [],
+    },
+    events: {
+      elapsedSeconds: 0,
+      nextEventInSeconds: 120,
+      nextEventSequence: 1,
+      activeEvents: [],
+      history: [],
+      cooldowns: {},
+    },
+    maintenance: { elapsedSeconds: 0, faults: [] },
+    decorations: [],
+    facilitySkinSelections: {},
+    completedZonePackIds: [],
+    weather: {
+      baseWeather: 'sunny',
+      stateElapsedSeconds: 0,
+      nextTransitionInSeconds: 90,
+      windLevel: 'calm',
+      seasonIndex: 0,
+      seasonElapsedDays: 0,
+    },
+  }
+}
+
+/** A row as it would sit in `game_saves` if it was last written by a client
+ * running an older `CURRENT_GAME_SAVE_VERSION` (here, pre-M9's V5) and has not
+ * been synced again since — `save_version` and the payload's own `version`
+ * field agree with each other, just not with what this client currently
+ * produces. */
+function staleVersionRow(): Record<string, unknown> {
+  return {
+    id: 'slot-1',
+    user_id: 'user-1',
+    theme_id: 'sydney',
+    slot_name: '我的乐园',
+    payload_hash: 'irrelevant-for-this-test',
+    save_version: 5,
+    summary: { coins: 100 },
+    revision: 3,
+    saved_at: '2026-07-22T00:00:00.000Z',
+    deleted_at: null,
+    created_at: '2026-07-20T00:00:00.000Z',
+    updated_at: '2026-07-22T00:00:00.000Z',
+    payload: { ...v4PayloadFixture(), version: 5 },
+  }
+}
+
+describe('CloudGameSaveGateway', () => {
+  it('loads and migrates a save last written by an older client version, instead of treating the version bump as corruption', async () => {
+    const gateway = new CloudGameSaveGateway(fakeClient(staleVersionRow()))
+    const record = await gateway.load('slot-1')
+    expect(record?.payload?.version).toBe(CURRENT_GAME_SAVE_VERSION)
+    expect(record?.payload?.extensions).toEqual({ animalPopulations: [], explorationSites: [] })
+    // The park must come back synced, not stuck reporting an error every time
+    // this client tries to load it again.
+    expect(record?.saveVersion).toBe(5)
+  })
+
+  it('still rejects a row whose metadata genuinely disagrees with its stored payload', async () => {
+    const row = staleVersionRow()
+    row.save_version = 4 // does not match payload.version (5) — real corruption
+    const gateway = new CloudGameSaveGateway(fakeClient(row))
+    await expect(gateway.load('slot-1')).rejects.toThrow(CloudSaveError)
+    await expect(gateway.load('slot-1')).rejects.toMatchObject({ code: 'cloud-version-mismatch' })
+  })
+
+  it('loads a save already at the current version unchanged', async () => {
+    const row = staleVersionRow()
+    row.save_version = CURRENT_GAME_SAVE_VERSION
+    row.payload = {
+      ...v4PayloadFixture(),
+      version: CURRENT_GAME_SAVE_VERSION,
+      extensions: { animalPopulations: [], explorationSites: [] },
+    }
+    const gateway = new CloudGameSaveGateway(fakeClient(row))
+    const record = await gateway.load('slot-1')
+    expect(record?.payload?.version).toBe(CURRENT_GAME_SAVE_VERSION)
+  })
+})

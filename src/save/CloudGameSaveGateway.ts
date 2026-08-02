@@ -149,12 +149,24 @@ function toRecord(row: Record<string, unknown>): CloudSaveRecord {
   if (row.payload === null || row.payload === undefined) {
     throw new CloudSaveError('cloud-payload-missing', '云端乐园缺少存档内容')
   }
+  if (!isRecord(row.payload)) {
+    throw new CloudSaveError('cloud-payload-missing', '云端乐园存档内容格式无效')
+  }
+  // Checked against the version actually stored in the payload blob, before
+  // migration runs. migrateGameSave() always advances a loaded save's
+  // `version` field to whatever this client currently supports, so any save
+  // last written by an older client version would otherwise fail this check
+  // on every load — and since the failure is thrown here, before the synced
+  // client ever gets a chance to write the corrected version back, it can
+  // never heal itself. The park is stuck permanently reporting a sync error.
+  // Comparing the raw, un-migrated version still catches genuine corruption
+  // (the metadata column disagreeing with what's actually in the blob).
+  if (row.payload.version !== summary.saveVersion) {
+    throw new CloudSaveError('cloud-version-mismatch', '云端存档版本元数据不一致')
+  }
   const payload = migrateGameSave(row.payload)
   if (payload.themeId !== summary.themeId) {
     throw new CloudSaveError('cloud-theme-mismatch', '云端乐园主题与存档内容不一致')
-  }
-  if (payload.version !== summary.saveVersion) {
-    throw new CloudSaveError('cloud-version-mismatch', '云端存档版本元数据不一致')
   }
   return { ...summary, payload }
 }

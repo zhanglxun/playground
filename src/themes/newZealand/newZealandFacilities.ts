@@ -1,0 +1,79 @@
+import { FACILITY_DEFINITIONS } from '../../data/facilities'
+import { createThemeFacilityCatalog, splitFacilityDefinitions } from '../createThemeFacilityCatalog'
+
+const NEW_ZEALAND_FACILITY_MENU_METADATA = {
+  carousel: { icon: '🎠', menuOrder: 10, followable: true },
+  bench: { icon: '🪑', menuOrder: 20 },
+  'ice-cream-shop': { icon: '🍦', menuOrder: 30 },
+  toilet: { icon: '🚻', menuOrder: 40 },
+  'trash-bin': { icon: '🗑️', menuOrder: 50 },
+  'ferris-wheel': { icon: '🎡', menuOrder: 60, followable: true },
+  'roller-coaster': { icon: '🎢', menuOrder: 70, followable: true },
+  'drop-tower': { icon: '⬆️', menuOrder: 80, followable: true },
+  'water-ride': { icon: '🌊', menuOrder: 90, followable: true },
+  'observation-tower': { icon: '🗼', menuOrder: 100, followable: true },
+  'harbour-cafe': { icon: '☕', menuOrder: 110 },
+} as const
+
+const NEW_ZEALAND_SHARED_FACILITIES = splitFacilityDefinitions(
+  FACILITY_DEFINITIONS,
+  NEW_ZEALAND_FACILITY_MENU_METADATA,
+)
+
+export const NEW_ZEALAND_FACILITY_CATALOG = createThemeFacilityCatalog({
+  categories: [
+    { id: 'ride', label: '游乐设施', icon: '🎡', order: 10, kind: 'facility' },
+    { id: 'shop', label: '商店', icon: '🍦', order: 20, kind: 'facility' },
+    { id: 'public-facility', label: '公共设施', icon: '🚻', order: 30, kind: 'facility' },
+    { id: 'road', label: '道路', icon: '🛤️', order: 40, kind: 'road' },
+  ],
+  sharedRules: NEW_ZEALAND_SHARED_FACILITIES.rules,
+  sharedPresentations: NEW_ZEALAND_SHARED_FACILITIES.presentations,
+  presentationOverrides: {
+    carousel: {
+      name: '羊毛卷旋转木马',
+      description: '坐骑做成绵羊造型的奶油色旋转木马。',
+      accentColor: '#e8d9c0',
+    },
+    'ice-cream-shop': {
+      name: '湖畔奶品屋',
+      description: '南岛牧场鲜奶做的冰淇淋小屋。',
+      accentColor: '#7fb3d5',
+    },
+    toilet: {
+      name: '牧场洗手间',
+      description: '木栅栏与红色屋顶的农舍风公共设施。',
+      accentColor: '#b5563f',
+    },
+    'ferris-wheel': {
+      name: '牧场观景摩天轮',
+      description: '在高处一眼看遍草甸、雪山与海峡。',
+      accentColor: '#5c9e5a',
+    },
+    'roller-coaster': {
+      name: '高山飞驰过山车',
+      description: '以南阿尔卑斯山脊起伏为灵感的固定轨道过山车。',
+      accentColor: '#4a7fa5',
+    },
+    'drop-tower': {
+      name: '峰顶云霄塔',
+      description: '仿雪峰造型的高空升降挑战设施。',
+      accentColor: '#dfe7ee',
+    },
+    'water-ride': {
+      name: '冰川漂流',
+      description: '沿冰蓝色河道漂流的清凉设施。',
+      accentColor: '#4fa3c4',
+    },
+    'observation-tower': {
+      name: '风车观景塔',
+      description: '塔顶架着牧场风车的观景台，可远眺库克山。',
+      accentColor: '#c9b892',
+    },
+    'harbour-cafe': {
+      name: '剪毛棚茶座',
+      description: '由牧场剪毛棚改造的休闲茶座，供应热可可。',
+      accentColor: '#8a6a45',
+    },
+  },
+})

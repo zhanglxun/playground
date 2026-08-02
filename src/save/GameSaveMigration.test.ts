@@ -53,15 +53,40 @@ describe('migrateGameSave weather field', () => {
   })
 
   it('passes through an already-current save unchanged', () => {
-    const current = { ...v4Fixture(), version: CURRENT_GAME_SAVE_VERSION, weather: {
-      baseWeather: 'rain',
-      stateElapsedSeconds: 12,
-      nextTransitionInSeconds: 30,
-      windLevel: 'gusty',
-      seasonIndex: 2,
-      seasonElapsedDays: 1.5,
-    } }
+    const current = {
+      ...v4Fixture(),
+      version: CURRENT_GAME_SAVE_VERSION,
+      weather: {
+        baseWeather: 'rain',
+        stateElapsedSeconds: 12,
+        nextTransitionInSeconds: 30,
+        windLevel: 'gusty',
+        seasonIndex: 2,
+        seasonElapsedDays: 1.5,
+      },
+      extensions: { animalPopulations: [], explorationSites: [] },
+    }
     const migrated = migrateGameSave(current)
     expect(migrated.weather.baseWeather).toBe('rain')
+  })
+})
+
+describe('migrateGameSave extensions field', () => {
+  it('backfills empty theme-extension state for a pre-M9 (V5) save', () => {
+    const v5 = {
+      ...v4Fixture(),
+      version: 5,
+      weather: {
+        baseWeather: 'sunny',
+        stateElapsedSeconds: 0,
+        nextTransitionInSeconds: 90,
+        windLevel: 'calm',
+        seasonIndex: 0,
+        seasonElapsedDays: 0,
+      },
+    }
+    const migrated = migrateGameSave(v5)
+    expect(migrated.version).toBe(CURRENT_GAME_SAVE_VERSION)
+    expect(migrated.extensions).toEqual({ animalPopulations: [], explorationSites: [] })
   })
 })

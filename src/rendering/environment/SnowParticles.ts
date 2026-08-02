@@ -10,6 +10,8 @@ export class SnowParticles {
   private readonly swayPhases: Float32Array
   private readonly dummy = new THREE.Object3D()
   private elapsedSeconds = 0
+  private centerX = 0
+  private centerZ = 0
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -34,14 +36,20 @@ export class SnowParticles {
   }
 
   private resetFlake(index: number): void {
-    const x = (Math.random() * 2 - 1) * this.radius
-    const z = (Math.random() * 2 - 1) * this.radius
+    const x = this.centerX + (Math.random() * 2 - 1) * this.radius
+    const z = this.centerZ + (Math.random() * 2 - 1) * this.radius
     const y = this.groundY + 8 + Math.random() * 18
     this.dummy.position.set(x, y, z)
     this.dummy.updateMatrix()
     this.mesh.setMatrixAt(index, this.dummy.matrix)
     this.fallSpeeds[index] = 1.2 + Math.random() * 1.1
     this.swayPhases[index] = Math.random() * Math.PI * 2
+  }
+
+  /** See `RainParticles.setCenter` — same smooth-recenter rationale. */
+  setCenter(x: number, z: number): void {
+    this.centerX = x
+    this.centerZ = z
   }
 
   update(deltaSeconds: number, active: boolean, windLevel: WindLevel): void {
@@ -55,7 +63,8 @@ export class SnowParticles {
       const fallSpeed = this.fallSpeeds[index] ?? 1
       const phase = this.swayPhases[index] ?? 0
       this.dummy.position.y -= fallSpeed * deltaSeconds
-      this.dummy.position.x += (Math.sin(this.elapsedSeconds * 0.8 + phase) * 0.3 + drift) * deltaSeconds
+      this.dummy.position.x +=
+        (Math.sin(this.elapsedSeconds * 0.8 + phase) * 0.3 + drift) * deltaSeconds
       this.dummy.position.z += Math.cos(this.elapsedSeconds * 0.6 + phase) * 0.3 * deltaSeconds
       if (this.dummy.position.y < this.groundY) {
         this.resetFlake(index)

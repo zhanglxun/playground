@@ -42,4 +42,12 @@ export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
     icon: '🐫',
     availability: 'playable',
   },
+  {
+    id: 'new-zealand',
+    cityName: '新西兰',
+    title: '南北岛牧场乐园',
+    description: '在南岛库克山牧场与北岛银蕨森林之间架起跨海大桥，经营一座横跨两岛的乐园。',
+    icon: '🐑',
+    availability: 'playable',
+  },
 ]

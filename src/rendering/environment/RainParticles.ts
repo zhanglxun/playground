@@ -8,6 +8,8 @@ export class RainParticles {
   private readonly mesh: THREE.InstancedMesh
   private readonly velocities: Float32Array
   private readonly dummy = new THREE.Object3D()
+  private centerX = 0
+  private centerZ = 0
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -31,13 +33,21 @@ export class RainParticles {
   }
 
   private resetDrop(index: number): void {
-    const x = (Math.random() * 2 - 1) * this.radius
-    const z = (Math.random() * 2 - 1) * this.radius
+    const x = this.centerX + (Math.random() * 2 - 1) * this.radius
+    const z = this.centerZ + (Math.random() * 2 - 1) * this.radius
     const y = this.groundY + 10 + Math.random() * 20
     this.dummy.position.set(x, y, z)
     this.dummy.updateMatrix()
     this.mesh.setMatrixAt(index, this.dummy.matrix)
     this.velocities[index] = 14 + Math.random() * 6
+  }
+
+  /** Recenters where new drops spawn once they fall past the ground — existing
+   * drops finish their current fall undisturbed, so the rain field drifts
+   * smoothly rather than jumping when the camera pans. */
+  setCenter(x: number, z: number): void {
+    this.centerX = x
+    this.centerZ = z
   }
 
   update(deltaSeconds: number, intensity: number, windLevel: WindLevel): void {

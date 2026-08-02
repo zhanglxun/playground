@@ -8,6 +8,7 @@ import type { ThemeFacilityCatalog } from './createThemeFacilityCatalog'
 import type { GameSave } from '../save/GameSave'
 import type { DecorationDefinition, DecorationInstance } from '../domain/decorations/Decoration'
 import type { WeatherPalette } from '../domain/weather/Weather'
+import type { ThemeExtensionDefinition } from '../domain/extensions/ThemeExtensionTypes'
 
 export type ThemeId = string
 
@@ -159,40 +160,14 @@ export interface ThemeSaveMigration {
   migrate(save: GameSave): GameSave
 }
 
-interface ThemeExtensionBase {
-  id: string
-  name: string
-}
-
-export interface AnimalPopulationExtension extends ThemeExtensionBase {
-  kind: 'animal-population'
-  speciesId: string
-  habitatElementId: string
-  initialCount: number
-  maximumCount: number
-  movementRadius: number
-  visitorAppeal: number
-}
-
-export interface ExplorationSiteExtension extends ThemeExtensionBase {
-  kind: 'exploration-site'
-  siteElementId: string
-  discoveries: readonly {
-    id: string
-    label: string
-  }[]
-}
-
-export interface EnvironmentalModifierExtension extends ThemeExtensionBase {
-  kind: 'environmental-modifier'
-  modifier: 'sandstorm' | 'eco-season'
-  targetElementIds: readonly string[]
-  durationSeconds: number
-  intensity: number
-}
-
-export type ThemeExtensionDefinition =
-  AnimalPopulationExtension | ExplorationSiteExtension | EnvironmentalModifierExtension
+// 三套扩展契约定义在领域层（`src/domain/extensions/ThemeExtensionTypes.ts`），这里只
+// 重新导出：主题层依赖领域层，领域层不能反过来依赖主题层。
+export type {
+  AnimalPopulationExtension,
+  EnvironmentalModifierExtension,
+  ExplorationSiteExtension,
+  ThemeExtensionDefinition,
+} from '../domain/extensions/ThemeExtensionTypes'
 
 export interface ThemePack {
   id: ThemeId

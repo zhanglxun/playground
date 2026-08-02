@@ -14,6 +14,24 @@ import { StreetlightGlowController } from './environment/StreetlightGlowControll
 import { WindSwayController } from './environment/WindSwayController'
 import { GridOverlay } from './GridOverlay'
 
+/** Fixed light-to-target offset; preserved as the sun recenters each frame. */
+const SUN_OFFSET = new THREE.Vector3(-35, 55, 24)
+
+/**
+ * Half-width of the sun's shadow frustum and the rain/snow spawn radius, in
+ * world units.
+ *
+ * Kept small on purpose and recentred on the camera's view target every frame
+ * (see `update`) rather than sized to fit a whole map. A frustum wide enough to
+ * cover New Zealand's full extent in one static box — as the four smaller
+ * cities' maps allowed — would spread the same 1024x1024 shadow map over a much
+ * larger area and blur every shadow the player is actually looking at. Value
+ * matches the box the four original cities fit inside untouched, so their
+ * shadow sharpness is unchanged; only maps bigger than that now benefit from
+ * the recentering.
+ */
+const SHADOW_EXTENT = 70
+
 export class SceneManager {
   readonly scene = new THREE.Scene()
   readonly renderer: THREE.WebGLRenderer
@@ -49,17 +67,23 @@ export class SceneManager {
 
     this.hemisphere = new THREE.HemisphereLight(0xdaf4ff, 0x557044, 2.1)
     this.sun = new THREE.DirectionalLight(0xfff1cd, 3.2)
-    this.sun.position.set(-35, 55, 24)
+    this.sun.position.copy(SUN_OFFSET)
     this.sun.castShadow = true
     this.sun.shadow.mapSize.set(1024, 1024)
-    this.sun.shadow.camera.left = -70
-    this.sun.shadow.camera.right = 70
-    this.sun.shadow.camera.top = 70
-    this.sun.shadow.camera.bottom = -70
+    this.sun.shadow.camera.left = -SHADOW_EXTENT
+    this.sun.shadow.camera.right = SHADOW_EXTENT
+    this.sun.shadow.camera.top = SHADOW_EXTENT
+    this.sun.shadow.camera.bottom = -SHADOW_EXTENT
     this.sun.shadow.camera.near = 1
     this.sun.shadow.camera.far = 150
 
-    this.scene.add(this.hemisphere, this.sun, this.world.root, this.gridOverlay.root)
+    this.scene.add(
+      this.hemisphere,
+      this.sun,
+      this.sun.target,
+      this.world.root,
+      this.gridOverlay.root,
+    )
 
     this.environmentRenderer = new EnvironmentRenderer(
       this.scene,
@@ -74,7 +98,10 @@ export class SceneManager {
     this.windSwayController = new WindSwayController(this.scene)
     this.rainbowEffect = new RainbowEffect(this.scene, environment.groundSurfaceY)
     this.fireworksBurst = new FireworksBurst(this.scene, environment.groundSurfaceY)
-    this.seasonTintController = new SeasonTintController(this.world.seasonalMaterials ?? [], weatherPalette)
+    this.seasonTintController = new SeasonTintController(
+      this.world.seasonalMaterials ?? [],
+      weatherPalette,
+    )
   }
 
   update(
@@ -82,7 +109,13 @@ export class SceneManager {
     deltaSeconds: number,
     weatherState: WeatherState,
     dayLengthSeconds: number,
+    viewTarget: THREE.Vector3,
   ): void {
+    this.sun.target.position.copy(viewTarget)
+    this.sun.position.copy(viewTarget).add(SUN_OFFSET)
+    this.rainParticles.setCenter(viewTarget.x, viewTarget.z)
+    this.snowParticles.setCenter(viewTarget.x, viewTarget.z)
+
     this.world.update(elapsedGameSeconds)
     this.environmentRenderer.update(weatherState)
     this.streetlightGlowController.update(weatherState.daylight)
@@ -91,7 +124,11 @@ export class SceneManager {
       computeWeatherIntensity(weatherState, 'rain'),
       weatherState.windLevel,
     )
-    this.snowParticles.update(deltaSeconds, weatherState.season === 'winter', weatherState.windLevel)
+    this.snowParticles.update(
+      deltaSeconds,
+      weatherState.season === 'winter',
+      weatherState.windLevel,
+    )
     this.windSwayController.update(deltaSeconds, weatherState.windLevel)
     this.rainbowEffect.update(weatherState.rainbowActive, weatherState.rainbowRemainingSeconds, 40)
     const dayIndex = Math.floor(elapsedGameSeconds / dayLengthSeconds)
