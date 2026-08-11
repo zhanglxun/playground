@@ -33,7 +33,7 @@ export const NEW_ZEALAND_DECORATIONS = {
     id: 'paddock-fence',
     category: 'decoration',
     name: '木栅栏',
-    description: '可拼接的木质围栏段，用来围合牧场地块。',
+    description: '可拼接的木质围栏段；围出至少 4 格封闭草地后，牛羊才会入住牧场。',
     buildCost: 10,
     refundRate: 0.5,
     footprint: { width: 1, height: 1 },

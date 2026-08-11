@@ -24,6 +24,25 @@ describe('NEW_ZEALAND_THEME', () => {
     )
   })
 
+  it('声明围栏激活的牛羊、洞窟萤火虫、生态季节和双探索点', () => {
+    const extensions = NEW_ZEALAND_THEME.extensions ?? []
+    expect(extensions.filter(({ kind }) => kind === 'animal-population')).toHaveLength(3)
+    expect(extensions.filter(({ kind }) => kind === 'exploration-site')).toHaveLength(2)
+    expect(extensions.filter(({ kind }) => kind === 'environmental-modifier')).toHaveLength(1)
+    expect(extensions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          speciesId: 'merino-sheep',
+          habitatDecorationId: 'paddock-fence',
+        }),
+        expect.objectContaining({
+          speciesId: 'dairy-cow',
+          habitatDecorationId: 'paddock-fence',
+        }),
+      ]),
+    )
+  })
+
   it('复用共享经营规则并提供新西兰设施展示覆盖', () => {
     expect(NEW_ZEALAND_THEME.facilities.sharedFacilityIds).toEqual(
       Object.keys(FACILITY_DEFINITIONS),

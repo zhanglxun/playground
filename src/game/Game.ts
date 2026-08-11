@@ -20,6 +20,7 @@ import {
   generateExplorationCollectionTasks,
 } from '../domain/missions/collectionTasks'
 import { AnimalPopulationSystem } from '../domain/extensions/AnimalPopulationSystem'
+import { detectEnclosedHabitats } from '../domain/extensions/EnclosedHabitatDetector'
 import { EnvironmentalModifierSystem } from '../domain/extensions/EnvironmentalModifierSystem'
 import {
   ExplorationSiteSystem,
@@ -40,6 +41,10 @@ import { ZoneGroundOverlayRenderer } from '../rendering/decorations/ZoneGroundOv
 import { RoadRenderer } from '../rendering/roads/RoadRenderer'
 import { VisitorRenderer } from '../rendering/visitors/VisitorRenderer'
 import { ParkEntranceRenderer } from '../rendering/visitors/ParkEntranceRenderer'
+import {
+  AnimalPopulationRenderer,
+  type AnimalHabitatRuntime,
+} from '../rendering/animals/AnimalPopulationRenderer'
 import { SceneManager } from '../rendering/SceneManager'
 import { useGameStore } from '../store/gameStore'
 import {
@@ -83,6 +88,8 @@ export class Game {
   private readonly decorationBuildSystem: DecorationBuildSystem
   private readonly charmField = new CharmField(30)
   private readonly animalPopulationSystem: AnimalPopulationSystem
+  private readonly animalExtensions: readonly AnimalPopulationExtension[]
+  private readonly animalHabitats = new Map<string, AnimalHabitatRuntime>()
   private readonly environmentalModifierSystem: EnvironmentalModifierSystem
   private readonly explorationSiteSystem: ExplorationSiteSystem
   private readonly sceneElementAnchors: Readonly<Record<string, GridCoordinate>>
@@ -113,6 +120,7 @@ export class Game {
   private readonly roadDrawController: RoadDrawController
   private readonly visitorRenderer: VisitorRenderer
   private readonly parkEntranceRenderer: ParkEntranceRenderer
+  private readonly animalPopulationRenderer: AnimalPopulationRenderer
   private readonly loop: GameLoop
   private pointerDownPosition: { x: number; y: number } | null = null
   private hiddenMovingFacilityId: string | null = null
@@ -162,6 +170,7 @@ export class Game {
     const animalExtensions = themeExtensions.filter(
       (extension): extension is AnimalPopulationExtension => extension.kind === 'animal-population',
     )
+    this.animalExtensions = animalExtensions
     const environmentalExtensions = themeExtensions.filter(
       (extension): extension is EnvironmentalModifierExtension =>
         extension.kind === 'environmental-modifier',
@@ -287,6 +296,13 @@ export class Game {
       world.entrance,
       groundSurfaceY,
     )
+    this.animalPopulationRenderer = new AnimalPopulationRenderer(
+      this.sceneManager.scene,
+      this.mapGrid,
+      groundSurfaceY,
+      this.animalPopulationSystem,
+      animalExtensions,
+    )
     this.roadNetwork.restore(initialPark.roads)
     this.roadRenderer.sync(this.roadNetwork.getSnapshot().cells)
     this.visitorSystem = new VisitorSystem(
@@ -302,7 +318,7 @@ export class Game {
             entrance,
             this.decorationBuildSystem.getSnapshot(),
             this.theme.content?.decorations ?? {},
-            this.animalPopulationSystem.getCharmSources(this.sceneElementAnchors),
+            this.animalPopulationSystem.getCharmSources(this.getAnimalHabitatAnchors()),
           ),
       },
     )
@@ -872,6 +888,7 @@ export class Game {
     this.roadRenderer.dispose()
     this.visitorRenderer.dispose()
     this.parkEntranceRenderer.dispose()
+    this.animalPopulationRenderer.dispose()
     this.placedFacilityRenderer.dispose()
     this.placedDecorationRenderer.dispose()
     this.zoneGroundOverlayRenderer.dispose()
@@ -930,7 +947,9 @@ export class Game {
     const elapsedGameSeconds = this.clock.getSnapshot().elapsedGameSeconds
     this.weatherSystem.update(deltaSeconds, elapsedGameSeconds)
     this.ensureDailyTasks(elapsedGameSeconds)
-    if (this.animalPopulationSystem.isActive) this.animalPopulationSystem.update(deltaSeconds)
+    if (this.animalPopulationSystem.isActive) {
+      this.animalPopulationSystem.update(deltaSeconds, 1, new Set(this.animalHabitats.keys()))
+    }
     this.refreshExplorationConnectivity()
     const weatherState = this.weatherSystem.getState()
     this.sceneManager.update(
@@ -941,6 +960,11 @@ export class Game {
       this.cameraController.getTarget(),
     )
     this.placedDecorationRenderer.update(elapsedGameSeconds, weatherState.daylight)
+    this.animalPopulationRenderer.update(
+      elapsedGameSeconds,
+      weatherState.daylight,
+      this.animalHabitats,
+    )
     this.visitorSystem.update(deltaSeconds, elapsedGameSeconds)
     this.facilitySystem.update(deltaSeconds)
     this.maintenanceSystem.update(deltaSeconds)
@@ -952,6 +976,7 @@ export class Game {
     this.uiPublishElapsed += deltaSeconds
     const publishUi = this.uiPublishElapsed >= 0.25
     if (publishUi) this.uiPublishElapsed %= 0.25
+    if (publishUi) this.publishAnimalState()
     this.updateCleanliness(publishUi)
     this.placedFacilityRenderer.update(deltaSeconds)
     this.syncVisitors(publishUi)
@@ -1151,6 +1176,7 @@ export class Game {
   private syncPlacedDecorations(): void {
     const decorations = this.decorationBuildSystem.getSnapshot()
     this.placedDecorationRenderer.sync(decorations)
+    this.refreshAnimalHabitats(decorations)
     const formedZones = this.computeFormedZones()
     formedZones.forEach(({ zonePackId }) => this.completedZonePackIds.add(zonePackId))
     this.applyAvailableFacilitySkins(formedZones)
@@ -1170,6 +1196,63 @@ export class Game {
       this.tutorialMissions.setMetric(`zone:formed:${zoneId}`, 1)
     this.tutorialMissions.setMetric('achv:zones', this.completedZonePackIds.size)
     this.syncMissionState()
+  }
+
+  private refreshAnimalHabitats(decorations = this.decorationBuildSystem.getSnapshot()): void {
+    this.animalHabitats.clear()
+    const definitions = this.theme.content?.decorations ?? {}
+    for (const extension of this.animalExtensions) {
+      if (extension.habitatDecorationId) {
+        const habitat = detectEnclosedHabitats(
+          this.mapGrid,
+          decorations,
+          definitions,
+          extension.habitatDecorationId,
+          extension.minimumHabitatCells ?? 1,
+        )[0]
+        if (habitat) {
+          this.animalHabitats.set(extension.id, {
+            anchor: habitat.anchor,
+            movementRadius: habitat.movementRadius,
+          })
+        }
+        continue
+      }
+      const anchor = this.sceneElementAnchors[extension.habitatElementId]
+      if (anchor) {
+        this.animalHabitats.set(extension.id, {
+          anchor,
+          movementRadius: extension.movementRadius,
+        })
+      }
+    }
+    this.publishAnimalState()
+  }
+
+  private getAnimalHabitatAnchors(): Record<string, GridCoordinate> {
+    const anchors: Record<string, GridCoordinate> = {}
+    for (const extension of this.animalExtensions) {
+      const habitat = this.animalHabitats.get(extension.id)
+      if (habitat) anchors[extension.habitatElementId] = habitat.anchor
+    }
+    return anchors
+  }
+
+  private publishAnimalState(): void {
+    useGameStore.getState().setAnimalState(
+      Object.fromEntries(
+        this.animalExtensions.map((extension) => [
+          extension.speciesId,
+          this.animalHabitats.has(extension.id)
+            ? this.animalPopulationSystem.getCount(extension.id)
+            : 0,
+        ]),
+      ),
+      this.animalExtensions.some(
+        (extension) =>
+          extension.habitatDecorationId !== undefined && this.animalHabitats.has(extension.id),
+      ),
+    )
   }
 
   private computeFormedZones(): FormedZone[] {

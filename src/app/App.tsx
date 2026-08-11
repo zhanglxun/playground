@@ -55,6 +55,8 @@ export function App() {
   const decorations = useGameStore((state) => state.decorations)
   const formedZonePackIds = useGameStore((state) => state.formedZonePackIds)
   const activeFacilitySkinIds = useGameStore((state) => state.activeFacilitySkinIds)
+  const animalPopulations = useGameStore((state) => state.animalPopulations)
+  const paddockReady = useGameStore((state) => state.paddockReady)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const gameRef = useRef<Game | null>(null)
   const auth = useSupabaseAuth()
@@ -537,6 +539,10 @@ export function App() {
           data-decoration-count={decorations.length}
           data-formed-zones={formedZonePackIds.join(' ')}
           data-facility-skins={activeFacilitySkinIds.join(' ')}
+          data-paddock-ready={paddockReady ? 'true' : 'false'}
+          data-animal-populations={Object.entries(animalPopulations)
+            .map(([species, count]) => `${species}:${count}`)
+            .join(' ')}
         />
         <Hud
           branding={activeTheme.branding}

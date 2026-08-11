@@ -21,6 +21,8 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   decorations: DecorationInstance[]
   formedZonePackIds: string[]
   activeFacilitySkinIds: string[]
+  animalPopulations: Record<string, number>
+  paddockReady: boolean
   activeDecorationDefinitionId: string | null
   decorationAnchor: DecorationPreviewSnapshot['anchor']
   decorationIsValid: DecorationPreviewSnapshot['isValid']
@@ -56,6 +58,7 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   setSelectedFacility: (facilityId: string | null) => void
   setDecorations: (decorations: DecorationInstance[]) => void
   setThemeZoneState: (formedZonePackIds: string[], activeFacilitySkinIds: string[]) => void
+  setAnimalState: (animalPopulations: Record<string, number>, paddockReady: boolean) => void
   setDecorationPreview: (snapshot: DecorationPreviewSnapshot) => void
   setSelectedDecoration: (decorationId: string | null) => void
   setActionMessage: (message: string | null) => void
@@ -131,6 +134,8 @@ export const useGameStore = create<GameUiState>((set) => ({
   decorations: [],
   formedZonePackIds: [],
   activeFacilitySkinIds: [],
+  animalPopulations: {},
+  paddockReady: false,
   activeDecorationDefinitionId: null,
   decorationAnchor: null,
   decorationIsValid: null,
@@ -147,6 +152,7 @@ export const useGameStore = create<GameUiState>((set) => ({
   setDecorations: (decorations) => set({ decorations }),
   setThemeZoneState: (formedZonePackIds, activeFacilitySkinIds) =>
     set({ formedZonePackIds, activeFacilitySkinIds }),
+  setAnimalState: (animalPopulations, paddockReady) => set({ animalPopulations, paddockReady }),
   setDecorationPreview: (snapshot) =>
     set({
       activeDecorationDefinitionId: snapshot.activeDecorationDefinitionId,

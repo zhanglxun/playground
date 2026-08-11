@@ -21,6 +21,10 @@ export function validateThemeExtensionDefinitions(
       if (
         !extension.speciesId.trim() ||
         !sceneElementIds.has(extension.habitatElementId) ||
+        (extension.habitatDecorationId !== undefined && !extension.habitatDecorationId.trim()) ||
+        (extension.minimumHabitatCells !== undefined &&
+          (!Number.isInteger(extension.minimumHabitatCells) ||
+            extension.minimumHabitatCells < 1)) ||
         !Number.isInteger(extension.initialCount) ||
         !Number.isInteger(extension.maximumCount) ||
         extension.initialCount < 1 ||

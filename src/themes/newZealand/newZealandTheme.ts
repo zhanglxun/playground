@@ -1,6 +1,7 @@
 import { createNewZealandWorld } from './createNewZealandWorld'
 import { NEW_ZEALAND_DECORATIONS, NEW_ZEALAND_DECORATION_MODEL_KEYS } from './newZealandDecorations'
 import { NEW_ZEALAND_EVENT_DEFINITIONS } from './newZealandEvents'
+import { NEW_ZEALAND_EXTENSIONS } from './newZealandExtensions'
 import { NEW_ZEALAND_FACILITY_CATALOG } from './newZealandFacilities'
 import {
   NEW_ZEALAND_INITIAL_UNLOCKED_FACILITY_IDS,
@@ -12,6 +13,7 @@ import {
   BRIDGE_CORRIDOR,
   CELL_SIZE,
   GLOWWORM_GROTTO,
+  LAKE_TEKAPO,
   MAP_HEIGHT,
   MAP_WIDTH,
   NEW_ZEALAND_TERRAIN,
@@ -52,6 +54,7 @@ function joinRoads(...runs: Array<ReadonlyArray<{ x: number; y: number }>>) {
 
 const aorakiCenter = rectCenter(AORAKI_RANGE)
 const grottoCenter = rectCenter(GLOWWORM_GROTTO)
+const tekapoGridCenter = { x: LAKE_TEKAPO.minX - 2, y: 226 }
 
 export const NEW_ZEALAND_SCENE_ELEMENT_IDS = [
   'aoraki-mount-cook',
@@ -159,11 +162,21 @@ export const NEW_ZEALAND_THEME = {
         kind: 'entrance',
         interactionAnchor: { x: 47, y: 201 },
       },
-      { id: 'south-island-pasture', name: '南岛牧场草甸', kind: 'vegetation' },
+      {
+        id: 'south-island-pasture',
+        name: '南岛牧场草甸',
+        kind: 'vegetation',
+        interactionAnchor: { x: 33, y: 200 },
+      },
       { id: 'north-island-fern-forest', name: '北岛银蕨森林', kind: 'vegetation' },
       { id: 'southern-alps-ridge', name: '南阿尔卑斯山脊', kind: 'skyline' },
       { id: 'auckland-skyline', name: '奥克兰对岸天际线', kind: 'skyline' },
-      { id: 'lake-tekapo', name: '蒂卡波湖', kind: 'water' },
+      {
+        id: 'lake-tekapo',
+        name: '蒂卡波湖',
+        kind: 'water',
+        interactionAnchor: tekapoGridCenter,
+      },
       { id: 'milford-fiord', name: '米尔福德峡湾', kind: 'water' },
       { id: 'rotorua-geothermal-pools', name: '罗托鲁瓦地热池', kind: 'water' },
       { id: 'alpine-discovery-trail', name: '高山探索步道', kind: 'promenade' },
@@ -216,6 +229,7 @@ export const NEW_ZEALAND_THEME = {
   },
   events: NEW_ZEALAND_EVENT_DEFINITIONS,
   weatherPalette: newZealandWeatherPalette,
+  extensions: NEW_ZEALAND_EXTENSIONS,
   content: {
     zonePacks: NEW_ZEALAND_ZONES,
     decorations: NEW_ZEALAND_DECORATIONS,

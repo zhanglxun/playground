@@ -117,6 +117,17 @@ function validateContent(theme: ThemePack): void {
   if (!theme.content) return
   const zoneIds = new Set<string>()
   const decorationModelKeys = new Set(theme.models.decorationModelKeys ?? [])
+  for (const extension of theme.extensions ?? []) {
+    if (
+      extension.kind === 'animal-population' &&
+      extension.habitatDecorationId &&
+      !theme.content.decorations[extension.habitatDecorationId]
+    ) {
+      throw new Error(
+        `主题 ${theme.id} 的动物群 ${extension.id} 引用了未知栖息地装饰 ${extension.habitatDecorationId}`,
+      )
+    }
+  }
   for (const zone of theme.content.zonePacks) {
     if (!zone.id.trim() || !zone.name.trim() || zoneIds.has(zone.id))
       throw new Error(`主题 ${theme.id} 的主题区配置无效`)
@@ -311,7 +322,7 @@ function validateScene(theme: ThemePack, grid: MapGrid): void {
     if (sceneIds.has(item.id)) throw new Error(`主题 ${theme.id} 的场景元素 id 重复`)
     sceneIds.add(item.id)
     if (item.interactionAnchor && !grid.isBuildable(item.interactionAnchor)) {
-      throw new Error(`主题 ${theme.id} 的场景交互锚点不可达`)
+      throw new Error(`主题 ${theme.id} 的场景交互锚点不可达: ${item.id}`)
     }
   }
 

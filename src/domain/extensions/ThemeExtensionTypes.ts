@@ -15,6 +15,12 @@ export interface AnimalPopulationExtension extends ThemeExtensionBase {
   kind: 'animal-population'
   speciesId: string
   habitatElementId: string
+  /**
+   * 可选的玩家建造栖息地边界。声明后，只有这些装饰围出至少
+   * minimumHabitatCells 个可建造格时才会激活动物群。
+   */
+  habitatDecorationId?: string
+  minimumHabitatCells?: number
   initialCount: number
   maximumCount: number
   movementRadius: number

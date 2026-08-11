@@ -59,7 +59,11 @@ export class AnimalPopulationSystem {
    * growthConditionMultiplier 是可选的外部条件加成（如栖息地清洁度/魅力），
    * 默认 1；具体阈值留给后续接线批次配置，本批次不写死。
    */
-  update(deltaSeconds: number, growthConditionMultiplier = 1): void {
+  update(
+    deltaSeconds: number,
+    growthConditionMultiplier = 1,
+    activeExtensionIds?: ReadonlySet<string>,
+  ): void {
     if (!Number.isFinite(deltaSeconds) || deltaSeconds < 0) {
       throw new RangeError('deltaSeconds 必须是非负有限数')
     }
@@ -67,6 +71,10 @@ export class AnimalPopulationSystem {
       ? Math.max(0, growthConditionMultiplier)
       : 0
     for (const state of this.populations.values()) {
+      if (activeExtensionIds && !activeExtensionIds.has(state.extension.id)) {
+        state.growthElapsedSeconds = 0
+        continue
+      }
       if (state.count >= state.extension.maximumCount) {
         state.growthElapsedSeconds = 0
         continue
@@ -99,6 +107,7 @@ export class AnimalPopulationSystem {
     extensionId: string,
     habitatAnchor: GridCoordinate,
     elapsedGameSeconds: number,
+    movementRadiusOverride?: number,
   ): GridCoordinate[] {
     const state = this.populations.get(extensionId)
     if (!state) return []
@@ -112,7 +121,10 @@ export class AnimalPopulationSystem {
           index,
           quantizedTime,
           habitatAnchor,
-          state.extension.movementRadius,
+          Math.min(
+            state.extension.movementRadius,
+            movementRadiusOverride ?? state.extension.movementRadius,
+          ),
         ),
       )
     }
