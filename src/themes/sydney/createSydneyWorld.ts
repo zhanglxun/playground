@@ -22,6 +22,9 @@ const sharedMaterials = {
   paleTrunk: new THREE.MeshStandardMaterial({ color: 0xc4b49b, roughness: 1 }),
   bottlebrush: new THREE.MeshStandardMaterial({ color: 0xd95143, roughness: 0.86 }),
   shrub: new THREE.MeshStandardMaterial({ color: 0x60a766, roughness: 1 }),
+  deepShrub: new THREE.MeshStandardMaterial({ color: 0x397950, roughness: 1 }),
+  dryGrass: new THREE.MeshStandardMaterial({ color: 0x91a95d, roughness: 1 }),
+  rock: new THREE.MeshStandardMaterial({ color: 0x80786c, roughness: 0.98 }),
   lamp: new THREE.MeshStandardMaterial({
     color: 0x263f4c,
     emissive: 0x07121a,
@@ -51,6 +54,17 @@ const sharedMaterials = {
   foliage: [0x3c9a5f, 0x50ad68, 0x2f8858].map(
     (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.95 }),
   ),
+}
+
+const sharedVegetationGeometries = {
+  trunk: new THREE.CylinderGeometry(0.24, 0.46, 1, 6),
+  palmTrunk: new THREE.CylinderGeometry(0.18, 0.38, 1, 6),
+  canopy: new THREE.IcosahedronGeometry(1, 0),
+  pineTier: new THREE.ConeGeometry(1, 1, 7),
+  palmFrond: new THREE.ConeGeometry(0.6, 1, 4),
+  shrub: new THREE.IcosahedronGeometry(1, 0),
+  rock: new THREE.DodecahedronGeometry(1, 0),
+  flower: new THREE.IcosahedronGeometry(1, 0),
 }
 
 function enableShadows(root: THREE.Object3D): void {
@@ -187,104 +201,352 @@ function createSkyline(): THREE.Group {
 
 type SydneyPlantKind = 'eucalyptus' | 'palm' | 'norfolk-pine' | 'bottlebrush'
 
-function createSydneyPlant(
-  x: number,
-  z: number,
-  scale: number,
-  kind: SydneyPlantKind,
-  materialIndex: number,
-): THREE.Group {
-  const tree = new THREE.Group()
-  tree.userData.plantKind = kind
-  const foliage = sharedMaterials.foliage[materialIndex % sharedMaterials.foliage.length]
-  const trunkHeight = (kind === 'norfolk-pine' ? 6.2 : kind === 'palm' ? 5.2 : 4.2) * scale
-  const trunk = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.2 * scale, 0.42 * scale, trunkHeight, 6),
-    kind === 'eucalyptus' ? sharedMaterials.paleTrunk : sharedMaterials.trunk,
-  )
-  trunk.position.y = trunkHeight / 2
-  tree.add(trunk)
+interface PlantPlacement {
+  x: number
+  z: number
+  scale: number
+  rotation: number
+}
 
-  if (kind === 'palm') {
-    for (let leafIndex = 0; leafIndex < 7; leafIndex += 1) {
-      const angle = (leafIndex / 7) * Math.PI * 2
-      const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.58 * scale, 3.6 * scale, 4), foliage)
-      leaf.position.set(
-        Math.cos(angle) * 1.25 * scale,
-        trunkHeight + 0.12,
-        Math.sin(angle) * 1.25 * scale,
-      )
-      leaf.rotation.set(0, -angle, Math.PI / 2)
-      tree.add(leaf)
-    }
-  } else if (kind === 'norfolk-pine') {
-    for (let tier = 0; tier < 5; tier += 1) {
-      const crown = new THREE.Mesh(
-        new THREE.ConeGeometry((2.1 - tier * 0.28) * scale, 2.6 * scale, 7),
-        foliage,
-      )
-      crown.position.y = 2.4 * scale + tier * 1.08 * scale
-      tree.add(crown)
-    }
-  } else {
-    const crownCount = kind === 'eucalyptus' ? 3 : 4
-    for (let crownIndex = 0; crownIndex < crownCount; crownIndex += 1) {
-      const angle = (crownIndex / crownCount) * Math.PI * 2
-      const crown = new THREE.Mesh(
-        new THREE.IcosahedronGeometry((kind === 'eucalyptus' ? 1.35 : 1.15) * scale, 0),
-        foliage,
-      )
-      crown.scale.set(1.15, kind === 'eucalyptus' ? 0.72 : 0.9, 0.92)
-      crown.position.set(
-        Math.cos(angle) * 0.65 * scale,
-        trunkHeight + (crownIndex % 2) * 0.45,
-        Math.sin(angle) * 0.55 * scale,
-      )
-      tree.add(crown)
-      if (kind === 'bottlebrush') {
-        const flowers = new THREE.Mesh(
-          new THREE.IcosahedronGeometry(0.29 * scale, 0),
-          sharedMaterials.bottlebrush,
-        )
-        flowers.position.copy(crown.position).add(new THREE.Vector3(0.35, 0.35, 0.2))
-        tree.add(flowers)
-      }
-    }
-  }
-  tree.position.set(x, 0, z)
-  enableShadows(tree)
-  return tree
+function createVegetationBatch(
+  geometry: THREE.BufferGeometry,
+  material: THREE.MeshStandardMaterial,
+  placements: readonly PlantPlacement[],
+  layer: 'canopy' | 'understory' | 'promenade',
+  plantKind?: SydneyPlantKind,
+): THREE.InstancedMesh {
+  const batch = new THREE.InstancedMesh(geometry, material, placements.length)
+  const dummy = new THREE.Object3D()
+  placements.forEach(({ x, z, scale, rotation }, index) => {
+    dummy.position.set(x, 0, z)
+    dummy.rotation.set(0, rotation, 0)
+    dummy.scale.setScalar(scale)
+    dummy.updateMatrix()
+    batch.setMatrixAt(index, dummy.matrix)
+  })
+  batch.instanceMatrix.needsUpdate = true
+  batch.castShadow = true
+  batch.receiveShadow = true
+  batch.userData.landscapeLayer = layer
+  if (plantKind) batch.userData.plantKind = plantKind
+  return batch
 }
 
 function createTrees(): THREE.Group {
   const group = new THREE.Group()
-  const kinds: SydneyPlantKind[] = ['eucalyptus', 'palm', 'norfolk-pine', 'bottlebrush']
-  for (let index = 0; index < 52; index += 1) {
-    const angle = (index / 52) * Math.PI * 2 + (index % 3) * 0.025
-    const radius = 44 + (index % 5) * 2.65
-    const x = Math.cos(angle) * radius
-    const z = Math.sin(angle) * radius
-    const scale = 0.62 + (index % 7) * 0.085
-    group.add(createSydneyPlant(x, z, scale, kinds[index % kinds.length]!, index))
+  group.name = 'Sydney Layered Planting'
+  const kinds: readonly SydneyPlantKind[] = ['eucalyptus', 'palm', 'norfolk-pine', 'bottlebrush']
+  const treePlacements: Record<SydneyPlantKind, PlantPlacement[]> = {
+    eucalyptus: [],
+    palm: [],
+    'norfolk-pine': [],
+    bottlebrush: [],
   }
 
-  for (let index = 0; index < 36; index += 1) {
-    const shrub = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(0.42 + (index % 4) * 0.11, 0),
-      index % 6 === 0 ? sharedMaterials.bottlebrush : sharedMaterials.shrub,
-    )
-    const edge = index % 4
-    const offset = -38 + (index % 9) * 9.5
-    shrub.position.set(
-      edge < 2 ? offset : edge === 2 ? -40 : 40,
-      0.72,
-      edge < 2 ? (edge === 0 ? -28.5 : 28.5) : offset * 0.72,
-    )
-    shrub.scale.y = 0.72
-    group.add(shrub)
+  // The outer ring gives the default elevated view a varied harbour-side silhouette.
+  for (let index = 0; index < 60; index += 1) {
+    const angle = (index / 60) * Math.PI * 2 + (index % 3) * 0.035
+    const radius = 48 + (index % 5) * 2.35
+    const kind = kinds[index % kinds.length]!
+    treePlacements[kind].push({
+      x: Math.cos(angle) * radius,
+      z: Math.sin(angle) * radius,
+      scale: 0.72 + (index % 6) * 0.1,
+      rotation: angle + (index % 4) * 0.22,
+    })
   }
+
+  const addTrunks = (
+    placements: readonly PlantPlacement[],
+    material: THREE.MeshStandardMaterial,
+    plantKind: SydneyPlantKind,
+    height: number,
+    geometry = sharedVegetationGeometries.trunk,
+  ): void => {
+    group.add(
+      createVegetationBatch(
+        geometry,
+        material,
+        placements.map(({ x, z, scale, rotation }) => ({
+          x,
+          z,
+          scale,
+          rotation,
+        })),
+        'canopy',
+        plantKind,
+      ),
+    )
+    const trunks = group.children.at(-1) as THREE.InstancedMesh
+    const dummy = new THREE.Object3D()
+    placements.forEach(({ x, z, scale, rotation }, index) => {
+      dummy.position.set(x, (height * scale) / 2, z)
+      dummy.rotation.set(0, rotation, 0)
+      dummy.scale.set(scale, height * scale, scale)
+      dummy.updateMatrix()
+      trunks.setMatrixAt(index, dummy.matrix)
+    })
+    trunks.instanceMatrix.needsUpdate = true
+  }
+
+  const eucalyptus = treePlacements.eucalyptus
+  addTrunks(eucalyptus, sharedMaterials.paleTrunk, 'eucalyptus', 5.2)
+  sharedMaterials.foliage.forEach((material, colorIndex) => {
+    const crowns = eucalyptus
+      .flatMap(({ x, z, scale, rotation }, treeIndex) =>
+        [0, 1, 2].map((crownIndex) => {
+          const angle = rotation + (crownIndex / 3) * Math.PI * 2
+          return {
+            x: x + Math.cos(angle) * 0.72 * scale,
+            z: z + Math.sin(angle) * 0.6 * scale,
+            scale: (1.28 + (treeIndex % 2) * 0.12) * scale,
+            rotation: crownIndex * 0.45,
+            y: 5.0 * scale + (crownIndex % 2) * 0.55 * scale,
+          }
+        }),
+      )
+      .filter((_, index) => index % sharedMaterials.foliage.length === colorIndex)
+    const batch = createVegetationBatch(
+      sharedVegetationGeometries.canopy,
+      material,
+      crowns.map(({ x, z, scale, rotation }) => ({ x, z, scale, rotation })),
+      'canopy',
+      'eucalyptus',
+    )
+    const dummy = new THREE.Object3D()
+    crowns.forEach(({ x, z, scale, rotation, y }, index) => {
+      dummy.position.set(x, y, z)
+      dummy.rotation.set(0, rotation, 0)
+      dummy.scale.set(scale * 1.2, scale * 0.72, scale)
+      dummy.updateMatrix()
+      batch.setMatrixAt(index, dummy.matrix)
+    })
+    batch.instanceMatrix.needsUpdate = true
+    group.add(batch)
+  })
+
+  const pines = treePlacements['norfolk-pine']
+  addTrunks(pines, sharedMaterials.trunk, 'norfolk-pine', 7.2)
+  const pineTiers = pines.flatMap(({ x, z, scale, rotation }) =>
+    Array.from({ length: 5 }, (_, tier) => ({
+      x,
+      z,
+      scale: scale * (2.15 - tier * 0.27),
+      rotation,
+      y: (2.45 + tier * 1.12) * scale,
+      height: 2.75 * scale,
+    })),
+  )
+  const pineBatch = createVegetationBatch(
+    sharedVegetationGeometries.pineTier,
+    sharedMaterials.foliage[2]!,
+    pineTiers.map(({ x, z, scale, rotation }) => ({ x, z, scale, rotation })),
+    'canopy',
+    'norfolk-pine',
+  )
+  const pineDummy = new THREE.Object3D()
+  pineTiers.forEach(({ x, z, scale, rotation, y, height }, index) => {
+    pineDummy.position.set(x, y, z)
+    pineDummy.rotation.set(0, rotation, 0)
+    pineDummy.scale.set(scale, height, scale)
+    pineDummy.updateMatrix()
+    pineBatch.setMatrixAt(index, pineDummy.matrix)
+  })
+  pineBatch.instanceMatrix.needsUpdate = true
+  group.add(pineBatch)
+
+  const palms = treePlacements.palm
+  addTrunks(palms, sharedMaterials.trunk, 'palm', 6.1, sharedVegetationGeometries.palmTrunk)
+  const palmFronds = palms.flatMap(({ x, z, scale, rotation }) =>
+    Array.from({ length: 7 }, (_, leafIndex) => {
+      const angle = rotation + (leafIndex / 7) * Math.PI * 2
+      return {
+        x: x + Math.cos(angle) * 1.08 * scale,
+        z: z + Math.sin(angle) * 1.08 * scale,
+        scale: 3.25 * scale,
+        rotation: angle,
+        y: 6.1 * scale + 0.15,
+      }
+    }),
+  )
+  const palmBatch = createVegetationBatch(
+    sharedVegetationGeometries.palmFrond,
+    sharedMaterials.foliage[1]!,
+    palmFronds.map(({ x, z, scale, rotation }) => ({ x, z, scale, rotation })),
+    'canopy',
+    'palm',
+  )
+  const palmDummy = new THREE.Object3D()
+  palmFronds.forEach(({ x, z, scale, rotation, y }, index) => {
+    palmDummy.position.set(x, y, z)
+    palmDummy.rotation.set(0, -rotation, Math.PI / 2)
+    palmDummy.scale.set(scale * 0.95, scale, scale)
+    palmDummy.updateMatrix()
+    palmBatch.setMatrixAt(index, palmDummy.matrix)
+  })
+  palmBatch.instanceMatrix.needsUpdate = true
+  group.add(palmBatch)
+
+  const bottlebrushes = treePlacements.bottlebrush
+  addTrunks(bottlebrushes, sharedMaterials.trunk, 'bottlebrush', 4.7)
+  const bottlebrushCrowns = bottlebrushes.flatMap(({ x, z, scale, rotation }) =>
+    Array.from({ length: 4 }, (_, crownIndex) => {
+      const angle = rotation + (crownIndex / 4) * Math.PI * 2
+      return {
+        x: x + Math.cos(angle) * 0.62 * scale,
+        z: z + Math.sin(angle) * 0.52 * scale,
+        scale: 1.05 * scale,
+        rotation,
+        y: 4.7 * scale + (crownIndex % 2) * 0.4,
+      }
+    }),
+  )
+  const bottlebrushBatch = createVegetationBatch(
+    sharedVegetationGeometries.canopy,
+    sharedMaterials.shrub,
+    bottlebrushCrowns.map(({ x, z, scale, rotation }) => ({ x, z, scale, rotation })),
+    'understory',
+    'bottlebrush',
+  )
+  const bottlebrushDummy = new THREE.Object3D()
+  bottlebrushCrowns.forEach(({ x, z, scale, rotation, y }, index) => {
+    bottlebrushDummy.position.set(x, y, z)
+    bottlebrushDummy.rotation.set(0, rotation, 0)
+    bottlebrushDummy.scale.set(scale * 1.2, scale * 0.9, scale)
+    bottlebrushDummy.updateMatrix()
+    bottlebrushBatch.setMatrixAt(index, bottlebrushDummy.matrix)
+  })
+  bottlebrushBatch.instanceMatrix.needsUpdate = true
+  group.add(bottlebrushBatch)
+
+  const flowerCrowns = bottlebrushCrowns.filter((_, index) => index % 2 === 0)
+  const flowerBatch = createVegetationBatch(
+    sharedVegetationGeometries.flower,
+    sharedMaterials.bottlebrush,
+    flowerCrowns.map(({ x, z, rotation }) => ({ x: x + 0.32, z: z + 0.2, scale: 0.3, rotation })),
+    'understory',
+    'bottlebrush',
+  )
+  const flowerDummy = new THREE.Object3D()
+  flowerCrowns.forEach(({ x, z, rotation, y }, index) => {
+    flowerDummy.position.set(x + 0.32, y + 0.42, z + 0.2)
+    flowerDummy.rotation.set(0, rotation, 0)
+    flowerDummy.scale.setScalar(0.3)
+    flowerDummy.updateMatrix()
+    flowerBatch.setMatrixAt(index, flowerDummy.matrix)
+  })
+  flowerBatch.instanceMatrix.needsUpdate = true
+  group.add(flowerBatch)
+
+  // Keep the playable grass clear: all low planting lives beyond the promenade.
+  const promenadePlanting: PlantPlacement[] = []
+  for (let index = 0; index < 24; index += 1) {
+    const offset = -33 + index * 2.9
+    promenadePlanting.push(
+      {
+        x: offset,
+        z: -31.2 - (index % 3) * 0.7,
+        scale: 0.58 + (index % 4) * 0.09,
+        rotation: index * 0.7,
+      },
+      {
+        x: offset,
+        z: 31.2 + (index % 3) * 0.7,
+        scale: 0.54 + (index % 5) * 0.07,
+        rotation: index * 0.53,
+      },
+    )
+  }
+  for (let index = 0; index < 16; index += 1) {
+    const offset = -19 + index * 2.55
+    promenadePlanting.push(
+      {
+        x: -43.2 - (index % 2) * 0.75,
+        z: offset,
+        scale: 0.62 + (index % 3) * 0.08,
+        rotation: index * 0.6,
+      },
+      {
+        x: 43.2 + (index % 2) * 0.75,
+        z: offset,
+        scale: 0.56 + (index % 4) * 0.07,
+        rotation: index * 0.5,
+      },
+    )
+  }
+  for (const [material, offset] of [
+    [sharedMaterials.deepShrub, 0],
+    [sharedMaterials.shrub, 1],
+    [sharedMaterials.dryGrass, 2],
+  ] as const) {
+    const shrubs = promenadePlanting.filter((_, index) => index % 3 === offset)
+    const shrubBatch = createVegetationBatch(
+      sharedVegetationGeometries.shrub,
+      material,
+      shrubs,
+      'promenade',
+    )
+    const shrubDummy = new THREE.Object3D()
+    shrubs.forEach(({ x, z, scale, rotation }, index) => {
+      shrubDummy.position.set(x, 0.65 * scale, z)
+      shrubDummy.rotation.set(0, rotation, 0)
+      shrubDummy.scale.set(scale * 1.35, scale * 0.78, scale)
+      shrubDummy.updateMatrix()
+      shrubBatch.setMatrixAt(index, shrubDummy.matrix)
+    })
+    shrubBatch.instanceMatrix.needsUpdate = true
+    group.add(shrubBatch)
+  }
+
+  const rocks = promenadePlanting.filter((_, index) => index % 5 === 0)
+  const rockBatch = createVegetationBatch(
+    sharedVegetationGeometries.rock,
+    sharedMaterials.rock,
+    rocks.map(({ x, z, rotation }, index) => ({
+      x: x + (index % 2 === 0 ? 1.15 : -1.15),
+      z: z + 0.5,
+      scale: 0.32 + (index % 3) * 0.11,
+      rotation,
+    })),
+    'promenade',
+  )
+  const rockDummy = new THREE.Object3D()
+  rocks.forEach(({ x, z, rotation }, index) => {
+    const scale = 0.32 + (index % 3) * 0.11
+    rockDummy.position.set(x + (index % 2 === 0 ? 1.15 : -1.15), scale * 0.65, z + 0.5)
+    rockDummy.rotation.set(0.12 * (index % 2), rotation, 0.08)
+    rockDummy.scale.set(scale * 1.2, scale * 0.82, scale)
+    rockDummy.updateMatrix()
+    rockBatch.setMatrixAt(index, rockDummy.matrix)
+  })
+  rockBatch.instanceMatrix.needsUpdate = true
+  group.add(rockBatch)
+
+  const promenadeFlowers = promenadePlanting.filter((_, index) => index % 7 === 0)
+  const promenadeFlowerBatch = createVegetationBatch(
+    sharedVegetationGeometries.flower,
+    sharedMaterials.bottlebrush,
+    promenadeFlowers.map(({ x, z, rotation }) => ({
+      x: x + 0.35,
+      z: z - 0.4,
+      scale: 0.16,
+      rotation,
+    })),
+    'promenade',
+  )
+  const promenadeFlowerDummy = new THREE.Object3D()
+  promenadeFlowers.forEach(({ x, z, rotation }, index) => {
+    promenadeFlowerDummy.position.set(x + 0.35, 0.52 + (index % 2) * 0.1, z - 0.4)
+    promenadeFlowerDummy.rotation.set(0, rotation, 0)
+    promenadeFlowerDummy.scale.setScalar(0.16)
+    promenadeFlowerDummy.updateMatrix()
+    promenadeFlowerBatch.setMatrixAt(index, promenadeFlowerDummy.matrix)
+  })
+  promenadeFlowerBatch.instanceMatrix.needsUpdate = true
+  group.add(promenadeFlowerBatch)
 
   group.userData.isSwayGroup = true
+  group.userData.usesInstancedPlanting = true
   return registerSceneElement(group, 'sydney-vegetation')
 }
 

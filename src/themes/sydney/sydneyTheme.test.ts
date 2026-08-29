@@ -1,3 +1,4 @@
+import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
 import { MISSION_METRICS } from '../../domain/missions/TutorialMissionSystem'
@@ -28,6 +29,12 @@ describe('Sydney theme scene inventory', () => {
   it('uses layered Australian planting and registers promenade lighting', () => {
     const runtime = SYDNEY_THEME.createWorld(SYDNEY_THEME.world)
     const vegetationKinds = new Set<string>()
+    const landscapeLayers = new Set<string>()
+    const vegetationMaterials = new Set<THREE.Material>()
+    let vegetationBatchCount = 0
+    let hasTransparentVegetation = false
+    let hasPointLight = false
+    let vegetation: THREE.Object3D | undefined
     let hasLighting = false
     let bulbCount = 0
     let reflectorCount = 0
@@ -35,11 +42,32 @@ describe('Sydney theme scene inventory', () => {
       if (typeof object.userData.plantKind === 'string') {
         vegetationKinds.add(object.userData.plantKind)
       }
+      if (object.userData.sceneElementId === 'sydney-vegetation') vegetation = object
       if (object.userData.sceneElementId === 'sydney-park-lighting') hasLighting = true
       if (object.userData.isLampBulb === true) bulbCount += 1
       if (object.userData.isStreetlightGlowSurface === true) reflectorCount += 1
+      if (object instanceof THREE.PointLight) hasPointLight = true
+    })
+    expect(vegetation?.userData.usesInstancedPlanting).toBe(true)
+    vegetation?.traverse((object) => {
+      if (typeof object.userData.landscapeLayer === 'string') {
+        landscapeLayers.add(object.userData.landscapeLayer)
+      }
+      if (object instanceof THREE.Mesh) {
+        expect(object).toBeInstanceOf(THREE.InstancedMesh)
+        vegetationBatchCount += 1
+        if (object.material instanceof THREE.Material) {
+          vegetationMaterials.add(object.material)
+          hasTransparentVegetation ||= object.material.transparent
+        }
+      }
     })
     expect(vegetationKinds).toEqual(new Set(['eucalyptus', 'palm', 'norfolk-pine', 'bottlebrush']))
+    expect(landscapeLayers).toEqual(new Set(['canopy', 'understory', 'promenade']))
+    expect(vegetationBatchCount).toBeLessThanOrEqual(16)
+    expect(vegetationMaterials.size).toBeLessThan(vegetationBatchCount)
+    expect(hasTransparentVegetation).toBe(false)
+    expect(hasPointLight).toBe(false)
     expect(hasLighting).toBe(true)
     expect(bulbCount).toBe(22)
     expect(reflectorCount).toBe(bulbCount)
