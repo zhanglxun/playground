@@ -11,6 +11,7 @@ import {
 import {
   dropTowerHeightFraction,
   observationTowerHeightFraction,
+  WATER_RIDE_PATH_MARGIN,
   waterRideBoatPose,
 } from './motionProfiles'
 
@@ -29,6 +30,28 @@ type RideAnimation =
       heightFraction: (elapsedSeconds: number) => number
     }
   | { kind: 'orbit-path'; semiAxisX: number; semiAxisZ: number; baseY: number }
+  | {
+      /**
+       * Whole-ride spin plus an independent per-mount gallop bob, read from
+       * `bobPhase`/`baseY` stashed on each direct child of the animated root
+       * — only the horse-and-pole assemblies carry those, so the platform,
+       * canopy and fence stay put while the mounts rise and fall out of
+       * step with each other. See docs/design/specs/设施动效规范.md.
+       */
+      kind: 'carousel-gallop'
+      spinSpeed: number
+      bobAmplitude: number
+      bobSpeed: number
+    }
+
+/** A material that should brighten only while its facility is running — the
+ * drop tower's gondola beacon, the tower's crown light — instead of glowing
+ * at full intensity whether or not a visitor is riding. */
+interface RunningLight {
+  material: THREE.MeshStandardMaterial
+  litIntensity: number
+  dimIntensity: number
+}
 
 interface RenderedFacility {
   skinId: string | null
@@ -40,6 +63,7 @@ interface RenderedFacility {
   animation: RideAnimation | null
   animationTime: number
   largeRideModel: LargeRideModel | null
+  runningLights: RunningLight[]
 }
 
 export class PlacedFacilityRenderer {
@@ -136,15 +160,17 @@ export class PlacedFacilityRenderer {
 
   update(deltaSeconds: number): void {
     for (const rendered of this.rendered.values()) {
-      const running = rendered.animatedRoot?.userData.running === true
+      const running =
+        rendered.animatedRoot?.userData.running === true ||
+        rendered.largeRideModel?.group.userData.running === true
       if (rendered.animatedRoot && rendered.animation && running) {
         rendered.animationTime += deltaSeconds
         this.applyAnimation(rendered.animatedRoot, rendered.animation, rendered.animationTime)
       }
-      rendered.largeRideModel?.update(
-        deltaSeconds,
-        rendered.largeRideModel.group.userData.running === true,
-      )
+      rendered.largeRideModel?.update(deltaSeconds, running)
+      for (const light of rendered.runningLights) {
+        light.material.emissiveIntensity = running ? light.litIntensity : light.dimIntensity
+      }
     }
   }
 
@@ -172,6 +198,16 @@ export class PlacedFacilityRenderer {
         root.rotation.y = pose.headingRadians
         return
       }
+      case 'carousel-gallop':
+        root.rotation.y = elapsedSeconds * animation.spinSpeed
+        root.children.forEach((child) => {
+          const phase = child.userData.bobPhase
+          const baseY = child.userData.bobBaseY
+          if (typeof phase !== 'number' || typeof baseY !== 'number') return
+          child.position.y =
+            baseY + Math.sin(elapsedSeconds * animation.bobSpeed + phase) * animation.bobAmplitude
+        })
+        return
     }
   }
 
@@ -201,6 +237,7 @@ export class PlacedFacilityRenderer {
       animation: null,
       animationTime: 0,
       largeRideModel: null,
+      runningLights: [],
     }
     rendered.group.name = `Facility ${facilityId}`
     rendered.group.userData.facilityId = facilityId
@@ -452,6 +489,17 @@ export class PlacedFacilityRenderer {
     }
   }
 
+  /**
+   * P3-direction carousel: real horse-shaped mounts (body, neck, head, ears,
+   * mane, tail, galloping legs, saddle) instead of the plain box "seats" the
+   * facility shipped with, plus a layered canopy, roof-rim string lights, a
+   * perimeter fence with an entrance/exit gap, and a paved forecourt — the
+   * same "segmented structure + secondary detail + entrance treatment" plan
+   * used for the ferris wheel (see `LargeRideModels.createFerrisWheelModel`)
+   * and the Sydney lighthouse. Each mount also gallops independently of the
+   * others via `carousel-gallop`'s per-child bob, echoing how the ferris
+   * wheel's cabins stay upright while their parent wheel turns.
+   */
   private createCarousel(rendered: RenderedFacility, definition: FacilityDefinition): void {
     const size =
       Math.min(definition.footprint.width, definition.footprint.height) * this.grid.cellSize
@@ -459,12 +507,47 @@ export class PlacedFacilityRenderer {
     const pink = this.createMaterial(rendered, 0xf37b8d)
     const gold = this.createMaterial(rendered, 0xffcc5c)
     const blue = this.createMaterial(rendered, 0x52b9cf)
-    const cream = this.createMaterial(rendered, 0xfff1d1)
+    const ivory = this.createMaterial(rendered, 0xfaf3e4)
+    const chestnut = this.createMaterial(rendered, 0xa8632f)
+    const saddleRed = this.createMaterial(rendered, 0xc94a3c)
+
+    // The horse figures themselves are built from fixed, absolute-unit
+    // dimensions (a 0.5-long body reads the same on a small ride as a large
+    // one) — unlike the platform/pole/canopy below, which are deliberately
+    // `size`-scaled. Riding height and bob range are computed from the
+    // platform's own surface for the same reason: keyed to the mesh they sit
+    // on, not to the ride's footprint. See the earlier version's mistake —
+    // `size * 0.22` put the horses over a metre above the platform on this
+    // ride's actual footprint.
+    const platformTopY = 0.34 + 0.42 / 2 // top face of the platform mesh below
+    const canopyBottomY = size * 0.53 // underside of the roof skirt below
+    const horseScale = 1.3
+    const legReachBelowOrigin = 0.32 * horseScale // how far the hooves hang below the horse group's own origin
+    const horseBaseY = platformTopY + legReachBelowOrigin // hooves land right on the platform
+    const poleHeight = canopyBottomY - platformTopY
+    const poleLocalCenterY = (canopyBottomY + platformTopY) / 2 - horseBaseY
+
     const rideRoot = new THREE.Group()
     rideRoot.name = 'Carousel Animated Ride'
     rendered.animatedRoot = rideRoot
-    rendered.animation = { kind: 'spin', speed: 0.9 }
+    rendered.animation = {
+      kind: 'carousel-gallop',
+      spinSpeed: 0.75,
+      bobAmplitude: 0.15,
+      bobSpeed: 2.1,
+    }
     rendered.group.add(rideRoot)
+
+    // Paved forecourt beneath the platform, so the ride reads as sitting on
+    // its own plaza rather than floating on bare grass.
+    this.addMesh(
+      rendered,
+      new THREE.CylinderGeometry(radius * 1.34, radius * 1.34, 0.08, 20),
+      ivory,
+      0,
+      0.04,
+      0,
+    )
 
     this.addMesh(
       rendered,
@@ -484,6 +567,17 @@ export class PlacedFacilityRenderer {
       0,
       rideRoot,
     )
+    // Layered roof: a skirt band below the cone rather than one plain cone,
+    // so the canopy reads as built from tiers.
+    this.addMesh(
+      rendered,
+      new THREE.CylinderGeometry(radius * 1.1, radius * 1.16, size * 0.06, 16, 1, true),
+      blue,
+      0,
+      size * 0.56,
+      0,
+      rideRoot,
+    )
     this.addMesh(
       rendered,
       new THREE.ConeGeometry(radius * 1.08, size * 0.24, 16),
@@ -493,28 +587,176 @@ export class PlacedFacilityRenderer {
       0,
       rideRoot,
     )
+    this.addMesh(rendered, new THREE.ConeGeometry(0.08, 0.22, 8), gold, 0, size * 0.82, 0, rideRoot)
 
-    for (let index = 0; index < 6; index += 1) {
-      const angle = (index / 6) * Math.PI * 2
-      const x = Math.cos(angle) * radius * 0.66
-      const z = Math.sin(angle) * radius * 0.66
+    // Roof-rim support poles, independent of the horse mounts inside them.
+    for (let index = 0; index < 8; index += 1) {
+      const angle = (index / 8) * Math.PI * 2
       this.addMesh(
         rendered,
-        new THREE.CylinderGeometry(0.06, 0.06, size * 0.3, 6),
+        new THREE.CylinderGeometry(0.03, 0.03, size * 0.56, 6),
         gold,
-        x,
-        size * 0.3,
-        z,
+        Math.cos(angle) * radius * 1.1,
+        size * 0.28,
+        Math.sin(angle) * radius * 1.1,
         rideRoot,
+      )
+    }
+
+    // String lights along the roof rim, brighter while the ride is running.
+    for (let index = 0; index < 16; index += 1) {
+      const angle = (index / 16) * Math.PI * 2
+      this.addRunningLight(
+        rendered,
+        new THREE.SphereGeometry(0.045, 6, 4),
+        index % 2 === 0 ? 0xffd873 : 0xff9fc0,
+        1.1,
+        Math.cos(angle) * radius * 1.13,
+        size * 0.56,
+        Math.sin(angle) * radius * 1.13,
+        rideRoot,
+      )
+    }
+
+    // Perimeter fence with a gap on +Z (the entrance side) flanked by two
+    // gate posts, rather than a closed ring visitors could never enter.
+    const fenceRadius = radius * 1.42
+    const entranceAngle = Math.PI / 2
+    const entranceGapHalfWidth = 0.5
+    const postCount = 14
+    for (let index = 0; index < postCount; index += 1) {
+      const angle = (index / postCount) * Math.PI * 2
+      if (Math.abs(angle - entranceAngle) < entranceGapHalfWidth) continue
+      this.addMesh(
+        rendered,
+        new THREE.CylinderGeometry(0.035, 0.035, 0.5, 6),
+        gold,
+        Math.cos(angle) * fenceRadius,
+        0.25,
+        Math.sin(angle) * fenceRadius,
+      )
+    }
+    for (const angle of [
+      entranceAngle - entranceGapHalfWidth,
+      entranceAngle + entranceGapHalfWidth,
+    ]) {
+      this.addMesh(
+        rendered,
+        new THREE.CylinderGeometry(0.05, 0.06, 0.68, 6),
+        saddleRed,
+        Math.cos(angle) * fenceRadius,
+        0.34,
+        Math.sin(angle) * fenceRadius,
+      )
+    }
+
+    // Six horse mounts: three alternating coat colours and a staggered
+    // starting height, each galloping on its own phase (see
+    // `rendered.animation` above) so the ring never reads as one animal
+    // repeated six times.
+    const coats = [chestnut, ivory, saddleRed]
+    const mountCount = 6
+    for (let index = 0; index < mountCount; index += 1) {
+      const angle = (index / mountCount) * Math.PI * 2
+      const mountX = Math.cos(angle) * radius * 0.66
+      const mountZ = Math.sin(angle) * radius * 0.66
+      const baseY = horseBaseY + (index % 2) * 0.08
+      const mount = new THREE.Group()
+      mount.name = `Carousel Horse Mount ${index + 1}`
+      mount.position.set(mountX, baseY, mountZ)
+      // Face tangentially, as if running around the ring.
+      mount.rotation.y = -angle - Math.PI / 2
+      mount.userData.bobPhase = index * 1.4
+      mount.userData.bobBaseY = baseY
+      rideRoot.add(mount)
+
+      // Pole running from the platform up into the canopy — full height, as
+      // on a real carousel, but this stays a thin rod so it never blocks the
+      // horse below it the way the roof would.
+      this.addMesh(
+        rendered,
+        new THREE.CylinderGeometry(0.035, 0.035, poleHeight, 6),
+        gold,
+        0,
+        poleLocalCenterY,
+        0,
+        mount,
+      )
+
+      const coat = coats[index % coats.length]!
+      const horse = new THREE.Group()
+      horse.name = `Carousel Horse ${index + 1}`
+      horse.scale.setScalar(horseScale)
+      mount.add(horse)
+      this.addMesh(rendered, new THREE.BoxGeometry(0.5, 0.24, 0.16), coat, 0, 0, 0, horse)
+      this.addMesh(
+        rendered,
+        new THREE.BoxGeometry(0.14, 0.24, 0.13),
+        coat,
+        0.22,
+        0.14,
+        0,
+        horse,
+        new THREE.Euler(0, 0, -0.5),
       )
       this.addMesh(
         rendered,
-        new THREE.BoxGeometry(0.46, 0.34, 0.22),
-        cream,
-        x,
-        size * 0.25,
-        z,
-        rideRoot,
+        new THREE.BoxGeometry(0.16, 0.13, 0.12),
+        coat,
+        0.35,
+        0.24,
+        0,
+        horse,
+        new THREE.Euler(0, 0, -0.25),
+      )
+      for (const side of [-1, 1] as const) {
+        this.addMesh(
+          rendered,
+          new THREE.ConeGeometry(0.02, 0.06, 4),
+          coat,
+          0.38,
+          0.31,
+          side * 0.045,
+          horse,
+        )
+      }
+      this.addMesh(rendered, new THREE.BoxGeometry(0.03, 0.22, 0.1), ivory, 0.14, 0.2, 0, horse)
+      this.addMesh(
+        rendered,
+        new THREE.ConeGeometry(0.05, 0.22, 6),
+        ivory,
+        -0.27,
+        -0.02,
+        0,
+        horse,
+        new THREE.Euler(0, 0, Math.PI / 2 + 0.3),
+      )
+      // Galloping legs: front pair reaching forward, back pair reaching back.
+      for (const [dx, tilt] of [
+        [0.16, -0.5],
+        [-0.16, 0.5],
+      ] as const) {
+        for (const side of [-1, 1] as const) {
+          this.addMesh(
+            rendered,
+            new THREE.BoxGeometry(0.045, 0.24, 0.045),
+            coat,
+            dx,
+            -0.2,
+            side * 0.05,
+            horse,
+            new THREE.Euler(0, 0, tilt),
+          )
+        }
+      }
+      this.addMesh(
+        rendered,
+        new THREE.BoxGeometry(0.22, 0.07, 0.19),
+        saddleRed,
+        -0.02,
+        0.14,
+        0,
+        horse,
       )
     }
   }
@@ -780,19 +1022,105 @@ export class PlacedFacilityRenderer {
     return group
   }
 
+  /**
+   * P3-direction drop tower: a segmented (not single-cone) mast, free-standing
+   * guide rails, a caution collar, a base queue platform, and a gondola with
+   * a railing ring and seat backs. The crown beacon and under-gondola lights
+   * are `runningLights` — dim until a visitor is actually riding, per the
+   * plan's "运行时吊舱亮灯" requirement — rather than lit all the time.
+   */
   private createDropTower(rendered: RenderedFacility, definition: FacilityDefinition): void {
     const size = definition.footprint.width * this.grid.cellSize
-    const steel = this.createMaterial(rendered, 0x315d73)
+    const steelDark = this.createMaterial(rendered, 0x2a4b5c)
+    const steelLight = this.createMaterial(rendered, 0x4d7690)
     const coral = this.createMaterial(rendered, 0xf06f5e)
+    const caution = this.createMaterial(rendered, 0xf2c249)
+    const cautionDark = this.createMaterial(rendered, 0x2a2a2a)
+    const plaza = this.createMaterial(rendered, 0xdcd3bd)
+    const mastHeight = size * 1.8
+
     this.addMesh(
       rendered,
-      new THREE.CylinderGeometry(0.28, 0.5, size * 1.8, 8),
-      steel,
+      new THREE.CylinderGeometry(size * 0.62, size * 0.62, 0.1, 16),
+      plaza,
       0,
-      size * 0.9,
+      0.05,
       0,
     )
+
+    // Segmented mast: three tapering drums, alternating tone, rather than
+    // one uniform cone.
+    const segments = [
+      { height: mastHeight * 0.42, rBottom: 0.5, rTop: 0.38, material: steelDark },
+      { height: mastHeight * 0.36, rBottom: 0.38, rTop: 0.28, material: steelLight },
+      { height: mastHeight * 0.22, rBottom: 0.28, rTop: 0.18, material: steelDark },
+    ]
+    let mastTop = 0
+    for (const segment of segments) {
+      this.addMesh(
+        rendered,
+        new THREE.CylinderGeometry(segment.rTop, segment.rBottom, segment.height, 8),
+        segment.material,
+        0,
+        mastTop + segment.height / 2,
+        0,
+      )
+      mastTop += segment.height
+    }
+
+    // Caution collar low on the mast: alternating slats stand in for hazard
+    // stripes without needing a texture.
+    const collarY = mastHeight * 0.12
+    for (let index = 0; index < 12; index += 1) {
+      const angle = (index / 12) * Math.PI * 2
+      this.addMesh(
+        rendered,
+        new THREE.BoxGeometry(0.16, 0.34, 0.06),
+        index % 2 === 0 ? caution : cautionDark,
+        Math.cos(angle) * 0.55,
+        collarY,
+        Math.sin(angle) * 0.55,
+        rendered.group,
+        new THREE.Euler(0, -angle, 0),
+      )
+    }
+
+    // Three free-standing guide rails the gondola travels alongside.
+    for (let index = 0; index < 3; index += 1) {
+      const angle = (index / 3) * Math.PI * 2
+      this.addMesh(
+        rendered,
+        new THREE.CylinderGeometry(0.035, 0.035, mastHeight * 0.88, 5),
+        steelLight,
+        Math.cos(angle) * 0.34,
+        mastHeight * 0.44,
+        Math.sin(angle) * 0.34,
+      )
+    }
+
+    // Crown beacon: lit only while a gondola is actually running.
+    this.addRunningLight(
+      rendered,
+      new THREE.SphereGeometry(0.22, 10, 8),
+      0xffcf6b,
+      1.6,
+      0,
+      mastTop + 0.28,
+      0,
+    )
+    this.addMesh(
+      rendered,
+      new THREE.TorusGeometry(0.26, 0.04, 6, 12),
+      steelDark,
+      0,
+      mastTop + 0.05,
+      0,
+      rendered.group,
+      new THREE.Euler(Math.PI / 2, 0, 0),
+    )
+
     const gondola = new THREE.Group()
+    gondola.name = 'Drop Tower Gondola'
     rendered.animatedRoot = gondola
     const minY = size * 0.32
     const maxY = size * 1.3
@@ -803,24 +1131,112 @@ export class PlacedFacilityRenderer {
       heightFraction: dropTowerHeightFraction,
     }
     gondola.position.y = minY
+    rendered.group.add(gondola)
+
     this.addMesh(
       rendered,
-      new THREE.CylinderGeometry(1.35, 1.35, 0.55, 12),
+      new THREE.CylinderGeometry(1.35, 1.35, 0.28, 12),
       coral,
       0,
       0,
       0,
       gondola,
     )
-    rendered.group.add(gondola)
+    this.addMesh(
+      rendered,
+      new THREE.CylinderGeometry(1.32, 1.32, 0.42, 12, 1, true),
+      steelLight,
+      0,
+      0.35,
+      0,
+      gondola,
+    )
+    for (let index = 0; index < 8; index += 1) {
+      const angle = (index / 8) * Math.PI * 2
+      this.addMesh(
+        rendered,
+        new THREE.BoxGeometry(0.34, 0.4, 0.08),
+        caution,
+        Math.cos(angle) * 1.05,
+        0.35,
+        Math.sin(angle) * 1.05,
+        gondola,
+        new THREE.Euler(0, -angle, 0),
+      )
+    }
+    for (let index = 0; index < 6; index += 1) {
+      const angle = (index / 6) * Math.PI * 2
+      this.addRunningLight(
+        rendered,
+        new THREE.SphereGeometry(0.05, 6, 4),
+        0xff8a5c,
+        1.2,
+        Math.cos(angle) * 1.15,
+        -0.16,
+        Math.sin(angle) * 1.15,
+        gondola,
+      )
+    }
+
+    // Queue platform at the base, on the entrance side (+Z).
+    const queue = this.createFeatureGroup(rendered, 'Drop Tower Queue Area')
+    this.addMesh(
+      rendered,
+      new THREE.BoxGeometry(size * 0.5, 0.16, size * 0.32),
+      plaza,
+      0,
+      0.08,
+      size * 0.55,
+      queue,
+    )
+    for (const x of [-size * 0.22, size * 0.22]) {
+      for (const z of [size * 0.42, size * 0.68]) {
+        this.addMesh(
+          rendered,
+          new THREE.CylinderGeometry(0.03, 0.03, 0.6, 6),
+          steelDark,
+          x,
+          0.3,
+          z,
+          queue,
+        )
+      }
+    }
+    this.addMesh(
+      rendered,
+      new THREE.BoxGeometry(size * 0.3, 0.24, 0.06),
+      coral,
+      0,
+      0.72,
+      size * 0.55,
+      queue,
+    )
   }
 
+  /**
+   * P3-direction water ride: an elliptical channel wall built on the exact
+   * ellipse the boat travels (`WATER_RIDE_PATH_MARGIN`, shared with
+   * `waterRideBoatPose` so the two can never drift apart), a lift-hill
+   * housing, a proper bow/stern boat hull with seat backs and trailing
+   * splash planes, a dock with railing, and a water material tuned for a
+   * sharp specular highlight instead of added transparency (per the plan's
+   * "不泛滥透明材质" note).
+   */
   private createWaterRide(rendered: RenderedFacility, definition: FacilityDefinition): void {
     const width = definition.footprint.width * this.grid.cellSize
     const depth = definition.footprint.height * this.grid.cellSize
-    const water = this.createMaterial(rendered, 0x48bddd)
+    const water = this.createMaterial(rendered, 0x3fb4d6)
+    water.roughness = 0.22
+    water.metalness = 0.05
     const rock = this.createMaterial(rendered, 0x9c8064)
-    const boatMaterial = this.createMaterial(rendered, 0xffcc55)
+    const hull = this.createMaterial(rendered, 0xffcc55)
+    const hullTrim = this.createMaterial(rendered, 0xe0672f)
+    const deckWood = this.createMaterial(rendered, 0xb5854a)
+    const splash = this.createMaterial(rendered, 0xdff5fb)
+    splash.transparent = true
+    splash.opacity = 0.55
+    splash.side = THREE.DoubleSide
+
     this.addMesh(
       rendered,
       new THREE.BoxGeometry(width * 0.9, 0.25, depth * 0.76),
@@ -829,33 +1245,216 @@ export class PlacedFacilityRenderer {
       0.18,
       0,
     )
-    for (const x of [-width * 0.43, width * 0.43])
-      this.addMesh(rendered, new THREE.BoxGeometry(0.5, 1.1, depth * 0.82), rock, x, 0.5, 0)
+
+    // Channel wall around the boat's actual ellipse, not a hand-picked one.
+    const semiAxisX = width * 0.45
+    const semiAxisZ = depth * 0.38
+    const wallSteps = 20
+    const wallPoints: THREE.Vector3[] = []
+    for (let index = 0; index <= wallSteps; index += 1) {
+      const angle = (index / wallSteps) * Math.PI * 2
+      wallPoints.push(
+        new THREE.Vector3(
+          Math.cos(angle) * semiAxisX * (WATER_RIDE_PATH_MARGIN + 0.08),
+          0,
+          Math.sin(angle) * semiAxisZ * (WATER_RIDE_PATH_MARGIN + 0.08),
+        ),
+      )
+    }
+    for (let index = 0; index < wallSteps; index += 1) {
+      this.addWallSegment(rendered, wallPoints[index]!, wallPoints[index + 1]!, 0.45, 0.16, rock)
+    }
+
+    // Lift-hill conveyor housing, opposite the dock, breaking up the loop's
+    // silhouette.
+    const liftHill = this.createFeatureGroup(rendered, 'Water Ride Lift Hill Housing')
+    const liftAngle = Math.PI
+    const liftX = Math.cos(liftAngle) * semiAxisX * WATER_RIDE_PATH_MARGIN
+    const liftZ = Math.sin(liftAngle) * semiAxisZ * WATER_RIDE_PATH_MARGIN
+    this.addMesh(
+      rendered,
+      new THREE.BoxGeometry(1.6, 0.5, 2.2),
+      deckWood,
+      liftX,
+      0.52,
+      liftZ,
+      liftHill,
+      new THREE.Euler(-0.35, 0, 0),
+    )
+    for (const side of [-1, 1] as const) {
+      this.addMesh(
+        rendered,
+        new THREE.BoxGeometry(0.08, 0.4, 2.1),
+        hullTrim,
+        liftX + side * 0.75,
+        0.88,
+        liftZ,
+        liftHill,
+        new THREE.Euler(-0.35, 0, 0),
+      )
+    }
+
+    // Dock and railing on the entrance side (+Z), at the same point the boat
+    // passes closest to +Z.
+    const dockZ = semiAxisZ * WATER_RIDE_PATH_MARGIN
+    const dock = this.createFeatureGroup(rendered, 'Water Ride Dock')
+    this.addMesh(
+      rendered,
+      new THREE.BoxGeometry(2.2, 0.16, 1.1),
+      deckWood,
+      0,
+      0.42,
+      dockZ + 0.9,
+      dock,
+    )
+    for (const x of [-1, 1] as const) {
+      this.addMesh(
+        rendered,
+        new THREE.CylinderGeometry(0.03, 0.03, 0.55, 6),
+        hullTrim,
+        x,
+        0.68,
+        dockZ + 1.35,
+        dock,
+      )
+    }
+    this.addMesh(
+      rendered,
+      new THREE.BoxGeometry(2.1, 0.06, 0.06),
+      hullTrim,
+      0,
+      0.93,
+      dockZ + 1.35,
+      dock,
+    )
+    for (const x of [-1.3, -0.5, 0.5, 1.3]) {
+      this.addMesh(
+        rendered,
+        new THREE.CylinderGeometry(0.03, 0.03, 0.5, 6),
+        hullTrim,
+        x,
+        0.35,
+        dockZ + 1.5,
+        dock,
+      )
+    }
+    this.addMesh(
+      rendered,
+      new THREE.BoxGeometry(3, 0.06, 0.06),
+      hullTrim,
+      0,
+      0.58,
+      dockZ + 1.5,
+      dock,
+    )
+
     const boat = new THREE.Group()
+    boat.name = 'Water Ride Boat'
     rendered.animatedRoot = boat
     rendered.animation = {
       kind: 'orbit-path',
-      semiAxisX: width * 0.45,
-      semiAxisZ: depth * 0.38,
+      semiAxisX,
+      semiAxisZ,
       baseY: 0.65,
     }
-    this.addMesh(rendered, new THREE.BoxGeometry(1.5, 0.5, 2.5), boatMaterial, 0, 0, 0, boat)
     rendered.group.add(boat)
+    // Hull with a pointed bow and a lower, blunter stern.
+    this.addMesh(rendered, new THREE.BoxGeometry(1.3, 0.4, 2), hull, 0, 0, 0, boat)
+    this.addMesh(
+      rendered,
+      new THREE.ConeGeometry(0.7, 0.7, 4),
+      hullTrim,
+      0,
+      0.05,
+      1.15,
+      boat,
+      new THREE.Euler(Math.PI / 2, 0, 0),
+    )
+    this.addMesh(
+      rendered,
+      new THREE.ConeGeometry(0.7, 0.5, 4),
+      hullTrim,
+      0,
+      0.02,
+      -1.15,
+      boat,
+      new THREE.Euler(-Math.PI / 2, 0, 0),
+    )
+    for (const z of [-0.35, 0.35]) {
+      this.addMesh(rendered, new THREE.BoxGeometry(1, 0.28, 0.14), hullTrim, 0, 0.3, z, boat)
+    }
+    // Splash planes trailing the stern.
+    for (const offset of [0.25, 0.55]) {
+      this.addMesh(
+        rendered,
+        new THREE.PlaneGeometry(0.9 - offset * 0.5, 0.5),
+        splash,
+        0,
+        0.15,
+        -1.3 - offset,
+        boat,
+        new THREE.Euler(-0.5, 0, 0),
+      )
+    }
   }
 
+  /**
+   * P3-direction observation tower: a layered shaft, a glazed observation
+   * pod (deck + open-ended glass ring + frame rings) instead of a bare gold
+   * disc, a top beacon, a base plaza, and queue railing. The beacon and
+   * deck-ring lights double as the plan's "夜景轮廓光" — they only brighten
+   * while the ride is running.
+   */
   private createObservationTower(rendered: RenderedFacility, definition: FacilityDefinition): void {
     const size = definition.footprint.width * this.grid.cellSize
     const cream = this.createMaterial(rendered, 0xe8e4d5)
+    const creamDark = this.createMaterial(rendered, 0xd0c9ae)
     const gold = this.createMaterial(rendered, 0xe5b94f)
+    const glass = this.createMaterial(rendered, 0x8fc3d6)
+    const steel = this.createMaterial(rendered, 0x3f5b68)
+    const plaza = this.createMaterial(rendered, 0xdcd3bd)
+    const mastHeight = size * 2.2
+
     this.addMesh(
       rendered,
-      new THREE.CylinderGeometry(0.42, 0.7, size * 2.2, 10),
-      cream,
+      new THREE.CylinderGeometry(size * 0.66, size * 0.66, 0.1, 16),
+      plaza,
       0,
-      size * 1.1,
+      0.05,
       0,
     )
+
+    const segments = [
+      { height: mastHeight * 0.34, rBottom: 0.7, rTop: 0.58, material: cream },
+      { height: mastHeight * 0.34, rBottom: 0.58, rTop: 0.48, material: creamDark },
+      { height: mastHeight * 0.32, rBottom: 0.48, rTop: 0.4, material: cream },
+    ]
+    let mastTop = 0
+    for (const segment of segments) {
+      this.addMesh(
+        rendered,
+        new THREE.CylinderGeometry(segment.rTop, segment.rBottom, segment.height, 10),
+        segment.material,
+        0,
+        mastTop + segment.height / 2,
+        0,
+      )
+      mastTop += segment.height
+    }
+
+    this.addRunningLight(
+      rendered,
+      new THREE.SphereGeometry(0.18, 10, 8),
+      0xfff0b0,
+      1.7,
+      0,
+      mastTop + 0.22,
+      0,
+    )
+    this.addMesh(rendered, new THREE.ConeGeometry(0.22, 0.4, 8), steel, 0, mastTop + 0.5, 0)
+
     const deck = new THREE.Group()
+    deck.name = 'Observation Tower Deck'
     rendered.animatedRoot = deck
     const minY = size * 0.55
     const maxY = size * 1.65
@@ -866,8 +1465,65 @@ export class PlacedFacilityRenderer {
       heightFraction: observationTowerHeightFraction,
     }
     deck.position.y = minY
-    this.addMesh(rendered, new THREE.CylinderGeometry(2.1, 1.8, 0.75, 14), gold, 0, 0, 0, deck)
     rendered.group.add(deck)
+
+    this.addMesh(rendered, new THREE.CylinderGeometry(2.1, 1.8, 0.5, 14), gold, 0, 0, 0, deck)
+    this.addMesh(
+      rendered,
+      new THREE.CylinderGeometry(2.05, 1.75, 0.9, 14, 1, true),
+      glass,
+      0,
+      0.62,
+      0,
+      deck,
+    )
+    for (const y of [0.2, 1.05]) {
+      this.addMesh(
+        rendered,
+        new THREE.TorusGeometry(2.05, 0.05, 6, 14),
+        steel,
+        0,
+        y,
+        0,
+        deck,
+        new THREE.Euler(Math.PI / 2, 0, 0),
+      )
+    }
+    for (let index = 0; index < 10; index += 1) {
+      const angle = (index / 10) * Math.PI * 2
+      this.addRunningLight(
+        rendered,
+        new THREE.SphereGeometry(0.05, 6, 4),
+        0xfff0b0,
+        1,
+        Math.cos(angle) * 2,
+        1,
+        Math.sin(angle) * 2,
+        deck,
+      )
+    }
+
+    const queue = this.createFeatureGroup(rendered, 'Observation Tower Queue Railing')
+    for (const x of [-size * 0.32, -size * 0.11, size * 0.11, size * 0.32]) {
+      this.addMesh(
+        rendered,
+        new THREE.CylinderGeometry(0.03, 0.03, 0.6, 6),
+        steel,
+        x,
+        0.3,
+        size * 0.62,
+        queue,
+      )
+    }
+    this.addMesh(
+      rendered,
+      new THREE.BoxGeometry(size * 0.78, 0.06, 0.06),
+      steel,
+      0,
+      0.56,
+      size * 0.62,
+      queue,
+    )
   }
 
   private createHarbourCafe(rendered: RenderedFacility, definition: FacilityDefinition): void {
@@ -1018,6 +1674,71 @@ export class PlacedFacilityRenderer {
     return material
   }
 
+  /**
+   * A mesh whose glow brightens only while the facility is running (see
+   * `RunningLight`). Its material is tracked in `rendered.runningLights`
+   * instead of `rendered.materials` on purpose: `applySelectionHighlight`
+   * zeroes every material in `rendered.materials`' emissive colour on
+   * deselect with no way back, which would permanently blacken a beacon's
+   * own hue the first time its facility was deselected. `removeRendered`
+   * disposes these via `runningLights` instead.
+   */
+  private addRunningLight(
+    rendered: RenderedFacility,
+    geometry: THREE.BufferGeometry,
+    color: number,
+    litIntensity: number,
+    x: number,
+    y: number,
+    z: number,
+    parent: THREE.Group = rendered.group,
+    rotation: THREE.Euler | null = null,
+    dimIntensity = 0.08,
+  ): THREE.Mesh {
+    rendered.geometries.push(geometry)
+    const material = new THREE.MeshStandardMaterial({
+      color,
+      emissive: color,
+      emissiveIntensity: dimIntensity,
+      roughness: 0.4,
+    })
+    rendered.runningLights.push({ material, litIntensity, dimIntensity })
+    const mesh = new THREE.Mesh(geometry, material)
+    mesh.position.set(x, y, z)
+    if (rotation) mesh.rotation.copy(rotation)
+    mesh.castShadow = false
+    mesh.receiveShadow = false
+    parent.add(mesh)
+    return mesh
+  }
+
+  /**
+   * A flat wall segment standing on the ground between two horizontal
+   * points, oriented by the straight line between them rather than a
+   * hand-picked rotation — used to build a curved wall (e.g. the water
+   * ride's channel) from short straight pieces without per-segment trig.
+   */
+  private addWallSegment(
+    rendered: RenderedFacility,
+    start: THREE.Vector3,
+    end: THREE.Vector3,
+    height: number,
+    thickness: number,
+    material: THREE.MeshStandardMaterial,
+    parent: THREE.Group = rendered.group,
+  ): void {
+    const direction = end.clone().sub(start)
+    const geometry = new THREE.BoxGeometry(direction.length(), height, thickness)
+    rendered.geometries.push(geometry)
+    const segment = new THREE.Mesh(geometry, material)
+    segment.position.copy(start).add(end).multiplyScalar(0.5)
+    segment.position.y += height / 2
+    segment.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), direction.normalize())
+    segment.castShadow = true
+    segment.receiveShadow = true
+    parent.add(segment)
+  }
+
   private applySelectionHighlight(): void {
     for (const [facilityId, rendered] of this.rendered) {
       const selected = facilityId === this.selectedFacilityId
@@ -1033,6 +1754,7 @@ export class PlacedFacilityRenderer {
     rendered.largeRideModel?.dispose()
     rendered.geometries.forEach((geometry) => geometry.dispose())
     rendered.materials.forEach((material) => material.dispose())
+    rendered.runningLights.forEach((light) => light.material.dispose())
     this.rendered.delete(facilityId)
   }
 }

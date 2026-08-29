@@ -56,7 +56,14 @@ export interface WaterRideBoatPose {
   headingRadians: number
 }
 
-const WATER_RIDE_PATH_MARGIN = 0.85
+/**
+ * How far inside the pool footprint the boat's ellipse sits (1 = touching the
+ * footprint edge). Exported so the renderer can place the channel wall and
+ * dock on the exact same ellipse rather than a hand-copied approximation —
+ * see the shared-source-of-truth note in newZealandTerrain.ts for why that
+ * matters.
+ */
+export const WATER_RIDE_PATH_MARGIN = 0.85
 const WATER_RIDE_BOB_AMPLITUDE = 0.04
 const WATER_RIDE_BOB_FREQUENCY = 2.2
 

@@ -34,9 +34,11 @@ export const SYDNEY_BACKGROUND_ELEMENT_IDS = [
   'sydney-opera-house',
   'sydney-harbour-bridge',
   'sydney-tower',
+  'sydney-lighthouse',
   'sydney-harbour-water',
   'sydney-skyline',
   'sydney-vegetation',
+  'sydney-colourful-grove',
   'sydney-park-lighting',
   'harbour-traffic',
 ] as const
@@ -105,6 +107,12 @@ export const SYDNEY_THEME = {
         worldPosition: [45, 0, -35],
         protectedZoneId: 'sydney-tower-zone',
       },
+      {
+        id: 'sydney-lighthouse',
+        name: '海港灯塔',
+        kind: 'architecture',
+        worldPosition: [68, 0, -5],
+      },
     ],
     ambientElements: [
       { id: 'sydney-harbour-water', name: '悉尼港水域', kind: 'water' },
@@ -119,6 +127,11 @@ export const SYDNEY_THEME = {
       {
         id: 'sydney-vegetation',
         name: '桉树、棕榈、诺福克松与瓶刷花园林',
+        kind: 'vegetation',
+      },
+      {
+        id: 'sydney-colourful-grove',
+        name: '粉黄橙多色树群与灌木花丛',
         kind: 'vegetation',
       },
       { id: 'sydney-park-lighting', name: '海港步道路灯', kind: 'lighting' },

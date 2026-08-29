@@ -54,6 +54,46 @@ const sharedMaterials = {
   foliage: [0x3c9a5f, 0x50ad68, 0x2f8858].map(
     (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.95 }),
   ),
+  // P1.5 colourful grove: three muted seasonal accent crowns — kept close in
+  // value to the existing greens so a handful of them read as accents rather
+  // than tipping the park into candy-saturated colour.
+  blossomPink: new THREE.MeshStandardMaterial({ color: 0xe4a3c1, roughness: 0.88 }),
+  autumnYellow: new THREE.MeshStandardMaterial({ color: 0xd9b054, roughness: 0.88 }),
+  autumnOrange: new THREE.MeshStandardMaterial({ color: 0xc97a44, roughness: 0.88 }),
+  flowerWhite: new THREE.MeshStandardMaterial({ color: 0xf1ede0, roughness: 0.82 }),
+  spireConifer: new THREE.MeshStandardMaterial({ color: 0x2f5f45, roughness: 0.92 }),
+  groundCover: new THREE.MeshStandardMaterial({ color: 0x7fa15c, roughness: 1 }),
+  // Lighthouse-only materials: banded masonry, gallery ironwork, the
+  // emissive lantern room and a cheap translucent stand-in for a light beam
+  // — no extra real-time light or shadow-casting geometry.
+  lighthouseBandLight: new THREE.MeshStandardMaterial({ color: 0xf2ede0, roughness: 0.78 }),
+  lighthouseBandDark: new THREE.MeshStandardMaterial({ color: 0xb8493c, roughness: 0.7 }),
+  lighthouseIronwork: new THREE.MeshStandardMaterial({
+    color: 0x3a4148,
+    roughness: 0.5,
+    metalness: 0.4,
+  }),
+  lighthouseLantern: new THREE.MeshStandardMaterial({
+    color: 0xfff0bf,
+    emissive: 0xffb347,
+    emissiveIntensity: 1.3,
+    roughness: 0.28,
+    transparent: true,
+    opacity: 0.92,
+  }),
+  lighthouseRoof: new THREE.MeshStandardMaterial({
+    color: 0x2b3238,
+    roughness: 0.6,
+    metalness: 0.3,
+  }),
+  lighthouseBeam: new THREE.MeshStandardMaterial({
+    color: 0xfff6d8,
+    emissive: 0xffdf9b,
+    emissiveIntensity: 0.55,
+    transparent: true,
+    opacity: 0.12,
+    depthWrite: false,
+  }),
 }
 
 const sharedVegetationGeometries = {
@@ -399,6 +439,132 @@ function createSkyline(): THREE.Group {
   group.add(tower)
 
   return registerSceneElement(group, 'sydney-skyline')
+}
+
+/**
+ * P1.5 coastal background landmark: a small headland lighthouse east of
+ * Sydney Tower, well outside the buildable grid (`buildableHalfWidth: 48`
+ * puts the playable edge at world x ±48; this sits at x 68) so it never
+ * takes a cell or changes the entrance/economy logic — it is pure backdrop.
+ *
+ * Kept deliberately short (~13 world units to the finial, versus Sydney
+ * Tower's 34.5-unit spire) so it reads as scenery behind the player's own
+ * Ferris wheel and observation tower rather than competing with them.
+ */
+function createLighthouse(): THREE.Group {
+  const group = new THREE.Group()
+  group.name = 'Sydney Coastal Lighthouse'
+
+  // The rock outcrop the tower stands on.
+  const outcrop = new THREE.Mesh(new THREE.DodecahedronGeometry(3, 0), sharedMaterials.rock)
+  outcrop.scale.set(1.3, 0.5, 1.1)
+  outcrop.position.y = 0.55
+  group.add(outcrop)
+
+  // Segmented, tapering body: alternating light/dark bands narrowing toward
+  // the gallery — the classic striped lighthouse silhouette, built from the
+  // same tapered-cylinder approach as every other tower in this file.
+  const bands = [
+    {
+      height: 3.2,
+      radiusBottom: 2,
+      radiusTop: 1.76,
+      material: sharedMaterials.lighthouseBandLight,
+    },
+    {
+      height: 3,
+      radiusBottom: 1.76,
+      radiusTop: 1.52,
+      material: sharedMaterials.lighthouseBandDark,
+    },
+    {
+      height: 2.8,
+      radiusBottom: 1.52,
+      radiusTop: 1.28,
+      material: sharedMaterials.lighthouseBandLight,
+    },
+    {
+      height: 2.4,
+      radiusBottom: 1.28,
+      radiusTop: 1.05,
+      material: sharedMaterials.lighthouseBandDark,
+    },
+  ]
+  let shaftTop = 1.3
+  for (const band of bands) {
+    const shaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(band.radiusTop, band.radiusBottom, band.height, 10),
+      band.material,
+    )
+    shaft.position.y = shaftTop + band.height / 2
+    group.add(shaft)
+    shaftTop += band.height
+  }
+
+  // Observation gallery: a ring platform and an open-topped railing band.
+  const galleryFloor = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.45, 1.45, 0.2, 12),
+    sharedMaterials.lighthouseIronwork,
+  )
+  galleryFloor.position.y = shaftTop + 0.1
+  group.add(galleryFloor)
+  const railing = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.4, 1.4, 0.5, 12, 1, true),
+    sharedMaterials.lighthouseIronwork,
+  )
+  railing.position.y = shaftTop + 0.45
+  group.add(railing)
+  shaftTop += 0.7
+
+  // Lantern room: the glazed, emissive drum that holds the light.
+  const lantern = new THREE.Mesh(
+    new THREE.CylinderGeometry(1, 1, 1.5, 10),
+    sharedMaterials.lighthouseLantern,
+  )
+  lantern.userData.isLighthouseLantern = true
+  lantern.position.y = shaftTop + 0.75
+  group.add(lantern)
+  const lanternFrame = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.06, 1.06, 0.14, 10),
+    sharedMaterials.lighthouseIronwork,
+  )
+  lanternFrame.position.y = shaftTop + 1.57
+  group.add(lanternFrame)
+  shaftTop += 1.5
+
+  // Domed roof cap and finial.
+  const dome = new THREE.Mesh(new THREE.ConeGeometry(1.1, 1.2, 10), sharedMaterials.lighthouseRoof)
+  dome.position.y = shaftTop + 0.8
+  group.add(dome)
+  const finial = new THREE.Mesh(
+    new THREE.SphereGeometry(0.15, 8, 6),
+    sharedMaterials.lighthouseIronwork,
+  )
+  finial.position.y = shaftTop + 1.45
+  group.add(finial)
+
+  // Low-cost light beam: a thin, near-transparent cone standing in for a
+  // sweeping lamp beam. No point light, no shadow — just an emissive mesh.
+  const beam = new THREE.Group()
+  beam.name = 'Lighthouse Beam'
+  const beamCone = new THREE.Mesh(
+    new THREE.ConeGeometry(0.8, 10, 8, 1, true),
+    sharedMaterials.lighthouseBeam,
+  )
+  beamCone.rotation.z = Math.PI / 2
+  beamCone.position.x = 5
+  beam.add(beamCone)
+  beam.position.y = shaftTop + 0.05
+  beam.userData.isLighthouseBeam = true
+  group.add(beam)
+
+  enableShadows(group)
+  beamCone.castShadow = false
+  beamCone.receiveShadow = false
+  // East headland, well past the buildable grid and clear of the tower,
+  // bridge and skyline — see the note above.
+  group.position.set(68, 0, -5)
+  return registerSceneElement(group, 'sydney-lighthouse')
 }
 
 type SydneyPlantKind = 'eucalyptus' | 'palm' | 'norfolk-pine' | 'bottlebrush'
@@ -752,6 +918,299 @@ function createTrees(): THREE.Group {
   return registerSceneElement(group, 'sydney-vegetation')
 }
 
+type GroveTreeColor = 'blossom-pink' | 'autumn-yellow' | 'autumn-orange'
+
+interface GroveTreePlacement extends PlantPlacement {
+  color: GroveTreeColor
+}
+
+/**
+ * P1.5 multi-colour tree library: round-crown blossom/autumn trees in three
+ * accent colours (the "圆冠阔叶树" silhouette carrying the 粉花/黄叶/橙叶
+ * variants), a spire-conifer windbreak, and a low shrub / flower-ball /
+ * ground-cover / rock layer — all six silhouette layers from the plan.
+ *
+ * Placed in four distinct bands (promenade edge, building forecourt, coast
+ * headland, background windbreak) rather than scattered evenly, so it reads
+ * as road/building-edge/coast/far layering instead of one more ring of trees
+ * on top of `createTrees()`'s existing ring. Kept as its own scene element
+ * (not folded into `sydney-vegetation`) so the existing four-species
+ * inventory check in `sydneyTheme.test.ts` stays exact.
+ */
+function createColourfulGrove(): THREE.Group {
+  const group = new THREE.Group()
+  group.name = 'Sydney Colourful Grove'
+
+  const colors: readonly GroveTreeColor[] = ['blossom-pink', 'autumn-yellow', 'autumn-orange']
+  const groveCanopyMaterial: Record<GroveTreeColor, THREE.MeshStandardMaterial> = {
+    'blossom-pink': sharedMaterials.blossomPink,
+    'autumn-yellow': sharedMaterials.autumnYellow,
+    'autumn-orange': sharedMaterials.autumnOrange,
+  }
+
+  // --- Mid layer: round-crown colour trees along the promenade edge and the
+  // Opera House / Sydney Tower forecourts. ---
+  const trees: GroveTreePlacement[] = []
+  const addTreeLine = (points: ReadonlyArray<readonly [number, number]>, seed: number): void => {
+    points.forEach(([x, z], index) => {
+      trees.push({
+        x,
+        z,
+        scale: 0.76 + ((index + seed) % 4) * 0.09,
+        rotation: (index * 0.83 + seed) % (Math.PI * 2),
+        color: colors[(index + seed) % colors.length]!,
+      })
+    })
+  }
+  // Promenade accent line: fills the gap between the park path (z ±27) and
+  // the outer ring in `createTrees()` (radius 48+), a band neither layer
+  // already covers.
+  for (let index = 0; index < 14; index += 1) {
+    const offset = -30 + index * 4.6
+    addTreeLine([[offset, -34.5]], index)
+    addTreeLine([[offset, 34.5]], index + 1)
+  }
+  // Opera House forecourt edge (south of the house's own footprint).
+  addTreeLine(
+    [
+      [-30, -22],
+      [-26, -20],
+      [-48, -26],
+      [-52, -20],
+    ],
+    0,
+  )
+  // Sydney Tower base edge (clear of its protected 3×3 cell zone).
+  addTreeLine(
+    [
+      [40, -28],
+      [50, -30],
+      [41, -42],
+      [51, -40],
+    ],
+    1,
+  )
+  // Lighthouse headland (coast layer, around the lighthouse at (68, 0, -5)).
+  addTreeLine(
+    [
+      [63, -2],
+      [66, 3],
+      [61, 6],
+      [64, -9],
+    ],
+    2,
+  )
+
+  const trunkBatch = createVegetationBatch(
+    sharedVegetationGeometries.trunk,
+    sharedMaterials.trunk,
+    trees,
+    'canopy',
+  )
+  const trunkDummy = new THREE.Object3D()
+  trees.forEach(({ x, z, scale, rotation }, index) => {
+    trunkDummy.position.set(x, 2.1 * scale, z)
+    trunkDummy.rotation.set(0, rotation, 0)
+    trunkDummy.scale.set(scale, 4.2 * scale, scale)
+    trunkDummy.updateMatrix()
+    trunkBatch.setMatrixAt(index, trunkDummy.matrix)
+  })
+  trunkBatch.instanceMatrix.needsUpdate = true
+  group.add(trunkBatch)
+
+  colors.forEach((color) => {
+    const batchTrees = trees.filter((tree) => tree.color === color)
+    const canopyBatch = createVegetationBatch(
+      sharedVegetationGeometries.canopy,
+      groveCanopyMaterial[color],
+      batchTrees,
+      'canopy',
+    )
+    const dummy = new THREE.Object3D()
+    batchTrees.forEach(({ x, z, scale, rotation }, index) => {
+      dummy.position.set(x, 4.6 * scale, z)
+      dummy.rotation.set(0, rotation, 0)
+      dummy.scale.set(scale * 1.35, scale * 1.05, scale * 1.35)
+      dummy.updateMatrix()
+      canopyBatch.setMatrixAt(index, dummy.matrix)
+    })
+    canopyBatch.instanceMatrix.needsUpdate = true
+    group.add(canopyBatch)
+  })
+
+  // --- High/background layer: spire conifers forming a windbreak between the
+  // park's outer ring and the skyline (z -88 to -111), a gap neither existing
+  // layer plants into. ---
+  const spires: PlantPlacement[] = []
+  for (let index = 0; index < 18; index += 1) {
+    spires.push({
+      x: -78 + index * 9.2 + (index % 3) * 1.4,
+      z: -76 - (index % 2) * 3.2,
+      scale: 0.85 + (index % 5) * 0.1,
+      rotation: index * 0.6,
+    })
+  }
+  const spireTrunkBatch = createVegetationBatch(
+    sharedVegetationGeometries.trunk,
+    sharedMaterials.trunk,
+    spires,
+    'canopy',
+  )
+  const spireTrunkDummy = new THREE.Object3D()
+  spires.forEach(({ x, z, scale, rotation }, index) => {
+    spireTrunkDummy.position.set(x, 1.3 * scale, z)
+    spireTrunkDummy.rotation.set(0, rotation, 0)
+    spireTrunkDummy.scale.set(scale * 0.8, 2.6 * scale, scale * 0.8)
+    spireTrunkDummy.updateMatrix()
+    spireTrunkBatch.setMatrixAt(index, spireTrunkDummy.matrix)
+  })
+  spireTrunkBatch.instanceMatrix.needsUpdate = true
+  group.add(spireTrunkBatch)
+
+  const spireCanopyBatch = createVegetationBatch(
+    sharedVegetationGeometries.pineTier,
+    sharedMaterials.spireConifer,
+    spires,
+    'canopy',
+  )
+  const spireCanopyDummy = new THREE.Object3D()
+  spires.forEach(({ x, z, scale, rotation }, index) => {
+    spireCanopyDummy.position.set(x, 6.2 * scale, z)
+    spireCanopyDummy.rotation.set(0, rotation, 0)
+    spireCanopyDummy.scale.set(scale * 1.3, scale * 7.2, scale * 1.3)
+    spireCanopyDummy.updateMatrix()
+    spireCanopyBatch.setMatrixAt(index, spireCanopyDummy.matrix)
+  })
+  spireCanopyBatch.instanceMatrix.needsUpdate = true
+  group.add(spireCanopyBatch)
+
+  // --- Low layer: shrubs, flower balls, ground cover and rock, clustered at
+  // the lighthouse headland and the two building forecourts. ---
+  const lowClusterCentres: ReadonlyArray<readonly [number, number]> = [
+    [64, 0],
+    [-32, -26],
+    [45, -32],
+  ]
+  const shrubs: PlantPlacement[] = []
+  const flowerBalls: PlantPlacement[] = []
+  const groundCover: PlantPlacement[] = []
+  const rocks: PlantPlacement[] = []
+  lowClusterCentres.forEach(([cx, cz], clusterIndex) => {
+    for (let index = 0; index < 6; index += 1) {
+      const angle = (index / 6) * Math.PI * 2 + clusterIndex
+      shrubs.push({
+        x: cx + Math.cos(angle) * 2.6,
+        z: cz + Math.sin(angle) * 2.2,
+        scale: 0.4 + (index % 3) * 0.08,
+        rotation: angle,
+      })
+    }
+    for (let index = 0; index < 4; index += 1) {
+      const angle = (index / 4) * Math.PI * 2 + clusterIndex * 0.6
+      flowerBalls.push({
+        x: cx + Math.cos(angle) * 1.5,
+        z: cz + Math.sin(angle) * 1.3,
+        scale: 0.2,
+        rotation: angle,
+      })
+    }
+    for (let index = 0; index < 5; index += 1) {
+      const angle = (index / 5) * Math.PI * 2 + clusterIndex * 0.3
+      groundCover.push({
+        x: cx + Math.cos(angle) * 3.4,
+        z: cz + Math.sin(angle) * 2.9,
+        scale: 0.5 + (index % 2) * 0.15,
+        rotation: angle,
+      })
+    }
+    rocks.push(
+      { x: cx + 1.8, z: cz - 1.4, scale: 0.5, rotation: clusterIndex },
+      { x: cx - 2.1, z: cz + 1.1, scale: 0.36, rotation: clusterIndex + 1 },
+    )
+  })
+
+  const shrubBatch = createVegetationBatch(
+    sharedVegetationGeometries.shrub,
+    sharedMaterials.shrub,
+    shrubs,
+    'understory',
+  )
+  const shrubDummy = new THREE.Object3D()
+  shrubs.forEach(({ x, z, scale, rotation }, index) => {
+    shrubDummy.position.set(x, 0.55 * scale, z)
+    shrubDummy.rotation.set(0, rotation, 0)
+    shrubDummy.scale.set(scale * 1.3, scale * 0.85, scale)
+    shrubDummy.updateMatrix()
+    shrubBatch.setMatrixAt(index, shrubDummy.matrix)
+  })
+  shrubBatch.instanceMatrix.needsUpdate = true
+  group.add(shrubBatch)
+
+  const flowerBallMaterials = [
+    sharedMaterials.blossomPink,
+    sharedMaterials.autumnYellow,
+    sharedMaterials.flowerWhite,
+  ]
+  flowerBallMaterials.forEach((material, colorIndex) => {
+    const balls = flowerBalls.filter(
+      (_, index) => index % flowerBallMaterials.length === colorIndex,
+    )
+    const batch = createVegetationBatch(
+      sharedVegetationGeometries.flower,
+      material,
+      balls,
+      'understory',
+    )
+    const dummy = new THREE.Object3D()
+    balls.forEach(({ x, z, scale, rotation }, index) => {
+      dummy.position.set(x, 0.32, z)
+      dummy.rotation.set(0, rotation, 0)
+      dummy.scale.setScalar(scale)
+      dummy.updateMatrix()
+      batch.setMatrixAt(index, dummy.matrix)
+    })
+    batch.instanceMatrix.needsUpdate = true
+    group.add(batch)
+  })
+
+  const groundCoverBatch = createVegetationBatch(
+    sharedVegetationGeometries.shrub,
+    sharedMaterials.groundCover,
+    groundCover,
+    'understory',
+  )
+  const groundCoverDummy = new THREE.Object3D()
+  groundCover.forEach(({ x, z, scale, rotation }, index) => {
+    groundCoverDummy.position.set(x, 0.1 * scale, z)
+    groundCoverDummy.rotation.set(0, rotation, 0)
+    groundCoverDummy.scale.set(scale * 1.6, scale * 0.28, scale * 1.4)
+    groundCoverDummy.updateMatrix()
+    groundCoverBatch.setMatrixAt(index, groundCoverDummy.matrix)
+  })
+  groundCoverBatch.instanceMatrix.needsUpdate = true
+  group.add(groundCoverBatch)
+
+  const rockBatch = createVegetationBatch(
+    sharedVegetationGeometries.rock,
+    sharedMaterials.rock,
+    rocks,
+    'understory',
+  )
+  const rockDummy = new THREE.Object3D()
+  rocks.forEach(({ x, z, scale, rotation }, index) => {
+    rockDummy.position.set(x, scale * 0.6, z)
+    rockDummy.rotation.set(0.1, rotation, 0.06)
+    rockDummy.scale.set(scale * 1.2, scale * 0.8, scale)
+    rockDummy.updateMatrix()
+    rockBatch.setMatrixAt(index, rockDummy.matrix)
+  })
+  rockBatch.instanceMatrix.needsUpdate = true
+  group.add(rockBatch)
+
+  group.userData.isSwayGroup = true
+  return registerSceneElement(group, 'sydney-colourful-grove')
+}
+
 function createParkLighting(): THREE.Group {
   const group = registerSceneElement(new THREE.Group(), 'sydney-park-lighting')
   group.name = 'Sydney Park Promenade Lighting'
@@ -879,6 +1338,7 @@ export function createSydneyWorld(definition: Readonly<WorldDefinition>): WorldR
 
   const traffic = createHarbourTraffic()
   const opera = createOperaHouse()
+  const lighthouse = createLighthouse()
   root.add(
     water,
     island,
@@ -886,11 +1346,17 @@ export function createSydneyWorld(definition: Readonly<WorldDefinition>): WorldR
     path,
     createParkLighting(),
     createTrees(),
+    createColourfulGrove(),
     createSkyline(),
     opera.group,
     createHarbourBridge(),
     traffic.root,
+    lighthouse,
   )
+  const lighthouseBeam = lighthouse.getObjectByProperty('name', 'Lighthouse Beam') as THREE.Group
+  const lighthouseLantern = lighthouse.children.find(
+    (child) => child.userData.isLighthouseLantern === true,
+  ) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | undefined
   const seasonalMaterials: readonly THREE.MeshStandardMaterial[] = [
     sharedMaterials.grass,
     sharedMaterials.shrub,
@@ -922,6 +1388,14 @@ export function createSydneyWorld(definition: Readonly<WorldDefinition>): WorldR
                 ? 1.8 - ((x - 43) / 8) * 1.58
                 : 0.22
         vehicle.rotation.y = direction < 0 ? Math.PI : 0
+      }
+
+      // Lighthouse: a slow sweeping beam and a gentle lantern breathe — both
+      // driven by the emissive material alone, no added light or shadow cost.
+      if (lighthouseBeam) lighthouseBeam.rotation.y = elapsedGameSeconds * 0.35
+      if (lighthouseLantern) {
+        lighthouseLantern.material.emissiveIntensity =
+          1.15 + Math.sin(elapsedGameSeconds * 0.9) * 0.25
       }
     },
     dispose() {
