@@ -96,6 +96,35 @@ describe('GUANGZHOU_THEME', () => {
     runtime.dispose()
   })
 
+  it('用实例化低多边形建筑为珠江新城提供分层天际线与少量暖色窗带', () => {
+    const runtime = GUANGZHOU_THEME.createWorld(GUANGZHOU_THEME.world)
+    let skyline: THREE.Object3D | undefined
+    runtime.root.traverse((object) => {
+      if (object.userData.sceneElementId === 'zhujiang-new-town-skyline') skyline = object
+    })
+    const batches = skyline?.children.filter(
+      (child): child is THREE.InstancedMesh => child instanceof THREE.InstancedMesh,
+    )
+    const totalFacadeInstances =
+      batches
+        ?.filter((batch) => String(batch.userData.skylineFeature).startsWith('facades-'))
+        .reduce((total, batch) => total + batch.count, 0) ?? 0
+    expect(totalFacadeInstances).toBe(55)
+    expect(batches?.some((batch) => batch.userData.skylineFeature === 'setbacks')).toBe(true)
+    expect(batches?.some((batch) => batch.userData.skylineFeature === 'roof-crowns')).toBe(true)
+    expect(
+      batches?.filter((batch) => String(batch.userData.skylineFeature).includes('window-bands'))
+        .length,
+    ).toBe(2)
+    expect(
+      batches?.every((batch) => {
+        const batchMaterials = Array.isArray(batch.material) ? batch.material : [batch.material]
+        return batchMaterials.every((material) => material.transparent === false)
+      }),
+    ).toBe(true)
+    runtime.dispose()
+  })
+
   it('用连续入口道路连接不可拆移的预置岭南花车并保留建设留白', () => {
     const snapshot = createInitialParkSnapshot(GUANGZHOU_THEME)
     const starter = snapshot.facilities[0]

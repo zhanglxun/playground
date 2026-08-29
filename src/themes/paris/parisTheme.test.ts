@@ -80,6 +80,32 @@ describe('Paris theme', () => {
     runtime.dispose()
   })
 
+  it('卢浮宫侧翼以实例化窗列和不透明屋顶细节保持建筑层次', () => {
+    const runtime = PARIS_THEME.createWorld(PARIS_THEME.world)
+    const details = new Map<string, THREE.InstancedMesh>()
+    runtime.root.traverse((object) => {
+      if (object instanceof THREE.InstancedMesh && object.name.startsWith('Louvre '))
+        details.set(object.name, object)
+    })
+
+    for (const name of [
+      'Louvre gallery window surrounds',
+      'Louvre gallery window panes',
+      'Louvre zinc roof dormers',
+      'Louvre dormer roof caps',
+      'Louvre roof chimneys',
+    ])
+      expect(details.get(name), name).toBeDefined()
+
+    expect(details.get('Louvre gallery window surrounds')?.count).toBeGreaterThan(12)
+    expect(details.get('Louvre zinc roof dormers')?.count).toBeGreaterThan(10)
+    for (const detail of details.values()) {
+      const material = detail.material as THREE.MeshStandardMaterial
+      expect(material.transparent).not.toBe(true)
+    }
+    runtime.dispose()
+  })
+
   it('塞纳河保持蓝色可见、游船造型有变化，凯旋门环岛避免共面闪烁', () => {
     const runtime = PARIS_THEME.createWorld(PARIS_THEME.world)
     let river: THREE.Mesh | undefined

@@ -231,6 +231,15 @@ const materials = {
     metalness: 0.25,
   }),
   cityWall: new THREE.MeshStandardMaterial({ color: 0xc4c8cb, roughness: 0.85 }),
+  cityShadowWall: new THREE.MeshStandardMaterial({ color: 0x667078, roughness: 0.9 }),
+  cityRoof: new THREE.MeshStandardMaterial({ color: 0x515860, roughness: 0.88 }),
+  /** Opaque emissive bands keep the distant waterfront legible after dusk. */
+  cityWindow: new THREE.MeshStandardMaterial({
+    color: 0xffc66c,
+    emissive: 0xd98232,
+    emissiveIntensity: 0.38,
+    roughness: 0.58,
+  }),
   towerShaft: new THREE.MeshStandardMaterial({ color: 0xe4e7ea, roughness: 0.6 }),
   hull: new THREE.MeshStandardMaterial({ color: 0xf1f3f4, roughness: 0.7 }),
   hullBand: new THREE.MeshStandardMaterial({ color: 0x2f5f8a, roughness: 0.7 }),
@@ -711,17 +720,99 @@ function createAucklandSkyline(groundY: number, bandZ: number): THREE.Group {
   quay.position.set(0, groundY - 0.5, bandZ + 7.6)
   quay.userData.skipShadow = true
   skyline.add(shore, quay)
-  for (let index = 0; index < 34; index += 1) {
-    const x = -85 + index * 5.3 + hashUnit(index, 3, 1) * 2.2
-    const height = 4 + hashUnit(index, 7, 2) * 13
-    const width = 2.4 + hashUnit(index, 11, 3) * 2.2
-    const block = new THREE.Mesh(
-      new THREE.BoxGeometry(width, height, width * 0.9),
-      index % 3 === 0 ? materials.cityGlass : materials.cityWall,
-    )
-    block.position.set(x, groundY + height / 2 - 0.2, bandZ + 2.6 + hashUnit(index, 13, 4) * 5)
-    skyline.add(block)
+
+  // The city is deliberately only a handful of shared low-poly forms. Three
+  // depth bands, darker roofs and sparse warm bands are enough to make it read
+  // as Auckland across the water without competing with buildable scenery.
+  const blockGeometry = new THREE.BoxGeometry(1, 1, 1)
+  const roofGeometry = new THREE.ConeGeometry(1, 1, 4)
+  const windowGeometry = new THREE.BoxGeometry(1, 0.14, 0.08)
+  const matrix = new THREE.Matrix4()
+  const rotation = new THREE.Quaternion()
+  const scale = new THREE.Vector3()
+  const position = new THREE.Vector3()
+
+  const farBuildings = new THREE.InstancedMesh(blockGeometry, materials.cityShadowWall, 22)
+  const midBuildings = new THREE.InstancedMesh(blockGeometry, materials.cityWall, 28)
+  const harbourBuildings = new THREE.InstancedMesh(blockGeometry, materials.cityGlass, 18)
+  const roofAccents = new THREE.InstancedMesh(roofGeometry, materials.cityRoof, 17)
+  const warmWindowBands = new THREE.InstancedMesh(windowGeometry, materials.cityWindow, 102)
+  for (const layer of [
+    farBuildings,
+    midBuildings,
+    harbourBuildings,
+    roofAccents,
+    warmWindowBands,
+  ]) {
+    layer.userData.skipShadow = true
   }
+  farBuildings.userData.skylineLayer = 'far-buildings'
+  midBuildings.userData.skylineLayer = 'mid-buildings'
+  harbourBuildings.userData.skylineLayer = 'harbour-buildings'
+  roofAccents.userData.skylineLayer = 'roof-accents'
+  warmWindowBands.userData.skylineLayer = 'warm-window-bands'
+
+  type SkylineBuilding = {
+    readonly x: number
+    readonly height: number
+    readonly width: number
+    readonly depth: number
+    readonly z: number
+  }
+  const buildings: SkylineBuilding[] = []
+  const populateBand = (
+    target: THREE.InstancedMesh,
+    count: number,
+    zOffset: number,
+    minHeight: number,
+    heightRange: number,
+    seed: number,
+  ) => {
+    for (let index = 0; index < count; index += 1) {
+      const x = -88 + index * (176 / (count - 1)) + (hashUnit(index, seed, 1) - 0.5) * 2.6
+      const height = minHeight + hashUnit(index, seed, 2) * heightRange
+      const width = 2.8 + hashUnit(index, seed, 3) * 3.1
+      const depth = width * (0.72 + hashUnit(index, seed, 4) * 0.28)
+      const z = bandZ + zOffset + hashUnit(index, seed, 5) * 1.6
+      position.set(x, groundY + height / 2 - 0.2, z)
+      scale.set(width, height, depth)
+      matrix.compose(position, rotation, scale)
+      target.setMatrixAt(index, matrix)
+      buildings.push({ x, height, width, depth, z })
+    }
+    target.instanceMatrix.needsUpdate = true
+  }
+  populateBand(farBuildings, 22, -2.4, 3.8, 7.2, 31)
+  populateBand(midBuildings, 28, 1.1, 5.2, 12.6, 47)
+  populateBand(harbourBuildings, 18, 4.4, 3.4, 8.4, 61)
+
+  let roofIndex = 0
+  let windowIndex = 0
+  for (let index = 0; index < buildings.length; index += 1) {
+    const building = buildings[index]!
+    if (index % 4 === 0) {
+      position.set(building.x, groundY + building.height + 0.25, building.z)
+      scale.set(building.width * 0.62, 0.9 + (index % 3) * 0.18, building.depth * 0.62)
+      matrix.compose(position, rotation, scale)
+      roofAccents.setMatrixAt(roofIndex, matrix)
+      roofIndex += 1
+    }
+    // A few broad bands are more stable at camera distance than a literal
+    // window grid, and remain opaque for the static background budget.
+    if (index % 2 !== 0 || building.height < 7) continue
+    for (let row = 1; row <= 3 && row * 2.4 < building.height; row += 1) {
+      position.set(building.x, groundY + row * 2.4, building.z + building.depth / 2 + 0.06)
+      scale.set(building.width * 0.68, 1, 1)
+      matrix.compose(position, rotation, scale)
+      warmWindowBands.setMatrixAt(windowIndex, matrix)
+      windowIndex += 1
+    }
+  }
+  roofAccents.count = roofIndex
+  roofAccents.instanceMatrix.needsUpdate = true
+  warmWindowBands.count = windowIndex
+  warmWindowBands.instanceMatrix.needsUpdate = true
+  skyline.add(farBuildings, midBuildings, harbourBuildings, roofAccents, warmWindowBands)
   // Harbour cranes: Auckland's waterfront reads wrong without them.
   for (const craneX of [-40, -6, 34, 62]) {
     const mast = new THREE.Mesh(new THREE.BoxGeometry(0.5, 9, 0.5), materials.paintedSteel)

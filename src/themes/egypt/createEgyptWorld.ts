@@ -156,6 +156,8 @@ const materials = {
   quayStone: new THREE.MeshStandardMaterial({ color: 0xd9c294, roughness: 0.9 }),
   mudBrick: new THREE.MeshStandardMaterial({ color: 0xe8d7b6, roughness: 0.95 }),
   templeStone: new THREE.MeshStandardMaterial({ color: 0xdcbc84, roughness: 0.9 }),
+  sandstoneCourse: new THREE.MeshStandardMaterial({ color: 0xc99c5c, roughness: 0.94 }),
+  shadowStone: new THREE.MeshStandardMaterial({ color: 0x6e5438, roughness: 0.96 }),
   paintedTrim: new THREE.MeshStandardMaterial({ color: 0x2f9c9e, roughness: 0.7 }),
   paintedAccent: new THREE.MeshStandardMaterial({ color: 0xc9552f, roughness: 0.72 }),
   lapis: new THREE.MeshStandardMaterial({ color: 0x2a55a0, roughness: 0.6 }),
@@ -212,19 +214,54 @@ function createGreatPyramid(): THREE.Group {
   const stone = createPyramidStoneTexture()
   const body = new THREE.Mesh(new THREE.ConeGeometry(11, 13.5, 4), stone)
   body.rotation.y = Math.PI / 4
-  body.position.y = 6.75
+  // Three broad, low-poly courses make the bottom edge legible from the game
+  // camera. They are deliberately only a few simple frustums instead of a
+  // fully tessellated masonry skin, keeping this background landmark cheap.
+  const courseDimensions: ReadonlyArray<readonly [top: number, bottom: number, y: number]> = [
+    [10.8, 11.6, 0.16],
+    [10.25, 10.8, 0.46],
+    [9.7, 10.25, 0.76],
+  ]
+  for (const [top, bottom, y] of courseDimensions) {
+    const course = new THREE.Mesh(
+      new THREE.CylinderGeometry(top, bottom, 0.32, 4),
+      materials.sandstoneCourse,
+    )
+    course.rotation.y = Math.PI / 4
+    course.position.y = y
+    course.userData.landmarkDetail = 'pyramid-stone-course'
+    group.add(course)
+  }
+  body.position.y = 7.83
   const capstone = new THREE.Mesh(new THREE.ConeGeometry(0.9, 1.1, 4), materials.pyramidCap)
   capstone.rotation.y = Math.PI / 4
-  capstone.position.y = 13.5
-  group.add(body, capstone)
+  capstone.position.y = 14.58
+
+  // A dark recessed entry and its sandstone surround retain a readable front
+  // face without a texture decal or a high-density facade mesh.
+  const entryFrame = new THREE.Mesh(new THREE.BoxGeometry(3.1, 2.6, 0.42), materials.templeStone)
+  entryFrame.position.set(0, 1.55, -10.25)
+  const entry = new THREE.Mesh(new THREE.BoxGeometry(1.45, 1.85, 0.16), materials.shadowStone)
+  entry.position.set(0, 1.2, -10.48)
+  entry.userData.landmarkDetail = 'pyramid-entry'
+  group.add(body, capstone, entryFrame, entry)
   return group
 }
 
-function createSmallPyramid(radius: number, height: number): THREE.Mesh {
+function createSmallPyramid(radius: number, height: number): THREE.Group {
+  const group = new THREE.Group()
+  const plinth = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius, radius + 0.55, 0.36, 4),
+    materials.sandstoneCourse,
+  )
+  plinth.rotation.y = Math.PI / 4
+  plinth.position.y = 0.18
+  plinth.userData.landmarkDetail = 'pyramid-stone-course'
   const mesh = new THREE.Mesh(new THREE.ConeGeometry(radius, height, 4), materials.smallPyramid)
   mesh.rotation.y = Math.PI / 4
-  mesh.position.y = height / 2
-  return mesh
+  mesh.position.y = height / 2 + 0.36
+  group.add(plinth, mesh)
+  return group
 }
 
 function createPyramids(): THREE.Group {
@@ -754,7 +791,10 @@ function createRiverTemple(groundY: number): THREE.Group {
   lintel.position.set(0, 7.15, 2)
   const wingedDisc = new THREE.Mesh(new THREE.BoxGeometry(4, 0.85, 0.28), materials.paintedTrim)
   wingedDisc.position.set(0, 7.15, 3.4)
-  group.add(lintel, wingedDisc)
+  const gatewayShadow = new THREE.Mesh(new THREE.BoxGeometry(3.1, 3.7, 0.16), materials.shadowStone)
+  gatewayShadow.position.set(0, 3.35, 3.36)
+  gatewayShadow.userData.landmarkDetail = 'temple-gateway-recess'
+  group.add(lintel, wingedDisc, gatewayShadow)
 
   // Hypostyle colonnade behind the gate, capitals painted in alternating hues,
   // capped by an architrave so the six columns read as one hall.
@@ -779,6 +819,24 @@ function createRiverTemple(groundY: number): THREE.Group {
     architrave.position.set(0, 8.6, architraveZ)
     group.add(architrave)
   }
+
+  // Close the colonnade with a flat roof and a compact rear sanctuary. The
+  // stepped cornice supplies a second silhouette tier without turning this
+  // far-bank model into a high-detail building.
+  const hallRoof = new THREE.Mesh(new THREE.BoxGeometry(13.8, 0.65, 7.4), materials.templeStone)
+  hallRoof.position.set(0, 9.15, -3.4)
+  hallRoof.userData.landmarkDetail = 'temple-flat-roof'
+  const roofCornice = new THREE.Mesh(
+    new THREE.BoxGeometry(14.4, 0.28, 7.9),
+    materials.sandstoneCourse,
+  )
+  roofCornice.position.set(0, 9.55, -3.4)
+  const sanctuary = new THREE.Mesh(new THREE.BoxGeometry(7.4, 4.3, 3.1), materials.templeStone)
+  sanctuary.position.set(0, 2.5, -7.5)
+  const sanctuaryDoor = new THREE.Mesh(new THREE.BoxGeometry(2.2, 3, 0.18), materials.shadowStone)
+  sanctuaryDoor.position.set(0, 2.25, -5.88)
+  sanctuaryDoor.userData.landmarkDetail = 'temple-sanctuary-door'
+  group.add(hallRoof, roofCornice, sanctuary, sanctuaryDoor)
 
   for (const side of [-1, 1]) {
     const obelisk = new THREE.Mesh(

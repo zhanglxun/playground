@@ -70,6 +70,22 @@ const buildKoalaTreeHug = staticModel('Sydney Koala Tree Hug', (ctx, group) => {
     [0, 1.6, 0],
   )
   trunk.name = 'Eucalyptus trunk'
+  // Root flares keep the otherwise narrow trunk anchored in the build-cell footprint.
+  for (const [x, z, lean] of [
+    [-0.13, 0.08, -0.86],
+    [0.14, 0.06, 0.78],
+    [0.03, -0.15, 0.18],
+  ] as const) {
+    const root = addMesh(
+      ctx,
+      group,
+      new THREE.CylinderGeometry(0.035, 0.09, 0.42, 6),
+      barkShadow,
+      [x, 0.13, z],
+      [lean, 0, x * 1.4],
+    )
+    root.name = 'eucalyptus-root-flare'
+  }
   // A few low-poly forks make the trunk read as eucalyptus rather than a pole.
   for (const [x, y, z, lean] of [
     [-0.26, 2.45, 0.02, -0.52],
@@ -118,6 +134,10 @@ const buildKoalaTreeHug = staticModel('Sydney Koala Tree Hug', (ctx, group) => {
   }
   addMesh(ctx, koala, new THREE.SphereGeometry(0.055, 7, 5), nose, [0, 0.42, 0.51]).name =
     'koala-nose'
+  for (const x of [-0.075, 0.075]) {
+    const eye = addMesh(ctx, koala, new THREE.SphereGeometry(0.025, 6, 5), nose, [x, 0.47, 0.5])
+    eye.name = 'koala-eye'
+  }
   for (const x of [-0.22, 0.22]) {
     const arm = addMesh(
       ctx,
@@ -174,18 +194,22 @@ const buildEucalyptusGrove = staticModel('Sydney Eucalyptus Grove', (ctx, group)
   const barkShadow = solidMaterial(ctx, 0x706858, { roughness: 0.95 })
   const foliage = solidMaterial(ctx, 0x78966b, { roughness: 0.9 })
   const foliageDark = solidMaterial(ctx, 0x4d7052, { roughness: 0.9 })
+  const leafLitter = solidMaterial(ctx, 0x9f8a5d, { roughness: 1 })
   const stone = solidMaterial(ctx, 0x8d8b7c, { roughness: 1 })
-  const trees: readonly [number, number, number, number][] = [
-    [-0.58, 0, 0.1, 2.65],
-    [0.47, 0, 0.24, 3.15],
-    [0.04, 0, -0.48, 2.35],
+  const trees: readonly [number, number, number, number, number][] = [
+    [-0.58, 0, 0.1, 2.65, -0.09],
+    [0.47, 0, 0.24, 3.15, 0.12],
+    [0.04, 0, -0.48, 2.35, -0.05],
   ]
-  for (const [x, , z, height] of trees) {
-    const trunk = addMesh(ctx, group, new THREE.CylinderGeometry(0.1, 0.17, height, 7), bark, [
-      x,
-      height / 2,
-      z,
-    ])
+  for (const [x, , z, height, lean] of trees) {
+    const trunk = addMesh(
+      ctx,
+      group,
+      new THREE.CylinderGeometry(0.1, 0.17, height, 7),
+      bark,
+      [x, height / 2, z],
+      [0, 0, lean],
+    )
     trunk.name = 'eucalyptus-trunk'
     for (const [branchX, branchY, lean] of [
       [x - 0.16, height * 0.72, -0.58],
@@ -226,6 +250,24 @@ const buildEucalyptusGrove = staticModel('Sydney Eucalyptus Grove', (ctx, group)
     ])
     rock.name = 'grove-ground-rock'
   }
+  // Sparse ochre leaf blocks avoid a bare base while keeping the grove's silhouette low-poly.
+  for (const [x, z, rotation] of [
+    [-0.78, 0.56, 0.2],
+    [-0.12, 0.48, -0.42],
+    [0.36, -0.22, 0.62],
+    [0.76, 0.1, -0.15],
+  ] as const) {
+    const leaves = addMesh(
+      ctx,
+      group,
+      new THREE.DodecahedronGeometry(0.16, 0),
+      leafLitter,
+      [x, 0.025, z],
+      [0, rotation, 0],
+    )
+    leaves.name = 'grove-leaf-litter'
+    leaves.scale.set(1.5, 0.16, 0.75)
+  }
 })
 
 const buildBarkHut = staticModel('Sydney Bark Hut', (ctx, group) => {
@@ -252,6 +294,16 @@ const buildPicnicShadeSail = staticModel('Sydney Picnic Shade Sail', (ctx, group
   const pole = solidMaterial(ctx, 0x546a5c, { metalness: 0.2, roughness: 0.6 })
   const wood = solidMaterial(ctx, 0x9e7048, { roughness: 0.9 })
   const sailMat = solidMaterial(ctx, 0xe8c65a, { roughness: 0.82, side: THREE.DoubleSide })
+  const groundMat = solidMaterial(ctx, 0xc56a4a, { roughness: 0.96 })
+  const footing = solidMaterial(ctx, 0x6d7168, { roughness: 1 })
+  const mat = addMesh(
+    ctx,
+    group,
+    new THREE.BoxGeometry(1.9, 0.045, 1.45),
+    groundMat,
+    [0, 0.02, 0.08],
+  )
+  mat.name = 'picnic-ground-mat'
   const polePositions: readonly [number, number, number][] = [
     [-0.95, 2.25, -0.7],
     [0.95, 2.05, -0.7],
@@ -264,6 +316,18 @@ const buildPicnicShadeSail = staticModel('Sydney Picnic Shade Sail', (ctx, group
       z,
     ])
     post.name = 'shade-sail-post'
+    const base = addMesh(ctx, group, new THREE.CylinderGeometry(0.12, 0.15, 0.06, 6), footing, [
+      x,
+      0.03,
+      z,
+    ])
+    base.name = 'shade-sail-footing'
+    const collar = addMesh(ctx, group, new THREE.CylinderGeometry(0.075, 0.075, 0.09, 8), footing, [
+      x,
+      height - 0.045,
+      z,
+    ])
+    collar.name = 'shade-sail-collar'
   }
 
   // Three facets meet at a low centre point, giving an opaque fabric canopy a readable tensioned silhouette.
@@ -298,6 +362,14 @@ const buildPicnicShadeSail = staticModel('Sydney Picnic Shade Sail', (ctx, group
       [0, 0, x * 0.18],
     )
   }
+  const basket = addMesh(
+    ctx,
+    table,
+    new THREE.BoxGeometry(0.26, 0.18, 0.2),
+    wood,
+    [0.24, 0.88, 0.04],
+  )
+  basket.name = 'picnic-basket'
   group.add(table)
 })
 

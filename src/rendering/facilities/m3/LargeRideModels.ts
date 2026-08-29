@@ -28,6 +28,17 @@ function material(resources: ModelResources, color: number): THREE.MeshStandardM
   return value
 }
 
+function emissiveMaterial(
+  resources: ModelResources,
+  color: number,
+  emissiveIntensity: number,
+): THREE.MeshStandardMaterial {
+  const value = material(resources, color)
+  value.emissive.setHex(color)
+  value.emissiveIntensity = emissiveIntensity
+  return value
+}
+
 function mesh(
   resources: ModelResources,
   geometry: THREE.BufferGeometry,
@@ -79,7 +90,9 @@ export function createFerrisWheelModel(footprintWidth = 12, footprintDepth = 6):
   const cream = material(resources, 0xffe8ba)
   const turquoise = material(resources, 0x53c5b3)
   const windowGlass = material(resources, 0x285b70)
-  const lightGold = material(resources, 0xffc857)
+  // These are materials rather than realtime lights, so every wheel remains cheap to render.
+  const lightGold = emissiveMaterial(resources, 0xffc857, 0.45)
+  const entranceGlow = emissiveMaterial(resources, 0xffaa5c, 0.25)
   const radius = footprintWidth * 0.375
   const hubHeight = radius * 2.2
   const baseWidth = footprintWidth * 0.6
@@ -105,6 +118,13 @@ export function createFerrisWheelModel(footprintWidth = 12, footprintDepth = 6):
   crossbar.name = 'Ferris Wheel Support Crossbar'
   crossbar.position.y = hubHeight * 0.52
   supportFrame.add(crossbar)
+  for (const z of [-0.42, 0.42]) {
+    const brace = mesh(resources, new THREE.BoxGeometry(baseWidth * 0.52, 0.13, 0.13), navy)
+    brace.name = `Ferris Wheel Support Brace ${z > 0 ? 'Front' : 'Back'}`
+    brace.position.set(0, hubHeight * 0.34, z * baseDepth)
+    brace.rotation.z = z > 0 ? -0.5 : 0.5
+    supportFrame.add(brace)
+  }
 
   // The entrance faces +Z. Its compact silhouette remains inside the reserved pad.
   const entrance = new THREE.Group()
@@ -119,11 +139,33 @@ export function createFerrisWheelModel(footprintWidth = 12, footprintDepth = 6):
   entranceArch.name = 'Ferris Wheel Entrance Arch'
   entranceArch.position.set(0, 0.49, platformZ - platformDepth * 0.24)
   entrance.add(entranceArch)
-  for (const x of [-0.42, 0.42]) {
+  const ticketSign = mesh(
+    resources,
+    new THREE.BoxGeometry(platformWidth * 0.38, 0.26, 0.06),
+    entranceGlow,
+  )
+  ticketSign.name = 'Ferris Wheel Ticket Sign'
+  ticketSign.position.set(0, 0.82, platformZ - platformDepth * 0.24)
+  entrance.add(ticketSign)
+  const queueRails = new THREE.Group()
+  queueRails.name = 'Ferris Wheel Queue Rails'
+  const railZ = platformZ + platformDepth * 0.22
+  for (const x of [-0.42, -0.14, 0.14, 0.42]) {
     const rail = mesh(resources, new THREE.BoxGeometry(0.07, 0.38, 0.07), navy)
-    rail.position.set(x * platformWidth, 0.45, platformZ + platformDepth * 0.3)
-    entrance.add(rail)
+    rail.position.set(x * platformWidth, 0.45, railZ)
+    queueRails.add(rail)
   }
+  for (const x of [-0.28, 0.28]) {
+    const rail = mesh(resources, new THREE.BoxGeometry(0.07, 0.38, 0.07), navy)
+    rail.position.set(x * platformWidth, 0.45, platformZ - platformDepth * 0.24)
+    queueRails.add(rail)
+  }
+  for (const z of [-0.24, 0.22]) {
+    const handrail = mesh(resources, new THREE.BoxGeometry(platformWidth * 0.84, 0.06, 0.06), navy)
+    handrail.position.set(0, 0.61, platformZ + z * platformDepth)
+    queueRails.add(handrail)
+  }
+  entrance.add(queueRails)
   group.add(entrance)
 
   const wheel = new THREE.Group()
@@ -149,6 +191,17 @@ export function createFerrisWheelModel(footprintWidth = 12, footprintDepth = 6):
   hub.name = 'Ferris Wheel Hub'
   hub.rotation.x = Math.PI / 2
   wheel.add(hub)
+  for (const z of [-1, 1]) {
+    const hubCap = mesh(
+      resources,
+      new THREE.CylinderGeometry(radius * 0.112, radius * 0.112, radius * 0.035, 10),
+      cream,
+    )
+    hubCap.name = `Ferris Wheel Hub Cover ${z > 0 ? 'Front' : 'Back'}`
+    hubCap.rotation.x = Math.PI / 2
+    hubCap.position.z = z * (baseDepth * 0.32)
+    wheel.add(hubCap)
+  }
 
   const lightBand = new THREE.Group()
   lightBand.name = 'Ferris Wheel Rim Light Band'
@@ -175,6 +228,10 @@ export function createFerrisWheelModel(footprintWidth = 12, footprintDepth = 6):
     )
     spoke.rotation.z = angle
     wheel.add(spoke)
+    const spokeJoint = mesh(resources, new THREE.SphereGeometry(radius * 0.052, 6, 4), coral)
+    spokeJoint.name = `Ferris Wheel Spoke Joint ${index + 1}`
+    spokeJoint.position.set(Math.sin(angle) * radius * 0.82, Math.cos(angle) * radius * 0.82, 0)
+    wheel.add(spokeJoint)
     const cabin = new THREE.Group()
     cabin.name = `Ferris Wheel Cabin ${index + 1}`
     cabin.position.set(Math.sin(angle) * radius, Math.cos(angle) * radius, 0)
@@ -282,49 +339,206 @@ export function createRollerCoasterModel(footprintWidth = 16, footprintDepth = 1
   const supportMaterial = material(resources, 0x29566d)
   const trainMaterial = material(resources, 0xffd45b)
   const stationMaterial = material(resources, 0x5dc5af)
+  const stationRoofMaterial = material(resources, 0x174a66)
+  const trainTrimMaterial = material(resources, 0xbf493c)
+  const wheelMaterial = material(resources, 0x23313f)
   const curve = createCoasterCurve(footprintWidth, footprintDepth)
   const detailScale = (footprintWidth / 8 + footprintDepth / 6) / 2
-
-  const track = mesh(
-    resources,
-    new THREE.TubeGeometry(curve, 128, detailScale * 0.075, 6, true),
-    trackMaterial,
-  )
-  group.add(track)
-  for (let index = 0; index < 16; index += 1) {
-    const point = curve.getPointAt(index / 16)
-    const support = mesh(
-      resources,
-      new THREE.CylinderGeometry(detailScale * 0.045, detailScale * 0.075, point.y, 6),
-      supportMaterial,
-    )
-    support.position.set(point.x, point.y / 2, point.z)
-    group.add(support)
+  const railOffset = detailScale * 0.19
+  const railPoints: [THREE.Vector3[], THREE.Vector3[]] = [[], []]
+  const up = new THREE.Vector3(0, 1, 0)
+  const tangent = new THREE.Vector3()
+  const lateral = new THREE.Vector3()
+  for (let index = 0; index <= 48; index += 1) {
+    const progress = index / 48
+    const point = curve.getPointAt(progress)
+    tangent.copy(curve.getTangentAt(progress)).normalize()
+    lateral.crossVectors(up, tangent).normalize()
+    railPoints[0].push(point.clone().addScaledVector(lateral, railOffset))
+    railPoints[1].push(point.clone().addScaledVector(lateral, -railOffset))
   }
 
-  const station = mesh(
+  const track = new THREE.Group()
+  track.name = 'Coaster Twin Rail Track'
+  for (const points of railPoints) {
+    const rail = mesh(
+      resources,
+      new THREE.TubeGeometry(
+        new THREE.CatmullRomCurve3(points, true),
+        96,
+        detailScale * 0.052,
+        5,
+        true,
+      ),
+      trackMaterial,
+    )
+    track.add(rail)
+  }
+  group.add(track)
+
+  const supportFrame = new THREE.Group()
+  supportFrame.name = 'Coaster Support Frames'
+  const supportGeometry = new THREE.CylinderGeometry(detailScale * 0.045, detailScale * 0.075, 1, 6)
+  const supportColumns = new THREE.InstancedMesh(supportGeometry, supportMaterial, 16)
+  supportColumns.name = 'Coaster Support Columns'
+  supportColumns.castShadow = true
+  supportColumns.receiveShadow = true
+  resources.geometries.push(supportGeometry)
+  supportFrame.add(supportColumns)
+  const footingGeometry = new THREE.CylinderGeometry(
+    detailScale * 0.15,
+    detailScale * 0.18,
+    0.18,
+    6,
+  )
+  const supportFootings = new THREE.InstancedMesh(footingGeometry, stationMaterial, 16)
+  supportFootings.name = 'Coaster Support Footings'
+  supportFootings.castShadow = true
+  supportFootings.receiveShadow = true
+  resources.geometries.push(footingGeometry)
+  supportFrame.add(supportFootings)
+  const crossbeamGeometry = new THREE.BoxGeometry(
+    detailScale * 0.78,
+    detailScale * 0.1,
+    detailScale * 0.13,
+  )
+  const supportCrossbeams = new THREE.InstancedMesh(crossbeamGeometry, supportMaterial, 16)
+  supportCrossbeams.name = 'Coaster Support Crossbeams'
+  supportCrossbeams.castShadow = true
+  supportCrossbeams.receiveShadow = true
+  resources.geometries.push(crossbeamGeometry)
+  supportFrame.add(supportCrossbeams)
+  const transform = new THREE.Object3D()
+  for (let index = 0; index < 16; index += 1) {
+    const point = curve.getPointAt(index / 16)
+    tangent.copy(curve.getTangentAt(index / 16)).normalize()
+    lateral.crossVectors(up, tangent).normalize()
+    transform.position.set(point.x, point.y / 2, point.z)
+    transform.scale.set(1, point.y, 1)
+    transform.rotation.set(0, 0, 0)
+    transform.updateMatrix()
+    supportColumns.setMatrixAt(index, transform.matrix)
+    transform.position.set(point.x, 0.09, point.z)
+    transform.scale.set(1, 1, 1)
+    transform.updateMatrix()
+    supportFootings.setMatrixAt(index, transform.matrix)
+    transform.position.copy(point)
+    transform.position.y -= detailScale * 0.06
+    transform.rotation.set(0, Math.atan2(lateral.z, lateral.x), 0)
+    transform.updateMatrix()
+    supportCrossbeams.setMatrixAt(index, transform.matrix)
+  }
+  supportColumns.instanceMatrix.needsUpdate = true
+  supportFootings.instanceMatrix.needsUpdate = true
+  supportCrossbeams.instanceMatrix.needsUpdate = true
+  group.add(supportFrame)
+
+  const station = new THREE.Group()
+  station.name = 'Coaster Station'
+  const stationPlatform = mesh(
     resources,
     new THREE.BoxGeometry(detailScale * 2.1, 0.24, detailScale * 1.1),
     stationMaterial,
   )
-  station.position.set(-detailScale * 1.8, 0.3, detailScale * 1.75)
+  stationPlatform.name = 'Coaster Station Platform'
+  stationPlatform.position.y = 0.3
+  station.add(stationPlatform)
+  const canopy = mesh(
+    resources,
+    new THREE.BoxGeometry(detailScale * 1.85, detailScale * 0.12, detailScale * 0.78),
+    stationRoofMaterial,
+  )
+  canopy.name = 'Coaster Station Canopy'
+  canopy.position.y = detailScale * 1.15
+  station.add(canopy)
+  for (const x of [-0.76, 0.76]) {
+    const column = mesh(
+      resources,
+      new THREE.BoxGeometry(detailScale * 0.12, detailScale * 1.65, detailScale * 0.12),
+      supportMaterial,
+    )
+    column.position.set(x * detailScale, detailScale * 0.62, 0)
+    station.add(column)
+  }
+  const stationSign = mesh(
+    resources,
+    new THREE.BoxGeometry(detailScale * 0.72, detailScale * 0.24, detailScale * 0.06),
+    trainMaterial,
+  )
+  stationSign.name = 'Coaster Station Sign'
+  stationSign.position.set(0, detailScale * 0.92, detailScale * 0.43)
+  station.add(stationSign)
+  station.position.set(-detailScale * 1.8, 0, detailScale * 1.75)
   group.add(station)
 
   const train = new THREE.Group()
   train.name = 'Coaster Train Animated Root'
   group.add(train)
+  const carGeometry = new THREE.BoxGeometry(
+    detailScale * 0.55,
+    detailScale * 0.35,
+    detailScale * 0.72,
+  )
+  const trainCars = new THREE.InstancedMesh(carGeometry, trainMaterial, 3)
+  trainCars.name = 'Coaster Train Cars'
+  trainCars.castShadow = true
+  trainCars.receiveShadow = true
+  resources.geometries.push(carGeometry)
+  train.add(trainCars)
+  const seatGeometry = new THREE.BoxGeometry(
+    detailScale * 0.44,
+    detailScale * 0.3,
+    detailScale * 0.1,
+  )
+  const trainSeats = new THREE.InstancedMesh(seatGeometry, trainTrimMaterial, 3)
+  trainSeats.name = 'Coaster Train Seat Backs'
+  trainSeats.castShadow = true
+  trainSeats.receiveShadow = true
+  resources.geometries.push(seatGeometry)
+  train.add(trainSeats)
+  const wheelGeometry = new THREE.CylinderGeometry(
+    detailScale * 0.11,
+    detailScale * 0.11,
+    detailScale * 0.08,
+    6,
+  )
+  const trainWheels = new THREE.InstancedMesh(wheelGeometry, wheelMaterial, 6)
+  trainWheels.name = 'Coaster Train Wheel Sets'
+  trainWheels.castShadow = true
+  trainWheels.receiveShadow = true
+  resources.geometries.push(wheelGeometry)
+  train.add(trainWheels)
   for (let index = 0; index < 3; index += 1) {
-    const car = mesh(
-      resources,
-      new THREE.BoxGeometry(detailScale * 0.55, detailScale * 0.35, detailScale * 0.72),
-      trainMaterial,
-    )
-    car.position.z = index * detailScale * 0.55
-    train.add(car)
+    const carZ = index * detailScale * 0.55
+    transform.position.set(0, detailScale * 0.2, carZ)
+    transform.scale.set(1, 1, 1)
+    transform.rotation.set(0, 0, 0)
+    transform.updateMatrix()
+    trainCars.setMatrixAt(index, transform.matrix)
+    transform.position.set(0, detailScale * 0.5, carZ - detailScale * 0.19)
+    transform.updateMatrix()
+    trainSeats.setMatrixAt(index, transform.matrix)
+    for (const x of [-1, 1]) {
+      transform.position.set(x * detailScale * 0.31, detailScale * 0.1, carZ)
+      transform.rotation.set(0, 0, Math.PI / 2)
+      transform.updateMatrix()
+      trainWheels.setMatrixAt(index * 2 + (x > 0 ? 1 : 0), transform.matrix)
+    }
   }
+  trainCars.instanceMatrix.needsUpdate = true
+  trainSeats.instanceMatrix.needsUpdate = true
+  trainWheels.instanceMatrix.needsUpdate = true
+  const trainNose = mesh(
+    resources,
+    new THREE.ConeGeometry(detailScale * 0.29, detailScale * 0.48, 4),
+    trainTrimMaterial,
+  )
+  trainNose.name = 'Coaster Train Lead Car Nose'
+  trainNose.position.set(0, detailScale * 0.21, detailScale * 1.88)
+  trainNose.rotation.x = Math.PI / 2
+  train.add(trainNose)
   let progress = 0
   const forward = new THREE.Vector3()
-  const up = new THREE.Vector3(0, 1, 0)
 
   return createModel(
     group,

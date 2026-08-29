@@ -1,7 +1,6 @@
 import * as THREE from 'three'
 
 import {
-  createDecorationCanvas,
   createDecorationModelCtx,
   disposeDecorationModelCtx,
   trackGeometry,
@@ -361,33 +360,6 @@ const buildMilkChurnCart = staticModel(
   1.35,
 )
 
-/** Star map for the observatory dome's interior glow. */
-function createStarfieldMaterial(ctx: DecorationModelCtx): THREE.MeshStandardMaterial {
-  const size = 64
-  const g = createDecorationCanvas(size, size)
-  if (!g) return solidMaterial(ctx, 0x2b3f6b, { emissive: 0x1b2c55, emissiveIntensity: 0 })
-  g.fillStyle = '#1d2a4d'
-  g.fillRect(0, 0, size, size)
-  g.fillStyle = '#dce8ff'
-  for (let index = 0; index < 40; index += 1) {
-    const x = (index * 29) % size
-    const y = (index * 47) % size
-    g.fillRect(x, y, index % 5 === 0 ? 2 : 1, index % 5 === 0 ? 2 : 1)
-  }
-  const texture = new THREE.CanvasTexture(g.canvas)
-  texture.colorSpace = THREE.SRGBColorSpace
-  ctx.textures.push(texture)
-  return trackMaterial(
-    ctx,
-    new THREE.MeshStandardMaterial({
-      map: texture,
-      emissive: 0x9fc4ff,
-      emissiveIntensity: 0,
-      roughness: 0.6,
-    }),
-  )
-}
-
 /**
  * Focal: Tekapo's dark-sky observatory. Lights only after dusk, which is the
  * whole point of a dark-sky reserve — and gives the pasture zone something that
@@ -401,8 +373,12 @@ function buildTekapoObservatory(): DecorationModelInstance {
   const stone = solidMaterial(ctx, 0xb9b2a4, { roughness: 0.92 })
   const stoneDark = solidMaterial(ctx, 0x8c8477, { roughness: 0.92 })
   const dome = solidMaterial(ctx, 0xe4e9ee, { roughness: 0.5, metalness: 0.15 })
-  const starfield = createStarfieldMaterial(ctx)
-  const lampMat = trackMaterial(
+  const skySlot = solidMaterial(ctx, 0x24385c, {
+    emissive: 0x89aee8,
+    emissiveIntensity: 0,
+    roughness: 0.62,
+  })
+  const warmWindow = trackMaterial(
     ctx,
     new THREE.MeshStandardMaterial({
       color: 0xffe0a0,
@@ -412,9 +388,30 @@ function buildTekapoObservatory(): DecorationModelInstance {
     }),
   )
 
-  addMesh(ctx, group, new THREE.CylinderGeometry(0.62, 0.7, 0.28, 10), stoneDark, [0, 0.14, 0])
-  addMesh(ctx, group, new THREE.CylinderGeometry(0.52, 0.56, 1.5, 10), stone, [0, 1.03, 0])
-  addMesh(ctx, group, new THREE.CylinderGeometry(0.58, 0.58, 0.1, 10), stoneDark, [0, 1.83, 0])
+  const foundation = addMesh(
+    ctx,
+    group,
+    new THREE.CylinderGeometry(0.62, 0.7, 0.28, 10),
+    stoneDark,
+    [0, 0.14, 0],
+  )
+  foundation.userData.landmarkLayer = 'foundation'
+  const drum = addMesh(
+    ctx,
+    group,
+    new THREE.CylinderGeometry(0.52, 0.56, 1.5, 10),
+    stone,
+    [0, 1.03, 0],
+  )
+  drum.userData.landmarkLayer = 'observatory-drum'
+  const gallery = addMesh(
+    ctx,
+    group,
+    new THREE.CylinderGeometry(0.61, 0.58, 0.13, 10),
+    stoneDark,
+    [0, 1.77, 0],
+  )
+  gallery.userData.landmarkLayer = 'viewing-gallery'
   const cap = addMesh(
     ctx,
     group,
@@ -423,15 +420,17 @@ function buildTekapoObservatory(): DecorationModelInstance {
     [0, 1.86, 0],
   )
   cap.scale.y = 0.82
+  cap.userData.landmarkLayer = 'dome'
   // The open shutter slot, with the sky showing through it.
-  addMesh(
+  const shutter = addMesh(
     ctx,
     group,
     new THREE.BoxGeometry(0.2, 0.62, 0.14),
-    starfield,
+    skySlot,
     [0, 2.12, 0.48],
     [0.32, 0, 0],
   )
+  shutter.userData.landmarkLayer = 'open-shutter'
   const scope = addMesh(
     ctx,
     group,
@@ -440,7 +439,38 @@ function buildTekapoObservatory(): DecorationModelInstance {
     [0, 2.14, 0.34],
   )
   scope.rotation.x = 0.95
-  addMesh(ctx, group, new THREE.SphereGeometry(0.09, 8, 6), lampMat, [0, 0.72, 0.57])
+  scope.userData.landmarkLayer = 'telescope'
+
+  // A compact service wing breaks the round silhouette and supplies a warm,
+  // opaque night-time cue without a light source or translucent texture.
+  const wing = addMesh(ctx, group, new THREE.BoxGeometry(0.86, 0.58, 0.52), stone, [-0.58, 0.43, 0])
+  wing.userData.landmarkLayer = 'service-wing'
+  const wingRoof = addMesh(
+    ctx,
+    group,
+    new THREE.ConeGeometry(0.48, 0.28, 4),
+    stoneDark,
+    [-0.58, 0.86, 0],
+    [0, Math.PI / 4, 0],
+  )
+  wingRoof.scale.set(1.12, 1, 0.72)
+  wingRoof.userData.landmarkLayer = 'service-wing-roof'
+  const windowGeometry = trackGeometry(ctx, new THREE.BoxGeometry(0.14, 0.18, 0.025))
+  for (const x of [-0.82, -0.58, -0.34]) {
+    const window = new THREE.Mesh(windowGeometry, warmWindow)
+    window.position.set(x, 0.48, 0.272)
+    window.castShadow = true
+    window.userData.landmarkLayer = 'warm-window-band'
+    group.add(window)
+  }
+  const entryLamp = addMesh(
+    ctx,
+    group,
+    new THREE.SphereGeometry(0.09, 8, 6),
+    warmWindow,
+    [0, 0.72, 0.57],
+  )
+  entryLamp.userData.landmarkLayer = 'entry-lamp'
   group.scale.setScalar(1.4)
 
   const disposed = { value: false }
@@ -453,10 +483,10 @@ function buildTekapoObservatory(): DecorationModelInstance {
     },
     update(elapsedGameSeconds, daylight) {
       const night = 1 - daylight
-      lampMat.emissiveIntensity = 1.1 * night
-      // The dome's slot brightens as the sky darkens, with a slow shimmer so
-      // it reads as stars rather than a lit panel.
-      starfield.emissiveIntensity = night * (0.75 + Math.sin(elapsedGameSeconds * 0.6) * 0.18)
+      warmWindow.emissiveIntensity = 1.1 * night
+      // The opaque shutter slot brightens as the sky darkens, with a gentle
+      // shimmer that reads as reflected starlight rather than a lit panel.
+      skySlot.emissiveIntensity = night * (0.75 + Math.sin(elapsedGameSeconds * 0.6) * 0.18)
     },
   }
 }

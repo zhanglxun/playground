@@ -35,6 +35,22 @@ const materials = {
     emissiveIntensity: 0.7,
     roughness: 0.35,
   }),
+  skylineFacadeDeep: new THREE.MeshStandardMaterial({ color: 0x4e6370, roughness: 0.9 }),
+  skylineFacadeBlue: new THREE.MeshStandardMaterial({ color: 0x66828d, roughness: 0.9 }),
+  skylineFacadeStone: new THREE.MeshStandardMaterial({ color: 0x7a7770, roughness: 0.9 }),
+  skylineCrown: new THREE.MeshStandardMaterial({ color: 0x3b4852, roughness: 0.84 }),
+  skylineWindow: new THREE.MeshStandardMaterial({
+    color: 0xffbd70,
+    emissive: 0x82431d,
+    emissiveIntensity: 0.68,
+    roughness: 0.58,
+  }),
+  skylineWindowSoft: new THREE.MeshStandardMaterial({
+    color: 0xffd39a,
+    emissive: 0x75401e,
+    emissiveIntensity: 0.52,
+    roughness: 0.62,
+  }),
   dragonRed: new THREE.MeshStandardMaterial({ color: 0xd84432, roughness: 0.62 }),
   dragonGold: new THREE.MeshStandardMaterial({ color: 0xf2c64e, roughness: 0.58 }),
   sail: new THREE.MeshStandardMaterial({
@@ -173,17 +189,143 @@ function createCantonTower(): THREE.Group {
 function createSkyline(): THREE.Group {
   const group = register(new THREE.Group(), 'zhujiang-new-town-skyline')
   group.name = '珠江新城天际线'
-  const colors = [0x88aab7, 0x9fb5bb, 0x6f929f, 0xa3bdc5]
-  for (let index = 0; index < 13; index += 1) {
-    const width = 4 + (index % 3) * 1.4
-    const height = 12 + ((index * 7) % 22)
-    const building = new THREE.Mesh(
-      new THREE.BoxGeometry(width, height, 5),
-      new THREE.MeshStandardMaterial({ color: colors[index % colors.length], roughness: 0.72 }),
-    )
-    building.position.set(-44 + index * 7.3, height / 2 - 0.2, -45 + (index % 2) * 2)
-    group.add(building)
+  type SkylineInstance = {
+    x: number
+    y: number
+    z: number
+    scaleX: number
+    scaleY: number
+    scaleZ: number
   }
+  type BuildingPlan = {
+    x: number
+    z: number
+    width: number
+    height: number
+    depth: number
+    facadeIndex: number
+    layer: number
+    hasSetback: boolean
+    hasCrown: boolean
+  }
+
+  const addInstancedBatch = (
+    feature: string,
+    geometry: THREE.BufferGeometry,
+    material: THREE.MeshStandardMaterial,
+    instances: readonly SkylineInstance[],
+  ): void => {
+    if (instances.length === 0) return
+    const batch = new THREE.InstancedMesh(geometry, material, instances.length)
+    const dummy = new THREE.Object3D()
+    instances.forEach(({ x, y, z, scaleX, scaleY, scaleZ }, index) => {
+      dummy.position.set(x, y, z)
+      dummy.scale.set(scaleX, scaleY, scaleZ)
+      dummy.updateMatrix()
+      batch.setMatrixAt(index, dummy.matrix)
+    })
+    batch.name = `Guangzhou Skyline ${feature}`
+    batch.castShadow = true
+    batch.receiveShadow = true
+    batch.instanceMatrix.needsUpdate = true
+    batch.userData.skylineFeature = feature
+    batch.userData.instanceCount = instances.length
+    group.add(batch)
+  }
+
+  const unitBox = new THREE.BoxGeometry(1, 1, 1)
+  const roofGeometry = new THREE.ConeGeometry(1, 1, 4)
+  const facadeMaterials = [
+    materials.skylineFacadeDeep,
+    materials.skylineFacadeBlue,
+    materials.skylineFacadeStone,
+  ]
+  const facadeInstances = facadeMaterials.map((): SkylineInstance[] => [])
+  const setbackInstances: SkylineInstance[] = []
+  const crownInstances: SkylineInstance[] = []
+  const windowInstances: SkylineInstance[][] = [[], []]
+  const rows = [
+    { z: -54, count: 18, startX: -48, spacing: 5.65, scale: 0.7, baseHeight: 7 },
+    { z: -48, count: 20, startX: -52, spacing: 5.45, scale: 0.84, baseHeight: 10 },
+    { z: -42, count: 17, startX: -47, spacing: 5.95, scale: 1, baseHeight: 13 },
+  ]
+  const plans: BuildingPlan[] = []
+
+  rows.forEach((row, layer) => {
+    for (let index = 0; index < row.count; index += 1) {
+      const variation = index * 5 + layer * 7
+      const width = row.scale * (3.6 + (variation % 4) * 0.66)
+      const depth = row.scale * (3.8 + ((variation * 3) % 3) * 0.78)
+      const height = row.baseHeight + ((variation * 3) % 16) + (variation % 9 === 0 ? 7 : 0)
+      const hasSetback = height >= 22 && variation % 2 === 0
+      const hasCrown = hasSetback || variation % 3 !== 1
+      plans.push({
+        x: row.startX + index * row.spacing + ((index % 3) - 1) * 0.3,
+        z: row.z + (index % 2) * 0.6,
+        width,
+        height,
+        depth,
+        facadeIndex: (variation + layer) % facadeMaterials.length,
+        layer,
+        hasSetback,
+        hasCrown,
+      })
+    }
+  })
+
+  plans.forEach((plan, index) => {
+    facadeInstances[plan.facadeIndex]!.push({
+      x: plan.x,
+      y: plan.height / 2 - 0.2,
+      z: plan.z,
+      scaleX: plan.width,
+      scaleY: plan.height,
+      scaleZ: plan.depth,
+    })
+    if (plan.hasSetback) {
+      const setbackHeight = 3.4 + (index % 3) * 0.65
+      setbackInstances.push({
+        x: plan.x + (index % 2 === 0 ? -0.12 : 0.12) * plan.width,
+        y: plan.height - 0.2 + setbackHeight / 2,
+        z: plan.z,
+        scaleX: plan.width * 0.64,
+        scaleY: setbackHeight,
+        scaleZ: plan.depth * 0.64,
+      })
+    }
+    if (plan.hasCrown) {
+      const crownBase = plan.height + (plan.hasSetback ? 3.4 + (index % 3) * 0.65 : 0)
+      crownInstances.push({
+        x: plan.x,
+        y: crownBase + 1.0 + (index % 2) * 0.18,
+        z: plan.z,
+        scaleX: plan.width * 0.42,
+        scaleY: 2 + (index % 2) * 0.35,
+        scaleZ: plan.depth * 0.42,
+      })
+    }
+    if (plan.layer > 0 && index % 2 === 0) {
+      const bandCount = plan.height > 22 ? 2 : 1
+      for (let band = 0; band < bandCount; band += 1) {
+        windowInstances[(index + band) % windowInstances.length]!.push({
+          x: plan.x,
+          y: plan.height * (0.42 + band * 0.24),
+          z: plan.z + plan.depth / 2 + 0.035,
+          scaleX: plan.width * 0.72,
+          scaleY: 0.46,
+          scaleZ: 0.09,
+        })
+      }
+    }
+  })
+
+  facadeInstances.forEach((instances, index) =>
+    addInstancedBatch(`facades-${index + 1}`, unitBox, facadeMaterials[index]!, instances),
+  )
+  addInstancedBatch('setbacks', unitBox, materials.skylineCrown, setbackInstances)
+  addInstancedBatch('roof-crowns', roofGeometry, materials.skylineCrown, crownInstances)
+  addInstancedBatch('warm-window-bands', unitBox, materials.skylineWindow, windowInstances[0]!)
+  addInstancedBatch('soft-window-bands', unitBox, materials.skylineWindowSoft, windowInstances[1]!)
   return group
 }
 

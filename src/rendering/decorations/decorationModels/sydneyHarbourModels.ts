@@ -266,7 +266,8 @@ const buildAnchorSculpture = staticModel('Sydney Anchor Sculpture', (ctx, group)
 const buildShellBench = staticModel('Sydney Shell Bench', (ctx, group) => {
   const wood = solidMaterial(ctx, 0xa9784e, { roughness: 0.9 })
   const shellMat = solidMaterial(ctx, 0xf2d7bd, { roughness: 0.82 })
-  const shellRidge = solidMaterial(ctx, 0xd69d79, { roughness: 0.86 })
+  const shellRidgeCoral = solidMaterial(ctx, 0xd69d79, { roughness: 0.86 })
+  const shellRidgeSand = solidMaterial(ctx, 0xe7bc91, { roughness: 0.86 })
   const iron = solidMaterial(ctx, 0x485255, { metalness: 0.3, roughness: 0.58 })
 
   const shell = new THREE.Group()
@@ -281,12 +282,12 @@ const buildShellBench = staticModel('Sydney Shell Bench', (ctx, group) => {
   back.name = 'shell-back'
   back.scale.set(1.1, 0.92, 0.25)
   // Raised radial ribs give the shell its identity at the tile-camera distance.
-  for (const angle of [-0.95, -0.62, -0.31, 0, 0.31, 0.62, 0.95]) {
+  for (const [index, angle] of [-0.95, -0.62, -0.31, 0, 0.31, 0.62, 0.95].entries()) {
     const rib = addMesh(
       ctx,
       shell,
       new THREE.CylinderGeometry(0.026, 0.038, 0.68, 6),
-      shellRidge,
+      index % 2 === 0 ? shellRidgeCoral : shellRidgeSand,
       [Math.sin(angle) * 0.47, 1.05 + Math.cos(angle) * 0.24, -0.09],
       [0, 0, -angle],
     )
@@ -306,6 +307,20 @@ const buildShellBench = staticModel('Sydney Shell Bench', (ctx, group) => {
     }
     addMesh(ctx, seat, new THREE.BoxGeometry(0.08, 0.08, 0.64), iron, [x, 0.38, 0])
   }
+  const curvedSupports = new THREE.Group()
+  curvedSupports.name = 'Curved shell bench supports'
+  for (const x of [-0.61, 0.61]) {
+    const support = addMesh(
+      ctx,
+      curvedSupports,
+      new THREE.TorusGeometry(0.3, 0.045, 6, 8, Math.PI),
+      iron,
+      [x, 0.31, 0.01],
+      [0, Math.PI / 2, 0],
+    )
+    support.name = 'curved-bench-support'
+  }
+  group.add(curvedSupports)
   group.add(seat)
 })
 

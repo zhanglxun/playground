@@ -90,6 +90,44 @@ describe('EGYPT_THEME', () => {
     runtime.dispose()
   })
 
+  it('以低多边形石阶、门洞和神庙屋顶丰富尼罗河地标，且不增加透明层或点光源', () => {
+    const runtime = EGYPT_THEME.createWorld(EGYPT_THEME.world)
+    const landmarkIds = new Set(['giza-pyramids', 'nile-river-temple'])
+    const details = new Set<string>()
+    let pointLights = 0
+    let transparentMaterials = 0
+
+    runtime.root.traverse((object) => {
+      if (object instanceof THREE.PointLight) pointLights += 1
+      if (typeof object.userData.landmarkDetail === 'string') {
+        details.add(object.userData.landmarkDetail)
+      }
+      let belongsToLandmark = false
+      let ancestor: THREE.Object3D | null = object
+      while (ancestor) {
+        belongsToLandmark ||= landmarkIds.has(ancestor.userData.sceneElementId as string)
+        ancestor = ancestor.parent
+      }
+      if (belongsToLandmark && object instanceof THREE.Mesh) {
+        const objectMaterials = Array.isArray(object.material) ? object.material : [object.material]
+        transparentMaterials += objectMaterials.filter((material) => material.transparent).length
+      }
+    })
+
+    expect([...details]).toEqual(
+      expect.arrayContaining([
+        'pyramid-stone-course',
+        'pyramid-entry',
+        'temple-gateway-recess',
+        'temple-flat-roof',
+        'temple-sanctuary-door',
+      ]),
+    )
+    expect(pointLights).toBe(0)
+    expect(transparentMaterials).toBe(0)
+    runtime.dispose()
+  })
+
   it('把帆船与步道火把放在尼罗河与河畔步道上，而不是可建造沙地中央', () => {
     const runtime = EGYPT_THEME.createWorld(EGYPT_THEME.world)
     runtime.update(8)

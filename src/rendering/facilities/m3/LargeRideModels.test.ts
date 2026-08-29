@@ -80,9 +80,15 @@ describe('M3 large ride models', () => {
   it('builds named ferris wheel showcase details without realtime lights', () => {
     const model = createFerrisWheelModel(12, 6)
     expect(model.group.getObjectByName('Ferris Wheel Support Frame')).toBeDefined()
+    expect(model.group.getObjectByName('Ferris Wheel Support Brace Front')).toBeDefined()
     expect(model.group.getObjectByName('Ferris Wheel Axle Housing')).toBeDefined()
+    expect(model.group.getObjectByName('Ferris Wheel Hub Cover Front')).toBeDefined()
     expect(model.group.getObjectByName('Ferris Wheel Rim Light Band')).toBeDefined()
+    expect(model.group.getObjectByName('Ferris Wheel Spoke Joint 1')).toBeDefined()
     expect(model.group.getObjectByName('Ferris Wheel Cabin 1 Door and Window Frames')).toBeDefined()
+    expect(model.group.getObjectByName('Ferris Wheel Queue Rails')).toBeDefined()
+    const ticketSign = model.group.getObjectByName('Ferris Wheel Ticket Sign') as THREE.Mesh
+    expect((ticketSign.material as THREE.MeshStandardMaterial).emissiveIntensity).toBeGreaterThan(0)
     const pointLights: THREE.PointLight[] = []
     model.group.traverse((object) => {
       if (object instanceof THREE.PointLight) pointLights.push(object)
@@ -116,6 +122,36 @@ describe('M3 large ride models', () => {
   it('raises the coaster peak well above the previous flat profile at production scale', () => {
     const model = createRollerCoasterModel(16, 12)
     expect(measure(model.group).height).toBeGreaterThan(8)
+    model.dispose()
+  })
+
+  it('builds a fixed-track coaster showcase without realtime lights or transparent materials', () => {
+    const model = createRollerCoasterModel(16, 12)
+    expect(model.group.getObjectByName('Coaster Twin Rail Track')).toBeDefined()
+    expect(model.group.getObjectByName('Coaster Support Frames')).toBeDefined()
+    expect(model.group.getObjectByName('Coaster Support Columns')).toBeInstanceOf(
+      THREE.InstancedMesh,
+    )
+    expect(model.group.getObjectByName('Coaster Support Crossbeams')).toBeInstanceOf(
+      THREE.InstancedMesh,
+    )
+    expect(model.group.getObjectByName('Coaster Station Canopy')).toBeDefined()
+    expect(model.group.getObjectByName('Coaster Station Sign')).toBeDefined()
+    expect(model.group.getObjectByName('Coaster Train Cars')).toBeInstanceOf(THREE.InstancedMesh)
+    expect(model.group.getObjectByName('Coaster Train Seat Backs')).toBeInstanceOf(
+      THREE.InstancedMesh,
+    )
+    expect(model.group.getObjectByName('Coaster Train Lead Car Nose')).toBeDefined()
+    const pointLights: THREE.PointLight[] = []
+    const transparentMaterials: THREE.Material[] = []
+    model.group.traverse((object) => {
+      if (object instanceof THREE.PointLight) pointLights.push(object)
+      if (object instanceof THREE.Mesh && object.material instanceof THREE.Material) {
+        if (object.material.transparent) transparentMaterials.push(object.material)
+      }
+    })
+    expect(pointLights).toHaveLength(0)
+    expect(transparentMaterials).toHaveLength(0)
     model.dispose()
   })
 })

@@ -1,3 +1,4 @@
+import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
 import { FACILITY_DEFINITIONS } from '../../data/facilities'
@@ -130,6 +131,47 @@ describe('NEW_ZEALAND_THEME', () => {
     expect(missing).toEqual([])
     expect(() => runtime.update(10)).not.toThrow()
     expect(() => runtime.dispose()).not.toThrow()
+  })
+
+  it('将奥克兰远景合批为低多边形建筑层，并用不透明窗带维持夜间可读性', () => {
+    const runtime = NEW_ZEALAND_THEME.createWorld(NEW_ZEALAND_THEME.world)
+    let skyline: THREE.Object3D | undefined
+    runtime.root.traverse((object) => {
+      if (object.userData.sceneElementId === 'auckland-skyline') skyline = object
+    })
+
+    const layers: THREE.InstancedMesh[] = []
+    let pointLights = 0
+    let transparentMaterials = 0
+    skyline?.traverse((object) => {
+      if (
+        object instanceof THREE.InstancedMesh &&
+        typeof object.userData.skylineLayer === 'string'
+      ) {
+        layers.push(object)
+      }
+      if (object instanceof THREE.PointLight) pointLights += 1
+      const material = object instanceof THREE.Mesh ? object.material : undefined
+      for (const entry of Array.isArray(material) ? material : [material]) {
+        if (entry?.transparent) transparentMaterials += 1
+      }
+    })
+
+    expect(layers.map(({ userData }) => userData.skylineLayer)).toEqual(
+      expect.arrayContaining([
+        'far-buildings',
+        'mid-buildings',
+        'harbour-buildings',
+        'roof-accents',
+        'warm-window-bands',
+      ]),
+    )
+    expect(
+      layers.find(({ userData }) => userData.skylineLayer === 'warm-window-bands')?.count,
+    ).toBeGreaterThan(40)
+    expect(pointLights).toBe(0)
+    expect(transparentMaterials).toBe(0)
+    runtime.dispose()
   })
 
   it('注册季节材质，供季节色调控制器接管', () => {

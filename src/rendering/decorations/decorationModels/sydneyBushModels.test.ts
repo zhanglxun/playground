@@ -29,8 +29,10 @@ describe('Sydney bush decoration models', () => {
     const koala = model.group.getObjectByName('Koala')!
     expect(koala.getObjectByName('koala-head')).toBeDefined()
     expect(koala.getObjectByName('koala-nose')).toBeDefined()
+    expect(koala.getObjectsByProperty('name', 'koala-eye')).toHaveLength(2)
     expect(koala.getObjectsByProperty('name', 'koala-arm')).toHaveLength(2)
     expect(model.group.getObjectByName('Eucalyptus trunk')).toBeDefined()
+    expect(model.group.getObjectsByProperty('name', 'eucalyptus-root-flare')).toHaveLength(3)
     model.dispose()
   })
 
@@ -39,6 +41,7 @@ describe('Sydney bush decoration models', () => {
     expect(model.group.getObjectsByProperty('name', 'eucalyptus-trunk')).toHaveLength(3)
     expect(model.group.getObjectsByProperty('name', 'eucalyptus-foliage')).toHaveLength(9)
     expect(model.group.getObjectsByProperty('name', 'grove-ground-rock')).toHaveLength(3)
+    expect(model.group.getObjectsByProperty('name', 'grove-leaf-litter')).toHaveLength(4)
     model.dispose()
   })
 
@@ -47,10 +50,14 @@ describe('Sydney bush decoration models', () => {
     const sail = model.group.getObjectByName('tensioned-shade-sail') as THREE.Mesh
     const posts = model.group.getObjectsByProperty('name', 'shade-sail-post') as THREE.Mesh[]
     expect(posts).toHaveLength(3)
+    expect(model.group.getObjectsByProperty('name', 'shade-sail-footing')).toHaveLength(3)
+    expect(model.group.getObjectsByProperty('name', 'shade-sail-collar')).toHaveLength(3)
     expect(new Set(posts.map((post) => post.material))).toHaveLength(1)
     expect((sail.geometry.getAttribute('position') as THREE.BufferAttribute).count).toBe(9)
     expect((sail.material as THREE.MeshStandardMaterial).transparent).toBe(false)
+    expect(model.group.getObjectByName('picnic-ground-mat')).toBeDefined()
     expect(model.group.getObjectByName('Picnic table')).toBeDefined()
+    expect(model.group.getObjectByName('picnic-basket')).toBeDefined()
     model.dispose()
   })
 })

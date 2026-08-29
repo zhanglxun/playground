@@ -54,6 +54,14 @@ describe('Sydney harbour decoration models', () => {
     expect(shell.getObjectByName('shell-back')).toBeDefined()
     expect(shell.getObjectsByProperty('name', 'shell-ridge')).toHaveLength(7)
     expect(seat.getObjectsByProperty('name', 'bench-slat')).toHaveLength(3)
+    expect(model.group.getObjectsByProperty('name', 'curved-bench-support')).toHaveLength(2)
+    const ridgeColors = new Set(
+      shell
+        .getObjectsByProperty('name', 'shell-ridge')
+        .map((ridge) => (ridge as THREE.Mesh).material as THREE.MeshStandardMaterial)
+        .map((material) => material.color.getHex()),
+    )
+    expect(ridgeColors.size).toBe(2)
     model.dispose()
   })
 })

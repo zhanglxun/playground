@@ -414,6 +414,91 @@ function createLouvre(groundY: number): THREE.Group {
   pilasters.instanceMatrix.needsUpdate = true
   root.add(pilasters)
 
+  // The gallery wings used to stop at a clean limestone slab once the central
+  // pavilion left frame. A second, lower row of bays gives the courtyard a
+  // readable architectural rhythm without turning the landmark into dozens of
+  // individual meshes. These stay deliberately shallow: they are facade relief
+  // rather than rooms that could compete with player-built facilities.
+  const galleryBayPositions: Array<[number, number, number]> = []
+  for (const x of [-15.5, 15.5]) {
+    for (let z = -1.5; z <= 7.5; z += 3) galleryBayPositions.push([x, z, x < 0 ? -1 : 1])
+  }
+  for (let x = -12; x <= 12; x += 3) galleryBayPositions.push([x, -9.12, 0])
+  const galleryFrames = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.86, 1.5, 0.12),
+    windowFrameMaterial,
+    galleryBayPositions.length,
+  )
+  galleryFrames.name = 'Louvre gallery window surrounds'
+  const galleryPanes = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.62, 1.26, 0.14),
+    windowMaterial,
+    galleryBayPositions.length,
+  )
+  galleryPanes.name = 'Louvre gallery window panes'
+  galleryBayPositions.forEach(([x, z, side], index) => {
+    const rotation = new THREE.Quaternion().setFromAxisAngle(
+      new THREE.Vector3(0, 1, 0),
+      side === 0 ? 0 : Math.PI / 2,
+    )
+    const offset = side === 0 ? 0 : side * 3.12
+    windowMatrix.compose(new THREE.Vector3(x + offset, groundY + 3.1, z), rotation, unitScale)
+    galleryFrames.setMatrixAt(index, windowMatrix)
+    galleryPanes.setMatrixAt(index, windowMatrix)
+  })
+  galleryFrames.castShadow = true
+  galleryPanes.castShadow = true
+  galleryFrames.instanceMatrix.needsUpdate = true
+  galleryPanes.instanceMatrix.needsUpdate = true
+
+  // Sparse dormers and chimneys break the long zinc silhouette into a layered
+  // Paris roofline. Both are instanced and opaque so the distant landmark stays
+  // within the static-background budget.
+  const roofDetails: Array<[number, number, number]> = []
+  for (const x of [-11.5, -7.5, -3.5, 3.5, 7.5, 11.5]) roofDetails.push([x, -6, 0])
+  for (const z of [-3, 1, 5]) roofDetails.push([-15.5, z, Math.PI / 2], [15.5, z, Math.PI / 2])
+  const dormerFaces = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1.05, 0.92, 0.2),
+    new THREE.MeshStandardMaterial({ color: LIMESTONE_SHADE, roughness: 0.82 }),
+    roofDetails.length,
+  )
+  dormerFaces.name = 'Louvre zinc roof dormers'
+  const dormerCaps = new THREE.InstancedMesh(
+    new THREE.ConeGeometry(0.84, 0.9, 4),
+    new THREE.MeshStandardMaterial({ color: roof, roughness: 0.7, metalness: 0.14 }),
+    roofDetails.length,
+  )
+  dormerCaps.name = 'Louvre dormer roof caps'
+  roofDetails.forEach(([x, z, rotationY], index) => {
+    const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotationY)
+    windowMatrix.compose(new THREE.Vector3(x, groundY + 8.08, z), rotation, unitScale)
+    dormerFaces.setMatrixAt(index, windowMatrix)
+    windowMatrix.compose(new THREE.Vector3(x, groundY + 8.95, z), rotation, unitScale)
+    dormerCaps.setMatrixAt(index, windowMatrix)
+  })
+  const chimneys = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.62, 1.35, 0.62),
+    new THREE.MeshStandardMaterial({ color: LIMESTONE_SHADE, roughness: 0.9 }),
+    6,
+  )
+  chimneys.name = 'Louvre roof chimneys'
+  ;[
+    [-13.5, -9],
+    [-6.5, -9],
+    [6.5, -9],
+    [13.5, -9],
+    [-15.5, 6.5],
+    [15.5, 6.5],
+  ].forEach(([x, z], index) => {
+    windowMatrix.compose(new THREE.Vector3(x, groundY + 8.9, z), identity, unitScale)
+    chimneys.setMatrixAt(index, windowMatrix)
+  })
+  for (const detail of [dormerFaces, dormerCaps, chimneys]) {
+    detail.castShadow = true
+    detail.instanceMatrix.needsUpdate = true
+  }
+  root.add(galleryFrames, galleryPanes, dormerFaces, dormerCaps, chimneys)
+
   // Tricolour hung from the central pavilion, as the palace does on fête days.
   const drape = createTricolorBanner([3.9, 3.4, 0.18])
   drape.position.set(0, groundY + 4.4, -2.3)

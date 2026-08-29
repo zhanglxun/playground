@@ -97,9 +97,28 @@ function createOperaHouse(): OperaHouseModel {
 function createHarbourBridge(): THREE.Group {
   const group = new THREE.Group()
   group.name = 'Sydney Harbour Bridge'
+  const trussBeamGeometry = new THREE.BoxGeometry(1, 1, 1)
+  const trussBaseY = 2.05
+  const trussStations = [-15, -10, -5, 0, 5, 10, 15]
+
+  const addTrussBeam = (
+    feature: 'truss-vertical' | 'truss-diagonal' | 'deck-girder' | 'safety-rail',
+    start: THREE.Vector3,
+    end: THREE.Vector3,
+    thickness: number,
+  ): void => {
+    const span = end.clone().sub(start)
+    const beam = new THREE.Mesh(trussBeamGeometry, sharedMaterials.darkSteel)
+    beam.scale.set(span.length(), thickness, thickness)
+    beam.position.copy(start).add(end).multiplyScalar(0.5)
+    beam.rotation.z = Math.atan2(span.y, span.x)
+    beam.userData.bridgeFeature = feature
+    group.add(beam)
+  }
 
   const deck = new THREE.Mesh(new THREE.BoxGeometry(38, 1.2, 4), sharedMaterials.darkSteel)
   deck.position.y = 1.2
+  deck.userData.bridgeFeature = 'deck'
   group.add(deck)
 
   const archHeightAt = (x: number): number => 6 + 13 * (1 - (Math.abs(x) / 19) ** 1.7)
@@ -111,11 +130,48 @@ function createHarbourBridge(): THREE.Group {
       new THREE.Vector3(10, 15, z),
       new THREE.Vector3(19, 6, z),
     ])
-    group.add(
-      new THREE.Mesh(
-        new THREE.TubeGeometry(archCurve, 32, 0.55, 6, false),
-        sharedMaterials.darkSteel,
-      ),
+    const arch = new THREE.Mesh(
+      new THREE.TubeGeometry(archCurve, 32, 0.55, 6, false),
+      sharedMaterials.darkSteel,
+    )
+    arch.userData.bridgeFeature = 'arch-rib'
+    group.add(arch)
+
+    for (const x of trussStations) {
+      addTrussBeam(
+        'truss-vertical',
+        new THREE.Vector3(x, trussBaseY, z),
+        new THREE.Vector3(x, archHeightAt(x), z),
+        0.22,
+      )
+    }
+    for (let index = 0; index < trussStations.length - 1; index += 1) {
+      const left = trussStations[index]!
+      const right = trussStations[index + 1]!
+      addTrussBeam(
+        'truss-diagonal',
+        new THREE.Vector3(left, trussBaseY, z),
+        new THREE.Vector3(right, archHeightAt(right), z),
+        0.2,
+      )
+      addTrussBeam(
+        'truss-diagonal',
+        new THREE.Vector3(left, archHeightAt(left), z),
+        new THREE.Vector3(right, trussBaseY, z),
+        0.2,
+      )
+    }
+    addTrussBeam(
+      'deck-girder',
+      new THREE.Vector3(-19, trussBaseY, z),
+      new THREE.Vector3(19, trussBaseY, z),
+      0.28,
+    )
+    addTrussBeam(
+      'safety-rail',
+      new THREE.Vector3(-18.5, 2.52, z),
+      new THREE.Vector3(18.5, 2.52, z),
+      0.14,
     )
   }
 
@@ -133,7 +189,19 @@ function createHarbourBridge(): THREE.Group {
       sharedMaterials.darkSteel,
     )
     crossBeam.position.set(x, archHeightAt(x), 0)
+    crossBeam.userData.bridgeFeature = 'cross-brace'
     group.add(crossBeam)
+  }
+
+  for (const x of [-15, -10, -5, 0, 5, 10, 15]) {
+    for (const z of [-2.25, 2.25]) {
+      addTrussBeam(
+        'safety-rail',
+        new THREE.Vector3(x, 1.95, z),
+        new THREE.Vector3(x, 2.52, z),
+        0.12,
+      )
+    }
   }
 
   for (const x of [-17, 17]) {
