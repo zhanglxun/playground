@@ -578,15 +578,16 @@ export class PlacedFacilityRenderer {
     this.addMesh(rendered, new THREE.BoxGeometry(size * 0.78, 1.8, size * 0.7), cream, 0, 0.9, 0)
 
     const counter = this.createFeatureGroup(rendered, 'Ice cream counter and awning')
-    // Keep the serving counter on the side opposite the entrance marker. This
-    // adds an easy-to-read shop frontage without obscuring path connection.
+    // The serving counter is on the same side as the entrance marker (+Z for
+    // this definition), so visitors arrive at the recognisable shop frontage
+    // instead of its plain rear wall.
     this.addMesh(
       rendered,
       new THREE.BoxGeometry(size * 0.58, 0.58, 0.1),
       mint,
       0,
       1.08,
-      -size * 0.36,
+      size * 0.36,
       counter,
     )
     this.addMesh(
@@ -595,7 +596,7 @@ export class PlacedFacilityRenderer {
       waffle,
       0,
       0.76,
-      -size * 0.45,
+      size * 0.45,
       counter,
     )
     this.addMesh(
@@ -604,7 +605,7 @@ export class PlacedFacilityRenderer {
       mint,
       0,
       1.48,
-      -size * 0.43,
+      size * 0.43,
       counter,
     )
     for (const x of [-size * 0.28, size * 0.28]) {
@@ -614,7 +615,7 @@ export class PlacedFacilityRenderer {
         waffle,
         x,
         1.16,
-        -size * 0.43,
+        size * 0.43,
         counter,
       )
     }
@@ -700,7 +701,7 @@ export class PlacedFacilityRenderer {
         dark,
         x,
         0.8,
-        -size * 0.38,
+        size * 0.38,
         facade,
       )
       this.addMesh(
@@ -709,7 +710,7 @@ export class PlacedFacilityRenderer {
         cream,
         x,
         1.85,
-        -size * 0.43,
+        size * 0.43,
         facade,
       )
     }
@@ -719,7 +720,7 @@ export class PlacedFacilityRenderer {
       cream,
       0,
       2.2,
-      -size * 0.45,
+      size * 0.45,
       facade,
     )
     this.addMesh(
@@ -728,7 +729,7 @@ export class PlacedFacilityRenderer {
       dark,
       0,
       2.21,
-      -size * 0.58,
+      size * 0.58,
       facade,
     )
     for (const x of [-size * 0.3, size * 0.3]) {
@@ -738,7 +739,7 @@ export class PlacedFacilityRenderer {
         koalaGrey,
         x,
         2.72,
-        -size * 0.02,
+        size * 0.02,
         facade,
       )
     }
@@ -751,10 +752,10 @@ export class PlacedFacilityRenderer {
     this.addMesh(rendered, new THREE.CylinderGeometry(0.46, 0.4, 1.05, 8), green, 0, 0.55, 0)
     this.addMesh(rendered, new THREE.CylinderGeometry(0.52, 0.52, 0.16, 8), dark, 0, 1.12, 0)
     const details = this.createFeatureGroup(rendered, 'Trash bin face, slot and pedal')
-    this.addMesh(rendered, new THREE.BoxGeometry(0.34, 0.11, 0.08), dark, 0, 0.92, -0.49, details)
+    this.addMesh(rendered, new THREE.BoxGeometry(0.34, 0.11, 0.08), dark, 0, 0.92, 0.49, details)
     for (const x of [-0.17, 0.17]) {
-      this.addMesh(rendered, new THREE.SphereGeometry(0.11, 8, 6), cream, x, 0.75, -0.46, details)
-      this.addMesh(rendered, new THREE.SphereGeometry(0.045, 6, 5), dark, x, 0.75, -0.55, details)
+      this.addMesh(rendered, new THREE.SphereGeometry(0.11, 8, 6), cream, x, 0.75, 0.46, details)
+      this.addMesh(rendered, new THREE.SphereGeometry(0.045, 6, 5), dark, x, 0.75, 0.55, details)
       this.addMesh(rendered, new THREE.BoxGeometry(0.1, 0.26, 0.1), dark, x, 0.18, 0, details)
     }
     this.addMesh(rendered, new THREE.BoxGeometry(0.38, 0.08, 0.25), green, 0, 0.1, 0.47, details)

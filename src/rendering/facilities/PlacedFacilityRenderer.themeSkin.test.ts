@@ -78,6 +78,40 @@ describe('PlacedFacilityRenderer theme skins', () => {
     renderer.dispose()
   })
 
+  it('keeps upgraded everyday facility frontages on the entrance side', () => {
+    const scene = new THREE.Scene()
+    const grid = new MapGrid({
+      width: 20,
+      height: 20,
+      cellSize: 2,
+      originWorldX: -20,
+      originWorldZ: -20,
+      buildableRadius: 18,
+    })
+    const renderer = new PlacedFacilityRenderer(scene, grid, FACILITY_DEFINITIONS, 0)
+    renderer.sync([
+      createFacility('shop-frontage', 'ice-cream-shop'),
+      createFacility('toilet-frontage', 'toilet'),
+      createFacility('bin-frontage', 'trash-bin'),
+    ])
+
+    const entranceSideFeatures = [
+      ['shop-frontage', 'Ice cream counter and awning'],
+      ['toilet-frontage', 'Toilet koala face and cubicles'],
+      ['bin-frontage', 'Trash bin face, slot and pedal'],
+    ] as const
+    for (const [facilityId, featureName] of entranceSideFeatures) {
+      const facility = scene.getObjectByName(`Facility ${facilityId}`)!
+      const entrance = facility.getObjectByName('Facility Entrance')!
+      const feature = facility.getObjectByName(featureName)!
+      expect(entrance.position.z).toBeGreaterThan(0)
+      expect(feature.children.every((child) => child.position.z >= 0)).toBe(true)
+      expect(feature.children.some((child) => child.position.z > 0)).toBe(true)
+    }
+
+    renderer.dispose()
+  })
+
   it('rebuilds a facility with recognizable Paris skin details', () => {
     const scene = new THREE.Scene()
     const grid = new MapGrid({
