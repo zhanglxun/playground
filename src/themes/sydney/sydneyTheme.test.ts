@@ -74,6 +74,40 @@ describe('Sydney theme scene inventory', () => {
     runtime.dispose()
   })
 
+  it('uses dense instanced skyline layers with opaque warm window bands', () => {
+    const runtime = SYDNEY_THEME.createWorld(SYDNEY_THEME.world)
+    let skyline: THREE.Object3D | undefined
+    let facadeCount = 0
+    let crownCount = 0
+    let windowBandCount = 0
+    let hasTransparentMaterial = false
+    let hasPointLight = false
+
+    runtime.root.traverse((object) => {
+      if (object.userData.sceneElementId === 'sydney-skyline') skyline = object
+    })
+    skyline?.traverse((object) => {
+      if (object instanceof THREE.PointLight) hasPointLight = true
+      if (object instanceof THREE.Mesh && object.material instanceof THREE.Material) {
+        hasTransparentMaterial ||= object.material.transparent
+      }
+      if (object instanceof THREE.InstancedMesh) {
+        const count = object.userData.instanceCount as number
+        if (object.userData.skylineFeature === 'facades') facadeCount += count
+        if (object.userData.skylineFeature === 'crowns') crownCount += count
+        if (object.userData.skylineFeature === 'window-bands') windowBandCount += count
+      }
+    })
+
+    expect(skyline).toBeDefined()
+    expect(facadeCount).toBeGreaterThanOrEqual(60)
+    expect(crownCount).toBeGreaterThan(35)
+    expect(windowBandCount).toBeGreaterThan(50)
+    expect(hasTransparentMaterial).toBe(false)
+    expect(hasPointLight).toBe(false)
+    runtime.dispose()
+  })
+
   it('keeps foreground landmarks out of the buildable park and maps their protection zones', () => {
     const grid = new MapGrid(SYDNEY_THEME.world.mapGrid)
     const protectedLandmarks = SYDNEY_THEME.scene.landmarks.flatMap((landmark) =>

@@ -156,22 +156,156 @@ function createHarbourBridge(): THREE.Group {
 function createSkyline(): THREE.Group {
   const group = new THREE.Group()
   group.name = 'Sydney Skyline'
-  const colors = [0x8aa6b3, 0xb3c7ce, 0x7694a3, 0xd2dee1, 0x6f8794]
+  const facadeMaterials = [0x4f6170, 0x675964, 0x796451, 0x56616a, 0x8a7059].map(
+    (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.9 }),
+  )
+  const crownMaterial = new THREE.MeshStandardMaterial({ color: 0x403f49, roughness: 0.82 })
+  const windowMaterials = [0xffbd68, 0xffd392].map(
+    (color) =>
+      new THREE.MeshStandardMaterial({
+        color,
+        emissive: 0x8f4b1c,
+        emissiveIntensity: 0.75,
+        roughness: 0.58,
+      }),
+  )
+  const unitBox = new THREE.BoxGeometry(1, 1, 1)
+  const roofGeometry = new THREE.ConeGeometry(1, 1, 4)
 
-  for (let index = 0; index < 34; index += 1) {
-    const width = 3.3 + (index % 3) * 1.05
-    const height = 7 + ((index * 11) % 22)
-    const depth = 3.8 + (index % 2) * 1.4
-    const material = new THREE.MeshStandardMaterial({
-      color: colors[index % colors.length],
-      roughness: 0.85,
-    })
-    const building = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material)
-    building.position.set(-76 + (index % 17) * 9.5, height / 2, -82 - Math.floor(index / 17) * 9)
-    building.castShadow = true
-    building.receiveShadow = true
-    group.add(building)
+  type SkylineInstance = {
+    x: number
+    y: number
+    z: number
+    scaleX: number
+    scaleY: number
+    scaleZ: number
+    rotationY?: number
   }
+  type BuildingPlan = {
+    x: number
+    z: number
+    width: number
+    height: number
+    depth: number
+    facadeIndex: number
+    layer: number
+    hasSetback: boolean
+    hasCrown: boolean
+  }
+
+  const addInstancedBatch = (
+    feature: string,
+    geometry: THREE.BufferGeometry,
+    material: THREE.MeshStandardMaterial,
+    instances: readonly SkylineInstance[],
+  ): void => {
+    if (instances.length === 0) return
+    const batch = new THREE.InstancedMesh(geometry, material, instances.length)
+    const dummy = new THREE.Object3D()
+    instances.forEach(({ x, y, z, scaleX, scaleY, scaleZ, rotationY = 0 }, index) => {
+      dummy.position.set(x, y, z)
+      dummy.rotation.set(0, rotationY, 0)
+      dummy.scale.set(scaleX, scaleY, scaleZ)
+      dummy.updateMatrix()
+      batch.setMatrixAt(index, dummy.matrix)
+    })
+    batch.name = `Sydney Skyline ${feature}`
+    batch.castShadow = true
+    batch.receiveShadow = true
+    batch.instanceMatrix.needsUpdate = true
+    batch.userData.skylineFeature = feature
+    batch.userData.instanceCount = instances.length
+    group.add(batch)
+  }
+
+  const facadeInstances = facadeMaterials.map((): SkylineInstance[] => [])
+  const setbackInstances: SkylineInstance[] = []
+  const crownInstances: SkylineInstance[] = []
+  const windowInstances = windowMaterials.map((): SkylineInstance[] => [])
+  const rows = [
+    { z: -111, count: 22, startX: -82, spacing: 7.75, scale: 0.72, baseHeight: 7 },
+    { z: -100, count: 24, startX: -88, spacing: 7.55, scale: 0.84, baseHeight: 8 },
+    { z: -88, count: 21, startX: -82, spacing: 8.15, scale: 1, baseHeight: 9 },
+  ]
+  const plans: BuildingPlan[] = []
+
+  rows.forEach((row, layer) => {
+    for (let index = 0; index < row.count; index += 1) {
+      const variation = index * 7 + layer * 5
+      const width = row.scale * (4.2 + (variation % 4) * 0.72)
+      const depth = row.scale * (4.5 + ((variation * 3) % 3) * 0.86)
+      const height = row.baseHeight + ((variation * 3) % 15) + (variation % 11 === 0 ? 8 : 0)
+      const hasSetback = height >= 21 && variation % 2 === 0
+      const hasCrown = hasSetback || variation % 3 !== 1
+      plans.push({
+        x: row.startX + index * row.spacing + ((index % 3) - 1) * 0.38,
+        z: row.z + (index % 2) * 0.7,
+        width,
+        height,
+        depth,
+        facadeIndex: variation % facadeMaterials.length,
+        layer,
+        hasSetback,
+        hasCrown,
+      })
+    }
+  })
+
+  plans.forEach((plan, index) => {
+    facadeInstances[plan.facadeIndex]!.push({
+      x: plan.x,
+      y: plan.height / 2,
+      z: plan.z,
+      scaleX: plan.width,
+      scaleY: plan.height,
+      scaleZ: plan.depth,
+    })
+
+    const setbackHeight = plan.hasSetback ? 2.7 : 0
+    if (plan.hasSetback) {
+      setbackInstances.push({
+        x: plan.x,
+        y: plan.height + setbackHeight / 2,
+        z: plan.z,
+        scaleX: plan.width * 0.64,
+        scaleY: setbackHeight,
+        scaleZ: plan.depth * 0.64,
+      })
+    }
+    if (plan.hasCrown) {
+      crownInstances.push({
+        x: plan.x,
+        y: plan.height + setbackHeight + 0.68,
+        z: plan.z,
+        scaleX: plan.width * (plan.hasSetback ? 0.38 : 0.52),
+        scaleY: 1.35 + (index % 2) * 0.3,
+        scaleZ: plan.depth * (plan.hasSetback ? 0.38 : 0.52),
+        rotationY: Math.PI / 4,
+      })
+    }
+
+    const bandCount = plan.height >= 15 ? 2 : 1
+    for (let band = 0; band < bandCount; band += 1) {
+      if ((index + band + plan.layer) % 4 === 0) continue
+      windowInstances[(index + band) % windowMaterials.length]!.push({
+        x: plan.x,
+        y: plan.height * (0.36 + band * 0.29),
+        z: plan.z + plan.depth / 2 + 0.055,
+        scaleX: plan.width * 0.72,
+        scaleY: 0.24,
+        scaleZ: 0.11,
+      })
+    }
+  })
+
+  facadeInstances.forEach((instances, index) => {
+    addInstancedBatch('facades', unitBox, facadeMaterials[index]!, instances)
+  })
+  addInstancedBatch('setbacks', unitBox, crownMaterial, setbackInstances)
+  addInstancedBatch('crowns', roofGeometry, crownMaterial, crownInstances)
+  windowInstances.forEach((instances, index) => {
+    addInstancedBatch('window-bands', unitBox, windowMaterials[index]!, instances)
+  })
 
   // A compact Sydney Tower silhouette anchors the otherwise abstract skyline.
   const tower = new THREE.Group()
