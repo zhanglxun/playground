@@ -521,29 +521,50 @@ export class PlacedFacilityRenderer {
 
   private createBench(rendered: RenderedFacility, definition: FacilityDefinition): void {
     const width = definition.footprint.width * this.grid.cellSize
-    const height = definition.footprint.height * this.grid.cellSize
+    const depth = definition.footprint.height * this.grid.cellSize
     const wood = this.createMaterial(rendered, 0xf1a457)
     const steel = this.createMaterial(rendered, 0x426b78)
+    const accent = this.createMaterial(rendered, 0xf7d36d)
     const seatWidth = width * 0.78
+    const details = this.createFeatureGroup(rendered, 'Bench slats and armrests')
 
-    this.addMesh(rendered, new THREE.BoxGeometry(seatWidth, 0.22, height * 0.42), wood, 0, 0.62, 0)
+    for (const z of [-0.18, -0.06, 0.06, 0.18]) {
+      this.addMesh(
+        rendered,
+        new THREE.BoxGeometry(seatWidth, 0.1, depth * 0.095),
+        wood,
+        0,
+        0.66,
+        z,
+        details,
+      )
+    }
+    for (const y of [0.98, 1.19, 1.4]) {
+      this.addMesh(
+        rendered,
+        new THREE.BoxGeometry(seatWidth, 0.13, 0.12),
+        wood,
+        0,
+        y,
+        depth * 0.23,
+        details,
+        new THREE.Euler(-0.12, 0, 0),
+      )
+    }
+    for (const x of [-seatWidth * 0.36, seatWidth * 0.36]) {
+      this.addMesh(rendered, new THREE.BoxGeometry(0.16, 0.62, 0.18), steel, x, 0.31, 0, details)
+      this.addMesh(rendered, new THREE.BoxGeometry(0.12, 0.5, 0.12), steel, x, 0.98, 0.02, details)
+      this.addMesh(rendered, new THREE.BoxGeometry(0.32, 0.1, 0.12), accent, x, 1.22, 0.02, details)
+    }
     this.addMesh(
       rendered,
-      new THREE.BoxGeometry(seatWidth, 0.72, 0.16),
-      wood,
-      0,
-      0.96,
-      height * 0.18,
-    )
-    this.addMesh(
-      rendered,
-      new THREE.BoxGeometry(0.16, 0.58, 0.16),
+      new THREE.BoxGeometry(seatWidth * 0.72, 0.1, 0.1),
       steel,
-      -seatWidth * 0.36,
-      0.3,
       0,
+      0.32,
+      0,
+      details,
     )
-    this.addMesh(rendered, new THREE.BoxGeometry(0.16, 0.58, 0.16), steel, seatWidth * 0.36, 0.3, 0)
   }
 
   private createIceCreamShop(rendered: RenderedFacility, definition: FacilityDefinition): void {
@@ -556,6 +577,48 @@ export class PlacedFacilityRenderer {
     const cherryRed = this.createMaterial(rendered, 0xd8465a)
     this.addMesh(rendered, new THREE.BoxGeometry(size * 0.78, 1.8, size * 0.7), cream, 0, 0.9, 0)
 
+    const counter = this.createFeatureGroup(rendered, 'Ice cream counter and awning')
+    // Keep the serving counter on the side opposite the entrance marker. This
+    // adds an easy-to-read shop frontage without obscuring path connection.
+    this.addMesh(
+      rendered,
+      new THREE.BoxGeometry(size * 0.58, 0.58, 0.1),
+      mint,
+      0,
+      1.08,
+      -size * 0.36,
+      counter,
+    )
+    this.addMesh(
+      rendered,
+      new THREE.BoxGeometry(size * 0.68, 0.14, size * 0.22),
+      waffle,
+      0,
+      0.76,
+      -size * 0.45,
+      counter,
+    )
+    this.addMesh(
+      rendered,
+      new THREE.BoxGeometry(size * 0.8, 0.16, size * 0.28),
+      mint,
+      0,
+      1.48,
+      -size * 0.43,
+      counter,
+    )
+    for (const x of [-size * 0.28, size * 0.28]) {
+      this.addMesh(
+        rendered,
+        new THREE.BoxGeometry(0.09, 0.55, 0.09),
+        waffle,
+        x,
+        1.16,
+        -size * 0.43,
+        counter,
+      )
+    }
+
     // The roof itself is an oversized ice-cream cone (tip down, scoops on
     // top) so the silhouette reads as "ice cream" at a glance instead of a
     // generic cone roof shared with every other kiosk. See
@@ -563,6 +626,7 @@ export class PlacedFacilityRenderer {
     const coneApexY = 1.85
     const coneHeight = size * 0.22
     const coneRadius = size * 0.2
+    const rooftop = this.createFeatureGroup(rendered, 'Ice cream cone rooftop')
     this.addMesh(
       rendered,
       new THREE.ConeGeometry(coneRadius, coneHeight, 8),
@@ -570,13 +634,21 @@ export class PlacedFacilityRenderer {
       0,
       coneApexY + coneHeight / 2,
       0,
-      rendered.group,
+      rooftop,
       new THREE.Euler(Math.PI, 0, 0),
     )
     const coneTopY = coneApexY + coneHeight
     const scoop1Radius = size * 0.15
     const scoop1Y = coneTopY + scoop1Radius * 0.4
-    this.addMesh(rendered, new THREE.SphereGeometry(scoop1Radius, 10, 8), scoopPink, 0, scoop1Y, 0)
+    this.addMesh(
+      rendered,
+      new THREE.SphereGeometry(scoop1Radius, 10, 8),
+      scoopPink,
+      0,
+      scoop1Y,
+      0,
+      rooftop,
+    )
     const scoop2Radius = size * 0.11
     const scoop2Y = scoop1Y + scoop1Radius * 0.75 + scoop2Radius * 0.6
     this.addMesh(
@@ -586,19 +658,30 @@ export class PlacedFacilityRenderer {
       size * 0.04,
       scoop2Y,
       -size * 0.03,
+      rooftop,
     )
     const cherryRadius = size * 0.04
     const cherryY = scoop2Y + scoop2Radius * 0.7 + cherryRadius * 0.6
-    this.addMesh(rendered, new THREE.SphereGeometry(cherryRadius, 8, 6), cherryRed, 0, cherryY, 0)
-
     this.addMesh(
       rendered,
-      new THREE.BoxGeometry(size * 0.45, 0.6, 0.15),
-      mint,
+      new THREE.SphereGeometry(cherryRadius, 8, 6),
+      cherryRed,
       0,
-      1.05,
-      size * 0.36,
+      cherryY,
+      0,
+      rooftop,
     )
+    for (const y of [coneApexY + coneHeight * 0.3, coneApexY + coneHeight * 0.62]) {
+      this.addMesh(
+        rendered,
+        new THREE.TorusGeometry(coneRadius * 0.7, 0.025, 6, 12),
+        cream,
+        0,
+        y,
+        0,
+        rooftop,
+      )
+    }
   }
 
   private createToilet(rendered: RenderedFacility, definition: FacilityDefinition): void {
@@ -606,16 +689,94 @@ export class PlacedFacilityRenderer {
     const blue = this.createMaterial(rendered, 0x75b9d1)
     const cream = this.createMaterial(rendered, 0xf7f1df)
     const dark = this.createMaterial(rendered, 0x315a69)
+    const koalaGrey = this.createMaterial(rendered, 0x7c8587)
     this.addMesh(rendered, new THREE.BoxGeometry(size * 0.82, 2.4, size * 0.72), blue, 0, 1.2, 0)
     this.addMesh(rendered, new THREE.BoxGeometry(size * 0.92, 0.25, size * 0.82), cream, 0, 2.5, 0)
-    this.addMesh(rendered, new THREE.BoxGeometry(0.8, 1.65, 0.16), dark, 0, 0.85, size * 0.37)
+    const facade = this.createFeatureGroup(rendered, 'Toilet koala face and cubicles')
+    for (const x of [-size * 0.23, size * 0.23]) {
+      this.addMesh(
+        rendered,
+        new THREE.BoxGeometry(size * 0.28, 1.42, 0.1),
+        dark,
+        x,
+        0.8,
+        -size * 0.38,
+        facade,
+      )
+      this.addMesh(
+        rendered,
+        new THREE.SphereGeometry(size * 0.1, 8, 6),
+        cream,
+        x,
+        1.85,
+        -size * 0.43,
+        facade,
+      )
+    }
+    this.addMesh(
+      rendered,
+      new THREE.SphereGeometry(size * 0.19, 10, 8),
+      cream,
+      0,
+      2.2,
+      -size * 0.45,
+      facade,
+    )
+    this.addMesh(
+      rendered,
+      new THREE.SphereGeometry(size * 0.07, 8, 6),
+      dark,
+      0,
+      2.21,
+      -size * 0.58,
+      facade,
+    )
+    for (const x of [-size * 0.3, size * 0.3]) {
+      this.addMesh(
+        rendered,
+        new THREE.SphereGeometry(size * 0.14, 8, 6),
+        koalaGrey,
+        x,
+        2.72,
+        -size * 0.02,
+        facade,
+      )
+    }
   }
 
   private createTrashBin(rendered: RenderedFacility): void {
     const green = this.createMaterial(rendered, 0x3f9b68)
     const dark = this.createMaterial(rendered, 0x254f46)
+    const cream = this.createMaterial(rendered, 0xfff6df)
     this.addMesh(rendered, new THREE.CylinderGeometry(0.46, 0.4, 1.05, 8), green, 0, 0.55, 0)
     this.addMesh(rendered, new THREE.CylinderGeometry(0.52, 0.52, 0.16, 8), dark, 0, 1.12, 0)
+    const details = this.createFeatureGroup(rendered, 'Trash bin face, slot and pedal')
+    this.addMesh(rendered, new THREE.BoxGeometry(0.34, 0.11, 0.08), dark, 0, 0.92, -0.49, details)
+    for (const x of [-0.17, 0.17]) {
+      this.addMesh(rendered, new THREE.SphereGeometry(0.11, 8, 6), cream, x, 0.75, -0.46, details)
+      this.addMesh(rendered, new THREE.SphereGeometry(0.045, 6, 5), dark, x, 0.75, -0.55, details)
+      this.addMesh(rendered, new THREE.BoxGeometry(0.1, 0.26, 0.1), dark, x, 0.18, 0, details)
+    }
+    this.addMesh(rendered, new THREE.BoxGeometry(0.38, 0.08, 0.25), green, 0, 0.1, 0.47, details)
+    for (const x of [-0.48, 0.48]) {
+      this.addMesh(
+        rendered,
+        new THREE.TorusGeometry(0.14, 0.035, 6, 10, Math.PI),
+        dark,
+        x,
+        0.88,
+        0,
+        details,
+        new THREE.Euler(0, Math.PI / 2, 0),
+      )
+    }
+  }
+
+  private createFeatureGroup(rendered: RenderedFacility, name: string): THREE.Group {
+    const group = new THREE.Group()
+    group.name = name
+    rendered.group.add(group)
+    return group
   }
 
   private createDropTower(rendered: RenderedFacility, definition: FacilityDefinition): void {

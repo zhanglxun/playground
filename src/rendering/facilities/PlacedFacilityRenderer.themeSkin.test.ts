@@ -2,10 +2,82 @@ import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
 import { FACILITY_DEFINITIONS } from '../../data/facilities'
+import type { FacilityInstance } from '../../domain/facilities/Facility'
 import { MapGrid } from '../../domain/world/MapGrid'
 import { PlacedFacilityRenderer } from './PlacedFacilityRenderer'
 
 describe('PlacedFacilityRenderer theme skins', () => {
+  const createFacility = (
+    id: string,
+    definitionId: FacilityInstance['definitionId'],
+  ): FacilityInstance => ({
+    id,
+    definitionId,
+    gridPosition: { x: 7, y: 7 },
+    rotation: 0,
+    status: 'running',
+    entranceNodeId: undefined,
+    level: 1,
+    durability: 100,
+    queueVisitorIds: [],
+    ridingVisitorIds: [],
+    totalRevenue: 0,
+  })
+
+  it('gives everyday facilities readable secondary structures without replacing entrance state', () => {
+    const scene = new THREE.Scene()
+    const grid = new MapGrid({
+      width: 20,
+      height: 20,
+      cellSize: 2,
+      originWorldX: -20,
+      originWorldZ: -20,
+      buildableRadius: 18,
+    })
+    const renderer = new PlacedFacilityRenderer(scene, grid, FACILITY_DEFINITIONS, 0)
+    const facilities = [
+      createFacility('bench-visual', 'bench'),
+      createFacility('shop-visual', 'ice-cream-shop'),
+      createFacility('toilet-visual', 'toilet'),
+      createFacility('bin-visual', 'trash-bin'),
+    ]
+
+    renderer.sync(facilities)
+
+    const expectedFeatures = [
+      ['bench-visual', 'Bench slats and armrests', 10],
+      ['shop-visual', 'Ice cream counter and awning', 4],
+      ['shop-visual', 'Ice cream cone rooftop', 5],
+      ['toilet-visual', 'Toilet koala face and cubicles', 7],
+      ['bin-visual', 'Trash bin face, slot and pedal', 8],
+    ] as const
+    for (const [facilityId, featureName, minimumChildren] of expectedFeatures) {
+      const facility = scene.getObjectByName(`Facility ${facilityId}`)
+      const feature = facility?.getObjectByName(featureName)
+      expect(feature?.children.length).toBeGreaterThanOrEqual(minimumChildren)
+      expect(feature?.userData.facilityId).toBe(facilityId)
+    }
+
+    const closedShop = { ...facilities[1]!, status: 'closed' as const }
+    renderer.sync([closedShop])
+    const entrance = scene.getObjectByName('Facility Entrance')
+    expect((entrance?.children[0] as THREE.Mesh).material).toMatchObject({
+      color: expect.anything(),
+    })
+    expect(
+      ((entrance?.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial).color.getHex(),
+    ).toBe(0xf05a52)
+    const counter = scene.getObjectByName('Ice cream counter and awning')!
+    renderer.setSelected('shop-visual')
+    expect(
+      (
+        (counter.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial
+      ).emissive.getHex(),
+    ).toBe(0x3e8c6b)
+
+    renderer.dispose()
+  })
+
   it('rebuilds a facility with recognizable Paris skin details', () => {
     const scene = new THREE.Scene()
     const grid = new MapGrid({
