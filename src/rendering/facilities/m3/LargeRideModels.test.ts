@@ -77,6 +77,34 @@ describe('M3 large ride models', () => {
     model.dispose()
   })
 
+  it('builds named ferris wheel showcase details without realtime lights', () => {
+    const model = createFerrisWheelModel(12, 6)
+    expect(model.group.getObjectByName('Ferris Wheel Support Frame')).toBeDefined()
+    expect(model.group.getObjectByName('Ferris Wheel Axle Housing')).toBeDefined()
+    expect(model.group.getObjectByName('Ferris Wheel Rim Light Band')).toBeDefined()
+    expect(model.group.getObjectByName('Ferris Wheel Cabin 1 Door and Window Frames')).toBeDefined()
+    const pointLights: THREE.PointLight[] = []
+    model.group.traverse((object) => {
+      if (object instanceof THREE.PointLight) pointLights.push(object)
+    })
+    expect(pointLights).toHaveLength(0)
+    model.dispose()
+  })
+
+  it('keeps the ferris wheel entrance platform inside its reserved footprint', () => {
+    const footprintWidth = 12
+    const footprintDepth = 6
+    const model = createFerrisWheelModel(footprintWidth, footprintDepth)
+    const entrance = model.group.getObjectByName('Ferris Wheel Entrance Platform')
+    expect(entrance).toBeDefined()
+    const bounds = new THREE.Box3().setFromObject(entrance!)
+    expect(bounds.min.x).toBeGreaterThanOrEqual(-footprintWidth / 2)
+    expect(bounds.max.x).toBeLessThanOrEqual(footprintWidth / 2)
+    expect(bounds.min.z).toBeGreaterThanOrEqual(-footprintDepth / 2)
+    expect(bounds.max.z).toBeLessThanOrEqual(footprintDepth / 2)
+    model.dispose()
+  })
+
   it('scales the coaster footprint with the reserved facility footprint', () => {
     const small = createRollerCoasterModel(8, 6)
     const large = createRollerCoasterModel(16, 12)
