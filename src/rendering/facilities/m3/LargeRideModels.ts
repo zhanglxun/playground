@@ -97,47 +97,130 @@ export function createFerrisWheelModel(footprintWidth = 12, footprintDepth = 6):
   const hubHeight = radius * 2.2
   const baseWidth = footprintWidth * 0.6
   const baseDepth = footprintDepth * 0.55
-  const legHeight = hubHeight * 0.85
+  const supportZ = baseDepth * 0.43
+  const supportFootX = baseWidth * 0.43
 
-  const base = mesh(resources, new THREE.BoxGeometry(baseWidth, 0.2, baseDepth), cream)
-  base.position.y = 0.1
+  const addBeam = (
+    parent: THREE.Object3D,
+    name: string,
+    start: THREE.Vector3,
+    end: THREE.Vector3,
+    radius: number,
+    surface: THREE.Material,
+  ): THREE.Mesh => {
+    const direction = end.clone().sub(start)
+    const beam = mesh(
+      resources,
+      new THREE.CylinderGeometry(radius, radius * 1.12, direction.length(), 6),
+      surface,
+    )
+    beam.name = name
+    beam.position.copy(start).add(end).multiplyScalar(0.5)
+    beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize())
+    parent.add(beam)
+    return beam
+  }
+
+  const base = new THREE.Group()
+  base.name = 'Ferris Wheel Tiered Base'
+  const foundation = mesh(
+    resources,
+    new THREE.BoxGeometry(baseWidth * 1.06, 0.24, baseDepth * 1.08),
+    cream,
+  )
+  foundation.position.y = 0.12
+  base.add(foundation)
+  const plinth = mesh(
+    resources,
+    new THREE.BoxGeometry(baseWidth * 0.78, 0.28, baseDepth * 0.76),
+    coral,
+  )
+  plinth.position.y = 0.38
+  base.add(plinth)
+  for (const z of [-supportZ, supportZ]) {
+    for (const x of [-supportFootX, supportFootX]) {
+      const footing = mesh(resources, new THREE.CylinderGeometry(0.44, 0.56, 0.3, 6), navy)
+      footing.name = 'Ferris Wheel A-Frame Footing'
+      footing.position.set(x, 0.55, z)
+      base.add(footing)
+    }
+  }
   group.add(base)
 
   const supportFrame = new THREE.Group()
-  supportFrame.name = 'Ferris Wheel Support Frame'
+  supportFrame.name = 'Ferris Wheel Double A-Frame Support'
   group.add(supportFrame)
-  for (const z of [-0.42, 0.42]) {
-    for (const x of [-0.36, 0.36]) {
-      const support = mesh(resources, new THREE.CylinderGeometry(0.18, 0.25, legHeight, 8), navy)
-      support.position.set(x * footprintWidth, legHeight * 0.55, z * baseDepth)
-      support.rotation.z = x > 0 ? -0.42 : 0.42
-      supportFrame.add(support)
-    }
+  for (const z of [-supportZ, supportZ]) {
+    const frame = new THREE.Group()
+    frame.name = `Ferris Wheel ${z > 0 ? 'Front' : 'Back'} A-Frame`
+    const axlePoint = new THREE.Vector3(0, hubHeight, z)
+    addBeam(
+      frame,
+      `Ferris Wheel ${z > 0 ? 'Front' : 'Back'} A-Frame Left Leg`,
+      new THREE.Vector3(-supportFootX, 0.68, z),
+      axlePoint,
+      0.22,
+      navy,
+    )
+    addBeam(
+      frame,
+      `Ferris Wheel ${z > 0 ? 'Front' : 'Back'} A-Frame Right Leg`,
+      new THREE.Vector3(supportFootX, 0.68, z),
+      axlePoint,
+      0.22,
+      navy,
+    )
+    addBeam(
+      frame,
+      `Ferris Wheel ${z > 0 ? 'Front' : 'Back'} A-Frame Cross Brace`,
+      new THREE.Vector3(-supportFootX * 0.72, hubHeight * 0.28, z),
+      new THREE.Vector3(supportFootX * 0.72, hubHeight * 0.57, z),
+      0.1,
+      cream,
+    )
+    addBeam(
+      frame,
+      `Ferris Wheel ${z > 0 ? 'Front' : 'Back'} A-Frame Lower Brace`,
+      new THREE.Vector3(supportFootX * 0.72, hubHeight * 0.28, z),
+      new THREE.Vector3(-supportFootX * 0.72, hubHeight * 0.57, z),
+      0.1,
+      cream,
+    )
+    supportFrame.add(frame)
   }
-  const crossbar = mesh(resources, new THREE.BoxGeometry(baseWidth * 0.78, 0.18, 0.22), navy)
-  crossbar.name = 'Ferris Wheel Support Crossbar'
-  crossbar.position.y = hubHeight * 0.52
-  supportFrame.add(crossbar)
-  for (const z of [-0.42, 0.42]) {
-    const brace = mesh(resources, new THREE.BoxGeometry(baseWidth * 0.52, 0.13, 0.13), navy)
-    brace.name = `Ferris Wheel Support Brace ${z > 0 ? 'Front' : 'Back'}`
-    brace.position.set(0, hubHeight * 0.34, z * baseDepth)
-    brace.rotation.z = z > 0 ? -0.5 : 0.5
-    supportFrame.add(brace)
-  }
+  addBeam(
+    supportFrame,
+    'Ferris Wheel Support Crossbar',
+    new THREE.Vector3(-supportFootX, hubHeight * 0.3, -supportZ),
+    new THREE.Vector3(-supportFootX, hubHeight * 0.3, supportZ),
+    0.13,
+    navy,
+  )
+  addBeam(
+    supportFrame,
+    'Ferris Wheel Support Rear Crossbar',
+    new THREE.Vector3(supportFootX, hubHeight * 0.3, -supportZ),
+    new THREE.Vector3(supportFootX, hubHeight * 0.3, supportZ),
+    0.13,
+    navy,
+  )
 
   // The entrance faces +Z. Its compact silhouette remains inside the reserved pad.
   const entrance = new THREE.Group()
   entrance.name = 'Ferris Wheel Entrance Platform'
-  const platformWidth = baseWidth * 0.65
-  const platformDepth = footprintDepth * 0.16
+  const platformWidth = baseWidth * 0.82
+  const platformDepth = footprintDepth * 0.18
   const platformZ = baseDepth / 2 + platformDepth / 2
-  const platform = mesh(resources, new THREE.BoxGeometry(platformWidth, 0.16, platformDepth), cream)
-  platform.position.set(0, 0.2, platformZ)
+  const platform = mesh(resources, new THREE.BoxGeometry(platformWidth, 0.18, platformDepth), cream)
+  platform.position.set(0, 0.62, platformZ)
   entrance.add(platform)
-  const entranceArch = mesh(resources, new THREE.BoxGeometry(platformWidth * 0.56, 0.5, 0.1), coral)
+  const entranceArch = mesh(
+    resources,
+    new THREE.BoxGeometry(platformWidth * 0.62, 0.56, 0.1),
+    coral,
+  )
   entranceArch.name = 'Ferris Wheel Entrance Arch'
-  entranceArch.position.set(0, 0.49, platformZ - platformDepth * 0.24)
+  entranceArch.position.set(0, 0.93, platformZ - platformDepth * 0.24)
   entrance.add(entranceArch)
   const ticketSign = mesh(
     resources,
@@ -145,24 +228,24 @@ export function createFerrisWheelModel(footprintWidth = 12, footprintDepth = 6):
     entranceGlow,
   )
   ticketSign.name = 'Ferris Wheel Ticket Sign'
-  ticketSign.position.set(0, 0.82, platformZ - platformDepth * 0.24)
+  ticketSign.position.set(0, 1.29, platformZ - platformDepth * 0.24)
   entrance.add(ticketSign)
   const queueRails = new THREE.Group()
   queueRails.name = 'Ferris Wheel Queue Rails'
   const railZ = platformZ + platformDepth * 0.22
   for (const x of [-0.42, -0.14, 0.14, 0.42]) {
     const rail = mesh(resources, new THREE.BoxGeometry(0.07, 0.38, 0.07), navy)
-    rail.position.set(x * platformWidth, 0.45, railZ)
+    rail.position.set(x * platformWidth, 0.85, railZ)
     queueRails.add(rail)
   }
   for (const x of [-0.28, 0.28]) {
     const rail = mesh(resources, new THREE.BoxGeometry(0.07, 0.38, 0.07), navy)
-    rail.position.set(x * platformWidth, 0.45, platformZ - platformDepth * 0.24)
+    rail.position.set(x * platformWidth, 0.85, platformZ - platformDepth * 0.24)
     queueRails.add(rail)
   }
   for (const z of [-0.24, 0.22]) {
     const handrail = mesh(resources, new THREE.BoxGeometry(platformWidth * 0.84, 0.06, 0.06), navy)
-    handrail.position.set(0, 0.61, platformZ + z * platformDepth)
+    handrail.position.set(0, 1.01, platformZ + z * platformDepth)
     queueRails.add(handrail)
   }
   entrance.add(queueRails)
@@ -177,7 +260,7 @@ export function createFerrisWheelModel(footprintWidth = 12, footprintDepth = 6):
   wheel.add(rim)
   const axleHousing = mesh(
     resources,
-    new THREE.CylinderGeometry(radius * 0.1, radius * 0.1, baseDepth * 0.44, 8),
+    new THREE.CylinderGeometry(radius * 0.14, radius * 0.14, baseDepth * 1.04, 10),
     navy,
   )
   axleHousing.name = 'Ferris Wheel Axle Housing'
@@ -185,7 +268,7 @@ export function createFerrisWheelModel(footprintWidth = 12, footprintDepth = 6):
   group.add(axleHousing)
   const hub = mesh(
     resources,
-    new THREE.CylinderGeometry(radius * 0.065, radius * 0.065, baseDepth * 0.62, 12),
+    new THREE.CylinderGeometry(radius * 0.09, radius * 0.09, baseDepth * 0.84, 12),
     coral,
   )
   hub.name = 'Ferris Wheel Hub'
@@ -194,14 +277,23 @@ export function createFerrisWheelModel(footprintWidth = 12, footprintDepth = 6):
   for (const z of [-1, 1]) {
     const hubCap = mesh(
       resources,
-      new THREE.CylinderGeometry(radius * 0.112, radius * 0.112, radius * 0.035, 10),
+      new THREE.CylinderGeometry(radius * 0.145, radius * 0.145, radius * 0.05, 10),
       cream,
     )
     hubCap.name = `Ferris Wheel Hub Cover ${z > 0 ? 'Front' : 'Back'}`
     hubCap.rotation.x = Math.PI / 2
-    hubCap.position.z = z * (baseDepth * 0.32)
+    hubCap.position.z = z * (baseDepth * 0.5)
     wheel.add(hubCap)
   }
+  const gear = mesh(
+    resources,
+    new THREE.CylinderGeometry(radius * 0.22, radius * 0.22, radius * 0.07, 10),
+    lightGold,
+  )
+  gear.name = 'Ferris Wheel Front Axle Gear'
+  gear.rotation.x = Math.PI / 2
+  gear.position.z = baseDepth * 0.55
+  wheel.add(gear)
 
   const lightBand = new THREE.Group()
   lightBand.name = 'Ferris Wheel Rim Light Band'
