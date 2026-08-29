@@ -22,12 +22,31 @@ const sharedMaterials = {
   paleTrunk: new THREE.MeshStandardMaterial({ color: 0xc4b49b, roughness: 1 }),
   bottlebrush: new THREE.MeshStandardMaterial({ color: 0xd95143, roughness: 0.86 }),
   shrub: new THREE.MeshStandardMaterial({ color: 0x60a766, roughness: 1 }),
-  lamp: new THREE.MeshStandardMaterial({ color: 0x324d5c, roughness: 0.55 }),
+  lamp: new THREE.MeshStandardMaterial({
+    color: 0x263f4c,
+    emissive: 0x07121a,
+    emissiveIntensity: 0.16,
+    metalness: 0.62,
+    roughness: 0.38,
+  }),
+  lampShade: new THREE.MeshStandardMaterial({
+    color: 0x1b2e38,
+    emissive: 0x08131a,
+    emissiveIntensity: 0.1,
+    metalness: 0.72,
+    roughness: 0.3,
+  }),
   lampGlow: new THREE.MeshStandardMaterial({
-    color: 0xffefbb,
-    emissive: 0xffbd55,
-    emissiveIntensity: 0.68,
-    roughness: 0.35,
+    color: 0xffffdc,
+    emissive: 0xffad42,
+    emissiveIntensity: 1.9,
+    roughness: 0.22,
+  }),
+  lampReflector: new THREE.MeshStandardMaterial({
+    color: 0xffd99b,
+    emissive: 0xff963b,
+    emissiveIntensity: 0.95,
+    roughness: 0.28,
   }),
   foliage: [0x3c9a5f, 0x50ad68, 0x2f8858].map(
     (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.95 }),
@@ -282,12 +301,23 @@ function createParkLighting(): THREE.Group {
   for (const [x, z] of lampPositions) {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.15, 4.8, 6), sharedMaterials.lamp)
     pole.position.set(x, 2.85, z)
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.52, 0.48, 6), sharedMaterials.darkSteel)
-    cap.position.set(x, 5.25, z)
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.31, 7, 5), sharedMaterials.lampGlow)
+    const shade = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.46, 0.58, 0.26, 8),
+      sharedMaterials.lampShade,
+    )
+    shade.position.set(x, 5.18, z)
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.46, 0.32, 8), sharedMaterials.lampShade)
+    cap.position.set(x, 5.47, z)
+    const reflector = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.38, 0.46, 0.1, 8),
+      sharedMaterials.lampReflector,
+    )
+    reflector.userData.isStreetlightGlowSurface = true
+    reflector.position.set(x, 5.02, z)
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.36, 8, 6), sharedMaterials.lampGlow)
     bulb.userData.isLampBulb = true
-    bulb.position.set(x, 4.95, z)
-    group.add(pole, cap, bulb)
+    bulb.position.set(x, 4.9, z)
+    group.add(pole, shade, cap, reflector, bulb)
   }
   return group
 }

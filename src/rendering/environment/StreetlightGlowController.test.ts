@@ -10,8 +10,15 @@ function createBulbMesh(emissiveIntensity: number): THREE.Mesh {
   return mesh
 }
 
+function createGlowSurface(emissiveIntensity: number): THREE.Mesh {
+  const material = new THREE.MeshStandardMaterial({ emissiveIntensity })
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.1), material)
+  mesh.userData.isStreetlightGlowSurface = true
+  return mesh
+}
+
 describe('StreetlightGlowController', () => {
-  it('dims bulbs at night and brightens them by day via update()', () => {
+  it('keeps bulbs bright at night and fades them out by day via update()', () => {
     const scene = new THREE.Scene()
     const bulb = createBulbMesh(2.5)
     scene.add(bulb)
@@ -24,6 +31,41 @@ describe('StreetlightGlowController', () => {
 
     controller.update(1) // full day -> no glow
     expect(material.emissiveIntensity).toBeCloseTo(0)
+  })
+
+  it('fades bulb and reflector emissive surfaces together through twilight', () => {
+    const scene = new THREE.Scene()
+    const bulb = createBulbMesh(2.5)
+    const reflector = createGlowSurface(1)
+    scene.add(bulb, reflector)
+
+    const controller = new StreetlightGlowController(scene)
+    const bulbMaterial = bulb.material as THREE.MeshStandardMaterial
+    const reflectorMaterial = reflector.material as THREE.MeshStandardMaterial
+
+    controller.update(0.5)
+    expect(bulbMaterial.emissiveIntensity).toBeCloseTo(1.25)
+    expect(reflectorMaterial.emissiveIntensity).toBeCloseTo(0.5)
+
+    controller.update(0.9)
+    expect(bulbMaterial.emissiveIntensity).toBeCloseTo(0)
+    expect(reflectorMaterial.emissiveIntensity).toBeCloseTo(0)
+  })
+
+  it('uses one batched halo field without adding dynamic point lights', () => {
+    const scene = new THREE.Scene()
+    scene.add(createBulbMesh(1), createBulbMesh(1))
+
+    const controller = new StreetlightGlowController(scene)
+    const halos = scene.children.filter(
+      (object): object is THREE.Points => object instanceof THREE.Points,
+    )
+
+    expect(halos).toHaveLength(1)
+    expect(halos[0]?.geometry.getAttribute('position').count).toBe(2)
+    expect(scene.children.some((object) => object instanceof THREE.PointLight)).toBe(false)
+
+    controller.dispose()
   })
 
   it('restores the shared material to its pre-controller intensity on dispose()', () => {

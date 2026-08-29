@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 
-const GLOW_COLOR = 0xffd9a0
-const GLOW_SCALE = 3.6
+const GLOW_COLOR = 0xffc46b
+const GLOW_SCALE = 4.8
+const GLOW_OPACITY = 0.9
 
 let sharedGlowTexture: THREE.Texture | null = null
 
@@ -25,13 +26,13 @@ function getGlowTexture(): THREE.Texture | null {
   return sharedGlowTexture
 }
 
-interface TrackedBulb {
+interface TrackedGlowMaterial {
   material: THREE.MeshStandardMaterial
   nightIntensity: number
 }
 
 export class StreetlightGlowController {
-  private readonly bulbs: TrackedBulb[] = []
+  private readonly glowMaterials: TrackedGlowMaterial[] = []
   private glowPoints: THREE.Points | null = null
 
   constructor(private readonly scene: THREE.Scene) {
@@ -49,11 +50,18 @@ export class StreetlightGlowController {
     const worldPosition = new THREE.Vector3()
     scene.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return
-      if (!object.userData.isLampBulb) return
+      const isBulb = object.userData.isLampBulb === true
+      const isGlowSurface = object.userData.isStreetlightGlowSurface === true
+      if (!isBulb && !isGlowSurface) return
       const material = object.material as THREE.MeshStandardMaterial
-      if (!this.bulbs.some((bulb) => bulb.material === material)) {
-        this.bulbs.push({ material, nightIntensity: material.emissiveIntensity })
+      if (!this.glowMaterials.some((tracked) => tracked.material === material)) {
+        this.glowMaterials.push({ material, nightIntensity: material.emissiveIntensity })
       }
+
+      // The reflector makes the lamp head legible, but only bulbs contribute
+      // billboarded halos. Otherwise every small emissive surface would create
+      // a duplicate glow at the same streetlight.
+      if (!isBulb) return
 
       // Batched lamp fields (a whole promenade of torches or festoon bulbs in
       // one InstancedMesh) must contribute one glow per instance — taking the
@@ -92,18 +100,22 @@ export class StreetlightGlowController {
   }
 
   update(daylight: number): void {
-    const glow = 1 - Math.min(1, Math.max(0, daylight))
-    for (const bulb of this.bulbs) {
-      bulb.material.emissiveIntensity = bulb.nightIntensity * glow
+    const clampedDaylight = Math.min(1, Math.max(0, daylight))
+    // Hold a convincing warm glow through twilight, then fade it gently as the
+    // sky reaches full daylight. This keeps the promenade from appearing to
+    // blink on/off during weather-driven daylight transitions.
+    const glow = 1 - THREE.MathUtils.smoothstep(clampedDaylight, 0.18, 0.82)
+    for (const tracked of this.glowMaterials) {
+      tracked.material.emissiveIntensity = tracked.nightIntensity * glow
     }
     if (this.glowPoints) {
-      ;(this.glowPoints.material as THREE.PointsMaterial).opacity = glow * 0.85
+      ;(this.glowPoints.material as THREE.PointsMaterial).opacity = glow * GLOW_OPACITY
     }
   }
 
   dispose(): void {
-    for (const bulb of this.bulbs) {
-      bulb.material.emissiveIntensity = bulb.nightIntensity
+    for (const tracked of this.glowMaterials) {
+      tracked.material.emissiveIntensity = tracked.nightIntensity
     }
     if (this.glowPoints) {
       this.scene.remove(this.glowPoints)
@@ -111,6 +123,6 @@ export class StreetlightGlowController {
       ;(this.glowPoints.material as THREE.PointsMaterial).dispose()
       this.glowPoints = null
     }
-    this.bulbs.length = 0
+    this.glowMaterials.length = 0
   }
 }

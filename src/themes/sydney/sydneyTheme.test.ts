@@ -29,14 +29,20 @@ describe('Sydney theme scene inventory', () => {
     const runtime = SYDNEY_THEME.createWorld(SYDNEY_THEME.world)
     const vegetationKinds = new Set<string>()
     let hasLighting = false
+    let bulbCount = 0
+    let reflectorCount = 0
     runtime.root.traverse((object) => {
       if (typeof object.userData.plantKind === 'string') {
         vegetationKinds.add(object.userData.plantKind)
       }
       if (object.userData.sceneElementId === 'sydney-park-lighting') hasLighting = true
+      if (object.userData.isLampBulb === true) bulbCount += 1
+      if (object.userData.isStreetlightGlowSurface === true) reflectorCount += 1
     })
     expect(vegetationKinds).toEqual(new Set(['eucalyptus', 'palm', 'norfolk-pine', 'bottlebrush']))
     expect(hasLighting).toBe(true)
+    expect(bulbCount).toBe(22)
+    expect(reflectorCount).toBe(bulbCount)
     runtime.dispose()
   })
 
