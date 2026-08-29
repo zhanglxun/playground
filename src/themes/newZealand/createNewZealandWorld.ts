@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import {
   AORAKI_RANGE,
   BRIDGE_CORRIDOR,
+  CELL_SIZE,
   GLOWWORM_GROTTO,
   LAKE_TEKAPO,
   MAP_HEIGHT,
@@ -1144,9 +1145,25 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
   // Open ocean running well past the map on every side: a sea that stops at the
   // map edge reads as a swimming pool, one that runs to the fog reads as the
   // Tasman.
+  //
+  // Sized off the map's own footprint and the camera's pan boundary rather
+  // than a literal — a fixed number here is exactly how this drifted out of
+  // sync the last time the map's length grew: `MAP_HEIGHT` and
+  // `camera.boundary` both moved on, and this plate silently didn't, leaving
+  // a stretch of both islands' far ends sitting past the water's edge with
+  // nothing behind the coast but the raw scene background colour. Deriving it
+  // keeps the plate honest the next time either number changes.
   const ocean = register(new THREE.Group(), 'cook-strait')
   ocean.name = '库克海峡与外海'
-  const openSea = new THREE.Mesh(new THREE.BoxGeometry(420, 0.6, 420), materials.ocean)
+  const mapHalfWidth = (MAP_WIDTH * CELL_SIZE) / 2
+  const mapHalfDepth = (MAP_HEIGHT * CELL_SIZE) / 2
+  const seaMargin = 200
+  const seaHalfExtent =
+    Math.max(mapHalfWidth, mapHalfDepth, definition.camera.boundary) + seaMargin
+  const openSea = new THREE.Mesh(
+    new THREE.BoxGeometry(seaHalfExtent * 2, 0.6, seaHalfExtent * 2),
+    materials.ocean,
+  )
   openSea.position.set(0, waterLevel, 0)
   openSea.userData.skipShadow = true
   openSea.receiveShadow = true
