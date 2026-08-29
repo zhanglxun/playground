@@ -179,6 +179,42 @@ describe('NEW_ZEALAND_THEME', () => {
     expect(runtime.seasonalMaterials?.length ?? 0).toBeGreaterThanOrEqual(4)
     runtime.dispose()
   })
+
+  it('构建高山阶梯台地、海峡灯塔、冰川融水溪流、石墙野花草甸与海鸟流岚系统', () => {
+    const runtime = NEW_ZEALAND_THEME.createWorld(NEW_ZEALAND_THEME.world)
+
+    let lighthouse: THREE.Object3D | undefined
+    let terraces: THREE.Object3D | undefined
+    let stream: THREE.Object3D | undefined
+    let drystone: THREE.Object3D | undefined
+    let seabirds: THREE.Object3D | undefined
+    let atmosphere: THREE.Object3D | undefined
+
+    runtime.root.traverse((obj) => {
+      if (obj.userData.sceneElementId === 'cook-strait-lighthouse') lighthouse = obj
+      if (obj.userData.sceneElementId === 'south-island-terraces') terraces = obj
+      if (obj.userData.sceneElementId === 'glacial-meltwater-stream') stream = obj
+      if (obj.userData.sceneElementId === 'pasture-drystone-walls') drystone = obj
+      if (obj.userData.sceneElementId === 'coastal-seabirds-flock') seabirds = obj
+      if (obj.userData.sceneElementId === 'canopy-valley-mist') atmosphere = obj
+    })
+
+    expect(lighthouse).toBeDefined()
+    expect(terraces).toBeDefined()
+    expect(stream).toBeDefined()
+    expect(drystone).toBeDefined()
+    expect(seabirds).toBeDefined()
+    expect(atmosphere).toBeDefined()
+
+    expect(terraces?.children.length).toBeGreaterThanOrEqual(4)
+    expect(stream?.children.length).toBeGreaterThanOrEqual(6)
+    expect(drystone?.children.length).toBeGreaterThanOrEqual(10)
+    expect(seabirds?.children.length).toBeGreaterThanOrEqual(8)
+    expect(atmosphere?.children.length).toBeGreaterThanOrEqual(10)
+
+    expect(() => runtime.update(2.5)).not.toThrow()
+    expect(() => runtime.dispose()).not.toThrow()
+  })
 })
 
 describe('New Zealand signature zones', () => {

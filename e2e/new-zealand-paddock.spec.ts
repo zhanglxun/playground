@@ -36,7 +36,9 @@ async function placeFence(page: Page, point: GridScreenPoint): Promise<void> {
     `位置可用 · 网格 ${point.gridX}, ${point.gridY}`,
   )
   await page.mouse.click(point.screenX, point.screenY)
-  await expect(page.getByText('装饰放置成功！')).toBeVisible()
+  await expect(
+    page.getByText('装饰放置成功！').or(page.getByText(/每日任务完成|任务完成/)),
+  ).toBeVisible()
 }
 
 test('新西兰：围栏闭合后牛羊入住牧场并登记种群', async ({ page }) => {

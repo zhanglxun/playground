@@ -73,6 +73,12 @@ export const NEW_ZEALAND_SCENE_ELEMENT_IDS = [
   'rotorua-geothermal-pools',
   'alpine-discovery-trail',
   'nz-coastal-lighting',
+  'cook-strait-lighthouse',
+  'south-island-terraces',
+  'glacial-meltwater-stream',
+  'pasture-drystone-walls',
+  'coastal-seabirds-flock',
+  'canopy-valley-mist',
 ] as const
 
 export const NEW_ZEALAND_THEME = {
@@ -151,6 +157,12 @@ export const NEW_ZEALAND_THEME = {
         kind: 'architecture',
         worldPosition: [10, 0, -55],
       },
+      {
+        id: 'cook-strait-lighthouse',
+        name: '库克海峡灯塔',
+        kind: 'architecture',
+        worldPosition: [24, 0, -24],
+      },
     ],
     ambientElements: [
       { id: 'cook-strait', name: '库克海峡', kind: 'water' },
@@ -170,6 +182,7 @@ export const NEW_ZEALAND_THEME = {
       },
       { id: 'north-island-fern-forest', name: '北岛银蕨森林', kind: 'vegetation' },
       { id: 'southern-alps-ridge', name: '南阿尔卑斯山脊', kind: 'skyline' },
+      { id: 'south-island-terraces', name: '南岛高山台地', kind: 'skyline' },
       { id: 'auckland-skyline', name: '奥克兰对岸天际线', kind: 'skyline' },
       {
         id: 'lake-tekapo',
@@ -177,10 +190,14 @@ export const NEW_ZEALAND_THEME = {
         kind: 'water',
         interactionAnchor: tekapoGridCenter,
       },
+      { id: 'glacial-meltwater-stream', name: '冰川融水溪流', kind: 'water' },
       { id: 'milford-fiord', name: '米尔福德峡湾', kind: 'water' },
       { id: 'rotorua-geothermal-pools', name: '罗托鲁瓦地热池', kind: 'water' },
+      { id: 'pasture-drystone-walls', name: '牧场干砌石墙与草甸', kind: 'promenade' },
       { id: 'alpine-discovery-trail', name: '高山探索步道', kind: 'promenade' },
       { id: 'nz-coastal-lighting', name: '海岸步道灯', kind: 'lighting' },
+      { id: 'coastal-seabirds-flock', name: '海峡飞鸟群', kind: 'traffic' },
+      { id: 'canopy-valley-mist', name: '雨林流岚与雪峰旗云', kind: 'skyline' },
     ],
     protectedZones: [
       { id: 'aoraki-range', name: '库克山保护区', cells: NEW_ZEALAND_TERRAIN.aorakiRange },

@@ -33,43 +33,37 @@ function createCanvas(w: number, h: number): CanvasRenderingContext2D | null {
 /**
  * Sheep-country paddocks.
  *
- * The hedgerows live in the texture rather than in geometry on purpose: every
- * green cell of this island is buildable, so a hedge modelled as meshes would
- * be standing exactly where the player wants to drop a roller coaster. Painted
- * into the ground it reads as farmland from the game camera and costs nothing
- * to build over.
+ * Enriched with vibrant sunlit pastures, golden hayfield drifts, and natural
+ * drystone and hedgerow field boundaries that read clearly at any camera zoom.
  */
 function createPastureTexture(): THREE.MeshStandardMaterial {
   const size = 256
   const g = createCanvas(size, size)
-  if (!g) return new THREE.MeshStandardMaterial({ color: 0x7fb069, roughness: 0.95 })
-  g.fillStyle = '#7fb069'
+  if (!g) return new THREE.MeshStandardMaterial({ color: 0x82b86b, roughness: 0.94 })
+  g.fillStyle = '#82b86b'
   g.fillRect(0, 0, size, size)
-  // Broad tonal drifts stop the green reading as a billiard cloth. Kept
-  // subtle and varied in size on purpose: at the scale New Zealand's islands
-  // ended up at, this texture repeats dozens of times across a single
-  // camera view, and a bold, regularly-spaced ellipse reads as an obvious
-  // polka-dot lattice once several tiles are visible at once — a problem the
-  // four smaller, tighter-cropped cities never had room to expose.
-  for (let index = 0; index < 11; index += 1) {
-    g.fillStyle = index % 2 === 0 ? 'rgba(146, 190, 122, 0.22)' : 'rgba(104, 156, 88, 0.2)'
+
+  // Golden and warm field drifts for rich pastoral contrast
+  for (let index = 0; index < 12; index += 1) {
+    g.fillStyle =
+      index % 3 === 0
+        ? 'rgba(218, 192, 110, 0.22)'
+        : index % 3 === 1
+          ? 'rgba(152, 202, 126, 0.24)'
+          : 'rgba(96, 158, 80, 0.2)'
     g.beginPath()
-    const rx = 30 + ((index * 37) % 40)
-    const ry = 18 + ((index * 23) % 26)
-    g.ellipse((index * 71) % size, (index * 113) % size, rx, ry, index * 0.9, 0, Math.PI * 2)
+    const rx = 32 + ((index * 37) % 42)
+    const ry = 20 + ((index * 23) % 28)
+    g.ellipse((index * 71) % size, (index * 113) % size, rx, ry, index * 0.85, 0, Math.PI * 2)
     g.fill()
   }
-  // Paddock hedgerows, offset per band so the field is not a perfect lattice.
-  // These were nearly invisible at the game's camera distance on the first
-  // pass — a thin 55%-alpha line over a busy green averages out to nothing
-  // once the texture is minified. A dark hedge with a sunlit edge beside it
-  // survives the downscale, which is what makes the island read as farmland
-  // rather than as a lawn.
+
+  // Paddock hedgerows & stone ditch boundaries
   for (let index = 0; index <= 4; index += 1) {
     const offset = (index % 2) * 18
     for (const [color, width, shift] of [
-      ['rgba(58, 92, 48, 0.85)', 6, 0],
-      ['rgba(154, 198, 128, 0.5)', 2, 4],
+      ['rgba(50, 84, 40, 0.85)', 6, 0],
+      ['rgba(168, 212, 138, 0.6)', 2, 4],
     ] as const) {
       g.strokeStyle = color
       g.lineWidth = width
@@ -83,63 +77,78 @@ function createPastureTexture(): THREE.MeshStandardMaterial {
       g.stroke()
     }
   }
-  g.fillStyle = 'rgba(62, 100, 54, 0.22)'
-  for (let index = 0; index < 160; index += 1) {
+
+  // Subtle wildflower and clover micro-dots
+  for (let index = 0; index < 180; index += 1) {
+    g.fillStyle =
+      index % 3 === 0
+        ? 'rgba(255, 255, 245, 0.35)'
+        : index % 3 === 1
+          ? 'rgba(250, 215, 60, 0.3)'
+          : 'rgba(56, 96, 48, 0.25)'
     g.fillRect((index * 53) % size, (index * 97) % size, 3, 2)
   }
+
   const tex = new THREE.CanvasTexture(g.canvas)
   tex.colorSpace = THREE.SRGBColorSpace
   tex.wrapS = THREE.RepeatWrapping
   tex.wrapT = THREE.RepeatWrapping
-  // `ExtrudeGeometry` emits UVs in world units, not normalised 0..1, so repeat
-  // here is "tiles per world unit" — the reciprocal of a paddock block's size.
-  // The usual small integers tiled this hundreds of times per cell and averaged
-  // the whole island to flat green. Sized well above a single paddock (~70
-  // units) so a wide, zoomed-out view of the island shows only a few repeats
-  // rather than a visible grid of them.
   tex.repeat.set(1 / 70, 1 / 70)
   tex.anisotropy = 8
-  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 })
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.94 })
 }
 
-/** North Island bush floor: darker, mottled, wetter than the pasture. */
+/** North Island bush floor: darker, mottled, wetter rainforest floor with luminescent moss traces. */
 function createFernFloorTexture(): THREE.MeshStandardMaterial {
   const size = 256
   const g = createCanvas(size, size)
-  if (!g) return new THREE.MeshStandardMaterial({ color: 0x4e7d4c, roughness: 0.96 })
-  g.fillStyle = '#4e7d4c'
+  if (!g) return new THREE.MeshStandardMaterial({ color: 0x395f42, roughness: 0.96 })
+  g.fillStyle = '#395f42'
   g.fillRect(0, 0, size, size)
-  // Kept subtle for the same reason as the pasture's tonal drifts — see the
-  // note in `createPastureTexture`.
-  for (let index = 0; index < 26; index += 1) {
-    g.fillStyle = index % 3 === 0 ? 'rgba(96, 142, 88, 0.28)' : 'rgba(52, 92, 60, 0.24)'
+
+  // Wet soil and bioluminescent moss variations
+  for (let index = 0; index < 28; index += 1) {
+    g.fillStyle =
+      index % 3 === 0
+        ? 'rgba(82, 154, 118, 0.28)'
+        : index % 3 === 1
+          ? 'rgba(42, 82, 52, 0.32)'
+          : 'rgba(68, 126, 88, 0.22)'
     g.beginPath()
-    const radius = 16 + ((index * 19) % 20)
+    const radius = 18 + ((index * 19) % 22)
     g.ellipse(
       (index * 61) % size,
       (index * 89) % size,
       radius,
-      radius * 0.7,
+      radius * 0.72,
       index * 0.5,
       0,
       Math.PI * 2,
     )
     g.fill()
   }
-  g.strokeStyle = 'rgba(38, 70, 46, 0.4)'
+
+  // Winding root and fern frond vein patterns
+  g.strokeStyle = 'rgba(28, 56, 36, 0.45)'
   g.lineWidth = 2
-  for (let index = 0; index < 34; index += 1) {
+  for (let index = 0; index < 36; index += 1) {
     const x = (index * 71) % size
     const y = (index * 43) % size
     g.beginPath()
-    g.arc(x, y, 9 + (index % 4) * 3, index, index + 2.4)
+    g.arc(x, y, 10 + (index % 4) * 3.5, index, index + 2.5)
     g.stroke()
   }
+
+  // Luminescent spore sparkles
+  for (let index = 0; index < 120; index += 1) {
+    g.fillStyle = index % 2 === 0 ? 'rgba(140, 245, 225, 0.24)' : 'rgba(90, 195, 160, 0.18)'
+    g.fillRect((index * 47) % size, (index * 83) % size, 2, 2)
+  }
+
   const tex = new THREE.CanvasTexture(g.canvas)
   tex.colorSpace = THREE.SRGBColorSpace
   tex.wrapS = THREE.RepeatWrapping
   tex.wrapT = THREE.RepeatWrapping
-  // World-unit UVs; see the note in `createPastureTexture`.
   tex.repeat.set(1 / 60, 1 / 60)
   tex.anisotropy = 8
   return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.96 })
@@ -162,7 +171,6 @@ function createBeachTexture(): THREE.MeshStandardMaterial {
   tex.colorSpace = THREE.SRGBColorSpace
   tex.wrapS = THREE.RepeatWrapping
   tex.wrapT = THREE.RepeatWrapping
-  // World-unit UVs; see the note in `createPastureTexture`.
   tex.repeat.set(1 / 9, 1 / 9)
   return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.94 })
 }
@@ -260,6 +268,52 @@ const materials = {
   }),
   plaza: new THREE.MeshStandardMaterial({ color: 0xd8cdb4, roughness: 0.92 }),
   trail: new THREE.MeshStandardMaterial({ color: 0xc2b189, roughness: 0.94 }),
+  drystone: new THREE.MeshStandardMaterial({ color: 0x6e685f, roughness: 0.94 }),
+  wildflowerWhite: new THREE.MeshStandardMaterial({ color: 0xfaf9f5, roughness: 0.9 }),
+  wildflowerYellow: new THREE.MeshStandardMaterial({ color: 0xfad02c, roughness: 0.88 }),
+  wildflowerPurple: new THREE.MeshStandardMaterial({ color: 0xb589d6, roughness: 0.9 }),
+  streamWater: new THREE.MeshStandardMaterial({
+    color: 0x56bcd4,
+    roughness: 0.18,
+    transparent: true,
+    opacity: 0.88,
+  }),
+  streamCobble: new THREE.MeshStandardMaterial({ color: 0x8a8275, roughness: 0.92 }),
+  streamCobbleDark: new THREE.MeshStandardMaterial({ color: 0x5a544b, roughness: 0.95 }),
+  terraceRock: new THREE.MeshStandardMaterial({ color: 0x82786a, roughness: 0.95 }),
+  silicaTerrace: new THREE.MeshStandardMaterial({ color: 0xd9e3db, roughness: 0.92 }),
+  volcanicTerrace: new THREE.MeshStandardMaterial({ color: 0x4f473f, roughness: 0.96 }),
+  lighthouseRed: new THREE.MeshStandardMaterial({ color: 0xba3c32, roughness: 0.65 }),
+  lighthouseWhite: new THREE.MeshStandardMaterial({ color: 0xf5f3ee, roughness: 0.7 }),
+  lighthouseBeam: new THREE.MeshStandardMaterial({
+    color: 0xfff6c2,
+    emissive: 0xffe680,
+    emissiveIntensity: 1.1,
+    transparent: true,
+    opacity: 0.42,
+    roughness: 0.2,
+  }),
+  seabirdWhite: new THREE.MeshStandardMaterial({ color: 0xf0f4f8, roughness: 0.8 }),
+  seabirdWingTip: new THREE.MeshStandardMaterial({ color: 0x383e44, roughness: 0.85 }),
+  seabirdBeak: new THREE.MeshStandardMaterial({ color: 0xeaa228, roughness: 0.7 }),
+  foamWave: new THREE.MeshStandardMaterial({
+    color: 0xf2faff,
+    transparent: true,
+    opacity: 0.65,
+    roughness: 0.3,
+  }),
+  valleyMist: new THREE.MeshStandardMaterial({
+    color: 0xebf5f7,
+    transparent: true,
+    opacity: 0.22,
+    roughness: 1.0,
+  }),
+  bannerCloud: new THREE.MeshStandardMaterial({
+    color: 0xf7fafc,
+    transparent: true,
+    opacity: 0.6,
+    roughness: 0.9,
+  }),
 }
 
 function register<T extends THREE.Object3D>(object: T, sceneElementId: string): T {
@@ -1136,6 +1190,550 @@ function createCoastalLighting(
   return lighting
 }
 
+/**
+ * Stepped alpine foothills and plateau terraces stepping down from the Alps.
+ * Gives vertical relief and layered contours to the vast South Island pasture.
+ */
+function createSouthIslandTerraces(groundY: number): THREE.Group {
+  const group = register(new THREE.Group(), 'south-island-terraces')
+  group.name = '南岛高山台地'
+
+  // Terrace definition: [x, z, width, depth, heightOffset, rotY]
+  const terraces: ReadonlyArray<readonly [number, number, number, number, number, number]> = [
+    [-18, 95, 26, 36, 0.55, 0.06],
+    [12, 130, 22, 34, 0.42, -0.05],
+    [-8, 180, 24, 32, 0.48, 0.08],
+    [4, 225, 20, 28, 0.36, -0.04],
+  ]
+
+  for (const [x, z, width, depth, height, rot] of terraces) {
+    const terraceGroup = new THREE.Group()
+    terraceGroup.position.set(x, 0, z)
+    terraceGroup.rotation.y = rot
+
+    // Base rock cliff
+    const cliff = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), materials.terraceRock)
+    cliff.position.y = groundY + height / 2 - 0.02
+    terraceGroup.add(cliff)
+
+    // Top grass cap with slight overhang
+    const topCap = new THREE.Mesh(
+      new THREE.BoxGeometry(width + 0.6, 0.16, depth + 0.6),
+      materials.pasture,
+    )
+    topCap.position.y = groundY + height + 0.06
+    topCap.receiveShadow = true
+    terraceGroup.add(topCap)
+
+    // Low-poly scree slope / rock boulders at terrace edges
+    for (let i = 0; i < 4; i += 1) {
+      const rock = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.6 + (i % 2) * 0.35, 0),
+        materials.scree,
+      )
+      const side = (i % 2 === 0 ? 1 : -1) * (width / 2 + 0.3)
+      rock.position.set(side, groundY + height * 0.4, (i - 1.5) * (depth / 3.5))
+      rock.rotation.set(i * 0.4, i * 0.8, i * 0.2)
+      terraceGroup.add(rock)
+    }
+
+    group.add(terraceGroup)
+  }
+
+  return group
+}
+
+/**
+ * Cook Strait Lighthouse — a red-and-white banded beacon on a rocky reef,
+ * acting as a visual stepping stone between North and South Islands.
+ */
+function createCookStraitLighthouse(waterLevel: number): { root: THREE.Group; beam: THREE.Group } {
+  const root = register(new THREE.Group(), 'cook-strait-lighthouse')
+  root.name = '库克海峡灯塔'
+  const lx = 24
+  const lz = -24
+  root.position.set(lx, 0, lz)
+
+  // Hexagonal volcanic islet reef
+  const reef = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 6.8, 3.2, 8), materials.darkRock)
+  reef.position.y = waterLevel + 1.2
+  root.add(reef)
+
+  // Wooden maintenance jetty
+  const jetty = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.5, 7.5), materials.timber)
+  jetty.position.set(3.8, waterLevel + 1.8, 2.5)
+  jetty.rotation.y = -0.3
+  root.add(jetty)
+
+  // Keepers cottage (low-poly white stone cottage with slate roof)
+  const cottage = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.2, 2.8), materials.cityWall)
+  cottage.position.set(-2.2, waterLevel + 3.8, -1.2)
+  const cottageRoof = new THREE.Mesh(new THREE.ConeGeometry(2.6, 1.4, 4), materials.cityRoof)
+  cottageRoof.position.set(-2.2, waterLevel + 5.5, -1.2)
+  cottageRoof.rotation.y = Math.PI / 4
+  root.add(cottage, cottageRoof)
+
+  // Lighthouse base foundation
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 3.4, 1.8, 12), materials.rock)
+  base.position.y = waterLevel + 3.6
+  root.add(base)
+
+  // 4-tier red & white banded conic tower
+  const tiers: ReadonlyArray<
+    readonly [rTop: number, rBot: number, height: number, mat: THREE.Material]
+  > = [
+    [2.3, 2.8, 3.2, materials.lighthouseWhite],
+    [1.9, 2.3, 3.2, materials.lighthouseRed],
+    [1.5, 1.9, 3.2, materials.lighthouseWhite],
+    [1.2, 1.5, 2.6, materials.lighthouseRed],
+  ]
+  let currentY = waterLevel + 4.5
+  for (const [rTop, rBot, height, mat] of tiers) {
+    const tier = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, height, 12), mat)
+    tier.position.y = currentY + height / 2
+    root.add(tier)
+    currentY += height
+  }
+
+  // Gallery platform (black iron)
+  const gallery = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 1.9, 0.35, 12), materials.darkRock)
+  gallery.position.y = currentY + 0.18
+  const railing = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.95, 1.95, 0.6, 12, 1, true),
+    materials.paintedSteel,
+  )
+  railing.position.y = currentY + 0.55
+  root.add(gallery, railing)
+
+  // Lantern room (glass & glowing core)
+  const lanternGlass = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.15, 1.15, 1.5, 10),
+    materials.cityGlass,
+  )
+  lanternGlass.position.y = currentY + 1.1
+  const lanternGlow = new THREE.Mesh(new THREE.SphereGeometry(0.65, 8, 6), materials.lampGlow)
+  lanternGlow.position.y = currentY + 1.1
+  lanternGlow.userData.skipShadow = true
+  root.add(lanternGlass, lanternGlow)
+
+  // Dome roof & spire
+  const dome = new THREE.Mesh(
+    new THREE.SphereGeometry(1.25, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+    materials.lighthouseRed,
+  )
+  dome.position.y = currentY + 1.85
+  const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, 2.2, 5), materials.cable)
+  spire.position.y = currentY + 3.0
+  root.add(dome, spire)
+
+  // Rotating light beam
+  const beamGroup = new THREE.Group()
+  beamGroup.position.set(0, currentY + 1.1, 0)
+  for (const side of [-1, 1] as const) {
+    const beam = new THREE.Mesh(new THREE.ConeGeometry(3.6, 26, 8), materials.lighthouseBeam)
+    beam.rotation.z = side * (Math.PI / 2)
+    beam.position.x = side * 13
+    beam.userData.skipShadow = true
+    beamGroup.add(beam)
+  }
+  root.add(beamGroup)
+
+  return { root, beam: beamGroup }
+}
+
+/**
+ * Braided glacial meltwater stream flowing from the Southern Alps down to the eastern coast.
+ * Adds winding hydrological rhythm and distinct cobble banks across South Island.
+ */
+function createGlacialStream(groundY: number): THREE.Group {
+  const stream = register(new THREE.Group(), 'glacial-meltwater-stream')
+  stream.name = '冰川融水溪流'
+
+  // Stream centerline points from Tekapo down toward Canterbury bight
+  const streamWaypoints: ReadonlyArray<readonly [number, number, number]> = [
+    [22, 162, 2.6],
+    [28, 178, 2.8],
+    [25, 196, 3.2],
+    [34, 214, 3.0],
+    [32, 232, 3.4],
+    [38, 252, 3.6],
+    [42, 272, 4.0],
+  ]
+
+  const cobbleCount = 64
+  const cobbleGeo = new THREE.DodecahedronGeometry(0.35, 0)
+  const cobbleMesh = new THREE.InstancedMesh(cobbleGeo, materials.streamCobble, cobbleCount)
+  const darkCobbleMesh = new THREE.InstancedMesh(cobbleGeo, materials.streamCobbleDark, cobbleCount)
+  const matrix = new THREE.Matrix4()
+  const rotation = new THREE.Quaternion()
+  const euler = new THREE.Euler()
+
+  for (let i = 0; i < streamWaypoints.length - 1; i += 1) {
+    const [x1, z1, w1] = streamWaypoints[i]!
+    const [x2, z2, w2] = streamWaypoints[i + 1]!
+    const midX = (x1 + x2) / 2
+    const midZ = (z1 + z2) / 2
+    const len = Math.hypot(x2 - x1, z2 - z1)
+    const angle = Math.atan2(x2 - x1, z2 - z1)
+    const avgW = (w1 + w2) / 2
+
+    // Shallow sunken water channel
+    const waterSegment = new THREE.Mesh(
+      new THREE.BoxGeometry(avgW, 0.22, len + 0.4),
+      materials.streamWater,
+    )
+    waterSegment.position.set(midX, groundY - 0.06, midZ)
+    waterSegment.rotation.y = angle
+    waterSegment.userData.skipShadow = true
+    stream.add(waterSegment)
+
+    // Sandy gravel bed under and around water
+    const bedSegment = new THREE.Mesh(
+      new THREE.BoxGeometry(avgW + 1.6, 0.26, len + 0.5),
+      materials.beach,
+    )
+    bedSegment.position.set(midX, groundY - 0.14, midZ)
+    bedSegment.rotation.y = angle
+    bedSegment.userData.skipShadow = true
+    stream.add(bedSegment)
+  }
+
+  // Populate river pebbles on banks
+  for (let i = 0; i < cobbleCount; i += 1) {
+    const segIdx = i % (streamWaypoints.length - 1)
+    const [x1, z1, w1] = streamWaypoints[segIdx]!
+    const [x2, z2] = streamWaypoints[segIdx + 1]!
+    const t = hashUnit(i, 3, 7)
+    const cx = x1 + (x2 - x1) * t
+    const cz = z1 + (z2 - z1) * t
+    const side = (hashUnit(i, 7, 11) > 0.5 ? 1 : -1) * (w1 * 0.5 + 0.4 + hashUnit(i, 13, 17) * 1.2)
+    const normalX = -(z2 - z1) / Math.hypot(x2 - x1, z2 - z1)
+    const normalZ = (x2 - x1) / Math.hypot(x2 - x1, z2 - z1)
+    const px = cx + normalX * side
+    const pz = cz + normalZ * side
+    const scaleVal = 0.5 + hashUnit(i, 19, 23) * 0.9
+
+    euler.set(hashUnit(i, 2, 5) * 3, hashUnit(i, 4, 9) * 3, hashUnit(i, 6, 11) * 3)
+    rotation.setFromEuler(euler)
+    matrix.compose(
+      new THREE.Vector3(px, groundY + 0.12 * scaleVal, pz),
+      rotation,
+      new THREE.Vector3(scaleVal, scaleVal * 0.65, scaleVal),
+    )
+    if (i % 2 === 0) cobbleMesh.setMatrixAt(i, matrix)
+    else darkCobbleMesh.setMatrixAt(i, matrix)
+  }
+  cobbleMesh.instanceMatrix.needsUpdate = true
+  darkCobbleMesh.instanceMatrix.needsUpdate = true
+  stream.add(cobbleMesh, darkCobbleMesh)
+
+  // Low-poly rustic timber footbridges crossing the stream
+  const bridgeSpots: ReadonlyArray<readonly [number, number, number]> = [
+    [26, 187, 0.25],
+    [33, 223, -0.3],
+  ]
+  for (const [bx, bz, rot] of bridgeSpots) {
+    const bridge = new THREE.Group()
+    bridge.position.set(bx, groundY + 0.12, bz)
+    bridge.rotation.y = rot
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.22, 1.8), materials.timber)
+    bridge.add(deck)
+    for (const side of [-1, 1] as const) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.45, 0.15), materials.timber)
+      rail.position.set(0, 0.45, side * 0.8)
+      bridge.add(rail)
+    }
+    stream.add(bridge)
+  }
+
+  return stream
+}
+
+/**
+ * Pastoral drystone walls and colourful wildflower patches framing paddocks.
+ */
+function createPastureDrystoneWalls(groundY: number): THREE.Group {
+  const group = register(new THREE.Group(), 'pasture-drystone-walls')
+  group.name = '牧场干砌石墙与草甸'
+
+  // Drystone wall segments: [x, z, length, rotY]
+  const wallDefs: ReadonlyArray<readonly [number, number, number, number]> = [
+    [-6, 88, 6.5, 0.08],
+    [-6, 96, 6.0, 1.54],
+    [14, 82, 7.2, 0.12],
+    [28, 88, 6.5, -0.06],
+    [8, 115, 8.0, 0.02],
+    [18, 126, 7.4, 1.48],
+    [32, 132, 6.8, -0.12],
+    [6, 150, 7.5, 0.04],
+    [22, 162, 8.0, 0.1],
+    [36, 158, 6.2, 1.52],
+  ]
+
+  for (const [x, z, len, rot] of wallDefs) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(len, 0.82, 0.42), materials.drystone)
+    wall.position.set(x, groundY + 0.41, z)
+    wall.rotation.y = rot
+    group.add(wall)
+  }
+
+  // Wildflower instanced patches: 3 species (white clover, yellow gorse, purple gentian)
+  const patchCount = 36
+  const flowerGeo = new THREE.IcosahedronGeometry(0.35, 0)
+  const whiteFlowers = new THREE.InstancedMesh(flowerGeo, materials.wildflowerWhite, patchCount)
+  const yellowFlowers = new THREE.InstancedMesh(flowerGeo, materials.wildflowerYellow, patchCount)
+  const purpleFlowers = new THREE.InstancedMesh(flowerGeo, materials.wildflowerPurple, patchCount)
+  const matrix = new THREE.Matrix4()
+  const rotation = new THREE.Quaternion()
+
+  for (let i = 0; i < patchCount; i += 1) {
+    const wx = -10 + hashUnit(i, 11, 2) * 48
+    const wz = 80 + hashUnit(i, 13, 5) * 120
+    const scaleVal = 0.6 + hashUnit(i, 17, 7) * 0.7
+    rotation.identity()
+    matrix.compose(
+      new THREE.Vector3(wx, groundY + 0.18 * scaleVal, wz),
+      rotation,
+      new THREE.Vector3(scaleVal, scaleVal * 0.5, scaleVal),
+    )
+    whiteFlowers.setMatrixAt(i, matrix)
+
+    const yx = -10 + hashUnit(i, 19, 3) * 48
+    const yz = 80 + hashUnit(i, 23, 6) * 120
+    matrix.compose(
+      new THREE.Vector3(yx, groundY + 0.18 * scaleVal, yz),
+      rotation,
+      new THREE.Vector3(scaleVal, scaleVal * 0.5, scaleVal),
+    )
+    yellowFlowers.setMatrixAt(i, matrix)
+
+    const px = -10 + hashUnit(i, 29, 4) * 48
+    const pz = 80 + hashUnit(i, 31, 8) * 120
+    matrix.compose(
+      new THREE.Vector3(px, groundY + 0.18 * scaleVal, pz),
+      rotation,
+      new THREE.Vector3(scaleVal, scaleVal * 0.5, scaleVal),
+    )
+    purpleFlowers.setMatrixAt(i, matrix)
+  }
+
+  whiteFlowers.instanceMatrix.needsUpdate = true
+  yellowFlowers.instanceMatrix.needsUpdate = true
+  purpleFlowers.instanceMatrix.needsUpdate = true
+  group.add(whiteFlowers, yellowFlowers, purpleFlowers)
+
+  return group
+}
+
+interface BirdInstance {
+  root: THREE.Group
+  leftWing: THREE.Mesh
+  rightWing: THREE.Mesh
+  centerX: number
+  centerZ: number
+  baseY: number
+  radiusX: number
+  radiusZ: number
+  speed: number
+  phase: number
+}
+
+/**
+ * Coastal seabirds and soaring alpine albatrosses providing high-altitude motion and scale reference.
+ */
+function createSeabirdsFlock(): { root: THREE.Group; update: (elapsed: number) => void } {
+  const root = register(new THREE.Group(), 'coastal-seabirds-flock')
+  root.name = '海峡飞鸟群'
+
+  const birds: BirdInstance[] = []
+
+  // Bird configurations: 2 flocks (Cook Strait & Southern Alps)
+  const configs: ReadonlyArray<{
+    count: number
+    cx: number
+    cz: number
+    alt: number
+    rx: number
+    rz: number
+    speed: number
+  }> = [
+    // Cook Strait maritime flock
+    { count: 5, cx: 4, cz: -24, alt: 32, rx: 28, rz: 20, speed: 0.35 },
+    // Southern Alps soaring flock
+    { count: 4, cx: -15, cz: 120, alt: 38, rx: 32, rz: 26, speed: 0.28 },
+  ]
+
+  for (const cfg of configs) {
+    for (let i = 0; i < cfg.count; i += 1) {
+      const bird = new THREE.Group()
+      bird.userData.skipShadow = true
+
+      // Body
+      const body = new THREE.Mesh(new THREE.ConeGeometry(0.24, 1.2, 5), materials.seabirdWhite)
+      body.rotation.x = Math.PI / 2
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 5, 4), materials.seabirdWhite)
+      head.position.set(0, 0.05, 0.65)
+      const beak = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.35, 4), materials.seabirdBeak)
+      beak.rotation.x = Math.PI / 2
+      beak.position.set(0, 0.02, 0.95)
+      bird.add(body, head, beak)
+
+      // Wings
+      const leftWing = new THREE.Mesh(
+        new THREE.BoxGeometry(1.4, 0.03, 0.35),
+        materials.seabirdWhite,
+      )
+      leftWing.position.set(-0.75, 0.05, 0.1)
+      const leftTip = new THREE.Mesh(
+        new THREE.BoxGeometry(0.4, 0.035, 0.3),
+        materials.seabirdWingTip,
+      )
+      leftTip.position.set(-1.25, 0.05, 0.1)
+
+      const rightWing = new THREE.Mesh(
+        new THREE.BoxGeometry(1.4, 0.03, 0.35),
+        materials.seabirdWhite,
+      )
+      rightWing.position.set(0.75, 0.05, 0.1)
+      const rightTip = new THREE.Mesh(
+        new THREE.BoxGeometry(0.4, 0.035, 0.3),
+        materials.seabirdWingTip,
+      )
+      rightTip.position.set(1.25, 0.05, 0.1)
+
+      bird.add(leftWing, leftTip, rightWing, rightTip)
+      root.add(bird)
+
+      birds.push({
+        root: bird,
+        leftWing,
+        rightWing,
+        centerX: cfg.cx,
+        centerZ: cfg.cz,
+        baseY: cfg.alt,
+        radiusX: cfg.rx + (i - cfg.count / 2) * 3,
+        radiusZ: cfg.rz + (i - cfg.count / 2) * 2.5,
+        speed: cfg.speed + (i % 3) * 0.04,
+        phase: (i / cfg.count) * Math.PI * 2,
+      })
+    }
+  }
+
+  return {
+    root,
+    update(elapsed: number) {
+      for (const b of birds) {
+        const t = elapsed * b.speed + b.phase
+        const x = b.centerX + Math.cos(t) * b.radiusX
+        const z = b.centerZ + Math.sin(t) * b.radiusZ
+        const dx = -Math.sin(t) * b.radiusX
+        const dz = Math.cos(t) * b.radiusZ
+        const y = b.baseY + Math.sin(t * 2.5) * 1.2
+
+        b.root.position.set(x, y, z)
+        b.root.rotation.y = Math.atan2(dx, dz)
+        b.root.rotation.z = Math.sin(t * 2.5) * 0.15
+
+        // Flapping / soaring wing animation
+        const flap = Math.sin(elapsed * 4.5 + b.phase * 2) * 0.22
+        b.leftWing.rotation.z = flap
+        b.rightWing.rotation.z = -flap
+      }
+    },
+  }
+}
+
+/**
+ * Canopy valley mist, alpine banner clouds, and dynamic shoreline foam waves.
+ */
+function createAtmosphereClouds(groundY: number): {
+  root: THREE.Group
+  update: (elapsed: number) => void
+} {
+  const root = register(new THREE.Group(), 'canopy-valley-mist')
+  root.name = '雨林流岚与雪峰旗云'
+
+  // 1. Mount Cook Banner Clouds (trailing lenticular clouds off the high peak)
+  const bannerClouds: THREE.Mesh[] = []
+  const bannerSpots: ReadonlyArray<readonly [number, number, number, number, number]> = [
+    [-18, 122, groundY + 26, 14, 5],
+    [-22, 126, groundY + 27.5, 18, 6.5],
+    [-27, 131, groundY + 29, 12, 4.5],
+  ]
+  for (const [bx, bz, by, sx, sz] of bannerSpots) {
+    const cloud = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 6), materials.bannerCloud)
+    cloud.scale.set(sx, 1.8, sz)
+    cloud.position.set(bx, by, bz)
+    cloud.userData.skipShadow = true
+    cloud.userData.baseX = bx
+    cloud.userData.phase = bx * 0.3
+    bannerClouds.push(cloud)
+    root.add(cloud)
+  }
+
+  // 2. North Island Rainforest Valley Mist
+  const mistVolumes: THREE.Mesh[] = []
+  const mistSpots: ReadonlyArray<readonly [number, number, number, number, number]> = [
+    [-10, -170, groundY + 5.5, 32, 22],
+    [14, -135, groundY + 5.0, 28, 20],
+    [-22, -100, groundY + 6.0, 34, 24],
+    [10, -65, groundY + 5.2, 30, 22],
+  ]
+  for (const [mx, mz, my, sx, sz] of mistSpots) {
+    const mist = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 8), materials.valleyMist)
+    mist.scale.set(sx, 2.5, sz)
+    mist.position.set(mx, my, mz)
+    mist.userData.skipShadow = true
+    mist.userData.baseZ = mz
+    mist.userData.phase = mx * 0.2
+    mistVolumes.push(mist)
+    root.add(mist)
+  }
+
+  // 3. Dynamic Shoreline Foam Ripples
+  const foamRipples: THREE.Mesh[] = []
+  const foamSpots: ReadonlyArray<readonly [number, number, number]> = [
+    [-3, -32, 6.5],
+    [-3, -16, 6.5],
+    [24, -24, 7.5],
+    [-28, 60, 6.0],
+    [38, 140, 6.5],
+    [28, 260, 5.5],
+  ]
+  for (const [fx, fz, r] of foamSpots) {
+    const foam = new THREE.Mesh(new THREE.RingGeometry(r - 0.8, r, 16), materials.foamWave)
+    foam.rotation.x = -Math.PI / 2
+    foam.position.set(fx, groundY - 0.52, fz)
+    foam.userData.skipShadow = true
+    foam.userData.phase = fx * 0.4 + fz * 0.2
+    foamRipples.push(foam)
+    root.add(foam)
+  }
+
+  return {
+    root,
+    update(elapsed: number) {
+      // Banner cloud soft breathing
+      for (const bc of bannerClouds) {
+        const drift = Math.sin(elapsed * 0.35 + (bc.userData.phase as number)) * 0.8
+        bc.position.x = (bc.userData.baseX as number) + drift
+      }
+      // Rainforest mist gentle drift
+      for (const m of mistVolumes) {
+        const driftZ = Math.sin(elapsed * 0.25 + (m.userData.phase as number)) * 3.5
+        m.position.z = (m.userData.baseZ as number) + driftZ
+      }
+      // Shoreline foam wave expansion
+      for (const f of foamRipples) {
+        const wave = Math.sin(elapsed * 1.2 + (f.userData.phase as number))
+        const pulse = 0.95 + wave * 0.15
+        f.scale.set(pulse, pulse, 1)
+        materials.foamWave.opacity = 0.45 + wave * 0.2
+      }
+    },
+  }
+}
+
 export function createNewZealandWorld(definition: Readonly<WorldDefinition>): WorldRuntime {
   const root = new THREE.Group()
   root.name = 'New Zealand Theme World'
@@ -1145,21 +1743,12 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
   // Open ocean running well past the map on every side: a sea that stops at the
   // map edge reads as a swimming pool, one that runs to the fog reads as the
   // Tasman.
-  //
-  // Sized off the map's own footprint and the camera's pan boundary rather
-  // than a literal — a fixed number here is exactly how this drifted out of
-  // sync the last time the map's length grew: `MAP_HEIGHT` and
-  // `camera.boundary` both moved on, and this plate silently didn't, leaving
-  // a stretch of both islands' far ends sitting past the water's edge with
-  // nothing behind the coast but the raw scene background colour. Deriving it
-  // keeps the plate honest the next time either number changes.
   const ocean = register(new THREE.Group(), 'cook-strait')
   ocean.name = '库克海峡与外海'
   const mapHalfWidth = (MAP_WIDTH * CELL_SIZE) / 2
   const mapHalfDepth = (MAP_HEIGHT * CELL_SIZE) / 2
   const seaMargin = 200
-  const seaHalfExtent =
-    Math.max(mapHalfWidth, mapHalfDepth, definition.camera.boundary) + seaMargin
+  const seaHalfExtent = Math.max(mapHalfWidth, mapHalfDepth, definition.camera.boundary) + seaMargin
   const openSea = new THREE.Mesh(
     new THREE.BoxGeometry(seaHalfExtent * 2, 0.6, seaHalfExtent * 2),
     materials.ocean,
@@ -1186,15 +1775,19 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
   const bridgeCorridorFill = new THREE.Mesh(new THREE.BoxGeometry(8.4, 1.4, 24), materials.deck)
   bridgeCorridorFill.position.set(bridgeCenter.x, groundY - 0.7, bridgeCenter.z)
 
-  // `AORAKI_RANGE` is the actual protected zone the grid carves out; deriving
-  // the mountain's world position from it (rather than a second, independent
-  // hand-picked rect) is what keeps the peak sitting on its own no-build zone
-  // instead of drifting off it the next time the map's dimensions change.
+  // Aoraki and Southern Alps
   const aorakiCenter = rectCenter(AORAKI_RANGE)
   const alps = createSouthernAlps(groundY, aorakiCenter)
   const aoraki = createAoraki(groundY)
   aoraki.position.set(aorakiCenter.x - 2, 0, aorakiCenter.z)
   register(aoraki, 'aoraki-mount-cook')
+
+  const terraces = createSouthIslandTerraces(groundY)
+  const lighthouse = createCookStraitLighthouse(waterLevel)
+  const stream = createGlacialStream(groundY)
+  const drystoneWalls = createPastureDrystoneWalls(groundY)
+  const seabirds = createSeabirdsFlock()
+  const atmosphere = createAtmosphereClouds(groundY)
 
   const lake = createLakeTekapo(groundY)
   const fiord = createMilfordFiord(groundY)
@@ -1212,8 +1805,6 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
   register(skyTower, 'auckland-sky-tower')
 
   const bridge = createCookStraitBridge(groundY, waterLevel, bridgeCenter)
-  // Wide enough to cross the full width of the (now much wider) map, so the
-  // ferry's back-and-forth run reads as working the whole visible strait.
   const ferry = createFerry(waterLevel, bridgeCenter.z, 150)
   const plants = createPlantField(collectPlantings(), groundY)
   const islets = createOffshoreIslets(waterLevel)
@@ -1230,6 +1821,10 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
     islets,
     alps,
     aoraki,
+    terraces,
+    lighthouse.root,
+    stream,
+    drystoneWalls,
     lake,
     fiord,
     rotorua.root,
@@ -1242,6 +1837,8 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
     entrance,
     trail,
     lighting,
+    seabirds.root,
+    atmosphere.root,
   )
   enableShadows(root)
 
@@ -1252,6 +1849,9 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
     materials.fern,
     materials.silverFern,
     materials.tussock,
+    materials.wildflowerWhite,
+    materials.wildflowerYellow,
+    materials.wildflowerPurple,
   ]
 
   return {
@@ -1263,9 +1863,19 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
       materials.shallows.opacity = 0.76 + swell
       materials.glacierLake.opacity = 0.88 - swell
       materials.fiordWater.opacity = 0.92 + swell * 0.5
+      materials.streamWater.opacity = 0.85 + swell * 0.5
 
-      // The ferry runs the strait on a loop, turning to face its heading at
-      // each end rather than sliding backwards.
+      // Lighthouse revolving beam
+      lighthouse.beam.rotation.y = elapsedGameSeconds * 0.85
+      materials.lighthouseBeam.opacity = 0.38 + Math.sin(elapsedGameSeconds * 1.5) * 0.08
+
+      // Seabirds flight animation
+      seabirds.update(elapsedGameSeconds)
+
+      // Atmosphere clouds and foam waves animation
+      atmosphere.update(elapsedGameSeconds)
+
+      // Ferry transit animation
       const span = ferry.span
       const travel = THREE.MathUtils.euclideanModulo(elapsedGameSeconds * ferry.speed, span * 2)
       const outbound = travel < span
@@ -1274,6 +1884,7 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
       ferry.root.rotation.y = outbound ? 0 : Math.PI
       ferry.root.position.y = ferry.baseY + Math.sin(elapsedGameSeconds * 1.1) * 0.06
 
+      // Rotorua steam plumes
       for (const plume of rotorua.steam) {
         const phase = elapsedGameSeconds * 0.5 + (plume.userData.phase as number)
         const rise = THREE.MathUtils.euclideanModulo(phase, 4) / 4
@@ -1283,8 +1894,7 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
       }
       materials.steam.opacity = 0.34 + Math.sin(elapsedGameSeconds * 0.8) * 0.08
 
-      // Waitomo's colony breathes rather than blinks; a hard flicker would read
-      // as a broken light instead of a living cave.
+      // Waitomo glowworm colony breathing
       materials.glowworm.emissiveIntensity = 1.05 + Math.sin(elapsedGameSeconds * 0.7) * 0.35
       grotto.glow.scale.setScalar(1 + Math.sin(elapsedGameSeconds * 0.7) * 0.06)
     },
