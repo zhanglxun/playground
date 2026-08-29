@@ -149,6 +149,14 @@ describe('M3 large ride models', () => {
       THREE.InstancedMesh,
     )
     expect(model.group.getObjectByName('Coaster Train Lead Car Nose')).toBeDefined()
+    expect(model.group.getObjectByName('Coaster Train Couplers')).toBeInstanceOf(
+      THREE.InstancedMesh,
+    )
+    expect(model.group.getObjectByName('Coaster Queue Railing')).toBeDefined()
+    expect(model.group.getObjectByName('Coaster Queue Railing Top Rail')).toBeDefined()
+    expect(model.group.getObjectByName('Coaster Queue Line')).toBeDefined()
+    expect(model.group.getObjectByName('Coaster Track Sign')).toBeDefined()
+    expect(model.group.getObjectByName('Coaster Track Sign Board')).toBeDefined()
     const pointLights: THREE.PointLight[] = []
     const transparentMaterials: THREE.Material[] = []
     model.group.traverse((object) => {
@@ -159,6 +167,29 @@ describe('M3 large ride models', () => {
     })
     expect(pointLights).toHaveLength(0)
     expect(transparentMaterials).toHaveLength(0)
+    model.dispose()
+  })
+
+  it('moves the coaster couplers along with the train as it follows the track', () => {
+    const model = createRollerCoasterModel(16, 12)
+    const couplers = model.group.getObjectByName('Coaster Train Couplers')
+    expect(couplers).toBeInstanceOf(THREE.InstancedMesh)
+    const before = new THREE.Vector3()
+    couplers?.getWorldPosition(before)
+    model.update(1, true)
+    const after = new THREE.Vector3()
+    couplers?.getWorldPosition(after)
+    expect(after.equals(before)).toBe(false)
+    model.dispose()
+  })
+
+  it('places the coaster queue line posts leading up to the station platform', () => {
+    const model = createRollerCoasterModel(16, 12)
+    const queueLine = model.group.getObjectByName('Coaster Queue Line') as THREE.Group
+    expect(queueLine).toBeDefined()
+    const posts = queueLine.children.filter((child) => child.name === 'Coaster Queue Line Post')
+    expect(posts.length).toBeGreaterThanOrEqual(2)
+    expect(posts.length).toBeLessThanOrEqual(4)
     model.dispose()
   })
 })

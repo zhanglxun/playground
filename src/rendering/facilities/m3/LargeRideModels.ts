@@ -560,8 +560,99 @@ export function createRollerCoasterModel(footprintWidth = 16, footprintDepth = 1
   stationSign.name = 'Coaster Station Sign'
   stationSign.position.set(0, detailScale * 0.92, detailScale * 0.43)
   station.add(stationSign)
+  // Queue railing along the platform's entrance edge (+Z, the platform's own
+  // half-depth is detailScale * 0.55) so riders have something to queue behind.
+  const queueRailing = new THREE.Group()
+  queueRailing.name = 'Coaster Queue Railing'
+  const queueRailingZ = detailScale * 0.55
+  const queueRailingPostHeight = detailScale * 0.3
+  for (const x of [-0.9, -0.45, 0, 0.45, 0.9]) {
+    const post = mesh(
+      resources,
+      new THREE.CylinderGeometry(
+        detailScale * 0.025,
+        detailScale * 0.025,
+        queueRailingPostHeight,
+        6,
+      ),
+      wheelMaterial,
+    )
+    post.name = 'Coaster Queue Railing Post'
+    post.position.set(x * detailScale, queueRailingPostHeight / 2, queueRailingZ)
+    queueRailing.add(post)
+  }
+  const queueRailingTopRail = mesh(
+    resources,
+    new THREE.BoxGeometry(detailScale * 1.85, detailScale * 0.04, detailScale * 0.04),
+    wheelMaterial,
+  )
+  queueRailingTopRail.name = 'Coaster Queue Railing Top Rail'
+  queueRailingTopRail.position.set(0, queueRailingPostHeight, queueRailingZ)
+  queueRailing.add(queueRailingTopRail)
+  station.add(queueRailing)
   station.position.set(-detailScale * 1.8, 0, detailScale * 1.75)
   group.add(station)
+
+  // A small warning/height-limit board and a standalone queue lane leading up
+  // to the station, both anchored off the station's world position/half-depth
+  // rather than fixed units so they stay in scale with the rest of the ride.
+  const boardMaterial = material(resources, 0xf3ead3)
+  const queueLine = new THREE.Group()
+  queueLine.name = 'Coaster Queue Line'
+  const queueBaseX = -detailScale * 1.8
+  const queueApproachZ = detailScale * 1.75 + detailScale * 0.55
+  const queuePostHeight = detailScale * 0.26
+  const queueSegments: [number, number][] = [
+    [detailScale * 0.35, detailScale * 0.65],
+    [detailScale * 0.85, detailScale * 1.15],
+  ]
+  for (const [nearOffset, farOffset] of queueSegments) {
+    for (const offset of [nearOffset, farOffset]) {
+      const post = mesh(
+        resources,
+        new THREE.CylinderGeometry(detailScale * 0.025, detailScale * 0.025, queuePostHeight, 6),
+        wheelMaterial,
+      )
+      post.name = 'Coaster Queue Line Post'
+      post.position.set(queueBaseX, queuePostHeight / 2, queueApproachZ + offset)
+      queueLine.add(post)
+    }
+    const bar = mesh(
+      resources,
+      new THREE.BoxGeometry(detailScale * 0.04, detailScale * 0.04, farOffset - nearOffset),
+      wheelMaterial,
+    )
+    bar.name = 'Coaster Queue Line Rail'
+    bar.position.set(
+      queueBaseX,
+      queuePostHeight * 0.82,
+      queueApproachZ + (nearOffset + farOffset) / 2,
+    )
+    queueLine.add(bar)
+  }
+  group.add(queueLine)
+
+  const trackSign = new THREE.Group()
+  trackSign.name = 'Coaster Track Sign'
+  const trackSignPostHeight = detailScale * 0.5
+  const trackSignPost = mesh(
+    resources,
+    new THREE.CylinderGeometry(detailScale * 0.035, detailScale * 0.035, trackSignPostHeight, 6),
+    wheelMaterial,
+  )
+  trackSignPost.name = 'Coaster Track Sign Post'
+  trackSignPost.position.set(0, trackSignPostHeight / 2, 0)
+  trackSign.add(trackSignPost)
+  const trackSignBoard = mesh(
+    resources,
+    new THREE.BoxGeometry(detailScale * 0.42, detailScale * 0.28, detailScale * 0.04),
+    boardMaterial,
+  )
+  trackSignBoard.name = 'Coaster Track Sign Board'
+  trackSignBoard.position.set(0, trackSignPostHeight * 0.86, detailScale * 0.03)
+  trackSign.add(trackSignBoard)
+  trackSign.position.set(queueBaseX + detailScale * 0.55, 0, queueApproachZ + detailScale * 1.15)
+  group.add(trackSign)
 
   const train = new THREE.Group()
   train.name = 'Coaster Train Animated Root'
@@ -600,6 +691,19 @@ export function createRollerCoasterModel(footprintWidth = 16, footprintDepth = 1
   trainWheels.receiveShadow = true
   resources.geometries.push(wheelGeometry)
   train.add(trainWheels)
+  // Visible couplers bridging each adjacent pair of cars so the three-car
+  // train reads as one connected unit rather than three separate boxcars.
+  const couplerGeometry = new THREE.BoxGeometry(
+    detailScale * 0.1,
+    detailScale * 0.08,
+    detailScale * 0.18,
+  )
+  const trainCouplers = new THREE.InstancedMesh(couplerGeometry, wheelMaterial, 2)
+  trainCouplers.name = 'Coaster Train Couplers'
+  trainCouplers.castShadow = true
+  trainCouplers.receiveShadow = true
+  resources.geometries.push(couplerGeometry)
+  train.add(trainCouplers)
   for (let index = 0; index < 3; index += 1) {
     const carZ = index * detailScale * 0.55
     transform.position.set(0, detailScale * 0.2, carZ)
@@ -620,6 +724,15 @@ export function createRollerCoasterModel(footprintWidth = 16, footprintDepth = 1
   trainCars.instanceMatrix.needsUpdate = true
   trainSeats.instanceMatrix.needsUpdate = true
   trainWheels.instanceMatrix.needsUpdate = true
+  for (let index = 0; index < 2; index += 1) {
+    const couplerZ = (index + 0.5) * detailScale * 0.55
+    transform.position.set(0, detailScale * 0.2, couplerZ)
+    transform.scale.set(1, 1, 1)
+    transform.rotation.set(0, 0, 0)
+    transform.updateMatrix()
+    trainCouplers.setMatrixAt(index, transform.matrix)
+  }
+  trainCouplers.instanceMatrix.needsUpdate = true
   const trainNose = mesh(
     resources,
     new THREE.ConeGeometry(detailScale * 0.29, detailScale * 0.48, 4),

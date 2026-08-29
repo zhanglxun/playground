@@ -1023,6 +1023,48 @@ export class PlacedFacilityRenderer {
   }
 
   /**
+   * Shared "设施周边套件" piece: a short straight queue/dock railing along
+   * local X at a fixed Z — evenly spaced posts plus one top rail. The
+   * observation tower's queue railing and the water ride's dock railing
+   * used to hand-roll this same loop with slightly different numbers each
+   * time; this is that loop pulled out once so the next ride's railing is
+   * one call instead of a copy-pasted post loop.
+   */
+  private addQueueRailing(
+    rendered: RenderedFacility,
+    centerX: number,
+    z: number,
+    width: number,
+    postHeight: number,
+    material: THREE.MeshStandardMaterial,
+    postCount = 4,
+    parent: THREE.Group = rendered.group,
+    baseY = 0,
+  ): void {
+    for (let index = 0; index < postCount; index += 1) {
+      const x = centerX + (postCount === 1 ? 0 : (index / (postCount - 1) - 0.5) * width)
+      this.addMesh(
+        rendered,
+        new THREE.CylinderGeometry(0.03, 0.03, postHeight, 6),
+        material,
+        x,
+        baseY + postHeight / 2,
+        z,
+        parent,
+      )
+    }
+    this.addMesh(
+      rendered,
+      new THREE.BoxGeometry(width, 0.06, 0.06),
+      material,
+      centerX,
+      baseY + postHeight * 0.93,
+      z,
+      parent,
+    )
+  }
+
+  /**
    * P3-direction drop tower: a segmented (not single-cone) mast, free-standing
    * guide rails, a caution collar, a base queue platform, and a gondola with
    * a railing ring and seat backs. The crown beacon and under-gondola lights
@@ -1211,6 +1253,7 @@ export class PlacedFacilityRenderer {
       size * 0.55,
       queue,
     )
+    this.addQueueRailing(rendered, 0, size * 0.78, size * 0.4, 0.5, steelDark, 4, queue)
   }
 
   /**
@@ -1327,26 +1370,7 @@ export class PlacedFacilityRenderer {
       dockZ + 1.35,
       dock,
     )
-    for (const x of [-1.3, -0.5, 0.5, 1.3]) {
-      this.addMesh(
-        rendered,
-        new THREE.CylinderGeometry(0.03, 0.03, 0.5, 6),
-        hullTrim,
-        x,
-        0.35,
-        dockZ + 1.5,
-        dock,
-      )
-    }
-    this.addMesh(
-      rendered,
-      new THREE.BoxGeometry(3, 0.06, 0.06),
-      hullTrim,
-      0,
-      0.58,
-      dockZ + 1.5,
-      dock,
-    )
+    this.addQueueRailing(rendered, 0, dockZ + 1.5, 2.8, 0.5, hullTrim, 4, dock, 0.1)
 
     const boat = new THREE.Group()
     boat.name = 'Water Ride Boat'
@@ -1504,28 +1528,18 @@ export class PlacedFacilityRenderer {
     }
 
     const queue = this.createFeatureGroup(rendered, 'Observation Tower Queue Railing')
-    for (const x of [-size * 0.32, -size * 0.11, size * 0.11, size * 0.32]) {
-      this.addMesh(
-        rendered,
-        new THREE.CylinderGeometry(0.03, 0.03, 0.6, 6),
-        steel,
-        x,
-        0.3,
-        size * 0.62,
-        queue,
-      )
-    }
-    this.addMesh(
-      rendered,
-      new THREE.BoxGeometry(size * 0.78, 0.06, 0.06),
-      steel,
-      0,
-      0.56,
-      size * 0.62,
-      queue,
-    )
+    this.addQueueRailing(rendered, 0, size * 0.62, size * 0.7, 0.6, steel, 4, queue)
   }
 
+  /**
+   * P3-direction harbour cafe: a two-tier roof (skirt cone + cap cone,
+   * matching the layered-roof technique used elsewhere in this file) instead
+   * of one plain cone, a counter/awning/menu board built out from the
+   * service window, an outdoor table and stools on the entrance side, and a
+   * fixed warm window glow for "夜间窗光" — kept as a plain always-on
+   * emissive rather than a `RunningLight`, since shops have no
+   * `animatedRoot`/`largeRideModel` to drive a running-gated light from.
+   */
   private createHarbourCafe(rendered: RenderedFacility, definition: FacilityDefinition): void {
     const size = definition.footprint.width * this.grid.cellSize
     const sandstone = this.createMaterial(rendered, 0xe0bd8d)
@@ -1533,17 +1547,52 @@ export class PlacedFacilityRenderer {
     const glass = this.createMaterial(rendered, 0x79b6c8)
     const cupWhite = this.createMaterial(rendered, 0xfaf6ec)
     const steamWhite = this.createMaterial(rendered, 0xf3f7f8)
+    const timber = this.createMaterial(rendered, 0xa9793f)
+    const windowGlow = this.createMaterial(rendered, 0xffd98a)
+    windowGlow.emissive.setHex(0xffb347)
+    windowGlow.emissiveIntensity = 0.6
+
+    const wallHeight = 2.1
+    const wallTopY = 1.05 + wallHeight / 2
     this.addMesh(
       rendered,
-      new THREE.BoxGeometry(size * 0.74, 2.1, size * 0.7),
+      new THREE.BoxGeometry(size * 0.74, wallHeight, size * 0.7),
       sandstone,
       0,
       1.05,
       0,
     )
-    const roofHeight = 1.6
-    const roofY = 2.85
-    this.addMesh(rendered, new THREE.ConeGeometry(size * 0.56, roofHeight, 8), orange, 0, roofY, 0)
+
+    // Layered roof: a wide skirt cone, an eave ring at the wall seam, then a
+    // narrower cap cone — reads as tiled roofing rather than one moulded
+    // cone.
+    const skirtHeight = 1.0
+    const skirtY = wallTopY + skirtHeight / 2
+    this.addMesh(
+      rendered,
+      new THREE.ConeGeometry(size * 0.62, skirtHeight, 8),
+      orange,
+      0,
+      skirtY,
+      0,
+    )
+    this.addMesh(
+      rendered,
+      new THREE.TorusGeometry(size * 0.63, size * 0.03, 6, 8),
+      sandstone,
+      0,
+      wallTopY,
+      0,
+      rendered.group,
+      new THREE.Euler(Math.PI / 2, 0, 0),
+    )
+    const capHeight = 0.9
+    const capY = skirtY + skirtHeight / 2 + capHeight / 2
+    this.addMesh(rendered, new THREE.ConeGeometry(size * 0.38, capHeight, 8), orange, 0, capY, 0)
+    const roofApexY = capY + capHeight / 2
+
+    // Service window, with a counter shelf below and an awning above, all on
+    // the entrance side (+Z).
     this.addMesh(
       rendered,
       new THREE.BoxGeometry(size * 0.38, 0.7, 0.15),
@@ -1552,12 +1601,102 @@ export class PlacedFacilityRenderer {
       1.2,
       size * 0.36,
     )
+    this.addMesh(
+      rendered,
+      new THREE.BoxGeometry(size * 0.34, 0.06, 0.1),
+      windowGlow,
+      0,
+      1.2,
+      size * 0.36 + 0.03,
+    )
+    this.addMesh(
+      rendered,
+      new THREE.BoxGeometry(size * 0.44, 0.08, 0.3),
+      timber,
+      0,
+      0.82,
+      size * 0.42,
+    )
+    this.addMesh(
+      rendered,
+      new THREE.BoxGeometry(size * 0.5, 0.5, 0.06),
+      orange,
+      0,
+      1.85,
+      size * 0.4,
+      rendered.group,
+      new THREE.Euler(-0.5, 0, 0),
+    )
+    for (const x of [-size * 0.24, size * 0.24]) {
+      this.addMesh(
+        rendered,
+        new THREE.CylinderGeometry(0.03, 0.03, 0.5, 6),
+        timber,
+        x,
+        1.65,
+        size * 0.5,
+      )
+    }
+
+    // Menu board beside the counter.
+    const menuBoard = this.createFeatureGroup(rendered, 'Harbour Cafe Menu Board')
+    this.addMesh(
+      rendered,
+      new THREE.CylinderGeometry(0.02, 0.02, 0.75, 6),
+      timber,
+      size * 0.42,
+      0.38,
+      size * 0.44,
+      menuBoard,
+    )
+    this.addMesh(
+      rendered,
+      new THREE.BoxGeometry(0.36, 0.5, 0.04),
+      sandstone,
+      size * 0.42,
+      0.9,
+      size * 0.44,
+      menuBoard,
+    )
+
+    // Outdoor table and stools, clear of the counter and the entrance disc.
+    const seating = this.createFeatureGroup(rendered, 'Harbour Cafe Outdoor Seating')
+    const tableX = -size * 0.42
+    const tableZ = size * 0.5
+    this.addMesh(
+      rendered,
+      new THREE.CylinderGeometry(0.05, 0.06, 0.55, 6),
+      timber,
+      tableX,
+      0.27,
+      tableZ,
+      seating,
+    )
+    this.addMesh(
+      rendered,
+      new THREE.CylinderGeometry(0.32, 0.32, 0.05, 12),
+      timber,
+      tableX,
+      0.55,
+      tableZ,
+      seating,
+    )
+    for (const angle of [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3]) {
+      this.addMesh(
+        rendered,
+        new THREE.CylinderGeometry(0.14, 0.14, 0.32, 8),
+        orange,
+        tableX + Math.cos(angle) * 0.42,
+        0.16,
+        tableZ + Math.sin(angle) * 0.42,
+        seating,
+      )
+    }
 
     // A rooftop coffee-cup ornament — distinct silhouette from the ice cream
     // shop's cone-and-scoops roof so the two kiosks read apart at a glance
     // even though both keep a conical roof. See
     // docs/design/specs/场景与设施尺度规范.md.
-    const roofApexY = roofY + roofHeight / 2
     const cupHeight = size * 0.09
     const cupY = roofApexY + cupHeight / 2 + 0.05
     this.addMesh(
