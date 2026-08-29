@@ -1,3 +1,4 @@
+import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
 import { SYDNEY_DECORATIONS } from '../../../themes/sydney/sydneyDecorations'
@@ -25,7 +26,31 @@ describe('Sydney bush decoration models', () => {
 
   it('renders a recognizable koala figure hugging the tree trunk', () => {
     const model = SYDNEY_BUSH_DECORATION_MODELS['sydney-koala-tree-hug']!()
-    expect(model.group.getObjectByName('Koala')).toBeDefined()
+    const koala = model.group.getObjectByName('Koala')!
+    expect(koala.getObjectByName('koala-head')).toBeDefined()
+    expect(koala.getObjectByName('koala-nose')).toBeDefined()
+    expect(koala.getObjectsByProperty('name', 'koala-arm')).toHaveLength(2)
+    expect(model.group.getObjectByName('Eucalyptus trunk')).toBeDefined()
+    model.dispose()
+  })
+
+  it('builds a layered low-poly eucalyptus grove with a readable ground footprint', () => {
+    const model = SYDNEY_BUSH_DECORATION_MODELS['sydney-eucalyptus-grove']!()
+    expect(model.group.getObjectsByProperty('name', 'eucalyptus-trunk')).toHaveLength(3)
+    expect(model.group.getObjectsByProperty('name', 'eucalyptus-foliage')).toHaveLength(9)
+    expect(model.group.getObjectsByProperty('name', 'grove-ground-rock')).toHaveLength(3)
+    model.dispose()
+  })
+
+  it('builds an opaque tensioned shade sail above a compact picnic table', () => {
+    const model = SYDNEY_BUSH_DECORATION_MODELS['sydney-picnic-shade-sail']!()
+    const sail = model.group.getObjectByName('tensioned-shade-sail') as THREE.Mesh
+    const posts = model.group.getObjectsByProperty('name', 'shade-sail-post') as THREE.Mesh[]
+    expect(posts).toHaveLength(3)
+    expect(new Set(posts.map((post) => post.material))).toHaveLength(1)
+    expect((sail.geometry.getAttribute('position') as THREE.BufferAttribute).count).toBe(9)
+    expect((sail.material as THREE.MeshStandardMaterial).transparent).toBe(false)
+    expect(model.group.getObjectByName('Picnic table')).toBeDefined()
     model.dispose()
   })
 })

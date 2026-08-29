@@ -46,4 +46,14 @@ describe('Sydney harbour decoration models', () => {
     expect(dolphin.position.y).not.toBe(before)
     model.dispose()
   })
+
+  it('makes the shell bench read as a shell backrest over a slatted seat', () => {
+    const model = SYDNEY_HARBOUR_DECORATION_MODELS['sydney-shell-bench']!()
+    const shell = model.group.getObjectByName('Shell backrest')!
+    const seat = model.group.getObjectByName('Bench seat')!
+    expect(shell.getObjectByName('shell-back')).toBeDefined()
+    expect(shell.getObjectsByProperty('name', 'shell-ridge')).toHaveLength(7)
+    expect(seat.getObjectsByProperty('name', 'bench-slat')).toHaveLength(3)
+    model.dispose()
+  })
 })

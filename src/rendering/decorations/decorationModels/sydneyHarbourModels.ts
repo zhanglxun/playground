@@ -264,15 +264,49 @@ const buildAnchorSculpture = staticModel('Sydney Anchor Sculpture', (ctx, group)
 })
 
 const buildShellBench = staticModel('Sydney Shell Bench', (ctx, group) => {
-  const wood = solidMaterial(ctx, 0xd9c49a)
-  addMesh(ctx, group, new THREE.BoxGeometry(1.5, 0.12, 0.55), wood, [0, 0.5, 0])
-  const shellMat = solidMaterial(ctx, 0xf0d9c4)
-  const back = addMesh(ctx, group, new THREE.SphereGeometry(0.65, 12, 8), shellMat, [0, 0.9, -0.28])
-  back.scale.set(1.15, 0.7, 0.28)
-  for (const x of [-0.6, 0.6]) {
-    addMesh(ctx, group, new THREE.CylinderGeometry(0.06, 0.06, 0.5, 8), wood, [x, 0.25, 0.18])
-    addMesh(ctx, group, new THREE.CylinderGeometry(0.06, 0.06, 0.5, 8), wood, [x, 0.25, -0.18])
+  const wood = solidMaterial(ctx, 0xa9784e, { roughness: 0.9 })
+  const shellMat = solidMaterial(ctx, 0xf2d7bd, { roughness: 0.82 })
+  const shellRidge = solidMaterial(ctx, 0xd69d79, { roughness: 0.86 })
+  const iron = solidMaterial(ctx, 0x485255, { metalness: 0.3, roughness: 0.58 })
+
+  const shell = new THREE.Group()
+  shell.name = 'Shell backrest'
+  const back = addMesh(
+    ctx,
+    shell,
+    new THREE.SphereGeometry(0.76, 12, 8),
+    shellMat,
+    [0, 1.08, -0.31],
+  )
+  back.name = 'shell-back'
+  back.scale.set(1.1, 0.92, 0.25)
+  // Raised radial ribs give the shell its identity at the tile-camera distance.
+  for (const angle of [-0.95, -0.62, -0.31, 0, 0.31, 0.62, 0.95]) {
+    const rib = addMesh(
+      ctx,
+      shell,
+      new THREE.CylinderGeometry(0.026, 0.038, 0.68, 6),
+      shellRidge,
+      [Math.sin(angle) * 0.47, 1.05 + Math.cos(angle) * 0.24, -0.09],
+      [0, 0, -angle],
+    )
+    rib.name = 'shell-ridge'
   }
+  group.add(shell)
+
+  const seat = new THREE.Group()
+  seat.name = 'Bench seat'
+  for (const z of [-0.22, 0, 0.22]) {
+    const slat = addMesh(ctx, seat, new THREE.BoxGeometry(1.52, 0.08, 0.18), wood, [0, 0.52, z])
+    slat.name = 'bench-slat'
+  }
+  for (const x of [-0.59, 0.59]) {
+    for (const z of [-0.18, 0.18]) {
+      addMesh(ctx, seat, new THREE.CylinderGeometry(0.05, 0.06, 0.5, 7), iron, [x, 0.25, z])
+    }
+    addMesh(ctx, seat, new THREE.BoxGeometry(0.08, 0.08, 0.64), iron, [x, 0.38, 0])
+  }
+  group.add(seat)
 })
 
 const buildMooringBollards = staticModel('Sydney Mooring Bollards', (ctx, group) => {
