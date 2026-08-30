@@ -17,13 +17,22 @@ export const newZealandWeatherPalette: WeatherPalette = {
     rain: { day: 0x9aa8ae, night: 0x111726 },
     fog: { day: 0xd6dee0, night: 0x1b2234 },
   },
-  // Roughly 40% of what the city themes use, because this map is roughly six
-  // times longer. `EnvironmentRenderer` drives a `FogExp2` from these, and its
-  // falloff goes with distance squared: at the city figure of 0.0026, ground
-  // 300 units away — an ordinary distance here, where the two islands span 600 —
-  // came back 46% blended into the sky, which flattened the far island to a
-  // grey-green wash and hid the terrain relief entirely.
-  fogDensity: { sunny: 0.0015, cloudy: 0.0028, rain: 0.0048, fog: 0.011 },
+  // The thinnest clear-weather haze of the five, and for a reason that changed
+  // shape once fog moved off `FogExp2`. The old absolute densities here were cut
+  // to ~40% of the city figures on the theory that this map is six times longer;
+  // the real variable was never map size, it was that the orthographic camera's
+  // focal depth is a large constant (139 here) that the squared exponential
+  // falloff turned into a saturating pedestal. `FogRange` is measured off that
+  // focal depth in screen spans, so map length no longer enters into it at all
+  // — but the original art goal still does: the far island's terrain relief has
+  // to stay legible instead of flattening into a grey-green wash, so the ranges
+  // stay wide and only `fog` closes in.
+  fogRange: {
+    sunny: { near: 0.6, far: 3.4 },
+    cloudy: { near: 0.3, far: 2.4 },
+    rain: { near: -0.1, far: 1.4 },
+    fog: { near: -0.6, far: 0.6 },
+  },
   sunIntensity: { sunny: 3.4, cloudy: 2.1, rain: 1.3, fog: 1.0 },
   weatherWeights: { sunny: 0.46, cloudy: 0.28, rain: 0.16, fog: 0.1 },
   seasonTint: {

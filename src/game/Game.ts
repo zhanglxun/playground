@@ -958,6 +958,7 @@ export class Game {
       weatherState,
       this.weatherSystem.dayLengthSeconds,
       this.cameraController.getTarget(),
+      this.cameraController.camera,
     )
     this.placedDecorationRenderer.update(elapsedGameSeconds, weatherState.daylight)
     this.animalPopulationRenderer.update(

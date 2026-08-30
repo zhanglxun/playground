@@ -12,7 +12,12 @@ function createPalette(seasonTint: WeatherPalette['seasonTint']): WeatherPalette
       rain: { day: 0xffffff, night: 0x000000 },
       fog: { day: 0xffffff, night: 0x000000 },
     },
-    fogDensity: { sunny: 0.01, cloudy: 0.01, rain: 0.01, fog: 0.01 },
+    fogRange: {
+      sunny: { near: 0.2, far: 2.6 },
+      cloudy: { near: 0.2, far: 2.6 },
+      rain: { near: 0.2, far: 2.6 },
+      fog: { near: 0.2, far: 2.6 },
+    },
     sunIntensity: { sunny: 1, cloudy: 1, rain: 1, fog: 1 },
     weatherWeights: { sunny: 1, cloudy: 0, rain: 0, fog: 0 },
     seasonTint,

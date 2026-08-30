@@ -46,11 +46,37 @@ export const DEFAULT_WEATHER_SAVE_STATE: WeatherSaveState = {
   seasonElapsedDays: 0,
 }
 
+/**
+ * 线性雾的起雾/满雾距离，**以屏幕纵向覆盖的世界尺寸 S 为单位**，基准点是相机
+ * 焦平面深度 D（相机到视点的距离）。渲染层解算成 `near = D + near * S`、
+ * `far = D + far * S`。
+ *
+ * 之所以不用绝对距离、也不用 `FogExp2` 的密度：这个游戏的相机是正交相机，
+ * `OrbitControls` 对正交相机只改 `camera.zoom`、不移动机位，所以 D 是个跟缩放
+ * 无关的常数（各主题 126~151）。`FogExp2` 的衰减是 `exp(-(密度 x 深度)^2)`，在
+ * 这么大的深度基座上，密度稍微一动指数就爆炸——原来 sunny 0.0045 到 fog 0.020
+ * 看着只差 4 倍，指数上却差 19.8 倍，结果五个主题在 fog 天气下视野中心的雾覆盖
+ * 率全都是 99% 以上，整座城市糊成一片天空色，连带把「下雨 vs 多云」的区别也一起
+ * 抹掉了。
+ *
+ * 换成「相对焦平面 + 以 S 为单位」之后：near/far 表达的是美术意图本身（焦平面往
+ * 后多远开始起雾、多远完全化进天空），而且因为跟着 S 缩放，任意缩放级别下屏幕上
+ * 看到的雾梯度是一致的——这是原来的绝对密度做不到的。
+ *
+ * 注意 three.js 的线性雾用的是 `smoothstep(near, far, depth)` 而不是线性插值
+ * （见 `fog_fragment` 着色器块），所以两端比字面上更柔和。
+ */
+export interface FogRange {
+  /** 起雾距离。负值表示焦平面之前就开始起雾。 */
+  near: number
+  /** 完全化进天空色的距离。必须大于 `near`。 */
+  far: number
+}
+
 /** 主题包提供的纯数据调色板，渲染层照单插值，不写渲染代码。 */
 export interface WeatherPalette {
   sky: Record<BaseWeather, { day: number; night: number }>
-  /** THREE.FogExp2 的密度，值越大雾越浓。 */
-  fogDensity: Record<BaseWeather, number>
+  fogRange: Record<BaseWeather, FogRange>
   /** 正午（daylight=1）时的太阳光强度基准值。 */
   sunIntensity: Record<BaseWeather, number>
   weatherWeights: Record<BaseWeather, number>

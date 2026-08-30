@@ -9,7 +9,12 @@ const palette: WeatherPalette = {
     rain: { day: 0x888888, night: 0x000010 },
     fog: { day: 0xdddddd, night: 0x000010 },
   },
-  fogDensity: { sunny: 0.005, cloudy: 0.008, rain: 0.015, fog: 0.05 },
+  fogRange: {
+    sunny: { near: 0.2, far: 2.6 },
+    cloudy: { near: 0.05, far: 1.8 },
+    rain: { near: -0.1, far: 1.2 },
+    fog: { near: -0.5, far: 0.75 },
+  },
   sunIntensity: { sunny: 3, cloudy: 2, rain: 1.2, fog: 0.8 },
   weatherWeights: { sunny: 1, cloudy: 0, rain: 0, fog: 0 },
 }
@@ -92,7 +97,12 @@ describe('WeatherSystem.forceWeather 锁定与恢复', () => {
       rain: { day: 0x888888, night: 0x000010 },
       fog: { day: 0xdddddd, night: 0x000010 },
     },
-    fogDensity: { sunny: 0.005, cloudy: 0.008, rain: 0.015, fog: 0.05 },
+    fogRange: {
+    sunny: { near: 0.2, far: 2.6 },
+    cloudy: { near: 0.05, far: 1.8 },
+    rain: { near: -0.1, far: 1.2 },
+    fog: { near: -0.5, far: 0.75 },
+  },
     sunIntensity: { sunny: 3, cloudy: 2, rain: 1.2, fog: 0.8 },
     weatherWeights: { sunny: 1, cloudy: 1, rain: 1, fog: 0 },
     windWeights: { calm: 1, breezy: 1, gusty: 1 },

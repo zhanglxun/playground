@@ -2,6 +2,46 @@ import * as THREE from 'three'
 
 import type { WeatherPalette, WeatherState } from '../../domain/weather/Weather'
 
+/**
+ * The camera metrics the fog solve needs, resolved from the live orthographic
+ * camera each frame.
+ *
+ * `depth` is a constant per theme (OrbitControls only changes `zoom` on an
+ * orthographic camera, never the position), but it is read live rather than
+ * cached so that `resetCamera`, follow mode and any future camera work stay
+ * correct without a second place to update.
+ */
+export interface FogView {
+  /** View-space depth of the point the camera is looking at. */
+  depth: number
+  /** World units the screen covers vertically at the current zoom. */
+  span: number
+}
+
+/**
+ * Below this the camera has not been laid out yet and its span is meaningless.
+ *
+ * `ParkCameraController` constructs its camera 2 world units tall and only
+ * sizes it to `viewHeight` on the first `resize`. Solving fog against that
+ * would clamp near/far onto the camera and paint the whole scene sky-coloured
+ * for a frame. The tightest legitimate span is `viewHeight / maxZoom` — 16.9
+ * for Sydney, 21.3 for New Zealand — so this sits well clear of both ends.
+ */
+const MIN_LAID_OUT_SPAN = 8
+
+/** Floor on `far - near`, so the smoothstep never divides by ~0. */
+const MIN_FOG_DEPTH = 1
+
+export function resolveFogView(
+  camera: THREE.OrthographicCamera,
+  viewTarget: THREE.Vector3,
+): FogView {
+  return {
+    depth: camera.position.distanceTo(viewTarget),
+    span: (camera.top - camera.bottom) / Math.max(camera.zoom, 1e-6),
+  }
+}
+
 export class EnvironmentRenderer {
   private readonly currentSky = new THREE.Color()
   private readonly fromSky = new THREE.Color()
@@ -15,10 +55,14 @@ export class EnvironmentRenderer {
     private readonly sun: THREE.DirectionalLight,
     private readonly palette: WeatherPalette,
   ) {
-    this.scene.fog = new THREE.FogExp2(0xffffff, this.palette.fogDensity.sunny)
+    // Linear fog, not FogExp2 — see the `FogRange` doc comment in
+    // domain/weather/Weather.ts for why the exponential form is unusable under
+    // this game's orthographic camera. near/far are placeholders; `update`
+    // solves them from the live camera on the first frame.
+    this.scene.fog = new THREE.Fog(0xffffff, 1, 2)
   }
 
-  update(state: WeatherState): void {
+  update(state: WeatherState, view: FogView): void {
     const progress = clamp01(state.transitionProgress)
 
     const fromEntry = this.palette.sky[state.previousWeather]
@@ -29,13 +73,18 @@ export class EnvironmentRenderer {
     this.backgroundColor.copy(this.currentSky)
     this.scene.background = this.backgroundColor
 
-    const fog = this.scene.fog as THREE.FogExp2
+    const fog = this.scene.fog as THREE.Fog
     fog.color.copy(this.currentSky)
-    fog.density = lerp(
-      this.palette.fogDensity[state.previousWeather],
-      this.palette.fogDensity[state.baseWeather],
-      progress,
-    )
+    if (view.span >= MIN_LAID_OUT_SPAN) {
+      const fromRange = this.palette.fogRange[state.previousWeather]
+      const toRange = this.palette.fogRange[state.baseWeather]
+      const near = view.depth + lerp(fromRange.near, toRange.near, progress) * view.span
+      const far = view.depth + lerp(fromRange.far, toRange.far, progress) * view.span
+      fog.near = Math.max(0, near)
+      // three.js divides by (far - near) in the smoothstep; a degenerate or
+      // inverted range would make the whole scene flip to solid sky colour.
+      fog.far = Math.max(fog.near + MIN_FOG_DEPTH, far)
+    }
 
     const sunIntensity = lerp(
       this.palette.sunIntensity[state.previousWeather],

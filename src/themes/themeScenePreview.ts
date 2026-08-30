@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 
+import { resolveFogView } from '../rendering/environment/EnvironmentRenderer'
 import { themeRegistry } from './index'
 import type { ThemePack } from './types'
 
@@ -8,11 +9,15 @@ import type { ThemePack } from './types'
  * Standalone art-direction harness for whole-theme worlds.
  *
  * It reproduces `SceneManager` + `ParkCameraController` exactly (orthographic
- * camera framed by `viewHeight`, the same hemisphere/sun rig, the same
- * FogExp2 driven by the theme's weather palette) so colour and contrast
+ * camera framed by `viewHeight`, the same hemisphere/sun rig, the same linear
+ * fog solved from the theme's weather palette) so colour and contrast
  * judgements made here transfer to the real game. Open
  * `/theme-scene-preview.html?theme=paris` and pass `&daylight=`, `&weather=`,
- * `&zoom=`, `&target=x,z` to inspect other lighting states.
+ * `&zoom=`, `&target=x,z` to inspect other lighting states. Art-direction
+ * overrides — `&fogNear=`/`&fogFar=`, `&sunColor=`/`&hemiSky=`/`&hemiGround=`/
+ * `&skyColor=`/`&sunFloor=`, `&sunElev=`/`&sunAzim=` — let candidate values be
+ * judged against a real scene before they are written into a palette or the
+ * renderer.
  */
 const params = new URLSearchParams(window.location.search)
 const themeId = params.get('theme') ?? 'paris'
@@ -29,18 +34,49 @@ renderer.shadowMap.enabled = true
 renderer.shadowMap.type = THREE.PCFShadowMap
 document.body.appendChild(renderer.domElement)
 
-const sky = new THREE.Color(palette.sky[weather].night).lerp(
-  new THREE.Color(palette.sky[weather].day),
-  daylight,
-)
+const sky = params.has('skyColor')
+  ? new THREE.Color(Number.parseInt(params.get('skyColor') as string, 16))
+  : new THREE.Color(palette.sky[weather].night).lerp(
+      new THREE.Color(palette.sky[weather].day),
+      daylight,
+    )
 
 const scene = new THREE.Scene()
 scene.background = sky
-scene.fog = new THREE.FogExp2(sky.getHex(), palette.fogDensity[weather])
+// near/far are solved once the camera below exists — see `resolveFogView`.
+scene.fog = new THREE.Fog(sky.getHex(), 1, 2)
 
-const hemisphere = new THREE.HemisphereLight(0xdaf4ff, 0x557044, 1 + daylight * 1.3)
-const sun = new THREE.DirectionalLight(0xfff1cd, palette.sunIntensity[weather] * daylight)
-sun.position.set(-35, 55, 24)
+/** `&sunColor=`/`&hemiSky=`/`&hemiGround=`/`&skyColor=` (hex, no `#`) override the
+ * rig's fixed light colours, so candidate dawn/dusk/night palettes can be judged
+ * against a real scene before they are written into the renderer. `&sunFloor=`
+ * adds a moonlight floor under `sunIntensity * daylight`. */
+function colorParam(name: string, fallback: number): number {
+  const raw = params.get(name)
+  return raw === null ? fallback : Number.parseInt(raw, 16)
+}
+
+const hemisphere = new THREE.HemisphereLight(
+  colorParam('hemiSky', 0xdaf4ff),
+  colorParam('hemiGround', 0x557044),
+  1 + daylight * 1.3,
+)
+const sun = new THREE.DirectionalLight(
+  colorParam('sunColor', 0xfff1cd),
+  Math.max(Number(params.get('sunFloor') ?? 0), palette.sunIntensity[weather] * daylight),
+)
+/** `&sunElev=`/`&sunAzim=` (degrees) swing the sun off its fixed 52-degree
+ * perch, at the same 69.5-unit distance the game rig uses. */
+if (params.has('sunElev') || params.has('sunAzim')) {
+  const elev = THREE.MathUtils.degToRad(Number(params.get('sunElev') ?? 52))
+  const azim = THREE.MathUtils.degToRad(Number(params.get('sunAzim') ?? 145))
+  sun.position.set(
+    Math.cos(elev) * Math.sin(azim) * 69.5,
+    Math.sin(elev) * 69.5,
+    Math.cos(elev) * Math.cos(azim) * 69.5,
+  )
+} else {
+  sun.position.set(-35, 55, 24)
+}
 sun.castShadow = true
 sun.shadow.mapSize.set(2048, 2048)
 sun.shadow.camera.left = -90
@@ -84,11 +120,34 @@ controls.target.set(
 controls.enableDamping = true
 controls.update()
 
+/** Mirrors `EnvironmentRenderer`: fog is anchored to the live camera, so it
+ * has to be re-solved after every zoom, orbit and resize. */
+/** `&fogNear=`/`&fogFar=` override the palette so fog strength can be dialled
+ * in against a live scene before the numbers are written back to the theme. */
+const fogOverride = {
+  near: params.has('fogNear') ? Number(params.get('fogNear')) : null,
+  far: params.has('fogFar') ? Number(params.get('fogFar')) : null,
+}
+
+function solveFog(): void {
+  const view = resolveFogView(camera, controls.target)
+  const paletteRange = palette.fogRange[weather]
+  const range = {
+    near: fogOverride.near ?? paletteRange.near,
+    far: fogOverride.far ?? paletteRange.far,
+  }
+  const fog = scene.fog as THREE.Fog
+  fog.near = Math.max(0, view.depth + range.near * view.span)
+  fog.far = Math.max(fog.near + 1, view.depth + range.far * view.span)
+}
+solveFog()
+
 let elapsed = Number(params.get('time') ?? 0)
 renderer.setAnimationLoop(() => {
   elapsed += 1 / 60
   world.update(elapsed)
   controls.update()
+  solveFog()
   renderer.render(scene, camera)
 })
 

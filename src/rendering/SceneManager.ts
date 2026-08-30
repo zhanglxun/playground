@@ -4,7 +4,7 @@ import { computeWeatherIntensity } from '../domain/weather/Weather'
 import type { WeatherPalette, WeatherState } from '../domain/weather/Weather'
 import type { MapGrid } from '../domain/world/MapGrid'
 import type { WorldDefinition, WorldFactory, WorldRuntime } from '../themes/types'
-import { EnvironmentRenderer } from './environment/EnvironmentRenderer'
+import { EnvironmentRenderer, resolveFogView } from './environment/EnvironmentRenderer'
 import { FireworksBurst } from './environment/FireworksBurst'
 import { RainbowEffect } from './environment/RainbowEffect'
 import { RainParticles } from './environment/RainParticles'
@@ -110,6 +110,7 @@ export class SceneManager {
     weatherState: WeatherState,
     dayLengthSeconds: number,
     viewTarget: THREE.Vector3,
+    camera: THREE.OrthographicCamera,
   ): void {
     this.sun.target.position.copy(viewTarget)
     this.sun.position.copy(viewTarget).add(SUN_OFFSET)
@@ -117,7 +118,7 @@ export class SceneManager {
     this.snowParticles.setCenter(viewTarget.x, viewTarget.z)
 
     this.world.update(elapsedGameSeconds)
-    this.environmentRenderer.update(weatherState)
+    this.environmentRenderer.update(weatherState, resolveFogView(camera, viewTarget))
     this.streetlightGlowController.update(weatherState.daylight)
     this.rainParticles.update(
       deltaSeconds,

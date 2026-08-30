@@ -16,7 +16,14 @@ export const parisWeatherPalette: WeatherPalette = {
     rain: { day: 0xaab6bd, night: 0x141b28 },
     fog: { day: 0xe2e2dc, night: 0x22262e },
   },
-  fogDensity: { sunny: 0.0035, cloudy: 0.0052, rain: 0.0082, fog: 0.018 },
+  // Pulled a little wider than the city baseline so the limestone stays clean
+  // and the tower reads against the sky at full zoom-out.
+  fogRange: {
+    sunny: { near: 0.3, far: 2.8 },
+    cloudy: { near: 0.05, far: 1.9 },
+    rain: { near: -0.15, far: 1.3 },
+    fog: { near: -0.55, far: 0.68 },
+  },
   sunIntensity: { sunny: 3.5, cloudy: 2.2, rain: 1.4, fog: 1 },
   weatherWeights: { sunny: 0.58, cloudy: 0.24, rain: 0.11, fog: 0.07 },
   seasonTint: {

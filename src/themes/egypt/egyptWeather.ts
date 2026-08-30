@@ -16,7 +16,15 @@ export const egyptWeatherPalette: WeatherPalette = {
     rain: { day: 0xa8b0ab, night: 0x14192c },
     fog: { day: 0xe0cfa8, night: 0x232a3e },
   },
-  fogDensity: { sunny: 0.0028, cloudy: 0.0042, rain: 0.0068, fog: 0.015 },
+  // The driest of the five: desert air is clear, so clear weather barely hazes
+  // at all. `fog` here is a sandstorm rather than a mist, so it still closes in
+  // noticeably harder than the other clear-weather entries.
+  fogRange: {
+    sunny: { near: 0.55, far: 3.2 },
+    cloudy: { near: 0.25, far: 2.3 },
+    rain: { near: 0.0, far: 1.5 },
+    fog: { near: -0.5, far: 0.75 },
+  },
   sunIntensity: { sunny: 3.6, cloudy: 2.2, rain: 1.3, fog: 1.0 },
   weatherWeights: { sunny: 0.62, cloudy: 0.2, rain: 0.08, fog: 0.1 },
   seasonTint: {
