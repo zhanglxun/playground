@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test'
 test('新建广州主题，体验预置花车引导并恢复独立存档', async ({ page }) => {
   test.setTimeout(90_000)
   await page.goto('/')
+  await page.getByRole('button', { name: '先以游客模式体验' }).click()
   const guangzhouCard = page.getByRole('article', { name: '广州主题' })
   await guangzhouCard.getByRole('button', { name: '新建乐园' }).click()
 

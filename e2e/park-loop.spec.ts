@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test'
 test('completes the first playable park loop and restores its save', async ({ page }) => {
   test.setTimeout(90_000)
   await page.goto('/')
+  await page.getByRole('button', { name: '先以游客模式体验' }).click()
   await page
     .getByRole('article', { name: '悉尼主题' })
     .getByRole('button', { name: '新建乐园' })
@@ -44,6 +45,7 @@ test('completes the first playable park loop and restores its save', async ({ pa
   })
   expect(savedMissionIds).toEqual(['tutorial-1'])
   await page.reload()
+  await page.getByRole('button', { name: '先以游客模式体验' }).click()
   await page.getByRole('button', { name: '继续乐园' }).click()
   await expect(page.getByText('第一座游乐设施', { exact: true })).toBeVisible()
 

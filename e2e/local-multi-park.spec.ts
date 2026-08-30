@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test'
 test('同一主题可创建、改名和删除多个独立乐园', async ({ page }) => {
   test.setTimeout(75_000)
   await page.goto('/')
+  await page.getByRole('button', { name: '先以游客模式体验' }).click()
   const sydneyCard = page.getByRole('article', { name: '悉尼主题' })
 
   await sydneyCard.getByRole('button', { name: '新建乐园' }).click()

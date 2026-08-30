@@ -18,6 +18,7 @@ async function completeCameraIntroduction(page: import('@playwright/test').Page)
 test('悉尼、广州和巴黎保存、刷新、切换及重建完全隔离', async ({ page }) => {
   test.setTimeout(120_000)
   await page.goto('/')
+  await page.getByRole('button', { name: '先以游客模式体验' }).click()
 
   const sydneyCard = page.getByRole('article', { name: '悉尼主题' })
   await sydneyCard.getByRole('button', { name: '新建乐园' }).click()
@@ -45,6 +46,7 @@ test('悉尼、广州和巴黎保存、刷新、切换及重建完全隔离', as
 
   await expect(page.getByText('📕 已到访 3 个主题', { exact: true })).toBeVisible()
   await page.reload()
+  await page.getByRole('button', { name: '先以游客模式体验' }).click()
 
   await page
     .getByRole('article', { name: '悉尼主题' })

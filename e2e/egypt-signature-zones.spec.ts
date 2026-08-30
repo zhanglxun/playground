@@ -43,6 +43,7 @@ async function placeAt(page: Page, point: PreviewPoint): Promise<void> {
 test('埃及古埃及探险区：放置装饰、成区铺装与设施皮肤自动接管', async ({ page }) => {
   test.setTimeout(120_000)
   await page.goto('/')
+  await page.getByRole('button', { name: '先以游客模式体验' }).click()
   const egyptCard = page.getByRole('article', { name: '埃及主题' })
   await expect(egyptCard.getByRole('heading', { name: '金字塔绿洲乐园' })).toBeVisible()
   const newPark = egyptCard.getByRole('button', { name: '新建乐园' })
@@ -79,6 +80,7 @@ test('埃及古埃及探险区：放置装饰、成区铺装与设施皮肤自�
 test('埃及集市绿洲区：放置装饰后成区并自动接管起始旋转木马皮肤', async ({ page }) => {
   test.setTimeout(120_000)
   await page.goto('/')
+  await page.getByRole('button', { name: '先以游客模式体验' }).click()
   const egyptCard = page.getByRole('article', { name: '埃及主题' })
   const newPark = egyptCard.getByRole('button', { name: '新建乐园' })
   const continuePark = egyptCard.getByRole('button', { name: '继续乐园' })

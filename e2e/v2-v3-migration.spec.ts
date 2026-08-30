@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 
 test('无损迁移 V2 悉尼存档到主题槽位并继续游玩', async ({ page }) => {
   await page.goto('/')
+  await page.getByRole('button', { name: '先以游客模式体验' }).click()
   await expect(page.getByRole('heading', { name: '选择你要经营的主题乐园' })).toBeVisible()
   await page.evaluate(async () => {
     // 不传版本号：打开成应用已经建好的当前版本数据库（首屏加载时应用自己已经
@@ -76,6 +77,7 @@ test('无损迁移 V2 悉尼存档到主题槽位并继续游玩', async ({ page
   })
 
   await page.reload()
+  await page.getByRole('button', { name: '先以游客模式体验' }).click()
   await expect(page.getByRole('button', { name: '继续乐园' })).toBeVisible()
   await page.getByRole('button', { name: '继续乐园' }).click()
 

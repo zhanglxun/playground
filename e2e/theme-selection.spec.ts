@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 
 test('选择主题、隔离成长数据并确认重建悉尼乐园', async ({ page }) => {
   await page.goto('/')
+  await page.getByRole('button', { name: '先以游客模式体验' }).click()
 
   await expect(page.getByRole('heading', { name: '选择你要经营的主题乐园' })).toBeVisible()
   await expect(page.getByRole('heading', { name: '海港小小乐园' })).toBeVisible()

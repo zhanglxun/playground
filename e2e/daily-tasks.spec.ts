@@ -5,10 +5,13 @@ test('daily tasks are generated and shown in the task board', async ({ page }) =
   test.setTimeout(30_000)
 
   const consoleErrors: string[] = []
-  page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()) })
+  page.on('console', (m) => {
+    if (m.type() === 'error') consoleErrors.push(m.text())
+  })
   page.on('pageerror', (e) => consoleErrors.push(e.message))
 
   await page.goto('/')
+  await page.getByRole('button', { name: '先以游客模式体验' }).click()
   await page
     .getByRole('article', { name: '悉尼主题' })
     .getByRole('button', { name: '新建乐园' })

@@ -16,6 +16,7 @@ test('dev weather magic panel forces state during tutorial without errors', asyn
   page.on('pageerror', (error) => pageErrors.push(error.message))
 
   await page.goto('/')
+  await page.getByRole('button', { name: '先以游客模式体验' }).click()
   await page
     .getByRole('article', { name: '悉尼主题' })
     .getByRole('button', { name: '新建乐园' })

@@ -16,6 +16,7 @@ test('v4 (pre-weather) autosave migrates cleanly and gains a weather field', asy
   page.on('pageerror', (error) => pageErrors.push(error.message))
 
   await page.goto('/')
+  await page.getByRole('button', { name: '先以游客模式体验' }).click()
   await expect(page.getByRole('heading', { name: '选择你要经营的主题乐园' })).toBeVisible()
   await page.evaluate(async () => {
     // 不传版本号：打开成应用已经建好的当前版本数据库，直接往已存在的
@@ -96,6 +97,7 @@ test('v4 (pre-weather) autosave migrates cleanly and gains a weather field', asy
   })
 
   await page.reload()
+  await page.getByRole('button', { name: '先以游客模式体验' }).click()
   await expect(page.getByRole('button', { name: '继续乐园' })).toBeVisible()
   await page.getByRole('button', { name: '继续乐园' }).click()
 

@@ -44,6 +44,7 @@ async function placeFence(page: Page, point: GridScreenPoint): Promise<void> {
 test('新西兰：围栏闭合后牛羊入住牧场并登记种群', async ({ page }) => {
   test.setTimeout(120_000)
   await page.goto('/')
+  await page.getByRole('button', { name: '先以游客模式体验' }).click()
   const card = page.getByRole('article', { name: '新西兰主题' })
   await card.getByRole('button', { name: '＋ 新建乐园' }).click()
 

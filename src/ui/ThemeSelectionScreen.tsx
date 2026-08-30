@@ -154,7 +154,7 @@ export function ThemeSelectionScreen({
                               disabled={Boolean(slot.error) || !slot.save}
                               onClick={() => onContinue(entry.id, slot.id)}
                             >
-                              继续
+                              继续乐园
                             </button>
                             <details className="save-slot-more">
                               <summary

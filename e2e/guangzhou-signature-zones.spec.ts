@@ -43,6 +43,7 @@ async function placeAt(page: Page, point: PreviewPoint): Promise<void> {
 test('广州岭南水乡区：放置装饰、成区铺装与设施皮肤自动接管', async ({ page }) => {
   test.setTimeout(120_000)
   await page.goto('/')
+  await page.getByRole('button', { name: '先以游客模式体验' }).click()
   const guangzhouCard = page.getByRole('article', { name: '广州主题' })
   await expect(guangzhouCard.getByRole('heading', { name: '珠江岭南乐园' })).toBeVisible()
   const newPark = guangzhouCard.getByRole('button', { name: '新建乐园' })
@@ -72,6 +73,7 @@ test('广州岭南水乡区：放置装饰、成区铺装与设施皮肤自动�
 test('广州醒狮童趣区：放置装饰后成区并自动接管起始旋转木马皮肤', async ({ page }) => {
   test.setTimeout(120_000)
   await page.goto('/')
+  await page.getByRole('button', { name: '先以游客模式体验' }).click()
   const guangzhouCard = page.getByRole('article', { name: '广州主题' })
   const newPark = guangzhouCard.getByRole('button', { name: '新建乐园' })
   const continuePark = guangzhouCard.getByRole('button', { name: '继续乐园' })

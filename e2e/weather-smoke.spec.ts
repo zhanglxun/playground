@@ -25,6 +25,7 @@ test('weather environment renders without console/page errors', async ({ page })
   })
 
   await page.goto('/')
+  await page.getByRole('button', { name: '先以游客模式体验' }).click()
   await page
     .getByRole('article', { name: '悉尼主题' })
     .getByRole('button', { name: '新建乐园' })

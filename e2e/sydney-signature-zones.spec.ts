@@ -53,6 +53,7 @@ async function placeAt(page: Page, point: PreviewPoint): Promise<void> {
 test('悉尼海港海洋区：放置装饰、成区铺装与拆除失效', async ({ page }) => {
   test.setTimeout(120_000)
   await page.goto('/')
+  await page.getByRole('button', { name: '先以游客模式体验' }).click()
   const sydneyCard = page.getByRole('article', { name: '悉尼主题' })
   await expect(sydneyCard.getByRole('heading', { name: '海港小小乐园' })).toBeVisible()
   const newPark = sydneyCard.getByRole('button', { name: '新建乐园' })
@@ -104,6 +105,7 @@ test('悉尼海港海洋区：放置装饰、成区铺装与拆除失效', async
 test('悉尼澳洲丛林区：放置装饰后与海港区各自独立成区', async ({ page }) => {
   test.setTimeout(120_000)
   await page.goto('/')
+  await page.getByRole('button', { name: '先以游客模式体验' }).click()
   const sydneyCard = page.getByRole('article', { name: '悉尼主题' })
   const newPark = sydneyCard.getByRole('button', { name: '新建乐园' })
   const continuePark = sydneyCard.getByRole('button', { name: '继续乐园' })

@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test'
 test('migrates an M2 save and exposes a buildable ferris wheel', async ({ page }) => {
   test.setTimeout(75_000)
   await page.goto('/')
+  await page.getByRole('button', { name: '先以游客模式体验' }).click()
   await expect(page.getByRole('heading', { name: '选择你要经营的主题乐园' })).toBeVisible()
   await page.evaluate(async () => {
     // 不传版本号：打开成应用已经建好的当前版本数据库，见 v2-v3-migration.spec.ts 的说明。
@@ -58,6 +59,7 @@ test('migrates an M2 save and exposes a buildable ferris wheel', async ({ page }
     database.close()
   })
   await page.reload()
+  await page.getByRole('button', { name: '先以游客模式体验' }).click()
   await page.getByRole('button', { name: '继续乐园' }).click()
 
   await expect(page.getByText('点亮海港天际线', { exact: true })).toBeVisible()
@@ -109,6 +111,6 @@ test('migrates an M2 save and exposes a buildable ferris wheel', async ({ page }
       request.onerror = () => reject(request.error)
     })
   })
-  expect(stored.version).toBe(5)
+  expect(stored.version).toBe(6)
   expect(stored.definitionIds).toContain('ferris-wheel')
 })

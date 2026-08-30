@@ -44,6 +44,7 @@ async function placeAt(page: Page, point: PreviewPoint): Promise<void> {
 test('巴黎主题完成艺术花园、拆除、铺装与 V4 存档恢复闭环', async ({ page }) => {
   test.setTimeout(180_000)
   await page.goto('/')
+  await page.getByRole('button', { name: '先以游客模式体验' }).click()
   const parisCard = page.getByRole('article', { name: '巴黎主题' })
   await expect(parisCard.getByRole('heading', { name: '塞纳河艺术乐园' })).toBeVisible()
   const newPark = parisCard.getByRole('button', { name: '新建乐园' })
@@ -98,6 +99,7 @@ test('巴黎主题完成艺术花园、拆除、铺装与 V4 存档恢复闭环'
 
   const decorationCount = Number(await canvas.getAttribute('data-decoration-count'))
   await page.reload()
+  await page.getByRole('button', { name: '先以游客模式体验' }).click()
   const reloadCard = page.getByRole('article', { name: '巴黎主题' })
   await reloadCard.getByRole('button', { name: '继续乐园' }).click()
   const restoredCanvas = page.locator('canvas.game-canvas')
