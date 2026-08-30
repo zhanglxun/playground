@@ -7,11 +7,14 @@ const SYDNEY_FACILITY_MENU_METADATA = {
   'ice-cream-shop': { icon: '🍦', menuOrder: 30 },
   toilet: { icon: '🚻', menuOrder: 40 },
   'trash-bin': { icon: '🗑️', menuOrder: 50 },
+  'oasis-rest-stop': { icon: '🌵', menuOrder: 55 },
   'ferris-wheel': { icon: '🎡', menuOrder: 60, followable: true },
   'roller-coaster': { icon: '🎢', menuOrder: 70, followable: true },
   'drop-tower': { icon: '⬆️', menuOrder: 80, followable: true },
   'water-ride': { icon: '🌊', menuOrder: 90, followable: true },
+  paragliding: { icon: '🪂', menuOrder: 95, followable: true },
   'observation-tower': { icon: '🗼', menuOrder: 100, followable: true },
+  'hot-air-balloon': { icon: '🎈', menuOrder: 105, followable: true },
   'harbour-cafe': { icon: '☕', menuOrder: 110 },
 } as const
 
@@ -29,4 +32,16 @@ export const SYDNEY_FACILITY_CATALOG = createThemeFacilityCatalog({
   ],
   sharedRules: SYDNEY_SHARED_FACILITIES.rules,
   sharedPresentations: SYDNEY_SHARED_FACILITIES.presentations,
+  presentationOverrides: {
+    'hot-air-balloon': {
+      name: '海港热气球',
+      description: '缓缓升空俯瞰海港大桥与歌剧院后再平稳降落的系留热气球。',
+      accentColor: '#e8843c',
+    },
+    paragliding: {
+      name: '海港滑翔伞',
+      description: '从悬崖发射台起飞，绕海港上空滑翔一圈后返回。',
+      accentColor: '#4c8bf5',
+    },
+  },
 })

@@ -22,6 +22,14 @@ export interface WeatherState {
   season: Season
   /** 0~1 的连续昼夜亮度，0 为深夜，1 为正午。 */
   daylight: number
+  /**
+   * 0~1 的一天进度，0 与 1 都是午夜。
+   *
+   * `daylight` 在正午前后是对称的，同一个值既可能是清晨也可能是傍晚，所以分不出
+   * 晨昏；晨昏光色的归属只能靠这个字段。不进存档——它是从
+   * `elapsedGameSeconds` 纯算出来的。
+   */
+  dayFraction: number
   rainbowActive: boolean
   rainbowRemainingSeconds: number
 }
@@ -76,6 +84,16 @@ export interface FogRange {
 /** 主题包提供的纯数据调色板，渲染层照单插值，不写渲染代码。 */
 export interface WeatherPalette {
   sky: Record<BaseWeather, { day: number; night: number }>
+  /**
+   * 晨昏时天空/雾色偏向的第三档颜色。
+   *
+   * `sky` 只有 day/night 两档，按 `daylight` 插值的结果在傍晚是「暗掉的白天蓝」，
+   * 永远不会出现橙紫。这一档就是补那个缺口——因为雾色现在是真正的远景梯度
+   * （见 `FogRange`），把它染成晚霞色，等价于把粉色画进画面深处，是我们对参考
+   * 视频里那条地平线光带的替代物。刻意压低了饱和度：远处地块边缘是硬的，颜色太
+   * 艳会读成一块色斑而不是一层光。
+   */
+  twilightSky: { dawn: number; dusk: number }
   fogRange: Record<BaseWeather, FogRange>
   /** 正午（daylight=1）时的太阳光强度基准值。 */
   sunIntensity: Record<BaseWeather, number>

@@ -18,6 +18,7 @@ export const parisWeatherPalette: WeatherPalette = {
   },
   // Pulled a little wider than the city baseline so the limestone stays clean
   // and the tower reads against the sky at full zoom-out.
+  twilightSky: { dawn: 0xd6cbd0, dusk: 0xe0c0b2 },
   fogRange: {
     sunny: { near: 0.3, far: 2.8 },
     cloudy: { near: 0.05, far: 1.9 },

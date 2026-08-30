@@ -7,6 +7,7 @@
 export const DROP_TOWER_CYCLE_SECONDS = 6
 export const OBSERVATION_TOWER_CYCLE_SECONDS = 10
 export const WATER_RIDE_CYCLE_SECONDS = 14
+export const HOT_AIR_BALLOON_CYCLE_SECONDS = 13
 
 function cyclePhase(elapsedSeconds: number, cycleSeconds: number): number {
   return (((elapsedSeconds % cycleSeconds) + cycleSeconds) % cycleSeconds) / cycleSeconds
@@ -46,6 +47,33 @@ export function observationTowerHeightFraction(elapsedSeconds: number): number {
   if (phase < 0.4) return easeInOutCubic(phase / 0.4)
   if (phase < 0.65) return 1
   if (phase < 0.95) return 1 - easeInOutCubic((phase - 0.65) / 0.3)
+  return 0
+}
+
+const HOT_AIR_BALLOON_SWAY_AMPLITUDE = 0.035
+const HOT_AIR_BALLOON_SWAY_CYCLES = 3
+
+/**
+ * Height fraction (0 = landed, 1 = full altitude) for the tethered hot air
+ * balloon: a slow climb, then — unlike the observation tower's flat hold —
+ * a gentle multi-cycle sway around the top instead of a rigid pause, before
+ * a slow, smooth descent and a hold on the ground. The sway briefly nudges
+ * the fraction just past 1, the same "small overshoot from the resting
+ * baseline" trick `dropTowerHeightFraction` uses for its landing bounce.
+ */
+export function hotAirBalloonHeightFraction(elapsedSeconds: number): number {
+  const phase = cyclePhase(elapsedSeconds, HOT_AIR_BALLOON_CYCLE_SECONDS)
+
+  if (phase < 0.35) return easeInOutCubic(phase / 0.35)
+  if (phase < 0.75) {
+    const holdPhase = (phase - 0.35) / 0.4
+    return (
+      1 +
+      Math.sin(holdPhase * Math.PI * 2 * HOT_AIR_BALLOON_SWAY_CYCLES) *
+        HOT_AIR_BALLOON_SWAY_AMPLITUDE
+    )
+  }
+  if (phase < 0.97) return 1 - easeInOutCubic((phase - 0.75) / 0.22)
   return 0
 }
 

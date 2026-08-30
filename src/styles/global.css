@@ -1228,6 +1228,37 @@ button:disabled {
   gap: 7px;
 }
 
+/* 园区时钟：钟点在上、时段名在下，跟着昼夜光影一起走，让玩家能把画面颜色
+   和「黄昏/暮色/深夜」对上号。等宽数字避免分钟跳动时整块左右抖。 */
+.park-clock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 74px;
+  margin-right: 3px;
+  padding: 5px 10px;
+  border: 3px solid #cfe0e6;
+  border-radius: 16px;
+  background: #fff;
+  color: #174a66;
+  line-height: 1.15;
+}
+
+.park-clock strong {
+  font-size: 15px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.park-clock span {
+  font-size: 11px;
+  font-weight: 700;
+  color: #5b7f96;
+  letter-spacing: 0.06em;
+}
+
 .resource-list span {
   padding: 7px 12px;
   border: 3px solid #cfe0e6;

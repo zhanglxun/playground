@@ -1,6 +1,13 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 
+import {
+  DAY_CYCLE_LIGHTS,
+  DAY_PHASES,
+  MOONLIGHT_FRACTION,
+  computePhaseWeights,
+  computeSunDirection,
+} from '../domain/weather/dayCycle'
 import { resolveFogView } from '../rendering/environment/EnvironmentRenderer'
 import { themeRegistry } from './index'
 import type { ThemePack } from './types'
@@ -12,60 +19,112 @@ import type { ThemePack } from './types'
  * camera framed by `viewHeight`, the same hemisphere/sun rig, the same linear
  * fog solved from the theme's weather palette) so colour and contrast
  * judgements made here transfer to the real game. Open
- * `/theme-scene-preview.html?theme=paris` and pass `&daylight=`, `&weather=`,
- * `&zoom=`, `&target=x,z` to inspect other lighting states. Art-direction
- * overrides — `&fogNear=`/`&fogFar=`, `&sunColor=`/`&hemiSky=`/`&hemiGround=`/
- * `&skyColor=`/`&sunFloor=`, `&sunElev=`/`&sunAzim=` — let candidate values be
- * judged against a real scene before they are written into a palette or the
- * renderer.
+ * `/theme-scene-preview.html?theme=paris` and pass `&hour=` (0-24, drives the
+ * whole day cycle), `&weather=`, `&zoom=`, `&target=x,z` to inspect other
+ * states; `&daylight=` still forces the brightness term on its own.
+ *
+ * Art-direction overrides — `&fogNear=`/`&fogFar=`, `&sunColor=`/`&hemiSky=`/
+ * `&hemiGround=`/`&skyColor=`/`&sunFloor=`, `&sunElev=`/`&sunAzim=` — let
+ * candidate values be judged against a real scene before they are written into a
+ * palette or the renderer.
  */
 const params = new URLSearchParams(window.location.search)
 const themeId = params.get('theme') ?? 'paris'
 const theme = themeRegistry.get(themeId) as ThemePack
 const weather = (params.get('weather') ?? 'sunny') as 'sunny' | 'cloudy' | 'rain' | 'fog'
-const daylight = Number(params.get('daylight') ?? 1)
 const palette = theme.weatherPalette
+
+/** Mirrors `WeatherSystem.computeDayFraction`/`computeDaylight`. */
+const hour = Number(params.get('hour') ?? 12)
+const dayFraction = (((hour / 24) % 1) + 1) % 1
+const daylight = params.has('daylight')
+  ? Number(params.get('daylight'))
+  : Math.min(1, Math.max(0, Math.sin(((hour - 5) / 14) * Math.PI)))
+const phase = computePhaseWeights(daylight, dayFraction)
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false })
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
 renderer.setSize(window.innerWidth, window.innerHeight)
 renderer.outputColorSpace = THREE.SRGBColorSpace
+// Without this the renderer defaults to `NoToneMapping`, which compiles the
+// tone-mapping function out of every shader entirely — `toneMappingExposure`
+// was being written every frame and silently ignored. Neutral (the Khronos
+// PBR neutral curve) rolls off highlights without the saturation loss ACES
+// brings, which matters when warm dusk light pushes lit faces toward clipping.
+// `&tone=none` reverts to the pre-day-cycle behaviour, for isolating how much
+// of a look change comes from tone mapping versus from the lighting itself.
+renderer.toneMapping =
+  params.get('tone') === 'none' ? THREE.NoToneMapping : THREE.NeutralToneMapping
+renderer.toneMappingExposure = 0.72 + daylight * 0.28
 renderer.shadowMap.enabled = true
 renderer.shadowMap.type = THREE.PCFShadowMap
 document.body.appendChild(renderer.domElement)
 
-const sky = params.has('skyColor')
-  ? new THREE.Color(Number.parseInt(params.get('skyColor') as string, 16))
-  : new THREE.Color(palette.sky[weather].night).lerp(
-      new THREE.Color(palette.sky[weather].day),
-      daylight,
+/** Mirrors `EnvironmentRenderer.update`'s sky solve, twilight stop included. */
+function resolveSky(): THREE.Color {
+  if (params.has('skyColor')) {
+    return new THREE.Color(Number.parseInt(params.get('skyColor') as string, 16))
+  }
+  const base = new THREE.Color(palette.sky[weather].night).lerp(
+    new THREE.Color(palette.sky[weather].day),
+    daylight,
+  )
+  const twilight = phase.dawn + phase.dusk
+  if (twilight > 0) {
+    const tint = new THREE.Color(palette.twilightSky.dusk).lerp(
+      new THREE.Color(palette.twilightSky.dawn),
+      phase.dawn / twilight,
     )
+    base.lerp(tint, twilight * 0.72)
+  }
+  return base
+}
+
+const sky = resolveSky()
 
 const scene = new THREE.Scene()
 scene.background = sky
 // near/far are solved once the camera below exists — see `resolveFogView`.
 scene.fog = new THREE.Fog(sky.getHex(), 1, 2)
 
-/** `&sunColor=`/`&hemiSky=`/`&hemiGround=`/`&skyColor=` (hex, no `#`) override the
- * rig's fixed light colours, so candidate dawn/dusk/night palettes can be judged
- * against a real scene before they are written into the renderer. `&sunFloor=`
- * adds a moonlight floor under `sunIntensity * daylight`. */
-function colorParam(name: string, fallback: number): number {
-  const raw = params.get(name)
-  return raw === null ? fallback : Number.parseInt(raw, 16)
+/** Mirrors `EnvironmentRenderer`'s weighted blend of the four phase colours. */
+function blendPhase(channel: 'sun' | 'hemisphereSky' | 'hemisphereGround'): THREE.Color {
+  const out = new THREE.Color(0, 0, 0)
+  for (const key of DAY_PHASES) {
+    const weight = phase[key]
+    if (weight <= 0) continue
+    const source = new THREE.Color(DAY_CYCLE_LIGHTS[key][channel])
+    out.r += source.r * weight
+    out.g += source.g * weight
+    out.b += source.b * weight
+  }
+  return out
 }
 
-const hemisphere = new THREE.HemisphereLight(
-  colorParam('hemiSky', 0xdaf4ff),
-  colorParam('hemiGround', 0x557044),
-  1 + daylight * 1.3,
-)
+/** `&sunColor=`/`&hemiSky=`/`&hemiGround=`/`&skyColor=` (hex, no `#`) override the
+ * solved day-cycle colours, so candidate palettes can be judged against a real
+ * scene before they are written into `DAY_CYCLE_LIGHTS`. `&sunFloor=` overrides
+ * the moonlight floor. */
+function colorParam(name: string, fallback: THREE.Color): THREE.Color {
+  const raw = params.get(name)
+  return raw === null ? fallback : new THREE.Color(Number.parseInt(raw, 16))
+}
+
+const hemisphere = new THREE.HemisphereLight(undefined, undefined, 1 + daylight * 1.3)
+hemisphere.color.copy(colorParam('hemiSky', blendPhase('hemisphereSky')))
+hemisphere.groundColor.copy(colorParam('hemiGround', blendPhase('hemisphereGround')))
+
+const sunBasis = palette.sunIntensity[weather]
 const sun = new THREE.DirectionalLight(
-  colorParam('sunColor', 0xfff1cd),
-  Math.max(Number(params.get('sunFloor') ?? 0), palette.sunIntensity[weather] * daylight),
+  undefined,
+  Math.max(
+    Number(params.get('sunFloor') ?? sunBasis * MOONLIGHT_FRACTION * phase.night),
+    sunBasis * daylight,
+  ),
 )
-/** `&sunElev=`/`&sunAzim=` (degrees) swing the sun off its fixed 52-degree
- * perch, at the same 69.5-unit distance the game rig uses. */
+sun.color.copy(colorParam('sunColor', blendPhase('sun')))
+
+/** `&sunElev=`/`&sunAzim=` (degrees) override the solved sun direction. */
 if (params.has('sunElev') || params.has('sunAzim')) {
   const elev = THREE.MathUtils.degToRad(Number(params.get('sunElev') ?? 52))
   const azim = THREE.MathUtils.degToRad(Number(params.get('sunAzim') ?? 145))
@@ -75,8 +134,10 @@ if (params.has('sunElev') || params.has('sunAzim')) {
     Math.cos(elev) * Math.cos(azim) * 69.5,
   )
 } else {
-  sun.position.set(-35, 55, 24)
+  const direction = computeSunDirection(daylight, dayFraction)
+  sun.position.set(direction.x * 69.5, direction.y * 69.5, direction.z * 69.5)
 }
+sun.shadow.normalBias = 0.03
 sun.castShadow = true
 sun.shadow.mapSize.set(2048, 2048)
 sun.shadow.camera.left = -90

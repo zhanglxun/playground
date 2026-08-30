@@ -12,6 +12,7 @@ function createPalette(seasonTint: WeatherPalette['seasonTint']): WeatherPalette
       rain: { day: 0xffffff, night: 0x000000 },
       fog: { day: 0xffffff, night: 0x000000 },
     },
+    twilightSky: { dawn: 0xc3b0c6, dusk: 0xd49a94 },
     fogRange: {
       sunny: { near: 0.2, far: 2.6 },
       cloudy: { near: 0.2, far: 2.6 },

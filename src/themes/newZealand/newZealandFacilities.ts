@@ -7,11 +7,14 @@ const NEW_ZEALAND_FACILITY_MENU_METADATA = {
   'ice-cream-shop': { icon: '🍦', menuOrder: 30 },
   toilet: { icon: '🚻', menuOrder: 40 },
   'trash-bin': { icon: '🗑️', menuOrder: 50 },
+  'oasis-rest-stop': { icon: '🌵', menuOrder: 55 },
   'ferris-wheel': { icon: '🎡', menuOrder: 60, followable: true },
   'roller-coaster': { icon: '🎢', menuOrder: 70, followable: true },
   'drop-tower': { icon: '⬆️', menuOrder: 80, followable: true },
   'water-ride': { icon: '🌊', menuOrder: 90, followable: true },
+  paragliding: { icon: '🪂', menuOrder: 95, followable: true },
   'observation-tower': { icon: '🗼', menuOrder: 100, followable: true },
+  'hot-air-balloon': { icon: '🎈', menuOrder: 105, followable: true },
   'harbour-cafe': { icon: '☕', menuOrder: 110 },
 } as const
 
@@ -74,6 +77,16 @@ export const NEW_ZEALAND_FACILITY_CATALOG = createThemeFacilityCatalog({
       name: '剪毛棚茶座',
       description: '由牧场剪毛棚改造的休闲茶座，供应热可可。',
       accentColor: '#8a6a45',
+    },
+    'hot-air-balloon': {
+      name: '高山热气球',
+      description: '缓缓升空俯瞰南阿尔卑斯雪山与牧场后再平稳降落的系留热气球。',
+      accentColor: '#5c9e5a',
+    },
+    paragliding: {
+      name: '高山滑翔伞',
+      description: '从山崖发射台起飞，绕雪山与湖泊上空滑翔一圈后返回。',
+      accentColor: '#4a7fa5',
     },
   },
 })

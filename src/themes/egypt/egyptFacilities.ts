@@ -7,11 +7,14 @@ const EGYPT_FACILITY_MENU_METADATA = {
   'ice-cream-shop': { icon: '🍦', menuOrder: 30 },
   toilet: { icon: '🚻', menuOrder: 40 },
   'trash-bin': { icon: '🗑️', menuOrder: 50 },
+  'oasis-rest-stop': { icon: '🌵', menuOrder: 55 },
   'ferris-wheel': { icon: '🎡', menuOrder: 60, followable: true },
   'roller-coaster': { icon: '🎢', menuOrder: 70, followable: true },
   'drop-tower': { icon: '⬆️', menuOrder: 80, followable: true },
   'water-ride': { icon: '🌊', menuOrder: 90, followable: true },
+  paragliding: { icon: '🪂', menuOrder: 95, followable: true },
   'observation-tower': { icon: '🗼', menuOrder: 100, followable: true },
+  'hot-air-balloon': { icon: '🎈', menuOrder: 105, followable: true },
   'harbour-cafe': { icon: '☕', menuOrder: 110 },
 } as const
 
@@ -74,6 +77,21 @@ export const EGYPT_FACILITY_CATALOG = createThemeFacilityCatalog({
       name: '绿洲茶座',
       description: '棕榈树下的休闲茶座，提供椰枣甜点。',
       accentColor: '#9c6a3f',
+    },
+    'oasis-rest-stop': {
+      name: '仙人掌绿洲驿站',
+      description: '仙人掌丛与遮阳篷围出的纳凉点，供游客躲避烈日多停留一会儿。',
+      accentColor: '#5c8a4a',
+    },
+    'hot-air-balloon': {
+      name: '沙漠热气球观光',
+      description: '缓缓升空俯瞰金字塔群与沙丘后再平稳降落的系留热气球。',
+      accentColor: '#d9a840',
+    },
+    paragliding: {
+      name: '沙丘滑翔伞',
+      description: '从沙丘发射台起飞，绕金字塔群上空滑翔一圈后返回。',
+      accentColor: '#c9915a',
     },
   },
 })

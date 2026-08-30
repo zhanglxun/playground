@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest'
 
 import {
   DROP_TOWER_CYCLE_SECONDS,
+  HOT_AIR_BALLOON_CYCLE_SECONDS,
   OBSERVATION_TOWER_CYCLE_SECONDS,
   WATER_RIDE_CYCLE_SECONDS,
   dropTowerHeightFraction,
+  hotAirBalloonHeightFraction,
   observationTowerHeightFraction,
   waterRideBoatPose,
 } from './motionProfiles'
@@ -60,6 +62,45 @@ describe('observationTowerHeightFraction', () => {
   it('is periodic across cycle boundaries', () => {
     const first = observationTowerHeightFraction(OBSERVATION_TOWER_CYCLE_SECONDS * 0.3)
     const second = observationTowerHeightFraction(OBSERVATION_TOWER_CYCLE_SECONDS * 2.3)
+    expect(second).toBeCloseTo(first, 5)
+  })
+})
+
+describe('hotAirBalloonHeightFraction', () => {
+  it('climbs to (roughly) full altitude before the hold-and-sway phase', () => {
+    const start = hotAirBalloonHeightFraction(0)
+    const midClimb = hotAirBalloonHeightFraction(HOT_AIR_BALLOON_CYCLE_SECONDS * 0.15)
+    const atTop = hotAirBalloonHeightFraction(HOT_AIR_BALLOON_CYCLE_SECONDS * 0.35)
+    expect(start).toBeCloseTo(0, 2)
+    expect(midClimb).toBeGreaterThan(start)
+    expect(midClimb).toBeLessThan(atTop)
+    expect(atTop).toBeCloseTo(1, 1)
+  })
+
+  it('sways around the top instead of holding perfectly still, unlike the observation tower', () => {
+    const heights = new Set<number>()
+    for (
+      let t = HOT_AIR_BALLOON_CYCLE_SECONDS * 0.4;
+      t < HOT_AIR_BALLOON_CYCLE_SECONDS * 0.7;
+      t += 0.05
+    ) {
+      heights.add(Number(hotAirBalloonHeightFraction(t).toFixed(4)))
+    }
+    expect(heights.size).toBeGreaterThan(1)
+    for (const height of heights) expect(Math.abs(height - 1)).toBeLessThan(0.05)
+  })
+
+  it('descends and holds at the bottom', () => {
+    const midDescend = hotAirBalloonHeightFraction(HOT_AIR_BALLOON_CYCLE_SECONDS * 0.85)
+    const grounded = hotAirBalloonHeightFraction(HOT_AIR_BALLOON_CYCLE_SECONDS * 0.99)
+    expect(midDescend).toBeLessThan(1)
+    expect(midDescend).toBeGreaterThan(0)
+    expect(grounded).toBeCloseTo(0, 2)
+  })
+
+  it('is periodic across cycle boundaries', () => {
+    const first = hotAirBalloonHeightFraction(HOT_AIR_BALLOON_CYCLE_SECONDS * 0.3)
+    const second = hotAirBalloonHeightFraction(HOT_AIR_BALLOON_CYCLE_SECONDS * 1.3)
     expect(second).toBeCloseTo(first, 5)
   })
 })

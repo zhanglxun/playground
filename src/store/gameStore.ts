@@ -14,6 +14,8 @@ interface DebugSnapshot {
   fps: number
 }
 
+/** 0~1 的园区一天进度，驱动 HUD 时钟。0 与 1 都是午夜。 */
+
 interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot {
   coins: number
   badges: string[]
@@ -52,7 +54,9 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   missions: TutorialMissionSnapshot
   incomeFeedback: { id: number; amount: number; visitorCount: number } | null
   followTarget: { type: 'facility' | 'visitor'; id: string } | null
+  dayFraction: number
   setClock: (snapshot: ClockSnapshot) => void
+  setDayFraction: (dayFraction: number) => void
   setBuildPreview: (snapshot: BuildPreviewSnapshot) => void
   setParkBuildState: (coins: number, facilities: FacilityInstance[], canUndoBuild: boolean) => void
   setSelectedFacility: (facilityId: string | null) => void
@@ -145,7 +149,9 @@ export const useGameStore = create<GameUiState>((set) => ({
   canUndoBuild: false,
   selectedFacilityId: null,
   actionMessage: null,
+  dayFraction: 0,
   setClock: (snapshot) => set(snapshot),
+  setDayFraction: (dayFraction) => set({ dayFraction }),
   setBuildPreview: (snapshot) => set(snapshot),
   setParkBuildState: (coins, facilities, canUndoBuild) => set({ coins, facilities, canUndoBuild }),
   setSelectedFacility: (selectedFacilityId) => set({ selectedFacilityId }),

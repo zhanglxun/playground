@@ -1438,6 +1438,7 @@ export class Game {
       camera: { x: position.x, y: position.y, z: position.z },
     })
     useGameStore.getState().setClock(this.clock.getSnapshot())
+    useGameStore.getState().setDayFraction(this.weatherSystem.getState().dayFraction)
     this.elapsedSinceDebugUpdate = 0
     this.frameCountSinceDebugUpdate = 0
   }

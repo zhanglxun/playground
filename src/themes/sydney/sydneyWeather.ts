@@ -12,6 +12,7 @@ export const sydneyWeatherPalette: WeatherPalette = {
   // Sydney's camera sits 33.8 degrees above the horizon, so the visible ground
   // spans roughly focal depth +/- 0.7 spans; every value below is chosen
   // against that band.
+  twilightSky: { dawn: 0xcfc6d2, dusk: 0xdcb4ac },
   fogRange: {
     sunny: { near: 0.2, far: 2.6 },
     cloudy: { near: 0.0, far: 1.7 },

@@ -12,6 +12,9 @@ export type FacilityType =
   | 'toilet'
   | 'bench'
   | 'trash-bin'
+  | 'hot-air-balloon'
+  | 'paragliding'
+  | 'oasis-rest-stop'
 
 export type FacilityCategory = 'ride' | 'shop' | 'public-facility'
 

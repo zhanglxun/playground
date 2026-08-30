@@ -19,6 +19,7 @@ export const egyptWeatherPalette: WeatherPalette = {
   // The driest of the five: desert air is clear, so clear weather barely hazes
   // at all. `fog` here is a sandstorm rather than a mist, so it still closes in
   // noticeably harder than the other clear-weather entries.
+  twilightSky: { dawn: 0xd8c8bc, dusk: 0xe0bb9e },
   fogRange: {
     sunny: { near: 0.55, far: 3.2 },
     cloudy: { near: 0.25, far: 2.3 },

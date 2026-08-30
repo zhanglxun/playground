@@ -13,6 +13,7 @@ const palette: WeatherPalette = {
   },
   // Mirrors the shipped Sydney palette, so these assertions track the values
   // actually accepted on screenshot review rather than a synthetic fixture.
+  twilightSky: { dawn: 0xc3b0c6, dusk: 0xd49a94 },
   fogRange: {
     sunny: { near: 0.2, far: 2.6 },
     cloudy: { near: 0.0, far: 1.7 },
@@ -31,6 +32,7 @@ function makeState(overrides: Partial<WeatherState> = {}): WeatherState {
     windLevel: 'calm',
     season: 'spring',
     daylight: 1,
+    dayFraction: 0.5,
     rainbowActive: false,
     rainbowRemainingSeconds: 0,
     ...overrides,

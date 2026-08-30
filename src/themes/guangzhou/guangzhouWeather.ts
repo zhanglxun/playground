@@ -10,6 +10,7 @@ export const guangzhouWeatherPalette: WeatherPalette = {
   // Same camera rig as Sydney, and deliberately the haziest of the five —
   // the Pearl River delta reads humid. Only `fog` deviates from the shared
   // city baseline.
+  twilightSky: { dawn: 0xccc4cc, dusk: 0xd4b4b2 },
   fogRange: {
     sunny: { near: 0.15, far: 2.5 },
     cloudy: { near: -0.05, far: 1.6 },

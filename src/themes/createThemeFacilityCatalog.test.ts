@@ -9,11 +9,14 @@ const SHARED = splitFacilityDefinitions(FACILITY_DEFINITIONS, {
   'ice-cream-shop': { icon: '🍦', menuOrder: 30 },
   toilet: { icon: '🚻', menuOrder: 40 },
   'trash-bin': { icon: '🗑️', menuOrder: 50 },
+  'oasis-rest-stop': { icon: '🌵', menuOrder: 55 },
   'ferris-wheel': { icon: '🎡', menuOrder: 60 },
   'roller-coaster': { icon: '🎢', menuOrder: 70 },
   'drop-tower': { icon: '⬆️', menuOrder: 80 },
   'water-ride': { icon: '🌊', menuOrder: 90 },
+  paragliding: { icon: '🪂', menuOrder: 95 },
   'observation-tower': { icon: '🗼', menuOrder: 100 },
+  'hot-air-balloon': { icon: '🎈', menuOrder: 105 },
   'harbour-cafe': { icon: '☕', menuOrder: 110 },
 })
 

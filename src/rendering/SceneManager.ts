@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 
+import { computeSunDirection } from '../domain/weather/dayCycle'
 import { computeWeatherIntensity } from '../domain/weather/Weather'
 import type { WeatherPalette, WeatherState } from '../domain/weather/Weather'
 import type { MapGrid } from '../domain/world/MapGrid'
@@ -14,8 +15,20 @@ import { StreetlightGlowController } from './environment/StreetlightGlowControll
 import { WindSwayController } from './environment/WindSwayController'
 import { GridOverlay } from './GridOverlay'
 
-/** Fixed light-to-target offset; preserved as the sun recenters each frame. */
-const SUN_OFFSET = new THREE.Vector3(-35, 55, 24)
+/**
+ * How far the sun sits from the view target.
+ *
+ * Matches the length of the fixed `(-35, 55, 24)` offset this replaced, so the
+ * shadow camera's near/far window is unchanged. Only the *direction* is now
+ * time-driven (`computeSunDirection`); the "position = view target + direction x
+ * distance" form is what preserves the shadow recentering described on
+ * `SHADOW_EXTENT` — swapping in an absolute world-space sun would throw that
+ * away.
+ */
+const SUN_DISTANCE = 69.5
+
+/** Scratch vector for the per-frame sun placement; avoids a frame-rate allocation. */
+const sunDirection = new THREE.Vector3()
 
 /**
  * Half-width of the sun's shadow frustum and the rain/snow spawn radius, in
@@ -61,21 +74,34 @@ export class SceneManager {
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false })
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
+    // Without this the renderer defaults to `NoToneMapping`, which compiles the
+    // tone-mapping function out of every shader entirely — `toneMappingExposure`
+    // was being written every frame and silently ignored. Neutral (the Khronos
+    // PBR neutral curve) rolls off highlights without the saturation loss ACES
+    // brings, which matters when warm dusk light pushes lit faces toward clipping.
+    this.renderer.toneMapping = THREE.NeutralToneMapping
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.gridOverlay = new GridOverlay(mapGrid, environment.groundSurfaceY)
 
     this.hemisphere = new THREE.HemisphereLight(0xdaf4ff, 0x557044, 2.1)
     this.sun = new THREE.DirectionalLight(0xfff1cd, 3.2)
-    this.sun.position.copy(SUN_OFFSET)
+    this.sun.position.set(-35, 55, 24)
     this.sun.castShadow = true
     this.sun.shadow.mapSize.set(1024, 1024)
+    // Low-elevation sun rakes across surfaces at dawn and dusk, which is exactly
+    // the geometry that produces shadow acne. `normalBias` offsets the lookup
+    // along the surface normal and is the standard fix; the depth-only `bias`
+    // would have to be cranked far enough to detach shadows from their casters.
+    this.sun.shadow.normalBias = 0.03
     this.sun.shadow.camera.left = -SHADOW_EXTENT
     this.sun.shadow.camera.right = SHADOW_EXTENT
     this.sun.shadow.camera.top = SHADOW_EXTENT
     this.sun.shadow.camera.bottom = -SHADOW_EXTENT
     this.sun.shadow.camera.near = 1
-    this.sun.shadow.camera.far = 150
+    // Sun distance 69.5 + SHADOW_EXTENT 70 = 139.5 at the far corner; the old
+    // 150 left almost no margin once the sun swings low.
+    this.sun.shadow.camera.far = 200
 
     this.scene.add(
       this.hemisphere,
@@ -113,7 +139,9 @@ export class SceneManager {
     camera: THREE.OrthographicCamera,
   ): void {
     this.sun.target.position.copy(viewTarget)
-    this.sun.position.copy(viewTarget).add(SUN_OFFSET)
+    const direction = computeSunDirection(weatherState.daylight, weatherState.dayFraction)
+    sunDirection.set(direction.x, direction.y, direction.z)
+    this.sun.position.copy(viewTarget).addScaledVector(sunDirection, SUN_DISTANCE)
     this.rainParticles.setCenter(viewTarget.x, viewTarget.z)
     this.snowParticles.setCenter(viewTarget.x, viewTarget.z)
 

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { describeTimeOfDay } from '../domain/weather/dayCycle'
 import { BASE_WEATHERS, SEASONS, WIND_LEVELS } from '../domain/weather/Weather'
 import type { BaseWeather, Season, WindLevel } from '../domain/weather/Weather'
 import type { GameSpeed } from '../game/GameClock'
@@ -82,7 +83,9 @@ export function Hud({
     experience,
     activeEventLabel,
     availableHappyStars,
+    dayFraction,
   } = useGameStore()
+  const timeOfDay = describeTimeOfDay(dayFraction)
   const [leftPanelTab, setLeftPanelTab] = useState<'tutorial' | 'tasks'>('tutorial')
   const [confirmingSkip, setConfirmingSkip] = useState(false)
 
@@ -113,6 +116,16 @@ export function Hud({
         </div>
 
         <div className="time-controls" aria-label="时间控制">
+          <div
+            className="park-clock"
+            aria-label={`园区时间 ${timeOfDay.hour} 点 ${timeOfDay.minute} 分，${timeOfDay.label}`}
+          >
+            <strong>
+              {timeOfDay.hour.toString().padStart(2, '0')}:
+              {timeOfDay.minute.toString().padStart(2, '0')}
+            </strong>
+            <span>{timeOfDay.label}</span>
+          </div>
           <button
             className={isPaused ? 'control-button active' : 'control-button'}
             type="button"
@@ -142,7 +155,9 @@ export function Hud({
               type="button"
               role="tab"
               aria-selected={leftPanelTab === 'tutorial'}
-              className={leftPanelTab === 'tutorial' ? 'mission-card-tab active' : 'mission-card-tab'}
+              className={
+                leftPanelTab === 'tutorial' ? 'mission-card-tab active' : 'mission-card-tab'
+              }
               onClick={() => setLeftPanelTab('tutorial')}
             >
               {missions.currentMission ? '📖 教程任务' : '📖 教程完成'}

@@ -10,6 +10,7 @@ import {
 } from './m3/LargeRideModels'
 import {
   dropTowerHeightFraction,
+  hotAirBalloonHeightFraction,
   observationTowerHeightFraction,
   WATER_RIDE_PATH_MARGIN,
   waterRideBoatPose,
@@ -252,6 +253,9 @@ export class PlacedFacilityRenderer {
     else if (definition.type === 'observation-tower')
       this.createObservationTower(rendered, definition)
     else if (definition.type === 'harbour-cafe') this.createHarbourCafe(rendered, definition)
+    else if (definition.type === 'oasis-rest-stop') this.createOasisRestStop(rendered, definition)
+    else if (definition.type === 'hot-air-balloon') this.createHotAirBalloon(rendered, definition)
+    else if (definition.type === 'paragliding') this.createParagliding(rendered, definition)
     else if (definition.type === 'ferris-wheel' || definition.type === 'roller-coaster') {
       const model = createM3LargeRideModel(
         definition.modelKey as M3LargeRideModelKey,
@@ -1736,6 +1740,476 @@ export class PlacedFacilityRenderer {
         0,
       )
     }
+  }
+
+  /**
+   * A single round cactus ("仙人球"): a vertically-stretched sphere for the
+   * barrel body, optional rib fins for the largest specimens (skipped on
+   * small ones to keep triangle count down), a spine ring, and an optional
+   * flower crown accent. Shared by `createOasisRestStop` to build a
+   * clustered, staggered-height group instead of one repeated shape.
+   */
+  private addCactus(
+    rendered: RenderedFacility,
+    materials: {
+      body: THREE.MeshStandardMaterial
+      bodyDark: THREE.MeshStandardMaterial
+      spine: THREE.MeshStandardMaterial
+      flower: THREE.MeshStandardMaterial
+    },
+    parent: THREE.Group,
+    x: number,
+    z: number,
+    radius: number,
+    height: number,
+    options: { ribs?: boolean; spines?: boolean; flower?: boolean } = {},
+  ): void {
+    const bodyGeometry = new THREE.SphereGeometry(radius, 10, 8)
+    rendered.geometries.push(bodyGeometry)
+    const body = new THREE.Mesh(bodyGeometry, materials.body)
+    body.scale.set(1, height / (radius * 2), 1)
+    body.position.set(x, height / 2, z)
+    body.castShadow = true
+    body.receiveShadow = true
+    parent.add(body)
+
+    if (options.ribs) {
+      const ribCount = 6
+      for (let index = 0; index < ribCount; index += 1) {
+        const angle = (index / ribCount) * Math.PI * 2
+        this.addMesh(
+          rendered,
+          new THREE.BoxGeometry(radius * 0.16, height * 0.86, radius * 0.16),
+          materials.bodyDark,
+          x + Math.cos(angle) * radius * 0.92,
+          height / 2,
+          z + Math.sin(angle) * radius * 0.92,
+          parent,
+          new THREE.Euler(0, -angle, 0),
+        )
+      }
+    }
+
+    if (options.spines) {
+      const spineRingCount = 3
+      for (let ring = 0; ring < spineRingCount; ring += 1) {
+        const ringY = height * (0.22 + ring * 0.28)
+        const ringRadius = radius * Math.sin(Math.min((ringY / height) * Math.PI, Math.PI * 0.85))
+        const spineCount = 5
+        for (let index = 0; index < spineCount; index += 1) {
+          const angle = (index / spineCount) * Math.PI * 2 + ring * 0.4
+          this.addMesh(
+            rendered,
+            new THREE.ConeGeometry(radius * 0.035, radius * 0.26, 4),
+            materials.spine,
+            x + Math.cos(angle) * ringRadius,
+            ringY,
+            z + Math.sin(angle) * ringRadius,
+            parent,
+            new THREE.Euler(0, 0, Math.PI / 2 - angle),
+          )
+        }
+      }
+    }
+
+    if (options.flower) {
+      this.addMesh(
+        rendered,
+        new THREE.SphereGeometry(radius * 0.22, 8, 6),
+        materials.flower,
+        x,
+        height + radius * 0.12,
+        z,
+        parent,
+      )
+    }
+  }
+
+  /**
+   * M11 public facility: a shade canopy over a bench (entrance side, +Z)
+   * plus a cluster of four round barrel cacti ("仙人球") on the far side —
+   * staggered radii (0.5–0.75) and heights (2.9–5.8, several visitor
+   * figures tall — see VisitorRenderer.ts's ~1.34-unit figure) so they read
+   * as a huddled group rather than one repeated shape, with ribs and a
+   * spine ring on three of the four. A themed, fully static amenity in the
+   * same tier as the bench/toilet, no animatedRoot needed. See
+   * docs/planning/milestones/M11-热气球滑翔伞与仙人掌驿站.md §3.3.
+   */
+  private createOasisRestStop(rendered: RenderedFacility, definition: FacilityDefinition): void {
+    const size = definition.footprint.width * this.grid.cellSize
+    const sand = this.createMaterial(rendered, 0xe4c383)
+    const cactusGreen = this.createMaterial(rendered, 0x4f8f5c)
+    const cactusGreenDark = this.createMaterial(rendered, 0x3c7048)
+    const spine = this.createMaterial(rendered, 0xe9d9a0)
+    const canopyCloth = this.createMaterial(rendered, 0xd9713c)
+    const pole = this.createMaterial(rendered, 0x8a5a34)
+    const wood = this.createMaterial(rendered, 0xb5854a)
+
+    this.addMesh(
+      rendered,
+      new THREE.CylinderGeometry(size * 0.56, size * 0.56, 0.1, 14),
+      sand,
+      0,
+      0.05,
+      0,
+    )
+
+    const shade = this.createFeatureGroup(rendered, 'Oasis Rest Stop Shade Canopy')
+    const canopyY = 1.9
+    const canopyZ = size * 0.22
+    for (const x of [-size * 0.34, size * 0.34]) {
+      this.addMesh(
+        rendered,
+        new THREE.CylinderGeometry(0.05, 0.06, canopyY, 6),
+        pole,
+        x,
+        canopyY / 2,
+        canopyZ,
+        shade,
+      )
+    }
+    this.addMesh(
+      rendered,
+      new THREE.BoxGeometry(size * 0.82, 0.08, size * 0.5),
+      canopyCloth,
+      0,
+      canopyY,
+      canopyZ,
+      shade,
+      new THREE.Euler(-0.06, 0, 0),
+    )
+    this.addMesh(
+      rendered,
+      new THREE.BoxGeometry(size * 0.6, 0.42, 0.16),
+      wood,
+      0,
+      0.35,
+      canopyZ,
+      shade,
+    )
+    this.addMesh(
+      rendered,
+      new THREE.BoxGeometry(size * 0.6, 0.5, 0.1),
+      wood,
+      0,
+      0.68,
+      canopyZ - 0.22,
+      shade,
+      new THREE.Euler(-0.15, 0, 0),
+    )
+
+    const cluster = this.createFeatureGroup(rendered, 'Oasis Rest Stop Cactus Cluster')
+    const flower = this.createMaterial(rendered, 0xe8879c)
+    const cactusMaterials = { body: cactusGreen, bodyDark: cactusGreenDark, spine, flower }
+    // Four round cacti clustered on the far side from the entrance/canopy —
+    // same shape/rib/spine/flower treatment as before (see the class-level
+    // doc comment above `addCactus`), just scaled up: roughly 3× the
+    // previous heights (2.9–3.6 world units, taller than the ~1.34-unit
+    // visitor figure — see VisitorRenderer.ts) and ~1.5× the radii, with
+    // one fewer specimen so the bigger shapes still read as huddled rather
+    // than jammed.
+    const cacti = [
+      {
+        x: size * -0.075,
+        z: size * -0.325,
+        radius: 0.75,
+        height: 5.8,
+        ribs: true,
+        spines: true,
+        flower: true,
+      },
+      { x: size * 0.14, z: size * -0.36, radius: 0.62, height: 4.5, ribs: true, spines: true },
+      { x: size * -0.29, z: size * -0.1625, radius: 0.5, height: 3.1, spines: true },
+      { x: size * 0.25, z: size * -0.2375, radius: 0.58, height: 4.9, ribs: true, spines: true },
+    ] as const
+    for (const cactus of cacti) {
+      this.addCactus(
+        rendered,
+        cactusMaterials,
+        cluster,
+        cactus.x,
+        cactus.z,
+        cactus.radius,
+        cactus.height,
+        {
+          ribs: 'ribs' in cactus ? cactus.ribs : undefined,
+          spines: 'spines' in cactus ? cactus.spines : undefined,
+          flower: 'flower' in cactus ? cactus.flower : undefined,
+        },
+      )
+    }
+  }
+
+  /**
+   * M11 ride: a tethered hot air balloon that rises, sways at the top and
+   * descends (`vertical-bob` + `hotAirBalloonHeightFraction`, its own curve
+   * — see motionProfiles.ts — rather than the observation tower's flat
+   * hold). Ground tether anchors and two mooring cables stay fixed while
+   * the whole rig (basket, ropes, burner glow, envelope) rises as one rigid
+   * `animatedRoot`. The envelope is a `THREE.LatheGeometry` teardrop
+   * (narrow neck, bulge past the middle, rounded crown) instead of a
+   * sphere, sized clearly smaller than the basket-to-envelope gap so the
+   * basket doesn't read as part of the balloon; two small rider figures
+   * poke up from the basket rim. The burner is a `RunningLight` so it only
+   * glows while a visitor is actually riding, matching the drop
+   * tower/observation tower convention. See
+   * docs/planning/milestones/M11-热气球滑翔伞与仙人掌驿站.md §3.1.
+   */
+  private createHotAirBalloon(rendered: RenderedFacility, definition: FacilityDefinition): void {
+    const size = definition.footprint.width * this.grid.cellSize
+    const sand = this.createMaterial(rendered, 0xdccb96)
+    const rigging = this.createMaterial(rendered, 0x6b503a)
+    const basketWicker = this.createMaterial(rendered, 0xb5854a)
+    const envelopeA = this.createMaterial(rendered, 0xd9a840)
+    const envelopeB = this.createMaterial(rendered, 0xc9532f)
+    const steel = this.createMaterial(rendered, 0x3f5b68)
+    const riderSkin = this.createMaterial(rendered, 0xf1b58a)
+    const riderShirtA = this.createMaterial(rendered, 0x46a7d4)
+    const riderShirtB = this.createMaterial(rendered, 0xf07886)
+
+    this.addMesh(
+      rendered,
+      new THREE.CylinderGeometry(size * 0.6, size * 0.62, 0.1, 16),
+      sand,
+      0,
+      0.05,
+      0,
+    )
+
+    const minY = 0.75
+    const maxY = size * 2.5
+    // Two static mooring cables from ground anchors up to roughly where the
+    // basket sits at full height, giving the eye a stationary reference for
+    // the climb (the same job the observation tower's mast does for its
+    // rising deck) — kept faint and see-through on purpose. A fully opaque
+    // pole cutting straight up through the sky read as a harsh dark line
+    // fighting the scene's light, so this uses its own thin, pale,
+    // low-opacity material instead of the solid `rigging` colour, and is
+    // deliberately not registered as a `RunningLight` (no user-visible
+    // glow to gate).
+    const cableMaterial = this.createMaterial(rendered, 0xd8cdb8)
+    cableMaterial.transparent = true
+    cableMaterial.opacity = 0.22
+    cableMaterial.depthWrite = false
+    for (let index = 0; index < 4; index += 1) {
+      const angle = (index / 4) * Math.PI * 2 + Math.PI / 4
+      const anchorX = Math.cos(angle) * size * 0.42
+      const anchorZ = Math.sin(angle) * size * 0.42
+      this.addMesh(rendered, new THREE.SphereGeometry(0.16, 8, 6), rigging, anchorX, 0.16, anchorZ)
+      if (index % 2 === 0) {
+        const cableHeight = maxY + 0.6
+        this.addMesh(
+          rendered,
+          new THREE.CylinderGeometry(0.018, 0.018, cableHeight, 5),
+          cableMaterial,
+          anchorX * 0.4,
+          cableHeight / 2,
+          anchorZ * 0.4,
+        )
+      }
+    }
+
+    const queue = this.createFeatureGroup(rendered, 'Hot Air Balloon Queue Railing')
+    this.addQueueRailing(rendered, 0, size * 0.46, size * 0.65, 0.55, steel, 4, queue)
+
+    const rig = new THREE.Group()
+    rig.name = 'Hot Air Balloon Rig'
+    rendered.animatedRoot = rig
+    rendered.animation = {
+      kind: 'vertical-bob',
+      baseY: minY,
+      travel: maxY - minY,
+      heightFraction: hotAirBalloonHeightFraction,
+    }
+    rig.position.y = minY
+    rendered.group.add(rig)
+
+    // Basket — still narrower than the envelope above it (real baskets are
+    // a fraction of the envelope's width), but roomy enough to visibly hold
+    // riders now. Two simplified rider figures (head + body, no legs —
+    // they're standing inside the basket wall) poke up from the rim.
+    const basketHeight = 0.6
+    const basketTopY = basketHeight
+    this.addMesh(
+      rendered,
+      new THREE.CylinderGeometry(0.46, 0.38, basketHeight, 8),
+      basketWicker,
+      0,
+      basketHeight / 2,
+      0,
+      rig,
+    )
+    const riders = this.createFeatureGroup(rendered, 'Hot Air Balloon Riders')
+    for (const [x, shirt] of [
+      [-0.15, riderShirtA],
+      [0.15, riderShirtB],
+    ] as const) {
+      this.addMesh(
+        rendered,
+        new THREE.CapsuleGeometry(0.09, 0.14, 2, 5),
+        shirt,
+        x,
+        basketTopY + 0.11,
+        0,
+        riders,
+      )
+      this.addMesh(
+        rendered,
+        new THREE.SphereGeometry(0.09, 8, 6),
+        riderSkin,
+        x,
+        basketTopY + 0.29,
+        0,
+        riders,
+      )
+    }
+
+    // Ropes span the gap between the basket rim and the envelope's neck —
+    // kept short enough to read as "connected", not stretched apart.
+    const neckBottomY = 1.95
+    const ropeLength = neckBottomY - basketTopY
+    for (let index = 0; index < 4; index += 1) {
+      const angle = (index / 4) * Math.PI * 2
+      this.addMesh(
+        rendered,
+        new THREE.CylinderGeometry(0.02, 0.02, ropeLength, 4),
+        rigging,
+        Math.cos(angle) * 0.3,
+        basketTopY + ropeLength / 2,
+        Math.sin(angle) * 0.3,
+        rig,
+      )
+    }
+
+    this.addRunningLight(
+      rendered,
+      new THREE.SphereGeometry(0.13, 8, 6),
+      0xffb347,
+      1.6,
+      0,
+      neckBottomY - 0.12,
+      0,
+      rig,
+    )
+
+    // Envelope: an inverted-teardrop lathe profile (narrow neck at the
+    // bottom, widest a little past the middle, rounded crown) built from
+    // alternating-colour gore wedges, instead of a plain sphere.
+    const envelopeRadius = size * 0.34
+    const envelopeHeight = envelopeRadius * 2.3
+    const profile = [
+      [0, 0],
+      [0.22, 0.05],
+      [0.42, 0.14],
+      [0.68, 0.28],
+      [0.92, 0.46],
+      [1.0, 0.6],
+      [0.9, 0.76],
+      [0.62, 0.9],
+      [0.2, 0.98],
+      [0, 1],
+    ].map(([r, h]) => new THREE.Vector2(r! * envelopeRadius, h! * envelopeHeight))
+    const goreCount = 8
+    for (let index = 0; index < goreCount; index += 1) {
+      const phiStart = (index / goreCount) * Math.PI * 2
+      const phiLength = (Math.PI * 2) / goreCount
+      this.addMesh(
+        rendered,
+        new THREE.LatheGeometry(profile, 3, phiStart, phiLength),
+        index % 2 === 0 ? envelopeA : envelopeB,
+        0,
+        neckBottomY,
+        0,
+        rig,
+      )
+    }
+  }
+
+  /**
+   * M11 ride: a paraglider that loops around an elliptical flight path
+   * above the footprint, reusing the water ride's `orbit-path` motion
+   * (`waterRideBoatPose`/`WATER_RIDE_PATH_MARGIN`) with `baseY` raised well
+   * above ground instead of new flight-path math — the ellipse-plus-heading
+   * math is identical, only the altitude differs. A static launch platform
+   * (rock outcrop + wooden deck + queue railing) sits on the entrance side
+   * (+Z), matching the water ride dock convention. See
+   * docs/planning/milestones/M11-热气球滑翔伞与仙人掌驿站.md §3.2.
+   */
+  private createParagliding(rendered: RenderedFacility, definition: FacilityDefinition): void {
+    const width = definition.footprint.width * this.grid.cellSize
+    const depth = definition.footprint.height * this.grid.cellSize
+    const rock = this.createMaterial(rendered, 0x8a7a63)
+    const deckWood = this.createMaterial(rendered, 0xb5854a)
+    const rail = this.createMaterial(rendered, 0x3f5b68)
+    const canopyA = this.createMaterial(rendered, 0x5c9e5a)
+    const canopyB = this.createMaterial(rendered, 0xdfe7ee)
+    const harness = this.createMaterial(rendered, 0x6b503a)
+    const lines = this.createMaterial(rendered, 0xd9d2c1)
+
+    const semiAxisX = width * 0.58
+    const semiAxisZ = depth * 0.58
+    const platformZ = semiAxisZ * WATER_RIDE_PATH_MARGIN + 0.6
+
+    this.addMesh(rendered, new THREE.CylinderGeometry(1.6, 2.1, 1.4, 8), rock, 0, 0.7, platformZ)
+    const deck = this.createFeatureGroup(rendered, 'Paragliding Launch Deck')
+    this.addMesh(
+      rendered,
+      new THREE.BoxGeometry(2.6, 0.16, 1.8),
+      deckWood,
+      0,
+      1.46,
+      platformZ,
+      deck,
+    )
+    this.addQueueRailing(rendered, 0, platformZ + 1, 2.4, 0.55, rail, 4, deck, 1.5)
+
+    const glider = new THREE.Group()
+    glider.name = 'Paragliding Glider'
+    rendered.animatedRoot = glider
+    rendered.animation = {
+      kind: 'orbit-path',
+      semiAxisX,
+      semiAxisZ,
+      baseY: Math.max(width, depth) * 0.62,
+    }
+    rendered.group.add(glider)
+
+    // Wing-shaped canopy: a shallow arc of alternating-colour segments
+    // instead of one flat rectangle. Sized to clear a visitor figure
+    // (~1.34 world units tall, see VisitorRenderer.ts) by several times
+    // over — this is meant to read as a prominent flying landmark, not a
+    // bird-sized silhouette.
+    const canopySpan = 5.6
+    const segmentCount = 8
+    for (let index = 0; index < segmentCount; index += 1) {
+      const t = (index / (segmentCount - 1)) * 2 - 1
+      const segX = t * (canopySpan / 2)
+      const arcDrop = (1 - t * t) * 0.5
+      this.addMesh(
+        rendered,
+        new THREE.BoxGeometry(canopySpan / segmentCount + 0.08, 0.12, 1.4),
+        index % 2 === 0 ? canopyA : canopyB,
+        segX,
+        2.0 + arcDrop,
+        0,
+        glider,
+        new THREE.Euler(-0.12, 0, 0),
+      )
+    }
+
+    for (const x of [-1.9, -1.1, -0.35, 0.35, 1.1, 1.9]) {
+      this.addMesh(
+        rendered,
+        new THREE.CylinderGeometry(0.022, 0.022, 1.9, 4),
+        lines,
+        x,
+        1.15,
+        0,
+        glider,
+      )
+    }
+    this.addMesh(rendered, new THREE.BoxGeometry(0.64, 0.2, 0.85), harness, 0, 0.16, 0, glider)
+    this.addMesh(rendered, new THREE.SphereGeometry(0.26, 8, 6), harness, 0, 0.5, -0.16, glider)
   }
 
   /**

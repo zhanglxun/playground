@@ -9,6 +9,7 @@ const palette: WeatherPalette = {
     rain: { day: 0x888888, night: 0x000010 },
     fog: { day: 0xdddddd, night: 0x000010 },
   },
+  twilightSky: { dawn: 0xc3b0c6, dusk: 0xd49a94 },
   fogRange: {
     sunny: { near: 0.2, far: 2.6 },
     cloudy: { near: 0.05, far: 1.8 },
@@ -97,7 +98,8 @@ describe('WeatherSystem.forceWeather 锁定与恢复', () => {
       rain: { day: 0x888888, night: 0x000010 },
       fog: { day: 0xdddddd, night: 0x000010 },
     },
-    fogRange: {
+    twilightSky: { dawn: 0xc3b0c6, dusk: 0xd49a94 },
+  fogRange: {
     sunny: { near: 0.2, far: 2.6 },
     cloudy: { near: 0.05, far: 1.8 },
     rain: { near: -0.1, far: 1.2 },

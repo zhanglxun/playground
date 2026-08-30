@@ -31,13 +31,22 @@ export interface ProgressionSnapshot {
 
 export const DEFAULT_PROGRESSION_CONFIG: ProgressionConfig = {
   levelExperienceThresholds: [0, 100, 250, 500, 900],
-  initiallyUnlockedFacilityIds: ['carousel', 'bench', 'ice-cream-shop', 'toilet', 'trash-bin'],
+  initiallyUnlockedFacilityIds: [
+    'carousel',
+    'bench',
+    'ice-cream-shop',
+    'toilet',
+    'trash-bin',
+    'oasis-rest-stop',
+  ],
   facilityUnlocks: [
     { facilityId: 'ferris-wheel', requiredHappyStars: 3, requiredParkLevel: 2 },
     { facilityId: 'roller-coaster', requiredHappyStars: 6, requiredParkLevel: 3 },
     { facilityId: 'drop-tower', requiredHappyStars: 8, requiredParkLevel: 4 },
     { facilityId: 'water-ride', requiredHappyStars: 10, requiredParkLevel: 4 },
+    { facilityId: 'paragliding', requiredHappyStars: 10, requiredParkLevel: 4 },
     { facilityId: 'observation-tower', requiredHappyStars: 12, requiredParkLevel: 5 },
+    { facilityId: 'hot-air-balloon', requiredHappyStars: 12, requiredParkLevel: 5 },
   ],
   freeBuildRequiredHappyStars: 10,
   freeBuildRequiredParkLevel: 5,

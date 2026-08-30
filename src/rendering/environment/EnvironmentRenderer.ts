@@ -1,5 +1,12 @@
 import * as THREE from 'three'
 
+import {
+  DAY_CYCLE_LIGHTS,
+  DAY_PHASES,
+  MOONLIGHT_FRACTION,
+  computePhaseWeights,
+} from '../../domain/weather/dayCycle'
+import type { DayPhase } from '../../domain/weather/dayCycle'
 import type { WeatherPalette, WeatherState } from '../../domain/weather/Weather'
 
 /**
@@ -32,6 +39,26 @@ const MIN_LAID_OUT_SPAN = 8
 /** Floor on `far - near`, so the smoothstep never divides by ~0. */
 const MIN_FOG_DEPTH = 1
 
+/**
+ * How far the sky/fog colour is allowed to travel toward the twilight hue.
+ *
+ * Held below 1 on purpose. Fog is a real distance gradient now, so the far half
+ * of the world takes this colour almost completely — and the far half is made of
+ * hard-edged ground plates, not a smooth sky. At full strength a saturated
+ * sunset hue reads as a flat pink wedge stuck to a distant plate rather than as
+ * light; leaving the theme's own sky showing through keeps it atmospheric.
+ */
+const TWILIGHT_SKY_STRENGTH = 0.45
+
+/**
+ * Extra hemisphere intensity at full night, on top of the `daylight` ramp.
+ *
+ * Keyed to the night weight rather than folded into the ramp, so it is exactly
+ * zero any time there is real daylight — dawn, day and dusk keep the brightness
+ * curve they were accepted with, and only the small hours lift.
+ */
+const NIGHT_AMBIENT_LIFT = 0.45
+
 export function resolveFogView(
   camera: THREE.OrthographicCamera,
   viewTarget: THREE.Vector3,
@@ -42,11 +69,25 @@ export function resolveFogView(
   }
 }
 
+/** Phase light colours resolved once; `update` only reads and blends them. */
+const PHASE_COLORS: Record<DayPhase, { sun: THREE.Color; sky: THREE.Color; ground: THREE.Color }> =
+  Object.fromEntries(
+    DAY_PHASES.map((phase) => [
+      phase,
+      {
+        sun: new THREE.Color(DAY_CYCLE_LIGHTS[phase].sun),
+        sky: new THREE.Color(DAY_CYCLE_LIGHTS[phase].hemisphereSky),
+        ground: new THREE.Color(DAY_CYCLE_LIGHTS[phase].hemisphereGround),
+      },
+    ]),
+  ) as Record<DayPhase, { sun: THREE.Color; sky: THREE.Color; ground: THREE.Color }>
+
 export class EnvironmentRenderer {
   private readonly currentSky = new THREE.Color()
   private readonly fromSky = new THREE.Color()
   private readonly toSky = new THREE.Color()
   private readonly backgroundColor = new THREE.Color()
+  private readonly twilightTint = new THREE.Color()
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -70,6 +111,18 @@ export class EnvironmentRenderer {
     this.fromSky.set(lerpHex(fromEntry.night, fromEntry.day, state.daylight))
     this.toSky.set(lerpHex(toEntry.night, toEntry.day, state.daylight))
     this.currentSky.copy(this.fromSky).lerp(this.toSky, progress)
+
+    // `sky` only has day/night stops, so interpolating it alone gives "daytime
+    // blue, dimmed" at dusk — never orange or violet. The third stop supplies
+    // the hue the two-stop ramp structurally cannot reach.
+    const phase = computePhaseWeights(state.daylight, state.dayFraction)
+    const twilight = phase.dawn + phase.dusk
+    if (twilight > 0) {
+      const { dawn, dusk } = this.palette.twilightSky
+      this.twilightTint.set(lerpHex(dusk, dawn, phase.dawn / twilight))
+      this.currentSky.lerp(this.twilightTint, twilight * TWILIGHT_SKY_STRENGTH)
+    }
+
     this.backgroundColor.copy(this.currentSky)
     this.scene.background = this.backgroundColor
 
@@ -91,9 +144,42 @@ export class EnvironmentRenderer {
       this.palette.sunIntensity[state.baseWeather],
       progress,
     )
-    this.sun.intensity = sunIntensity * state.daylight
-    this.hemisphere.intensity = 1 + state.daylight * 1.3
+    // The moonlight floor is what gives night any form at all: without it the
+    // directional light is flat zero from 19:00 to 05:00 and the scene is lit
+    // only by uniform hemisphere ambient, with no shading and no shadows.
+    this.sun.intensity = Math.max(
+      sunIntensity * state.daylight,
+      sunIntensity * MOONLIGHT_FRACTION * phase.night,
+    )
+    this.hemisphere.intensity = 1 + state.daylight * 1.3 + NIGHT_AMBIENT_LIFT * phase.night
     this.renderer.toneMappingExposure = 0.72 + state.daylight * 0.28
+
+    blendPhases(phase, 'sun', this.sun.color)
+    blendPhases(phase, 'sky', this.hemisphere.color)
+    blendPhases(phase, 'ground', this.hemisphere.groundColor)
+  }
+}
+
+/**
+ * Weighted sum of the four phase colours into `target`.
+ *
+ * Components are summed in three.js's working (linear) space rather than in
+ * sRGB, so a 50/50 dusk-to-night blend darkens the way light does instead of
+ * washing through a lighter midpoint.
+ */
+function blendPhases(
+  weights: Record<DayPhase, number>,
+  channel: 'sun' | 'sky' | 'ground',
+  target: THREE.Color,
+): void {
+  target.setRGB(0, 0, 0)
+  for (const phase of DAY_PHASES) {
+    const weight = weights[phase]
+    if (weight <= 0) continue
+    const source = PHASE_COLORS[phase][channel]
+    target.r += source.r * weight
+    target.g += source.g * weight
+    target.b += source.b * weight
   }
 }
 

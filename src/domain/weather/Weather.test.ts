@@ -9,6 +9,7 @@ function makeState(overrides: Partial<WeatherState>): WeatherState {
     windLevel: 'calm',
     season: 'spring',
     daylight: 1,
+    dayFraction: 0.5,
     rainbowActive: false,
     rainbowRemainingSeconds: 0,
     ...overrides,

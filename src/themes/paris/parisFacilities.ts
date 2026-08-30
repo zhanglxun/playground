@@ -7,11 +7,14 @@ const menuMetadata = {
   'ice-cream-shop': { icon: '🍨', menuOrder: 30 },
   toilet: { icon: '🚻', menuOrder: 40 },
   'trash-bin': { icon: '🗑️', menuOrder: 50 },
+  'oasis-rest-stop': { icon: '🌵', menuOrder: 55 },
   'ferris-wheel': { icon: '🎡', menuOrder: 60, followable: true },
   'roller-coaster': { icon: '🎢', menuOrder: 70, followable: true },
   'drop-tower': { icon: '⬆️', menuOrder: 80, followable: true },
   'water-ride': { icon: '🌊', menuOrder: 90, followable: true },
+  paragliding: { icon: '🪂', menuOrder: 95, followable: true },
   'observation-tower': { icon: '🗼', menuOrder: 100, followable: true },
+  'hot-air-balloon': { icon: '🎈', menuOrder: 105, followable: true },
   'harbour-cafe': { icon: '☕', menuOrder: 110 },
 } as const
 
@@ -46,6 +49,16 @@ export const PARIS_FACILITIES = createThemeFacilityCatalog({
       name: '左岸咖啡亭',
       description: '提供可颂和热饮的巴黎街角咖啡亭。',
       accentColor: '#8e6245',
+    },
+    'hot-air-balloon': {
+      name: '花园热气球',
+      description: '缓缓升空俯瞰埃菲尔铁塔与塞纳河后再平稳降落的系留热气球。',
+      accentColor: '#c49a55',
+    },
+    paragliding: {
+      name: '塞纳河滑翔伞',
+      description: '从发射台起飞，绕塞纳河上空滑翔一圈后返回。',
+      accentColor: '#6d91aa',
     },
   },
 })

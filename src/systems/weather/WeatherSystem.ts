@@ -186,10 +186,14 @@ export class WeatherSystem {
     )
   }
 
-  private computeDaylight(): number {
+  /** 0~1 的一天进度，0 与 1 都是午夜。 */
+  private computeDayFraction(): number {
     const dayLength = this.options.dayLengthSeconds
-    const dayFraction = ((this.elapsedGameSeconds % dayLength) + dayLength) % dayLength / dayLength
-    const hour = dayFraction * 24
+    return (((this.elapsedGameSeconds % dayLength) + dayLength) % dayLength) / dayLength
+  }
+
+  private computeDaylight(): number {
+    const hour = this.computeDayFraction() * 24
     const raw = Math.sin(((hour - 5) / 14) * Math.PI)
     return Math.min(1, Math.max(0, raw))
   }
@@ -205,6 +209,7 @@ export class WeatherSystem {
       windLevel: this.windLevel,
       season: SEASONS[this.seasonIndex] as typeof SEASONS[number],
       daylight: this.computeDaylight(),
+      dayFraction: this.computeDayFraction(),
       rainbowActive: this.rainbowActive,
       rainbowRemainingSeconds: this.rainbowRemainingSeconds,
     }

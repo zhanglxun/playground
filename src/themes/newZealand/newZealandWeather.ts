@@ -27,6 +27,7 @@ export const newZealandWeatherPalette: WeatherPalette = {
   // — but the original art goal still does: the far island's terrain relief has
   // to stay legible instead of flattening into a grey-green wash, so the ranges
   // stay wide and only `fog` closes in.
+  twilightSky: { dawn: 0xc8c4d4, dusk: 0xd2b4b8 },
   fogRange: {
     sunny: { near: 0.6, far: 3.4 },
     cloudy: { near: 0.3, far: 2.4 },

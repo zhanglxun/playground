@@ -97,8 +97,27 @@ const M1_FACILITY_DEFINITIONS = {
     unlockLevel: 1,
     modelKey: 'trash-bin-low-poly',
   },
+  'oasis-rest-stop': {
+    id: 'oasis-rest-stop',
+    type: 'oasis-rest-stop',
+    category: 'public-facility',
+    name: '树荫驿站',
+    description: '树荫与遮阳篷围出的纳凉点，供游客多停留一会儿。',
+    buildCost: 60,
+    refundRate: 0.8,
+    footprint: { width: 2, height: 2 },
+    entranceOffset: { x: 0, y: 2 },
+    capacity: 3,
+    cycleDurationSeconds: 14,
+    ticketPrice: 0,
+    excitement: 0,
+    scenery: 18,
+    familyFriendly: 90,
+    unlockLevel: 1,
+    modelKey: 'oasis-rest-stop-low-poly',
+  },
 } as const satisfies Record<
-  'carousel' | 'bench' | 'ice-cream-shop' | 'toilet' | 'trash-bin',
+  'carousel' | 'bench' | 'ice-cream-shop' | 'toilet' | 'trash-bin' | 'oasis-rest-stop',
   FacilityDefinition
 >
 
