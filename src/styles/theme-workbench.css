@@ -200,6 +200,10 @@ button.theme-nav-item:hover {
   color: #fff;
 }
 
+button.theme-nav-item.is-selected:hover {
+  background: var(--workbench-primary-hover);
+}
+
 .theme-thumbnail,
 .locked-theme-icon {
   display: grid;

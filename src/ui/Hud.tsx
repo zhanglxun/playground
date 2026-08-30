@@ -83,7 +83,7 @@ export function Hud({
     activeEventLabel,
     availableHappyStars,
   } = useGameStore()
-  const [taskBoardOpen, setTaskBoardOpen] = useState(false)
+  const [leftPanelTab, setLeftPanelTab] = useState<'tutorial' | 'tasks'>('tutorial')
   const [confirmingSkip, setConfirmingSkip] = useState(false)
 
   return (
@@ -132,73 +132,91 @@ export function Hud({
               {gameSpeed}×
             </button>
           ))}
-          <button
-            type="button"
-            className="task-board-toggle"
-            aria-expanded={taskBoardOpen}
-            onClick={() => setTaskBoardOpen((v) => !v)}
-          >
-            📋 任务
-          </button>
         </div>
       </header>
 
       <div className="hud-left">
         <aside className="mission-card">
-          <span className="panel-label">{missions.currentMission ? '教程任务' : '教程完成'}</span>
-          <strong>{missions.currentMission?.title ?? '你已经会经营乐园了！'}</strong>
-          {missions.currentMission ? (
-            <ul className="mission-objectives">
-              {missions.currentMission.objectives.map((objective) => (
-                <li className={objective.completed ? 'completed' : ''} key={objective.id}>
-                  <span>{objective.completed ? '✓' : '○'}</span>
-                  {objective.label}
-                  {objective.progress && <b>{objective.progress}</b>}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p>{branding.tutorialCompleteMessage}</p>
-          )}
-          {missions.currentMission && (
-            <small className="mission-reward">{missions.currentMission.rewardLabel}</small>
-          )}
-          <button type="button" data-tutorial-target="reset-camera" onClick={onResetCamera}>
-            回到公园中心
-          </button>
-          <button
-            className="secondary-button"
-            type="button"
-            aria-pressed={isGridVisible}
-            onClick={() => onGridVisibilityChange(!isGridVisible)}
-          >
-            {isGridVisible ? '隐藏建造网格' : '显示建造网格'}
-          </button>
-          <button className="secondary-button" type="button" onClick={onSave}>
-            保存游戏
-          </button>
-          {missions.currentMission && (
+          <div className="mission-card-tabs" role="tablist" aria-label="教程与任务">
             <button
-              className={
-                confirmingSkip ? 'skip-tutorial-button confirming' : 'skip-tutorial-button'
-              }
               type="button"
-              onBlur={() => setConfirmingSkip(false)}
-              onClick={() => {
-                if (confirmingSkip) {
-                  onSkipTutorial()
-                  setConfirmingSkip(false)
-                } else {
-                  setConfirmingSkip(true)
-                }
-              }}
+              role="tab"
+              aria-selected={leftPanelTab === 'tutorial'}
+              className={leftPanelTab === 'tutorial' ? 'mission-card-tab active' : 'mission-card-tab'}
+              onClick={() => setLeftPanelTab('tutorial')}
             >
-              {confirmingSkip ? '确定跳过？直接自由建造' : '跳过教程'}
+              {missions.currentMission ? '📖 教程任务' : '📖 教程完成'}
             </button>
-          )}
-        </aside>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={leftPanelTab === 'tasks'}
+              className={leftPanelTab === 'tasks' ? 'mission-card-tab active' : 'mission-card-tab'}
+              onClick={() => setLeftPanelTab('tasks')}
+            >
+              📋 任务
+            </button>
+          </div>
 
-        {taskBoardOpen && <TaskBoard onClose={() => setTaskBoardOpen(false)} />}
+          <div className="mission-card-body">
+            {leftPanelTab === 'tutorial' ? (
+              <div className="mission-tutorial-panel">
+                <strong>{missions.currentMission?.title ?? '你已经会经营乐园了！'}</strong>
+                {missions.currentMission ? (
+                  <ul className="mission-objectives">
+                    {missions.currentMission.objectives.map((objective) => (
+                      <li className={objective.completed ? 'completed' : ''} key={objective.id}>
+                        <span>{objective.completed ? '✓' : '○'}</span>
+                        {objective.label}
+                        {objective.progress && <b>{objective.progress}</b>}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mission-complete-message">{branding.tutorialCompleteMessage}</p>
+                )}
+                {missions.currentMission && (
+                  <small className="mission-reward">{missions.currentMission.rewardLabel}</small>
+                )}
+                <button type="button" data-tutorial-target="reset-camera" onClick={onResetCamera}>
+                  回到公园中心
+                </button>
+                <button
+                  className="secondary-button"
+                  type="button"
+                  aria-pressed={isGridVisible}
+                  onClick={() => onGridVisibilityChange(!isGridVisible)}
+                >
+                  {isGridVisible ? '隐藏建造网格' : '显示建造网格'}
+                </button>
+                <button className="secondary-button" type="button" onClick={onSave}>
+                  保存游戏
+                </button>
+                {missions.currentMission && (
+                  <button
+                    className={
+                      confirmingSkip ? 'skip-tutorial-button confirming' : 'skip-tutorial-button'
+                    }
+                    type="button"
+                    onBlur={() => setConfirmingSkip(false)}
+                    onClick={() => {
+                      if (confirmingSkip) {
+                        onSkipTutorial()
+                        setConfirmingSkip(false)
+                      } else {
+                        setConfirmingSkip(true)
+                      }
+                    }}
+                  >
+                    {confirmingSkip ? '确定跳过？直接自由建造' : '跳过教程'}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <TaskBoard />
+            )}
+          </div>
+        </aside>
       </div>
       <TutorialSpotlight />
 

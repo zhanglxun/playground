@@ -3,7 +3,8 @@ import { useGameStore } from '../store/gameStore'
 
 type Tab = 'daily' | 'achievement' | 'collection' | 'badges'
 
-export function TaskBoard({ onClose }: { onClose: () => void }) {
+/** 任务面板正文：作为 mission-card 的一个 Tab 内嵌渲染，不再是独立浮层。 */
+export function TaskBoard() {
   const { missions, badges } = useGameStore()
   const [tab, setTab] = useState<Tab>('daily')
   const oneTime = missions.achievements?.tasks ?? []
@@ -24,13 +25,7 @@ export function TaskBoard({ onClose }: { onClose: () => void }) {
   ]
 
   return (
-    <div className="task-board" role="dialog" aria-label="任务板">
-      <div className="task-board-head">
-        <strong>📋 任务</strong>
-        <button type="button" className="task-board-close" onClick={onClose} aria-label="关闭任务板">
-          ✕
-        </button>
-      </div>
+    <div className="task-board-panel" role="tabpanel" aria-label="任务列表">
       <div className="task-board-tabs">
         {TABS.map((t) => (
           <button

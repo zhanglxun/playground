@@ -54,7 +54,11 @@ export function ThemeSelectionScreen({
   const unlockedEntries = entries.filter(
     (entry) => entry.availability === 'playable' && profile.unlockedThemeIds.includes(entry.id),
   )
-  const [selectedThemeId, setSelectedThemeId] = useState(unlockedEntries[0]?.id ?? entries[0]?.id)
+  const defaultThemeId =
+    (profile.lastPlayedThemeId && unlockedEntries.some((entry) => entry.id === profile.lastPlayedThemeId)
+      ? profile.lastPlayedThemeId
+      : unlockedEntries[0]?.id) ?? entries[0]?.id
+  const [selectedThemeId, setSelectedThemeId] = useState(defaultThemeId)
 
   const selectedTheme =
     unlockedEntries.find((entry) => entry.id === selectedThemeId) ?? unlockedEntries[0] ?? entries[0]
