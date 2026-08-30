@@ -621,6 +621,84 @@ button:disabled {
   font-weight: 750;
 }
 
+.cloud-auth-error {
+  color: #a73d3d;
+}
+
+.admin-password-reset {
+  display: grid;
+  width: min(920px, calc(100% - 40px));
+  margin: 0 auto 18px;
+  padding: 20px;
+  border: 2px solid rgb(255 255 255 / 84%);
+  border-radius: 20px;
+  background: rgb(255 255 255 / 86%);
+  box-shadow: 0 14px 34px rgb(23 50 77 / 12%);
+  grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr) minmax(180px, 1fr);
+  gap: 14px;
+}
+
+.admin-password-reset h2,
+.admin-password-reset p {
+  margin: 0;
+}
+
+.admin-password-reset h2 {
+  margin-top: 4px;
+  font-size: 1.15rem;
+}
+
+.admin-password-reset label {
+  display: grid;
+  align-content: start;
+  color: #365a6d;
+  font-size: 0.88rem;
+  font-weight: 800;
+  gap: 7px;
+}
+
+.admin-password-reset input {
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px solid #a8c9cf;
+  border-radius: 12px;
+  font: inherit;
+}
+
+.admin-password-reset-actions {
+  display: flex;
+  grid-column: 2 / -1;
+  gap: 10px;
+}
+
+.admin-password-reset-actions button,
+.admin-reset-button {
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 12px;
+  background: #174a66;
+  color: #fff;
+  font-weight: 800;
+}
+
+.admin-password-reset-actions .admin-secondary-button {
+  border: 1px solid #c9ddd9;
+  background: #eff6f4;
+  color: #174a66;
+}
+
+.admin-reset-button {
+  min-height: 34px;
+  padding: 4px 10px;
+  font-size: 0.82rem;
+}
+
+.admin-reset-message {
+  grid-column: 1 / -1;
+  color: #287656;
+  font-weight: 800;
+}
+
 .theme-card-grid {
   display: grid;
   width: min(1080px, calc(100% - 40px));

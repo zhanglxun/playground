@@ -16,7 +16,7 @@ export interface SupabaseAuthState {
   verifySignUpCode: (email: string, token: string) => Promise<boolean>
   signInWithPassword: (email: string, password: string) => Promise<boolean>
   resetPassword: (email: string) => Promise<boolean>
-  updatePassword: (password: string) => Promise<boolean>
+  updatePassword: (password: string, currentPassword?: string) => Promise<boolean>
   signOut: () => Promise<void>
 }
 
@@ -156,10 +156,13 @@ export function useSupabaseAuth(): SupabaseAuthState {
   )
 
   const updatePassword = useCallback(
-    async (password: string): Promise<boolean> => {
+    async (password: string, currentPassword?: string): Promise<boolean> => {
       if (!client) return false
       clearNotice()
-      const { error: updateError } = await client.auth.updateUser({ password })
+      const { error: updateError } = await client.auth.updateUser({
+        password,
+        ...(currentPassword ? { current_password: currentPassword } : {}),
+      })
       if (updateError) {
         setError(getAuthErrorMessage(updateError))
         return false

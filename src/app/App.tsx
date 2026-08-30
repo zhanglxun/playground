@@ -517,6 +517,7 @@ export function App() {
               <AccountMenu
                 email={auth.session.user.email}
                 isAdmin={auth.isAdmin}
+                onUpdatePassword={auth.updatePassword}
                 onOpenAdmin={() => setShowAdminOverview(true)}
                 onSignOut={() => {
                   setGuestMode(false)
