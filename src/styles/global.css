@@ -32,6 +32,224 @@ button:disabled {
   cursor: not-allowed;
 }
 
+.login-screen,
+.admin-overview-screen {
+  width: 100%;
+  min-height: 100%;
+  overflow: auto;
+  background:
+    radial-gradient(circle at 18% 12%, rgb(255 255 255 / 72%), transparent 30%),
+    linear-gradient(145deg, #8bd2e8 0%, #c4e9d3 46%, #f7d898 100%);
+}
+
+.login-screen {
+  display: grid;
+  padding: 28px;
+  place-items: center;
+}
+
+.login-card {
+  display: grid;
+  width: min(460px, 100%);
+  padding: clamp(26px, 6vw, 48px);
+  border: 3px solid rgb(255 255 255 / 78%);
+  border-radius: 30px;
+  background: rgb(255 255 255 / 86%);
+  box-shadow: 0 24px 60px rgb(23 50 77 / 20%);
+  gap: 16px;
+}
+
+.login-card h1,
+.admin-overview-heading h1 {
+  margin: 0;
+  font-size: clamp(2rem, 5vw, 3rem);
+  line-height: 1.1;
+}
+
+.login-card > p,
+.admin-overview-heading p {
+  margin: 0;
+  color: #41657a;
+  line-height: 1.65;
+}
+
+.login-form {
+  display: grid;
+  gap: 13px;
+}
+
+.login-form label {
+  display: grid;
+  color: #32566c;
+  font-size: 0.88rem;
+  font-weight: 850;
+  gap: 7px;
+}
+
+.login-form input {
+  min-height: 46px;
+  padding: 0 13px;
+  border: 1px solid #a8c9cf;
+  border-radius: 12px;
+  background: #fff;
+  color: #17324d;
+  font: inherit;
+}
+
+.login-primary,
+.guest-entry button {
+  min-height: 46px;
+  border-radius: 13px;
+  background: #174a66;
+  color: #fff;
+  font-weight: 850;
+}
+
+.login-primary:disabled {
+  opacity: 0.5;
+}
+
+.login-message,
+.login-offline-notice {
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: #eef7f0;
+  color: #28785d !important;
+  font-size: 0.88rem;
+  font-weight: 750;
+}
+
+.login-error {
+  margin: 0;
+  color: #a33e38 !important;
+  font-weight: 800;
+}
+
+.login-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 14px;
+}
+
+.login-links button {
+  min-height: 32px;
+  padding: 0;
+  background: transparent;
+  color: #174a66;
+  font-size: 0.86rem;
+  font-weight: 800;
+  text-decoration: underline;
+}
+
+.guest-entry {
+  display: grid;
+  padding-top: 17px;
+  border-top: 1px solid #c9ddd9;
+  color: #41657a;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  gap: 6px;
+}
+
+.guest-entry button {
+  margin-top: 6px;
+  background: #e7f3ef;
+  color: #174a66;
+}
+
+.account-menu {
+  display: flex;
+  min-height: 44px;
+  margin-top: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.account-menu > span,
+.account-menu button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid rgb(23 74 102 / 15%);
+  border-radius: 11px;
+  background: rgb(255 255 255 / 72%);
+  color: #174a66;
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.account-menu > span {
+  display: flex;
+  max-width: min(100%, 340px);
+  align-items: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-overview-screen {
+  padding: 40px 20px 64px;
+}
+
+.admin-overview-heading,
+.admin-overview-table-wrap,
+.admin-overview-status {
+  width: min(1120px, 100%);
+  margin-right: auto;
+  margin-left: auto;
+}
+
+.admin-overview-heading {
+  display: grid;
+  gap: 9px;
+}
+
+.admin-overview-heading > button {
+  width: fit-content;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid #c9ddd9;
+  border-radius: 11px;
+  background: rgb(255 255 255 / 74%);
+  color: #174a66;
+  font-weight: 800;
+}
+
+.admin-overview-status {
+  margin-top: 28px;
+  padding: 18px;
+  border-radius: 16px;
+  background: rgb(255 255 255 / 78%);
+  font-weight: 800;
+}
+
+.admin-overview-table-wrap {
+  margin-top: 28px;
+  overflow-x: auto;
+  border: 2px solid rgb(255 255 255 / 78%);
+  border-radius: 20px;
+  background: rgb(255 255 255 / 84%);
+  box-shadow: 0 16px 40px rgb(23 50 77 / 14%);
+}
+
+.admin-overview-table-wrap table {
+  width: 100%;
+  min-width: 740px;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.admin-overview-table-wrap th,
+.admin-overview-table-wrap td {
+  padding: 14px 16px;
+  border-bottom: 1px solid rgb(23 74 102 / 12%);
+}
+
+.admin-overview-table-wrap th {
+  color: #41657a;
+  font-size: 0.8rem;
+}
+
 .theme-selection-shell,
 .theme-selection-loading {
   width: 100%;

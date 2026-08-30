@@ -36,8 +36,10 @@ import { getSupabaseClient } from '../supabase/client'
 import { themeRegistry } from '../themes'
 import { THEME_CATALOG } from '../themes/themeCatalog'
 import { BuildMenu } from '../ui/BuildMenu'
-import { AuthPanel } from '../ui/AuthPanel'
+import { AccountMenu } from '../ui/AccountMenu'
+import { AdminOverviewScreen } from '../ui/AdminOverviewScreen'
 import { Hud } from '../ui/Hud'
+import { LoginScreen } from '../ui/LoginScreen'
 import { ObjectPanel } from '../ui/ObjectPanel'
 import { ThemeSelectionScreen } from '../ui/ThemeSelectionScreen'
 import { VisitorPanel } from '../ui/VisitorPanel'
@@ -103,6 +105,8 @@ export function App() {
   const [exitingPark, setExitingPark] = useState(false)
   const [guestImportAvailable, setGuestImportAvailable] = useState(false)
   const [manualSyncing, setManualSyncing] = useState(false)
+  const [guestMode, setGuestMode] = useState(false)
+  const [showAdminOverview, setShowAdminOverview] = useState(false)
 
   const refreshSelection = useCallback(async () => {
     setSelectionLoading(true)
@@ -347,51 +351,68 @@ export function App() {
     }
   }
 
-  const importGuestParks = async (): Promise<void> => {
-    if (!auth.session || !guestImportAvailable) return
-    if (!window.confirm('把本机游客乐园复制到当前云同步账号吗？游客原件会继续保留。')) return
-    setSelectionLoading(true)
-    try {
-      for (const theme of themeRegistry.list()) {
-        const guestSlots = await slotRepository.list(guestOwnerScope, theme.id)
-        for (const guestSlot of guestSlots) {
-          const accountSlot = createSaveSlot({
-            ownerScope,
-            themeId: guestSlot.themeId,
-            name: guestSlot.name,
-          })
-          const guestSave = await saveRepository.load(
-            getSaveSlotStorageKey(guestSlot.ownerScope, guestSlot.id),
-          )
-          await slotRepository.save(accountSlot)
-          if (guestSave) {
-            await saveRepository.save(
-              getSaveSlotStorageKey(accountSlot.ownerScope, accountSlot.id),
-              guestSave,
+  const importGuestParks = useCallback(
+    async (automatic = false): Promise<void> => {
+      if (!auth.session || !guestImportAvailable) return
+      if (
+        !automatic &&
+        !window.confirm('把本机游客乐园复制到当前云同步账号吗？游客原件会继续保留。')
+      ) {
+        return
+      }
+      setSelectionLoading(true)
+      try {
+        for (const theme of themeRegistry.list()) {
+          const guestSlots = await slotRepository.list(guestOwnerScope, theme.id)
+          for (const guestSlot of guestSlots) {
+            const accountSlot = createSaveSlot({
+              ownerScope,
+              themeId: guestSlot.themeId,
+              name: guestSlot.name,
+            })
+            const guestSave = await saveRepository.load(
+              getSaveSlotStorageKey(guestSlot.ownerScope, guestSlot.id),
             )
+            await slotRepository.save(accountSlot)
+            if (guestSave) {
+              await saveRepository.save(
+                getSaveSlotStorageKey(accountSlot.ownerScope, accountSlot.id),
+                guestSave,
+              )
+            }
           }
         }
+        const guestProfileRepository = new LocalStoragePlayerProfileRepository(
+          localStorage,
+          getScopedPlayerProfileKey(guestOwnerScope),
+        )
+        const mergedProfile = mergePlayerProfiles(
+          await profileRepository.load(),
+          await guestProfileRepository.load(),
+        )
+        await profileRepository.save(mergedProfile)
+        localStorage.setItem(
+          `theme-park:guest-imported:${auth.session.user.id}:${guestOwnerScope}`,
+          new Date().toISOString(),
+        )
+        await refreshSelection()
+      } catch (error) {
+        setSelectionError(error instanceof Error ? error.message : '无法导入游客乐园')
+      } finally {
+        setSelectionLoading(false)
       }
-      const guestProfileRepository = new LocalStoragePlayerProfileRepository(
-        localStorage,
-        getScopedPlayerProfileKey(guestOwnerScope),
-      )
-      const mergedProfile = mergePlayerProfiles(
-        await profileRepository.load(),
-        await guestProfileRepository.load(),
-      )
-      await profileRepository.save(mergedProfile)
-      localStorage.setItem(
-        `theme-park:guest-imported:${auth.session.user.id}:${guestOwnerScope}`,
-        new Date().toISOString(),
-      )
-      await refreshSelection()
-    } catch (error) {
-      setSelectionError(error instanceof Error ? error.message : '无法导入游客乐园')
-    } finally {
-      setSelectionLoading(false)
-    }
-  }
+    },
+    [
+      auth.session,
+      guestImportAvailable,
+      guestOwnerScope,
+      ownerScope,
+      profileRepository,
+      refreshSelection,
+      saveRepository,
+      slotRepository,
+    ],
+  )
 
   const resolveConflict = async (
     themeId: string,
@@ -460,6 +481,28 @@ export function App() {
     return () => window.clearInterval(interval)
   }, [activePark, auth.session?.user.id, ownerScope, syncService])
 
+  useEffect(() => {
+    if (!auth.session || activePark || !guestImportAvailable) return
+    const importTimer = window.setTimeout(() => void importGuestParks(true), 0)
+    return () => window.clearTimeout(importTimer)
+  }, [activePark, auth.session, guestImportAvailable, importGuestParks])
+
+  if (auth.loading) {
+    return <main className="theme-selection-loading">正在读取账号…</main>
+  }
+
+  if (auth.passwordRecovery) {
+    return <LoginScreen auth={auth} onTryGuest={() => setGuestMode(true)} />
+  }
+
+  if (!auth.session && !guestMode) {
+    return <LoginScreen auth={auth} onTryGuest={() => setGuestMode(true)} />
+  }
+
+  if (!activePark && showAdminOverview && auth.session && auth.isAdmin) {
+    return <AdminOverviewScreen onBack={() => setShowAdminOverview(false)} />
+  }
+
   if (!activePark) {
     if (selectionLoading) {
       return <main className="theme-selection-loading">正在读取主题护照……</main>
@@ -469,12 +512,19 @@ export function App() {
         <ThemeSelectionScreen
           entries={THEME_CATALOG}
           profile={profile}
-          authPanel={
-            <AuthPanel
-              auth={auth}
-              guestImportAvailable={guestImportAvailable}
-              onImportGuest={() => void importGuestParks()}
-            />
+          accountMenu={
+            auth.session ? (
+              <AccountMenu
+                email={auth.session.user.email}
+                isAdmin={auth.isAdmin}
+                onOpenAdmin={() => setShowAdminOverview(true)}
+                onSignOut={() => {
+                  setGuestMode(false)
+                  setShowAdminOverview(false)
+                  void auth.signOut()
+                }}
+              />
+            ) : undefined
           }
           saveSlots={saveSlots}
           confirmingRebuildSlotId={confirmingRebuildSlotId}

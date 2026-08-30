@@ -7,7 +7,7 @@ import type { ThemeCatalogEntry } from '../themes/themeCatalog'
 interface ThemeSelectionScreenProps {
   entries: readonly ThemeCatalogEntry[]
   profile: PlayerProfile
-  authPanel?: ReactNode
+  accountMenu?: ReactNode
   saveSlots: Readonly<Record<string, readonly SaveSlotSummary[] | undefined>>
   confirmingRebuildSlotId: string | null
   onContinue: (themeId: string, slotId: string) => void
@@ -25,7 +25,7 @@ interface ThemeSelectionScreenProps {
 export function ThemeSelectionScreen({
   entries,
   profile,
-  authPanel,
+  accountMenu,
   saveSlots,
   confirmingRebuildSlotId,
   onContinue,
@@ -59,7 +59,7 @@ export function ThemeSelectionScreen({
             </button>
           )}
         </div>
-        {authPanel}
+        {accountMenu}
       </header>
 
       <section className="theme-card-grid" aria-label="主题乐园列表">
