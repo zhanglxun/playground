@@ -664,8 +664,17 @@ export class PlacedFacilityRenderer {
       const mount = new THREE.Group()
       mount.name = `Carousel Horse Mount ${index + 1}`
       mount.position.set(mountX, baseY, mountZ)
-      // Face tangentially, as if running around the ring.
-      mount.rotation.y = -angle - Math.PI / 2
+      // Face tangentially, in the direction the ride actually carries it.
+      //
+      // `rideRoot.rotation.y` increases over time (`carousel-gallop`'s
+      // `spinSpeed` is positive), which under three.js's rotation convention
+      // moves a point at parametric angle `angle` toward *decreasing* angle —
+      // i.e. its velocity direction is (sin(angle), -cos(angle)), not
+      // (-sin(angle), cos(angle)). Facing local +X (the body/neck/head axis
+      // below) that way needs `Math.PI / 2 - angle`; the previous
+      // `-angle - Math.PI / 2` was that formula rotated a full 180° short, so
+      // every horse galloped tail-first against the ride's own spin.
+      mount.rotation.y = Math.PI / 2 - angle
       mount.userData.bobPhase = index * 1.4
       mount.userData.bobBaseY = baseY
       rideRoot.add(mount)

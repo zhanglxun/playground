@@ -1,8 +1,23 @@
 import * as THREE from 'three'
 
 const GLOW_COLOR = 0xffc46b
-const GLOW_SCALE = 4.8
-const GLOW_OPACITY = 0.9
+/**
+ * World-space sprite size, not a raw pixel count.
+ *
+ * The previous implementation batched every lamp into one `THREE.Points`
+ * field and relied on `sizeAttenuation` to scale it — which silently does
+ * nothing here: three.js's points vertex shader only applies the
+ * attenuation term when `isPerspectiveMatrix(projectionMatrix)` is true, and
+ * this game's camera is a `THREE.OrthographicCamera` (see
+ * `ParkCameraController`). Every glow was rendering as a fixed handful of
+ * raw framebuffer pixels no matter how large the size constant got, which is
+ * why it stayed invisible in play through more than one attempt to just make
+ * the number bigger. `THREE.Sprite.scale` is a real world-space size that
+ * three.js resolves correctly under both camera types, so this value reads
+ * as "about this many world units across" at any zoom level.
+ */
+const GLOW_WORLD_SIZE = 3.2
+const GLOW_OPACITY = 0.55
 
 let sharedGlowTexture: THREE.Texture | null = null
 
@@ -33,21 +48,37 @@ interface TrackedGlowMaterial {
 
 export class StreetlightGlowController {
   private readonly glowMaterials: TrackedGlowMaterial[] = []
-  private glowPoints: THREE.Points | null = null
+  private readonly glowSprites: THREE.Sprite[] = []
+  private readonly glowMaterial: THREE.SpriteMaterial
 
   constructor(private readonly scene: THREE.Scene) {
-    // Additive glow sprites (not real THREE.PointLights) — a per-pixel
-    // dynamic light for every lamp tanked framerate (~28fps -> ~5fps with
-    // 20+ lamps), since every standard-material fragment in the scene has to
-    // iterate all active lights. A billboarded glow costs one blended quad.
+    // Real PointLights per lamp tanked framerate (~28fps -> ~5fps with 20+
+    // lamps), since every standard-material fragment in the scene has to
+    // iterate all active lights. These billboarded glow sprites are cheap by
+    // comparison — a small additive-blended quad each, with no effect on the
+    // rest of the scene's lighting — and every theme's lamp count so far
+    // tops out in the dozens, not the hundreds, so one draw call per glow is
+    // an acceptable trade for `Sprite.scale` actually working under this
+    // game's orthographic camera (see the note on `GLOW_WORLD_SIZE`).
     //
-    // A separate Sprite per lamp still costs one draw call each (transparent
-    // objects can't batch), which adds up across a whole promenade of lamps.
-    // Every lamp shares the same opacity every frame, so all of them fit in
-    // a single THREE.Points draw call instead.
-    const positions: number[] = []
+    // Individual sprites also handle elevated lights correctly (e.g. Paris's
+    // tricolour beacon rings partway up the tower mast) — they sit at the
+    // light's own world position, not projected onto the ground the way a
+    // shared decal field would have to be.
+    // `getGlowTexture()` returns null under Vitest's node test environment
+    // (no `document`); `map: null` is a valid, harmless SpriteMaterial config
+    // there, so sprite creation below never needs to be gated on it.
+    this.glowMaterial = new THREE.SpriteMaterial({
+      map: getGlowTexture(),
+      color: GLOW_COLOR,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+
+    const glowPositions: THREE.Vector3[] = []
     const instanceMatrix = new THREE.Matrix4()
-    const worldPosition = new THREE.Vector3()
     scene.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return
       const isBulb = object.userData.isLampBulb === true
@@ -71,31 +102,20 @@ export class StreetlightGlowController {
         for (let index = 0; index < object.count; index += 1) {
           object.getMatrixAt(index, instanceMatrix)
           instanceMatrix.premultiply(object.matrixWorld)
-          worldPosition.setFromMatrixPosition(instanceMatrix)
-          positions.push(worldPosition.x, worldPosition.y, worldPosition.z)
+          glowPositions.push(new THREE.Vector3().setFromMatrixPosition(instanceMatrix))
         }
         return
       }
 
-      object.getWorldPosition(worldPosition)
-      positions.push(worldPosition.x, worldPosition.y, worldPosition.z)
+      glowPositions.push(object.getWorldPosition(new THREE.Vector3()))
     })
 
-    if (positions.length > 0) {
-      const geometry = new THREE.BufferGeometry()
-      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-      const material = new THREE.PointsMaterial({
-        map: getGlowTexture(),
-        color: GLOW_COLOR,
-        size: GLOW_SCALE,
-        sizeAttenuation: true,
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      })
-      this.glowPoints = new THREE.Points(geometry, material)
-      scene.add(this.glowPoints)
+    for (const position of glowPositions) {
+      const sprite = new THREE.Sprite(this.glowMaterial)
+      sprite.position.copy(position)
+      sprite.scale.set(GLOW_WORLD_SIZE, GLOW_WORLD_SIZE, 1)
+      scene.add(sprite)
+      this.glowSprites.push(sprite)
     }
   }
 
@@ -108,21 +128,18 @@ export class StreetlightGlowController {
     for (const tracked of this.glowMaterials) {
       tracked.material.emissiveIntensity = tracked.nightIntensity * glow
     }
-    if (this.glowPoints) {
-      ;(this.glowPoints.material as THREE.PointsMaterial).opacity = glow * GLOW_OPACITY
-    }
+    this.glowMaterial.opacity = glow * GLOW_OPACITY
   }
 
   dispose(): void {
     for (const tracked of this.glowMaterials) {
       tracked.material.emissiveIntensity = tracked.nightIntensity
     }
-    if (this.glowPoints) {
-      this.scene.remove(this.glowPoints)
-      this.glowPoints.geometry.dispose()
-      ;(this.glowPoints.material as THREE.PointsMaterial).dispose()
-      this.glowPoints = null
+    for (const sprite of this.glowSprites) {
+      this.scene.remove(sprite)
     }
+    this.glowSprites.length = 0
+    this.glowMaterial.dispose()
     this.glowMaterials.length = 0
   }
 }

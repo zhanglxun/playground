@@ -52,18 +52,45 @@ describe('StreetlightGlowController', () => {
     expect(reflectorMaterial.emissiveIntensity).toBeCloseTo(0)
   })
 
-  it('uses one batched halo field without adding dynamic point lights', () => {
+  it('gives each lamp its own world-space glow sprite without adding dynamic point lights', () => {
     const scene = new THREE.Scene()
     scene.add(createBulbMesh(1), createBulbMesh(1))
 
     const controller = new StreetlightGlowController(scene)
-    const halos = scene.children.filter(
-      (object): object is THREE.Points => object instanceof THREE.Points,
+    const sprites = scene.children.filter(
+      (object): object is THREE.Sprite => object instanceof THREE.Sprite,
     )
 
-    expect(halos).toHaveLength(1)
-    expect(halos[0]?.geometry.getAttribute('position').count).toBe(2)
+    // One sprite per bulb — not a single shared Points field, which relied on
+    // `sizeAttenuation` that this game's OrthographicCamera never applies.
+    expect(sprites).toHaveLength(2)
+    // A real world-space size (not a raw pixel count), so it scales correctly
+    // under both camera types.
+    for (const sprite of sprites) {
+      expect(sprite.scale.x).toBeGreaterThan(0)
+      expect(sprite.scale.x).toBe(sprite.scale.y)
+    }
     expect(scene.children.some((object) => object instanceof THREE.PointLight)).toBe(false)
+    expect(scene.children.some((object) => object instanceof THREE.Points)).toBe(false)
+
+    controller.dispose()
+  })
+
+  it('positions each glow sprite at its own light, not projected onto shared ground', () => {
+    const scene = new THREE.Scene()
+    const groundLamp = createBulbMesh(1)
+    groundLamp.position.set(3, 4.9, -2)
+    const elevatedBeacon = createBulbMesh(1)
+    elevatedBeacon.position.set(3, 33.2, -2)
+    scene.add(groundLamp, elevatedBeacon)
+
+    const controller = new StreetlightGlowController(scene)
+    const sprites = scene.children.filter(
+      (object): object is THREE.Sprite => object instanceof THREE.Sprite,
+    )
+    const sortedY = sprites.map((sprite) => sprite.position.y).sort((a, b) => a - b)
+
+    expect(sortedY).toEqual([4.9, 33.2])
 
     controller.dispose()
   })

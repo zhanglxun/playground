@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 
 import type { WorldDefinition, WorldRuntime } from '../types'
+import { createLighthouseBeam } from '../shared/lighthouseBeam'
 import { createOperaHouseModel, type OperaHouseModel } from './opera/createOperaHouseModel'
 
 const sharedMaterials = {
@@ -89,9 +90,9 @@ const sharedMaterials = {
   lighthouseBeam: new THREE.MeshStandardMaterial({
     color: 0xfff6d8,
     emissive: 0xffdf9b,
-    emissiveIntensity: 0.55,
+    emissiveIntensity: 0.7,
     transparent: true,
-    opacity: 0.12,
+    opacity: 0.16,
     depthWrite: false,
   }),
 }
@@ -451,7 +452,7 @@ function createSkyline(): THREE.Group {
  * Tower's 34.5-unit spire) so it reads as scenery behind the player's own
  * Ferris wheel and observation tower rather than competing with them.
  */
-function createLighthouse(): THREE.Group {
+function createLighthouse(waterLevel: number): THREE.Group {
   const group = new THREE.Group()
   group.name = 'Sydney Coastal Lighthouse'
 
@@ -543,24 +544,34 @@ function createLighthouse(): THREE.Group {
   finial.position.y = shaftTop + 1.45
   group.add(finial)
 
-  // Low-cost light beam: a thin, near-transparent cone standing in for a
-  // sweeping lamp beam. No point light, no shadow — just an emissive mesh.
-  const beam = new THREE.Group()
-  beam.name = 'Lighthouse Beam'
-  const beamCone = new THREE.Mesh(
-    new THREE.ConeGeometry(0.8, 10, 8, 1, true),
-    sharedMaterials.lighthouseBeam,
-  )
-  beamCone.rotation.z = Math.PI / 2
-  beamCone.position.x = 5
-  beam.add(beamCone)
-  beam.position.y = shaftTop + 0.05
+  // Low-cost light beam via the shared builder (see `lighthouseBeam.ts`) —
+  // long and fanned out enough to visibly sweep across the harbour and reach
+  // the shoreline/promenade. The lighthouse sits at world x=68, well past
+  // the buildable island's edge (half-width 48), so a beam short enough to
+  // fit in local coordinates by eye used to read as cut off in mid-water
+  // before it reached anything.
+  const beamOriginHeight = shaftTop + 0.05
+  const beam = createLighthouseBeam({
+    material: sharedMaterials.lighthouseBeam,
+    length: 70,
+    farRadius: 6,
+    originHeight: beamOriginHeight,
+    groundY: waterLevel,
+  })
+  beam.position.y = beamOriginHeight
   beam.userData.isLighthouseBeam = true
   group.add(beam)
 
   enableShadows(group)
-  beamCone.castShadow = false
-  beamCone.receiveShadow = false
+  // `enableShadows` unconditionally turns shadows on for every mesh it
+  // walks, overriding the beam's own `castShadow = false` — a thin
+  // translucent cone casting a solid shadow reads as a dark blade in the
+  // air, not a beam of light.
+  beam.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) return
+    child.castShadow = false
+    child.receiveShadow = false
+  })
   // East headland, well past the buildable grid and clear of the tower,
   // bridge and skyline — see the note above.
   group.position.set(68, 0, -5)
@@ -1338,7 +1349,7 @@ export function createSydneyWorld(definition: Readonly<WorldDefinition>): WorldR
 
   const traffic = createHarbourTraffic()
   const opera = createOperaHouse()
-  const lighthouse = createLighthouse()
+  const lighthouse = createLighthouse(definition.environment.waterLevel)
   root.add(
     water,
     island,

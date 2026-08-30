@@ -29,6 +29,7 @@ import {
   type RowSpan,
 } from './newZealandTerrain'
 import type { WorldDefinition, WorldRuntime } from '../types'
+import { createLighthouseBeam } from '../shared/lighthouseBeam'
 
 function createCanvas(w: number, h: number): CanvasRenderingContext2D | null {
   if (typeof document === 'undefined') return null
@@ -1639,26 +1640,25 @@ function createCookStraitLighthouse(waterLevel: number): { root: THREE.Group; be
   spire.position.y = currentY + 3.0
   root.add(dome, spire)
 
-  // Rotating light beam.
-  //
-  // Half the length it was and a third the flare. A 26-unit cone swung flat
-  // through the air intersected the sea surface along its whole length, so what
-  // the camera actually saw was a solid green wedge lying on the water rather
-  // than a shaft of light. Short, narrow, tipped a few degrees down and drawn
-  // without depth writes, it reads as a beam again.
-  const beamGroup = new THREE.Group()
-  beamGroup.position.set(0, currentY + 1.4, 0)
-  for (const side of [-1, 1] as const) {
-    const beam = new THREE.Mesh(
-      new THREE.ConeGeometry(1.5, 16, 7, 1, true),
-      materials.lighthouseBeam,
-    )
-    beam.rotation.z = side * (Math.PI / 2)
-    beam.rotation.x = -0.07
-    beam.position.x = side * 8
-    beam.userData.skipShadow = true
-    beamGroup.add(beam)
-  }
+  // Rotating light beam via the shared builder (see
+  // `themes/shared/lighthouseBeam.ts`) — its length is clamped against
+  // `originHeight`/`groundY`/`tiltRadians` so it can be given a generous
+  // reach without reintroducing the bug a hand-tuned 26-unit cone once hit
+  // here: swung flat through the air, it intersected the sea surface along
+  // its whole length, so what the camera actually saw was a solid green
+  // wedge lying on the water rather than a shaft of light.
+  const beamOriginHeight = currentY + 1.4
+  const beamGroup = createLighthouseBeam({
+    material: materials.lighthouseBeam,
+    length: 40,
+    farRadius: 2.2,
+    originHeight: beamOriginHeight,
+    groundY: waterLevel,
+    tiltRadians: 0.07,
+    doubleSided: true,
+    radialSegments: 7,
+  })
+  beamGroup.position.set(0, beamOriginHeight, 0)
   root.add(beamGroup)
 
   return { root, beam: beamGroup }
