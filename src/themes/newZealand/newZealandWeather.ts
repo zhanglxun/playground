@@ -17,7 +17,13 @@ export const newZealandWeatherPalette: WeatherPalette = {
     rain: { day: 0x9aa8ae, night: 0x111726 },
     fog: { day: 0xd6dee0, night: 0x1b2234 },
   },
-  fogDensity: { sunny: 0.0026, cloudy: 0.0044, rain: 0.0072, fog: 0.016 },
+  // Roughly 40% of what the city themes use, because this map is roughly six
+  // times longer. `EnvironmentRenderer` drives a `FogExp2` from these, and its
+  // falloff goes with distance squared: at the city figure of 0.0026, ground
+  // 300 units away — an ordinary distance here, where the two islands span 600 —
+  // came back 46% blended into the sky, which flattened the far island to a
+  // grey-green wash and hid the terrain relief entirely.
+  fogDensity: { sunny: 0.0015, cloudy: 0.0028, rain: 0.0048, fog: 0.011 },
   sunIntensity: { sunny: 3.4, cloudy: 2.1, rain: 1.3, fog: 1.0 },
   weatherWeights: { sunny: 0.46, cloudy: 0.28, rain: 0.16, fog: 0.1 },
   seasonTint: {

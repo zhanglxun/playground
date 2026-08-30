@@ -224,6 +224,142 @@ export function isSouthIslandLand(x: number, y: number): boolean {
   return spanContains(SOUTH_ISLAND_SPANS, x, y)
 }
 
+/**
+ * Rolling hill country — the reason this map stopped reading as a table top.
+ *
+ * The islands' interiors were a single flat plate: every buildable cell sat at
+ * exactly `groundSurfaceY`, so New Zealand's defining landform — soft, endless,
+ * rounded green downs — could not exist. Real vertex relief under buildable
+ * cells is not an option: `BuildPreviewController`, `RoadDrawController` and
+ * every placed-object renderer anchor to that one constant height, so a hill
+ * under a ride would leave the ride hanging in the air.
+ *
+ * So the relief goes where nothing is ever placed. These fields are carved out
+ * of the buildable interior and classified `background`, exactly as the Aoraki
+ * range and the Rotorua basin already are; the world factory then draws real
+ * displaced, flat-shaded terrain on them. The park keeps a flat playfield, and
+ * the country around it finally has shape.
+ *
+ * Fields are ellipses in cell space, not rectangles — a rectangular hill reads
+ * as a plinth from the game camera no matter how it is shaded.
+ */
+export interface HillField {
+  /** Centre, in cell coordinates. */
+  cx: number
+  cy: number
+  /** Radii in cells. */
+  rx: number
+  ry: number
+  /** Crest height above `groundSurfaceY`, in world units. */
+  peak: number
+  /**
+   * Knoll frequency. Tuned against the field's own size: at 0.12 a single
+   * wavelength was wider than the whole field, so what came out was one smooth
+   * swell instead of hill country. Around 0.3 puts two or three summits across
+   * a field, which is what makes the ground read as rolling.
+   */
+  grain: number
+}
+
+/**
+ * Placed to fill the empty middle distance, never to squeeze the park.
+ *
+ * Deliberately clear of: the preset park and its road loop (x 37–65, y 188–201),
+ * the entrance stem, the paddock the e2e spec fences (x 34–38, y 162–166), the
+ * bridge corridor, and every existing protected zone and inland water body.
+ */
+export const HILL_FIELDS: readonly HillField[] = [
+  // — South Island —
+  /** Marlborough downs, first thing seen looking north from the park. */
+  { cx: 38, cy: 152, rx: 8, ry: 6, peak: 10.5, grain: 0.3 },
+  /** Canterbury foothills east of the park, catching the afternoon sun. */
+  { cx: 55, cy: 174, rx: 7, ry: 7, peak: 8.8, grain: 0.32 },
+  /** West coast downs, stepping up toward the Alps. */
+  { cx: 24, cy: 177, rx: 7, ry: 9, peak: 12.0, grain: 0.27 },
+  /** Southern uplands between Tekapo and the fiord. */
+  { cx: 44, cy: 247, rx: 7, ry: 8, peak: 11.0, grain: 0.29 },
+  /** Catlins knolls on the narrow southern tail. */
+  { cx: 38, cy: 272, rx: 6, ry: 7, peak: 11.5, grain: 0.34 },
+
+  // — North Island —
+  /** Northland ridges on the thin northern peninsula. */
+  { cx: 40, cy: 30, rx: 6, ry: 9, peak: 9.6, grain: 0.33 },
+  /** Kaimai range, screening the geothermal basin from the coast. */
+  { cx: 51, cy: 57, rx: 8, ry: 9, peak: 8.2, grain: 0.28 },
+  /** Waikato downs — the island's wide green belly. */
+  { cx: 27, cy: 93, rx: 9, ry: 11, peak: 10.2, grain: 0.26 },
+  /** Taranaki shoulder on the south-west shore. */
+  { cx: 22, cy: 112, rx: 6, ry: 7, peak: 9.0, grain: 0.31 },
+]
+
+/** Normalised elliptical distance from a field's centre, in cell space. */
+function fieldDistance(field: HillField, x: number, y: number): number {
+  const dx = (x - field.cx) / field.rx
+  const dy = (y - field.cy) / field.ry
+  return Math.hypot(dx, dy)
+}
+
+/**
+ * Cells inside a hill field.
+ *
+ * The boundary carries a small deterministic wobble so the downs meet the flat
+ * pasture along a ragged natural line rather than a drawn ellipse.
+ */
+export function isHillCountry(x: number, y: number): boolean {
+  if (!isNorthIslandLand(x, y) && !isSouthIslandLand(x, y)) return false
+  for (const field of HILL_FIELDS) {
+    // The wobble may only ever push the boundary *outward*. A wobble that could
+    // also pull it in would leave a fringe of cells still lifted by
+    // `hillHeightAt` but classified buildable, and a ride placed there — pinned
+    // to the flat `groundSurfaceY` like everything else — would sink into the
+    // slope. Widening is free; narrowing is a bug.
+    const wobble =
+      1 + (1 + Math.sin(x * 0.9 + y * 0.53)) * 0.05 + (1 + Math.sin(y * 0.31 - x * 0.17)) * 0.04
+    if (fieldDistance(field, x, y) <= wobble) return true
+  }
+  return false
+}
+
+/** Two incommensurate waves; used as cheap deterministic smooth noise. */
+function knollWave(x: number, z: number, frequency: number, phase: number): number {
+  return (
+    Math.sin(x * frequency + phase) * Math.cos(z * frequency * 0.83 + phase * 1.7) +
+    Math.sin(z * frequency * 1.37 - phase * 0.6) * 0.7
+  )
+}
+
+/**
+ * Ground height above `groundSurfaceY` at a world-space point.
+ *
+ * A field is a wide dome, `(1 - d²)^1.5`, with three octaves of knolls riding
+ * on it under the same mask. The exponent matters: at `d = 1` both the dome and
+ * its slope reach zero, so the downs melt into the surrounding flat plate with
+ * no seam and no rim to catch the light. Fields add rather than max, so
+ * overlapping ones merge into one continuous ridge line.
+ *
+ * Returns 0 everywhere outside hill country, which is what makes it safe to
+ * call for scenery placement anywhere on the map.
+ */
+export function hillHeightAt(worldX: number, worldZ: number): number {
+  const cellX = (worldX - ORIGIN_WORLD_X) / CELL_SIZE - 0.5
+  const cellY = (worldZ - ORIGIN_WORLD_Z) / CELL_SIZE - 0.5
+  let height = 0
+  for (const field of HILL_FIELDS) {
+    const d = fieldDistance(field, cellX, cellY)
+    if (d >= 1) continue
+    const mask = (1 - d * d) ** 1.5
+    const knollMask = (1 - d * d) ** 2
+    // Two octaves only. A third at 4.7× grain has a wavelength shorter than the
+    // two-world-unit vertex spacing the downs mesh samples at, so it could not
+    // be resolved — it only added aliasing along the facet edges.
+    const knolls =
+      knollWave(worldX, worldZ, field.grain, field.cx) * 0.34 +
+      knollWave(worldX, worldZ, field.grain * 2.1, field.cy) * 0.15
+    height += field.peak * (mask * 0.7 + knollMask * knolls * 0.62)
+  }
+  return Math.max(0, height)
+}
+
 function rectCells(rect: CellRect, keep: (x: number, y: number) => boolean): GridCoordinate[] {
   const cells: GridCoordinate[] = []
   for (let y = rect.minY; y <= rect.maxY; y += 1) {
@@ -312,7 +448,8 @@ export function isCoastalFringe(x: number, y: number): boolean {
 /**
  * Single classifier for every cell on the map.
  *
- * Priority runs skyline → inland water → protected → land → open sea, and the
+ * Priority runs skyline → inland water → protected → land (shore ring and hill
+ * country first) → open sea, and the
  * theme pack emits one override per non-buildable cell. Deriving both the
  * overrides and the scene from this one function is what keeps the drawn
  * coastline and the buildable coastline from drifting apart.
@@ -327,7 +464,10 @@ export function classifyCell(x: number, y: number): NewZealandTerrainKind {
     if (rectContains(rect, x, y) && onLand(x, y)) return 'protected'
   }
   if (isNorthIslandLand(x, y) || isSouthIslandLand(x, y)) {
-    return isCoastalFringe(x, y) ? 'background' : 'buildable'
+    if (isCoastalFringe(x, y)) return 'background'
+    // Hill country is scenery, not a building site: the relief drawn on it only
+    // works because nothing is ever anchored to the flat height there.
+    return isHillCountry(x, y) ? 'background' : 'buildable'
   }
   return 'water'
 }

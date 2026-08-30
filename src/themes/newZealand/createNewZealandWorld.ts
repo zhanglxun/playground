@@ -5,17 +5,25 @@ import {
   BRIDGE_CORRIDOR,
   CELL_SIZE,
   GLOWWORM_GROTTO,
+  HILL_FIELDS,
   LAKE_TEKAPO,
   MAP_HEIGHT,
   MAP_WIDTH,
   MILFORD_FIORD,
   NORTH_ISLAND_SPANS,
+  ORIGIN_WORLD_X,
+  ORIGIN_WORLD_Z,
   ROTORUA_POOLS,
   SOUTH_ISLAND_SPANS,
+  STRAIT_ROWS,
   cellCenter,
   classifyCell,
   expandSpans,
+  hillHeightAt,
   isCoastalFringe,
+  isHillCountry,
+  isNorthIslandLand,
+  isSouthIslandLand,
   islandOutline,
   rectCenter,
   type RowSpan,
@@ -33,125 +41,137 @@ function createCanvas(w: number, h: number): CanvasRenderingContext2D | null {
 /**
  * Sheep-country paddocks.
  *
- * Enriched with vibrant sunlit pastures, golden hayfield drifts, and natural
- * drystone and hedgerow field boundaries that read clearly at any camera zoom.
+ * Everything here is a soft blob. An earlier pass baked field boundaries into
+ * this canvas as straight strokes, which at `repeat 1/56` came back out as a
+ * dark green line every fourteen world units — the whole island read as if it
+ * had been ruled into squares. Boundaries are three-dimensional now (see
+ * `createPastureDrystoneWalls`); the texture's only job is to keep large flat
+ * areas from looking like painted card, so it carries nothing with an edge.
  */
 function createPastureTexture(): THREE.MeshStandardMaterial {
-  const size = 256
+  const size = 512
   const g = createCanvas(size, size)
-  if (!g) return new THREE.MeshStandardMaterial({ color: 0x82b86b, roughness: 0.94 })
-  g.fillStyle = '#82b86b'
+  if (!g)
+    return new THREE.MeshStandardMaterial({ color: 0x86bd6d, roughness: 0.94, flatShading: true })
+  g.fillStyle = '#86bd6d'
   g.fillRect(0, 0, size, size)
 
-  // Golden and warm field drifts for rich pastoral contrast
-  for (let index = 0; index < 12; index += 1) {
-    g.fillStyle =
-      index % 3 === 0
-        ? 'rgba(218, 192, 110, 0.22)'
-        : index % 3 === 1
-          ? 'rgba(152, 202, 126, 0.24)'
-          : 'rgba(96, 158, 80, 0.2)'
-    g.beginPath()
-    const rx = 32 + ((index * 37) % 42)
-    const ry = 20 + ((index * 23) % 28)
-    g.ellipse((index * 71) % size, (index * 113) % size, rx, ry, index * 0.85, 0, Math.PI * 2)
-    g.fill()
-  }
-
-  // Paddock hedgerows & stone ditch boundaries
-  for (let index = 0; index <= 4; index += 1) {
-    const offset = (index % 2) * 18
-    for (const [color, width, shift] of [
-      ['rgba(50, 84, 40, 0.85)', 6, 0],
-      ['rgba(168, 212, 138, 0.6)', 2, 4],
-    ] as const) {
-      g.strokeStyle = color
-      g.lineWidth = width
-      g.beginPath()
-      g.moveTo(0, index * 64 + offset + shift)
-      g.lineTo(size, index * 64 + offset - 12 + shift)
-      g.stroke()
-      g.beginPath()
-      g.moveTo(index * 64 - offset + shift, 0)
-      g.lineTo(index * 64 - offset + 14 + shift, size)
-      g.stroke()
+  // Broad sunlit and shaded drifts. Wrapped copies at ±size keep the blobs that
+  // straddle an edge continuous across the tile seam.
+  const drift = (x: number, y: number, rx: number, ry: number, rot: number, fill: string) => {
+    g.fillStyle = fill
+    for (const offsetX of [-size, 0, size]) {
+      for (const offsetY of [-size, 0, size]) {
+        g.beginPath()
+        g.ellipse(x + offsetX, y + offsetY, rx, ry, rot, 0, Math.PI * 2)
+        g.fill()
+      }
     }
   }
+  for (let index = 0; index < 26; index += 1) {
+    const tone =
+      index % 4 === 0
+        ? 'rgba(214, 196, 122, 0.16)'
+        : index % 4 === 1
+          ? 'rgba(160, 208, 132, 0.18)'
+          : index % 4 === 2
+            ? 'rgba(104, 164, 86, 0.16)'
+            : 'rgba(198, 216, 150, 0.12)'
+    drift(
+      (index * 137) % size,
+      (index * 211) % size,
+      46 + ((index * 31) % 62),
+      30 + ((index * 47) % 48),
+      index * 0.79,
+      tone,
+    )
+  }
 
-  // Subtle wildflower and clover micro-dots
-  for (let index = 0; index < 180; index += 1) {
+  // Fine clover and buttercup speckle, the only high-frequency detail.
+  for (let index = 0; index < 520; index += 1) {
     g.fillStyle =
-      index % 3 === 0
-        ? 'rgba(255, 255, 245, 0.35)'
-        : index % 3 === 1
-          ? 'rgba(250, 215, 60, 0.3)'
-          : 'rgba(56, 96, 48, 0.25)'
-    g.fillRect((index * 53) % size, (index * 97) % size, 3, 2)
+      index % 4 === 0
+        ? 'rgba(255, 255, 246, 0.3)'
+        : index % 4 === 1
+          ? 'rgba(250, 219, 92, 0.26)'
+          : 'rgba(72, 118, 62, 0.2)'
+    g.fillRect((index * 71) % size, (index * 149) % size, 3, 2)
   }
 
   const tex = new THREE.CanvasTexture(g.canvas)
   tex.colorSpace = THREE.SRGBColorSpace
   tex.wrapS = THREE.RepeatWrapping
   tex.wrapT = THREE.RepeatWrapping
-  tex.repeat.set(1 / 70, 1 / 70)
+  tex.repeat.set(1 / 56, 1 / 56)
   tex.anisotropy = 8
-  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.94 })
+  // Flat shading is what turns the rolling downs into readable low-poly facets;
+  // the flat island plate is coplanar, so it costs that nothing.
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.94, flatShading: true })
 }
 
-/** North Island bush floor: darker, mottled, wetter rainforest floor with luminescent moss traces. */
+/**
+ * North Island bush floor.
+ *
+ * Lifted well off the near-black green the first pass used: under this theme's
+ * fog and at the distance the whole island is usually viewed from, `#395f42`
+ * collapsed into an unreadable dark mass. Same rule as the pasture — no strokes,
+ * no arcs, nothing that survives tiling as a visible pattern.
+ */
 function createFernFloorTexture(): THREE.MeshStandardMaterial {
-  const size = 256
+  const size = 512
   const g = createCanvas(size, size)
-  if (!g) return new THREE.MeshStandardMaterial({ color: 0x395f42, roughness: 0.96 })
-  g.fillStyle = '#395f42'
+  if (!g)
+    return new THREE.MeshStandardMaterial({ color: 0x4f8b57, roughness: 0.96, flatShading: true })
+  g.fillStyle = '#4f8b57'
   g.fillRect(0, 0, size, size)
 
-  // Wet soil and bioluminescent moss variations
-  for (let index = 0; index < 28; index += 1) {
-    g.fillStyle =
-      index % 3 === 0
-        ? 'rgba(82, 154, 118, 0.28)'
-        : index % 3 === 1
-          ? 'rgba(42, 82, 52, 0.32)'
-          : 'rgba(68, 126, 88, 0.22)'
-    g.beginPath()
-    const radius = 18 + ((index * 19) % 22)
-    g.ellipse(
-      (index * 61) % size,
-      (index * 89) % size,
-      radius,
-      radius * 0.72,
-      index * 0.5,
-      0,
-      Math.PI * 2,
+  const blob = (x: number, y: number, rx: number, ry: number, rot: number, fill: string) => {
+    g.fillStyle = fill
+    for (const offsetX of [-size, 0, size]) {
+      for (const offsetY of [-size, 0, size]) {
+        g.beginPath()
+        g.ellipse(x + offsetX, y + offsetY, rx, ry, rot, 0, Math.PI * 2)
+        g.fill()
+      }
+    }
+  }
+  // Canopy shadow and moss, in that order — the darks go down first so the
+  // mossy lights read as sun reaching the forest floor through a gap.
+  for (let index = 0; index < 30; index += 1) {
+    blob(
+      (index * 113) % size,
+      (index * 179) % size,
+      40 + ((index * 29) % 54),
+      28 + ((index * 41) % 42),
+      index * 0.61,
+      index % 2 === 0 ? 'rgba(56, 100, 68, 0.24)' : 'rgba(70, 116, 78, 0.2)',
     )
-    g.fill()
+  }
+  for (let index = 0; index < 22; index += 1) {
+    blob(
+      (index * 197) % size,
+      (index * 89) % size,
+      26 + ((index * 37) % 38),
+      20 + ((index * 23) % 30),
+      index * 0.43,
+      index % 2 === 0 ? 'rgba(126, 176, 122, 0.18)' : 'rgba(96, 152, 106, 0.16)',
+    )
   }
 
-  // Winding root and fern frond vein patterns
-  g.strokeStyle = 'rgba(28, 56, 36, 0.45)'
-  g.lineWidth = 2
-  for (let index = 0; index < 36; index += 1) {
-    const x = (index * 71) % size
-    const y = (index * 43) % size
-    g.beginPath()
-    g.arc(x, y, 10 + (index % 4) * 3.5, index, index + 2.5)
-    g.stroke()
-  }
-
-  // Luminescent spore sparkles
-  for (let index = 0; index < 120; index += 1) {
-    g.fillStyle = index % 2 === 0 ? 'rgba(140, 245, 225, 0.24)' : 'rgba(90, 195, 160, 0.18)'
-    g.fillRect((index * 47) % size, (index * 83) % size, 2, 2)
+  // Glow-worm country: a faint cool speckle, kept low enough to read as damp
+  // moss rather than as a starfield.
+  for (let index = 0; index < 340; index += 1) {
+    g.fillStyle = index % 2 === 0 ? 'rgba(158, 235, 205, 0.16)' : 'rgba(104, 176, 140, 0.14)'
+    g.fillRect((index * 97) % size, (index * 61) % size, 2, 2)
   }
 
   const tex = new THREE.CanvasTexture(g.canvas)
   tex.colorSpace = THREE.SRGBColorSpace
   tex.wrapS = THREE.RepeatWrapping
   tex.wrapT = THREE.RepeatWrapping
-  tex.repeat.set(1 / 60, 1 / 60)
+  tex.repeat.set(1 / 52, 1 / 52)
   tex.anisotropy = 8
-  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.96 })
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.96, flatShading: true })
 }
 
 /** Pale shell sand for the beach ring that hides the grid staircase. */
@@ -227,7 +247,7 @@ const materials = {
   poplar: new THREE.MeshStandardMaterial({ color: 0x5f9145, roughness: 0.9 }),
   fern: new THREE.MeshStandardMaterial({ color: 0x3f7a45, roughness: 0.92 }),
   /** The silver fern's pale underside — New Zealand's own green. */
-  silverFern: new THREE.MeshStandardMaterial({ color: 0xa9c6a0, roughness: 0.88 }),
+  silverFern: new THREE.MeshStandardMaterial({ color: 0x7ba173, roughness: 0.88 }),
   trunk: new THREE.MeshStandardMaterial({ color: 0x6b4f3a, roughness: 0.94 }),
   flax: new THREE.MeshStandardMaterial({ color: 0x4f7a52, roughness: 0.9 }),
   timber: new THREE.MeshStandardMaterial({ color: 0xa9793f, roughness: 0.88 }),
@@ -268,10 +288,12 @@ const materials = {
   }),
   plaza: new THREE.MeshStandardMaterial({ color: 0xd8cdb4, roughness: 0.92 }),
   trail: new THREE.MeshStandardMaterial({ color: 0xc2b189, roughness: 0.94 }),
-  drystone: new THREE.MeshStandardMaterial({ color: 0x6e685f, roughness: 0.94 }),
+  // Weathered schist, not slate. At 0x6e685f the walls came out as near-black
+  // bars lying on bright pasture and read as fallen logs, not field boundaries.
+  drystone: new THREE.MeshStandardMaterial({ color: 0xa79f90, roughness: 0.95 }),
   wildflowerWhite: new THREE.MeshStandardMaterial({ color: 0xfaf9f5, roughness: 0.9 }),
   wildflowerYellow: new THREE.MeshStandardMaterial({ color: 0xfad02c, roughness: 0.88 }),
-  wildflowerPurple: new THREE.MeshStandardMaterial({ color: 0xb589d6, roughness: 0.9 }),
+  wildflowerPurple: new THREE.MeshStandardMaterial({ color: 0xa892c6, roughness: 0.9 }),
   streamWater: new THREE.MeshStandardMaterial({
     color: 0x56bcd4,
     roughness: 0.18,
@@ -290,7 +312,8 @@ const materials = {
     emissive: 0xffe680,
     emissiveIntensity: 1.1,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.34,
+    depthWrite: false,
     roughness: 0.2,
   }),
   seabirdWhite: new THREE.MeshStandardMaterial({ color: 0xf0f4f8, roughness: 0.8 }),
@@ -302,18 +325,51 @@ const materials = {
     opacity: 0.65,
     roughness: 0.3,
   }),
+  // Both cloud materials skip depth writes: overlapping puffs are the whole
+  // technique, and with depth writes on they carve visible arcs out of each
+  // other instead of merging.
   valleyMist: new THREE.MeshStandardMaterial({
-    color: 0xebf5f7,
+    color: 0xeef7f8,
     transparent: true,
-    opacity: 0.22,
+    opacity: 0.16,
+    depthWrite: false,
     roughness: 1.0,
   }),
   bannerCloud: new THREE.MeshStandardMaterial({
-    color: 0xf7fafc,
+    color: 0xfbfdfe,
     transparent: true,
-    opacity: 0.6,
+    opacity: 0.4,
+    depthWrite: false,
     roughness: 0.9,
   }),
+}
+
+/**
+ * Downs get their own copies of the two ground materials, differing only in
+ * `vertexColors`.
+ *
+ * The relief needed a second cue. Under this theme's very strong hemisphere
+ * light, an eight-unit hill seen from the game's fixed high isometric camera
+ * produced almost no shading difference between crest and hollow — the hills
+ * were unmistakable from a low angle and nearly invisible from the one angle
+ * the player actually has. Tinting each facet by its own height and slope makes
+ * the shape legible from directly above, where lighting alone cannot.
+ *
+ * They share the parent's texture object, so the grass tiles across the join
+ * between hill and plain with no visible seam.
+ */
+const FACET_LIGHT = new THREE.Vector3(-0.45, 0.72, 0.53).normalize()
+
+function withVertexColors(source: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  const material = source.clone()
+  material.vertexColors = true
+  material.needsUpdate = true
+  return material
+}
+
+const downsMaterials = {
+  pasture: withVertexColors(materials.pasture),
+  fernFloor: withVertexColors(materials.fernFloor),
 }
 
 function register<T extends THREE.Object3D>(object: T, sceneElementId: string): T {
@@ -328,6 +384,66 @@ function enableShadows(root: THREE.Object3D): void {
     child.castShadow = true
     child.receiveShadow = true
   })
+}
+
+/**
+ * The meltwater system's centrelines, as `[x, z, width]` control points.
+ *
+ * At module scope because the scatter needs them too: planting and wildflowers
+ * are seeded from cell noise that knows nothing about the river, so without a
+ * shared definition the first pass grew conifers out of the middle of it.
+ *
+ * The feeder leaves the range's south-eastern foot — under the Alps' scree
+ * fans, which is where an outwash river actually emerges — and runs into
+ * Tekapo's western shore; the outflow braids east to the Canterbury bight,
+ * routed east of the southern hill field so the downs never bury it. Widths are
+ * generous for a stream, and deliberately so: on an island 300 cells long, a
+ * channel modelled at a realistic three metres across covers about four pixels
+ * when the camera frames the whole South Island.
+ */
+const STREAM_RUNS: ReadonlyArray<ReadonlyArray<readonly [number, number, number]>> = [
+  [
+    [-8, 128, 2.6],
+    [-2, 133, 3.2],
+    [4, 137, 3.8],
+    [9, 141, 4.4],
+    [14, 146, 5.0],
+  ],
+  [
+    [28, 160, 5.4],
+    [31, 166, 6.0],
+    [34, 170, 6.8],
+    [37, 175, 7.6],
+    [40, 180, 8.6],
+  ],
+]
+
+/** Within the river corridor, gravel banks included — nothing scattered stands here. */
+function isNearStream(worldX: number, worldZ: number): boolean {
+  for (const run of STREAM_RUNS) {
+    for (let index = 0; index < run.length - 1; index += 1) {
+      const [x1, z1, w1] = run[index]!
+      const [x2, z2, w2] = run[index + 1]!
+      const dx = x2 - x1
+      const dz = z2 - z1
+      const t = THREE.MathUtils.clamp(
+        ((worldX - x1) * dx + (worldZ - z1) * dz) / (dx * dx + dz * dz),
+        0,
+        1,
+      )
+      const distance = Math.hypot(worldX - (x1 + dx * t), worldZ - (z1 + dz * t))
+      if (distance < (w1 + (w2 - w1) * t) * 1.15 + 1.4) return true
+    }
+  }
+  return false
+}
+
+/** Is a world-space point over either island? Scatter has to be told; a random
+ * point in a rectangle drawn round a 1:4 island is usually sea. */
+function isOnLand(worldX: number, worldZ: number): boolean {
+  const cellX = Math.round((worldX - ORIGIN_WORLD_X) / CELL_SIZE - 0.5)
+  const cellY = Math.round((worldZ - ORIGIN_WORLD_Z) / CELL_SIZE - 0.5)
+  return isNorthIslandLand(cellX, cellY) || isSouthIslandLand(cellX, cellY)
 }
 
 /** Deterministic per-cell noise; scatter must survive a reload unchanged. */
@@ -915,6 +1031,9 @@ type PlantPlacement = readonly [x: number, z: number, scale: number, kind: Plant
 function createPlantField(plants: readonly PlantPlacement[], groundY: number): THREE.Group {
   const group = new THREE.Group()
   group.name = '植被'
+  // Plants stand on the terrain, not on the flat plate the terrain rises out
+  // of. Anything on a hill field would otherwise sink to its crown.
+  const baseY = (x: number, z: number) => groundY + hillHeightAt(x, z)
   const of = (kind: PlantKind) => plants.filter(([, , , plantKind]) => plantKind === kind)
   const poplars = of('poplar')
   const cabbage = of('cabbage-tree')
@@ -940,9 +1059,9 @@ function createPlantField(plants: readonly PlantPlacement[], groundY: number): T
   poplars.forEach(([x, z, scale], index) => {
     const uniform = new THREE.Vector3(scale, scale, scale)
     rotation.identity()
-    matrix.compose(new THREE.Vector3(x, groundY + 0.8 * scale, z), rotation, uniform)
+    matrix.compose(new THREE.Vector3(x, baseY(x, z) + 0.8 * scale, z), rotation, uniform)
     poplarTrunks.setMatrixAt(index, matrix)
-    matrix.compose(new THREE.Vector3(x, groundY + 4.1 * scale, z), rotation, uniform)
+    matrix.compose(new THREE.Vector3(x, baseY(x, z) + 4.1 * scale, z), rotation, uniform)
     poplarCrowns.setMatrixAt(index, matrix)
   })
 
@@ -960,10 +1079,10 @@ function createPlantField(plants: readonly PlantPlacement[], groundY: number): T
   cabbage.forEach(([x, z, scale], index) => {
     const uniform = new THREE.Vector3(scale, scale, scale)
     rotation.identity()
-    matrix.compose(new THREE.Vector3(x, groundY + 1.7 * scale, z), rotation, uniform)
+    matrix.compose(new THREE.Vector3(x, baseY(x, z) + 1.7 * scale, z), rotation, uniform)
     cabbageTrunks.setMatrixAt(index, matrix)
     matrix.compose(
-      new THREE.Vector3(x, groundY + 3.8 * scale, z),
+      new THREE.Vector3(x, baseY(x, z) + 3.8 * scale, z),
       rotation,
       new THREE.Vector3(scale, scale * 0.75, scale),
     )
@@ -985,7 +1104,7 @@ function createPlantField(plants: readonly PlantPlacement[], groundY: number): T
   ferns.forEach(([x, z, scale], index) => {
     const uniform = new THREE.Vector3(scale, scale, scale)
     rotation.identity()
-    matrix.compose(new THREE.Vector3(x, groundY + 1.3 * scale, z), rotation, uniform)
+    matrix.compose(new THREE.Vector3(x, baseY(x, z) + 1.3 * scale, z), rotation, uniform)
     fernTrunks.setMatrixAt(index, matrix)
     for (let frond = 0; frond < frondsPerFern; frond += 1) {
       const angle = (frond / frondsPerFern) * Math.PI * 2 + x * 0.1
@@ -993,7 +1112,7 @@ function createPlantField(plants: readonly PlantPlacement[], groundY: number): T
       matrix.compose(
         new THREE.Vector3(
           x + Math.cos(angle) * 0.85 * scale,
-          groundY + 2.7 * scale,
+          baseY(x, z) + 2.7 * scale,
           z + Math.sin(angle) * 0.85 * scale,
         ),
         rotation,
@@ -1011,7 +1130,7 @@ function createPlantField(plants: readonly PlantPlacement[], groundY: number): T
   flaxes.forEach(([x, z, scale], index) => {
     rotation.setFromEuler(euler.set(0, x * 0.3, 0))
     matrix.compose(
-      new THREE.Vector3(x, groundY + 1.1 * scale, z),
+      new THREE.Vector3(x, baseY(x, z) + 1.1 * scale, z),
       rotation,
       new THREE.Vector3(scale, scale, scale),
     )
@@ -1026,7 +1145,7 @@ function createPlantField(plants: readonly PlantPlacement[], groundY: number): T
   tussocks.forEach(([x, z, scale], index) => {
     rotation.identity()
     matrix.compose(
-      new THREE.Vector3(x, groundY + 0.4 * scale, z),
+      new THREE.Vector3(x, baseY(x, z) + 0.4 * scale, z),
       rotation,
       new THREE.Vector3(scale, scale * 0.7, scale),
     )
@@ -1064,19 +1183,37 @@ function collectPlantings(): PlantPlacement[] {
     for (let x = 0; x < MAP_WIDTH; x += 1) {
       const terrain = classifyCell(x, y)
       const fringe = isCoastalFringe(x, y)
-      if (!fringe && terrain !== 'protected') continue
+      const hill = isHillCountry(x, y)
+      if (!fringe && !hill && terrain !== 'protected') continue
       const roll = hashUnit(x, y, 5)
       // Thinning the shore ring keeps the coast an edge rather than a wall.
       if (fringe && roll > 0.5) continue
       if (terrain === 'protected' && roll > 0.62) continue
-      const north = y < 24
+      // The downs carry more than the shore ring but stay well short of closed
+      // canopy: hill country in New Zealand is grass with stands of trees in the
+      // gullies, and burying the relief under foliage wastes it.
+      if (hill && !fringe && roll > 0.34) continue
+      // Which island the cell is on, as the comment above has always claimed.
+      // This read `y < 24` before, so everything below the Northland peninsula —
+      // four fifths of the North Island's shore — was planted with South Island
+      // poplars and tussock, and the two halves failed to read as different
+      // countries at all.
+      const north = isNorthIslandLand(x, y)
       const center = cellCenter(x, y)
+      if (isNearStream(center.x, center.z)) continue
       const jitterX = (hashUnit(x, y, 11) - 0.5) * 1.4
       const jitterZ = (hashUnit(x, y, 13) - 0.5) * 1.4
-      const scale = 0.68 + hashUnit(x, y, 17) * 0.72
+      // Scaled up by roughly half. These sizes were carried over from the 50×50
+      // city maps; on a 72×300 grid viewed from a camera that has to frame a
+      // whole island, the old 0.68–1.4 range put every tree under a pixel.
+      const scale = 0.98 + hashUnit(x, y, 17) * 1.0
       const pick = hashUnit(x, y, 19)
       let kind: PlantKind
-      if (north) kind = pick < 0.44 ? 'tree-fern' : pick < 0.76 ? 'flax' : 'cabbage-tree'
+      // Fewer tree ferns than the shore ring wanted. Once the species split was
+      // fixed the whole North Island was planted at the old fringe ratio, and a
+      // pale radial frond crown repeated that densely reads as a field of
+      // asterisks from above rather than as bush.
+      if (north) kind = pick < 0.2 ? 'tree-fern' : pick < 0.62 ? 'flax' : 'cabbage-tree'
       else
         kind =
           pick < 0.32 ? 'poplar' : pick < 0.58 ? 'cabbage-tree' : pick < 0.82 ? 'tussock' : 'flax'
@@ -1191,57 +1328,231 @@ function createCoastalLighting(
 }
 
 /**
- * Stepped alpine foothills and plateau terraces stepping down from the Alps.
- * Gives vertical relief and layered contours to the vast South Island pasture.
+ * Rolling downs — the map's actual three-dimensional terrain.
+ *
+ * The previous pass drew four `BoxGeometry` plateaus lifted 0.36–0.55 units.
+ * Two things went wrong with that. A box face carries UVs 0→1, so the pasture
+ * texture's `repeat` of 1/56 sampled roughly one per cent of the canvas and the
+ * caps came out as flat blocks of solid colour; and half a unit of lift on a
+ * 26×36 slab projects to about two pixels from the game camera, so what the
+ * player saw was a coloured rectangle lying on the grass, not a terrace.
+ *
+ * This builds real relief instead: one flat-shaded displaced surface per hill
+ * field, sampled from `hillHeightAt` — a wide dome with three octaves of knolls
+ * riding on it, so the ground rises and falls in continuous rounded hummocks
+ * the way sheep country does, rather than stepping.
+ *
+ * Two details make it sit on the island seamlessly:
+ * - UVs are world-space `(x, -z)`, matching what `ExtrudeGeometry` generates for
+ *   the island plate, so the grass tiles straight across the join.
+ * - The skirt is pushed *below* `groundSurfaceY` where the dome has died out, so
+ *   the mesh dives under the opaque plate instead of ending coplanar with it.
+ *   Nothing to z-fight, and no rim to catch a highlight.
  */
-function createSouthIslandTerraces(groundY: number): THREE.Group {
-  const group = register(new THREE.Group(), 'south-island-terraces')
-  group.name = '南岛高山台地'
+function createRollingDowns(groundY: number): THREE.Group {
+  const group = register(new THREE.Group(), 'rolling-downs')
+  group.name = '南北岛丘陵地'
 
-  // Terrace definition: [x, z, width, depth, heightOffset, rotY]
-  const terraces: ReadonlyArray<readonly [number, number, number, number, number, number]> = [
-    [-18, 95, 26, 36, 0.55, 0.06],
-    [12, 130, 22, 34, 0.42, -0.05],
-    [-8, 180, 24, 32, 0.48, 0.08],
-    [4, 225, 20, 28, 0.36, -0.04],
-  ]
+  /** One world-space vertex height, with the buried skirt already applied. */
+  const surfaceY = (x: number, z: number): number => {
+    const height = hillHeightAt(x, z)
+    // Deep enough to clear the beach ring as well as the grass plate: the beach
+    // sits a further 0.06 down and the shallows lower again, and a skirt that
+    // only tucked under the grass surfaced as a flat slab wherever a field's
+    // footprint reached the coast.
+    const skirt = 0.9 * Math.max(0, 1 - height / 0.6)
+    return groundY + height - skirt
+  }
 
-  for (const [x, z, width, depth, height, rot] of terraces) {
-    const terraceGroup = new THREE.Group()
-    terraceGroup.position.set(x, 0, z)
-    terraceGroup.rotation.y = rot
+  for (const field of HILL_FIELDS) {
+    // One vertex per cell. Coarser than it could be, on purpose: the facets are
+    // the style, and a denser mesh only makes the hills look smooth and plastic.
+    const margin = 2
+    const min = cellCenter(field.cx - field.rx - margin, field.cy - field.ry - margin)
+    const max = cellCenter(field.cx + field.rx + margin, field.cy + field.ry + margin)
+    const columns = Math.round((max.x - min.x) / CELL_SIZE)
+    const rows = Math.round((max.z - min.z) / CELL_SIZE)
 
-    // Base rock cliff
-    const cliff = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), materials.terraceRock)
-    cliff.position.y = groundY + height / 2 - 0.02
-    terraceGroup.add(cliff)
-
-    // Top grass cap with slight overhang
-    const topCap = new THREE.Mesh(
-      new THREE.BoxGeometry(width + 0.6, 0.16, depth + 0.6),
-      materials.pasture,
-    )
-    topCap.position.y = groundY + height + 0.06
-    topCap.receiveShadow = true
-    terraceGroup.add(topCap)
-
-    // Low-poly scree slope / rock boulders at terrace edges
-    for (let i = 0; i < 4; i += 1) {
-      const rock = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(0.6 + (i % 2) * 0.35, 0),
-        materials.scree,
-      )
-      const side = (i % 2 === 0 ? 1 : -1) * (width / 2 + 0.3)
-      rock.position.set(side, groundY + height * 0.4, (i - 1.5) * (depth / 3.5))
-      rock.rotation.set(i * 0.4, i * 0.8, i * 0.2)
-      terraceGroup.add(rock)
+    const positions: number[] = []
+    const uvs: number[] = []
+    const colors: number[] = []
+    const pushVertex = (x: number, z: number) => {
+      positions.push(x, surfaceY(x, z), z)
+      // Matches `ExtrudeGeometry`'s world UV generator on the island plate.
+      uvs.push(x, -z)
+    }
+    /**
+     * One tint for all three corners of a triangle, so the tint steps facet by
+     * facet exactly as the flat-shaded lighting does.
+     *
+     * This is doing lighting's job because lighting cannot do it here. The
+     * theme's hemisphere light is deliberately strong — it is what keeps the
+     * low-poly props bright and cheerful — and it also flattens a hillside to
+     * within a few per cent of the plain beside it. Seen from a low angle the
+     * downs were obvious; seen from the game's fixed high isometric camera,
+     * which is the only angle that matters, they vanished. So each facet is
+     * shaded against a fixed light direction and bleached toward dry tussock at
+     * the crest, giving every hill a lit face and a shaded face from above.
+     *
+     * The tint fades to pure white as the height goes to zero. That is what
+     * keeps the skirt from showing as a ring of discoloured grass where the
+     * downs meet the untinted island plate.
+     */
+    const pushFace = (ax: number, az: number, bx: number, bz: number, cx: number, cz: number) => {
+      const height = (hillHeightAt(ax, az) + hillHeightAt(bx, bz) + hillHeightAt(cx, cz)) / 3
+      const a = new THREE.Vector3(ax, surfaceY(ax, az), az)
+      const normal = new THREE.Vector3(bx, surfaceY(bx, bz), bz)
+        .sub(a)
+        .cross(new THREE.Vector3(cx, surfaceY(cx, cz), cz).sub(a))
+        .normalize()
+      // `FACET_LIGHT · up` is 0.72, so flat ground lands on a shade of exactly
+      // 1 and only real slope moves the tint off white.
+      const shade = THREE.MathUtils.clamp(1 + (normal.dot(FACET_LIGHT) - 0.72) * 1.5, 0.55, 1.3)
+      const crest = Math.min(1, height / field.peak)
+      const tint = new THREE.Color(1, 1, 1)
+        .lerp(new THREE.Color(1.14, 1.06, 0.82), crest * 0.8)
+        .multiplyScalar(shade)
+        .lerp(new THREE.Color(1, 1, 1), 1 - Math.min(1, height / 1.5))
+      for (let corner = 0; corner < 3; corner += 1) colors.push(tint.r, tint.g, tint.b)
     }
 
-    group.add(terraceGroup)
+    for (let row = 0; row < rows; row += 1) {
+      for (let column = 0; column < columns; column += 1) {
+        const x0 = min.x + column * CELL_SIZE
+        const x1 = x0 + CELL_SIZE
+        const z0 = min.z + row * CELL_SIZE
+        const z1 = z0 + CELL_SIZE
+        // A field's bounding box overhangs the coast wherever the field sits
+        // near a shore, and out there the skirt has no plate above it to hide
+        // under — it showed as a flat slab of grass floating on the sea, with
+        // the bounding box's straight edge for a shoreline. Quads that touch no
+        // land and carry no height simply are not emitted.
+        const cellX = field.cx - field.rx - margin + column
+        const cellY = field.cy - field.ry - margin + row
+        const onLand = [
+          [0, 0],
+          [1, 0],
+          [0, 1],
+          [1, 1],
+        ].some(
+          ([offsetX, offsetY]) =>
+            isNorthIslandLand(cellX + offsetX!, cellY + offsetY!) ||
+            isSouthIslandLand(cellX + offsetX!, cellY + offsetY!),
+        )
+        if (!onLand) continue
+        // Alternating the quad's diagonal stops the facets from all leaning the
+        // same way, which would read as corduroy across a whole hillside.
+        const triangles: ReadonlyArray<
+          readonly [readonly [number, number], readonly [number, number], readonly [number, number]]
+        > =
+          (row + column) % 2 === 0
+            ? [
+                [
+                  [x0, z0],
+                  [x0, z1],
+                  [x1, z1],
+                ],
+                [
+                  [x0, z0],
+                  [x1, z1],
+                  [x1, z0],
+                ],
+              ]
+            : [
+                [
+                  [x0, z0],
+                  [x0, z1],
+                  [x1, z0],
+                ],
+                [
+                  [x0, z1],
+                  [x1, z1],
+                  [x1, z0],
+                ],
+              ]
+        for (const [[ax, az], [bx, bz], [cx, cz]] of triangles) {
+          pushVertex(ax, az)
+          pushVertex(bx, bz)
+          pushVertex(cx, cz)
+          pushFace(ax, az, bx, bz, cx, cz)
+        }
+      }
+    }
+
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+    // Non-indexed, so this hands every triangle its own face normal.
+    geometry.computeVertexNormals()
+
+    const onNorthIsland = field.cy <= STRAIT_ROWS.minY
+    const mesh = new THREE.Mesh(
+      geometry,
+      onNorthIsland ? downsMaterials.fernFloor : downsMaterials.pasture,
+    )
+    mesh.receiveShadow = true
+    mesh.castShadow = true
+    group.add(mesh)
   }
 
   return group
 }
+
+/**
+ * Boulders and bluffs breaking out of the hill crests.
+ *
+ * A displaced surface on its own still reads as a bedsheet; a few outcrops
+ * catching a hard shadow are what tell the eye it is looking at rock and soil.
+ */
+function createDownsOutcrops(groundY: number): THREE.Group {
+  const group = new THREE.Group()
+  group.name = '丘陵露岩'
+  const geometry = new THREE.DodecahedronGeometry(1, 0)
+  const placements: Array<{ x: number; z: number; scale: number; spin: number }> = []
+
+  for (const [index, field] of HILL_FIELDS.entries()) {
+    for (let step = 0; step < 7; step += 1) {
+      const angle = hashUnit(index, step, 3) * Math.PI * 2
+      const radius = 0.28 + hashUnit(index, step, 11) * 0.5
+      const cell = cellCenter(
+        field.cx + Math.cos(angle) * field.rx * radius,
+        field.cy + Math.sin(angle) * field.ry * radius,
+      )
+      if (!isOnLand(cell.x, cell.z)) continue
+      placements.push({
+        x: cell.x,
+        z: cell.z,
+        scale: 0.9 + hashUnit(index, step, 17) * 1.5,
+        spin: hashUnit(index, step, 23) * Math.PI,
+      })
+    }
+  }
+
+  const mesh = new THREE.InstancedMesh(geometry, materials.scree, placements.length)
+  const matrix = new THREE.Matrix4()
+  const rotation = new THREE.Quaternion()
+  const euler = new THREE.Euler()
+  placements.forEach((spot, index) => {
+    rotation.setFromEuler(euler.set(spot.spin * 0.3, spot.spin, spot.spin * 0.2))
+    matrix.compose(
+      new THREE.Vector3(spot.x, groundY + hillHeightAt(spot.x, spot.z) + spot.scale * 0.35, spot.z),
+      rotation,
+      new THREE.Vector3(spot.scale, spot.scale * 0.62, spot.scale),
+    )
+    mesh.setMatrixAt(index, matrix)
+  })
+  mesh.instanceMatrix.needsUpdate = true
+  group.add(mesh)
+  return group
+}
+
+/**
+ * Where the beacon stands: north-east of the strait, well clear of the ferry
+ * track along the bridge corridor's centre line. Exported so the theme pack's
+ * landmark entry and the scene cannot drift apart.
+ */
+export const LIGHTHOUSE_POSITION: readonly [number, number, number] = [40, 0, -46]
 
 /**
  * Cook Strait Lighthouse — a red-and-white banded beacon on a rocky reef,
@@ -1250,9 +1561,11 @@ function createSouthIslandTerraces(groundY: number): THREE.Group {
 function createCookStraitLighthouse(waterLevel: number): { root: THREE.Group; beam: THREE.Group } {
   const root = register(new THREE.Group(), 'cook-strait-lighthouse')
   root.name = '库克海峡灯塔'
-  const lx = 24
-  const lz = -24
-  root.position.set(lx, 0, lz)
+  // Off the shipping lane, deliberately. The first placement put the reef at
+  // z = -24, which is exactly `BRIDGE_CORRIDOR`'s centre line — the same z the
+  // ferry runs along — so the ferry sailed through the rocks twice a crossing.
+  // A beacon belongs beside a channel marking it, not standing in it.
+  root.position.set(LIGHTHOUSE_POSITION[0], 0, LIGHTHOUSE_POSITION[2])
 
   // Hexagonal volcanic islet reef
   const reef = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 6.8, 3.2, 8), materials.darkRock)
@@ -1326,13 +1639,23 @@ function createCookStraitLighthouse(waterLevel: number): { root: THREE.Group; be
   spire.position.y = currentY + 3.0
   root.add(dome, spire)
 
-  // Rotating light beam
+  // Rotating light beam.
+  //
+  // Half the length it was and a third the flare. A 26-unit cone swung flat
+  // through the air intersected the sea surface along its whole length, so what
+  // the camera actually saw was a solid green wedge lying on the water rather
+  // than a shaft of light. Short, narrow, tipped a few degrees down and drawn
+  // without depth writes, it reads as a beam again.
   const beamGroup = new THREE.Group()
-  beamGroup.position.set(0, currentY + 1.1, 0)
+  beamGroup.position.set(0, currentY + 1.4, 0)
   for (const side of [-1, 1] as const) {
-    const beam = new THREE.Mesh(new THREE.ConeGeometry(3.6, 26, 8), materials.lighthouseBeam)
+    const beam = new THREE.Mesh(
+      new THREE.ConeGeometry(1.5, 16, 7, 1, true),
+      materials.lighthouseBeam,
+    )
     beam.rotation.z = side * (Math.PI / 2)
-    beam.position.x = side * 13
+    beam.rotation.x = -0.07
+    beam.position.x = side * 8
     beam.userData.skipShadow = true
     beamGroup.add(beam)
   }
@@ -1342,106 +1665,165 @@ function createCookStraitLighthouse(waterLevel: number): { root: THREE.Group; be
 }
 
 /**
- * Braided glacial meltwater stream flowing from the Southern Alps down to the eastern coast.
- * Adds winding hydrological rhythm and distinct cobble banks across South Island.
+ * Glacial meltwater, from the ice to the sea.
+ *
+ * Two things were wrong before. The channel started at Lake Tekapo's shore with
+ * nothing upstream of it, so a "glacial meltwater stream" appeared to well up
+ * out of a paddock; and it was seven separate `BoxGeometry` segments butted end
+ * to end, which visibly stepped at every bend. It also ran straight through what
+ * is now hill country.
+ *
+ * Now it is one hydrological chain the eye can follow: an outwash channel off
+ * the Aoraki range feeding Tekapo, and Tekapo's outflow braiding east to the
+ * coast. Both runs are ribbons swept along a Catmull-Rom curve, so the banks
+ * stay continuous through the meanders.
  */
 function createGlacialStream(groundY: number): THREE.Group {
   const stream = register(new THREE.Group(), 'glacial-meltwater-stream')
   stream.name = '冰川融水溪流'
 
-  // Stream centerline points from Tekapo down toward Canterbury bight
-  const streamWaypoints: ReadonlyArray<readonly [number, number, number]> = [
-    [22, 162, 2.6],
-    [28, 178, 2.8],
-    [25, 196, 3.2],
-    [34, 214, 3.0],
-    [32, 232, 3.4],
-    [38, 252, 3.6],
-    [42, 272, 4.0],
-  ]
+  /**
+   * Sweeps a flat ribbon along a curve.
+   *
+   * Widths are per control point and interpolated along the run — a meltwater
+   * channel starts as a rill at the ice and is a braided riverbed by the coast,
+   * and a constant-width ribbon reads as a canal.
+   */
+  const ribbon = (
+    points: ReadonlyArray<readonly [number, number, number]>,
+    material: THREE.Material,
+    widthScale: number,
+    y: number,
+  ): THREE.Mesh => {
+    const curve = new THREE.CatmullRomCurve3(
+      points.map(([x, z]) => new THREE.Vector3(x, 0, z)),
+      false,
+      'catmullrom',
+      0.5,
+    )
+    const steps = points.length * 9
+    const positions: number[] = []
+    const uvs: number[] = []
+    let previous: { left: THREE.Vector3; right: THREE.Vector3 } | null = null
 
-  const cobbleCount = 64
-  const cobbleGeo = new THREE.DodecahedronGeometry(0.35, 0)
-  const cobbleMesh = new THREE.InstancedMesh(cobbleGeo, materials.streamCobble, cobbleCount)
-  const darkCobbleMesh = new THREE.InstancedMesh(cobbleGeo, materials.streamCobbleDark, cobbleCount)
+    for (let step = 0; step <= steps; step += 1) {
+      const t = step / steps
+      const point = curve.getPointAt(t)
+      const tangent = curve.getTangentAt(t)
+      const normal = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize()
+      // Width tracks the same parameter the curve does, so it widens smoothly
+      // rather than jumping at each control point.
+      const span = (points.length - 1) * t
+      const index = Math.min(points.length - 2, Math.floor(span))
+      const local = span - index
+      const half =
+        (points[index]![2] + (points[index + 1]![2] - points[index]![2]) * local) * widthScale * 0.5
+      const left = point.clone().addScaledVector(normal, half)
+      const right = point.clone().addScaledVector(normal, -half)
+      if (previous) {
+        // Wound so the face normal points up. The first pass emitted these the
+        // other way round, which put every triangle's normal under the ground —
+        // back-face culling then removed the entire river from a scene viewed,
+        // as this one always is, from above.
+        for (const vertex of [previous.left, left, previous.right, previous.right, left, right]) {
+          positions.push(vertex.x, y, vertex.z)
+          uvs.push(vertex.x * 0.12, vertex.z * 0.12)
+        }
+      }
+      previous = { left, right }
+    }
+
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+    geometry.computeVertexNormals()
+    const mesh = new THREE.Mesh(geometry, material)
+    mesh.userData.skipShadow = true
+    mesh.receiveShadow = true
+    return mesh
+  }
+
+  for (const run of STREAM_RUNS) {
+    // Gravel first and wider: the pale braided bed either side is most of what
+    // makes a thin blue line read as a river rather than a painted stripe.
+    stream.add(ribbon(run, materials.beach, 1.9, groundY + 0.02))
+    stream.add(ribbon(run, materials.streamWater, 1, groundY + 0.045))
+  }
+
+  // Cobbles along the banks.
+  const cobbleGeo = new THREE.DodecahedronGeometry(0.42, 0)
+  const bankSpots: Array<{ x: number; z: number; scale: number; salt: number }> = []
+  for (const run of STREAM_RUNS) {
+    for (let i = 0; i < 40; i += 1) {
+      const segIdx = i % (run.length - 1)
+      const [x1, z1, w1] = run[segIdx]!
+      const [x2, z2] = run[segIdx + 1]!
+      const t = hashUnit(i, segIdx, 7)
+      const length = Math.hypot(x2 - x1, z2 - z1)
+      const normalX = -(z2 - z1) / length
+      const normalZ = (x2 - x1) / length
+      const side =
+        (hashUnit(i, segIdx, 11) > 0.5 ? 1 : -1) * (w1 * 1.1 + hashUnit(i, segIdx, 13) * 2.4)
+      bankSpots.push({
+        x: x1 + (x2 - x1) * t + normalX * side,
+        z: z1 + (z2 - z1) * t + normalZ * side,
+        scale: 0.55 + hashUnit(i, segIdx, 19) * 1.05,
+        salt: i + segIdx,
+      })
+    }
+  }
+  const cobbleMesh = new THREE.InstancedMesh(cobbleGeo, materials.streamCobble, bankSpots.length)
+  const darkCobbleMesh = new THREE.InstancedMesh(
+    cobbleGeo,
+    materials.streamCobbleDark,
+    bankSpots.length,
+  )
   const matrix = new THREE.Matrix4()
   const rotation = new THREE.Quaternion()
   const euler = new THREE.Euler()
-
-  for (let i = 0; i < streamWaypoints.length - 1; i += 1) {
-    const [x1, z1, w1] = streamWaypoints[i]!
-    const [x2, z2, w2] = streamWaypoints[i + 1]!
-    const midX = (x1 + x2) / 2
-    const midZ = (z1 + z2) / 2
-    const len = Math.hypot(x2 - x1, z2 - z1)
-    const angle = Math.atan2(x2 - x1, z2 - z1)
-    const avgW = (w1 + w2) / 2
-
-    // Shallow sunken water channel
-    const waterSegment = new THREE.Mesh(
-      new THREE.BoxGeometry(avgW, 0.22, len + 0.4),
-      materials.streamWater,
+  const hidden = new THREE.Matrix4().makeScale(0, 0, 0)
+  bankSpots.forEach((spot, index) => {
+    euler.set(
+      hashUnit(spot.salt, 2, 5) * 3,
+      hashUnit(spot.salt, 4, 9) * 3,
+      hashUnit(spot.salt, 6, 11) * 3,
     )
-    waterSegment.position.set(midX, groundY - 0.06, midZ)
-    waterSegment.rotation.y = angle
-    waterSegment.userData.skipShadow = true
-    stream.add(waterSegment)
-
-    // Sandy gravel bed under and around water
-    const bedSegment = new THREE.Mesh(
-      new THREE.BoxGeometry(avgW + 1.6, 0.26, len + 0.5),
-      materials.beach,
-    )
-    bedSegment.position.set(midX, groundY - 0.14, midZ)
-    bedSegment.rotation.y = angle
-    bedSegment.userData.skipShadow = true
-    stream.add(bedSegment)
-  }
-
-  // Populate river pebbles on banks
-  for (let i = 0; i < cobbleCount; i += 1) {
-    const segIdx = i % (streamWaypoints.length - 1)
-    const [x1, z1, w1] = streamWaypoints[segIdx]!
-    const [x2, z2] = streamWaypoints[segIdx + 1]!
-    const t = hashUnit(i, 3, 7)
-    const cx = x1 + (x2 - x1) * t
-    const cz = z1 + (z2 - z1) * t
-    const side = (hashUnit(i, 7, 11) > 0.5 ? 1 : -1) * (w1 * 0.5 + 0.4 + hashUnit(i, 13, 17) * 1.2)
-    const normalX = -(z2 - z1) / Math.hypot(x2 - x1, z2 - z1)
-    const normalZ = (x2 - x1) / Math.hypot(x2 - x1, z2 - z1)
-    const px = cx + normalX * side
-    const pz = cz + normalZ * side
-    const scaleVal = 0.5 + hashUnit(i, 19, 23) * 0.9
-
-    euler.set(hashUnit(i, 2, 5) * 3, hashUnit(i, 4, 9) * 3, hashUnit(i, 6, 11) * 3)
     rotation.setFromEuler(euler)
     matrix.compose(
-      new THREE.Vector3(px, groundY + 0.12 * scaleVal, pz),
+      new THREE.Vector3(spot.x, groundY + 0.14 * spot.scale, spot.z),
       rotation,
-      new THREE.Vector3(scaleVal, scaleVal * 0.65, scaleVal),
+      new THREE.Vector3(spot.scale, spot.scale * 0.62, spot.scale),
     )
-    if (i % 2 === 0) cobbleMesh.setMatrixAt(i, matrix)
-    else darkCobbleMesh.setMatrixAt(i, matrix)
-  }
+    // Each instance exists in both meshes; the one that should not draw it is
+    // collapsed to zero scale rather than left at the identity matrix, which is
+    // what would otherwise stack a boulder on the map origin.
+    cobbleMesh.setMatrixAt(index, index % 2 === 0 ? matrix : hidden)
+    darkCobbleMesh.setMatrixAt(index, index % 2 === 0 ? hidden : matrix)
+  })
   cobbleMesh.instanceMatrix.needsUpdate = true
   darkCobbleMesh.instanceMatrix.needsUpdate = true
   stream.add(cobbleMesh, darkCobbleMesh)
 
-  // Low-poly rustic timber footbridges crossing the stream
+  // Rustic timber footbridges over the two crossings.
   const bridgeSpots: ReadonlyArray<readonly [number, number, number]> = [
-    [26, 187, 0.25],
-    [33, 223, -0.3],
+    [6.5, 139, -0.72],
+    [32.5, 168, -0.95],
   ]
   for (const [bx, bz, rot] of bridgeSpots) {
     const bridge = new THREE.Group()
-    bridge.position.set(bx, groundY + 0.12, bz)
+    bridge.position.set(bx, groundY + 0.16, bz)
     bridge.rotation.y = rot
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.22, 1.8), materials.timber)
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(9, 0.26, 2.2), materials.timber)
     bridge.add(deck)
     for (const side of [-1, 1] as const) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.45, 0.15), materials.timber)
-      rail.position.set(0, 0.45, side * 0.8)
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(9, 0.55, 0.18), materials.timber)
+      rail.position.set(0, 0.5, side * 1)
       bridge.add(rail)
+      for (const end of [-1, 1] as const) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.75, 0.24), materials.timber)
+        post.position.set(end * 4.2, 0.35, side * 1)
+        bridge.add(post)
+      }
     }
     stream.add(bridge)
   }
@@ -1450,77 +1832,114 @@ function createGlacialStream(groundY: number): THREE.Group {
 }
 
 /**
- * Pastoral drystone walls and colourful wildflower patches framing paddocks.
+ * Drystone walls and wildflower meadows across the pasture.
+ *
+ * The walls are the field boundaries that used to be painted into the pasture
+ * texture as straight strokes. As geometry they cast a shadow, follow the
+ * ground over the downs, and stop where a real wall stops — which is the whole
+ * difference between a boundary and a grid line.
+ *
+ * The flowers grew by a factor of nine in volume. At `IcosahedronGeometry(0.35)`
+ * scaled to half height they were three-centimetre specks on a 600-unit map:
+ * present in the code, invisible on screen. They are clumps now, and there are
+ * three times as many.
  */
 function createPastureDrystoneWalls(groundY: number): THREE.Group {
   const group = register(new THREE.Group(), 'pasture-drystone-walls')
   group.name = '牧场干砌石墙与草甸'
 
-  // Drystone wall segments: [x, z, length, rotY]
+  // Drystone wall segments: [x, z, length, rotY]. Longer runs than the first
+  // pass used — a 6-unit stub in open country reads as debris, not a boundary.
   const wallDefs: ReadonlyArray<readonly [number, number, number, number]> = [
-    [-6, 88, 6.5, 0.08],
-    [-6, 96, 6.0, 1.54],
-    [14, 82, 7.2, 0.12],
-    [28, 88, 6.5, -0.06],
-    [8, 115, 8.0, 0.02],
-    [18, 126, 7.4, 1.48],
-    [32, 132, 6.8, -0.12],
-    [6, 150, 7.5, 0.04],
-    [22, 162, 8.0, 0.1],
-    [36, 158, 6.2, 1.52],
+    [-6, 88, 17, 0.08],
+    [-6, 96, 14, 1.54],
+    [14, 82, 19, 0.12],
+    [28, 88, 15, -0.06],
+    [8, 115, 21, 0.02],
+    [18, 126, 17, 1.48],
+    [32, 132, 16, -0.12],
+    [6, 150, 18, 0.04],
+    [24, 196, 20, 0.1],
+    [40, 204, 15, 1.52],
+    [-16, 74, 16, 1.5],
+    [46, 118, 18, 0.06],
+    [-2, 216, 17, 1.46],
+    [34, 236, 14, 0.09],
   ]
 
   for (const [x, z, len, rot] of wallDefs) {
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(len, 0.82, 0.42), materials.drystone)
-    wall.position.set(x, groundY + 0.41, z)
-    wall.rotation.y = rot
-    group.add(wall)
+    // Built from short courses rather than one long box so the wall steps over
+    // the ground it crosses instead of guillotining through a rise.
+    const courses = Math.max(2, Math.round(len / 3.5))
+    for (let course = 0; course < courses; course += 1) {
+      const offset = (course - (courses - 1) / 2) * (len / courses)
+      const cx = x + Math.cos(rot) * offset
+      const cz = z - Math.sin(rot) * offset
+      // Walls are authored as a centre and a bearing, so a long run near the
+      // coast can put its far courses out past the shoreline.
+      if (!isOnLand(cx, cz) || isNearStream(cx, cz)) continue
+      // Courses vary in height so the top of the wall is a broken line. A run
+      // of identical boxes reads as a milled plank lying in the grass.
+      const height = 0.86 + hashUnit(course, len, 7) * 0.32
+      const stone = new THREE.Mesh(
+        new THREE.BoxGeometry(len / courses + 0.12, height, 0.62),
+        materials.drystone,
+      )
+      stone.position.set(cx, groundY + hillHeightAt(cx, cz) + height / 2, cz)
+      stone.rotation.y = rot + (hashUnit(course, len, 3) - 0.5) * 0.05
+      group.add(stone)
+    }
   }
 
-  // Wildflower instanced patches: 3 species (white clover, yellow gorse, purple gentian)
-  const patchCount = 36
-  const flowerGeo = new THREE.IcosahedronGeometry(0.35, 0)
-  const whiteFlowers = new THREE.InstancedMesh(flowerGeo, materials.wildflowerWhite, patchCount)
-  const yellowFlowers = new THREE.InstancedMesh(flowerGeo, materials.wildflowerYellow, patchCount)
-  const purpleFlowers = new THREE.InstancedMesh(flowerGeo, materials.wildflowerPurple, patchCount)
+  // Wildflower meadows: 3 species (white clover, yellow gorse, purple gentian).
+  //
+  // Sown in patches rather than sprinkled evenly. Uniform scatter over the whole
+  // island — which is what a flat `hashUnit` across the full extent gives — put
+  // a flower every few metres everywhere and read as confetti dropped on the
+  // map. Meadows are patchy in life, and patchiness is also what leaves clean
+  // green in between for the relief to show through.
+  const meadowCount = 22
+  const perMeadow = 9
+  const flowerGeo = new THREE.IcosahedronGeometry(0.62, 0)
+  const species: ReadonlyArray<readonly [THREE.Material, number]> = [
+    [materials.wildflowerWhite, 11],
+    [materials.wildflowerYellow, 19],
+    [materials.wildflowerPurple, 29],
+  ]
   const matrix = new THREE.Matrix4()
   const rotation = new THREE.Quaternion()
+  const euler = new THREE.Euler()
 
-  for (let i = 0; i < patchCount; i += 1) {
-    const wx = -10 + hashUnit(i, 11, 2) * 48
-    const wz = 80 + hashUnit(i, 13, 5) * 120
-    const scaleVal = 0.6 + hashUnit(i, 17, 7) * 0.7
-    rotation.identity()
-    matrix.compose(
-      new THREE.Vector3(wx, groundY + 0.18 * scaleVal, wz),
-      rotation,
-      new THREE.Vector3(scaleVal, scaleVal * 0.5, scaleVal),
-    )
-    whiteFlowers.setMatrixAt(i, matrix)
-
-    const yx = -10 + hashUnit(i, 19, 3) * 48
-    const yz = 80 + hashUnit(i, 23, 6) * 120
-    matrix.compose(
-      new THREE.Vector3(yx, groundY + 0.18 * scaleVal, yz),
-      rotation,
-      new THREE.Vector3(scaleVal, scaleVal * 0.5, scaleVal),
-    )
-    yellowFlowers.setMatrixAt(i, matrix)
-
-    const px = -10 + hashUnit(i, 29, 4) * 48
-    const pz = 80 + hashUnit(i, 31, 8) * 120
-    matrix.compose(
-      new THREE.Vector3(px, groundY + 0.18 * scaleVal, pz),
-      rotation,
-      new THREE.Vector3(scaleVal, scaleVal * 0.5, scaleVal),
-    )
-    purpleFlowers.setMatrixAt(i, matrix)
+  for (const [material, salt] of species) {
+    const mesh = new THREE.InstancedMesh(flowerGeo, material, meadowCount * perMeadow)
+    let index = 0
+    for (let meadow = 0; meadow < meadowCount; meadow += 1) {
+      const centreX = -34 + hashUnit(meadow, salt, 2) * 80
+      const centreZ = 30 + hashUnit(meadow, salt, 5) * 240
+      // Random points in a rectangle over a long thin island land in the sea
+      // about as often as they land on grass.
+      if (!isOnLand(centreX, centreZ) || isNearStream(centreX, centreZ)) continue
+      const spread = 3.5 + hashUnit(meadow, salt, 23) * 5
+      for (let flower = 0; flower < perMeadow; flower += 1) {
+        const angle = hashUnit(meadow, flower + salt, 31) * Math.PI * 2
+        const radius = Math.sqrt(hashUnit(meadow, flower + salt, 37)) * spread
+        const x = centreX + Math.cos(angle) * radius
+        const z = centreZ + Math.sin(angle) * radius
+        if (!isOnLand(x, z) || isNearStream(x, z)) continue
+        const scale = 0.7 + hashUnit(meadow, flower + salt, 7) * 0.7
+        rotation.setFromEuler(euler.set(0, hashUnit(meadow, flower, 13) * Math.PI, 0))
+        matrix.compose(
+          new THREE.Vector3(x, groundY + hillHeightAt(x, z) + 0.26 * scale, z),
+          rotation,
+          new THREE.Vector3(scale, scale * 0.6, scale),
+        )
+        mesh.setMatrixAt(index, matrix)
+        index += 1
+      }
+    }
+    mesh.instanceMatrix.needsUpdate = true
+    group.add(mesh)
   }
-
-  whiteFlowers.instanceMatrix.needsUpdate = true
-  yellowFlowers.instanceMatrix.needsUpdate = true
-  purpleFlowers.instanceMatrix.needsUpdate = true
-  group.add(whiteFlowers, yellowFlowers, purpleFlowers)
 
   return group
 }
@@ -1558,15 +1977,21 @@ function createSeabirdsFlock(): { root: THREE.Group; update: (elapsed: number) =
     speed: number
   }> = [
     // Cook Strait maritime flock
-    { count: 5, cx: 4, cz: -24, alt: 32, rx: 28, rz: 20, speed: 0.35 },
+    { count: 3, cx: 4, cz: -24, alt: 34, rx: 30, rz: 22, speed: 0.3 },
     // Southern Alps soaring flock
-    { count: 4, cx: -15, cz: 120, alt: 38, rx: 32, rz: 26, speed: 0.28 },
+    { count: 2, cx: -15, cz: 120, alt: 40, rx: 34, rz: 27, speed: 0.24 },
   ]
 
   for (const cfg of configs) {
     for (let i = 0; i < cfg.count; i += 1) {
       const bird = new THREE.Group()
       bird.userData.skipShadow = true
+      // A wandering albatross has a three-metre span and these birds fly 35
+      // units up over a 600-unit map. At the modelled size their wings were
+      // sub-pixel, so the flock read as drifting dust; nine specks also said
+      // "flock of gulls" where a handful of large, slow silhouettes says
+      // "albatross" and gives the empty sky a sense of scale.
+      bird.scale.setScalar(2.7)
 
       // Body
       const body = new THREE.Mesh(new THREE.ConeGeometry(0.24, 1.2, 5), materials.seabirdWhite)
@@ -1644,7 +2069,24 @@ function createSeabirdsFlock(): { root: THREE.Group; update: (elapsed: number) =
 }
 
 /**
- * Canopy valley mist, alpine banner clouds, and dynamic shoreline foam waves.
+ * Aoraki's banner cloud, two pockets of bush mist, and shoreline foam.
+ *
+ * All three were rebuilt for the same reason: a single stretched primitive
+ * never reads as vapour. The banner cloud was one `SphereGeometry` scaled to
+ * 14 × 1.8 × 5 — a lit, opaque, hard-edged lens hanging off the peak — and the
+ * bush mist was four `CylinderGeometry(…, 8)` blown up to 64 × 44 world units,
+ * which is to say four translucent octagonal slabs lying flat on the North
+ * Island. They were the largest objects on that half of the map.
+ *
+ * Cloud is now what cloud actually is at this poly count: a cluster of small
+ * overlapping spheres. Enough of them overlap that no single silhouette is
+ * legible, they are faint enough to sit behind the terrain colour rather than
+ * wash it out, and `depthWrite: false` keeps the overlaps from cutting each
+ * other into visible arcs.
+ *
+ * The mist is also drastically smaller and confined to the two places that
+ * motivate it — the glow-worm cave mouth and the geothermal basin. Valley fog
+ * is a local effect; spread over a whole island it just reads as a dirty lens.
  */
 function createAtmosphereClouds(groundY: number): {
   root: THREE.Group
@@ -1653,55 +2095,98 @@ function createAtmosphereClouds(groundY: number): {
   const root = register(new THREE.Group(), 'canopy-valley-mist')
   root.name = '雨林流岚与雪峰旗云'
 
-  // 1. Mount Cook Banner Clouds (trailing lenticular clouds off the high peak)
-  const bannerClouds: THREE.Mesh[] = []
-  const bannerSpots: ReadonlyArray<readonly [number, number, number, number, number]> = [
-    [-18, 122, groundY + 26, 14, 5],
-    [-22, 126, groundY + 27.5, 18, 6.5],
-    [-27, 131, groundY + 29, 12, 4.5],
-  ]
-  for (const [bx, bz, by, sx, sz] of bannerSpots) {
-    const cloud = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 6), materials.bannerCloud)
-    cloud.scale.set(sx, 1.8, sz)
-    cloud.position.set(bx, by, bz)
-    cloud.userData.skipShadow = true
-    cloud.userData.baseX = bx
-    cloud.userData.phase = bx * 0.3
-    bannerClouds.push(cloud)
-    root.add(cloud)
+  interface Puff {
+    mesh: THREE.Mesh
+    baseX: number
+    baseY: number
+    baseZ: number
+    drift: number
+    phase: number
+    bob: number
+  }
+  const puffs: Puff[] = []
+
+  const cloudPuff = (
+    x: number,
+    y: number,
+    z: number,
+    radius: number,
+    material: THREE.Material,
+    drift: number,
+    bob: number,
+  ) => {
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 7, 5), material)
+    mesh.position.set(x, y, z)
+    // Slightly squashed: cloud sits, it does not float as a ball.
+    mesh.scale.set(1, 0.62, 1)
+    mesh.rotation.y = x * 0.3 + z * 0.2
+    mesh.userData.skipShadow = true
+    root.add(mesh)
+    puffs.push({ mesh, baseX: x, baseY: y, baseZ: z, drift, phase: x * 0.21 + z * 0.13, bob })
   }
 
-  // 2. North Island Rainforest Valley Mist
-  const mistVolumes: THREE.Mesh[] = []
-  const mistSpots: ReadonlyArray<readonly [number, number, number, number, number]> = [
-    [-10, -170, groundY + 5.5, 32, 22],
-    [14, -135, groundY + 5.0, 28, 20],
-    [-22, -100, groundY + 6.0, 34, 24],
-    [10, -65, groundY + 5.2, 30, 22],
-  ]
-  for (const [mx, mz, my, sx, sz] of mistSpots) {
-    const mist = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 8), materials.valleyMist)
-    mist.scale.set(sx, 2.5, sz)
-    mist.position.set(mx, my, mz)
-    mist.userData.skipShadow = true
-    mist.userData.baseZ = mz
-    mist.userData.phase = mx * 0.2
-    mistVolumes.push(mist)
-    root.add(mist)
+  // 1. Aoraki banner cloud — the plume the wind tears off the summit, so it
+  //    starts at the peak and thins downwind rather than floating alongside.
+  const aorakiCenter = rectCenter(AORAKI_RANGE)
+  const summitX = aorakiCenter.x - 2
+  const summitZ = aorakiCenter.z
+  const summitY = groundY + 26
+  for (let index = 0; index < 9; index += 1) {
+    const trail = index / 8
+    cloudPuff(
+      summitX + 3 + trail * 26 + Math.sin(index * 1.7) * 1.6,
+      summitY + trail * 3.4 + Math.sin(index * 2.3) * 0.9,
+      summitZ + trail * 9 + Math.cos(index * 1.9) * 2.2,
+      4.6 - trail * 2.6,
+      materials.bannerCloud,
+      1.5 + trail * 1.6,
+      0.35,
+    )
   }
 
-  // 3. Dynamic Shoreline Foam Ripples
+  // 2. Bush mist, only where the ground makes it: over the glow-worm cave mouth
+  //    and rising off the geothermal basin.
+  for (const [center, count, spread] of [
+    [rectCenter(GLOWWORM_GROTTO), 7, 9],
+    [rectCenter(ROTORUA_POOLS), 6, 8],
+  ] as const) {
+    for (let index = 0; index < count; index += 1) {
+      const angle = (index / count) * Math.PI * 2 + center.x * 0.1
+      cloudPuff(
+        center.x + Math.cos(angle) * spread * (0.5 + hashUnit(index, 3, 29)),
+        groundY + 2.6 + hashUnit(index, 5, 31) * 2.4,
+        center.z + Math.sin(angle) * spread * (0.5 + hashUnit(index, 7, 37)),
+        3.4 + hashUnit(index, 11, 41) * 2.2,
+        materials.valleyMist,
+        0.9,
+        0.5,
+      )
+    }
+  }
+
+  // 3. Shoreline foam rings.
+  //
+  // Anchored to the actual span table rather than to hand-typed coordinates.
+  // Typed positions drifted off the coast as the island profile was tuned, and
+  // a ring of surf breaking in open water a hundred units from any land is
+  // worse than no surf at all.
   const foamRipples: THREE.Mesh[] = []
-  const foamSpots: ReadonlyArray<readonly [number, number, number]> = [
-    [-3, -32, 6.5],
-    [-3, -16, 6.5],
-    [24, -24, 7.5],
-    [-28, 60, 6.0],
-    [38, 140, 6.5],
-    [28, 260, 5.5],
-  ]
+  const foamSpots: Array<readonly [number, number, number]> = []
+  for (const [spans, rows] of [
+    [SOUTH_ISLAND_SPANS, [152, 186, 214, 250, 272]],
+    [NORTH_ISLAND_SPANS, [26, 58, 86, 112]],
+  ] as const) {
+    for (const [index, row] of rows.entries()) {
+      const span = spans.find(({ y }) => y === row)
+      if (!span) continue
+      // Alternate coasts so the surf does not all break down one side.
+      const cell = index % 2 === 0 ? span.maxX + 2 : span.minX - 2
+      const centre = cellCenter(cell, row)
+      foamSpots.push([centre.x, centre.z, 5.5 + (index % 3)])
+    }
+  }
   for (const [fx, fz, r] of foamSpots) {
-    const foam = new THREE.Mesh(new THREE.RingGeometry(r - 0.8, r, 16), materials.foamWave)
+    const foam = new THREE.Mesh(new THREE.RingGeometry(r - 0.8, r, 18), materials.foamWave)
     foam.rotation.x = -Math.PI / 2
     foam.position.set(fx, groundY - 0.52, fz)
     foam.userData.skipShadow = true
@@ -1713,23 +2198,19 @@ function createAtmosphereClouds(groundY: number): {
   return {
     root,
     update(elapsed: number) {
-      // Banner cloud soft breathing
-      for (const bc of bannerClouds) {
-        const drift = Math.sin(elapsed * 0.35 + (bc.userData.phase as number)) * 0.8
-        bc.position.x = (bc.userData.baseX as number) + drift
+      for (const puff of puffs) {
+        puff.mesh.position.x = puff.baseX + Math.sin(elapsed * 0.22 + puff.phase) * puff.drift
+        puff.mesh.position.z = puff.baseZ + Math.cos(elapsed * 0.17 + puff.phase) * puff.drift * 0.6
+        puff.mesh.position.y = puff.baseY + Math.sin(elapsed * 0.4 + puff.phase) * puff.bob
       }
-      // Rainforest mist gentle drift
-      for (const m of mistVolumes) {
-        const driftZ = Math.sin(elapsed * 0.25 + (m.userData.phase as number)) * 3.5
-        m.position.z = (m.userData.baseZ as number) + driftZ
+      // Per-ring scale, one shared opacity. Writing `materials.foamWave.opacity`
+      // inside the ring loop — as the first pass did — meant the last ring's
+      // phase overwrote every other ring's, so the per-ring phases did nothing.
+      for (const foam of foamRipples) {
+        const pulse = 0.95 + Math.sin(elapsed * 1.2 + (foam.userData.phase as number)) * 0.15
+        foam.scale.set(pulse, pulse, 1)
       }
-      // Shoreline foam wave expansion
-      for (const f of foamRipples) {
-        const wave = Math.sin(elapsed * 1.2 + (f.userData.phase as number))
-        const pulse = 0.95 + wave * 0.15
-        f.scale.set(pulse, pulse, 1)
-        materials.foamWave.opacity = 0.45 + wave * 0.2
-      }
+      materials.foamWave.opacity = 0.5 + Math.sin(elapsed * 1.2) * 0.14
     },
   }
 }
@@ -1782,7 +2263,8 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
   aoraki.position.set(aorakiCenter.x - 2, 0, aorakiCenter.z)
   register(aoraki, 'aoraki-mount-cook')
 
-  const terraces = createSouthIslandTerraces(groundY)
+  const downs = createRollingDowns(groundY)
+  const outcrops = createDownsOutcrops(groundY)
   const lighthouse = createCookStraitLighthouse(waterLevel)
   const stream = createGlacialStream(groundY)
   const drystoneWalls = createPastureDrystoneWalls(groundY)
@@ -1821,7 +2303,8 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
     islets,
     alps,
     aoraki,
-    terraces,
+    downs,
+    outcrops,
     lighthouse.root,
     stream,
     drystoneWalls,
@@ -1845,6 +2328,8 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
   const seasonalMaterials: readonly THREE.MeshStandardMaterial[] = [
     materials.pasture,
     materials.fernFloor,
+    downsMaterials.pasture,
+    downsMaterials.fernFloor,
     materials.poplar,
     materials.fern,
     materials.silverFern,
@@ -1903,13 +2388,17 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
       root.traverse((child) => {
         if (child instanceof THREE.Mesh) {
           child.geometry.dispose()
-          if (!Object.values(materials).includes(child.material as never)) {
+          if (
+            !Object.values(materials).includes(child.material as never) &&
+            !Object.values(downsMaterials).includes(child.material as never)
+          ) {
             const childMaterials = Array.isArray(child.material) ? child.material : [child.material]
             childMaterials.forEach((material) => material.dispose())
           }
         }
       })
       Object.values(materials).forEach((material) => material.dispose())
+      Object.values(downsMaterials).forEach((material) => material.dispose())
     },
   }
 }

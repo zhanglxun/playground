@@ -9,6 +9,7 @@ import { validateThemePack } from '../validateThemePack'
 import { NEW_ZEALAND_SCENE_ELEMENT_IDS, NEW_ZEALAND_THEME } from './newZealandTheme'
 import {
   BRIDGE_CORRIDOR,
+  HILL_FIELDS,
   NEW_ZEALAND_TERRAIN,
   isCoastalFringe,
   isNorthIslandLand,
@@ -180,11 +181,11 @@ describe('NEW_ZEALAND_THEME', () => {
     runtime.dispose()
   })
 
-  it('构建高山阶梯台地、海峡灯塔、冰川融水溪流、石墙野花草甸与海鸟流岚系统', () => {
+  it('构建三维丘陵地形、海峡灯塔、冰川融水溪流、石墙野花草甸与海鸟流岚系统', () => {
     const runtime = NEW_ZEALAND_THEME.createWorld(NEW_ZEALAND_THEME.world)
 
     let lighthouse: THREE.Object3D | undefined
-    let terraces: THREE.Object3D | undefined
+    let downs: THREE.Object3D | undefined
     let stream: THREE.Object3D | undefined
     let drystone: THREE.Object3D | undefined
     let seabirds: THREE.Object3D | undefined
@@ -192,7 +193,7 @@ describe('NEW_ZEALAND_THEME', () => {
 
     runtime.root.traverse((obj) => {
       if (obj.userData.sceneElementId === 'cook-strait-lighthouse') lighthouse = obj
-      if (obj.userData.sceneElementId === 'south-island-terraces') terraces = obj
+      if (obj.userData.sceneElementId === 'rolling-downs') downs = obj
       if (obj.userData.sceneElementId === 'glacial-meltwater-stream') stream = obj
       if (obj.userData.sceneElementId === 'pasture-drystone-walls') drystone = obj
       if (obj.userData.sceneElementId === 'coastal-seabirds-flock') seabirds = obj
@@ -200,16 +201,25 @@ describe('NEW_ZEALAND_THEME', () => {
     })
 
     expect(lighthouse).toBeDefined()
-    expect(terraces).toBeDefined()
+    expect(downs).toBeDefined()
     expect(stream).toBeDefined()
     expect(drystone).toBeDefined()
     expect(seabirds).toBeDefined()
     expect(atmosphere).toBeDefined()
 
-    expect(terraces?.children.length).toBeGreaterThanOrEqual(4)
+    // One displaced surface per hill field, and each must carry real relief:
+    // the pass this replaced drew four half-unit-high boxes, which satisfied a
+    // child count while being invisible on screen.
+    expect(downs?.children.length).toBe(HILL_FIELDS.length)
+    for (const field of downs?.children ?? []) {
+      const mesh = field as THREE.Mesh
+      mesh.geometry.computeBoundingBox()
+      const box = mesh.geometry.boundingBox!
+      expect(box.max.y - box.min.y).toBeGreaterThan(2)
+    }
     expect(stream?.children.length).toBeGreaterThanOrEqual(6)
     expect(drystone?.children.length).toBeGreaterThanOrEqual(10)
-    expect(seabirds?.children.length).toBeGreaterThanOrEqual(8)
+    expect(seabirds?.children.length).toBe(5)
     expect(atmosphere?.children.length).toBeGreaterThanOrEqual(10)
 
     expect(() => runtime.update(2.5)).not.toThrow()

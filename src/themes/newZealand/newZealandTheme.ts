@@ -1,4 +1,4 @@
-import { createNewZealandWorld } from './createNewZealandWorld'
+import { LIGHTHOUSE_POSITION, createNewZealandWorld } from './createNewZealandWorld'
 import { NEW_ZEALAND_DECORATIONS, NEW_ZEALAND_DECORATION_MODEL_KEYS } from './newZealandDecorations'
 import { NEW_ZEALAND_EVENT_DEFINITIONS } from './newZealandEvents'
 import { NEW_ZEALAND_EXTENSIONS } from './newZealandExtensions'
@@ -74,7 +74,7 @@ export const NEW_ZEALAND_SCENE_ELEMENT_IDS = [
   'alpine-discovery-trail',
   'nz-coastal-lighting',
   'cook-strait-lighthouse',
-  'south-island-terraces',
+  'rolling-downs',
   'glacial-meltwater-stream',
   'pasture-drystone-walls',
   'coastal-seabirds-flock',
@@ -161,7 +161,7 @@ export const NEW_ZEALAND_THEME = {
         id: 'cook-strait-lighthouse',
         name: '库克海峡灯塔',
         kind: 'architecture',
-        worldPosition: [24, 0, -24],
+        worldPosition: [...LIGHTHOUSE_POSITION],
       },
     ],
     ambientElements: [
@@ -182,7 +182,7 @@ export const NEW_ZEALAND_THEME = {
       },
       { id: 'north-island-fern-forest', name: '北岛银蕨森林', kind: 'vegetation' },
       { id: 'southern-alps-ridge', name: '南阿尔卑斯山脊', kind: 'skyline' },
-      { id: 'south-island-terraces', name: '南岛高山台地', kind: 'skyline' },
+      { id: 'rolling-downs', name: '南北岛丘陵地', kind: 'vegetation' },
       { id: 'auckland-skyline', name: '奥克兰对岸天际线', kind: 'skyline' },
       {
         id: 'lake-tekapo',

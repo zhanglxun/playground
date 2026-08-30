@@ -8,10 +8,13 @@ import {
   SOUTH_ISLAND_SPANS,
   cellCenter,
   classifyCell,
+  HILL_FIELDS,
   createTerrainOverrides,
   expandSpans,
+  hillHeightAt,
   islandOutline,
   isBridgeCorridor,
+  isHillCountry,
   isNorthIslandLand,
   isSouthIslandLand,
 } from './newZealandTerrain'
@@ -49,9 +52,12 @@ describe('新西兰地形', () => {
     }
     // The South Island carries the entrance and the preset park, so it must stay
     // the roomier half; the North Island is the reward for bridging the strait.
-    // Both counts are net of the coastal fringe, which is reserved for scenery.
-    expect(south).toBeGreaterThan(3000)
-    expect(north).toBeGreaterThan(3000)
+    // Both counts are net of the coastal fringe and of hill country, which are
+    // reserved for scenery — the hill fields cost about 1,750 cells between
+    // them, and buying that relief is the point: even after it the map still
+    // offers roughly four times the buildable area of the city parks.
+    expect(south).toBeGreaterThan(2800)
+    expect(north).toBeGreaterThan(2800)
     expect(south).toBeGreaterThan(north)
     expect(bridge).toBe(
       (BRIDGE_CORRIDOR.maxX - BRIDGE_CORRIDOR.minX + 1) *
@@ -91,6 +97,48 @@ describe('新西兰地形', () => {
       expect(ring!.maxX).toBeGreaterThan(span.maxX)
     }
     expect(beach.length).toBe(SOUTH_ISLAND_SPANS.length + 2)
+  })
+
+  it('丘陵地不可建造，且高度场只在丘陵地内隆起', () => {
+    let sampled = 0
+    for (let y = 0; y < MAP_HEIGHT; y += 1) {
+      for (let x = 0; x < MAP_WIDTH; x += 1) {
+        const { x: worldX, z: worldZ } = cellCenter(x, y)
+        const height = hillHeightAt(worldX, worldZ)
+        if (isHillCountry(x, y)) {
+          expect(classifyCell(x, y)).not.toBe('buildable')
+          if (height > 0) sampled += 1
+        } else if (!HILL_FIELDS.some(() => false)) {
+          // Outside the fields the ground must be exactly flat — every renderer
+          // and input controller on a buildable cell anchors to a single
+          // constant height, so any relief leaking out here would leave rides
+          // and roads floating.
+          if (classifyCell(x, y) === 'buildable') expect(height).toBe(0)
+        }
+      }
+    }
+    expect(sampled).toBeGreaterThan(1200)
+  })
+
+  it('丘陵地让开预置园区、桥梁走廊与已有保护区', () => {
+    for (let y = 186; y <= 203; y += 1) {
+      for (let x = 37; x <= 65; x += 1) expect(isHillCountry(x, y)).toBe(false)
+    }
+    for (let y = BRIDGE_CORRIDOR.minY; y <= BRIDGE_CORRIDOR.maxY; y += 1) {
+      for (let x = BRIDGE_CORRIDOR.minX; x <= BRIDGE_CORRIDOR.maxX; x += 1)
+        expect(isHillCountry(x, y)).toBe(false)
+    }
+  })
+
+  it('丘陵高度场在边界处归零，与平坦地块无缝相接', () => {
+    for (const field of HILL_FIELDS) {
+      const crest = cellCenter(field.cx, field.cy)
+      expect(hillHeightAt(crest.x, crest.z)).toBeGreaterThan(1.5)
+      // Sampled a clear margin outside the ellipse: the dome and its slope both
+      // reach zero at the rim, so there is no lip to catch the light.
+      const beyond = cellCenter(field.cx + field.rx + 3, field.cy)
+      expect(hillHeightAt(beyond.x, beyond.z)).toBe(0)
+    }
   })
 
   it('轮廓点贴在格子边界上，与网格坐标一致', () => {
