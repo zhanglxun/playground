@@ -1,7 +1,10 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 
+import { FACILITY_DEFINITIONS } from '../data/facilities'
+import { M3_FACILITY_DEFINITIONS } from '../data/m3Facilities'
 import type { DecorationDefinition } from '../domain/decorations/Decoration'
+import type { FacilityCategory, FacilityDefinition } from '../domain/facilities/Facility'
 import {
   DAY_CYCLE_LIGHTS,
   DAY_PHASES,
@@ -21,6 +24,18 @@ import type {
   DecorationModelBuilder,
   DecorationModelInstance,
 } from '../rendering/decorations/decorationModels/decorationModelRegistry'
+import {
+  addEntranceMarker,
+  createEntranceMaterial,
+} from '../rendering/facilities/facilityModels/facilityEntranceMarker'
+import { disposeFacilityModelParts } from '../rendering/facilities/facilityModels/facilityModelCtx'
+import { FACILITY_MODEL_REGISTRY } from '../rendering/facilities/facilityModels/facilityModelRegistry'
+import {
+  computeGlowPulse,
+  computeNightFactor,
+  tickFacilityModel,
+} from '../rendering/facilities/facilityModels/facilityModelRuntime'
+import type { FacilityModelParts } from '../rendering/facilities/facilityModels/facilityModelTypes'
 import { EGYPT_DECORATIONS } from '../themes/egypt/egyptDecorations'
 import { GUANGZHOU_DECORATIONS } from '../themes/guangzhou/guangzhouDecorations'
 import { NEW_ZEALAND_DECORATIONS } from '../themes/newZealand/newZealandDecorations'
@@ -61,48 +76,130 @@ export interface ModelGalleryHandle {
 interface ModelGroup {
   readonly id: string
   readonly label: string
+  /** Which registry the group's models come from — decorations build a
+   * `DecorationModelInstance`, facilities a `FacilityModelParts`. The two
+   * have different per-frame contracts, so cells carry the distinction. */
+  readonly kind: 'decoration' | 'facility'
+}
+
+interface DecorationGroup extends ModelGroup {
+  readonly kind: 'decoration'
   readonly builders: Record<string, DecorationModelBuilder>
 }
 
-const GROUPS: readonly ModelGroup[] = [
-  { id: 'sydney-harbour', label: '悉尼 · 海港', builders: SYDNEY_HARBOUR_DECORATION_MODELS },
-  { id: 'sydney-bush', label: '悉尼 · 灌木丛', builders: SYDNEY_BUSH_DECORATION_MODELS },
-  {
-    id: 'guangzhou-water-town',
-    label: '广州 · 水乡',
-    builders: GUANGZHOU_WATER_TOWN_DECORATION_MODELS,
-  },
-  {
-    id: 'guangzhou-lion-dance',
-    label: '广州 · 醒狮',
-    builders: GUANGZHOU_LION_DANCE_DECORATION_MODELS,
-  },
-  { id: 'egypt-exploration', label: '埃及 · 探索', builders: EGYPT_EXPLORATION_DECORATION_MODELS },
-  {
-    id: 'egypt-market-oasis',
-    label: '埃及 · 集市绿洲',
-    builders: EGYPT_MARKET_OASIS_DECORATION_MODELS,
-  },
-  { id: 'nz-pasture', label: '新西兰 · 牧场', builders: NEW_ZEALAND_PASTURE_DECORATION_MODELS },
-  { id: 'nz-forest', label: '新西兰 · 森林', builders: NEW_ZEALAND_FOREST_DECORATION_MODELS },
+const DECORATION_GROUPS: readonly DecorationGroup[] = (
+  [
+    { id: 'sydney-harbour', label: '悉尼 · 海港', builders: SYDNEY_HARBOUR_DECORATION_MODELS },
+    { id: 'sydney-bush', label: '悉尼 · 灌木丛', builders: SYDNEY_BUSH_DECORATION_MODELS },
+    {
+      id: 'guangzhou-water-town',
+      label: '广州 · 水乡',
+      builders: GUANGZHOU_WATER_TOWN_DECORATION_MODELS,
+    },
+    {
+      id: 'guangzhou-lion-dance',
+      label: '广州 · 醒狮',
+      builders: GUANGZHOU_LION_DANCE_DECORATION_MODELS,
+    },
+    {
+      id: 'egypt-exploration',
+      label: '埃及 · 探索',
+      builders: EGYPT_EXPLORATION_DECORATION_MODELS,
+    },
+    {
+      id: 'egypt-market-oasis',
+      label: '埃及 · 集市绿洲',
+      builders: EGYPT_MARKET_OASIS_DECORATION_MODELS,
+    },
+    { id: 'nz-pasture', label: '新西兰 · 牧场', builders: NEW_ZEALAND_PASTURE_DECORATION_MODELS },
+    { id: 'nz-forest', label: '新西兰 · 森林', builders: NEW_ZEALAND_FOREST_DECORATION_MODELS },
+  ] as const
+).map((group) => ({ ...group, kind: 'decoration' as const }))
+
+/** modelKey → its `FacilityDefinition`, across the base catalogue and the
+ * M3 large rides. The facility counterpart of `DEFINITIONS_BY_MODEL_KEY`. */
+const FACILITY_DEFINITIONS_BY_MODEL_KEY = new Map<string, FacilityDefinition>(
+  [...Object.values(FACILITY_DEFINITIONS), ...Object.values(M3_FACILITY_DEFINITIONS)].map(
+    (definition) => [definition.modelKey, definition],
+  ),
+)
+
+/** The build-menu categories facilities are filed under. ids/labels/icons
+ * copied verbatim from each theme's `*Facilities.ts` so the wording matches
+ * what players see. `road` is deliberately absent: roads render through
+ * `rendering/roads`, an entirely separate path with no model registry — see
+ * docs/planning/L2-设施模型注册表化-实施计划.md §1.2, it gets its own plan. */
+const FACILITY_CATEGORY_GROUPS: ReadonlyArray<{
+  readonly id: FacilityCategory
+  readonly label: string
+}> = [
+  { id: 'ride', label: '🎡 游乐设施' },
+  { id: 'shop', label: '🍦 商店' },
+  { id: 'public-facility', label: '🚻 公共设施' },
 ]
 
-/** Facility-side build categories the gallery doesn't cover yet (L2, see
- * docs/planning/建模与场景审核工作台-实施计划.md §6/§9.2) — rendered as
- * disabled placeholder rows so the filter panel's layout is already
- * planned for them. ids/labels/icons copied verbatim from each theme's
- * `*Facilities.ts` build-menu categories (`ride`/`shop`/`public-facility`/
- * `road`) so the wording will already match once L2 wires real data in. */
-const FACILITY_CATEGORY_PLACEHOLDERS: ReadonlyArray<{
-  readonly id: string
-  readonly label: string
-  readonly icon: string
-}> = [
-  { id: 'ride', label: '游乐设施', icon: '🎡' },
-  { id: 'shop', label: '商店', icon: '🍦' },
-  { id: 'public-facility', label: '公共设施', icon: '🚻' },
-  { id: 'road', label: '道路', icon: '🛤️' },
-]
+const FACILITY_GROUPS: readonly ModelGroup[] = FACILITY_CATEGORY_GROUPS.map((category) => ({
+  id: `facility-${category.id}`,
+  label: category.label,
+  kind: 'facility' as const,
+}))
+
+/**
+ * One cell to build, resolved before any three.js object exists so the two
+ * registries' different shapes are reconciled in exactly one place.
+ */
+type CellSpec =
+  | {
+      readonly kind: 'decoration'
+      readonly modelKey: string
+      readonly group: ModelGroup
+      readonly build: () => DecorationModelInstance
+    }
+  | {
+      readonly kind: 'facility'
+      readonly modelKey: string
+      readonly group: ModelGroup
+      readonly definition: FacilityDefinition
+      readonly build: () => FacilityModelParts
+    }
+
+function collectCellSpecs(): CellSpec[] {
+  const specs: CellSpec[] = []
+  for (const group of DECORATION_GROUPS) {
+    for (const modelKey of Object.keys(group.builders).sort()) {
+      specs.push({ kind: 'decoration', modelKey, group, build: group.builders[modelKey]! })
+    }
+  }
+  for (const [index, category] of FACILITY_CATEGORY_GROUPS.entries()) {
+    const group = FACILITY_GROUPS[index]!
+    const keys = Object.keys(FACILITY_MODEL_REGISTRY)
+      .filter(
+        (modelKey) => FACILITY_DEFINITIONS_BY_MODEL_KEY.get(modelKey)?.category === category.id,
+      )
+      .sort()
+    for (const modelKey of keys) {
+      const definition = FACILITY_DEFINITIONS_BY_MODEL_KEY.get(modelKey)!
+      const builder = FACILITY_MODEL_REGISTRY[modelKey]!
+      specs.push({
+        kind: 'facility',
+        modelKey,
+        group,
+        definition,
+        build: () =>
+          builder({
+            definition,
+            worldWidth: definition.footprint.width * GRID_CELL_SIZE,
+            worldDepth: definition.footprint.height * GRID_CELL_SIZE,
+            // Stable so palette-by-id models (the hot air balloon) keep the
+            // same colours across reloads of the gallery, the way a saved
+            // park does.
+            facilityId: `gallery-${modelKey}`,
+          }),
+      })
+    }
+  }
+  return specs
+}
 
 /** modelKey → its game-facing `DecorationDefinition`, joined across every
  * theme's decoration list (Paris excluded — it isn't in the model registry
@@ -117,11 +214,18 @@ const DEFINITIONS_BY_MODEL_KEY = new Map<string, DecorationDefinition>(
 )
 
 interface GalleryEntry {
+  readonly kind: 'decoration' | 'facility'
   readonly modelKey: string
   readonly group: ModelGroup
   readonly definition: DecorationDefinition | null
+  /** Set for facility cells only; the facility counterpart of `definition`. */
+  readonly facilityDefinition: FacilityDefinition | null
+  /** Build footprint in grid cells, from whichever definition this cell has. */
+  readonly footprint: { width: number; height: number } | null
   readonly cellRoot: THREE.Group
   readonly instance: DecorationModelInstance | null
+  /** Set for facility cells only; driven per frame by `tickFacilityModel`. */
+  readonly parts: FacilityModelParts | null
   readonly error: string | null
   readonly bbox: THREE.Box3
   readonly meshCount: number
@@ -133,6 +237,11 @@ interface GalleryEntry {
   readonly footprintOverlay: THREE.Group | null
   visible: boolean
 }
+
+/** Legend strings shared between the detail panel and the control panel so
+ * the wording for each marker is written once. */
+const FOLLOW_LEGEND_ENTRANCE = '（场景中的旗杆）'
+const FOLLOW_LEGEND_TARGET = '（场景中的粉色线框八面体）'
 
 const PAD_SIZE = 5.5
 const SPACING = 8
@@ -149,6 +258,7 @@ const CLICK_DRAG_THRESHOLD_PX = 6
 const GRID_CELL_SIZE = 2
 const FOOTPRINT_FILL_COLOR = 0x35c46f
 const FOOTPRINT_LINE_COLOR = 0x1f9c56
+const FOLLOW_TARGET_COLOR = 0xff6fd8
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -192,6 +302,27 @@ function buildReferenceFigure(owned: OwnedResources): THREE.Group {
   owned.geometries.push(headGeometry, bodyGeometry, legGeometry)
   owned.materials.push(skin, shirt, dark)
   return root
+}
+
+/**
+ * Marks a facility's `followTarget` — the part the in-game camera locks onto
+ * when a player follows a ride. Parented to the target itself, so it travels
+ * with the gondola/basket and a reviewer can see at a glance whether the
+ * camera would be following the right thing.
+ */
+function buildFollowTargetMarker(owned: OwnedResources): THREE.Mesh {
+  const geometry = new THREE.OctahedronGeometry(0.32)
+  const material = new THREE.MeshBasicMaterial({
+    color: FOLLOW_TARGET_COLOR,
+    wireframe: true,
+    transparent: true,
+    opacity: 0.85,
+  })
+  owned.geometries.push(geometry)
+  owned.materials.push(material)
+  const marker = new THREE.Mesh(geometry, material)
+  marker.name = 'Follow Target Marker'
+  return marker
 }
 
 function buildErrorPlaceholder(owned: OwnedResources): THREE.Group {
@@ -306,7 +437,39 @@ function describeEntry(entry: GalleryEntry): {
     ])
   }
 
-  if (definition) {
+  const facility = entry.facilityDefinition
+  if (facility) {
+    primary.push(['描述', facility.description])
+    primary.push(['建造费用', `🪙 ${facility.buildCost}`])
+    primary.push(['退款比例', `${Math.round(facility.refundRate * 100)}%`])
+    primary.push(['占地', `${facility.footprint.width}×${facility.footprint.height} 格`])
+    primary.push([
+      '入口偏移',
+      `(${facility.entranceOffset.x}, ${facility.entranceOffset.y}) ${FOLLOW_LEGEND_ENTRANCE}`,
+    ])
+    if (facility.capacity > 0) primary.push(['容量', `${facility.capacity} 人`])
+    if (facility.ticketPrice > 0) primary.push(['票价', `🪙 ${facility.ticketPrice}`])
+    if (facility.cycleDurationSeconds > 0)
+      primary.push(['运行周期', `${facility.cycleDurationSeconds} 秒`])
+    primary.push([
+      '评分（兴奋 / 景观 / 亲子）',
+      `${facility.excitement} / ${facility.scenery} / ${facility.familyFriendly}`,
+    ])
+    primary.push(['解锁等级', String(facility.unlockLevel)])
+    primary.push([
+      '动画效果',
+      entry.parts?.animation ? `有（${entry.parts.animation.kind}）` : '无',
+    ])
+    primary.push([
+      '运行灯',
+      entry.parts?.runningLights.length ? `${entry.parts.runningLights.length} 组` : '无',
+    ])
+    primary.push(['夜间发光', entry.parts?.nightGlow ? '有' : '无'])
+    primary.push([
+      '相机跟随点',
+      entry.parts?.followTarget ? `有 ${FOLLOW_LEGEND_TARGET}` : '无（相机不跟随此设施）',
+    ])
+  } else if (definition) {
     primary.push(['描述', definition.description])
     primary.push(['建造费用', `🪙 ${definition.buildCost}`])
     primary.push(['退款比例', `${Math.round(definition.refundRate * 100)}%`])
@@ -331,7 +494,8 @@ function describeEntry(entry: GalleryEntry): {
 
   const basic: Array<[string, string]> = [
     ['modelKey', entry.modelKey],
-    ['定义 ID', definition?.id ?? '—'],
+    ['类型', entry.kind === 'facility' ? 'facility' : 'decoration'],
+    ['定义 ID', definition?.id ?? facility?.id ?? '—'],
     ['mesh 数', String(entry.meshCount)],
     ['material 数', String(entry.materialCount)],
   ]
@@ -377,80 +541,96 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
   const entries: GalleryEntry[] = []
   const entryByCellRoot = new Map<THREE.Object3D, GalleryEntry>()
 
-  for (const group of GROUPS) {
-    for (const modelKey of Object.keys(group.builders).sort()) {
-      const cellRoot = new THREE.Group()
-      cellRoot.name = `Gallery Cell ${modelKey}`
+  for (const spec of collectCellSpecs()) {
+    const { modelKey, group } = spec
+    const cellRoot = new THREE.Group()
+    cellRoot.name = `Gallery Cell ${modelKey}`
 
-      let instance: DecorationModelInstance | null = null
-      let error: string | null = null
-      let modelRoot: THREE.Object3D
-      try {
-        instance = group.builders[modelKey]!()
+    let instance: DecorationModelInstance | null = null
+    let parts: FacilityModelParts | null = null
+    let error: string | null = null
+    let modelRoot: THREE.Object3D
+    try {
+      if (spec.kind === 'decoration') {
+        instance = spec.build()
         modelRoot = instance.group
-      } catch (caught) {
-        error = caught instanceof Error ? caught.message : String(caught)
-        modelRoot = buildErrorPlaceholder(owned)
+      } else {
+        parts = spec.build()
+        // The same flagged pole the game plants on the entrance tile, so a
+        // reviewer can see a flag that clips into or hides the model it
+        // belongs to. Its material is tracked on `parts`, so it is released
+        // along with everything else.
+        addEntranceMarker(parts, createEntranceMaterial(), spec.definition, GRID_CELL_SIZE)
+        if (parts.followTarget) parts.followTarget.add(buildFollowTargetMarker(owned))
+        modelRoot = parts.group
       }
-      cellRoot.add(modelRoot)
-
-      const figure = buildReferenceFigure(owned)
-      figure.position.set(-PAD_SIZE / 2 + 0.7, 0, 0)
-      cellRoot.add(figure)
-
-      const pad = new THREE.Mesh(padGeometry, padMaterial)
-      pad.receiveShadow = true
-      cellRoot.add(pad)
-
-      const definition = DEFINITIONS_BY_MODEL_KEY.get(modelKey) ?? null
-      let footprintOverlay: THREE.Group | null = null
-      if (definition) {
-        const { fill, lines } = getFootprintGeometry(
-          definition.footprint.width,
-          definition.footprint.height,
-        )
-        const fillMesh = new THREE.Mesh(fill, footprintFillMaterial)
-        fillMesh.position.y = 0.015
-        const gridLines = new THREE.LineSegments(lines, footprintLineMaterial)
-        gridLines.position.y = 0.02
-        footprintOverlay = new THREE.Group()
-        footprintOverlay.name = `Footprint ${definition.footprint.width}x${definition.footprint.height}`
-        footprintOverlay.add(fillMesh, gridLines)
-        cellRoot.add(footprintOverlay)
-      }
-
-      // Bbox/mesh counts are computed with the cell still at the origin,
-      // before grid placement — `Box3.setFromObject` is world-space, and at
-      // this point world space *is* local space.
-      const bbox = error
-        ? new THREE.Box3(new THREE.Vector3(), new THREE.Vector3(1.2, 1.2, 1.2))
-        : new THREE.Box3().setFromObject(modelRoot)
-      const counts = error ? { meshCount: 1, materialCount: 1 } : countMeshesAndMaterials(modelRoot)
-
-      const boxHelper = new THREE.Box3Helper(bbox, new THREE.Color(BBOX_COLOR))
-      boxHelper.visible = false
-      cellRoot.add(boxHelper)
-      owned.geometries.push(boxHelper.geometry)
-
-      groundGroup.add(cellRoot)
-
-      const entry: GalleryEntry = {
-        modelKey,
-        group,
-        definition,
-        cellRoot,
-        instance,
-        error,
-        bbox,
-        meshCount: counts.meshCount,
-        materialCount: counts.materialCount,
-        boxHelper,
-        footprintOverlay,
-        visible: true,
-      }
-      entries.push(entry)
-      entryByCellRoot.set(cellRoot, entry)
+    } catch (caught) {
+      error = caught instanceof Error ? caught.message : String(caught)
+      modelRoot = buildErrorPlaceholder(owned)
     }
+    cellRoot.add(modelRoot)
+
+    const figure = buildReferenceFigure(owned)
+    figure.position.set(-PAD_SIZE / 2 + 0.7, 0, 0)
+    cellRoot.add(figure)
+
+    const pad = new THREE.Mesh(padGeometry, padMaterial)
+    pad.receiveShadow = true
+    cellRoot.add(pad)
+
+    const definition =
+      spec.kind === 'decoration' ? (DEFINITIONS_BY_MODEL_KEY.get(modelKey) ?? null) : null
+    const facilityDefinition = spec.kind === 'facility' ? spec.definition : null
+    const footprint = definition?.footprint ?? facilityDefinition?.footprint ?? null
+
+    let footprintOverlay: THREE.Group | null = null
+    if (footprint) {
+      const { fill, lines } = getFootprintGeometry(footprint.width, footprint.height)
+      const fillMesh = new THREE.Mesh(fill, footprintFillMaterial)
+      fillMesh.position.y = 0.015
+      const gridLines = new THREE.LineSegments(lines, footprintLineMaterial)
+      gridLines.position.y = 0.02
+      footprintOverlay = new THREE.Group()
+      footprintOverlay.name = `Footprint ${footprint.width}x${footprint.height}`
+      footprintOverlay.add(fillMesh, gridLines)
+      cellRoot.add(footprintOverlay)
+    }
+
+    // Bbox/mesh counts are computed with the cell still at the origin,
+    // before grid placement — `Box3.setFromObject` is world-space, and at
+    // this point world space *is* local space.
+    const bbox = error
+      ? new THREE.Box3(new THREE.Vector3(), new THREE.Vector3(1.2, 1.2, 1.2))
+      : new THREE.Box3().setFromObject(modelRoot)
+    const counts = error ? { meshCount: 1, materialCount: 1 } : countMeshesAndMaterials(modelRoot)
+
+    const boxHelper = new THREE.Box3Helper(bbox, new THREE.Color(BBOX_COLOR))
+    boxHelper.visible = false
+    cellRoot.add(boxHelper)
+    owned.geometries.push(boxHelper.geometry)
+
+    groundGroup.add(cellRoot)
+
+    const entry: GalleryEntry = {
+      kind: spec.kind,
+      modelKey,
+      group,
+      definition,
+      facilityDefinition,
+      footprint,
+      cellRoot,
+      instance,
+      parts,
+      error,
+      bbox,
+      meshCount: counts.meshCount,
+      materialCount: counts.materialCount,
+      boxHelper,
+      footprintOverlay,
+      visible: true,
+    }
+    entries.push(entry)
+    entryByCellRoot.set(cellRoot, entry)
   }
 
   const GRID_COLUMNS = Math.max(1, Math.ceil(Math.sqrt(entries.length)))
@@ -740,7 +920,7 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
   // -------------------------------------------------------------------------
 
   const panel = el('div', 'model-gallery-panel')
-  panel.appendChild(el('h1')).textContent = '模型画廊 · 装饰审核'
+  panel.appendChild(el('h1')).textContent = '模型画廊'
 
   function field(labelText: string, input: HTMLElement): HTMLDivElement {
     const wrap = el('div', 'model-gallery-field')
@@ -781,6 +961,23 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
   animateRow.append(animateInput, animateLabel, timeScaleLabel, timeScaleInput)
   panel.appendChild(animateRow)
 
+  // Facilities gate their animation, RunningLight beacons and nightGlow
+  // intensity on `running` (see `tickFacilityModel`); without this toggle
+  // half of a ride's visual language is unreviewable — it would always be
+  // shown parked with its lights dim.
+  const runningRow = el('div', 'model-gallery-field model-gallery-row')
+  const runningInput = el('input')
+  runningInput.type = 'checkbox'
+  runningInput.checked = true
+  const runningLabel = el('label')
+  runningLabel.textContent = '设施运行中'
+  runningRow.append(runningInput, runningLabel)
+  panel.appendChild(runningRow)
+  const runningNote = el('p', 'model-gallery-groups-note')
+  runningNote.textContent =
+    '关掉后设施停摆、运行灯变暗、夜间光晕降到待机亮度（与游戏内非运行状态一致）'
+  panel.appendChild(runningNote)
+
   const wireframeRow = el('div', 'model-gallery-field model-gallery-row')
   const wireframeInput = el('input')
   wireframeInput.type = 'checkbox'
@@ -816,46 +1013,52 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
   searchInput.placeholder = '例如 lighthouse'
   panel.appendChild(field('关键字（modelKey）', searchInput))
 
-  const groupsWrap = el('div', 'model-gallery-field')
-  groupsWrap.appendChild(el('label', 'model-gallery-field-label')).textContent = '主题分组'
-  const groupsList = el('div', 'model-gallery-groups')
   const groupChecks: HTMLInputElement[] = []
-  for (const group of GROUPS) {
-    const label = el('label')
-    const checkbox = el('input')
-    checkbox.type = 'checkbox'
-    checkbox.checked = true
-    checkbox.dataset.group = group.id
-    label.append(checkbox, ` ${group.label}`)
-    groupsList.appendChild(label)
-    groupChecks.push(checkbox)
-  }
-  groupsWrap.appendChild(groupsList)
-  panel.appendChild(groupsWrap)
 
-  // Placeholder rows for the facility-side categories — reserves their spot
-  // in the filter panel ahead of L2 (facility model registry-isation, see
-  // docs/planning/建模与场景审核工作台-实施计划.md §6/§9.2) rather than
-  // waiting until that lands to decide where they go. Disabled: there is no
-  // data behind them yet, only decorations are in `GROUPS` today.
-  const placeholderWrap = el('div', 'model-gallery-field')
-  placeholderWrap.appendChild(el('label', 'model-gallery-field-label')).textContent =
-    '分类（设施，L2 启动后可用）'
-  const placeholderList = el('div', 'model-gallery-groups is-placeholder')
-  for (const category of FACILITY_CATEGORY_PLACEHOLDERS) {
-    const label = el('label')
-    const checkbox = el('input')
-    checkbox.type = 'checkbox'
-    checkbox.disabled = true
-    label.append(checkbox, ` ${category.icon} ${category.label}`)
-    placeholderList.appendChild(label)
+  function addGroupSection(title: string, groups: readonly ModelGroup[]): HTMLDivElement {
+    const wrap = el('div', 'model-gallery-field')
+    wrap.appendChild(el('label', 'model-gallery-field-label')).textContent = title
+    const list = el('div', 'model-gallery-groups')
+    for (const group of groups) {
+      const label = el('label')
+      const checkbox = el('input')
+      checkbox.type = 'checkbox'
+      checkbox.checked = true
+      checkbox.dataset.group = group.id
+      const count = entries.filter((entry) => entry.group.id === group.id).length
+      label.append(checkbox, ` ${group.label} (${count})`)
+      list.appendChild(label)
+      groupChecks.push(checkbox)
+    }
+    wrap.appendChild(list)
+    panel.appendChild(wrap)
+    return wrap
   }
-  placeholderWrap.appendChild(placeholderList)
-  const placeholderNote = el('p', 'model-gallery-groups-note')
-  placeholderNote.textContent =
-    '设施走独立渲染路径，尚未抽成可枚举的模型注册表，暂不可用，见实施计划 §6'
-  placeholderWrap.appendChild(placeholderNote)
-  panel.appendChild(placeholderWrap)
+
+  addGroupSection('主题分组（装饰）', DECORATION_GROUPS)
+
+  const facilityWrap = addGroupSection('分类（设施）', FACILITY_GROUPS)
+  const migratedCount = entries.filter((entry) => entry.kind === 'facility').length
+  const facilityNote = el('p', 'model-gallery-groups-note')
+  facilityNote.textContent = `已注册表化 ${migratedCount}/14 个设施，其余仍在 PlacedFacilityRenderer 内联建模、暂未进画廊（见 L2 实施计划 §5）`
+  facilityWrap.appendChild(facilityNote)
+
+  // Roads render through `rendering/roads`, an entirely separate path with
+  // no model registry, so this row stays disabled — it gets its own plan.
+  // See docs/planning/L2-设施模型注册表化-实施计划.md §1.2.
+  const roadWrap = el('div', 'model-gallery-field')
+  const roadList = el('div', 'model-gallery-groups is-placeholder')
+  const roadLabel = el('label')
+  const roadCheckbox = el('input')
+  roadCheckbox.type = 'checkbox'
+  roadCheckbox.disabled = true
+  roadLabel.append(roadCheckbox, ' 🛤️ 道路')
+  roadList.appendChild(roadLabel)
+  roadWrap.appendChild(roadList)
+  const roadNote = el('p', 'model-gallery-groups-note')
+  roadNote.textContent = '道路走独立渲染路径，需单独立项《道路建模与审核计划》，暂不可用'
+  roadWrap.appendChild(roadNote)
+  panel.appendChild(roadWrap)
 
   const hintEl = el('div', 'model-gallery-status')
   hintEl.textContent =
@@ -911,7 +1114,9 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     }
     if (selectedEntry && !selectedEntry.visible) selectEntry(null)
     reflowVisibleEntries()
-    statusEl.textContent = `共 ${entries.length} 个模型 · 显示 ${visibleCount} 个${errorCount > 0 ? ` · ${errorCount} 个报错` : ''}`
+    const decorationTotal = entries.filter((entry) => entry.kind === 'decoration').length
+    const facilityTotal = entries.length - decorationTotal
+    statusEl.textContent = `共 ${entries.length} 个模型（装饰 ${decorationTotal} · 设施 ${facilityTotal}） · 显示 ${visibleCount} 个${errorCount > 0 ? ` · ${errorCount} 个报错` : ''}`
   }
 
   const onHourInput = () => {
@@ -932,6 +1137,10 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
   wireframeInput.addEventListener('change', onWireframeChange)
   bboxInput.addEventListener('change', onBboxChange)
   footprintInput.addEventListener('change', onFootprintChange)
+  // No handler needed: `tick` reads `runningInput.checked` every frame. The
+  // listener exists only so the change is applied immediately when the
+  // animation toggle is off and `tick` would otherwise show a stale pose.
+  runningInput.addEventListener('change', () => refreshBoxHelperVisibility())
   searchInput.addEventListener('input', applyFilter)
   groupChecks.forEach((input) => input.addEventListener('change', applyFilter))
 
@@ -942,6 +1151,7 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
   // -------------------------------------------------------------------------
 
   let elapsed = 0
+  let wallClock = 0
   const clock = new THREE.Clock()
   let rafId = 0
   let disposed = false
@@ -951,11 +1161,25 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     const delta = clock.getDelta()
     const daylight = applyDaylight(Number(hourInput.value))
 
-    if (animateInput.checked) {
-      elapsed += delta * Number(timeScaleInput.value || '1')
-      for (const entry of entries) {
-        if (!entry.visible || !entry.instance?.update) continue
-        entry.instance.update(elapsed, daylight)
+    const scaledDelta = animateInput.checked ? delta * Number(timeScaleInput.value || '1') : 0
+    if (animateInput.checked) elapsed += scaledDelta
+
+    // Wall-clock, independent of the animation toggle and time scale, so a
+    // paused gallery still breathes its night glows at the game's rate.
+    wallClock += delta
+    const nightFactor = computeNightFactor(daylight)
+    const pulse = computeGlowPulse(wallClock)
+    const facilityRunning = runningInput.checked
+
+    for (const entry of entries) {
+      if (!entry.visible) continue
+      if (entry.parts) {
+        // The exact function `PlacedFacilityRenderer.update()` calls, with
+        // the same park-wide nightFactor/pulse contract — that shared path
+        // is why a judgement made here transfers to the game.
+        tickFacilityModel(entry.parts, scaledDelta, facilityRunning, nightFactor, pulse)
+      } else if (animateInput.checked) {
+        entry.instance?.update?.(elapsed, daylight)
       }
     }
 
@@ -1008,7 +1232,10 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
       renderer.domElement.removeEventListener('pointermove', handlePointerMove)
       controls.dispose()
       renderer.dispose()
-      for (const entry of entries) entry.instance?.dispose()
+      for (const entry of entries) {
+        entry.instance?.dispose()
+        if (entry.parts) disposeFacilityModelParts(entry.parts)
+      }
       owned.geometries.forEach((geometry) => geometry.dispose())
       owned.materials.forEach((material) => material.dispose())
       delete (window as unknown as { __modelGallery?: unknown }).__modelGallery
