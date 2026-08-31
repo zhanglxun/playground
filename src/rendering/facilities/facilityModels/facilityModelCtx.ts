@@ -1,0 +1,186 @@
+import * as THREE from 'three'
+
+import type { FacilityModelParts, NightGlow } from './facilityModelTypes'
+
+/**
+ * Construction helpers threaded through facility model builders, mirroring
+ * `decorationModels/DecorationModelCtx.ts` on the decoration side: every
+ * resource a builder creates is registered on the parts record so it can be
+ * released deterministically by `disposeFacilityModelParts`.
+ *
+ * These are the former private methods of `PlacedFacilityRenderer`, moved
+ * out verbatim with `rendered` renamed to `parts` — the migration of the 12
+ * inline builders depends on this staying a mechanical rename, so resist
+ * "improving" anything here.
+ * See docs/planning/L2-设施模型注册表化-实施计划.md §2.2.
+ */
+
+export function createFacilityModelParts(name: string): FacilityModelParts {
+  const group = new THREE.Group()
+  group.name = name
+  return {
+    group,
+    geometries: [],
+    materials: [],
+    runningLights: [],
+    animatedRoot: null,
+    animation: null,
+    animationTime: 0,
+    nightGlow: null,
+    followTarget: null,
+  }
+}
+
+export function addMesh(
+  parts: FacilityModelParts,
+  geometry: THREE.BufferGeometry,
+  material: THREE.MeshStandardMaterial,
+  x: number,
+  y: number,
+  z: number,
+  parent: THREE.Group = parts.group,
+  rotation: THREE.Euler | null = null,
+): void {
+  parts.geometries.push(geometry)
+  const mesh = new THREE.Mesh(geometry, material)
+  mesh.position.set(x, y, z)
+  if (rotation) mesh.rotation.copy(rotation)
+  mesh.castShadow = true
+  mesh.receiveShadow = true
+  parent.add(mesh)
+}
+
+export function createMaterial(
+  parts: FacilityModelParts,
+  color: number,
+): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({ color, roughness: 0.7 })
+  parts.materials.push(material)
+  return material
+}
+
+export function createFeatureGroup(parts: FacilityModelParts, name: string): THREE.Group {
+  const group = new THREE.Group()
+  group.name = name
+  parts.group.add(group)
+  return group
+}
+
+/**
+ * A mesh whose glow brightens only while the facility is running (see
+ * `RunningLight`). Its material is tracked in `parts.runningLights` instead
+ * of `parts.materials` on purpose: selection highlighting zeroes every
+ * material in `parts.materials`' emissive colour on deselect with no way
+ * back, which would permanently blacken a beacon's own hue the first time
+ * its facility was deselected. `disposeFacilityModelParts` disposes these
+ * via `runningLights` instead.
+ */
+export function addRunningLight(
+  parts: FacilityModelParts,
+  geometry: THREE.BufferGeometry,
+  color: number,
+  litIntensity: number,
+  x: number,
+  y: number,
+  z: number,
+  parent: THREE.Group = parts.group,
+  rotation: THREE.Euler | null = null,
+  dimIntensity = 0.08,
+): THREE.Mesh {
+  parts.geometries.push(geometry)
+  const material = new THREE.MeshStandardMaterial({
+    color,
+    emissive: color,
+    emissiveIntensity: dimIntensity,
+    roughness: 0.4,
+  })
+  parts.runningLights.push({ material, litIntensity, dimIntensity })
+  const mesh = new THREE.Mesh(geometry, material)
+  mesh.position.set(x, y, z)
+  if (rotation) mesh.rotation.copy(rotation)
+  mesh.castShadow = false
+  mesh.receiveShadow = false
+  parent.add(mesh)
+  return mesh
+}
+
+/**
+ * A flat wall segment standing on the ground between two horizontal points,
+ * oriented by the straight line between them rather than a hand-picked
+ * rotation — used to build a curved wall (e.g. the water ride's channel)
+ * from short straight pieces without per-segment trig.
+ */
+export function addWallSegment(
+  parts: FacilityModelParts,
+  start: THREE.Vector3,
+  end: THREE.Vector3,
+  height: number,
+  thickness: number,
+  material: THREE.MeshStandardMaterial,
+  parent: THREE.Group = parts.group,
+): void {
+  const direction = end.clone().sub(start)
+  const geometry = new THREE.BoxGeometry(direction.length(), height, thickness)
+  parts.geometries.push(geometry)
+  const segment = new THREE.Mesh(geometry, material)
+  segment.position.copy(start).add(end).multiplyScalar(0.5)
+  segment.position.y += height / 2
+  segment.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), direction.normalize())
+  segment.castShadow = true
+  segment.receiveShadow = true
+  parent.add(segment)
+}
+
+let sharedFacilityGlowTexture: THREE.Texture | null = null
+
+/**
+ * Soft radial falloff for additive glow sprites — the same recipe as
+ * `StreetlightGlowController`'s private texture, duplicated rather than
+ * imported so this layer does not reach into the environment layer for a
+ * 15-line canvas gradient. Returns null under Vitest's node environment
+ * (no `document`), where `map: null` is a perfectly valid SpriteMaterial.
+ *
+ * Module-level and intentionally never disposed: it is shared by every
+ * facility glow in the park.
+ */
+export function getFacilityGlowTexture(): THREE.Texture | null {
+  if (sharedFacilityGlowTexture) return sharedFacilityGlowTexture
+  if (typeof document === 'undefined') return null
+  const size = 64
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = size
+  const ctx = canvas.getContext('2d')
+  if (ctx) {
+    const gradient = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2)
+    gradient.addColorStop(0, 'rgba(255,255,255,1)')
+    gradient.addColorStop(1, 'rgba(255,255,255,0)')
+    ctx.fillStyle = gradient
+    ctx.fillRect(0, 0, size, size)
+  }
+  sharedFacilityGlowTexture = new THREE.CanvasTexture(canvas)
+  return sharedFacilityGlowTexture
+}
+
+/**
+ * Releases every GPU resource the parts record owns.
+ *
+ * `nightGlow`'s two materials live outside `parts.materials` (see
+ * `NightGlow`), so the sweep below misses them — the sprite material
+ * especially, which isn't even a `MeshStandardMaterial`. The shared glow
+ * texture is module-level and intentionally not disposed here.
+ */
+export function disposeFacilityModelParts(parts: FacilityModelParts): void {
+  parts.geometries.forEach((geometry) => geometry.dispose())
+  parts.materials.forEach((material) => material.dispose())
+  parts.runningLights.forEach((light) => light.material.dispose())
+  disposeNightGlow(parts)
+}
+
+export function disposeNightGlow(parts: { nightGlow: NightGlow | null }): void {
+  if (!parts.nightGlow) return
+  parts.nightGlow.sprite.removeFromParent()
+  parts.nightGlow.spriteMaterial.dispose()
+  parts.nightGlow.lanternMaterial?.dispose()
+  parts.nightGlow = null
+}

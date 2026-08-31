@@ -1,0 +1,112 @@
+import * as THREE from 'three'
+
+import { hotAirBalloonDriftPose, waterRideBoatPose } from '../motionProfiles'
+import type { FacilityModelParts, RideAnimation } from './facilityModelTypes'
+
+/**
+ * The single per-frame path for every built facility model.
+ *
+ * Both `PlacedFacilityRenderer` (the game) and `tools/modelGallery` (the
+ * admin review workbench) drive facilities through this module. That is the
+ * whole point of extracting it: the workbench only earns its keep if a
+ * judgement made there transfers to the game, which cannot be true if the
+ * two sides each run their own copy of the animation switch and the glow
+ * curves. See docs/planning/L2-设施模型注册表化-实施计划.md §2.4 and
+ * docs/planning/建模与场景审核工作台-实施计划.md §1.2.
+ */
+
+/**
+ * Same curve as `StreetlightGlowController`: hold a convincing warm glow
+ * through twilight, then fade it out as the sky reaches full daylight, so
+ * weather-driven daylight swings don't make lights blink on and off.
+ *
+ * @param daylight 0 = deep night, 1 = full daylight, from the weather system.
+ */
+export function computeNightFactor(daylight: number): number {
+  return 1 - THREE.MathUtils.smoothstep(THREE.MathUtils.clamp(daylight, 0, 1), 0.18, 0.82)
+}
+
+/**
+ * One shared breath for every glow in the park; a per-facility phase would
+ * only be noticeable if two balloons were side by side.
+ */
+export function computeGlowPulse(clockSeconds: number): number {
+  return 0.86 + 0.14 * Math.sin(clockSeconds * 1.7)
+}
+
+export function applyRideAnimation(
+  root: THREE.Group,
+  animation: RideAnimation,
+  elapsedSeconds: number,
+): void {
+  switch (animation.kind) {
+    case 'spin':
+      root.rotation.y = elapsedSeconds * animation.speed
+      return
+    case 'vertical-bob':
+      root.position.y =
+        animation.baseY + animation.travel * animation.heightFraction(elapsedSeconds)
+      return
+    case 'orbit-path': {
+      const pose = waterRideBoatPose(
+        elapsedSeconds,
+        animation.semiAxisX,
+        animation.semiAxisZ,
+        animation.baseY,
+      )
+      root.position.set(pose.x, pose.y, pose.z)
+      root.rotation.y = pose.headingRadians
+      return
+    }
+    case 'balloon-drift': {
+      const pose = hotAirBalloonDriftPose(elapsedSeconds, animation)
+      root.position.set(pose.x, pose.y, pose.z)
+      root.rotation.y = elapsedSeconds * animation.yawSpeed
+      return
+    }
+    case 'carousel-gallop':
+      root.rotation.y = elapsedSeconds * animation.spinSpeed
+      root.children.forEach((child) => {
+        const phase = child.userData.bobPhase
+        const baseY = child.userData.bobBaseY
+        if (typeof phase !== 'number' || typeof baseY !== 'number') return
+        child.position.y =
+          baseY + Math.sin(elapsedSeconds * animation.bobSpeed + phase) * animation.bobAmplitude
+      })
+      return
+  }
+}
+
+/**
+ * Advances one facility model by a frame.
+ *
+ * `nightFactor` and `pulse` are passed in rather than derived here because
+ * they are park-wide: the caller computes each once per frame and shares the
+ * result across every facility.
+ */
+export function tickFacilityModel(
+  parts: FacilityModelParts,
+  deltaSeconds: number,
+  running: boolean,
+  nightFactor: number,
+  pulse: number,
+): void {
+  if (parts.animatedRoot && parts.animation && running) {
+    parts.animationTime += deltaSeconds
+    applyRideAnimation(parts.animatedRoot, parts.animation, parts.animationTime)
+  }
+
+  for (const light of parts.runningLights) {
+    light.material.emissiveIntensity = running ? light.litIntensity : light.dimIntensity
+  }
+
+  if (parts.nightGlow) {
+    const glow = parts.nightGlow
+    const gate = (running ? 1 : glow.idleFactor) * nightFactor * pulse
+    glow.spriteMaterial.opacity = glow.spriteOpacity * gate
+    glow.sprite.visible = glow.spriteMaterial.opacity > 0.001
+    if (glow.lanternMaterial) {
+      glow.lanternMaterial.emissiveIntensity = glow.lanternIntensity * gate
+    }
+  }
+}

@@ -16,93 +16,29 @@ import {
 } from './balloonPalettes'
 import {
   dropTowerHeightFraction,
-  hotAirBalloonDriftPose,
   observationTowerHeightFraction,
   WATER_RIDE_PATH_MARGIN,
-  waterRideBoatPose,
 } from './motionProfiles'
-
-/**
- * Per-facility decorative motion. Each kind maps to a distinct physical
- * behaviour (spin in place, travel up/down a mast, drift along a path) so
- * rides read as doing what they are instead of sharing one generic spin.
- * See docs/design/specs/设施动效规范.md.
- */
-type RideAnimation =
-  | { kind: 'spin'; speed: number }
-  | {
-      kind: 'vertical-bob'
-      baseY: number
-      travel: number
-      heightFraction: (elapsedSeconds: number) => number
-    }
-  | { kind: 'orbit-path'; semiAxisX: number; semiAxisZ: number; baseY: number }
-  | {
-      /**
-       * Free-flying hot air balloon: climb, wander on the wind (deliberately
-       * allowed to overhang the footprint), settle back over the pad,
-       * descend. `yawSpeed` is a very slow spin about the balloon's own
-       * axis — real balloons rotate lazily as they drift.
-       * See `hotAirBalloonDriftPose`.
-       */
-      kind: 'balloon-drift'
-      restY: number
-      cruiseY: number
-      driftRadius: number
-      yawSpeed: number
-    }
-  | {
-      /**
-       * Whole-ride spin plus an independent per-mount gallop bob, read from
-       * `bobPhase`/`baseY` stashed on each direct child of the animated root
-       * — only the horse-and-pole assemblies carry those, so the platform,
-       * canopy and fence stay put while the mounts rise and fall out of
-       * step with each other. See docs/design/specs/设施动效规范.md.
-       */
-      kind: 'carousel-gallop'
-      spinSpeed: number
-      bobAmplitude: number
-      bobSpeed: number
-    }
-
-/** A material that should brighten only while its facility is running — the
- * drop tower's gondola beacon, the tower's crown light — instead of glowing
- * at full intensity whether or not a visitor is riding. */
-interface RunningLight {
-  material: THREE.MeshStandardMaterial
-  litIntensity: number
-  dimIntensity: number
-}
+import {
+  addMesh,
+  addRunningLight,
+  addWallSegment,
+  createFacilityModelParts,
+  createFeatureGroup,
+  createMaterial,
+  disposeFacilityModelParts,
+  getFacilityGlowTexture,
+} from './facilityModels/facilityModelCtx'
+import { addEntranceMarker, createEntranceMaterial } from './facilityModels/facilityEntranceMarker'
+import { FACILITY_MODEL_REGISTRY } from './facilityModels/facilityModelRegistry'
+import {
+  computeGlowPulse,
+  computeNightFactor,
+  tickFacilityModel,
+} from './facilityModels/facilityModelRuntime'
+import type { FacilityModelParts } from './facilityModels/facilityModelTypes'
 
 const BALLOON_GLOW_COLOR = 0xffb066
-
-let sharedFacilityGlowTexture: THREE.Texture | null = null
-
-/**
- * Soft radial falloff for additive glow sprites — the same recipe as
- * `StreetlightGlowController`'s private texture, duplicated rather than
- * imported so this renderer does not reach into the environment layer for a
- * 15-line canvas gradient. Returns null under Vitest's node environment
- * (no `document`), where `map: null` is a perfectly valid SpriteMaterial.
- */
-function getFacilityGlowTexture(): THREE.Texture | null {
-  if (sharedFacilityGlowTexture) return sharedFacilityGlowTexture
-  if (typeof document === 'undefined') return null
-  const size = 64
-  const canvas = document.createElement('canvas')
-  canvas.width = size
-  canvas.height = size
-  const ctx = canvas.getContext('2d')
-  if (ctx) {
-    const gradient = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2)
-    gradient.addColorStop(0, 'rgba(255,255,255,1)')
-    gradient.addColorStop(1, 'rgba(255,255,255,0)')
-    ctx.fillStyle = gradient
-    ctx.fillRect(0, 0, size, size)
-  }
-  sharedFacilityGlowTexture = new THREE.CanvasTexture(canvas)
-  return sharedFacilityGlowTexture
-}
 
 /** Radial segments around the balloon envelope; a multiple of the gore count
  * so gore boundaries fall exactly on segment edges instead of cutting
@@ -197,41 +133,22 @@ function paintBalloonEnvelope(
 }
 
 /**
- * A facility's after-dark lighting, driven per frame from the weather
- * system's `daylight`: an additive halo sprite riding along with the moving
- * part, plus an optional surface that glows like a paper lantern from
- * within.
+ * One facility standing in the park: the built model (`parts`, from a
+ * registry builder or the inline fallback chain) plus the two things the
+ * renderer owns on top of it — the entrance marker's shared material and,
+ * for the two M3 large rides, a self-driving `LargeRideModel`.
  *
- * Both are tracked here rather than in `rendered.materials` for the same
- * reason `RunningLight` is: `applySelectionHighlight` overwrites every
- * material in that list with the selection emissive and then blacks it out
- * on deselect, which would kill the lantern permanently. `SpriteMaterial`
- * additionally isn't a `MeshStandardMaterial`, so it could not live there
- * anyway — hence the dedicated disposal path in `removeRendered`.
+ * The theme skin layer and the entrance marker deliberately append into the
+ * same `parts` record rather than keeping their own resource lists: they are
+ * just more meshes, and sharing one dispose path and one highlight path is
+ * simpler than three parallel tables.
+ * See docs/planning/L2-设施模型注册表化-实施计划.md §2.5.
  */
-interface NightGlow {
-  sprite: THREE.Sprite
-  spriteMaterial: THREE.SpriteMaterial
-  spriteOpacity: number
-  /** Envelope/shade material lit from inside after dark, if any. */
-  lanternMaterial: THREE.MeshStandardMaterial | null
-  lanternIntensity: number
-  /** Multiplier applied while the facility is not running. */
-  idleFactor: number
-}
-
 interface RenderedFacility {
   skinId: string | null
-  group: THREE.Group
-  geometries: THREE.BufferGeometry[]
-  materials: THREE.MeshStandardMaterial[]
+  parts: FacilityModelParts
   entranceMaterial: THREE.MeshStandardMaterial
-  animatedRoot: THREE.Group | null
-  animation: RideAnimation | null
-  animationTime: number
   largeRideModel: LargeRideModel | null
-  runningLights: RunningLight[]
-  nightGlow: NightGlow | null
 }
 
 export class PlacedFacilityRenderer {
@@ -268,7 +185,7 @@ export class PlacedFacilityRenderer {
       if (existing && existing.skinId !== skinId) this.removeRendered(instance.id, existing)
       const rendered =
         this.rendered.get(instance.id) ?? this.createRendered(instance.id, definition, skinId)
-      this.positionRendered(rendered.group, instance, definition)
+      this.positionRendered(rendered.parts.group, instance, definition)
       this.applyRuntimeState(rendered, instance)
     })
 
@@ -304,7 +221,7 @@ export class PlacedFacilityRenderer {
     rendered.entranceMaterial.color.setHex(connected ? 0x43cc72 : 0xf05a52)
     rendered.entranceMaterial.emissive.setHex(connected ? 0x165a31 : 0x6e1717)
     const running = instance.status === 'running'
-    if (rendered.animatedRoot) rendered.animatedRoot.userData.running = running
+    if (rendered.parts.animatedRoot) rendered.parts.animatedRoot.userData.running = running
     if (rendered.largeRideModel) rendered.largeRideModel.group.userData.running = running
   }
 
@@ -317,7 +234,7 @@ export class PlacedFacilityRenderer {
     this.raycaster.setFromCamera(this.pointer, camera)
 
     const intersections = this.raycaster.intersectObjects(
-      [...this.rendered.values()].map(({ group }) => group),
+      [...this.rendered.values()].map(({ parts }) => parts.group),
       true,
     )
     const first = intersections[0]?.object
@@ -338,7 +255,7 @@ export class PlacedFacilityRenderer {
 
   setVisible(facilityId: string, visible: boolean): void {
     const rendered = this.rendered.get(facilityId)
-    if (rendered) rendered.group.visible = visible
+    if (rendered) rendered.parts.group.visible = visible
   }
 
   /**
@@ -350,7 +267,7 @@ export class PlacedFacilityRenderer {
   getFollowWorldPosition(facilityId: string): THREE.Vector3 | null {
     const rendered = this.rendered.get(facilityId)
     if (!rendered) return null
-    const target = rendered.animatedRoot ?? rendered.largeRideModel?.followTarget ?? null
+    const target = rendered.parts.followTarget ?? rendered.largeRideModel?.followTarget ?? null
     if (!target) return null
     return target.getWorldPosition(new THREE.Vector3())
   }
@@ -362,79 +279,18 @@ export class PlacedFacilityRenderer {
    */
   update(deltaSeconds: number, daylight = 1): void {
     this.clockSeconds += deltaSeconds
-    // Same curve as StreetlightGlowController: hold a convincing warm glow
-    // through twilight, then fade it out as the sky reaches full daylight,
-    // so weather-driven daylight swings don't make lights blink on and off.
-    const nightFactor =
-      1 - THREE.MathUtils.smoothstep(THREE.MathUtils.clamp(daylight, 0, 1), 0.18, 0.82)
-    // One shared breath for every glow in the park; a per-facility phase
-    // would only be noticeable if two balloons were side by side.
-    const pulse = 0.86 + 0.14 * Math.sin(this.clockSeconds * 1.7)
+    // Both are park-wide: computed once here and shared across every
+    // facility, which is also why `tickFacilityModel` takes them as
+    // arguments instead of deriving them per model.
+    const nightFactor = computeNightFactor(daylight)
+    const pulse = computeGlowPulse(this.clockSeconds)
 
     for (const rendered of this.rendered.values()) {
       const running =
-        rendered.animatedRoot?.userData.running === true ||
+        rendered.parts.animatedRoot?.userData.running === true ||
         rendered.largeRideModel?.group.userData.running === true
-      if (rendered.animatedRoot && rendered.animation && running) {
-        rendered.animationTime += deltaSeconds
-        this.applyAnimation(rendered.animatedRoot, rendered.animation, rendered.animationTime)
-      }
+      tickFacilityModel(rendered.parts, deltaSeconds, running, nightFactor, pulse)
       rendered.largeRideModel?.update(deltaSeconds, running)
-      for (const light of rendered.runningLights) {
-        light.material.emissiveIntensity = running ? light.litIntensity : light.dimIntensity
-      }
-      if (rendered.nightGlow) {
-        const glow = rendered.nightGlow
-        const gate = (running ? 1 : glow.idleFactor) * nightFactor * pulse
-        glow.spriteMaterial.opacity = glow.spriteOpacity * gate
-        glow.sprite.visible = glow.spriteMaterial.opacity > 0.001
-        if (glow.lanternMaterial) {
-          glow.lanternMaterial.emissiveIntensity = glow.lanternIntensity * gate
-        }
-      }
-    }
-  }
-
-  private applyAnimation(
-    root: THREE.Group,
-    animation: RideAnimation,
-    elapsedSeconds: number,
-  ): void {
-    switch (animation.kind) {
-      case 'spin':
-        root.rotation.y = elapsedSeconds * animation.speed
-        return
-      case 'vertical-bob':
-        root.position.y =
-          animation.baseY + animation.travel * animation.heightFraction(elapsedSeconds)
-        return
-      case 'orbit-path': {
-        const pose = waterRideBoatPose(
-          elapsedSeconds,
-          animation.semiAxisX,
-          animation.semiAxisZ,
-          animation.baseY,
-        )
-        root.position.set(pose.x, pose.y, pose.z)
-        root.rotation.y = pose.headingRadians
-        return
-      }
-      case 'balloon-drift': {
-        const pose = hotAirBalloonDriftPose(elapsedSeconds, animation)
-        root.position.set(pose.x, pose.y, pose.z)
-        root.rotation.y = elapsedSeconds * animation.yawSpeed
-        return
-      }
-      case 'carousel-gallop':
-        root.rotation.y = elapsedSeconds * animation.spinSpeed
-        root.children.forEach((child) => {
-          const phase = child.userData.bobPhase
-          const baseY = child.userData.bobBaseY
-          if (typeof phase !== 'number' || typeof baseY !== 'number') return
-          child.position.y =
-            baseY + Math.sin(elapsedSeconds * animation.bobSpeed + phase) * animation.bobAmplitude
-        })
-        return
     }
   }
 
@@ -449,115 +305,115 @@ export class PlacedFacilityRenderer {
     definition: FacilityDefinition,
     skinId: string | null,
   ): RenderedFacility {
-    const entranceMaterial = new THREE.MeshStandardMaterial({
-      color: 0xf05a52,
-      emissive: 0x6e1717,
-      emissiveIntensity: 0.35,
-    })
+    const entranceMaterial = createEntranceMaterial()
+    const worldWidth = definition.footprint.width * this.grid.cellSize
+    const worldDepth = definition.footprint.height * this.grid.cellSize
+
+    // Registry first; anything not migrated yet falls through to the inline
+    // chain below. See docs/planning/L2-设施模型注册表化-实施计划.md §2.6 —
+    // this fallback is what lets the 12 builders migrate one at a time.
+    const builder = FACILITY_MODEL_REGISTRY[definition.modelKey]
+    const parts = builder
+      ? builder({ definition, worldWidth, worldDepth, facilityId })
+      : createFacilityModelParts(`Facility ${facilityId}`)
+
     const rendered: RenderedFacility = {
       skinId,
-      group: new THREE.Group(),
-      geometries: [],
-      materials: [],
+      parts,
       entranceMaterial,
-      animatedRoot: null,
-      animation: null,
-      animationTime: 0,
       largeRideModel: null,
-      runningLights: [],
-      nightGlow: null,
     }
-    rendered.group.name = `Facility ${facilityId}`
-    rendered.group.userData.facilityId = facilityId
+    parts.group.name = `Facility ${facilityId}`
+    parts.group.userData.facilityId = facilityId
 
-    if (definition.type === 'carousel') this.createCarousel(rendered, definition)
-    else if (definition.type === 'bench') this.createBench(rendered, definition)
-    else if (definition.type === 'ice-cream-shop') this.createIceCreamShop(rendered, definition)
-    else if (definition.type === 'toilet') this.createToilet(rendered, definition)
-    else if (definition.type === 'trash-bin') this.createTrashBin(rendered)
-    else if (definition.type === 'drop-tower') this.createDropTower(rendered, definition)
-    else if (definition.type === 'water-ride') this.createWaterRide(rendered, definition)
-    else if (definition.type === 'observation-tower')
-      this.createObservationTower(rendered, definition)
-    else if (definition.type === 'harbour-cafe') this.createHarbourCafe(rendered, definition)
-    else if (definition.type === 'oasis-rest-stop') this.createOasisRestStop(rendered, definition)
-    else if (definition.type === 'hot-air-balloon')
-      this.createHotAirBalloon(rendered, definition, facilityId)
-    else if (definition.type === 'paragliding') this.createParagliding(rendered, definition)
-    else if (definition.type === 'ferris-wheel' || definition.type === 'roller-coaster') {
-      const model = createM3LargeRideModel(
-        definition.modelKey as M3LargeRideModelKey,
-        definition.footprint.width * this.grid.cellSize,
-        definition.footprint.height * this.grid.cellSize,
-      )
-      rendered.largeRideModel = model
-      rendered.group.add(model.group)
+    if (!builder) {
+      if (definition.type === 'carousel') this.createCarousel(parts, definition)
+      else if (definition.type === 'bench') this.createBench(parts, definition)
+      else if (definition.type === 'ice-cream-shop') this.createIceCreamShop(parts, definition)
+      else if (definition.type === 'toilet') this.createToilet(parts, definition)
+      else if (definition.type === 'trash-bin') this.createTrashBin(parts)
+      else if (definition.type === 'drop-tower') this.createDropTower(parts, definition)
+      else if (definition.type === 'water-ride') this.createWaterRide(parts, definition)
+      else if (definition.type === 'observation-tower')
+        this.createObservationTower(parts, definition)
+      else if (definition.type === 'harbour-cafe') this.createHarbourCafe(parts, definition)
+      else if (definition.type === 'oasis-rest-stop') this.createOasisRestStop(parts, definition)
+      else if (definition.type === 'hot-air-balloon')
+        this.createHotAirBalloon(parts, definition, facilityId)
+      else if (definition.type === 'paragliding') this.createParagliding(parts, definition)
+      else if (definition.type === 'ferris-wheel' || definition.type === 'roller-coaster') {
+        const model = createM3LargeRideModel(
+          definition.modelKey as M3LargeRideModelKey,
+          worldWidth,
+          worldDepth,
+        )
+        rendered.largeRideModel = model
+        parts.group.add(model.group)
+      }
+      // The inline builders predate `followTarget` and set only
+      // `animatedRoot`; mirroring it here keeps `getFollowWorldPosition`
+      // returning exactly what it used to until each one migrates.
+      parts.followTarget ??= parts.animatedRoot
     }
-    this.createThemeSkinDetails(rendered, definition, skinId)
-    this.createEntranceMarker(rendered, definition)
 
-    rendered.group.traverse((object) => {
+    this.createThemeSkinDetails(parts, definition, skinId)
+    addEntranceMarker(parts, entranceMaterial, definition, this.grid.cellSize)
+
+    parts.group.traverse((object) => {
       object.userData.facilityId = facilityId
     })
-    this.scene.add(rendered.group)
+    this.scene.add(parts.group)
     this.rendered.set(facilityId, rendered)
     return rendered
   }
 
   private createThemeSkinDetails(
-    rendered: RenderedFacility,
+    parts: FacilityModelParts,
     definition: FacilityDefinition,
     skinId: string | null,
   ): void {
     if (!skinId) return
-    rendered.group.userData.facilitySkinId = skinId
+    parts.group.userData.facilitySkinId = skinId
     const width = definition.footprint.width * this.grid.cellSize
     const depth = definition.footprint.height * this.grid.cellSize
 
     if (skinId === 'art-carousel') {
-      const gold = this.createMaterial(rendered, 0xd3a849)
-      const burgundy = this.createMaterial(rendered, 0x8f3045)
-      this.addMesh(
-        rendered,
+      const gold = createMaterial(parts, 0xd3a849)
+      const burgundy = createMaterial(parts, 0x8f3045)
+      addMesh(
+        parts,
         new THREE.TorusGeometry(Math.min(width, depth) * 0.43, 0.1, 8, 24),
         gold,
         0,
         Math.min(width, depth) * 0.7,
         0,
-        rendered.group,
+        parts.group,
         new THREE.Euler(Math.PI / 2, 0, 0),
       )
       for (const x of [-width * 0.34, width * 0.34]) {
-        this.addMesh(rendered, new THREE.BoxGeometry(0.12, 1.4, 0.12), gold, x, 1.05, -depth * 0.36)
-        this.addMesh(
-          rendered,
-          new THREE.BoxGeometry(0.62, 0.42, 0.08),
-          burgundy,
-          x,
-          1.55,
-          -depth * 0.36,
-        )
+        addMesh(parts, new THREE.BoxGeometry(0.12, 1.4, 0.12), gold, x, 1.05, -depth * 0.36)
+        addMesh(parts, new THREE.BoxGeometry(0.62, 0.42, 0.08), burgundy, x, 1.55, -depth * 0.36)
       }
       return
     }
 
     if (skinId === 'riverside-wheel') {
-      const iron = this.createMaterial(rendered, 0x315e59)
-      const flower = this.createMaterial(rendered, 0xa63f57)
-      const gold = this.createMaterial(rendered, 0xcaa557)
+      const iron = createMaterial(parts, 0x315e59)
+      const flower = createMaterial(parts, 0xa63f57)
+      const gold = createMaterial(parts, 0xcaa557)
       for (const x of [-width * 0.32, width * 0.32]) {
-        this.addMesh(
-          rendered,
+        addMesh(
+          parts,
           new THREE.BoxGeometry(width * 0.22, 0.48, depth * 0.18),
           iron,
           x,
           0.3,
           depth * 0.36,
         )
-        this.addMesh(rendered, new THREE.SphereGeometry(0.22, 8, 6), flower, x, 0.68, depth * 0.36)
+        addMesh(parts, new THREE.SphereGeometry(0.22, 8, 6), flower, x, 0.68, depth * 0.36)
       }
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.TorusGeometry(width * 0.34, 0.1, 8, 20, Math.PI),
         gold,
         0,
@@ -568,28 +424,21 @@ export class PlacedFacilityRenderer {
     }
 
     if (skinId === 'ocean-ferris-wheel') {
-      const navy = this.createMaterial(rendered, 0x1f3a5f)
-      const white = this.createMaterial(rendered, 0xf2f4f6)
+      const navy = createMaterial(parts, 0x1f3a5f)
+      const white = createMaterial(parts, 0xf2f4f6)
       for (const x of [-width * 0.32, width * 0.32]) {
-        this.addMesh(
-          rendered,
+        addMesh(
+          parts,
           new THREE.BoxGeometry(width * 0.2, 0.5, depth * 0.18),
           navy,
           x,
           0.32,
           depth * 0.36,
         )
-        this.addMesh(
-          rendered,
-          new THREE.SphereGeometry(0.18, 8, 6),
-          white,
-          x,
-          0.55,
-          depth * 0.36 + 0.1,
-        )
+        addMesh(parts, new THREE.SphereGeometry(0.18, 8, 6), white, x, 0.55, depth * 0.36 + 0.1)
       }
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.TorusGeometry(width * 0.34, 0.09, 8, 20, Math.PI),
         white,
         0,
@@ -600,36 +449,29 @@ export class PlacedFacilityRenderer {
     }
 
     if (skinId === 'jungle-carousel') {
-      const terracotta = this.createMaterial(rendered, 0xa8613c)
-      const leafGreen = this.createMaterial(rendered, 0x5f8a4f)
-      this.addMesh(
-        rendered,
+      const terracotta = createMaterial(parts, 0xa8613c)
+      const leafGreen = createMaterial(parts, 0x5f8a4f)
+      addMesh(
+        parts,
         new THREE.TorusGeometry(Math.min(width, depth) * 0.43, 0.1, 8, 24),
         terracotta,
         0,
         Math.min(width, depth) * 0.7,
         0,
-        rendered.group,
+        parts.group,
         new THREE.Euler(Math.PI / 2, 0, 0),
       )
       for (const x of [-width * 0.34, width * 0.34]) {
-        this.addMesh(
-          rendered,
-          new THREE.SphereGeometry(0.32, 8, 6),
-          leafGreen,
-          x,
-          1.65,
-          -depth * 0.36,
-        )
+        addMesh(parts, new THREE.SphereGeometry(0.32, 8, 6), leafGreen, x, 1.65, -depth * 0.36)
       }
       return
     }
 
     if (skinId === 'water-town-ice-cream-kiosk') {
-      const greyBrick = this.createMaterial(rendered, 0x8d8880)
-      const vermillion = this.createMaterial(rendered, 0xb23a2f)
-      this.addMesh(
-        rendered,
+      const greyBrick = createMaterial(parts, 0x8d8880)
+      const vermillion = createMaterial(parts, 0xb23a2f)
+      addMesh(
+        parts,
         new THREE.BoxGeometry(width * 0.9, 0.14, depth * 0.35),
         greyBrick,
         0,
@@ -637,8 +479,8 @@ export class PlacedFacilityRenderer {
         -depth * 0.2,
       )
       for (const x of [-width * 0.28, width * 0.28]) {
-        this.addMesh(
-          rendered,
+        addMesh(
+          parts,
           new THREE.CylinderGeometry(0.06, 0.06, 0.5, 8),
           vermillion,
           x,
@@ -650,73 +492,52 @@ export class PlacedFacilityRenderer {
     }
 
     if (skinId === 'lion-dance-carousel') {
-      const red = this.createMaterial(rendered, 0xb23a2f)
-      const gold = this.createMaterial(rendered, 0xd9a840)
-      this.addMesh(
-        rendered,
+      const red = createMaterial(parts, 0xb23a2f)
+      const gold = createMaterial(parts, 0xd9a840)
+      addMesh(
+        parts,
         new THREE.TorusGeometry(Math.min(width, depth) * 0.43, 0.11, 8, 24),
         gold,
         0,
         Math.min(width, depth) * 0.7,
         0,
-        rendered.group,
+        parts.group,
         new THREE.Euler(Math.PI / 2, 0, 0),
       )
       for (const x of [-width * 0.32, width * 0.32]) {
-        this.addMesh(rendered, new THREE.SphereGeometry(0.3, 8, 6), red, x, 1.6, -depth * 0.36)
-        this.addMesh(rendered, new THREE.ConeGeometry(0.16, 0.3, 8), gold, x, 1.95, -depth * 0.36)
+        addMesh(parts, new THREE.SphereGeometry(0.3, 8, 6), red, x, 1.6, -depth * 0.36)
+        addMesh(parts, new THREE.ConeGeometry(0.16, 0.3, 8), gold, x, 1.95, -depth * 0.36)
       }
       return
     }
 
     if (skinId === 'desert-observation-tower') {
-      const gold = this.createMaterial(rendered, 0xe8c96a)
-      const lapis = this.createMaterial(rendered, 0x2f5f8c)
+      const gold = createMaterial(parts, 0xe8c96a)
+      const lapis = createMaterial(parts, 0x2f5f8c)
       const towerHeight = Math.min(width, depth) * 2.2
-      this.addMesh(rendered, new THREE.ConeGeometry(0.5, 0.9, 4), gold, 0, towerHeight + 0.45, 0)
+      addMesh(parts, new THREE.ConeGeometry(0.5, 0.9, 4), gold, 0, towerHeight + 0.45, 0)
       for (const x of [-width * 0.3, width * 0.3]) {
-        this.addMesh(
-          rendered,
-          new THREE.BoxGeometry(0.1, 1.1, 0.7),
-          lapis,
-          x,
-          towerHeight * 0.55,
-          0,
-        )
+        addMesh(parts, new THREE.BoxGeometry(0.1, 1.1, 0.7), lapis, x, towerHeight * 0.55, 0)
       }
       return
     }
 
     if (skinId === 'market-carousel') {
-      const terracotta = this.createMaterial(rendered, 0xc9432f)
-      const camelTan = this.createMaterial(rendered, 0xc9a06a)
-      this.addMesh(
-        rendered,
+      const terracotta = createMaterial(parts, 0xc9432f)
+      const camelTan = createMaterial(parts, 0xc9a06a)
+      addMesh(
+        parts,
         new THREE.TorusGeometry(Math.min(width, depth) * 0.43, 0.1, 8, 24),
         terracotta,
         0,
         Math.min(width, depth) * 0.7,
         0,
-        rendered.group,
+        parts.group,
         new THREE.Euler(Math.PI / 2, 0, 0),
       )
       for (const x of [-width * 0.32, width * 0.32]) {
-        this.addMesh(
-          rendered,
-          new THREE.SphereGeometry(0.22, 8, 6),
-          camelTan,
-          x,
-          1.7,
-          -depth * 0.36,
-        )
-        this.addMesh(
-          rendered,
-          new THREE.SphereGeometry(0.14, 6, 5),
-          camelTan,
-          x,
-          2.0,
-          -depth * 0.36,
-        )
+        addMesh(parts, new THREE.SphereGeometry(0.22, 8, 6), camelTan, x, 1.7, -depth * 0.36)
+        addMesh(parts, new THREE.SphereGeometry(0.14, 6, 5), camelTan, x, 2.0, -depth * 0.36)
       }
     }
   }
@@ -732,16 +553,16 @@ export class PlacedFacilityRenderer {
    * others via `carousel-gallop`'s per-child bob, echoing how the ferris
    * wheel's cabins stay upright while their parent wheel turns.
    */
-  private createCarousel(rendered: RenderedFacility, definition: FacilityDefinition): void {
+  private createCarousel(parts: FacilityModelParts, definition: FacilityDefinition): void {
     const size =
       Math.min(definition.footprint.width, definition.footprint.height) * this.grid.cellSize
     const radius = size * 0.36
-    const pink = this.createMaterial(rendered, 0xf37b8d)
-    const gold = this.createMaterial(rendered, 0xffcc5c)
-    const blue = this.createMaterial(rendered, 0x52b9cf)
-    const ivory = this.createMaterial(rendered, 0xfaf3e4)
-    const chestnut = this.createMaterial(rendered, 0xa8632f)
-    const saddleRed = this.createMaterial(rendered, 0xc94a3c)
+    const pink = createMaterial(parts, 0xf37b8d)
+    const gold = createMaterial(parts, 0xffcc5c)
+    const blue = createMaterial(parts, 0x52b9cf)
+    const ivory = createMaterial(parts, 0xfaf3e4)
+    const chestnut = createMaterial(parts, 0xa8632f)
+    const saddleRed = createMaterial(parts, 0xc94a3c)
 
     // The horse figures themselves are built from fixed, absolute-unit
     // dimensions (a 0.5-long body reads the same on a small ride as a large
@@ -761,19 +582,19 @@ export class PlacedFacilityRenderer {
 
     const rideRoot = new THREE.Group()
     rideRoot.name = 'Carousel Animated Ride'
-    rendered.animatedRoot = rideRoot
-    rendered.animation = {
+    parts.animatedRoot = rideRoot
+    parts.animation = {
       kind: 'carousel-gallop',
       spinSpeed: 0.75,
       bobAmplitude: 0.15,
       bobSpeed: 2.1,
     }
-    rendered.group.add(rideRoot)
+    parts.group.add(rideRoot)
 
     // Paved forecourt beneath the platform, so the ride reads as sitting on
     // its own plaza rather than floating on bare grass.
-    this.addMesh(
-      rendered,
+    addMesh(
+      parts,
       new THREE.CylinderGeometry(radius * 1.34, radius * 1.34, 0.08, 20),
       ivory,
       0,
@@ -781,8 +602,8 @@ export class PlacedFacilityRenderer {
       0,
     )
 
-    this.addMesh(
-      rendered,
+    addMesh(
+      parts,
       new THREE.CylinderGeometry(radius, radius * 1.04, 0.42, 16),
       pink,
       0,
@@ -790,8 +611,8 @@ export class PlacedFacilityRenderer {
       0,
       rideRoot,
     )
-    this.addMesh(
-      rendered,
+    addMesh(
+      parts,
       new THREE.CylinderGeometry(0.17, 0.22, size * 0.58, 8),
       gold,
       0,
@@ -801,8 +622,8 @@ export class PlacedFacilityRenderer {
     )
     // Layered roof: a skirt band below the cone rather than one plain cone,
     // so the canopy reads as built from tiers.
-    this.addMesh(
-      rendered,
+    addMesh(
+      parts,
       new THREE.CylinderGeometry(radius * 1.1, radius * 1.16, size * 0.06, 16, 1, true),
       blue,
       0,
@@ -810,8 +631,8 @@ export class PlacedFacilityRenderer {
       0,
       rideRoot,
     )
-    this.addMesh(
-      rendered,
+    addMesh(
+      parts,
       new THREE.ConeGeometry(radius * 1.08, size * 0.24, 16),
       blue,
       0,
@@ -819,13 +640,13 @@ export class PlacedFacilityRenderer {
       0,
       rideRoot,
     )
-    this.addMesh(rendered, new THREE.ConeGeometry(0.08, 0.22, 8), gold, 0, size * 0.82, 0, rideRoot)
+    addMesh(parts, new THREE.ConeGeometry(0.08, 0.22, 8), gold, 0, size * 0.82, 0, rideRoot)
 
     // Roof-rim support poles, independent of the horse mounts inside them.
     for (let index = 0; index < 8; index += 1) {
       const angle = (index / 8) * Math.PI * 2
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.CylinderGeometry(0.03, 0.03, size * 0.56, 6),
         gold,
         Math.cos(angle) * radius * 1.1,
@@ -838,8 +659,8 @@ export class PlacedFacilityRenderer {
     // String lights along the roof rim, brighter while the ride is running.
     for (let index = 0; index < 16; index += 1) {
       const angle = (index / 16) * Math.PI * 2
-      this.addRunningLight(
-        rendered,
+      addRunningLight(
+        parts,
         new THREE.SphereGeometry(0.045, 6, 4),
         index % 2 === 0 ? 0xffd873 : 0xff9fc0,
         1.1,
@@ -859,8 +680,8 @@ export class PlacedFacilityRenderer {
     for (let index = 0; index < postCount; index += 1) {
       const angle = (index / postCount) * Math.PI * 2
       if (Math.abs(angle - entranceAngle) < entranceGapHalfWidth) continue
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.CylinderGeometry(0.035, 0.035, 0.5, 6),
         gold,
         Math.cos(angle) * fenceRadius,
@@ -872,8 +693,8 @@ export class PlacedFacilityRenderer {
       entranceAngle - entranceGapHalfWidth,
       entranceAngle + entranceGapHalfWidth,
     ]) {
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.CylinderGeometry(0.05, 0.06, 0.68, 6),
         saddleRed,
         Math.cos(angle) * fenceRadius,
@@ -884,7 +705,7 @@ export class PlacedFacilityRenderer {
 
     // Six horse mounts: three alternating coat colours and a staggered
     // starting height, each galloping on its own phase (see
-    // `rendered.animation` above) so the ring never reads as one animal
+    // `parts.animation` above) so the ring never reads as one animal
     // repeated six times.
     const coats = [chestnut, ivory, saddleRed]
     const mountCount = 6
@@ -914,8 +735,8 @@ export class PlacedFacilityRenderer {
       // Pole running from the platform up into the canopy — full height, as
       // on a real carousel, but this stays a thin rod so it never blocks the
       // horse below it the way the roof would.
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.CylinderGeometry(0.035, 0.035, poleHeight, 6),
         gold,
         0,
@@ -929,9 +750,9 @@ export class PlacedFacilityRenderer {
       horse.name = `Carousel Horse ${index + 1}`
       horse.scale.setScalar(horseScale)
       mount.add(horse)
-      this.addMesh(rendered, new THREE.BoxGeometry(0.5, 0.24, 0.16), coat, 0, 0, 0, horse)
-      this.addMesh(
-        rendered,
+      addMesh(parts, new THREE.BoxGeometry(0.5, 0.24, 0.16), coat, 0, 0, 0, horse)
+      addMesh(
+        parts,
         new THREE.BoxGeometry(0.14, 0.24, 0.13),
         coat,
         0.22,
@@ -940,8 +761,8 @@ export class PlacedFacilityRenderer {
         horse,
         new THREE.Euler(0, 0, -0.5),
       )
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.BoxGeometry(0.16, 0.13, 0.12),
         coat,
         0.35,
@@ -951,19 +772,11 @@ export class PlacedFacilityRenderer {
         new THREE.Euler(0, 0, -0.25),
       )
       for (const side of [-1, 1] as const) {
-        this.addMesh(
-          rendered,
-          new THREE.ConeGeometry(0.02, 0.06, 4),
-          coat,
-          0.38,
-          0.31,
-          side * 0.045,
-          horse,
-        )
+        addMesh(parts, new THREE.ConeGeometry(0.02, 0.06, 4), coat, 0.38, 0.31, side * 0.045, horse)
       }
-      this.addMesh(rendered, new THREE.BoxGeometry(0.03, 0.22, 0.1), ivory, 0.14, 0.2, 0, horse)
-      this.addMesh(
-        rendered,
+      addMesh(parts, new THREE.BoxGeometry(0.03, 0.22, 0.1), ivory, 0.14, 0.2, 0, horse)
+      addMesh(
+        parts,
         new THREE.ConeGeometry(0.05, 0.22, 6),
         ivory,
         -0.27,
@@ -978,8 +791,8 @@ export class PlacedFacilityRenderer {
         [-0.16, 0.5],
       ] as const) {
         for (const side of [-1, 1] as const) {
-          this.addMesh(
-            rendered,
+          addMesh(
+            parts,
             new THREE.BoxGeometry(0.045, 0.24, 0.045),
             coat,
             dx,
@@ -990,30 +803,22 @@ export class PlacedFacilityRenderer {
           )
         }
       }
-      this.addMesh(
-        rendered,
-        new THREE.BoxGeometry(0.22, 0.07, 0.19),
-        saddleRed,
-        -0.02,
-        0.14,
-        0,
-        horse,
-      )
+      addMesh(parts, new THREE.BoxGeometry(0.22, 0.07, 0.19), saddleRed, -0.02, 0.14, 0, horse)
     }
   }
 
-  private createBench(rendered: RenderedFacility, definition: FacilityDefinition): void {
+  private createBench(parts: FacilityModelParts, definition: FacilityDefinition): void {
     const width = definition.footprint.width * this.grid.cellSize
     const depth = definition.footprint.height * this.grid.cellSize
-    const wood = this.createMaterial(rendered, 0xf1a457)
-    const steel = this.createMaterial(rendered, 0x426b78)
-    const accent = this.createMaterial(rendered, 0xf7d36d)
+    const wood = createMaterial(parts, 0xf1a457)
+    const steel = createMaterial(parts, 0x426b78)
+    const accent = createMaterial(parts, 0xf7d36d)
     const seatWidth = width * 0.78
-    const details = this.createFeatureGroup(rendered, 'Bench slats and armrests')
+    const details = createFeatureGroup(parts, 'Bench slats and armrests')
 
     for (const z of [-0.18, -0.06, 0.06, 0.18]) {
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.BoxGeometry(seatWidth, 0.1, depth * 0.095),
         wood,
         0,
@@ -1023,8 +828,8 @@ export class PlacedFacilityRenderer {
       )
     }
     for (const y of [0.98, 1.19, 1.4]) {
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.BoxGeometry(seatWidth, 0.13, 0.12),
         wood,
         0,
@@ -1035,37 +840,29 @@ export class PlacedFacilityRenderer {
       )
     }
     for (const x of [-seatWidth * 0.36, seatWidth * 0.36]) {
-      this.addMesh(rendered, new THREE.BoxGeometry(0.16, 0.62, 0.18), steel, x, 0.31, 0, details)
-      this.addMesh(rendered, new THREE.BoxGeometry(0.12, 0.5, 0.12), steel, x, 0.98, 0.02, details)
-      this.addMesh(rendered, new THREE.BoxGeometry(0.32, 0.1, 0.12), accent, x, 1.22, 0.02, details)
+      addMesh(parts, new THREE.BoxGeometry(0.16, 0.62, 0.18), steel, x, 0.31, 0, details)
+      addMesh(parts, new THREE.BoxGeometry(0.12, 0.5, 0.12), steel, x, 0.98, 0.02, details)
+      addMesh(parts, new THREE.BoxGeometry(0.32, 0.1, 0.12), accent, x, 1.22, 0.02, details)
     }
-    this.addMesh(
-      rendered,
-      new THREE.BoxGeometry(seatWidth * 0.72, 0.1, 0.1),
-      steel,
-      0,
-      0.32,
-      0,
-      details,
-    )
+    addMesh(parts, new THREE.BoxGeometry(seatWidth * 0.72, 0.1, 0.1), steel, 0, 0.32, 0, details)
   }
 
-  private createIceCreamShop(rendered: RenderedFacility, definition: FacilityDefinition): void {
+  private createIceCreamShop(parts: FacilityModelParts, definition: FacilityDefinition): void {
     const size = definition.footprint.width * this.grid.cellSize
-    const cream = this.createMaterial(rendered, 0xfff0cf)
-    const mint = this.createMaterial(rendered, 0x65c7a1)
-    const waffle = this.createMaterial(rendered, 0xdba468)
-    const scoopPink = this.createMaterial(rendered, 0xf47f9b)
-    const scoopCream = this.createMaterial(rendered, 0xfff6e0)
-    const cherryRed = this.createMaterial(rendered, 0xd8465a)
-    this.addMesh(rendered, new THREE.BoxGeometry(size * 0.78, 1.8, size * 0.7), cream, 0, 0.9, 0)
+    const cream = createMaterial(parts, 0xfff0cf)
+    const mint = createMaterial(parts, 0x65c7a1)
+    const waffle = createMaterial(parts, 0xdba468)
+    const scoopPink = createMaterial(parts, 0xf47f9b)
+    const scoopCream = createMaterial(parts, 0xfff6e0)
+    const cherryRed = createMaterial(parts, 0xd8465a)
+    addMesh(parts, new THREE.BoxGeometry(size * 0.78, 1.8, size * 0.7), cream, 0, 0.9, 0)
 
-    const counter = this.createFeatureGroup(rendered, 'Ice cream counter and awning')
+    const counter = createFeatureGroup(parts, 'Ice cream counter and awning')
     // The serving counter is on the same side as the entrance marker (+Z for
     // this definition), so visitors arrive at the recognisable shop frontage
     // instead of its plain rear wall.
-    this.addMesh(
-      rendered,
+    addMesh(
+      parts,
       new THREE.BoxGeometry(size * 0.58, 0.58, 0.1),
       mint,
       0,
@@ -1073,8 +870,8 @@ export class PlacedFacilityRenderer {
       size * 0.36,
       counter,
     )
-    this.addMesh(
-      rendered,
+    addMesh(
+      parts,
       new THREE.BoxGeometry(size * 0.68, 0.14, size * 0.22),
       waffle,
       0,
@@ -1082,8 +879,8 @@ export class PlacedFacilityRenderer {
       size * 0.45,
       counter,
     )
-    this.addMesh(
-      rendered,
+    addMesh(
+      parts,
       new THREE.BoxGeometry(size * 0.8, 0.16, size * 0.28),
       mint,
       0,
@@ -1092,15 +889,7 @@ export class PlacedFacilityRenderer {
       counter,
     )
     for (const x of [-size * 0.28, size * 0.28]) {
-      this.addMesh(
-        rendered,
-        new THREE.BoxGeometry(0.09, 0.55, 0.09),
-        waffle,
-        x,
-        1.16,
-        size * 0.43,
-        counter,
-      )
+      addMesh(parts, new THREE.BoxGeometry(0.09, 0.55, 0.09), waffle, x, 1.16, size * 0.43, counter)
     }
 
     // The roof itself is an oversized ice-cream cone (tip down, scoops on
@@ -1110,9 +899,9 @@ export class PlacedFacilityRenderer {
     const coneApexY = 1.85
     const coneHeight = size * 0.22
     const coneRadius = size * 0.2
-    const rooftop = this.createFeatureGroup(rendered, 'Ice cream cone rooftop')
-    this.addMesh(
-      rendered,
+    const rooftop = createFeatureGroup(parts, 'Ice cream cone rooftop')
+    addMesh(
+      parts,
       new THREE.ConeGeometry(coneRadius, coneHeight, 8),
       waffle,
       0,
@@ -1124,19 +913,11 @@ export class PlacedFacilityRenderer {
     const coneTopY = coneApexY + coneHeight
     const scoop1Radius = size * 0.15
     const scoop1Y = coneTopY + scoop1Radius * 0.4
-    this.addMesh(
-      rendered,
-      new THREE.SphereGeometry(scoop1Radius, 10, 8),
-      scoopPink,
-      0,
-      scoop1Y,
-      0,
-      rooftop,
-    )
+    addMesh(parts, new THREE.SphereGeometry(scoop1Radius, 10, 8), scoopPink, 0, scoop1Y, 0, rooftop)
     const scoop2Radius = size * 0.11
     const scoop2Y = scoop1Y + scoop1Radius * 0.75 + scoop2Radius * 0.6
-    this.addMesh(
-      rendered,
+    addMesh(
+      parts,
       new THREE.SphereGeometry(scoop2Radius, 10, 8),
       scoopCream,
       size * 0.04,
@@ -1146,18 +927,10 @@ export class PlacedFacilityRenderer {
     )
     const cherryRadius = size * 0.04
     const cherryY = scoop2Y + scoop2Radius * 0.7 + cherryRadius * 0.6
-    this.addMesh(
-      rendered,
-      new THREE.SphereGeometry(cherryRadius, 8, 6),
-      cherryRed,
-      0,
-      cherryY,
-      0,
-      rooftop,
-    )
+    addMesh(parts, new THREE.SphereGeometry(cherryRadius, 8, 6), cherryRed, 0, cherryY, 0, rooftop)
     for (const y of [coneApexY + coneHeight * 0.3, coneApexY + coneHeight * 0.62]) {
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.TorusGeometry(coneRadius * 0.7, 0.025, 6, 12),
         cream,
         0,
@@ -1168,18 +941,18 @@ export class PlacedFacilityRenderer {
     }
   }
 
-  private createToilet(rendered: RenderedFacility, definition: FacilityDefinition): void {
+  private createToilet(parts: FacilityModelParts, definition: FacilityDefinition): void {
     const size = definition.footprint.width * this.grid.cellSize
-    const blue = this.createMaterial(rendered, 0x75b9d1)
-    const cream = this.createMaterial(rendered, 0xf7f1df)
-    const dark = this.createMaterial(rendered, 0x315a69)
-    const koalaGrey = this.createMaterial(rendered, 0x7c8587)
-    this.addMesh(rendered, new THREE.BoxGeometry(size * 0.82, 2.4, size * 0.72), blue, 0, 1.2, 0)
-    this.addMesh(rendered, new THREE.BoxGeometry(size * 0.92, 0.25, size * 0.82), cream, 0, 2.5, 0)
-    const facade = this.createFeatureGroup(rendered, 'Toilet koala face and cubicles')
+    const blue = createMaterial(parts, 0x75b9d1)
+    const cream = createMaterial(parts, 0xf7f1df)
+    const dark = createMaterial(parts, 0x315a69)
+    const koalaGrey = createMaterial(parts, 0x7c8587)
+    addMesh(parts, new THREE.BoxGeometry(size * 0.82, 2.4, size * 0.72), blue, 0, 1.2, 0)
+    addMesh(parts, new THREE.BoxGeometry(size * 0.92, 0.25, size * 0.82), cream, 0, 2.5, 0)
+    const facade = createFeatureGroup(parts, 'Toilet koala face and cubicles')
     for (const x of [-size * 0.23, size * 0.23]) {
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.BoxGeometry(size * 0.28, 1.42, 0.1),
         dark,
         x,
@@ -1187,8 +960,8 @@ export class PlacedFacilityRenderer {
         size * 0.38,
         facade,
       )
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.SphereGeometry(size * 0.1, 8, 6),
         cream,
         x,
@@ -1197,27 +970,11 @@ export class PlacedFacilityRenderer {
         facade,
       )
     }
-    this.addMesh(
-      rendered,
-      new THREE.SphereGeometry(size * 0.19, 10, 8),
-      cream,
-      0,
-      2.2,
-      size * 0.45,
-      facade,
-    )
-    this.addMesh(
-      rendered,
-      new THREE.SphereGeometry(size * 0.07, 8, 6),
-      dark,
-      0,
-      2.21,
-      size * 0.58,
-      facade,
-    )
+    addMesh(parts, new THREE.SphereGeometry(size * 0.19, 10, 8), cream, 0, 2.2, size * 0.45, facade)
+    addMesh(parts, new THREE.SphereGeometry(size * 0.07, 8, 6), dark, 0, 2.21, size * 0.58, facade)
     for (const x of [-size * 0.3, size * 0.3]) {
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.SphereGeometry(size * 0.14, 8, 6),
         koalaGrey,
         x,
@@ -1228,23 +985,23 @@ export class PlacedFacilityRenderer {
     }
   }
 
-  private createTrashBin(rendered: RenderedFacility): void {
-    const green = this.createMaterial(rendered, 0x3f9b68)
-    const dark = this.createMaterial(rendered, 0x254f46)
-    const cream = this.createMaterial(rendered, 0xfff6df)
-    this.addMesh(rendered, new THREE.CylinderGeometry(0.46, 0.4, 1.05, 8), green, 0, 0.55, 0)
-    this.addMesh(rendered, new THREE.CylinderGeometry(0.52, 0.52, 0.16, 8), dark, 0, 1.12, 0)
-    const details = this.createFeatureGroup(rendered, 'Trash bin face, slot and pedal')
-    this.addMesh(rendered, new THREE.BoxGeometry(0.34, 0.11, 0.08), dark, 0, 0.92, 0.49, details)
+  private createTrashBin(parts: FacilityModelParts): void {
+    const green = createMaterial(parts, 0x3f9b68)
+    const dark = createMaterial(parts, 0x254f46)
+    const cream = createMaterial(parts, 0xfff6df)
+    addMesh(parts, new THREE.CylinderGeometry(0.46, 0.4, 1.05, 8), green, 0, 0.55, 0)
+    addMesh(parts, new THREE.CylinderGeometry(0.52, 0.52, 0.16, 8), dark, 0, 1.12, 0)
+    const details = createFeatureGroup(parts, 'Trash bin face, slot and pedal')
+    addMesh(parts, new THREE.BoxGeometry(0.34, 0.11, 0.08), dark, 0, 0.92, 0.49, details)
     for (const x of [-0.17, 0.17]) {
-      this.addMesh(rendered, new THREE.SphereGeometry(0.11, 8, 6), cream, x, 0.75, 0.46, details)
-      this.addMesh(rendered, new THREE.SphereGeometry(0.045, 6, 5), dark, x, 0.75, 0.55, details)
-      this.addMesh(rendered, new THREE.BoxGeometry(0.1, 0.26, 0.1), dark, x, 0.18, 0, details)
+      addMesh(parts, new THREE.SphereGeometry(0.11, 8, 6), cream, x, 0.75, 0.46, details)
+      addMesh(parts, new THREE.SphereGeometry(0.045, 6, 5), dark, x, 0.75, 0.55, details)
+      addMesh(parts, new THREE.BoxGeometry(0.1, 0.26, 0.1), dark, x, 0.18, 0, details)
     }
-    this.addMesh(rendered, new THREE.BoxGeometry(0.38, 0.08, 0.25), green, 0, 0.1, 0.47, details)
+    addMesh(parts, new THREE.BoxGeometry(0.38, 0.08, 0.25), green, 0, 0.1, 0.47, details)
     for (const x of [-0.48, 0.48]) {
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.TorusGeometry(0.14, 0.035, 6, 10, Math.PI),
         dark,
         x,
@@ -1256,13 +1013,6 @@ export class PlacedFacilityRenderer {
     }
   }
 
-  private createFeatureGroup(rendered: RenderedFacility, name: string): THREE.Group {
-    const group = new THREE.Group()
-    group.name = name
-    rendered.group.add(group)
-    return group
-  }
-
   /**
    * Shared "设施周边套件" piece: a short straight queue/dock railing along
    * local X at a fixed Z — evenly spaced posts plus one top rail. The
@@ -1272,20 +1022,20 @@ export class PlacedFacilityRenderer {
    * one call instead of a copy-pasted post loop.
    */
   private addQueueRailing(
-    rendered: RenderedFacility,
+    parts: FacilityModelParts,
     centerX: number,
     z: number,
     width: number,
     postHeight: number,
     material: THREE.MeshStandardMaterial,
     postCount = 4,
-    parent: THREE.Group = rendered.group,
+    parent: THREE.Group = parts.group,
     baseY = 0,
   ): void {
     for (let index = 0; index < postCount; index += 1) {
       const x = centerX + (postCount === 1 ? 0 : (index / (postCount - 1) - 0.5) * width)
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.CylinderGeometry(0.03, 0.03, postHeight, 6),
         material,
         x,
@@ -1294,8 +1044,8 @@ export class PlacedFacilityRenderer {
         parent,
       )
     }
-    this.addMesh(
-      rendered,
+    addMesh(
+      parts,
       new THREE.BoxGeometry(width, 0.06, 0.06),
       material,
       centerX,
@@ -1312,24 +1062,17 @@ export class PlacedFacilityRenderer {
    * are `runningLights` — dim until a visitor is actually riding, per the
    * plan's "运行时吊舱亮灯" requirement — rather than lit all the time.
    */
-  private createDropTower(rendered: RenderedFacility, definition: FacilityDefinition): void {
+  private createDropTower(parts: FacilityModelParts, definition: FacilityDefinition): void {
     const size = definition.footprint.width * this.grid.cellSize
-    const steelDark = this.createMaterial(rendered, 0x2a4b5c)
-    const steelLight = this.createMaterial(rendered, 0x4d7690)
-    const coral = this.createMaterial(rendered, 0xf06f5e)
-    const caution = this.createMaterial(rendered, 0xf2c249)
-    const cautionDark = this.createMaterial(rendered, 0x2a2a2a)
-    const plaza = this.createMaterial(rendered, 0xdcd3bd)
+    const steelDark = createMaterial(parts, 0x2a4b5c)
+    const steelLight = createMaterial(parts, 0x4d7690)
+    const coral = createMaterial(parts, 0xf06f5e)
+    const caution = createMaterial(parts, 0xf2c249)
+    const cautionDark = createMaterial(parts, 0x2a2a2a)
+    const plaza = createMaterial(parts, 0xdcd3bd)
     const mastHeight = size * 1.8
 
-    this.addMesh(
-      rendered,
-      new THREE.CylinderGeometry(size * 0.62, size * 0.62, 0.1, 16),
-      plaza,
-      0,
-      0.05,
-      0,
-    )
+    addMesh(parts, new THREE.CylinderGeometry(size * 0.62, size * 0.62, 0.1, 16), plaza, 0, 0.05, 0)
 
     // Segmented mast: three tapering drums, alternating tone, rather than
     // one uniform cone.
@@ -1340,8 +1083,8 @@ export class PlacedFacilityRenderer {
     ]
     let mastTop = 0
     for (const segment of segments) {
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.CylinderGeometry(segment.rTop, segment.rBottom, segment.height, 8),
         segment.material,
         0,
@@ -1356,14 +1099,14 @@ export class PlacedFacilityRenderer {
     const collarY = mastHeight * 0.12
     for (let index = 0; index < 12; index += 1) {
       const angle = (index / 12) * Math.PI * 2
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.BoxGeometry(0.16, 0.34, 0.06),
         index % 2 === 0 ? caution : cautionDark,
         Math.cos(angle) * 0.55,
         collarY,
         Math.sin(angle) * 0.55,
-        rendered.group,
+        parts.group,
         new THREE.Euler(0, -angle, 0),
       )
     }
@@ -1371,8 +1114,8 @@ export class PlacedFacilityRenderer {
     // Three free-standing guide rails the gondola travels alongside.
     for (let index = 0; index < 3; index += 1) {
       const angle = (index / 3) * Math.PI * 2
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.CylinderGeometry(0.035, 0.035, mastHeight * 0.88, 5),
         steelLight,
         Math.cos(angle) * 0.34,
@@ -1382,8 +1125,8 @@ export class PlacedFacilityRenderer {
     }
 
     // Crown beacon: lit only while a gondola is actually running.
-    this.addRunningLight(
-      rendered,
+    addRunningLight(
+      parts,
       new THREE.SphereGeometry(0.22, 10, 8),
       0xffcf6b,
       1.6,
@@ -1391,42 +1134,34 @@ export class PlacedFacilityRenderer {
       mastTop + 0.28,
       0,
     )
-    this.addMesh(
-      rendered,
+    addMesh(
+      parts,
       new THREE.TorusGeometry(0.26, 0.04, 6, 12),
       steelDark,
       0,
       mastTop + 0.05,
       0,
-      rendered.group,
+      parts.group,
       new THREE.Euler(Math.PI / 2, 0, 0),
     )
 
     const gondola = new THREE.Group()
     gondola.name = 'Drop Tower Gondola'
-    rendered.animatedRoot = gondola
+    parts.animatedRoot = gondola
     const minY = size * 0.32
     const maxY = size * 1.3
-    rendered.animation = {
+    parts.animation = {
       kind: 'vertical-bob',
       baseY: minY,
       travel: maxY - minY,
       heightFraction: dropTowerHeightFraction,
     }
     gondola.position.y = minY
-    rendered.group.add(gondola)
+    parts.group.add(gondola)
 
-    this.addMesh(
-      rendered,
-      new THREE.CylinderGeometry(1.35, 1.35, 0.28, 12),
-      coral,
-      0,
-      0,
-      0,
-      gondola,
-    )
-    this.addMesh(
-      rendered,
+    addMesh(parts, new THREE.CylinderGeometry(1.35, 1.35, 0.28, 12), coral, 0, 0, 0, gondola)
+    addMesh(
+      parts,
       new THREE.CylinderGeometry(1.32, 1.32, 0.42, 12, 1, true),
       steelLight,
       0,
@@ -1436,8 +1171,8 @@ export class PlacedFacilityRenderer {
     )
     for (let index = 0; index < 8; index += 1) {
       const angle = (index / 8) * Math.PI * 2
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.BoxGeometry(0.34, 0.4, 0.08),
         caution,
         Math.cos(angle) * 1.05,
@@ -1449,8 +1184,8 @@ export class PlacedFacilityRenderer {
     }
     for (let index = 0; index < 6; index += 1) {
       const angle = (index / 6) * Math.PI * 2
-      this.addRunningLight(
-        rendered,
+      addRunningLight(
+        parts,
         new THREE.SphereGeometry(0.05, 6, 4),
         0xff8a5c,
         1.2,
@@ -1462,9 +1197,9 @@ export class PlacedFacilityRenderer {
     }
 
     // Queue platform at the base, on the entrance side (+Z).
-    const queue = this.createFeatureGroup(rendered, 'Drop Tower Queue Area')
-    this.addMesh(
-      rendered,
+    const queue = createFeatureGroup(parts, 'Drop Tower Queue Area')
+    addMesh(
+      parts,
       new THREE.BoxGeometry(size * 0.5, 0.16, size * 0.32),
       plaza,
       0,
@@ -1474,19 +1209,11 @@ export class PlacedFacilityRenderer {
     )
     for (const x of [-size * 0.22, size * 0.22]) {
       for (const z of [size * 0.42, size * 0.68]) {
-        this.addMesh(
-          rendered,
-          new THREE.CylinderGeometry(0.03, 0.03, 0.6, 6),
-          steelDark,
-          x,
-          0.3,
-          z,
-          queue,
-        )
+        addMesh(parts, new THREE.CylinderGeometry(0.03, 0.03, 0.6, 6), steelDark, x, 0.3, z, queue)
       }
     }
-    this.addMesh(
-      rendered,
+    addMesh(
+      parts,
       new THREE.BoxGeometry(size * 0.3, 0.24, 0.06),
       coral,
       0,
@@ -1494,7 +1221,7 @@ export class PlacedFacilityRenderer {
       size * 0.55,
       queue,
     )
-    this.addQueueRailing(rendered, 0, size * 0.78, size * 0.4, 0.5, steelDark, 4, queue)
+    this.addQueueRailing(parts, 0, size * 0.78, size * 0.4, 0.5, steelDark, 4, queue)
   }
 
   /**
@@ -1506,29 +1233,22 @@ export class PlacedFacilityRenderer {
    * sharp specular highlight instead of added transparency (per the plan's
    * "不泛滥透明材质" note).
    */
-  private createWaterRide(rendered: RenderedFacility, definition: FacilityDefinition): void {
+  private createWaterRide(parts: FacilityModelParts, definition: FacilityDefinition): void {
     const width = definition.footprint.width * this.grid.cellSize
     const depth = definition.footprint.height * this.grid.cellSize
-    const water = this.createMaterial(rendered, 0x3fb4d6)
+    const water = createMaterial(parts, 0x3fb4d6)
     water.roughness = 0.22
     water.metalness = 0.05
-    const rock = this.createMaterial(rendered, 0x9c8064)
-    const hull = this.createMaterial(rendered, 0xffcc55)
-    const hullTrim = this.createMaterial(rendered, 0xe0672f)
-    const deckWood = this.createMaterial(rendered, 0xb5854a)
-    const splash = this.createMaterial(rendered, 0xdff5fb)
+    const rock = createMaterial(parts, 0x9c8064)
+    const hull = createMaterial(parts, 0xffcc55)
+    const hullTrim = createMaterial(parts, 0xe0672f)
+    const deckWood = createMaterial(parts, 0xb5854a)
+    const splash = createMaterial(parts, 0xdff5fb)
     splash.transparent = true
     splash.opacity = 0.55
     splash.side = THREE.DoubleSide
 
-    this.addMesh(
-      rendered,
-      new THREE.BoxGeometry(width * 0.9, 0.25, depth * 0.76),
-      water,
-      0,
-      0.18,
-      0,
-    )
+    addMesh(parts, new THREE.BoxGeometry(width * 0.9, 0.25, depth * 0.76), water, 0, 0.18, 0)
 
     // Channel wall around the boat's actual ellipse, not a hand-picked one.
     const semiAxisX = width * 0.45
@@ -1546,17 +1266,17 @@ export class PlacedFacilityRenderer {
       )
     }
     for (let index = 0; index < wallSteps; index += 1) {
-      this.addWallSegment(rendered, wallPoints[index]!, wallPoints[index + 1]!, 0.45, 0.16, rock)
+      addWallSegment(parts, wallPoints[index]!, wallPoints[index + 1]!, 0.45, 0.16, rock)
     }
 
     // Lift-hill conveyor housing, opposite the dock, breaking up the loop's
     // silhouette.
-    const liftHill = this.createFeatureGroup(rendered, 'Water Ride Lift Hill Housing')
+    const liftHill = createFeatureGroup(parts, 'Water Ride Lift Hill Housing')
     const liftAngle = Math.PI
     const liftX = Math.cos(liftAngle) * semiAxisX * WATER_RIDE_PATH_MARGIN
     const liftZ = Math.sin(liftAngle) * semiAxisZ * WATER_RIDE_PATH_MARGIN
-    this.addMesh(
-      rendered,
+    addMesh(
+      parts,
       new THREE.BoxGeometry(1.6, 0.5, 2.2),
       deckWood,
       liftX,
@@ -1566,8 +1286,8 @@ export class PlacedFacilityRenderer {
       new THREE.Euler(-0.35, 0, 0),
     )
     for (const side of [-1, 1] as const) {
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.BoxGeometry(0.08, 0.4, 2.1),
         hullTrim,
         liftX + side * 0.75,
@@ -1581,19 +1301,11 @@ export class PlacedFacilityRenderer {
     // Dock and railing on the entrance side (+Z), at the same point the boat
     // passes closest to +Z.
     const dockZ = semiAxisZ * WATER_RIDE_PATH_MARGIN
-    const dock = this.createFeatureGroup(rendered, 'Water Ride Dock')
-    this.addMesh(
-      rendered,
-      new THREE.BoxGeometry(2.2, 0.16, 1.1),
-      deckWood,
-      0,
-      0.42,
-      dockZ + 0.9,
-      dock,
-    )
+    const dock = createFeatureGroup(parts, 'Water Ride Dock')
+    addMesh(parts, new THREE.BoxGeometry(2.2, 0.16, 1.1), deckWood, 0, 0.42, dockZ + 0.9, dock)
     for (const x of [-1, 1] as const) {
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.CylinderGeometry(0.03, 0.03, 0.55, 6),
         hullTrim,
         x,
@@ -1602,31 +1314,23 @@ export class PlacedFacilityRenderer {
         dock,
       )
     }
-    this.addMesh(
-      rendered,
-      new THREE.BoxGeometry(2.1, 0.06, 0.06),
-      hullTrim,
-      0,
-      0.93,
-      dockZ + 1.35,
-      dock,
-    )
-    this.addQueueRailing(rendered, 0, dockZ + 1.5, 2.8, 0.5, hullTrim, 4, dock, 0.1)
+    addMesh(parts, new THREE.BoxGeometry(2.1, 0.06, 0.06), hullTrim, 0, 0.93, dockZ + 1.35, dock)
+    this.addQueueRailing(parts, 0, dockZ + 1.5, 2.8, 0.5, hullTrim, 4, dock, 0.1)
 
     const boat = new THREE.Group()
     boat.name = 'Water Ride Boat'
-    rendered.animatedRoot = boat
-    rendered.animation = {
+    parts.animatedRoot = boat
+    parts.animation = {
       kind: 'orbit-path',
       semiAxisX,
       semiAxisZ,
       baseY: 0.65,
     }
-    rendered.group.add(boat)
+    parts.group.add(boat)
     // Hull with a pointed bow and a lower, blunter stern.
-    this.addMesh(rendered, new THREE.BoxGeometry(1.3, 0.4, 2), hull, 0, 0, 0, boat)
-    this.addMesh(
-      rendered,
+    addMesh(parts, new THREE.BoxGeometry(1.3, 0.4, 2), hull, 0, 0, 0, boat)
+    addMesh(
+      parts,
       new THREE.ConeGeometry(0.7, 0.7, 4),
       hullTrim,
       0,
@@ -1635,8 +1339,8 @@ export class PlacedFacilityRenderer {
       boat,
       new THREE.Euler(Math.PI / 2, 0, 0),
     )
-    this.addMesh(
-      rendered,
+    addMesh(
+      parts,
       new THREE.ConeGeometry(0.7, 0.5, 4),
       hullTrim,
       0,
@@ -1646,12 +1350,12 @@ export class PlacedFacilityRenderer {
       new THREE.Euler(-Math.PI / 2, 0, 0),
     )
     for (const z of [-0.35, 0.35]) {
-      this.addMesh(rendered, new THREE.BoxGeometry(1, 0.28, 0.14), hullTrim, 0, 0.3, z, boat)
+      addMesh(parts, new THREE.BoxGeometry(1, 0.28, 0.14), hullTrim, 0, 0.3, z, boat)
     }
     // Splash planes trailing the stern.
     for (const offset of [0.25, 0.55]) {
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.PlaneGeometry(0.9 - offset * 0.5, 0.5),
         splash,
         0,
@@ -1670,24 +1374,17 @@ export class PlacedFacilityRenderer {
    * deck-ring lights double as the plan's "夜景轮廓光" — they only brighten
    * while the ride is running.
    */
-  private createObservationTower(rendered: RenderedFacility, definition: FacilityDefinition): void {
+  private createObservationTower(parts: FacilityModelParts, definition: FacilityDefinition): void {
     const size = definition.footprint.width * this.grid.cellSize
-    const cream = this.createMaterial(rendered, 0xe8e4d5)
-    const creamDark = this.createMaterial(rendered, 0xd0c9ae)
-    const gold = this.createMaterial(rendered, 0xe5b94f)
-    const glass = this.createMaterial(rendered, 0x8fc3d6)
-    const steel = this.createMaterial(rendered, 0x3f5b68)
-    const plaza = this.createMaterial(rendered, 0xdcd3bd)
+    const cream = createMaterial(parts, 0xe8e4d5)
+    const creamDark = createMaterial(parts, 0xd0c9ae)
+    const gold = createMaterial(parts, 0xe5b94f)
+    const glass = createMaterial(parts, 0x8fc3d6)
+    const steel = createMaterial(parts, 0x3f5b68)
+    const plaza = createMaterial(parts, 0xdcd3bd)
     const mastHeight = size * 2.2
 
-    this.addMesh(
-      rendered,
-      new THREE.CylinderGeometry(size * 0.66, size * 0.66, 0.1, 16),
-      plaza,
-      0,
-      0.05,
-      0,
-    )
+    addMesh(parts, new THREE.CylinderGeometry(size * 0.66, size * 0.66, 0.1, 16), plaza, 0, 0.05, 0)
 
     const segments = [
       { height: mastHeight * 0.34, rBottom: 0.7, rTop: 0.58, material: cream },
@@ -1696,8 +1393,8 @@ export class PlacedFacilityRenderer {
     ]
     let mastTop = 0
     for (const segment of segments) {
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.CylinderGeometry(segment.rTop, segment.rBottom, segment.height, 10),
         segment.material,
         0,
@@ -1707,8 +1404,8 @@ export class PlacedFacilityRenderer {
       mastTop += segment.height
     }
 
-    this.addRunningLight(
-      rendered,
+    addRunningLight(
+      parts,
       new THREE.SphereGeometry(0.18, 10, 8),
       0xfff0b0,
       1.7,
@@ -1716,25 +1413,25 @@ export class PlacedFacilityRenderer {
       mastTop + 0.22,
       0,
     )
-    this.addMesh(rendered, new THREE.ConeGeometry(0.22, 0.4, 8), steel, 0, mastTop + 0.5, 0)
+    addMesh(parts, new THREE.ConeGeometry(0.22, 0.4, 8), steel, 0, mastTop + 0.5, 0)
 
     const deck = new THREE.Group()
     deck.name = 'Observation Tower Deck'
-    rendered.animatedRoot = deck
+    parts.animatedRoot = deck
     const minY = size * 0.55
     const maxY = size * 1.65
-    rendered.animation = {
+    parts.animation = {
       kind: 'vertical-bob',
       baseY: minY,
       travel: maxY - minY,
       heightFraction: observationTowerHeightFraction,
     }
     deck.position.y = minY
-    rendered.group.add(deck)
+    parts.group.add(deck)
 
-    this.addMesh(rendered, new THREE.CylinderGeometry(2.1, 1.8, 0.5, 14), gold, 0, 0, 0, deck)
-    this.addMesh(
-      rendered,
+    addMesh(parts, new THREE.CylinderGeometry(2.1, 1.8, 0.5, 14), gold, 0, 0, 0, deck)
+    addMesh(
+      parts,
       new THREE.CylinderGeometry(2.05, 1.75, 0.9, 14, 1, true),
       glass,
       0,
@@ -1743,8 +1440,8 @@ export class PlacedFacilityRenderer {
       deck,
     )
     for (const y of [0.2, 1.05]) {
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.TorusGeometry(2.05, 0.05, 6, 14),
         steel,
         0,
@@ -1756,8 +1453,8 @@ export class PlacedFacilityRenderer {
     }
     for (let index = 0; index < 10; index += 1) {
       const angle = (index / 10) * Math.PI * 2
-      this.addRunningLight(
-        rendered,
+      addRunningLight(
+        parts,
         new THREE.SphereGeometry(0.05, 6, 4),
         0xfff0b0,
         1,
@@ -1768,8 +1465,8 @@ export class PlacedFacilityRenderer {
       )
     }
 
-    const queue = this.createFeatureGroup(rendered, 'Observation Tower Queue Railing')
-    this.addQueueRailing(rendered, 0, size * 0.62, size * 0.7, 0.6, steel, 4, queue)
+    const queue = createFeatureGroup(parts, 'Observation Tower Queue Railing')
+    this.addQueueRailing(parts, 0, size * 0.62, size * 0.7, 0.6, steel, 4, queue)
   }
 
   /**
@@ -1781,22 +1478,22 @@ export class PlacedFacilityRenderer {
    * emissive rather than a `RunningLight`, since shops have no
    * `animatedRoot`/`largeRideModel` to drive a running-gated light from.
    */
-  private createHarbourCafe(rendered: RenderedFacility, definition: FacilityDefinition): void {
+  private createHarbourCafe(parts: FacilityModelParts, definition: FacilityDefinition): void {
     const size = definition.footprint.width * this.grid.cellSize
-    const sandstone = this.createMaterial(rendered, 0xe0bd8d)
-    const orange = this.createMaterial(rendered, 0xe87948)
-    const glass = this.createMaterial(rendered, 0x79b6c8)
-    const cupWhite = this.createMaterial(rendered, 0xfaf6ec)
-    const steamWhite = this.createMaterial(rendered, 0xf3f7f8)
-    const timber = this.createMaterial(rendered, 0xa9793f)
-    const windowGlow = this.createMaterial(rendered, 0xffd98a)
+    const sandstone = createMaterial(parts, 0xe0bd8d)
+    const orange = createMaterial(parts, 0xe87948)
+    const glass = createMaterial(parts, 0x79b6c8)
+    const cupWhite = createMaterial(parts, 0xfaf6ec)
+    const steamWhite = createMaterial(parts, 0xf3f7f8)
+    const timber = createMaterial(parts, 0xa9793f)
+    const windowGlow = createMaterial(parts, 0xffd98a)
     windowGlow.emissive.setHex(0xffb347)
     windowGlow.emissiveIntensity = 0.6
 
     const wallHeight = 2.1
     const wallTopY = 1.05 + wallHeight / 2
-    this.addMesh(
-      rendered,
+    addMesh(
+      parts,
       new THREE.BoxGeometry(size * 0.74, wallHeight, size * 0.7),
       sandstone,
       0,
@@ -1809,80 +1506,52 @@ export class PlacedFacilityRenderer {
     // cone.
     const skirtHeight = 1.0
     const skirtY = wallTopY + skirtHeight / 2
-    this.addMesh(
-      rendered,
-      new THREE.ConeGeometry(size * 0.62, skirtHeight, 8),
-      orange,
-      0,
-      skirtY,
-      0,
-    )
-    this.addMesh(
-      rendered,
+    addMesh(parts, new THREE.ConeGeometry(size * 0.62, skirtHeight, 8), orange, 0, skirtY, 0)
+    addMesh(
+      parts,
       new THREE.TorusGeometry(size * 0.63, size * 0.03, 6, 8),
       sandstone,
       0,
       wallTopY,
       0,
-      rendered.group,
+      parts.group,
       new THREE.Euler(Math.PI / 2, 0, 0),
     )
     const capHeight = 0.9
     const capY = skirtY + skirtHeight / 2 + capHeight / 2
-    this.addMesh(rendered, new THREE.ConeGeometry(size * 0.38, capHeight, 8), orange, 0, capY, 0)
+    addMesh(parts, new THREE.ConeGeometry(size * 0.38, capHeight, 8), orange, 0, capY, 0)
     const roofApexY = capY + capHeight / 2
 
     // Service window, with a counter shelf below and an awning above, all on
     // the entrance side (+Z).
-    this.addMesh(
-      rendered,
-      new THREE.BoxGeometry(size * 0.38, 0.7, 0.15),
-      glass,
-      0,
-      1.2,
-      size * 0.36,
-    )
-    this.addMesh(
-      rendered,
+    addMesh(parts, new THREE.BoxGeometry(size * 0.38, 0.7, 0.15), glass, 0, 1.2, size * 0.36)
+    addMesh(
+      parts,
       new THREE.BoxGeometry(size * 0.34, 0.06, 0.1),
       windowGlow,
       0,
       1.2,
       size * 0.36 + 0.03,
     )
-    this.addMesh(
-      rendered,
-      new THREE.BoxGeometry(size * 0.44, 0.08, 0.3),
-      timber,
-      0,
-      0.82,
-      size * 0.42,
-    )
-    this.addMesh(
-      rendered,
+    addMesh(parts, new THREE.BoxGeometry(size * 0.44, 0.08, 0.3), timber, 0, 0.82, size * 0.42)
+    addMesh(
+      parts,
       new THREE.BoxGeometry(size * 0.5, 0.5, 0.06),
       orange,
       0,
       1.85,
       size * 0.4,
-      rendered.group,
+      parts.group,
       new THREE.Euler(-0.5, 0, 0),
     )
     for (const x of [-size * 0.24, size * 0.24]) {
-      this.addMesh(
-        rendered,
-        new THREE.CylinderGeometry(0.03, 0.03, 0.5, 6),
-        timber,
-        x,
-        1.65,
-        size * 0.5,
-      )
+      addMesh(parts, new THREE.CylinderGeometry(0.03, 0.03, 0.5, 6), timber, x, 1.65, size * 0.5)
     }
 
     // Menu board beside the counter.
-    const menuBoard = this.createFeatureGroup(rendered, 'Harbour Cafe Menu Board')
-    this.addMesh(
-      rendered,
+    const menuBoard = createFeatureGroup(parts, 'Harbour Cafe Menu Board')
+    addMesh(
+      parts,
       new THREE.CylinderGeometry(0.02, 0.02, 0.75, 6),
       timber,
       size * 0.42,
@@ -1890,8 +1559,8 @@ export class PlacedFacilityRenderer {
       size * 0.44,
       menuBoard,
     )
-    this.addMesh(
-      rendered,
+    addMesh(
+      parts,
       new THREE.BoxGeometry(0.36, 0.5, 0.04),
       sandstone,
       size * 0.42,
@@ -1901,11 +1570,11 @@ export class PlacedFacilityRenderer {
     )
 
     // Outdoor table and stools, clear of the counter and the entrance disc.
-    const seating = this.createFeatureGroup(rendered, 'Harbour Cafe Outdoor Seating')
+    const seating = createFeatureGroup(parts, 'Harbour Cafe Outdoor Seating')
     const tableX = -size * 0.42
     const tableZ = size * 0.5
-    this.addMesh(
-      rendered,
+    addMesh(
+      parts,
       new THREE.CylinderGeometry(0.05, 0.06, 0.55, 6),
       timber,
       tableX,
@@ -1913,8 +1582,8 @@ export class PlacedFacilityRenderer {
       tableZ,
       seating,
     )
-    this.addMesh(
-      rendered,
+    addMesh(
+      parts,
       new THREE.CylinderGeometry(0.32, 0.32, 0.05, 12),
       timber,
       tableX,
@@ -1923,8 +1592,8 @@ export class PlacedFacilityRenderer {
       seating,
     )
     for (const angle of [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3]) {
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.CylinderGeometry(0.14, 0.14, 0.32, 8),
         orange,
         tableX + Math.cos(angle) * 0.42,
@@ -1940,27 +1609,27 @@ export class PlacedFacilityRenderer {
     // docs/design/specs/场景与设施尺度规范.md.
     const cupHeight = size * 0.09
     const cupY = roofApexY + cupHeight / 2 + 0.05
-    this.addMesh(
-      rendered,
+    addMesh(
+      parts,
       new THREE.CylinderGeometry(size * 0.07, size * 0.055, cupHeight, 10),
       cupWhite,
       0,
       cupY,
       0,
     )
-    this.addMesh(
-      rendered,
+    addMesh(
+      parts,
       new THREE.TorusGeometry(size * 0.035, size * 0.012, 6, 12),
       cupWhite,
       size * 0.08,
       cupY,
       0,
-      rendered.group,
+      parts.group,
       new THREE.Euler(0, Math.PI / 2, 0),
     )
     for (const offset of [0, 1]) {
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.TorusGeometry(size * 0.025, size * 0.008, 6, 10),
         steamWhite,
         size * 0.02 * (offset === 0 ? 1 : -1),
@@ -1978,7 +1647,7 @@ export class PlacedFacilityRenderer {
    * clustered, staggered-height group instead of one repeated shape.
    */
   private addCactus(
-    rendered: RenderedFacility,
+    parts: FacilityModelParts,
     materials: {
       body: THREE.MeshStandardMaterial
       bodyDark: THREE.MeshStandardMaterial
@@ -1993,7 +1662,7 @@ export class PlacedFacilityRenderer {
     options: { ribs?: boolean; spines?: boolean; flower?: boolean } = {},
   ): void {
     const bodyGeometry = new THREE.SphereGeometry(radius, 10, 8)
-    rendered.geometries.push(bodyGeometry)
+    parts.geometries.push(bodyGeometry)
     const body = new THREE.Mesh(bodyGeometry, materials.body)
     body.scale.set(1, height / (radius * 2), 1)
     body.position.set(x, height / 2, z)
@@ -2005,8 +1674,8 @@ export class PlacedFacilityRenderer {
       const ribCount = 6
       for (let index = 0; index < ribCount; index += 1) {
         const angle = (index / ribCount) * Math.PI * 2
-        this.addMesh(
-          rendered,
+        addMesh(
+          parts,
           new THREE.BoxGeometry(radius * 0.16, height * 0.86, radius * 0.16),
           materials.bodyDark,
           x + Math.cos(angle) * radius * 0.92,
@@ -2026,8 +1695,8 @@ export class PlacedFacilityRenderer {
         const spineCount = 5
         for (let index = 0; index < spineCount; index += 1) {
           const angle = (index / spineCount) * Math.PI * 2 + ring * 0.4
-          this.addMesh(
-            rendered,
+          addMesh(
+            parts,
             new THREE.ConeGeometry(radius * 0.035, radius * 0.26, 4),
             materials.spine,
             x + Math.cos(angle) * ringRadius,
@@ -2041,8 +1710,8 @@ export class PlacedFacilityRenderer {
     }
 
     if (options.flower) {
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.SphereGeometry(radius * 0.22, 8, 6),
         materials.flower,
         x,
@@ -2063,31 +1732,24 @@ export class PlacedFacilityRenderer {
    * same tier as the bench/toilet, no animatedRoot needed. See
    * docs/planning/milestones/M11-热气球滑翔伞与仙人掌驿站.md §3.3.
    */
-  private createOasisRestStop(rendered: RenderedFacility, definition: FacilityDefinition): void {
+  private createOasisRestStop(parts: FacilityModelParts, definition: FacilityDefinition): void {
     const size = definition.footprint.width * this.grid.cellSize
-    const sand = this.createMaterial(rendered, 0xe4c383)
-    const cactusGreen = this.createMaterial(rendered, 0x4f8f5c)
-    const cactusGreenDark = this.createMaterial(rendered, 0x3c7048)
-    const spine = this.createMaterial(rendered, 0xe9d9a0)
-    const canopyCloth = this.createMaterial(rendered, 0xd9713c)
-    const pole = this.createMaterial(rendered, 0x8a5a34)
-    const wood = this.createMaterial(rendered, 0xb5854a)
+    const sand = createMaterial(parts, 0xe4c383)
+    const cactusGreen = createMaterial(parts, 0x4f8f5c)
+    const cactusGreenDark = createMaterial(parts, 0x3c7048)
+    const spine = createMaterial(parts, 0xe9d9a0)
+    const canopyCloth = createMaterial(parts, 0xd9713c)
+    const pole = createMaterial(parts, 0x8a5a34)
+    const wood = createMaterial(parts, 0xb5854a)
 
-    this.addMesh(
-      rendered,
-      new THREE.CylinderGeometry(size * 0.56, size * 0.56, 0.1, 14),
-      sand,
-      0,
-      0.05,
-      0,
-    )
+    addMesh(parts, new THREE.CylinderGeometry(size * 0.56, size * 0.56, 0.1, 14), sand, 0, 0.05, 0)
 
-    const shade = this.createFeatureGroup(rendered, 'Oasis Rest Stop Shade Canopy')
+    const shade = createFeatureGroup(parts, 'Oasis Rest Stop Shade Canopy')
     const canopyY = 1.9
     const canopyZ = size * 0.22
     for (const x of [-size * 0.34, size * 0.34]) {
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.CylinderGeometry(0.05, 0.06, canopyY, 6),
         pole,
         x,
@@ -2096,8 +1758,8 @@ export class PlacedFacilityRenderer {
         shade,
       )
     }
-    this.addMesh(
-      rendered,
+    addMesh(
+      parts,
       new THREE.BoxGeometry(size * 0.82, 0.08, size * 0.5),
       canopyCloth,
       0,
@@ -2106,17 +1768,9 @@ export class PlacedFacilityRenderer {
       shade,
       new THREE.Euler(-0.06, 0, 0),
     )
-    this.addMesh(
-      rendered,
-      new THREE.BoxGeometry(size * 0.6, 0.42, 0.16),
-      wood,
-      0,
-      0.35,
-      canopyZ,
-      shade,
-    )
-    this.addMesh(
-      rendered,
+    addMesh(parts, new THREE.BoxGeometry(size * 0.6, 0.42, 0.16), wood, 0, 0.35, canopyZ, shade)
+    addMesh(
+      parts,
       new THREE.BoxGeometry(size * 0.6, 0.5, 0.1),
       wood,
       0,
@@ -2126,8 +1780,8 @@ export class PlacedFacilityRenderer {
       new THREE.Euler(-0.15, 0, 0),
     )
 
-    const cluster = this.createFeatureGroup(rendered, 'Oasis Rest Stop Cactus Cluster')
-    const flower = this.createMaterial(rendered, 0xe8879c)
+    const cluster = createFeatureGroup(parts, 'Oasis Rest Stop Cactus Cluster')
+    const flower = createMaterial(parts, 0xe8879c)
     const cactusMaterials = { body: cactusGreen, bodyDark: cactusGreenDark, spine, flower }
     // Four round cacti clustered on the far side from the entrance/canopy —
     // same shape/rib/spine/flower treatment as before (see the class-level
@@ -2152,7 +1806,7 @@ export class PlacedFacilityRenderer {
     ] as const
     for (const cactus of cacti) {
       this.addCactus(
-        rendered,
+        parts,
         cactusMaterials,
         cluster,
         cactus.x,
@@ -2192,45 +1846,38 @@ export class PlacedFacilityRenderer {
    *
    * The burner is a `RunningLight` (glows only while a visitor is riding),
    * and after dark the burner halo sprite and the envelope's lantern glow
-   * come up via `rendered.nightGlow`. See
+   * come up via `parts.nightGlow`. See
    * docs/planning/milestones/M11-热气球滑翔伞与仙人掌驿站.md §3.1 and §9.
    */
   private createHotAirBalloon(
-    rendered: RenderedFacility,
+    parts: FacilityModelParts,
     definition: FacilityDefinition,
     facilityId: string,
   ): void {
     const size = definition.footprint.width * this.grid.cellSize
-    const sand = this.createMaterial(rendered, 0xdccb96)
-    const rigging = this.createMaterial(rendered, 0x6b503a)
-    const basketWicker = this.createMaterial(rendered, 0xb5854a)
-    const steel = this.createMaterial(rendered, 0x3f5b68)
-    const riderSkin = this.createMaterial(rendered, 0xf1b58a)
-    const riderShirtA = this.createMaterial(rendered, 0x46a7d4)
-    const riderShirtB = this.createMaterial(rendered, 0xf07886)
+    const sand = createMaterial(parts, 0xdccb96)
+    const rigging = createMaterial(parts, 0x6b503a)
+    const basketWicker = createMaterial(parts, 0xb5854a)
+    const steel = createMaterial(parts, 0x3f5b68)
+    const riderSkin = createMaterial(parts, 0xf1b58a)
+    const riderShirtA = createMaterial(parts, 0x46a7d4)
+    const riderShirtB = createMaterial(parts, 0xf07886)
 
     // Landing pad. Deliberately small: at the old `size * 0.6` the sand disc
     // dominated the tile and made the balloon look like an accessory to its
     // own apron.
-    this.addMesh(
-      rendered,
-      new THREE.CylinderGeometry(size * 0.35, size * 0.37, 0.1, 16),
-      sand,
-      0,
-      0.05,
-      0,
-    )
+    addMesh(parts, new THREE.CylinderGeometry(size * 0.35, size * 0.37, 0.1, 16), sand, 0, 0.05, 0)
 
     const minY = 0.75
     const maxY = size * 3.0
 
-    const queue = this.createFeatureGroup(rendered, 'Hot Air Balloon Queue Railing')
-    this.addQueueRailing(rendered, 0, size * 0.34, size * 0.5, 0.55, steel, 4, queue)
+    const queue = createFeatureGroup(parts, 'Hot Air Balloon Queue Railing')
+    this.addQueueRailing(parts, 0, size * 0.34, size * 0.5, 0.55, steel, 4, queue)
 
     const rig = new THREE.Group()
     rig.name = 'Hot Air Balloon Rig'
-    rendered.animatedRoot = rig
-    rendered.animation = {
+    parts.animatedRoot = rig
+    parts.animation = {
       kind: 'balloon-drift',
       restY: minY,
       cruiseY: maxY,
@@ -2240,7 +1887,7 @@ export class PlacedFacilityRenderer {
       yawSpeed: 0.05,
     }
     rig.position.y = minY
-    rendered.group.add(rig)
+    parts.group.add(rig)
 
     // Basket — still narrower than the envelope above it (real baskets are
     // a fraction of the envelope's width), but roomy enough to visibly hold
@@ -2248,8 +1895,8 @@ export class PlacedFacilityRenderer {
     // they're standing inside the basket wall) poke up from the rim.
     const basketHeight = 0.6
     const basketTopY = basketHeight
-    this.addMesh(
-      rendered,
+    addMesh(
+      parts,
       new THREE.CylinderGeometry(0.46, 0.38, basketHeight, 8),
       basketWicker,
       0,
@@ -2257,13 +1904,13 @@ export class PlacedFacilityRenderer {
       0,
       rig,
     )
-    const riders = this.createFeatureGroup(rendered, 'Hot Air Balloon Riders')
+    const riders = createFeatureGroup(parts, 'Hot Air Balloon Riders')
     for (const [x, shirt] of [
       [-0.15, riderShirtA],
       [0.15, riderShirtB],
     ] as const) {
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.CapsuleGeometry(0.09, 0.14, 2, 5),
         shirt,
         x,
@@ -2271,8 +1918,8 @@ export class PlacedFacilityRenderer {
         0,
         riders,
       )
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.SphereGeometry(0.09, 8, 6),
         riderSkin,
         x,
@@ -2288,8 +1935,8 @@ export class PlacedFacilityRenderer {
     const ropeLength = neckBottomY - basketTopY
     for (let index = 0; index < 4; index += 1) {
       const angle = (index / 4) * Math.PI * 2
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.CylinderGeometry(0.02, 0.02, ropeLength, 4),
         rigging,
         Math.cos(angle) * 0.3,
@@ -2299,8 +1946,8 @@ export class PlacedFacilityRenderer {
       )
     }
 
-    this.addRunningLight(
-      rendered,
+    addRunningLight(
+      parts,
       new THREE.SphereGeometry(0.13, 8, 6),
       0xffb347,
       1.6,
@@ -2321,12 +1968,12 @@ export class PlacedFacilityRenderer {
       BALLOON_ENVELOPE_SEGMENTS,
     ).toNonIndexed()
     paintBalloonEnvelope(envelopeGeometry, pickBalloonPalette(facilityId), envelopeHeight)
-    rendered.geometries.push(envelopeGeometry)
+    parts.geometries.push(envelopeGeometry)
 
     // Not registered through `createMaterial`: `applySelectionHighlight`
     // would overwrite this material's emissive (and black it out on
     // deselect), permanently killing the night lantern glow. Disposed via
-    // `rendered.nightGlow` instead, the same arrangement `RunningLight` uses.
+    // `parts.nightGlow` instead, the same arrangement `RunningLight` uses.
     const envelopeMaterial = new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.72,
@@ -2361,7 +2008,7 @@ export class PlacedFacilityRenderer {
     glowSprite.visible = false
     rig.add(glowSprite)
 
-    rendered.nightGlow = {
+    parts.nightGlow = {
       sprite: glowSprite,
       spriteMaterial: glowMaterial,
       spriteOpacity: 0.7,
@@ -2382,44 +2029,36 @@ export class PlacedFacilityRenderer {
    * (+Z), matching the water ride dock convention. See
    * docs/planning/milestones/M11-热气球滑翔伞与仙人掌驿站.md §3.2.
    */
-  private createParagliding(rendered: RenderedFacility, definition: FacilityDefinition): void {
+  private createParagliding(parts: FacilityModelParts, definition: FacilityDefinition): void {
     const width = definition.footprint.width * this.grid.cellSize
     const depth = definition.footprint.height * this.grid.cellSize
-    const rock = this.createMaterial(rendered, 0x8a7a63)
-    const deckWood = this.createMaterial(rendered, 0xb5854a)
-    const rail = this.createMaterial(rendered, 0x3f5b68)
-    const canopyA = this.createMaterial(rendered, 0x5c9e5a)
-    const canopyB = this.createMaterial(rendered, 0xdfe7ee)
-    const harness = this.createMaterial(rendered, 0x6b503a)
-    const lines = this.createMaterial(rendered, 0xd9d2c1)
+    const rock = createMaterial(parts, 0x8a7a63)
+    const deckWood = createMaterial(parts, 0xb5854a)
+    const rail = createMaterial(parts, 0x3f5b68)
+    const canopyA = createMaterial(parts, 0x5c9e5a)
+    const canopyB = createMaterial(parts, 0xdfe7ee)
+    const harness = createMaterial(parts, 0x6b503a)
+    const lines = createMaterial(parts, 0xd9d2c1)
 
     const semiAxisX = width * 0.58
     const semiAxisZ = depth * 0.58
     const platformZ = semiAxisZ * WATER_RIDE_PATH_MARGIN + 0.6
 
-    this.addMesh(rendered, new THREE.CylinderGeometry(1.6, 2.1, 1.4, 8), rock, 0, 0.7, platformZ)
-    const deck = this.createFeatureGroup(rendered, 'Paragliding Launch Deck')
-    this.addMesh(
-      rendered,
-      new THREE.BoxGeometry(2.6, 0.16, 1.8),
-      deckWood,
-      0,
-      1.46,
-      platformZ,
-      deck,
-    )
-    this.addQueueRailing(rendered, 0, platformZ + 1, 2.4, 0.55, rail, 4, deck, 1.5)
+    addMesh(parts, new THREE.CylinderGeometry(1.6, 2.1, 1.4, 8), rock, 0, 0.7, platformZ)
+    const deck = createFeatureGroup(parts, 'Paragliding Launch Deck')
+    addMesh(parts, new THREE.BoxGeometry(2.6, 0.16, 1.8), deckWood, 0, 1.46, platformZ, deck)
+    this.addQueueRailing(parts, 0, platformZ + 1, 2.4, 0.55, rail, 4, deck, 1.5)
 
     const glider = new THREE.Group()
     glider.name = 'Paragliding Glider'
-    rendered.animatedRoot = glider
-    rendered.animation = {
+    parts.animatedRoot = glider
+    parts.animation = {
       kind: 'orbit-path',
       semiAxisX,
       semiAxisZ,
       baseY: Math.max(width, depth) * 0.62,
     }
-    rendered.group.add(glider)
+    parts.group.add(glider)
 
     // Wing-shaped canopy: a shallow arc of alternating-colour segments
     // instead of one flat rectangle. Sized to clear a visitor figure
@@ -2432,8 +2071,8 @@ export class PlacedFacilityRenderer {
       const t = (index / (segmentCount - 1)) * 2 - 1
       const segX = t * (canopySpan / 2)
       const arcDrop = (1 - t * t) * 0.5
-      this.addMesh(
-        rendered,
+      addMesh(
+        parts,
         new THREE.BoxGeometry(canopySpan / segmentCount + 0.08, 0.12, 1.4),
         index % 2 === 0 ? canopyA : canopyB,
         segX,
@@ -2445,18 +2084,10 @@ export class PlacedFacilityRenderer {
     }
 
     for (const x of [-1.9, -1.1, -0.35, 0.35, 1.1, 1.9]) {
-      this.addMesh(
-        rendered,
-        new THREE.CylinderGeometry(0.022, 0.022, 1.9, 4),
-        lines,
-        x,
-        1.15,
-        0,
-        glider,
-      )
+      addMesh(parts, new THREE.CylinderGeometry(0.022, 0.022, 1.9, 4), lines, x, 1.15, 0, glider)
     }
-    this.addMesh(rendered, new THREE.BoxGeometry(0.64, 0.2, 0.85), harness, 0, 0.16, 0, glider)
-    this.addMesh(rendered, new THREE.SphereGeometry(0.26, 8, 6), harness, 0, 0.5, -0.16, glider)
+    addMesh(parts, new THREE.BoxGeometry(0.64, 0.2, 0.85), harness, 0, 0.16, 0, glider)
+    addMesh(parts, new THREE.SphereGeometry(0.26, 8, 6), harness, 0, 0.5, -0.16, glider)
   }
 
   /**
@@ -2466,42 +2097,6 @@ export class PlacedFacilityRenderer {
    * same red/green connection-state material as before. See
    * docs/design/reviews/2026-07-21-场景建筑与建造菜单体验评审.md P2 第 10 条.
    */
-  private createEntranceMarker(rendered: RenderedFacility, definition: FacilityDefinition): void {
-    const cell = this.grid.cellSize
-    const entranceGroup = new THREE.Group()
-    entranceGroup.name = 'Facility Entrance'
-    entranceGroup.position.set(
-      (definition.entranceOffset.x + 0.5 - definition.footprint.width / 2) * cell,
-      0,
-      (definition.entranceOffset.y + 0.5 - definition.footprint.height / 2) * cell,
-    )
-    rendered.materials.push(rendered.entranceMaterial)
-
-    const discGeometry = new THREE.CylinderGeometry(cell * 0.4, cell * 0.4, 0.14, 20)
-    rendered.geometries.push(discGeometry)
-    const disc = new THREE.Mesh(discGeometry, rendered.entranceMaterial)
-    disc.position.y = 0.16
-    disc.receiveShadow = true
-    entranceGroup.add(disc)
-
-    const poleHeight = cell * 1.1
-    const poleGeometry = new THREE.CylinderGeometry(cell * 0.02, cell * 0.03, poleHeight, 6)
-    rendered.geometries.push(poleGeometry)
-    const pole = new THREE.Mesh(poleGeometry, rendered.entranceMaterial)
-    pole.position.y = poleHeight / 2
-    pole.castShadow = true
-    entranceGroup.add(pole)
-
-    const flagWidth = cell * 0.36
-    const flagGeometry = new THREE.BoxGeometry(flagWidth, cell * 0.22, 0.02)
-    rendered.geometries.push(flagGeometry)
-    const flag = new THREE.Mesh(flagGeometry, rendered.entranceMaterial)
-    flag.position.set(flagWidth / 2, poleHeight * 0.82, 0)
-    flag.castShadow = true
-    entranceGroup.add(flag)
-
-    rendered.group.add(entranceGroup)
-  }
 
   private positionRendered(
     group: THREE.Group,
@@ -2518,100 +2113,10 @@ export class PlacedFacilityRenderer {
     group.rotation.y = THREE.MathUtils.degToRad(-instance.rotation)
   }
 
-  private addMesh(
-    rendered: RenderedFacility,
-    geometry: THREE.BufferGeometry,
-    material: THREE.MeshStandardMaterial,
-    x: number,
-    y: number,
-    z: number,
-    parent: THREE.Group = rendered.group,
-    rotation: THREE.Euler | null = null,
-  ): void {
-    rendered.geometries.push(geometry)
-    const mesh = new THREE.Mesh(geometry, material)
-    mesh.position.set(x, y, z)
-    if (rotation) mesh.rotation.copy(rotation)
-    mesh.castShadow = true
-    mesh.receiveShadow = true
-    parent.add(mesh)
-  }
-
-  private createMaterial(rendered: RenderedFacility, color: number): THREE.MeshStandardMaterial {
-    const material = new THREE.MeshStandardMaterial({ color, roughness: 0.7 })
-    rendered.materials.push(material)
-    return material
-  }
-
-  /**
-   * A mesh whose glow brightens only while the facility is running (see
-   * `RunningLight`). Its material is tracked in `rendered.runningLights`
-   * instead of `rendered.materials` on purpose: `applySelectionHighlight`
-   * zeroes every material in `rendered.materials`' emissive colour on
-   * deselect with no way back, which would permanently blacken a beacon's
-   * own hue the first time its facility was deselected. `removeRendered`
-   * disposes these via `runningLights` instead.
-   */
-  private addRunningLight(
-    rendered: RenderedFacility,
-    geometry: THREE.BufferGeometry,
-    color: number,
-    litIntensity: number,
-    x: number,
-    y: number,
-    z: number,
-    parent: THREE.Group = rendered.group,
-    rotation: THREE.Euler | null = null,
-    dimIntensity = 0.08,
-  ): THREE.Mesh {
-    rendered.geometries.push(geometry)
-    const material = new THREE.MeshStandardMaterial({
-      color,
-      emissive: color,
-      emissiveIntensity: dimIntensity,
-      roughness: 0.4,
-    })
-    rendered.runningLights.push({ material, litIntensity, dimIntensity })
-    const mesh = new THREE.Mesh(geometry, material)
-    mesh.position.set(x, y, z)
-    if (rotation) mesh.rotation.copy(rotation)
-    mesh.castShadow = false
-    mesh.receiveShadow = false
-    parent.add(mesh)
-    return mesh
-  }
-
-  /**
-   * A flat wall segment standing on the ground between two horizontal
-   * points, oriented by the straight line between them rather than a
-   * hand-picked rotation — used to build a curved wall (e.g. the water
-   * ride's channel) from short straight pieces without per-segment trig.
-   */
-  private addWallSegment(
-    rendered: RenderedFacility,
-    start: THREE.Vector3,
-    end: THREE.Vector3,
-    height: number,
-    thickness: number,
-    material: THREE.MeshStandardMaterial,
-    parent: THREE.Group = rendered.group,
-  ): void {
-    const direction = end.clone().sub(start)
-    const geometry = new THREE.BoxGeometry(direction.length(), height, thickness)
-    rendered.geometries.push(geometry)
-    const segment = new THREE.Mesh(geometry, material)
-    segment.position.copy(start).add(end).multiplyScalar(0.5)
-    segment.position.y += height / 2
-    segment.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), direction.normalize())
-    segment.castShadow = true
-    segment.receiveShadow = true
-    parent.add(segment)
-  }
-
   private applySelectionHighlight(): void {
     for (const [facilityId, rendered] of this.rendered) {
       const selected = facilityId === this.selectedFacilityId
-      rendered.materials.forEach((material) => {
+      rendered.parts.materials.forEach((material) => {
         material.emissive.setHex(selected ? 0x3e8c6b : 0x000000)
         material.emissiveIntensity = selected ? 0.42 : 0
       })
@@ -2619,21 +2124,11 @@ export class PlacedFacilityRenderer {
   }
 
   private removeRendered(facilityId: string, rendered: RenderedFacility): void {
-    this.scene.remove(rendered.group)
+    this.scene.remove(rendered.parts.group)
     rendered.largeRideModel?.dispose()
-    rendered.geometries.forEach((geometry) => geometry.dispose())
-    rendered.materials.forEach((material) => material.dispose())
-    rendered.runningLights.forEach((light) => light.material.dispose())
-    if (rendered.nightGlow) {
-      // Neither of these lives in `rendered.materials` (see `NightGlow`), so
-      // the sweep above misses them — the sprite material especially, which
-      // isn't even a `MeshStandardMaterial`. The shared glow texture is
-      // module-level and intentionally not disposed here.
-      rendered.nightGlow.sprite.removeFromParent()
-      rendered.nightGlow.spriteMaterial.dispose()
-      rendered.nightGlow.lanternMaterial?.dispose()
-      rendered.nightGlow = null
-    }
+    // Also releases the nightGlow materials, which deliberately live outside
+    // `parts.materials` — see `NightGlow`.
+    disposeFacilityModelParts(rendered.parts)
     this.rendered.delete(facilityId)
   }
 }

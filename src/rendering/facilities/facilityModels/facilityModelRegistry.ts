@@ -1,0 +1,21 @@
+import type { FacilityModelBuilder } from './facilityModelTypes'
+
+/**
+ * `modelKey` → builder, the facility-side counterpart of
+ * `DECORATION_MODEL_REGISTRY`.
+ *
+ * Populated one facility at a time (see
+ * docs/planning/L2-设施模型注册表化-实施计划.md §5). A `modelKey` not found
+ * here falls back to the inline `if/else` chain in
+ * `PlacedFacilityRenderer.createRendered()`, exactly as
+ * `PlacedDecorationRenderer` still falls back for Paris's original eight
+ * decorations. That fallback is what lets the 12 inline builders migrate
+ * individually with every step staying green; it gets deleted once the
+ * registry is complete.
+ *
+ * The two M3 large rides (`ferris-wheel-harbour-low-poly`,
+ * `harbour-coaster-fixed-track-low-poly`) are deliberately absent: they
+ * already live in `m3/LargeRideModels.ts` in an equivalent shape and are
+ * resolved through `createM3LargeRideModel` instead.
+ */
+export const FACILITY_MODEL_REGISTRY: Record<string, FacilityModelBuilder> = {}

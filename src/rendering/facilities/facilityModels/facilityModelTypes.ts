@@ -1,0 +1,141 @@
+import * as THREE from 'three'
+
+import type { FacilityDefinition } from '../../../domain/facilities/Facility'
+
+/**
+ * Per-facility decorative motion. Each kind maps to a distinct physical
+ * behaviour (spin in place, travel up/down a mast, drift along a path) so
+ * rides read as doing what they are instead of sharing one generic spin.
+ * See docs/design/specs/设施动效规范.md.
+ *
+ * Moved here from `PlacedFacilityRenderer` (where it was a non-exported
+ * local type) so facility model builders and the model gallery can both
+ * name it — see docs/planning/L2-设施模型注册表化-实施计划.md §2.3.
+ */
+export type RideAnimation =
+  | { kind: 'spin'; speed: number }
+  | {
+      kind: 'vertical-bob'
+      baseY: number
+      travel: number
+      heightFraction: (elapsedSeconds: number) => number
+    }
+  | { kind: 'orbit-path'; semiAxisX: number; semiAxisZ: number; baseY: number }
+  | {
+      /**
+       * Free-flying hot air balloon: climb, wander on the wind (deliberately
+       * allowed to overhang the footprint), settle back over the pad,
+       * descend. `yawSpeed` is a very slow spin about the balloon's own
+       * axis — real balloons rotate lazily as they drift.
+       * See `hotAirBalloonDriftPose`.
+       */
+      kind: 'balloon-drift'
+      restY: number
+      cruiseY: number
+      driftRadius: number
+      yawSpeed: number
+    }
+  | {
+      /**
+       * Whole-ride spin plus an independent per-mount gallop bob, read from
+       * `bobPhase`/`baseY` stashed on each direct child of the animated root
+       * — only the horse-and-pole assemblies carry those, so the platform,
+       * canopy and fence stay put while the mounts rise and fall out of
+       * step with each other. See docs/design/specs/设施动效规范.md.
+       */
+      kind: 'carousel-gallop'
+      spinSpeed: number
+      bobAmplitude: number
+      bobSpeed: number
+    }
+
+/**
+ * A material that should brighten only while its facility is running — the
+ * drop tower's gondola beacon, the tower's crown light — instead of glowing
+ * at full intensity whether or not a visitor is riding.
+ */
+export interface RunningLight {
+  material: THREE.MeshStandardMaterial
+  litIntensity: number
+  dimIntensity: number
+}
+
+/**
+ * A facility's after-dark lighting, driven per frame from the weather
+ * system's `daylight`: an additive halo sprite riding along with the moving
+ * part, plus an optional surface that glows like a paper lantern from
+ * within.
+ *
+ * Both are tracked here rather than in `FacilityModelParts.materials` for
+ * the same reason `RunningLight` is: selection highlighting overwrites every
+ * material in that list with the selection emissive and then blacks it out
+ * on deselect, which would kill the lantern permanently. `SpriteMaterial`
+ * additionally isn't a `MeshStandardMaterial`, so it could not live there
+ * anyway — hence the dedicated disposal path in `disposeFacilityModelParts`.
+ */
+export interface NightGlow {
+  sprite: THREE.Sprite
+  spriteMaterial: THREE.SpriteMaterial
+  spriteOpacity: number
+  /** Envelope/shade material lit from inside after dark, if any. */
+  lanternMaterial: THREE.MeshStandardMaterial | null
+  lanternIntensity: number
+  /** Multiplier applied while the facility is not running. */
+  idleFactor: number
+}
+
+/**
+ * Everything one built facility model owns: its scene graph, its GPU
+ * resources, and the handful of slots the per-frame runtime reads.
+ *
+ * Deliberately a plain mutable record with no methods — builders stay pure
+ * construction (easy to write, easy to unit test, no closure state), and the
+ * single shared `tickFacilityModel()` owns all per-frame behaviour so the
+ * game and the model gallery cannot drift apart. See
+ * docs/planning/L2-设施模型注册表化-实施计划.md §2.1.
+ */
+export interface FacilityModelParts {
+  readonly group: THREE.Group
+  readonly geometries: THREE.BufferGeometry[]
+  /**
+   * The set selection highlighting walks. Deliberately excludes the
+   * materials owned by `runningLights` and `nightGlow`: highlighting zeroes
+   * every material's emissive colour on deselect with no way back, which
+   * would permanently blacken a beacon's or lantern's own hue the first time
+   * its facility was deselected.
+   */
+  readonly materials: THREE.MeshStandardMaterial[]
+  readonly runningLights: RunningLight[]
+  animatedRoot: THREE.Group | null
+  animation: RideAnimation | null
+  animationTime: number
+  nightGlow: NightGlow | null
+  /**
+   * World-space follow target for the camera follow feature (a gondola, a
+   * coaster train, a balloon basket), or null for facilities with no single
+   * moving part worth following. Defaults to `animatedRoot`.
+   * See docs/design/specs/相机跟随视角规范.md.
+   */
+  followTarget: THREE.Object3D | null
+}
+
+export interface FacilityModelBuildInput {
+  definition: FacilityDefinition
+  /**
+   * `definition.footprint.width × grid.cellSize`. Builders size themselves
+   * from their reserved world-space footprint rather than a fixed prop size
+   * — see docs/design/specs/场景与设施尺度规范.md. This is the *only* thing
+   * a builder needs from the renderer.
+   */
+  worldWidth: number
+  /** `definition.footprint.height × grid.cellSize`. */
+  worldDepth: number
+  /**
+   * Used by facilities whose look is deterministically derived from their
+   * identity — the hot air balloon hashes it to pick a palette so a
+   * reloaded save keeps the same colours (see `pickBalloonPalette`).
+   */
+  facilityId: string
+}
+
+export type FacilityModelBuilder = (input: FacilityModelBuildInput) => FacilityModelParts
