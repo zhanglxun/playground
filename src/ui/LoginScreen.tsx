@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 
+import loginPoster from '../assets/login-showcase-poster.jpg'
 import type { SupabaseAuthState } from '../auth/useSupabaseAuth'
 
 type LoginMode = 'sign-in' | 'sign-up' | 'verify' | 'new-password'
@@ -49,16 +50,10 @@ export function LoginScreen({ auth, onTryGuest }: LoginScreenProps) {
     <main className="login-screen">
       <div className="login-layout">
         <aside className="login-showcase" aria-label="主题插画展示区">
-          <div className="login-brand-mark" aria-hidden="true">
-            <span>TP</span>
-          </div>
-          <div className="login-showcase-copy">
-            <span>世界主题护照</span>
-            <h2>从第一座乐园开始，收藏属于你的每一次探索。</h2>
-            <p>登录后同步你的乐园档案、主题收藏与游玩进度。</p>
-          </div>
-          <div className="login-showcase-visual" role="img" aria-label="主题插画预留区域" />
-          <small>Theme Park Explorer</small>
+          <img
+            src={loginPoster}
+            alt="世界主题乐园插画海报"
+            className="login-showcase-img" />
         </aside>
 
         <section className="login-card" aria-label="账号登录">
@@ -76,7 +71,7 @@ export function LoginScreen({ auth, onTryGuest }: LoginScreenProps) {
             <p>
               {activeMode === 'verify'
                 ? `验证码已发送至 ${email || '你的邮箱'}。`
-                : '登录后，你只能查看和同步属于自己的乐园档案。'}
+                : '登录后，就可以同步属于自己的乐园档案。'}
             </p>
           </div>
 

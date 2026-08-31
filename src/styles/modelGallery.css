@@ -1,0 +1,204 @@
+/* Model gallery — see docs/planning/建模与场景审核工作台-实施计划.md.
+ * Used by the admin-only in-app screen (ModelGalleryScreen.tsx), which
+ * mounts `mountModelGallery()` from src/tools/modelGallery.ts — that
+ * function builds its control panel DOM directly against these classes.
+ * Visual language is copied from the game's own `.mission-card` (left
+ * control panel) and `.object-panel`/`.facility-facts` (right detail panel)
+ * in global.css, not shared via class name — this module has no build-time
+ * dependency on the app shell's CSS. */
+
+.model-gallery-mount {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #9adcf7;
+  font:
+    12px/1.5 system-ui,
+    sans-serif;
+}
+
+.model-gallery-panel,
+.model-gallery-detail-panel {
+  position: absolute;
+  z-index: 5;
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  border: 2px solid rgb(255 255 255 / 78%);
+  border-radius: 20px;
+  background: rgb(255 255 255 / 90%);
+  box-shadow: 0 12px 28px rgb(23 50 77 / 15%);
+  color: #17324d;
+  box-sizing: border-box;
+}
+
+.model-gallery-panel {
+  left: 12px;
+  top: 12px;
+  width: 264px;
+  padding: 12px 14px;
+}
+
+.model-gallery-detail-panel {
+  /* Starts below ModelGalleryScreen's floating "← 返回" pill (top:14px,
+   * min-height:38px, see global.css .model-gallery-back) so the two never
+   * overlap — that button lives in the React shell, not this module. */
+  right: 12px;
+  top: 62px;
+  width: 280px;
+  max-height: calc(100% - 74px);
+  padding: 14px 16px;
+}
+
+.model-gallery-panel h1 {
+  font-size: 13px;
+  margin: 0 0 10px;
+  color: #17324d;
+}
+
+.model-gallery-panel .model-gallery-field {
+  margin: 8px 0;
+}
+
+.model-gallery-panel label.model-gallery-field-label {
+  display: block;
+  margin-bottom: 3px;
+  color: #567082;
+}
+
+.model-gallery-panel .model-gallery-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.model-gallery-panel input[type='range'],
+.model-gallery-panel input[type='text'],
+.model-gallery-panel input[type='number'] {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.model-gallery-panel input[type='number'] {
+  width: 56px;
+}
+
+.model-gallery-panel .model-gallery-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.model-gallery-panel .model-gallery-groups label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: normal;
+}
+
+.model-gallery-panel hr,
+.model-gallery-detail-panel hr {
+  border: none;
+  border-top: 1px solid rgb(23 74 102 / 15%);
+  margin: 10px 0;
+}
+
+.model-gallery-status {
+  margin-top: 10px;
+  color: #567082;
+  font-size: 11px;
+}
+
+.model-gallery-detail-empty {
+  margin: 0;
+  color: #688194;
+  font-size: 12px;
+}
+
+.model-gallery-detail-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.model-gallery-detail-heading h2 {
+  margin: 0;
+  font-size: 14px;
+  color: #17324d;
+}
+
+.model-gallery-detail-heading small {
+  display: block;
+  margin-top: 2px;
+  color: #688194;
+  font-size: 11px;
+}
+
+.model-gallery-detail-close {
+  flex: 0 0 auto;
+  min-width: 26px;
+  min-height: 26px;
+  border-radius: 8px;
+  background: #e9f2f4;
+  color: #36586b;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.model-gallery-detail-error {
+  margin: 10px 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgb(199 67 67 / 12%);
+  color: #b23a3a;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.model-gallery-facts {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.model-gallery-facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: #edf5f4;
+  font-size: 0.78rem;
+}
+
+.model-gallery-facts dt {
+  color: #688194;
+}
+
+.model-gallery-facts dd {
+  margin: 0;
+  max-width: 60%;
+  font-weight: 800;
+  text-align: right;
+}
+
+.model-gallery-facts-basic-heading {
+  margin: 4px 0 6px;
+  color: #688194;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.model-gallery-facts.is-basic > div {
+  background: #f3f6f7;
+  font-family: ui-monospace, monospace;
+  font-size: 0.72rem;
+}
+
+.model-gallery-facts.is-basic dt {
+  color: #8496a3;
+}
