@@ -87,6 +87,23 @@ const GROUPS: readonly ModelGroup[] = [
   { id: 'nz-forest', label: '新西兰 · 森林', builders: NEW_ZEALAND_FOREST_DECORATION_MODELS },
 ]
 
+/** Facility-side build categories the gallery doesn't cover yet (L2, see
+ * docs/planning/建模与场景审核工作台-实施计划.md §6/§9.2) — rendered as
+ * disabled placeholder rows so the filter panel's layout is already
+ * planned for them. ids/labels/icons copied verbatim from each theme's
+ * `*Facilities.ts` build-menu categories (`ride`/`shop`/`public-facility`/
+ * `road`) so the wording will already match once L2 wires real data in. */
+const FACILITY_CATEGORY_PLACEHOLDERS: ReadonlyArray<{
+  readonly id: string
+  readonly label: string
+  readonly icon: string
+}> = [
+  { id: 'ride', label: '游乐设施', icon: '🎡' },
+  { id: 'shop', label: '商店', icon: '🍦' },
+  { id: 'public-facility', label: '公共设施', icon: '🚻' },
+  { id: 'road', label: '道路', icon: '🛤️' },
+]
+
 /** modelKey → its game-facing `DecorationDefinition`, joined across every
  * theme's decoration list (Paris excluded — it isn't in the model registry
  * either, see the module doc comment above). */
@@ -110,6 +127,10 @@ interface GalleryEntry {
   readonly meshCount: number
   readonly materialCount: number
   readonly boxHelper: THREE.Box3Helper
+  /** Ground overlay showing the model's declared build footprint as an
+   * actual W×H grid of cells, `null` when there's no `definition` (and so
+   * no footprint) to draw. See `buildFootprintOverlay`. */
+  readonly footprintOverlay: THREE.Group | null
   visible: boolean
 }
 
@@ -121,6 +142,13 @@ const SUN_BASIS = 3.2
 const BBOX_COLOR = 0xffcc33
 const BBOX_SELECTED_COLOR = 0x2fb8ff
 const CLICK_DRAG_THRESHOLD_PX = 6
+/** World units per build-grid cell — matches every theme's `MapGrid`
+ * (`cellSize: 2` in each `createXWorld.ts`/`createDefaultMapGrid.ts`), so a
+ * footprint overlay drawn at this scale lines up with what the model
+ * actually occupies once placed in the park. */
+const GRID_CELL_SIZE = 2
+const FOOTPRINT_FILL_COLOR = 0x35c46f
+const FOOTPRINT_LINE_COLOR = 0x1f9c56
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -178,6 +206,46 @@ function buildErrorPlaceholder(owned: OwnedResources): THREE.Group {
   return group
 }
 
+/** Line-segment geometry tracing every cell boundary of a `widthCells ×
+ * heightCells` grid, centred on the origin — the internal divisions (not
+ * just the outer edge) are what makes "1×1 vs 2×2" legible at a glance. */
+function buildFootprintGridLines(widthCells: number, heightCells: number): THREE.BufferGeometry {
+  const halfX = (widthCells * GRID_CELL_SIZE) / 2
+  const halfZ = (heightCells * GRID_CELL_SIZE) / 2
+  const positions: number[] = []
+  for (let i = 0; i <= widthCells; i += 1) {
+    const x = -halfX + i * GRID_CELL_SIZE
+    positions.push(x, 0, -halfZ, x, 0, halfZ)
+  }
+  for (let j = 0; j <= heightCells; j += 1) {
+    const z = -halfZ + j * GRID_CELL_SIZE
+    positions.push(-halfX, 0, z, halfX, 0, z)
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  return geometry
+}
+
+/** Builds (and caches by `widthCells x heightCells`, since footprints repeat
+ * a lot across 45 models — mostly 1×1/2×1/2×2) the fill + grid-line pair for
+ * a footprint overlay. Geometries are pushed onto `owned` once per distinct
+ * size, not once per entry. */
+function makeFootprintGeometryCache(owned: OwnedResources) {
+  const cache = new Map<string, { fill: THREE.BufferGeometry; lines: THREE.BufferGeometry }>()
+  return function getFootprintGeometry(widthCells: number, heightCells: number) {
+    const key = `${widthCells}x${heightCells}`
+    const cached = cache.get(key)
+    if (cached) return cached
+    const fill = new THREE.PlaneGeometry(widthCells * GRID_CELL_SIZE, heightCells * GRID_CELL_SIZE)
+    fill.rotateX(-Math.PI / 2)
+    const lines = buildFootprintGridLines(widthCells, heightCells)
+    const entry = { fill, lines }
+    cache.set(key, entry)
+    owned.geometries.push(fill, lines)
+    return entry
+  }
+}
+
 function countMeshesAndMaterials(root: THREE.Object3D): {
   meshCount: number
   materialCount: number
@@ -228,6 +296,16 @@ function describeEntry(entry: GalleryEntry): {
   const primary: Array<[string, string]> = []
   const { definition } = entry
 
+  // Height first and on its own line — the recurring review problem this
+  // whole tool exists for is "is this model the right size", and height is
+  // the axis that's hardest to eyeball from the isometric gallery camera.
+  if (!entry.error) {
+    primary.push([
+      '模型高度',
+      `${size.y.toFixed(1)} 世界单位（约为游客身高 ${(size.y / VISITOR_REFERENCE_HEIGHT).toFixed(1)} 倍）`,
+    ])
+  }
+
   if (definition) {
     primary.push(['描述', definition.description])
     primary.push(['建造费用', `🪙 ${definition.buildCost}`])
@@ -249,7 +327,6 @@ function describeEntry(entry: GalleryEntry): {
       '尺寸（宽×高×深）',
       `${size.x.toFixed(1)} × ${size.y.toFixed(1)} × ${size.z.toFixed(1)}`,
     ])
-    primary.push(['约为游客身高', `${(size.y / VISITOR_REFERENCE_HEIGHT).toFixed(1)} 倍`])
   }
 
   const basic: Array<[string, string]> = [
@@ -280,7 +357,22 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
   const padGeometry = new THREE.CircleGeometry(PAD_SIZE / 2, 24)
   padGeometry.rotateX(-Math.PI / 2)
   const padMaterial = new THREE.MeshStandardMaterial({ color: 0xcdd6c4, roughness: 0.95 })
-  const owned: OwnedResources = { geometries: [padGeometry], materials: [padMaterial] }
+  const footprintFillMaterial = new THREE.MeshBasicMaterial({
+    color: FOOTPRINT_FILL_COLOR,
+    transparent: true,
+    opacity: 0.16,
+    depthWrite: false,
+  })
+  const footprintLineMaterial = new THREE.LineBasicMaterial({
+    color: FOOTPRINT_LINE_COLOR,
+    transparent: true,
+    opacity: 0.6,
+  })
+  const owned: OwnedResources = {
+    geometries: [padGeometry],
+    materials: [padMaterial, footprintFillMaterial, footprintLineMaterial],
+  }
+  const getFootprintGeometry = makeFootprintGeometryCache(owned)
 
   const entries: GalleryEntry[] = []
   const entryByCellRoot = new Map<THREE.Object3D, GalleryEntry>()
@@ -310,6 +402,23 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
       pad.receiveShadow = true
       cellRoot.add(pad)
 
+      const definition = DEFINITIONS_BY_MODEL_KEY.get(modelKey) ?? null
+      let footprintOverlay: THREE.Group | null = null
+      if (definition) {
+        const { fill, lines } = getFootprintGeometry(
+          definition.footprint.width,
+          definition.footprint.height,
+        )
+        const fillMesh = new THREE.Mesh(fill, footprintFillMaterial)
+        fillMesh.position.y = 0.015
+        const gridLines = new THREE.LineSegments(lines, footprintLineMaterial)
+        gridLines.position.y = 0.02
+        footprintOverlay = new THREE.Group()
+        footprintOverlay.name = `Footprint ${definition.footprint.width}x${definition.footprint.height}`
+        footprintOverlay.add(fillMesh, gridLines)
+        cellRoot.add(footprintOverlay)
+      }
+
       // Bbox/mesh counts are computed with the cell still at the origin,
       // before grid placement — `Box3.setFromObject` is world-space, and at
       // this point world space *is* local space.
@@ -328,7 +437,7 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
       const entry: GalleryEntry = {
         modelKey,
         group,
-        definition: DEFINITIONS_BY_MODEL_KEY.get(modelKey) ?? null,
+        definition,
         cellRoot,
         instance,
         error,
@@ -336,6 +445,7 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
         meshCount: counts.meshCount,
         materialCount: counts.materialCount,
         boxHelper,
+        footprintOverlay,
         visible: true,
       }
       entries.push(entry)
@@ -444,8 +554,20 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
   const controls = new OrbitControls(camera, renderer.domElement)
   controls.target.copy(centre)
   controls.enableDamping = true
-  // Pan defaults to right-drag, which is unreliable on a trackpad (needs a
-  // two-finger tap held through the whole drag). Arrow keys are a more
+  // Mouse-button mapping mirrors `ParkCameraController` (the in-game camera)
+  // exactly, so the gesture an admin just used to fly around the park still
+  // works here: left-drag pans (OrbitControls' own built-in behaviour then
+  // makes ctrl/meta/shift + left-drag rotate instead — see `_onMouseDown` in
+  // OrbitControls.js — so nothing extra is needed to get that swap), middle
+  // rotates, right pans as a fallback. Left used to default to ROTATE here,
+  // which was the exact inverse of the game and is what prompted this fix.
+  controls.mouseButtons.LEFT = THREE.MOUSE.PAN
+  controls.mouseButtons.MIDDLE = THREE.MOUSE.ROTATE
+  controls.mouseButtons.RIGHT = THREE.MOUSE.PAN
+  controls.touches.ONE = THREE.TOUCH.PAN
+  controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE
+  // Pan also works via right-drag, which is unreliable on a trackpad (needs
+  // a two-finger tap held through the whole drag). Arrow keys are a more
   // discoverable way to slide the view sideways to check edge cells —
   // `listenToKeyEvents` wires that up for free; `controls.dispose()` below
   // already tears its window listener down.
@@ -675,6 +797,18 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
   bboxRow.append(bboxInput, bboxLabel)
   panel.appendChild(bboxRow)
 
+  const footprintRow = el('div', 'model-gallery-field model-gallery-row')
+  const footprintInput = el('input')
+  footprintInput.type = 'checkbox'
+  footprintInput.checked = true
+  const footprintLabel = el('label')
+  footprintLabel.textContent = '显示占地网格'
+  footprintRow.append(footprintInput, footprintLabel)
+  panel.appendChild(footprintRow)
+  const footprintNote = el('p', 'model-gallery-groups-note')
+  footprintNote.textContent = `绿色网格 = 建造占地（每格 ${GRID_CELL_SIZE} 世界单位，与地图建造网格同尺度）`
+  panel.appendChild(footprintNote)
+
   panel.appendChild(el('hr'))
 
   const searchInput = el('input')
@@ -699,8 +833,33 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
   groupsWrap.appendChild(groupsList)
   panel.appendChild(groupsWrap)
 
+  // Placeholder rows for the facility-side categories — reserves their spot
+  // in the filter panel ahead of L2 (facility model registry-isation, see
+  // docs/planning/建模与场景审核工作台-实施计划.md §6/§9.2) rather than
+  // waiting until that lands to decide where they go. Disabled: there is no
+  // data behind them yet, only decorations are in `GROUPS` today.
+  const placeholderWrap = el('div', 'model-gallery-field')
+  placeholderWrap.appendChild(el('label', 'model-gallery-field-label')).textContent =
+    '分类（设施，L2 启动后可用）'
+  const placeholderList = el('div', 'model-gallery-groups is-placeholder')
+  for (const category of FACILITY_CATEGORY_PLACEHOLDERS) {
+    const label = el('label')
+    const checkbox = el('input')
+    checkbox.type = 'checkbox'
+    checkbox.disabled = true
+    label.append(checkbox, ` ${category.icon} ${category.label}`)
+    placeholderList.appendChild(label)
+  }
+  placeholderWrap.appendChild(placeholderList)
+  const placeholderNote = el('p', 'model-gallery-groups-note')
+  placeholderNote.textContent =
+    '设施走独立渲染路径，尚未抽成可枚举的模型注册表，暂不可用，见实施计划 §6'
+  placeholderWrap.appendChild(placeholderNote)
+  panel.appendChild(placeholderWrap)
+
   const hintEl = el('div', 'model-gallery-status')
-  hintEl.textContent = '左键拖动旋转 · 滚轮缩放 · 方向键或右键拖动平移（范围已限制）'
+  hintEl.textContent =
+    '左键拖动移动视角 · Shift/⌘ + 左键或中键拖动旋转 · 滚轮缩放 · 方向键或右键拖动平移（范围已限制，与游戏内镜头操作一致）'
   panel.appendChild(hintEl)
 
   const statusEl = el('div', 'model-gallery-status')
@@ -763,10 +922,16 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     showBboxGlobal = bboxInput.checked
     refreshBoxHelperVisibility()
   }
+  const onFootprintChange = () => {
+    for (const entry of entries) {
+      if (entry.footprintOverlay) entry.footprintOverlay.visible = footprintInput.checked
+    }
+  }
 
   hourInput.addEventListener('input', onHourInput)
   wireframeInput.addEventListener('change', onWireframeChange)
   bboxInput.addEventListener('change', onBboxChange)
+  footprintInput.addEventListener('change', onFootprintChange)
   searchInput.addEventListener('input', applyFilter)
   groupChecks.forEach((input) => input.addEventListener('change', applyFilter))
 

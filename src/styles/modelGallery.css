@@ -96,6 +96,24 @@
   font-weight: normal;
 }
 
+/* Facility category placeholders (rides/shops/public facilities/roads) —
+ * reserved ahead of L2, see mountModelGallery()'s FACILITY_CATEGORY_PLACEHOLDERS. */
+.model-gallery-panel .model-gallery-groups.is-placeholder label {
+  color: #9aacb8;
+  cursor: not-allowed;
+}
+
+.model-gallery-panel .model-gallery-groups.is-placeholder input {
+  cursor: not-allowed;
+}
+
+.model-gallery-panel .model-gallery-groups-note {
+  margin: 4px 0 0;
+  color: #8496a3;
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
 .model-gallery-panel hr,
 .model-gallery-detail-panel hr {
   border: none;
