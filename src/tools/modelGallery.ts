@@ -243,8 +243,13 @@ interface GalleryEntry {
 const FOLLOW_LEGEND_ENTRANCE = '（场景中的旗杆）'
 const FOLLOW_LEGEND_TARGET = '（场景中的粉色线框八面体）'
 
+/** Decoration pad diameter and grid pitch. Tuned by hand for the 45
+ * decorations (see 建模与场景审核工作台-实施计划 §8.1) — left alone here;
+ * facilities get their own, larger block below rather than inflating these. */
 const PAD_SIZE = 5.5
 const SPACING = 8
+/** Clear band between the decoration block and the facility block. */
+const BLOCK_GAP = SPACING
 const SKY_DAY = new THREE.Color(0xbfe3f5)
 const SKY_NIGHT = new THREE.Color(0x0a1830)
 const SUN_BASIS = 3.2
@@ -518,6 +523,37 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
   groundGroup.name = 'Gallery Ground Pads'
   scene.add(groundGroup)
 
+  const specs = collectCellSpecs()
+
+  /**
+   * Facilities occupy an order of magnitude more ground than decorations —
+   * 9 of the 14 are wider than the decoration pad, and the roller coaster
+   * (16×12 world units) is wider than the decoration pitch, so laying both
+   * kinds out on one grid makes big rides overlap their neighbours and
+   * spill off their pads.
+   *
+   * So facilities get their own block with their own pad and pitch, sized
+   * from the largest footprint *actually in the registry* — which means it
+   * grows on its own as the remaining 8 migrate, with no constant to
+   * remember to bump. Every facility pad stays the same size as every other
+   * facility pad, so scale is still directly comparable within the block;
+   * across blocks the visitor figure standing in every cell remains the
+   * shared ruler.
+   */
+  const facilityDiagonals = specs
+    .filter((spec) => spec.kind === 'facility')
+    .map((spec) =>
+      Math.hypot(
+        spec.definition.footprint.width * GRID_CELL_SIZE,
+        spec.definition.footprint.height * GRID_CELL_SIZE,
+      ),
+    )
+  const FACILITY_PAD_SIZE = Math.max(PAD_SIZE, ...facilityDiagonals.map((d) => d * 1.18))
+  const FACILITY_SPACING = FACILITY_PAD_SIZE + 3
+
+  const facilityPadGeometry = new THREE.CircleGeometry(FACILITY_PAD_SIZE / 2, 28)
+  facilityPadGeometry.rotateX(-Math.PI / 2)
+
   const padGeometry = new THREE.CircleGeometry(PAD_SIZE / 2, 24)
   padGeometry.rotateX(-Math.PI / 2)
   const padMaterial = new THREE.MeshStandardMaterial({ color: 0xcdd6c4, roughness: 0.95 })
@@ -533,7 +569,7 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     opacity: 0.6,
   })
   const owned: OwnedResources = {
-    geometries: [padGeometry],
+    geometries: [padGeometry, facilityPadGeometry],
     materials: [padMaterial, footprintFillMaterial, footprintLineMaterial],
   }
   const getFootprintGeometry = makeFootprintGeometryCache(owned)
@@ -541,8 +577,9 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
   const entries: GalleryEntry[] = []
   const entryByCellRoot = new Map<THREE.Object3D, GalleryEntry>()
 
-  for (const spec of collectCellSpecs()) {
+  for (const spec of specs) {
     const { modelKey, group } = spec
+    const padSize = spec.kind === 'facility' ? FACILITY_PAD_SIZE : PAD_SIZE
     const cellRoot = new THREE.Group()
     cellRoot.name = `Gallery Cell ${modelKey}`
 
@@ -571,10 +608,13 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     cellRoot.add(modelRoot)
 
     const figure = buildReferenceFigure(owned)
-    figure.position.set(-PAD_SIZE / 2 + 0.7, 0, 0)
+    figure.position.set(-padSize / 2 + 0.7, 0, 0)
     cellRoot.add(figure)
 
-    const pad = new THREE.Mesh(padGeometry, padMaterial)
+    const pad = new THREE.Mesh(
+      spec.kind === 'facility' ? facilityPadGeometry : padGeometry,
+      padMaterial,
+    )
     pad.receiveShadow = true
     cellRoot.add(pad)
 
@@ -633,18 +673,50 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     entryByCellRoot.set(cellRoot, entry)
   }
 
-  const GRID_COLUMNS = Math.max(1, Math.ceil(Math.sqrt(entries.length)))
-  const GRID_ROWS = Math.max(1, Math.ceil(entries.length / GRID_COLUMNS))
+  const decorationCount = entries.filter((entry) => entry.kind === 'decoration').length
+  const facilityCount = entries.length - decorationCount
+  const GRID_COLUMNS = Math.max(1, Math.ceil(Math.sqrt(decorationCount)))
+  const GRID_ROWS = Math.max(1, Math.ceil(decorationCount / GRID_COLUMNS))
+  const FACILITY_COLUMNS = Math.max(1, Math.ceil(Math.sqrt(facilityCount)))
+  const FACILITY_ROWS = Math.max(1, Math.ceil(facilityCount / FACILITY_COLUMNS))
 
+  /**
+   * Two stacked blocks: decorations on their tight grid, then facilities
+   * below on a wider one. Column counts are fixed up front (from the full
+   * set, not the filtered one) so a cell doesn't jump to a different column
+   * every time a filter changes; only the compaction within a block moves.
+   *
+   * The facility block's Z origin follows the *visible* decoration rows, so
+   * unticking every decoration group pulls the facilities up rather than
+   * leaving a large empty gap above them.
+   */
   function reflowVisibleEntries(): void {
-    let index = 0
+    let decorationIndex = 0
+    let facilityIndex = 0
     for (const entry of entries) {
       entry.cellRoot.visible = entry.visible
       if (!entry.visible) continue
-      const col = index % GRID_COLUMNS
-      const row = Math.floor(index / GRID_COLUMNS)
-      entry.cellRoot.position.set(col * SPACING, 0, row * SPACING)
-      index += 1
+      if (entry.kind === 'decoration') decorationIndex += 1
+      else facilityIndex += 1
+    }
+    const visibleDecorationRows = Math.ceil(decorationIndex / GRID_COLUMNS)
+    const facilityZ0 = visibleDecorationRows > 0 ? visibleDecorationRows * SPACING + BLOCK_GAP : 0
+
+    decorationIndex = 0
+    facilityIndex = 0
+    for (const entry of entries) {
+      if (!entry.visible) continue
+      if (entry.kind === 'decoration') {
+        const col = decorationIndex % GRID_COLUMNS
+        const row = Math.floor(decorationIndex / GRID_COLUMNS)
+        entry.cellRoot.position.set(col * SPACING, 0, row * SPACING)
+        decorationIndex += 1
+      } else {
+        const col = facilityIndex % FACILITY_COLUMNS
+        const row = Math.floor(facilityIndex / FACILITY_COLUMNS)
+        entry.cellRoot.position.set(col * FACILITY_SPACING, 0, facilityZ0 + row * FACILITY_SPACING)
+        facilityIndex += 1
+      }
     }
   }
   reflowVisibleEntries()
@@ -711,8 +783,8 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
   renderer.shadowMap.type = THREE.PCFShadowMap
   mount.appendChild(renderer.domElement)
 
-  const gridSpanX = GRID_COLUMNS * SPACING
-  const gridSpanZ = GRID_ROWS * SPACING
+  const gridSpanX = Math.max(GRID_COLUMNS * SPACING, FACILITY_COLUMNS * FACILITY_SPACING)
+  const gridSpanZ = GRID_ROWS * SPACING + BLOCK_GAP + FACILITY_ROWS * FACILITY_SPACING
   const viewHeight = Math.max(gridSpanX, gridSpanZ) * 0.85
   const halfHeight = viewHeight / 2
   const camera = new THREE.OrthographicCamera(
@@ -823,7 +895,10 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     const heading = el('div', 'model-gallery-detail-heading')
     const titles = el('div')
     const title = el('h2')
-    title.textContent = entry.definition?.name ?? entry.modelKey
+    // Facilities carry their display name on `facilityDefinition`, not
+    // `definition` (which is the decoration side) — without this a facility's
+    // panel was headed with its English modelKey instead of 旋转木马 etc.
+    title.textContent = entry.definition?.name ?? entry.facilityDefinition?.name ?? entry.modelKey
     const subtitle = el('small')
     subtitle.textContent = entry.group.label
     titles.append(title, subtitle)
@@ -890,7 +965,14 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
       -((event.clientY - rect.top) / rect.height) * 2 + 1,
     )
     raycaster.setFromCamera(pointerNdc, camera)
-    const hit = raycaster.intersectObjects(groundGroup.children, true)[0]?.object ?? null
+    // Only visible cells. `Raycaster` deliberately ignores `Object3D.visible`
+    // (its docs say so), and filtered-out cells keep their last position —
+    // so raycasting the whole ground group let a hidden cell sitting at a
+    // now-reused grid slot swallow the click and open the wrong model's
+    // detail panel. Reproduced by ticking only 游乐设施 and clicking a ride:
+    // the panel showed 海豚喷泉, the hidden decoration still parked at 0,0.
+    const visibleCells = entries.filter((entry) => entry.visible).map((entry) => entry.cellRoot)
+    const hit = raycaster.intersectObjects(visibleCells, true)[0]?.object ?? null
     let node: THREE.Object3D | null = hit
     while (node && !entryByCellRoot.has(node)) node = node.parent
     return node ? (entryByCellRoot.get(node) ?? null) : null
