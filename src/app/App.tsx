@@ -105,6 +105,7 @@ export function App() {
   const [activePark, setActivePark] = useState<ActivePark | null>(null)
   const [startupError, setStartupError] = useState<string | null>(null)
   const [buildDrawerOpen, setBuildDrawerOpen] = useState(false)
+  const [gameReady, setGameReady] = useState(false)
   const [exitingPark, setExitingPark] = useState(false)
   const [guestImportAvailable, setGuestImportAvailable] = useState(false)
   const [manualSyncing, setManualSyncing] = useState(false)
@@ -145,7 +146,6 @@ export function App() {
                   save && slot.updatedAt !== save.savedAt
                     ? { ...slot, updatedAt: save.savedAt }
                     : slot
-                if (updatedSlot !== slot) await slotRepository.save(updatedSlot)
                 return { ...updatedSlot, save }
               } catch (error) {
                 return {
@@ -192,6 +192,7 @@ export function App() {
 
     let cancelled = false
     let writeLock: { release: () => void } | null = null
+    let game: Game | null = null
 
     void (async () => {
       writeLock = await writeLockCoordinator.acquire(`${ownerScope}:${activePark.slotId}`)
@@ -204,25 +205,25 @@ export function App() {
         return
       }
       try {
-        const game = new Game(canvas, theme, {
+        game = new Game(canvas, theme, {
           saveRepository,
           saveSlotId: activePark.saveStorageKey,
           loadExistingSave: activePark.loadExistingSave,
           onEntitySelected: () => setBuildDrawerOpen(false),
           onSavePersisted: async (save) => {
-            const slot = await slotRepository.get(ownerScope, activePark.slotId)
-            if (!slot) return
-            await slotRepository.save({
+            await slotRepository.update(ownerScope, activePark.slotId, (slot) => ({
               ...slot,
               updatedAt: save.savedAt,
               dirty: true,
+              localRevision: slot.localRevision + 1,
               syncState: slot.cloudRevision === undefined ? 'local-only' : 'syncing',
               lastSyncErrorCode: undefined,
-            })
+            }))
           },
         })
         gameRef.current = game
-        game.start()
+        await game.start()
+        if (!cancelled) setGameReady(true)
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Web3D 场景启动失败'
         setStartupError(message)
@@ -231,8 +232,9 @@ export function App() {
 
     return () => {
       cancelled = true
-      gameRef.current?.dispose()
-      gameRef.current = null
+      setGameReady(false)
+      game?.dispose()
+      if (gameRef.current === game) gameRef.current = null
       writeLock?.release()
     }
   }, [activePark, ownerScope, saveRepository, slotRepository, writeLockCoordinator])
@@ -243,7 +245,7 @@ export function App() {
     setManualSyncing(true)
     setSelectionError(null)
     try {
-      await Promise.all([
+      const [syncResults] = await Promise.all([
         syncService.syncAll(
           ownerScope,
           userId,
@@ -252,6 +254,8 @@ export function App() {
         profileSyncService?.sync(userId),
       ])
       await refreshSelection()
+      const failed = syncResults.find((result) => result.status === 'error')
+      if (failed?.status === 'error') setSelectionError(failed.error.message)
     } catch (error) {
       setSelectionError(error instanceof Error ? error.message : '云同步失败')
     } finally {
@@ -262,11 +266,15 @@ export function App() {
   const enterPark = async (slot: SaveSlot, loadExistingSave: boolean): Promise<void> => {
     setSelectionError(null)
     try {
+      if (slot.syncState === 'conflict') {
+        throw new Error('请先处理这个乐园的存档冲突，再继续进入。')
+      }
       const theme = themeRegistry.get(slot.themeId)
       const nextProfile = recordThemeVisit(profile, theme.id)
       await profileRepository.save(nextProfile)
       setProfile(nextProfile)
       setStartupError(null)
+      setGameReady(false)
       setBuildDrawerOpen(false)
       setConfirmingRebuildSlotId(null)
       setActivePark({
@@ -302,7 +310,17 @@ export function App() {
 
   const continuePark = async (themeId: string, slotId: string): Promise<void> => {
     try {
-      await enterPark(await getSlot(themeId, slotId), true)
+      let slot = await getSlot(themeId, slotId)
+      const userId = auth.session?.user.id
+      if (userId && syncService) {
+        const result = await syncService.syncSlot(ownerScope, userId, slotId)
+        if (result.status === 'conflict') {
+          await refreshSelection()
+          throw new Error('检测到云端和本机都有更新，请先选择要保留的版本。')
+        }
+        slot = (await slotRepository.get(ownerScope, slotId)) ?? slot
+      }
+      await enterPark(slot, true)
     } catch (error) {
       setSelectionError(error instanceof Error ? error.message : '无法进入乐园')
     }
@@ -323,7 +341,7 @@ export function App() {
       const slot = await getSlot(themeId, slotId)
       const name = window.prompt('请输入新的乐园名称', slot.name)
       if (name === null || name.trim() === slot.name) return
-      await slotRepository.save(renameSaveSlot(slot, name))
+      await slotRepository.update(ownerScope, slotId, (current) => renameSaveSlot(current, name))
       await refreshSelection()
     } catch (error) {
       setSelectionError(error instanceof Error ? error.message : '无法重命名乐园')
@@ -336,17 +354,16 @@ export function App() {
       if (!window.confirm(`确定删除“${slot.name}”吗？本机进度将被删除。`)) return
       await saveRepository.delete(getSaveSlotStorageKey(slot.ownerScope, slot.id))
       if (auth.session && slot.ownerScope === ownerScope) {
-        await slotRepository.save({
-          ...slot,
+        await slotRepository.update(ownerScope, slot.id, (current) => ({
+          ...current,
           deletedAt: new Date().toISOString(),
           dirty: true,
+          localRevision: current.localRevision + 1,
           syncState: 'pending-delete',
+        }))
+        void syncService?.syncSlot(ownerScope, auth.session.user.id, slot.id).then((result) => {
+          if (result.status === 'error') setSelectionError(result.error.message)
         })
-        void syncService
-          ?.syncSlot(ownerScope, auth.session.user.id, slot.id)
-          .catch((error: unknown) =>
-            setSelectionError(error instanceof Error ? error.message : '云端删除同步失败'),
-          )
       } else {
         await slotRepository.delete(ownerScope, slot.id)
       }
@@ -446,26 +463,31 @@ export function App() {
   }
 
   const exitPark = async (): Promise<void> => {
-    if (exitingPark) return
+    if (exitingPark || !gameReady) return
     setExitingPark(true)
+    const game = gameRef.current
+    game?.setPaused(true)
+    game?.setAutosaveSuspended(true)
     try {
-      await gameRef.current?.requestSaveGame()
+      await game?.requestSaveGame()
       if (auth.session && activePark && syncService) {
         const userId = auth.session.user.id
         const themeId = activePark.themeId
         // Exiting a park is an infrequent, deliberate moment — a good place
         // to also pick up parks created on another device for this theme,
         // without adding chatter to the frequent background sync paths.
-        void syncService
-          .syncSlot(ownerScope, userId, activePark.slotId)
-          .then(() => syncService.downloadNewRemoteSlots(ownerScope, themeId))
-          .then(() => refreshSelection())
-          .catch((error: unknown) =>
-            setSelectionError(error instanceof Error ? error.message : '退出同步失败'),
-          )
+        const result = await syncService.syncSlot(ownerScope, userId, activePark.slotId)
+        if (result.status === 'error') setSelectionError(result.error.message)
+        try {
+          await syncService.downloadNewRemoteSlots(ownerScope, themeId)
+        } catch (error) {
+          setSelectionError(error instanceof Error ? error.message : '读取云端乐园失败')
+        }
       }
       setActivePark(null)
     } catch (error) {
+      game?.setAutosaveSuspended(false)
+      game?.setPaused(false)
       setStartupError(error instanceof Error ? error.message : '退出前保存失败')
     } finally {
       setExitingPark(false)
@@ -476,12 +498,22 @@ export function App() {
     const userId = auth.session?.user.id
     if (!activePark || !userId || !syncService) return
     const interval = window.setInterval(() => {
-      void gameRef.current
-        ?.requestSaveGame()
-        .then(() => syncService.syncSlot(ownerScope, userId, activePark.slotId))
+      const game = gameRef.current
+      if (!game) return
+      game.setAutosaveSuspended(true)
+      void game
+        .requestSaveGame()
+        .then(async () => {
+          const result = await syncService.syncSlot(ownerScope, userId, activePark.slotId)
+          if (result.status === 'error') throw result.error
+          if (result.status === 'conflict') {
+            useGameStore.getState().setActionMessage('检测到存档冲突，请返回档案列表处理。')
+          }
+        })
         .catch((error: unknown) => {
           console.error('[cloud-sync] background sync failed:', error)
         })
+        .finally(() => game.setAutosaveSuspended(false))
     }, 180_000)
     return () => window.clearInterval(interval)
   }, [activePark, auth.session?.user.id, ownerScope, syncService])
@@ -597,15 +629,29 @@ export function App() {
     gameRef.current?.setSpeed(speed)
   }
   const saveAndSyncCurrentPark = async (): Promise<void> => {
-    await gameRef.current?.requestSaveGame()
-    if (auth.session && syncService) {
-      try {
-        await syncService.syncSlot(ownerScope, auth.session.user.id, activePark.slotId)
-      } catch (error) {
-        useGameStore
-          .getState()
-          .setActionMessage(error instanceof Error ? error.message : '云同步失败')
+    const game = gameRef.current
+    game?.setAutosaveSuspended(true)
+    try {
+      await game?.requestSaveGame()
+      if (auth.session && syncService) {
+        const result = await syncService.syncSlot(
+          ownerScope,
+          auth.session.user.id,
+          activePark.slotId,
+        )
+        if (result.status === 'error') throw result.error
+        if (result.status === 'conflict') {
+          useGameStore.getState().setActionMessage('检测到存档冲突，请返回档案列表处理。')
+        } else if (result.status === 'synced') {
+          useGameStore.getState().setActionMessage('游戏已保存并同步到云端。')
+        }
       }
+    } catch (error) {
+      useGameStore
+        .getState()
+        .setActionMessage(error instanceof Error ? error.message : '保存或云同步失败')
+    } finally {
+      game?.setAutosaveSuspended(false)
     }
   }
   const handleDecorationDemolish = (decorationId: string): void => {
@@ -654,7 +700,7 @@ export function App() {
         <button
           className="theme-exit-button"
           type="button"
-          disabled={exitingPark}
+          disabled={exitingPark || !gameReady}
           onClick={() => void exitPark()}
         >
           {exitingPark ? '正在保存…' : '← 主题选择'}

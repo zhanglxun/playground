@@ -57,7 +57,11 @@ function staticModel(
   }
 }
 
-/** Focal: a working farm windmill whose vanes turn continuously. */
+/**
+ * Focal: a Dutch-style tower windmill — tapering white-washed tower, dark
+ * domed cap, three timber balcony bands, and a 4-sail lattice rotor mounted
+ * on the tower's face (not a farm wind-pump fan on a bare trestle).
+ */
 function buildWindmill(): DecorationModelInstance {
   const ctx = createDecorationModelCtx()
   const group = new THREE.Group()
@@ -66,71 +70,152 @@ function buildWindmill(): DecorationModelInstance {
   const timber = solidMaterial(ctx, 0xa9793f)
   const galvanised = solidMaterial(ctx, 0xb8bec2, { metalness: 0.35, roughness: 0.45 })
   const vaneMat = solidMaterial(ctx, 0xf2ede2, { roughness: 0.6 })
+  const stoneMat = solidMaterial(ctx, 0xb0a898, { roughness: 0.9 })
+  const towerMat = solidMaterial(ctx, 0xefe6d3, { roughness: 0.7 })
+  const domeMat = solidMaterial(ctx, 0x3a3f44, { roughness: 0.5 })
+  const doorMat = solidMaterial(ctx, 0x5c3d24)
 
-  // Splayed four-leg trestle: a straight post reads as a lamp, the taper is
-  // what makes it a farm tower.
-  for (const [dx, dz] of [
-    [-0.34, -0.34],
-    [0.34, -0.34],
-    [-0.34, 0.34],
-    [0.34, 0.34],
-  ] as const) {
-    const leg = addMesh(ctx, group, new THREE.CylinderGeometry(0.05, 0.07, 3.5, 5), timber, [
-      dx * 0.55,
-      1.75,
-      dz * 0.55,
-    ])
-    leg.rotation.set(dz * 0.09, 0, -dx * 0.09)
+  const TOWER_BOTTOM_R = 0.9
+  const TOWER_TOP_R = 0.62
+  const TOWER_HEIGHT = 3.3
+  const TOWER_BASE_Y = 0.3
+  const towerRadiusAt = (y: number) => {
+    const t = THREE.MathUtils.clamp((y - TOWER_BASE_Y) / TOWER_HEIGHT, 0, 1)
+    return TOWER_BOTTOM_R + (TOWER_TOP_R - TOWER_BOTTOM_R) * t
   }
-  for (const [y, radius] of [
-    [1.1, 0.3],
-    [2.3, 0.22],
-  ] as const) {
+
+  // Stone plinth the tower sits on.
+  addMesh(ctx, group, new THREE.CylinderGeometry(1.05, 1.15, 0.3, 18), stoneMat, [0, 0.15, 0])
+
+  // Tapering tower body.
+  addMesh(
+    ctx,
+    group,
+    new THREE.CylinderGeometry(TOWER_TOP_R, TOWER_BOTTOM_R, TOWER_HEIGHT, 18),
+    towerMat,
+    [0, TOWER_BASE_Y + TOWER_HEIGHT / 2, 0],
+  )
+  const towerTopY = TOWER_BASE_Y + TOWER_HEIGHT
+
+  // Domed cap + finial pole, in place of the old bare fan-on-trestle silhouette.
+  const dome = new THREE.Mesh(
+    new THREE.SphereGeometry(TOWER_TOP_R * 1.08, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2),
+    domeMat,
+  )
+  trackGeometry(ctx, dome.geometry)
+  dome.position.set(0, towerTopY, 0)
+  dome.castShadow = true
+  group.add(dome)
+  const domeApexY = towerTopY + TOWER_TOP_R * 1.08
+  addMesh(ctx, group, new THREE.CylinderGeometry(0.02, 0.035, 0.5, 6), timber, [
+    0,
+    domeApexY + 0.25,
+    0,
+  ])
+
+  // Three timber balcony bands wrapped around the taper, each a pair of
+  // rails with vertical slats between them.
+  const addBalconyBand = (y: number) => {
+    const radius = towerRadiusAt(y) + 0.14
     addMesh(
       ctx,
       group,
-      new THREE.TorusGeometry(radius, 0.022, 4, 8),
-      galvanised,
+      new THREE.TorusGeometry(radius, 0.028, 6, 20),
+      timber,
       [0, y, 0],
       [Math.PI / 2, 0, 0],
     )
+    addMesh(
+      ctx,
+      group,
+      new THREE.TorusGeometry(radius, 0.028, 6, 20),
+      timber,
+      [0, y + 0.22, 0],
+      [Math.PI / 2, 0, 0],
+    )
+    const slatCount = 10
+    for (let index = 0; index < slatCount; index += 1) {
+      const angle = (index / slatCount) * Math.PI * 2
+      addMesh(ctx, group, new THREE.BoxGeometry(0.03, 0.22, 0.03), timber, [
+        Math.cos(angle) * radius,
+        y + 0.11,
+        Math.sin(angle) * radius,
+      ])
+    }
+  }
+  addBalconyBand(1.0)
+  addBalconyBand(1.9)
+  addBalconyBand(2.75)
+
+  // Door at the base and a couple of glazed windows further up.
+  const doorZ = towerRadiusAt(0.55) - 0.02
+  addMesh(ctx, group, new THREE.BoxGeometry(0.4, 0.55, 0.06), doorMat, [0, 0.575, doorZ])
+  const windowMaterial = trackMaterial(
+    ctx,
+    new THREE.MeshStandardMaterial({
+      color: 0x2a3f4f,
+      emissive: 0xffdf9a,
+      emissiveIntensity: 0,
+      roughness: 0.4,
+    }),
+  )
+  for (const y of [1.5, 2.35]) {
+    addMesh(ctx, group, new THREE.BoxGeometry(0.22, 0.28, 0.04), windowMaterial, [
+      0,
+      y,
+      towerRadiusAt(y) - 0.02,
+    ])
   }
 
-  const head = new THREE.Group()
-  head.position.set(0, 3.6, 0)
+  // Rotor mounted on the tower's face, below the dome — a hub axle carrying
+  // four ladder-lattice sails in a cross, matching the reference silhouette.
+  const mountY = 3.15
+  const mountZ = towerRadiusAt(mountY)
+  const rotorMount = new THREE.Group()
+  rotorMount.position.set(0, mountY, mountZ)
+  group.add(rotorMount)
   addMesh(
     ctx,
-    head,
-    new THREE.CylinderGeometry(0.11, 0.14, 0.34, 8),
+    rotorMount,
+    new THREE.CylinderGeometry(0.07, 0.08, 0.4, 10),
     galvanised,
-    [0, 0, 0],
+    [0, 0, 0.2],
     [Math.PI / 2, 0, 0],
   )
   const rotor = new THREE.Group()
-  rotor.position.set(0, 0, 0.2)
-  const vaneGeometry = trackGeometry(ctx, new THREE.BoxGeometry(0.13, 0.62, 0.03))
-  for (let index = 0; index < 12; index += 1) {
-    const angle = (index / 12) * Math.PI * 2
-    const vane = new THREE.Mesh(vaneGeometry, vaneMat)
-    vane.position.set(Math.cos(angle) * 0.52, Math.sin(angle) * 0.52, 0)
-    vane.rotation.set(0, 0.32, angle)
-    vane.castShadow = true
-    rotor.add(vane)
-  }
+  rotor.position.set(0, 0, 0.42)
+  rotorMount.add(rotor)
   addMesh(
     ctx,
     rotor,
-    new THREE.CylinderGeometry(0.09, 0.09, 0.1, 8),
+    new THREE.CylinderGeometry(0.1, 0.1, 0.12, 10),
     galvanised,
     [0, 0, 0],
     [Math.PI / 2, 0, 0],
   )
-  head.add(rotor)
-  // Tail vane keeps the head from reading as a bare fan.
-  const tail = addMesh(ctx, head, new THREE.BoxGeometry(0.5, 0.34, 0.025), vaneMat, [0, 0.06, -0.7])
-  tail.rotation.y = 0.04
-  group.add(head)
-  group.scale.setScalar(1.35)
+  const BLADE_LENGTH = 1.7
+  const BLADE_WIDTH = 0.34
+  const railGeometry = trackGeometry(ctx, new THREE.BoxGeometry(0.05, BLADE_LENGTH, 0.04))
+  const slatGeometry = trackGeometry(ctx, new THREE.BoxGeometry(BLADE_WIDTH, 0.035, 0.03))
+  for (let index = 0; index < 4; index += 1) {
+    const blade = new THREE.Group()
+    for (const side of [-1, 1] as const) {
+      const rail = new THREE.Mesh(railGeometry, timber)
+      rail.position.set((side * BLADE_WIDTH) / 2, BLADE_LENGTH / 2 + 0.12, 0)
+      rail.castShadow = true
+      blade.add(rail)
+    }
+    const slatCount = 8
+    for (let slat = 1; slat <= slatCount; slat += 1) {
+      const mesh = new THREE.Mesh(slatGeometry, vaneMat)
+      mesh.position.set(0, 0.12 + (slat / (slatCount + 1)) * BLADE_LENGTH, 0)
+      mesh.castShadow = true
+      blade.add(mesh)
+    }
+    blade.rotation.z = (index / 4) * Math.PI * 2
+    rotor.add(blade)
+  }
+  group.scale.setScalar(1.15)
 
   const disposed = { value: false }
   return {
@@ -140,8 +225,9 @@ function buildWindmill(): DecorationModelInstance {
       disposed.value = true
       disposeDecorationModelCtx(ctx)
     },
-    update(elapsedGameSeconds) {
-      rotor.rotation.z = elapsedGameSeconds * 1.1
+    update(elapsedGameSeconds, daylight) {
+      rotor.rotation.z = elapsedGameSeconds * 0.7
+      windowMaterial.emissiveIntensity = 1.1 * (1 - daylight)
     },
   }
 }

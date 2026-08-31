@@ -1,7 +1,23 @@
 import type { GameSave } from './GameSave'
 
 export async function hashGameSave(save: GameSave): Promise<string> {
-  const bytes = new TextEncoder().encode(canonicalJson(save))
+  return hashCanonicalValue(save)
+}
+
+/**
+ * Conflict decisions must describe gameplay content, not the instant at which
+ * an otherwise identical snapshot happened to be written. `savedAt` remains
+ * part of the full payload hash used for transport integrity, but is excluded
+ * from this semantic hash.
+ */
+export async function hashGameSaveContent(save: GameSave): Promise<string> {
+  const { savedAt: _savedAt, ...content } = save
+  void _savedAt
+  return hashCanonicalValue(content)
+}
+
+async function hashCanonicalValue(value: unknown): Promise<string> {
+  const bytes = new TextEncoder().encode(canonicalJson(value))
   return globalThis.crypto.subtle ? hashWithSubtleCrypto(bytes) : sha256Hex(bytes)
 }
 

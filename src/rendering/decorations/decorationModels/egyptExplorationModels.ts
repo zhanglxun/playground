@@ -184,15 +184,15 @@ const buildCamelStatue = staticModel('Egypt Camel Statue', (ctx, group) => {
 
 const buildHieroglyphStele = staticModel('Egypt Hieroglyph Stele', (ctx, group) => {
   const base = solidMaterial(ctx, 0xc9a465)
-  addMesh(ctx, group, new THREE.BoxGeometry(0.7, 0.15, 0.35), base, [0, 0.08, 0])
+  addMesh(ctx, group, new THREE.BoxGeometry(0.85, 0.18, 0.42), base, [0, 0.09, 0])
   const glyphMat = createHieroglyphMaterial(ctx)
-  addMesh(ctx, group, new THREE.BoxGeometry(0.9, 1.5, 0.22), glyphMat, [0, 0.9, 0])
+  addMesh(ctx, group, new THREE.BoxGeometry(1.05, 2.0, 0.26), glyphMat, [0, 1.18, 0])
   const top = addMesh(
     ctx,
     group,
-    new THREE.CylinderGeometry(0.45, 0.45, 0.22, 16, 1, false, 0, Math.PI),
+    new THREE.CylinderGeometry(0.525, 0.525, 0.26, 16, 1, false, 0, Math.PI),
     glyphMat,
-    [0, 1.65, 0],
+    [0, 2.18, 0],
   )
   top.rotation.x = Math.PI / 2
 })

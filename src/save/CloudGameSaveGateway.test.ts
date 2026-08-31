@@ -88,6 +88,7 @@ describe('CloudGameSaveGateway', () => {
     const record = await gateway.load('slot-1')
     expect(record?.payload?.version).toBe(CURRENT_GAME_SAVE_VERSION)
     expect(record?.payload?.extensions).toEqual({ animalPopulations: [], explorationSites: [] })
+    expect(record?.payloadWasMigrated).toBe(true)
     // The park must come back synced, not stuck reporting an error every time
     // this client tries to load it again.
     expect(record?.saveVersion).toBe(5)
@@ -112,5 +113,6 @@ describe('CloudGameSaveGateway', () => {
     const gateway = new CloudGameSaveGateway(fakeClient(row))
     const record = await gateway.load('slot-1')
     expect(record?.payload?.version).toBe(CURRENT_GAME_SAVE_VERSION)
+    expect(record?.payloadWasMigrated).toBe(false)
   })
 })

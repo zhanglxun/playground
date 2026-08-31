@@ -17,14 +17,18 @@ describe('SaveSlot', () => {
   })
 
   it('falls back to getRandomValues when crypto.randomUUID is unavailable (insecure-context HTTP deploys)', () => {
-    vi.stubGlobal('crypto', { getRandomValues: globalThis.crypto.getRandomValues.bind(globalThis.crypto) })
+    vi.stubGlobal('crypto', {
+      getRandomValues: globalThis.crypto.getRandomValues.bind(globalThis.crypto),
+    })
     const slot = createSaveSlot({ ownerScope: 'guest:test', themeId: 'sydney', name: '海港乐园' })
     expect(slot.id).toMatch(UUID_PATTERN)
   })
 
   it('uses the theme id and local month/day for new archive names', () => {
     expect(createDefaultSaveSlotName('sydney', new Date(2026, 8, 1, 9, 30))).toBe('sydney0901')
-    expect(createDefaultSaveSlotName('guangzhou', new Date(2026, 7, 27, 9, 30))).toBe('guangzhou0827')
+    expect(createDefaultSaveSlotName('guangzhou', new Date(2026, 7, 27, 9, 30))).toBe(
+      'guangzhou0827',
+    )
   })
 
   it('creates a stable UUID identity and renames without changing it', () => {
@@ -85,5 +89,30 @@ describe('SaveSlot', () => {
     await repository.save(first)
     await repository.save(second)
     expect(await repository.list('guest:a', 'sydney')).toEqual([first])
+  })
+
+  it('updates from the latest stored slot instead of overwriting newer sync metadata', async () => {
+    const repository = new MemorySaveSlotRepository()
+    const slot = createSaveSlot({
+      ownerScope: 'guest:a',
+      themeId: 'sydney',
+      name: 'A',
+      id: 'a',
+    })
+    await repository.save({ ...slot, cloudRevision: 4, dirty: false, syncState: 'synced' })
+
+    await repository.update(slot.ownerScope, slot.id, (current) => ({
+      ...current,
+      dirty: true,
+      localRevision: current.localRevision + 1,
+      syncState: 'syncing',
+    }))
+
+    expect(await repository.get(slot.ownerScope, slot.id)).toMatchObject({
+      cloudRevision: 4,
+      dirty: true,
+      localRevision: 1,
+      syncState: 'syncing',
+    })
   })
 })

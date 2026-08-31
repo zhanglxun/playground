@@ -279,7 +279,7 @@ function SaveSlotRow({
   onCancelRebuild,
   onResolveConflict,
 }: SaveSlotRowProps) {
-  const canContinue = Boolean(slot.save) && !slot.error
+  const canContinue = Boolean(slot.save) && !slot.error && slot.syncState !== 'conflict'
   return (
     <div className="archive-row archive-data-row" role="row">
       <div className="archive-name" role="cell">

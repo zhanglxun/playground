@@ -26,8 +26,14 @@ export interface SaveSlot {
   updatedAt: string
   legacySlotId?: string
   dirty: boolean
+  /** Monotonic local generation used to keep an older sync from clearing a newer local write. */
+  localRevision: number
   cloudRevision?: number
   cloudPayloadHash?: string
+  /** Semantic payload baseline; unlike cloudPayloadHash it excludes savedAt. */
+  cloudContentHash?: string
+  cloudSlotName?: string
+  cloudDeletedAt?: string | null
   lastSyncedAt?: string
   lastSyncErrorCode?: string
   deletedAt?: string
@@ -72,6 +78,7 @@ export function createSaveSlot(input: {
     createdAt: now,
     updatedAt: now,
     dirty: true,
+    localRevision: 0,
     syncState: 'local-only',
     ...(input.legacySlotId ? { legacySlotId: input.legacySlotId } : {}),
   }
@@ -90,6 +97,7 @@ export function renameSaveSlot(
     name: trimmedName,
     updatedAt: now,
     dirty: true,
+    localRevision: slot.localRevision + 1,
     syncState: slot.cloudRevision === undefined ? 'local-only' : 'syncing',
     lastSyncErrorCode: undefined,
   }

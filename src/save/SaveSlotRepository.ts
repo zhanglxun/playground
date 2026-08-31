@@ -12,10 +12,18 @@ export interface SaveSlotRepository {
   get(ownerScope: string, slotId: string): Promise<SaveSlot | null>
   findByLegacySlot(ownerScope: string, legacySlotId: string): Promise<SaveSlot | null>
   save(slot: SaveSlot): Promise<void>
+  update(
+    ownerScope: string,
+    slotId: string,
+    updater: (slot: SaveSlot) => SaveSlot,
+  ): Promise<SaveSlot | null>
   delete(ownerScope: string, slotId: string): Promise<void>
 }
 
-const cloneSlot = (slot: SaveSlot): SaveSlot => structuredClone(slot)
+const cloneSlot = (slot: SaveSlot): SaveSlot => ({
+  ...structuredClone(slot),
+  localRevision: slot.localRevision ?? 0,
+})
 
 export class MemorySaveSlotRepository implements SaveSlotRepository {
   private readonly slots = new Map<string, SaveSlot>()
@@ -41,6 +49,19 @@ export class MemorySaveSlotRepository implements SaveSlotRepository {
 
   async save(slot: SaveSlot): Promise<void> {
     this.slots.set(this.key(slot.ownerScope, slot.id), cloneSlot(slot))
+  }
+
+  async update(
+    ownerScope: string,
+    slotId: string,
+    updater: (slot: SaveSlot) => SaveSlot,
+  ): Promise<SaveSlot | null> {
+    const key = this.key(ownerScope, slotId)
+    const current = this.slots.get(key)
+    if (!current) return null
+    const updated = cloneSlot(updater(cloneSlot(current)))
+    this.slots.set(key, updated)
+    return cloneSlot(updated)
   }
 
   async delete(ownerScope: string, slotId: string): Promise<void> {
@@ -92,6 +113,35 @@ export class IndexedDbSaveSlotRepository implements SaveSlotRepository {
 
   async save(slot: SaveSlot): Promise<void> {
     await this.request('readwrite', (store) => store.put(cloneSlot(slot)))
+  }
+
+  async update(
+    ownerScope: string,
+    slotId: string,
+    updater: (slot: SaveSlot) => SaveSlot,
+  ): Promise<SaveSlot | null> {
+    const database = await this.open()
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction(SAVE_SLOTS_STORE, 'readwrite')
+      const store = transaction.objectStore(SAVE_SLOTS_STORE)
+      const request = store.get([ownerScope, slotId])
+      let result: SaveSlot | null = null
+      request.onsuccess = () => {
+        const current = request.result as SaveSlot | undefined
+        if (!current) return
+        try {
+          result = cloneSlot(updater(cloneSlot(current)))
+          store.put(result)
+        } catch (error) {
+          transaction.abort()
+          reject(error)
+        }
+      }
+      request.onerror = () => reject(request.error ?? new Error('乐园槽位读取失败'))
+      transaction.oncomplete = () => resolve(result ? cloneSlot(result) : null)
+      transaction.onerror = () => reject(transaction.error ?? new Error('乐园槽位更新失败'))
+      transaction.onabort = () => reject(transaction.error ?? new Error('乐园槽位事务已中止'))
+    })
   }
 
   async delete(ownerScope: string, slotId: string): Promise<void> {

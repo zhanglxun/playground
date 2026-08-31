@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { canonicalJson, hashGameSave } from './GameSaveHash'
+import { canonicalJson, hashGameSave, hashGameSaveContent } from './GameSaveHash'
 import { makeSaveForSyncTest } from './SaveSyncTestFixture'
 
 describe('GameSaveHash', () => {
@@ -18,6 +18,16 @@ describe('GameSaveHash', () => {
     const save = makeSaveForSyncTest()
     expect(await hashGameSave(save)).toMatch(/^[0-9a-f]{64}$/)
     expect(await hashGameSave(structuredClone(save))).toBe(await hashGameSave(save))
+  })
+
+  it('ignores savedAt for semantic conflict checks but keeps gameplay changes', async () => {
+    const first = makeSaveForSyncTest(500, '2026-07-22T00:00:00.000Z')
+    const resaved = makeSaveForSyncTest(500, '2026-07-22T00:00:01.000Z')
+    const changed = makeSaveForSyncTest(501, '2026-07-22T00:00:01.000Z')
+
+    expect(await hashGameSave(first)).not.toBe(await hashGameSave(resaved))
+    expect(await hashGameSaveContent(first)).toBe(await hashGameSaveContent(resaved))
+    expect(await hashGameSaveContent(first)).not.toBe(await hashGameSaveContent(changed))
   })
 
   it('matches crypto.subtle bit-for-bit when falling back on insecure contexts (plain-HTTP deploys)', async () => {

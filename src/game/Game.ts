@@ -50,6 +50,7 @@ import { useGameStore } from '../store/gameStore'
 import {
   createGameSave,
   getThemeAutosaveSlot,
+  hashGameSaveContent,
   IndexedDbGameSaveRepository,
   loadSaveForTheme,
   type GameSave,
@@ -128,11 +129,13 @@ export class Game {
   private frameCountSinceDebugUpdate = 0
   private lastFacilityProjectionKey = ''
   private autosaveElapsed = 0
+  private autosaveSuspended = false
   private uiPublishElapsed = 0
   private lastPublishedCleanliness = -1
   private cleanliness: number
-  private savePromise: Promise<void> | null = null
-  private persistenceReady = false
+  private savePromise: Promise<boolean> | null = null
+  private startPromise: Promise<void> | null = null
+  private lastPersistedContentHash: string | null = null
   private readonly onEntitySelected: () => void
   private readonly onSavePersisted: (save: GameSave) => void | Promise<void>
   private disposed = false
@@ -454,18 +457,20 @@ export class Game {
     useGameStore.getState().setGridInfo(this.mapGrid.cellSize, this.mapGrid.countBuildableCells())
   }
 
-  start(): void {
-    this.loop.start()
+  start(): Promise<void> {
+    if (this.startPromise) return this.startPromise
     this.events.emit('game:started', undefined)
-    if (!this.loadExistingSave) {
-      this.persistenceReady = true
-      return
-    }
-    void this.loadGame()
-      .catch(() => this.setActionMessage('未能读取旧存档，本次将从新乐园开始。'))
-      .finally(() => {
-        this.persistenceReady = true
-      })
+    this.startPromise = (async () => {
+      if (this.loadExistingSave) {
+        try {
+          await this.loadGame()
+        } catch {
+          this.setActionMessage('未能读取旧存档，本次将从新乐园开始。')
+        }
+      }
+      if (!this.disposed) this.loop.start()
+    })()
+    return this.startPromise
   }
 
   setPaused(paused: boolean): void {
@@ -476,6 +481,10 @@ export class Game {
   setSpeed(speed: GameSpeed): void {
     this.clock.setSpeed(speed)
     this.publishClock()
+  }
+
+  setAutosaveSuspended(suspended: boolean): void {
+    this.autosaveSuspended = suspended
   }
 
   /**
@@ -606,17 +615,20 @@ export class Game {
     return released
   }
 
-  async saveGame(): Promise<void> {
+  async saveGame(): Promise<boolean> {
+    if (this.disposed) return false
     if (this.savePromise) return this.savePromise
     this.savePromise = this.persistCurrentGame()
     try {
-      await this.savePromise
+      return await this.savePromise
     } finally {
       this.savePromise = null
     }
   }
 
   async requestSaveGame(): Promise<void> {
+    if (this.startPromise) await this.startPromise
+    if (this.disposed) return
     await this.saveGame()
     this.setActionMessage('游戏已保存。')
   }
@@ -693,11 +705,12 @@ export class Game {
     this.syncPlacedDecorations()
     this.syncVisitors()
     this.publishClock()
+    this.lastPersistedContentHash = await hashGameSaveContent(save)
     this.setActionMessage('自动存档已恢复。')
     return true
   }
 
-  private async persistCurrentGame(): Promise<void> {
+  private async persistCurrentGame(): Promise<boolean> {
     const build = this.parkBuildSystem.getSnapshot()
     const missions = this.tutorialMissions.getSnapshot()
     const save = createGameSave({
@@ -731,8 +744,12 @@ export class Game {
         explorationSites: this.explorationSiteSystem.getSnapshot(),
       },
     })
+    const contentHash = await hashGameSaveContent(save)
+    if (contentHash === this.lastPersistedContentHash) return false
     await this.saveRepository.save(this.saveSlotId, save)
     await this.onSavePersisted(save)
+    this.lastPersistedContentHash = contentHash
+    return true
   }
 
   startBuilding(definitionId: string): void {
@@ -875,7 +892,6 @@ export class Game {
 
   dispose(): void {
     if (this.disposed) return
-    if (this.persistenceReady) void this.saveGame()
     this.disposed = true
 
     this.loop.stop()
@@ -983,7 +999,7 @@ export class Game {
     this.syncVisitors(publishUi)
     this.syncFacilityRuntimeState()
     this.autosaveElapsed += deltaSeconds
-    if (this.autosaveElapsed >= 10) {
+    if (!this.autosaveSuspended && this.autosaveElapsed >= 10) {
       this.autosaveElapsed = 0
       void this.saveGame().catch(() => this.setActionMessage('自动存档失败，将稍后重试。'))
     }

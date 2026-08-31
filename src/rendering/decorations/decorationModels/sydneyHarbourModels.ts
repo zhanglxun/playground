@@ -72,17 +72,17 @@ function buildLighthouse(): DecorationModelInstance {
   group.name = 'Sydney Mini Lighthouse'
 
   const stripeMat = createLighthouseStripeMaterial(ctx)
-  addMesh(ctx, group, new THREE.CylinderGeometry(0.3, 0.42, 3.0, 14), stripeMat, [0, 1.5, 0])
+  addMesh(ctx, group, new THREE.CylinderGeometry(0.42, 0.58, 2.2, 20), stripeMat, [0, 1.1, 0])
   addMesh(
     ctx,
     group,
-    new THREE.CylinderGeometry(0.36, 0.36, 0.12, 14),
+    new THREE.CylinderGeometry(0.5, 0.5, 0.14, 20),
     solidMaterial(ctx, 0xe7e1d2),
-    [0, 3.06, 0],
+    [0, 2.27, 0],
   )
 
   const lanternWall = solidMaterial(ctx, 0x3a3f44, { metalness: 0.25, roughness: 0.4 })
-  addMesh(ctx, group, new THREE.CylinderGeometry(0.28, 0.28, 0.5, 12), lanternWall, [0, 3.36, 0])
+  addMesh(ctx, group, new THREE.CylinderGeometry(0.4, 0.4, 0.55, 16), lanternWall, [0, 2.615, 0])
 
   const beaconMaterial = trackMaterial(
     ctx,
@@ -96,18 +96,18 @@ function buildLighthouse(): DecorationModelInstance {
   const beacon = addMesh(
     ctx,
     group,
-    new THREE.SphereGeometry(0.2, 10, 8),
+    new THREE.SphereGeometry(0.26, 12, 10),
     beaconMaterial,
-    [0, 3.36, 0],
+    [0, 2.615, 0],
   )
   beacon.name = 'Lighthouse Beacon'
 
   addMesh(
     ctx,
     group,
-    new THREE.ConeGeometry(0.34, 0.5, 14),
+    new THREE.ConeGeometry(0.48, 0.55, 20),
     solidMaterial(ctx, 0xb23a2f),
-    [0, 3.86, 0],
+    [0, 3.165, 0],
   )
 
   const disposed = { value: false }

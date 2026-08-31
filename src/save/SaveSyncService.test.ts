@@ -4,7 +4,7 @@ import type { CloudSaveRecord, CloudSaveSummary, CloudSaveWrite } from './CloudG
 import { MemoryGameSaveRepository } from './GameSaveRepository'
 import { hashGameSave } from './GameSaveHash'
 import { MemoryRecoveryCandidateRepository } from './RecoveryCandidateRepository'
-import { createSaveSlot, getSaveSlotStorageKey } from './SaveSlot'
+import { createSaveSlot, getSaveSlotStorageKey, renameSaveSlot } from './SaveSlot'
 import { MemorySaveSlotRepository } from './SaveSlotRepository'
 import { SaveSyncService, type CloudGameSavePort } from './SaveSyncService'
 import { makeSaveForSyncTest } from './SaveSyncTestFixture'
@@ -49,6 +49,79 @@ describe('SaveSyncService', () => {
         .coins,
     ).toBe(700)
     expect(fixture.cloud.rows.get(fixture.slot.id)?.payload?.resources.coins).toBe(900)
+  })
+
+  it('downloads the remote branch when dirty is stale but local gameplay content did not change', async () => {
+    const fixture = await createFixture()
+    await fixture.service.syncSlot(OWNER_SCOPE, USER_ID, fixture.slot.id)
+    await fixture.slots.update(OWNER_SCOPE, fixture.slot.id, (slot) => ({
+      ...slot,
+      dirty: true,
+      localRevision: slot.localRevision + 1,
+      syncState: 'syncing',
+    }))
+    const remoteSave = makeSaveForSyncTest(900, '2026-07-22T02:00:00.000Z')
+    fixture.cloud.rows.set(fixture.slot.id, {
+      ...fixture.cloud.rows.get(fixture.slot.id)!,
+      payload: remoteSave,
+      payloadHash: await hashGameSave(remoteSave),
+      revision: 2,
+    })
+
+    const result = await fixture.service.syncSlot(OWNER_SCOPE, USER_ID, fixture.slot.id)
+
+    expect(result.status).toBe('synced')
+    expect(
+      (await fixture.saves.load(getSaveSlotStorageKey(OWNER_SCOPE, fixture.slot.id)))?.resources
+        .coins,
+    ).toBe(900)
+  })
+
+  it('heals timestamp-only resaves without reporting a conflict', async () => {
+    const fixture = await createFixture()
+    await fixture.service.syncSlot(OWNER_SCOPE, USER_ID, fixture.slot.id)
+    const localResave = makeSaveForSyncTest(500, '2026-07-22T01:00:00.000Z')
+    await fixture.saves.save(getSaveSlotStorageKey(OWNER_SCOPE, fixture.slot.id), localResave)
+    await fixture.slots.update(OWNER_SCOPE, fixture.slot.id, (slot) => ({
+      ...slot,
+      dirty: true,
+      localRevision: slot.localRevision + 1,
+      syncState: 'syncing',
+    }))
+    const remoteResave = makeSaveForSyncTest(500, '2026-07-22T02:00:00.000Z')
+    fixture.cloud.rows.set(fixture.slot.id, {
+      ...fixture.cloud.rows.get(fixture.slot.id)!,
+      payload: remoteResave,
+      payloadHash: await hashGameSave(remoteResave),
+      revision: 2,
+    })
+
+    const result = await fixture.service.syncSlot(OWNER_SCOPE, USER_ID, fixture.slot.id)
+
+    expect(result.status).toBe('synced')
+    expect(await fixture.slots.get(OWNER_SCOPE, fixture.slot.id)).toMatchObject({
+      dirty: false,
+      cloudRevision: 2,
+      syncState: 'synced',
+    })
+  })
+
+  it('uploads a local rename instead of discarding it when the payload is unchanged', async () => {
+    const fixture = await createFixture()
+    await fixture.service.syncSlot(OWNER_SCOPE, USER_ID, fixture.slot.id)
+    await fixture.slots.update(OWNER_SCOPE, fixture.slot.id, (slot) =>
+      renameSaveSlot(slot, '改名后的乐园', '2026-07-22T01:00:00.000Z'),
+    )
+
+    const result = await fixture.service.syncSlot(OWNER_SCOPE, USER_ID, fixture.slot.id)
+
+    expect(result.status).toBe('synced')
+    expect(fixture.cloud.rows.get(fixture.slot.id)?.slotName).toBe('改名后的乐园')
+    expect(await fixture.slots.get(OWNER_SCOPE, fixture.slot.id)).toMatchObject({
+      name: '改名后的乐园',
+      cloudSlotName: '改名后的乐园',
+      dirty: false,
+    })
   })
 
   it('downloads a cloud-only park without changing its UUID', async () => {
@@ -137,6 +210,65 @@ describe('SaveSyncService', () => {
     expect(maxConcurrentLoads).toBe(1)
     expect(resultA.status).not.toBe('conflict')
     expect(resultB.status).not.toBe('conflict')
+  })
+
+  it('does not let an older in-flight sync clear a newer local save', async () => {
+    const fixture = await createFixture()
+    await fixture.service.syncSlot(OWNER_SCOPE, USER_ID, fixture.slot.id)
+    const firstLocal = makeSaveForSyncTest(600, '2026-07-22T01:00:00.000Z')
+    await fixture.saves.save(getSaveSlotStorageKey(OWNER_SCOPE, fixture.slot.id), firstLocal)
+    await fixture.slots.update(OWNER_SCOPE, fixture.slot.id, (slot) => ({
+      ...slot,
+      dirty: true,
+      localRevision: slot.localRevision + 1,
+      syncState: 'syncing',
+    }))
+
+    let releaseLoad: () => void = () => {}
+    let markLoadEntered: () => void = () => {}
+    const loadEntered = new Promise<void>((resolve) => {
+      markLoadEntered = resolve
+    })
+    const loadGate = new Promise<void>((resolve) => {
+      releaseLoad = resolve
+    })
+    let gated = false
+    fixture.cloud.onLoad = async () => {
+      if (gated) return
+      gated = true
+      markLoadEntered()
+      await loadGate
+    }
+
+    const syncing = fixture.service.syncSlot(OWNER_SCOPE, USER_ID, fixture.slot.id)
+    await loadEntered
+    const newerLocal = makeSaveForSyncTest(700, '2026-07-22T01:00:01.000Z')
+    await fixture.saves.save(getSaveSlotStorageKey(OWNER_SCOPE, fixture.slot.id), newerLocal)
+    await fixture.slots.update(OWNER_SCOPE, fixture.slot.id, (slot) => ({
+      ...slot,
+      dirty: true,
+      localRevision: slot.localRevision + 1,
+      syncState: 'syncing',
+    }))
+    releaseLoad()
+
+    expect((await syncing).status).toBe('skipped')
+    expect(await fixture.slots.get(OWNER_SCOPE, fixture.slot.id)).toMatchObject({
+      dirty: true,
+      localRevision: 2,
+      cloudRevision: 2,
+      syncState: 'syncing',
+    })
+    expect(fixture.cloud.rows.get(fixture.slot.id)?.payload?.resources.coins).toBe(600)
+    expect(
+      (await fixture.saves.load(getSaveSlotStorageKey(OWNER_SCOPE, fixture.slot.id)))?.resources
+        .coins,
+    ).toBe(700)
+
+    expect((await fixture.service.syncSlot(OWNER_SCOPE, USER_ID, fixture.slot.id)).status).toBe(
+      'synced',
+    )
+    expect(fixture.cloud.rows.get(fixture.slot.id)?.payload?.resources.coins).toBe(700)
   })
 
   it('keeps both conflict versions by preserving the UUID for cloud and creating a local copy', async () => {

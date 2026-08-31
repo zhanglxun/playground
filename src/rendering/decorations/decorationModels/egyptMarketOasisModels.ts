@@ -63,22 +63,22 @@ const buildMarketTent = staticModel('Egypt Market Tent', (ctx, group) => {
   for (let i = 0; i < 6; i++) {
     const angleStart = (i / 6) * Math.PI * 2
     const wedge = new THREE.Mesh(
-      new THREE.ConeGeometry(0.95, 1.1, 6, 1, false, angleStart, Math.PI / 3),
+      new THREE.ConeGeometry(1.15, 1.45, 6, 1, false, angleStart, Math.PI / 3),
       i % 2 === 0 ? stripeA : stripeB,
     )
     trackGeometry(ctx, wedge.geometry)
-    wedge.position.y = 1.7
+    wedge.position.y = 2.35
     wedge.castShadow = true
     canopy.add(wedge)
   }
   group.add(canopy)
   const pole = solidMaterial(ctx, 0x6b4a30)
-  addMesh(ctx, group, new THREE.CylinderGeometry(0.06, 0.06, 1.9, 6), pole, [0, 0.95, 0])
+  addMesh(ctx, group, new THREE.CylinderGeometry(0.07, 0.07, 2.2, 6), pole, [0, 1.1, 0])
   const counter = solidMaterial(ctx, 0x8a6a45)
-  addMesh(ctx, group, new THREE.BoxGeometry(1.2, 0.5, 0.5), counter, [0, 0.35, 0.55])
+  addMesh(ctx, group, new THREE.BoxGeometry(1.45, 0.55, 0.55), counter, [0, 0.375, 0.58])
   const goods = solidMaterial(ctx, 0xe0a63c)
-  for (const x of [-0.35, 0, 0.35]) {
-    addMesh(ctx, group, new THREE.SphereGeometry(0.12, 6, 5), goods, [x, 0.65, 0.55])
+  for (const x of [-0.45, 0, 0.45]) {
+    addMesh(ctx, group, new THREE.SphereGeometry(0.12, 6, 5), goods, [x, 0.7, 0.58])
   }
 })
 

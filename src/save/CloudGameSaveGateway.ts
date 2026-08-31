@@ -26,6 +26,8 @@ export interface CloudSaveSummary {
 
 export interface CloudSaveRecord extends CloudSaveSummary {
   payload: GameSave | null
+  /** True when load() upgraded an older payload after validating its raw schema version. */
+  payloadWasMigrated?: boolean
 }
 
 export interface CloudSaveWrite {
@@ -164,11 +166,12 @@ function toRecord(row: Record<string, unknown>): CloudSaveRecord {
   if (row.payload.version !== summary.saveVersion) {
     throw new CloudSaveError('cloud-version-mismatch', '云端存档版本元数据不一致')
   }
+  const rawVersion = row.payload.version
   const payload = migrateGameSave(row.payload)
   if (payload.themeId !== summary.themeId) {
     throw new CloudSaveError('cloud-theme-mismatch', '云端乐园主题与存档内容不一致')
   }
-  return { ...summary, payload }
+  return { ...summary, payload, payloadWasMigrated: rawVersion !== payload.version }
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
