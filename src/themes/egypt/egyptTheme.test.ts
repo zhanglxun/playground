@@ -192,6 +192,80 @@ describe('EGYPT_THEME', () => {
   })
 })
 
+describe('埃及背景热气球群', () => {
+  it('数量在 8~14 之间，全部漂浮在可建造区之外并共用一份材质', () => {
+    const runtime = EGYPT_THEME.createWorld(EGYPT_THEME.world)
+    const grid = new MapGrid(EGYPT_THEME.world.mapGrid)
+    const flock = (() => {
+      let match: THREE.Object3D | undefined
+      runtime.root.traverse((object) => {
+        if (object.userData.sceneElementId === 'egypt-balloon-flock') match = object
+      })
+      return match
+    })()
+    expect(flock).toBeDefined()
+
+    const balloons = flock!.children
+    expect(balloons.length).toBeGreaterThanOrEqual(8)
+    expect(balloons.length).toBeLessThanOrEqual(14)
+
+    const envelopeMaterials = new Set<THREE.Material>()
+    for (const balloon of balloons) {
+      const worldPosition = new THREE.Vector3()
+      balloon.getWorldPosition(worldPosition)
+      const gridCoordinate = grid.worldToGrid({ x: worldPosition.x, z: worldPosition.z })
+      // 落在网格之外，或落在网格内但不可建造——两种都满足"不悬在可建造区上方"。
+      expect(gridCoordinate === null || !grid.isBuildable(gridCoordinate)).toBe(true)
+
+      for (const child of balloon.children) {
+        // Only the envelope mesh carries a baked vertex-colour attribute;
+        // the basket does not, so this also confirms every envelope was
+        // actually painted rather than left flat.
+        if (child instanceof THREE.Mesh && child.geometry.getAttribute('color')) {
+          envelopeMaterials.add(child.material as THREE.Material)
+        }
+      }
+    }
+    // 顶点色携带每只气球的配色，材质本身应在全群气球间共享。
+    expect(envelopeMaterials.size).toBe(1)
+    runtime.dispose()
+  })
+
+  it('每只气球的动画确定性地随时间漂移起伏', () => {
+    const runtime = EGYPT_THEME.createWorld(EGYPT_THEME.world)
+    const findFlock = (): THREE.Object3D | undefined => {
+      let match: THREE.Object3D | undefined
+      runtime.root.traverse((object) => {
+        if (object.userData.sceneElementId === 'egypt-balloon-flock') match = object
+      })
+      return match
+    }
+
+    const flock = findFlock()
+    const before = flock!.children.map((balloon) => balloon.position.clone())
+    runtime.update(12)
+    const after = flock!.children.map((balloon) => balloon.position.clone())
+    expect(before.some((position, index) => !position.equals(after[index]!))).toBe(true)
+
+    // 确定性：另一个独立运行时用同样的经过时间重放，结果必须一致。
+    const replay = EGYPT_THEME.createWorld(EGYPT_THEME.world)
+    replay.update(12)
+    const replayFlock = (() => {
+      let match: THREE.Object3D | undefined
+      replay.root.traverse((object) => {
+        if (object.userData.sceneElementId === 'egypt-balloon-flock') match = object
+      })
+      return match
+    })()
+    replayFlock!.children.forEach((balloon, index) => {
+      expect(balloon.position.equals(after[index]!)).toBe(true)
+    })
+
+    runtime.dispose()
+    replay.dispose()
+  })
+})
+
 describe('Egypt signature zones', () => {
   it('注册古埃及探险区与集市绿洲区内容包并通过完整主题校验', () => {
     expect(() => validateThemePack(EGYPT_THEME)).not.toThrow()

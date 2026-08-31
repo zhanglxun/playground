@@ -63,7 +63,7 @@ describe('PlacedFacilityRenderer M11 new facilities', () => {
     renderer.dispose()
   })
 
-  it('rises and descends the hot air balloon rig while running, and dims the burner when idle', () => {
+  it('flies the hot air balloon up and off its pad while running, and dims the burner when idle', () => {
     const { scene, renderer } = createSceneAndRenderer()
     renderer.sync([createFacility('balloon-1', 'hot-air-balloon', 'running')])
 
@@ -75,8 +75,19 @@ describe('PlacedFacilityRenderer M11 new facilities', () => {
     ).toBeGreaterThan(0)
 
     const restingY = rig!.position.y
-    renderer.update(2)
-    expect(rig!.position.y).not.toBeCloseTo(restingY, 5)
+    // The tethering cables are gone with the tether itself (M11 §9.1 item 1):
+    // horizontal drift is the motion cue now.
+    renderer.update(6)
+    expect(rig!.position.y).toBeGreaterThan(restingY + 1)
+
+    // Sample a full cycle: the balloon must wander clear of its own 4x4
+    // footprint (half-width 4 at cellSize 2), not just bob in place.
+    let peakDrift = Math.hypot(rig!.position.x, rig!.position.z)
+    for (let step = 0; step < 60; step += 1) {
+      renderer.update(0.25)
+      peakDrift = Math.max(peakDrift, Math.hypot(rig!.position.x, rig!.position.z))
+    }
+    expect(peakDrift).toBeGreaterThan(4)
 
     const followed = renderer.getFollowWorldPosition('balloon-1')
     expect(followed).not.toBeNull()
@@ -101,6 +112,88 @@ describe('PlacedFacilityRenderer M11 new facilities', () => {
     expect(burnerMaterial?.emissiveIntensity).toBeLessThan(1.6)
 
     renderer.dispose()
+  })
+
+  it('lights the balloon burner halo and envelope lantern only after dark, with no new real lights', () => {
+    const { scene, renderer } = createSceneAndRenderer()
+    renderer.sync([createFacility('balloon-2', 'hot-air-balloon', 'running')])
+
+    const rig = scene.getObjectByName('Facility balloon-2')?.getObjectByName('Hot Air Balloon Rig')
+    let halo: THREE.Sprite | undefined
+    let envelope: THREE.MeshStandardMaterial | undefined
+    rig?.traverse((child) => {
+      if (child instanceof THREE.Sprite) halo = child
+      if (child instanceof THREE.Mesh) {
+        const material = child.material as THREE.MeshStandardMaterial
+        if (material.vertexColors) envelope = material
+      }
+    })
+    expect(halo).toBeDefined()
+    expect(envelope).toBeDefined()
+
+    renderer.update(0.5, 1)
+    expect(halo!.material.opacity).toBeCloseTo(0, 5)
+    expect(halo!.visible).toBe(false)
+    expect(envelope!.emissiveIntensity).toBeCloseTo(0, 5)
+
+    renderer.update(0.5, 0)
+    expect(halo!.material.opacity).toBeGreaterThan(0.3)
+    expect(halo!.visible).toBe(true)
+    expect(envelope!.emissiveIntensity).toBeGreaterThan(0.2)
+
+    // Hard performance rule (docs/planning/建模视觉升级实施计划.md §8): night
+    // lighting is sprites and emissive only, never extra real lights.
+    let lightCount = 0
+    scene.traverse((object) => {
+      if (object instanceof THREE.Light) lightCount += 1
+    })
+    expect(lightCount).toBe(0)
+
+    renderer.dispose()
+  })
+
+  it('gives two balloons different, save-stable envelope palettes', () => {
+    const { scene, renderer } = createSceneAndRenderer()
+    const readEnvelopeColors = (facilityId: string): number[] => {
+      const rig = scene
+        .getObjectByName(`Facility ${facilityId}`)
+        ?.getObjectByName('Hot Air Balloon Rig')
+      let colors: number[] = []
+      rig?.traverse((child) => {
+        if (!(child instanceof THREE.Mesh)) return
+        if (!(child.material as THREE.MeshStandardMaterial).vertexColors) return
+        colors = Array.from(child.geometry.getAttribute('color').array as Float32Array)
+      })
+      return colors
+    }
+
+    renderer.sync([
+      createFacility('balloon-a', 'hot-air-balloon'),
+      // 'balloon-h' hashes to a different palette than 'balloon-a'.
+      createFacility('balloon-h', 'hot-air-balloon'),
+    ])
+    const first = readEnvelopeColors('balloon-a')
+    const second = readEnvelopeColors('balloon-h')
+    expect(first.length).toBeGreaterThan(0)
+    expect(second.length).toBe(first.length)
+    expect(second).not.toEqual(first)
+
+    // Rebuilding the same facility id (i.e. a save reload) reproduces it.
+    renderer.dispose()
+    const rebuilt = createSceneAndRenderer()
+    rebuilt.renderer.sync([createFacility('balloon-a', 'hot-air-balloon')])
+    let rebuiltColors: number[] = []
+    rebuilt.scene
+      .getObjectByName('Facility balloon-a')
+      ?.getObjectByName('Hot Air Balloon Rig')
+      ?.traverse((child) => {
+        if (!(child instanceof THREE.Mesh)) return
+        if (!(child.material as THREE.MeshStandardMaterial).vertexColors) return
+        rebuiltColors = Array.from(child.geometry.getAttribute('color').array as Float32Array)
+      })
+    expect(rebuiltColors).toEqual(first)
+
+    rebuilt.renderer.dispose()
   })
 
   it('loops the paraglider around its flight path while running, above a static launch platform', () => {

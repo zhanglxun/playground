@@ -17,6 +17,7 @@ export interface SupabaseAuthState {
   signInWithPassword: (email: string, password: string) => Promise<boolean>
   resetPassword: (email: string) => Promise<boolean>
   updatePassword: (password: string, currentPassword?: string) => Promise<boolean>
+  updateProfile: (displayName: string) => Promise<boolean>
   signOut: () => Promise<void>
 }
 
@@ -174,6 +175,31 @@ export function useSupabaseAuth(): SupabaseAuthState {
     [clearNotice, client],
   )
 
+  const updateProfile = useCallback(
+    async (displayName: string): Promise<boolean> => {
+      if (!client || !session) return false
+      const name = displayName.trim()
+      if (!name) {
+        setError('显示名称不能为空。')
+        return false
+      }
+      clearNotice()
+      const { data, error: updateError } = await client.auth.updateUser({
+        data: { ...session.user.user_metadata, display_name: name },
+      })
+      if (updateError) {
+        setError(getAuthErrorMessage(updateError))
+        return false
+      }
+      if (data.user) {
+        setSession((current) => (current ? { ...current, user: data.user } : current))
+      }
+      setMessage('个人资料已更新。')
+      return true
+    },
+    [clearNotice, client, session],
+  )
+
   const signOut = useCallback(async (): Promise<void> => {
     if (!client) return
     clearNotice()
@@ -194,6 +220,7 @@ export function useSupabaseAuth(): SupabaseAuthState {
     signInWithPassword,
     resetPassword,
     updatePassword,
+    updateProfile,
     signOut,
   }
 }

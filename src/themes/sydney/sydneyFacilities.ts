@@ -35,7 +35,7 @@ export const SYDNEY_FACILITY_CATALOG = createThemeFacilityCatalog({
   presentationOverrides: {
     'hot-air-balloon': {
       name: '海港热气球',
-      description: '缓缓升空俯瞰海港大桥与歌剧院后再平稳降落的系留热气球。',
+      description: '缓缓升空后随风漂游，俯瞰海港大桥与歌剧院，再缓缓降回停机坪。',
       accentColor: '#e8843c',
     },
     paragliding: {

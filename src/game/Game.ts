@@ -979,7 +979,7 @@ export class Game {
     if (publishUi) this.uiPublishElapsed %= 0.25
     if (publishUi) this.publishAnimalState()
     this.updateCleanliness(publishUi)
-    this.placedFacilityRenderer.update(deltaSeconds)
+    this.placedFacilityRenderer.update(deltaSeconds, weatherState.daylight)
     this.syncVisitors(publishUi)
     this.syncFacilityRuntimeState()
     this.autosaveElapsed += deltaSeconds
@@ -1349,6 +1349,10 @@ export class Game {
     const key = this.createFacilityProjectionKey(snapshot)
     if (key === this.lastFacilityProjectionKey) return
     this.lastFacilityProjectionKey = key
+    // The projection key covers status, so this fires on every ride phase
+    // change — which is what tells the renderer to start and stop its ride
+    // animations. `sync()` alone can't: it only runs on build/demolish/move.
+    this.placedFacilityRenderer.refreshRuntimeState(snapshot.facilities)
     useGameStore.getState().setParkBuildState(snapshot.coins, snapshot.facilities, snapshot.canUndo)
   }
 

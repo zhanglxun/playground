@@ -80,7 +80,7 @@ export const GUANGZHOU_FACILITY_CATALOG = createThemeFacilityCatalog({
     },
     'hot-air-balloon': {
       name: '珠江热气球',
-      description: '缓缓升空俯瞰广州塔与珠江两岸后再平稳降落的系留热气球。',
+      description: '缓缓升空后随风漂游，俯瞰广州塔与珠江两岸，再缓缓降回停机坪。',
       accentColor: '#e76555',
     },
     paragliding: {

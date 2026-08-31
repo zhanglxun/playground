@@ -126,7 +126,7 @@ export const M3_FACILITY_DEFINITIONS = {
     type: 'hot-air-balloon',
     category: 'ride',
     name: '热气球观光',
-    description: '缓缓升空俯瞰全园后再平稳降落的系留热气球。',
+    description: '缓缓升空后随风在乐园上空漂游一圈，再缓缓降回停机坪的观光热气球。',
     buildCost: 600,
     refundRate: 0.8,
     footprint: { width: 4, height: 4 },

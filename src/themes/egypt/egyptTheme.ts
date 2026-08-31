@@ -66,6 +66,7 @@ export const EGYPT_SCENE_ELEMENT_IDS = [
   'nubian-river-village',
   'nile-river-temple',
   'egypt-distant-dunes',
+  'egypt-balloon-flock',
 ] as const
 
 export const EGYPT_THEME = {
@@ -164,6 +165,7 @@ export const EGYPT_THEME = {
       // that frames the horizon; 'architecture' is reserved for landmarks.
       { id: 'nile-river-temple', name: '尼罗河神庙', kind: 'skyline' },
       { id: 'egypt-distant-dunes', name: '远景沙丘', kind: 'skyline' },
+      { id: 'egypt-balloon-flock', name: '背景热气球群', kind: 'skyline' },
     ],
     protectedZones: [
       { id: 'pyramid-zone', name: '吉萨金字塔保护区', cells: EGYPT_TERRAIN.pyramidZone },

@@ -52,7 +52,7 @@ export const PARIS_FACILITIES = createThemeFacilityCatalog({
     },
     'hot-air-balloon': {
       name: '花园热气球',
-      description: '缓缓升空俯瞰埃菲尔铁塔与塞纳河后再平稳降落的系留热气球。',
+      description: '缓缓升空后随风漂游，俯瞰埃菲尔铁塔与塞纳河，再缓缓降回停机坪。',
       accentColor: '#c49a55',
     },
     paragliding: {

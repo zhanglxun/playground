@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 
+import { createEgyptBalloonFlock } from './egyptBalloonFlock'
 import type { WorldDefinition, WorldRuntime } from '../types'
 
 function createCanvas(w: number, h: number): CanvasRenderingContext2D | null {
@@ -1132,6 +1133,8 @@ export function createEgyptWorld(definition: Readonly<WorldDefinition>): WorldRu
   const watercraft = createNileWatercraft(waterLevel)
   const entrance = createEntrance()
   const caravanRig = createCaravan()
+  const balloonFlock = createEgyptBalloonFlock()
+  register(balloonFlock.root, 'egypt-balloon-flock')
 
   const groundY = definition.environment.groundSurfaceY
   const greenBelt = createNileGreenBelt(groundY)
@@ -1212,6 +1215,7 @@ export function createEgyptWorld(definition: Readonly<WorldDefinition>): WorldRu
     watercraft.root,
     entrance,
     caravanRig.root,
+    balloonFlock.root,
   )
   enableShadows(root)
 
@@ -1242,6 +1246,7 @@ export function createEgyptWorld(definition: Readonly<WorldDefinition>): WorldRu
           56
         camel.group.position.y = Math.abs(Math.sin(elapsedGameSeconds * camel.speed * 1.6)) * 0.06
       }
+      balloonFlock.update(elapsedGameSeconds)
     },
     dispose() {
       root.removeFromParent()

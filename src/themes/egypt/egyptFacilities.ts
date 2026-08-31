@@ -85,7 +85,7 @@ export const EGYPT_FACILITY_CATALOG = createThemeFacilityCatalog({
     },
     'hot-air-balloon': {
       name: '沙漠热气球观光',
-      description: '缓缓升空俯瞰金字塔群与沙丘后再平稳降落的系留热气球。',
+      description: '缓缓升空后随风漂游，俯瞰金字塔群与沙丘，再缓缓降回停机坪。',
       accentColor: '#d9a840',
     },
     paragliding: {

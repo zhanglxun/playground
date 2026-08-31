@@ -6,7 +6,7 @@ import {
   OBSERVATION_TOWER_CYCLE_SECONDS,
   WATER_RIDE_CYCLE_SECONDS,
   dropTowerHeightFraction,
-  hotAirBalloonHeightFraction,
+  hotAirBalloonDriftPose,
   observationTowerHeightFraction,
   waterRideBoatPose,
 } from './motionProfiles'
@@ -66,42 +66,70 @@ describe('observationTowerHeightFraction', () => {
   })
 })
 
-describe('hotAirBalloonHeightFraction', () => {
-  it('climbs to (roughly) full altitude before the hold-and-sway phase', () => {
-    const start = hotAirBalloonHeightFraction(0)
-    const midClimb = hotAirBalloonHeightFraction(HOT_AIR_BALLOON_CYCLE_SECONDS * 0.15)
-    const atTop = hotAirBalloonHeightFraction(HOT_AIR_BALLOON_CYCLE_SECONDS * 0.35)
-    expect(start).toBeCloseTo(0, 2)
-    expect(midClimb).toBeGreaterThan(start)
-    expect(midClimb).toBeLessThan(atTop)
-    expect(atTop).toBeCloseTo(1, 1)
-  })
+describe('hotAirBalloonDriftPose', () => {
+  // Matches the renderer's numbers for a 4x4 footprint at cellSize 2:
+  // envelope size 8, so the footprint half-width is 4.
+  const params = { restY: 0.75, cruiseY: 24, driftRadius: 8 }
+  const halfWidth = 4
 
-  it('sways around the top instead of holding perfectly still, unlike the observation tower', () => {
-    const heights = new Set<number>()
-    for (
-      let t = HOT_AIR_BALLOON_CYCLE_SECONDS * 0.4;
-      t < HOT_AIR_BALLOON_CYCLE_SECONDS * 0.7;
-      t += 0.05
-    ) {
-      heights.add(Number(hotAirBalloonHeightFraction(t).toFixed(4)))
+  it('starts and ends the cycle parked over the pad', () => {
+    const start = hotAirBalloonDriftPose(0, params)
+    const end = hotAirBalloonDriftPose(HOT_AIR_BALLOON_CYCLE_SECONDS * 0.99, params)
+    for (const pose of [start, end]) {
+      expect(pose.x).toBeCloseTo(0, 5)
+      expect(pose.z).toBeCloseTo(0, 5)
+      expect(pose.y).toBeCloseTo(params.restY, 5)
     }
-    expect(heights.size).toBeGreaterThan(1)
-    for (const height of heights) expect(Math.abs(height - 1)).toBeLessThan(0.05)
   })
 
-  it('descends and holds at the bottom', () => {
-    const midDescend = hotAirBalloonHeightFraction(HOT_AIR_BALLOON_CYCLE_SECONDS * 0.85)
-    const grounded = hotAirBalloonHeightFraction(HOT_AIR_BALLOON_CYCLE_SECONDS * 0.99)
-    expect(midDescend).toBeLessThan(1)
-    expect(midDescend).toBeGreaterThan(0)
-    expect(grounded).toBeCloseTo(0, 2)
+  it('climbs to cruise altitude and comes back down', () => {
+    const midClimb = hotAirBalloonDriftPose(HOT_AIR_BALLOON_CYCLE_SECONDS * 0.17, params)
+    const cruising = hotAirBalloonDriftPose(HOT_AIR_BALLOON_CYCLE_SECONDS * 0.76, params)
+    const midDescent = hotAirBalloonDriftPose(HOT_AIR_BALLOON_CYCLE_SECONDS * 0.875, params)
+    expect(midClimb.y).toBeGreaterThan(params.restY)
+    expect(midClimb.y).toBeLessThan(params.cruiseY)
+    expect(cruising.y).toBeCloseTo(params.cruiseY, 5)
+    expect(midDescent.y).toBeLessThan(params.cruiseY)
+    expect(midDescent.y).toBeGreaterThan(params.restY)
+  })
+
+  it('drifts back over the pad before descending, with no jump at either seam', () => {
+    const driftStart = hotAirBalloonDriftPose(HOT_AIR_BALLOON_CYCLE_SECONDS * 0.28, params)
+    const driftEnd = hotAirBalloonDriftPose(HOT_AIR_BALLOON_CYCLE_SECONDS * 0.7199, params)
+    for (const pose of [driftStart, driftEnd]) {
+      expect(Math.hypot(pose.x, pose.z)).toBeLessThan(0.05)
+      expect(pose.y).toBeCloseTo(params.cruiseY, 1)
+    }
+  })
+
+  it('wanders visibly outside the footprint at the peak of the drift', () => {
+    let peak = 0
+    for (let t = 0; t < HOT_AIR_BALLOON_CYCLE_SECONDS; t += 0.05) {
+      const pose = hotAirBalloonDriftPose(t, params)
+      peak = Math.max(peak, Math.hypot(pose.x, pose.z))
+    }
+    // Decision on record (M11 §9.3 ①): the drift may visually overhang the
+    // footprint by 1.5~2x. Anything at or under the half-width would read as
+    // the old tethered bob again.
+    expect(peak).toBeGreaterThan(halfWidth)
+    expect(peak).toBeLessThan(halfWidth * 2)
+  })
+
+  it('never dips below the ground or climbs past the cruise ripple', () => {
+    const rippleAllowance = (params.cruiseY - params.restY) * 0.06
+    for (let t = 0; t < HOT_AIR_BALLOON_CYCLE_SECONDS; t += 0.05) {
+      const { y } = hotAirBalloonDriftPose(t, params)
+      expect(y).toBeGreaterThanOrEqual(0)
+      expect(y).toBeLessThanOrEqual(params.cruiseY + rippleAllowance)
+    }
   })
 
   it('is periodic across cycle boundaries', () => {
-    const first = hotAirBalloonHeightFraction(HOT_AIR_BALLOON_CYCLE_SECONDS * 0.3)
-    const second = hotAirBalloonHeightFraction(HOT_AIR_BALLOON_CYCLE_SECONDS * 1.3)
-    expect(second).toBeCloseTo(first, 5)
+    const first = hotAirBalloonDriftPose(HOT_AIR_BALLOON_CYCLE_SECONDS * 0.45, params)
+    const second = hotAirBalloonDriftPose(HOT_AIR_BALLOON_CYCLE_SECONDS * 2.45, params)
+    expect(second.x).toBeCloseTo(first.x, 5)
+    expect(second.y).toBeCloseTo(first.y, 5)
+    expect(second.z).toBeCloseTo(first.z, 5)
   })
 })
 

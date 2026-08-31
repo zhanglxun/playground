@@ -9,8 +9,14 @@ import {
   type M3LargeRideModelKey,
 } from './m3/LargeRideModels'
 import {
+  BALLOON_ENVELOPE_GORE_COUNT,
+  balloonEnvelopeColor,
+  type BalloonPalette,
+  pickBalloonPalette,
+} from './balloonPalettes'
+import {
   dropTowerHeightFraction,
-  hotAirBalloonHeightFraction,
+  hotAirBalloonDriftPose,
   observationTowerHeightFraction,
   WATER_RIDE_PATH_MARGIN,
   waterRideBoatPose,
@@ -31,6 +37,20 @@ type RideAnimation =
       heightFraction: (elapsedSeconds: number) => number
     }
   | { kind: 'orbit-path'; semiAxisX: number; semiAxisZ: number; baseY: number }
+  | {
+      /**
+       * Free-flying hot air balloon: climb, wander on the wind (deliberately
+       * allowed to overhang the footprint), settle back over the pad,
+       * descend. `yawSpeed` is a very slow spin about the balloon's own
+       * axis — real balloons rotate lazily as they drift.
+       * See `hotAirBalloonDriftPose`.
+       */
+      kind: 'balloon-drift'
+      restY: number
+      cruiseY: number
+      driftRadius: number
+      yawSpeed: number
+    }
   | {
       /**
        * Whole-ride spin plus an independent per-mount gallop bob, read from
@@ -54,6 +74,152 @@ interface RunningLight {
   dimIntensity: number
 }
 
+const BALLOON_GLOW_COLOR = 0xffb066
+
+let sharedFacilityGlowTexture: THREE.Texture | null = null
+
+/**
+ * Soft radial falloff for additive glow sprites — the same recipe as
+ * `StreetlightGlowController`'s private texture, duplicated rather than
+ * imported so this renderer does not reach into the environment layer for a
+ * 15-line canvas gradient. Returns null under Vitest's node environment
+ * (no `document`), where `map: null` is a perfectly valid SpriteMaterial.
+ */
+function getFacilityGlowTexture(): THREE.Texture | null {
+  if (sharedFacilityGlowTexture) return sharedFacilityGlowTexture
+  if (typeof document === 'undefined') return null
+  const size = 64
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = size
+  const ctx = canvas.getContext('2d')
+  if (ctx) {
+    const gradient = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2)
+    gradient.addColorStop(0, 'rgba(255,255,255,1)')
+    gradient.addColorStop(1, 'rgba(255,255,255,0)')
+    ctx.fillStyle = gradient
+    ctx.fillRect(0, 0, size, size)
+  }
+  sharedFacilityGlowTexture = new THREE.CanvasTexture(canvas)
+  return sharedFacilityGlowTexture
+}
+
+/** Radial segments around the balloon envelope; a multiple of the gore count
+ * so gore boundaries fall exactly on segment edges instead of cutting
+ * through a quad. */
+const BALLOON_ENVELOPE_SEGMENTS = 32
+/** Extra rings inserted along each straight span of the envelope profile. */
+const BALLOON_ENVELOPE_PROFILE_SUBDIVISIONS = 3
+
+/**
+ * The teardrop lathe profile, resampled along the exact same polyline.
+ *
+ * The control points are unchanged, so the silhouette is identical to the
+ * eight-gore original; subdividing the straight spans between them just adds
+ * rings, which is what horizontal bands and the rainbow gradient need in
+ * order to land on a clean, near-horizontal edge (a lathe only creates rings
+ * where the profile has points).
+ */
+function buildBalloonEnvelopeProfile(radius: number, height: number): THREE.Vector2[] {
+  const controls = [
+    [0, 0],
+    [0.22, 0.05],
+    [0.42, 0.14],
+    [0.68, 0.28],
+    [0.92, 0.46],
+    [1.0, 0.6],
+    [0.9, 0.76],
+    [0.62, 0.9],
+    [0.2, 0.98],
+    [0, 1],
+  ].map(([r, h]) => new THREE.Vector2(r! * radius, h! * height))
+
+  const profile: THREE.Vector2[] = []
+  for (let index = 0; index < controls.length - 1; index += 1) {
+    const from = controls[index]!
+    const to = controls[index + 1]!
+    for (let step = 0; step < BALLOON_ENVELOPE_PROFILE_SUBDIVISIONS; step += 1) {
+      profile.push(from.clone().lerp(to, step / BALLOON_ENVELOPE_PROFILE_SUBDIVISIONS))
+    }
+  }
+  profile.push(controls[controls.length - 1]!)
+  return profile
+}
+
+/**
+ * Bakes a palette into a balloon envelope's `color` attribute, one flat
+ * colour per triangle.
+ *
+ * The geometry must already be non-indexed: on an indexed lathe every seam
+ * vertex is shared between the triangles on both sides of it, so writing
+ * per-face colours would smear each pattern edge into a gradient across the
+ * neighbouring faces. Non-indexed means each triangle owns its three
+ * vertices outright and colour blocks stay crisp.
+ *
+ * Classification is by triangle centroid — height for the band/gradient
+ * patterns, `atan2` around the axis for the gore patterns.
+ */
+function paintBalloonEnvelope(
+  geometry: THREE.BufferGeometry,
+  palette: BalloonPalette,
+  envelopeHeight: number,
+): void {
+  const position = geometry.getAttribute('position')
+  const colors = new Float32Array(position.count * 3)
+  const color = new THREE.Color()
+
+  for (let start = 0; start + 2 < position.count; start += 3) {
+    let centroidX = 0
+    let centroidY = 0
+    let centroidZ = 0
+    for (let corner = 0; corner < 3; corner += 1) {
+      centroidX += position.getX(start + corner)
+      centroidY += position.getY(start + corner)
+      centroidZ += position.getZ(start + corner)
+    }
+    centroidX /= 3
+    centroidY /= 3
+    centroidZ /= 3
+
+    const heightFraction = envelopeHeight > 0 ? centroidY / envelopeHeight : 0
+    const turn = Math.atan2(centroidX, centroidZ) / (Math.PI * 2)
+    const goreIndex = Math.floor((((turn % 1) + 1) % 1) * BALLOON_ENVELOPE_GORE_COUNT)
+    balloonEnvelopeColor(palette, heightFraction, goreIndex, BALLOON_ENVELOPE_GORE_COUNT, color)
+
+    for (let corner = 0; corner < 3; corner += 1) {
+      colors[(start + corner) * 3] = color.r
+      colors[(start + corner) * 3 + 1] = color.g
+      colors[(start + corner) * 3 + 2] = color.b
+    }
+  }
+
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+}
+
+/**
+ * A facility's after-dark lighting, driven per frame from the weather
+ * system's `daylight`: an additive halo sprite riding along with the moving
+ * part, plus an optional surface that glows like a paper lantern from
+ * within.
+ *
+ * Both are tracked here rather than in `rendered.materials` for the same
+ * reason `RunningLight` is: `applySelectionHighlight` overwrites every
+ * material in that list with the selection emissive and then blacks it out
+ * on deselect, which would kill the lantern permanently. `SpriteMaterial`
+ * additionally isn't a `MeshStandardMaterial`, so it could not live there
+ * anyway — hence the dedicated disposal path in `removeRendered`.
+ */
+interface NightGlow {
+  sprite: THREE.Sprite
+  spriteMaterial: THREE.SpriteMaterial
+  spriteOpacity: number
+  /** Envelope/shade material lit from inside after dark, if any. */
+  lanternMaterial: THREE.MeshStandardMaterial | null
+  lanternIntensity: number
+  /** Multiplier applied while the facility is not running. */
+  idleFactor: number
+}
+
 interface RenderedFacility {
   skinId: string | null
   group: THREE.Group
@@ -65,6 +231,7 @@ interface RenderedFacility {
   animationTime: number
   largeRideModel: LargeRideModel | null
   runningLights: RunningLight[]
+  nightGlow: NightGlow | null
 }
 
 export class PlacedFacilityRenderer {
@@ -72,6 +239,8 @@ export class PlacedFacilityRenderer {
   private readonly raycaster = new THREE.Raycaster()
   private readonly pointer = new THREE.Vector2()
   private selectedFacilityId: string | null = null
+  /** Wall-clock accumulator for effects that run whether or not a ride does. */
+  private clockSeconds = 0
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -100,16 +269,43 @@ export class PlacedFacilityRenderer {
       const rendered =
         this.rendered.get(instance.id) ?? this.createRendered(instance.id, definition, skinId)
       this.positionRendered(rendered.group, instance, definition)
-      const connected = instance.status !== 'closed' && Boolean(instance.entranceNodeId)
-      rendered.entranceMaterial.color.setHex(connected ? 0x43cc72 : 0xf05a52)
-      rendered.entranceMaterial.emissive.setHex(connected ? 0x165a31 : 0x6e1717)
-      if (rendered.animatedRoot)
-        rendered.animatedRoot.userData.running = instance.status === 'running'
-      if (rendered.largeRideModel)
-        rendered.largeRideModel.group.userData.running = instance.status === 'running'
+      this.applyRuntimeState(rendered, instance)
     })
 
     this.applySelectionHighlight()
+  }
+
+  /**
+   * Pushes the state that changes *between* builds — whether the ride is
+   * running, whether its entrance is still connected — onto facilities that
+   * are already in the scene.
+   *
+   * This exists separately from `sync()` because `sync()` only runs on
+   * build/demolish/move, while a ride's status cycles idle → boarding →
+   * safety-check → running → unloading → cleaning many times between those
+   * events (FacilitySystem mutates the instance in place). Without a
+   * per-frame refresh the `running` flag stays latched at whatever it was
+   * during the last build, so animated rides sit frozen on their pads while
+   * the HUD reports 运行中 and revenue keeps accruing — the hot air balloon
+   * bug from M11 play testing, which in fact affected every animated ride.
+   *
+   * Deliberately does not re-position or rebuild anything: position only
+   * changes on a move, which goes through `sync()` anyway.
+   */
+  refreshRuntimeState(instances: readonly FacilityInstance[]): void {
+    for (const instance of instances) {
+      const rendered = this.rendered.get(instance.id)
+      if (rendered) this.applyRuntimeState(rendered, instance)
+    }
+  }
+
+  private applyRuntimeState(rendered: RenderedFacility, instance: FacilityInstance): void {
+    const connected = instance.status !== 'closed' && Boolean(instance.entranceNodeId)
+    rendered.entranceMaterial.color.setHex(connected ? 0x43cc72 : 0xf05a52)
+    rendered.entranceMaterial.emissive.setHex(connected ? 0x165a31 : 0x6e1717)
+    const running = instance.status === 'running'
+    if (rendered.animatedRoot) rendered.animatedRoot.userData.running = running
+    if (rendered.largeRideModel) rendered.largeRideModel.group.userData.running = running
   }
 
   pickFacility(event: MouseEvent, camera: THREE.Camera, canvas: HTMLCanvasElement): string | null {
@@ -159,7 +355,22 @@ export class PlacedFacilityRenderer {
     return target.getWorldPosition(new THREE.Vector3())
   }
 
-  update(deltaSeconds: number): void {
+  /**
+   * @param daylight 0 = night, 1 = full daylight, from the weather system.
+   *   Defaults to full daylight so callers that don't have (or care about)
+   *   the day/night signal keep their previous behaviour.
+   */
+  update(deltaSeconds: number, daylight = 1): void {
+    this.clockSeconds += deltaSeconds
+    // Same curve as StreetlightGlowController: hold a convincing warm glow
+    // through twilight, then fade it out as the sky reaches full daylight,
+    // so weather-driven daylight swings don't make lights blink on and off.
+    const nightFactor =
+      1 - THREE.MathUtils.smoothstep(THREE.MathUtils.clamp(daylight, 0, 1), 0.18, 0.82)
+    // One shared breath for every glow in the park; a per-facility phase
+    // would only be noticeable if two balloons were side by side.
+    const pulse = 0.86 + 0.14 * Math.sin(this.clockSeconds * 1.7)
+
     for (const rendered of this.rendered.values()) {
       const running =
         rendered.animatedRoot?.userData.running === true ||
@@ -171,6 +382,15 @@ export class PlacedFacilityRenderer {
       rendered.largeRideModel?.update(deltaSeconds, running)
       for (const light of rendered.runningLights) {
         light.material.emissiveIntensity = running ? light.litIntensity : light.dimIntensity
+      }
+      if (rendered.nightGlow) {
+        const glow = rendered.nightGlow
+        const gate = (running ? 1 : glow.idleFactor) * nightFactor * pulse
+        glow.spriteMaterial.opacity = glow.spriteOpacity * gate
+        glow.sprite.visible = glow.spriteMaterial.opacity > 0.001
+        if (glow.lanternMaterial) {
+          glow.lanternMaterial.emissiveIntensity = glow.lanternIntensity * gate
+        }
       }
     }
   }
@@ -197,6 +417,12 @@ export class PlacedFacilityRenderer {
         )
         root.position.set(pose.x, pose.y, pose.z)
         root.rotation.y = pose.headingRadians
+        return
+      }
+      case 'balloon-drift': {
+        const pose = hotAirBalloonDriftPose(elapsedSeconds, animation)
+        root.position.set(pose.x, pose.y, pose.z)
+        root.rotation.y = elapsedSeconds * animation.yawSpeed
         return
       }
       case 'carousel-gallop':
@@ -239,6 +465,7 @@ export class PlacedFacilityRenderer {
       animationTime: 0,
       largeRideModel: null,
       runningLights: [],
+      nightGlow: null,
     }
     rendered.group.name = `Facility ${facilityId}`
     rendered.group.userData.facilityId = facilityId
@@ -254,7 +481,8 @@ export class PlacedFacilityRenderer {
       this.createObservationTower(rendered, definition)
     else if (definition.type === 'harbour-cafe') this.createHarbourCafe(rendered, definition)
     else if (definition.type === 'oasis-rest-stop') this.createOasisRestStop(rendered, definition)
-    else if (definition.type === 'hot-air-balloon') this.createHotAirBalloon(rendered, definition)
+    else if (definition.type === 'hot-air-balloon')
+      this.createHotAirBalloon(rendered, definition, facilityId)
     else if (definition.type === 'paragliding') this.createParagliding(rendered, definition)
     else if (definition.type === 'ferris-wheel' || definition.type === 'roller-coaster') {
       const model = createM3LargeRideModel(
@@ -1941,35 +2169,52 @@ export class PlacedFacilityRenderer {
   }
 
   /**
-   * M11 ride: a tethered hot air balloon that rises, sways at the top and
-   * descends (`vertical-bob` + `hotAirBalloonHeightFraction`, its own curve
-   * — see motionProfiles.ts — rather than the observation tower's flat
-   * hold). Ground tether anchors and two mooring cables stay fixed while
-   * the whole rig (basket, ropes, burner glow, envelope) rises as one rigid
-   * `animatedRoot`. The envelope is a `THREE.LatheGeometry` teardrop
-   * (narrow neck, bulge past the middle, rounded crown) instead of a
-   * sphere, sized clearly smaller than the basket-to-envelope gap so the
-   * basket doesn't read as part of the balloon; two small rider figures
-   * poke up from the basket rim. The burner is a `RunningLight` so it only
-   * glows while a visitor is actually riding, matching the drop
-   * tower/observation tower convention. See
-   * docs/planning/milestones/M11-热气球滑翔伞与仙人掌驿站.md §3.1.
+   * M11 ride: a free-flying hot air balloon that lifts off its pad, wanders
+   * on the wind well outside its own footprint, drifts back overhead and
+   * settles (`balloon-drift` + `hotAirBalloonDriftPose` — see
+   * motionProfiles.ts). The whole rig (basket, ropes, burner glow, envelope)
+   * flies as one rigid `animatedRoot`, turning slowly on its own axis the
+   * way real balloons do.
+   *
+   * It used to be *tethered*: two faint mooring cables and four ground
+   * anchors existed purely as a stationary reference so the player could
+   * tell the balloon was moving at all. Horizontal drift is a far stronger
+   * motion cue, and a balloon that flies off over the park while roped to
+   * the ground reads as a bug, so cables and anchors are gone
+   * (M11 §9.1 item 1).
+   *
+   * The envelope is one `THREE.LatheGeometry` teardrop (narrow neck, bulge
+   * past the middle, rounded crown) painted with per-triangle vertex colours
+   * from `balloonPalettes.ts` — one draw call for the whole envelope instead
+   * of the eight alternating-colour gore wedges it replaced, and a different
+   * scheme per balloon, chosen by hashing the facility id so it survives a
+   * save/reload. Two small rider figures poke up from the basket rim.
+   *
+   * The burner is a `RunningLight` (glows only while a visitor is riding),
+   * and after dark the burner halo sprite and the envelope's lantern glow
+   * come up via `rendered.nightGlow`. See
+   * docs/planning/milestones/M11-热气球滑翔伞与仙人掌驿站.md §3.1 and §9.
    */
-  private createHotAirBalloon(rendered: RenderedFacility, definition: FacilityDefinition): void {
+  private createHotAirBalloon(
+    rendered: RenderedFacility,
+    definition: FacilityDefinition,
+    facilityId: string,
+  ): void {
     const size = definition.footprint.width * this.grid.cellSize
     const sand = this.createMaterial(rendered, 0xdccb96)
     const rigging = this.createMaterial(rendered, 0x6b503a)
     const basketWicker = this.createMaterial(rendered, 0xb5854a)
-    const envelopeA = this.createMaterial(rendered, 0xd9a840)
-    const envelopeB = this.createMaterial(rendered, 0xc9532f)
     const steel = this.createMaterial(rendered, 0x3f5b68)
     const riderSkin = this.createMaterial(rendered, 0xf1b58a)
     const riderShirtA = this.createMaterial(rendered, 0x46a7d4)
     const riderShirtB = this.createMaterial(rendered, 0xf07886)
 
+    // Landing pad. Deliberately small: at the old `size * 0.6` the sand disc
+    // dominated the tile and made the balloon look like an accessory to its
+    // own apron.
     this.addMesh(
       rendered,
-      new THREE.CylinderGeometry(size * 0.6, size * 0.62, 0.1, 16),
+      new THREE.CylinderGeometry(size * 0.35, size * 0.37, 0.1, 16),
       sand,
       0,
       0.05,
@@ -1977,49 +2222,22 @@ export class PlacedFacilityRenderer {
     )
 
     const minY = 0.75
-    const maxY = size * 2.5
-    // Two static mooring cables from ground anchors up to roughly where the
-    // basket sits at full height, giving the eye a stationary reference for
-    // the climb (the same job the observation tower's mast does for its
-    // rising deck) — kept faint and see-through on purpose. A fully opaque
-    // pole cutting straight up through the sky read as a harsh dark line
-    // fighting the scene's light, so this uses its own thin, pale,
-    // low-opacity material instead of the solid `rigging` colour, and is
-    // deliberately not registered as a `RunningLight` (no user-visible
-    // glow to gate).
-    const cableMaterial = this.createMaterial(rendered, 0xd8cdb8)
-    cableMaterial.transparent = true
-    cableMaterial.opacity = 0.22
-    cableMaterial.depthWrite = false
-    for (let index = 0; index < 4; index += 1) {
-      const angle = (index / 4) * Math.PI * 2 + Math.PI / 4
-      const anchorX = Math.cos(angle) * size * 0.42
-      const anchorZ = Math.sin(angle) * size * 0.42
-      this.addMesh(rendered, new THREE.SphereGeometry(0.16, 8, 6), rigging, anchorX, 0.16, anchorZ)
-      if (index % 2 === 0) {
-        const cableHeight = maxY + 0.6
-        this.addMesh(
-          rendered,
-          new THREE.CylinderGeometry(0.018, 0.018, cableHeight, 5),
-          cableMaterial,
-          anchorX * 0.4,
-          cableHeight / 2,
-          anchorZ * 0.4,
-        )
-      }
-    }
+    const maxY = size * 3.0
 
     const queue = this.createFeatureGroup(rendered, 'Hot Air Balloon Queue Railing')
-    this.addQueueRailing(rendered, 0, size * 0.46, size * 0.65, 0.55, steel, 4, queue)
+    this.addQueueRailing(rendered, 0, size * 0.34, size * 0.5, 0.55, steel, 4, queue)
 
     const rig = new THREE.Group()
     rig.name = 'Hot Air Balloon Rig'
     rendered.animatedRoot = rig
     rendered.animation = {
-      kind: 'vertical-bob',
-      baseY: minY,
-      travel: maxY - minY,
-      heightFraction: hotAirBalloonHeightFraction,
+      kind: 'balloon-drift',
+      restY: minY,
+      cruiseY: maxY,
+      // Peaks at roughly 1.6x the 4x4 footprint's half-width — the visual
+      // overhang signed off in M11 §9.3 ①. Nothing up there to collide with.
+      driftRadius: size,
+      yawSpeed: 0.05,
     }
     rig.position.y = minY
     rendered.group.add(rig)
@@ -2092,36 +2310,65 @@ export class PlacedFacilityRenderer {
       rig,
     )
 
-    // Envelope: an inverted-teardrop lathe profile (narrow neck at the
-    // bottom, widest a little past the middle, rounded crown) built from
-    // alternating-colour gore wedges, instead of a plain sphere.
+    // Envelope: one full-revolution lathe of the same inverted-teardrop
+    // profile as before (narrow neck at the bottom, widest a little past the
+    // middle, rounded crown), coloured per triangle instead of being built
+    // from eight separately-materialled gore wedges.
     const envelopeRadius = size * 0.34
     const envelopeHeight = envelopeRadius * 2.3
-    const profile = [
-      [0, 0],
-      [0.22, 0.05],
-      [0.42, 0.14],
-      [0.68, 0.28],
-      [0.92, 0.46],
-      [1.0, 0.6],
-      [0.9, 0.76],
-      [0.62, 0.9],
-      [0.2, 0.98],
-      [0, 1],
-    ].map(([r, h]) => new THREE.Vector2(r! * envelopeRadius, h! * envelopeHeight))
-    const goreCount = 8
-    for (let index = 0; index < goreCount; index += 1) {
-      const phiStart = (index / goreCount) * Math.PI * 2
-      const phiLength = (Math.PI * 2) / goreCount
-      this.addMesh(
-        rendered,
-        new THREE.LatheGeometry(profile, 3, phiStart, phiLength),
-        index % 2 === 0 ? envelopeA : envelopeB,
-        0,
-        neckBottomY,
-        0,
-        rig,
-      )
+    const envelopeGeometry = new THREE.LatheGeometry(
+      buildBalloonEnvelopeProfile(envelopeRadius, envelopeHeight),
+      BALLOON_ENVELOPE_SEGMENTS,
+    ).toNonIndexed()
+    paintBalloonEnvelope(envelopeGeometry, pickBalloonPalette(facilityId), envelopeHeight)
+    rendered.geometries.push(envelopeGeometry)
+
+    // Not registered through `createMaterial`: `applySelectionHighlight`
+    // would overwrite this material's emissive (and black it out on
+    // deselect), permanently killing the night lantern glow. Disposed via
+    // `rendered.nightGlow` instead, the same arrangement `RunningLight` uses.
+    const envelopeMaterial = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.72,
+      emissive: BALLOON_GLOW_COLOR,
+      emissiveIntensity: 0,
+    })
+    const envelope = new THREE.Mesh(envelopeGeometry, envelopeMaterial)
+    envelope.position.set(0, neckBottomY, 0)
+    envelope.castShadow = true
+    envelope.receiveShadow = true
+    rig.add(envelope)
+
+    // After-dark burner halo. An additive sprite, not a PointLight: real
+    // lights are the project's hard performance red line
+    // (docs/planning/建模视觉升级实施计划.md §8), and
+    // `StreetlightGlowController` can't help here — it scans the scene once
+    // at construction, so it never sees a facility the player builds later,
+    // let alone follows one into the sky. Parented to the rig so it rides
+    // along; `Sprite.scale` is world-space, which is the only sizing that
+    // works under this game's orthographic camera.
+    const glowMaterial = new THREE.SpriteMaterial({
+      map: getFacilityGlowTexture(),
+      color: BALLOON_GLOW_COLOR,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+    const glowSprite = new THREE.Sprite(glowMaterial)
+    glowSprite.position.set(0, neckBottomY - 0.1, 0)
+    glowSprite.scale.set(2.6, 2.6, 1)
+    glowSprite.visible = false
+    rig.add(glowSprite)
+
+    rendered.nightGlow = {
+      sprite: glowSprite,
+      spriteMaterial: glowMaterial,
+      spriteOpacity: 0.7,
+      lanternMaterial: envelopeMaterial,
+      lanternIntensity: 0.5,
+      // A parked balloon still keeps its pilot light on, just much dimmer.
+      idleFactor: 0.18,
     }
   }
 
@@ -2377,6 +2624,16 @@ export class PlacedFacilityRenderer {
     rendered.geometries.forEach((geometry) => geometry.dispose())
     rendered.materials.forEach((material) => material.dispose())
     rendered.runningLights.forEach((light) => light.material.dispose())
+    if (rendered.nightGlow) {
+      // Neither of these lives in `rendered.materials` (see `NightGlow`), so
+      // the sweep above misses them — the sprite material especially, which
+      // isn't even a `MeshStandardMaterial`. The shared glow texture is
+      // module-level and intentionally not disposed here.
+      rendered.nightGlow.sprite.removeFromParent()
+      rendered.nightGlow.spriteMaterial.dispose()
+      rendered.nightGlow.lanternMaterial?.dispose()
+      rendered.nightGlow = null
+    }
     this.rendered.delete(facilityId)
   }
 }

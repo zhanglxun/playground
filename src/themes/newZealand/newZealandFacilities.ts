@@ -80,7 +80,7 @@ export const NEW_ZEALAND_FACILITY_CATALOG = createThemeFacilityCatalog({
     },
     'hot-air-balloon': {
       name: '高山热气球',
-      description: '缓缓升空俯瞰南阿尔卑斯雪山与牧场后再平稳降落的系留热气球。',
+      description: '缓缓升空后随风漂游，俯瞰南阿尔卑斯雪山与牧场，再缓缓降回停机坪。',
       accentColor: '#5c9e5a',
     },
     paragliding: {

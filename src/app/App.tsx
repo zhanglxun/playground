@@ -37,6 +37,7 @@ import { themeRegistry } from '../themes'
 import { THEME_CATALOG } from '../themes/themeCatalog'
 import { BuildMenu } from '../ui/BuildMenu'
 import { AccountMenu } from '../ui/AccountMenu'
+import { AccountSettingsScreen, type AccountSettingsSection } from '../ui/AccountSettingsScreen'
 import { AdminOverviewScreen } from '../ui/AdminOverviewScreen'
 import { Hud } from '../ui/Hud'
 import { LoginScreen } from '../ui/LoginScreen'
@@ -107,6 +108,8 @@ export function App() {
   const [manualSyncing, setManualSyncing] = useState(false)
   const [guestMode, setGuestMode] = useState(false)
   const [showAdminOverview, setShowAdminOverview] = useState(false)
+  const [accountSettingsSection, setAccountSettingsSection] =
+    useState<AccountSettingsSection | null>(null)
 
   const refreshSelection = useCallback(async () => {
     setSelectionLoading(true)
@@ -499,6 +502,24 @@ export function App() {
     return <LoginScreen auth={auth} onTryGuest={() => setGuestMode(true)} />
   }
 
+  if (!activePark && accountSettingsSection && auth.session) {
+    const metadataName = auth.session.user.user_metadata?.display_name
+    const displayName =
+      typeof metadataName === 'string' && metadataName.trim()
+        ? metadataName.trim()
+        : getDefaultDisplayName(auth.session.user.email)
+    return (
+      <AccountSettingsScreen
+        displayName={displayName}
+        email={auth.session.user.email}
+        initialSection={accountSettingsSection}
+        onBack={() => setAccountSettingsSection(null)}
+        onUpdatePassword={auth.updatePassword}
+        onUpdateProfile={auth.updateProfile}
+      />
+    )
+  }
+
   if (!activePark && showAdminOverview && auth.session && auth.isAdmin) {
     return <AdminOverviewScreen onBack={() => setShowAdminOverview(false)} />
   }
@@ -516,12 +537,21 @@ export function App() {
             auth.session ? (
               <AccountMenu
                 email={auth.session.user.email}
+                displayName={getSessionDisplayName(
+                  auth.session.user.email,
+                  auth.session.user.user_metadata,
+                )}
                 isAdmin={auth.isAdmin}
-                onUpdatePassword={auth.updatePassword}
-                onOpenAdmin={() => setShowAdminOverview(true)}
+                onOpenAccountSettings={() => setAccountSettingsSection('account')}
+                onOpenSystemSettings={() => setAccountSettingsSection('system')}
+                onOpenAdmin={() => {
+                  setAccountSettingsSection(null)
+                  setShowAdminOverview(true)
+                }}
                 onSignOut={() => {
                   setGuestMode(false)
                   setShowAdminOverview(false)
+                  setAccountSettingsSection(null)
                   void auth.signOut()
                 }}
               />
@@ -708,4 +738,19 @@ export function App() {
       />
     </main>
   )
+}
+
+function getSessionDisplayName(email: string | undefined, userMetadata: unknown): string {
+  const displayName =
+    userMetadata &&
+    typeof userMetadata === 'object' &&
+    'display_name' in userMetadata &&
+    typeof userMetadata.display_name === 'string'
+      ? userMetadata.display_name.trim()
+      : ''
+  return displayName || getDefaultDisplayName(email)
+}
+
+function getDefaultDisplayName(email: string | undefined): string {
+  return email?.split('@')[0] || '乐园玩家'
 }
