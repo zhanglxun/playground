@@ -328,7 +328,6 @@ export class PlacedFacilityRenderer {
 
     if (!builder) {
       if (definition.type === 'carousel') this.createCarousel(parts, definition)
-      else if (definition.type === 'bench') this.createBench(parts, definition)
       else if (definition.type === 'ice-cream-shop') this.createIceCreamShop(parts, definition)
       else if (definition.type === 'toilet') this.createToilet(parts, definition)
       else if (definition.type === 'drop-tower') this.createDropTower(parts, definition)
@@ -804,46 +803,6 @@ export class PlacedFacilityRenderer {
       }
       addMesh(parts, new THREE.BoxGeometry(0.22, 0.07, 0.19), saddleRed, -0.02, 0.14, 0, horse)
     }
-  }
-
-  private createBench(parts: FacilityModelParts, definition: FacilityDefinition): void {
-    const width = definition.footprint.width * this.grid.cellSize
-    const depth = definition.footprint.height * this.grid.cellSize
-    const wood = createMaterial(parts, 0xf1a457)
-    const steel = createMaterial(parts, 0x426b78)
-    const accent = createMaterial(parts, 0xf7d36d)
-    const seatWidth = width * 0.78
-    const details = createFeatureGroup(parts, 'Bench slats and armrests')
-
-    for (const z of [-0.18, -0.06, 0.06, 0.18]) {
-      addMesh(
-        parts,
-        new THREE.BoxGeometry(seatWidth, 0.1, depth * 0.095),
-        wood,
-        0,
-        0.66,
-        z,
-        details,
-      )
-    }
-    for (const y of [0.98, 1.19, 1.4]) {
-      addMesh(
-        parts,
-        new THREE.BoxGeometry(seatWidth, 0.13, 0.12),
-        wood,
-        0,
-        y,
-        depth * 0.23,
-        details,
-        new THREE.Euler(-0.12, 0, 0),
-      )
-    }
-    for (const x of [-seatWidth * 0.36, seatWidth * 0.36]) {
-      addMesh(parts, new THREE.BoxGeometry(0.16, 0.62, 0.18), steel, x, 0.31, 0, details)
-      addMesh(parts, new THREE.BoxGeometry(0.12, 0.5, 0.12), steel, x, 0.98, 0.02, details)
-      addMesh(parts, new THREE.BoxGeometry(0.32, 0.1, 0.12), accent, x, 1.22, 0.02, details)
-    }
-    addMesh(parts, new THREE.BoxGeometry(seatWidth * 0.72, 0.1, 0.1), steel, 0, 0.32, 0, details)
   }
 
   private createIceCreamShop(parts: FacilityModelParts, definition: FacilityDefinition): void {
