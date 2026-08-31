@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet data-dc-atomics><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet"><style>html,body{margin:0;padding:0;background:#f4f6f5;font-family:"Noto Sans SC","PingFang SC",system-ui,sans-serif;-webkit-font-smoothing:antialiased}a{color:#0f3f43}a:hover{color:#cf5f26}button{font-family:inherit}</style><template id="__bundler_thumbnail"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="#0f3f43"/><rect x="58" y="60" width="30" height="80" rx="4" fill="#cfe0dc"/><rect x="96" y="60" width="46" height="14" rx="3" fill="#ffb489"/><rect x="96" y="80" width="46" height="9" rx="3" fill="#cfe0dc"/><rect x="96" y="95" width="46" height="9" rx="3" fill="#cfe0dc"/><rect x="96" y="110" width="46" height="9" rx="3" fill="#cfe0dc"/></svg></template></helmet>
+
+<div style="min-width:1160px;background:#f4f6f5">
+
+<div style="display:flex;align-items:center;justify-content:space-between;padding:0 24px;height:52px;border-bottom:1px solid rgba(16,40,38,.08);background:#fff">
+<div style="display:flex;align-items:center;gap:10px">
+<div style="width:20px;height:20px;border-radius:6px;background:#0f3f43"></div>
+<span style="font:700 13.5px/1 'Noto Sans SC',sans-serif;color:#14201f">世界主题护照</span>
+<span style="padding:3px 8px;border-radius:5px;background:#fdeee4;font:600 11px/1.4 'Noto Sans SC',sans-serif;color:#cf5f26;letter-spacing:.04em">管理后台</span>
+</div>
+<div style="display:flex;align-items:center;gap:16px;font:500 12px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6)">
+<span>用户 <b style="color:#14201f">42</b></span><span>档案 <b style="color:#14201f">138</b></span>
+<span style="display:flex;align-items:center;gap:6px"><span style="width:6px;height:6px;border-radius:50%;background:#16a34a"></span>数据实时</span>
+<div style="width:24px;height:24px;border-radius:50%;background:#cfe0dc;color:#0f3f43;font:700 10px/24px sans-serif;text-align:center">A</div>
+</div>
+</div>
+
+<div style="display:flex;align-items:center;gap:0;padding:0 24px;height:44px;background:#fff;border-bottom:1px solid rgba(16,40,38,.08)">
+<span style="padding:0 14px;height:44px;display:flex;align-items:center;font:700 13px/1 'Noto Sans SC',sans-serif;color:#0f3f43;box-shadow:inset 0 -2px 0 #0f3f43">用户与档案</span>
+<span style="padding:0 14px;height:44px;display:flex;align-items:center;font:500 13px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.55);cursor:pointer" style-hover="color:#14201f">主题场景</span>
+<span style="padding:0 14px;height:44px;display:flex;align-items:center;font:500 13px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.55);cursor:pointer" style-hover="color:#14201f">同步日志</span>
+</div>
+
+<div style="padding:20px 24px 8px">
+<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:14px">
+<div style="background:#fff;border:1px solid rgba(16,40,38,.09);border-radius:12px;padding:14px 16px 15px">
+<div style="font:500 12px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.55)">注册用户</div>
+<div style="margin-top:8px;display:flex;align-items:baseline;gap:8px"><span style="font:900 26px/1 'Noto Sans SC',sans-serif;color:#14201f">42</span><span style="font:500 11.5px/1 'Noto Sans SC',sans-serif;color:#16a34a">+3 本周</span></div>
+</div>
+<div style="background:#fff;border:1px solid rgba(16,40,38,.09);border-radius:12px;padding:14px 16px 15px">
+<div style="font:500 12px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.55)">场景档案</div>
+<div style="margin-top:8px;display:flex;align-items:baseline;gap:8px"><span style="font:900 26px/1 'Noto Sans SC',sans-serif;color:#14201f">138</span><span style="font:500 11.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.5)">均 3.3 / 用户</span></div>
+</div>
+<div style="background:#fff;border:1px solid rgba(16,40,38,.09);border-radius:12px;padding:14px 16px 15px">
+<div style="font:500 12px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.55)">尚未建档用户</div>
+<div style="margin-top:8px;display:flex;align-items:baseline;gap:8px"><span style="font:900 26px/1 'Noto Sans SC',sans-serif;color:#14201f">11</span><span style="font:500 11.5px/1 'Noto Sans SC',sans-serif;color:#cf5f26">占 26%</span></div>
+</div>
+<div style="background:#fff;border:1px solid rgba(16,40,38,.09);border-radius:12px;padding:14px 16px 15px">
+<div style="font:500 12px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.55)">今日活跃档案</div>
+<div style="margin-top:8px;display:flex;align-items:baseline;gap:8px"><span style="font:900 26px/1 'Noto Sans SC',sans-serif;color:#14201f">7</span><span style="font:500 11.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.5)">最近 13:28</span></div>
+</div>
+</div>
+</div>
+
+<div style="display:grid;grid-template-columns:300px 1fr;gap:16px;padding:12px 24px 28px;align-items:start">
+
+<div style="background:#fff;border:1px solid rgba(16,40,38,.09);border-radius:12px;padding:14px 10px 10px">
+<div style="display:flex;align-items:center;gap:8px;margin:0 4px 12px;padding:8px 10px;background:#f4f6f5;border-radius:9px">
+<div style="width:12px;height:12px;border:1.5px solid rgba(20,32,31,.38);border-radius:50%;flex:none"></div>
+<span style="font:400 12.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.42)">搜索用户名或邮箱</span>
+</div>
+<div style="display:flex;align-items:center;justify-content:space-between;margin:0 6px 8px">
+<span style="font:700 11px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.42);letter-spacing:.1em">用户 42</span>
+<span style="font:500 11.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.5);cursor:pointer">档案数 ↓</span>
+</div>
+<div style="display:flex;flex-direction:column;gap:2px">
+
+<div style="display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:10px;background:#0f3f43;cursor:pointer">
+<div style="width:28px;height:28px;border-radius:50%;background:rgba(255,255,255,.16);color:#fff;font:700 11px/28px sans-serif;text-align:center;flex:none">Z</div>
+<div style="flex:1;min-width:0">
+<div style="font:600 13px/1.35 'Noto Sans SC',sans-serif;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">zhanglxun</div>
+<div style="font:400 11px/1.4 'Noto Sans SC',sans-serif;color:rgba(255,255,255,.6);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">zhanglxun@qq.com</div>
+</div>
+<span style="flex:none;min-width:22px;padding:2px 6px;border-radius:6px;background:rgba(255,255,255,.18);font:700 11px/1.5 'Noto Sans SC',sans-serif;color:#fff;text-align:center">15</span>
+</div>
+
+<div style="display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:10px;cursor:pointer" style-hover="background:#f4f6f5">
+<div style="width:28px;height:28px;border-radius:50%;background:#e6efe9;color:#0f3f43;font:700 11px/28px sans-serif;text-align:center;flex:none">Z</div>
+<div style="flex:1;min-width:0">
+<div style="font:600 13px/1.35 'Noto Sans SC',sans-serif;color:#14201f;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">zhanglixun</div>
+<div style="font:400 11px/1.4 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.5);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">zhanglixun@susense.cn</div>
+</div>
+<span style="flex:none;min-width:22px;padding:2px 6px;border-radius:6px;background:#f0f3f2;font:700 11px/1.5 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6);text-align:center">1</span>
+</div>
+
+<div style="display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:10px;cursor:pointer" style-hover="background:#f4f6f5">
+<div style="width:28px;height:28px;border-radius:50%;background:#e6efe9;color:#0f3f43;font:700 11px/28px sans-serif;text-align:center;flex:none">Z</div>
+<div style="flex:1;min-width:0">
+<div style="font:600 13px/1.35 'Noto Sans SC',sans-serif;color:#14201f;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">zhangxun</div>
+<div style="font:400 11px/1.4 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.5);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">zhangxun@qq.com</div>
+</div>
+<span style="flex:none;min-width:22px;padding:2px 6px;border-radius:6px;background:#f0f3f2;font:700 11px/1.5 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.38);text-align:center">0</span>
+</div>
+
+<div style="display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:10px;cursor:pointer" style-hover="background:#f4f6f5">
+<div style="width:28px;height:28px;border-radius:50%;background:#e6efe9;color:#0f3f43;font:700 11px/28px sans-serif;text-align:center;flex:none">L</div>
+<div style="flex:1;min-width:0">
+<div style="font:600 13px/1.35 'Noto Sans SC',sans-serif;color:#14201f;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">lixun522</div>
+<div style="font:400 11px/1.4 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.5);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">lixun522@gmail.com</div>
+</div>
+<span style="flex:none;min-width:22px;padding:2px 6px;border-radius:6px;background:#f0f3f2;font:700 11px/1.5 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.38);text-align:center">0</span>
+</div>
+
+<div style="display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:10px;cursor:pointer" style-hover="background:#f4f6f5">
+<div style="width:28px;height:28px;border-radius:50%;background:#e6efe9;color:#0f3f43;font:700 11px/28px sans-serif;text-align:center;flex:none">S</div>
+<div style="flex:1;min-width:0">
+<div style="font:600 13px/1.35 'Noto Sans SC',sans-serif;color:#14201f;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">susie_w</div>
+<div style="font:400 11px/1.4 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.5);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">susie.w@163.com</div>
+</div>
+<span style="flex:none;min-width:22px;padding:2px 6px;border-radius:6px;background:#f0f3f2;font:700 11px/1.5 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6);text-align:center">8</span>
+</div>
+
+<div style="display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:10px;cursor:pointer" style-hover="background:#f4f6f5">
+<div style="width:28px;height:28px;border-radius:50%;background:#e6efe9;color:#0f3f43;font:700 11px/28px sans-serif;text-align:center;flex:none">C</div>
+<div style="flex:1;min-width:0">
+<div style="font:600 13px/1.35 'Noto Sans SC',sans-serif;color:#14201f;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">chenyi</div>
+<div style="font:400 11px/1.4 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.5);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">chenyi@susense.cn</div>
+</div>
+<span style="flex:none;min-width:22px;padding:2px 6px;border-radius:6px;background:#f0f3f2;font:700 11px/1.5 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6);text-align:center">6</span>
+</div>
+
+<div style="display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:10px;cursor:pointer" style-hover="background:#f4f6f5">
+<div style="width:28px;height:28px;border-radius:50%;background:#e6efe9;color:#0f3f43;font:700 11px/28px sans-serif;text-align:center;flex:none">W</div>
+<div style="flex:1;min-width:0">
+<div style="font:600 13px/1.35 'Noto Sans SC',sans-serif;color:#14201f;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">wangtao</div>
+<div style="font:400 11px/1.4 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.5);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">wangtao@qq.com</div>
+</div>
+<span style="flex:none;min-width:22px;padding:2px 6px;border-radius:6px;background:#f0f3f2;font:700 11px/1.5 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6);text-align:center">4</span>
+</div>
+
+<div style="display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:10px;cursor:pointer" style-hover="background:#f4f6f5">
+<div style="width:28px;height:28px;border-radius:50%;background:#e6efe9;color:#0f3f43;font:700 11px/28px sans-serif;text-align:center;flex:none">L</div>
+<div style="flex:1;min-width:0">
+<div style="font:600 13px/1.35 'Noto Sans SC',sans-serif;color:#14201f;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">liuyang0410</div>
+<div style="font:400 11px/1.4 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.5);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">liuyang0410@gmail.com</div>
+</div>
+<span style="flex:none;min-width:22px;padding:2px 6px;border-radius:6px;background:#f0f3f2;font:700 11px/1.5 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6);text-align:center">3</span>
+</div>
+
+<div style="display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:10px;cursor:pointer" style-hover="background:#f4f6f5">
+<div style="width:28px;height:28px;border-radius:50%;background:#e6efe9;color:#0f3f43;font:700 11px/28px sans-serif;text-align:center;flex:none">Z</div>
+<div style="flex:1;min-width:0">
+<div style="font:600 13px/1.35 'Noto Sans SC',sans-serif;color:#14201f;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">zhaomin</div>
+<div style="font:400 11px/1.4 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.5);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">zhaomin@outlook.com</div>
+</div>
+<span style="flex:none;min-width:22px;padding:2px 6px;border-radius:6px;background:#f0f3f2;font:700 11px/1.5 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6);text-align:center">1</span>
+</div>
+
+<div style="display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:10px;cursor:pointer" style-hover="background:#f4f6f5">
+<div style="width:28px;height:28px;border-radius:50%;background:#e6efe9;color:#0f3f43;font:700 11px/28px sans-serif;text-align:center;flex:none">H</div>
+<div style="flex:1;min-width:0">
+<div style="font:600 13px/1.35 'Noto Sans SC',sans-serif;color:#14201f;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">huanglei</div>
+<div style="font:400 11px/1.4 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.5);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">huanglei@126.com</div>
+</div>
+<span style="flex:none;min-width:22px;padding:2px 6px;border-radius:6px;background:#f0f3f2;font:700 11px/1.5 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.38);text-align:center">0</span>
+</div>
+
+</div>
+
+<div style="margin:10px 4px 0;padding:10px 6px 0;border-top:1px solid rgba(16,40,38,.07);display:flex;align-items:center;justify-content:space-between;gap:8px">
+<span style="font:400 11.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.55);white-space:nowrap">1–10 / 42</span>
+<div style="display:flex;gap:5px">
+<span style="width:26px;height:26px;border:1px solid rgba(16,40,38,.12);border-radius:6px;background:#fff;font:600 12px/24px 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.3);text-align:center">‹</span>
+<span style="width:26px;height:26px;border-radius:6px;background:#0f3f43;font:700 12px/26px 'Noto Sans SC',sans-serif;color:#fff;text-align:center;cursor:pointer">1</span>
+<span style="width:26px;height:26px;border:1px solid rgba(16,40,38,.12);border-radius:6px;background:#fff;font:600 12px/24px 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6);text-align:center;cursor:pointer" style-hover="border-color:#0f3f43;color:#0f3f43">2</span>
+<span style="width:26px;height:26px;border:1px solid rgba(16,40,38,.12);border-radius:6px;background:#fff;font:600 12px/24px 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6);text-align:center;cursor:pointer" style-hover="border-color:#0f3f43;color:#0f3f43">3</span>
+<span style="width:26px;height:26px;border:1px solid rgba(16,40,38,.12);border-radius:6px;background:#fff;font:600 12px/24px 'Noto Sans SC',sans-serif;color:#0f3f43;text-align:center;cursor:pointer" style-hover="border-color:#0f3f43">›</span>
+</div>
+</div>
+<div style="margin:10px 6px 4px;font:400 11px/1.6 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.45)">此页仅显示账号与档案的元数据，不展示存档内容或密码。</div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:16px">
+
+<div style="background:#fff;border:1px solid rgba(16,40,38,.09);border-radius:12px;padding:18px 20px 16px">
+<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:24px">
+<div style="display:flex;align-items:center;gap:13px">
+<div style="width:44px;height:44px;border-radius:50%;background:#0f3f43;color:#fff;font:700 16px/44px sans-serif;text-align:center;flex:none">Z</div>
+<div>
+<div style="display:flex;align-items:center;gap:8px">
+<span style="font:900 19px/1.2 'Noto Sans SC',sans-serif;color:#14201f">zhanglxun</span>
+<span style="padding:2px 7px;border-radius:5px;background:#e6efe9;font:600 10.5px/1.6 'Noto Sans SC',sans-serif;color:#0f3f43">活跃</span>
+</div>
+<div style="margin-top:5px;font:400 12.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.55)">zhanglxun@qq.com</div>
+</div>
+</div>
+<div style="display:flex;gap:8px;flex:none">
+<button style="padding:8px 13px;border:1px solid rgba(16,40,38,.14);background:#fff;border-radius:8px;font:600 12.5px/1 'Noto Sans SC',sans-serif;color:#0f3f43;cursor:pointer" style-hover="background:#f4f6f5">导出档案清单</button>
+<button style="padding:8px 13px;border:1px solid rgba(16,40,38,.14);background:#fff;border-radius:8px;font:600 12.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6);cursor:pointer" style-hover="background:#f4f6f5">禁用账号</button>
+</div>
+</div>
+<div style="margin-top:16px;padding-top:14px;border-top:1px solid rgba(16,40,38,.07);display:grid;grid-template-columns:repeat(4,1fr);gap:20px">
+<div><div style="font:500 11.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.5)">注册时间</div><div style="margin-top:6px;font:500 13px/1 'Noto Sans SC',sans-serif;color:#14201f">2026/7/22 16:20</div></div>
+<div><div style="font:500 11.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.5)">场景档案</div><div style="margin-top:6px;font:500 13px/1 'Noto Sans SC',sans-serif;color:#14201f">15 个 · 覆盖 5 主题</div></div>
+<div><div style="font:500 11.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.5)">累计修订</div><div style="margin-top:6px;font:500 13px/1 'Noto Sans SC',sans-serif;color:#14201f">1,047 次</div></div>
+<div><div style="font:500 11.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.5)">最后活动</div><div style="margin-top:6px;display:flex;align-items:center;gap:7px"><span style="width:6px;height:6px;border-radius:50%;background:#16a34a"></span><span style="font:500 13px/1 'Noto Sans SC',sans-serif;color:#14201f">今天 13:28</span></div></div>
+</div>
+</div>
+
+<div style="display:flex;align-items:center;justify-content:space-between">
+<div style="font:700 14px/1 'Noto Sans SC',sans-serif;color:#14201f">场景档案 <span style="color:rgba(20,32,31,.45);font-weight:500">15</span></div>
+<div style="display:flex;gap:6px">
+<span style="padding:6px 11px;border-radius:7px;background:#0f3f43;color:#fff;font:600 12px/1 'Noto Sans SC',sans-serif">全部主题</span>
+<span style="padding:6px 11px;border-radius:7px;background:#fff;border:1px solid rgba(16,40,38,.12);color:rgba(20,32,31,.65);font:500 12px/1 'Noto Sans SC',sans-serif">sydney 4</span>
+<span style="padding:6px 11px;border-radius:7px;background:#fff;border:1px solid rgba(16,40,38,.12);color:rgba(20,32,31,.65);font:500 12px/1 'Noto Sans SC',sans-serif">guangzhou 3</span>
+<span style="padding:6px 11px;border-radius:7px;background:#fff;border:1px solid rgba(16,40,38,.12);color:rgba(20,32,31,.65);font:500 12px/1 'Noto Sans SC',sans-serif">paris 3</span>
+<span style="padding:6px 11px;border-radius:7px;background:#fff;border:1px solid rgba(16,40,38,.12);color:rgba(20,32,31,.65);font:500 12px/1 'Noto Sans SC',sans-serif">egypt 2</span>
+<span style="padding:6px 11px;border-radius:7px;background:#fff;border:1px solid rgba(16,40,38,.12);color:rgba(20,32,31,.65);font:500 12px/1 'Noto Sans SC',sans-serif">new-zealand 3</span>
+</div>
+</div>
+
+<div style="background:#fff;border:1px solid rgba(16,40,38,.09);border-radius:12px;overflow:hidden">
+<div style="display:grid;grid-template-columns:1fr 150px 100px 170px 90px;gap:16px;padding:11px 18px;background:#f7f9f8;border-bottom:1px solid rgba(16,40,38,.08);font:600 11.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.5);letter-spacing:.04em">
+<span>档案名称</span><span>主题场景</span><span>修订次数</span><span>最后修改 ↓</span><span></span>
+</div>
+
+<div style="display:grid;grid-template-columns:1fr 150px 100px 170px 90px;gap:16px;align-items:center;padding:13px 18px;border-bottom:1px solid rgba(16,40,38,.06)" style-hover="background:#f7f9f8">
+<span style="font:600 13.5px/1 'Noto Sans SC',sans-serif;color:#14201f">珠江第二档</span>
+<span style="font:400 12.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6)">guangzhou</span>
+<span style="font:500 13px/1 'Noto Sans SC',sans-serif;color:#14201f">70</span>
+<span style="font:400 12.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6)">今天 13:28:04</span>
+<span style="text-align:right;font:500 12px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.4);cursor:pointer">···</span>
+</div>
+
+<div style="display:grid;grid-template-columns:1fr 150px 100px 170px 90px;gap:16px;align-items:center;padding:13px 18px;border-bottom:1px solid rgba(16,40,38,.06)" style-hover="background:#f7f9f8">
+<span style="font:600 13.5px/1 'Noto Sans SC',sans-serif;color:#14201f">默认乐园</span>
+<span style="font:400 12.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6)">paris</span>
+<span style="font:500 13px/1 'Noto Sans SC',sans-serif;color:#14201f">184</span>
+<span style="font:400 12.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6)">今天 13:26:34</span>
+<span style="text-align:right;font:500 12px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.4);cursor:pointer">···</span>
+</div>
+
+<div style="display:grid;grid-template-columns:1fr 150px 100px 170px 90px;gap:16px;align-items:center;padding:13px 18px;border-bottom:1px solid rgba(16,40,38,.06)" style-hover="background:#f7f9f8">
+<span style="font:600 13.5px/1 'Noto Sans SC',sans-serif;color:#14201f">新乐园 1</span>
+<span style="font:400 12.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6)">egypt</span>
+<span style="font:500 13px/1 'Noto Sans SC',sans-serif;color:#14201f">58</span>
+<span style="font:400 12.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6)">今天 13:26:11</span>
+<span style="text-align:right;font:500 12px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.4);cursor:pointer">···</span>
+</div>
+
+<div style="display:grid;grid-template-columns:1fr 150px 100px 170px 90px;gap:16px;align-items:center;padding:13px 18px;border-bottom:1px solid rgba(16,40,38,.06)" style-hover="background:#f7f9f8">
+<span style="font:600 13.5px/1 'Noto Sans SC',sans-serif;color:#14201f">susie</span>
+<span style="font:400 12.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6)">sydney</span>
+<span style="font:500 13px/1 'Noto Sans SC',sans-serif;color:#14201f">14</span>
+<span style="font:400 12.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6)">今天 11:42:30</span>
+<span style="text-align:right;font:500 12px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.4);cursor:pointer">···</span>
+</div>
+
+<div style="display:grid;grid-template-columns:1fr 150px 100px 170px 90px;gap:16px;align-items:center;padding:13px 18px;border-bottom:1px solid rgba(16,40,38,.06)" style-hover="background:#f7f9f8">
+<span style="font:600 13.5px/1 'Noto Sans SC',sans-serif;color:#14201f">第一个档案</span>
+<span style="font:400 12.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6)">new-zealand</span>
+<span style="font:500 13px/1 'Noto Sans SC',sans-serif;color:#14201f">247</span>
+<span style="font:400 12.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6)">今天 11:40:59</span>
+<span style="text-align:right;font:500 12px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.4);cursor:pointer">···</span>
+</div>
+
+<div style="display:grid;grid-template-columns:1fr 150px 100px 170px 90px;gap:16px;align-items:center;padding:13px 18px;border-bottom:1px solid rgba(16,40,38,.06)" style-hover="background:#f7f9f8">
+<span style="font:600 13.5px/1 'Noto Sans SC',sans-serif;color:#14201f">新乐园 1</span>
+<span style="font:400 12.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6)">new-zealand</span>
+<span style="font:500 13px/1 'Noto Sans SC',sans-serif;color:#14201f">168</span>
+<span style="font:400 12.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6)">今天 00:59:34</span>
+<span style="text-align:right;font:500 12px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.4);cursor:pointer">···</span>
+</div>
+
+<div style="display:grid;grid-template-columns:1fr 150px 100px 170px 90px;gap:16px;align-items:center;padding:13px 18px;border-bottom:1px solid rgba(16,40,38,.06)" style-hover="background:#f7f9f8">
+<span style="font:600 13.5px/1 'Noto Sans SC',sans-serif;color:#14201f">海港试玩</span>
+<span style="font:400 12.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6)">sydney</span>
+<span style="font:500 13px/1 'Noto Sans SC',sans-serif;color:#14201f">31</span>
+<span style="font:400 12.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6)">昨天 22:14:08</span>
+<span style="text-align:right;font:500 12px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.4);cursor:pointer">···</span>
+</div>
+
+<div style="display:grid;grid-template-columns:1fr 150px 100px 170px 90px;gap:16px;align-items:center;padding:13px 18px;border-bottom:1px solid rgba(16,40,38,.06)" style-hover="background:#f7f9f8">
+<span style="font:600 13.5px/1 'Noto Sans SC',sans-serif;color:#14201f">岭南三期</span>
+<span style="font:400 12.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6)">guangzhou</span>
+<span style="font:500 13px/1 'Noto Sans SC',sans-serif;color:#14201f">9</span>
+<span style="font:400 12.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6)">2026/8/29 19:02</span>
+<span style="text-align:right;font:500 12px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.4);cursor:pointer">···</span>
+</div>
+
+<div style="display:grid;grid-template-columns:1fr 150px 100px 170px 90px;gap:16px;align-items:center;padding:13px 18px;border-bottom:1px solid rgba(16,40,38,.06)" style-hover="background:#f7f9f8">
+<span style="font:600 13.5px/1 'Noto Sans SC',sans-serif;color:#14201f">塞纳河备份</span>
+<span style="font:400 12.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6)">paris</span>
+<span style="font:500 13px/1 'Noto Sans SC',sans-serif;color:#14201f">52</span>
+<span style="font:400 12.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6)">2026/8/28 09:47</span>
+<span style="text-align:right;font:500 12px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.4);cursor:pointer">···</span>
+</div>
+
+<div style="display:grid;grid-template-columns:1fr 150px 100px 170px 90px;gap:16px;align-items:center;padding:13px 18px;border-bottom:1px solid rgba(16,40,38,.06)" style-hover="background:#f7f9f8">
+<span style="font:600 13.5px/1 'Noto Sans SC',sans-serif;color:#14201f">绿洲测试</span>
+<span style="font:400 12.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6)">egypt</span>
+<span style="font:500 13px/1 'Noto Sans SC',sans-serif;color:#14201f">21</span>
+<span style="font:400 12.5px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6)">2026/8/26 21:13</span>
+<span style="text-align:right;font:500 12px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.4);cursor:pointer">···</span>
+</div>
+
+<div style="display:flex;align-items:center;justify-content:space-between;padding:12px 18px;background:#f7f9f8">
+<span style="font:400 12px/1 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.55)">1–10 / 15 个档案 · 每页 10 条</span>
+<div style="display:flex;gap:5px">
+<span style="width:26px;height:26px;border:1px solid rgba(16,40,38,.12);border-radius:6px;background:#fff;font:600 12px/24px 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.3);text-align:center">‹</span>
+<span style="width:26px;height:26px;border-radius:6px;background:#0f3f43;font:700 12px/26px 'Noto Sans SC',sans-serif;color:#fff;text-align:center;cursor:pointer">1</span>
+<span style="width:26px;height:26px;border:1px solid rgba(16,40,38,.12);border-radius:6px;background:#fff;font:600 12px/24px 'Noto Sans SC',sans-serif;color:rgba(20,32,31,.6);text-align:center;cursor:pointer" style-hover="border-color:#0f3f43;color:#0f3f43">2</span>
+<span style="width:26px;height:26px;border:1px solid rgba(16,40,38,.12);border-radius:6px;background:#fff;font:600 12px/24px 'Noto Sans SC',sans-serif;color:#0f3f43;text-align:center;cursor:pointer" style-hover="border-color:#0f3f43">›</span>
+</div>
+</div>
+</div>
+
+</div>
+</div>
+
+</div>
+
+</x-dc>
+</body>
+</html>

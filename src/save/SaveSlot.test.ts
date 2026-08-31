@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  createDefaultSaveSlotName,
   createSaveSlot,
   getGuestOwnerScope,
   getSaveSlotStorageKey,
@@ -19,6 +20,11 @@ describe('SaveSlot', () => {
     vi.stubGlobal('crypto', { getRandomValues: globalThis.crypto.getRandomValues.bind(globalThis.crypto) })
     const slot = createSaveSlot({ ownerScope: 'guest:test', themeId: 'sydney', name: '海港乐园' })
     expect(slot.id).toMatch(UUID_PATTERN)
+  })
+
+  it('uses the theme id and local month/day for new archive names', () => {
+    expect(createDefaultSaveSlotName('sydney', new Date(2026, 8, 1, 9, 30))).toBe('sydney0901')
+    expect(createDefaultSaveSlotName('guangzhou', new Date(2026, 7, 27, 9, 30))).toBe('guangzhou0827')
   })
 
   it('creates a stable UUID identity and renames without changing it', () => {

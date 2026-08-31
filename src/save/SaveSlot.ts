@@ -39,6 +39,15 @@ export interface SaveSlotSummary extends SaveSlot {
   error?: string
 }
 
+/** Creates the concise default shown for a newly created theme archive, e.g. sydney0901. */
+export function createDefaultSaveSlotName(themeId: string, now = new Date()): string {
+  const normalizedThemeId = themeId.trim()
+  if (!normalizedThemeId) throw new Error('主题 id 不能为空')
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${normalizedThemeId}${month}${day}`
+}
+
 export function createSaveSlot(input: {
   ownerScope: string
   themeId: string

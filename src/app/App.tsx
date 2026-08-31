@@ -17,6 +17,7 @@ import {
 import { useSupabaseAuth } from '../auth/useSupabaseAuth'
 import {
   createSaveSlot,
+  createDefaultSaveSlotName,
   createParkWriteLockCoordinator,
   CloudGameSaveGateway,
   getGuestOwnerScope,
@@ -279,11 +280,10 @@ export function App() {
 
   const createPark = async (themeId: string): Promise<void> => {
     try {
-      const sequence = (saveSlots[themeId]?.length ?? 0) + 1
       const slot = createSaveSlot({
         ownerScope,
         themeId,
-        name: `新乐园 ${sequence}`,
+        name: createDefaultSaveSlotName(themeId),
       })
       await slotRepository.save(slot)
       await enterPark(slot, false)
