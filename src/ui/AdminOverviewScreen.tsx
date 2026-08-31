@@ -1,11 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import { getSupabaseClient } from '../supabase/client'
+
+interface AdminAccount {
+  created_at: string
+  display_name: string | null
+  email: string
+  id: string
+}
 
 interface AdminSaveOverview {
   id: string
   user_id: string
-  email: string | null
   theme_id: string
   slot_name: string
   save_version: number | null
@@ -20,73 +26,48 @@ interface AdminOverviewScreenProps {
 
 export function AdminOverviewScreen({ onBack }: AdminOverviewScreenProps) {
   const client = getSupabaseClient()
-  const [rows, setRows] = useState<AdminSaveOverview[]>([])
+  const [accounts, setAccounts] = useState<AdminAccount[]>([])
+  const [saves, setSaves] = useState<AdminSaveOverview[]>([])
   const [loading, setLoading] = useState(Boolean(client))
   const [error, setError] = useState<string | null>(client ? null : '云端账号尚未配置。')
-  const [resetTarget, setResetTarget] = useState<Pick<
-    AdminSaveOverview,
-    'email' | 'user_id'
-  > | null>(null)
-  const [newPassword, setNewPassword] = useState('')
-  const [confirmation, setConfirmation] = useState('')
-  const [resetting, setResetting] = useState(false)
-  const [resetMessage, setResetMessage] = useState<string | null>(null)
-  const [resetError, setResetError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!client) return
     let active = true
-    void client
-      .from('game_saves_admin_overview')
-      .select(
-        'id, user_id, email, theme_id, slot_name, save_version, revision, saved_at, deleted_at',
-      )
-      .order('saved_at', { ascending: false, nullsFirst: false })
-      .then(({ data, error: loadError }) => {
-        if (!active) return
-        if (loadError) setError('无法读取管理摘要。请确认管理员迁移已部署。')
-        else setRows((data ?? []) as AdminSaveOverview[])
-        setLoading(false)
-      })
+    void Promise.all([
+      client
+        .from('account_profiles')
+        .select('id, email, display_name, created_at')
+        .order('created_at', { ascending: false }),
+      client
+        .from('game_saves_admin_overview')
+        .select('id, user_id, theme_id, slot_name, save_version, revision, saved_at, deleted_at')
+        .order('saved_at', { ascending: false, nullsFirst: false }),
+    ]).then(([accountsResult, savesResult]) => {
+      if (!active) return
+      if (accountsResult.error || savesResult.error) {
+        setError('无法读取用户管理摘要。请确认管理员迁移已部署，并重新登录管理员账号。')
+      } else {
+        setAccounts((accountsResult.data ?? []) as AdminAccount[])
+        setSaves((savesResult.data ?? []) as AdminSaveOverview[])
+      }
+      setLoading(false)
+    })
     return () => {
       active = false
     }
   }, [client])
 
-  const beginPasswordReset = (row: AdminSaveOverview): void => {
-    setResetTarget({ email: row.email, user_id: row.user_id })
-    setNewPassword('')
-    setConfirmation('')
-    setResetMessage(null)
-    setResetError(null)
-  }
+  const accountsWithSaves = useMemo(
+    () =>
+      accounts.map((account) => ({
+        ...account,
+        saves: saves.filter((save) => save.user_id === account.id && !save.deleted_at),
+      })),
+    [accounts, saves],
+  )
 
-  const resetPassword = async (): Promise<void> => {
-    if (!client || !resetTarget) return
-    setResetMessage(null)
-    setResetError(null)
-    if (newPassword.length < 8) {
-      setResetError('新密码至少需要 8 位。')
-      return
-    }
-    if (newPassword !== confirmation) {
-      setResetError('两次输入的新密码不一致。')
-      return
-    }
-
-    setResetting(true)
-    const { error: invokeError } = await client.functions.invoke('admin-reset-user-password', {
-      body: { password: newPassword, userId: resetTarget.user_id },
-    })
-    setResetting(false)
-    if (invokeError) {
-      setResetError('重置失败。请确认管理员权限和密码重置服务已部署。')
-      return
-    }
-    setNewPassword('')
-    setConfirmation('')
-    setResetMessage(`${resetTarget.email ?? '该用户'} 的密码已重置。`)
-  }
+  const activeSaveCount = saves.filter((save) => !save.deleted_at).length
 
   return (
     <main className="admin-overview-screen">
@@ -95,101 +76,79 @@ export function AdminOverviewScreen({ onBack }: AdminOverviewScreenProps) {
           ← 返回我的档案
         </button>
         <span className="panel-label">管理员页面</span>
-        <h1>全部乐园档案摘要</h1>
-        <p>这里只显示管理摘要，不能进入其他用户的乐园，也不会读取他们的存档内容。</p>
+        <h1>用户与场景档案管理</h1>
+        <p>查看已注册账号及其创建的主题场景档案。这里不展示场景存档内容或账号密码。</p>
       </header>
-      {resetTarget && (
-        <section className="admin-password-reset" aria-labelledby="admin-password-reset-title">
-          <div>
-            <span className="panel-label">账号安全</span>
-            <h2 id="admin-password-reset-title">重置用户密码</h2>
-            <p>{resetTarget.email ?? resetTarget.user_id}</p>
-          </div>
-          <label>
-            新密码（至少 8 位）
-            <input
-              type="password"
-              autoComplete="new-password"
-              minLength={8}
-              value={newPassword}
-              onChange={(event) => setNewPassword(event.target.value)}
-            />
-          </label>
-          <label>
-            确认新密码
-            <input
-              type="password"
-              autoComplete="new-password"
-              minLength={8}
-              value={confirmation}
-              onChange={(event) => setConfirmation(event.target.value)}
-            />
-          </label>
-          <div className="admin-password-reset-actions">
-            <button type="button" onClick={() => void resetPassword()} disabled={resetting}>
-              {resetting ? '正在重置…' : '确认重置'}
-            </button>
-            <button
-              type="button"
-              className="admin-secondary-button"
-              onClick={() => setResetTarget(null)}
-            >
-              取消
-            </button>
-          </div>
-          {resetMessage && <p className="admin-reset-message">{resetMessage}</p>}
-          {resetError && (
-            <p className="theme-save-error" role="alert">
-              {resetError}
-            </p>
-          )}
-        </section>
-      )}
+
       {loading ? (
-        <p className="admin-overview-status">正在读取档案摘要…</p>
+        <p className="admin-overview-status">正在读取用户与档案摘要…</p>
       ) : error ? (
         <p className="admin-overview-status theme-save-error" role="alert">
           {error}
         </p>
-      ) : rows.length === 0 ? (
-        <p className="admin-overview-status">暂无可显示的乐园档案。</p>
       ) : (
-        <div className="admin-overview-table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>用户邮箱</th>
-                <th>主题</th>
-                <th>乐园名称</th>
-                <th>存档版本</th>
-                <th>修订号</th>
-                <th>最后保存</th>
-                <th>账号</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.id}>
-                  <td>{row.email ?? '邮箱未知'}</td>
-                  <td>{row.theme_id}</td>
-                  <td>{row.slot_name}</td>
-                  <td>{row.save_version ?? '—'}</td>
-                  <td>{row.revision}</td>
-                  <td>{formatSavedAt(row.saved_at)}</td>
-                  <td>
-                    <button
-                      type="button"
-                      className="admin-reset-button"
-                      onClick={() => beginPasswordReset(row)}
-                    >
-                      重置密码
-                    </button>
-                  </td>
-                </tr>
+        <>
+          <section className="admin-summary-grid" aria-label="用户管理统计">
+            <article>
+              <span>注册用户</span>
+              <strong>{accounts.length}</strong>
+            </article>
+            <article>
+              <span>已创建场景</span>
+              <strong>{activeSaveCount}</strong>
+            </article>
+            <article>
+              <span>尚未建档用户</span>
+              <strong>
+                {accountsWithSaves.filter((account) => account.saves.length === 0).length}
+              </strong>
+            </article>
+          </section>
+
+          {accountsWithSaves.length === 0 ? (
+            <p className="admin-overview-status">当前还没有注册用户。</p>
+          ) : (
+            <section className="admin-user-grid" aria-label="注册用户列表">
+              {accountsWithSaves.map((account) => (
+                <article className="admin-user-card" key={account.id}>
+                  <header>
+                    <span className="admin-user-avatar" aria-hidden="true">
+                      {(account.display_name || account.email).slice(0, 1).toUpperCase()}
+                    </span>
+                    <div>
+                      <h2>{account.display_name || account.email.split('@')[0]}</h2>
+                      <p>{account.email}</p>
+                    </div>
+                    <small>注册于 {formatSavedAt(account.created_at)}</small>
+                  </header>
+                  <div className="admin-user-scenes">
+                    <div>
+                      <strong>创建的场景档案</strong>
+                      <span>{account.saves.length}</span>
+                    </div>
+                    {account.saves.length === 0 ? (
+                      <p>该账号尚未创建主题场景。</p>
+                    ) : (
+                      <ul>
+                        {account.saves.map((save) => (
+                          <li key={save.id}>
+                            <div>
+                              <strong>{save.slot_name}</strong>
+                              <span>{save.theme_id}</span>
+                            </div>
+                            <small>
+                              修订 {save.revision} · {formatSavedAt(save.saved_at)}
+                            </small>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </article>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </section>
+          )}
+        </>
       )}
     </main>
   )

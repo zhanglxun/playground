@@ -2592,6 +2592,174 @@ button:disabled {
   line-height: 1.6;
 }
 
+.admin-summary-grid {
+  display: grid;
+  width: min(1120px, calc(100% - 40px));
+  margin: 28px auto 18px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.admin-summary-grid article {
+  display: grid;
+  padding: 18px;
+  border: 1px solid rgb(255 255 255 / 82%);
+  border-radius: 16px;
+  background: rgb(255 255 255 / 82%);
+  box-shadow: 0 10px 24px rgb(23 50 77 / 9%);
+  gap: 4px;
+}
+
+.admin-summary-grid span {
+  color: #607a87;
+  font-size: 0.84rem;
+  font-weight: 750;
+}
+
+.admin-summary-grid strong {
+  color: #17324d;
+  font-size: 1.75rem;
+}
+
+.admin-user-grid {
+  display: grid;
+  width: min(1120px, calc(100% - 40px));
+  margin: 0 auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.admin-user-card {
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 84%);
+  border-radius: 18px;
+  background: rgb(255 255 255 / 86%);
+  box-shadow: 0 12px 28px rgb(23 50 77 / 10%);
+}
+
+.admin-user-card > header {
+  display: grid;
+  padding: 18px;
+  border-bottom: 1px solid rgb(23 74 102 / 10%);
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+}
+
+.admin-user-avatar {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border-radius: 50%;
+  background: #e8f1f0;
+  color: #315d70;
+  font-weight: 900;
+}
+
+.admin-user-card h2,
+.admin-user-card p {
+  margin: 0;
+}
+
+.admin-user-card h2 {
+  overflow: hidden;
+  color: #17324d;
+  font-size: 1rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-user-card header p,
+.admin-user-card header small {
+  overflow: hidden;
+  color: #66808c;
+  font-size: 0.8rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-user-card header small {
+  grid-column: 1 / -1;
+}
+
+.admin-user-scenes {
+  padding: 16px 18px 18px;
+}
+
+.admin-user-scenes > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.admin-user-scenes > div span {
+  display: grid;
+  min-width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 999px;
+  background: #e6f2ee;
+  color: #277050;
+  font-size: 0.82rem;
+  font-weight: 900;
+}
+
+.admin-user-scenes > p {
+  margin-top: 14px;
+  color: #708891;
+  font-size: 0.88rem;
+}
+
+.admin-user-scenes ul {
+  display: grid;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  gap: 8px;
+}
+
+.admin-user-scenes li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px;
+  border: 1px solid #e2ecea;
+  border-radius: 11px;
+  gap: 10px;
+}
+
+.admin-user-scenes li > div {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.admin-user-scenes li strong,
+.admin-user-scenes li span,
+.admin-user-scenes li small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-user-scenes li span,
+.admin-user-scenes li small {
+  color: #708891;
+  font-size: 0.76rem;
+}
+
+@media (max-width: 760px) {
+  .admin-summary-grid,
+  .admin-user-grid {
+    width: min(100% - 28px, 1120px);
+  }
+
+  .admin-summary-grid,
+  .admin-user-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 760px) {
   .workbench-topbar {
     align-items: flex-start;
