@@ -131,6 +131,48 @@ export function addWallSegment(
   parent.add(segment)
 }
 
+/**
+ * Shared "设施周边套件" piece: a short straight queue/dock railing along
+ * local X at a fixed Z — evenly spaced posts plus one top rail. The
+ * observation tower's queue railing and the water ride's dock railing
+ * used to hand-roll this same loop with slightly different numbers each
+ * time; this is that loop pulled out once so the next ride's railing is
+ * one call instead of a copy-pasted post loop.
+ */
+export function addQueueRailing(
+  parts: FacilityModelParts,
+  centerX: number,
+  z: number,
+  width: number,
+  postHeight: number,
+  material: THREE.MeshStandardMaterial,
+  postCount = 4,
+  parent: THREE.Group = parts.group,
+  baseY = 0,
+): void {
+  for (let index = 0; index < postCount; index += 1) {
+    const x = centerX + (postCount === 1 ? 0 : (index / (postCount - 1) - 0.5) * width)
+    addMesh(
+      parts,
+      new THREE.CylinderGeometry(0.03, 0.03, postHeight, 6),
+      material,
+      x,
+      baseY + postHeight / 2,
+      z,
+      parent,
+    )
+  }
+  addMesh(
+    parts,
+    new THREE.BoxGeometry(width, 0.06, 0.06),
+    material,
+    centerX,
+    baseY + postHeight * 0.93,
+    z,
+    parent,
+  )
+}
+
 let sharedFacilityGlowTexture: THREE.Texture | null = null
 
 /**
