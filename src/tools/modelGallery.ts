@@ -444,7 +444,40 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
   const controls = new OrbitControls(camera, renderer.domElement)
   controls.target.copy(centre)
   controls.enableDamping = true
+  // Pan defaults to right-drag, which is unreliable on a trackpad (needs a
+  // two-finger tap held through the whole drag). Arrow keys are a more
+  // discoverable way to slide the view sideways to check edge cells —
+  // `listenToKeyEvents` wires that up for free; `controls.dispose()` below
+  // already tears its window listener down.
+  controls.listenToKeyEvents(window)
   controls.update()
+
+  // Pan is bounded to the grid's footprint (+ one cell of margin) so the
+  // scene can't be dragged away entirely, but still lets an admin slide the
+  // view enough to inspect a cell sitting right at the grid's edge. Vertical
+  // pan (right-drag has a screen-space-up component, not just X/Z) gets a
+  // narrower clamp since there's nothing above the models worth panning to.
+  const panMinX = -SPACING
+  const panMaxX = gridSpanX + SPACING
+  const panMinZ = -SPACING
+  const panMaxZ = gridSpanZ + SPACING
+  const panMinY = -1
+  const panMaxY = 8
+  function clampPan(): void {
+    const clampedX = THREE.MathUtils.clamp(controls.target.x, panMinX, panMaxX)
+    const clampedY = THREE.MathUtils.clamp(controls.target.y, panMinY, panMaxY)
+    const clampedZ = THREE.MathUtils.clamp(controls.target.z, panMinZ, panMaxZ)
+    const dx = clampedX - controls.target.x
+    const dy = clampedY - controls.target.y
+    const dz = clampedZ - controls.target.z
+    if (dx === 0 && dy === 0 && dz === 0) return
+    controls.target.x = clampedX
+    controls.target.y = clampedY
+    controls.target.z = clampedZ
+    camera.position.x += dx
+    camera.position.y += dy
+    camera.position.z += dz
+  }
 
   function handleResize(): void {
     const { width, height } = mountSize()
@@ -666,6 +699,10 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
   groupsWrap.appendChild(groupsList)
   panel.appendChild(groupsWrap)
 
+  const hintEl = el('div', 'model-gallery-status')
+  hintEl.textContent = '左键拖动旋转 · 滚轮缩放 · 方向键或右键拖动平移（范围已限制）'
+  panel.appendChild(hintEl)
+
   const statusEl = el('div', 'model-gallery-status')
   panel.appendChild(statusEl)
 
@@ -758,6 +795,7 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     }
 
     controls.update()
+    clampPan()
     renderer.render(scene, camera)
     rafId = requestAnimationFrame(tick)
   }
