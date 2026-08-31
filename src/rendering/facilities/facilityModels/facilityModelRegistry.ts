@@ -1,4 +1,5 @@
 import { BENCH_FACILITY_MODELS } from './benchModel'
+import { CAROUSEL_FACILITY_MODELS } from './carouselModel'
 import { TRASH_BIN_FACILITY_MODELS } from './trashBinModel'
 import type { FacilityModelBuilder } from './facilityModelTypes'
 
@@ -23,4 +24,5 @@ import type { FacilityModelBuilder } from './facilityModelTypes'
 export const FACILITY_MODEL_REGISTRY: Record<string, FacilityModelBuilder> = {
   ...TRASH_BIN_FACILITY_MODELS,
   ...BENCH_FACILITY_MODELS,
+  ...CAROUSEL_FACILITY_MODELS,
 }
