@@ -1,3 +1,4 @@
+import { TRASH_BIN_FACILITY_MODELS } from './trashBinModel'
 import type { FacilityModelBuilder } from './facilityModelTypes'
 
 /**
@@ -18,4 +19,6 @@ import type { FacilityModelBuilder } from './facilityModelTypes'
  * already live in `m3/LargeRideModels.ts` in an equivalent shape and are
  * resolved through `createM3LargeRideModel` instead.
  */
-export const FACILITY_MODEL_REGISTRY: Record<string, FacilityModelBuilder> = {}
+export const FACILITY_MODEL_REGISTRY: Record<string, FacilityModelBuilder> = {
+  ...TRASH_BIN_FACILITY_MODELS,
+}

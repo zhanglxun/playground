@@ -331,7 +331,6 @@ export class PlacedFacilityRenderer {
       else if (definition.type === 'bench') this.createBench(parts, definition)
       else if (definition.type === 'ice-cream-shop') this.createIceCreamShop(parts, definition)
       else if (definition.type === 'toilet') this.createToilet(parts, definition)
-      else if (definition.type === 'trash-bin') this.createTrashBin(parts)
       else if (definition.type === 'drop-tower') this.createDropTower(parts, definition)
       else if (definition.type === 'water-ride') this.createWaterRide(parts, definition)
       else if (definition.type === 'observation-tower')
@@ -981,34 +980,6 @@ export class PlacedFacilityRenderer {
         2.72,
         size * 0.02,
         facade,
-      )
-    }
-  }
-
-  private createTrashBin(parts: FacilityModelParts): void {
-    const green = createMaterial(parts, 0x3f9b68)
-    const dark = createMaterial(parts, 0x254f46)
-    const cream = createMaterial(parts, 0xfff6df)
-    addMesh(parts, new THREE.CylinderGeometry(0.46, 0.4, 1.05, 8), green, 0, 0.55, 0)
-    addMesh(parts, new THREE.CylinderGeometry(0.52, 0.52, 0.16, 8), dark, 0, 1.12, 0)
-    const details = createFeatureGroup(parts, 'Trash bin face, slot and pedal')
-    addMesh(parts, new THREE.BoxGeometry(0.34, 0.11, 0.08), dark, 0, 0.92, 0.49, details)
-    for (const x of [-0.17, 0.17]) {
-      addMesh(parts, new THREE.SphereGeometry(0.11, 8, 6), cream, x, 0.75, 0.46, details)
-      addMesh(parts, new THREE.SphereGeometry(0.045, 6, 5), dark, x, 0.75, 0.55, details)
-      addMesh(parts, new THREE.BoxGeometry(0.1, 0.26, 0.1), dark, x, 0.18, 0, details)
-    }
-    addMesh(parts, new THREE.BoxGeometry(0.38, 0.08, 0.25), green, 0, 0.1, 0.47, details)
-    for (const x of [-0.48, 0.48]) {
-      addMesh(
-        parts,
-        new THREE.TorusGeometry(0.14, 0.035, 6, 10, Math.PI),
-        dark,
-        x,
-        0.88,
-        0,
-        details,
-        new THREE.Euler(0, Math.PI / 2, 0),
       )
     }
   }
