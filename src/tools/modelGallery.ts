@@ -1122,7 +1122,7 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
   const facilityWrap = addGroupSection('分类（设施）', FACILITY_GROUPS)
   const migratedCount = entries.filter((entry) => entry.kind === 'facility').length
   const facilityNote = el('p', 'model-gallery-groups-note')
-  facilityNote.textContent = `已注册表化 ${migratedCount}/14 个设施，其余仍在 PlacedFacilityRenderer 内联建模、暂未进画廊（见 L2 实施计划 §5）`
+  facilityNote.textContent = `${migratedCount}/14 个设施已在模型注册表中。缺席的是摩天轮与过山车——它们走 m3/LargeRideModels.ts 的自驱动模型，尚未接入画廊（见 L2 实施计划 §9）`
   facilityWrap.appendChild(facilityNote)
 
   // Roads render through `rendering/roads`, an entirely separate path with
