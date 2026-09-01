@@ -5,6 +5,7 @@ import { TRASH_BIN_FACILITY_MODELS } from './trashBinModel'
 import { TOILET_FACILITY_MODELS } from './toiletModel'
 import { PARAGLIDING_FACILITY_MODELS } from './paraglidingModel'
 import { OBSERVATION_TOWER_FACILITY_MODELS } from './observationTowerModel'
+import { ICE_CREAM_SHOP_FACILITY_MODELS } from './iceCreamShopModel'
 import type { FacilityModelBuilder } from './facilityModelTypes'
 
 /**
@@ -33,4 +34,5 @@ export const FACILITY_MODEL_REGISTRY: Record<string, FacilityModelBuilder> = {
   ...TOILET_FACILITY_MODELS,
   ...PARAGLIDING_FACILITY_MODELS,
   ...OBSERVATION_TOWER_FACILITY_MODELS,
+  ...ICE_CREAM_SHOP_FACILITY_MODELS,
 }
