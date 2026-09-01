@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { MapGrid } from '../domain/world/MapGrid'
 import { VisitorRenderer } from '../rendering/visitors/VisitorRenderer'
+import { buildVisitorFigure } from '../rendering/visitors/visitorFigure'
 import { VISITOR_REFERENCE_HEIGHT } from './visitorScaleReference'
 
 describe('model gallery scale reference', () => {
@@ -37,5 +38,40 @@ describe('model gallery scale reference', () => {
     expect(box.max.y).toBeCloseTo(VISITOR_REFERENCE_HEIGHT, 5)
 
     renderer.dispose()
+  })
+
+  it('the gallery ruler is the same figure the crowd is built from', () => {
+    // The regression this exists for: the gallery used to rebuild the figure
+    // from a mirrored table of constants, so when visitors gained arms, hair
+    // and accessories the ruler silently kept the previous design and every
+    // side-by-side scale comparison was against a person who no longer
+    // existed in game.
+    const gameFigure = buildVisitorFigure({ variant: 4 })
+    const galleryFigure = buildVisitorFigure({ variant: 4, plain: true })
+
+    const meshNames = (figure: { root: THREE.Object3D }) => {
+      const shapes: string[] = []
+      figure.root.traverse((object) => {
+        if (object instanceof THREE.Mesh) shapes.push(object.geometry.type)
+      })
+      return shapes.sort()
+    }
+    expect(meshNames(galleryFigure)).toEqual(meshNames(gameFigure))
+
+    // And it still has arms — the specific thing the stale ruler was missing.
+    const arms = galleryFigure.root.children.filter(
+      (child) => child instanceof THREE.Mesh && Math.abs(child.position.x) > 0.2,
+    )
+    expect(arms.length).toBeGreaterThanOrEqual(4)
+  })
+
+  it('the ruler wears no hat or sunglasses, so its silhouette ends at the head', () => {
+    // A hat is taller than its wearer; a ruler must not be.
+    for (let variant = 0; variant < 12; variant += 1) {
+      const figure = buildVisitorFigure({ variant, plain: true })
+      const box = new THREE.Box3().setFromObject(figure.root)
+      // Hair sits a hair above the crown (0.228 vs 0.22) — allow that, not a hat.
+      expect(box.max.y, `variant ${variant}`).toBeLessThan(VISITOR_REFERENCE_HEIGHT + 0.02)
+    }
   })
 })

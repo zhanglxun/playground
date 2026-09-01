@@ -47,7 +47,8 @@ import { GUANGZHOU_DECORATIONS } from '../themes/guangzhou/guangzhouDecorations'
 import { NEW_ZEALAND_DECORATIONS } from '../themes/newZealand/newZealandDecorations'
 import { SYDNEY_DECORATIONS } from '../themes/sydney/sydneyDecorations'
 import '../styles/modelGallery.css'
-import { VISITOR_FIGURE_GEOMETRY, VISITOR_REFERENCE_HEIGHT } from './visitorScaleReference'
+import { buildVisitorFigure } from '../rendering/visitors/visitorFigure'
+import { VISITOR_REFERENCE_HEIGHT } from './visitorScaleReference'
 
 /**
  * Model gallery — see docs/planning/建模与场景审核工作台-实施计划.md.
@@ -317,6 +318,9 @@ const GRID_CELL_SIZE = 2
 const FOOTPRINT_FILL_COLOR = 0x35c46f
 const FOOTPRINT_LINE_COLOR = 0x1f9c56
 const FOLLOW_TARGET_COLOR = 0xff6fd8
+/** Which visitor variation stands beside every model. Fixed so the ruler is
+ * the same figure in every cell and across reloads. */
+const REFERENCE_FIGURE_VARIANT = 4
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -336,30 +340,23 @@ interface OwnedResources {
 }
 
 function buildReferenceFigure(owned: OwnedResources): THREE.Group {
-  const g = VISITOR_FIGURE_GEOMETRY
-  const skin = new THREE.MeshStandardMaterial({ color: 0xf1b58a, roughness: 0.8 })
-  const shirt = new THREE.MeshStandardMaterial({ color: 0x46a7d4, roughness: 0.75 })
-  const dark = new THREE.MeshStandardMaterial({ color: 0x33475b, roughness: 0.85 })
-  const headGeometry = new THREE.SphereGeometry(g.headRadius, 12, 8)
-  const bodyGeometry = new THREE.CapsuleGeometry(g.bodyRadius, g.bodyLength, 3, 8)
-  const legGeometry = new THREE.BoxGeometry(g.legWidth, g.legHeight, g.legDepth)
-  const head = new THREE.Mesh(headGeometry, skin)
-  const body = new THREE.Mesh(bodyGeometry, shirt)
-  const leftLeg = new THREE.Mesh(legGeometry, dark)
-  const rightLeg = new THREE.Mesh(legGeometry, dark)
-  head.position.y = g.headY
-  body.position.y = g.bodyY
-  leftLeg.position.set(-g.legOffsetX, g.legY, 0)
-  rightLeg.position.set(g.legOffsetX, g.legY, 0)
-  const root = new THREE.Group()
-  root.name = 'Scale Reference Visitor'
-  root.add(head, body, leftLeg, rightLeg)
-  root.traverse((object) => {
-    if (object instanceof THREE.Mesh) object.castShadow = true
+  // Built by the *same* function the game builds its crowd with, not a
+  // mirrored copy. The mirror was how this ruler silently fell out of date:
+  // visitors gained arms, hair and accessories on 2026-09-01 and the gallery
+  // kept showing the previous design, so every side-by-side scale comparison
+  // was against a figure that no longer existed in game.
+  //
+  // `plain` drops the hat and sunglasses so the silhouette ends
+  // unambiguously at the top of the head — that point, 1.34 world units, is
+  // what every "约为游客身高 N 倍" reading divides by.
+  const figure = buildVisitorFigure({
+    variant: REFERENCE_FIGURE_VARIANT,
+    plain: true,
+    name: 'Scale Reference Visitor',
   })
-  owned.geometries.push(headGeometry, bodyGeometry, legGeometry)
-  owned.materials.push(skin, shirt, dark)
-  return root
+  owned.geometries.push(...figure.geometries)
+  owned.materials.push(...figure.materials)
+  return figure.root
 }
 
 /**
