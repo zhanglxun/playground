@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 
-import { hotAirBalloonDriftPose, waterRideBoatPose } from '../motionProfiles'
+import { hotAirBalloonDriftPose, paraglidingSoarPose, waterRideBoatPose } from '../motionProfiles'
 import type { FacilityModelParts, RideAnimation } from './facilityModelTypes'
 
 /**
@@ -56,6 +56,15 @@ export function applyRideAnimation(
       )
       root.position.set(pose.x, pose.y, pose.z)
       root.rotation.y = pose.headingRadians
+      return
+    }
+    case 'glide-soar': {
+      const pose = paraglidingSoarPose(elapsedSeconds, animation)
+      root.position.set(pose.x, pose.y, pose.z)
+      // 'YZX' so the bank is applied *after* the yaw, i.e. as a roll about
+      // the wing's own forward axis. Plain `rotation.y = …` would leave the
+      // wing flat through every turn.
+      root.rotation.set(0, pose.headingRadians, pose.bankRadians, 'YZX')
       return
     }
     case 'balloon-drift': {

@@ -195,3 +195,88 @@ export function waterRideBoatPose(
     headingRadians: Math.atan2(tangentX, tangentZ),
   }
 }
+
+/**
+ * Deliberately long, like the balloon's: a glider that completes its whole
+ * figure-eight in a few seconds reads as a fairground swing, not as soaring.
+ */
+export const PARAGLIDING_CYCLE_SECONDS = 22
+
+export interface GlideSoarParams {
+  /** Half-width of the figure-eight, along local X. */
+  radiusX: number
+  /** Half-depth of the figure-eight, along local Z. */
+  radiusZ: number
+  /** Mean flight altitude. */
+  cruiseY: number
+  /** Peak deviation above/below `cruiseY` over the loop. */
+  riseY: number
+}
+
+export interface GlideSoarPose {
+  x: number
+  y: number
+  z: number
+  /** Yaw, so the glider faces the direction it is travelling. */
+  headingRadians: number
+  /** Roll into the turn — positive banks the far wing up. */
+  bankRadians: number
+}
+
+/** Roll angle approached at the tightest part of the turn (~20°). */
+const GLIDE_MAX_BANK = 0.35
+/**
+ * How hard curvature drives the roll. Tuned so the wing reaches most of
+ * `GLIDE_MAX_BANK` at the ends of the eight and flattens visibly through the
+ * crossing. Picked by measurement, not feel: `curvature × scale` spans ±4.79
+ * over a lap, and at this gain the roll peaks at 89% of the limit and never
+ * saturates. Earlier attempts (2.4, and before that no `tanh` at all) pinned
+ * it at the limit for 72% of the lap, which read as a wing permanently stuck
+ * on its side rather than one working the turns.
+ */
+const GLIDE_BANK_GAIN = 0.3
+
+/**
+ * A soaring paraglider: a figure-eight (lemniscate of Gerono) rather than a
+ * plain circle, with the altitude rising and falling three times per lap and
+ * the wing banking into each turn.
+ *
+ * Why not reuse `orbit-path`: that traces one flat ellipse at a constant
+ * height, which reads as a carousel arm on a long boom. A paraglider is
+ * *riding the air* — the figure-eight, the altitude change and the bank are
+ * what sell it, and all three are cheap to describe as data. See
+ * docs/planning/L2-设施模型注册表化-实施计划.md §10 — new motion belongs in a
+ * `RideAnimation` kind like this, not in a per-model closure.
+ */
+export function paraglidingSoarPose(
+  elapsedSeconds: number,
+  params: GlideSoarParams,
+): GlideSoarPose {
+  const { radiusX, radiusZ, cruiseY, riseY } = params
+  const theta = cyclePhase(elapsedSeconds, PARAGLIDING_CYCLE_SECONDS) * Math.PI * 2
+
+  // Lemniscate of Gerono. `radiusZ` is the true half-depth: writing the Z
+  // term as sin 2θ rather than sinθ·cosθ keeps it that way — the half-angle
+  // form silently halves the amplitude and squashed the eight flat.
+  const x = Math.sin(theta) * radiusX
+  const z = Math.sin(2 * theta) * radiusZ
+  const y = cruiseY + Math.sin(theta * 3 + 0.8) * riseY
+
+  // Heading from the analytic derivative rather than a finite difference, so
+  // it stays exact at the crossing point where the path doubles back.
+  const dx = Math.cos(theta) * radiusX
+  const dz = 2 * Math.cos(2 * theta) * radiusZ
+  const headingRadians = Math.atan2(dx, dz)
+
+  // Curvature drives the bank: sharp at the two ends of the eight, flat
+  // through the crossing. Sign flips with turn direction, as a real wing's
+  // does. `tanh` approaches the limit smoothly instead of clipping to it.
+  const d2x = -Math.sin(theta) * radiusX
+  const d2z = -4 * Math.sin(2 * theta) * radiusZ
+  const speedSquared = dx * dx + dz * dz
+  const curvature = speedSquared > 1e-6 ? (dx * d2z - dz * d2x) / speedSquared ** 1.5 : 0
+  const scale = Math.max(radiusX, radiusZ)
+  const bankRadians = GLIDE_MAX_BANK * Math.tanh(-curvature * scale * GLIDE_BANK_GAIN)
+
+  return { x, y, z, headingRadians, bankRadians }
+}

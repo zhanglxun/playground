@@ -1,6 +1,5 @@
 import * as THREE from 'three'
 
-import { WATER_RIDE_PATH_MARGIN } from '../motionProfiles'
 import {
   addMesh,
   addQueueRailing,
@@ -15,22 +14,22 @@ import type {
 } from './facilityModelTypes'
 
 /**
- * 滑翔伞 — a 6×6 ride whose glider circles the pad on an `orbit-path`.
+ * 滑翔伞 — a paraglider soaring a figure-eight high above its launch deck.
+ * See docs/planning/milestones/M11-热气球滑翔伞与仙人掌驿站.md §3.2.
  *
- * Geometry is a verbatim move. Two changes: `worldWidth`/`worldDepth` come
- * from the build input, and `followTarget` is now set explicitly — the
- * renderer's `??=` fallback only covers the inline builders, so a migrated
- * ride that forgets it silently loses camera follow (see the plan §0).
- */
-/**
- * M11 ride: a paraglider that loops around an elliptical flight path
- * above the footprint, reusing the water ride's `orbit-path` motion
- * (`waterRideBoatPose`/`WATER_RIDE_PATH_MARGIN`) with `baseY` raised well
- * above ground instead of new flight-path math — the ellipse-plus-heading
- * math is identical, only the altitude differs. A static launch platform
- * (rock outcrop + wooden deck + queue railing) sits on the entrance side
- * (+Z), matching the water ride dock convention. See
- * docs/planning/milestones/M11-热气球滑翔伞与仙人掌驿站.md §3.2.
+ * Reworked 2026-09-01 after an admin walkthrough in the model gallery, on
+ * three counts:
+ *
+ * 1. **The launch platform sat on the entrance tile.** At a 6×6 footprint the
+ *    rock outcrop was a radius-2.1 disc centred at z≈6.5, while the entrance
+ *    flag stands at (-1.0, 7.0) — the flag was literally inside the rock.
+ *    The platform is now smaller and pulled well inside the footprint, the
+ *    way the hot air balloon's landing pad was cut back in M11 §9.4.
+ * 2. **The flight was a flat circle.** Now a `glide-soar` figure-eight that
+ *    climbs, descends and banks — see `paraglidingSoarPose`.
+ * 3. **The wing was a flat slab under a thicket of straight rods.** The
+ *    canopy now has an elliptical planform and a real arc; the rigging is
+ *    four converging risers instead of six parallel bars.
  */
 export function createParaglidingModel({
   worldWidth,
@@ -39,66 +38,143 @@ export function createParaglidingModel({
   const parts = createFacilityModelParts('Paragliding')
   const width = worldWidth
   const depth = worldDepth
+  const size = Math.min(width, depth)
   const rock = createMaterial(parts, 0x8a7a63)
   const deckWood = createMaterial(parts, 0xb5854a)
   const rail = createMaterial(parts, 0x3f5b68)
-  const canopyA = createMaterial(parts, 0x5c9e5a)
-  const canopyB = createMaterial(parts, 0xdfe7ee)
+  const canopyA = createMaterial(parts, 0x4da34a)
+  const canopyB = createMaterial(parts, 0xf2f6f8)
+  const canopyEdge = createMaterial(parts, 0x2f6f34)
   const harness = createMaterial(parts, 0x6b503a)
-  const lines = createMaterial(parts, 0xd9d2c1)
+  const riser = createMaterial(parts, 0xcfc6b2)
+  const pilot = createMaterial(parts, 0xf1b58a)
+  const jacket = createMaterial(parts, 0xd94f45)
 
-  const semiAxisX = width * 0.58
-  const semiAxisZ = depth * 0.58
-  const platformZ = semiAxisZ * WATER_RIDE_PATH_MARGIN + 0.6
-
-  addMesh(parts, new THREE.CylinderGeometry(1.6, 2.1, 1.4, 8), rock, 0, 0.7, platformZ)
+  // Launch platform. Deliberately compact and pulled inside the footprint:
+  // the entrance flag stands one cell beyond the pad on +Z, and the old
+  // radius-2.1 outcrop at z≈6.5 swallowed it whole. Same lesson as the
+  // balloon's landing pad (M11 §9.4) — the apron must not upstage, or
+  // collide with, what it serves.
+  const platformZ = size * 0.28
+  addMesh(parts, new THREE.CylinderGeometry(1.05, 1.45, 1.2, 8), rock, 0, 0.6, platformZ)
   const deck = createFeatureGroup(parts, 'Paragliding Launch Deck')
-  addMesh(parts, new THREE.BoxGeometry(2.6, 0.16, 1.8), deckWood, 0, 1.46, platformZ, deck)
-  addQueueRailing(parts, 0, platformZ + 1, 2.4, 0.55, rail, 4, deck, 1.5)
+  addMesh(parts, new THREE.BoxGeometry(2.0, 0.14, 1.4), deckWood, 0, 1.27, platformZ, deck)
+  addQueueRailing(parts, 0, platformZ + 0.78, 1.9, 0.5, rail, 4, deck, 1.31)
 
   const glider = new THREE.Group()
   glider.name = 'Paragliding Glider'
   parts.animatedRoot = glider
-  // Equivalence with the pre-migration `animatedRoot ?? …` fallback in
-  // `getFollowWorldPosition`: the camera followed the animated root, so it
-  // keeps following the same node. See the plan's §2.3.
+  // Explicit because the renderer's `??=` fallback only covers the inline
+  // builders (see the plan §0).
   parts.followTarget = glider
   parts.animation = {
-    kind: 'orbit-path',
-    semiAxisX,
-    semiAxisZ,
-    baseY: Math.max(width, depth) * 0.62,
+    kind: 'glide-soar',
+    // Overhangs the footprint on purpose — there is nothing up there to
+    // collide with, and a wing kept inside its own pad reads as tethered.
+    // Same licence the balloon takes (M11 §9.3 ①).
+    radiusX: size * 0.72,
+    // Half of radiusX, so the eight's two lobes come out roughly round
+    // rather than as a flattened ribbon.
+    radiusZ: size * 0.36,
+    cruiseY: size * 1.15,
+    riseY: size * 0.16,
   }
   parts.group.add(glider)
 
-  // Wing-shaped canopy: a shallow arc of alternating-colour segments
-  // instead of one flat rectangle. Sized to clear a visitor figure
-  // (~1.34 world units tall, see VisitorRenderer.ts) by several times
-  // over — this is meant to read as a prominent flying landmark, not a
-  // bird-sized silhouette.
-  const canopySpan = 5.6
-  const segmentCount = 8
-  for (let index = 0; index < segmentCount; index += 1) {
-    const t = (index / (segmentCount - 1)) * 2 - 1
-    const segX = t * (canopySpan / 2)
-    const arcDrop = (1 - t * t) * 0.5
+  // Canopy. Built as a genuine circular arc: each cell sits at angle φ on a
+  // circle of radius R and is rolled by exactly φ, so neighbours meet edge to
+  // edge. (The first attempt positioned cells on an ellipse but rolled them
+  // by an unrelated formula — they fanned apart into a spiral staircase.)
+  const canopySpan = 6.4
+  const rootChord = 1.75
+  const cellCount = 14
+  const arcHalfAngle = 0.62 // ≈36° of droop at each tip
+  const arcRadius = canopySpan / (2 * Math.sin(arcHalfAngle))
+  const canopyY = 2.35
+  const cellWidth = (arcRadius * 2 * arcHalfAngle) / cellCount
+  for (let index = 0; index < cellCount; index += 1) {
+    const phi = -arcHalfAngle + ((index + 0.5) / cellCount) * arcHalfAngle * 2
+    const offset = phi / arcHalfAngle // -1..1, for planform and sweep
+    // Elliptical planform: the chord narrows toward the tips. Cells are cut
+    // 30% wider than their arc spacing so they overlap — at an exact fit the
+    // rotation opened hairline gaps and the canopy read as a venetian blind.
+    const chord = rootChord * Math.sqrt(Math.max(0.34, 1 - offset * offset * 0.66))
+    // Mostly green with two white bands, as on the reference wing — cell-by
+    // -cell alternation read as a zebra crossing at gallery distance.
+    const white = Math.abs(Math.abs(offset) - 0.45) < 0.09
     addMesh(
       parts,
-      new THREE.BoxGeometry(canopySpan / segmentCount + 0.08, 0.12, 1.4),
-      index % 2 === 0 ? canopyA : canopyB,
-      segX,
-      2.0 + arcDrop,
-      0,
+      new THREE.BoxGeometry(cellWidth * 1.3, 0.1, chord),
+      white ? canopyB : canopyA,
+      arcRadius * Math.sin(phi),
+      canopyY - arcRadius * (1 - Math.cos(phi)),
+      // Slight sweep: the tips trail behind the centre.
+      -offset * offset * 0.3,
       glider,
-      new THREE.Euler(-0.12, 0, 0),
+      new THREE.Euler(-0.1, 0, phi),
+    )
+  }
+  // Darker leading edge — the strongest cue that this is a wing, not a roof.
+  for (let index = 0; index < cellCount; index += 1) {
+    const phi = -arcHalfAngle + ((index + 0.5) / cellCount) * arcHalfAngle * 2
+    const offset = phi / arcHalfAngle
+    const chord = rootChord * Math.sqrt(Math.max(0.34, 1 - offset * offset * 0.66))
+    addMesh(
+      parts,
+      new THREE.BoxGeometry(cellWidth * 1.3, 0.12, 0.14),
+      canopyEdge,
+      arcRadius * Math.sin(phi),
+      canopyY - arcRadius * (1 - Math.cos(phi)) + 0.02,
+      -offset * offset * 0.3 + chord * 0.46,
+      glider,
+      new THREE.Euler(-0.1, 0, phi),
     )
   }
 
-  for (const x of [-1.9, -1.1, -0.35, 0.35, 1.1, 1.9]) {
-    addMesh(parts, new THREE.CylinderGeometry(0.022, 0.022, 1.9, 4), lines, x, 1.15, 0, glider)
+  // Rigging: four risers converging on the harness, replacing six parallel
+  // rods that hung in mid-air and read as a fence under the wing.
+  const harnessY = 0.42
+  for (const anchorOffset of [-0.82, -0.3, 0.3, 0.82] as const) {
+    const phi = anchorOffset * arcHalfAngle
+    const top = new THREE.Vector3(
+      arcRadius * Math.sin(phi),
+      canopyY - arcRadius * (1 - Math.cos(phi)) - 0.06,
+      -anchorOffset * anchorOffset * 0.3,
+    )
+    const bottom = new THREE.Vector3(0, harnessY, 0)
+    const span = new THREE.Vector3().subVectors(top, bottom)
+    const line = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, span.length(), 4), riser)
+    parts.geometries.push(line.geometry)
+    line.position.copy(bottom).addScaledVector(span, 0.5)
+    line.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), span.clone().normalize())
+    line.castShadow = true
+    glider.add(line)
   }
-  addMesh(parts, new THREE.BoxGeometry(0.64, 0.2, 0.85), harness, 0, 0.16, 0, glider)
-  addMesh(parts, new THREE.SphereGeometry(0.26, 8, 6), harness, 0, 0.5, -0.16, glider)
+
+  // Seated pilot, so the ride reads as carrying a visitor rather than
+  // flying an empty wing.
+  addMesh(parts, new THREE.BoxGeometry(0.58, 0.22, 0.72), harness, 0, harnessY - 0.16, 0, glider)
+  addMesh(
+    parts,
+    new THREE.CapsuleGeometry(0.17, 0.26, 4, 8),
+    jacket,
+    0,
+    harnessY + 0.16,
+    -0.06,
+    glider,
+  )
+  addMesh(parts, new THREE.SphereGeometry(0.19, 8, 6), pilot, 0, harnessY + 0.52, -0.1, glider)
+  // Legs out front, the pose a paraglider actually flies in.
+  addMesh(
+    parts,
+    new THREE.BoxGeometry(0.2, 0.16, 0.66),
+    jacket,
+    0,
+    harnessY - 0.1,
+    0.42,
+    glider,
+    new THREE.Euler(-0.32, 0, 0),
+  )
 
   return parts
 }

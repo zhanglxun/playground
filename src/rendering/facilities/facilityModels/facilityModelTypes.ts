@@ -37,6 +37,20 @@ export type RideAnimation =
     }
   | {
       /**
+       * A soaring paraglider: a figure-eight at altitude, rising and falling
+       * through the lap and banking into each turn. Distinct from
+       * `orbit-path` (one flat ellipse at constant height), which reads as a
+       * carousel arm on a long boom rather than a wing riding the air.
+       * See `paraglidingSoarPose`.
+       */
+      kind: 'glide-soar'
+      radiusX: number
+      radiusZ: number
+      cruiseY: number
+      riseY: number
+    }
+  | {
+      /**
        * Whole-ride spin plus an independent per-mount gallop bob, read from
        * `bobPhase`/`baseY` stashed on each direct child of the animated root
        * — only the horse-and-pole assemblies carry those, so the platform,

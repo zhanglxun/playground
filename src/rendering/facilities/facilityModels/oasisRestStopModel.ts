@@ -92,25 +92,57 @@ export function createOasisRestStopModel({
   // visitor figure — see VisitorRenderer.ts) and ~1.5× the radii, with
   // one fewer specimen so the bigger shapes still read as huddled rather
   // than jammed.
+  // Four saguaros, deliberately unequal: one hero with three arms, a
+  // mid-sized pair, and a young armless column. Height and arm count are the
+  // only variation a cactus really has, and 建模视觉升级实施计划 §10 asks for
+  // at least three readable variants per model family.
   const cacti = [
     {
       x: size * -0.075,
       z: size * -0.325,
-      radius: 0.75,
-      height: 5.8,
+      radius: 0.62,
+      height: 7.6,
       ribs: true,
       spines: true,
       flower: true,
+      arms: [
+        { at: 0.46, angle: -0.35, rise: 2.5 },
+        { at: 0.62, angle: Math.PI + 0.25, rise: 1.9, scale: 0.55 },
+        { at: 0.3, angle: Math.PI * 0.55, rise: 1.4, scale: 0.5 },
+      ],
     },
-    { x: size * 0.14, z: size * -0.36, radius: 0.62, height: 4.5, ribs: true, spines: true },
-    { x: size * -0.29, z: size * -0.1625, radius: 0.5, height: 3.1, spines: true },
-    { x: size * 0.25, z: size * -0.2375, radius: 0.58, height: 4.9, ribs: true, spines: true },
+    {
+      x: size * 0.14,
+      z: size * -0.36,
+      radius: 0.5,
+      height: 5.6,
+      ribs: true,
+      spines: true,
+      arms: [
+        { at: 0.5, angle: 0.7, rise: 1.8 },
+        { at: 0.36, angle: Math.PI - 0.5, rise: 1.2, scale: 0.52 },
+      ],
+    },
+    // Young plant: no arms yet. Saguaros grow their first arm decades in, so
+    // an armless short one beside the tall ones reads as age, not as an
+    // unfinished model.
+    { x: size * -0.29, z: size * -0.1625, radius: 0.36, height: 3.2, spines: true },
+    {
+      x: size * 0.25,
+      z: size * -0.2375,
+      radius: 0.46,
+      height: 6.2,
+      ribs: true,
+      spines: true,
+      arms: [{ at: 0.55, angle: Math.PI * 1.35, rise: 2.1 }],
+    },
   ] as const
   for (const cactus of cacti) {
     addCactus(parts, cactusMaterials, cluster, cactus.x, cactus.z, cactus.radius, cactus.height, {
       ribs: 'ribs' in cactus ? cactus.ribs : undefined,
       spines: 'spines' in cactus ? cactus.spines : undefined,
       flower: 'flower' in cactus ? cactus.flower : undefined,
+      arms: 'arms' in cactus ? cactus.arms : undefined,
     })
   }
 
@@ -118,11 +150,16 @@ export function createOasisRestStopModel({
 }
 
 /**
- * A single round cactus ("仙人球"): a vertically-stretched sphere for the
- * barrel body, optional rib fins for the largest specimens (skipped on
- * small ones to keep triangle count down), a spine ring, and an optional
- * flower crown accent. Shared by `createOasisRestStop` to build a
- * clustered, staggered-height group instead of one repeated shape.
+ * A saguaro-style column cactus: a tall fluted trunk with arms that grow
+ * *out* of the trunk and then turn up, plus a rounded crown and optional
+ * flower.
+ *
+ * Rebuilt 2026-09-01 on admin feedback with reference photos. The previous
+ * version was a vertically-stretched sphere — a barrel cactus (仙人球), which
+ * reads as a green egg at gallery distance and gave the rest stop no
+ * silhouette of its own. The column-with-arms shape is the one thing that
+ * makes a cactus recognisable from across the park, which is exactly the
+ * "有独立剪影" bar in 建模视觉升级实施计划 §10.
  */
 function addCactus(
   parts: FacilityModelParts,
@@ -137,66 +174,202 @@ function addCactus(
   z: number,
   radius: number,
   height: number,
-  options: { ribs?: boolean; spines?: boolean; flower?: boolean } = {},
+  options: { ribs?: boolean; spines?: boolean; flower?: boolean; arms?: readonly CactusArm[] } = {},
 ): void {
-  const bodyGeometry = new THREE.SphereGeometry(radius, 10, 8)
-  parts.geometries.push(bodyGeometry)
-  const body = new THREE.Mesh(bodyGeometry, materials.body)
-  body.scale.set(1, height / (radius * 2), 1)
-  body.position.set(x, height / 2, z)
-  body.castShadow = true
-  body.receiveShadow = true
-  parent.add(body)
+  const trunk = new THREE.Group()
+  trunk.name = 'Saguaro'
+  trunk.position.set(x, 0, z)
+  parent.add(trunk)
 
-  if (options.ribs) {
-    const ribCount = 6
-    for (let index = 0; index < ribCount; index += 1) {
-      const angle = (index / ribCount) * Math.PI * 2
-      addMesh(
-        parts,
-        new THREE.BoxGeometry(radius * 0.16, height * 0.86, radius * 0.16),
-        materials.bodyDark,
-        x + Math.cos(angle) * radius * 0.92,
-        height / 2,
-        z + Math.sin(angle) * radius * 0.92,
-        parent,
-        new THREE.Euler(0, -angle, 0),
-      )
-    }
-  }
+  // Trunk: tapered column, slightly narrower at the crown like the real
+  // plant, with a hemispherical cap so the top never reads as cut off.
+  addMesh(
+    parts,
+    new THREE.CylinderGeometry(radius * 0.86, radius, height, 12),
+    materials.body,
+    0,
+    height / 2,
+    0,
+    trunk,
+  )
+  addMesh(
+    parts,
+    new THREE.SphereGeometry(radius * 0.86, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+    materials.body,
+    0,
+    height,
+    0,
+    trunk,
+  )
 
-  if (options.spines) {
-    const spineRingCount = 3
-    for (let ring = 0; ring < spineRingCount; ring += 1) {
-      const ringY = height * (0.22 + ring * 0.28)
-      const ringRadius = radius * Math.sin(Math.min((ringY / height) * Math.PI, Math.PI * 0.85))
-      const spineCount = 5
-      for (let index = 0; index < spineCount; index += 1) {
-        const angle = (index / spineCount) * Math.PI * 2 + ring * 0.4
-        addMesh(
-          parts,
-          new THREE.ConeGeometry(radius * 0.035, radius * 0.26, 4),
-          materials.spine,
-          x + Math.cos(angle) * ringRadius,
-          ringY,
-          z + Math.sin(angle) * ringRadius,
-          parent,
-          new THREE.Euler(0, 0, Math.PI / 2 - angle),
-        )
-      }
-    }
+  if (options.ribs) addCactusRibs(parts, materials, trunk, radius, height, 0, height / 2)
+  if (options.spines) addCactusSpines(parts, materials, trunk, radius, height)
+
+  for (const arm of options.arms ?? []) {
+    addCactusArm(parts, materials, trunk, radius, height, arm, Boolean(options.spines))
   }
 
   if (options.flower) {
     addMesh(
       parts,
-      new THREE.SphereGeometry(radius * 0.22, 8, 6),
+      new THREE.SphereGeometry(radius * 0.3, 8, 6),
       materials.flower,
-      x,
-      height + radius * 0.12,
-      z,
-      parent,
+      0,
+      height + radius * 0.72,
+      0,
+      trunk,
     )
+  }
+}
+
+/** One arm: where it leaves the trunk, which way it points, and how big it is. */
+interface CactusArm {
+  /** Height up the trunk where the elbow starts, as a fraction of trunk height. */
+  readonly at: number
+  /** Compass direction the arm reaches out toward, in radians. */
+  readonly angle: number
+  /** Length of the upright section, in world units. */
+  readonly rise: number
+  /** Radius of the arm relative to the trunk's. */
+  readonly scale?: number
+}
+
+/**
+ * An arm is three pieces: a short elbow angled out of the trunk, a sphere at
+ * the bend, and the upright section with its own cap. Building it from the
+ * trunk outward (rather than as a free-floating cylinder) is what keeps the
+ * join looking grown rather than glued.
+ */
+function addCactusArm(
+  parts: FacilityModelParts,
+  materials: { body: THREE.MeshStandardMaterial; bodyDark: THREE.MeshStandardMaterial },
+  trunk: THREE.Group,
+  trunkRadius: number,
+  trunkHeight: number,
+  arm: CactusArm,
+  ribs: boolean,
+): void {
+  const armRadius = trunkRadius * (arm.scale ?? 0.62)
+  const elbowY = trunkHeight * arm.at
+  const reach = trunkRadius * 1.5 + armRadius
+  const dirX = Math.cos(arm.angle)
+  const dirZ = Math.sin(arm.angle)
+
+  // Elbow, tilted up and out so it emerges from the trunk wall rather than
+  // sprouting horizontally off its surface.
+  const elbowLength = reach * 1.25
+  addMesh(
+    parts,
+    new THREE.CylinderGeometry(armRadius, armRadius * 1.06, elbowLength, 10),
+    materials.body,
+    (dirX * reach) / 2,
+    elbowY + elbowLength * 0.26,
+    (dirZ * reach) / 2,
+    trunk,
+    new THREE.Euler(dirZ * 0.85, 0, -dirX * 0.85),
+  )
+
+  const bendX = dirX * reach
+  const bendZ = dirZ * reach
+  const bendY = elbowY + elbowLength * 0.52
+  addMesh(
+    parts,
+    new THREE.SphereGeometry(armRadius, 10, 8),
+    materials.body,
+    bendX,
+    bendY,
+    bendZ,
+    trunk,
+  )
+
+  // Upright section.
+  addMesh(
+    parts,
+    new THREE.CylinderGeometry(armRadius * 0.9, armRadius, arm.rise, 10),
+    materials.body,
+    bendX,
+    bendY + arm.rise / 2,
+    bendZ,
+    trunk,
+  )
+  addMesh(
+    parts,
+    new THREE.SphereGeometry(armRadius * 0.9, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+    materials.body,
+    bendX,
+    bendY + arm.rise,
+    bendZ,
+    trunk,
+  )
+
+  if (ribs) {
+    const ribCount = 4
+    for (let index = 0; index < ribCount; index += 1) {
+      const angle = (index / ribCount) * Math.PI * 2
+      addMesh(
+        parts,
+        new THREE.BoxGeometry(armRadius * 0.18, arm.rise * 0.84, armRadius * 0.18),
+        materials.bodyDark,
+        bendX + Math.cos(angle) * armRadius * 0.9,
+        bendY + arm.rise / 2,
+        bendZ + Math.sin(angle) * armRadius * 0.9,
+        trunk,
+        new THREE.Euler(0, -angle, 0),
+      )
+    }
+  }
+}
+
+/** Vertical fluting along the trunk — the ridges a saguaro reads by. */
+function addCactusRibs(
+  parts: FacilityModelParts,
+  materials: { bodyDark: THREE.MeshStandardMaterial },
+  trunk: THREE.Group,
+  radius: number,
+  height: number,
+  x: number,
+  centreY: number,
+): void {
+  const ribCount = 8
+  for (let index = 0; index < ribCount; index += 1) {
+    const angle = (index / ribCount) * Math.PI * 2
+    addMesh(
+      parts,
+      new THREE.BoxGeometry(radius * 0.15, height * 0.92, radius * 0.15),
+      materials.bodyDark,
+      x + Math.cos(angle) * radius * 0.9,
+      centreY,
+      Math.sin(angle) * radius * 0.9,
+      trunk,
+      new THREE.Euler(0, -angle, 0),
+    )
+  }
+}
+
+function addCactusSpines(
+  parts: FacilityModelParts,
+  materials: { spine: THREE.MeshStandardMaterial },
+  trunk: THREE.Group,
+  radius: number,
+  height: number,
+): void {
+  const ringCount = 4
+  for (let ring = 0; ring < ringCount; ring += 1) {
+    const ringY = height * (0.2 + ring * 0.2)
+    const spineCount = 5
+    for (let index = 0; index < spineCount; index += 1) {
+      const angle = (index / spineCount) * Math.PI * 2 + ring * 0.4
+      addMesh(
+        parts,
+        new THREE.ConeGeometry(radius * 0.04, radius * 0.3, 4),
+        materials.spine,
+        Math.cos(angle) * radius * 0.95,
+        ringY,
+        Math.sin(angle) * radius * 0.95,
+        trunk,
+        new THREE.Euler(0, 0, Math.PI / 2 - angle),
+      )
+    }
   }
 }
 

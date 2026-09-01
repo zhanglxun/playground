@@ -1,11 +1,13 @@
+import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
-import { FACILITY_DEFINITIONS } from '../../../data/facilities'
+import { M3_FACILITY_DEFINITIONS } from '../../../data/m3Facilities'
+import { PARAGLIDING_CYCLE_SECONDS } from '../motionProfiles'
 import { disposeFacilityModelParts } from './facilityModelCtx'
 import { tickFacilityModel } from './facilityModelRuntime'
 import { createParaglidingModel, PARAGLIDING_FACILITY_MODELS } from './paraglidingModel'
 
-const PARAGLIDING = FACILITY_DEFINITIONS['paragliding']!
+const PARAGLIDING = M3_FACILITY_DEFINITIONS['paragliding']!
 const GRID_CELL_SIZE = 2
 
 const build = () =>
@@ -29,9 +31,47 @@ describe('paragliding facility model', () => {
     disposeFacilityModelParts(parts)
   })
 
-  it('declares the orbit-path animation the shared runtime knows how to drive', () => {
+  it('soars a figure-eight rather than a flat circle', () => {
+    // Reworked 2026-09-01 on admin feedback: `orbit-path` traced one flat
+    // ellipse at constant height, which read as a carousel arm on a boom.
     const parts = build()
-    expect(parts.animation?.kind).toBe('orbit-path')
+    expect(parts.animation?.kind).toBe('glide-soar')
+    disposeFacilityModelParts(parts)
+  })
+
+  it('changes altitude and banks into its turns', () => {
+    const parts = build()
+    const glider = parts.animatedRoot!
+
+    const samples: Array<{ y: number; bank: number }> = []
+    for (let step = 0; step < 24; step += 1) {
+      tickFacilityModel(parts, PARAGLIDING_CYCLE_SECONDS / 24, true, 1, 1)
+      samples.push({ y: glider.position.y, bank: glider.rotation.z })
+    }
+
+    const heights = samples.map((s) => s.y)
+    expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(0.5)
+
+    // A wing that never rolls is the failure mode this guards: `rotation.y = …`
+    // alone would leave it flat through every turn.
+    const banks = samples.map((s) => s.bank)
+    expect(Math.max(...banks)).toBeGreaterThan(0.05)
+    expect(Math.min(...banks)).toBeLessThan(-0.05)
+    disposeFacilityModelParts(parts)
+  })
+
+  it('flies clear of the launch platform, which must not sit on the entrance tile', () => {
+    // The bug this locks down: at a 6×6 footprint the entrance flag stands at
+    // z = 7.0, and the old radius-2.1 rock centred at z ≈ 6.5 contained it.
+    const parts = build()
+    const rock = parts.group.children.find(
+      (child) => child instanceof THREE.Mesh && child.geometry instanceof THREE.CylinderGeometry,
+    ) as THREE.Mesh<THREE.CylinderGeometry> | undefined
+    expect(rock).toBeDefined()
+    const farEdgeZ = rock!.position.z + rock!.geometry.parameters.radiusBottom
+    const entranceZ =
+      (PARAGLIDING.entranceOffset.y + 0.5 - PARAGLIDING.footprint.height / 2) * GRID_CELL_SIZE
+    expect(farEdgeZ).toBeLessThan(entranceZ - 0.5)
     disposeFacilityModelParts(parts)
   })
 

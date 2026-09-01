@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest'
 
 import {
   DROP_TOWER_CYCLE_SECONDS,
+  PARAGLIDING_CYCLE_SECONDS,
   HOT_AIR_BALLOON_CYCLE_SECONDS,
   OBSERVATION_TOWER_CYCLE_SECONDS,
   WATER_RIDE_CYCLE_SECONDS,
   dropTowerHeightFraction,
   hotAirBalloonDriftPose,
+  paraglidingSoarPose,
   observationTowerHeightFraction,
   waterRideBoatPose,
 } from './motionProfiles'
@@ -166,5 +168,56 @@ describe('waterRideBoatPose', () => {
     const second = waterRideBoatPose(1.4 + WATER_RIDE_CYCLE_SECONDS, semiAxisX, semiAxisZ, baseY)
     expect(second.x).toBeCloseTo(first.x, 5)
     expect(second.z).toBeCloseTo(first.z, 5)
+  })
+})
+
+describe('paraglidingSoarPose', () => {
+  const params = { radiusX: 8.64, radiusZ: 4.32, cruiseY: 13.8, riseY: 1.92 }
+  const lap = (samples = 400) =>
+    Array.from({ length: samples }, (_, index) =>
+      paraglidingSoarPose((PARAGLIDING_CYCLE_SECONDS * index) / samples, params),
+    )
+
+  it('traces a figure-eight that uses its full declared depth', () => {
+    // `radiusZ` is the true half-depth. Writing the Z term as sinθ·cosθ
+    // instead of sin 2θ silently halves it and squashes the eight flat —
+    // that was the first version's bug.
+    const poses = lap()
+    const maxZ = Math.max(...poses.map((pose) => pose.z))
+    const maxX = Math.max(...poses.map((pose) => pose.x))
+    expect(maxZ).toBeCloseTo(params.radiusZ, 1)
+    expect(maxX).toBeCloseTo(params.radiusX, 1)
+  })
+
+  it('crosses its own path at the origin, twice per lap', () => {
+    const poses = lap(2000)
+    const crossings = poses.filter((pose) => Math.abs(pose.x) < 0.05 && Math.abs(pose.z) < 0.05)
+    expect(crossings.length).toBeGreaterThan(1)
+  })
+
+  it('changes altitude through the lap instead of flying level', () => {
+    const heights = lap().map((pose) => pose.y)
+    expect(Math.max(...heights) - Math.min(...heights)).toBeCloseTo(params.riseY * 2, 1)
+  })
+
+  it('banks both ways and never pins at the limit', () => {
+    // The failure this guards: an over-strong gain saturates the roll for
+    // most of the lap, which reads as a wing stuck on its side rather than
+    // one working its turns. Measured at 89% of the limit, 0% saturated.
+    const banks = lap().map((pose) => pose.bankRadians)
+    const peak = Math.max(...banks.map(Math.abs))
+    expect(peak).toBeGreaterThan(0.2)
+    expect(peak).toBeLessThan(0.35)
+    expect(Math.min(...banks)).toBeLessThan(-0.2)
+    expect(banks.some((bank) => Math.abs(bank) < 0.05)).toBe(true)
+  })
+
+  it('is deterministic and periodic', () => {
+    const first = paraglidingSoarPose(3.7, params)
+    expect(paraglidingSoarPose(3.7, params)).toEqual(first)
+    const next = paraglidingSoarPose(3.7 + PARAGLIDING_CYCLE_SECONDS, params)
+    expect(next.x).toBeCloseTo(first.x, 6)
+    expect(next.y).toBeCloseTo(first.y, 6)
+    expect(next.z).toBeCloseTo(first.z, 6)
   })
 })

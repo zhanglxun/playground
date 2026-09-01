@@ -885,15 +885,39 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
 
   // Pan is bounded to the grid's footprint (+ one cell of margin) so the
   // scene can't be dragged away entirely, but still lets an admin slide the
-  // view enough to inspect a cell sitting right at the grid's edge. Vertical
-  // pan (right-drag has a screen-space-up component, not just X/Z) gets a
-  // narrower clamp since there's nothing above the models worth panning to.
+  // view enough to inspect a cell sitting right at the grid's edge.
   const panMinX = -SPACING
   const panMaxX = gridSpanX + SPACING
   const panMinZ = -SPACING
   const panMaxZ = gridSpanZ + SPACING
   const panMinY = -1
-  const panMaxY = 8
+  /**
+   * Vertical pan used to stop at a flat 8 world units, on the assumption that
+   * "there's nothing above the models worth panning to". Flying facilities
+   * broke that: the paraglider cruises at ~13.8 and the hot air balloon at
+   * ~24, so the camera could not be centred on either — a reviewer could see
+   * them drift past overhead but never look at one closely, which defeats the
+   * point of the workbench.
+   *
+   * Derived from what is actually in the scene instead: the tallest cell's
+   * bounding box, plus headroom. Animated models are measured at build time
+   * while parked on their pads, so add the flight altitude their animation
+   * declares on top of that.
+   */
+  const panMaxY = Math.max(
+    8,
+    ...entries.map((entry) => {
+      const restingTop = entry.bbox.max.y
+      const animation = entry.parts?.animation
+      const flightTop =
+        animation?.kind === 'glide-soar'
+          ? animation.cruiseY + animation.riseY
+          : animation?.kind === 'balloon-drift'
+            ? animation.cruiseY
+            : 0
+      return Math.max(restingTop, flightTop) + 2
+    }),
+  )
   function clampPan(): void {
     const clampedX = THREE.MathUtils.clamp(controls.target.x, panMinX, panMaxX)
     const clampedY = THREE.MathUtils.clamp(controls.target.y, panMinY, panMaxY)
