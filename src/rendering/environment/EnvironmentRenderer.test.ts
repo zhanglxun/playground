@@ -33,6 +33,8 @@ function makeState(overrides: Partial<WeatherState> = {}): WeatherState {
     season: 'spring',
     daylight: 1,
     dayFraction: 0.5,
+    clockDayFraction: 0.5,
+    pinnedTimeOfDay: null,
     rainbowActive: false,
     rainbowRemainingSeconds: 0,
     ...overrides,

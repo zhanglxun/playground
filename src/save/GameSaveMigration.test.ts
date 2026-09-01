@@ -49,6 +49,11 @@ describe('migrateGameSave weather field', () => {
       windLevel: 'calm',
       seasonIndex: 0,
       seasonElapsedDays: 0,
+      // 昼夜钉选（2026-09-01 新增）。它是可选字段，老存档缺这个键时
+      // `WeatherSystem.restore` 会兜底为 null，所以**没有** bump
+      // CURRENT_GAME_SAVE_VERSION —— 上一次 bump 曾永久破坏已存在云存档的
+      // 同步，这类纯新增字段不值得再冒一次那个风险。
+      pinnedDayFraction: null,
     })
   })
 

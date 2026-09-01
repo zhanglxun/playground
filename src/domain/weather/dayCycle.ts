@@ -189,7 +189,18 @@ export interface TimeOfDay {
  * 边界刻意对齐光照模型：日出 05:00、日落 19:00、晚霞带 17:00–19:00，所以玩家读到
  * 「黄昏」的那一刻，正是暖玫瑰直射光权重开始上来的那一刻。
  */
-const TIME_OF_DAY_BANDS: readonly { fromHour: number; label: TimeOfDayLabel }[] = [
+/**
+ * 时段名的起始钟点，按顺序排列，最后一档跨午夜回卷。
+ *
+ * 边界刻意对齐光照模型：日出 05:00、日落 19:00、晚霞带 17:00–19:00，所以玩家读到
+ * 「黄昏」的那一刻，正是暖玫瑰直射光权重开始上来的那一刻。
+ */
+export interface TimeOfDayBand {
+  fromHour: number
+  label: TimeOfDayLabel
+}
+
+export const TIME_OF_DAY_BANDS: readonly TimeOfDayBand[] = [
   { fromHour: 5, label: '破晓' },
   { fromHour: 6.5, label: '清晨' },
   { fromHour: 9, label: '上午' },
@@ -199,6 +210,30 @@ const TIME_OF_DAY_BANDS: readonly { fromHour: number; label: TimeOfDayLabel }[] 
   { fromHour: 18.25, label: '暮色' },
   { fromHour: 19.5, label: '深夜' },
 ]
+
+/** 时段名，按一天的顺序排列——顶部时间刻度尺按这个顺序铺刻度。 */
+export const TIME_OF_DAY_LABELS: readonly TimeOfDayLabel[] = TIME_OF_DAY_BANDS.map(
+  ({ label }) => label,
+)
+
+/**
+ * 一个时段的代表时刻，取该档区间的中点。
+ *
+ * 玩家在刻度尺上钉住某个时段时，昼夜系统就冻结在这个 `dayFraction` 上。取中点
+ * 而不是起点，是因为起点恰好是与前一档的交界，光照权重在那里还没完全过渡过去，
+ * 钉「黄昏」会得到一个半下午的光。
+ *
+ * 「深夜」跨午夜（19:30 → 次日 05:00），跨度 9.5 小时，中点落在 00:15。
+ */
+export function dayFractionForLabel(label: TimeOfDayLabel): number {
+  const index = TIME_OF_DAY_BANDS.findIndex((band) => band.label === label)
+  if (index < 0) return 0.5
+  const fromHour = TIME_OF_DAY_BANDS[index]!.fromHour
+  const nextBand = TIME_OF_DAY_BANDS[(index + 1) % TIME_OF_DAY_BANDS.length]!
+  // 最后一档回卷到第一档，所以要 +24 才是它真正的终点。
+  const toHour = index === TIME_OF_DAY_BANDS.length - 1 ? nextBand.fromHour + 24 : nextBand.fromHour
+  return wrap01((fromHour + toHour) / 2 / 24)
+}
 
 /** 把一天进度翻译成园区钟点和时段名。 */
 export function describeTimeOfDay(dayFraction: number): TimeOfDay {

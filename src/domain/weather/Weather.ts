@@ -1,3 +1,5 @@
+import type { TimeOfDayLabel } from './dayCycle'
+
 export type BaseWeather = 'sunny' | 'cloudy' | 'rain' | 'fog'
 export type WindLevel = 'calm' | 'breezy' | 'gusty'
 export type Season = 'spring' | 'summer' | 'autumn' | 'winter'
@@ -30,6 +32,17 @@ export interface WeatherState {
    * `elapsedGameSeconds` 纯算出来的。
    */
   dayFraction: number
+  /**
+   * 跟随游戏时钟的真实一天进度，**不受钉选影响**。
+   *
+   * 与 `dayFraction` 的分工：`dayFraction` 是昼夜系统实际渲染用的进度（可能被
+   * 玩家钉住），这个是钟表上的真实时刻。顶部 HUD 的时间读数走这一个，光照、
+   * 路灯、夜光和钟楼指针走 `dayFraction`——所以钉住「深夜」时，园子是夜景、
+   * 钟楼指针指向 00:15，而 HUD 仍如实显示真实经过时间。
+   */
+  clockDayFraction: number
+  /** 玩家钉住的时段名，null 表示昼夜跟随时钟。 */
+  pinnedTimeOfDay: TimeOfDayLabel | null
   rainbowActive: boolean
   rainbowRemainingSeconds: number
 }
@@ -42,6 +55,15 @@ export interface WeatherSaveState {
   windLevel: WindLevel
   seasonIndex: number
   seasonElapsedDays: number
+  /**
+   * 玩家把昼夜观感钉在哪个进度上，null 表示跟随时钟。
+   *
+   * 可选字段：老存档没有这个键，`createGameSave` 对缺失的 `weather` 整体有
+   * 默认值、`WeatherSystem.restore` 对本字段单独兜底，因此**不需要 bump
+   * `CURRENT_GAME_SAVE_VERSION`**。这一点是刻意的——上一次 bump 版本号
+   * 曾经永久性破坏了已存在云存档的同步。
+   */
+  pinnedDayFraction?: number | null
 }
 
 /** 缺省天气存档状态：新建存档与 V4→V5 迁移共用同一份初始值。 */
@@ -52,6 +74,7 @@ export const DEFAULT_WEATHER_SAVE_STATE: WeatherSaveState = {
   windLevel: 'calm',
   seasonIndex: 0,
   seasonElapsedDays: 0,
+  pinnedDayFraction: null,
 }
 
 /**

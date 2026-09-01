@@ -10,6 +10,11 @@ import {
   type WeatherState,
   type WindLevel,
 } from '../../domain/weather/Weather'
+import {
+  dayFractionForLabel,
+  describeTimeOfDay,
+  type TimeOfDayLabel,
+} from '../../domain/weather/dayCycle'
 
 export interface WeatherSystemOptions {
   dayLengthSeconds?: number
@@ -38,6 +43,11 @@ const DEFAULT_OPTIONS: Required<WeatherSystemOptions> = {
 export class WeatherSystem {
   private readonly options: Required<WeatherSystemOptions>
   private elapsedGameSeconds = 0
+  /**
+   * 非 null 时昼夜观感冻结在这个进度上，游戏时钟照常走。
+   * 见 `computeEffectiveDayFraction` 的注释。
+   */
+  private pinnedDayFraction: number | null = null
 
   private baseWeather: BaseWeather = 'sunny'
   private previousWeather: BaseWeather = 'sunny'
@@ -167,7 +177,9 @@ export class WeatherSystem {
 
   private transitionToNextWeather(): void {
     const next = chooseWeighted(this.palette.weatherWeights, this.random)
-    const daylight = this.computeDaylight()
+    // 用「观感」而非「时钟」的亮度：彩虹纯粹是渲染效果（只有 RainbowEffect
+    // 消费 rainbowActive），钉在深夜的园子里挂一道彩虹说不通。
+    const daylight = this.computeDaylightFor(this.computeEffectiveDayFraction())
     if (this.baseWeather === 'rain' && next !== 'rain' && daylight > 0.3) {
       if (normalizeRandom(this.random()) < this.options.rainbowChance) {
         this.rainbowActive = true
@@ -186,16 +198,45 @@ export class WeatherSystem {
     )
   }
 
-  /** 0~1 的一天进度，0 与 1 都是午夜。 */
-  private computeDayFraction(): number {
+  /** 0~1 的一天进度，0 与 1 都是午夜。跟随游戏时钟，不受钉选影响。 */
+  private computeClockDayFraction(): number {
     const dayLength = this.options.dayLengthSeconds
     return (((this.elapsedGameSeconds % dayLength) + dayLength) % dayLength) / dayLength
   }
 
-  private computeDaylight(): number {
-    const hour = this.computeDayFraction() * 24
+  /**
+   * 昼夜系统当前实际使用的一天进度：钉住了就用钉住的值，否则跟随时钟。
+   *
+   * **只有渲染层消费它**（SceneManager / 环境 / 路灯 / 装饰 / 设施 / 动物 /
+   * 烟花）。游客、经济、任务、成就、存档统计一律走 `elapsedGameSeconds`，
+   * 与这里无关——所以钉住时段纯粹是观感操作，不可能影响玩法，也永远不会
+   * 回拨全局时钟。
+   */
+  private computeEffectiveDayFraction(): number {
+    return this.pinnedDayFraction ?? this.computeClockDayFraction()
+  }
+
+  private computeDaylightFor(dayFraction: number): number {
+    const hour = dayFraction * 24
     const raw = Math.sin(((hour - 5) / 14) * Math.PI)
     return Math.min(1, Math.max(0, raw))
+  }
+
+  /**
+   * 把昼夜观感钉在某个时段（传 `null` 恢复跟随时钟）。
+   *
+   * 刻意**不**接受任意小数，只接受 `dayFractionForLabel()` 给出的八个代表
+   * 时刻之一——刻度尺上只有这八个可点，允许任意值等于开了一个没人用、却要
+   * 一直维护的接口。
+   */
+  setPinnedTimeOfDay(label: TimeOfDayLabel | null): void {
+    this.pinnedDayFraction = label === null ? null : dayFractionForLabel(label)
+  }
+
+  /** 当前钉住的时段名，未钉住时为 null。 */
+  getPinnedTimeOfDay(): TimeOfDayLabel | null {
+    if (this.pinnedDayFraction === null) return null
+    return describeTimeOfDay(this.pinnedDayFraction).label
   }
 
   getState(): WeatherState {
@@ -207,9 +248,11 @@ export class WeatherSystem {
           ? 1
           : this.transitionElapsedSeconds / this.options.transitionDurationSeconds,
       windLevel: this.windLevel,
-      season: SEASONS[this.seasonIndex] as typeof SEASONS[number],
-      daylight: this.computeDaylight(),
-      dayFraction: this.computeDayFraction(),
+      season: SEASONS[this.seasonIndex] as (typeof SEASONS)[number],
+      daylight: this.computeDaylightFor(this.computeEffectiveDayFraction()),
+      dayFraction: this.computeEffectiveDayFraction(),
+      clockDayFraction: this.computeClockDayFraction(),
+      pinnedTimeOfDay: this.getPinnedTimeOfDay(),
       rainbowActive: this.rainbowActive,
       rainbowRemainingSeconds: this.rainbowRemainingSeconds,
     }
@@ -223,6 +266,7 @@ export class WeatherSystem {
       windLevel: this.windLevel,
       seasonIndex: this.seasonIndex,
       seasonElapsedDays: this.seasonElapsedDays,
+      pinnedDayFraction: this.pinnedDayFraction,
     })
   }
 
@@ -252,6 +296,12 @@ export class WeatherSystem {
     this.rainbowActive = false
     this.rainbowRemainingSeconds = 0
     this.forcedLockRemainingSeconds = 0
+    // 老存档没有这个键；缺失或非法一律回落为「跟随时钟」。
+    const pinned = state.pinnedDayFraction
+    this.pinnedDayFraction =
+      typeof pinned === 'number' && Number.isFinite(pinned) && pinned >= 0 && pinned < 1
+        ? pinned
+        : null
   }
 }
 

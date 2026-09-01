@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { dayFractionForLabel, TIME_OF_DAY_LABELS } from '../../domain/weather/dayCycle'
+import { DEFAULT_WEATHER_SAVE_STATE } from '../../domain/weather/Weather'
 import { WeatherSystem } from './WeatherSystem'
 import type { WeatherPalette } from '../../domain/weather/Weather'
 
@@ -34,7 +36,10 @@ describe('WeatherSystem', () => {
       ...palette,
       weatherWeights: { sunny: 0, cloudy: 0, rain: 1, fog: 0 },
     }
-    const system = new WeatherSystem(rainOnlyPalette, () => 0.5, { minWeatherDurationSeconds: 10, maxWeatherDurationSeconds: 10 })
+    const system = new WeatherSystem(rainOnlyPalette, () => 0.5, {
+      minWeatherDurationSeconds: 10,
+      maxWeatherDurationSeconds: 10,
+    })
     system.update(10, 10)
     expect(system.getState().baseWeather).toBe('rain')
     expect(system.getState().previousWeather).toBe('sunny')
@@ -67,7 +72,10 @@ describe('WeatherSystem', () => {
   })
 
   it('round-trips through getSnapshot/restore including a JSON hop', () => {
-    const system = new WeatherSystem(palette, () => 0.5, { minWeatherDurationSeconds: 5, maxWeatherDurationSeconds: 5 })
+    const system = new WeatherSystem(palette, () => 0.5, {
+      minWeatherDurationSeconds: 5,
+      maxWeatherDurationSeconds: 5,
+    })
     system.update(6, 6)
     const snapshot = JSON.parse(JSON.stringify(system.getSnapshot()))
     const restored = new WeatherSystem(palette, () => 0)
@@ -99,12 +107,12 @@ describe('WeatherSystem.forceWeather 锁定与恢复', () => {
       fog: { day: 0xdddddd, night: 0x000010 },
     },
     twilightSky: { dawn: 0xc3b0c6, dusk: 0xd49a94 },
-  fogRange: {
-    sunny: { near: 0.2, far: 2.6 },
-    cloudy: { near: 0.05, far: 1.8 },
-    rain: { near: -0.1, far: 1.2 },
-    fog: { near: -0.5, far: 0.75 },
-  },
+    fogRange: {
+      sunny: { near: 0.2, far: 2.6 },
+      cloudy: { near: 0.05, far: 1.8 },
+      rain: { near: -0.1, far: 1.2 },
+      fog: { near: -0.5, far: 0.75 },
+    },
     sunIntensity: { sunny: 3, cloudy: 2, rain: 1.2, fog: 0.8 },
     weatherWeights: { sunny: 1, cloudy: 1, rain: 1, fog: 0 },
     windWeights: { calm: 1, breezy: 1, gusty: 1 },
@@ -140,5 +148,80 @@ describe('WeatherSystem.forceWeather 锁定与恢复', () => {
     for (let i = 0; i < 60; i += 1) system.update(5, 30 + i * 5)
     // 到期后应已能过渡到非 rain
     expect(system.getState().baseWeather).not.toBe('rain')
+  })
+})
+
+describe('昼夜钉选', () => {
+  const dayLength = 240
+
+  function systemAt(elapsedSeconds: number): WeatherSystem {
+    const system = new WeatherSystem(palette, () => 0.5, { dayLengthSeconds: dayLength })
+    system.update(0, elapsedSeconds)
+    return system
+  }
+
+  it('默认跟随时钟', () => {
+    const system = systemAt(dayLength * 0.5)
+    const state = system.getState()
+    expect(state.pinnedTimeOfDay).toBeNull()
+    expect(state.dayFraction).toBeCloseTo(0.5, 6)
+    expect(state.dayFraction).toBeCloseTo(state.clockDayFraction, 6)
+  })
+
+  it('钉住时段后，观感冻结但时钟照常走', () => {
+    // 这是整个设计的核心：玩家钉住的是「看起来几点」，不是「几点」。
+    const system = systemAt(dayLength * 0.5) // 正午
+    system.setPinnedTimeOfDay('深夜')
+
+    const pinned = system.getState()
+    expect(pinned.pinnedTimeOfDay).toBe('深夜')
+    expect(pinned.dayFraction).toBeCloseTo(dayFractionForLabel('深夜'), 6)
+    expect(pinned.daylight).toBeLessThan(0.05)
+    // 时钟不受影响，仍在正午。
+    expect(pinned.clockDayFraction).toBeCloseTo(0.5, 6)
+
+    // 时间继续走，观感纹丝不动，时钟照常推进。
+    system.update(0, dayLength * 0.75)
+    const later = system.getState()
+    expect(later.dayFraction).toBeCloseTo(pinned.dayFraction, 6)
+    expect(later.clockDayFraction).toBeCloseTo(0.75, 6)
+  })
+
+  it('取消钉选后重新跟随时钟', () => {
+    const system = systemAt(dayLength * 0.25)
+    system.setPinnedTimeOfDay('正午')
+    expect(system.getState().dayFraction).toBeCloseTo(0.5, 6)
+    system.setPinnedTimeOfDay(null)
+    const state = system.getState()
+    expect(state.pinnedTimeOfDay).toBeNull()
+    expect(state.dayFraction).toBeCloseTo(0.25, 6)
+  })
+
+  it('八个时段都钉得住，且各自落在自己的档里', () => {
+    for (const label of TIME_OF_DAY_LABELS) {
+      const system = systemAt(0)
+      system.setPinnedTimeOfDay(label)
+      expect(system.getState().pinnedTimeOfDay, label).toBe(label)
+    }
+  })
+
+  it('钉选进存档，并在读档后恢复', () => {
+    const system = systemAt(0)
+    system.setPinnedTimeOfDay('黄昏')
+    const snapshot = system.getSnapshot()
+    expect(snapshot.pinnedDayFraction).toBeCloseTo(dayFractionForLabel('黄昏'), 6)
+
+    const restored = new WeatherSystem(palette, () => 0.5, { dayLengthSeconds: dayLength })
+    restored.restore(snapshot)
+    expect(restored.getState().pinnedTimeOfDay).toBe('黄昏')
+  })
+
+  it('老存档缺这个键时回落为跟随时钟，不抛错', () => {
+    // 不 bump CURRENT_GAME_SAVE_VERSION 的前提就是这条成立。
+    const restored = new WeatherSystem(palette, () => 0.5, { dayLengthSeconds: dayLength })
+    const legacy = { ...DEFAULT_WEATHER_SAVE_STATE }
+    delete (legacy as { pinnedDayFraction?: unknown }).pinnedDayFraction
+    expect(() => restored.restore(legacy)).not.toThrow()
+    expect(restored.getState().pinnedTimeOfDay).toBeNull()
   })
 })
