@@ -1235,9 +1235,11 @@ button:disabled {
   right: 16px;
   left: 16px;
   display: grid;
-  grid-template-columns: minmax(190px, 0.8fr) auto minmax(290px, 1fr);
+  /* 第三列从 minmax(290px, 1fr) 加宽：它现在要装下时间刻度尺（271px）加上
+     暂停与三档倍速，而后者受全局 44px 触摸基线约束、不宜再压缩。 */
+  grid-template-columns: minmax(150px, 0.5fr) auto auto;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
   min-height: 64px;
   padding: 8px 10px 8px 16px;
   border: 2px solid rgb(255 255 255 / 76%);
@@ -1273,39 +1275,130 @@ button:disabled {
   gap: 7px;
 }
 
-/* 园区时钟：钟点在上、时段名在下，跟着昼夜光影一起走，让玩家能把画面颜色
-   和「黄昏/暮色/深夜」对上号。等宽数字避免分钟跳动时整块左右抖。 */
-.park-clock {
+/* 顶栏空间紧张时，按钮宁可让网格更宽也不要把文字挤成竖排。 */
+.top-bar button {
+  white-space: nowrap;
+}
+
+/* 园区时间刻度尺：上排真实时钟 + 日月游标，下排八个时段（可钉住）。
+   上下两排是因为它们是两件事——上排是「几点」（只读、永远向前），下排是
+   「看起来几点」。第一版做成左右并排，整条 476px 宽，把 335px 的
+   .time-controls 撑爆并压到了天气魔法按钮底下。
+   等宽数字避免分钟跳动时整块左右抖。 */
+.day-scale {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 1px;
-  min-width: 74px;
+  gap: 3px;
   margin-right: 3px;
-  padding: 5px 10px;
-  border: 3px solid #cfe0e6;
-  border-radius: 16px;
+  padding: 4px 8px 5px;
+  border: 2px solid #cfe0e6;
+  border-radius: 14px;
   background: #fff;
   color: #174a66;
-  line-height: 1.15;
+  line-height: 1.1;
 }
 
-.park-clock strong {
-  font-size: 15px;
+/* 钉住时给整块一个暖色边，和天气魔法的「已施法」语言一致。 */
+.day-scale.is-pinned {
+  border-color: #f0b45e;
+  background: #fffaf0;
+}
+
+.day-scale-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.day-scale-clock {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.day-scale-clock strong {
+  font-size: 13px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
 }
 
-.park-clock span {
-  font-size: 11px;
+.day-scale-clock small {
+  font-size: 9px;
   font-weight: 700;
   color: #5b7f96;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
 }
 
+/* 游标轨道。日月跟着「观感」进度走，不是时钟——钉在深夜时它就该待在夜里那段。 */
+.day-scale-track {
+  position: relative;
+  flex: 1;
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    #2b3f63 0%,
+    #8fc6e8 25%,
+    #ffe6a8 50%,
+    #f0a878 75%,
+    #2b3f63 100%
+  );
+}
+
+.day-scale-marker {
+  position: absolute;
+  top: -2px;
+  font-size: 12px;
+  line-height: 1;
+  transform: translateX(-50%);
+  transition: left 0.4s linear;
+}
+
+.day-scale-bands {
+  display: flex;
+  gap: 1px;
+}
+
+/* 全局 `button` 有 44×44 的触摸目标基线，八个刻度密排在一起时那会让整条尺子
+   撑到 359px、溢出 335px 的 .time-controls。这里显式豁免：刻度是成组的密排
+   控件，组本身就是大目标，单个刻度仍保有 26×22 的可点区域。 */
+.day-scale-band {
+  min-width: 0;
+  min-height: 0;
+  padding: 3px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #5b7f96;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.day-scale-band:hover:not(:disabled) {
+  background: #dcebf2;
+}
+
+.day-scale-band.active {
+  background: #174a66;
+  color: #fff;
+}
+
+.day-scale.is-pinned .day-scale-band.active {
+  background: #e0913a;
+}
+
+.day-scale-band:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+/* 内边距从 12px 收到 9px：顶栏现在多了一条时间刻度尺，六个资源胶囊各省 6px
+   正好补上差额，视觉上几乎看不出来。 */
 .resource-list span {
-  padding: 7px 12px;
+  padding: 7px 9px;
   border: 3px solid #cfe0e6;
   border-radius: 999px;
   background: #fff;
@@ -1378,8 +1471,10 @@ button:disabled {
   padding: 0 14px;
 }
 
+/* 三档倍速是一组密排小控件，组本身就是大目标，所以从 46px 收到 38px 给
+   时间刻度尺让出顶栏空间。高度仍受全局 44px 触摸基线保护，未放宽。 */
 .speed-button {
-  width: 46px;
+  width: 38px;
 }
 
 .control-button:hover,

@@ -10,7 +10,7 @@ export function TaskBoard() {
   const oneTime = missions.achievements?.tasks ?? []
   const items =
     tab === 'daily'
-      ? missions.daily?.tasks ?? []
+      ? (missions.daily?.tasks ?? [])
       : tab === 'achievement'
         ? oneTime.filter((t) => t.category === 'achievement')
         : tab === 'collection'
@@ -53,7 +53,11 @@ export function TaskBoard() {
         )
       ) : items.length === 0 ? (
         <p className="task-board-empty">
-          {tab === 'daily' ? '今日任务准备中…' : tab === 'collection' ? '本城暂无可收集的主题区' : '暂无成就'}
+          {tab === 'daily'
+            ? '今日任务准备中…'
+            : tab === 'collection'
+              ? '本城暂无可收集的主题区'
+              : '暂无成就'}
         </p>
       ) : (
         <ul className="task-list">

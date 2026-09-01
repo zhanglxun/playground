@@ -55,13 +55,16 @@ export function ThemeSelectionScreen({
     (entry) => entry.availability === 'playable' && profile.unlockedThemeIds.includes(entry.id),
   )
   const defaultThemeId =
-    (profile.lastPlayedThemeId && unlockedEntries.some((entry) => entry.id === profile.lastPlayedThemeId)
+    (profile.lastPlayedThemeId &&
+    unlockedEntries.some((entry) => entry.id === profile.lastPlayedThemeId)
       ? profile.lastPlayedThemeId
       : unlockedEntries[0]?.id) ?? entries[0]?.id
   const [selectedThemeId, setSelectedThemeId] = useState(defaultThemeId)
 
   const selectedTheme =
-    unlockedEntries.find((entry) => entry.id === selectedThemeId) ?? unlockedEntries[0] ?? entries[0]
+    unlockedEntries.find((entry) => entry.id === selectedThemeId) ??
+    unlockedEntries[0] ??
+    entries[0]
   const selectedThemeKey = selectedTheme?.id ?? ''
   const slots = [...(saveSlots[selectedThemeKey] ?? [])].sort(
     (left, right) => getLastPlayedAt(right) - getLastPlayedAt(left),
@@ -86,7 +89,12 @@ export function ThemeSelectionScreen({
               徽章 <b>{profile.badges.length}</b>
             </span>
             {onManualSync && (
-              <button type="button" className="sync-status" onClick={onManualSync} disabled={manualSyncing}>
+              <button
+                type="button"
+                className="sync-status"
+                onClick={onManualSync}
+                disabled={manualSyncing}
+              >
                 <i aria-hidden="true" />
                 {manualSyncing ? '同步中…' : '已同步'}
               </button>
@@ -123,9 +131,16 @@ export function ThemeSelectionScreen({
               ))}
             </SidebarSection>
 
-            <SidebarSection title={`未解锁 ${LOCKED_THEME_PREVIEWS.length}`} className="locked-theme-section">
+            <SidebarSection
+              title={`未解锁 ${LOCKED_THEME_PREVIEWS.length}`}
+              className="locked-theme-section"
+            >
               {LOCKED_THEME_PREVIEWS.map((theme) => (
-                <div className="theme-nav-item is-locked" key={theme.title} aria-label={`${theme.title}，尚未解锁`}>
+                <div
+                  className="theme-nav-item is-locked"
+                  key={theme.title}
+                  aria-label={`${theme.title}，尚未解锁`}
+                >
                   <span className="locked-theme-icon" aria-hidden="true">
                     {theme.icon}
                   </span>
@@ -150,7 +165,11 @@ export function ThemeSelectionScreen({
                   </p>
                 </div>
                 <div className="theme-hero-actions">
-                  <button type="button" className="button button-secondary" onClick={() => onNew(selectedTheme.id)}>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={() => onNew(selectedTheme.id)}
+                  >
                     ＋ 新建档案
                   </button>
                   <button
@@ -181,12 +200,20 @@ export function ThemeSelectionScreen({
                 <div className="archive-empty">
                   <strong>这里还没有乐园档案</strong>
                   <span>新建一个档案，开始经营 {selectedTheme.title}。</span>
-                  <button type="button" className="button button-primary" onClick={() => onNew(selectedTheme.id)}>
+                  <button
+                    type="button"
+                    className="button button-primary"
+                    onClick={() => onNew(selectedTheme.id)}
+                  >
                     ＋ 新建档案
                   </button>
                 </div>
               ) : (
-                <div className="archive-table" role="table" aria-label={`${selectedTheme.title}档案`}>
+                <div
+                  className="archive-table"
+                  role="table"
+                  aria-label={`${selectedTheme.title}档案`}
+                >
                   <div className="archive-row archive-table-head" role="row">
                     <span role="columnheader">档案名称</span>
                     <span role="columnheader">金币</span>
@@ -206,7 +233,9 @@ export function ThemeSelectionScreen({
                       onRequestRebuild={() => onRequestRebuild(slot.id)}
                       onConfirmRebuild={() => onConfirmRebuild(selectedTheme.id, slot.id)}
                       onCancelRebuild={onCancelRebuild}
-                      onResolveConflict={(choice) => onResolveConflict(selectedTheme.id, slot.id, choice)}
+                      onResolveConflict={(choice) =>
+                        onResolveConflict(selectedTheme.id, slot.id, choice)
+                      }
                     />
                   ))}
                 </div>

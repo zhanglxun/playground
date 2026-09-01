@@ -1,3 +1,4 @@
+import type { TimeOfDayLabel } from '../domain/weather/dayCycle'
 import { ParkCameraController } from '../camera/ParkCameraController'
 import { ParkBuildSystem, type BuildFailureReason } from '../domain/build/ParkBuildSystem'
 import { DecorationBuildSystem } from '../domain/decorations/DecorationBuildSystem'
@@ -535,7 +536,16 @@ export class Game {
       baseWeather?: BaseWeather
       windLevel?: WindLevel
       season?: Season
-      hourOfDay?: number
+      /**
+       * 把昼夜观感钉在某个时段，`null` 表示恢复跟随时钟。
+       *
+       * 取代了旧的 `hourOfDay`。旧做法是回拨全局游戏时钟
+       * （`applyHourOfDay` → `clock.restoreElapsedGameSeconds`），而
+       * `elapsedGameSeconds` 还喂着每日任务的 dayIndex 与存档里的总时长
+       * 统计；做成常驻控件后玩家会频繁触发，那两处都会被污染。钉选只改
+       * 渲染用的 dayFraction，时钟一秒不动。
+       */
+      pinnedTimeOfDay?: TimeOfDayLabel | null
     },
     options: { chargeStars?: boolean } = {},
   ): boolean {
@@ -551,8 +561,8 @@ export class Game {
       },
       this.weatherSystem.dayLengthSeconds,
     )
-    if (overrides.hourOfDay !== undefined) {
-      this.applyHourOfDay(overrides.hourOfDay)
+    if (overrides.pinnedTimeOfDay !== undefined) {
+      this.weatherSystem.setPinnedTimeOfDay(overrides.pinnedTimeOfDay)
     }
     if (chargeStars) this.publishProgression()
     this.tutorialMissions.recordMetric('achv:weather-magic', 1)
@@ -1462,7 +1472,12 @@ export class Game {
       camera: { x: position.x, y: position.y, z: position.z },
     })
     useGameStore.getState().setClock(this.clock.getSnapshot())
-    useGameStore.getState().setDayFraction(this.weatherSystem.getState().dayFraction)
+    const dayCycle = this.weatherSystem.getState()
+    useGameStore.getState().setDayCycle({
+      dayFraction: dayCycle.dayFraction,
+      clockDayFraction: dayCycle.clockDayFraction,
+      pinnedTimeOfDay: dayCycle.pinnedTimeOfDay,
+    })
     this.elapsedSinceDebugUpdate = 0
     this.frameCountSinceDebugUpdate = 0
   }

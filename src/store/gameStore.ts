@@ -1,3 +1,4 @@
+import type { TimeOfDayLabel } from '../domain/weather/dayCycle'
 import { create } from 'zustand'
 
 import type { ClockSnapshot, GameSpeed } from '../game/GameClock'
@@ -55,8 +56,17 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   incomeFeedback: { id: number; amount: number; visitorCount: number } | null
   followTarget: { type: 'facility' | 'visitor'; id: string } | null
   dayFraction: number
+  /** 真实时钟进度，不受钉选影响 —— 顶部只读时间读数走它。 */
+  clockDayFraction: number
+  /** 玩家钉住的时段，null 表示昼夜跟随时钟。 */
+  pinnedTimeOfDay: TimeOfDayLabel | null
   setClock: (snapshot: ClockSnapshot) => void
   setDayFraction: (dayFraction: number) => void
+  setDayCycle: (value: {
+    dayFraction: number
+    clockDayFraction: number
+    pinnedTimeOfDay: TimeOfDayLabel | null
+  }) => void
   setBuildPreview: (snapshot: BuildPreviewSnapshot) => void
   setParkBuildState: (coins: number, facilities: FacilityInstance[], canUndoBuild: boolean) => void
   setSelectedFacility: (facilityId: string | null) => void
@@ -150,8 +160,11 @@ export const useGameStore = create<GameUiState>((set) => ({
   selectedFacilityId: null,
   actionMessage: null,
   dayFraction: 0,
+  clockDayFraction: 0,
+  pinnedTimeOfDay: null,
   setClock: (snapshot) => set(snapshot),
   setDayFraction: (dayFraction) => set({ dayFraction }),
+  setDayCycle: (value) => set(value),
   setBuildPreview: (snapshot) => set(snapshot),
   setParkBuildState: (coins, facilities, canUndoBuild) => set({ coins, facilities, canUndoBuild }),
   setSelectedFacility: (selectedFacilityId) => set({ selectedFacilityId }),

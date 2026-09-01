@@ -692,6 +692,13 @@ export function App() {
             void saveAndSyncCurrentPark()
           }}
           onSpeedChange={handleSpeedChange}
+          onPinTimeOfDay={(label) =>
+            // 取消固定不收费：为撤销收费是惩罚玩家。
+            gameRef.current?.castWeatherMagic(
+              { pinnedTimeOfDay: label },
+              { chargeStars: label !== null && !import.meta.env.DEV },
+            )
+          }
           onCastWeatherMagic={(overrides) =>
             gameRef.current?.castWeatherMagic(overrides, { chargeStars: !import.meta.env.DEV })
           }

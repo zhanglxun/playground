@@ -78,7 +78,9 @@ export function AdminOverviewScreen({ onBack }: AdminOverviewScreenProps) {
     const keyword = accountQuery.trim().toLocaleLowerCase()
     if (!keyword) return accountRows
     return accountRows.filter((account) =>
-      [account.display_name, account.email].some((value) => value?.toLocaleLowerCase().includes(keyword)),
+      [account.display_name, account.email].some((value) =>
+        value?.toLocaleLowerCase().includes(keyword),
+      ),
     )
   }, [accountQuery, accountRows])
 
@@ -93,7 +95,9 @@ export function AdminOverviewScreen({ onBack }: AdminOverviewScreenProps) {
     [filteredAccounts, safeAccountPage],
   )
   const selectedAccount =
-    filteredAccounts.find((account) => account.id === selectedAccountId) ?? visibleAccounts[0] ?? null
+    filteredAccounts.find((account) => account.id === selectedAccountId) ??
+    visibleAccounts[0] ??
+    null
   const selectedSaves = selectedAccount?.saves ?? []
   const savePageCount = Math.max(1, Math.ceil(selectedSaves.length / SAVES_PER_PAGE))
   const safeSavePage = Math.min(savePage, savePageCount)
@@ -225,7 +229,9 @@ export function AdminOverviewScreen({ onBack }: AdminOverviewScreenProps) {
                     </div>
                     <div>
                       <dt>场景档案</dt>
-                      <dd>{selectedSaves.length} 个 · {getThemeCount(selectedSaves)} 个主题</dd>
+                      <dd>
+                        {selectedSaves.length} 个 · {getThemeCount(selectedSaves)} 个主题
+                      </dd>
                     </div>
                     <div>
                       <dt>累计修订</dt>
@@ -312,7 +318,12 @@ function Pagination({ currentPage, label, onChange, pageCount, perPage, total }:
         {first}–{last} / {total} {label}
       </span>
       <div>
-        <button type="button" disabled={currentPage === 1} onClick={() => onChange(currentPage - 1)} aria-label="上一页">
+        <button
+          type="button"
+          disabled={currentPage === 1}
+          onClick={() => onChange(currentPage - 1)}
+          aria-label="上一页"
+        >
           ‹
         </button>
         {getPageNumbers(currentPage, pageCount).map((page) => (
@@ -326,7 +337,12 @@ function Pagination({ currentPage, label, onChange, pageCount, perPage, total }:
             {page}
           </button>
         ))}
-        <button type="button" disabled={currentPage === pageCount} onClick={() => onChange(currentPage + 1)} aria-label="下一页">
+        <button
+          type="button"
+          disabled={currentPage === pageCount}
+          onClick={() => onChange(currentPage + 1)}
+          aria-label="下一页"
+        >
           ›
         </button>
       </div>

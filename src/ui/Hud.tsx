@@ -1,5 +1,9 @@
 import { useState } from 'react'
-import { describeTimeOfDay } from '../domain/weather/dayCycle'
+import {
+  describeTimeOfDay,
+  TIME_OF_DAY_LABELS,
+  type TimeOfDayLabel,
+} from '../domain/weather/dayCycle'
 import { BASE_WEATHERS, SEASONS, WIND_LEVELS } from '../domain/weather/Weather'
 import type { BaseWeather, Season, WindLevel } from '../domain/weather/Weather'
 import type { GameSpeed } from '../game/GameClock'
@@ -41,10 +45,11 @@ interface HudProps {
     baseWeather?: BaseWeather
     windLevel?: WindLevel
     season?: Season
-    hourOfDay?: number
   }) => void
   /** dev 环境：无视余额、始终可施法且不扣星 */
   weatherMagicUnlimited?: boolean
+  /** 钉住/取消昼夜时段。与天气魔法共用扣星出口，取消不收费。 */
+  onPinTimeOfDay?: (label: TimeOfDayLabel | null) => void
 }
 
 function formatGameTime(elapsedSeconds: number): string {
@@ -64,6 +69,7 @@ export function Hud({
   onSave,
   onCastWeatherMagic,
   weatherMagicUnlimited,
+  onPinTimeOfDay,
 }: HudProps) {
   const {
     buildableCellCount,
@@ -84,8 +90,9 @@ export function Hud({
     activeEventLabel,
     availableHappyStars,
     dayFraction,
+    clockDayFraction,
+    pinnedTimeOfDay,
   } = useGameStore()
-  const timeOfDay = describeTimeOfDay(dayFraction)
   const [leftPanelTab, setLeftPanelTab] = useState<'tutorial' | 'tasks'>('tutorial')
   const [confirmingSkip, setConfirmingSkip] = useState(false)
 
@@ -116,16 +123,13 @@ export function Hud({
         </div>
 
         <div className="time-controls" aria-label="时间控制">
-          <div
-            className="park-clock"
-            aria-label={`园区时间 ${timeOfDay.hour} 点 ${timeOfDay.minute} 分，${timeOfDay.label}`}
-          >
-            <strong>
-              {timeOfDay.hour.toString().padStart(2, '0')}:
-              {timeOfDay.minute.toString().padStart(2, '0')}
-            </strong>
-            <span>{timeOfDay.label}</span>
-          </div>
+          <DayCycleScale
+            clockDayFraction={clockDayFraction}
+            dayFraction={dayFraction}
+            pinnedTimeOfDay={pinnedTimeOfDay}
+            canSpend={(weatherMagicUnlimited ?? false) || availableHappyStars > 0}
+            onPin={onPinTimeOfDay}
+          />
           <button
             className={isPaused ? 'control-button active' : 'control-button'}
             type="button"
@@ -270,19 +274,13 @@ function WeatherMagicButton({
 }: {
   availableHappyStars: number
   unlimited: boolean
-  onCast: (overrides: {
-    baseWeather?: BaseWeather
-    windLevel?: WindLevel
-    season?: Season
-    hourOfDay?: number
-  }) => void
+  onCast: (overrides: { baseWeather?: BaseWeather; windLevel?: WindLevel; season?: Season }) => void
 }) {
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState<{
     baseWeather?: BaseWeather
     windLevel?: WindLevel
     season?: Season
-    hourOfDay?: number
   }>({})
 
   const canCast = unlimited || availableHappyStars >= 1
@@ -360,27 +358,6 @@ function WeatherMagicButton({
               </button>
             ))}
           </div>
-          <div className="debug-weather-row">
-            <span className="debug-weather-row-label">时间</span>
-            <button
-              type="button"
-              className={
-                pending.hourOfDay === 12 ? 'debug-weather-button active' : 'debug-weather-button'
-              }
-              onClick={() => setPending((p) => ({ ...p, hourOfDay: 12 }))}
-            >
-              🌞白天
-            </button>
-            <button
-              type="button"
-              className={
-                pending.hourOfDay === 22 ? 'debug-weather-button active' : 'debug-weather-button'
-              }
-              onClick={() => setPending((p) => ({ ...p, hourOfDay: 22 }))}
-            >
-              🌙夜晚
-            </button>
-          </div>
           <button
             type="button"
             className="weather-magic-cast"
@@ -391,6 +368,85 @@ function WeatherMagicButton({
           </button>
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * 顶部时间刻度尺：上排真实时钟，下排八个时段。
+ *
+ * 两排刻意分开，因为它们是两件不同的事：
+ *
+ * - **上排**是游戏时钟，只读、永远向前。它不可拖动是设计而非省事 ——
+ *   `elapsedGameSeconds` 还喂着每日任务的换日判定和存档里的总游戏时长，
+ *   让玩家随手回拨会污染这两处（见 `Game.castWeatherMagic` 里 `pinnedTimeOfDay`
+ *   的注释）。
+ * - **下排**是昼夜观感。点一个时段把光照钉在那儿（花 1⭐，与天气魔法同一个
+ *   出口），再点一次取消、恢复跟随时钟。取消不收费 —— 为撤销收费是惩罚玩家。
+ *
+ * 钉住时上排照常走，光标停在钉住的时段上，两排的错位本身就是「现在几点」
+ * 和「看起来几点」不一致的可视化。
+ */
+function DayCycleScale({
+  clockDayFraction,
+  dayFraction,
+  pinnedTimeOfDay,
+  canSpend,
+  onPin,
+}: {
+  /** 余额够不够钉一次（dev 的无限施法也走这个口子，与天气魔法面板一致）。 */
+  clockDayFraction: number
+  dayFraction: number
+  pinnedTimeOfDay: TimeOfDayLabel | null
+  canSpend: boolean
+  onPin?: (label: TimeOfDayLabel | null) => void
+}) {
+  const clock = describeTimeOfDay(clockDayFraction)
+  const shown = describeTimeOfDay(dayFraction)
+  const pinned = pinnedTimeOfDay !== null
+  // 太阳/月亮跟着**观感**走，不是时钟 —— 钉在深夜时它就该待在夜里那一段。
+  const markerPercent = (((dayFraction % 1) + 1) % 1) * 100
+  const isDaytime = shown.hour >= 6 && shown.hour < 18
+
+  return (
+    <div className={pinned ? 'day-scale is-pinned' : 'day-scale'} aria-label="园区时间与昼夜">
+      <div className="day-scale-top">
+        <span className="day-scale-clock">
+          <strong>
+            {clock.hour.toString().padStart(2, '0')}:{clock.minute.toString().padStart(2, '0')}
+          </strong>
+          {/* 未钉住时不重复时段名 —— 下排高亮的那一格已经说明了。钉住时才写出
+              「观感 X」，因为此刻它与上排的钟点是两回事。 */}
+          {pinned ? <small>观感 {shown.label}</small> : null}
+        </span>
+        <span className="day-scale-track" aria-hidden="true">
+          <span className="day-scale-marker" style={{ left: `${markerPercent}%` }}>
+            {isDaytime ? '☀️' : '🌙'}
+          </span>
+        </span>
+      </div>
+      <div className="day-scale-bands">
+        {TIME_OF_DAY_LABELS.map((label) => {
+          const active = pinned ? pinnedTimeOfDay === label : shown.label === label
+          return (
+            <button
+              key={label}
+              type="button"
+              className={active ? 'day-scale-band active' : 'day-scale-band'}
+              aria-pressed={pinnedTimeOfDay === label}
+              disabled={!onPin || (!canSpend && pinnedTimeOfDay !== label)}
+              title={
+                pinnedTimeOfDay === label
+                  ? '取消固定，恢复跟随时钟'
+                  : `把昼夜固定在${label}（花费 1⭐）`
+              }
+              onClick={() => onPin?.(pinnedTimeOfDay === label ? null : label)}
+            >
+              {label}
+            </button>
+          )
+        })}
+      </div>
     </div>
   )
 }

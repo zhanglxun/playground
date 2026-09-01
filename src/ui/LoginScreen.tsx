@@ -50,10 +50,7 @@ export function LoginScreen({ auth, onTryGuest }: LoginScreenProps) {
     <main className="login-screen">
       <div className="login-layout">
         <aside className="login-showcase" aria-label="主题插画展示区">
-          <img
-            src={loginPoster}
-            alt="世界主题乐园插画海报"
-            className="login-showcase-img" />
+          <img src={loginPoster} alt="世界主题乐园插画海报" className="login-showcase-img" />
         </aside>
 
         <section className="login-card" aria-label="账号登录">
