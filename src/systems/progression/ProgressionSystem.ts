@@ -17,6 +17,8 @@ export class ProgressionSystem {
   private happyStars = 0
   private experience = 0
   private spentHappyStars = 0
+  /** 开园赠礼，只进余额不进门槛。见 `ProgressionSnapshot.grantedHappyStars`。 */
+  private grantedHappyStars = 0
   private readonly unlockedFacilityIds = new Set<string>()
   private readonly claimedRewardIds = new Set<string>()
   private readonly badgeIds = new Set<string>()
@@ -24,6 +26,7 @@ export class ProgressionSystem {
 
   constructor(private readonly config: ProgressionConfig = DEFAULT_PROGRESSION_CONFIG) {
     validateProgressionConfig(config)
+    this.grantedHappyStars = config.newParkHappyStarGrant ?? 0
     config.initiallyUnlockedFacilityIds?.forEach((id) => this.unlockedFacilityIds.add(id))
     this.refreshUnlocks()
   }
@@ -40,9 +43,9 @@ export class ProgressionSystem {
     return true
   }
 
-  /** 当前可花费的快乐星（累计获得 − 已花费）。 */
+  /** 当前可花费的快乐星（累计获得 + 开园赠礼 − 已花费）。 */
   getAvailableHappyStars(): number {
-    return this.happyStars - this.spentHappyStars
+    return this.happyStars + this.grantedHappyStars - this.spentHappyStars
   }
 
   /**
@@ -99,6 +102,7 @@ export class ProgressionSystem {
       freeBuildUnlocked: this.freeBuildUnlocked,
       claimedRewardIds: [...this.claimedRewardIds],
       spentHappyStars: this.spentHappyStars,
+      grantedHappyStars: this.grantedHappyStars,
       badgeIds: [...this.badgeIds],
     }
   }
@@ -107,6 +111,8 @@ export class ProgressionSystem {
     this.validateSnapshot(snapshot)
     this.happyStars = snapshot.happyStars
     this.spentHappyStars = snapshot.spentHappyStars ?? 0
+    // 老存档没有这个键，按 0 读——已有乐园不会因为这次改动凭空多出星星。
+    this.grantedHappyStars = snapshot.grantedHappyStars ?? 0
     this.experience = snapshot.experience
     this.unlockedFacilityIds.clear()
     snapshot.unlockedFacilityIds.forEach((id) => this.unlockedFacilityIds.add(id))
@@ -159,10 +165,18 @@ export class ProgressionSystem {
       throw new RangeError('成长存档无效')
     }
     if (
+      snapshot.grantedHappyStars !== undefined &&
+      (!Number.isInteger(snapshot.grantedHappyStars) || snapshot.grantedHappyStars < 0)
+    ) {
+      throw new RangeError('成长存档无效')
+    }
+    if (
       snapshot.spentHappyStars !== undefined &&
       (!Number.isInteger(snapshot.spentHappyStars) ||
         snapshot.spentHappyStars < 0 ||
-        snapshot.spentHappyStars > snapshot.happyStars)
+        // 上限是「累计获得 + 开园赠礼」，不再只是累计获得：赠礼可以花，
+        // 所以花掉的数量本来就可能超过靠成就赚到的数量。
+        snapshot.spentHappyStars > snapshot.happyStars + (snapshot.grantedHappyStars ?? 0))
     ) {
       throw new RangeError('成长存档无效')
     }

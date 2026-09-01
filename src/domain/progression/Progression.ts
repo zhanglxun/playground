@@ -14,6 +14,8 @@ export interface ProgressionConfig {
   levelExperienceThresholds: readonly number[]
   facilityUnlocks: readonly FacilityUnlockRule[]
   freeBuildRequiredHappyStars: number
+  /** 新乐园开园时赠送的可花费快乐星，见 `ProgressionSnapshot.grantedHappyStars`。 */
+  newParkHappyStarGrant?: number
   freeBuildRequiredParkLevel: number
   initiallyUnlockedFacilityIds?: readonly string[]
 }
@@ -27,6 +29,17 @@ export interface ProgressionSnapshot {
   claimedRewardIds: string[]
   spentHappyStars?: number
   badgeIds?: string[]
+  /**
+   * 开园赠礼：只增加**可花余额**，不计入解锁门槛。
+   *
+   * 快乐星在本项目里身兼两职——既是货币，也是 `facilityUnlocks` 与
+   * `freeBuildRequiredHappyStars` 的进度门槛。直接把初始 `happyStars` 调高会
+   * 连带跳过星数那一半门槛（玩家一到 2 级摩天轮就开，4 级时跳楼机/激流勇进/
+   * 滑翔伞一起开），所以赠礼单独记一笔。
+   *
+   * 可选字段，老存档缺失时按 0 读——已有乐园不会凭空多出星星。
+   */
+  grantedHappyStars?: number
 }
 
 export const DEFAULT_PROGRESSION_CONFIG: ProgressionConfig = {
@@ -51,6 +64,8 @@ export const DEFAULT_PROGRESSION_CONFIG: ProgressionConfig = {
     { facilityId: 'hot-air-balloon', requiredHappyStars: 12, requiredParkLevel: 5 },
   ],
   freeBuildRequiredHappyStars: 10,
+  // 新乐园开局就能施展几次天气/时间魔法，而不必先攒星。
+  newParkHappyStarGrant: 10,
   freeBuildRequiredParkLevel: 5,
 }
 

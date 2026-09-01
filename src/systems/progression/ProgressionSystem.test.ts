@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { ProgressionConfig } from '../../domain/progression/Progression'
+import { DEFAULT_PROGRESSION_CONFIG } from '../../domain/progression/Progression'
 import { ProgressionSystem } from './ProgressionSystem'
 
 const config: ProgressionConfig = {
@@ -84,13 +85,19 @@ describe('ProgressionSystem', () => {
 })
 
 describe('ProgressionSystem 可用余额与扣星', () => {
+  /**
+   * 余额逻辑本身用「不含开园赠礼」的配置来测，免得断言里到处混进赠礼的数字。
+   * 赠礼行为单独在下面一组里验。
+   */
+  const noGrant = { ...DEFAULT_PROGRESSION_CONFIG, newParkHappyStarGrant: 0 }
+
   it('初始可用余额为 0', () => {
-    const system = new ProgressionSystem()
+    const system = new ProgressionSystem(noGrant)
     expect(system.getAvailableHappyStars()).toBe(0)
   })
 
   it('花费后可用余额下降但累计获得不变', () => {
-    const system = new ProgressionSystem()
+    const system = new ProgressionSystem(noGrant)
     system.claimReward('r1', { happyStars: 3 })
     expect(system.getAvailableHappyStars()).toBe(3)
 
@@ -102,7 +109,7 @@ describe('ProgressionSystem 可用余额与扣星', () => {
   })
 
   it('余额不足时拒绝扣减且不改变状态', () => {
-    const system = new ProgressionSystem()
+    const system = new ProgressionSystem(noGrant)
     system.claimReward('r1', { happyStars: 1 })
     system.spendHappyStars(1)
     expect(system.getAvailableHappyStars()).toBe(0)
@@ -111,7 +118,7 @@ describe('ProgressionSystem 可用余额与扣星', () => {
   })
 
   it('花费金额必须为正整数', () => {
-    const system = new ProgressionSystem()
+    const system = new ProgressionSystem(noGrant)
     system.claimReward('r1', { happyStars: 5 })
     expect(() => system.spendHappyStars(0)).toThrow(RangeError)
     expect(() => system.spendHappyStars(-1)).toThrow(RangeError)
@@ -119,7 +126,7 @@ describe('ProgressionSystem 可用余额与扣星', () => {
   })
 
   it('花费后不会反锁已解锁设施', () => {
-    const system = new ProgressionSystem()
+    const system = new ProgressionSystem(noGrant)
     // ferris-wheel 需 3 星 + 2 级；给足经验与星星
     system.claimReward('r1', { happyStars: 3, experience: 100 })
     expect(system.isFacilityUnlocked('ferris-wheel')).toBe(true)
@@ -128,18 +135,18 @@ describe('ProgressionSystem 可用余额与扣星', () => {
   })
 
   it('快照可携带并恢复 spentHappyStars；旧快照缺失时默认 0', () => {
-    const system = new ProgressionSystem()
+    const system = new ProgressionSystem(noGrant)
     system.claimReward('r1', { happyStars: 4 })
     system.spendHappyStars(1)
     const snapshot = system.serialize()
     expect(snapshot.spentHappyStars).toBe(1)
 
-    const restored = new ProgressionSystem()
+    const restored = new ProgressionSystem(noGrant)
     restored.restore(snapshot)
     expect(restored.getAvailableHappyStars()).toBe(3)
 
     // 旧存档无 spentHappyStars 字段
-    const legacy = new ProgressionSystem()
+    const legacy = new ProgressionSystem(noGrant)
     const { spentHappyStars, ...legacySnapshot } = snapshot
     void spentHappyStars
     legacy.restore(legacySnapshot as typeof snapshot)
@@ -147,17 +154,17 @@ describe('ProgressionSystem 可用余额与扣星', () => {
   })
 
   it('拒绝 spentHappyStars 大于 happyStars 的篡改/损坏存档', () => {
-    const original = new ProgressionSystem()
+    const original = new ProgressionSystem(noGrant)
     original.claimReward('r1', { happyStars: 3 })
     const snapshot = original.serialize()
     const corrupted = { ...snapshot, spentHappyStars: snapshot.happyStars + 1 }
 
-    const system = new ProgressionSystem()
+    const system = new ProgressionSystem(noGrant)
     expect(() => system.restore(corrupted)).toThrow(RangeError)
   })
 
   it('grantHappyStars 累加累计并提升可用余额', () => {
-    const system = new ProgressionSystem()
+    const system = new ProgressionSystem(noGrant)
     system.grantHappyStars(2)
     expect(system.getSnapshot().happyStars).toBe(2)
     expect(system.getAvailableHappyStars()).toBe(2)
@@ -166,14 +173,14 @@ describe('ProgressionSystem 可用余额与扣星', () => {
   })
 
   it('grantHappyStars 金额必须为正整数', () => {
-    const system = new ProgressionSystem()
+    const system = new ProgressionSystem(noGrant)
     expect(() => system.grantHappyStars(0)).toThrow(RangeError)
     expect(() => system.grantHappyStars(-1)).toThrow(RangeError)
     expect(() => system.grantHappyStars(1.5)).toThrow(RangeError)
   })
 
   it('grantBadge 去重累加并入快照', () => {
-    const system = new ProgressionSystem()
+    const system = new ProgressionSystem(noGrant)
     system.grantBadge('b1')
     system.grantBadge('b1')
     system.grantBadge('b2')
@@ -181,22 +188,68 @@ describe('ProgressionSystem 可用余额与扣星', () => {
   })
 
   it('grantBadge 拒绝空 id', () => {
-    const system = new ProgressionSystem()
+    const system = new ProgressionSystem(noGrant)
     expect(() => system.grantBadge('')).toThrow()
   })
 
   it('徽章可存档恢复；旧快照无 badgeIds 默认空', () => {
-    const system = new ProgressionSystem()
+    const system = new ProgressionSystem(noGrant)
     system.grantBadge('b1')
     const snap = system.serialize()
-    const restored = new ProgressionSystem()
+    const restored = new ProgressionSystem(noGrant)
     restored.restore(snap)
     expect(restored.getSnapshot().badgeIds).toEqual(['b1'])
 
-    const legacy = new ProgressionSystem()
+    const legacy = new ProgressionSystem(noGrant)
     const { badgeIds, ...legacySnap } = snap
     void badgeIds
     legacy.restore(legacySnap as typeof snap)
     expect(legacy.getSnapshot().badgeIds).toEqual([])
+  })
+})
+
+describe('ProgressionSystem 开园赠礼', () => {
+  it('新乐园开局就有 10 颗可花的星', () => {
+    const system = new ProgressionSystem()
+    expect(system.getAvailableHappyStars()).toBe(10)
+  })
+
+  it('赠礼只进余额，不推进任何解锁门槛', () => {
+    // 这是整件事的关键：快乐星身兼货币与进度门槛两职。若把初始 happyStars
+    // 直接调到 10，摩天轮（需 3 星）到 2 级就开、跳楼机/激流勇进/滑翔伞
+    // （需 8~10 星）到 4 级一起开，星数那一半门槛等于作废。
+    const system = new ProgressionSystem()
+    expect(system.getSnapshot().happyStars).toBe(0)
+    expect(system.isFacilityUnlocked('ferris-wheel')).toBe(false)
+    expect(system.isFacilityUnlocked('water-ride')).toBe(false)
+    expect(system.isFreeBuildUnlocked()).toBe(false)
+  })
+
+  it('赠礼可以花，花完余额归零', () => {
+    const system = new ProgressionSystem()
+    expect(system.spendHappyStars(10)).toBe(true)
+    expect(system.getAvailableHappyStars()).toBe(0)
+    expect(system.spendHappyStars(1)).toBe(false)
+  })
+
+  it('赠礼进存档并在读档后恢复', () => {
+    const system = new ProgressionSystem()
+    system.spendHappyStars(3)
+    const snapshot = system.getSnapshot()
+    expect(snapshot.grantedHappyStars).toBe(10)
+
+    const restored = new ProgressionSystem()
+    restored.restore(snapshot)
+    expect(restored.getAvailableHappyStars()).toBe(7)
+  })
+
+  it('老存档缺这个键时按 0 读，已有乐园不会凭空多出星星', () => {
+    const system = new ProgressionSystem()
+    const legacy = { ...system.getSnapshot() }
+    delete (legacy as { grantedHappyStars?: unknown }).grantedHappyStars
+
+    const restored = new ProgressionSystem()
+    restored.restore(legacy)
+    expect(restored.getAvailableHappyStars()).toBe(0)
   })
 })
