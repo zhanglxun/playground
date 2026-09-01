@@ -108,6 +108,16 @@ export interface NightGlow {
  * game and the model gallery cannot drift apart. See
  * docs/planning/L2-设施模型注册表化-实施计划.md §2.1.
  */
+/**
+ * One clock face's two hands, each parented to a pivot whose local XY plane
+ * is the dial plane. The runtime只需 set `rotation.z` —— 所有摆放朝向的
+ * 三角计算都在建模时做完了，四个面共用同一套角度。
+ */
+export interface ClockDial {
+  hour: THREE.Object3D
+  minute: THREE.Object3D
+}
+
 export interface FacilityModelParts {
   readonly group: THREE.Group
   readonly geometries: THREE.BufferGeometry[]
@@ -124,6 +134,16 @@ export interface FacilityModelParts {
   animation: RideAnimation | null
   animationTime: number
   nightGlow: NightGlow | null
+  /**
+   * Clock faces driven by the in-game time of day. Empty for everything but
+   * the clock tower.
+   *
+   * Deliberately a data slot rather than a `RideAnimation` kind: the hands
+   * are not gated on `running` (a public facility never reports it — see
+   * `FacilitySystem`), and they follow world time rather than an elapsed
+   * animation clock, so they do not fit the animation contract at all.
+   */
+  readonly clockDials: ClockDial[]
   /**
    * World-space follow target for the camera follow feature (a gondola, a
    * coaster train, a balloon basket), or null for facilities with no single

@@ -1337,7 +1337,15 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
         // The exact function `PlacedFacilityRenderer.update()` calls, with
         // the same park-wide nightFactor/pulse contract — that shared path
         // is why a judgement made here transfers to the game.
-        tickFacilityModel(entry.parts, scaledDelta, facilityRunning, nightFactor, pulse)
+        // 时间滑块同时驱动光照与钟面 —— 拖它就能审报时是否正确。
+        tickFacilityModel(
+          entry.parts,
+          scaledDelta,
+          facilityRunning,
+          nightFactor,
+          pulse,
+          Number(hourInput.value) / 24,
+        )
         // …and the self-driving M3 rides get the same second call the game
         // makes right after its own `tickFacilityModel`. Two calls, not two
         // implementations: both sides still run the one copy of each.

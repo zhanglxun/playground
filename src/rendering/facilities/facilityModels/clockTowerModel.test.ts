@@ -56,6 +56,38 @@ describe('clock tower facility model', () => {
     disposeFacilityModelParts(parts)
   })
 
+  it('points its hands at the in-game time on all four faces', () => {
+    const parts = build()
+    expect(parts.clockDials).toHaveLength(4)
+
+    // 06:00 → 分针指 12（0），时针指 6（半圈）。
+    tickFacilityModel(parts, 0, false, 1, 1, 6 / 24)
+    for (const dial of parts.clockDials) {
+      expect(dial.minute.rotation.z).toBeCloseTo(0, 6)
+      expect(Math.abs(dial.hour.rotation.z)).toBeCloseTo(Math.PI, 6)
+    }
+
+    // 15:30 → 分针半圈；时针在 3 与 4 之间（3.5/12 圈）。
+    tickFacilityModel(parts, 0, false, 1, 1, 15.5 / 24)
+    for (const dial of parts.clockDials) {
+      expect(Math.abs(dial.minute.rotation.z)).toBeCloseTo(Math.PI, 6)
+      expect(dial.hour.rotation.z).toBeCloseTo(-((3.5 / 12) * Math.PI * 2), 6)
+    }
+    disposeFacilityModelParts(parts)
+  })
+
+  it('runs the hands whether or not the facility reports running', () => {
+    // 公共设施永远不会进入 running（FacilitySystem 要求批次非空），所以指针
+    // 若走 RideAnimation 就永远不动 —— 这正是它单独一个数据槽的原因。
+    const parts = build()
+    // 注意取同半天内的两个时刻：12 小时表盘上 09:00 与 21:00 时针角度相同。
+    tickFacilityModel(parts, 0, false, 1, 1, 9 / 24)
+    const parked = parts.clockDials[0]!.hour.rotation.z
+    tickFacilityModel(parts, 0, false, 1, 1, 14 / 24)
+    expect(parts.clockDials[0]!.hour.rotation.z).not.toBeCloseTo(parked, 6)
+    disposeFacilityModelParts(parts)
+  })
+
   it('is static — a public facility never reports running, so animation would never play', () => {
     const parts = build()
     expect(parts.animation).toBeNull()

@@ -27,6 +27,7 @@ export function createFacilityModelParts(name: string): FacilityModelParts {
     animation: null,
     animationTime: 0,
     nightGlow: null,
+    clockDials: [],
     followTarget: null,
   }
 }

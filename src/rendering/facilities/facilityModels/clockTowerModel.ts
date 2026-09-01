@@ -13,13 +13,6 @@ import type {
   FacilityModelParts,
 } from './facilityModelTypes'
 
-/** Hands are frozen at 10:10 — the angle clockmakers pose display pieces at,
- * because the two hands frame the dial instead of overlapping. Public
- * facilities never report `running`, so an animated hand would sit still
- * anyway (see `tickFacilityModel`). */
-const HOUR_HAND_ANGLE = -Math.PI * (10 / 6 + 10 / 360)
-const MINUTE_HAND_ANGLE = -Math.PI * (10 / 30)
-
 /**
  * 广场钟楼 — a 2×2 public facility, and the tallest thing a player can build
  * outside the big rides.
@@ -30,6 +23,11 @@ const MINUTE_HAND_ANGLE = -Math.PI * (10 / 30)
  * counter or door, so there is no "front" for the entrance-side rule (see
  * docs/design/specs/场景与设施尺度规范.md) to align, and a tower that only
  * tells the time in one direction is useless as a landmark.
+ *
+ * The hands tell the *in-game* time: `tickFacilityModel` points them from
+ * the effective `dayFraction`, so a park pinned to 深夜 has a tower reading
+ * midnight. They are not a `RideAnimation` — a public facility never reports
+ * `running`, so an animation would never advance (see `FacilitySystem`).
  *
  * The dials light after dark through the shared `nightGlow`. A public
  * facility never reports `running`, so the gate is `idleFactor × nightFactor
@@ -141,33 +139,30 @@ export function createClockTowerModel({
       dials,
       facing,
     )
-    // Hands, laid on the dial plane. `dz === 0` faces swap which axis the
-    // hand length runs along, hence the two branches.
-    const handAt = (angle: number, length: number, thickness: number) => {
-      const along = new THREE.Vector3(Math.sin(angle), Math.cos(angle), 0).multiplyScalar(
-        length / 2,
-      )
-      const local =
-        dz === 0
-          ? new THREE.Vector3(0, along.y, -dx * along.x)
-          : new THREE.Vector3(dz * along.x, along.y, 0)
-      addMesh(
-        parts,
-        new THREE.BoxGeometry(thickness, length, 0.05),
-        handDark,
-        outX * 1.09 + local.x,
-        stageY + local.y,
-        outZ * 1.09 + local.z,
-        dials,
-        new THREE.Euler(
-          0,
-          dz === 0 ? (dx > 0 ? Math.PI / 2 : -Math.PI / 2) : dz > 0 ? 0 : Math.PI,
-          -angle,
-        ),
-      )
+    // Hands hang off a pivot whose local XY plane *is* the dial plane, so the
+    // runtime only ever sets `rotation.z` and all four faces share one pair
+    // of angles. (The first version positioned each hand with per-face
+    // trigonometry — correct, but it meant every future change to the hands
+    // had to be reasoned about four times.)
+    const pivotYaw = Math.atan2(dx, dz)
+    const makeHand = (length: number, thickness: number): THREE.Object3D => {
+      const pivot = new THREE.Object3D()
+      pivot.position.set(outX * 1.09, stageY, outZ * 1.09)
+      pivot.rotation.y = pivotYaw
+      const hand = new THREE.Mesh(new THREE.BoxGeometry(thickness, length, 0.05), handDark)
+      parts.geometries.push(hand.geometry)
+      // Offset so the hand grows upward from the pivot: at rotation 0 it
+      // points at 12 o'clock.
+      hand.position.y = length / 2
+      hand.castShadow = true
+      pivot.add(hand)
+      dials.add(pivot)
+      return pivot
     }
-    handAt(HOUR_HAND_ANGLE, dialRadius * 0.98, 0.09)
-    handAt(MINUTE_HAND_ANGLE, dialRadius * 1.36, 0.07)
+    parts.clockDials.push({
+      hour: makeHand(dialRadius * 0.98, 0.09),
+      minute: makeHand(dialRadius * 1.36, 0.07),
+    })
     addMesh(
       parts,
       new THREE.SphereGeometry(0.08, 8, 6),

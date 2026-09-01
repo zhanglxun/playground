@@ -167,8 +167,12 @@ export class PlacedFacilityRenderer {
    * @param daylight 0 = night, 1 = full daylight, from the weather system.
    *   Defaults to full daylight so callers that don't have (or care about)
    *   the day/night signal keep their previous behaviour.
+   * @param dayFraction 0~1 through the day, 0 and 1 both midnight. Drives
+   *   clock faces. This is `WeatherState.dayFraction` — the *effective* one,
+   *   which the player may have pinned — not the true elapsed time, so a
+   *   park pinned to 深夜 has a clock tower reading midnight.
    */
-  update(deltaSeconds: number, daylight = 1): void {
+  update(deltaSeconds: number, daylight = 1, dayFraction = 0.5): void {
     this.clockSeconds += deltaSeconds
     // Both are park-wide: computed once here and shared across every
     // facility, which is also why `tickFacilityModel` takes them as
@@ -180,7 +184,7 @@ export class PlacedFacilityRenderer {
       const running =
         rendered.parts.animatedRoot?.userData.running === true ||
         rendered.largeRideModel?.group.userData.running === true
-      tickFacilityModel(rendered.parts, deltaSeconds, running, nightFactor, pulse)
+      tickFacilityModel(rendered.parts, deltaSeconds, running, nightFactor, pulse, dayFraction)
       rendered.largeRideModel?.update(deltaSeconds, running)
     }
   }

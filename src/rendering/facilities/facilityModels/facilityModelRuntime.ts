@@ -93,13 +93,37 @@ export function applyRideAnimation(
  * they are park-wide: the caller computes each once per frame and shares the
  * result across every facility.
  */
+/**
+ * Points a set of clock hands at a time of day.
+ *
+ * `dayFraction` is the *effective* one — if the player has pinned the day
+ * cycle to a phase, the tower reads that phase, so a park that looks like
+ * midnight has a clock saying midnight. The true elapsed time stays on the
+ * HUD (`WeatherState.clockDayFraction`).
+ */
+function applyClockDials(parts: FacilityModelParts, dayFraction: number): void {
+  if (parts.clockDials.length === 0) return
+  const hours = (((dayFraction % 1) + 1) % 1) * 24
+  // Negative because a clock runs clockwise while a positive Z rotation in
+  // three.js is counter-clockwise.
+  const hourAngle = -((hours % 12) / 12) * Math.PI * 2
+  const minuteAngle = -(hours % 1) * Math.PI * 2
+  for (const dial of parts.clockDials) {
+    dial.hour.rotation.z = hourAngle
+    dial.minute.rotation.z = minuteAngle
+  }
+}
+
 export function tickFacilityModel(
   parts: FacilityModelParts,
   deltaSeconds: number,
   running: boolean,
   nightFactor: number,
   pulse: number,
+  dayFraction = 0.5,
 ): void {
+  applyClockDials(parts, dayFraction)
+
   if (parts.animatedRoot && parts.animation && running) {
     parts.animationTime += deltaSeconds
     applyRideAnimation(parts.animatedRoot, parts.animation, parts.animationTime)

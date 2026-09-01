@@ -995,7 +995,11 @@ export class Game {
     if (publishUi) this.uiPublishElapsed %= 0.25
     if (publishUi) this.publishAnimalState()
     this.updateCleanliness(publishUi)
-    this.placedFacilityRenderer.update(deltaSeconds, weatherState.daylight)
+    this.placedFacilityRenderer.update(
+      deltaSeconds,
+      weatherState.daylight,
+      weatherState.dayFraction,
+    )
     this.syncVisitors(publishUi)
     this.syncFacilityRuntimeState()
     this.autosaveElapsed += deltaSeconds
