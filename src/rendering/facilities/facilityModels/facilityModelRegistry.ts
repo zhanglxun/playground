@@ -16,19 +16,20 @@ import type { FacilityModelBuilder } from './facilityModelTypes'
  * `modelKey` → builder, the facility-side counterpart of
  * `DECORATION_MODEL_REGISTRY`.
  *
- * Populated one facility at a time (see
- * docs/planning/L2-设施模型注册表化-实施计划.md §5). A `modelKey` not found
- * here falls back to the inline `if/else` chain in
- * `PlacedFacilityRenderer.createRendered()`, exactly as
- * `PlacedDecorationRenderer` still falls back for Paris's original eight
- * decorations. That fallback is what lets the 12 inline builders migrate
- * individually with every step staying green; it gets deleted once the
- * registry is complete.
+ * Complete as of L2 phase two: all twelve former inline builders of
+ * `PlacedFacilityRenderer` now live here, and the inline `if/else` fallback
+ * chain is gone. Each theme's models are merged in explicitly (no
+ * side-effect self-registration) so it is always clear from this one file
+ * which models exist and where they come from.
  *
  * The two M3 large rides (`ferris-wheel-harbour-low-poly`,
  * `harbour-coaster-fixed-track-low-poly`) are deliberately absent: they
- * already live in `m3/LargeRideModels.ts` in an equivalent shape and are
- * resolved through `createM3LargeRideModel` instead.
+ * predate the registry, already live in `m3/LargeRideModels.ts` in an
+ * equivalent shape, and drive their own per-frame update, so
+ * `PlacedFacilityRenderer` resolves them through `createM3LargeRideModel`
+ * instead. `facilityModelRegistry.test.ts` asserts that they are the *only*
+ * two outside this table — with the fallback chain gone, a facility that
+ * resolves to neither would render as nothing, silently.
  */
 export const FACILITY_MODEL_REGISTRY: Record<string, FacilityModelBuilder> = {
   ...TRASH_BIN_FACILITY_MODELS,

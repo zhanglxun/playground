@@ -21,6 +21,16 @@ const ALL_DEFINITIONS: Record<string, FacilityDefinition> = {
   ...M3_FACILITY_DEFINITIONS,
 }
 
+/** The two rides deliberately resolved outside the registry — see
+ * `PlacedFacilityRenderer.createRendered`. Derived from the facility type
+ * rather than the m3 data file, which also holds six facilities that *are*
+ * in the registry. */
+const M3_MODEL_KEYS = new Set(
+  Object.values(ALL_DEFINITIONS)
+    .filter(({ type }) => type === 'ferris-wheel' || type === 'roller-coaster')
+    .map((definition) => definition.modelKey),
+)
+
 const KNOWN_MODEL_KEYS = new Set(
   Object.values(ALL_DEFINITIONS).map((definition) => definition.modelKey),
 )
@@ -32,10 +42,24 @@ describe('FACILITY_MODEL_REGISTRY', () => {
     }
   })
 
-  it('covers all 14 facilities once the migration finishes', () => {
-    // Not an assertion on progress — just a tripwire so adding a 15th
-    // facility without a builder is noticed here rather than in game.
-    expect(KNOWN_MODEL_KEYS.size).toBe(14)
+  it('resolves every facility — no modelKey renders an empty model', () => {
+    // L2 phase two removed the inline fallback chain, so a facility whose
+    // modelKey is in neither the registry nor the M3 set now builds an empty
+    // group and renders as nothing in game, with no error. This is the guard
+    // for that: adding a 15th facility without a builder fails here.
+    const unresolved = [...KNOWN_MODEL_KEYS].filter(
+      (modelKey) => !(modelKey in FACILITY_MODEL_REGISTRY) && !M3_MODEL_KEYS.has(modelKey),
+    )
+    expect(unresolved).toEqual([])
+  })
+
+  it('leaves exactly the two M3 large rides outside the registry', () => {
+    // They predate the registry, already have an equivalent shape in
+    // m3/LargeRideModels.ts and drive their own per-frame update, so
+    // PlacedFacilityRenderer resolves them separately. Anything else landing
+    // here would be an accidental omission.
+    const outside = [...KNOWN_MODEL_KEYS].filter((key) => !(key in FACILITY_MODEL_REGISTRY))
+    expect(outside.sort()).toEqual([...M3_MODEL_KEYS].sort())
   })
 
   it('every registered builder produces a non-empty group and disposes cleanly', () => {

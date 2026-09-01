@@ -200,9 +200,12 @@ export class PlacedFacilityRenderer {
     const worldWidth = definition.footprint.width * this.grid.cellSize
     const worldDepth = definition.footprint.height * this.grid.cellSize
 
-    // Registry first; anything not migrated yet falls through to the inline
-    // chain below. See docs/planning/L2-设施模型注册表化-实施计划.md §2.6 —
-    // this fallback is what lets the 12 builders migrate one at a time.
+    // Every facility model now comes from the registry — the inline builders
+    // and the `if/else` chain that used to live here are gone (L2 phase two).
+    // The two M3 large rides are the sole exception: they predate the
+    // registry, already have an equivalent shape in `m3/LargeRideModels.ts`,
+    // and drive their own per-frame update, so they are resolved separately
+    // rather than wrapped into a `FacilityModelBuilder`.
     const builder = FACILITY_MODEL_REGISTRY[definition.modelKey]
     const parts = builder
       ? builder({ definition, worldWidth, worldDepth, facilityId })
@@ -218,19 +221,13 @@ export class PlacedFacilityRenderer {
     parts.group.userData.facilityId = facilityId
 
     if (!builder) {
-      if (definition.type === 'ferris-wheel' || definition.type === 'roller-coaster') {
-        const model = createM3LargeRideModel(
-          definition.modelKey as M3LargeRideModelKey,
-          worldWidth,
-          worldDepth,
-        )
-        rendered.largeRideModel = model
-        parts.group.add(model.group)
-      }
-      // The inline builders predate `followTarget` and set only
-      // `animatedRoot`; mirroring it here keeps `getFollowWorldPosition`
-      // returning exactly what it used to until each one migrates.
-      parts.followTarget ??= parts.animatedRoot
+      const model = createM3LargeRideModel(
+        definition.modelKey as M3LargeRideModelKey,
+        worldWidth,
+        worldDepth,
+      )
+      rendered.largeRideModel = model
+      parts.group.add(model.group)
     }
 
     this.createThemeSkinDetails(parts, definition, skinId)
