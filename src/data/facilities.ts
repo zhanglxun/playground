@@ -119,6 +119,28 @@ const M1_FACILITY_DEFINITIONS = {
     unlockLevel: 1,
     modelKey: 'clock-tower-low-poly',
   },
+  'cottage-cluster': {
+    id: 'cottage-cluster',
+    type: 'cottage-cluster',
+    category: 'public-facility',
+    name: '彩色小屋',
+    description: '三栋彩色尖顶小屋和几株小树组成的街角，每建一处配色都不一样。',
+    buildCost: 140,
+    refundRate: 0.8,
+    footprint: { width: 3, height: 2 },
+    entranceOffset: { x: 1, y: 2 },
+    capacity: 0,
+    cycleDurationSeconds: 0,
+    ticketPrice: 0,
+    excitement: 0,
+    // Pure scenery: it exists to break up empty ground along a path, which
+    // 建模视觉升级实施计划 §10 lists as a product-review failure ("没有连续
+    // 大面积空草地").
+    scenery: 26,
+    familyFriendly: 70,
+    unlockLevel: 1,
+    modelKey: 'cottage-cluster-low-poly',
+  },
   'oasis-rest-stop': {
     id: 'oasis-rest-stop',
     type: 'oasis-rest-stop',
@@ -145,7 +167,8 @@ const M1_FACILITY_DEFINITIONS = {
   | 'toilet'
   | 'trash-bin'
   | 'oasis-rest-stop'
-  | 'clock-tower',
+  | 'clock-tower'
+  | 'cottage-cluster',
   FacilityDefinition
 >
 

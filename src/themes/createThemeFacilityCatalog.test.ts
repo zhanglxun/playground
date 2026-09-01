@@ -11,6 +11,7 @@ const SHARED = splitFacilityDefinitions(FACILITY_DEFINITIONS, {
   'trash-bin': { icon: '🗑️', menuOrder: 50 },
   'oasis-rest-stop': { icon: '🌵', menuOrder: 55 },
   'clock-tower': { icon: '🕰️', menuOrder: 58 },
+  'cottage-cluster': { icon: '🏘️', menuOrder: 59 },
   'ferris-wheel': { icon: '🎡', menuOrder: 60 },
   'roller-coaster': { icon: '🎢', menuOrder: 70 },
   'drop-tower': { icon: '⬆️', menuOrder: 80 },

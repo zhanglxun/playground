@@ -39,6 +39,7 @@ export const DEFAULT_PROGRESSION_CONFIG: ProgressionConfig = {
     'trash-bin',
     'oasis-rest-stop',
     'clock-tower',
+    'cottage-cluster',
   ],
   facilityUnlocks: [
     { facilityId: 'ferris-wheel', requiredHappyStars: 3, requiredParkLevel: 2 },

@@ -164,6 +164,7 @@ export const GUANGZHOU_THEME = {
       'harbour-cafe-low-poly',
       'oasis-rest-stop-low-poly',
       'clock-tower-low-poly',
+      'cottage-cluster-low-poly',
       'hot-air-balloon-low-poly',
       'paragliding-low-poly',
     ],

@@ -9,6 +9,7 @@ const menuMetadata = {
   'trash-bin': { icon: '🗑️', menuOrder: 50 },
   'oasis-rest-stop': { icon: '🌵', menuOrder: 55 },
   'clock-tower': { icon: '🕰️', menuOrder: 58 },
+  'cottage-cluster': { icon: '🏘️', menuOrder: 59 },
   'ferris-wheel': { icon: '🎡', menuOrder: 60, followable: true },
   'roller-coaster': { icon: '🎢', menuOrder: 70, followable: true },
   'drop-tower': { icon: '⬆️', menuOrder: 80, followable: true },

@@ -11,6 +11,7 @@ import { WATER_RIDE_FACILITY_MODELS } from './waterRideModel'
 import { DROP_TOWER_FACILITY_MODELS } from './dropTowerModel'
 import { HARBOUR_CAFE_FACILITY_MODELS } from './harbourCafeModel'
 import { CLOCK_TOWER_FACILITY_MODELS } from './clockTowerModel'
+import { COTTAGE_CLUSTER_FACILITY_MODELS } from './cottageClusterModel'
 import type { FacilityModelBuilder } from './facilityModelTypes'
 
 /**
@@ -58,4 +59,5 @@ export const FACILITY_MODEL_REGISTRY: Record<string, FacilityModelBuilder> = {
   ...DROP_TOWER_FACILITY_MODELS,
   ...HARBOUR_CAFE_FACILITY_MODELS,
   ...CLOCK_TOWER_FACILITY_MODELS,
+  ...COTTAGE_CLUSTER_FACILITY_MODELS,
 }
