@@ -11,7 +11,6 @@ import {
 import {
   addMesh,
   createFacilityModelParts,
-  createFeatureGroup,
   createMaterial,
   disposeFacilityModelParts,
 } from './facilityModels/facilityModelCtx'
@@ -219,8 +218,7 @@ export class PlacedFacilityRenderer {
     parts.group.userData.facilityId = facilityId
 
     if (!builder) {
-      if (definition.type === 'harbour-cafe') this.createHarbourCafe(parts, definition)
-      else if (definition.type === 'ferris-wheel' || definition.type === 'roller-coaster') {
+      if (definition.type === 'ferris-wheel' || definition.type === 'roller-coaster') {
         const model = createM3LargeRideModel(
           definition.modelKey as M3LargeRideModelKey,
           worldWidth,
@@ -432,176 +430,6 @@ export class PlacedFacilityRenderer {
    * others via `carousel-gallop`'s per-child bob, echoing how the ferris
    * wheel's cabins stay upright while their parent wheel turns.
    */
-
-  /**
-   * P3-direction harbour cafe: a two-tier roof (skirt cone + cap cone,
-   * matching the layered-roof technique used elsewhere in this file) instead
-   * of one plain cone, a counter/awning/menu board built out from the
-   * service window, an outdoor table and stools on the entrance side, and a
-   * fixed warm window glow for "夜间窗光" — kept as a plain always-on
-   * emissive rather than a `RunningLight`, since shops have no
-   * `animatedRoot`/`largeRideModel` to drive a running-gated light from.
-   */
-  private createHarbourCafe(parts: FacilityModelParts, definition: FacilityDefinition): void {
-    const size = definition.footprint.width * this.grid.cellSize
-    const sandstone = createMaterial(parts, 0xe0bd8d)
-    const orange = createMaterial(parts, 0xe87948)
-    const glass = createMaterial(parts, 0x79b6c8)
-    const cupWhite = createMaterial(parts, 0xfaf6ec)
-    const steamWhite = createMaterial(parts, 0xf3f7f8)
-    const timber = createMaterial(parts, 0xa9793f)
-    const windowGlow = createMaterial(parts, 0xffd98a)
-    windowGlow.emissive.setHex(0xffb347)
-    windowGlow.emissiveIntensity = 0.6
-
-    const wallHeight = 2.1
-    const wallTopY = 1.05 + wallHeight / 2
-    addMesh(
-      parts,
-      new THREE.BoxGeometry(size * 0.74, wallHeight, size * 0.7),
-      sandstone,
-      0,
-      1.05,
-      0,
-    )
-
-    // Layered roof: a wide skirt cone, an eave ring at the wall seam, then a
-    // narrower cap cone — reads as tiled roofing rather than one moulded
-    // cone.
-    const skirtHeight = 1.0
-    const skirtY = wallTopY + skirtHeight / 2
-    addMesh(parts, new THREE.ConeGeometry(size * 0.62, skirtHeight, 8), orange, 0, skirtY, 0)
-    addMesh(
-      parts,
-      new THREE.TorusGeometry(size * 0.63, size * 0.03, 6, 8),
-      sandstone,
-      0,
-      wallTopY,
-      0,
-      parts.group,
-      new THREE.Euler(Math.PI / 2, 0, 0),
-    )
-    const capHeight = 0.9
-    const capY = skirtY + skirtHeight / 2 + capHeight / 2
-    addMesh(parts, new THREE.ConeGeometry(size * 0.38, capHeight, 8), orange, 0, capY, 0)
-    const roofApexY = capY + capHeight / 2
-
-    // Service window, with a counter shelf below and an awning above, all on
-    // the entrance side (+Z).
-    addMesh(parts, new THREE.BoxGeometry(size * 0.38, 0.7, 0.15), glass, 0, 1.2, size * 0.36)
-    addMesh(
-      parts,
-      new THREE.BoxGeometry(size * 0.34, 0.06, 0.1),
-      windowGlow,
-      0,
-      1.2,
-      size * 0.36 + 0.03,
-    )
-    addMesh(parts, new THREE.BoxGeometry(size * 0.44, 0.08, 0.3), timber, 0, 0.82, size * 0.42)
-    addMesh(
-      parts,
-      new THREE.BoxGeometry(size * 0.5, 0.5, 0.06),
-      orange,
-      0,
-      1.85,
-      size * 0.4,
-      parts.group,
-      new THREE.Euler(-0.5, 0, 0),
-    )
-    for (const x of [-size * 0.24, size * 0.24]) {
-      addMesh(parts, new THREE.CylinderGeometry(0.03, 0.03, 0.5, 6), timber, x, 1.65, size * 0.5)
-    }
-
-    // Menu board beside the counter.
-    const menuBoard = createFeatureGroup(parts, 'Harbour Cafe Menu Board')
-    addMesh(
-      parts,
-      new THREE.CylinderGeometry(0.02, 0.02, 0.75, 6),
-      timber,
-      size * 0.42,
-      0.38,
-      size * 0.44,
-      menuBoard,
-    )
-    addMesh(
-      parts,
-      new THREE.BoxGeometry(0.36, 0.5, 0.04),
-      sandstone,
-      size * 0.42,
-      0.9,
-      size * 0.44,
-      menuBoard,
-    )
-
-    // Outdoor table and stools, clear of the counter and the entrance disc.
-    const seating = createFeatureGroup(parts, 'Harbour Cafe Outdoor Seating')
-    const tableX = -size * 0.42
-    const tableZ = size * 0.5
-    addMesh(
-      parts,
-      new THREE.CylinderGeometry(0.05, 0.06, 0.55, 6),
-      timber,
-      tableX,
-      0.27,
-      tableZ,
-      seating,
-    )
-    addMesh(
-      parts,
-      new THREE.CylinderGeometry(0.32, 0.32, 0.05, 12),
-      timber,
-      tableX,
-      0.55,
-      tableZ,
-      seating,
-    )
-    for (const angle of [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3]) {
-      addMesh(
-        parts,
-        new THREE.CylinderGeometry(0.14, 0.14, 0.32, 8),
-        orange,
-        tableX + Math.cos(angle) * 0.42,
-        0.16,
-        tableZ + Math.sin(angle) * 0.42,
-        seating,
-      )
-    }
-
-    // A rooftop coffee-cup ornament — distinct silhouette from the ice cream
-    // shop's cone-and-scoops roof so the two kiosks read apart at a glance
-    // even though both keep a conical roof. See
-    // docs/design/specs/场景与设施尺度规范.md.
-    const cupHeight = size * 0.09
-    const cupY = roofApexY + cupHeight / 2 + 0.05
-    addMesh(
-      parts,
-      new THREE.CylinderGeometry(size * 0.07, size * 0.055, cupHeight, 10),
-      cupWhite,
-      0,
-      cupY,
-      0,
-    )
-    addMesh(
-      parts,
-      new THREE.TorusGeometry(size * 0.035, size * 0.012, 6, 12),
-      cupWhite,
-      size * 0.08,
-      cupY,
-      0,
-      parts.group,
-      new THREE.Euler(0, Math.PI / 2, 0),
-    )
-    for (const offset of [0, 1]) {
-      addMesh(
-        parts,
-        new THREE.TorusGeometry(size * 0.025, size * 0.008, 6, 10),
-        steamWhite,
-        size * 0.02 * (offset === 0 ? 1 : -1),
-        cupY + cupHeight / 2 + 0.12 + offset * 0.16,
-        0,
-      )
-    }
-  }
 
   /**
    * A flat disc alone reads as an easy-to-miss dot from the game's elevated
