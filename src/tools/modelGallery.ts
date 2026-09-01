@@ -1203,7 +1203,7 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
   const facilityWrap = addGroupSection('分类（设施）', FACILITY_GROUPS)
   const migratedCount = entries.filter((entry) => entry.kind === 'facility').length
   const facilityNote = el('p', 'model-gallery-groups-note')
-  facilityNote.textContent = `${migratedCount}/14 个设施。摩天轮与过山车走 m3/LargeRideModels.ts 的自驱动模型，经适配器接入（见 L2 实施计划 §9/§10）`
+  facilityNote.textContent = `${migratedCount}/${FACILITY_DEFINITIONS_BY_MODEL_KEY.size} 个设施。摩天轮与过山车走 m3/LargeRideModels.ts 的自驱动模型，经适配器接入（见 L2 实施计划 §9/§10）`
   facilityWrap.appendChild(facilityNote)
 
   // Roads render through `rendering/roads`, an entirely separate path with

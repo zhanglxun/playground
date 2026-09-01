@@ -15,6 +15,7 @@ export type FacilityType =
   | 'hot-air-balloon'
   | 'paragliding'
   | 'oasis-rest-stop'
+  | 'clock-tower'
 
 export type FacilityCategory = 'ride' | 'shop' | 'public-facility'
 

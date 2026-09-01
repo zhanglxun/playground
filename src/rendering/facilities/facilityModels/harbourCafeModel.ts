@@ -64,12 +64,30 @@ export function createHarbourCafeModel({
   // Layered roof: a wide skirt cone, an eave ring at the wall seam, then a
   // narrower cap cone — reads as tiled roofing rather than one moulded
   // cone.
-  const skirtHeight = 1.0
+  // Eave radius pulled in from size*0.62, and the pitch raised from 1.0.
+  // The old roof was a wide, nearly flat disc: under the game's 45° camera
+  // it swallowed the whole shop front, so the sign added above the awning
+  // sat entirely in its shadow and was never visible. At size*0.46 the
+  // sight line to the sign clears the eave (2.95 > 2.76), and the steeper
+  // pitch stops the roof reading as a lid.
+  const skirtHeight = 1.35
   const skirtY = wallTopY + skirtHeight / 2
-  addMesh(parts, new THREE.ConeGeometry(size * 0.62, skirtHeight, 8), orange, 0, skirtY, 0)
+  const capRadius = size * 0.3
+  // A truncated cone, not a full one. The skirt used to taper to a point and
+  // the cap cone then started again at its own full radius, so the two
+  // bulged past each other in the middle. Ending the skirt at exactly the
+  // cap's radius makes the two tiers stack.
   addMesh(
     parts,
-    new THREE.TorusGeometry(size * 0.63, size * 0.03, 6, 8),
+    new THREE.CylinderGeometry(capRadius, size * 0.46, skirtHeight, 8),
+    orange,
+    0,
+    skirtY,
+    0,
+  )
+  addMesh(
+    parts,
+    new THREE.TorusGeometry(size * 0.47, size * 0.03, 6, 8),
     sandstone,
     0,
     wallTopY,
@@ -77,16 +95,16 @@ export function createHarbourCafeModel({
     parts.group,
     new THREE.Euler(Math.PI / 2, 0, 0),
   )
-  const capHeight = 0.9
+  const capHeight = 1.0
   const capY = skirtY + skirtHeight / 2 + capHeight / 2
-  addMesh(parts, new THREE.ConeGeometry(size * 0.38, capHeight, 8), orange, 0, capY, 0)
+  addMesh(parts, new THREE.ConeGeometry(capRadius, capHeight, 8), orange, 0, capY, 0)
   const roofApexY = capY + capHeight / 2
 
   // Sign board over the shop front. Sits in the band the taller wall opened
   // up, between the awning and the eaves, so it reads at a glance from the
   // default camera without competing with the service window.
-  const signY = wallTopY - 0.62
-  const signZ = size * 0.36
+  const signY = wallTopY - 0.55
+  const signZ = size * 0.4
   addMesh(parts, new THREE.BoxGeometry(size * 0.56, 0.62, 0.1), timber, 0, signY, signZ)
   const signFace = createMaterial(parts, 0xfff1cf)
   signFace.emissive.setHex(0xffb347)

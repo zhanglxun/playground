@@ -194,7 +194,11 @@ function createShellGeometry(): THREE.BufferGeometry {
       for (let iv = 0; iv <= segV; iv++) {
         const v = iv / segV
         const phi = (v - 0.5) * 2 * phiHalf * pinch
-        positions.push(radius * st * Math.sin(phi), radius * ct, zFactor * radius * st * Math.cos(phi))
+        positions.push(
+          radius * st * Math.sin(phi),
+          radius * ct,
+          zFactor * radius * st * Math.cos(phi),
+        )
         uvs.push(v, u)
       }
     }
@@ -369,7 +373,16 @@ function buildGlass(ctx: Ctx): THREE.Group {
     height: number,
     yBase: number,
   ): THREE.Mesh => {
-    const geo = new THREE.CylinderGeometry(radius, radius, height, 24, 1, true, Math.PI - arc / 2, arc)
+    const geo = new THREE.CylinderGeometry(
+      radius,
+      radius,
+      height,
+      24,
+      1,
+      true,
+      Math.PI - arc / 2,
+      arc,
+    )
     ctx.geometries.push(geo)
     const mesh = new THREE.Mesh(geo, glass)
     mesh.position.set(xCentre, yBase + height / 2, zFront + radius)

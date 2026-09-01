@@ -8,6 +8,7 @@ const GUANGZHOU_FACILITY_MENU_METADATA = {
   toilet: { icon: '🚻', menuOrder: 40 },
   'trash-bin': { icon: '🗑️', menuOrder: 50 },
   'oasis-rest-stop': { icon: '🌵', menuOrder: 55 },
+  'clock-tower': { icon: '🕰️', menuOrder: 58 },
   'ferris-wheel': { icon: '🎡', menuOrder: 60, followable: true },
   'roller-coaster': { icon: '🎢', menuOrder: 70, followable: true },
   'drop-tower': { icon: '⬆️', menuOrder: 80, followable: true },

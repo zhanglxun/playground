@@ -188,6 +188,7 @@ export const EGYPT_THEME = {
       'observation-tower-low-poly',
       'harbour-cafe-low-poly',
       'oasis-rest-stop-low-poly',
+      'clock-tower-low-poly',
       'hot-air-balloon-low-poly',
       'paragliding-low-poly',
     ],

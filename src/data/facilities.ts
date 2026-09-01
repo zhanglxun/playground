@@ -97,6 +97,28 @@ const M1_FACILITY_DEFINITIONS = {
     unlockLevel: 1,
     modelKey: 'trash-bin-low-poly',
   },
+  'clock-tower': {
+    id: 'clock-tower',
+    type: 'clock-tower',
+    category: 'public-facility',
+    name: '广场钟楼',
+    description: '园区广场的报时钟楼，四面钟盘入夜后会亮起，是全园的方位地标。',
+    buildCost: 220,
+    refundRate: 0.8,
+    footprint: { width: 2, height: 2 },
+    entranceOffset: { x: 0, y: 2 },
+    capacity: 0,
+    cycleDurationSeconds: 0,
+    ticketPrice: 0,
+    excitement: 0,
+    // The tallest thing a player can build outside the big rides, and the
+    // only one meant to be seen from across the park — priced and scored as
+    // a landmark rather than as amenity plumbing.
+    scenery: 30,
+    familyFriendly: 60,
+    unlockLevel: 1,
+    modelKey: 'clock-tower-low-poly',
+  },
   'oasis-rest-stop': {
     id: 'oasis-rest-stop',
     type: 'oasis-rest-stop',
@@ -117,7 +139,13 @@ const M1_FACILITY_DEFINITIONS = {
     modelKey: 'oasis-rest-stop-low-poly',
   },
 } as const satisfies Record<
-  'carousel' | 'bench' | 'ice-cream-shop' | 'toilet' | 'trash-bin' | 'oasis-rest-stop',
+  | 'carousel'
+  | 'bench'
+  | 'ice-cream-shop'
+  | 'toilet'
+  | 'trash-bin'
+  | 'oasis-rest-stop'
+  | 'clock-tower',
   FacilityDefinition
 >
 

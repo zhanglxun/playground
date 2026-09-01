@@ -11,7 +11,7 @@ import { FACILITY_MODEL_REGISTRY } from './facilityModelRegistry'
  * docs/planning/L2-设施模型注册表化-实施计划.md §4.2): every registry key must
  * name a facility that actually exists, and every built model must obey the
  * `FacilityModelParts` contract. The complementary "nothing got orphaned"
- * direction — that each of the 14 facilities still renders — stays covered
+ * direction — that each facility still renders — stays covered
  * by `PlacedFacilityRenderer.newFacilities.test.ts`, which builds them
  * through the renderer and so exercises the inline fallback chain too.
  */
