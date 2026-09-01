@@ -5,6 +5,7 @@ import {
   createFacilityModelParts,
   createFeatureGroup,
   createMaterial,
+  getFacilityGlowTexture,
 } from './facilityModelCtx'
 import type {
   FacilityModelBuildInput,
@@ -43,9 +44,22 @@ export function createHarbourCafeModel({
   windowGlow.emissive.setHex(0xffb347)
   windowGlow.emissiveIntensity = 0.6
 
-  const wallHeight = 2.1
-  const wallTopY = 1.05 + wallHeight / 2
-  addMesh(parts, new THREE.BoxGeometry(size * 0.74, wallHeight, size * 0.7), sandstone, 0, 1.05, 0)
+  // Raised from 2.1 on admin feedback (2026-09-01): under the game's fixed
+  // 45° top-down camera the old wall put the service window and awning
+  // almost edge-on, so the shop front — the one face that says "this is a
+  // café" — was barely readable. The roof rides on `wallTopY`, so it follows
+  // automatically.
+  const wallHeight = 3.1
+  const wallCentreY = wallHeight / 2
+  const wallTopY = wallHeight
+  addMesh(
+    parts,
+    new THREE.BoxGeometry(size * 0.74, wallHeight, size * 0.7),
+    sandstone,
+    0,
+    wallCentreY,
+    0,
+  )
 
   // Layered roof: a wide skirt cone, an eave ring at the wall seam, then a
   // narrower cap cone — reads as tiled roofing rather than one moulded
@@ -67,6 +81,57 @@ export function createHarbourCafeModel({
   const capY = skirtY + skirtHeight / 2 + capHeight / 2
   addMesh(parts, new THREE.ConeGeometry(size * 0.38, capHeight, 8), orange, 0, capY, 0)
   const roofApexY = capY + capHeight / 2
+
+  // Sign board over the shop front. Sits in the band the taller wall opened
+  // up, between the awning and the eaves, so it reads at a glance from the
+  // default camera without competing with the service window.
+  const signY = wallTopY - 0.62
+  const signZ = size * 0.36
+  addMesh(parts, new THREE.BoxGeometry(size * 0.56, 0.62, 0.1), timber, 0, signY, signZ)
+  const signFace = createMaterial(parts, 0xfff1cf)
+  signFace.emissive.setHex(0xffb347)
+  signFace.emissiveIntensity = 0
+  addMesh(parts, new THREE.BoxGeometry(size * 0.48, 0.44, 0.06), signFace, 0, signY, signZ + 0.05)
+  // Coffee-bean mark, so the sign says what the shop is without lettering
+  // (which would not survive at this scale, or translate across themes).
+  for (const offset of [-size * 0.11, 0, size * 0.11]) {
+    addMesh(
+      parts,
+      new THREE.SphereGeometry(0.11, 8, 6),
+      timber,
+      offset,
+      signY,
+      signZ + 0.1,
+      parts.group,
+      new THREE.Euler(0, 0, 0.5),
+    )
+  }
+
+  // The sign lights after dark. A shop never reports `running`, so the glow
+  // is gated on `idleFactor` alone — see `tickFacilityModel`, where an idle
+  // facility's gate is `idleFactor × nightFactor × pulse`. At 1.0 that makes
+  // it purely a night light, which is what a shop sign is.
+  const signGlowMaterial = new THREE.SpriteMaterial({
+    map: getFacilityGlowTexture(),
+    color: 0xffc46a,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  })
+  const signGlow = new THREE.Sprite(signGlowMaterial)
+  signGlow.position.set(0, signY, signZ + 0.35)
+  signGlow.scale.set(size * 0.62, size * 0.4, 1)
+  signGlow.visible = false
+  parts.group.add(signGlow)
+  parts.nightGlow = {
+    sprite: signGlow,
+    spriteMaterial: signGlowMaterial,
+    spriteOpacity: 0.5,
+    lanternMaterial: signFace,
+    lanternIntensity: 0.85,
+    idleFactor: 1,
+  }
 
   // Service window, with a counter shelf below and an awning above, all on
   // the entrance side (+Z).

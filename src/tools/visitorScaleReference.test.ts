@@ -20,11 +20,20 @@ describe('model gallery scale reference', () => {
 
     const figure = scene.getObjectByName('Pooled Visitor')
     expect(figure).toBeTruthy()
-    // The root's local y=0 is the ground plane the game positions it at
-    // (`model.root.position.y = groundSurfaceY` in `sync()`), so height above
-    // ground is `box.max.y`, not the box's own span — the legs float slightly
-    // above the root origin in the source geometry.
-    const box = new THREE.Box3().setFromObject(figure!)
+
+    // Measured on the head, not the whole figure. The root's local y=0 is the
+    // ground plane the game positions it at (`model.root.position.y =
+    // groundSurfaceY` in `sync()`), so top-of-head above ground is the head
+    // mesh's `box.max.y`.
+    //
+    // It used to measure the whole figure, which broke the moment visitors
+    // grew hair and hats (2026-09-01): a hat is allowed to be taller than the
+    // person wearing it. The scale contract is specifically *top of head* —
+    // that is what the gallery's reference figure models and what every
+    // "约为游客身高 N 倍" reading is divided by — so the assertion now says so.
+    const head = figure!.getObjectByName('Visitor Head')
+    expect(head, 'VisitorRenderer must keep naming the head mesh').toBeTruthy()
+    const box = new THREE.Box3().setFromObject(head!)
     expect(box.max.y).toBeCloseTo(VISITOR_REFERENCE_HEIGHT, 5)
 
     renderer.dispose()
