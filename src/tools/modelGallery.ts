@@ -30,12 +30,18 @@ import {
 } from '../rendering/facilities/facilityModels/facilityEntranceMarker'
 import { disposeFacilityModelParts } from '../rendering/facilities/facilityModels/facilityModelCtx'
 import { FACILITY_MODEL_REGISTRY } from '../rendering/facilities/facilityModels/facilityModelRegistry'
+import { wrapLargeRideModel } from '../rendering/facilities/facilityModels/largeRideAdapter'
 import {
   computeGlowPulse,
   computeNightFactor,
   tickFacilityModel,
 } from '../rendering/facilities/facilityModels/facilityModelRuntime'
 import type { FacilityModelParts } from '../rendering/facilities/facilityModels/facilityModelTypes'
+import {
+  createM3LargeRideModel,
+  type LargeRideModel,
+  type M3LargeRideModelKey,
+} from '../rendering/facilities/m3/LargeRideModels'
 import { EGYPT_DECORATIONS } from '../themes/egypt/egyptDecorations'
 import { GUANGZHOU_DECORATIONS } from '../themes/guangzhou/guangzhouDecorations'
 import { NEW_ZEALAND_DECORATIONS } from '../themes/newZealand/newZealandDecorations'
@@ -160,7 +166,16 @@ type CellSpec =
       readonly modelKey: string
       readonly group: ModelGroup
       readonly definition: FacilityDefinition
-      readonly build: () => FacilityModelParts
+      /**
+       * `largeRideModel` is non-null only for the two M3 rides, which drive
+       * their own animation instead of describing it as `RideAnimation` data
+       * — the cell has to tick and dispose it itself. See
+       * `facilityModels/largeRideAdapter.ts`.
+       */
+      readonly build: () => {
+        parts: FacilityModelParts
+        largeRideModel: LargeRideModel | null
+      }
     }
 
 function collectCellSpecs(): CellSpec[] {
@@ -185,8 +200,8 @@ function collectCellSpecs(): CellSpec[] {
         modelKey,
         group,
         definition,
-        build: () =>
-          builder({
+        build: () => ({
+          parts: builder({
             definition,
             worldWidth: definition.footprint.width * GRID_CELL_SIZE,
             worldDepth: definition.footprint.height * GRID_CELL_SIZE,
@@ -195,6 +210,37 @@ function collectCellSpecs(): CellSpec[] {
             // park does.
             facilityId: `gallery-${modelKey}`,
           }),
+          largeRideModel: null,
+        }),
+      })
+    }
+
+    // The two M3 large rides sit outside the registry (they predate it and
+    // drive themselves), and are resolved here the same way
+    // `PlacedFacilityRenderer.createRendered` resolves them. Without this the
+    // gallery would be missing the park's two biggest rides — exactly the
+    // models whose scale most needs comparing side by side.
+    const m3Keys = [...FACILITY_DEFINITIONS_BY_MODEL_KEY.values()]
+      .filter(
+        (definition) =>
+          definition.category === category.id &&
+          (definition.type === 'ferris-wheel' || definition.type === 'roller-coaster'),
+      )
+      .sort((a, b) => a.modelKey.localeCompare(b.modelKey))
+    for (const definition of m3Keys) {
+      specs.push({
+        kind: 'facility',
+        modelKey: definition.modelKey,
+        group,
+        definition,
+        build: () => {
+          const model = createM3LargeRideModel(
+            definition.modelKey as M3LargeRideModelKey,
+            definition.footprint.width * GRID_CELL_SIZE,
+            definition.footprint.height * GRID_CELL_SIZE,
+          )
+          return { parts: wrapLargeRideModel(model, definition.name), largeRideModel: model }
+        },
       })
     }
   }
@@ -226,6 +272,13 @@ interface GalleryEntry {
   readonly instance: DecorationModelInstance | null
   /** Set for facility cells only; driven per frame by `tickFacilityModel`. */
   readonly parts: FacilityModelParts | null
+  /**
+   * Set only for the two M3 large rides, which animate through their own
+   * closure rather than `RideAnimation` data — the render loop must call
+   * `update` on this in addition to `tickFacilityModel`, mirroring what
+   * `PlacedFacilityRenderer.update()` does in game.
+   */
+  readonly largeRideModel: LargeRideModel | null
   readonly error: string | null
   readonly bbox: THREE.Box3
   readonly meshCount: number
@@ -585,6 +638,7 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
 
     let instance: DecorationModelInstance | null = null
     let parts: FacilityModelParts | null = null
+    let largeRideModel: LargeRideModel | null = null
     let error: string | null = null
     let modelRoot: THREE.Object3D
     try {
@@ -592,7 +646,9 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
         instance = spec.build()
         modelRoot = instance.group
       } else {
-        parts = spec.build()
+        const built = spec.build()
+        parts = built.parts
+        largeRideModel = built.largeRideModel
         // The same flagged pole the game plants on the entrance tile, so a
         // reviewer can see a flag that clips into or hides the model it
         // belongs to. Its material is tracked on `parts`, so it is released
@@ -661,6 +717,7 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
       cellRoot,
       instance,
       parts,
+      largeRideModel,
       error,
       bbox,
       meshCount: counts.meshCount,
@@ -1122,7 +1179,7 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
   const facilityWrap = addGroupSection('分类（设施）', FACILITY_GROUPS)
   const migratedCount = entries.filter((entry) => entry.kind === 'facility').length
   const facilityNote = el('p', 'model-gallery-groups-note')
-  facilityNote.textContent = `${migratedCount}/14 个设施已在模型注册表中。缺席的是摩天轮与过山车——它们走 m3/LargeRideModels.ts 的自驱动模型，尚未接入画廊（见 L2 实施计划 §9）`
+  facilityNote.textContent = `${migratedCount}/14 个设施。摩天轮与过山车走 m3/LargeRideModels.ts 的自驱动模型，经适配器接入（见 L2 实施计划 §9/§10）`
   facilityWrap.appendChild(facilityNote)
 
   // Roads render through `rendering/roads`, an entirely separate path with
@@ -1260,6 +1317,10 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
         // the same park-wide nightFactor/pulse contract — that shared path
         // is why a judgement made here transfers to the game.
         tickFacilityModel(entry.parts, scaledDelta, facilityRunning, nightFactor, pulse)
+        // …and the self-driving M3 rides get the same second call the game
+        // makes right after its own `tickFacilityModel`. Two calls, not two
+        // implementations: both sides still run the one copy of each.
+        entry.largeRideModel?.update(scaledDelta, facilityRunning)
       } else if (animateInput.checked) {
         entry.instance?.update?.(elapsed, daylight)
       }
@@ -1317,6 +1378,9 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
       for (const entry of entries) {
         entry.instance?.dispose()
         if (entry.parts) disposeFacilityModelParts(entry.parts)
+        // Owns its own geometries/materials — `disposeFacilityModelParts`
+        // above finds none of them (see `wrapLargeRideModel`).
+        entry.largeRideModel?.dispose()
       }
       owned.geometries.forEach((geometry) => geometry.dispose())
       owned.materials.forEach((material) => material.dispose())

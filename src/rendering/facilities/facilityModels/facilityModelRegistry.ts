@@ -30,6 +30,18 @@ import type { FacilityModelBuilder } from './facilityModelTypes'
  * instead. `facilityModelRegistry.test.ts` asserts that they are the *only*
  * two outside this table — with the fallback chain gone, a facility that
  * resolves to neither would render as nothing, silently.
+ *
+ * ## 新增设施时的规矩（管理员 2026-09-01 拍板）
+ *
+ * **每一个新模型都走这张表**：写一个纯建造的 `FacilityModelBuilder`，动画用
+ * `RideAnimation` 数据描述、交给共享的 `tickFacilityModel` 驱动。**不要再增加
+ * 第三个自驱动闭包模型** —— m3 那两个是历史遗留，不是可以照抄的范式。这样做
+ * 的好处是：往 `tickFacilityModel` 里加的任何公共行为（例如"故障时闪黄灯"），
+ * 表里的模型全部自动获得，闭包模型则要逐个补写。
+ *
+ * 唯一的例外是某个动作确实无法用 `RideAnimation` 描述、必须写成闭包。那就必须
+ * 登记到 docs/planning/L2-设施模型注册表化-实施计划.md §10 的例外表，写清为什么
+ * ——好让日后维护的人知道这里有个特例，以及它存在的理由。
  */
 export const FACILITY_MODEL_REGISTRY: Record<string, FacilityModelBuilder> = {
   ...TRASH_BIN_FACILITY_MODELS,
