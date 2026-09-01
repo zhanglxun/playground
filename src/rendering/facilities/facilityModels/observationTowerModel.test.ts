@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { FACILITY_DEFINITIONS } from '../../../data/facilities'
+import { OBSERVATION_TOWER_CYCLE_SECONDS } from '../motionProfiles'
 import { disposeFacilityModelParts } from './facilityModelCtx'
 import { tickFacilityModel } from './facilityModelRuntime'
 import {
@@ -37,11 +38,13 @@ describe('observation tower facility model', () => {
     const deck = parts.animatedRoot!
     const restY = deck.position.y
 
-    tickFacilityModel(parts, 8, true, 1, 1)
-    expect(deck.position.y).not.toBe(restY)
+    // Positioned by cycle fraction, not a wall-clock guess — a whole number
+    // of seconds can coincide with the cycle's own ground hold.
+    tickFacilityModel(parts, OBSERVATION_TOWER_CYCLE_SECONDS * 0.45, true, 1, 1)
+    expect(deck.position.y).toBeGreaterThan(restY)
 
     const raised = deck.position.y
-    tickFacilityModel(parts, 4, false, 1, 1)
+    tickFacilityModel(parts, OBSERVATION_TOWER_CYCLE_SECONDS * 0.3, false, 1, 1)
     expect(deck.position.y).toBe(raised)
     disposeFacilityModelParts(parts)
   })
