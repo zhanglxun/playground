@@ -6,6 +6,7 @@ import { TOILET_FACILITY_MODELS } from './toiletModel'
 import { PARAGLIDING_FACILITY_MODELS } from './paraglidingModel'
 import { OBSERVATION_TOWER_FACILITY_MODELS } from './observationTowerModel'
 import { ICE_CREAM_SHOP_FACILITY_MODELS } from './iceCreamShopModel'
+import { OASIS_REST_STOP_FACILITY_MODELS } from './oasisRestStopModel'
 import type { FacilityModelBuilder } from './facilityModelTypes'
 
 /**
@@ -35,4 +36,5 @@ export const FACILITY_MODEL_REGISTRY: Record<string, FacilityModelBuilder> = {
   ...PARAGLIDING_FACILITY_MODELS,
   ...OBSERVATION_TOWER_FACILITY_MODELS,
   ...ICE_CREAM_SHOP_FACILITY_MODELS,
+  ...OASIS_REST_STOP_FACILITY_MODELS,
 }
