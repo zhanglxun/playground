@@ -21,6 +21,7 @@ const BASE_DEFINITION: DecorationDefinition = {
   id: 'test-decoration',
   category: 'decoration',
   name: '测试装饰',
+  menuIcon: '✨',
   description: '仅供单测使用。',
   buildCost: 10,
   refundRate: 0.5,

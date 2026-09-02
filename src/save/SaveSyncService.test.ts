@@ -117,6 +117,10 @@ describe('SaveSyncService', () => {
 
     expect(result.status).toBe('synced')
     expect(fixture.cloud.rows.get(fixture.slot.id)?.slotName).toBe('改名后的乐园')
+    expect(fixture.cloud.renameWrites).toEqual([
+      { slotId: fixture.slot.id, name: '改名后的乐园', baseRevision: 1 },
+    ])
+    expect(fixture.cloud.fullUpdateWrites).toEqual([])
     expect(await fixture.slots.get(OWNER_SCOPE, fixture.slot.id)).toMatchObject({
       name: '改名后的乐园',
       cloudSlotName: '改名后的乐园',
@@ -392,6 +396,8 @@ async function createFixture() {
 
 class FakeCloudGateway implements CloudGameSavePort {
   readonly rows = new Map<string, CloudSaveRecord>()
+  readonly renameWrites: { slotId: string; name: string; baseRevision: number }[] = []
+  readonly fullUpdateWrites: CloudSaveWrite[] = []
   /** Test hook invoked on every load() call, before it resolves — lets a
    * test observe/force concurrency around the one real network-ish call
    * every sync path makes early on. */
@@ -419,6 +425,7 @@ class FakeCloudGateway implements CloudGameSavePort {
     write: CloudSaveWrite,
     baseRevision: number,
   ): Promise<CloudSaveRecord | null> {
+    this.fullUpdateWrites.push(structuredClone(write))
     const current = this.rows.get(write.slot.id)
     if (!current || current.revision !== baseRevision) return null
     const next = {
@@ -434,6 +441,37 @@ class FakeCloudGateway implements CloudGameSavePort {
     }
     this.rows.set(next.id, next)
     return structuredClone(next)
+  }
+
+  async conditionalRename(
+    slotId: string,
+    name: string,
+    baseRevision: number,
+  ): Promise<CloudSaveSummary | null> {
+    this.renameWrites.push({ slotId, name, baseRevision })
+    const current = this.rows.get(slotId)
+    if (!current || current.revision !== baseRevision) return null
+    const next = {
+      ...current,
+      slotName: name,
+      revision: current.revision + 1,
+      updatedAt: '2026-07-22T03:00:00.000Z',
+    }
+    this.rows.set(next.id, next)
+    return structuredClone({
+      id: next.id,
+      userId: next.userId,
+      themeId: next.themeId,
+      slotName: next.slotName,
+      payloadHash: next.payloadHash,
+      saveVersion: next.saveVersion,
+      summary: next.summary,
+      revision: next.revision,
+      savedAt: next.savedAt,
+      deletedAt: next.deletedAt,
+      createdAt: next.createdAt,
+      updatedAt: next.updatedAt,
+    })
   }
 }
 

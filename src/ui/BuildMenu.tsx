@@ -191,7 +191,7 @@ export function BuildMenu({
                     onClick={() => onSelectDecoration(definition.id)}
                   >
                     <span className="facility-icon" aria-hidden="true">
-                      🌿
+                      {definition.menuIcon}
                     </span>
                     <span>
                       <strong>{definition.name}</strong>

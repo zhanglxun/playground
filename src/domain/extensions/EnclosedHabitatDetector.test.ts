@@ -8,6 +8,7 @@ const fence: DecorationDefinition = {
   id: 'fence',
   category: 'decoration',
   name: '围栏',
+  menuIcon: '🪵',
   description: '测试围栏',
   buildCost: 1,
   refundRate: 0.5,

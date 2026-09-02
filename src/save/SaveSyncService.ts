@@ -22,6 +22,11 @@ export interface CloudGameSavePort {
   load(slotId: string): Promise<CloudSaveRecord | null>
   insert(write: CloudSaveWrite): Promise<CloudSaveRecord>
   conditionalUpdate(write: CloudSaveWrite, baseRevision: number): Promise<CloudSaveRecord | null>
+  conditionalRename(
+    slotId: string,
+    name: string,
+    baseRevision: number,
+  ): Promise<CloudSaveSummary | null>
 }
 
 class LocalSaveChangedDuringSyncError extends Error {}
@@ -149,6 +154,17 @@ export class SaveSyncService {
           ? await this.acceptRemoteMetadata(slot, remote, expectedLocalRevision, remoteContentHash)
           : await this.acceptRemoteContent(slot, remote, expectedLocalRevision, remoteContentHash)
         return synced(settled)
+      }
+
+      // A rename must never write the game payload back to the cloud. It is
+      // still revision-guarded, so a concurrent gameplay save is not lost.
+      if (sameContent && sameDeletion && slot.cloudRevision === remote.revision) {
+        const renamed = await this.cloud.conditionalRename(slot.id, slot.name, remote.revision)
+        if (renamed) {
+          return synced(
+            await this.acceptRemoteMetadata(slot, renamed, expectedLocalRevision, remoteContentHash),
+          )
+        }
       }
 
       if (slot.cloudRevision === remote.revision) {

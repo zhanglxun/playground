@@ -23,6 +23,7 @@ describe('DecorationBuildSystem', () => {
           id: 'flower',
           category: 'decoration',
           name: '花坛',
+          menuIcon: '🌷',
           description: '测试',
           buildCost: 20,
           refundRate: 0.5,

@@ -83,6 +83,31 @@ function staleVersionRow(): Record<string, unknown> {
 }
 
 describe('CloudGameSaveGateway', () => {
+  it('renames by submitting only slot_name', async () => {
+    const row = staleVersionRow()
+    const updates: Record<string, unknown>[] = []
+    const builder = {
+      update: (values: Record<string, unknown>) => {
+        updates.push(values)
+        return builder
+      },
+      select: () => builder,
+      eq: () => builder,
+      maybeSingle: () => Promise.resolve({ data: row, error: null }),
+    }
+    const client = { from: () => builder } as unknown as SupabaseClient
+
+    const renamed = await new CloudGameSaveGateway(client).conditionalRename(
+      'slot-1',
+      '改名后的乐园',
+      3,
+    )
+
+    expect(updates).toEqual([{ slot_name: '改名后的乐园' }])
+    expect(renamed).toMatchObject({ id: 'slot-1', slotName: '我的乐园', revision: 3 })
+    expect(renamed).not.toHaveProperty('payload')
+  })
+
   it('loads and migrates a save last written by an older client version, instead of treating the version bump as corruption', async () => {
     const gateway = new CloudGameSaveGateway(fakeClient(staleVersionRow()))
     const record = await gateway.load('slot-1')

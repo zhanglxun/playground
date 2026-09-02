@@ -84,6 +84,26 @@ export class CloudGameSaveGateway {
     if (error) throw new CloudSaveError(error.code ?? 'cloud-update-failed', error.message)
     return data ? toRecord(data) : null
   }
+
+  /**
+   * Renaming is metadata-only: never resend or rewrite the potentially large
+   * gameplay payload when only the archive label has changed.
+   */
+  async conditionalRename(
+    slotId: string,
+    name: string,
+    baseRevision: number,
+  ): Promise<CloudSaveSummary | null> {
+    const { data, error } = await this.client
+      .from('game_saves')
+      .update({ slot_name: name })
+      .eq('id', slotId)
+      .eq('revision', baseRevision)
+      .select(LIST_COLUMNS)
+      .maybeSingle()
+    if (error) throw new CloudSaveError(error.code ?? 'cloud-rename-failed', error.message)
+    return data ? toSummary(data) : null
+  }
 }
 
 export class CloudSaveError extends Error {

@@ -7,6 +7,7 @@ const definition: DecorationDefinition = {
   id: 'flower',
   category: 'decoration',
   name: '花坛',
+  menuIcon: '🌷',
   description: '测试',
   buildCost: 10,
   refundRate: 0.5,

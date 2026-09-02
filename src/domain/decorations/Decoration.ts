@@ -5,6 +5,8 @@ export interface DecorationDefinition {
   id: string
   category: 'decoration'
   name: string
+  /** Compact visual identifier shown in the build menu. */
+  menuIcon: string
   description: string
   buildCost: number
   refundRate: number
@@ -26,7 +28,12 @@ export interface DecorationInstance {
 }
 
 export function validateDecorationDefinition(definition: DecorationDefinition): void {
-  if (!definition.id.trim() || !definition.name.trim() || !definition.description.trim())
+  if (
+    !definition.id.trim() ||
+    !definition.name.trim() ||
+    !definition.menuIcon.trim() ||
+    !definition.description.trim()
+  )
     throw new Error('装饰定义缺少必要文案')
   if (definition.category !== 'decoration') throw new Error(`装饰 ${definition.id} 分类无效`)
   if (!Number.isFinite(definition.buildCost) || definition.buildCost < 0)
