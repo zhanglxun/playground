@@ -1,4 +1,5 @@
 import { createSydneyWorld } from './createSydneyWorld'
+import { SYDNEY_LANDMARKS } from './sydneyLandmarks'
 import { SYDNEY_DECORATIONS, SYDNEY_DECORATION_MODEL_KEYS } from './sydneyDecorations'
 import { SYDNEY_EVENT_DEFINITIONS } from './sydneyEvents'
 import { SYDNEY_FACILITY_CATALOG } from './sydneyFacilities'
@@ -84,12 +85,7 @@ export const SYDNEY_THEME = {
       minZoom: 0.7,
       maxZoom: 4.5,
     },
-    landmarks: [
-      { id: 'sydney-opera-house', position: [-38, 0, -36], rotationY: 0.18 },
-      { id: 'sydney-harbour-bridge', position: [24, 0, -62] },
-      { id: 'sydney-tower', position: [45, 0, -35] },
-      { id: 'sydney-lighthouse', position: [68, 0, -5] },
-    ],
+    landmarks: SYDNEY_LANDMARKS,
   },
   scene: {
     landmarks: [

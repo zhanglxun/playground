@@ -10,6 +10,8 @@ import {
 } from '../domain/weather/dayCycle'
 import { resolveFogView } from '../rendering/environment/EnvironmentRenderer'
 import { themeRegistry } from '../themes'
+import { listThemesForTools } from '../themes/drafts'
+import { formatLandmarkModule } from './landmarkModuleFormat'
 import type { LandmarkPlacement, ThemePack } from '../themes/types'
 import '../styles/sceneLayoutEditor.css'
 
@@ -73,20 +75,21 @@ function isDirty(entry: EditorLandmark): boolean {
   )
 }
 
-/** 数字保留到 3 位小数再去掉尾随零——导出的字面量要像手写的，不能是 -42.699999999。 */
-function num(value: number): string {
-  return String(Math.round(value * 1000) / 1000)
-}
-
-function formatPlacements(entries: readonly EditorLandmark[]): string {
-  const lines = entries.map((entry) => {
-    const { x, y, z, rotationY, scale } = entry.draft
-    const parts = [`id: '${entry.id}'`, `position: [${num(x)}, ${num(y)}, ${num(z)}]`]
-    if (rotationY !== 0) parts.push(`rotationY: ${num(rotationY)}`)
-    if (scale !== 1) parts.push(`scale: ${num(scale)}`)
-    return `      { ${parts.join(', ')} },`
-  })
-  return `    landmarks: [\n${lines.join('\n')}\n    ],`
+/**
+ * 待保存的整份地标模块内容。走的是和仓库里 5 个现存文件同一个格式化器，
+ * 由 `landmarkModuleFormat.test.ts` 逐字节锁死——保存后的 diff 里只会出现
+ * 真正动过的那几个数字，不会整文件重排。
+ */
+function moduleSource(themeId: string, entries: readonly EditorLandmark[]): string {
+  return formatLandmarkModule(
+    themeId,
+    entries.map((entry) => ({
+      id: entry.id,
+      position: [entry.draft.x, entry.draft.y, entry.draft.z] as const,
+      rotationY: entry.draft.rotationY,
+      scale: entry.draft.scale,
+    })),
+  )
 }
 
 export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEditorHandle {
@@ -125,7 +128,7 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
   controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE
   controls.enableDamping = true
 
-  let theme: ThemePack = themeRegistry.list()[0]!
+  let theme: ThemePack = listThemesForTools(themeRegistry.list())[0]!
   let hour = 13
   let world: { root: THREE.Group; update(seconds: number): void; dispose(): void } | undefined
   let gridHelper: THREE.LineSegments | undefined
@@ -281,7 +284,7 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
   const themeField = panel.appendChild(el('div', 'scene-editor-field'))
   themeField.appendChild(el('label', 'scene-editor-label')).textContent = '场景'
   const themeSelect = themeField.appendChild(el('select'))
-  for (const pack of themeRegistry.list()) {
+  for (const pack of listThemesForTools(themeRegistry.list())) {
     const option = themeSelect.appendChild(el('option'))
     option.value = pack.id
     option.textContent = `${pack.branding.cityName}（${pack.id}）`
@@ -484,13 +487,48 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
     detail.appendChild(el('hr'))
     exportHeading = detail.appendChild(el('p', 'scene-editor-label'))
     const note = detail.appendChild(el('p', 'scene-editor-note'))
-    note.textContent = `贴回 src/themes/${theme.id}/…Theme.ts 的 world.landmarks，再跑 sceneLandmarkAlignment.test.ts。编辑器不写文件——人工粘贴保留了 code review。`
+    note.textContent = canSave
+      ? '「保存」直接写回该主题的地标模块（整文件覆盖，只有开发服务器下可用）。改动落在 git 工作区里，照常走 diff 复核与测试闸门。'
+      : '当前不是开发服务器，无法写文件。复制这段内容覆盖该主题的 …Landmarks.ts，再跑 sceneLandmarkAlignment.test.ts。'
     exportBox = detail.appendChild(el('textarea', 'scene-editor-export'))
     exportBox.readOnly = true
     exportBox.rows = 8
+    if (canSave) {
+      const save = detail.appendChild(el('button', 'scene-editor-copy'))
+      save.type = 'button'
+      save.textContent = '💾 保存到主题文件'
+      save.addEventListener('click', () => {
+        save.disabled = true
+        save.textContent = '保存中…'
+        void fetch('/__scene-editor/landmarks', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ themeId: theme.id, source: exportBox.value }),
+        })
+          .then(async (response) => {
+            const body: unknown = await response.json().catch(() => null)
+            if (!response.ok) {
+              const message =
+                typeof body === 'object' && body !== null && 'error' in body
+                  ? String((body as { error: unknown }).error)
+                  : `HTTP ${response.status}`
+              throw new Error(message)
+            }
+            // 写盘后 Vite 会热更新这个模块并整页重载，重载后读到的就是新数据——
+            // 也就顺带验证了这一趟确实落盘了。
+            save.textContent = '已保存 ✓ 页面即将刷新'
+          })
+          .catch((caught: unknown) => {
+            save.disabled = false
+            save.textContent =
+              '保存失败：' + (caught instanceof Error ? caught.message : '未知错误')
+          })
+      })
+    }
+
     const copy = detail.appendChild(el('button', 'scene-editor-copy'))
     copy.type = 'button'
-    copy.textContent = '复制 TS 片段'
+    copy.textContent = canSave ? '复制 TS 片段（备用）' : '复制 TS 片段'
     copy.addEventListener('click', () => {
       exportBox.select()
       void navigator.clipboard?.writeText(exportBox.value).catch(() => {
@@ -504,10 +542,13 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
 
   let exportBox = el('textarea')
   let exportHeading = el('p')
+  /** 保存端点只在 `npm run dev` 下存在（vite 插件 `apply: 'serve'`）。
+   * 生产构建里探测失败，界面只留「复制片段」。 */
+  let canSave = false
   /** 每次改动都要重跑：脏项计数和导出内容都是从 `entries` 现算的，
    * 不能只在 `renderDetail()` 里算一次——滑杆拖动不会重建详情面板。 */
   function renderExport(): void {
-    exportBox.value = formatPlacements(entries)
+    exportBox.value = moduleSource(theme.id, entries)
     const dirtyCount = entries.filter(isDirty).length
     exportHeading.textContent =
       dirtyCount === 0 ? '导出（与主题文件一致）' : `导出（${dirtyCount} 项已改动）`
@@ -594,7 +635,9 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
   renderer.domElement.addEventListener('pointercancel', onPointerUp)
 
   themeSelect.addEventListener('change', () => {
-    const next = themeRegistry.list().find((pack) => pack.id === themeSelect.value)
+    const next = listThemesForTools(themeRegistry.list()).find(
+      (pack) => pack.id === themeSelect.value,
+    )
     if (next) loadTheme(next)
   })
   hourInput.addEventListener('input', () => {
@@ -645,6 +688,16 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
 
   loadTheme(theme)
   tick()
+
+  void fetch('/__scene-editor/landmarks')
+    .then((response) => (response.ok ? response.json() : null))
+    .then((body: unknown) => {
+      canSave = typeof body === 'object' && body !== null && 'available' in body
+      if (canSave) renderDetail()
+    })
+    .catch(() => {
+      /* 生产环境没有这个端点，保持只读导出即可 */
+    })
 
   return {
     dispose() {

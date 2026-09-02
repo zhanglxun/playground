@@ -1,4 +1,5 @@
 import { createNewZealandWorld } from './createNewZealandWorld'
+import { NEW_ZEALAND_LANDMARKS } from './newZealandLandmarks'
 import { NEW_ZEALAND_DECORATIONS, NEW_ZEALAND_DECORATION_MODEL_KEYS } from './newZealandDecorations'
 import { NEW_ZEALAND_EVENT_DEFINITIONS } from './newZealandEvents'
 import { NEW_ZEALAND_EXTENSIONS } from './newZealandExtensions'
@@ -9,10 +10,8 @@ import {
 } from './newZealandMissions'
 import { NEW_ZEALAND_FACILITY_SKINS, NEW_ZEALAND_ZONES } from './newZealandZones'
 import {
-  AORAKI_RANGE,
   BRIDGE_CORRIDOR,
   CELL_SIZE,
-  GLOWWORM_GROTTO,
   LAKE_TEKAPO,
   MAP_HEIGHT,
   MAP_WIDTH,
@@ -20,7 +19,6 @@ import {
   ORIGIN_WORLD_X,
   ORIGIN_WORLD_Z,
   createTerrainOverrides,
-  rectCenter,
 } from './newZealandTerrain'
 import { newZealandWeatherPalette } from './newZealandWeather'
 import type { ThemePack } from '../types'
@@ -52,8 +50,6 @@ function joinRoads(...runs: Array<ReadonlyArray<{ x: number; y: number }>>) {
   return cells
 }
 
-const aorakiCenter = rectCenter(AORAKI_RANGE)
-const grottoCenter = rectCenter(GLOWWORM_GROTTO)
 const tekapoGridCenter = { x: LAKE_TEKAPO.minX - 2, y: 226 }
 
 export const NEW_ZEALAND_SCENE_ELEMENT_IDS = [
@@ -134,16 +130,7 @@ export const NEW_ZEALAND_THEME = {
       minZoom: 0.5,
       maxZoom: 4.5,
     },
-    landmarks: [
-      // 山峰不在山体包围盒正中：−2 是雪峰相对山脊中心的偏移，原先只写在世界侧。
-      { id: 'aoraki-mount-cook', position: [aorakiCenter.x - 2, 0, aorakiCenter.z] },
-      { id: 'waitomo-glowworm-grotto', position: [grottoCenter.x, 0, grottoCenter.z] },
-      // 远景天际线元素，坐在奥克兰天际线带（世界侧 skylineBandZ = −297）前方 3 个
-      // 单位处；落在网格之外，因此不会进 `sceneElementAnchors`。若将来移动天际线带，
-      // 这里要跟着动——`sceneLandmarkAlignment.test.ts` 会当场抓住。
-      { id: 'auckland-sky-tower', position: [0, 0, -294] },
-      { id: 'cook-strait-lighthouse', position: [40, 0, -46] },
-    ],
+    landmarks: NEW_ZEALAND_LANDMARKS,
   },
   scene: {
     landmarks: [

@@ -10,6 +10,7 @@ import {
 } from '../domain/weather/dayCycle'
 import { resolveFogView } from '../rendering/environment/EnvironmentRenderer'
 import { themeRegistry } from './index'
+import { listThemesForTools } from './drafts'
 import type { ThemePack } from './types'
 
 /**
@@ -30,7 +31,9 @@ import type { ThemePack } from './types'
  */
 const params = new URLSearchParams(window.location.search)
 const themeId = params.get('theme') ?? 'paris'
-const theme = themeRegistry.get(themeId) as ThemePack
+// 草稿主题（在建、未注册）也要能预览，见 `drafts.ts`。
+const theme = (listThemesForTools(themeRegistry.list()).find(({ id }) => id === themeId) ??
+  themeRegistry.get(themeId)) as ThemePack
 const weather = (params.get('weather') ?? 'sunny') as 'sunny' | 'cloudy' | 'rain' | 'fog'
 const palette = theme.weatherPalette
 

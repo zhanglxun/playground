@@ -1,6 +1,7 @@
 import { FACILITY_DEFINITIONS } from '../../data/facilities'
 import type { ThemePack } from '../types'
 import { createParisWorld } from './createParisWorld'
+import { PARIS_LANDMARKS } from './parisLandmarks'
 import { PARIS_DECORATIONS, PARIS_DECORATION_MODEL_KEYS } from './parisDecorations'
 import { PARIS_EVENTS } from './parisEvents'
 import { PARIS_FACILITIES } from './parisFacilities'
@@ -110,13 +111,7 @@ export const PARIS_THEME: ThemePack = {
       minZoom: 0.7,
       maxZoom: 4.5,
     },
-    landmarks: [
-      // 两者的 π/2 是建模朝向：组内沿 +z 排开的体量，旋转后沿世界 +x 展开。
-      { id: 'louvre-palace', position: [-50, 0, 1], rotationY: Math.PI / 2 },
-      { id: 'louvre-glass-pyramid', position: [-42.7, 0, 1], rotationY: Math.PI / 2 },
-      { id: 'eiffel-tower-silhouette', position: [65, 0.42, 0] },
-      { id: 'arc-de-triomphe', position: [52, 0.42, 26] },
-    ],
+    landmarks: PARIS_LANDMARKS,
   },
   scene: {
     landmarks: [

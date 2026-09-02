@@ -1,8 +1,12 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 
+import { sceneEditorSavePlugin } from './vite/sceneEditorSavePlugin'
+
 export default defineConfig({
-  plugins: [react()],
+  // `sceneEditorSavePlugin` 是 `apply: 'serve'`——只在开发服务器下存在，
+  // 生产构建里没有任何写文件的端点。见该文件的注释。
+  plugins: [react(), sceneEditorSavePlugin()],
   build: {
     rolldownOptions: {
       output: {

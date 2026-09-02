@@ -1,4 +1,5 @@
 import { createGuangzhouWorld } from './createGuangzhouWorld'
+import { GUANGZHOU_LANDMARKS } from './guangzhouLandmarks'
 import { GUANGZHOU_DECORATIONS, GUANGZHOU_DECORATION_MODEL_KEYS } from './guangzhouDecorations'
 import { GUANGZHOU_EVENT_DEFINITIONS } from './guangzhouEvents'
 import { GUANGZHOU_FACILITY_CATALOG } from './guangzhouFacilities'
@@ -85,7 +86,7 @@ export const GUANGZHOU_THEME = {
       minZoom: 0.7,
       maxZoom: 4.5,
     },
-    landmarks: [{ id: 'canton-tower', position: [28, 0.42, -18] }],
+    landmarks: GUANGZHOU_LANDMARKS,
   },
   scene: {
     landmarks: [

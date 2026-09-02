@@ -8,12 +8,15 @@ import { createInitialParkSnapshot } from '../createInitialParkSnapshot'
 import { validateThemePack } from '../validateThemePack'
 import { NEW_ZEALAND_SCENE_ELEMENT_IDS, NEW_ZEALAND_THEME } from './newZealandTheme'
 import {
+  AORAKI_RANGE,
   BRIDGE_CORRIDOR,
+  GLOWWORM_GROTTO,
   HILL_FIELDS,
   NEW_ZEALAND_TERRAIN,
   isCoastalFringe,
   isNorthIslandLand,
   isSouthIslandLand,
+  rectCenter,
 } from './newZealandTerrain'
 
 describe('NEW_ZEALAND_THEME', () => {
@@ -288,5 +291,37 @@ describe('New Zealand signature zones', () => {
         expect(distance).toBeGreaterThanOrEqual(2)
       }
     }
+  })
+})
+
+/**
+ * 地标坐标现在是 `newZealandLandmarks.ts` 里的字面量（整文件由场景编辑器生成，
+ * 不能含表达式）。这两条断言把原先写在表达式里的不变量接了回来——否则挪动
+ * `AORAKI_RANGE` / `GLOWWORM_GROTTO` 保护区时，山体和洞窟的几何会跟着走，
+ * 而地标坐标不会，两者会无声地分家。
+ *
+ * `sceneLandmarkAlignment.test.ts` 抓不到这一类：它比的是"数据 vs 运行时对象"，
+ * 而这里两边会同时错开。见
+ * docs/planning/场景布局数据化与地图编辑器-评估与实施计划.md §6 阶段二 A。
+ */
+describe('New Zealand landmark coordinates stay tied to their protected zones', () => {
+  const placement = (id: string) => {
+    const found = NEW_ZEALAND_THEME.world.landmarks.find((entry) => entry.id === id)
+    if (!found) throw new Error(`缺少地标摆放: ${id}`)
+    return found
+  }
+
+  it('keeps Aoraki on the range centre, offset by the summit -2', () => {
+    const centre = rectCenter(AORAKI_RANGE)
+    const { position } = placement('aoraki-mount-cook')
+    expect(position[0]).toBeCloseTo(centre.x - 2, 5)
+    expect(position[2]).toBeCloseTo(centre.z, 5)
+  })
+
+  it('keeps the glowworm grotto on its protected-zone centre', () => {
+    const centre = rectCenter(GLOWWORM_GROTTO)
+    const { position } = placement('waitomo-glowworm-grotto')
+    expect(position[0]).toBeCloseTo(centre.x, 5)
+    expect(position[2]).toBeCloseTo(centre.z, 5)
   })
 })

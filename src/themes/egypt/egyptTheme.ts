@@ -1,4 +1,5 @@
 import { createEgyptWorld } from './createEgyptWorld'
+import { EGYPT_LANDMARKS } from './egyptLandmarks'
 import { EGYPT_DECORATIONS, EGYPT_DECORATION_MODEL_KEYS } from './egyptDecorations'
 import { EGYPT_EVENT_DEFINITIONS } from './egyptEvents'
 import { EGYPT_FACILITY_CATALOG } from './egyptFacilities'
@@ -125,10 +126,7 @@ export const EGYPT_THEME = {
       minZoom: 0.7,
       maxZoom: 4.5,
     },
-    landmarks: [
-      { id: 'giza-pyramids', position: [-10, 0.42, -8] },
-      { id: 'great-sphinx', position: [24, 0, -6] },
-    ],
+    landmarks: EGYPT_LANDMARKS,
   },
   scene: {
     landmarks: [
