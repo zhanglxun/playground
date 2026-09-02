@@ -10,31 +10,44 @@ import {
   MAP_WIDTH,
   cellCenter,
   coralPatchSpans,
+  islandRadiusAt,
   islandSpans,
+  northSlopeCells,
+  northSlopeLimitAt,
 } from './atollLagoonTerrain'
 
 /**
  * 热带环礁乐园的世界场景 —— **批次 A（灰盒）+ B（海面海岸样板）**。
  *
  * 全部几何都从 `atollLagoonTerrain.ts` 推导，不另写一份轮廓：M12 §2.1 要求"逻辑
- * 地形与视觉海岸线同源，禁止只改模型、不改网格"。岛体、沙滩环、浅海环都是同一份
- * `islandSpans()` 逐层外扩得到的。
+ * 地形与视觉海岸线同源，禁止只改模型、不改网格"。岛体、沙滩环由同一份
+ * `islandSpans()` 逐层外扩得到；浪花环与水色带走同一个 `islandRadiusAt()`。
  *
  * 见 docs/planning/milestones/M12-环岛礁湖乐园场景规划.md §4、§8。
  */
 
 const COLORS = {
-  deep: 0x166a9a,
-  lagoon: 0x40c9c2,
-  shallow: 0x89e4c9,
+  deep: 0x11557f,
+  lagoon: 0x2fb3bd,
+  shoal: 0x5fd8c6,
+  shallow: 0x9eeed4,
   foam: 0xf7fff7,
   sand: 0xf2e2b8,
+  wetSand: 0xdcc79a,
   grass: 0x7fc98a,
   slope: 0x6ba874,
-  rock: 0x9a9284,
+  rock: 0x8b8578,
+  reef: 0x6f7d78,
+  frond: 0x4f9e63,
+  trunk: 0x8a6a45,
   coral: [0xd96ba0, 0xe89a4f, 0xc06fd9, 0x59c9c2],
   timber: 0xa9764a,
-  hotel: 0xf4efe4,
+  deck: 0xc08f5c,
+  hotelWall: 0xf7f1e2,
+  hotelTrim: 0xe4d5b8,
+  thatch: 0x9c6f3e,
+  window: 0x2f4a55,
+  poolWater: 0x53c8d6,
   lightBand: 0xd94f45,
 } as const
 
@@ -43,23 +56,61 @@ function flat(color: number, extra: THREE.MeshStandardMaterialParameters = {}) {
   return new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.92, ...extra })
 }
 
-/** 把逐行区间向外扩 `cells` 格，用来在岛体外面套沙滩环与浅海环。 */
-function expandSpans(
-  spans: readonly { y: number; minX: number; maxX: number }[],
-  cells: number,
-): { y: number; minX: number; maxX: number }[] {
-  const byRow = new Map<number, { y: number; minX: number; maxX: number }>()
+type Span = { y: number; minX: number; maxX: number }
+
+/**
+ * 形态学膨胀/腐蚀逐行区间。`cells > 0` 向外扩，`< 0` 向内收。
+ *
+ * 用集合做而不是直接改 `minX/maxX`：向内收时行数会减少（细窄的行整行消失），
+ * 只改端点会留下一排 1 格宽的残行——外岛的草帽层正是靠内收两格才不至于盖满整座
+ * 礁盘，残行会让它读成"戴了顶歪帽子"。
+ */
+function morphSpans(spans: readonly Span[], cells: number): Span[] {
+  if (cells === 0) return spans.map((span) => ({ ...span }))
+  const source = new Set<string>()
   for (const span of spans) {
-    for (let offset = -cells; offset <= cells; offset += 1) {
-      const y = span.y + offset
-      if (y < 0 || y >= MAP_HEIGHT) continue
-      const grown = { y, minX: span.minX - cells, maxX: span.maxX + cells }
-      const existing = byRow.get(y)
-      if (!existing) byRow.set(y, grown)
-      else {
-        existing.minX = Math.min(existing.minX, grown.minX)
-        existing.maxX = Math.max(existing.maxX, grown.maxX)
+    for (let x = span.minX; x <= span.maxX; x += 1) source.add(`${x}:${span.y}`)
+  }
+  const radius = Math.abs(cells)
+  const result = new Set<string>()
+  const consider = (x: number, y: number) => {
+    if (cells > 0) {
+      // 膨胀：只要方形邻域里有一个源格子就算进来
+      for (let dy = -radius; dy <= radius; dy += 1) {
+        for (let dx = -radius; dx <= radius; dx += 1) {
+          if (source.has(`${x + dx}:${y + dy}`)) return true
+        }
       }
+      return false
+    }
+    // 腐蚀：方形邻域必须全是源格子
+    for (let dy = -radius; dy <= radius; dy += 1) {
+      for (let dx = -radius; dx <= radius; dx += 1) {
+        if (!source.has(`${x + dx}:${y + dy}`)) return false
+      }
+    }
+    return true
+  }
+  const minY = Math.min(...spans.map((span) => span.y)) - radius
+  const maxY = Math.max(...spans.map((span) => span.y)) + radius
+  const minX = Math.min(...spans.map((span) => span.minX)) - radius
+  const maxX = Math.max(...spans.map((span) => span.maxX)) + radius
+  for (let y = minY; y <= maxY; y += 1) {
+    for (let x = minX; x <= maxX; x += 1) {
+      if (consider(x, y)) result.add(`${x}:${y}`)
+    }
+  }
+  const byRow = new Map<number, Span>()
+  for (const key of result) {
+    const [xs, ys] = key.split(':')
+    const x = Number(xs)
+    const y = Number(ys)
+    if (y < 0 || y >= MAP_HEIGHT || x < 0 || x >= MAP_WIDTH) continue
+    const existing = byRow.get(y)
+    if (!existing) byRow.set(y, { y, minX: x, maxX: x })
+    else {
+      existing.minX = Math.min(existing.minX, x)
+      existing.maxX = Math.max(existing.maxX, x)
     }
   }
   return [...byRow.values()].sort((a, b) => a.y - b.y)
@@ -69,13 +120,17 @@ function expandSpans(
  * 把逐行区间铺成一层平板。
  *
  * 每行一个 `BoxGeometry` 再合并到一个 `THREE.Group`——网格强制的两单位台阶会被
- * 外层的沙滩环和浅海环盖住，这是新西兰海岸线用过的同一套办法。
+ * 外层的沙滩环和浪花环盖住，这是新西兰海岸线用过的同一套办法。
+ *
+ * `origin` 给外岛用：外岛是可拖动的地标，几何必须建在**局部坐标**里，否则拖了
+ * 模型等于把它平移两次。
  */
 function createPlate(
-  spans: readonly { y: number; minX: number; maxX: number }[],
+  spans: readonly Span[],
   y: number,
   thickness: number,
   material: THREE.Material,
+  origin: { x: number; z: number } = { x: 0, z: 0 },
 ): THREE.Group {
   const group = new THREE.Group()
   const geometry = new THREE.BoxGeometry(1, 1, 1)
@@ -85,7 +140,7 @@ function createPlate(
     const end = cellCenter(span.maxX, span.y)
     const mesh = new THREE.Mesh(geometry, material)
     mesh.scale.set(width, thickness, CELL_SIZE)
-    mesh.position.set((start.x + end.x) / 2, y - thickness / 2, start.z)
+    mesh.position.set((start.x + end.x) / 2 - origin.x, y - thickness / 2, start.z - origin.z)
     mesh.receiveShadow = true
     group.add(mesh)
   }
@@ -93,151 +148,536 @@ function createPlate(
 }
 
 /**
- * 海面：一张大平面，顶点上叠三层不同频率/方向的正弦位移 + 平面着色。
+ * 贴着**真实岸线**的环带（浪花、湿沙）。
  *
- * **刻意不用 `three/examples/jsm/objects/Water`**：那个实现内部持一个
- * `WebGLRenderTarget` 并在 `onBeforeRender` 里再跑一遍 `renderer.render()`，每帧
- * 多一整趟场景渲染，而且是写实水面风格，与本项目低多边形平面着色的调性冲突。
- * 正弦位移的成本只有每帧写一次顶点缓冲，波峰自然形成棱面。见 M12 §4.1。
+ * 半径逐角度取自 `islandRadiusAt()`，不是一个平均半径的正圆——第一版浪花用
+ * `RingGeometry` + 平均半径，海岸线的 ±3.4 格扰动让它在凸出岸段被岛体埋掉，
+ * 只剩西侧一段弧（M12 §8 B 记录）。
  */
-function createOcean(
-  color: number,
-  size: number,
-  segments: number,
+function createCoastAnnulus(
+  innerCells: number,
+  outerCells: number,
   y: number,
-  opacity: number,
-  shape: 'square' | 'disc' = 'square',
-) {
-  // 礁湖必须是圆盘：方形平面的直边会读成"一块贴上去的色片"，而不是环礁的浅水区。
-  const geometry =
-    shape === 'disc'
-      ? new THREE.CircleGeometry(size / 2, segments * 2, segments)
-      : new THREE.PlaneGeometry(size, size, segments, segments)
-  geometry.rotateX(-Math.PI / 2)
-  const material = flat(color, { transparent: true, opacity, roughness: 0.34, metalness: 0.05 })
+  material: THREE.Material,
+  segments = 192,
+): THREE.Mesh {
+  const positions: number[] = []
+  const normals: number[] = []
+  const indices: number[] = []
+  for (let i = 0; i <= segments; i += 1) {
+    const angle = (i / segments) * Math.PI * 2
+    const coast = islandRadiusAt(angle)
+    const cos = Math.cos(angle)
+    const sin = Math.sin(angle)
+    for (const offset of [innerCells, outerCells]) {
+      const radius = (coast + offset) * CELL_SIZE
+      positions.push(cos * radius, 0, sin * radius)
+      normals.push(0, 1, 0)
+    }
+  }
+  for (let i = 0; i < segments; i += 1) {
+    const a = i * 2
+    indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3)
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
+  geometry.setIndex(indices)
   const mesh = new THREE.Mesh(geometry, material)
   mesh.position.y = y
-  const position = geometry.getAttribute('position') as THREE.BufferAttribute
-  const baseX = new Float32Array(position.count)
-  const baseZ = new Float32Array(position.count)
-  for (let i = 0; i < position.count; i += 1) {
-    baseX[i] = position.getX(i)
-    baseZ[i] = position.getZ(i)
+  return mesh
+}
+
+/**
+ * 波形：三层不同频率/方向的正弦叠加（Gerstner 波的简化版）。
+ *
+ * 两个数要一起调，单调一个都会翻车：
+ *
+ * - **波陡** `Σ(振幅 × 频率)` 决定看不看得见。第一版是 0.34 × 0.055 ≈ 1°，平面着色
+ *   需要面与面的法线有夹角才出棱，1° 在任何光照下都是一片纯色。但陡过头也不行：
+ *   13° 的时候背光的面暗成深蓝，整片海读成一地波点。现在约 7°——**起伏只负责给海面
+ *   一点浮动感，"浪"的读感交给浪尖白沫线去承担**。正交俯视看不出高低，看得出的是
+ *   颜色；Wind Waker 的大海也是靠一圈圈白沫线，而不是靠高低起伏。
+ * - **波长** `2π / 频率` 决定读成什么。频率 0.055 的波长是 114 世界单位，比主岛直径
+ *   （约 116）还长——整个礁湖只放得下一个波峰，读成一块块深浅不一的"水坑"而不是浪。
+ *   现在波长 12–22，礁湖宽度里能排下三四道浪脊。
+ */
+const WAVES = [
+  { fx: 0.317, fz: 0.104, speed: 0.95, amplitude: 0.27 },
+  { fx: -0.071, fz: 0.263, speed: -0.76, amplitude: 0.19 },
+  { fx: 0.211, fz: -0.178, speed: 1.42, amplitude: 0.13 },
+  // 一道长周期涌浪：只有三层同尺度的波时，它们的拍频会织出一张**规则的网**，读成
+  // 一地深蓝色的鳞片/波点（实测现象）。加一层波长约 75 世界单位的涌浪把网打散。
+  { fx: 0.061, fz: 0.048, speed: 0.31, amplitude: 0.22 },
+] as const
+/** 三层振幅之和——用来把波高归一化成 0..1，判定哪些顶点算"浪尖"。 */
+const WAVE_PEAK = WAVES.reduce((sum, wave) => sum + wave.amplitude, 0)
+
+function waveHeight(x: number, z: number, elapsed: number): number {
+  let height = 0
+  for (const wave of WAVES) {
+    height += Math.sin(x * wave.fx + z * wave.fz + elapsed * wave.speed) * wave.amplitude
   }
+  return height
+}
+
+function smoothstep(edge0: number, edge1: number, value: number): number {
+  const t = Math.min(1, Math.max(0, (value - edge0) / (edge1 - edge0)))
+  return t * t * (3 - 2 * t)
+}
+
+/**
+ * 礁湖海面 —— **一张顶点着色的动画平面，取代原来三层叠起来的半透明水面**。
+ *
+ * 为什么改成一张：三层（外海平面 + 礁湖圆盘 + 逐行盒子铺的浅海环）都是
+ * `transparent: true`，互相重叠时 three.js 按物体中心排序，每帧顺序可能不同——
+ * 这就是"波浪有时候显示、有时候不显示"的真凶。更糟的是浅海环由逐行 `BoxGeometry`
+ * 铺成，半透明让它的**侧壁**也可见，在岸边拼出一圈锯齿状的"牙齿"。
+ *
+ * 顺带修掉第二个 bug：礁湖圆盘写的是
+ * `new THREE.CircleGeometry(radius, segments * 2, segments)`，而 `CircleGeometry`
+ * 的第三个参数是 `thetaStart`（弧度），不是环数——它没有环数参数，本身就是个
+ * **扇形三角面片**，只有圆心 1 个 + 边缘 57 个顶点。内部没有顶点，顶点位移当然
+ * 位移不出任何波浪。
+ *
+ * 现在的做法：
+ * - 一张不透明的 `PlaneGeometry`，均匀网格，顶点位移 + 平面着色 → 真正的低多边形棱面；
+ * - 深海/礁湖/浅滩三层水色改用**顶点色带**表达，色带按"离真实岸线多远"分段，
+ *   所以它天然贴着 `islandRadiusAt()` 的岸线走，也就不再需要那圈锯齿盒子；
+ * - 浪尖每帧混入白沫色。Wind Waker 的大海就是"一片蓝被一圈圈白沫打断"，
+ *   而不是靠反射；参考见 M12 §4.1 的资料链接。
+ *
+ * 波陡是关键数值：第一版振幅 0.34、频率 0.055，最大坡度只有
+ * `atan(0.34 × 0.055) ≈ 1°`——平面着色需要**面与面的法线有夹角**才会出棱，1° 的
+ * 夹角在任何光照下都是一片纯色。现在三层合起来 `Σ(amp × freq) ≈ 0.21`，约 12°。
+ */
+function createLagoonSurface(waterLevel: number) {
+  // 半幅只要盖住环礁（外海格半径 49 × 2 = 98 世界单位）再留一圈过渡就够——镜头拉到
+  // 最远时画面外围由那张静态外海底板顶上，细分应该花在看得清波浪的地方。
+  const halfExtent = 108
+  // 3.5 世界单位一格：波长 12–22 里排得下 3.5–6 个面，切得出棱面又不至于产生摩尔纹。
+  // 再细一档（88 段）顶点数会翻到 4.6 万，每帧三次 sin 的循环就超出 §7.3 的预算了。
+  const segments = 62
+  // `toNonIndexed()` 是**关键**，不是优化：索引化的平面让相邻三角面共用顶点，顶点色
+  // 于是被插值成一片片柔和的晕，浪尖白沫读成天上掉下来的云絮而不是浪。拆开索引后
+  // 每个三角面有自己的三个顶点，同一面三顶点写同一个颜色 = 逐面纯色，和平面着色的
+  // 棱面严丝合缝对齐。代价是顶点数 ×3（约 1.9 万），仍在一次 draw call 里。
+  const geometry = new THREE.PlaneGeometry(
+    halfExtent * 2,
+    halfExtent * 2,
+    segments,
+    segments,
+  ).toNonIndexed()
+  geometry.rotateX(-Math.PI / 2)
+  const position = geometry.getAttribute('position') as THREE.BufferAttribute
+  const count = position.count
+
+  const baseX = new Float32Array(count)
+  const baseZ = new Float32Array(count)
+  /** 每个顶点的静水色（线性空间 RGB），浪尖白沫按帧往它上面混。 */
+  const baseColor = new Float32Array(count * 3)
+  /** 波幅缩放：岸边与平面外沿都收到 0，免得浪尖穿出沙滩或在拼接处露出台阶。 */
+  const waveMask = new Float32Array(count)
+  /** 逐面的白沫上限：礁湖里最明显，深海不留。 */
+  const foamMask = new Float32Array(count)
+  /** 每帧的原始波高（未经 `waveMask` 削减），白沫判定用它。 */
+  const raw = new Float32Array(count)
+
+  const scratch = new THREE.Color()
+  const shallow = new THREE.Color(COLORS.shallow)
+  const shoal = new THREE.Color(COLORS.shoal)
+  const lagoon = new THREE.Color(COLORS.lagoon)
+  const deep = new THREE.Color(COLORS.deep)
+  const lagoonEdge = ATOLL.lagoonRadius * CELL_SIZE
+
+  for (let i = 0; i < count; i += 1) {
+    const x = position.getX(i)
+    const z = position.getZ(i)
+    baseX[i] = x
+    baseZ[i] = z
+
+    const radius = Math.hypot(x, z)
+    const coast = islandRadiusAt(Math.atan2(z, x)) * CELL_SIZE
+    // depth = 离岸线多远（世界单位）。负数表示落在岛体底下，看不见。
+    const depth = radius - coast
+    // 礁湖到深海的界：按**绝对半径**判，不按离岸距离。离岸距离会把岸线的 ±6.8 世界
+    // 单位扰动一路放大出去，色带于是从环礁向外长成一圈触手（第一版的实测现象）。
+    const offshore = smoothstep(lagoonEdge - 8, lagoonEdge + 8, radius)
+
+    // 礁湖环从岸线到外缘只有 36 世界单位宽，浅滩带给到 30 就把整圈吃光了，礁湖色
+    // 根本没机会出现——三层水色只剩两层
+    if (depth < 6) scratch.copy(shallow).lerp(shoal, smoothstep(0, 6, depth))
+    else scratch.copy(shoal).lerp(lagoon, smoothstep(6, 22, depth))
+    scratch.lerp(deep, offshore)
+    baseColor[i * 3] = scratch.r
+    baseColor[i * 3 + 1] = scratch.g
+    baseColor[i * 3 + 2] = scratch.b
+
+    const edgeFade = smoothstep(halfExtent, halfExtent - 18, Math.max(Math.abs(x), Math.abs(z)))
+    // 外海的浪压到四成：满振幅时整片深蓝被棱面明暗切成一块块"水坑"，正是 §10 风险表
+    // 头一条"海面过亮或过花"。礁湖里要看得见浪，外海只要看得见是海。
+    waveMask[i] = smoothstep(1, 12, depth) * edgeFade * (1 - offshore * 0.62)
+    // 白沫**只在礁湖里**。外海留一点点的时候，孤立的单个三角面会各自变白，读成
+    // 撒在海上的纸片而不是浪沫——白沫要成条才像浪，成点就是脏。
+    foamMask[i] = (1 - offshore) * edgeFade
+  }
+
+  geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(baseColor), 3))
+  const color = geometry.getAttribute('color') as THREE.BufferAttribute
+  const foam = new THREE.Color(COLORS.foam)
+
+  const mesh = new THREE.Mesh(
+    geometry,
+    // 不透明是刻意的：这张面是海的**底色**，下面没有需要透出来的东西，而
+    // `transparent: true` 会把它扔进按中心排序的透明队列，正是排序抖动的来源。
+    flat(0xffffff, { vertexColors: true, roughness: 0.72, metalness: 0 }),
+  )
+  mesh.position.y = waterLevel
+  // 海面不接阴影：影子落在水上会把"水是透的"这个读感抵掉，低多边形水面也不需要。
+  mesh.receiveShadow = false
+
   return {
     mesh,
     update(elapsed: number) {
-      for (let i = 0; i < position.count; i += 1) {
-        const x = baseX[i]!
-        const z = baseZ[i]!
-        const wave =
-          Math.sin(x * 0.055 + elapsed * 0.55) * 0.34 +
-          Math.sin(z * 0.041 - elapsed * 0.42) * 0.26 +
-          Math.sin((x + z) * 0.088 + elapsed * 0.83) * 0.13
-        position.setY(i, wave)
+      for (let i = 0; i < count; i += 1) {
+        // ⚠ 位移**只向上**：`(raw + WAVE_PEAK) / 2` 把波形从 [-P, P] 抬进 [0, P]。
+        //
+        // 直接用 raw 时波谷会沉到 `waterLevel - 0.51`，而外海底板在 `waterLevel - 0.08`
+        // ——底板于是从每一个够深的波谷里**顶出来**，在礁湖上画出一片硬边深蓝色斑块。
+        // 那些斑块看着像光影，其实是另一张面：把太阳仰角调到 89° 它们纹丝不动，
+        // 因为它们根本不是明暗。排查时先怀疑过顶点色带和自阴影，都不是。
+        raw[i] = waveHeight(baseX[i]!, baseZ[i]!, elapsed)
+        position.setY(i, (raw[i]! + WAVE_PEAK) * 0.5 * waveMask[i]!)
+      }
+      // 白沫逐**面**算：取三顶点原始波高的均值，三顶点写同一个颜色。用原始波高而不是
+      // 位移后的 y，是因为后者已经被 `waveMask` 削过，岸边的浪脊会被削得判不出来。
+      for (let face = 0; face < count; face += 3) {
+        const height = (raw[face]! + raw[face + 1]! + raw[face + 2]!) / 3
+        // 阈值必须**低**（0.18）：四层正弦叠加的极大值是一个个孤立的尖，阈值一高，
+        // 过关的就只有那几个尖，每个尖是一个三角面，读成撒在海上的白纸片。压低阈值
+        // 让相邻的面一起过关，白沫才连成浪脊。强度相应降到 0.42，否则整片礁湖发白。
+        const crest = smoothstep(0.18, 0.92, height / WAVE_PEAK) * foamMask[face]! * 0.42
+        for (let v = face; v < face + 3; v += 1) {
+          const offset = v * 3
+          color.setXYZ(
+            v,
+            baseColor[offset]! + (foam.r - baseColor[offset]!) * crest,
+            baseColor[offset + 1]! + (foam.g - baseColor[offset + 1]!) * crest,
+            baseColor[offset + 2]! + (foam.b - baseColor[offset + 2]!) * crest,
+          )
+        }
       }
       position.needsUpdate = true
+      color.needsUpdate = true
       geometry.computeVertexNormals()
     },
   }
 }
 
-/** 环岛浪花：一圈环形几何体，不走深度贴图混合（M12 §4.1）。 */
-function createFoamRing(
-  y: number,
-  spans: readonly { y: number; minX: number; maxX: number }[],
-): THREE.Mesh {
-  // 半径从实际岛形推导，而不是用平均半径——海岸线有 ±3.4 格扰动，用平均值会让
-  // 浪花环在凸出的岸段被岛体埋掉（第一版就是这样，西侧只剩一段弧）。
-  let maxRadius = 0
-  for (const span of spans) {
-    for (const x of [span.minX, span.maxX]) {
-      maxRadius = Math.max(
-        maxRadius,
-        Math.hypot(x + 0.5 - ATOLL.center.x, span.y + 0.5 - ATOLL.center.y),
-      )
-    }
-  }
-  const outer = (maxRadius + 1.4) * CELL_SIZE
-  const geometry = new THREE.RingGeometry(outer - 2.4, outer + 1.6, 96, 1)
+/**
+ * 外海底板：一张**静态**大平面，只负责在镜头拉到最远时填满画面。
+ *
+ * 它不动、不透明、只有两个三角面，所以不参与排序也不参与每帧更新；礁湖面的波幅
+ * 在外沿已经收到 0，两者在 124 世界单位处齐平，接缝落在雾里。
+ */
+function createOuterOcean(waterLevel: number): THREE.Mesh {
+  const geometry = new THREE.PlaneGeometry(MAP_WIDTH * CELL_SIZE * 6, MAP_HEIGHT * CELL_SIZE * 6)
   geometry.rotateX(-Math.PI / 2)
-  const mesh = new THREE.Mesh(
-    geometry,
-    new THREE.MeshStandardMaterial({
-      color: COLORS.foam,
-      transparent: true,
-      opacity: 0.5,
-      roughness: 1,
-      depthWrite: false,
-    }),
-  )
-  mesh.position.y = y
-  mesh.renderOrder = 1
+  // 粗糙度/金属度必须和礁湖面**逐字一致**：只要有一项不同，两张面的高光就不同，
+  // 动画面的边界会在画面上显出一个 45° 的大菱形轮廓（实测现象）。
+  const mesh = new THREE.Mesh(geometry, flat(COLORS.deep, { roughness: 0.72, metalness: 0 }))
+  mesh.position.y = waterLevel - 0.08
   return mesh
 }
 
 /**
- * 珊瑚小岛与礁石的**岛体**。
- *
- * 第一版只画了水面上的珊瑚锥，五处保护区在画面上读成"撒了点碎渣"而不是岛礁
- * （M12 §1 要求的第五个视觉层次「远处零星岛礁」因此不成立）。这里按同一份
- * `classifyCell` 的保护区格子给它们铺礁岩 + 沙帽，露出水面。
+ * 椰子树/棕榈。比例照悉尼 `SydneyPlantKind` 的 `'palm'`：主干 6.1 世界单位、
+ * 锥形叶片压扁成叶冠（M12 §4.2 记的"棕榈不用从零做"）。这里没有直接 import
+ * 悉尼的几何体，因为 `sharedVegetationGeometries` 是悉尼世界文件的模块私有常量。
  */
-function createIslets(groundSurfaceY: number, waterLevel: number): THREE.Group {
+function createPalm(scale: number, materials: { trunk: THREE.Material; frond: THREE.Material }) {
   const group = new THREE.Group()
-  group.name = 'Coral Islets'
-  const rock = flat(COLORS.rock)
-  const sand = flat(COLORS.sand)
-  for (const [index, spans] of coralPatchSpans().entries()) {
-    if (spans.length === 0) continue
-    // 大的礁盘（北侧珊瑚小岛）露出水面更多，小潮池只是刚刚破水。
-    const lift = spans.length > 8 ? 1.9 : 0.85
-    group.add(createPlate(spans, waterLevel + lift, lift + 1.1, rock))
-    // 沙帽只盖内圈，让边缘留出一圈礁岩，避免读成"一块白饼"
-    const inner = spans
-      .filter((span) => span.maxX - span.minX > 2)
-      .map((span) => ({ y: span.y, minX: span.minX + 1, maxX: span.maxX - 1 }))
-    if (inner.length > 2 && index === 0) {
-      group.add(createPlate(inner, waterLevel + lift + 0.3, 0.4, sand))
-    }
+  const height = 6.1 * scale
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.38, height, 6), materials.trunk)
+  trunk.position.y = height / 2
+  trunk.castShadow = true
+  // 主干微微弯：直挺挺的圆柱在俯视镜头下读成电线杆
+  trunk.rotation.z = 0.09
+  group.add(trunk)
+  for (let i = 0; i < 6; i += 1) {
+    const angle = (i / 6) * Math.PI * 2 + 0.4
+    const frond = new THREE.Mesh(new THREE.ConeGeometry(0.55, 2.6 * scale, 4), materials.frond)
+    frond.position.set(Math.cos(angle) * 1.1 * scale, height - 0.15, Math.sin(angle) * 1.1 * scale)
+    frond.rotation.set(Math.cos(angle) * 0.95, -angle, Math.PI / 2 + Math.sin(angle) * 0.95)
+    frond.scale.set(0.85, 1, 0.42)
+    frond.castShadow = true
+    group.add(frond)
   }
   return group
 }
 
-/** 珊瑚礁：礁湖里的保护区，四色低多边形簇，实例化。 */
+/** 确定性伪随机——外岛上的树石布点不能靠 `Math.random()`，否则每次刷新都换位置。 */
+function hashUnit(a: number, b: number): number {
+  const n = Math.sin(a * 127.1 + b * 311.7) * 43758.5453
+  return n - Math.floor(n)
+}
+
+/**
+ * 一座**外岛** —— 从灰礁盘改成了和主岛同色的绿岛，并且是**可在场景编辑器里拖动的
+ * 地标**。
+ *
+ * 造型上分四层，从下往上：湿礁岩裙 → 沙滩鳍 → 草帽 → 草丘。第一版只有"礁岩 + 沙帽"
+ * 两层且顶面是平的，在俯视镜头下读成一块摊在水里的水泥板；分层 + 逐层内收之后
+ * 才有"小岛"的体积。
+ *
+ * 几何建在**局部坐标**（原点 = 地标摆放点），所以拖动地标时整座岛跟着走。
+ * ⚠ 拖动只移动模型；`protected` 格由 `atollLagoonTerrain.ts` 从这份地标数据反推，
+ * 要等**保存 + 刷新**才跟上。
+ */
+function createIslet(
+  definition: Readonly<WorldDefinition>,
+  patch: (typeof CORAL_PATCHES)[number],
+  spans: readonly Span[],
+  waterLevel: number,
+  materials: {
+    reef: THREE.Material
+    sand: THREE.Material
+    grass: THREE.Material
+    slope: THREE.Material
+    trunk: THREE.Material
+    frond: THREE.Material
+    rock: THREE.Material
+  },
+): THREE.Group {
+  const root = placeLandmark(new THREE.Group(), definition, patch.id)
+  root.name = patch.name
+  if (spans.length === 0) return root
+  const origin = cellCenter(patch.x, patch.y)
+  // 大岛露出水面更多，小岛只是刚刚破水——三座不等高才有主次（M12 §1 第五层次）。
+  const scale = patch.radius >= 5.5 ? 1 : patch.radius >= 4.6 ? 0.78 : 0.62
+
+  const reefTop = waterLevel + 0.3 * scale
+  const sandTop = waterLevel + 1.05 * scale
+  const grassTop = waterLevel + 1.9 * scale
+  const moundTop = waterLevel + 2.7 * scale
+
+  root.add(createPlate(morphSpans(spans, 1), reefTop, 1.9, materials.reef, origin))
+  root.add(createPlate(spans, sandTop, 1.0, materials.sand, origin))
+  const cap = morphSpans(spans, -1)
+  if (cap.length > 0) root.add(createPlate(cap, grassTop, 1.1, materials.grass, origin))
+  const mound = morphSpans(spans, -3)
+  if (mound.length > 0) root.add(createPlate(mound, moundTop, 1.1, materials.slope, origin))
+
+  // 棕榈与礁石撒在草帽上：布点从格子中心取，所以永远落在真的陆地上。
+  const capCells: { x: number; z: number }[] = []
+  for (const span of cap) {
+    for (let x = span.minX; x <= span.maxX; x += 1) {
+      const world = cellCenter(x, span.y)
+      capCells.push({ x: world.x - origin.x, z: world.z - origin.z })
+    }
+  }
+  const palmCount = Math.min(capCells.length, patch.radius >= 5.5 ? 7 : 4)
+  for (let i = 0; i < palmCount; i += 1) {
+    const cell = capCells[Math.floor((i / palmCount) * capCells.length + i * 3) % capCells.length]!
+    const palm = createPalm(0.55 + hashUnit(cell.x, cell.z) * 0.35, materials)
+    palm.position.set(cell.x, grassTop, cell.z)
+    palm.rotation.y = hashUnit(cell.z, cell.x) * Math.PI * 2
+    root.add(palm)
+  }
+  // 岸边礁石：几块低多边形岩石打断草帽的规整边缘
+  for (const span of [spans[0]!, spans[spans.length - 1]!, spans[spans.length >> 1]!]) {
+    const world = cellCenter(span.minX, span.y)
+    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 0), materials.rock)
+    rock.position.set(world.x - origin.x, sandTop, world.z - origin.z)
+    rock.scale.set(1.3 * scale, 0.85 * scale, 1.1 * scale)
+    rock.rotation.set(0.3, hashUnit(span.y, span.minX) * 6.28, 0.2)
+    rock.castShadow = true
+    root.add(rock)
+  }
+  return root
+}
+
+/** 珊瑚：外岛周围的保护浅海，四色低多边形簇，实例化。 */
 function createCoral(waterLevel: number): THREE.Group {
   const group = new THREE.Group()
   group.name = 'Coral Patches'
   const geometry = new THREE.ConeGeometry(0.6, 1.8, 5)
   for (const [index, color] of COLORS.coral.entries()) {
-    const dummies: THREE.Matrix4[] = []
+    const matrices: THREE.Matrix4[] = []
     for (const [patchIndex, patch] of CORAL_PATCHES.entries()) {
-      const count = Math.round(patch.radius * 5)
+      // 每片礁盘的珊瑚簇数：给多了，礁盘边缘一圈彩色小锥读成插了一圈生日蜡烛
+      const count = Math.round(patch.radius * 2.6)
       for (let i = 0; i < count; i += 1) {
         const seed = i * 7 + patchIndex * 31 + index * 101
         if (seed % COLORS.coral.length !== index) continue
-        const angle = (seed % 360) * 0.0174 * 7
-        const distance = (((seed * 13) % 100) / 100) * patch.radius
+        const angle = hashUnit(seed, patchIndex) * Math.PI * 2
+        // 贴着礁盘边缘一圈窄带：撒到 1.55 倍半径时珊瑚落在空水面上，每一簇都是孤立的
+        // 小彩点，读成撒在水里的碎纸屑而不是裙礁
+        const distance = patch.radius * (0.92 + hashUnit(seed * 3, index) * 0.26)
         const world = cellCenter(
           patch.x + Math.cos(angle) * distance,
           patch.y + Math.sin(angle) * distance,
         )
-        const scale = 0.7 + (((seed * 17) % 60) / 100) * 1.1
-        const matrix = new THREE.Matrix4()
-        matrix.compose(
-          new THREE.Vector3(world.x, waterLevel + 0.3 * scale, world.z),
-          new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), angle),
-          new THREE.Vector3(scale, scale * 1.3, scale),
+        const scale = 0.8 + hashUnit(seed, index) * 0.55
+        matrices.push(
+          new THREE.Matrix4().compose(
+            // 沉到水面之下一点：珊瑚是**水里**的东西，露在水面上就成了岸上的装饰
+            new THREE.Vector3(world.x, waterLevel - 0.18 * scale, world.z),
+            new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), angle),
+            new THREE.Vector3(scale, scale * 1.3, scale),
+          ),
         )
-        dummies.push(matrix)
       }
     }
-    if (dummies.length === 0) continue
-    const mesh = new THREE.InstancedMesh(geometry, flat(color, { roughness: 0.7 }), dummies.length)
-    dummies.forEach((matrix, i) => mesh.setMatrixAt(i, matrix))
+    if (matrices.length === 0) continue
+    const mesh = new THREE.InstancedMesh(geometry, flat(color, { roughness: 0.7 }), matrices.length)
+    matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix))
     mesh.instanceMatrix.needsUpdate = true
     group.add(mesh)
   }
+  return group
+}
+
+/**
+ * 主岛的**背景植被**：沙滩上的椰子树 + 北坡上的树林。
+ *
+ * 两个作用，一个美术一个玩法：
+ *
+ * - 北坡是逐格盒子堆的高度场，光秃着看就是一片 Minecraft 台阶。铺上树冠之后，
+ *   台阶变成"林子里露出来的地形"，观众读的是树而不是格子——这比继续给坡地加细分
+ *   便宜得多，也更符合 §7.3 的性能红线。
+ * - 岸线上一排椰子树是 §10 风险表点名的五个信号之一（"必须同时出现深海、浅海、
+ *   白沙、棕榈、礁石"）。没有棕榈，这片地图读成一座普通的绿岛。
+ *
+ * ⚠ 这里全是 `InstancedMesh` 的**背景植被**，不是玩家能摆的装饰。两者归属不同，
+ * 不要混：可摆放装饰走 `DECORATION_MODEL_REGISTRY` + 主题 `*Decorations.ts`（M12 §4.2
+ * 的表）。
+ */
+function createIslandVegetation(
+  spans: readonly Span[],
+  groundSurfaceY: number,
+  waterLevel: number,
+): THREE.Group {
+  const group = new THREE.Group()
+  group.name = 'Island Vegetation'
+
+  const slope = northSlopeCells()
+  const slopeKeys = new Set(slope.map((cell) => `${cell.x}:${cell.y}`))
+
+  // 岸线格：每行的两个端点。**必须随机跳过一部分**——把每个候选格都种上，等距的一圈
+  // 棕榈会读成一道围着岛的绿篱，而不是自然生长的椰林。跳过率用哈希，所以刷新后
+  // 位置不变。
+  const shore: { x: number; y: number; jitterX: number; jitterZ: number }[] = []
+  for (const span of spans) {
+    for (const x of [span.minX, span.maxX]) {
+      if (slopeKeys.has(`${x}:${span.y}`)) continue
+      if (hashUnit(x * 5, span.y * 3) > 0.46) continue
+      shore.push({
+        x,
+        y: span.y,
+        // 格内再抖半格：正好落在格心上的树会和网格同频，读成"种在格子里"
+        jitterX: (hashUnit(x, span.y * 11) - 0.5) * CELL_SIZE * 0.9,
+        jitterZ: (hashUnit(x * 13, span.y) - 0.5) * CELL_SIZE * 0.9,
+      })
+    }
+  }
+
+  const trunkGeometry = new THREE.CylinderGeometry(0.18, 0.38, 1, 6)
+  const frondGeometry = new THREE.ConeGeometry(0.6, 1, 4)
+  const canopyGeometry = new THREE.IcosahedronGeometry(1, 0)
+
+  // —— 岸线椰子树：主干 6.1 世界单位，比例照悉尼 `'palm'`
+  const palmTrunks = new THREE.InstancedMesh(trunkGeometry, flat(COLORS.trunk), shore.length)
+  const palmFronds = new THREE.InstancedMesh(frondGeometry, flat(COLORS.frond), shore.length * 6)
+  const dummy = new THREE.Object3D()
+  let frondIndex = 0
+  for (const [index, cell] of shore.entries()) {
+    const base = cellCenter(cell.x, cell.y)
+    const world = { x: base.x + cell.jitterX, z: base.z + cell.jitterZ }
+    const scale = 0.72 + hashUnit(cell.x, cell.y) * 0.42
+    const height = 6.1 * scale
+    dummy.position.set(world.x, groundSurfaceY + height / 2, world.z)
+    dummy.rotation.set(0, hashUnit(cell.y, cell.x) * 6.28, 0.08)
+    dummy.scale.set(1, height, 1)
+    dummy.updateMatrix()
+    palmTrunks.setMatrixAt(index, dummy.matrix)
+    for (let i = 0; i < 6; i += 1) {
+      const angle = (i / 6) * Math.PI * 2 + hashUnit(cell.x, i)
+      dummy.position.set(
+        world.x + Math.cos(angle) * 1.1 * scale,
+        groundSurfaceY + height - 0.15,
+        world.z + Math.sin(angle) * 1.1 * scale,
+      )
+      dummy.rotation.set(Math.cos(angle) * 0.95, -angle, Math.PI / 2 + Math.sin(angle) * 0.95)
+      dummy.scale.set(0.85 * scale, 2.6 * scale, 0.42 * scale)
+      dummy.updateMatrix()
+      palmFronds.setMatrixAt(frondIndex, dummy.matrix)
+      frondIndex += 1
+    }
+  }
+  palmFronds.count = frondIndex
+  for (const mesh of [palmTrunks, palmFronds]) {
+    mesh.instanceMatrix.needsUpdate = true
+    mesh.castShadow = true
+    group.add(mesh)
+  }
+
+  // —— 北坡树林：隔格一棵，树冠色按高度分两档，读出坡地的高低
+  const wooded = slope.filter((cell) => (cell.x + cell.y) % 2 === 0)
+  const woodTrunks = new THREE.InstancedMesh(trunkGeometry, flat(COLORS.trunk), wooded.length)
+  const canopies = new THREE.InstancedMesh(canopyGeometry, flat(0xffffff), wooded.length)
+  const tint = new THREE.Color()
+  const lowCanopy = new THREE.Color(0x67b874)
+  const highCanopy = new THREE.Color(0x3f8a58)
+  for (const [index, cell] of wooded.entries()) {
+    const world = cellCenter(cell.x, cell.y)
+    const top = groundSurfaceY + slopeLiftAt(cell.x, cell.y)
+    const scale = 0.85 + hashUnit(cell.x * 3, cell.y * 5) * 0.5
+    const height = 2.4 * scale
+    dummy.position.set(world.x, top + height / 2, world.z)
+    dummy.rotation.set(0, 0, 0)
+    dummy.scale.set(0.9, height, 0.9)
+    dummy.updateMatrix()
+    woodTrunks.setMatrixAt(index, dummy.matrix)
+    dummy.position.set(world.x, top + height + 1.15 * scale, world.z)
+    dummy.rotation.set(0.2, hashUnit(cell.y, cell.x) * 6.28, 0.15)
+    dummy.scale.setScalar(1.55 * scale)
+    dummy.updateMatrix()
+    canopies.setMatrixAt(index, dummy.matrix)
+    canopies.setColorAt(index, tint.copy(lowCanopy).lerp(highCanopy, hashUnit(cell.x, cell.y)))
+  }
+  for (const mesh of [woodTrunks, canopies]) {
+    mesh.instanceMatrix.needsUpdate = true
+    mesh.castShadow = true
+    group.add(mesh)
+  }
+  if (canopies.instanceColor) canopies.instanceColor.needsUpdate = true
+
+  // —— 近岸礁石：§10 风险表的第五个信号
+  const rocks = shore.filter((_, index) => index % 5 === 2)
+  const rockMesh = new THREE.InstancedMesh(
+    new THREE.DodecahedronGeometry(1, 0),
+    flat(COLORS.rock),
+    rocks.length,
+  )
+  for (const [index, cell] of rocks.entries()) {
+    const world = cellCenter(cell.x, cell.y)
+    const away = Math.atan2(cell.y + 0.5 - ATOLL.center.y, cell.x + 0.5 - ATOLL.center.x)
+    const scale = 0.8 + hashUnit(cell.y * 7, cell.x) * 0.9
+    dummy.position.set(
+      world.x + Math.cos(away) * 2.6,
+      waterLevel + 0.35 * scale,
+      world.z + Math.sin(away) * 2.6,
+    )
+    dummy.rotation.set(0.3, hashUnit(cell.x, cell.y) * 6.28, 0.24)
+    dummy.scale.set(scale * 1.25, scale * 0.8, scale)
+    dummy.updateMatrix()
+    rockMesh.setMatrixAt(index, dummy.matrix)
+  }
+  rockMesh.instanceMatrix.needsUpdate = true
+  rockMesh.castShadow = true
+  group.add(rockMesh)
+
   return group
 }
 
@@ -251,6 +691,29 @@ function box(
   mesh.castShadow = true
   mesh.receiveShadow = true
   return mesh
+}
+
+/**
+ * 四坡屋顶（庑殿顶）。
+ *
+ * 做法照巴黎的 `mansardRoof()`：四边棱柱 = 转 45° 的四边形圆柱，两个水平轴各自
+ * 缩放就能拉成任意矩形。45° 转在**几何体**上而不是 mesh 上——three.js 先缩放后
+ * 旋转，转 mesh 会把底面拉歪。
+ */
+function hipRoof(
+  width: number,
+  depth: number,
+  height: number,
+  color: number,
+  taper = 0.34,
+): THREE.Mesh {
+  const geometry = new THREE.CylinderGeometry(taper, 1, height, 4)
+  geometry.rotateY(Math.PI / 4)
+  const roof = new THREE.Mesh(geometry, flat(color, { roughness: 0.95 }))
+  roof.scale.set(width / Math.SQRT2, 1, depth / Math.SQRT2)
+  roof.castShadow = true
+  roof.receiveShadow = true
+  return roof
 }
 
 /** 灰盒地标：形体和体量正确即可，精细建模在批次 C。 */
@@ -308,15 +771,124 @@ function createLighthouse(definition: Readonly<WorldDefinition>): {
   return { root, beam }
 }
 
+/**
+ * 海岛度假酒店。
+ *
+ * **第一版是三个同心方盒叠起来的，读成金字塔/婚礼蛋糕而不是酒店**——管理员的原话是
+ * "有那种阶梯的感觉，但又不像酒店"。阶梯感正是同心收分造成的：那是庙塔的构成，
+ * 不是旅馆的构成。
+ *
+ * 让一栈盒子读成酒店，靠的是三个信号，缺一个就不成立：
+ *
+ * 1. **坡屋顶**。平顶盒子读成仓库——巴黎的卢浮宫栽过同一个坑，注释就写在
+ *    `mansardRoof()` 上面。这里三个体量各戴一顶四坡草顶。
+ * 2. **重复的水平分层**：楼板/阳台挑檐每 2.4 世界单位一道。一栋没有分层的白盒子
+ *    没有尺度，观众读不出它有几层，也就读不出它是给人住的。
+ * 3. **成排的窗**。窗洞是唯一能说"这里面住着人"的细节，还顺带在黄昏点亮暖光
+ *    （M12 §5.3 要求的"暖光窗"）。
+ *
+ * 层高定 2.4 而不是原来的 3.4–4：游客头顶只有 1.34 世界单位
+ * （`src/rendering/visitors/visitorFigure.ts:14`），4 单位一层等于三个人叠起来，
+ * 这是第一版看着像巨石的另一半原因。见《场景与设施尺度规范》。
+ */
 function createHotel(definition: Readonly<WorldDefinition>): THREE.Group {
   const root = placeLandmark(new THREE.Group(), definition, 'atoll-island-hotel')
   root.name = '海岛度假酒店'
-  root.add(box([22, 4, 12], COLORS.hotel, [0, 2, 0]))
-  root.add(box([18, 3.4, 10], COLORS.hotel, [0, 5.7, -0.6]))
-  root.add(box([12, 3, 8], COLORS.hotel, [-2, 8.9, -1]))
-  root.add(box([24, 0.5, 14], COLORS.timber, [0, 0.25, 1]))
-  // 泳池露台
-  root.add(box([7, 0.4, 4], COLORS.lagoon, [7, 0.6, 4]))
+  const STOREY = 2.4
+  const wall = flat(COLORS.hotelWall)
+  const trim = flat(COLORS.hotelTrim)
+  const glass = flat(COLORS.window, { emissive: 0xffc46a, emissiveIntensity: 0.5, roughness: 0.4 })
+
+  /** 一个楼段：墙体 + 每层的挑檐 + 一排窗 + 顶上的四坡草顶。 */
+  const wing = (
+    at: readonly [number, number],
+    width: number,
+    depth: number,
+    storeys: number,
+    roofHeight: number,
+  ) => {
+    const group = new THREE.Group()
+    group.position.set(at[0], 0.45, at[1])
+    const height = storeys * STOREY
+    const body = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), wall)
+    body.position.y = height / 2
+    body.castShadow = true
+    body.receiveShadow = true
+    group.add(body)
+    for (let floor = 1; floor <= storeys; floor += 1) {
+      // 挑檐比墙体宽 0.7：出檐才有阴影，齐平的分色带只是画在墙上的线
+      const band = new THREE.Mesh(
+        new THREE.BoxGeometry(width + 0.7, 0.26, depth + 0.7),
+        floor === storeys ? wall : trim,
+      )
+      band.position.y = floor * STOREY
+      band.castShadow = true
+      group.add(band)
+      if (floor === storeys) continue
+      // 南北两面各一排窗
+      const columns = Math.max(2, Math.round(width / 2.6))
+      for (let i = 0; i < columns; i += 1) {
+        const x = -width / 2 + (width / columns) * (i + 0.5)
+        for (const z of [depth / 2, -depth / 2]) {
+          const window = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.25, 0.24), glass)
+          window.position.set(x, floor * STOREY - 1.15, z)
+          group.add(window)
+        }
+      }
+    }
+    const roof = hipRoof(width + 1.5, depth + 1.5, roofHeight, COLORS.thatch)
+    roof.position.y = height + roofHeight / 2 + 0.13
+    group.add(roof)
+    return group
+  }
+
+  // 木甲板基座：把三个楼段、泳池和沙滩家具统一坐在一块台地上，酒店才像一个"院子"
+  root.add(box([27, 0.45, 17], COLORS.deck, [0, 0.22, 0]))
+
+  // 主楼（西翼，3 层）· 门厅塔（4 层，最高）· 东侧低翼（1 层）——高度阶梯让轮廓有主次
+  root.add(wing([-7.5, -2], 13, 7, 3, 2.6))
+  root.add(wing([3.5, -1], 7.5, 7.5, 4, 3.1))
+  root.add(wing([11, 3.2], 7.5, 6, 1, 1.9))
+
+  // 门厅雨篷 + 两根柱：入口在哪里，是酒店和公寓楼的区别
+  root.add(box([6.4, 0.28, 3.4], COLORS.thatch, [3.5, 3.2, 4.2]))
+  for (const x of [1.1, 5.9]) root.add(box([0.35, 2.75, 0.35], COLORS.timber, [x, 1.83, 5.6]))
+
+  // 泳池：抬起的池沿 + 内嵌水面。§5.3 要的"泳池露台"第一版是一块贴在地上的蓝板，
+  // 被甲板挡得看不见
+  root.add(box([9, 0.55, 5.4], COLORS.hotelTrim, [-6, 0.72, 5.4]))
+  root.add(box([7.8, 0.3, 4.2], COLORS.poolWater, [-6, 0.92, 5.4]))
+
+  // 遮阳伞与躺椅：尺度参照物。没有它们，观众读不出这栋楼有多大
+  for (const [x, z] of [
+    [-11.5, 5.4],
+    [-0.6, 5.4],
+  ]) {
+    root.add(box([0.22, 2.4, 0.22], COLORS.timber, [x!, 1.65, z!]))
+    const canopy = new THREE.Mesh(new THREE.ConeGeometry(1.7, 0.7, 8), flat(COLORS.lightBand))
+    canopy.position.set(x!, 3.05, z!)
+    canopy.castShadow = true
+    root.add(canopy)
+  }
+  for (const [x, z] of [
+    [-9.6, 7.6],
+    [-7.6, 7.6],
+    [-2.6, 7.6],
+  ]) {
+    root.add(box([1.7, 0.24, 0.75], COLORS.foam, [x!, 0.57, z!]))
+  }
+
+  const palmMaterials = { trunk: flat(COLORS.trunk), frond: flat(COLORS.frond) }
+  for (const [x, z, scale] of [
+    [12.6, -4.2, 0.85],
+    [-13.2, -5.6, 0.7],
+    [8.5, 7.4, 0.6],
+  ]) {
+    const palm = createPalm(scale!, palmMaterials)
+    palm.position.set(x!, 0.45, z!)
+    palm.rotation.y = x!
+    root.add(palm)
+  }
   return root
 }
 
@@ -331,54 +903,126 @@ function createBoardwalk(definition: Readonly<WorldDefinition>): THREE.Group {
   return root
 }
 
+/**
+ * 北侧观景坡。
+ *
+ * 走过两版都不成立，第三版才对：
+ *
+ * 1. **逐行一个盒子、每行抬高 0.55** → 读成一片灯芯绒条纹。整行等高，行与行之间
+ *    一道等距台阶，条纹密度还刚好和网格同频。
+ * 2. **四行一级归并成台地** → 读成一道笔直的绿墙。台地的南边界是一条 y = 常数 的
+ *    直线，正是 §4.2 记的"画上去的线"，只是尺度换成了台地。
+ * 3. **逐格高度场 + 侧向起伏 + 高度量化**（现在这版）：高度既随 y（离坡脚多远）也
+ *    随 x（两层低频正弦）变化，再量化到 0.85 的台阶。于是台地边界自己就是弯的，
+ *    低多边形的"层"读感保住了，条纹和直墙都没了。
+ *
+ * 一个 `InstancedMesh` 一次 draw call —— §7.3 的性能红线不允许 272 个盒子各发一次。
+ *
+ * ⚠ 坡地只能落在 `background` 格上：放置逻辑锚定单一常量高度，可建造格之上不能有
+ * 起伏，否则设施会漂浮或陷进地里（M12 §4.2）。所以格子清单直接来自
+ * `northSlopeCells()`，不是"y 小于某个数"的另一套判据。
+ */
+function slopeLiftAt(x: number, y: number): number {
+  const STEP = 0.85
+  const raw =
+    1.0 +
+    (northSlopeLimitAt(x) - y) * 0.52 +
+    Math.sin(x * 0.31) * 0.95 +
+    Math.sin(x * 0.17 + 1.4) * 0.7 +
+    Math.sin(y * 0.44 + x * 0.08) * 0.4
+  return Math.max(0.45, Math.round(raw / STEP) * STEP)
+}
+
+function createNorthSlope(groundSurfaceY: number): THREE.Group {
+  const group = new THREE.Group()
+  group.name = 'North Slope'
+  const cells = northSlopeCells()
+  if (cells.length === 0) return group
+
+  // 材质色必须是白：`setColorAt()` 的实例色是**乘**在材质色上的，材质给了绿、实例
+  // 再给一次绿，结果是两个绿相乘的墨绿——第一版整片坡地黑得像针叶林就是这么来的。
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), flat(0xffffff), cells.length)
+  const matrix = new THREE.Matrix4()
+  const tint = new THREE.Color()
+  const low = new THREE.Color(COLORS.grass)
+  const high = new THREE.Color(COLORS.slope)
+  for (const [index, cell] of cells.entries()) {
+    const lift = slopeLiftAt(cell.x, cell.y)
+    const world = cellCenter(cell.x, cell.y)
+    matrix.compose(
+      new THREE.Vector3(world.x, groundSurfaceY + lift / 2, world.z),
+      new THREE.Quaternion(),
+      // 每格比格宽多 1%：相邻实例之间不留发丝缝，俯视镜头下那道缝会读成网格线
+      new THREE.Vector3(CELL_SIZE * 1.01, lift, CELL_SIZE * 1.01),
+    )
+    mesh.setMatrixAt(index, matrix)
+    // 越高越偏冷绿：给坡地一点空气透视，不然一整片同色的绿读不出高低
+    mesh.setColorAt(index, tint.copy(low).lerp(high, Math.min(1, lift / 6)))
+  }
+  mesh.instanceMatrix.needsUpdate = true
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+  mesh.castShadow = true
+  mesh.receiveShadow = true
+  group.add(mesh)
+  return group
+}
+
 export function createAtollLagoonWorld(definition: Readonly<WorldDefinition>): WorldRuntime {
   const root = new THREE.Group()
   root.name = 'Atoll Lagoon World'
   const { groundSurfaceY, waterLevel } = definition.environment
-  const worldSpan = MAP_WIDTH * CELL_SIZE
 
-  // 三层水色（M12 §4.1）：外海最低最深，礁湖抬高一点、更亮更透。
-  // 外海要铺满整个视锥：视高 200、斜俯视时画面对角远超地图本身，铺小了四角会露出
-  // 天空底色（第一版就是这样）。
-  const deepSea = createOcean(COLORS.deep, worldSpan * 5, 64, waterLevel - 0.35, 0.95)
-  const lagoon = createOcean(
-    COLORS.lagoon,
-    ATOLL.lagoonRadius * 2 * CELL_SIZE,
-    28,
-    waterLevel + 0.1,
-    0.72,
-    'disc',
-  )
+  // 海面：一张顶点着色的动画面（三层水色 = 顶点色带）+ 一张静态外海底板。
+  // **不再是三层叠起来的半透明平面**——见 `createLagoonSurface()` 的注释。
+  const outerOcean = createOuterOcean(waterLevel)
+  const lagoon = createLagoonSurface(waterLevel)
 
   const spans = islandSpans()
-  const shallowRing = createPlate(
-    expandSpans(spans, 3),
-    waterLevel + 0.34,
-    0.5,
-    flat(COLORS.shallow, { transparent: true, opacity: 0.75 }),
-  )
-  const beach = createPlate(expandSpans(spans, 1), groundSurfaceY + 0.02, 1.5, flat(COLORS.sand))
+  const beach = createPlate(morphSpans(spans, 1), groundSurfaceY + 0.02, 1.6, flat(COLORS.sand))
   const island = createPlate(spans, groundSurfaceY + 0.08, 2.2, flat(COLORS.grass))
+  const slope = createNorthSlope(groundSurfaceY)
 
-  // 北坡：抬高的不可建造地貌。它必须落在 `background` 格上——放置逻辑锚定单一
-  // 常量高度，可建造格之上不能有起伏（M12 §4.2）。
-  const slope = new THREE.Group()
-  slope.name = 'North Slope'
-  for (const span of spans) {
-    if (span.y > 31) continue
-    const lift = 1.2 + (31 - span.y) * 0.55
-    const width = (span.maxX - span.minX + 1) * CELL_SIZE
-    const start = cellCenter(span.minX, span.y)
-    const end = cellCenter(span.maxX, span.y)
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, lift, CELL_SIZE), flat(COLORS.slope))
-    mesh.position.set((start.x + end.x) / 2, groundSurfaceY + lift / 2, start.z)
-    mesh.castShadow = true
-    mesh.receiveShadow = true
-    slope.add(mesh)
+  // 湿沙带 + 浪花线：两圈都贴着 `islandRadiusAt()` 的真实岸线
+  const wetSand = createCoastAnnulus(
+    0.6,
+    1.9,
+    groundSurfaceY + 0.06,
+    flat(COLORS.wetSand, { transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
+  )
+  const foam = createCoastAnnulus(
+    0.9,
+    2.4,
+    waterLevel + 0.66,
+    new THREE.MeshStandardMaterial({
+      color: COLORS.foam,
+      transparent: true,
+      opacity: 0.78,
+      roughness: 1,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  )
+  foam.renderOrder = 2
+
+  const isletMaterials = {
+    reef: flat(COLORS.reef),
+    sand: flat(COLORS.sand),
+    grass: flat(COLORS.grass),
+    slope: flat(COLORS.slope),
+    trunk: flat(COLORS.trunk),
+    frond: flat(COLORS.frond),
+    rock: flat(COLORS.rock),
+  }
+  const isletSpans = new Map(coralPatchSpans().map(({ id, spans: rows }) => [id, rows]))
+  const islets = new THREE.Group()
+  islets.name = 'Coral Islets'
+  for (const patch of CORAL_PATCHES) {
+    islets.add(
+      createIslet(definition, patch, isletSpans.get(patch.id) ?? [], waterLevel, isletMaterials),
+    )
   }
 
-  const foam = createFoamRing(waterLevel + 0.42, spans)
-  const islets = createIslets(groundSurfaceY, waterLevel)
+  const vegetation = createIslandVegetation(spans, groundSurfaceY, waterLevel)
   const coral = createCoral(waterLevel)
   const jetty = createJetty(definition)
   const lighthouse = createLighthouse(definition)
@@ -389,22 +1033,23 @@ export function createAtollLagoonWorld(definition: Readonly<WorldDefinition>): W
     object.userData.sceneElementId = id
     return object
   }
-  register(deepSea.mesh, 'atoll-open-ocean')
+  register(outerOcean, 'atoll-open-ocean')
   register(lagoon.mesh, 'atoll-lagoon-water')
   register(beach, 'atoll-beaches')
   register(coral, 'atoll-coral-reefs')
-  register(islets, 'atoll-coral-islets')
   register(slope, 'atoll-north-slope')
   register(foam, 'atoll-surf-line')
+  register(vegetation, 'atoll-island-vegetation')
 
   root.add(
-    deepSea.mesh,
+    outerOcean,
     lagoon.mesh,
-    shallowRing,
     beach,
     island,
     slope,
+    wetSand,
     foam,
+    vegetation,
     islets,
     coral,
     jetty,
@@ -417,8 +1062,7 @@ export function createAtollLagoonWorld(definition: Readonly<WorldDefinition>): W
     root,
     seasonalMaterials: [],
     update(elapsedGameSeconds) {
-      deepSea.update(elapsedGameSeconds)
-      lagoon.update(elapsedGameSeconds * 1.35)
+      lagoon.update(elapsedGameSeconds)
       lighthouse.beam.rotation.y = elapsedGameSeconds * 0.4
     },
     dispose() {

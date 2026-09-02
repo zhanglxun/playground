@@ -108,7 +108,7 @@ export const ATOLL_LAGOON_THEME = {
     },
     camera: {
       boundary: 96,
-      // 环礁直径约 164 世界单位（礁湖外缘 41 格 × 2 × cellSize 2）——视高要能一眼
+      // 环礁直径约 184 世界单位（礁湖外缘 46 格 × 2 × cellSize 2）——视高要能一眼
       // 装下整圈，M12 §1 要求"十秒内读到五个视觉层次"。
       initialPosition: [120, 120, 150],
       initialTarget: [0, 0, 0],
@@ -126,14 +126,20 @@ export const ATOLL_LAGOON_THEME = {
       { id: 'atoll-reef-lighthouse', name: '礁湖灯塔', kind: 'architecture' },
       { id: 'atoll-island-hotel', name: '海岛度假酒店', kind: 'architecture' },
       { id: 'atoll-snorkel-boardwalk', name: '观景木栈道', kind: 'infrastructure' },
+      // 三座外岛也是地标——它们要能在场景编辑器里拖动，而编辑器的可拖对象就是
+      // `world.landmarks` ∩ `scene.landmarks` ∩ 世界里带同名 `sceneElementId` 的对象。
+      // 拖完保存并刷新后，`atollLagoonTerrain.ts` 会从新圆心反推 `protected` 格。
+      { id: 'atoll-islet-north', name: '北礁绿岛', kind: 'natural' },
+      { id: 'atoll-islet-east', name: '东礁绿岛', kind: 'natural' },
+      { id: 'atoll-islet-southwest', name: '西南礁绿岛', kind: 'natural' },
     ],
     ambientElements: [
       { id: 'atoll-open-ocean', name: '外海', kind: 'water' },
       { id: 'atoll-lagoon-water', name: '环礁礁湖', kind: 'water' },
       { id: 'atoll-beaches', name: '主岛沙滩', kind: 'promenade' },
       { id: 'atoll-coral-reefs', name: '珊瑚礁群', kind: 'vegetation' },
-      { id: 'atoll-coral-islets', name: '珊瑚小岛与礁石', kind: 'vegetation' },
       { id: 'atoll-north-slope', name: '北侧观景坡', kind: 'vegetation' },
+      { id: 'atoll-island-vegetation', name: '主岛椰林与礁石', kind: 'vegetation' },
       { id: 'atoll-surf-line', name: '环岛浪花线', kind: 'water' },
     ],
     protectedZones: PROTECTED_ZONES,
