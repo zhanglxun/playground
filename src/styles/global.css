@@ -1113,6 +1113,109 @@ button:disabled {
   font-weight: 800;
 }
 
+.rename-dialog-backdrop {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  display: grid;
+  padding: 20px;
+  place-items: center;
+  background: rgb(16 38 54 / 42%);
+  backdrop-filter: blur(4px);
+}
+
+.rename-dialog {
+  display: grid;
+  width: min(100%, 420px);
+  padding: 22px;
+  border: 1px solid #c9ddd9;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 20px 56px rgb(16 38 54 / 28%);
+  gap: 18px;
+}
+
+.rename-dialog-heading {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.rename-dialog-heading span {
+  color: #df643b;
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+}
+
+.rename-dialog-heading h2 {
+  margin: 4px 0 0;
+  color: #174a66;
+  font-size: 1.3rem;
+}
+
+.rename-dialog-heading button {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 9px;
+  background: #eff6f4;
+  color: #174a66;
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+.rename-dialog label {
+  display: grid;
+  color: #355a6e;
+  font-size: 0.83rem;
+  font-weight: 800;
+  gap: 7px;
+}
+
+.rename-dialog input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid #a7c8c0;
+  border-radius: 10px;
+  color: #174a66;
+  font: inherit;
+  outline: none;
+}
+
+.rename-dialog input:focus {
+  border-color: #174a66;
+  box-shadow: 0 0 0 3px rgb(23 74 102 / 14%);
+}
+
+.rename-dialog-error {
+  margin: -8px 0 0;
+  color: #a33e38;
+  font-size: 0.82rem;
+  font-weight: 750;
+}
+
+.rename-dialog-actions {
+  display: flex;
+  justify-content: end;
+  gap: 10px;
+}
+
+.rename-dialog-actions button {
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid #c9ddd9;
+  border-radius: 10px;
+  background: #fff;
+  color: #174a66;
+  font-weight: 800;
+}
+
 .theme-exit-button {
   position: absolute;
   left: 18px;

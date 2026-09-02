@@ -37,8 +37,9 @@ test('同一主题可创建、改名和删除多个独立乐园', async ({ page 
 
   const second = slotItems.filter({ hasText: '新乐园 2' })
   await second.getByRole('button', { name: '乐园操作：新乐园 2' }).click()
-  page.once('dialog', async (dialog) => dialog.accept('悉尼海港二号'))
   await second.getByRole('button', { name: '重命名' }).click()
+  await page.getByRole('dialog', { name: '重命名乐园' }).getByLabel('乐园名称').fill('悉尼海港二号')
+  await page.getByRole('button', { name: '保存名称' }).click()
   await expect(sydneyCard.getByText('悉尼海港二号', { exact: true })).toBeVisible()
 
   const first = slotItems.filter({ hasText: '新乐园 1' })

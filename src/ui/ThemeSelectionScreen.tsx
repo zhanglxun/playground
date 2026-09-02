@@ -12,7 +12,7 @@ interface ThemeSelectionScreenProps {
   confirmingRebuildSlotId: string | null
   onContinue: (themeId: string, slotId: string) => void
   onNew: (themeId: string) => void
-  onRename: (themeId: string, slotId: string) => void
+  onRename: (themeId: string, slotId: string, name: string) => Promise<void>
   onDelete: (themeId: string, slotId: string) => void
   onResolveConflict: (themeId: string, slotId: string, choice: 'local' | 'cloud' | 'both') => void
   onRequestRebuild: (slotId: string) => void
@@ -60,6 +60,11 @@ export function ThemeSelectionScreen({
       ? profile.lastPlayedThemeId
       : unlockedEntries[0]?.id) ?? entries[0]?.id
   const [selectedThemeId, setSelectedThemeId] = useState(defaultThemeId)
+  const [renameTarget, setRenameTarget] = useState<{
+    themeId: string
+    slotId: string
+    name: string
+  } | null>(null)
 
   const selectedTheme =
     unlockedEntries.find((entry) => entry.id === selectedThemeId) ??
@@ -228,7 +233,13 @@ export function ThemeSelectionScreen({
                       isRecent={index === 0}
                       confirming={confirmingRebuildSlotId === slot.id}
                       onContinue={() => onContinue(selectedTheme.id, slot.id)}
-                      onRename={() => onRename(selectedTheme.id, slot.id)}
+                      onRename={() =>
+                        setRenameTarget({
+                          themeId: selectedTheme.id,
+                          slotId: slot.id,
+                          name: slot.name,
+                        })
+                      }
                       onDelete={() => onDelete(selectedTheme.id, slot.id)}
                       onRequestRebuild={() => onRequestRebuild(slot.id)}
                       onConfirmRebuild={() => onConfirmRebuild(selectedTheme.id, slot.id)}
@@ -244,6 +255,17 @@ export function ThemeSelectionScreen({
           </section>
         </div>
       </div>
+      {renameTarget && (
+        <RenameParkDialog
+          key={renameTarget.slotId}
+          initialName={renameTarget.name}
+          onClose={() => setRenameTarget(null)}
+          onSave={async (name) => {
+            await onRename(renameTarget.themeId, renameTarget.slotId, name)
+            setRenameTarget(null)
+          }}
+        />
+      )}
     </main>
   )
 }
@@ -375,6 +397,86 @@ function SaveSlotRow({
           </button>
         </div>
       )}
+    </div>
+  )
+}
+
+function RenameParkDialog({
+  initialName,
+  onClose,
+  onSave,
+}: {
+  initialName: string
+  onClose: () => void
+  onSave: (name: string) => Promise<void>
+}) {
+  const [name, setName] = useState(initialName)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const submit = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
+    event.preventDefault()
+    const trimmedName = name.trim()
+    if (!trimmedName) {
+      setError('请输入乐园名称。')
+      return
+    }
+    if (trimmedName.length > 80) {
+      setError('乐园名称不能超过 80 个字符。')
+      return
+    }
+    setSaving(true)
+    setError(null)
+    try {
+      await onSave(trimmedName)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '无法重命名乐园。')
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="rename-dialog-backdrop">
+      <form
+        className="rename-dialog"
+        aria-labelledby="rename-dialog-title"
+        aria-modal="true"
+        role="dialog"
+        onSubmit={submit}
+      >
+        <div className="rename-dialog-heading">
+          <div>
+            <span>乐园档案</span>
+            <h2 id="rename-dialog-title">重命名乐园</h2>
+          </div>
+          <button
+            type="button"
+            aria-label="关闭重命名窗口"
+            disabled={saving}
+            onClick={onClose}
+          >
+            ×
+          </button>
+        </div>
+        <label>
+          乐园名称
+          <input
+            autoFocus
+            maxLength={80}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </label>
+        {error && <p className="rename-dialog-error">{error}</p>}
+        <div className="rename-dialog-actions">
+          <button type="button" disabled={saving} onClick={onClose}>
+            取消
+          </button>
+          <button type="submit" className="button button-primary" disabled={saving}>
+            {saving ? '正在保存…' : '保存名称'}
+          </button>
+        </div>
+      </form>
     </div>
   )
 }

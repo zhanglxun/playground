@@ -336,12 +336,23 @@ export function App() {
     }
   }
 
-  const renamePark = async (themeId: string, slotId: string): Promise<void> => {
+  const renamePark = async (themeId: string, slotId: string, name: string): Promise<void> => {
     try {
       const slot = await getSlot(themeId, slotId)
-      const name = window.prompt('请输入新的乐园名称', slot.name)
-      if (name === null || name.trim() === slot.name) return
-      await slotRepository.update(ownerScope, slotId, (current) => renameSaveSlot(current, name))
+      if (name.trim() === slot.name) return
+      const renamed = await slotRepository.update(ownerScope, slotId, (current) =>
+        renameSaveSlot(current, name),
+      )
+      if (!renamed) throw new Error('找不到需要重命名的乐园')
+      // A rename is visible immediately after this targeted sync settles. It
+      // uses the metadata-only cloud write, so gameplay data is never resent.
+      if (auth.session && syncService) {
+        const result = await syncService.syncSlot(ownerScope, auth.session.user.id, slotId)
+        if (result.status === 'error') setSelectionError(result.error.message)
+        if (result.status === 'conflict') {
+          setSelectionError('名称已保存到本机，但云端有更新，请处理存档冲突。')
+        }
+      }
       await refreshSelection()
     } catch (error) {
       setSelectionError(error instanceof Error ? error.message : '无法重命名乐园')
@@ -604,7 +615,7 @@ export function App() {
           confirmingRebuildSlotId={confirmingRebuildSlotId}
           onContinue={(themeId, slotId) => void continuePark(themeId, slotId)}
           onNew={(themeId) => void createPark(themeId)}
-          onRename={(themeId, slotId) => void renamePark(themeId, slotId)}
+          onRename={(themeId, slotId, name) => renamePark(themeId, slotId, name)}
           onDelete={(themeId, slotId) => void deletePark(themeId, slotId)}
           onResolveConflict={(themeId, slotId, choice) =>
             void resolveConflict(themeId, slotId, choice)
