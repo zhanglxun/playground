@@ -306,6 +306,8 @@ export class Game {
       groundSurfaceY,
       this.animalPopulationSystem,
       animalExtensions,
+      // 水生物种（热带鱼）挂在水面而不是地面上；不涉及水的主题传了也不影响
+      world.environment.waterLevel,
     )
     this.roadNetwork.restore(initialPark.roads)
     this.roadRenderer.sync(this.roadNetwork.getSnapshot().cells)

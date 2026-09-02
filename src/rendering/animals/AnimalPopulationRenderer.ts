@@ -4,6 +4,9 @@ import type { AnimalPopulationSystem } from '../../domain/extensions/AnimalPopul
 import type { AnimalPopulationExtension } from '../../domain/extensions/ThemeExtensionTypes'
 import type { GridCoordinate } from '../../domain/world/MapGrid'
 import { MapGrid } from '../../domain/world/MapGrid'
+import { buildAnimalModel } from './animalModels/animalModelCtx'
+import { getAnimalModelBuilder } from './animalModels/animalModelRegistry'
+import type { AnimalModelParts } from './animalModels/animalModelTypes'
 
 export interface AnimalHabitatRuntime {
   anchor: GridCoordinate
@@ -19,14 +22,24 @@ interface AnimalPart {
 
 interface PopulationBatch {
   extension: AnimalPopulationExtension
+  model: AnimalModelParts
   parts: AnimalPart[]
-  geometries: THREE.BufferGeometry[]
-  materials: THREE.MeshStandardMaterial[]
-  glowMaterial?: THREE.MeshStandardMaterial
 }
 
 const up = new THREE.Vector3(0, 1, 0)
 
+/**
+ * 通用动物群渲染器：把 `AnimalPopulationSystem` 算出的个体位置铺成实例化网格。
+ *
+ * **物种的造型与每帧行为全部来自 `ANIMAL_MODEL_REGISTRY`**，本类不含任何
+ * `speciesId` 判断。改造前它是 L2 之前的内联 if 分派（每物种一条 `if` + 一个私有
+ * 建造方法，兜底是 `createSheepBatch`），M12 §13 D-2 拍板清掉；理由与
+ * [L2 §10](../../../docs/planning/L2-设施模型注册表化-实施计划.md) 一致。
+ *
+ * 每帧行为一共三条，都由物种的数据字段描述，在下面 `update()` 里统一驱动：
+ * `hover`（悬停高度与锚定面）、`nightGlow`（夜间发光）、`yawOffset`（朝向偏置）。
+ * 往这里加的任何新公共行为，注册表里的物种全部自动获得。
+ */
 export class AnimalPopulationRenderer {
   private readonly batches: PopulationBatch[]
   private readonly rootMatrix = new THREE.Matrix4()
@@ -42,6 +55,13 @@ export class AnimalPopulationRenderer {
     private readonly groundSurfaceY: number,
     private readonly system: AnimalPopulationSystem,
     extensions: readonly AnimalPopulationExtension[],
+    /**
+     * 水位。水生物种（`hover.anchor === 'water'`）挂在这个高度上而不是地面上——
+     * 水位是主题参数，物种自己不该知道，所以由调用方从
+     * `WorldDefinition.environment.waterLevel` 传进来。缺省退化为地面高度，
+     * 让不涉及水的主题不必关心它。
+     */
+    private readonly waterLevel = groundSurfaceY,
   ) {
     this.batches = extensions.map((extension) => this.createBatch(extension))
   }
@@ -72,18 +92,18 @@ export class AnimalPopulationRenderer {
       batch.parts.forEach(({ mesh }) => {
         mesh.count = positions.length
       })
+      const { hover, yawOffset = 0 } = batch.model
+      const anchorY = hover?.anchor === 'water' ? this.waterLevel : this.groundSurfaceY
       positions.forEach((position, index) => {
         const next = nextPositions[index] ?? position
         const worldX = this.grid.originWorldX + (position.x + 0.5) * this.grid.cellSize
         const worldZ = this.grid.originWorldZ + (position.y + 0.5) * this.grid.cellSize
-        const yaw = Math.atan2(next.x - position.x, next.y - position.y)
-        const isGlowworm = batch.extension.speciesId === 'glowworm'
-        this.rootPosition.set(
-          worldX,
-          this.groundSurfaceY +
-            (isGlowworm ? 1.2 + Math.sin(elapsedGameSeconds * 1.7 + index) * 0.45 : 0),
-          worldZ,
-        )
+        const yaw = Math.atan2(next.x - position.x, next.y - position.y) + yawOffset
+        // 每个个体的相位错开（`+ index`），否则整群会像一块板子一样同步上下浮动
+        const lift = hover
+          ? hover.base + Math.sin(elapsedGameSeconds * hover.speed + index) * hover.amplitude
+          : 0
+        this.rootPosition.set(worldX, anchorY + lift, worldZ)
         this.rootRotation.setFromAxisAngle(up, yaw)
         this.rootMatrix.compose(this.rootPosition, this.rootRotation, this.rootScale)
         for (const part of batch.parts) {
@@ -95,10 +115,13 @@ export class AnimalPopulationRenderer {
       batch.parts.forEach(({ mesh }) => {
         mesh.instanceMatrix.needsUpdate = true
       })
-      if (batch.glowMaterial) {
+      const { nightGlow } = batch.model
+      if (nightGlow) {
         const night = 1 - daylight
-        batch.glowMaterial.emissiveIntensity = 0.35 + night * 2.4
-        batch.glowMaterial.opacity = 0.35 + night * 0.65
+        const lerp = (range: { day: number; night: number }) =>
+          range.day + (range.night - range.day) * night
+        nightGlow.material.emissiveIntensity = lerp(nightGlow.emissiveIntensity)
+        nightGlow.material.opacity = lerp(nightGlow.opacity)
       }
     }
   }
@@ -106,112 +129,33 @@ export class AnimalPopulationRenderer {
   dispose(): void {
     for (const batch of this.batches) {
       batch.parts.forEach(({ mesh }) => mesh.removeFromParent())
-      batch.geometries.forEach((geometry) => geometry.dispose())
-      batch.materials.forEach((material) => material.dispose())
+      batch.model.geometries.forEach((geometry) => geometry.dispose())
+      batch.model.materials.forEach((material) => material.dispose())
     }
   }
 
   private createBatch(extension: AnimalPopulationExtension): PopulationBatch {
-    if (extension.speciesId === 'glowworm') return this.createGlowwormBatch(extension)
-    if (extension.speciesId === 'dairy-cow') return this.createCowBatch(extension)
-    return this.createSheepBatch(extension)
-  }
-
-  private createSheepBatch(extension: AnimalPopulationExtension): PopulationBatch {
-    const wool = new THREE.MeshStandardMaterial({ color: 0xf3eee1, roughness: 0.95 })
-    const face = new THREE.MeshStandardMaterial({ color: 0x443f3a, roughness: 0.9 })
-    const parts: AnimalPart[] = []
-    const geometries: THREE.BufferGeometry[] = []
-    const add = (
-      geometry: THREE.BufferGeometry,
-      material: THREE.MeshStandardMaterial,
-      position: [number, number, number],
-      scale: [number, number, number],
-    ) => {
-      geometries.push(geometry)
-      parts.push(this.createPart(extension.maximumCount, geometry, material, position, scale))
-    }
-    add(new THREE.SphereGeometry(0.55, 7, 6), wool, [0, 0.72, 0], [1.2, 0.82, 0.88])
-    add(new THREE.SphereGeometry(0.23, 7, 5), face, [0, 0.72, 0.58], [0.82, 1, 1])
-    for (const [x, z] of [
-      [-0.32, -0.25],
-      [0.32, -0.25],
-      [-0.32, 0.25],
-      [0.32, 0.25],
-    ] as const) {
-      add(new THREE.BoxGeometry(0.1, 0.5, 0.1), face, [x, 0.3, z], [1, 1, 1])
-    }
-    return { extension, parts, geometries, materials: [wool, face] }
-  }
-
-  private createCowBatch(extension: AnimalPopulationExtension): PopulationBatch {
-    const white = new THREE.MeshStandardMaterial({ color: 0xf4f0df, roughness: 0.9 })
-    const dark = new THREE.MeshStandardMaterial({ color: 0x3d3936, roughness: 0.88 })
-    const muzzle = new THREE.MeshStandardMaterial({ color: 0xd6a991, roughness: 0.9 })
-    const parts: AnimalPart[] = []
-    const geometries: THREE.BufferGeometry[] = []
-    const add = (
-      geometry: THREE.BufferGeometry,
-      material: THREE.MeshStandardMaterial,
-      position: [number, number, number],
-      scale: [number, number, number],
-    ) => {
-      geometries.push(geometry)
-      parts.push(this.createPart(extension.maximumCount, geometry, material, position, scale))
-    }
-    add(new THREE.BoxGeometry(1.25, 0.68, 0.62), white, [0, 0.78, 0], [1, 1, 1])
-    add(new THREE.BoxGeometry(0.5, 0.5, 0.46), dark, [0, 0.86, 0.56], [1, 1, 1])
-    add(new THREE.BoxGeometry(0.34, 0.2, 0.18), muzzle, [0, 0.74, 0.84], [1, 1, 1])
-    add(new THREE.SphereGeometry(0.22, 6, 5), dark, [-0.34, 0.91, -0.24], [1.5, 0.8, 1.1])
-    for (const [x, z] of [
-      [-0.42, -0.23],
-      [0.42, -0.23],
-      [-0.42, 0.23],
-      [0.42, 0.23],
-    ] as const) {
-      add(new THREE.BoxGeometry(0.12, 0.62, 0.12), dark, [x, 0.34, z], [1, 1, 1])
-    }
-    return { extension, parts, geometries, materials: [white, dark, muzzle] }
-  }
-
-  private createGlowwormBatch(extension: AnimalPopulationExtension): PopulationBatch {
-    const geometry = new THREE.SphereGeometry(0.1, 6, 5)
-    const material = new THREE.MeshStandardMaterial({
-      color: 0xb8f4ff,
-      emissive: 0x58d9ff,
-      emissiveIntensity: 0.4,
-      transparent: true,
-      opacity: 0.4,
-      roughness: 0.3,
+    // 未登记的 `speciesId` 在这里抛错，不再静默渲染成羊——见 `getAnimalModelBuilder()`
+    const model = buildAnimalModel(getAnimalModelBuilder(extension.speciesId))
+    const parts = model.parts.map((spec) => {
+      const mesh = new THREE.InstancedMesh(spec.geometry, spec.material, extension.maximumCount)
+      mesh.count = 0
+      mesh.castShadow = model.castShadow ?? true
+      // 个体位置每帧重写实例矩阵，包围盒永远是过期的——关掉视锥剔除，否则动物会
+      // 在镜头边缘整群闪现/消失
+      mesh.frustumCulled = false
+      this.scene.add(mesh)
+      const localRotation = new THREE.Quaternion()
+      if (spec.rotation) {
+        localRotation.setFromEuler(new THREE.Euler(...spec.rotation))
+      }
+      return {
+        mesh,
+        localPosition: new THREE.Vector3(...spec.position),
+        localRotation,
+        localScale: new THREE.Vector3(...(spec.scale ?? [1, 1, 1])),
+      }
     })
-    const part = this.createPart(extension.maximumCount, geometry, material, [0, 0, 0], [1, 1, 1])
-    part.mesh.castShadow = false
-    return {
-      extension,
-      parts: [part],
-      geometries: [geometry],
-      materials: [material],
-      glowMaterial: material,
-    }
-  }
-
-  private createPart(
-    capacity: number,
-    geometry: THREE.BufferGeometry,
-    material: THREE.MeshStandardMaterial,
-    position: [number, number, number],
-    scale: [number, number, number],
-  ): AnimalPart {
-    const mesh = new THREE.InstancedMesh(geometry, material, capacity)
-    mesh.count = 0
-    mesh.castShadow = true
-    mesh.frustumCulled = false
-    this.scene.add(mesh)
-    return {
-      mesh,
-      localPosition: new THREE.Vector3(...position),
-      localRotation: new THREE.Quaternion(),
-      localScale: new THREE.Vector3(...scale),
-    }
+    return { extension, model, parts }
   }
 }

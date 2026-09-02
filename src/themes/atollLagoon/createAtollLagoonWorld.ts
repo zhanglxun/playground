@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 
 import type { WorldDefinition, WorldRuntime } from '../types'
+import { buildAnimalModel } from '../../rendering/animals/animalModels/animalModelCtx'
+import { getAnimalModelBuilder } from '../../rendering/animals/animalModels/animalModelRegistry'
 import { placeLandmark } from '../shared/landmarkPlacement'
 import {
   ATOLL,
@@ -49,6 +51,10 @@ const COLORS = {
   window: 0x2f4a55,
   poolWater: 0x53c8d6,
   lightBand: 0xd94f45,
+  hull: 0xe8ded0,
+  hullTrim: 0x2f6f8f,
+  sail: 0xfdf8ee,
+  buoy: 0xe8562f,
 } as const
 
 /** 平面着色是全项目的美术语言：低多边形棱面而不是平滑渐变。 */
@@ -189,6 +195,26 @@ function createCoastAnnulus(
 }
 
 /**
+ * 浮潜湾热带鱼群的群游中心（世界坐标）。
+ *
+ * 对齐观景木栈道的尽头平台：栈道是拿来看鱼的，鱼就得在栈道下面。改栈道段数
+ * （`BOARDWALK_SEGMENTS`）时这个点要跟着走——两者不对齐，栈道就成了通往空水面的路。
+ */
+const FISH_SCHOOL_CENTRE = { x: -77.7, z: 22.7 } as const
+
+/**
+ * 浮潜湾的**平静水面**：这一片抹掉波浪起伏。
+ *
+ * 不是美术偏好，是让鱼群成立的前提。鱼贴着水面画（见 `reefFishModel.ts` 里 `base`
+ * 为正的说明），而礁湖的浪峰能顶到水面之上 0.8——有浪的地方，鱼会被浪峰一半时间埋掉、
+ * 一半时间露出来，读成一群在水里闪烁的碎片。
+ *
+ * 顺带也对得上两处设计意图：§10 风险表「建设区附近水面保持平静」，以及"背风的浅湾
+ * 才看得清水下"这个真实经验——一片镜面平的浅湾本身就是"这里能浮潜"的视觉说明。
+ */
+const CALM_POCKET = { centre: FISH_SCHOOL_CENTRE, innerRadius: 15, outerRadius: 30 } as const
+
+/**
  * 波形：三层不同频率/方向的正弦叠加（Gerstner 波的简化版）。
  *
  * 两个数要一起调，单调一个都会翻车：
@@ -316,10 +342,16 @@ function createLagoonSurface(waterLevel: number) {
     const edgeFade = smoothstep(halfExtent, halfExtent - 18, Math.max(Math.abs(x), Math.abs(z)))
     // 外海的浪压到四成：满振幅时整片深蓝被棱面明暗切成一块块"水坑"，正是 §10 风险表
     // 头一条"海面过亮或过花"。礁湖里要看得见浪，外海只要看得见是海。
-    waveMask[i] = smoothstep(1, 12, depth) * edgeFade * (1 - offshore * 0.62)
+    const calm = smoothstep(
+      CALM_POCKET.innerRadius,
+      CALM_POCKET.outerRadius,
+      Math.hypot(x - CALM_POCKET.centre.x, z - CALM_POCKET.centre.z),
+    )
+    waveMask[i] = smoothstep(1, 12, depth) * edgeFade * (1 - offshore * 0.62) * calm
     // 白沫**只在礁湖里**。外海留一点点的时候，孤立的单个三角面会各自变白，读成
     // 撒在海上的纸片而不是浪沫——白沫要成条才像浪，成点就是脏。
-    foamMask[i] = (1 - offshore) * edgeFade
+    // 平静湾里也不该起白沫：镜面平的水面冒白浪自相矛盾
+    foamMask[i] = (1 - offshore) * edgeFade * calm
   }
 
   geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(baseColor), 3))
@@ -681,6 +713,218 @@ function createIslandVegetation(
   return group
 }
 
+/**
+ * 热带鱼群 —— §5.2「在浅海绕固定体积做群游」。
+ *
+ * **模型复用注册表里的 `reef-fish`**，只是换了个每帧驱动：
+ * `AnimalPopulationRenderer` 用的是"栖息地内随机游走"，鱼群要的是"绕固定体积群游"。
+ * builder 是纯数据，本来就允许被两套运行时消费——这正是注册表化想要的分离。
+ *
+ * 为什么鱼群不走 `animal-population` 扩展：`interactionAnchor` 必须是可建造格，
+ * 而鱼在水上。完整理由见 `atollLagoonExtensions.ts` 的注释。
+ *
+ * ⚠ 这是本主题局部的"轻量群游组件"雏形（§7.2 第 3 条）。**等第二个主题真的需要**
+ * 再抽到 `src/themes/shared/`——现在抽出去等于为一个用例设计通用接口。
+ */
+function createFishSchool(waterLevel: number, count: number) {
+  const model = buildAnimalModel(getAnimalModelBuilder('reef-fish'))
+  const hover = model.hover ?? { base: 0, amplitude: 0, speed: 1 }
+  const meshes = model.parts.map((spec) => {
+    const mesh = new THREE.InstancedMesh(spec.geometry, spec.material, count)
+    mesh.castShadow = model.castShadow ?? true
+    // 每帧重写实例矩阵，包围盒永远过期——关掉视锥剔除，否则整群会在镜头边缘闪现
+    mesh.frustumCulled = false
+    // 排在浪花环（renderOrder 2）之后：鱼要画在水面之上才看得见
+    mesh.renderOrder = 3
+    return {
+      mesh,
+      localPosition: new THREE.Vector3(...spec.position),
+      localRotation: spec.rotation
+        ? new THREE.Quaternion().setFromEuler(new THREE.Euler(...spec.rotation))
+        : new THREE.Quaternion(),
+      localScale: new THREE.Vector3(...(spec.scale ?? [1, 1, 1])),
+    }
+  })
+  const group = new THREE.Group()
+  group.name = 'Reef Fish School'
+  for (const { mesh } of meshes) group.add(mesh)
+
+  // 每条鱼一条自己的轨道：半径、相位、角速度、垂直相位都错开，否则整群像一串珠子
+  const orbits = Array.from({ length: count }, (_, i) => ({
+    radius: 3.4 + hashUnit(i, 11) * 6.2,
+    phase: hashUnit(i, 23) * Math.PI * 2,
+    speed: 0.22 + hashUnit(i, 37) * 0.16,
+    depthPhase: hashUnit(i, 53) * Math.PI * 2,
+    // 逐条错开一点高度，让群体有厚度。**只能往上错**：往下错会沉到不透明的礁湖面
+    // 底下被深度测试剔掉（`reefFishModel.ts` 里记了这条），第一版这里写的是
+    // `- depth`，整群一半的鱼就这么消失了
+    rise: hashUnit(i, 71) * 0.18,
+    scale: 0.75 + hashUnit(i, 97) * 0.6,
+  }))
+
+  const position = new THREE.Vector3()
+  const rotation = new THREE.Quaternion()
+  const scale = new THREE.Vector3()
+  const rootMatrix = new THREE.Matrix4()
+  const partMatrix = new THREE.Matrix4()
+  const resultMatrix = new THREE.Matrix4()
+
+  return {
+    group,
+    dispose() {
+      model.geometries.forEach((geometry) => geometry.dispose())
+      model.materials.forEach((material) => material.dispose())
+    },
+    update(elapsed: number) {
+      for (const [index, orbit] of orbits.entries()) {
+        const angle = orbit.phase + elapsed * orbit.speed
+        position.set(
+          FISH_SCHOOL_CENTRE.x + Math.cos(angle) * orbit.radius,
+          waterLevel +
+            hover.base +
+            orbit.rise +
+            Math.sin(elapsed * hover.speed + orbit.depthPhase) * hover.amplitude,
+          FISH_SCHOOL_CENTRE.z + Math.sin(angle) * orbit.radius,
+        )
+        // 朝向取轨道切线：鱼要头朝着自己游的方向，不能横着漂
+        rotation.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -angle + Math.PI / 2)
+        scale.setScalar(orbit.scale)
+        rootMatrix.compose(position, rotation, scale)
+        for (const part of meshes) {
+          partMatrix.compose(part.localPosition, part.localRotation, part.localScale)
+          resultMatrix.multiplyMatrices(rootMatrix, partMatrix)
+          part.mesh.setMatrixAt(index, resultMatrix)
+        }
+      }
+      for (const { mesh } of meshes) mesh.instanceMatrix.needsUpdate = true
+    },
+  }
+}
+
+/** 一艘帆船的航线：礁湖里的一个圆，半径按格、圆心即岛心。 */
+interface SailRoute {
+  /** 航线半径（格）。要落在礁湖环里：岸线约 29 格、礁湖外缘 46 格。 */
+  radiusCells: number
+  /** 角速度（弧度/游戏秒）。负数是逆时针。 */
+  speed: number
+  phase: number
+  scale: number
+}
+
+const SAIL_ROUTES: readonly SailRoute[] = [
+  { radiusCells: 36, speed: 0.035, phase: 0.4, scale: 1 },
+  { radiusCells: 41, speed: -0.026, phase: 2.6, scale: 0.82 },
+  { radiusCells: 33.5, speed: 0.048, phase: 4.5, scale: 0.7 },
+]
+
+/**
+ * 帆船 —— §5.2「小船/快艇：在礁湖固定航线缓慢移动、上下浮动」。
+ *
+ * 走**固定航线**而不是随机游走，是因为随机游走的船读成漂流的垃圾；沿着礁湖绕圈的
+ * 帆船才读成"有人在这儿度假"。三艘半径/转向/速度各不相同，避免读成同步的转盘。
+ *
+ * 航线半径必须落在礁湖环内（岸线约 29 格、礁湖外缘 46 格），由
+ * `createAtollLagoonWorld.test.ts` 钉住——推岛形参数时这几个数会跟着失效。
+ */
+function createSailboats(waterLevel: number) {
+  const group = new THREE.Group()
+  group.name = 'Lagoon Sailboats'
+  const hull = flat(COLORS.hull)
+  const sailMaterial = flat(COLORS.sail, { side: THREE.DoubleSide })
+  const timber = flat(COLORS.timber)
+
+  const boats = SAIL_ROUTES.map((route) => {
+    const boat = new THREE.Group()
+    // 船体：压扁的八面体，前后拉长——低多边形船身用不着更多面
+    const body = new THREE.Mesh(new THREE.OctahedronGeometry(1, 0), hull)
+    body.scale.set(0.85, 0.5, 2.5)
+    body.position.y = 0.24
+    body.castShadow = true
+    boat.add(body)
+    boat.add(box([1.5, 0.16, 3.4], COLORS.hullTrim, [0, 0.5, 0]))
+    // 桅杆 + 主帆 + 前帆
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 4.4, 5), timber)
+    mast.position.y = 2.6
+    mast.castShadow = true
+    boat.add(mast)
+    const mainsail = new THREE.Mesh(new THREE.ConeGeometry(1.15, 3.6, 3), sailMaterial)
+    mainsail.position.set(0, 2.5, -0.55)
+    mainsail.rotation.y = Math.PI / 2
+    mainsail.scale.z = 0.18
+    mainsail.castShadow = true
+    boat.add(mainsail)
+    const jib = new THREE.Mesh(new THREE.ConeGeometry(0.62, 2.3, 3), sailMaterial)
+    jib.position.set(0, 1.9, 1.05)
+    jib.rotation.y = Math.PI / 2
+    jib.scale.z = 0.18
+    boat.add(jib)
+    boat.scale.setScalar(route.scale)
+    group.add(boat)
+    return { boat, route }
+  })
+
+  return {
+    group,
+    update(elapsed: number) {
+      for (const [index, { boat, route }] of boats.entries()) {
+        const angle = route.phase + elapsed * route.speed
+        const radius = route.radiusCells * CELL_SIZE
+        boat.position.set(
+          Math.cos(angle) * radius,
+          // 随浪起伏，每艘相位错开
+          waterLevel + 0.16 + Math.sin(elapsed * 0.85 + index * 2.1) * 0.22,
+          Math.sin(angle) * radius,
+        )
+        // 船头朝航线切线；`speed` 为负时自动反向，不用另写一套
+        boat.rotation.y = -angle + (route.speed > 0 ? Math.PI / 2 : -Math.PI / 2)
+        // 侧倾：帆船在走的时候是斜着的，正立的船读成停着的模型
+        boat.rotation.z = 0.1 + Math.sin(elapsed * 0.62 + index) * 0.055
+      }
+    },
+  }
+}
+
+/** 浮标：礁湖里的水面锚点，夜间发微光（§5.2）。 */
+function createBuoys(waterLevel: number) {
+  const group = new THREE.Group()
+  group.name = 'Lagoon Buoys'
+  // 夜光用**常量 emissive**，不随日照调：`WorldRuntime.update()` 只拿到 elapsed，
+  // 拿不到 daylight。礁湖灯塔的灯室用的是同一招——白天被日光压住，入夜自然显出来。
+  const body = flat(COLORS.buoy, { emissive: 0xff7a45, emissiveIntensity: 0.55 })
+  const band = flat(COLORS.foam)
+  const placements = [
+    { angleDegrees: 152, radiusCells: 37 },
+    { angleDegrees: 196, radiusCells: 40 },
+    { angleDegrees: 24, radiusCells: 38 },
+    { angleDegrees: 74, radiusCells: 41.5 },
+  ]
+  const buoys = placements.map(({ angleDegrees, radiusCells }, index) => {
+    const buoy = new THREE.Group()
+    const float = new THREE.Mesh(new THREE.SphereGeometry(0.62, 7, 5), body)
+    float.scale.y = 0.82
+    buoy.add(float)
+    buoy.add(box([1.05, 0.18, 1.05], COLORS.foam, [0, 0.24, 0]))
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1.5, 5), band)
+    pole.position.y = 1.05
+    buoy.add(pole)
+    const angle = (angleDegrees * Math.PI) / 180
+    const radius = radiusCells * CELL_SIZE
+    buoy.position.set(Math.cos(angle) * radius, waterLevel, Math.sin(angle) * radius)
+    group.add(buoy)
+    return { buoy, phase: index * 1.7 }
+  })
+  return {
+    group,
+    update(elapsed: number) {
+      for (const { buoy, phase } of buoys) {
+        buoy.position.y = waterLevel + 0.1 + Math.sin(elapsed * 1.15 + phase) * 0.26
+        buoy.rotation.z = Math.sin(elapsed * 0.95 + phase) * 0.16
+        buoy.rotation.x = Math.cos(elapsed * 0.8 + phase) * 0.13
+      }
+    },
+  }
+}
+
 function box(
   size: readonly [number, number, number],
   color: number,
@@ -892,14 +1136,31 @@ function createHotel(definition: Readonly<WorldDefinition>): THREE.Group {
   return root
 }
 
+/**
+ * 观景木栈道（浮潜湾）。
+ *
+ * ⚠ **段数从 9 减到 5，这是修 bug 不是调美术。** 9 段 × 4 世界单位 = 36，从岸边
+ * （距岛心约 29 格）一路伸到 **47.5 格**——而礁湖外缘是 46 格，栈道的尽头平台落在
+ * 礁盘之外的深海里。一条"浮潜湾观景栈道"的尽头不能在外海上。5 段之后尽头在 39.6 格，
+ * 稳稳在礁湖中段，也正好对上鱼群的群游中心（见 `FISH_SCHOOL_CENTRE`）。
+ */
+const BOARDWALK_SEGMENTS = 5
+const BOARDWALK_SEGMENT_LENGTH = 4
+
 function createBoardwalk(definition: Readonly<WorldDefinition>): THREE.Group {
   const root = placeLandmark(new THREE.Group(), definition, 'atoll-snorkel-boardwalk')
   root.name = '观景木栈道'
-  for (let i = 0; i < 9; i += 1) {
-    root.add(box([4.2, 0.4, 3], COLORS.timber, [-i * 4, 0.6, i * 0.7]))
-    if (i % 2 === 0) root.add(box([0.5, 1.8, 0.5], COLORS.timber, [-i * 4, -0.2, i * 0.7]))
+  for (let i = 0; i < BOARDWALK_SEGMENTS; i += 1) {
+    const x = -i * BOARDWALK_SEGMENT_LENGTH
+    root.add(box([4.2, 0.4, 3], COLORS.timber, [x, 0.6, i * 0.7]))
+    if (i % 2 === 0) root.add(box([0.5, 1.8, 0.5], COLORS.timber, [x, -0.2, i * 0.7]))
   }
-  root.add(box([5, 0.5, 5], COLORS.timber, [-36, 0.6, 6]))
+  const endX = -BOARDWALK_SEGMENTS * BOARDWALK_SEGMENT_LENGTH
+  root.add(box([5, 0.5, 5], COLORS.timber, [endX, 0.6, BOARDWALK_SEGMENTS * 0.7 + 1]))
+  // 尽头的观景栏杆：告诉玩家"这里是站着往下看的地方"，鱼群就在下面
+  for (const z of [-1.4, 3.4]) {
+    root.add(box([5, 0.22, 0.22], COLORS.timber, [endX, 1.5, BOARDWALK_SEGMENTS * 0.7 + 1 + z]))
+  }
   return root
 }
 
@@ -1023,6 +1284,11 @@ export function createAtollLagoonWorld(definition: Readonly<WorldDefinition>): W
   }
 
   const vegetation = createIslandVegetation(spans, groundSurfaceY, waterLevel)
+  // —— 批次 C：环境生命。寄居蟹与海鸟走 `animal-population` 扩展（见
+  // `atollLagoonExtensions.ts`），这三样在水上，住在本文件的 `update()` 里。
+  const fishSchool = createFishSchool(waterLevel, 16)
+  const sailboats = createSailboats(waterLevel)
+  const buoys = createBuoys(waterLevel)
   const coral = createCoral(waterLevel)
   const jetty = createJetty(definition)
   const lighthouse = createLighthouse(definition)
@@ -1040,6 +1306,9 @@ export function createAtollLagoonWorld(definition: Readonly<WorldDefinition>): W
   register(slope, 'atoll-north-slope')
   register(foam, 'atoll-surf-line')
   register(vegetation, 'atoll-island-vegetation')
+  register(fishSchool.group, 'atoll-reef-fish')
+  register(sailboats.group, 'atoll-sailboats')
+  register(buoys.group, 'atoll-buoys')
 
   root.add(
     outerOcean,
@@ -1050,6 +1319,9 @@ export function createAtollLagoonWorld(definition: Readonly<WorldDefinition>): W
     wetSand,
     foam,
     vegetation,
+    fishSchool.group,
+    sailboats.group,
+    buoys.group,
     islets,
     coral,
     jetty,
@@ -1063,9 +1335,13 @@ export function createAtollLagoonWorld(definition: Readonly<WorldDefinition>): W
     seasonalMaterials: [],
     update(elapsedGameSeconds) {
       lagoon.update(elapsedGameSeconds)
+      fishSchool.update(elapsedGameSeconds)
+      sailboats.update(elapsedGameSeconds)
+      buoys.update(elapsedGameSeconds)
       lighthouse.beam.rotation.y = elapsedGameSeconds * 0.4
     },
     dispose() {
+      fishSchool.dispose()
       root.removeFromParent()
     },
   }

@@ -8,6 +8,13 @@ import {
   computePhaseWeights,
   computeSunDirection,
 } from '../domain/weather/dayCycle'
+import { AnimalPopulationSystem } from '../domain/extensions/AnimalPopulationSystem'
+import { resolveSceneElementAnchors } from '../domain/extensions/resolveSceneElementAnchors'
+import { MapGrid } from '../domain/world/MapGrid'
+import {
+  AnimalPopulationRenderer,
+  type AnimalHabitatRuntime,
+} from '../rendering/animals/AnimalPopulationRenderer'
 import { resolveFogView } from '../rendering/environment/EnvironmentRenderer'
 import { themeRegistry } from './index'
 import { listThemesForTools } from './drafts'
@@ -154,6 +161,40 @@ scene.add(hemisphere, sun)
 const world = theme.createWorld(theme.world)
 scene.add(world.root)
 
+/**
+ * 动物群也要能在这个页面里审核。
+ *
+ * 没有这一段的话，`animal-population` 扩展里的物种（羊、奶牛、萤火虫、寄居蟹、海鸟）
+ * 在预览页上**完全不出现**——它们不是世界文件建的，而是 `AnimalPopulationRenderer`
+ * 按栖息地铺的，而那套只在 `Game` 里跑。M12 批次 C 一次加三个物种时才发现这个盲区：
+ * 加完了没有任何地方能看见它们。
+ *
+ * 这里复刻 `Game.ts` 的接线（同一个 System、同一个 Renderer、同一份锚点解析），
+ * 所以预览页看到的就是游戏里看到的。
+ */
+const animalExtensions = (theme.extensions ?? []).filter(
+  (extension): extension is Extract<typeof extension, { kind: 'animal-population' }> =>
+    extension.kind === 'animal-population',
+)
+const animalGrid = new MapGrid(theme.world.mapGrid)
+const animalSystem = new AnimalPopulationSystem(animalExtensions)
+const animalAnchors = resolveSceneElementAnchors(theme.scene, theme.world, animalGrid)
+const animalHabitats = new Map<string, AnimalHabitatRuntime>()
+for (const extension of animalExtensions) {
+  const anchor = animalAnchors[extension.habitatElementId]
+  // 解析不出锚点就跳过——环境元素要显式 `interactionAnchor`，缺了是主题的配置问题，
+  // 在这里静默跳过和在游戏里的表现一致（都是"这群动物不出现"）
+  if (anchor) animalHabitats.set(extension.id, { anchor, movementRadius: extension.movementRadius })
+}
+const animalRenderer = new AnimalPopulationRenderer(
+  scene,
+  animalGrid,
+  theme.world.environment.groundSurfaceY,
+  animalSystem,
+  animalExtensions,
+  theme.world.environment.waterLevel,
+)
+
 const { camera: cameraConfig } = theme.world
 const aspect = window.innerWidth / window.innerHeight
 const halfHeight = cameraConfig.viewHeight / 2
@@ -176,10 +217,13 @@ camera.updateProjectionMatrix()
 
 const controls = new OrbitControls(camera, renderer.domElement)
 const targetParam = params.get('target')?.split(',').map(Number)
+// ⚠ 这三行原本把下标 1/2 写反了（`target=x,y,z` 被当成 `(x, z, y)`），于是
+// `&target=` 一用就把镜头对到一个抬高了 z 个单位的空中点上，画面看着"偏了"却查不出
+// 原因。2026-09-02 修正。
 controls.target.set(
   targetParam?.[0] ?? cameraConfig.initialTarget[0],
-  targetParam?.[2] ?? cameraConfig.initialTarget[1],
-  targetParam?.[1] ?? cameraConfig.initialTarget[2],
+  targetParam?.[1] ?? cameraConfig.initialTarget[1],
+  targetParam?.[2] ?? cameraConfig.initialTarget[2],
 )
 controls.enableDamping = true
 controls.update()
@@ -210,6 +254,8 @@ let elapsed = Number(params.get('time') ?? 0)
 renderer.setAnimationLoop(() => {
   elapsed += 1 / 60
   world.update(elapsed)
+  animalSystem.update(1 / 60)
+  animalRenderer.update(elapsed, daylight, animalHabitats)
   controls.update()
   solveFog()
   renderer.render(scene, camera)

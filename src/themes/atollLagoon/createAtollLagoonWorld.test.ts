@@ -1,0 +1,148 @@
+import * as THREE from 'three'
+import { describe, expect, it } from 'vitest'
+
+import { ATOLL_LAGOON_THEME } from './atollLagoonTheme'
+import { ATOLL, CELL_SIZE, classifyCell, islandRadiusAt } from './atollLagoonTerrain'
+
+/**
+ * 批次 C 的**水上物件位置契约**。
+ *
+ * 为什么要这一组断言：帆船、浮标、鱼群的位置是写在世界文件里的**极坐标常量**
+ * （航线半径、方位角），而礁湖的内外边界来自 `atollLagoonTerrain.ts` 的形状参数。
+ * 两边各自演进，很容易出现"推了一下岛形，船就开上沙滩了"或"栈道尽头伸到外海里"。
+ *
+ * 后者**已经真的发生过**：观景木栈道原本 9 段 × 4 世界单位，从岸边一路伸到距岛心
+ * 47.5 格，而礁湖外缘是 46 格——尽头平台落在礁盘之外的深海上。这组断言就是为了让
+ * 这类错误在改参数的当下变红，而不是等某次截图时被肉眼发现。
+ */
+
+/** 世界坐标 → 距岛心的格数。岛心对齐世界原点（`ORIGIN + 50 × 2 = 0`）。 */
+function distanceInCells(x: number, z: number): number {
+  return Math.hypot(x, z) / CELL_SIZE
+}
+
+/** 该方位的岸线半径（格）。 */
+function coastAt(x: number, z: number): number {
+  return islandRadiusAt(Math.atan2(z, x))
+}
+
+function collectInstanced(root: THREE.Object3D, sceneElementId: string): THREE.InstancedMesh[] {
+  const found: THREE.InstancedMesh[] = []
+  root.traverse((object) => {
+    if (object.userData.sceneElementId !== sceneElementId) return
+    object.traverse((child) => {
+      if (child instanceof THREE.InstancedMesh) found.push(child)
+    })
+  })
+  return found
+}
+
+function findGroup(root: THREE.Object3D, sceneElementId: string): THREE.Object3D {
+  let match: THREE.Object3D | undefined
+  root.traverse((object) => {
+    if (object.userData.sceneElementId === sceneElementId && !match) match = object
+  })
+  expect(match, `场景里找不到 ${sceneElementId}`).toBeDefined()
+  return match!
+}
+
+describe('createAtollLagoonWorld 的水上物件', () => {
+  const world = ATOLL_LAGOON_THEME.createWorld(ATOLL_LAGOON_THEME.world)
+  // 跑一帧，把实例矩阵/位置从初始值推到真实运行状态
+  world.update(12.5)
+  world.root.updateMatrixWorld(true)
+
+  it('帆船全程在礁湖环里，不会开上岸也不会开进外海', () => {
+    const boats = findGroup(world.root, 'atoll-sailboats').children
+    expect(boats.length).toBeGreaterThanOrEqual(2)
+    // 航线是圆，所以只要半径落在环里，整圈都落在环里——但岸线是带扰动的，
+    // 要逐时刻检查最坏方位
+    for (const boat of boats) {
+      for (const elapsed of [0, 25, 60, 140, 300]) {
+        world.update(elapsed)
+        world.root.updateMatrixWorld(true)
+        const at = boat.getWorldPosition(new THREE.Vector3())
+        const cells = distanceInCells(at.x, at.z)
+        expect(cells, '帆船开进了外海').toBeLessThan(ATOLL.lagoonRadius)
+        // 留 2 格余量：船有宽度，贴着岸线读成搁浅
+        expect(cells, '帆船开上了岸').toBeGreaterThan(coastAt(at.x, at.z) + 2)
+      }
+    }
+  })
+
+  it('浮标锚在礁湖环里', () => {
+    const buoys = findGroup(world.root, 'atoll-buoys').children
+    expect(buoys.length).toBeGreaterThan(0)
+    for (const buoy of buoys) {
+      const at = buoy.getWorldPosition(new THREE.Vector3())
+      const cells = distanceInCells(at.x, at.z)
+      expect(cells).toBeLessThan(ATOLL.lagoonRadius)
+      expect(cells).toBeGreaterThan(coastAt(at.x, at.z) + 1)
+    }
+  })
+
+  it('鱼群整群都在水格上，且贴着水面画（不是沉在不透明水面之下）', () => {
+    const meshes = collectInstanced(world.root, 'atoll-reef-fish')
+    expect(meshes.length).toBeGreaterThan(0)
+    const { waterLevel } = ATOLL_LAGOON_THEME.world.environment
+    const matrix = new THREE.Matrix4()
+    const at = new THREE.Vector3()
+    const body = meshes[0]!
+    expect(body.count).toBeGreaterThan(8)
+    for (let i = 0; i < body.count; i += 1) {
+      body.getMatrixAt(i, matrix)
+      at.setFromMatrixPosition(matrix)
+      const grid = {
+        x: Math.round((at.x + 100) / CELL_SIZE - 0.5),
+        y: Math.round((at.z + 100) / CELL_SIZE - 0.5),
+      }
+      expect(classifyCell(grid.x, grid.y), `第 ${i} 条鱼游到了 ${grid.x},${grid.y}`).toBe('water')
+      // 贴着水面：沉下去会被不透明的礁湖面剔掉，浮太高就成了水面上的玩具
+      expect(at.y).toBeGreaterThan(waterLevel)
+      expect(at.y).toBeLessThan(waterLevel + 0.6)
+    }
+  })
+
+  it('鱼群在观景木栈道尽头的平静湾里，而栈道尽头本身在礁湖内', () => {
+    const boardwalk = findGroup(world.root, 'atoll-snorkel-boardwalk')
+    // 栈道最远的一块板子——它必须在礁湖里。9 段版本曾经伸到 47.5 格（礁湖外缘 46）
+    let farthest = 0
+    let farthestAt = new THREE.Vector3()
+    boardwalk.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return
+      const at = child.getWorldPosition(new THREE.Vector3())
+      const cells = distanceInCells(at.x, at.z)
+      if (cells > farthest) {
+        farthest = cells
+        farthestAt = at
+      }
+    })
+    expect(farthest, '栈道尽头伸出了礁湖').toBeLessThan(ATOLL.lagoonRadius)
+
+    // 鱼群中心要在栈道尽头附近——栈道是拿来看鱼的
+    const meshes = collectInstanced(world.root, 'atoll-reef-fish')
+    const matrix = new THREE.Matrix4()
+    const centre = new THREE.Vector3()
+    const body = meshes[0]!
+    for (let i = 0; i < body.count; i += 1) {
+      body.getMatrixAt(i, matrix)
+      centre.add(new THREE.Vector3().setFromMatrixPosition(matrix))
+    }
+    centre.divideScalar(body.count)
+    expect(
+      centre.distanceTo(farthestAt),
+      '鱼群离栈道尽头太远，栈道成了通往空水面的路',
+    ).toBeLessThan(26)
+  })
+
+  it('反复 update 不抛错，且物件真的在动', () => {
+    const boat = findGroup(world.root, 'atoll-sailboats').children[0]!
+    world.update(0)
+    world.root.updateMatrixWorld(true)
+    const before = boat.getWorldPosition(new THREE.Vector3())
+    world.update(40)
+    world.root.updateMatrixWorld(true)
+    const after = boat.getWorldPosition(new THREE.Vector3())
+    expect(before.distanceTo(after)).toBeGreaterThan(1)
+  })
+})

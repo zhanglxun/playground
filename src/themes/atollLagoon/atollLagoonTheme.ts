@@ -2,6 +2,7 @@ import { FACILITY_DEFINITIONS } from '../../data/facilities'
 import { MISSION_METRICS } from '../../domain/missions/TutorialMissionSystem'
 import { createThemeFacilityCatalog, splitFacilityDefinitions } from '../createThemeFacilityCatalog'
 import type { ThemePack } from '../types'
+import { ATOLL_LAGOON_EXTENSIONS } from './atollLagoonExtensions'
 import { ATOLL_LAGOON_LANDMARKS } from './atollLagoonLandmarks'
 import { createAtollLagoonWorld } from './createAtollLagoonWorld'
 import {
@@ -136,11 +137,23 @@ export const ATOLL_LAGOON_THEME = {
     ambientElements: [
       { id: 'atoll-open-ocean', name: '外海', kind: 'water' },
       { id: 'atoll-lagoon-water', name: '环礁礁湖', kind: 'water' },
-      { id: 'atoll-beaches', name: '主岛沙滩', kind: 'promenade' },
+      // `interactionAnchor` 不是装饰：沙滩是寄居蟹群的栖息地，而
+      // `resolveSceneElementAnchors()` 对环境元素**只认显式锚点**（地标才会退化为摆放
+      // 坐标投影）。不写这一行，蟹群会静默地不出现。锚点必须落在**可建造格**上
+      // （`validateThemePack` 强制），坐标的选取理由见 `atollLagoonExtensions.ts`。
+      {
+        id: 'atoll-beaches',
+        name: '主岛沙滩',
+        kind: 'promenade',
+        interactionAnchor: { x: 59, y: 76 },
+      },
       { id: 'atoll-coral-reefs', name: '珊瑚礁群', kind: 'vegetation' },
       { id: 'atoll-north-slope', name: '北侧观景坡', kind: 'vegetation' },
       { id: 'atoll-island-vegetation', name: '主岛椰林与礁石', kind: 'vegetation' },
       { id: 'atoll-surf-line', name: '环岛浪花线', kind: 'water' },
+      { id: 'atoll-reef-fish', name: '浮潜湾鱼群', kind: 'water' },
+      { id: 'atoll-sailboats', name: '礁湖帆船', kind: 'watercraft' },
+      { id: 'atoll-buoys', name: '礁湖浮标', kind: 'lighting' },
     ],
     protectedZones: PROTECTED_ZONES,
   },
@@ -196,6 +209,7 @@ export const ATOLL_LAGOON_THEME = {
     referencedFacilityIds: Object.keys(FACILITY_DEFINITIONS),
   },
   events: {} as ThemePack['events'],
+  extensions: ATOLL_LAGOON_EXTENSIONS,
   weatherPalette: {
     sky: {
       sunny: { day: 0x8fd6ea, night: 0x0d1c33 },
