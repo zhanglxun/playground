@@ -38,18 +38,44 @@ export interface WorldCameraDefinition {
   maxZoom: number
 }
 
+/**
+ * 地标在世界里的实际摆放——**唯一真相**。
+ *
+ * `createXxxWorld()` 必须从这里读取而不是自己硬编码 `position.set()`；
+ * `sceneLandmarkAlignment.test.ts` 会对 5 个主题逐项断言运行时世界坐标与此处一致。
+ * 立项背景与历史漂移记录见
+ * `docs/planning/场景布局数据化与地图编辑器-评估与实施计划.md` §2.3。
+ */
+export interface LandmarkPlacement {
+  /** 与 `createXxxWorld()` 里 `registerSceneElement()` 登记的 `sceneElementId` 一致。 */
+  id: string
+  /**
+   * **对象原点**的世界坐标——不是包围盒中心，也不是"脚踩地面那一点"。
+   * 语义没定死之前，5 个主题里有 4 个把 y 写成 0 而实际坐在地表，见上述文档 §2.3 🅐。
+   */
+  position: readonly [x: number, y: number, z: number]
+  /** 绕 Y 轴的弧度，缺省 0。 */
+  rotationY?: number
+  /** 均匀缩放，缺省 1。 */
+  scale?: number
+}
+
 export interface WorldDefinition {
   mapGrid: MapGridConfig
   entrance: GridCoordinate
   environment: WorldEnvironmentDefinition
   camera: WorldCameraDefinition
+  landmarks: readonly LandmarkPlacement[]
 }
 
+/**
+ * 地标的**语义**元数据。摆放坐标不在这里——那是 `WorldDefinition.landmarks`
+ * 里的 `LandmarkPlacement`，两者按 `id` 关联，由 `validateThemePack()` 强制一一对应。
+ */
 export interface LandmarkDefinition {
   id: string
   name: string
   kind: 'architecture' | 'natural' | 'infrastructure'
-  worldPosition: readonly [x: number, y: number, z: number]
   protectedZoneId?: string
   interactionAnchor?: GridCoordinate
 }

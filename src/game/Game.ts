@@ -185,7 +185,7 @@ export class Game {
     this.animalPopulationSystem = new AnimalPopulationSystem(animalExtensions)
     this.environmentalModifierSystem = new EnvironmentalModifierSystem(environmentalExtensions)
     this.explorationSiteSystem = new ExplorationSiteSystem(explorationExtensions)
-    this.sceneElementAnchors = resolveSceneElementAnchors(theme.scene, this.mapGrid)
+    this.sceneElementAnchors = resolveSceneElementAnchors(theme.scene, theme.world, this.mapGrid)
     for (const extension of explorationExtensions) {
       const anchor = this.sceneElementAnchors[extension.siteElementId]
       if (anchor) this.explorationSiteAnchors.set(extension.id, anchor)

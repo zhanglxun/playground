@@ -341,12 +341,33 @@ function validateScene(theme: ThemePack, grid: MapGrid): void {
       cellKeys.add(key)
     }
   }
+  // 地标的语义（scene.landmarks）与摆放（world.landmarks）分居两处，靠 id 关联；
+  // 这里强制两边一一对应，否则"漏配一个坐标"会静默退化成地标不显示或锚点缺失。
+  const placementIds = new Set<string>()
+  for (const placement of theme.world.landmarks) {
+    if (placementIds.has(placement.id)) {
+      throw new Error(`主题 ${theme.id} 的地标摆放 id 重复: ${placement.id}`)
+    }
+    placementIds.add(placement.id)
+    if (
+      placement.position.some((value) => !Number.isFinite(value)) ||
+      (placement.rotationY !== undefined && !Number.isFinite(placement.rotationY)) ||
+      (placement.scale !== undefined && !(placement.scale > 0))
+    ) {
+      throw new Error(`主题 ${theme.id} 的地标摆放 ${placement.id} 配置无效`)
+    }
+  }
   for (const landmark of theme.scene.landmarks) {
     if (
-      landmark.worldPosition.some((value) => !Number.isFinite(value)) ||
+      !placementIds.has(landmark.id) ||
       (landmark.protectedZoneId && !protectedZoneIds.has(landmark.protectedZoneId))
     ) {
       throw new Error(`主题 ${theme.id} 的地标 ${landmark.id} 配置无效`)
+    }
+  }
+  for (const placement of theme.world.landmarks) {
+    if (!theme.scene.landmarks.some(({ id }) => id === placement.id)) {
+      throw new Error(`主题 ${theme.id} 的地标摆放 ${placement.id} 没有对应的地标定义`)
     }
   }
 }

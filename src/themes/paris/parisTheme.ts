@@ -110,6 +110,13 @@ export const PARIS_THEME: ThemePack = {
       minZoom: 0.7,
       maxZoom: 4.5,
     },
+    landmarks: [
+      // 两者的 π/2 是建模朝向：组内沿 +z 排开的体量，旋转后沿世界 +x 展开。
+      { id: 'louvre-palace', position: [-50, 0, 1], rotationY: Math.PI / 2 },
+      { id: 'louvre-glass-pyramid', position: [-42.7, 0, 1], rotationY: Math.PI / 2 },
+      { id: 'eiffel-tower-silhouette', position: [65, 0.42, 0] },
+      { id: 'arc-de-triomphe', position: [52, 0.42, 26] },
+    ],
   },
   scene: {
     landmarks: [
@@ -117,28 +124,24 @@ export const PARIS_THEME: ThemePack = {
         id: 'louvre-palace',
         name: '卢浮宫',
         kind: 'architecture',
-        worldPosition: [-50, 0, 1],
         protectedZoneId: 'louvre-zone',
       },
       {
         id: 'louvre-glass-pyramid',
         name: '卢浮宫玻璃金字塔',
         kind: 'architecture',
-        worldPosition: [-42.7, 0, 1],
         protectedZoneId: 'louvre-zone',
       },
       {
         id: 'eiffel-tower-silhouette',
         name: '埃菲尔铁塔',
         kind: 'architecture',
-        worldPosition: [65, 0, 0],
         protectedZoneId: 'eiffel-zone',
       },
       {
         id: 'arc-de-triomphe',
         name: '凯旋门',
         kind: 'architecture',
-        worldPosition: [52, 0, 26],
         protectedZoneId: 'triumph-zone',
       },
     ],

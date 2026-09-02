@@ -1,0 +1,670 @@
+import * as THREE from 'three'
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+
+import {
+  DAY_CYCLE_LIGHTS,
+  DAY_PHASES,
+  MOONLIGHT_FRACTION,
+  computePhaseWeights,
+  computeSunDirection,
+} from '../domain/weather/dayCycle'
+import { resolveFogView } from '../rendering/environment/EnvironmentRenderer'
+import { themeRegistry } from '../themes'
+import type { LandmarkPlacement, ThemePack } from '../themes/types'
+import '../styles/sceneLayoutEditor.css'
+
+/**
+ * 场景布局编辑器（管理员）——见
+ * docs/planning/场景布局数据化与地图编辑器-评估与实施计划.md §6 阶段二。
+ *
+ * 它编辑的是 `WorldDefinition.landmarks`：E1 阶段一把 5 个主题 15 个地标的摆放
+ * 收敛成的那份单一真相。改动只存在内存里，**不落盘**——最后导出一段 TS 字面量，
+ * 由人贴回 `xxxTheme.ts` 再走 code review 和 `sceneLandmarkAlignment.test.ts`。
+ * 这条"导出而不是写文件"的取舍见该文档 §6 S9 与 §9。
+ *
+ * 三条与模型画廊共享的经验：
+ * - **相机键位抄 `ParkCameraController`**（左键拖动=平移），画廊那边曾因为用了
+ *   `OrbitControls` 默认值而与游戏内手感相反，见画廊计划 §10.1。
+ * - **光照装置抄 `themeScenePreview.ts`**，好让这里做的位置判断在真实光照下成立。
+ * - 本文件**不长在 `modelGallery.ts` 里**（画廊计划 §3.2 的护栏：审核工具不是编辑器）。
+ */
+export interface SceneLayoutEditorHandle {
+  dispose(): void
+}
+
+/** 地标不吸附网格：15 个里有 2 个（悉尼大桥、灯塔）根本在网格之外，
+ * 玻璃金字塔的 x=-42.7 也不在格线上。网格在这里只作空间参照，不作约束。 */
+const GRID_LINE_COLOR = 0x4f7d95
+const SELECTION_COLOR = 0xffb347
+
+interface EditorLandmark {
+  readonly id: string
+  readonly name: string
+  /** 主题数据里的原值，用于「重置」与「只导出改过的项」。 */
+  readonly original: LandmarkPlacement
+  draft: { x: number; y: number; z: number; rotationY: number; scale: number }
+  object?: THREE.Object3D
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className?: string,
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag)
+  if (className) node.className = className
+  return node
+}
+
+function toDraft(placement: LandmarkPlacement) {
+  return {
+    x: placement.position[0],
+    y: placement.position[1],
+    z: placement.position[2],
+    rotationY: placement.rotationY ?? 0,
+    scale: placement.scale ?? 1,
+  }
+}
+
+function isDirty(entry: EditorLandmark): boolean {
+  const o = toDraft(entry.original)
+  const d = entry.draft
+  return (
+    o.x !== d.x || o.y !== d.y || o.z !== d.z || o.rotationY !== d.rotationY || o.scale !== d.scale
+  )
+}
+
+/** 数字保留到 3 位小数再去掉尾随零——导出的字面量要像手写的，不能是 -42.699999999。 */
+function num(value: number): string {
+  return String(Math.round(value * 1000) / 1000)
+}
+
+function formatPlacements(entries: readonly EditorLandmark[]): string {
+  const lines = entries.map((entry) => {
+    const { x, y, z, rotationY, scale } = entry.draft
+    const parts = [`id: '${entry.id}'`, `position: [${num(x)}, ${num(y)}, ${num(z)}]`]
+    if (rotationY !== 0) parts.push(`rotationY: ${num(rotationY)}`)
+    if (scale !== 1) parts.push(`scale: ${num(scale)}`)
+    return `      { ${parts.join(', ')} },`
+  })
+  return `    landmarks: [\n${lines.join('\n')}\n    ],`
+}
+
+export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEditorHandle {
+  container.classList.add('scene-editor-mount')
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true })
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+  renderer.outputColorSpace = THREE.SRGBColorSpace
+  renderer.toneMapping = THREE.NeutralToneMapping
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = THREE.PCFShadowMap
+  container.appendChild(renderer.domElement)
+
+  const scene = new THREE.Scene()
+  const hemisphere = new THREE.HemisphereLight()
+  const sun = new THREE.DirectionalLight()
+  sun.castShadow = true
+  sun.shadow.normalBias = 0.03
+  sun.shadow.mapSize.set(2048, 2048)
+  sun.shadow.camera.left = -90
+  sun.shadow.camera.right = 90
+  sun.shadow.camera.top = 90
+  sun.shadow.camera.bottom = -90
+  sun.shadow.camera.near = 1
+  sun.shadow.camera.far = 220
+  scene.add(hemisphere, sun)
+
+  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 900)
+  const controls = new OrbitControls(camera, renderer.domElement)
+  // 与游戏内 `ParkCameraController` 完全一致：左键拖动=平移，按住 Shift/⌘ 才是旋转
+  // （后者是 OrbitControls 内置的修饰键互换，不是这里写的判断）。
+  controls.mouseButtons.LEFT = THREE.MOUSE.PAN
+  controls.mouseButtons.MIDDLE = THREE.MOUSE.ROTATE
+  controls.mouseButtons.RIGHT = THREE.MOUSE.PAN
+  controls.touches.ONE = THREE.TOUCH.PAN
+  controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE
+  controls.enableDamping = true
+
+  let theme: ThemePack = themeRegistry.list()[0]!
+  let hour = 13
+  let world: { root: THREE.Group; update(seconds: number): void; dispose(): void } | undefined
+  let gridHelper: THREE.LineSegments | undefined
+  let entries: EditorLandmark[] = []
+  let selectedId: string | null = null
+  let elapsed = 0
+
+  const selectionBox = new THREE.BoxHelper(new THREE.Object3D(), SELECTION_COLOR)
+  selectionBox.visible = false
+  scene.add(selectionBox)
+
+  // ---------------------------------------------------------------- 场景装配
+
+  /** 镜像 `themeScenePreview.ts` 的昼夜解算，好让这里判断的位置在真实光照下成立。 */
+  function applyLighting(): void {
+    const palette = theme.weatherPalette
+    const dayFraction = (((hour / 24) % 1) + 1) % 1
+    const daylight = Math.min(1, Math.max(0, Math.sin(((hour - 5) / 14) * Math.PI)))
+    const phase = computePhaseWeights(daylight, dayFraction)
+
+    const blend = (channel: 'sun' | 'hemisphereSky' | 'hemisphereGround') => {
+      const out = new THREE.Color(0, 0, 0)
+      for (const key of DAY_PHASES) {
+        const weight = phase[key]
+        if (weight <= 0) continue
+        const source = new THREE.Color(DAY_CYCLE_LIGHTS[key][channel])
+        out.r += source.r * weight
+        out.g += source.g * weight
+        out.b += source.b * weight
+      }
+      return out
+    }
+
+    const sky = new THREE.Color(palette.sky.sunny.night).lerp(
+      new THREE.Color(palette.sky.sunny.day),
+      daylight,
+    )
+    scene.background = sky
+    if (!scene.fog) scene.fog = new THREE.Fog(sky.getHex(), 1, 2)
+    ;(scene.fog as THREE.Fog).color.copy(sky)
+
+    hemisphere.intensity = 1 + daylight * 1.3
+    hemisphere.color.copy(blend('hemisphereSky'))
+    hemisphere.groundColor.copy(blend('hemisphereGround'))
+    const sunBasis = palette.sunIntensity.sunny
+    sun.intensity = Math.max(sunBasis * MOONLIGHT_FRACTION * phase.night, sunBasis * daylight)
+    sun.color.copy(blend('sun'))
+    const direction = computeSunDirection(daylight, dayFraction)
+    sun.position.set(direction.x * 69.5, direction.y * 69.5, direction.z * 69.5)
+    renderer.toneMappingExposure = 0.72 + daylight * 0.28
+  }
+
+  /** 可建网格的参照线——地标不吸附它，只是给拖动一个空间尺度感。 */
+  function buildGrid(): THREE.LineSegments {
+    const { mapGrid } = theme.world
+    const x0 = mapGrid.originWorldX
+    const z0 = mapGrid.originWorldZ
+    const x1 = x0 + mapGrid.width * mapGrid.cellSize
+    const z1 = z0 + mapGrid.height * mapGrid.cellSize
+    // 大地图（新西兰 72×300）逐格画会有上万条线；按需抽稀到 ~60 条一轴。
+    const stepX = Math.max(1, Math.ceil(mapGrid.width / 60)) * mapGrid.cellSize
+    const stepZ = Math.max(1, Math.ceil(mapGrid.height / 60)) * mapGrid.cellSize
+    const points: number[] = []
+    for (let x = x0; x <= x1 + 1e-6; x += stepX) points.push(x, 0, z0, x, 0, z1)
+    for (let z = z0; z <= z1 + 1e-6; z += stepZ) points.push(x0, 0, z, x1, 0, z)
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3))
+    const lines = new THREE.LineSegments(
+      geometry,
+      new THREE.LineBasicMaterial({ color: GRID_LINE_COLOR, transparent: true, opacity: 0.28 }),
+    )
+    lines.position.y = theme.world.environment.groundSurfaceY + 0.05
+    lines.renderOrder = 2
+    return lines
+  }
+
+  function disposeGrid(): void {
+    if (!gridHelper) return
+    scene.remove(gridHelper)
+    gridHelper.geometry.dispose()
+    ;(gridHelper.material as THREE.Material).dispose()
+    gridHelper = undefined
+  }
+
+  function loadTheme(next: ThemePack): void {
+    if (world) {
+      scene.remove(world.root)
+      world.dispose()
+      world = undefined
+    }
+    disposeGrid()
+    theme = next
+    selectedId = null
+    selectionBox.visible = false
+
+    entries = theme.world.landmarks.map((placement) => ({
+      id: placement.id,
+      name: theme.scene.landmarks.find(({ id }) => id === placement.id)?.name ?? placement.id,
+      original: placement,
+      draft: toDraft(placement),
+    }))
+
+    world = theme.createWorld(theme.world)
+    scene.add(world.root)
+    world.root.updateMatrixWorld(true)
+    for (const entry of entries) {
+      world.root.traverse((object) => {
+        if (object.userData.sceneElementId === entry.id && !entry.object) entry.object = object
+      })
+    }
+
+    gridHelper = buildGrid()
+    scene.add(gridHelper)
+    gridHelper.visible = gridInput.checked
+
+    const { camera: config } = theme.world
+    camera.position.set(...config.initialPosition)
+    controls.target.set(...config.initialTarget)
+    camera.zoom = 1
+    resize()
+    applyLighting()
+    renderList()
+    renderDetail()
+  }
+
+  /**
+   * 把镜头平移到地标上，保持当前的视角与缩放。
+   *
+   * 没有这个功能编辑器在大地图上是不可用的：新西兰的世界跨度 144×600 世界单位，
+   * 而默认视高只有 96——奥克兰天空塔在 z=-294，靠滚轮找它不现实。
+   */
+  function focusOn(entry: EditorLandmark): void {
+    const offset = camera.position.clone().sub(controls.target)
+    controls.target.set(entry.draft.x, entry.draft.y, entry.draft.z)
+    camera.position.copy(controls.target).add(offset)
+    controls.update()
+  }
+
+  function applyDraft(entry: EditorLandmark): void {
+    if (!entry.object) return
+    entry.object.position.set(entry.draft.x, entry.draft.y, entry.draft.z)
+    entry.object.rotation.y = entry.draft.rotationY
+    entry.object.scale.setScalar(entry.draft.scale)
+    entry.object.updateMatrixWorld(true)
+    if (entry.id === selectedId) selectionBox.setFromObject(entry.object)
+  }
+
+  // ------------------------------------------------------------------ 面板
+
+  const panel = container.appendChild(el('div', 'scene-editor-panel'))
+  panel.appendChild(el('h1')).textContent = '场景布局编辑器'
+
+  const themeField = panel.appendChild(el('div', 'scene-editor-field'))
+  themeField.appendChild(el('label', 'scene-editor-label')).textContent = '场景'
+  const themeSelect = themeField.appendChild(el('select'))
+  for (const pack of themeRegistry.list()) {
+    const option = themeSelect.appendChild(el('option'))
+    option.value = pack.id
+    option.textContent = `${pack.branding.cityName}（${pack.id}）`
+  }
+
+  const modeField = panel.appendChild(el('div', 'scene-editor-field'))
+  modeField.appendChild(el('label', 'scene-editor-label')).textContent = '编辑对象'
+  const modeList = modeField.appendChild(el('div', 'scene-editor-modes'))
+  const landmarkMode = modeList.appendChild(el('button', 'scene-editor-mode is-active'))
+  landmarkMode.type = 'button'
+  landmarkMode.textContent = '🗿 地标（自由坐标）'
+  const layoutMode = modeList.appendChild(el('button', 'scene-editor-mode'))
+  layoutMode.type = 'button'
+  layoutMode.disabled = true
+  layoutMode.textContent = '▦ 预置布局（网格，阶段二 B）'
+  const modeNote = modeField.appendChild(el('p', 'scene-editor-note'))
+  modeNote.textContent =
+    '地标是自由世界坐标、不吸附网格（15 个里有 2 个在网格之外）。道路/设施/装饰才是格子对齐的，走另一个模式。'
+
+  const hourField = panel.appendChild(el('div', 'scene-editor-field'))
+  const hourLabel = hourField.appendChild(el('label', 'scene-editor-label'))
+  const hourInput = hourField.appendChild(el('input'))
+  hourInput.type = 'range'
+  hourInput.min = '0'
+  hourInput.max = '24'
+  hourInput.step = '0.5'
+  hourInput.value = String(hour)
+  const syncHourLabel = () => {
+    hourLabel.textContent = `时间：${hour.toFixed(1)} 时`
+  }
+  syncHourLabel()
+
+  const gridRow = panel.appendChild(el('label', 'scene-editor-check'))
+  const gridInput = gridRow.appendChild(el('input'))
+  gridInput.type = 'checkbox'
+  gridInput.checked = true
+  gridRow.appendChild(document.createTextNode(' 显示可建网格参照'))
+
+  panel.appendChild(el('hr'))
+  panel.appendChild(el('p', 'scene-editor-label')).textContent = '地标'
+  const list = panel.appendChild(el('div', 'scene-editor-list'))
+
+  const hint = panel.appendChild(el('p', 'scene-editor-note'))
+  hint.textContent =
+    '左键拖动=平移镜头 · Shift/⌘+左键=旋转 · 滚轮缩放。选中地标后在右侧面板拖动「水平位置」，或直接在场景里拖动它。'
+
+  // ------------------------------------------------------------- 详情/导出
+
+  const detail = container.appendChild(el('div', 'scene-editor-detail'))
+
+  function renderList(): void {
+    list.replaceChildren()
+    for (const entry of entries) {
+      const row = list.appendChild(el('button', 'scene-editor-item'))
+      row.type = 'button'
+      if (entry.id === selectedId) row.classList.add('is-selected')
+      if (isDirty(entry)) row.classList.add('is-dirty')
+      row.appendChild(el('strong')).textContent = entry.name
+      row.appendChild(el('small')).textContent = entry.id
+      row.addEventListener('click', () => {
+        selectedId = entry.id
+        if (entry.object) {
+          selectionBox.setFromObject(entry.object)
+          selectionBox.visible = true
+        }
+        focusOn(entry)
+        renderList()
+        renderDetail()
+      })
+    }
+  }
+
+  function renderDetail(): void {
+    detail.replaceChildren()
+
+    const heading = detail.appendChild(el('div', 'scene-editor-detail-heading'))
+    heading.appendChild(el('h2')).textContent = selectedId
+      ? (entries.find((entry) => entry.id === selectedId)?.name ?? '')
+      : '未选中地标'
+    const entry = entries.find((item) => item.id === selectedId)
+
+    if (entry) {
+      heading.appendChild(el('small')).textContent = entry.id
+
+      const axis = (
+        label: string,
+        key: 'x' | 'y' | 'z',
+        min: number,
+        max: number,
+        step: number,
+      ) => {
+        const field = detail.appendChild(el('div', 'scene-editor-field'))
+        const caption = field.appendChild(el('label', 'scene-editor-label'))
+        const row = field.appendChild(el('div', 'scene-editor-row'))
+        const slider = row.appendChild(el('input'))
+        slider.type = 'range'
+        slider.min = String(min)
+        slider.max = String(max)
+        slider.step = String(step)
+        const box = row.appendChild(el('input'))
+        box.type = 'number'
+        box.step = String(step)
+        const sync = () => {
+          caption.textContent = label
+          slider.value = String(entry.draft[key])
+          box.value = String(entry.draft[key])
+        }
+        const commit = (raw: number) => {
+          if (!Number.isFinite(raw)) return
+          entry.draft[key] = Math.round(raw * 1000) / 1000
+          applyDraft(entry)
+          sync()
+          renderList()
+          renderExport()
+        }
+        slider.addEventListener('input', () => commit(Number(slider.value)))
+        box.addEventListener('change', () => commit(Number(box.value)))
+        sync()
+      }
+
+      const { mapGrid } = theme.world
+      const spanX = mapGrid.width * mapGrid.cellSize
+      const spanZ = mapGrid.height * mapGrid.cellSize
+      // 允许拖出网格 40%：悉尼大桥/灯塔本来就在网格外，滑杆不能把它们夹回来。
+      axis(
+        'X（东西）',
+        'x',
+        mapGrid.originWorldX - spanX * 0.4,
+        mapGrid.originWorldX + spanX * 1.4,
+        0.1,
+      )
+      axis('Y（高度）', 'y', -5, 20, 0.01)
+      axis(
+        'Z（南北）',
+        'z',
+        mapGrid.originWorldZ - spanZ * 0.4,
+        mapGrid.originWorldZ + spanZ * 1.4,
+        0.1,
+      )
+
+      const rotField = detail.appendChild(el('div', 'scene-editor-field'))
+      const rotLabel = rotField.appendChild(el('label', 'scene-editor-label'))
+      const rot = rotField.appendChild(el('input'))
+      rot.type = 'range'
+      rot.min = String(-Math.PI)
+      rot.max = String(Math.PI)
+      rot.step = '0.01'
+      rot.value = String(entry.draft.rotationY)
+      const syncRot = () => {
+        rotLabel.textContent = `朝向：${((entry.draft.rotationY * 180) / Math.PI).toFixed(1)}°`
+      }
+      syncRot()
+      rot.addEventListener('input', () => {
+        entry.draft.rotationY = Math.round(Number(rot.value) * 1000) / 1000
+        applyDraft(entry)
+        syncRot()
+        renderList()
+        renderExport()
+      })
+
+      const scaleField = detail.appendChild(el('div', 'scene-editor-field'))
+      const scaleLabel = scaleField.appendChild(el('label', 'scene-editor-label'))
+      const scaleInput = scaleField.appendChild(el('input'))
+      scaleInput.type = 'range'
+      scaleInput.min = '0.2'
+      scaleInput.max = '3'
+      scaleInput.step = '0.01'
+      scaleInput.value = String(entry.draft.scale)
+      const syncScale = () => {
+        scaleLabel.textContent = `缩放：${entry.draft.scale.toFixed(2)}×`
+      }
+      syncScale()
+      scaleInput.addEventListener('input', () => {
+        entry.draft.scale = Math.round(Number(scaleInput.value) * 1000) / 1000
+        applyDraft(entry)
+        syncScale()
+        renderList()
+        renderExport()
+      })
+
+      const recenter = detail.appendChild(el('button', 'scene-editor-reset'))
+      recenter.type = 'button'
+      recenter.textContent = '⌖ 镜头对准它'
+      recenter.addEventListener('click', () => focusOn(entry))
+
+      const reset = detail.appendChild(el('button', 'scene-editor-reset'))
+      reset.type = 'button'
+      reset.textContent = '↺ 还原这个地标'
+      reset.addEventListener('click', () => {
+        entry.draft = toDraft(entry.original)
+        applyDraft(entry)
+        renderList()
+        renderDetail()
+      })
+    } else {
+      detail.appendChild(el('p', 'scene-editor-note')).textContent =
+        '在左侧点一个地标开始编辑，或直接在场景里点它。'
+    }
+
+    detail.appendChild(el('hr'))
+    exportHeading = detail.appendChild(el('p', 'scene-editor-label'))
+    const note = detail.appendChild(el('p', 'scene-editor-note'))
+    note.textContent = `贴回 src/themes/${theme.id}/…Theme.ts 的 world.landmarks，再跑 sceneLandmarkAlignment.test.ts。编辑器不写文件——人工粘贴保留了 code review。`
+    exportBox = detail.appendChild(el('textarea', 'scene-editor-export'))
+    exportBox.readOnly = true
+    exportBox.rows = 8
+    const copy = detail.appendChild(el('button', 'scene-editor-copy'))
+    copy.type = 'button'
+    copy.textContent = '复制 TS 片段'
+    copy.addEventListener('click', () => {
+      exportBox.select()
+      void navigator.clipboard?.writeText(exportBox.value).catch(() => {
+        /* 剪贴板不可用时 textarea 已选中，用户可以自己 Cmd+C */
+      })
+      copy.textContent = '已复制 ✓'
+      window.setTimeout(() => (copy.textContent = '复制 TS 片段'), 1200)
+    })
+    renderExport()
+  }
+
+  let exportBox = el('textarea')
+  let exportHeading = el('p')
+  /** 每次改动都要重跑：脏项计数和导出内容都是从 `entries` 现算的，
+   * 不能只在 `renderDetail()` 里算一次——滑杆拖动不会重建详情面板。 */
+  function renderExport(): void {
+    exportBox.value = formatPlacements(entries)
+    const dirtyCount = entries.filter(isDirty).length
+    exportHeading.textContent =
+      dirtyCount === 0 ? '导出（与主题文件一致）' : `导出（${dirtyCount} 项已改动）`
+  }
+
+  // -------------------------------------------------------------- 场景交互
+
+  const raycaster = new THREE.Raycaster()
+  const pointer = new THREE.Vector2()
+  const dragPlane = new THREE.Plane()
+  const dragPoint = new THREE.Vector3()
+  const dragOffset = new THREE.Vector3()
+  let dragging: EditorLandmark | null = null
+
+  function setPointer(event: PointerEvent): void {
+    const rect = renderer.domElement.getBoundingClientRect()
+    pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1
+    pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1
+  }
+
+  /** 命中测试走整棵子树：地标根组本身通常没有几何体。 */
+  function pickLandmark(): EditorLandmark | null {
+    raycaster.setFromCamera(pointer, camera)
+    const targets = entries.filter((entry) => entry.object).map((entry) => entry.object!)
+    const hits = raycaster.intersectObjects(targets, true)
+    if (hits.length === 0) return null
+    for (let object: THREE.Object3D | null = hits[0]!.object; object; object = object.parent) {
+      const match = entries.find((entry) => entry.object === object)
+      if (match) return match
+    }
+    return null
+  }
+
+  function onPointerDown(event: PointerEvent): void {
+    if (event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey) return
+    setPointer(event)
+    const hit = pickLandmark()
+    if (!hit || !hit.object) return
+    selectedId = hit.id
+    selectionBox.setFromObject(hit.object)
+    selectionBox.visible = true
+    renderList()
+    renderDetail()
+
+    // 在地标当前高度的水平面上拖动——沿地面拖比沿屏幕拖更符合"摆放"的直觉。
+    dragPlane.setFromNormalAndCoplanarPoint(
+      new THREE.Vector3(0, 1, 0),
+      new THREE.Vector3(hit.draft.x, hit.draft.y, hit.draft.z),
+    )
+    raycaster.setFromCamera(pointer, camera)
+    if (!raycaster.ray.intersectPlane(dragPlane, dragPoint)) return
+    dragOffset.set(hit.draft.x - dragPoint.x, 0, hit.draft.z - dragPoint.z)
+    dragging = hit
+    controls.enabled = false
+    renderer.domElement.setPointerCapture(event.pointerId)
+    event.preventDefault()
+  }
+
+  function onPointerMove(event: PointerEvent): void {
+    if (!dragging) return
+    setPointer(event)
+    raycaster.setFromCamera(pointer, camera)
+    if (!raycaster.ray.intersectPlane(dragPlane, dragPoint)) return
+    dragging.draft.x = Math.round((dragPoint.x + dragOffset.x) * 1000) / 1000
+    dragging.draft.z = Math.round((dragPoint.z + dragOffset.z) * 1000) / 1000
+    applyDraft(dragging)
+    renderExport()
+  }
+
+  function onPointerUp(event: PointerEvent): void {
+    if (!dragging) return
+    dragging = null
+    controls.enabled = true
+    if (renderer.domElement.hasPointerCapture(event.pointerId)) {
+      renderer.domElement.releasePointerCapture(event.pointerId)
+    }
+    renderList()
+    renderDetail()
+  }
+
+  renderer.domElement.addEventListener('pointerdown', onPointerDown)
+  renderer.domElement.addEventListener('pointermove', onPointerMove)
+  renderer.domElement.addEventListener('pointerup', onPointerUp)
+  renderer.domElement.addEventListener('pointercancel', onPointerUp)
+
+  themeSelect.addEventListener('change', () => {
+    const next = themeRegistry.list().find((pack) => pack.id === themeSelect.value)
+    if (next) loadTheme(next)
+  })
+  hourInput.addEventListener('input', () => {
+    hour = Number(hourInput.value)
+    syncHourLabel()
+    applyLighting()
+  })
+  gridInput.addEventListener('change', () => {
+    if (gridHelper) gridHelper.visible = gridInput.checked
+  })
+
+  // ---------------------------------------------------------------- 循环
+
+  function resize(): void {
+    const width = container.clientWidth || window.innerWidth
+    const height = container.clientHeight || window.innerHeight
+    renderer.setSize(width, height, false)
+    const halfHeight = theme.world.camera.viewHeight / 2
+    const aspect = width / height
+    camera.left = -halfHeight * aspect
+    camera.right = halfHeight * aspect
+    camera.top = halfHeight
+    camera.bottom = -halfHeight
+    camera.updateProjectionMatrix()
+  }
+
+  const resizeObserver = new ResizeObserver(() => resize())
+  resizeObserver.observe(container)
+
+  const clock = new THREE.Clock()
+  let frame = 0
+  function tick(): void {
+    frame = requestAnimationFrame(tick)
+    elapsed += clock.getDelta()
+    world?.update(elapsed)
+    controls.update()
+    // 雾锚定在实时相机上，所以每次缩放/平移后都要重解——与 `EnvironmentRenderer`
+    // 和 `themeScenePreview.ts` 的 `solveFog()` 同一套算式。
+    if (scene.fog instanceof THREE.Fog) {
+      const view = resolveFogView(camera, controls.target)
+      const range = theme.weatherPalette.fogRange.sunny
+      scene.fog.near = Math.max(0, view.depth + range.near * view.span)
+      scene.fog.far = Math.max(scene.fog.near + 1, view.depth + range.far * view.span)
+    }
+    if (selectionBox.visible) selectionBox.update()
+    renderer.render(scene, camera)
+  }
+
+  loadTheme(theme)
+  tick()
+
+  return {
+    dispose() {
+      cancelAnimationFrame(frame)
+      resizeObserver.disconnect()
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown)
+      renderer.domElement.removeEventListener('pointermove', onPointerMove)
+      renderer.domElement.removeEventListener('pointerup', onPointerUp)
+      renderer.domElement.removeEventListener('pointercancel', onPointerUp)
+      controls.dispose()
+      disposeGrid()
+      if (world) {
+        scene.remove(world.root)
+        world.dispose()
+      }
+      renderer.dispose()
+      panel.remove()
+      detail.remove()
+      renderer.domElement.remove()
+      container.classList.remove('scene-editor-mount')
+    },
+  }
+}

@@ -29,6 +29,7 @@ import {
   type RowSpan,
 } from './newZealandTerrain'
 import type { WorldDefinition, WorldRuntime } from '../types'
+import { placeLandmark } from '../shared/landmarkPlacement'
 import { createLighthouseBeam } from '../shared/lighthouseBeam'
 
 function createCanvas(w: number, h: number): CanvasRenderingContext2D | null {
@@ -1549,24 +1550,20 @@ function createDownsOutcrops(groundY: number): THREE.Group {
 }
 
 /**
- * Where the beacon stands: north-east of the strait, well clear of the ferry
- * track along the bridge corridor's centre line. Exported so the theme pack's
- * landmark entry and the scene cannot drift apart.
- */
-export const LIGHTHOUSE_POSITION: readonly [number, number, number] = [40, 0, -46]
-
-/**
  * Cook Strait Lighthouse — a red-and-white banded beacon on a rocky reef,
  * acting as a visual stepping stone between North and South Islands.
  */
-function createCookStraitLighthouse(waterLevel: number): { root: THREE.Group; beam: THREE.Group } {
-  const root = register(new THREE.Group(), 'cook-strait-lighthouse')
+function createCookStraitLighthouse(
+  waterLevel: number,
+  definition: Readonly<WorldDefinition>,
+): { root: THREE.Group; beam: THREE.Group } {
+  const root = placeLandmark(new THREE.Group(), definition, 'cook-strait-lighthouse')
   root.name = '库克海峡灯塔'
-  // Off the shipping lane, deliberately. The first placement put the reef at
-  // z = -24, which is exactly `BRIDGE_CORRIDOR`'s centre line — the same z the
-  // ferry runs along — so the ferry sailed through the rocks twice a crossing.
-  // A beacon belongs beside a channel marking it, not standing in it.
-  root.position.set(LIGHTHOUSE_POSITION[0], 0, LIGHTHOUSE_POSITION[2])
+  // Placed off the shipping lane, deliberately — the coordinate lives in the
+  // theme's `world.landmarks`. The first placement put the reef at z = -24,
+  // which is exactly `BRIDGE_CORRIDOR`'s centre line — the same z the ferry
+  // runs along — so the ferry sailed through the rocks twice a crossing. A
+  // beacon belongs beside a channel marking it, not standing in it.
 
   // Hexagonal volcanic islet reef
   const reef = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 6.8, 3.2, 8), materials.darkRock)
@@ -2259,13 +2256,11 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
   // Aoraki and Southern Alps
   const aorakiCenter = rectCenter(AORAKI_RANGE)
   const alps = createSouthernAlps(groundY, aorakiCenter)
-  const aoraki = createAoraki(groundY)
-  aoraki.position.set(aorakiCenter.x - 2, 0, aorakiCenter.z)
-  register(aoraki, 'aoraki-mount-cook')
+  const aoraki = placeLandmark(createAoraki(groundY), definition, 'aoraki-mount-cook')
 
   const downs = createRollingDowns(groundY)
   const outcrops = createDownsOutcrops(groundY)
-  const lighthouse = createCookStraitLighthouse(waterLevel)
+  const lighthouse = createCookStraitLighthouse(waterLevel, definition)
   const stream = createGlacialStream(groundY)
   const drystoneWalls = createPastureDrystoneWalls(groundY)
   const seabirds = createSeabirdsFlock()
@@ -2275,16 +2270,12 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
   const fiord = createMilfordFiord(groundY)
   const rotorua = createRotoruaPools(groundY)
 
-  const grottoCenter = rectCenter(GLOWWORM_GROTTO)
   const grotto = createGlowwormGrotto(groundY)
-  grotto.root.position.set(grottoCenter.x, 0, grottoCenter.z)
-  register(grotto.root, 'waitomo-glowworm-grotto')
+  placeLandmark(grotto.root, definition, 'waitomo-glowworm-grotto')
 
   const skylineBandZ = -297
   const skyline = createAucklandSkyline(groundY, skylineBandZ)
-  const skyTower = createSkyTower(groundY)
-  skyTower.position.set(0, 0, skylineBandZ + 3)
-  register(skyTower, 'auckland-sky-tower')
+  const skyTower = placeLandmark(createSkyTower(groundY), definition, 'auckland-sky-tower')
 
   const bridge = createCookStraitBridge(groundY, waterLevel, bridgeCenter)
   const ferry = createFerry(waterLevel, bridgeCenter.z, 150)

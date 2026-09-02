@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 
 import type { WorldDefinition, WorldRuntime } from '../types'
+import { placeLandmark } from '../shared/landmarkPlacement'
 
 const materials = {
   grass: new THREE.MeshStandardMaterial({ color: 0x78b967, roughness: 0.96 }),
@@ -88,8 +89,8 @@ function createBeamTransform(start: THREE.Vector3, end: THREE.Vector3): THREE.Ma
   )
 }
 
-function createCantonTower(): THREE.Group {
-  const group = register(new THREE.Group(), 'canton-tower')
+function createCantonTower(definition: Readonly<WorldDefinition>): THREE.Group {
+  const group = new THREE.Group()
   group.name = '广州塔'
   const height = 51
   const levels = 7
@@ -182,8 +183,7 @@ function createCantonTower(): THREE.Group {
   )
   antenna.position.y = 71
   group.add(observation, deckRing, antennaBase, antenna)
-  group.position.set(28, 0.4, -18)
-  return group
+  return placeLandmark(group, definition, 'canton-tower')
 }
 
 function createSkyline(): THREE.Group {
@@ -692,7 +692,7 @@ export function createGuangzhouWorld(definition: Readonly<WorldDefinition>): Wor
     promenades.add(path)
   }
 
-  const tower = createCantonTower()
+  const tower = createCantonTower(definition)
   const skyline = createSkyline()
   const vegetation = createVegetation()
   const lighting = createRiversideLighting()

@@ -1,4 +1,4 @@
-import { LIGHTHOUSE_POSITION, createNewZealandWorld } from './createNewZealandWorld'
+import { createNewZealandWorld } from './createNewZealandWorld'
 import { NEW_ZEALAND_DECORATIONS, NEW_ZEALAND_DECORATION_MODEL_KEYS } from './newZealandDecorations'
 import { NEW_ZEALAND_EVENT_DEFINITIONS } from './newZealandEvents'
 import { NEW_ZEALAND_EXTENSIONS } from './newZealandExtensions'
@@ -134,6 +134,16 @@ export const NEW_ZEALAND_THEME = {
       minZoom: 0.5,
       maxZoom: 4.5,
     },
+    landmarks: [
+      // 山峰不在山体包围盒正中：−2 是雪峰相对山脊中心的偏移，原先只写在世界侧。
+      { id: 'aoraki-mount-cook', position: [aorakiCenter.x - 2, 0, aorakiCenter.z] },
+      { id: 'waitomo-glowworm-grotto', position: [grottoCenter.x, 0, grottoCenter.z] },
+      // 远景天际线元素，坐在奥克兰天际线带（世界侧 skylineBandZ = −297）前方 3 个
+      // 单位处；落在网格之外，因此不会进 `sceneElementAnchors`。若将来移动天际线带，
+      // 这里要跟着动——`sceneLandmarkAlignment.test.ts` 会当场抓住。
+      { id: 'auckland-sky-tower', position: [0, 0, -294] },
+      { id: 'cook-strait-lighthouse', position: [40, 0, -46] },
+    ],
   },
   scene: {
     landmarks: [
@@ -141,27 +151,23 @@ export const NEW_ZEALAND_THEME = {
         id: 'aoraki-mount-cook',
         name: '库克山',
         kind: 'natural',
-        worldPosition: [aorakiCenter.x, 0, aorakiCenter.z],
         protectedZoneId: 'aoraki-range',
       },
       {
         id: 'waitomo-glowworm-grotto',
         name: '怀托摩萤火虫洞',
         kind: 'natural',
-        worldPosition: [grottoCenter.x, 0, grottoCenter.z],
         protectedZoneId: 'glowworm-grotto',
       },
       {
         id: 'auckland-sky-tower',
         name: '奥克兰天空塔',
         kind: 'architecture',
-        worldPosition: [10, 0, -55],
       },
       {
         id: 'cook-strait-lighthouse',
         name: '库克海峡灯塔',
         kind: 'architecture',
-        worldPosition: [...LIGHTHOUSE_POSITION],
       },
     ],
     ambientElements: [

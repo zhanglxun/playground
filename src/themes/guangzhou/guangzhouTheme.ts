@@ -85,6 +85,7 @@ export const GUANGZHOU_THEME = {
       minZoom: 0.7,
       maxZoom: 4.5,
     },
+    landmarks: [{ id: 'canton-tower', position: [28, 0.42, -18] }],
   },
   scene: {
     landmarks: [
@@ -92,7 +93,6 @@ export const GUANGZHOU_THEME = {
         id: 'canton-tower',
         name: '广州塔',
         kind: 'architecture',
-        worldPosition: [28, 0, -18],
         protectedZoneId: 'canton-tower-zone',
       },
     ],

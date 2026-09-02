@@ -2,6 +2,7 @@ import * as THREE from 'three'
 
 import type { WorldDefinition, WorldRuntime } from '../types'
 import { createLighthouseBeam } from '../shared/lighthouseBeam'
+import { placeLandmark } from '../shared/landmarkPlacement'
 import { createOperaHouseModel, type OperaHouseModel } from './opera/createOperaHouseModel'
 
 const sharedMaterials = {
@@ -127,15 +128,13 @@ function registerSceneElement<T extends THREE.Object3D>(element: T, sceneElement
 // the park without overpowering them — footprint ≈ 19 × 12, apex ≈ 8.5 tall.
 const OPERA_SCALE = 0.38
 
-function createOperaHouse(): OperaHouseModel {
+function createOperaHouse(definition: Readonly<WorldDefinition>): OperaHouseModel {
   const model = createOperaHouseModel({ scale: OPERA_SCALE })
-  model.group.position.set(-38, 0, -36)
-  model.group.rotation.y = 0.18
-  registerSceneElement(model.group, 'sydney-opera-house')
+  placeLandmark(model.group, definition, 'sydney-opera-house')
   return model
 }
 
-function createHarbourBridge(): THREE.Group {
+function createHarbourBridge(definition: Readonly<WorldDefinition>): THREE.Group {
   const group = new THREE.Group()
   group.name = 'Sydney Harbour Bridge'
   const trussBeamGeometry = new THREE.BoxGeometry(1, 1, 1)
@@ -257,12 +256,11 @@ function createHarbourBridge(): THREE.Group {
     }
   }
 
-  group.position.set(24, 0, -62)
   enableShadows(group)
-  return registerSceneElement(group, 'sydney-harbour-bridge')
+  return placeLandmark(group, definition, 'sydney-harbour-bridge')
 }
 
-function createSkyline(): THREE.Group {
+function createSkyline(definition: Readonly<WorldDefinition>): THREE.Group {
   const group = new THREE.Group()
   group.name = 'Sydney Skyline'
   const facadeMaterials = [0x4f6170, 0x675964, 0x796451, 0x56616a, 0x8a7059].map(
@@ -434,9 +432,8 @@ function createSkyline(): THREE.Group {
     sharedMaterials.darkSteel,
   )
   spire.position.y = 34.5
-  tower.position.set(45, 0, -35)
   tower.add(shaft, observation, spire)
-  registerSceneElement(tower, 'sydney-tower')
+  placeLandmark(tower, definition, 'sydney-tower')
   group.add(tower)
 
   return registerSceneElement(group, 'sydney-skyline')
@@ -452,7 +449,7 @@ function createSkyline(): THREE.Group {
  * Tower's 34.5-unit spire) so it reads as scenery behind the player's own
  * Ferris wheel and observation tower rather than competing with them.
  */
-function createLighthouse(waterLevel: number): THREE.Group {
+function createLighthouse(waterLevel: number, definition: Readonly<WorldDefinition>): THREE.Group {
   const group = new THREE.Group()
   group.name = 'Sydney Coastal Lighthouse'
 
@@ -574,8 +571,7 @@ function createLighthouse(waterLevel: number): THREE.Group {
   })
   // East headland, well past the buildable grid and clear of the tower,
   // bridge and skyline — see the note above.
-  group.position.set(68, 0, -5)
-  return registerSceneElement(group, 'sydney-lighthouse')
+  return placeLandmark(group, definition, 'sydney-lighthouse')
 }
 
 type SydneyPlantKind = 'eucalyptus' | 'palm' | 'norfolk-pine' | 'bottlebrush'
@@ -1348,8 +1344,8 @@ export function createSydneyWorld(definition: Readonly<WorldDefinition>): WorldR
   }
 
   const traffic = createHarbourTraffic()
-  const opera = createOperaHouse()
-  const lighthouse = createLighthouse(definition.environment.waterLevel)
+  const opera = createOperaHouse(definition)
+  const lighthouse = createLighthouse(definition.environment.waterLevel, definition)
   root.add(
     water,
     island,
@@ -1358,9 +1354,9 @@ export function createSydneyWorld(definition: Readonly<WorldDefinition>): WorldR
     createParkLighting(),
     createTrees(),
     createColourfulGrove(),
-    createSkyline(),
+    createSkyline(definition),
     opera.group,
-    createHarbourBridge(),
+    createHarbourBridge(definition),
     traffic.root,
     lighthouse,
   )

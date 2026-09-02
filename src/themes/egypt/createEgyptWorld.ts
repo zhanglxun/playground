@@ -2,6 +2,7 @@ import * as THREE from 'three'
 
 import { createEgyptBalloonFlock } from './egyptBalloonFlock'
 import type { WorldDefinition, WorldRuntime } from '../types'
+import { placeLandmark } from '../shared/landmarkPlacement'
 
 function createCanvas(w: number, h: number): CanvasRenderingContext2D | null {
   if (typeof document === 'undefined') return null
@@ -265,8 +266,8 @@ function createSmallPyramid(radius: number, height: number): THREE.Group {
   return group
 }
 
-function createPyramids(): THREE.Group {
-  const group = register(new THREE.Group(), 'giza-pyramids')
+function createPyramids(definition: Readonly<WorldDefinition>): THREE.Group {
+  const group = placeLandmark(new THREE.Group(), definition, 'giza-pyramids')
   group.name = '吉萨金字塔群'
   const great = createGreatPyramid()
   great.position.set(0, 0, 0)
@@ -306,8 +307,8 @@ function createNemesTexture(): THREE.MeshStandardMaterial {
  * even from the game's steep top-down default camera (scale spec rule 4:
  * differentiate via silhouette/color, not just shape labels).
  */
-function createSphinx(): THREE.Group {
-  const group = register(new THREE.Group(), 'great-sphinx')
+function createSphinx(definition: Readonly<WorldDefinition>): THREE.Group {
+  const group = placeLandmark(new THREE.Group(), definition, 'great-sphinx')
   group.name = '狮身人面像'
   const stone = materials.sphinxStone
   const nemes = createNemesTexture()
@@ -344,7 +345,6 @@ function createSphinx(): THREE.Group {
   beard.rotation.z = 0.15
   group.add(beard)
 
-  group.position.set(24, 0, -6)
   return group
 }
 
@@ -1122,11 +1122,9 @@ export function createEgyptWorld(definition: Readonly<WorldDefinition>): WorldRu
   path.position.set(0, definition.environment.groundSurfaceY + 0.1, -25.5)
   promenade.add(path)
 
-  const pyramids = createPyramids()
-  pyramids.position.set(-10, 0.4, -8)
-  register(pyramids, 'giza-pyramids')
+  const pyramids = createPyramids(definition)
 
-  const sphinx = createSphinx()
+  const sphinx = createSphinx(definition)
 
   const vegetation = createOasisVegetation()
   const lighting = createRiverPromenadeLighting()

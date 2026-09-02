@@ -1,0 +1,214 @@
+/* Scene layout editor — see
+ * docs/planning/场景布局数据化与地图编辑器-评估与实施计划.md §6 阶段二.
+ * Visual language is copied from modelGallery.css so the two admin tools feel
+ * like siblings; the class names are deliberately separate so neither tool's
+ * styling can drift into the other (see that plan's §5 guardrail 1). */
+
+.scene-editor-mount {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #9adcf7;
+  font:
+    12px/1.5 system-ui,
+    sans-serif;
+}
+
+.scene-editor-panel,
+.scene-editor-detail {
+  position: absolute;
+  z-index: 5;
+  overflow-y: auto;
+  border: 2px solid rgb(255 255 255 / 78%);
+  border-radius: 20px;
+  background: rgb(255 255 255 / 92%);
+  box-shadow: 0 12px 28px rgb(23 50 77 / 15%);
+  color: #17324d;
+  box-sizing: border-box;
+}
+
+.scene-editor-panel {
+  left: 12px;
+  top: 12px;
+  width: 272px;
+  max-height: calc(100% - 24px);
+  padding: 12px 14px;
+}
+
+.scene-editor-detail {
+  /* Starts below SceneEditorScreen's floating "← 返回" pill, same as the
+   * gallery's detail panel does. */
+  right: 12px;
+  top: 62px;
+  width: 296px;
+  max-height: calc(100% - 74px);
+  padding: 14px 16px;
+}
+
+.scene-editor-panel h1 {
+  font-size: 13px;
+  margin: 0 0 10px;
+}
+
+.scene-editor-detail h2 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.scene-editor-detail-heading small {
+  display: block;
+  margin-top: 2px;
+  color: #688194;
+  font-size: 11px;
+}
+
+.scene-editor-field {
+  margin: 9px 0;
+}
+
+.scene-editor-label {
+  display: block;
+  margin-bottom: 3px;
+  color: #567082;
+}
+
+.scene-editor-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.scene-editor-panel select,
+.scene-editor-detail input[type='range'] {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.scene-editor-row input[type='range'] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.scene-editor-row input[type='number'] {
+  flex: 0 0 66px;
+  width: 66px;
+}
+
+.scene-editor-modes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.scene-editor-mode {
+  padding: 6px 9px;
+  border: 1px solid rgb(23 74 102 / 18%);
+  border-radius: 10px;
+  background: #f3f6f7;
+  color: #36586b;
+  font-size: 11.5px;
+  text-align: left;
+}
+
+.scene-editor-mode.is-active {
+  border-color: #4fa3c7;
+  background: #e2f1f7;
+  font-weight: 800;
+}
+
+.scene-editor-mode:disabled {
+  color: #9aacb8;
+  cursor: not-allowed;
+}
+
+.scene-editor-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.scene-editor-note {
+  margin: 4px 0 0;
+  color: #8496a3;
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.scene-editor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.scene-editor-item {
+  display: block;
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: #edf5f4;
+  color: #17324d;
+  text-align: left;
+}
+
+.scene-editor-item strong {
+  display: block;
+  font-size: 12px;
+}
+
+.scene-editor-item small {
+  display: block;
+  color: #688194;
+  font-size: 10.5px;
+}
+
+.scene-editor-item.is-selected {
+  border-color: #f0a33c;
+  background: #fdf1de;
+}
+
+/* A dot marking "changed from what the theme file says" — the export block
+ * below only matters for these. */
+.scene-editor-item.is-dirty strong::after {
+  content: ' ●';
+  color: #e07b28;
+}
+
+.scene-editor-panel hr,
+.scene-editor-detail hr {
+  border: none;
+  border-top: 1px solid rgb(23 74 102 / 15%);
+  margin: 10px 0;
+}
+
+.scene-editor-export {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 6px;
+  padding: 8px 9px;
+  border: 1px solid rgb(23 74 102 / 18%);
+  border-radius: 10px;
+  background: #f3f6f7;
+  color: #17324d;
+  font-family: ui-monospace, monospace;
+  font-size: 10.5px;
+  resize: vertical;
+}
+
+.scene-editor-copy,
+.scene-editor-reset {
+  width: 100%;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #e9f2f4;
+  color: #36586b;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.scene-editor-copy {
+  background: #d8ecf4;
+}

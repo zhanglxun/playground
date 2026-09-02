@@ -84,6 +84,12 @@ export const SYDNEY_THEME = {
       minZoom: 0.7,
       maxZoom: 4.5,
     },
+    landmarks: [
+      { id: 'sydney-opera-house', position: [-38, 0, -36], rotationY: 0.18 },
+      { id: 'sydney-harbour-bridge', position: [24, 0, -62] },
+      { id: 'sydney-tower', position: [45, 0, -35] },
+      { id: 'sydney-lighthouse', position: [68, 0, -5] },
+    ],
   },
   scene: {
     landmarks: [
@@ -91,27 +97,23 @@ export const SYDNEY_THEME = {
         id: 'sydney-opera-house',
         name: '悉尼歌剧院',
         kind: 'architecture',
-        worldPosition: [-38, 0, -36],
         protectedZoneId: 'opera-house-zone',
       },
       {
         id: 'sydney-harbour-bridge',
         name: '悉尼海港大桥',
         kind: 'infrastructure',
-        worldPosition: [24, 0, -62],
       },
       {
         id: 'sydney-tower',
         name: '悉尼塔',
         kind: 'architecture',
-        worldPosition: [45, 0, -35],
         protectedZoneId: 'sydney-tower-zone',
       },
       {
         id: 'sydney-lighthouse',
         name: '海港灯塔',
         kind: 'architecture',
-        worldPosition: [68, 0, -5],
       },
     ],
     ambientElements: [

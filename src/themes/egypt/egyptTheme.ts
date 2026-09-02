@@ -125,6 +125,10 @@ export const EGYPT_THEME = {
       minZoom: 0.7,
       maxZoom: 4.5,
     },
+    landmarks: [
+      { id: 'giza-pyramids', position: [-10, 0.42, -8] },
+      { id: 'great-sphinx', position: [24, 0, -6] },
+    ],
   },
   scene: {
     landmarks: [
@@ -132,14 +136,12 @@ export const EGYPT_THEME = {
         id: 'giza-pyramids',
         name: '吉萨金字塔群',
         kind: 'architecture',
-        worldPosition: [-10, 0, -8],
         protectedZoneId: 'pyramid-zone',
       },
       {
         id: 'great-sphinx',
         name: '狮身人面像',
         kind: 'architecture',
-        worldPosition: [24, 0, -6],
         protectedZoneId: 'sphinx-zone',
       },
     ],

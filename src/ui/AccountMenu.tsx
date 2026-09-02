@@ -6,6 +6,7 @@ interface AccountMenuProps {
   onOpenSystemSettings: () => void
   onOpenAdmin: () => void
   onOpenModelGallery: () => void
+  onOpenSceneEditor: () => void
   onSignOut: () => void
 }
 
@@ -17,6 +18,7 @@ export function AccountMenu({
   onOpenSystemSettings,
   onOpenAdmin,
   onOpenModelGallery,
+  onOpenSceneEditor,
   onSignOut,
 }: AccountMenuProps) {
   return (
@@ -58,6 +60,11 @@ export function AccountMenu({
           {isAdmin && (
             <button type="button" className="cloud-menu-item" onClick={onOpenModelGallery}>
               <span aria-hidden="true">🖼</span> 模型画廊
+            </button>
+          )}
+          {isAdmin && (
+            <button type="button" className="cloud-menu-item" onClick={onOpenSceneEditor}>
+              <span aria-hidden="true">🗺</span> 场景编辑器
             </button>
           )}
           <button type="button" className="cloud-menu-item cloud-sign-out" onClick={onSignOut}>

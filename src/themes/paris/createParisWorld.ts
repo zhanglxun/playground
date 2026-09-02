@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 
 import type { WorldDefinition, WorldRuntime } from '../types'
+import { placeLandmark } from '../shared/landmarkPlacement'
 
 /**
  * Paris art direction palette.
@@ -312,11 +313,9 @@ function createFestoonLights(
   return root
 }
 
-function createLouvre(groundY: number): THREE.Group {
-  const root = register(new THREE.Group(), 'louvre-palace')
+function createLouvre(groundY: number, definition: Readonly<WorldDefinition>): THREE.Group {
+  const root = placeLandmark(new THREE.Group(), definition, 'louvre-palace')
   root.name = '卢浮宫左侧文化景观翼'
-  root.position.set(-50, 0, 1)
-  root.rotation.y = Math.PI / 2
   const limestone = LIMESTONE
   const roof = ZINC
   const gold = GOLD
@@ -506,11 +505,13 @@ function createLouvre(groundY: number): THREE.Group {
   return root
 }
 
-function createGlassPyramid(groundY: number): THREE.Group {
-  const root = register(new THREE.Group(), 'louvre-glass-pyramid')
+function createGlassPyramid(groundY: number, definition: Readonly<WorldDefinition>): THREE.Group {
+  // 根组原先与卢浮宫共点 (-50, 0, 1)，金字塔真身靠组内 z:7.3 偏出去——组根旋转了
+  // π/2，局部 +z 即世界 +x，所以它实际出现在 x=-42.7。现在把根摆到真身所在处、
+  // 组内偏移归零：世界坐标逐点抵消，视觉零变化，而 `worldPosition` 终于指向金字塔
+  // 自己而不是隔壁的宫殿（锚点解析用的就是这个坐标）。
+  const root = placeLandmark(new THREE.Group(), definition, 'louvre-glass-pyramid')
   root.name = '卢浮宫玻璃金字塔'
-  root.position.set(-50, 0, 1)
-  root.rotation.y = Math.PI / 2
   const glassMaterial = new THREE.MeshPhysicalMaterial({
     color: 0x9fd4df,
     transparent: true,
@@ -520,7 +521,7 @@ function createGlassPyramid(groundY: number): THREE.Group {
     side: THREE.DoubleSide,
   })
   const pyramid = new THREE.Mesh(new THREE.ConeGeometry(5.2, 6.3, 4), glassMaterial)
-  pyramid.position.set(0, groundY + 3.18, 7.3)
+  pyramid.position.set(0, groundY + 3.18, 0)
   pyramid.rotation.y = Math.PI / 4
   pyramid.castShadow = true
   root.add(pyramid)
@@ -531,20 +532,19 @@ function createGlassPyramid(groundY: number): THREE.Group {
   frame.position.copy(pyramid.position)
   frame.rotation.copy(pyramid.rotation)
   root.add(frame)
-  root.add(box([12, 0.2, 12], 0xd7cab1, [0, groundY + 0.1, 7.3]))
+  root.add(box([12, 0.2, 12], 0xd7cab1, [0, groundY + 0.1, 0]))
   for (const offsetX of [-8, 8]) {
     const small = new THREE.Mesh(new THREE.ConeGeometry(1.55, 1.9, 4), glassMaterial)
-    small.position.set(offsetX, groundY + 1.05, 7.3)
+    small.position.set(offsetX, groundY + 1.05, 0)
     small.rotation.y = Math.PI / 4
     root.add(small)
   }
   return root
 }
 
-function createEiffelTower(groundY: number): THREE.Group {
-  const root = register(new THREE.Group(), 'eiffel-tower-silhouette')
+function createEiffelTower(definition: Readonly<WorldDefinition>): THREE.Group {
+  const root = placeLandmark(new THREE.Group(), definition, 'eiffel-tower-silhouette')
   root.name = '埃菲尔铁塔'
-  root.position.set(65, groundY, 0)
   // The real tower is painted "brun Eiffel", a warm bronze that lifts to gold
   // under sunlight — the previous near-black iron was the single biggest source
   // of the scene reading as gloomy, so the lattice is keyed warm and the
@@ -642,10 +642,9 @@ function createEiffelTower(groundY: number): THREE.Group {
   return root
 }
 
-function createArcDeTriomphe(groundY: number): THREE.Group {
-  const root = register(new THREE.Group(), 'arc-de-triomphe')
+function createArcDeTriomphe(definition: Readonly<WorldDefinition>): THREE.Group {
+  const root = placeLandmark(new THREE.Group(), definition, 'arc-de-triomphe')
   root.name = '凯旋门与通车拱道'
-  root.position.set(52, groundY, 26)
   const stone = LIMESTONE
   const shadowStone = LIMESTONE_SHADE
   root.add(
@@ -1448,10 +1447,10 @@ export function createParisWorld(definition: Readonly<WorldDefinition>): WorldRu
 
   const plaza = box([24, 0.16, 43], 0xe9dec5, [-50, groundY + 0.08, 1])
   plaza.name = 'Louvre Cultural Wing Courtyard'
-  const louvre = createLouvre(groundY)
-  const pyramid = createGlassPyramid(groundY)
-  const eiffel = createEiffelTower(groundY)
-  const arc = createArcDeTriomphe(groundY)
+  const louvre = createLouvre(groundY, definition)
+  const pyramid = createGlassPyramid(groundY, definition)
+  const eiffel = createEiffelTower(definition)
+  const arc = createArcDeTriomphe(definition)
   const { root: trees, crownMaterial: treeCrownMaterial } = createTreeInstances(groundY)
   const gardens = createLandmarkGardens(groundY)
   const skyline = createSkyline(groundY)

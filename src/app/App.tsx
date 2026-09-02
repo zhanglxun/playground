@@ -42,6 +42,7 @@ import { AccountSettingsScreen, type AccountSettingsSection } from '../ui/Accoun
 import { AdminOverviewScreen } from '../ui/AdminOverviewScreen'
 import { Hud } from '../ui/Hud'
 import { ModelGalleryScreen } from '../ui/ModelGalleryScreen'
+import { SceneEditorScreen } from '../ui/SceneEditorScreen'
 import { LoginScreen } from '../ui/LoginScreen'
 import { ObjectPanel } from '../ui/ObjectPanel'
 import { ThemeSelectionScreen } from '../ui/ThemeSelectionScreen'
@@ -112,6 +113,7 @@ export function App() {
   const [guestMode, setGuestMode] = useState(false)
   const [showAdminOverview, setShowAdminOverview] = useState(false)
   const [showModelGallery, setShowModelGallery] = useState(false)
+  const [showSceneEditor, setShowSceneEditor] = useState(false)
   const [accountSettingsSection, setAccountSettingsSection] =
     useState<AccountSettingsSection | null>(null)
 
@@ -573,6 +575,10 @@ export function App() {
     return <ModelGalleryScreen onBack={() => setShowModelGallery(false)} />
   }
 
+  if (!activePark && showSceneEditor && auth.session && auth.isAdmin) {
+    return <SceneEditorScreen onBack={() => setShowSceneEditor(false)} />
+  }
+
   if (!activePark) {
     if (selectionLoading) {
       return <main className="theme-selection-loading">正在读取主题护照……</main>
@@ -601,10 +607,15 @@ export function App() {
                   setAccountSettingsSection(null)
                   setShowModelGallery(true)
                 }}
+                onOpenSceneEditor={() => {
+                  setAccountSettingsSection(null)
+                  setShowSceneEditor(true)
+                }}
                 onSignOut={() => {
                   setGuestMode(false)
                   setShowAdminOverview(false)
                   setShowModelGallery(false)
+                  setShowSceneEditor(false)
                   setAccountSettingsSection(null)
                   void auth.signOut()
                 }}

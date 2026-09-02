@@ -6,7 +6,6 @@ export const NEW_ZEALAND_EXTENSION_SCENE_SAMPLE = {
       id: 'aoraki-viewpoint',
       name: '奥拉基雪山观景点',
       kind: 'natural',
-      worldPosition: [0, 0, -38],
     },
   ],
   ambientElements: [
