@@ -450,6 +450,15 @@ const buildMilkChurnCart = staticModel(
  * Focal: Tekapo's dark-sky observatory. Lights only after dusk, which is the
  * whole point of a dark-sky reserve — and gives the pasture zone something that
  * changes when night falls.
+ *
+ * Scaled up on 2026-09-03: at the old `setScalar(1.4)` this stood ~3.25 world
+ * units tall — shorter than `buildWindmill()`'s static tower+dome+finial
+ * height of ~5.49 (and its ~5.72 blade-tip peak), even though both share the
+ * same 2×2 footprint and the observatory is meant to be the taller of the
+ * two. Fixed by giving the drum itself more height rather than stretching
+ * the whole model (see the drum/scale comments below), and by widening the
+ * drum/gallery/dome radii so the viewing platform reads as room for more
+ * than one visitor rather than a single-file ledge.
  */
 function buildTekapoObservatory(): DecorationModelInstance {
   const ctx = createDecorationModelCtx()
@@ -477,33 +486,38 @@ function buildTekapoObservatory(): DecorationModelInstance {
   const foundation = addMesh(
     ctx,
     group,
-    new THREE.CylinderGeometry(0.62, 0.7, 0.28, 10),
+    new THREE.CylinderGeometry(0.68, 0.76, 0.28, 10),
     stoneDark,
     [0, 0.14, 0],
   )
   foundation.userData.landmarkLayer = 'foundation'
+  // Drum height 1.5 → 2.4: the extra shaft is what actually buys the tower
+  // height (see the scale-factor comment below), rather than stretching the
+  // whole model vertically and warping the dome into an ellipsoid.
   const drum = addMesh(
     ctx,
     group,
-    new THREE.CylinderGeometry(0.52, 0.56, 1.5, 10),
+    new THREE.CylinderGeometry(0.58, 0.62, 2.4, 10),
     stone,
-    [0, 1.03, 0],
+    [0, 1.48, 0],
   )
   drum.userData.landmarkLayer = 'observatory-drum'
+  // Viewing gallery widened from 0.58/0.61 — the old ledge read as room for
+  // exactly one visitor, which undercut a deck meant to be stood on.
   const gallery = addMesh(
     ctx,
     group,
-    new THREE.CylinderGeometry(0.61, 0.58, 0.13, 10),
+    new THREE.CylinderGeometry(0.72, 0.68, 0.16, 10),
     stoneDark,
-    [0, 1.77, 0],
+    [0, 2.68, 0],
   )
   gallery.userData.landmarkLayer = 'viewing-gallery'
   const cap = addMesh(
     ctx,
     group,
-    new THREE.SphereGeometry(0.56, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+    new THREE.SphereGeometry(0.62, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
     dome,
-    [0, 1.86, 0],
+    [0, 2.76, 0],
   )
   cap.scale.y = 0.82
   cap.userData.landmarkLayer = 'dome'
@@ -513,7 +527,7 @@ function buildTekapoObservatory(): DecorationModelInstance {
     group,
     new THREE.BoxGeometry(0.2, 0.62, 0.14),
     skySlot,
-    [0, 2.12, 0.48],
+    [0, 3.02, 0.53],
     [0.32, 0, 0],
   )
   shutter.userData.landmarkLayer = 'open-shutter'
@@ -522,7 +536,7 @@ function buildTekapoObservatory(): DecorationModelInstance {
     group,
     new THREE.CylinderGeometry(0.08, 0.1, 0.66, 8),
     stoneDark,
-    [0, 2.14, 0.34],
+    [0, 3.04, 0.38],
   )
   scope.rotation.x = 0.95
   scope.userData.landmarkLayer = 'telescope'
@@ -557,7 +571,12 @@ function buildTekapoObservatory(): DecorationModelInstance {
     [0, 0.72, 0.57],
   )
   entryLamp.userData.landmarkLayer = 'entry-lamp'
-  group.scale.setScalar(1.4)
+  // 3.268 (unscaled cap top, after the taller drum above) × 1.8 ≈ 5.88 — above
+  // the windmill's static tower+dome+finial height of ~5.49 *and* its ~5.72
+  // transient blade-tip peak (`buildWindmill()`: TOWER_BASE_Y + TOWER_HEIGHT
+  // + dome + finial, all × its own group scale of 1.15), so the observatory
+  // reads as the taller of the two regardless of rotor phase.
+  group.scale.setScalar(1.8)
 
   const disposed = { value: false }
   return {

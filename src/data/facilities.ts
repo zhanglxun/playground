@@ -124,11 +124,14 @@ const M1_FACILITY_DEFINITIONS = {
     type: 'cottage-cluster',
     category: 'public-facility',
     name: '彩色小屋',
-    description: '三栋彩色尖顶小屋和几株小树组成的街角，每建一处配色都不一样。',
-    buildCost: 140,
+    description: '四栋彩色尖顶小屋和几株小树组成的街角，每建一处配色都不一样。',
+    buildCost: 260,
     refundRate: 0.8,
-    footprint: { width: 3, height: 2 },
-    entranceOffset: { x: 1, y: 2 },
+    // Was 3×2 — read as a toy next to the Egypt village landmarks it's meant
+    // to echo (`努比亚河西村落` in createEgyptWorld.ts). Bumped to 4×3 to give
+    // the row room to actually look like a street rather than a diorama.
+    footprint: { width: 4, height: 3 },
+    entranceOffset: { x: 2, y: 3 },
     capacity: 0,
     cycleDurationSeconds: 0,
     ticketPrice: 0,
@@ -136,7 +139,7 @@ const M1_FACILITY_DEFINITIONS = {
     // Pure scenery: it exists to break up empty ground along a path, which
     // 建模视觉升级实施计划 §10 lists as a product-review failure ("没有连续
     // 大面积空草地").
-    scenery: 26,
+    scenery: 40,
     familyFriendly: 70,
     unlockLevel: 1,
     modelKey: 'cottage-cluster-low-poly',
