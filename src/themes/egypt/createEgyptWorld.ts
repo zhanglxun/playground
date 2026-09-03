@@ -179,6 +179,10 @@ const materials = {
     roughness: 0.35,
   }),
   sphinxStone: new THREE.MeshStandardMaterial({ color: 0xcfa96e, roughness: 0.85 }),
+  // 脸盘比身体略亮：正交俯视下没有多少明暗变化可用，靠一点色阶把面部从身体里推出来。
+  sphinxFace: new THREE.MeshStandardMaterial({ color: 0xdcbb84, roughness: 0.8 }),
+  sphinxKohl: new THREE.MeshStandardMaterial({ color: 0x2b2f3a, roughness: 0.6 }),
+  sphinxMouth: new THREE.MeshStandardMaterial({ color: 0x8f6b46, roughness: 0.8 }),
   palmTrunk: new THREE.MeshStandardMaterial({ color: 0x8a6a45, roughness: 0.92 }),
   palmFrond: new THREE.MeshStandardMaterial({ color: 0x5f8a4f, roughness: 0.85 }),
   gate: new THREE.MeshStandardMaterial({ color: 0xc9915a, roughness: 0.7 }),
@@ -266,16 +270,21 @@ function createSmallPyramid(radius: number, height: number): THREE.Group {
   return group
 }
 
+/**
+ * 吉萨三塔——**每座各自是一个可独立摆放的地标**。
+ *
+ * 原先三塔合并在一个 `giza-pyramids` 组里，编辑器只能整体挪动；而三塔之间的间距与
+ * 斜排角度恰恰是这片构图的关键，调不了相对关系等于调不了构图。拆开后外层组只负责
+ * 归拢，不再持有坐标。
+ */
 function createPyramids(definition: Readonly<WorldDefinition>): THREE.Group {
-  const group = placeLandmark(new THREE.Group(), definition, 'giza-pyramids')
+  const group = new THREE.Group()
   group.name = '吉萨金字塔群'
-  const great = createGreatPyramid()
-  great.position.set(0, 0, 0)
-  const second = createSmallPyramid(7.5, 9.5)
-  second.position.set(15, 0, 3)
-  const third = createSmallPyramid(5, 6.5)
-  third.position.set(-13, 0, 5)
-  group.add(great, second, third)
+  group.add(
+    placeLandmark(createGreatPyramid(), definition, 'giza-great-pyramid'),
+    placeLandmark(createSmallPyramid(7.5, 9.5), definition, 'giza-second-pyramid'),
+    placeLandmark(createSmallPyramid(5, 6.5), definition, 'giza-third-pyramid'),
+  )
   return group
 }
 
@@ -324,17 +333,62 @@ function createSphinx(definition: Readonly<WorldDefinition>): THREE.Group {
     group.add(paw)
   }
 
-  const head = new THREE.Mesh(new THREE.SphereGeometry(1.35, 12, 8), stone)
+  // 头球要完全藏在头巾里（只露前面的脸），所以半径压到 1.22——1.35 时球顶会从
+  // 头巾的窄口捅出来，正面看是条纹布中间开了个肉色的洞。
+  const head = new THREE.Mesh(new THREE.SphereGeometry(1.22, 12, 8), stone)
   head.scale.set(0.85, 1, 0.85)
   head.position.set(-4.1, 4.1, 0)
   group.add(head)
 
-  const crown = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.15, 1.6, 12), nemes)
-  crown.position.set(-4.1, 4.6, 0)
+  // 五官。原先头部只是一个光球，配上聂美斯头巾也读不出"人面"——在默认的正交俯视
+  // 镜头下更像一颗石球。真人尺度的细节在这个视距下会整个消失，所以五官全部按
+  // "剪影可读"来做：一块微内凹的平脸把球面切开，眼线（古埃及眼妆的那条外挑黑线）
+  // 是最强的识别信号，鼻梁与嘴用浅浮雕把脸的中轴立起来。狮身朝 -x，脸也朝 -x。
+  const face = new THREE.Group()
+  face.position.set(-4.1, 4.1, 0)
+  const faceStone = materials.sphinxFace
+  // 平脸盘：埃及雕像的面部是接近平面的，球面直接当脸会显得像动物吻部。
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.72, 1.36), faceStone)
+  plate.position.set(-1.12, -0.05, 0)
+  face.add(plate)
+  // 眼线：外挑的那一笔比眼球本身更能读出埃及味，也是俯视下唯一还看得见的细节。
+  for (const z of [-0.42, 0.42]) {
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.24, 0.46), materials.sphinxKohl)
+    eye.position.set(-1.38, 0.3, z)
+    face.add(eye)
+    // 外挑的眼线：古埃及眼妆那一笔，是俯视远景下唯一还能读出"人面"的细节。
+    const kohl = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.34), materials.sphinxKohl)
+    kohl.position.set(-1.36, 0.32, z * 1.82)
+    face.add(kohl)
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.13, 0.54), materials.sphinxKohl)
+    brow.position.set(-1.36, 0.6, z)
+    face.add(brow)
+  }
+  const nose = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.56, 0.28), faceStone)
+  nose.position.set(-1.42, -0.06, 0)
+  face.add(nose)
+  const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.15, 0.6), materials.sphinxMouth)
+  mouth.position.set(-1.36, -0.54, 0)
+  face.add(mouth)
+  const chin = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.34, 0.76), faceStone)
+  chin.position.set(-1.28, -0.86, 0)
+  face.add(chin)
+  // 额带：头巾压在前额上的那一道，把"布"和"脸"分开——原先是一块架在头顶的方块，
+  // 从正面看只是屋檐，读不出额头。
+  const band = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.3, 1.42), nemes)
+  band.position.set(-1.24, 0.88, 0)
+  face.add(band)
+  group.add(face)
+
+  // 聂美斯头巾要**框住**脸、而不是盖住它：第一版冠冕半径 1.5 比头还宽，且与头同心，
+  // 于是从正面看整张脸被一个大圆盘压在下面（连带把五官全埋了）。往后挪 0.22、收窄
+  // 半径，让它退到面部之后；额带同样收窄 x、拉长 z，读成一条横过头顶的箍而不是屋檐。
+  // 锥度必须**上窄下阔**：聂美斯是一块从头顶垂到肩上的布，越往下越张开。第一版做成了
+  // 上宽下窄（1.42 → 1.12），于是俯视时是一个盖住整个头的大条纹圆盘，既不像头巾也把
+  // 脸埋了。倒过来之后，从上方看只剩一小块条纹顶，张开的下摆搭在肩上。
+  const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.98, 1.52, 1.5, 12), nemes)
+  crown.position.set(-3.92, 4.82, 0)
   group.add(crown)
-  const brow = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.35, 1.75), nemes)
-  brow.position.set(-4.1, 5.15, 0)
-  group.add(brow)
   for (const z of [-1.2, 1.2]) {
     const lappet = new THREE.Mesh(new THREE.BoxGeometry(1.0, 2.6, 0.85), nemes)
     lappet.position.set(-3.2, 2.9, z)
@@ -685,6 +739,58 @@ function createOasisPool(
  * Palm/shrub ring that frames an oasis pool. Returned as placements rather than
  * meshes so every pool's greenery joins the one batched palm field.
  */
+/**
+ * 一片绿洲：池子 + 环池棕榈 + 莲叶（+ 可选的引水渠）打包成一个可整体挪动的地标。
+ *
+ * **组成部分必须全部住在这个组里、按组内原点建。** 拆分过程中这条被违反了两次，
+ * 每次都是同一种症状——"看着是一体、数据上是两处"，挪一下就散架：
+ *
+ * - 环池棕榈原先并进了全场共享的 `createPalmField()` 实例化批次，挪池子树留原地；
+ * - 莲叶原先在共享的 `oases` 组里用绝对坐标写死，挪池子莲叶留原地。
+ *
+ * 代价是每片绿洲多一个 `InstancedMesh` 批次，可忽略。
+ *
+ * ⚠ 本组**不能**标 `isSwayGroup`：`WindSwayController` 会把标记组的每个直接子节点
+ * 都注册成摆动目标，池子会跟着一起转——薄水面一倾斜就忽隐忽现。棕榈的摆动由
+ * `createPalmField()` 自己标记、逐实例绕各自树干摆，与池子无关。
+ */
+function createOasisLandmark(
+  definition: Readonly<WorldDefinition>,
+  landmarkId: string,
+  name: string,
+  radiusX: number,
+  radiusZ: number,
+  groundY: number,
+  lotusOffsets: readonly (readonly [x: number, z: number])[],
+  canalToRiverZ?: number,
+): THREE.Group {
+  const group = placeLandmark(new THREE.Group(), definition, landmarkId)
+  group.name = name
+  group.add(createOasisPool(0, 0, radiusX, radiusZ, groundY))
+  group.add(createPalmField(oasisRingPlants(0, 0, radiusX, radiusZ), groundY))
+  // `createOasisPool` 把水面放在地表 +0.13，`createLotusRafts` 又把叶片浮在给它的
+  // 高度 +0.32——这两个常量必须一起算，否则莲叶会陷进水里或飘在空中。
+  group.add(createLotusRafts(lotusOffsets, groundY + 0.13 - 0.32))
+
+  if (canalToRiverZ !== undefined) {
+    // 引水渠：从尼罗河浅滩引到圣池。**长度按池子当前的世界坐标现算**，而不是写死——
+    // 池子在编辑器里被往南北挪之后，写死长度的渠不是够不着河、就是插进河里。
+    const placement = definition.landmarks.find(({ id }) => id === landmarkId)
+    const poolZ = placement ? placement.position[2] : 0
+    const nearZ = -radiusZ + 1.6
+    const farZ = canalToRiverZ - poolZ
+    const length = Math.max(2, nearZ - farZ)
+    const centerZ = (nearZ + farZ) / 2
+    const bank = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.5, length), materials.fertile)
+    bank.position.set(-1, groundY - 0.15, centerZ)
+    bank.receiveShadow = true
+    const water = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.5, length), materials.shallows)
+    water.position.set(-1, groundY - 0.13, centerZ)
+    group.add(bank, water)
+  }
+  return group
+}
+
 function oasisRingPlants(x: number, z: number, radiusX: number, radiusZ: number): PlantPlacement[] {
   const ring: PlantPlacement[] = []
   const count = 7
@@ -709,24 +815,41 @@ function oasisRingPlants(x: number, z: number, radiusX: number, radiusZ: number)
  * This is the localised architecture the desert bank was missing, and it is the
  * only strongly chromatic mass on the far side of the water.
  */
-function createNubianVillage(groundY: number): THREE.Group {
-  const group = register(new THREE.Group(), 'nubian-river-village')
-  group.name = '努比亚河畔村落'
+/** 河西村落的房屋，坐标相对本组原点。 */
+const WEST_VILLAGE_HOUSES: ReadonlyArray<[x: number, z: number, width: number, yaw: number]> = [
+  [-10, 0.4, 4.4, 0.2],
+  [-4, 2.6, 3.4, -0.15],
+  [-4.5, -3, 3.8, 0.32],
+  [2.5, 0.2, 3, -0.22],
+  [9, 2.4, 3.6, 0.12],
+  [7.5, -3.4, 3.2, -0.3],
+]
+
+/** 河东村落的房屋，坐标相对本组原点。 */
+const EAST_VILLAGE_HOUSES: ReadonlyArray<[x: number, z: number, width: number, yaw: number]> = [
+  [-10, 1.8, 4.2, -0.28],
+  [-9, -3.4, 3.2, 0.18],
+  [-2.5, -0.4, 3.6, -0.1],
+  [4, 2.2, 3, 0.26],
+  [5, -3, 3.8, -0.18],
+  [11, 0, 3.4, 0.22],
+]
+
+/**
+ * 一簇努比亚民居。
+ *
+ * 原先东西两簇合在一个 `nubian-river-village` 组里、坐标全用绝对值，编辑器里只能
+ * 整体挪；拆成两个地标后每簇能各自沿河岸调位置。房屋坐标改成相对本组原点。
+ */
+function createVillageCluster(
+  definition: Readonly<WorldDefinition>,
+  landmarkId: string,
+  name: string,
+  houses: ReadonlyArray<[x: number, z: number, width: number, yaw: number]>,
+): THREE.Group {
+  const group = placeLandmark(new THREE.Group(), definition, landmarkId)
+  group.name = name
   const trims = [materials.lapis, materials.paintedTrim, materials.paintedAccent]
-  const houses: Array<[x: number, z: number, width: number, yaw: number]> = [
-    [-46, -49.6, 4.4, 0.2],
-    [-40, -47.4, 3.4, -0.15],
-    [-40.5, -53, 3.8, 0.32],
-    [-33.5, -49.8, 3, -0.22],
-    [-27, -47.6, 3.6, 0.12],
-    [-28.5, -53.4, 3.2, -0.3],
-    [30, -48.2, 4.2, -0.28],
-    [31, -53.4, 3.2, 0.18],
-    [37.5, -50.4, 3.6, -0.1],
-    [44, -47.8, 3, 0.26],
-    [45, -53, 3.8, -0.18],
-    [51, -50, 3.4, 0.22],
-  ]
   houses.forEach(([x, z, width, yaw], index) => {
     const house = new THREE.Group()
     const height = 2.6 + (index % 3) * 0.5
@@ -752,7 +875,7 @@ function createNubianVillage(groundY: number): THREE.Group {
     )
     door.position.set(0, height * 0.26, width * 0.41 + 0.06)
     house.add(body, dome, band, door)
-    house.position.set(x, groundY, z)
+    house.position.set(x, 0, z)
     house.rotation.y = yaw
     group.add(house)
   })
@@ -764,8 +887,8 @@ function createNubianVillage(groundY: number): THREE.Group {
  * of gilded obelisks. Gives the far bank a landmark of its own so the eye has
  * somewhere to travel beyond the pyramids.
  */
-function createRiverTemple(groundY: number): THREE.Group {
-  const group = register(new THREE.Group(), 'nile-river-temple')
+function createRiverTemple(definition: Readonly<WorldDefinition>): THREE.Group {
+  const group = placeLandmark(new THREE.Group(), definition, 'nile-river-temple')
   group.name = '尼罗河神庙'
 
   // Raised stone terrace tying the whole precinct together.
@@ -852,7 +975,6 @@ function createRiverTemple(groundY: number): THREE.Group {
     group.add(obelisk, pyramidion)
   }
 
-  group.position.set(2, groundY, -44)
   return group
 }
 
@@ -1137,8 +1259,19 @@ export function createEgyptWorld(definition: Readonly<WorldDefinition>): WorldRu
   const groundY = definition.environment.groundSurfaceY
   const greenBelt = createNileGreenBelt(groundY)
   const papyrus = createPapyrusBeds(groundY)
-  const village = createNubianVillage(groundY)
-  const temple = createRiverTemple(groundY)
+  const westVillage = createVillageCluster(
+    definition,
+    'nubian-village-west',
+    '努比亚河西村落',
+    WEST_VILLAGE_HOUSES,
+  )
+  const eastVillage = createVillageCluster(
+    definition,
+    'nubian-village-east',
+    '努比亚河东村落',
+    EAST_VILLAGE_HOUSES,
+  )
+  const temple = createRiverTemple(definition)
   const quay = createRiverQuay(groundY, waterLevel)
   const dunes = createDistantDunes(groundY)
 
@@ -1151,46 +1284,61 @@ export function createEgyptWorld(definition: Readonly<WorldDefinition>): WorldRu
 
   // Oasis waters: a sacred pool tucked into the pyramid precinct, plus lagoons
   // along the two map edges the player cannot build on.
+  // 三片绿洲的父节点。它自己不再直接持有几何——渠、莲叶、环池棕榈都随各自的池子
+  // 进了地标组；留着这一层是为了 `egypt-oasis-waters` 这个场景元素仍然指代"全部绿洲
+  // 水域"，而不是变成一个空壳。
   const oases = register(new THREE.Group(), 'egypt-oasis-waters')
   oases.name = '绿洲水源'
-  const poolLayouts: ReadonlyArray<readonly [number, number, number, number]> = [
-    [-30, -16, 4.6, 3.6],
-    [-52.5, 18, 3, 9.5],
-    [52.5, 6, 3, 8.5],
-  ]
-  const ringPlants: PlantPlacement[] = []
-  for (const [poolX, poolZ, radiusX, radiusZ] of poolLayouts) {
-    oases.add(createOasisPool(poolX, poolZ, radiusX, radiusZ, groundY))
-    ringPlants.push(...oasisRingPlants(poolX, poolZ, radiusX, radiusZ))
-  }
-  const palmField = createPalmField([...NILE_GROVE_PLANTS, ...ringPlants], groundY)
+  // 三片绿洲全部各自成地标。圣池起初被留在共享组里，理由是"引水渠把它拴在圣域上"
+  // ——但那只说明渠该跟着池子走，不说明池子不能动；现在渠随池入组，长度按池子的
+  // 世界坐标现算（见 `createOasisLandmark`）。
+  const sacredOasis = createOasisLandmark(
+    definition,
+    'egypt-sacred-oasis',
+    '圣域绿洲',
+    4.6,
+    3.6,
+    groundY,
+    [
+      [0, 0],
+      [1.6, 1.4],
+      [-1.6, -1.2],
+    ],
+    // 尼罗河近岸浅滩的 z，渠要一直引到这里。
+    -27.2,
+  )
+  const westOasis = createOasisLandmark(
+    definition,
+    'egypt-oasis-west',
+    '西侧绿洲',
+    3,
+    9.5,
+    groundY,
+    [
+      [0, -4],
+      [0, 3],
+    ],
+  )
+  const eastOasis = createOasisLandmark(
+    definition,
+    'egypt-oasis-east',
+    '东侧绿洲',
+    3,
+    8.5,
+    groundY,
+    [
+      [0, -3],
+      [0, 3.5],
+    ],
+  )
+
+  oases.add(sacredOasis, westOasis, eastOasis)
+
+  const palmField = createPalmField(NILE_GROVE_PLANTS, groundY)
 
   // Irrigation channel drawing the Nile down into the sacred pool: the detail
   // that explains why there is green in the middle of a desert, and it stays
   // wholly inside the pyramid precinct's protected cells.
-  const canalBank = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.5, 12), materials.fertile)
-  canalBank.position.set(-31, groundY - 0.15, -21)
-  canalBank.receiveShadow = true
-  const canalWater = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.5, 12), materials.shallows)
-  canalWater.position.set(-31, groundY - 0.13, -21)
-  oases.add(canalBank, canalWater)
-  // `createOasisPool` puts its water surface 0.13 above ground level, and
-  // `createLotusRafts` floats pads 0.32 above the level it is handed.
-  const oasisSurfaceY = groundY + 0.13 - 0.32
-  oases.add(
-    createLotusRafts(
-      [
-        [-30, -16],
-        [-28.4, -14.6],
-        [-31.6, -17.2],
-        [-52.5, 14],
-        [-52.5, 21],
-        [52.5, 3],
-        [52.5, 9.5],
-      ],
-      oasisSurfaceY,
-    ),
-  )
 
   root.add(
     outerDesert,
@@ -1205,7 +1353,8 @@ export function createEgyptWorld(definition: Readonly<WorldDefinition>): WorldRu
     oases,
     pyramids,
     sphinx,
-    village,
+    westVillage,
+    eastVillage,
     temple,
     vegetation,
     palmField,

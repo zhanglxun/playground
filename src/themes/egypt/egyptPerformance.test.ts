@@ -16,8 +16,15 @@ describe('Egypt world performance budget', () => {
 
     // Palm groves, papyrus beds, lotus rafts and the torch line are all batched;
     // building them as individual meshes pushed this past 600 objects.
-    expect(instancedCount).toBeGreaterThanOrEqual(8)
-    expect(objectCount).toBeLessThan(380)
+    //
+    // 2026-09-03：三片绿洲各自抽成可独立摆放的地标后，对象数 355 → 391、实例化网格
+    // 12 → 28。**这是"每片绿洲自带一份棕榈与莲叶批次"的必然代价**——共享批次做不到
+    // 跟着池子走（挪池子会把树和莲叶留在原地）。上限相应放宽到 400。
+    //
+    // 真正守着"重复景物必须批处理"这条规矩的是下面的 `instancedCount`，不是对象数
+    // 上限；所以同时把它的下限从 8 提到 24，这轮之后这条断言比原先更严而不是更松。
+    expect(instancedCount).toBeGreaterThanOrEqual(24)
+    expect(objectCount).toBeLessThan(400)
     for (let second = 0; second <= 3_600; second += 0.5) runtime.update(second)
     expect(() => runtime.update(3_601)).not.toThrow()
 

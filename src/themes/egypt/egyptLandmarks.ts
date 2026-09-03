@@ -9,6 +9,14 @@
 import type { LandmarkPlacement } from '../types'
 
 export const EGYPT_LANDMARKS = [
-  { id: 'giza-pyramids', position: [-10, 0.42, -8] },
+  { id: 'giza-great-pyramid', position: [-11.5, 0.42, -8] },
+  { id: 'giza-second-pyramid', position: [6.2, 0.42, -5] },
+  { id: 'giza-third-pyramid', position: [-44.636, 0.42, -9.77] },
   { id: 'great-sphinx', position: [24, 0, -6] },
+  { id: 'nile-river-temple', position: [2.243, 0.42, -50.837] },
+  { id: 'nubian-village-west', position: [-35.849, 0.42, -52.186] },
+  { id: 'nubian-village-east', position: [37.643, 0.42, -51.995] },
+  { id: 'egypt-sacred-oasis', position: [-30, 0, -16] },
+  { id: 'egypt-oasis-west', position: [-52.294, 0, 38.43] },
+  { id: 'egypt-oasis-east', position: [51.202, 0, -9.909] },
 ] as const satisfies readonly LandmarkPlacement[]

@@ -51,7 +51,9 @@ export const EGYPT_TERRAIN = {
 } as const
 
 export const EGYPT_SCENE_ELEMENT_IDS = [
-  'giza-pyramids',
+  'giza-great-pyramid',
+  'giza-second-pyramid',
+  'giza-third-pyramid',
   'great-sphinx',
   'nile-river',
   'nile-promenade',
@@ -64,8 +66,11 @@ export const EGYPT_SCENE_ELEMENT_IDS = [
   'nile-papyrus-beds',
   'nile-stone-quay',
   'egypt-oasis-waters',
-  'nubian-river-village',
-  'nile-river-temple',
+  'egypt-sacred-oasis',
+  'egypt-oasis-west',
+  'egypt-oasis-east',
+  'nubian-village-west',
+  'nubian-village-east',
   'egypt-distant-dunes',
   'egypt-balloon-flock',
 ] as const
@@ -131,11 +136,29 @@ export const EGYPT_THEME = {
   scene: {
     landmarks: [
       {
-        id: 'giza-pyramids',
-        name: '吉萨金字塔群',
+        id: 'giza-great-pyramid',
+        name: '胡夫大金字塔',
         kind: 'architecture',
         protectedZoneId: 'pyramid-zone',
       },
+      {
+        id: 'giza-second-pyramid',
+        name: '哈夫拉金字塔',
+        kind: 'architecture',
+        protectedZoneId: 'pyramid-zone',
+      },
+      {
+        id: 'giza-third-pyramid',
+        name: '孟卡拉金字塔',
+        kind: 'architecture',
+        protectedZoneId: 'pyramid-zone',
+      },
+      { id: 'nile-river-temple', name: '尼罗河神庙', kind: 'architecture' },
+      { id: 'nubian-village-west', name: '努比亚河西村落', kind: 'architecture' },
+      { id: 'nubian-village-east', name: '努比亚河东村落', kind: 'architecture' },
+      { id: 'egypt-sacred-oasis', name: '圣域绿洲', kind: 'natural' },
+      { id: 'egypt-oasis-west', name: '西侧绿洲', kind: 'natural' },
+      { id: 'egypt-oasis-east', name: '东侧绿洲', kind: 'natural' },
       {
         id: 'great-sphinx',
         name: '狮身人面像',
@@ -160,10 +183,8 @@ export const EGYPT_THEME = {
       { id: 'nile-papyrus-beds', name: '尼罗河纸莎草丛', kind: 'vegetation' },
       { id: 'egypt-oasis-waters', name: '绿洲水源', kind: 'water' },
       { id: 'nile-stone-quay', name: '尼罗河石砌码头', kind: 'promenade' },
-      { id: 'nubian-river-village', name: '努比亚河畔村落', kind: 'skyline' },
       // Background-bank architecture: 'skyline' is the ambient kind for scenery
       // that frames the horizon; 'architecture' is reserved for landmarks.
-      { id: 'nile-river-temple', name: '尼罗河神庙', kind: 'skyline' },
       { id: 'egypt-distant-dunes', name: '远景沙丘', kind: 'skyline' },
       { id: 'egypt-balloon-flock', name: '背景热气球群', kind: 'skyline' },
     ],
@@ -454,7 +475,7 @@ export const EGYPT_THEME = {
         rotation: 0,
       },
     ],
-    cameraFocusTargetId: 'giza-pyramids',
+    cameraFocusTargetId: 'giza-great-pyramid',
     guide: {
       targetId: 'egypt-starter-carousel',
       approachRoad: { x: 42, y: 34 },

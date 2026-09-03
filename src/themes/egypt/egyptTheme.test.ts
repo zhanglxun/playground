@@ -69,8 +69,11 @@ describe('EGYPT_THEME', () => {
       return match
     }
 
-    const pyramids = findSceneElement('giza-pyramids')
-    expect(pyramids?.children).toHaveLength(3)
+    // 三塔已拆成三个各自可摆放的地标（原先合并在 `giza-pyramids` 一个组里，
+    // 编辑器只能整体挪动，调不了三塔间距与斜排角度）。
+    for (const id of ['giza-great-pyramid', 'giza-second-pyramid', 'giza-third-pyramid']) {
+      expect(findSceneElement(id), `缺少地标 ${id}`).toBeDefined()
+    }
 
     const watercraft = findSceneElement('nile-watercraft')
     expect(watercraft?.children.map(({ userData }) => userData.watercraftKind)).toEqual([
@@ -92,7 +95,7 @@ describe('EGYPT_THEME', () => {
 
   it('以低多边形石阶、门洞和神庙屋顶丰富尼罗河地标，且不增加透明层或点光源', () => {
     const runtime = EGYPT_THEME.createWorld(EGYPT_THEME.world)
-    const landmarkIds = new Set(['giza-pyramids', 'nile-river-temple'])
+    const landmarkIds = new Set(['giza-great-pyramid', 'nile-river-temple'])
     const details = new Set<string>()
     let pointLights = 0
     let transparentMaterials = 0
