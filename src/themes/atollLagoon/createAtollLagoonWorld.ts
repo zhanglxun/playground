@@ -131,6 +131,12 @@ function morphSpans(spans: readonly Span[], cells: number): Span[] {
  * `origin` 给外岛用：外岛是可拖动的地标，几何必须建在**局部坐标**里，否则拖了
  * 模型等于把它平移两次。
  */
+/**
+ * 岛草板顶面高出场景底面的量。见 `createAtollLagoonWorld()` 里 `sceneBaseY` 的注释——
+ * 这个数存在的唯一理由是让沙滩环比草地矮一档，读得出"草地—沙滩"两级台阶。
+ */
+const ISLAND_LIFT = 0.08
+
 function createPlate(
   spans: readonly Span[],
   y: number,
@@ -589,9 +595,26 @@ function createIslandVegetation(
   spans: readonly Span[],
   groundSurfaceY: number,
   waterLevel: number,
-): THREE.Group {
+): { group: THREE.Group; seasonalMaterials: THREE.MeshStandardMaterial[] } {
   const group = new THREE.Group()
   group.name = 'Island Vegetation'
+
+  /**
+   * 只有岸线椰林进摆动组，北坡树林与礁石**刻意留在外面**。
+   *
+   * `WindSwayController` 让每个实例绕**它脚下 y=0 的那一点**倾斜。椰林种在平地上
+   * （`groundSurfaceY` 0.42），差 0.42 单位无所谓；北坡树林却站在逐格高度场上，最高
+   * 抬到好几个单位，绕 y=0 转就不是"弯腰"而是"整棵横着滑"——最大风力下横移接近一
+   * 个世界单位。礁石则根本不该动。
+   *
+   * ⚠ 摆动组**不得嵌套**，组内也不得混进静态几何：控制器把标记组的每个直接子节点
+   * 都变成摆动目标（`swayGroupNesting.test.ts` 守住嵌套那一半）。所以这里是一个只
+   * 装椰子树干与叶片的子组，挂在 `group` 下面。
+   */
+  const swaying = new THREE.Group()
+  swaying.name = 'Shore Palm Sway'
+  swaying.userData.isSwayGroup = true
+  group.add(swaying)
 
   const slope = northSlopeCells()
   const slopeKeys = new Set(slope.map((cell) => `${cell.x}:${cell.y}`))
@@ -651,7 +674,7 @@ function createIslandVegetation(
   for (const mesh of [palmTrunks, palmFronds]) {
     mesh.instanceMatrix.needsUpdate = true
     mesh.castShadow = true
-    group.add(mesh)
+    swaying.add(mesh)
   }
 
   // —— 北坡树林：隔格一棵，树冠色按高度分两档，读出坡地的高低
@@ -710,7 +733,15 @@ function createIslandVegetation(
   rockMesh.castShadow = true
   group.add(rockMesh)
 
-  return group
+  // 季节染色只给"绿色的东西"：椰叶与坡林树冠。热带海岛的季节感本来就弱，主题的
+  // `seasonTint` 四档差异很小（春 0xffffff → 冬 0xe4eef2），把沙滩和礁石也算进来
+  // 只会让整座岛跟着变冷色，读成"岛被调了个滤镜"。
+  const seasonalMaterials = [
+    palmFronds.material as THREE.MeshStandardMaterial,
+    canopies.material as THREE.MeshStandardMaterial,
+  ]
+
+  return { group, seasonalMaterials }
 }
 
 /**
@@ -749,17 +780,37 @@ function createFishSchool(waterLevel: number, count: number) {
   group.name = 'Reef Fish School'
   for (const { mesh } of meshes) group.add(mesh)
 
-  // 每条鱼一条自己的轨道：半径、相位、角速度、垂直相位都错开，否则整群像一串珠子
+  /**
+   * 每条鱼一条自己的**李萨如轨迹**，不是同心圆。
+   *
+   * 第一版是 `radius/phase/speed` 三件套 —— 每条鱼绕同一个圆心转圆，只有半径和相位
+   * 不同。半径错开并不能掩盖"大家都在同向转"，整群读成**一圈一圈同步旋转的珠子**
+   * （2026-09-03 管理员：「不是单条鱼在动，是整体一起在旋转」）。
+   *
+   * 现在每条鱼有：一个固定的"家"（按序号均分圆周，所以鱼群自然铺开成一片而不是排成
+   * 环）、家附近两个独立频率的正弦漂移（频率比不是简单整数比，轨迹不闭合）、再加一层
+   * 2.3 倍频小谐波让游速有快有慢。这和 `AnimalPopulationSystem.wanderPosition()` 是同
+   * 一套思路，只是鱼在世界文件里自驱动（原因见函数头注释）。
+   *
+   * ⚠ **半径上界要留住**：`home + 振幅 × 1.3 × √2 ≤ SCHOOL_RADIUS`，鱼群必须整群落在
+   * 平静湾（`CALM_POCKET.innerRadius` 15）里，否则会被礁湖的浪峰一半时间埋掉。
+   * `createAtollLagoonWorld.test.ts` 有一条断言钉着"每条鱼都在水格上"。
+   */
+  const SCHOOL_RADIUS = 11
   const orbits = Array.from({ length: count }, (_, i) => ({
-    radius: 3.4 + hashUnit(i, 11) * 6.2,
-    phase: hashUnit(i, 23) * Math.PI * 2,
-    speed: 0.22 + hashUnit(i, 37) * 0.16,
-    depthPhase: hashUnit(i, 53) * Math.PI * 2,
+    homeAngle: (i / count) * Math.PI * 2 + hashUnit(i, 23) * 0.7,
+    homeRadius: SCHOOL_RADIUS * (0.25 + hashUnit(i, 11) * 0.2),
+    amplitude: SCHOOL_RADIUS * (0.16 + hashUnit(i, 37) * 0.12),
+    frequencyX: 0.24 + hashUnit(i, 41) * 0.18,
+    frequencyZ: 0.24 + hashUnit(i, 43) * 0.18,
+    phaseX: hashUnit(i, 47) * Math.PI * 2,
+    phaseZ: hashUnit(i, 53) * Math.PI * 2,
     // 逐条错开一点高度，让群体有厚度。**只能往上错**：往下错会沉到不透明的礁湖面
     // 底下被深度测试剔掉（`reefFishModel.ts` 里记了这条），第一版这里写的是
     // `- depth`，整群一半的鱼就这么消失了
     rise: hashUnit(i, 71) * 0.18,
-    scale: 0.75 + hashUnit(i, 97) * 0.6,
+    // 数量从 16 减到 7 之后，单条鱼得自己撑得住画面——这个主题的镜头是 viewHeight 200
+    scale: 2.0 + hashUnit(i, 97) * 0.9,
   }))
 
   const position = new THREE.Vector3()
@@ -777,17 +828,34 @@ function createFishSchool(waterLevel: number, count: number) {
     },
     update(elapsed: number) {
       for (const [index, orbit] of orbits.entries()) {
-        const angle = orbit.phase + elapsed * orbit.speed
+        const drift = (frequency: number, phase: number, t: number) =>
+          Math.sin(t * frequency + phase) + 0.3 * Math.sin(t * frequency * 2.3 + phase * 1.7)
+        const at = (t: number) => ({
+          x:
+            FISH_SCHOOL_CENTRE.x +
+            Math.cos(orbit.homeAngle) * orbit.homeRadius +
+            drift(orbit.frequencyX, orbit.phaseX, t) * orbit.amplitude,
+          z:
+            FISH_SCHOOL_CENTRE.z +
+            Math.sin(orbit.homeAngle) * orbit.homeRadius +
+            drift(orbit.frequencyZ, orbit.phaseZ, t) * orbit.amplitude,
+        })
+        const here = at(elapsed)
+        // 朝向由 0.35 秒后的位置反推，和 `AnimalPopulationRenderer` 一个办法——轨迹不再
+        // 是圆，没有解析切线可取
+        const ahead = at(elapsed + 0.35)
         position.set(
-          FISH_SCHOOL_CENTRE.x + Math.cos(angle) * orbit.radius,
+          here.x,
           waterLevel +
             hover.base +
             orbit.rise +
-            Math.sin(elapsed * hover.speed + orbit.depthPhase) * hover.amplitude,
-          FISH_SCHOOL_CENTRE.z + Math.sin(angle) * orbit.radius,
+            Math.sin(elapsed * hover.speed + orbit.phaseZ) * hover.amplitude,
+          here.z,
         )
-        // 朝向取轨道切线：鱼要头朝着自己游的方向，不能横着漂
-        rotation.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -angle + Math.PI / 2)
+        rotation.setFromAxisAngle(
+          new THREE.Vector3(0, 1, 0),
+          Math.atan2(ahead.x - here.x, ahead.z - here.z),
+        )
         scale.setScalar(orbit.scale)
         rootMatrix.compose(position, rotation, scale)
         for (const part of meshes) {
@@ -1232,6 +1300,33 @@ export function createAtollLagoonWorld(definition: Readonly<WorldDefinition>): W
   const root = new THREE.Group()
   root.name = 'Atoll Lagoon World'
   const { groundSurfaceY, waterLevel } = definition.environment
+  /**
+   * 场景底面 —— **岛草板之外的一切都以它为基准**，比 `groundSurfaceY` 低 `ISLAND_LIFT`。
+   *
+   * 为什么要分两个基准：`groundSurfaceY` 是**契约**，不是美术数值。设施、道路、游客、
+   * 建造网格、动物群全部由各自的渲染器锚定在它上面：
+   *
+   * ```ts
+   * group.position.set(centerX, this.groundSurfaceY, centerZ)   // PlacedFacilityRenderer
+   * tile.position.set(world.x, this.groundSurfaceY + 0.08, …)   // RoadRenderer
+   * const y = groundSurfaceY + 0.035                            // GridOverlay
+   * ```
+   *
+   * 所以**可建造地面的可见顶面必须正好等于 `groundSurfaceY`**。批次 A 把岛草板画在
+   * `groundSurfaceY + 0.08`，比契约高了 0.08，三处症状一次全犯（2026-09-03 才暴露，
+   * 因为在那之前这张图上根本建不了东西）：
+   *
+   * | 症状 | 数字 |
+   * |---|---|
+   * | 旋转木马底盘**闪烁** | 它的广场圆盘顶面 0.42+0.08 = 0.50，与岛草顶面 0.50 **完全共面** |
+   * | 道路闪烁 | 路面同样落在 `groundSurfaceY + 0.08` = 0.50，与岛草共面 |
+   * | 「显示建造网格」在岛上看不见 | 网格线在 0.455，**埋在**岛草（0.50）下面 |
+   *
+   * 修法是把契约值抬到真实草面（主题里 `groundSurfaceY` 0.42 → 0.50），再让**世界文件
+   * 内部**减回这 0.08——于是场景里每一样东西的绝对高度一格没动，只有锚点升到了草面。
+   * 反过来（把草面降到 0.42）会让北坡坡脚与草面共面，只是把闪烁挪个地方。
+   */
+  const sceneBaseY = groundSurfaceY - ISLAND_LIFT
 
   // 海面：一张顶点着色的动画面（三层水色 = 顶点色带）+ 一张静态外海底板。
   // **不再是三层叠起来的半透明平面**——见 `createLagoonSurface()` 的注释。
@@ -1239,15 +1334,17 @@ export function createAtollLagoonWorld(definition: Readonly<WorldDefinition>): W
   const lagoon = createLagoonSurface(waterLevel)
 
   const spans = islandSpans()
-  const beach = createPlate(morphSpans(spans, 1), groundSurfaceY + 0.02, 1.6, flat(COLORS.sand))
-  const island = createPlate(spans, groundSurfaceY + 0.08, 2.2, flat(COLORS.grass))
-  const slope = createNorthSlope(groundSurfaceY)
+  const beach = createPlate(morphSpans(spans, 1), sceneBaseY + 0.02, 1.6, flat(COLORS.sand))
+  const islandGrass = flat(COLORS.grass)
+  // 顶面正好落在 `groundSurfaceY` —— 这就是上面那条契约，别再给它加偏移
+  const island = createPlate(spans, groundSurfaceY, 2.2, islandGrass)
+  const slope = createNorthSlope(sceneBaseY)
 
   // 湿沙带 + 浪花线：两圈都贴着 `islandRadiusAt()` 的真实岸线
   const wetSand = createCoastAnnulus(
     0.6,
     1.9,
-    groundSurfaceY + 0.06,
+    sceneBaseY + 0.06,
     flat(COLORS.wetSand, { transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
   )
   const foam = createCoastAnnulus(
@@ -1283,10 +1380,10 @@ export function createAtollLagoonWorld(definition: Readonly<WorldDefinition>): W
     )
   }
 
-  const vegetation = createIslandVegetation(spans, groundSurfaceY, waterLevel)
+  const vegetation = createIslandVegetation(spans, sceneBaseY, waterLevel)
   // —— 批次 C：环境生命。寄居蟹与海鸟走 `animal-population` 扩展（见
   // `atollLagoonExtensions.ts`），这三样在水上，住在本文件的 `update()` 里。
-  const fishSchool = createFishSchool(waterLevel, 16)
+  const fishSchool = createFishSchool(waterLevel, 7)
   const sailboats = createSailboats(waterLevel)
   const buoys = createBuoys(waterLevel)
   const coral = createCoral(waterLevel)
@@ -1305,7 +1402,7 @@ export function createAtollLagoonWorld(definition: Readonly<WorldDefinition>): W
   register(coral, 'atoll-coral-reefs')
   register(slope, 'atoll-north-slope')
   register(foam, 'atoll-surf-line')
-  register(vegetation, 'atoll-island-vegetation')
+  register(vegetation.group, 'atoll-island-vegetation')
   register(fishSchool.group, 'atoll-reef-fish')
   register(sailboats.group, 'atoll-sailboats')
   register(buoys.group, 'atoll-buoys')
@@ -1318,7 +1415,7 @@ export function createAtollLagoonWorld(definition: Readonly<WorldDefinition>): W
     slope,
     wetSand,
     foam,
-    vegetation,
+    vegetation.group,
     fishSchool.group,
     sailboats.group,
     buoys.group,
@@ -1332,7 +1429,9 @@ export function createAtollLagoonWorld(definition: Readonly<WorldDefinition>): W
 
   return {
     root,
-    seasonalMaterials: [],
+    // 岛草 + 椰叶 + 坡林树冠。热带的季节差本来就该弱——主题 `seasonTint` 的四档
+    // 只在暖/冷之间挪一点，够让"同一座岛在不同季节"有区别，又不至于让绿岛变黄。
+    seasonalMaterials: [islandGrass, ...vegetation.seasonalMaterials, isletMaterials.frond],
     update(elapsedGameSeconds) {
       lagoon.update(elapsedGameSeconds)
       fishSchool.update(elapsedGameSeconds)

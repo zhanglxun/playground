@@ -36,9 +36,10 @@ const up = new THREE.Vector3(0, 1, 0)
  * 建造方法，兜底是 `createSheepBatch`），M12 §13 D-2 拍板清掉；理由与
  * [L2 §10](../../../docs/planning/L2-设施模型注册表化-实施计划.md) 一致。
  *
- * 每帧行为一共三条，都由物种的数据字段描述，在下面 `update()` 里统一驱动：
- * `hover`（悬停高度与锚定面）、`nightGlow`（夜间发光）、`yawOffset`（朝向偏置）。
- * 往这里加的任何新公共行为，注册表里的物种全部自动获得。
+ * 每帧行为一共四条，都由物种的数据字段描述，在下面 `update()` 里统一驱动：
+ * `hover`（悬停高度与锚定面）、`nightGlow`（夜间发光）、`yawOffset`（朝向偏置）、
+ * `viewScale`（相对主题画幅的整体大小）。往这里加的任何新公共行为，注册表里的物种
+ * 全部自动获得。
  */
 export class AnimalPopulationRenderer {
   private readonly batches: PopulationBatch[]
@@ -47,6 +48,7 @@ export class AnimalPopulationRenderer {
   private readonly resultMatrix = new THREE.Matrix4()
   private readonly rootPosition = new THREE.Vector3()
   private readonly rootRotation = new THREE.Quaternion()
+  // 每批开始时按物种的 `viewScale` 重设——各物种的倍数不同，不能只初始化一次
   private readonly rootScale = new THREE.Vector3(1, 1, 1)
 
   constructor(
@@ -92,7 +94,8 @@ export class AnimalPopulationRenderer {
       batch.parts.forEach(({ mesh }) => {
         mesh.count = positions.length
       })
-      const { hover, yawOffset = 0 } = batch.model
+      const { hover, yawOffset = 0, viewScale = 1 } = batch.model
+      this.rootScale.setScalar(viewScale)
       const anchorY = hover?.anchor === 'water' ? this.waterLevel : this.groundSurfaceY
       positions.forEach((position, index) => {
         const next = nextPositions[index] ?? position

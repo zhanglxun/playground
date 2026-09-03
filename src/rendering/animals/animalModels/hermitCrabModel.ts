@@ -8,6 +8,12 @@ import type { AnimalModelBuilder } from './animalModelTypes'
  * 尺度参照：游客头顶 1.34 世界单位（`src/rendering/visitors/visitorFigure.ts:14`），
  * 所以蟹壳宽 0.34 ≈ 巴掌大。比这再大一点就读成道具，再小就在俯视镜头下看不见。
  *
+ * 但这把尺子只在 `viewHeight` 76–100 的主题里成立。环礁的镜头是 200，实测整只蟹
+ * 只有约 3 像素——**在默认镜头下完全看不见**，2026-09-03 的批次 C 验收就卡在这里。
+ * 造型比例不动，用 `viewScale` 把整只放大（理由见 `animalModelTypes.ts`）。
+ * 2.4 → 3.2：种群从 12 只减到 2 只之后，靠数量堆出的"这里有一片蟹"没有了，单只就得
+ * 自己撑得住画面（2026-09-03 管理员："寄居蟹可以稍微大一点点"）。
+ *
  * `yawOffset: π/2` 是这个物种的关键一笔：朝向由位移方向算出，而蟹**横着爬**——
  * 身体转 90° 之后，同一套游走轨迹立刻从"爬行的甲虫"变成"横行的蟹"。
  */
@@ -56,5 +62,5 @@ export const buildHermitCrab: AnimalModelBuilder = (ctx) => {
       })
     }
   }
-  return { yawOffset: Math.PI / 2 }
+  return { yawOffset: Math.PI / 2, viewScale: 3.2 }
 }

@@ -50,4 +50,12 @@ export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
     icon: '🐑',
     availability: 'playable',
   },
+  {
+    id: 'atoll-lagoon',
+    cityName: '热带环礁',
+    title: '环礁潟湖乐园',
+    description: '在礁湖、白沙滩与三座外岛之间经营一座热带海岛乐园，看帆船、鱼群与海鸟往来。',
+    icon: '🐠',
+    availability: 'playable',
+  },
 ]

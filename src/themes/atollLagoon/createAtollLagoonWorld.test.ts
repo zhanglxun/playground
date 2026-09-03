@@ -88,7 +88,9 @@ describe('createAtollLagoonWorld 的水上物件', () => {
     const matrix = new THREE.Matrix4()
     const at = new THREE.Vector3()
     const body = meshes[0]!
-    expect(body.count).toBeGreaterThan(8)
+    // 16 → 7（2026-09-03）：数量减半、单条放大，换"看得清每一条鱼在游"。下界留 5 只，
+    // 再少就不是"鱼群"了，栈道尽头会读成一片空水面。
+    expect(body.count).toBeGreaterThanOrEqual(5)
     for (let i = 0; i < body.count; i += 1) {
       body.getMatrixAt(i, matrix)
       at.setFromMatrixPosition(matrix)
@@ -133,6 +135,34 @@ describe('createAtollLagoonWorld 的水上物件', () => {
       centre.distanceTo(farthestAt),
       '鱼群离栈道尽头太远，栈道成了通往空水面的路',
     ).toBeLessThan(26)
+  })
+
+  /**
+   * 可建造地面的可见顶面必须**正好等于** `groundSurfaceY`。
+   *
+   * 这不是美术偏好，是渲染器们的共同契约：设施 `group.position.y = groundSurfaceY`、
+   * 路面 `groundSurfaceY + 0.08`、建造网格 `groundSurfaceY + 0.035`、游客与动物群
+   * 都锚在它上面；埃及的 `parkGround` 也是一块 0.8 厚、圆心在 `groundSurfaceY - 0.4`
+   * 的盒子，顶面同样落在 `groundSurfaceY`。
+   *
+   * 批次 A 把岛草板画在 `groundSurfaceY + 0.08`，一次犯了三样：旋转木马的广场圆盘顶面
+   * 与草面**完全共面**（底盘闪烁）、路面与草面共面（路面闪烁）、建造网格线埋在草下
+   * （「显示建造网格」在岛上看不见）。2026-09-03 才暴露——在那之前这张图上建不了东西。
+   */
+  it('岛草顶面正好等于 groundSurfaceY（设施/道路/网格的共同锚点）', () => {
+    const { groundSurfaceY } = ATOLL_LAGOON_THEME.world.environment
+    let grassTop = -Infinity
+    world.root.traverse((object) => {
+      if (!(object instanceof THREE.Mesh) || object instanceof THREE.InstancedMesh) return
+      const material = object.material as THREE.MeshStandardMaterial
+      if (material.color.getHex() !== 0x7fc98a) return
+      const position = object.getWorldPosition(new THREE.Vector3())
+      // 只看主岛：三座外岛的草帽用的是同一份材质，但高度按各自的礁盘算
+      if (Math.hypot(position.x, position.z) > 12) return
+      grassTop = Math.max(grassTop, position.y + object.scale.y / 2)
+    })
+    expect(grassTop, '没找到岛草板——颜色常量改了就同步改这里').toBeGreaterThan(-Infinity)
+    expect(grassTop).toBeCloseTo(groundSurfaceY, 5)
   })
 
   it('反复 update 不抛错，且物件真的在动', () => {

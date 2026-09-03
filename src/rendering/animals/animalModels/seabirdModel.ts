@@ -10,6 +10,11 @@ import type { AnimalModelBuilder } from './animalModelTypes'
  *
  * 翼展 1.1 世界单位——比游客（头顶 1.34）略窄。看着夸张，但海鸟在俯视镜头下唯一
  * 能被认出的特征就是"张开的两翼"，做小了就是一个白点。
+ *
+ * ⚠ 而在环礁的画幅里它**真的**就是一个白点：`viewHeight` 200 下这个翼展只有约 6
+ * 像素。造型不动，用 `viewScale` 整体放大（理由见 `animalModelTypes.ts`）。海鸟比
+ * 寄居蟹再大一档——它飞在 11 单位高处，背景是深浅不一的海面，比贴在沙滩上的蟹更
+ * 需要靠剪影面积把自己从水色里拉出来。
  */
 export const buildSeabird: AnimalModelBuilder = (ctx) => {
   const feather = ctx.material({ color: 0xf6f4ee, roughness: 0.78 })
@@ -49,5 +54,5 @@ export const buildSeabird: AnimalModelBuilder = (ctx) => {
     material: feather,
     position: [0, 0.02, -0.28],
   })
-  return { hover: { base: 11, amplitude: 1.8, speed: 0.62 }, castShadow: false }
+  return { hover: { base: 11, amplitude: 1.8, speed: 0.62 }, castShadow: false, viewScale: 2.8 }
 }

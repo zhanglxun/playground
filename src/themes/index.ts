@@ -1,4 +1,5 @@
 import { ThemeRegistry } from './ThemeRegistry'
+import { ATOLL_LAGOON_THEME } from './atollLagoon/atollLagoonTheme'
 import { SYDNEY_THEME } from './sydney/sydneyTheme'
 import { GUANGZHOU_THEME } from './guangzhou/guangzhouTheme'
 import { PARIS_THEME } from './paris/parisTheme'
@@ -11,6 +12,14 @@ export const themeRegistry = new ThemeRegistry([
   PARIS_THEME,
   EGYPT_THEME,
   NEW_ZEALAND_THEME,
+  ATOLL_LAGOON_THEME,
 ])
-export { EGYPT_THEME, GUANGZHOU_THEME, NEW_ZEALAND_THEME, PARIS_THEME, SYDNEY_THEME }
+export {
+  ATOLL_LAGOON_THEME,
+  EGYPT_THEME,
+  GUANGZHOU_THEME,
+  NEW_ZEALAND_THEME,
+  PARIS_THEME,
+  SYDNEY_THEME,
+}
 export type { ThemeId, ThemePack } from './types'

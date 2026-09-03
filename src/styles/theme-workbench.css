@@ -217,10 +217,21 @@ button.theme-nav-item.is-selected:hover {
   font-size: 19px;
 }
 
-.home-theme-guangzhou .theme-thumbnail { background: linear-gradient(145deg, #f5ddbf, #c8895e); }
-.home-theme-paris .theme-thumbnail { background: linear-gradient(145deg, #d7e2f0, #95a8c4); }
-.home-theme-egypt .theme-thumbnail { background: linear-gradient(145deg, #f5dfad, #c48e42); }
-.home-theme-new-zealand .theme-thumbnail { background: linear-gradient(145deg, #d9eadb, #86aa89); }
+.home-theme-guangzhou .theme-thumbnail {
+  background: linear-gradient(145deg, #f5ddbf, #c8895e);
+}
+.home-theme-paris .theme-thumbnail {
+  background: linear-gradient(145deg, #d7e2f0, #95a8c4);
+}
+.home-theme-egypt .theme-thumbnail {
+  background: linear-gradient(145deg, #f5dfad, #c48e42);
+}
+.home-theme-new-zealand .theme-thumbnail {
+  background: linear-gradient(145deg, #d9eadb, #86aa89);
+}
+.home-theme-atoll-lagoon .theme-thumbnail {
+  background: linear-gradient(145deg, #cdf1ea, #4fb8c4);
+}
 
 .theme-nav-copy {
   display: grid;
@@ -279,10 +290,22 @@ button.theme-nav-item.is-selected:hover {
   color: #fff;
 }
 
-.theme-hero.home-theme-guangzhou { background: linear-gradient(115deg, #4b302c 0%, #9b5840 55%, #deb484 130%); }
-.theme-hero.home-theme-paris { background: linear-gradient(115deg, #2e3d60 0%, #7188ab 56%, #cfd9e7 130%); }
-.theme-hero.home-theme-egypt { background: linear-gradient(115deg, #554025 0%, #a76b2f 55%, #edcc7b 130%); }
-.theme-hero.home-theme-new-zealand { background: linear-gradient(115deg, #254a39 0%, #588c68 54%, #c7dfa9 130%); }
+.theme-hero.home-theme-guangzhou {
+  background: linear-gradient(115deg, #4b302c 0%, #9b5840 55%, #deb484 130%);
+}
+.theme-hero.home-theme-paris {
+  background: linear-gradient(115deg, #2e3d60 0%, #7188ab 56%, #cfd9e7 130%);
+}
+.theme-hero.home-theme-egypt {
+  background: linear-gradient(115deg, #554025 0%, #a76b2f 55%, #edcc7b 130%);
+}
+.theme-hero.home-theme-new-zealand {
+  background: linear-gradient(115deg, #254a39 0%, #588c68 54%, #c7dfa9 130%);
+}
+/* 环礁：深海 → 礁湖青 → 白沙，照岛的真实色序从外往里排 */
+.theme-hero.home-theme-atoll-lagoon {
+  background: linear-gradient(115deg, #0f3d5c 0%, #2f9fae 54%, #f0e0b8 130%);
+}
 
 .theme-hero-artwork {
   position: absolute;
@@ -299,7 +322,9 @@ button.theme-nav-item.is-selected:hover {
   height: 350px;
   border-radius: 50%;
   background: rgb(255 243 201 / 25%);
-  box-shadow: 0 0 0 44px rgb(255 255 255 / 7%), 0 0 0 96px rgb(255 255 255 / 4%);
+  box-shadow:
+    0 0 0 44px rgb(255 255 255 / 7%),
+    0 0 0 96px rgb(255 255 255 / 4%);
 }
 
 .theme-hero-landmark {
@@ -369,7 +394,10 @@ button.theme-nav-item.is-selected:hover {
   border-radius: 8px;
   font-size: 12.5px;
   font-weight: 700;
-  transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease,
+    transform 140ms ease;
 }
 
 .button:not(:disabled):active {
@@ -549,9 +577,13 @@ button.theme-nav-item.is-selected:hover {
   font-weight: 650;
 }
 
-.sync-label-synced { color: var(--workbench-success); }
+.sync-label-synced {
+  color: var(--workbench-success);
+}
 .sync-label-conflict,
-.sync-label-error { color: #ae6225; }
+.sync-label-error {
+  color: #ae6225;
+}
 
 .archive-actions {
   display: flex;
@@ -581,7 +613,9 @@ button.theme-nav-item.is-selected:hover {
   list-style: none;
 }
 
-.save-slot-more summary::-webkit-details-marker { display: none; }
+.save-slot-more summary::-webkit-details-marker {
+  display: none;
+}
 
 .save-slot-more summary:hover,
 .save-slot-more[open] summary {
@@ -625,7 +659,9 @@ button.theme-nav-item.is-selected:hover {
   text-align: left;
 }
 
-.save-slot-menu button:hover { background: #edf4f1; }
+.save-slot-menu button:hover {
+  background: #edf4f1;
+}
 
 .save-slot-menu .save-slot-delete-action {
   margin-top: 3px;
@@ -674,7 +710,9 @@ button.theme-nav-item.is-selected:hover {
   gap: 8px;
 }
 
-.archive-empty strong { font-size: 14px; }
+.archive-empty strong {
+  font-size: 14px;
+}
 
 .archive-empty span {
   margin-bottom: 7px;

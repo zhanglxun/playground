@@ -1,4 +1,3 @@
-import { ATOLL_LAGOON_THEME } from './atollLagoon/atollLagoonTheme'
 import type { ThemePack } from './types'
 
 /**
@@ -29,8 +28,12 @@ import type { ThemePack } from './types'
  * 主题内容包齐备后，把它从这里移进 `themes/index.ts` 的 `themeRegistry` 即可"毕业"。
  *
  * 见 docs/planning/milestones/M12-环岛礁湖乐园场景规划.md §13 D-5。
+ *
+ * **当前为空**：唯一的住客「热带环礁乐园」已于 2026-09-03 毕业进 `themeRegistry`。
+ * 这一层刻意留着——它是下一个在建主题的落脚点，删了下次还得重建，而且
+ * `listThemesForTools()` 的调用点（预览页、场景编辑器、若干跨主题测试）都还在用它。
  */
-export const DRAFT_THEMES: readonly ThemePack[] = [ATOLL_LAGOON_THEME]
+export const DRAFT_THEMES: readonly ThemePack[] = []
 
 /** 正式 + 草稿，按 id 去重——开发工具用这个列表，生产代码一律用 `themeRegistry`。 */
 export function listThemesForTools(registered: readonly ThemePack[]): ThemePack[] {

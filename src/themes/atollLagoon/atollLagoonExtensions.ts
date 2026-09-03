@@ -43,15 +43,18 @@ import type { ThemeExtensionDefinition } from '../types'
 export const ATOLL_LAGOON_EXTENSIONS = [
   {
     id: 'lagoon-hermit-crabs',
-    name: '礁湖寄居蟹群',
+    name: '礁湖寄居蟹',
     kind: 'animal-population',
     speciesId: 'hermit-crab',
     // 东南岸的沙滩，紧邻南侧入口——玩家一进园就走过它们旁边
     habitatElementId: 'atoll-beaches',
-    initialCount: 12,
-    maximumCount: 24,
-    // 半径小：蟹是"沙滩上的细节"，散开了就成了满岛乱跑的小虫
-    movementRadius: 2.6,
+    // **两只，不再是一群。** 12–24 只挤在 2.6 格里读成一摊蠕动的红点，而且个体越多
+    // 越容易看出它们的轨迹是同一族曲线。两只各爬各的，反而像"沙滩上真有螃蟹"
+    // （2026-09-03 管理员反馈）。
+    initialCount: 2,
+    maximumCount: 2,
+    // 半径从 2.6 放到 4.2：只剩两只，得让它们**分得开**；挤在一起就白改了
+    movementRadius: 4.2,
     visitorAppeal: 7,
   },
   {
@@ -62,10 +65,12 @@ export const ATOLL_LAGOON_EXTENSIONS = [
     // 锚点用灯塔地标：`resolveSceneElementAnchors()` 对地标会自动把摆放坐标投影成
     // 网格锚点，不必手写 `interactionAnchor`
     habitatElementId: 'atoll-reef-lighthouse',
-    initialCount: 5,
-    maximumCount: 8,
-    // 半径大：海鸟是远景，绕着灯塔和西北礁岩兜圈才有"环礁上空"的感觉
-    movementRadius: 12,
+    // **两只，不再是 5–8 只。** 满天海鸟读成一群蚊子；两只在灯塔上空各飞各的，反而
+    // 是"海岛"该有的密度（2026-09-03 管理员反馈）。
+    initialCount: 2,
+    maximumCount: 2,
+    // 半径从 12 放到 17：两只鸟要在画面上明显分开，各占灯塔一侧的天空
+    movementRadius: 17,
     visitorAppeal: 6,
   },
 ] as const satisfies readonly ThemeExtensionDefinition[]

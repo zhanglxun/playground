@@ -23,6 +23,10 @@ const GROUND_PAVING_COLORS: Readonly<Record<string, number>> = {
   'wildflower-meadow': 0x8fbf5e,
   // 精灵森林区 `forest-glow`：苔藓石阶铺装，深绿带荧光青紫暗调.
   'moss-steps': 0x3f6b4a,
+  // 珊瑚探秘区 `coral-reef`：浅沙掺珊瑚碎石，比主岛沙滩(0xe8d5a8)更粉一档.
+  'coral-shingle': 0xe8c3ae,
+  // 海湾度假区 `bay-resort`：暖白沙滩 + 木板步道，比珊瑚碎石更黄更亮.
+  'boardwalk-sand': 0xdfc188,
 }
 
 export class ZoneGroundOverlayRenderer {

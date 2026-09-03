@@ -19,9 +19,6 @@ interface PopulationState {
 /** 数量成长的默认间隔（游戏内秒）；后续批次可通过配置化的栖息地条件覆盖。 */
 const DEFAULT_GROWTH_INTERVAL_SECONDS = 240
 
-/** 游走采样的固定时间步：位置按量化后的时间代入参数方程求值，与真实帧率无关。 */
-const WANDER_STEP_SECONDS = 0.2
-
 export interface AnimalPopulationSystemOptions {
   growthIntervalSeconds?: number
 }
@@ -99,9 +96,15 @@ export class AnimalPopulationSystem {
   }
 
   /**
-   * 每只个体在栖息地半径内的位置：quantizedTime 量化到固定步长后代入
-   * (seed, individualIndex, time) 的确定性参数方程，纯函数、不依赖调用频率，
-   * 读档后无需重放历史即可按同一 elapsedGameSeconds 还原同一批位置。
+   * 每只个体在栖息地半径内的位置：`(seed, individualIndex, elapsedGameSeconds)` 的确定性
+   * 纯函数，不依赖调用频率，读档后无需重放历史即可按同一 `elapsedGameSeconds` 还原同一
+   * 批位置。
+   *
+   * ⚠ **不要再把时间量化。** 原来这里有一句
+   * `Math.floor(t / 0.2) * 0.2`，注释说是为了"与真实帧率无关"——但纯函数本来就与帧率
+   * 无关，量化一分钱不买，只把 60fps 的画面砍成每秒 5 个采样：所有动物都在**一跳一跳
+   * 地瞬移**。2026-09-03 管理员反馈"海鸟飞行笨重卡顿、不是流畅的线性飞行"，根因就是
+   * 这一行。确定性由"同 `elapsedGameSeconds` 必得同结果"保证，与量化无关。
    */
   getIndividualPositions(
     extensionId: string,
@@ -111,15 +114,15 @@ export class AnimalPopulationSystem {
   ): GridCoordinate[] {
     const state = this.populations.get(extensionId)
     if (!state) return []
-    const quantizedTime =
-      Math.floor(Math.max(0, elapsedGameSeconds) / WANDER_STEP_SECONDS) * WANDER_STEP_SECONDS
+    const time = Math.max(0, elapsedGameSeconds)
     const positions: GridCoordinate[] = []
     for (let index = 0; index < state.count; index += 1) {
       positions.push(
         wanderPosition(
           state.seed,
           index,
-          quantizedTime,
+          state.count,
+          time,
           habitatAnchor,
           Math.min(
             state.extension.movementRadius,
@@ -191,28 +194,54 @@ function mulberry32(seed: number): () => number {
   }
 }
 
+/**
+ * 一只个体在栖息地内的位置。
+ *
+ * **不是绕锚点转圈。** 第一版是 `angle = phase + t * angularSpeed` 加一个"呼吸"的半径，
+ * 也就是每只个体各转各的同心圆——半径不同、相位不同，但转向和角速度都在
+ * `0.15–0.25` 这个窄带里，于是整群读成**一个一起转的转盘**。2026-09-03 管理员对海鸟、
+ * 鱼群、寄居蟹提的是同一件事："不是单个单个地动，是整体一起在旋转。"
+ *
+ * 现在每只个体是：
+ *
+ * 1. 一个**固定的"家"**：家的方位按序号在圆周上**均分**（不是随机取角），所以两只海鸟
+ *    必然一左一右分居灯塔两侧。随机取角在个体多时看不出差别，个体只有两只时会有相当
+ *    比例的时间重叠在一起——这正是"只留两只"之后才暴露出来的问题；
+ * 2. 家附近的一条**李萨如曲线**：x 与 y 各用一个独立频率的正弦，频率比是无理数附近的
+ *    随机值，所以轨迹**不闭合**、不重复、看不出圆；
+ * 3. 一层 2.3 倍频的小谐波，把曲线从"平滑的 8 字"变成有快有慢的游荡。
+ *
+ * ⚠ **半径上界是算出来的，不是夹出来的**：`homeRadius ≤ 0.45R`，两个方向的振幅各
+ * `≤ 0.28R × 1.3`（含谐波），最坏叠加 `0.45 + 0.28 × 1.3 × √2 ≈ 0.965R < R`。改这几个
+ * 常数前先重算这道不等式——`AnimalPopulationSystem.test.ts` 有一条断言守着它。
+ */
 function wanderPosition(
   seed: number,
   individualIndex: number,
-  quantizedTime: number,
+  populationCount: number,
+  time: number,
   anchor: GridCoordinate,
   movementRadius: number,
 ): GridCoordinate {
-  // 每只个体的相位/角速度只由种子与序号决定，与时间无关；因此位置是
-  // (seed, individualIndex, quantizedTime) 的纯函数，不需要保存游走历史。
+  // 个体参数只由种子与序号决定，与时间无关；位置因此是 (seed, index, time) 的纯函数，
+  // 不需要保存游走历史。
   const individualRandom = mulberry32((seed + individualIndex * 7919) >>> 0)
-  const phase = individualRandom() * Math.PI * 2
-  const angularSpeed = 0.15 + individualRandom() * 0.1
-  const radiusPhase = individualRandom() * Math.PI * 2
-  const radiusSpeed = 0.05 + individualRandom() * 0.05
+  // 均分圆周 + 一点抖动：均分保证个体散得开，抖动避免密集种群排成规整的花瓣
+  const homeAngle =
+    (individualIndex / Math.max(1, populationCount)) * Math.PI * 2 + individualRandom() * 0.7
+  const homeRadius = movementRadius * (0.25 + individualRandom() * 0.2)
+  const amplitude = movementRadius * (0.16 + individualRandom() * 0.12)
+  // 两个方向的频率各自取值，比值几乎不可能是简单整数比——轨迹于是不闭合
+  const frequencyX = 0.2 + individualRandom() * 0.16
+  const frequencyY = 0.2 + individualRandom() * 0.16
+  const phaseX = individualRandom() * Math.PI * 2
+  const phaseY = individualRandom() * Math.PI * 2
 
-  const angle = phase + quantizedTime * angularSpeed
-  const radiusFraction =
-    0.35 + 0.55 * (0.5 + 0.5 * Math.sin(quantizedTime * radiusSpeed + radiusPhase))
-  const distance = movementRadius * radiusFraction
+  const drift = (frequency: number, phase: number) =>
+    Math.sin(time * frequency + phase) + 0.3 * Math.sin(time * frequency * 2.3 + phase * 1.7)
 
   return {
-    x: anchor.x + Math.cos(angle) * distance,
-    y: anchor.y + Math.sin(angle) * distance,
+    x: anchor.x + Math.cos(homeAngle) * homeRadius + drift(frequencyX, phaseX) * amplitude,
+    y: anchor.y + Math.sin(homeAngle) * homeRadius + drift(frequencyY, phaseY) * amplitude,
   }
 }

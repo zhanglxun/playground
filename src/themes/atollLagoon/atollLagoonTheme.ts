@@ -1,9 +1,18 @@
 import { FACILITY_DEFINITIONS } from '../../data/facilities'
-import { MISSION_METRICS } from '../../domain/missions/TutorialMissionSystem'
-import { createThemeFacilityCatalog, splitFacilityDefinitions } from '../createThemeFacilityCatalog'
 import type { ThemePack } from '../types'
+import {
+  ATOLL_LAGOON_DECORATIONS,
+  ATOLL_LAGOON_DECORATION_MODEL_KEYS,
+} from './atollLagoonDecorations'
+import { ATOLL_LAGOON_EVENT_DEFINITIONS } from './atollLagoonEvents'
 import { ATOLL_LAGOON_EXTENSIONS } from './atollLagoonExtensions'
+import { ATOLL_LAGOON_FACILITY_CATALOG, ATOLL_LAGOON_FACILITY_SKINS } from './atollLagoonFacilities'
 import { ATOLL_LAGOON_LANDMARKS } from './atollLagoonLandmarks'
+import {
+  ATOLL_LAGOON_INITIAL_UNLOCKED_FACILITY_IDS,
+  ATOLL_LAGOON_MISSIONS,
+} from './atollLagoonMissions'
+import { ATOLL_LAGOON_ZONES } from './atollLagoonZones'
 import { createAtollLagoonWorld } from './createAtollLagoonWorld'
 import {
   CELL_SIZE,
@@ -17,41 +26,21 @@ import {
 } from './atollLagoonTerrain'
 
 /**
- * 热带环礁乐园 —— **草稿主题**，批次 A+B。
+ * 热带环礁乐园 —— **第六个可玩主题**（M12）。
  *
- * ⚠ **刻意不进 `themeRegistry`**，见 M12 §13 D-5：注册表不只被工具读，还驱动云同步
- * 与存档槽枚举（`syncService.syncAll(…, themeRegistry.list())`），半成品主题一旦进去
- * 就会出现在每个用户的同步流量里。它经由 `src/themes/drafts.ts` 只对开发工具可见。
- * 内容包（批次 D）齐备后再迁进 `themeRegistry` 与 `THEME_CATALOG`。
+ * 2026-09-03 从 `src/themes/drafts.ts` 的草稿注册表**毕业**进 `themeRegistry` 与
+ * `THEME_CATALOG`。毕业的门槛写在 M12 §8 排期表第 4 条：内容包（批次 D）齐备。
+ * 在此之前它刻意不进注册表——注册表不只被工具读，还驱动云同步与存档槽枚举
+ * （`syncService.syncAll(…, themeRegistry.list())`），半成品主题一进去就会出现在
+ * 每个用户的同步流量里。
+ *
+ * 内容分在这些文件里，本文件只做装配：设施目录与皮肤 `atollLagoonFacilities.ts`、
+ * 装饰 `atollLagoonDecorations.ts`、主题区 `atollLagoonZones.ts`、任务
+ * `atollLagoonMissions.ts`、事件 `atollLagoonEvents.ts`、地形 `atollLagoonTerrain.ts`、
+ * 场景 `createAtollLagoonWorld.ts`。
  *
  * 见 docs/planning/milestones/M12-环岛礁湖乐园场景规划.md。
  */
-
-/** 菜单元数据必须覆盖 `FACILITY_DEFINITIONS` 的每一项，`splitFacilityDefinitions`
- * 会对缺项抛错。首发沿用共享设施，主题专属设施留到批次 D。 */
-const MENU = {
-  carousel: { icon: '🎠', menuOrder: 10, followable: true },
-  bench: { icon: '🪑', menuOrder: 20 },
-  'ice-cream-shop': { icon: '🍦', menuOrder: 30 },
-  toilet: { icon: '🚻', menuOrder: 40 },
-  'trash-bin': { icon: '🗑️', menuOrder: 50 },
-  'oasis-rest-stop': { icon: '🌴', menuOrder: 55 },
-  'clock-tower': { icon: '🕰️', menuOrder: 58 },
-  'cottage-cluster': { icon: '🏘️', menuOrder: 59 },
-  'ferris-wheel': { icon: '🎡', menuOrder: 60, followable: true },
-  'roller-coaster': { icon: '🎢', menuOrder: 70, followable: true },
-  'drop-tower': { icon: '⬆️', menuOrder: 80, followable: true },
-  'water-ride': { icon: '🌊', menuOrder: 90, followable: true },
-  paragliding: { icon: '🪂', menuOrder: 95, followable: true },
-  'observation-tower': { icon: '🗼', menuOrder: 100, followable: true },
-  'hot-air-balloon': { icon: '🎈', menuOrder: 105, followable: true },
-  'harbour-cafe': { icon: '🍹', menuOrder: 110 },
-} as const
-
-const { rules: sharedRules, presentations: sharedPresentations } = splitFacilityDefinitions(
-  FACILITY_DEFINITIONS,
-  MENU,
-)
 
 /** 去重：两段路在交点重合，而校验器拒绝重复坐标。 */
 function joinRoads(...runs: readonly (readonly { x: number; y: number }[])[]) {
@@ -101,7 +90,10 @@ export const ATOLL_LAGOON_THEME = {
     },
     entrance: ENTRANCE,
     environment: {
-      groundSurfaceY: 0.42,
+      // 主岛草面的**可见顶面**高度。设施、道路、游客、建造网格、动物群都锚在这个值
+      // 上，所以它必须等于草板顶面——0.42 那版比草面低 0.08，转盘底盘与路面因此和草面
+      // 共面闪烁、建造网格被埋。详见 `createAtollLagoonWorld()` 里 `sceneBaseY` 的注释。
+      groundSurfaceY: 0.5,
       waterLevel: -0.55,
       backgroundColor: 0x8fd6ea,
       fogNear: 150,
@@ -158,58 +150,23 @@ export const ATOLL_LAGOON_THEME = {
     protectedZones: PROTECTED_ZONES,
   },
   createWorld: createAtollLagoonWorld,
-  facilities: createThemeFacilityCatalog({
-    categories: [
-      { id: 'ride', label: '游乐设施', icon: '🎡', order: 10, kind: 'facility' },
-      { id: 'shop', label: '商店', icon: '🍦', order: 20, kind: 'facility' },
-      { id: 'public-facility', label: '公共设施', icon: '🚻', order: 30, kind: 'facility' },
-      { id: 'road', label: '道路', icon: '🛤️', order: 40, kind: 'road' },
-    ],
-    sharedRules,
-    sharedPresentations,
-  }),
+  facilities: ATOLL_LAGOON_FACILITY_CATALOG,
   models: {
     facilityModelKeys: Object.values(FACILITY_DEFINITIONS).map(({ modelKey }) => modelKey),
-    decorationModelKeys: [],
+    decorationModelKeys: ATOLL_LAGOON_DECORATION_MODEL_KEYS,
   },
   missions: {
-    definitions: [
-      // 批次 A 只放最小可用的引导链（M12 §9 的五段叙事在批次 D 展开）。
-      {
-        id: 'atoll-tutorial-1',
-        title: '看看这片环礁',
-        rewardLabel: '奖励：50 金币',
-        reward: { coins: 50 },
-        objectives: [
-          {
-            id: 'move-camera',
-            label: '移动摄像机',
-            metric: MISSION_METRICS.cameraMoved,
-            target: 1,
-          },
-          { id: 'zoom-camera', label: '缩放一次', metric: MISSION_METRICS.cameraZoomed, target: 1 },
-        ],
-      },
-      {
-        id: 'atoll-tutorial-2',
-        title: '第一处滨海游乐设施',
-        rewardLabel: '奖励：100 金币',
-        reward: { coins: 100 },
-        objectives: [
-          {
-            id: 'build-carousel',
-            label: '建造旋转木马',
-            metric: MISSION_METRICS.facilityBuilt('carousel'),
-            target: 1,
-          },
-        ],
-      },
-    ],
-    initialUnlockedFacilityIds: ['carousel'],
+    definitions: ATOLL_LAGOON_MISSIONS,
+    initialUnlockedFacilityIds: ATOLL_LAGOON_INITIAL_UNLOCKED_FACILITY_IDS,
     referencedFacilityIds: Object.keys(FACILITY_DEFINITIONS),
   },
-  events: {} as ThemePack['events'],
+  events: ATOLL_LAGOON_EVENT_DEFINITIONS,
   extensions: ATOLL_LAGOON_EXTENSIONS,
+  content: {
+    zonePacks: ATOLL_LAGOON_ZONES,
+    decorations: ATOLL_LAGOON_DECORATIONS,
+    facilitySkins: ATOLL_LAGOON_FACILITY_SKINS,
+  },
   weatherPalette: {
     sky: {
       sunny: { day: 0x8fd6ea, night: 0x0d1c33 },
@@ -239,7 +196,42 @@ export const ATOLL_LAGOON_THEME = {
     coins: 500,
     cleanliness: 78,
     roads: ROADS,
-    facilities: [],
+    // 三处预置设施：新增主题检查清单 §3 要「至少提供一个低压力的预置体验点」，而开局
+    // 的主岛是一整块 2,318 格的空草地，没有任何锚点，玩家第一眼看不出该往哪走。
+    //
+    // ⚠ 选哪三样是被任务链反过来约束的：`atoll-main-line` 要 `facilityBuilt('carousel')`、
+    // `atoll-seaside-opening` 要建水上项目/洗手间/长椅——**这四样都不能预置**，预置了
+    // 那条目标就永远无法开始（检查清单 §6：预置设施已存在时任务应改用连接/启用/体验
+    // 目标）。剩下能预置的正好是冰沙屋、垃圾桶和钟楼，而 `atoll-first-crowd` 要的是
+    // `facilityUsed('ice-cream-shop')`——体验目标，预置反而正中它的语义。
+    facilities: [
+      {
+        id: 'atoll-entrance-sorbet',
+        definitionId: 'ice-cream-shop',
+        gridPosition: { x: 52, y: 63 },
+        rotation: 0,
+        movable: true,
+        demolishable: true,
+      },
+      {
+        id: 'atoll-entrance-bin',
+        definitionId: 'trash-bin',
+        gridPosition: { x: 48, y: 66 },
+        rotation: 0,
+        movable: true,
+        demolishable: true,
+      },
+      {
+        // 钟楼摆在主环路的西段，作为"中央广场"的视觉锚——`atoll-main-line` 让玩家
+        // 把入口连到这里，广场得先有个看得见的东西才谈得上"连到广场"。
+        id: 'atoll-plaza-clock',
+        definitionId: 'clock-tower',
+        gridPosition: { x: 46, y: 59 },
+        rotation: 0,
+        movable: false,
+        demolishable: false,
+      },
+    ],
     cameraFocusTargetId: 'atoll-entrance-jetty',
     guide: {
       targetId: 'atoll-entrance-jetty',

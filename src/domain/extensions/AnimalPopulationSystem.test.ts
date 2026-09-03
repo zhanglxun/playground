@@ -72,6 +72,39 @@ describe('AnimalPopulationSystem', () => {
     }
   })
 
+  it('游走是连续的：相邻两帧的位移足够小，不会一跳一跳地瞬移', () => {
+    // 原来位置被量化到 0.2 秒一跳（每秒 5 个采样，却按 60fps 画），所有动物都在瞬移。
+    // 这条断言守住"时间不再被量化"：60fps 的一帧内，位移必须远小于栖息地半径。
+    const system = new AnimalPopulationSystem([sheepFlock])
+    const anchor = { x: 20, y: 20 }
+    const frame = 1 / 60
+    let maxStep = 0
+    let moved = false
+    for (let t = 0; t < 6; t += frame) {
+      const a = system.getIndividualPositions(sheepFlock.id, anchor, t)
+      const b = system.getIndividualPositions(sheepFlock.id, anchor, t + frame)
+      for (const [index, from] of a.entries()) {
+        const to = b[index]!
+        const step = Math.hypot(to.x - from.x, to.y - from.y)
+        maxStep = Math.max(maxStep, step)
+        if (step > 0) moved = true
+      }
+    }
+    expect(moved, '完全不动说明轨迹退化了').toBe(true)
+    expect(maxStep, '单帧位移过大 = 又在瞬移').toBeLessThan(sheepFlock.movementRadius * 0.02)
+  })
+
+  it('个体各走各的：同一时刻两只个体的位移方向不一致（不是整群绕锚点转）', () => {
+    const system = new AnimalPopulationSystem([sheepFlock])
+    const anchor = { x: 0, y: 0 }
+    const headings = system.getIndividualPositions(sheepFlock.id, anchor, 30).map((from, index) => {
+      const to = system.getIndividualPositions(sheepFlock.id, anchor, 30.5)[index]!
+      return Math.atan2(to.y - from.y, to.x - from.x)
+    })
+    const spread = Math.max(...headings) - Math.min(...headings)
+    expect(spread, '所有个体朝同一个方向绕 = 又变成转盘了').toBeGreaterThan(1)
+  })
+
   it('存档只保存数量与种子，读档后位置按种子重新派生且与读档前一致', () => {
     const system = new AnimalPopulationSystem([sheepFlock], { growthIntervalSeconds: 100 })
     system.update(250) // 成长到 6 只

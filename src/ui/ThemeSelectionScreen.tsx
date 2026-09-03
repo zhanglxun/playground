@@ -31,7 +31,6 @@ interface LockedThemePreview {
 const LOCKED_THEME_PREVIEWS: readonly LockedThemePreview[] = [
   { title: '冰川极光乐园', subtitle: '收集 30,000 金币后开放', icon: '❄️' },
   { title: '红岩峡谷乐园', subtitle: '完成 3 个主题任务后开放', icon: '🏜️' },
-  { title: '环礁潟湖乐园', subtitle: '完成 5 个主题任务后开放', icon: '🐠' },
 ]
 
 export function ThemeSelectionScreen({
@@ -449,12 +448,7 @@ function RenameParkDialog({
             <span>乐园档案</span>
             <h2 id="rename-dialog-title">重命名乐园</h2>
           </div>
-          <button
-            type="button"
-            aria-label="关闭重命名窗口"
-            disabled={saving}
-            onClick={onClose}
-          >
+          <button type="button" aria-label="关闭重命名窗口" disabled={saving} onClick={onClose}>
             ×
           </button>
         </div>

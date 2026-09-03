@@ -12,6 +12,8 @@ import {
   computePhaseWeights,
   computeSunDirection,
 } from '../domain/weather/dayCycle'
+import { ATOLL_BAY_RESORT_DECORATION_MODELS } from '../rendering/decorations/decorationModels/atollBayResortModels'
+import { ATOLL_CORAL_DECORATION_MODELS } from '../rendering/decorations/decorationModels/atollCoralModels'
 import { EGYPT_EXPLORATION_DECORATION_MODELS } from '../rendering/decorations/decorationModels/egyptExplorationModels'
 import { EGYPT_MARKET_OASIS_DECORATION_MODELS } from '../rendering/decorations/decorationModels/egyptMarketOasisModels'
 import { GUANGZHOU_LION_DANCE_DECORATION_MODELS } from '../rendering/decorations/decorationModels/guangzhouLionDanceModels'
@@ -42,6 +44,7 @@ import {
   type LargeRideModel,
   type M3LargeRideModelKey,
 } from '../rendering/facilities/m3/LargeRideModels'
+import { ATOLL_LAGOON_DECORATIONS } from '../themes/atollLagoon/atollLagoonDecorations'
 import { EGYPT_DECORATIONS } from '../themes/egypt/egyptDecorations'
 import { GUANGZHOU_DECORATIONS } from '../themes/guangzhou/guangzhouDecorations'
 import { NEW_ZEALAND_DECORATIONS } from '../themes/newZealand/newZealandDecorations'
@@ -120,6 +123,8 @@ const DECORATION_GROUPS: readonly DecorationGroup[] = (
     },
     { id: 'nz-pasture', label: '新西兰 · 牧场', builders: NEW_ZEALAND_PASTURE_DECORATION_MODELS },
     { id: 'nz-forest', label: '新西兰 · 森林', builders: NEW_ZEALAND_FOREST_DECORATION_MODELS },
+    { id: 'atoll-coral', label: '环礁 · 珊瑚探秘', builders: ATOLL_CORAL_DECORATION_MODELS },
+    { id: 'atoll-bay', label: '环礁 · 海湾度假', builders: ATOLL_BAY_RESORT_DECORATION_MODELS },
   ] as const
 ).map((group) => ({ ...group, kind: 'decoration' as const }))
 
@@ -257,6 +262,7 @@ const DEFINITIONS_BY_MODEL_KEY = new Map<string, DecorationDefinition>(
     ...Object.values(GUANGZHOU_DECORATIONS),
     ...Object.values(EGYPT_DECORATIONS),
     ...Object.values(NEW_ZEALAND_DECORATIONS),
+    ...Object.values(ATOLL_LAGOON_DECORATIONS),
   ].map((definition) => [definition.modelKey, definition]),
 )
 
