@@ -89,6 +89,7 @@ export function useSupabaseAuth(): SupabaseAuthState {
       const { error: signUpError } = await client.auth.signUp({
         email: email.trim(),
         password,
+        options: { emailRedirectTo: window.location.origin },
       })
       if (signUpError) {
         setError(getAuthErrorMessage(signUpError))

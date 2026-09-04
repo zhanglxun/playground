@@ -30,17 +30,17 @@ describe('cottage cluster facility model', () => {
     expect(COTTAGE_CLUSTER_FACILITY_MODELS[CLUSTER.modelKey]).toBeDefined()
   })
 
-  it('builds three cottages and a grove, as one placeable piece', () => {
+  it('builds four cottages and a grove, as one placeable piece', () => {
     const parts = build()
     const houses = parts.group.children.filter((child) => COTTAGE_NAME.test(child.name))
-    expect(houses).toHaveLength(3)
+    expect(houses).toHaveLength(4)
     expect(parts.group.getObjectByName('Cottage Cluster Trees')).toBeDefined()
     disposeFacilityModelParts(parts)
   })
 
   it('paints each cottage in the cluster a different colour', () => {
     const parts = build()
-    expect(new Set(wallColours(parts)).size).toBe(3)
+    expect(new Set(wallColours(parts)).size).toBe(4)
     disposeFacilityModelParts(parts)
   })
 

@@ -42,7 +42,7 @@ function hashSeed(seed: string): number {
 }
 
 /**
- * 彩色小屋 — a 3×2 public facility: three gabled cottages and a few small
+ * 彩色小屋 — a 4×3 public facility: four gabled cottages and a few small
  * trees, built and placed as one piece.
  *
  * Added 2026-09-01 from an admin reference screenshot of a village street.
@@ -53,7 +53,16 @@ function hashSeed(seed: string): number {
  * Every cottage takes its wall/roof pair from the facility id, so two
  * clusters built side by side come out differently coloured while any one
  * cluster stays the same colour across a save reload.
+ *
+ * Bumped from 3×2 (three cottages) to 4×3 (four) on 2026-09-03: at the old
+ * scale a house's wall was ~1 visitor-height tall, so the cluster read as a
+ * toy next to the Egypt village landmarks it was benchmarked against
+ * (`createVillageCluster()` in createEgyptWorld.ts). `WALL_WIDTH_UNIT` /
+ * `WALL_HEIGHT_UNIT` below are ~35% larger than before for the same reason.
  */
+const WALL_WIDTH_UNIT = 2.05
+const WALL_DEPTH_UNIT = 1.65
+const WALL_HEIGHT_UNIT = 1.85
 export function createCottageClusterModel({
   worldWidth,
   worldDepth,
@@ -76,15 +85,19 @@ export function createCottageClusterModel({
   addMesh(parts, new THREE.BoxGeometry(width * 0.92, 0.12, depth * 0.86), path, 0, 0.06, 0)
 
   const cottages = [
-    { x: -width * 0.29, z: -depth * 0.06, scale: 1.0, rotation: -0.12 },
-    { x: 0, z: depth * 0.1, scale: 0.82, rotation: 0.06 },
-    { x: width * 0.3, z: -depth * 0.04, scale: 0.94, rotation: 0.18 },
+    { x: -width * 0.4, z: -depth * 0.08, scale: 1.0, rotation: -0.12 },
+    { x: -width * 0.135, z: depth * 0.12, scale: 0.85, rotation: 0.08 },
+    { x: width * 0.135, z: -depth * 0.1, scale: 0.95, rotation: 0.15 },
+    { x: width * 0.4, z: depth * 0.09, scale: 0.88, rotation: -0.2 },
   ] as const
 
   cottages.forEach((cottage, index) => {
-    // Different strides per slot so neighbouring cottages don't land on the
-    // same palette, and so two clusters rarely repeat the same trio.
-    const palette = COTTAGE_PALETTES[(seed + index * 2) % COTTAGE_PALETTES.length]!
+    // Stride 1, not 2: with four cottages and six palettes, a stride of 2
+    // wraps (index 0 and 3 both land on offset 0 mod 6) and repeats a
+    // colour within one cluster. Stride 1 keeps all four slots distinct
+    // while still varying the starting palette (and so the whole quartet)
+    // from one facility id to the next.
+    const palette = COTTAGE_PALETTES[(seed + index) % COTTAGE_PALETTES.length]!
     const wallMaterial = createMaterial(parts, palette.wall)
     const roofMaterial = createMaterial(parts, palette.roof)
 
@@ -93,9 +106,9 @@ export function createCottageClusterModel({
     house.rotation.y = cottage.rotation
 
     const s = cottage.scale
-    const wallWidth = 1.55 * s
-    const wallDepth = 1.25 * s
-    const wallHeight = 1.35 * s
+    const wallWidth = WALL_WIDTH_UNIT * s
+    const wallDepth = WALL_DEPTH_UNIT * s
+    const wallHeight = WALL_HEIGHT_UNIT * s
     addMesh(
       parts,
       new THREE.BoxGeometry(wallWidth, wallHeight, wallDepth),
@@ -181,10 +194,11 @@ export function createCottageClusterModel({
   // has a broken skyline rather than a flat one.
   const grove = createFeatureGroup(parts, 'Cottage Cluster Trees')
   const trees = [
-    { x: -width * 0.44, z: depth * 0.22, height: 1.5 },
-    { x: -width * 0.13, z: -depth * 0.3, height: 1.05 },
-    { x: width * 0.14, z: -depth * 0.28, height: 1.35 },
-    { x: width * 0.45, z: depth * 0.24, height: 1.15 },
+    { x: -width * 0.47, z: depth * 0.24, height: 2.05 },
+    { x: -width * 0.27, z: -depth * 0.32, height: 1.45 },
+    { x: 0, z: depth * 0.3, height: 1.65 },
+    { x: width * 0.27, z: -depth * 0.3, height: 1.85 },
+    { x: width * 0.47, z: depth * 0.26, height: 1.6 },
   ] as const
   trees.forEach((tree, index) => {
     const foliage = createMaterial(parts, TREE_GREENS[(seed + index * 3) % TREE_GREENS.length]!)
