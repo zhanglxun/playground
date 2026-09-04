@@ -20,6 +20,7 @@ const SHARED = splitFacilityDefinitions(FACILITY_DEFINITIONS, {
   'observation-tower': { icon: '🗼', menuOrder: 100 },
   'hot-air-balloon': { icon: '🎈', menuOrder: 105 },
   'glacier-helicopter': { icon: '🚁', menuOrder: 107 },
+  'biplane-runway': { icon: '✈️', menuOrder: 108 },
   'harbour-cafe': { icon: '☕', menuOrder: 110 },
 })
 

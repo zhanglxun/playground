@@ -51,6 +51,38 @@ describe('SaveSyncService', () => {
     expect(fixture.cloud.rows.get(fixture.slot.id)?.payload?.resources.coins).toBe(900)
   })
 
+  it('requires a conflict decision before replacing a same-revision cloud save with fewer builds', async () => {
+    const fixture = await createFixture()
+    await fixture.service.syncSlot(OWNER_SCOPE, USER_ID, fixture.slot.id)
+
+    const remoteSave = makeSaveForSyncTest(900)
+    remoteSave.facilities = [
+      { id: 'cloud-build-1' },
+      { id: 'cloud-build-2' },
+    ] as typeof remoteSave.facilities
+    const remote = fixture.cloud.rows.get(fixture.slot.id)!
+    fixture.cloud.rows.set(fixture.slot.id, {
+      ...remote,
+      payload: remoteSave,
+      payloadHash: await hashGameSave(remoteSave),
+      // This models the unsafe state observed in production: a device keeps
+      // the current revision but its local copy has fewer constructed assets.
+      revision: 1,
+    })
+    await fixture.slots.update(OWNER_SCOPE, fixture.slot.id, (slot) => ({
+      ...slot,
+      dirty: true,
+      localRevision: slot.localRevision + 1,
+      syncState: 'syncing',
+    }))
+
+    const result = await fixture.service.syncSlot(OWNER_SCOPE, USER_ID, fixture.slot.id)
+
+    expect(result.status).toBe('conflict')
+    expect(fixture.cloud.fullUpdateWrites).toHaveLength(0)
+    expect(fixture.cloud.rows.get(fixture.slot.id)?.payload?.facilities).toHaveLength(2)
+  })
+
   it('downloads the remote branch when dirty is stale but local gameplay content did not change', async () => {
     const fixture = await createFixture()
     await fixture.service.syncSlot(OWNER_SCOPE, USER_ID, fixture.slot.id)

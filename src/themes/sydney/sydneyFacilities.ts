@@ -18,6 +18,7 @@ const SYDNEY_FACILITY_MENU_METADATA = {
   'observation-tower': { icon: '🗼', menuOrder: 100, followable: true },
   'hot-air-balloon': { icon: '🎈', menuOrder: 105, followable: true },
   'glacier-helicopter': { icon: '🚁', menuOrder: 107, followable: true },
+  'biplane-runway': { icon: '✈️', menuOrder: 108, followable: true },
   'harbour-cafe': { icon: '☕', menuOrder: 110 },
 } as const
 
@@ -36,6 +37,11 @@ export const SYDNEY_FACILITY_CATALOG = createThemeFacilityCatalog({
   sharedRules: SYDNEY_SHARED_FACILITIES.rules,
   sharedPresentations: SYDNEY_SHARED_FACILITIES.presentations,
   presentationOverrides: {
+    'biplane-runway': {
+      name: '海港观光双翼机',
+      description: '从草地跑道滑跑起飞，绕海港飞一圈，再顺着跑道落回原地。',
+      accentColor: '#d98555',
+    },
     'glacier-helicopter': {
       name: '海港观光直升机',
       description: '从停机坪垂直升空，沿海岸线掠过海湾与沙滩，再稳稳落回原地。',

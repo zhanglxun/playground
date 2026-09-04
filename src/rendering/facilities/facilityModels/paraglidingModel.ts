@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 
+import { WORLD_TOUR_CRUISE_Y } from '../motionProfiles'
 import {
   addMesh,
   addQueueRailing,
@@ -34,7 +35,8 @@ import type {
 export function createParaglidingModel({
   worldWidth,
   worldDepth,
-}: Pick<FacilityModelBuildInput, 'worldWidth' | 'worldDepth'>): FacilityModelParts {
+  flightRange,
+}: Pick<FacilityModelBuildInput, 'worldWidth' | 'worldDepth' | 'flightRange'>): FacilityModelParts {
   const parts = createFacilityModelParts('Paragliding')
   const width = worldWidth
   const depth = worldDepth
@@ -67,17 +69,23 @@ export function createParaglidingModel({
   // Explicit because the renderer's `??=` fallback only covers the inline
   // builders (see the plan §0).
   parts.followTarget = glider
+  // Two scales from one number (M13 §11): 0 in the gallery keeps the
+  // footprint-scale eight this wing was signed off on; in game the caller
+  // passes a map-clamped range and the glider works the whole park.
+  const worldTour = flightRange > 0
+  // The eight reaches ±radiusX along X, so half the range spans it.
+  const radiusX = worldTour ? flightRange / 2 : size * 0.72
   parts.animation = {
     kind: 'glide-soar',
     // Overhangs the footprint on purpose — there is nothing up there to
     // collide with, and a wing kept inside its own pad reads as tethered.
     // Same licence the balloon takes (M11 §9.3 ①).
-    radiusX: size * 0.72,
+    radiusX,
     // Half of radiusX, so the eight's two lobes come out roughly round
     // rather than as a flattened ribbon.
-    radiusZ: size * 0.36,
-    cruiseY: size * 1.15,
-    riseY: size * 0.16,
+    radiusZ: radiusX / 2,
+    cruiseY: worldTour ? WORLD_TOUR_CRUISE_Y : size * 1.15,
+    riseY: worldTour ? flightRange * 0.05 : size * 0.16,
   }
   parts.group.add(glider)
 

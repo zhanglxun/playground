@@ -18,6 +18,7 @@ const NEW_ZEALAND_FACILITY_MENU_METADATA = {
   'observation-tower': { icon: '🗼', menuOrder: 100, followable: true },
   'hot-air-balloon': { icon: '🎈', menuOrder: 105, followable: true },
   'glacier-helicopter': { icon: '🚁', menuOrder: 107, followable: true },
+  'biplane-runway': { icon: '✈️', menuOrder: 108, followable: true },
   'harbour-cafe': { icon: '☕', menuOrder: 110 },
 } as const
 
@@ -36,6 +37,11 @@ export const NEW_ZEALAND_FACILITY_CATALOG = createThemeFacilityCatalog({
   sharedRules: NEW_ZEALAND_SHARED_FACILITIES.rules,
   sharedPresentations: NEW_ZEALAND_SHARED_FACILITIES.presentations,
   presentationOverrides: {
+    'biplane-runway': {
+      name: '高山观光双翼机',
+      description: '从草地跑道滑跑起飞，沿雪线飞一圈，再顺着跑道落回牧场。',
+      accentColor: '#8fae72',
+    },
     'glacier-helicopter': {
       name: '冰川观光直升机',
       description: '垂直升空飞越南阿尔卑斯的雪线与冰川裂隙，再落回同一片草甸。',

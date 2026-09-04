@@ -323,6 +323,23 @@ export function padTangentCircuit(theta: number, radiusX: number, radiusZ: numbe
  */
 export const HELICOPTER_TOUR_CYCLE_SECONDS = 24
 
+/**
+ * Cruising altitude for any ride flying a world-scale tour, in world units
+ * above the park's ground plane.
+ *
+ * A ride that stays over its own plot can cruise low, because the plot is
+ * flat by construction. One that roams the map cannot: New Zealand's rolling
+ * downs carry 5.8–12.0 units of relief, and the helicopter's footprint-scale
+ * cruise of ~8.4 would fly *through* the hills the moment its loop grew.
+ * 26 clears that with room to spare, and matches the altitude the hot air
+ * balloon has flown at since M11 without complaint.
+ *
+ * ⚠️ This number encodes the fact that **every theme shipped so far has
+ * terrain relief under 12 units**. A future theme with real mountains has to
+ * come back here and make it configurable rather than quietly raising it.
+ */
+export const WORLD_TOUR_CRUISE_Y = 26
+
 /** Cycle-phase boundaries of the helicopter's six flight stages. */
 const HELI_CLIMB_START = 0.06
 const HELI_CLIMB_END = 0.22
@@ -423,4 +440,196 @@ export function helicopterTourPose(
   }
 
   return { ...parked, y: restY }
+}
+
+/**
+ * Deliberately the longest of the flight loops: a machine that takes off,
+ * circles the park and lands again is telling a story with a beginning and an
+ * end, and rushing it turns the whole thing back into a fairground spin.
+ */
+export const RUNWAY_FLIGHT_CYCLE_SECONDS = 34
+
+/** Cycle-phase boundaries of the biplane's seven stages. */
+const RUNWAY_ROLL_START = 0.05
+const RUNWAY_ROLL_END = 0.17
+const RUNWAY_CLIMB_END = 0.27
+const RUNWAY_CIRCUIT_END = 0.66
+const RUNWAY_APPROACH_END = 0.8
+const RUNWAY_LANDING_END = 0.9
+const RUNWAY_PIVOT_END = 0.98
+
+export interface RunwayFlightParams {
+  /** Usable runway length along local Z, in world units. */
+  runwayLength: number
+  /** Height of the wheels above the facility origin while on the ground. */
+  restY: number
+  /** Height flown once the climb finishes. */
+  cruiseY: number
+  /** Half-width of the circuit; the turn swings out to 2x this on X. */
+  radiusX: number
+  /** Half-depth of the circuit along local Z. */
+  radiusZ: number
+}
+
+export interface RunwayFlightPose {
+  x: number
+  y: number
+  z: number
+  headingRadians: number
+  /** Roll into the turn — positive banks the starboard wing up. */
+  bankRadians: number
+}
+
+/** Bank held through the circuit; eased to level for both roll-outs. */
+const RUNWAY_MAX_BANK = 0.42
+/**
+ * Climb-out gradient, as a tangent. ~30°, which is what a light aeroplane
+ * leaving a short strip looks like.
+ *
+ * It has to be an angle rather than a multiple of the runway, which is what
+ * the first version used: with a world-scale tour the aircraft climbs 26
+ * units, so pinning the climb run to `runwayLength * 0.55` (about 7) meant
+ * going up at **74°** — the machine stood on its tail and shot into the sky.
+ * Deriving the run from the height keeps the angle constant no matter how
+ * high the tour flies or how short the strip is.
+ */
+const RUNWAY_CLIMB_TANGENT = Math.tan(0.52)
+/**
+ * How far down the strip the wheels leave the ground, as a fraction of it.
+ *
+ * Not 1.0: an aeroplane rotates with runway still ahead of it and climbs away
+ * *over* the remaining tarmac — holding it on the deck until the very last
+ * metre and only then pitching up reads as a car driving off a ramp.
+ */
+const RUNWAY_ROTATE_FRACTION = 0.72
+/**
+ * How far past the threshold it touches down on the way back, again as a
+ * fraction of the strip. Landings do not put the wheels on the numbers.
+ */
+const RUNWAY_TOUCHDOWN_INSET = 0.14
+
+/**
+ * A biplane working a short strip: hold at the threshold, accelerate down the
+ * runway, climb away, sweep a half circuit out over the park, turn final,
+ * touch down on the reciprocal, roll to a stop back at the threshold, and
+ * pivot to face down the runway again for the next departure.
+ *
+ * Two things drive the shape and are worth not re-deriving later:
+ *
+ * 1. **The circuit is a half lap, not a full one.** `padTangentCircuit` ends
+ *    where it began, facing the way it set off — useless here, because the
+ *    aircraft has to come back facing *down* the runway rather than along it.
+ *    Half a lap (θ 0→π) ends displaced sideways by `2 × radiusX` and heading
+ *    exactly backwards, which is precisely a downwind-to-final turn, and it
+ *    lets the approach be a straight line that also closes the sideways
+ *    offset.
+ * 2. **It lands on the reciprocal and pivots at the end.** Landing back in
+ *    the takeoff direction would strand the aircraft at the far end of the
+ *    strip and make the next cycle start with a jump. Coming back the other
+ *    way puts it exactly where it started; the pivot then turns it around on
+ *    the spot, which is what light aircraft on a single strip actually do.
+ */
+export function runwayFlightPose(
+  elapsedSeconds: number,
+  params: RunwayFlightParams,
+): RunwayFlightPose {
+  const { runwayLength, restY, cruiseY, radiusX, radiusZ } = params
+  const phase = cyclePhase(elapsedSeconds, RUNWAY_FLIGHT_CYCLE_SECONDS)
+  const half = runwayLength / 2
+  // Where the wheels leave the ground, still with runway to spare.
+  const rotateZ = -half + runwayLength * RUNWAY_ROTATE_FRACTION
+  // Where the climb tops out, and where the approach is flown back from —
+  // set by the climb angle, not by the length of the strip.
+  const climbOutZ = rotateZ + (cruiseY - restY) / RUNWAY_CLIMB_TANGENT
+  // Where the wheels come back on, a little past the far threshold.
+  const touchdownZ = half - runwayLength * RUNWAY_TOUCHDOWN_INSET
+  const level = { bankRadians: 0 }
+
+  if (phase < RUNWAY_ROLL_START) {
+    return { x: 0, y: restY, z: -half, headingRadians: 0, ...level }
+  }
+
+  if (phase < RUNWAY_ROLL_END) {
+    // Accelerating: cubic ease-in, so the aircraft is visibly slow at the
+    // threshold and fast at rotation rather than sliding at constant speed.
+    const run = easeInCubic((phase - RUNWAY_ROLL_START) / (RUNWAY_ROLL_END - RUNWAY_ROLL_START))
+    return { x: 0, y: restY, z: -half + (rotateZ + half) * run, headingRadians: 0, ...level }
+  }
+
+  if (phase < RUNWAY_CLIMB_END) {
+    const climb = easeInOutCubic((phase - RUNWAY_ROLL_END) / (RUNWAY_CLIMB_END - RUNWAY_ROLL_END))
+    return {
+      x: 0,
+      y: restY + (cruiseY - restY) * climb,
+      z: rotateZ + (climbOutZ - rotateZ) * climb,
+      headingRadians: 0,
+      ...level,
+    }
+  }
+
+  if (phase < RUNWAY_CIRCUIT_END) {
+    const lap = (phase - RUNWAY_CLIMB_END) / (RUNWAY_CIRCUIT_END - RUNWAY_CLIMB_END)
+    const theta = lap * Math.PI
+    const point = padTangentCircuit(theta, radiusX, radiusZ)
+    return {
+      x: point.x,
+      y: cruiseY,
+      z: climbOutZ + point.z,
+      headingRadians: point.headingRadians,
+      // Eased in and out over the turn so the wings are level entering and
+      // leaving it, rather than snapping to a bank angle on the first frame.
+      bankRadians: RUNWAY_MAX_BANK * Math.sin(theta),
+    }
+  }
+
+  // Turning final: one straight leg from the end of the half circuit down to
+  // the runway threshold, which closes both the sideways offset the circuit
+  // opened up and the height.
+  const finalFrom = { x: -2 * radiusX, y: cruiseY, z: climbOutZ }
+  const finalTo = { x: 0, y: restY, z: touchdownZ }
+  const finalHeading = Math.atan2(finalTo.x - finalFrom.x, finalTo.z - finalFrom.z)
+
+  if (phase < RUNWAY_APPROACH_END) {
+    const glide = easeInOutCubic(
+      (phase - RUNWAY_CIRCUIT_END) / (RUNWAY_APPROACH_END - RUNWAY_CIRCUIT_END),
+    )
+    return {
+      x: finalFrom.x + (finalTo.x - finalFrom.x) * glide,
+      y: finalFrom.y + (finalTo.y - finalFrom.y) * glide,
+      z: finalFrom.z + (finalTo.z - finalFrom.z) * glide,
+      headingRadians: finalHeading,
+      ...level,
+    }
+  }
+
+  if (phase < RUNWAY_LANDING_END) {
+    // Rolling out on the reciprocal, decelerating: the mirror of the takeoff
+    // ease, so it arrives at the threshold barely moving.
+    const roll =
+      1 -
+      easeInCubic(1 - (phase - RUNWAY_APPROACH_END) / (RUNWAY_LANDING_END - RUNWAY_APPROACH_END))
+    return {
+      x: 0,
+      y: restY,
+      z: touchdownZ - (touchdownZ + half) * roll,
+      headingRadians: Math.PI,
+      ...level,
+    }
+  }
+
+  if (phase < RUNWAY_PIVOT_END) {
+    // Turning round on the spot at the threshold, ready to depart again.
+    const turn = easeInOutCubic(
+      (phase - RUNWAY_LANDING_END) / (RUNWAY_PIVOT_END - RUNWAY_LANDING_END),
+    )
+    return {
+      x: 0,
+      y: restY,
+      z: -half,
+      headingRadians: Math.PI + Math.PI * turn,
+      ...level,
+    }
+  }
+
+  return { x: 0, y: restY, z: -half, headingRadians: 0, ...level }
 }

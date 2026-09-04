@@ -8,11 +8,32 @@ import { createHotAirBalloonModel, HOT_AIR_BALLOON_FACILITY_MODELS } from './hot
 const BALLOON = FACILITY_DEFINITIONS['hot-air-balloon']!
 const GRID_CELL_SIZE = 2
 
-function buildBalloon(facilityId = 'balloon-1', width: number = BALLOON.footprint.width) {
-  return createHotAirBalloonModel({ worldWidth: width * GRID_CELL_SIZE, facilityId })
+function buildBalloon(
+  facilityId = 'balloon-1',
+  width: number = BALLOON.footprint.width,
+  flightRange = 0,
+) {
+  return createHotAirBalloonModel({ worldWidth: width * GRID_CELL_SIZE, facilityId, flightRange })
 }
 
 describe('hot air balloon facility model', () => {
+  it('drifts at footprint scale with no range, and across the park with one', () => {
+    // M13 §11's two modes. The gallery passes 0 and must keep the wander this
+    // model was signed off on; the game passes a map-clamped range, and the
+    // balloon then has to cruise high enough to clear terrain it never used
+    // to fly over.
+    const local = buildBalloon('balloon-local')
+    const world = buildBalloon('balloon-world', BALLOON.footprint.width, 50)
+    type Drift = Extract<typeof local.animation, { kind: 'balloon-drift' }>
+    const a = local.animation as Drift
+    const b = world.animation as Drift
+
+    expect(b.driftRadius).toBeGreaterThan(a.driftRadius * 3)
+    expect(b.cruiseY).toBeGreaterThan(12)
+    disposeFacilityModelParts(local)
+    disposeFacilityModelParts(world)
+  })
+
   it('registers under the modelKey the facility definition names', () => {
     expect(HOT_AIR_BALLOON_FACILITY_MODELS[BALLOON.modelKey]).toBeDefined()
   })
@@ -74,7 +95,7 @@ describe('hot air balloon facility model', () => {
     // A reloaded save — and a reloaded gallery — must not repaint the
     // balloon. See M11 §9.4.
     const colourOf = (facilityId: string) => {
-      const parts = createHotAirBalloonModel({ worldWidth: 8, facilityId })
+      const parts = createHotAirBalloonModel({ worldWidth: 8, facilityId, flightRange: 0 })
       const envelope = parts.geometries
         .map((geometry) => geometry.getAttribute('color'))
         .find((attribute) => attribute !== undefined)!

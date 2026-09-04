@@ -31,6 +31,7 @@ const ATOLL_LAGOON_FACILITY_MENU_METADATA = {
   'observation-tower': { icon: '🗼', menuOrder: 100, followable: true },
   'hot-air-balloon': { icon: '🎈', menuOrder: 105, followable: true },
   'glacier-helicopter': { icon: '🚁', menuOrder: 107, followable: true },
+  'biplane-runway': { icon: '✈️', menuOrder: 108, followable: true },
   'harbour-cafe': { icon: '🍹', menuOrder: 110 },
 } as const
 
@@ -60,6 +61,11 @@ export const ATOLL_LAGOON_FACILITY_CATALOG = createThemeFacilityCatalog({
    * 那两套是埃及和新西兰的主色，混进来整片建造菜单就读不出海岛了。
    */
   presentationOverrides: {
+    'biplane-runway': {
+      name: '环礁观光双翼机',
+      description: '贴着礁湖滑跑起飞，绕环礁飞一圈看透深浅水色，再回场降落。',
+      accentColor: '#4fb3b8',
+    },
     'glacier-helicopter': {
       name: '环礁观光直升机',
       description: '从礁湖边垂直升空，绕环礁一圈看透深浅水色，再落回停机坪。',

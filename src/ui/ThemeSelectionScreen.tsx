@@ -9,15 +9,12 @@ interface ThemeSelectionScreenProps {
   profile: PlayerProfile
   accountMenu?: ReactNode
   saveSlots: Readonly<Record<string, readonly SaveSlotSummary[] | undefined>>
-  confirmingRebuildSlotId: string | null
   onContinue: (themeId: string, slotId: string) => void
   onNew: (themeId: string) => void
   onRename: (themeId: string, slotId: string, name: string) => Promise<void>
   onDelete: (themeId: string, slotId: string) => void
   onResolveConflict: (themeId: string, slotId: string, choice: 'local' | 'cloud' | 'both') => void
-  onRequestRebuild: (slotId: string) => void
-  onConfirmRebuild: (themeId: string, slotId: string) => void
-  onCancelRebuild: () => void
+  onCopy: (themeId: string, slotId: string) => void
   onManualSync?: () => void
   manualSyncing?: boolean
 }
@@ -38,15 +35,12 @@ export function ThemeSelectionScreen({
   profile,
   accountMenu,
   saveSlots,
-  confirmingRebuildSlotId,
   onContinue,
   onNew,
   onRename,
   onDelete,
   onResolveConflict,
-  onRequestRebuild,
-  onConfirmRebuild,
-  onCancelRebuild,
+  onCopy,
   onManualSync,
   manualSyncing,
 }: ThemeSelectionScreenProps) {
@@ -230,7 +224,6 @@ export function ThemeSelectionScreen({
                       key={slot.id}
                       slot={slot}
                       isRecent={index === 0}
-                      confirming={confirmingRebuildSlotId === slot.id}
                       onContinue={() => onContinue(selectedTheme.id, slot.id)}
                       onRename={() =>
                         setRenameTarget({
@@ -240,9 +233,7 @@ export function ThemeSelectionScreen({
                         })
                       }
                       onDelete={() => onDelete(selectedTheme.id, slot.id)}
-                      onRequestRebuild={() => onRequestRebuild(slot.id)}
-                      onConfirmRebuild={() => onConfirmRebuild(selectedTheme.id, slot.id)}
-                      onCancelRebuild={onCancelRebuild}
+                      onCopy={() => onCopy(selectedTheme.id, slot.id)}
                       onResolveConflict={(choice) =>
                         onResolveConflict(selectedTheme.id, slot.id, choice)
                       }
@@ -307,26 +298,20 @@ function ThemeHeroArtwork({ entry }: { entry: ThemeCatalogEntry }) {
 interface SaveSlotRowProps {
   slot: SaveSlotSummary
   isRecent: boolean
-  confirming: boolean
   onContinue: () => void
   onRename: () => void
   onDelete: () => void
-  onRequestRebuild: () => void
-  onConfirmRebuild: () => void
-  onCancelRebuild: () => void
+  onCopy: () => void
   onResolveConflict: (choice: 'local' | 'cloud' | 'both') => void
 }
 
 function SaveSlotRow({
   slot,
   isRecent,
-  confirming,
   onContinue,
   onRename,
   onDelete,
-  onRequestRebuild,
-  onConfirmRebuild,
-  onCancelRebuild,
+  onCopy,
   onResolveConflict,
 }: SaveSlotRowProps) {
   const canContinue = Boolean(slot.save) && !slot.error && slot.syncState !== 'conflict'
@@ -361,21 +346,9 @@ function SaveSlotRow({
             <button type="button" onClick={onRename}>
               重命名
             </button>
-            {confirming ? (
-              <>
-                <small>重建会清除当前经营进度。</small>
-                <button type="button" className="theme-danger-action" onClick={onConfirmRebuild}>
-                  确认重建
-                </button>
-                <button type="button" onClick={onCancelRebuild}>
-                  取消
-                </button>
-              </>
-            ) : (
-              <button type="button" onClick={onRequestRebuild}>
-                重建乐园
-              </button>
-            )}
+            <button type="button" onClick={onCopy} disabled={!slot.save || Boolean(slot.error)}>
+              复制乐园
+            </button>
             <button type="button" className="save-slot-delete-action" onClick={onDelete}>
               删除乐园
             </button>

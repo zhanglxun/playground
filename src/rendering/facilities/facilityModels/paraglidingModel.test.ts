@@ -14,9 +14,27 @@ const build = () =>
   createParaglidingModel({
     worldWidth: PARAGLIDING.footprint.width * GRID_CELL_SIZE,
     worldDepth: PARAGLIDING.footprint.height * GRID_CELL_SIZE,
+    flightRange: 0,
   })
 
 describe('paragliding facility model', () => {
+  it('soars at footprint scale with no range, and across the park with one', () => {
+    // M13 §11's two modes — see the balloon's equivalent test. The eight
+    // reaches ±radiusX, so the world-scale wing works a far wider box.
+    const local = createParaglidingModel({ worldWidth: 12, worldDepth: 12, flightRange: 0 })
+    const world = createParaglidingModel({ worldWidth: 12, worldDepth: 12, flightRange: 44 })
+    type Soar = Extract<typeof local.animation, { kind: 'glide-soar' }>
+    const a = local.animation as Soar
+    const b = world.animation as Soar
+
+    expect(b.radiusX).toBeGreaterThan(a.radiusX * 2)
+    expect(b.cruiseY).toBeGreaterThan(12)
+    // The two lobes stay roughly round rather than flattening into a ribbon.
+    expect(b.radiusZ).toBeCloseTo(b.radiusX / 2, 5)
+    disposeFacilityModelParts(local)
+    disposeFacilityModelParts(world)
+  })
+
   it('registers under the modelKey the facility definition names', () => {
     expect(PARAGLIDING_FACILITY_MODELS[PARAGLIDING.modelKey]).toBeDefined()
   })

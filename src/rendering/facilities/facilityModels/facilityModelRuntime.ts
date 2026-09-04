@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import {
   helicopterTourPose,
   hotAirBalloonDriftPose,
+  runwayFlightPose,
   paraglidingSoarPose,
   waterRideBoatPose,
 } from '../motionProfiles'
@@ -76,6 +77,14 @@ export function applyRideAnimation(
       const pose = hotAirBalloonDriftPose(elapsedSeconds, animation)
       root.position.set(pose.x, pose.y, pose.z)
       root.rotation.y = elapsedSeconds * animation.yawSpeed
+      return
+    }
+    case 'runway-flight': {
+      const pose = runwayFlightPose(elapsedSeconds, animation)
+      root.position.set(pose.x, pose.y, pose.z)
+      // 'YZX' again: the bank has to be a roll about the aircraft's own
+      // forward axis, which only holds if it is applied after the yaw.
+      root.rotation.set(0, pose.headingRadians, pose.bankRadians, 'YZX')
       return
     }
     case 'heli-tour': {

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   createDefaultSaveSlotName,
+  createCopiedSaveSlotName,
   createSaveSlot,
   getGuestOwnerScope,
   getSaveSlotStorageKey,
@@ -28,6 +29,13 @@ describe('SaveSlot', () => {
     expect(createDefaultSaveSlotName('sydney', new Date(2026, 8, 1, 9, 30))).toBe('sydney0901')
     expect(createDefaultSaveSlotName('guangzhou', new Date(2026, 7, 27, 9, 30))).toBe(
       'guangzhou0827',
+    )
+  })
+
+  it('names park copies without colliding with existing archives', () => {
+    expect(createCopiedSaveSlotName('环礁潟湖乐园', [])).toBe('环礁潟湖乐园 副本')
+    expect(createCopiedSaveSlotName('环礁潟湖乐园', ['环礁潟湖乐园 副本'])).toBe(
+      '环礁潟湖乐园 副本 2',
     )
   })
 

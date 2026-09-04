@@ -83,6 +83,25 @@ export type RideAnimation =
       radiusZ: number
       riseY: number
     }
+  | {
+      /**
+       * A biplane working a short strip: accelerate down the runway, climb
+       * away, sweep a half circuit over the park, turn final, land on the
+       * reciprocal and pivot at the threshold ready to go again.
+       *
+       * Distinct from every other flight kind because it **starts and ends on
+       * the ground, moving**. The balloon and the helicopter leave their pads
+       * vertically and the glider never lands at all; this one only reads as
+       * an aircraft if the take-off roll and the roll-out are visible.
+       * See `runwayFlightPose`.
+       */
+      kind: 'runway-flight'
+      runwayLength: number
+      restY: number
+      cruiseY: number
+      radiusX: number
+      radiusZ: number
+    }
 
 /**
  * A material that should brighten only while its facility is running — the
@@ -220,6 +239,22 @@ export interface FacilityModelBuildInput {
    * reloaded save keeps the same colours (see `pickBalloonPalette`).
    */
   facilityId: string
+  /**
+   * How far this instance's decorative flight may roam from its own
+   * footprint, in world units. Already resolved for the context by the
+   * caller, so a builder can use it directly:
+   *
+   * - the game clamps `definition.flightRange` so a ride placed near the
+   *   edge of the map tours a shorter loop instead of flying into the void;
+   * - the model gallery clamps it to well inside one cell's spacing, or the
+   *   aircraft would fly through the neighbouring models on display.
+   *
+   * Zero for everything that stays over its own plot. See M13 §11 — and note
+   * the consequence: because the two contexts pass different numbers, the
+   * gallery no longer validates the real tour radius. It validates the
+   * model; the flight is judged in-game.
+   */
+  flightRange: number
 }
 
 export type FacilityModelBuilder = (input: FacilityModelBuildInput) => FacilityModelParts

@@ -139,6 +139,8 @@ export const M3_FACILITY_DEFINITIONS = {
     familyFriendly: 90,
     unlockLevel: 5,
     modelKey: 'hot-air-balloon-low-poly',
+    // 最悠闲的一台，也飘得最远（M13 §11）。
+    flightRange: 50,
   },
   paragliding: {
     id: 'paragliding',
@@ -158,6 +160,8 @@ export const M3_FACILITY_DEFINITIONS = {
     familyFriendly: 55,
     unlockLevel: 4,
     modelKey: 'paragliding-low-poly',
+    // 8 字航线本身比环线更占地方，取比气球略小（M13 §11）。
+    flightRange: 44,
   },
   'glacier-helicopter': {
     id: 'glacier-helicopter',
@@ -180,6 +184,35 @@ export const M3_FACILITY_DEFINITIONS = {
     familyFriendly: 75,
     unlockLevel: 5,
     modelKey: 'glacier-helicopter-low-poly',
+    // 全地图观光航程（M13 §11）。相机默认画幅 viewHeight 是 76~200，40 世界
+    // 单位的环线约占屏幕一半，能读成"绕园区飞一圈"而不是原地画圈。
+    flightRange: 40,
+  },
+  'biplane-runway': {
+    id: 'biplane-runway',
+    type: 'biplane-runway',
+    category: 'ride',
+    name: '跑道双翼机',
+    description: '在短跑道上滑跑起飞，绕园区上空飞一圈，再顺着跑道降落回来的古典双翼机。',
+    buildCost: 900,
+    refundRate: 0.8,
+    // 9×4 东西向：长边是跑道，短边要放得下跑道 + 旁边的机库。从右往左起飞比朝屏幕纵深起飞好读得多，
+    // 这也是模型把内容整体转了 90° 的原因（见 biplaneRunwayModel 注释 4）。
+    // 长度在人工验收后从 8 格加到 9 格——爬升角修正后需要更长的滑跑段。
+    footprint: { width: 9, height: 4 },
+    // 飞机停在跑道靠机库那头等客、朝另一头滑跑起飞，所以登机口在 +x 端。
+    // 四个朝向的旋转数学都已验算过。
+    entranceOffset: { x: 9, y: 2 },
+    capacity: 8,
+    cycleDurationSeconds: 34,
+    ticketPrice: 25,
+    excitement: 70,
+    scenery: 85,
+    familyFriendly: 60,
+    unlockLevel: 5,
+    modelKey: 'biplane-runway-low-poly',
+    // 全设施里最远的航程：它是旗舰内容，也是唯一从地面加速起飞的一台。
+    flightRange: 60,
   },
 } as const satisfies Record<string, FacilityDefinition>
 

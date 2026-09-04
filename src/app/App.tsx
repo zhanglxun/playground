@@ -17,6 +17,7 @@ import {
 import { useSupabaseAuth } from '../auth/useSupabaseAuth'
 import {
   createSaveSlot,
+  createCopiedSaveSlotName,
   createDefaultSaveSlotName,
   createParkWriteLockCoordinator,
   CloudGameSaveGateway,
@@ -102,7 +103,6 @@ export function App() {
   const [saveSlots, setSaveSlots] = useState<Record<string, SaveSlotSummary[] | undefined>>({})
   const [selectionLoading, setSelectionLoading] = useState(true)
   const [selectionError, setSelectionError] = useState<string | null>(null)
-  const [confirmingRebuildSlotId, setConfirmingRebuildSlotId] = useState<string | null>(null)
   const [activePark, setActivePark] = useState<ActivePark | null>(null)
   const [startupError, setStartupError] = useState<string | null>(null)
   const [buildDrawerOpen, setBuildDrawerOpen] = useState(false)
@@ -278,7 +278,6 @@ export function App() {
       setStartupError(null)
       setGameReady(false)
       setBuildDrawerOpen(false)
-      setConfirmingRebuildSlotId(null)
       setActivePark({
         themeId: theme.id,
         slotId: slot.id,
@@ -328,13 +327,33 @@ export function App() {
     }
   }
 
-  const rebuildPark = async (themeId: string, slotId: string): Promise<void> => {
+  const copyPark = async (themeId: string, slotId: string): Promise<void> => {
     try {
       const slot = await getSlot(themeId, slotId)
-      await saveRepository.delete(getSaveSlotStorageKey(slot.ownerScope, slot.id))
-      await enterPark(slot, false)
+      const sourceSave = await saveRepository.load(getSaveSlotStorageKey(slot.ownerScope, slot.id))
+      if (!sourceSave) throw new Error('找不到可复制的乐园进度')
+
+      const siblingSlots = await slotRepository.list(ownerScope, themeId)
+      const copy = createSaveSlot({
+        ownerScope,
+        themeId,
+        name: createCopiedSaveSlotName(
+          slot.name,
+          siblingSlots.filter((candidate) => !candidate.deletedAt).map((candidate) => candidate.name),
+        ),
+      })
+      const copiedSave = structuredClone(sourceSave)
+      copiedSave.savedAt = copy.updatedAt
+
+      await slotRepository.save(copy)
+      await saveRepository.save(getSaveSlotStorageKey(copy.ownerScope, copy.id), copiedSave)
+      if (auth.session && syncService) {
+        const result = await syncService.syncSlot(ownerScope, auth.session.user.id, copy.id)
+        if (result.status === 'error') setSelectionError(`副本已保存在本机：${result.error.message}`)
+      }
+      await enterPark(copy, true)
     } catch (error) {
-      setSelectionError(error instanceof Error ? error.message : '无法重建乐园')
+      setSelectionError(error instanceof Error ? error.message : '无法复制乐园')
     }
   }
 
@@ -623,7 +642,6 @@ export function App() {
             ) : undefined
           }
           saveSlots={saveSlots}
-          confirmingRebuildSlotId={confirmingRebuildSlotId}
           onContinue={(themeId, slotId) => void continuePark(themeId, slotId)}
           onNew={(themeId) => void createPark(themeId)}
           onRename={(themeId, slotId, name) => renamePark(themeId, slotId, name)}
@@ -631,9 +649,7 @@ export function App() {
           onResolveConflict={(themeId, slotId, choice) =>
             void resolveConflict(themeId, slotId, choice)
           }
-          onRequestRebuild={setConfirmingRebuildSlotId}
-          onConfirmRebuild={(themeId, slotId) => void rebuildPark(themeId, slotId)}
-          onCancelRebuild={() => setConfirmingRebuildSlotId(null)}
+          onCopy={(themeId, slotId) => void copyPark(themeId, slotId)}
           onManualSync={auth.session ? () => void runManualSync() : undefined}
           manualSyncing={manualSyncing}
         />

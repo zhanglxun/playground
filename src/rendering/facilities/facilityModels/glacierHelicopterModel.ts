@@ -8,6 +8,7 @@ import {
   createMaterial,
   createSpinningGroup,
 } from './facilityModelCtx'
+import { WORLD_TOUR_CRUISE_Y } from '../motionProfiles'
 import type {
   FacilityModelBuildInput,
   FacilityModelBuilder,
@@ -42,7 +43,8 @@ import type {
 export function createGlacierHelicopterModel({
   worldWidth,
   worldDepth,
-}: Pick<FacilityModelBuildInput, 'worldWidth' | 'worldDepth'>): FacilityModelParts {
+  flightRange,
+}: Pick<FacilityModelBuildInput, 'worldWidth' | 'worldDepth' | 'flightRange'>): FacilityModelParts {
   const parts = createFacilityModelParts('Glacier helicopter')
   const size = Math.min(worldWidth, worldDepth)
 
@@ -118,16 +120,25 @@ export function createGlacierHelicopterModel({
   // Explicit: the renderer's `??=` fallback only covers the old inline
   // builders, and without this the camera-follow button has nothing to track.
   parts.followTarget = heli
+  // Two flight scales, from one number the caller resolves (M13 §11):
+  //
+  // - **In game** `flightRange` is the map-clamped tour radius, tens of units
+  //   wide, and the machine actually crosses the park. It has to cruise at
+  //   `WORLD_TOUR_CRUISE_Y` to clear terrain it never used to fly over.
+  // - **In the gallery** the caller passes 0, and everything below falls back
+  //   to the footprint-scale loop the model was signed off on — cells there
+  //   are ~26.6 apart and a real tour would fly through the neighbours.
+  //
+  // Excursion on X is 2 × radiusX (see `padTangentCircuit`), so halving the
+  // range on both axes makes the lap roughly `flightRange` across.
+  const worldTour = flightRange > 0
   parts.animation = {
     kind: 'heli-tour',
     restY: padTopY,
-    cruiseY: size * 1.05,
-    // Excursion on X is 2 × radiusX — see `padTangentCircuit`. This puts the
-    // far side of the lap ~6.4 units out on an 8-unit footprint, inside the
-    // 1×~2× half-width overhang the balloon established (M11 §9.3 ①).
-    radiusX: size * 0.4,
-    radiusZ: size * 0.42,
-    riseY: size * 0.12,
+    cruiseY: worldTour ? WORLD_TOUR_CRUISE_Y : size * 1.05,
+    radiusX: worldTour ? flightRange / 2 : size * 0.4,
+    radiusZ: worldTour ? flightRange / 2 : size * 0.42,
+    riseY: worldTour ? flightRange * 0.06 : size * 0.12,
   }
   parts.group.add(heli)
 

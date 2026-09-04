@@ -2,7 +2,7 @@ import * as THREE from 'three'
 
 import type { FacilityDefinition, FacilityInstance } from '../../domain/facilities/Facility'
 import { getRotatedFootprint } from '../../domain/facilities/Facility'
-import { MapGrid } from '../../domain/world/MapGrid'
+import { MapGrid, type GridCoordinate } from '../../domain/world/MapGrid'
 import {
   createM3LargeRideModel,
   type LargeRideModel,
@@ -35,6 +35,22 @@ import type { FacilityModelParts } from './facilityModels/facilityModelTypes'
  * simpler than three parallel tables.
  * See docs/planning/milestones/L2-设施模型注册表化-实施计划.md §2.5.
  */
+/**
+ * How far past the grid a sightseeing ride may fly, in world units.
+ *
+ * The grid is where things can be *built*, not where the world stops being
+ * drawn: every theme renders scenery well beyond it — New Zealand's ocean
+ * "runs to the fog", Sydney has its skyline, Egypt its dunes. Clamping tours
+ * at the grid edge therefore punished exactly the placements that would have
+ * looked best: a balloon on the coast got its range cut in half rather than
+ * being allowed out over the water it was built to overlook.
+ *
+ * So the clamp allows overshooting the grid by this much instead of shrinking
+ * inside it. It still bounds the tour — a ride cannot wander off into
+ * undrawn space — it just stops treating the buildable area as a fence.
+ */
+const WORLD_TOUR_SCENERY_ALLOWANCE = 30
+
 interface RenderedFacility {
   skinId: string | null
   parts: FacilityModelParts
@@ -75,7 +91,8 @@ export class PlacedFacilityRenderer {
       const existing = this.rendered.get(instance.id)
       if (existing && existing.skinId !== skinId) this.removeRendered(instance.id, existing)
       const rendered =
-        this.rendered.get(instance.id) ?? this.createRendered(instance.id, definition, skinId)
+        this.rendered.get(instance.id) ??
+        this.createRendered(instance.id, definition, skinId, instance.gridPosition)
       this.positionRendered(rendered.parts.group, instance, definition)
       this.applyRuntimeState(rendered, instance)
     })
@@ -195,14 +212,40 @@ export class PlacedFacilityRenderer {
     }
   }
 
+  /**
+   * How far this instance may actually roam, as opposed to how far its
+   * definition would like to (`flightRange`, see M13 §11).
+   *
+   * A sightseeing ride built in the middle of the park should tour the park;
+   * the same ride built at the very edge must not wander off into undrawn
+   * space. So the declared range is clamped by the facility's own distance to
+   * the grid's edge, plus the scenery apron every theme draws beyond it
+   * (`WORLD_TOUR_SCENERY_ALLOWANCE`) — near the boundary the loop quietly
+   * shrinks rather than leaving the world.
+   */
+  private resolveFlightRange(definition: FacilityDefinition, gridPosition: GridCoordinate): number {
+    const desired = definition.flightRange ?? 0
+    if (desired <= 0) return 0
+    const centre = this.grid.gridToWorld(gridPosition)
+    const toEdge = Math.min(
+      centre.x - this.grid.originWorldX,
+      this.grid.originWorldX + this.grid.width * this.grid.cellSize - centre.x,
+      centre.z - this.grid.originWorldZ,
+      this.grid.originWorldZ + this.grid.height * this.grid.cellSize - centre.z,
+    )
+    return Math.max(0, Math.min(desired, toEdge + WORLD_TOUR_SCENERY_ALLOWANCE))
+  }
+
   private createRendered(
     facilityId: string,
     definition: FacilityDefinition,
     skinId: string | null,
+    gridPosition: GridCoordinate,
   ): RenderedFacility {
     const entranceMaterial = createEntranceMaterial()
     const worldWidth = definition.footprint.width * this.grid.cellSize
     const worldDepth = definition.footprint.height * this.grid.cellSize
+    const flightRange = this.resolveFlightRange(definition, gridPosition)
 
     // Every facility model now comes from the registry — the inline builders
     // and the `if/else` chain that used to live here are gone (L2 phase two).
@@ -212,7 +255,7 @@ export class PlacedFacilityRenderer {
     // rather than wrapped into a `FacilityModelBuilder`.
     const builder = FACILITY_MODEL_REGISTRY[definition.modelKey]
     const parts = builder
-      ? builder({ definition, worldWidth, worldDepth, facilityId })
+      ? builder({ definition, worldWidth, worldDepth, facilityId, flightRange })
       : createFacilityModelParts(`Facility ${facilityId}`)
 
     const rendered: RenderedFacility = {
@@ -223,6 +266,10 @@ export class PlacedFacilityRenderer {
     }
     parts.group.name = `Facility ${facilityId}`
     parts.group.userData.facilityId = facilityId
+    // The range this instance actually got, after the map-edge clamp. Recorded
+    // so it is visible in a scene inspector and assertable in tests without
+    // reaching into whatever shape each builder turned it into.
+    parts.group.userData.flightRange = flightRange
 
     if (!builder) {
       const model = createM3LargeRideModel(

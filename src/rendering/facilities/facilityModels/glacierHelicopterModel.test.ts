@@ -12,10 +12,11 @@ import {
 const RIDE = FACILITY_DEFINITIONS['glacier-helicopter']!
 const GRID_CELL_SIZE = 2
 
-const build = () =>
+const build = (flightRange = 0) =>
   createGlacierHelicopterModel({
     worldWidth: RIDE.footprint.width * GRID_CELL_SIZE,
     worldDepth: RIDE.footprint.height * GRID_CELL_SIZE,
+    flightRange,
   })
 
 describe('glacier helicopter facility model', () => {
@@ -121,6 +122,26 @@ describe('glacier helicopter facility model', () => {
     expect(heli.position.y).toBeCloseTo(animation.restY, 5)
     expect(Math.hypot(heli.position.x, heli.position.z)).toBeCloseTo(0, 5)
     disposeFacilityModelParts(parts)
+  })
+
+  it('flies a footprint-scale loop with no range, and a world-scale one with', () => {
+    // The two modes of M13 §11. The gallery passes 0 — cells there are ~26.6
+    // apart, so a real tour would fly through the models on either side — and
+    // must keep the loop the model was signed off on. The game passes a
+    // map-clamped range and the machine crosses the park, which also means it
+    // has to climb clear of terrain it never used to fly over.
+    const galleryParts = build()
+    const worldParts = build(40)
+    type HeliTour = Extract<typeof galleryParts.animation, { kind: 'heli-tour' }>
+    const gallery = galleryParts.animation as HeliTour
+    const world = worldParts.animation as HeliTour
+
+    expect(world.radiusX).toBeGreaterThan(gallery.radiusX * 3)
+    expect(world.cruiseY).toBeGreaterThan(gallery.cruiseY * 2)
+    // Tall enough to clear New Zealand's 12-unit hills, which the
+    // footprint-scale cruise is not.
+    expect(gallery.cruiseY).toBeLessThan(12)
+    expect(world.cruiseY).toBeGreaterThan(12)
   })
 
   it('releases every tracked resource on dispose', () => {

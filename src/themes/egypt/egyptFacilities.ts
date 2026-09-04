@@ -18,6 +18,7 @@ const EGYPT_FACILITY_MENU_METADATA = {
   'observation-tower': { icon: '🗼', menuOrder: 100, followable: true },
   'hot-air-balloon': { icon: '🎈', menuOrder: 105, followable: true },
   'glacier-helicopter': { icon: '🚁', menuOrder: 107, followable: true },
+  'biplane-runway': { icon: '✈️', menuOrder: 108, followable: true },
   'harbour-cafe': { icon: '☕', menuOrder: 110 },
 } as const
 
@@ -36,6 +37,11 @@ export const EGYPT_FACILITY_CATALOG = createThemeFacilityCatalog({
   sharedRules: EGYPT_SHARED_FACILITIES.rules,
   sharedPresentations: EGYPT_SHARED_FACILITIES.presentations,
   presentationOverrides: {
+    'biplane-runway': {
+      name: '沙漠观光双翼机',
+      description: '在沙地跑道上滑跑起飞，绕金字塔群飞一圈，再回场降落。',
+      accentColor: '#d9a441',
+    },
     'glacier-helicopter': {
       name: '沙漠观光直升机',
       description: '贴着沙丘垂直升空，从空中看金字塔群的三角轮廓，再落回原地。',

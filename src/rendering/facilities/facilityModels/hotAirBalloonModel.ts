@@ -6,6 +6,7 @@ import {
   type BalloonPalette,
   pickBalloonPalette,
 } from '../balloonPalettes'
+import { WORLD_TOUR_CRUISE_Y } from '../motionProfiles'
 import {
   addMesh,
   addQueueRailing,
@@ -160,7 +161,8 @@ function paintBalloonEnvelope(
 export function createHotAirBalloonModel({
   worldWidth,
   facilityId,
-}: Pick<FacilityModelBuildInput, 'worldWidth' | 'facilityId'>): FacilityModelParts {
+  flightRange,
+}: Pick<FacilityModelBuildInput, 'worldWidth' | 'facilityId' | 'flightRange'>): FacilityModelParts {
   const parts = createFacilityModelParts('Hot air balloon')
   const size = worldWidth
   const sand = createMaterial(parts, 0xdccb96)
@@ -189,13 +191,20 @@ export function createHotAirBalloonModel({
   // `getFollowWorldPosition`: the camera followed the whole rig (envelope,
   // basket and riders fly as one), so it keeps following the same node.
   parts.followTarget = rig
+  // Two scales from one number (M13 §11): the gallery passes 0 and keeps the
+  // footprint-scale wander this model was signed off on, the game passes a
+  // map-clamped range and the balloon actually crosses the park.
+  // `balloonWindOffset` peaks at about 0.8x its radius, so the range is
+  // divided by that to land the furthest point of the drift near the
+  // distance the definition asked for.
+  const worldTour = flightRange > 0
   parts.animation = {
     kind: 'balloon-drift',
     restY: minY,
-    cruiseY: maxY,
-    // Peaks at roughly 1.6x the 4x4 footprint's half-width — the visual
-    // overhang signed off in M11 §9.3 ①. Nothing up there to collide with.
-    driftRadius: size,
+    cruiseY: worldTour ? WORLD_TOUR_CRUISE_Y : maxY,
+    // Footprint-scale value peaks at roughly 1.6x the 4x4 footprint's
+    // half-width — the visual overhang signed off in M11 §9.3 ①.
+    driftRadius: worldTour ? flightRange / 0.8 : size,
     yawSpeed: 0.05,
   }
   rig.position.y = minY

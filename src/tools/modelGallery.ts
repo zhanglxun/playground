@@ -211,6 +211,14 @@ function collectCellSpecs(): CellSpec[] {
             definition,
             worldWidth: definition.footprint.width * GRID_CELL_SIZE,
             worldDepth: definition.footprint.height * GRID_CELL_SIZE,
+            // Always 0 here, never the definition's real range: cells sit
+            // FACILITY_SPACING (~26.6) apart, so a ride touring at its in-game
+            // range would fly straight through the models on either side. Zero
+            // means "no world tour", and every builder falls back to its
+            // footprint-scale loop — which is exactly the motion the gallery
+            // was signed off on. The gallery reviews the machine; the size of
+            // its loop is judged in game (M13 §11.2).
+            flightRange: 0,
             // Stable so palette-by-id models (the hot air balloon) keep the
             // same colours across reloads of the gallery, the way a saved
             // park does.

@@ -70,6 +70,7 @@ describe('FACILITY_MODEL_REGISTRY', () => {
         worldWidth: definition.footprint.width * 2,
         worldDepth: definition.footprint.height * 2,
         facilityId: `test-${modelKey}`,
+        flightRange: definition.flightRange ?? 0,
       })
       expect(parts.group.children.length, modelKey).toBeGreaterThan(0)
       expect(parts.materials.length, modelKey).toBeGreaterThan(0)
@@ -86,6 +87,7 @@ describe('FACILITY_MODEL_REGISTRY', () => {
         worldWidth: definition.footprint.width * 2,
         worldDepth: definition.footprint.height * 2,
         facilityId: `test-${modelKey}`,
+        flightRange: definition.flightRange ?? 0,
       })
       if (parts.animatedRoot) {
         // Equivalence with the pre-migration `animatedRoot ?? …` fallback in

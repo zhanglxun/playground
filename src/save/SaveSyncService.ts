@@ -1,4 +1,5 @@
 import type { GameSaveRepository } from './GameSaveRepository'
+import type { GameSave } from './GameSave'
 import { hashGameSave, hashGameSaveContent } from './GameSaveHash'
 import {
   CloudSaveError,
@@ -162,9 +163,26 @@ export class SaveSyncService {
         const renamed = await this.cloud.conditionalRename(slot.id, slot.name, remote.revision)
         if (renamed) {
           return synced(
-            await this.acceptRemoteMetadata(slot, renamed, expectedLocalRevision, remoteContentHash),
+            await this.acceptRemoteMetadata(
+              slot,
+              renamed,
+              expectedLocalRevision,
+              remoteContentHash,
+            ),
           )
         }
+      }
+
+      // A matching revision normally means this device may upload its latest
+      // gameplay state. However, a local persistence failure can leave this
+      // device with fewer built assets while retaining the old cloud revision.
+      // Do not silently turn that loss into the new cloud truth: make the
+      // player choose between the two versions instead.
+      if (
+        slot.cloudRevision === remote.revision &&
+        this.wouldDiscardBuiltAssets(localSave, remote)
+      ) {
+        return this.markConflict(ownerScope, slot, remote)
       }
 
       if (slot.cloudRevision === remote.revision) {
@@ -216,12 +234,7 @@ export class SaveSyncService {
         }
       }
 
-      const conflict =
-        (await this.localSlots.update(ownerScope, slot.id, (current) => ({
-          ...current,
-          syncState: 'conflict',
-        }))) ?? slot
-      return { status: 'conflict', slot: conflict, remote: latest }
+      return this.markConflict(ownerScope, slot, latest)
     } catch (error) {
       const normalized = error instanceof Error ? error : new Error('云同步失败')
       if (normalized instanceof LocalSaveChangedDuringSyncError) {
@@ -506,6 +519,26 @@ export class SaveSyncService {
         ? remote.deletedAt !== slot.cloudDeletedAt
         : remote.revision !== slot.cloudRevision && Boolean(remote.deletedAt)
     return contentChanged || nameChanged || deletionChanged
+  }
+
+  private wouldDiscardBuiltAssets(local: GameSave | null, remote: CloudSaveRecord): boolean {
+    if (!local || !remote.payload || remote.deletedAt) return false
+    const localBuiltAssets = local.facilities.length + local.decorations.length
+    const remoteBuiltAssets = remote.payload.facilities.length + remote.payload.decorations.length
+    return localBuiltAssets < remoteBuiltAssets
+  }
+
+  private async markConflict(
+    ownerScope: string,
+    slot: SaveSlot,
+    remote: CloudSaveRecord,
+  ): Promise<SaveSyncResult> {
+    const conflict =
+      (await this.localSlots.update(ownerScope, slot.id, (current) => ({
+        ...current,
+        syncState: 'conflict',
+      }))) ?? slot
+    return { status: 'conflict', slot: conflict, remote }
   }
 
   private assertOwner(ownerScope: string, userId: string): void {

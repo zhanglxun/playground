@@ -15,6 +15,7 @@ export type FacilityType =
   | 'hot-air-balloon'
   | 'paragliding'
   | 'glacier-helicopter'
+  | 'biplane-runway'
   | 'oasis-rest-stop'
   | 'clock-tower'
   | 'cottage-cluster'
@@ -47,6 +48,14 @@ export interface FacilityDefinition {
   familyFriendly: number
   unlockLevel: number
   modelKey: string
+  /**
+   * 观光类设施的空中航程：装饰性飞行可以离开自己占地多远（世界单位）。
+   *
+   * 只有会飞出去的设施才写这一项。它是**期望值**而不是保证值——渲染层会按
+   * 设施在图上的位置把它夹到不飞出世界边界，模型画廊则会夹到格距以内
+   * （见 M13 §11）。不写等于"不会离开自己的占地"。
+   */
+  flightRange?: number
 }
 
 export type FacilityStatus =

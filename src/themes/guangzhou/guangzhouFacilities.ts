@@ -18,6 +18,7 @@ const GUANGZHOU_FACILITY_MENU_METADATA = {
   'observation-tower': { icon: '🗼', menuOrder: 100, followable: true },
   'hot-air-balloon': { icon: '🎈', menuOrder: 105, followable: true },
   'glacier-helicopter': { icon: '🚁', menuOrder: 107, followable: true },
+  'biplane-runway': { icon: '✈️', menuOrder: 108, followable: true },
   'harbour-cafe': { icon: '☕', menuOrder: 110 },
 } as const
 
@@ -36,6 +37,11 @@ export const GUANGZHOU_FACILITY_CATALOG = createThemeFacilityCatalog({
   sharedRules: GUANGZHOU_SHARED_FACILITIES.rules,
   sharedPresentations: GUANGZHOU_SHARED_FACILITIES.presentations,
   presentationOverrides: {
+    'biplane-runway': {
+      name: '珠江观光双翼机',
+      description: '沿江边跑道滑跑起飞，绕城飞一圈看遍水岸风光，再回场降落。',
+      accentColor: '#c9873f',
+    },
     'glacier-helicopter': {
       name: '珠江观光直升机',
       description: '从江畔垂直升空，绕塔飞一圈俯瞰满城灯火，再落回停机坪。',

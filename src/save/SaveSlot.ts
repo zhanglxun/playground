@@ -54,6 +54,32 @@ export function createDefaultSaveSlotName(themeId: string, now = new Date()): st
   return `${normalizedThemeId}${month}${day}`
 }
 
+/**
+ * Produces a readable, non-destructive archive name when a player branches an
+ * existing park. Names are only presentation metadata; slot UUIDs remain the
+ * actual identity, so a duplicate can never overwrite its source park.
+ */
+export function createCopiedSaveSlotName(
+  sourceName: string,
+  existingNames: Iterable<string>,
+): string {
+  const trimmedSourceName = sourceName.trim()
+  if (!trimmedSourceName) throw new Error('乐园名称不能为空')
+
+  const names = new Set([...existingNames].map((name) => name.trim()))
+  const suffix = ' 副本'
+  const base = trimmedSourceName.slice(0, 80 - suffix.length)
+  const firstCandidate = `${base}${suffix}`
+  if (!names.has(firstCandidate)) return firstCandidate
+
+  for (let index = 2; index < 10_000; index += 1) {
+    const numberedSuffix = `${suffix} ${index}`
+    const candidate = `${trimmedSourceName.slice(0, 80 - numberedSuffix.length)}${numberedSuffix}`
+    if (!names.has(candidate)) return candidate
+  }
+  throw new Error('无法生成新的乐园副本名称')
+}
+
 export function createSaveSlot(input: {
   ownerScope: string
   themeId: string

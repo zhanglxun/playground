@@ -10,6 +10,8 @@ import {
   dropTowerHeightFraction,
   helicopterTourPose,
   hotAirBalloonDriftPose,
+  runwayFlightPose,
+  RUNWAY_FLIGHT_CYCLE_SECONDS,
   padTangentCircuit,
   paraglidingSoarPose,
   observationTowerHeightFraction,
@@ -354,5 +356,127 @@ describe('helicopterTourPose', () => {
     expect(next.y).toBeCloseTo(first.y, 6)
     expect(next.z).toBeCloseTo(first.z, 6)
     expect(next.headingRadians).toBeCloseTo(first.headingRadians, 6)
+  })
+})
+
+describe('runwayFlightPose', () => {
+  const params = { runwayLength: 16, restY: 0.3, cruiseY: 26, radiusX: 20, radiusZ: 20 }
+  const at = (phase: number) => runwayFlightPose(RUNWAY_FLIGHT_CYCLE_SECONDS * phase, params)
+  const lap = (samples = 400) =>
+    Array.from({ length: samples }, (_, index) =>
+      runwayFlightPose((RUNWAY_FLIGHT_CYCLE_SECONDS * index) / samples, params),
+    )
+  const half = params.runwayLength / 2
+
+  it('starts and finishes parked on the threshold facing down the runway', () => {
+    // The cycle has to close exactly, or every lap begins with the aircraft
+    // teleporting back to the start.
+    for (const phase of [0, 0.02, 0.995]) {
+      const pose = at(phase)
+      expect(pose.x).toBeCloseTo(0, 6)
+      expect(pose.z).toBeCloseTo(-half, 6)
+      expect(pose.y).toBeCloseTo(params.restY, 6)
+      expect(Math.cos(pose.headingRadians)).toBeCloseTo(1, 5)
+    }
+  })
+
+  it('rotates with runway still ahead of it, not at the very end', () => {
+    // Holding the wheels down until the last metre and only then pitching up
+    // reads as a car leaving a ramp. It should be climbing away *over* the
+    // remaining tarmac.
+    const rollStart = at(0.06)
+    const rollEnd = at(0.169)
+    expect(rollStart.y).toBeCloseTo(params.restY, 6)
+    expect(rollEnd.y).toBeCloseTo(params.restY, 6)
+    expect(rollStart.z).toBeCloseTo(-half, 1)
+    expect(rollEnd.z).toBeGreaterThan(0)
+    expect(rollEnd.z).toBeLessThan(half)
+    // And it is genuinely still over the strip when it leaves the ground.
+    expect(at(0.18).z).toBeLessThan(half)
+    expect(at(0.18).y).toBeGreaterThan(params.restY)
+  })
+
+  it('accelerates down the runway instead of sliding at constant speed', () => {
+    const a = at(0.07).z - at(0.06).z
+    const b = at(0.16).z - at(0.15).z
+    expect(b).toBeGreaterThan(a * 2)
+  })
+
+  it('climbs out at a shallow angle instead of standing on its tail', () => {
+    // The bug this pins: the climb run used to be a multiple of the runway,
+    // so a world-scale tour climbing 26 units over a 7-unit run went up at
+    // 74°. The angle is now fixed by `RUNWAY_CLIMB_TANGENT` whatever the
+    // cruise height, so a taller tour simply climbs for longer.
+    const start = at(0.171)
+    const top = at(0.269)
+    const rise = top.y - start.y
+    const run = top.z - start.z
+    expect(Math.atan2(rise, run)).toBeLessThan(0.6)
+    expect(Math.atan2(rise, run)).toBeGreaterThan(0.4)
+  })
+
+  it('climbs to cruise and stays there through the circuit', () => {
+    expect(at(0.22).y).toBeGreaterThan(params.restY)
+    expect(at(0.22).y).toBeLessThan(params.cruiseY)
+    for (const phase of [0.3, 0.45, 0.6]) {
+      expect(at(phase).y).toBeCloseTo(params.cruiseY, 6)
+    }
+  })
+
+  it('comes back down the reciprocal, not the way it took off', () => {
+    // The half circuit exists precisely so the aircraft returns facing the
+    // other way; landing back on the original heading would strand it at the
+    // far end of the strip.
+    const landing = at(0.85)
+    expect(Math.cos(landing.headingRadians)).toBeCloseTo(-1, 5)
+    expect(landing.y).toBeCloseTo(params.restY, 6)
+  })
+
+  it('touches down on the strip and rolls to a stop at the threshold', () => {
+    // Sampled at the phase boundaries themselves: the roll-out decelerates,
+    // so it covers a seventh of the strip in the first 5% of its time and a
+    // mid-phase sample would say nothing useful about where it started.
+    // Touches down a little past the far threshold rather than on the
+    // numbers, then rolls all the way back to where it started.
+    expect(at(0.8).z).toBeLessThan(half)
+    expect(at(0.8).z).toBeGreaterThan(half * 0.5)
+    expect(at(0.899).z).toBeCloseTo(-half, 1)
+  })
+
+  it('pivots on the spot at the end instead of drifting round', () => {
+    const during = [0.91, 0.94, 0.97].map((phase) => at(phase))
+    for (const pose of during) {
+      expect(pose.x).toBeCloseTo(0, 6)
+      expect(pose.z).toBeCloseTo(-half, 6)
+      expect(pose.y).toBeCloseTo(params.restY, 6)
+    }
+    // And it actually turns through the pivot rather than snapping at the end.
+    expect(Math.cos(during[0]!.headingRadians)).toBeLessThan(0)
+    expect(Math.cos(during[2]!.headingRadians)).toBeGreaterThan(0.5)
+  })
+
+  it('never flies below the ground or above its cruise', () => {
+    const heights = lap().map((pose) => pose.y)
+    expect(Math.min(...heights)).toBeCloseTo(params.restY, 6)
+    expect(Math.max(...heights)).toBeCloseTo(params.cruiseY, 6)
+  })
+
+  it('banks only while turning, and is level on both roll-outs', () => {
+    const banks = lap().map((pose) => pose.bankRadians)
+    expect(Math.max(...banks)).toBeGreaterThan(0.3)
+    for (const phase of [0.1, 0.85, 0.94]) expect(at(phase).bankRadians).toBeCloseTo(0, 6)
+  })
+
+  it('leaves the strip far enough to read as touring, not circling the field', () => {
+    const distances = lap().map((pose) => Math.hypot(pose.x, pose.z))
+    expect(Math.max(...distances)).toBeGreaterThan(params.radiusX)
+  })
+
+  it('is deterministic and periodic', () => {
+    const first = runwayFlightPose(9.1, params)
+    expect(runwayFlightPose(9.1, params)).toEqual(first)
+    const next = runwayFlightPose(9.1 + RUNWAY_FLIGHT_CYCLE_SECONDS, params)
+    expect(next.x).toBeCloseTo(first.x, 6)
+    expect(next.z).toBeCloseTo(first.z, 6)
   })
 })
