@@ -1,6 +1,11 @@
 import * as THREE from 'three'
 
-import { hotAirBalloonDriftPose, paraglidingSoarPose, waterRideBoatPose } from '../motionProfiles'
+import {
+  helicopterTourPose,
+  hotAirBalloonDriftPose,
+  paraglidingSoarPose,
+  waterRideBoatPose,
+} from '../motionProfiles'
 import type { FacilityModelParts, RideAnimation } from './facilityModelTypes'
 
 /**
@@ -73,6 +78,15 @@ export function applyRideAnimation(
       root.rotation.y = elapsedSeconds * animation.yawSpeed
       return
     }
+    case 'heli-tour': {
+      const pose = helicopterTourPose(elapsedSeconds, animation)
+      root.position.set(pose.x, pose.y, pose.z)
+      // Same 'YZX' order as the glider, and for the same reason: the bank has
+      // to be a roll about the machine's own forward axis, which only holds
+      // if it is applied after the yaw.
+      root.rotation.set(0, pose.headingRadians, pose.bankRadians, 'YZX')
+      return
+    }
     case 'carousel-gallop':
       root.rotation.y = elapsedSeconds * animation.spinSpeed
       root.children.forEach((child) => {
@@ -124,9 +138,23 @@ export function tickFacilityModel(
 ): void {
   applyClockDials(parts, dayFraction)
 
+  // The clock advances on `running` alone, no longer also requiring an
+  // animation to drive: otherwise a facility with spinning parts but no ride
+  // animation (a windmill, a radar dish) would never turn. Safe to widen
+  // because `animationTime`'s only consumers are the two blocks below, and
+  // `applyRideAnimation` keeps its original three-condition guard.
+  if (running) parts.animationTime += deltaSeconds
+
   if (parts.animatedRoot && parts.animation && running) {
-    parts.animationTime += deltaSeconds
     applyRideAnimation(parts.animatedRoot, parts.animation, parts.animationTime)
+  }
+
+  // Absolute-time assignment, never `+=`: this matches the `spin` kind above,
+  // keeps float drift from accumulating over a long session, and makes the
+  // model gallery's playback-speed slider agree with the game instead of the
+  // two paths integrating to different angles.
+  for (const part of parts.spinningParts) {
+    part.object.rotation[part.axis] = parts.animationTime * part.speed
   }
 
   for (const light of parts.runningLights) {

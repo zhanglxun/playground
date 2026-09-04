@@ -1,3 +1,4 @@
+import { FACILITY_DEFINITIONS } from '../../data/facilities'
 import { createGuangzhouWorld } from './createGuangzhouWorld'
 import { GUANGZHOU_LANDMARKS } from './guangzhouLandmarks'
 import { GUANGZHOU_DECORATIONS, GUANGZHOU_DECORATION_MODEL_KEYS } from './guangzhouDecorations'
@@ -151,24 +152,10 @@ export const GUANGZHOU_THEME = {
   createWorld: createGuangzhouWorld,
   facilities: GUANGZHOU_FACILITY_CATALOG,
   models: {
-    facilityModelKeys: [
-      'carousel-low-poly',
-      'bench-colorful-low-poly',
-      'ice-cream-kiosk-low-poly',
-      'toilet-koala-low-poly',
-      'trash-bin-low-poly',
-      'ferris-wheel-harbour-low-poly',
-      'harbour-coaster-fixed-track-low-poly',
-      'drop-tower-low-poly',
-      'water-ride-low-poly',
-      'observation-tower-low-poly',
-      'harbour-cafe-low-poly',
-      'oasis-rest-stop-low-poly',
-      'clock-tower-low-poly',
-      'cottage-cluster-low-poly',
-      'hot-air-balloon-low-poly',
-      'paragliding-low-poly',
-    ],
+    // 与巴黎/环礁一致地从 FACILITY_DEFINITIONS 推导，而不是手抄一份清单：
+    // 这份白名单原本是全部设施的手工副本，新增共享设施时漏掉哪个主题，
+    // 那个主题就会在 validateThemePack 里报「引用了未注册模型」。
+    facilityModelKeys: Object.values(FACILITY_DEFINITIONS).map(({ modelKey }) => modelKey),
     decorationModelKeys: GUANGZHOU_DECORATION_MODEL_KEYS,
   },
   missions: {

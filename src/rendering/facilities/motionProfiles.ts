@@ -280,3 +280,147 @@ export function paraglidingSoarPose(
 
   return { x, y, z, headingRadians, bankRadians }
 }
+
+/** A point on a closed circuit, with the heading a vehicle flying it would hold. */
+export interface CircuitPoint {
+  x: number
+  z: number
+  /** Yaw of the path tangent. 0 faces +Z, matching how every model is built. */
+  headingRadians: number
+}
+
+/**
+ * A closed ellipse that is *tangent to the local origin*: at `theta = 0` it
+ * passes through (0, 0) heading exactly +Z, and a full 2π lap returns there
+ * with the same heading.
+ *
+ * That tangency is the whole point, and it is why this is not just
+ * `(cos, sin) × radius`. A vehicle that has to depart from a fixed spot and
+ * come home to it — a helicopter off its pad, a plane off its runway —
+ * needs the circuit's ends to agree with the parked pose in *both* position
+ * and heading. A circle centred on the origin fails on both counts: it
+ * starts a radius away and flying sideways, so the model snaps on entry and
+ * again on exit.
+ *
+ * Shared by `helicopterTourPose` and (batch B) the biplane's cruise leg,
+ * which applies it about the far end of the runway instead of the pad.
+ */
+export function padTangentCircuit(theta: number, radiusX: number, radiusZ: number): CircuitPoint {
+  // Centre at (-radiusX, 0) so theta = 0 lands on the origin. The lap runs
+  // anticlockwise seen from above, i.e. it breaks left off the pad.
+  const x = radiusX * (Math.cos(theta) - 1)
+  const z = radiusZ * Math.sin(theta)
+  // Analytic tangent, exact at every point including the seam at theta = 0.
+  const dx = -radiusX * Math.sin(theta)
+  const dz = radiusZ * Math.cos(theta)
+  return { x, z, headingRadians: Math.atan2(dx, dz) }
+}
+
+/**
+ * Deliberately long, like the balloon's and the glider's: a sightseeing
+ * flight that completes in a few seconds reads as a fairground ride, which
+ * is exactly what a scenic helicopter tour is not.
+ */
+export const HELICOPTER_TOUR_CYCLE_SECONDS = 24
+
+/** Cycle-phase boundaries of the helicopter's six flight stages. */
+const HELI_CLIMB_START = 0.06
+const HELI_CLIMB_END = 0.22
+const HELI_ORBIT_END = 0.78
+const HELI_DESCENT_START = 0.84
+const HELI_DESCENT_END = 0.96
+/** Bank held through the middle of the circuit, eased to level at both ends (~11°). */
+const HELI_MAX_BANK = 0.2
+
+export interface HelicopterTourParams {
+  /** Rig height while parked on the pad. */
+  restY: number
+  /** Rig height once the climb finishes. */
+  cruiseY: number
+  /**
+   * Circuit radius along local X. **The lap swings out to `2 × radiusX`** on
+   * this axis and only ever toward −X: the ellipse is centred at −radiusX so
+   * that it can touch the pad at all (see `padTangentCircuit`). Tune against
+   * that doubling, not against the raw number.
+   */
+  radiusX: number
+  /** Circuit radius along local Z. The lap reaches ±`radiusZ`, symmetrically. */
+  radiusZ: number
+  /** Extra height gained at the far side of the circuit. */
+  riseY: number
+}
+
+export interface HelicopterTourPose {
+  x: number
+  y: number
+  z: number
+  headingRadians: number
+  bankRadians: number
+}
+
+/**
+ * Where the sightseeing helicopter sits, relative to its pad centre, at a
+ * given moment of its cycle: a hold on the pad, a **vertical** climb, one
+ * lap of a pad-tangent circuit, a hover back over the pad, a **vertical**
+ * descent, and a ground hold before the next flight.
+ *
+ * Why this is a separate kind rather than the glider's `glide-soar` with
+ * gentler bank (the first draft of M13 §2 decision four, since overturned):
+ * the vertical takeoff and landing *are* the helicopter — a machine that
+ * never touches its own pad makes the pad meaningless, and reusing the
+ * figure-eight would have put two rides with the same silhouette of motion
+ * in the same build menu. The lap here is a circuit, not an eight, and it
+ * begins and ends parked.
+ *
+ * The circuit is allowed to carry the helicopter visually outside the
+ * facility's footprint; there is nothing up there to collide with, and the
+ * balloon set that precedent (M11 §9.3 ①).
+ */
+export function helicopterTourPose(
+  elapsedSeconds: number,
+  params: HelicopterTourParams,
+): HelicopterTourPose {
+  const { restY, cruiseY, radiusX, radiusZ, riseY } = params
+  const phase = cyclePhase(elapsedSeconds, HELICOPTER_TOUR_CYCLE_SECONDS)
+  const travel = cruiseY - restY
+  // Parked, climbing, hovering and descending all happen over the pad facing
+  // the way the model was built. Only the circuit turns.
+  const parked = { x: 0, z: 0, headingRadians: 0, bankRadians: 0 }
+
+  if (phase < HELI_CLIMB_START) return { ...parked, y: restY }
+
+  if (phase < HELI_CLIMB_END) {
+    const climb = easeInOutCubic((phase - HELI_CLIMB_START) / (HELI_CLIMB_END - HELI_CLIMB_START))
+    return { ...parked, y: restY + travel * climb }
+  }
+
+  if (phase < HELI_ORBIT_END) {
+    const lap = (phase - HELI_CLIMB_END) / (HELI_ORBIT_END - HELI_CLIMB_END)
+    const theta = lap * Math.PI * 2
+    const point = padTangentCircuit(theta, radiusX, radiusZ)
+    return {
+      x: point.x,
+      // Zero at both ends of the lap, so the circuit stitches onto the climb
+      // and the hover without a step in altitude.
+      y: cruiseY + riseY * (1 - Math.cos(theta)) * 0.5,
+      z: point.z,
+      headingRadians: point.headingRadians,
+      // Level on the pad, banked through the turn. A constant roll across
+      // the whole lap would be physically right for a constant-radius turn
+      // but reads as a model stuck on its side; easing it in and out also
+      // guarantees the wings are level for the landing.
+      bankRadians: HELI_MAX_BANK * Math.sin(theta / 2),
+    }
+  }
+
+  if (phase < HELI_DESCENT_START) return { ...parked, y: cruiseY }
+
+  if (phase < HELI_DESCENT_END) {
+    const descent = easeInOutCubic(
+      (phase - HELI_DESCENT_START) / (HELI_DESCENT_END - HELI_DESCENT_START),
+    )
+    return { ...parked, y: cruiseY - travel * descent }
+  }
+
+  return { ...parked, y: restY }
+}

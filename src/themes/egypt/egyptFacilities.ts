@@ -17,6 +17,7 @@ const EGYPT_FACILITY_MENU_METADATA = {
   paragliding: { icon: '🪂', menuOrder: 95, followable: true },
   'observation-tower': { icon: '🗼', menuOrder: 100, followable: true },
   'hot-air-balloon': { icon: '🎈', menuOrder: 105, followable: true },
+  'glacier-helicopter': { icon: '🚁', menuOrder: 107, followable: true },
   'harbour-cafe': { icon: '☕', menuOrder: 110 },
 } as const
 
@@ -35,6 +36,11 @@ export const EGYPT_FACILITY_CATALOG = createThemeFacilityCatalog({
   sharedRules: EGYPT_SHARED_FACILITIES.rules,
   sharedPresentations: EGYPT_SHARED_FACILITIES.presentations,
   presentationOverrides: {
+    'glacier-helicopter': {
+      name: '沙漠观光直升机',
+      description: '贴着沙丘垂直升空，从空中看金字塔群的三角轮廓，再落回原地。',
+      accentColor: '#e0b661',
+    },
     carousel: {
       name: '沙丘骆驼旋转木马',
       description: '坐骑做成骆驼造型的沙金色旋转木马。',

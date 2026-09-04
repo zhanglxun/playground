@@ -159,6 +159,28 @@ export const M3_FACILITY_DEFINITIONS = {
     unlockLevel: 4,
     modelKey: 'paragliding-low-poly',
   },
+  'glacier-helicopter': {
+    id: 'glacier-helicopter',
+    type: 'glacier-helicopter',
+    category: 'ride',
+    name: '冰川直升机',
+    description: '从停机坪垂直升空，绕园区飞一圈俯瞰雪线，再稳稳落回原地。',
+    buildCost: 650,
+    refundRate: 0.8,
+    footprint: { width: 4, height: 4 },
+    entranceOffset: { x: 1, y: 4 },
+    capacity: 6,
+    // Deliberately not the 24s visual loop: the water ride set the precedent
+    // that a ride's economic cycle and its animation cycle are tuned for
+    // different things (M13 §2 decision five).
+    cycleDurationSeconds: 26,
+    ticketPrice: 20,
+    excitement: 55,
+    scenery: 88,
+    familyFriendly: 75,
+    unlockLevel: 5,
+    modelKey: 'glacier-helicopter-low-poly',
+  },
 } as const satisfies Record<string, FacilityDefinition>
 
 export type M3FacilityDefinitionId = keyof typeof M3_FACILITY_DEFINITIONS

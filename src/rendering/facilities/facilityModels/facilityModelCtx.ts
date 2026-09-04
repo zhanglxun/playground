@@ -23,6 +23,7 @@ export function createFacilityModelParts(name: string): FacilityModelParts {
     geometries: [],
     materials: [],
     runningLights: [],
+    spinningParts: [],
     animatedRoot: null,
     animation: null,
     animationTime: 0,
@@ -64,6 +65,37 @@ export function createFeatureGroup(parts: FacilityModelParts, name: string): THR
   const group = new THREE.Group()
   group.name = name
   parts.group.add(group)
+  return group
+}
+
+/**
+ * A pivot that `tickFacilityModel` spins about one of its own axes while the
+ * facility runs — a rotor mast, a propeller hub (see `SpinningPart`).
+ *
+ * Returns the group rather than building a mesh, because a spinning assembly
+ * is almost never one piece: the caller hangs a hub plus N blades off it with
+ * `addMesh(parts, …, group)`. Those blades' geometries and materials are
+ * registered on `parts` by those calls as usual, so the group itself owns no
+ * GPU resources.
+ *
+ * `x/y/z` position the pivot in `parent`'s space; put it exactly where the
+ * axle is, since everything added to the group turns around the group origin.
+ */
+export function createSpinningGroup(
+  parts: FacilityModelParts,
+  name: string,
+  axis: 'x' | 'y' | 'z',
+  speed: number,
+  x: number,
+  y: number,
+  z: number,
+  parent: THREE.Group = parts.group,
+): THREE.Group {
+  const group = new THREE.Group()
+  group.name = name
+  group.position.set(x, y, z)
+  parent.add(group)
+  parts.spinningParts.push({ object: group, axis, speed })
   return group
 }
 
@@ -212,6 +244,11 @@ export function getFacilityGlowTexture(): THREE.Texture | null {
  * `NightGlow`), so the sweep below misses them — the sprite material
  * especially, which isn't even a `MeshStandardMaterial`. The shared glow
  * texture is module-level and intentionally not disposed here.
+ *
+ * `spinningParts` needs no sweep of its own and its absence below is not an
+ * oversight: a spinning group is a bare pivot holding no GPU resources, and
+ * the blades hung off it registered their geometries and materials on
+ * `parts.geometries`/`parts.materials` through `addMesh`/`createMaterial`.
  */
 export function disposeFacilityModelParts(parts: FacilityModelParts): void {
   parts.geometries.forEach((geometry) => geometry.dispose())

@@ -19,6 +19,7 @@ const SHARED = splitFacilityDefinitions(FACILITY_DEFINITIONS, {
   paragliding: { icon: '🪂', menuOrder: 95 },
   'observation-tower': { icon: '🗼', menuOrder: 100 },
   'hot-air-balloon': { icon: '🎈', menuOrder: 105 },
+  'glacier-helicopter': { icon: '🚁', menuOrder: 107 },
   'harbour-cafe': { icon: '☕', menuOrder: 110 },
 })
 

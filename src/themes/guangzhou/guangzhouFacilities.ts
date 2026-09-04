@@ -17,6 +17,7 @@ const GUANGZHOU_FACILITY_MENU_METADATA = {
   paragliding: { icon: '🪂', menuOrder: 95, followable: true },
   'observation-tower': { icon: '🗼', menuOrder: 100, followable: true },
   'hot-air-balloon': { icon: '🎈', menuOrder: 105, followable: true },
+  'glacier-helicopter': { icon: '🚁', menuOrder: 107, followable: true },
   'harbour-cafe': { icon: '☕', menuOrder: 110 },
 } as const
 
@@ -35,6 +36,11 @@ export const GUANGZHOU_FACILITY_CATALOG = createThemeFacilityCatalog({
   sharedRules: GUANGZHOU_SHARED_FACILITIES.rules,
   sharedPresentations: GUANGZHOU_SHARED_FACILITIES.presentations,
   presentationOverrides: {
+    'glacier-helicopter': {
+      name: '珠江观光直升机',
+      description: '从江畔垂直升空，绕塔飞一圈俯瞰满城灯火，再落回停机坪。',
+      accentColor: '#d9873f',
+    },
     carousel: {
       name: '岭南花车旋转木马',
       description: '以木棉红和岭南花窗为灵感的亲子旋转设施。',

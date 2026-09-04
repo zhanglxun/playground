@@ -17,6 +17,7 @@ const SYDNEY_FACILITY_MENU_METADATA = {
   paragliding: { icon: '🪂', menuOrder: 95, followable: true },
   'observation-tower': { icon: '🗼', menuOrder: 100, followable: true },
   'hot-air-balloon': { icon: '🎈', menuOrder: 105, followable: true },
+  'glacier-helicopter': { icon: '🚁', menuOrder: 107, followable: true },
   'harbour-cafe': { icon: '☕', menuOrder: 110 },
 } as const
 
@@ -35,6 +36,11 @@ export const SYDNEY_FACILITY_CATALOG = createThemeFacilityCatalog({
   sharedRules: SYDNEY_SHARED_FACILITIES.rules,
   sharedPresentations: SYDNEY_SHARED_FACILITIES.presentations,
   presentationOverrides: {
+    'glacier-helicopter': {
+      name: '海港观光直升机',
+      description: '从停机坪垂直升空，沿海岸线掠过海湾与沙滩，再稳稳落回原地。',
+      accentColor: '#4da3c9',
+    },
     'hot-air-balloon': {
       name: '海港热气球',
       description: '缓缓升空后随风漂游，俯瞰海港大桥与歌剧院，再缓缓降回停机坪。',

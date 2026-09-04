@@ -1,5 +1,6 @@
 import { BENCH_FACILITY_MODELS } from './benchModel'
 import { CAROUSEL_FACILITY_MODELS } from './carouselModel'
+import { GLACIER_HELICOPTER_FACILITY_MODELS } from './glacierHelicopterModel'
 import { HOT_AIR_BALLOON_FACILITY_MODELS } from './hotAirBalloonModel'
 import { TRASH_BIN_FACILITY_MODELS } from './trashBinModel'
 import { TOILET_FACILITY_MODELS } from './toiletModel'
@@ -50,6 +51,7 @@ export const FACILITY_MODEL_REGISTRY: Record<string, FacilityModelBuilder> = {
   ...BENCH_FACILITY_MODELS,
   ...CAROUSEL_FACILITY_MODELS,
   ...HOT_AIR_BALLOON_FACILITY_MODELS,
+  ...GLACIER_HELICOPTER_FACILITY_MODELS,
   ...TOILET_FACILITY_MODELS,
   ...PARAGLIDING_FACILITY_MODELS,
   ...OBSERVATION_TOWER_FACILITY_MODELS,

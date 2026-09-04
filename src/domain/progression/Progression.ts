@@ -62,6 +62,7 @@ export const DEFAULT_PROGRESSION_CONFIG: ProgressionConfig = {
     { facilityId: 'paragliding', requiredHappyStars: 10, requiredParkLevel: 4 },
     { facilityId: 'observation-tower', requiredHappyStars: 12, requiredParkLevel: 5 },
     { facilityId: 'hot-air-balloon', requiredHappyStars: 12, requiredParkLevel: 5 },
+    { facilityId: 'glacier-helicopter', requiredHappyStars: 14, requiredParkLevel: 5 },
   ],
   freeBuildRequiredHappyStars: 10,
   // 新乐园开局就能施展几次天气/时间魔法，而不必先攒星。

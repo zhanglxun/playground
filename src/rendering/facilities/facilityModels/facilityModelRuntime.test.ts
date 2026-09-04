@@ -1,7 +1,13 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
-import { createFacilityModelParts } from './facilityModelCtx'
+import {
+  addMesh,
+  createFacilityModelParts,
+  createFeatureGroup,
+  createMaterial,
+  createSpinningGroup,
+} from './facilityModelCtx'
 import {
   applyRideAnimation,
   computeGlowPulse,
@@ -125,7 +131,129 @@ describe('tickFacilityModel', () => {
   it('leaves a model with no animation, lights or glow untouched', () => {
     const parts = createFacilityModelParts('Static')
     expect(() => tickFacilityModel(parts, 0.016, true, 1, 1)).not.toThrow()
-    expect(parts.animationTime).toBe(0)
+    // The shared clock now runs whenever the facility does (so spinning-part
+    // -only models turn), but with nothing registered to drive there is
+    // nothing for it to move.
+    expect(parts.group.children).toHaveLength(0)
+    expect(parts.group.rotation.y).toBe(0)
+    expect(parts.group.position.y).toBe(0)
+  })
+})
+
+describe('tickFacilityModel spinning parts', () => {
+  function partsWithRotor(axis: 'x' | 'y' | 'z', speed: number): FacilityModelParts {
+    const parts = createFacilityModelParts('Rotorcraft')
+    parts.spinningParts.push({ object: new THREE.Object3D(), axis, speed })
+    return parts
+  }
+
+  it.each([
+    ['y' as const, 4],
+    ['x' as const, -3],
+    ['z' as const, 12],
+  ])('spins a part about its own %s axis and leaves the other two alone', (axis, speed) => {
+    const parts = partsWithRotor(axis, speed)
+    const rotor = parts.spinningParts[0]!.object
+
+    tickFacilityModel(parts, 0.5, true, 1, 1)
+
+    expect(rotor.rotation[axis]).toBeCloseTo(0.5 * speed, 10)
+    for (const other of ['x', 'y', 'z'] as const) {
+      if (other !== axis) expect(rotor.rotation[other]).toBe(0)
+    }
+  })
+
+  it('holds spinning parts still while the facility is not running', () => {
+    const parts = partsWithRotor('y', 4)
+    const rotor = parts.spinningParts[0]!.object
+
+    tickFacilityModel(parts, 0.5, false, 1, 1)
+    tickFacilityModel(parts, 0.5, false, 1, 1)
+    tickFacilityModel(parts, 0.5, false, 1, 1)
+
+    expect(rotor.rotation.y).toBe(0)
+  })
+
+  it('derives the angle from absolute elapsed time, not by accumulating', () => {
+    // Two half-second frames must land exactly where one full-second frame
+    // does, so the gallery's playback-speed slider cannot drift away from the
+    // game's fixed step.
+    const stepped = partsWithRotor('y', 7)
+    tickFacilityModel(stepped, 0.5, true, 1, 1)
+    tickFacilityModel(stepped, 0.5, true, 1, 1)
+
+    const single = partsWithRotor('y', 7)
+    tickFacilityModel(single, 1, true, 1, 1)
+
+    expect(stepped.spinningParts[0]!.object.rotation.y).toBe(
+      single.spinningParts[0]!.object.rotation.y,
+    )
+  })
+
+  it('spins a model that has no ride animation at all', () => {
+    // The reason this lives outside `RideAnimation`: a windmill or radar dish
+    // has spinning parts and no path to travel, and must still turn.
+    const parts = partsWithRotor('y', 2)
+    expect(parts.animatedRoot).toBeNull()
+    expect(parts.animation).toBeNull()
+
+    tickFacilityModel(parts, 1.5, true, 1, 1)
+
+    expect(parts.spinningParts[0]!.object.rotation.y).toBeCloseTo(3, 10)
+  })
+
+  it('spins alongside a ride animation without disturbing it', () => {
+    const parts = createFacilityModelParts('Helicopter')
+    parts.animatedRoot = new THREE.Group()
+    parts.animation = { kind: 'spin', speed: 1 }
+    const rotor = new THREE.Object3D()
+    parts.spinningParts.push({ object: rotor, axis: 'y', speed: 20 })
+
+    tickFacilityModel(parts, 0.25, true, 1, 1)
+
+    expect(parts.animatedRoot.rotation.y).toBeCloseTo(0.25, 10)
+    expect(rotor.rotation.y).toBeCloseTo(5, 10)
+  })
+})
+
+describe('createSpinningGroup', () => {
+  it('parents, positions and registers the pivot', () => {
+    const parts = createFacilityModelParts('Chopper')
+    const fuselage = createFeatureGroup(parts, 'Fuselage')
+
+    const tailRotor = createSpinningGroup(parts, 'TailRotor', 'x', 30, 0.1, 1.2, -2.4, fuselage)
+
+    expect(tailRotor.name).toBe('TailRotor')
+    expect(tailRotor.parent).toBe(fuselage)
+    expect(tailRotor.position.toArray()).toEqual([0.1, 1.2, -2.4])
+    expect(parts.spinningParts).toEqual([{ object: tailRotor, axis: 'x', speed: 30 }])
+  })
+
+  it('defaults its parent to the model root', () => {
+    const parts = createFacilityModelParts('Windmill')
+    const blades = createSpinningGroup(parts, 'Blades', 'z', 1.5, 0, 6, 0)
+
+    expect(blades.parent).toBe(parts.group)
+    expect(parts.spinningParts).toHaveLength(1)
+  })
+
+  it('turns the blades hung off it once ticked', () => {
+    const parts = createFacilityModelParts('Windmill')
+    const blades = createSpinningGroup(parts, 'Blades', 'z', 2, 0, 6, 0)
+    addMesh(
+      parts,
+      new THREE.BoxGeometry(4, 0.2, 0.2),
+      createMaterial(parts, 0xffffff),
+      0,
+      0,
+      0,
+      blades,
+    )
+
+    tickFacilityModel(parts, 1, true, 1, 1)
+
+    expect(blades.children).toHaveLength(1)
+    expect(blades.rotation.z).toBeCloseTo(2, 10)
   })
 })
 

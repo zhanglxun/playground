@@ -62,6 +62,27 @@ export type RideAnimation =
       bobAmplitude: number
       bobSpeed: number
     }
+  | {
+      /**
+       * A sightseeing helicopter: a **vertical** lift off its pad, one lap of
+       * a pad-tangent circuit, and a vertical settle back onto the same pad.
+       *
+       * Deliberately not `glide-soar` with a gentler bank (M13 §2 decision
+       * four, overturned during review): the vertical takeoff and landing are
+       * what make it read as a helicopter at all, and a machine that never
+       * returns to its own pad leaves that pad meaningless. Reusing the
+       * figure-eight would also have put two rides with the same silhouette
+       * of motion in the same build menu.
+       * See `helicopterTourPose`.
+       */
+      kind: 'heli-tour'
+      restY: number
+      cruiseY: number
+      /** Excursion on X is 2 × this — see `padTangentCircuit`. */
+      radiusX: number
+      radiusZ: number
+      riseY: number
+    }
 
 /**
  * A material that should brighten only while its facility is running — the
@@ -72,6 +93,27 @@ export interface RunningLight {
   material: THREE.MeshStandardMaterial
   litIntensity: number
   dimIntensity: number
+}
+
+/**
+ * A sub-assembly that spins about its own axis while the facility runs — a
+ * helicopter's main and tail rotors, a biplane's nose propeller.
+ *
+ * Deliberately *not* a `RideAnimation` kind. "Does this model have spinning
+ * parts" and "what path does the whole model travel" are two independent
+ * axes of variation: a rotor spins whether its helicopter is parked, hovering
+ * or flying a circuit. Folding the former into the animation union would mean
+ * a new kind for every combination — the mistake `carousel-gallop` already
+ * made by hard-wiring per-child bobbing into one ride. This is a flat list on
+ * the parts record, like `runningLights`, so any builder can opt in without
+ * touching the animation contract.
+ */
+export interface SpinningPart {
+  object: THREE.Object3D
+  /** 自转轴：主旋翼是 'y'，尾旋翼是 'x'，机头螺旋桨是 'z'。 */
+  axis: 'x' | 'y' | 'z'
+  /** 弧度/秒。 */
+  speed: number
 }
 
 /**
@@ -130,6 +172,14 @@ export interface FacilityModelParts {
    */
   readonly materials: THREE.MeshStandardMaterial[]
   readonly runningLights: RunningLight[]
+  /**
+   * Sub-assemblies spun about their own axis by the runtime (see
+   * `SpinningPart`). Orthogonal to `animation` on purpose: a model may have
+   * spinning parts and no animation (a windmill), an animation and no
+   * spinning parts (a carousel), or both (a helicopter flying a circuit with
+   * live rotors). Empty for everything that has neither.
+   */
+  readonly spinningParts: SpinningPart[]
   animatedRoot: THREE.Group | null
   animation: RideAnimation | null
   animationTime: number

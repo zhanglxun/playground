@@ -17,6 +17,7 @@ const NEW_ZEALAND_FACILITY_MENU_METADATA = {
   paragliding: { icon: '🪂', menuOrder: 95, followable: true },
   'observation-tower': { icon: '🗼', menuOrder: 100, followable: true },
   'hot-air-balloon': { icon: '🎈', menuOrder: 105, followable: true },
+  'glacier-helicopter': { icon: '🚁', menuOrder: 107, followable: true },
   'harbour-cafe': { icon: '☕', menuOrder: 110 },
 } as const
 
@@ -35,6 +36,11 @@ export const NEW_ZEALAND_FACILITY_CATALOG = createThemeFacilityCatalog({
   sharedRules: NEW_ZEALAND_SHARED_FACILITIES.rules,
   sharedPresentations: NEW_ZEALAND_SHARED_FACILITIES.presentations,
   presentationOverrides: {
+    'glacier-helicopter': {
+      name: '冰川观光直升机',
+      description: '垂直升空飞越南阿尔卑斯的雪线与冰川裂隙，再落回同一片草甸。',
+      accentColor: '#cfe4f2',
+    },
     carousel: {
       name: '羊毛卷旋转木马',
       description: '坐骑做成绵羊造型的奶油色旋转木马。',

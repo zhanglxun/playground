@@ -17,6 +17,7 @@ const menuMetadata = {
   paragliding: { icon: '🪂', menuOrder: 95, followable: true },
   'observation-tower': { icon: '🗼', menuOrder: 100, followable: true },
   'hot-air-balloon': { icon: '🎈', menuOrder: 105, followable: true },
+  'glacier-helicopter': { icon: '🚁', menuOrder: 107, followable: true },
   'harbour-cafe': { icon: '☕', menuOrder: 110 },
 } as const
 
@@ -32,6 +33,11 @@ export const PARIS_FACILITIES = createThemeFacilityCatalog({
   sharedRules: sharedFacilities.rules,
   sharedPresentations: sharedFacilities.presentations,
   presentationOverrides: {
+    'glacier-helicopter': {
+      name: '塞纳观光直升机',
+      description: '越过屋顶与铁塔尖飞一圈，从空中看一遍这座城，再垂直降落。',
+      accentColor: '#b8a3d4',
+    },
     carousel: {
       name: '巴黎艺术旋转木马',
       description: '以金色雕花和艺术画框装饰的塞纳河畔旋转木马。',

@@ -14,6 +14,7 @@ export type FacilityType =
   | 'trash-bin'
   | 'hot-air-balloon'
   | 'paragliding'
+  | 'glacier-helicopter'
   | 'oasis-rest-stop'
   | 'clock-tower'
   | 'cottage-cluster'
