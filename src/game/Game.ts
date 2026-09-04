@@ -465,11 +465,16 @@ export class Game {
     this.events.emit('game:started', undefined)
     this.startPromise = (async () => {
       if (this.loadExistingSave) {
-        try {
-          await this.loadGame()
-        } catch {
-          this.setActionMessage('未能读取旧存档，本次将从新乐园开始。')
+        const loaded = await this.loadGame()
+        if (!loaded && !this.disposed) {
+          throw new Error('无法读取已有乐园存档，已停止启动以保护原有进度。')
         }
+      } else {
+        // A newly-created slot must receive its first local payload before it
+        // is exposed to autosave/sync. Otherwise a slot can exist for up to
+        // one autosave interval with metadata only, and sync has nothing to
+        // upload.
+        await this.saveGame()
       }
       if (!this.disposed) this.loop.start()
     })()
