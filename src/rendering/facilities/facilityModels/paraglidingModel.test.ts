@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
 import { M3_FACILITY_DEFINITIONS } from '../../../data/m3Facilities'
-import { PARAGLIDING_CYCLE_SECONDS } from '../motionProfiles'
+import { paraglidingCycleSeconds } from '../motionProfiles'
 import { disposeFacilityModelParts } from './facilityModelCtx'
 import { tickFacilityModel } from './facilityModelRuntime'
 import { createParaglidingModel, PARAGLIDING_FACILITY_MODELS } from './paraglidingModel'
@@ -61,9 +61,15 @@ describe('paragliding facility model', () => {
     const parts = build()
     const glider = parts.animatedRoot!
 
+    // Derived, not a constant: the lap now takes as long as its own path
+    // needs at the glider's cruise speed, so a world-scale eight is flown for
+    // longer rather than faster (see flightTiming.ts).
+    const cycle = paraglidingCycleSeconds(
+      parts.animation as Extract<typeof parts.animation, { kind: 'glide-soar' }>,
+    )
     const samples: Array<{ y: number; bank: number }> = []
     for (let step = 0; step < 24; step += 1) {
-      tickFacilityModel(parts, PARAGLIDING_CYCLE_SECONDS / 24, true, 1, 1)
+      tickFacilityModel(parts, cycle / 24, true, 1, 1)
       samples.push({ y: glider.position.y, bank: glider.rotation.z })
     }
 

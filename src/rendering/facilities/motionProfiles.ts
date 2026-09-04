@@ -2,17 +2,44 @@
  * Pure, framework-free motion math for large-ride decorative animation.
  * Kept separate from PlacedFacilityRenderer so each ride's rhythm can be
  * unit tested without touching Three.js. See docs/design/specs/设施动效规范.md.
+ *
+ * The four flying rides additionally get their *timing* from `flightTiming.ts`
+ * rather than from a fixed cycle length — see the note at the top of that
+ * module for why a fixed cycle stopped working the moment they could tour the
+ * whole map.
  */
+
+import type { RideAnimation } from './facilityModels/facilityModelTypes'
+import type { ArcLengthMap, FlightTimeline } from './flightTiming'
+import { buildFlightTimeline, ellipsePerimeter, measureArcLength } from './flightTiming'
 
 export const DROP_TOWER_CYCLE_SECONDS = 6
 export const OBSERVATION_TOWER_CYCLE_SECONDS = 10
 export const WATER_RIDE_CYCLE_SECONDS = 14
+
 /**
- * Deliberately long: the balloon's visual loop is decoupled from the ride's
- * economic cycle (the water ride set that precedent), so it can take its time
- * climbing, wandering and settling instead of pumping up and down.
+ * Cruise speeds for the four flying rides, in world units per second.
+ *
+ * These replaced the fixed cycle lengths the flights used to run on. A fixed
+ * cycle means speed is whatever the path length happens to divide out to, so
+ * the moment M13 let these rides tour the whole map their loops grew four-fold
+ * and they simply flew four times faster — the complaint that started this
+ * change. Pinning the speed and *deriving* the cycle inverts that: a bigger
+ * tour takes longer, exactly as it should.
+ *
+ * The ordering is the design, not an accident. A balloon has no engine and
+ * goes where the wind puts it; a glider trades height for speed; a helicopter
+ * on a sightseeing lap is in no hurry; the biplane is the only one of the four
+ * that is actually trying to get somewhere.
+ *
+ * Only the *game* reads these at their tour scale. The model gallery passes
+ * `flightRange = 0` (M13 §11), so its loops are footprint-sized and therefore
+ * short — which is the right trade for a review workbench.
  */
-export const HOT_AIR_BALLOON_CYCLE_SECONDS = 26
+export const BALLOON_CRUISE_SPEED = 3.9
+export const PARAGLIDING_CRUISE_SPEED = 4.3
+export const HELICOPTER_CRUISE_SPEED = 6.3
+export const BIPLANE_CRUISE_SPEED = 6.7
 
 function cyclePhase(elapsedSeconds: number, cycleSeconds: number): number {
   return (((elapsedSeconds % cycleSeconds) + cycleSeconds) % cycleSeconds) / cycleSeconds
@@ -55,14 +82,35 @@ export function observationTowerHeightFraction(elapsedSeconds: number): number {
   return 0
 }
 
-/** Cycle-phase boundaries of the balloon's six flight stages. */
-const BALLOON_CLIMB_START = 0.07
-const BALLOON_CLIMB_END = 0.28
-const BALLOON_DRIFT_END = 0.72
-const BALLOON_DESCENT_START = 0.8
-const BALLOON_DESCENT_END = 0.95
 /** Cruise-altitude ripple, as a fraction of the climb travel. */
 const BALLOON_DRIFT_RISE = 0.05
+/** Seconds the balloon sits on its pad between flights. */
+const BALLOON_PAD_HOLD_SECONDS = 4.5
+/**
+ * Fraction of the flight's arc length spent winding up to cruise speed after
+ * lifting off. Deliberately generous — a balloon has no engine.
+ */
+const BALLOON_EASE_FRACTION = 0.18
+/**
+ * Speed the balloon comes home at, as a fraction of cruise, plus the stretches
+ * of path it spends slowing down to that and then stopping from it.
+ *
+ * The landing is deliberately *not* the mirror of the take-off. Coming back at
+ * cruise speed and only braking over the descent reads as a balloon that is
+ * late for something — the complaint that produced these constants.
+ *
+ * The descent is flown *at* the approach speed rather than decelerating across
+ * the whole of it: the first attempt stretched one long ramp from cruise to a
+ * standstill over the last quarter of the flight, which cost half a minute and
+ * dragged the average speed below the take-off's. Slow down, come down, stop —
+ * three separate things.
+ */
+const BALLOON_APPROACH_SPEED = 0.5
+const BALLOON_SLOWDOWN_FRACTION = 0.08
+const BALLOON_TOUCHDOWN_FRACTION = 0.06
+/** Where the envelope finishes rising, and starts settling, along the path. */
+const BALLOON_LIFT_END = 0.24
+const BALLOON_SINK_START = 0.8
 
 export interface HotAirBalloonDriftParams {
   /** Rig height while parked on the pad. */
@@ -87,8 +135,10 @@ export interface HotAirBalloonDriftPose {
  * much not the paraglider's mechanical ellipse, which is the whole point.
  *
  * Everything is multiplied by a `sin²` window that is exactly 0 at both ends
- * of the stage, so the drift starts and finishes precisely over the pad and
- * stitches onto the climb and the descent with no positional jump.
+ * of the pass, so the flight starts and finishes precisely over the pad. That
+ * window also does a second job now that the climb is no longer a separate
+ * stage: it holds the balloon nearly still horizontally while the envelope
+ * fills, so the take-off still reads as a lift straight off the pad.
  */
 function balloonWindOffset(driftPhase: number): { x: number; z: number; rise: number } {
   const window = Math.sin(driftPhase * Math.PI) ** 2
@@ -101,13 +151,99 @@ function balloonWindOffset(driftPhase: number): { x: number; z: number; rise: nu
 }
 
 /**
+ * Height above the pad, 0 → 1, as a function of position **along the flight
+ * path** rather than of time: up over the first quarter, level across the
+ * middle, back down over the last fifth.
+ */
+function balloonHeightFraction(u: number): number {
+  if (u < BALLOON_LIFT_END) return easeInOutCubic(u / BALLOON_LIFT_END)
+  if (u < BALLOON_SINK_START) return 1
+  return 1 - easeInOutCubic((u - BALLOON_SINK_START) / (1 - BALLOON_SINK_START))
+}
+
+/** The balloon's whole flight as one curve, `u` running 0 → 1, pad to pad. */
+function balloonPathPoint(u: number, params: HotAirBalloonDriftParams): HotAirBalloonDriftPose {
+  const { restY, cruiseY, driftRadius } = params
+  const travel = cruiseY - restY
+  const wind = balloonWindOffset(u)
+  return {
+    x: wind.x * driftRadius,
+    y: restY + travel * (balloonHeightFraction(u) + wind.rise * BALLOON_DRIFT_RISE),
+    z: wind.z * driftRadius,
+  }
+}
+
+interface BalloonPlan {
+  timeline: FlightTimeline
+  arc: ArcLengthMap
+}
+
+/**
+ * Built once per balloon and reused every frame.
+ *
+ * Keyed on the animation params object, which the model builder creates once
+ * and the renderer then holds for the life of the facility — so this is a
+ * cache on identity, not a memo on value, and it cannot go stale. Worth
+ * having: `measureArcLength` walks 512 samples, which is free once and far too
+ * much sixty times a second.
+ */
+const balloonPlans = new WeakMap<HotAirBalloonDriftParams, BalloonPlan>()
+
+function balloonPlanFor(params: HotAirBalloonDriftParams): BalloonPlan {
+  const cached = balloonPlans.get(params)
+  if (cached) return cached
+  const arc = measureArcLength((u) => balloonPathPoint(u, params))
+  const total = arc.totalLength
+  const ease = total * BALLOON_EASE_FRACTION
+  // Where the envelope starts sinking, expressed in arc length so it can be a
+  // leg boundary. Everything past it is flown at the gentler approach speed.
+  const sink = total * arc.progressAt(BALLOON_SINK_START)
+  const slowdown = total * BALLOON_SLOWDOWN_FRACTION
+  const touchdown = total * BALLOON_TOUCHDOWN_FRACTION
+  const plan: BalloonPlan = {
+    arc,
+    timeline: buildFlightTimeline(
+      [
+        { length: 0, holdSeconds: BALLOON_PAD_HOLD_SECONDS },
+        { length: ease, entrySpeed: 0, exitSpeed: 1 },
+        { length: sink - slowdown - ease },
+        { length: slowdown, entrySpeed: 1, exitSpeed: BALLOON_APPROACH_SPEED },
+        {
+          length: total - sink - touchdown,
+          entrySpeed: BALLOON_APPROACH_SPEED,
+          exitSpeed: BALLOON_APPROACH_SPEED,
+        },
+        { length: touchdown, entrySpeed: BALLOON_APPROACH_SPEED, exitSpeed: 0 },
+      ],
+      BALLOON_CRUISE_SPEED,
+    ),
+  }
+  balloonPlans.set(params, plan)
+  return plan
+}
+
+/** One full flight plus the pad hold, in seconds — derived from the path. */
+export function hotAirBalloonCycleSeconds(params: HotAirBalloonDriftParams): number {
+  return balloonPlanFor(params).timeline.cycleSeconds
+}
+
+/**
  * Where the hot air balloon rig sits, relative to its pad centre, at a given
- * moment of its cycle: a hold on the ground, a vertical climb to cruise
- * altitude, a free drift on the wind (which is allowed to carry the balloon
- * visually well outside the facility's footprint — there is nothing to
- * collide with up there, and the lighthouse beam already set the
- * "decorative overhang" precedent), a settle back over the pad, a slow
- * descent, and a ground hold before the next flight.
+ * moment of its cycle: a hold on the pad, then one unbroken flight that lifts
+ * off, is carried away on the wind (which is allowed to take the balloon
+ * visually well outside the facility's footprint — there is nothing to collide
+ * with up there, and the lighthouse beam already set the "decorative overhang"
+ * precedent), wanders back, and settles onto the pad again.
+ *
+ * **One curve, not five stages.** The version this replaces climbed
+ * vertically, stopped, drifted, stopped, hovered, stopped and descended — five
+ * independent `easeInOutCubic` ramps, every one of which decelerates to a
+ * standstill at both ends. That reads as a goods lift rather than a balloon,
+ * and the sin²-windowed wind path on top of it swung between a crawl and seven
+ * times the mean speed within the drift alone. Here the whole flight is a
+ * single curve, measured by `measureArcLength` and flown at a steady
+ * `BALLOON_CRUISE_SPEED`; the only acceleration left in the cycle is the wind
+ * picking the balloon up off the pad and setting it back down.
  *
  * The horizontal travel — not a tether line, which is why the mooring cables
  * were removed alongside this — is what makes the climb legible.
@@ -116,39 +252,8 @@ export function hotAirBalloonDriftPose(
   elapsedSeconds: number,
   params: HotAirBalloonDriftParams,
 ): HotAirBalloonDriftPose {
-  const { restY, cruiseY, driftRadius } = params
-  const phase = cyclePhase(elapsedSeconds, HOT_AIR_BALLOON_CYCLE_SECONDS)
-  const travel = cruiseY - restY
-
-  if (phase < BALLOON_CLIMB_START) return { x: 0, y: restY, z: 0 }
-
-  if (phase < BALLOON_CLIMB_END) {
-    const climb = easeInOutCubic(
-      (phase - BALLOON_CLIMB_START) / (BALLOON_CLIMB_END - BALLOON_CLIMB_START),
-    )
-    return { x: 0, y: restY + travel * climb, z: 0 }
-  }
-
-  if (phase < BALLOON_DRIFT_END) {
-    const driftPhase = (phase - BALLOON_CLIMB_END) / (BALLOON_DRIFT_END - BALLOON_CLIMB_END)
-    const wind = balloonWindOffset(driftPhase)
-    return {
-      x: wind.x * driftRadius,
-      y: cruiseY + wind.rise * travel * BALLOON_DRIFT_RISE,
-      z: wind.z * driftRadius,
-    }
-  }
-
-  if (phase < BALLOON_DESCENT_START) return { x: 0, y: cruiseY, z: 0 }
-
-  if (phase < BALLOON_DESCENT_END) {
-    const descent = easeInOutCubic(
-      (phase - BALLOON_DESCENT_START) / (BALLOON_DESCENT_END - BALLOON_DESCENT_START),
-    )
-    return { x: 0, y: cruiseY - travel * descent, z: 0 }
-  }
-
-  return { x: 0, y: restY, z: 0 }
+  const plan = balloonPlanFor(params)
+  return balloonPathPoint(plan.arc.uAt(plan.timeline.arcProgressAt(elapsedSeconds)), params)
 }
 
 export interface WaterRideBoatPose {
@@ -196,12 +301,6 @@ export function waterRideBoatPose(
   }
 }
 
-/**
- * Deliberately long, like the balloon's: a glider that completes its whole
- * figure-eight in a few seconds reads as a fairground swing, not as soaring.
- */
-export const PARAGLIDING_CYCLE_SECONDS = 22
-
 export interface GlideSoarParams {
   /** Half-width of the figure-eight, along local X. */
   radiusX: number
@@ -248,12 +347,47 @@ const GLIDE_BANK_GAIN = 0.3
  * docs/planning/milestones/L2-设施模型注册表化-实施计划.md §10 — new motion belongs in a
  * `RideAnimation` kind like this, not in a per-model closure.
  */
+const paragliderCycles = new WeakMap<GlideSoarParams, number>()
+
+/**
+ * One lap of the figure-eight, in seconds.
+ *
+ * Unlike the other three this ride never lands, so there is nothing to hold
+ * for and no acceleration to shape: the whole cycle is one closed leg, and the
+ * only thing that has to be right is that a lap of a *world-scale* eight takes
+ * proportionally longer than a lap of a footprint-scale one instead of being
+ * flown four times faster.
+ *
+ * The eight is swept at a constant rate of `theta`, not of arc length, so the
+ * wing still runs a little quicker through the crossing and eases at the two
+ * ends. That variation is about ±20% and it is *wanted* — it is what a wing
+ * trading height for speed does, and it was signed off in M11.
+ */
+export function paraglidingCycleSeconds(params: GlideSoarParams): number {
+  const cached = paragliderCycles.get(params)
+  if (cached !== undefined) return cached
+  // Not `ellipsePerimeter`: a lemniscate of Gerono is not an ellipse, and at
+  // radiusX = radiusZ it is about 15% longer than the ellipse through the same
+  // extremes. Sampled, like the balloon's wind path.
+  const length = measureArcLength((u) => {
+    const theta = u * Math.PI * 2
+    return {
+      x: Math.sin(theta) * params.radiusX,
+      y: Math.sin(theta * 3 + 0.8) * params.riseY,
+      z: Math.sin(2 * theta) * params.radiusZ,
+    }
+  }).totalLength
+  const seconds = length / PARAGLIDING_CRUISE_SPEED
+  paragliderCycles.set(params, seconds)
+  return seconds
+}
+
 export function paraglidingSoarPose(
   elapsedSeconds: number,
   params: GlideSoarParams,
 ): GlideSoarPose {
   const { radiusX, radiusZ, cruiseY, riseY } = params
-  const theta = cyclePhase(elapsedSeconds, PARAGLIDING_CYCLE_SECONDS) * Math.PI * 2
+  const theta = cyclePhase(elapsedSeconds, paraglidingCycleSeconds(params)) * Math.PI * 2
 
   // Lemniscate of Gerono. `radiusZ` is the true half-depth: writing the Z
   // term as sin 2θ rather than sinθ·cosθ keeps it that way — the half-angle
@@ -317,13 +451,6 @@ export function padTangentCircuit(theta: number, radiusX: number, radiusZ: numbe
 }
 
 /**
- * Deliberately long, like the balloon's and the glider's: a sightseeing
- * flight that completes in a few seconds reads as a fairground ride, which
- * is exactly what a scenic helicopter tour is not.
- */
-export const HELICOPTER_TOUR_CYCLE_SECONDS = 24
-
-/**
  * Cruising altitude for any ride flying a world-scale tour, in world units
  * above the park's ground plane.
  *
@@ -340,12 +467,39 @@ export const HELICOPTER_TOUR_CYCLE_SECONDS = 24
  */
 export const WORLD_TOUR_CRUISE_Y = 26
 
-/** Cycle-phase boundaries of the helicopter's six flight stages. */
-const HELI_CLIMB_START = 0.06
-const HELI_CLIMB_END = 0.22
-const HELI_ORBIT_END = 0.78
-const HELI_DESCENT_START = 0.84
-const HELI_DESCENT_END = 0.96
+/** Seconds the helicopter sits on its pad between flights. */
+const HELI_PAD_HOLD_SECONDS = 3
+/**
+ * Speed at the top of the vertical climb, as a fraction of cruise.
+ *
+ * This is the one place in the whole profile where the *direction* of travel
+ * changes sharply — straight up, then away on the circuit — so the machine is
+ * deliberately at its slowest there. It is a real helicopter's transition to
+ * forward flight, and it only reads as one if it happens gently.
+ */
+const HELI_TRANSITION_SPEED = 0.4
+/**
+ * Speed at the midpoint of the climb, as a fraction of cruise.
+ *
+ * The climb is split in two so it can be quick in the middle and slow at the
+ * top. A single leg cannot do that — its speed ramps linearly from end to end,
+ * so a gentle transition would have meant a crawling take-off (26 units at
+ * under half speed is twenty seconds of watching a helicopter go up). Splitting
+ * it costs nothing: both halves are the same straight vertical line, so there
+ * is no corner at the join to give the seam away.
+ */
+const HELI_CLIMB_PEAK_SPEED = 0.9
+/**
+ * Speed through the descent, as a fraction of cruise — **not** the mirror of
+ * the climb.
+ *
+ * Making it symmetrical was the mistake: `HELI_CLIMB_PEAK_SPEED` applied on the
+ * way down too, so the machine accelerated back to 90% of cruise while sinking
+ * and covered the last quarter of its height in under four seconds. Measured
+ * peak sink was 4.7 world units per second, which is not a helicopter landing,
+ * it is a helicopter falling. Coming down is the slowest thing it does.
+ */
+const HELI_DESCENT_SPEED = 0.36
 /** Bank held through the middle of the circuit, eased to level at both ends (~11°). */
 const HELI_MAX_BANK = 0.2
 
@@ -393,70 +547,101 @@ export interface HelicopterTourPose {
  * facility's footprint; there is nothing up there to collide with, and the
  * balloon set that precedent (M11 §9.3 ①).
  */
+const helicopterTimelines = new WeakMap<HelicopterTourParams, FlightTimeline>()
+
+/**
+ * The helicopter's four flying legs plus its pad hold.
+ *
+ * Split into two half-laps purely so the speed can be shaped: the machine
+ * leaves the top of the climb below cruise speed, works up to it around the
+ * far side, and is back down to climb speed by the time it is over the pad
+ * again. One whole-lap leg cannot express that, because a leg's speed ramp is
+ * linear from end to end.
+ *
+ * The lap's arc length ignores the `riseY` bulge, which adds under 2% to it on
+ * every scale these fly at — not worth a sampled table for.
+ */
+function helicopterTimelineFor(params: HelicopterTourParams): FlightTimeline {
+  const cached = helicopterTimelines.get(params)
+  if (cached) return cached
+  const halfClimb = (params.cruiseY - params.restY) / 2
+  const halfLap = ellipsePerimeter(params.radiusX, params.radiusZ) / 2
+  const timeline = buildFlightTimeline(
+    [
+      { length: 0, holdSeconds: HELI_PAD_HOLD_SECONDS },
+      { length: halfClimb, entrySpeed: 0, exitSpeed: HELI_CLIMB_PEAK_SPEED },
+      { length: halfClimb, entrySpeed: HELI_CLIMB_PEAK_SPEED, exitSpeed: HELI_TRANSITION_SPEED },
+      { length: halfLap, entrySpeed: HELI_TRANSITION_SPEED, exitSpeed: 1 },
+      { length: halfLap, entrySpeed: 1, exitSpeed: HELI_TRANSITION_SPEED },
+      { length: halfClimb, entrySpeed: HELI_TRANSITION_SPEED, exitSpeed: HELI_DESCENT_SPEED },
+      { length: halfClimb, entrySpeed: HELI_DESCENT_SPEED, exitSpeed: 0 },
+    ],
+    HELICOPTER_CRUISE_SPEED,
+  )
+  helicopterTimelines.set(params, timeline)
+  return timeline
+}
+
+/** One full tour plus the pad hold, in seconds — derived from the path. */
+export function helicopterTourCycleSeconds(params: HelicopterTourParams): number {
+  return helicopterTimelineFor(params).cycleSeconds
+}
+
 export function helicopterTourPose(
   elapsedSeconds: number,
   params: HelicopterTourParams,
 ): HelicopterTourPose {
   const { restY, cruiseY, radiusX, radiusZ, riseY } = params
-  const phase = cyclePhase(elapsedSeconds, HELICOPTER_TOUR_CYCLE_SECONDS)
+  const cursor = helicopterTimelineFor(params).at(elapsedSeconds)
   const travel = cruiseY - restY
-  // Parked, climbing, hovering and descending all happen over the pad facing
-  // the way the model was built. Only the circuit turns.
+  // Parked, climbing and descending all happen over the pad facing the way the
+  // model was built. Only the circuit turns.
   const parked = { x: 0, z: 0, headingRadians: 0, bankRadians: 0 }
 
-  if (phase < HELI_CLIMB_START) return { ...parked, y: restY }
-
-  if (phase < HELI_CLIMB_END) {
-    const climb = easeInOutCubic((phase - HELI_CLIMB_START) / (HELI_CLIMB_END - HELI_CLIMB_START))
-    return { ...parked, y: restY + travel * climb }
+  // Legs 1–2 are the two halves of the vertical climb, 5–6 of the descent.
+  if (cursor.index === 0) return { ...parked, y: restY }
+  if (cursor.index <= 2) {
+    const climbed = (cursor.index - 1 + cursor.progress) / 2
+    return { ...parked, y: restY + travel * climbed }
+  }
+  if (cursor.index >= 5) {
+    const sunk = (cursor.index - 5 + cursor.progress) / 2
+    return { ...parked, y: cruiseY - travel * sunk }
   }
 
-  if (phase < HELI_ORBIT_END) {
-    const lap = (phase - HELI_CLIMB_END) / (HELI_ORBIT_END - HELI_CLIMB_END)
-    const theta = lap * Math.PI * 2
-    const point = padTangentCircuit(theta, radiusX, radiusZ)
-    return {
-      x: point.x,
-      // Zero at both ends of the lap, so the circuit stitches onto the climb
-      // and the hover without a step in altitude.
-      y: cruiseY + riseY * (1 - Math.cos(theta)) * 0.5,
-      z: point.z,
-      headingRadians: point.headingRadians,
-      // Level on the pad, banked through the turn. A constant roll across
-      // the whole lap would be physically right for a constant-radius turn
-      // but reads as a model stuck on its side; easing it in and out also
-      // guarantees the wings are level for the landing.
-      bankRadians: HELI_MAX_BANK * Math.sin(theta / 2),
-    }
+  // Legs 3 and 4 are the two halves of one lap.
+  const lap = (cursor.index === 3 ? cursor.progress : 1 + cursor.progress) / 2
+  const theta = lap * Math.PI * 2
+  const point = padTangentCircuit(theta, radiusX, radiusZ)
+  return {
+    x: point.x,
+    // Zero at both ends of the lap, so the circuit stitches onto the climb
+    // and the descent without a step in altitude.
+    y: cruiseY + riseY * (1 - Math.cos(theta)) * 0.5,
+    z: point.z,
+    headingRadians: point.headingRadians,
+    // Level on the pad, banked through the turn. A constant roll across
+    // the whole lap would be physically right for a constant-radius turn
+    // but reads as a model stuck on its side; easing it in and out also
+    // guarantees the machine is level for the landing.
+    bankRadians: HELI_MAX_BANK * Math.sin(theta / 2),
   }
-
-  if (phase < HELI_DESCENT_START) return { ...parked, y: cruiseY }
-
-  if (phase < HELI_DESCENT_END) {
-    const descent = easeInOutCubic(
-      (phase - HELI_DESCENT_START) / (HELI_DESCENT_END - HELI_DESCENT_START),
-    )
-    return { ...parked, y: cruiseY - travel * descent }
-  }
-
-  return { ...parked, y: restY }
 }
 
+/** Seconds held at the threshold before opening the throttle. */
+const RUNWAY_THRESHOLD_HOLD_SECONDS = 2.5
+/** Seconds spent turning round on the spot after roll-out. */
+const RUNWAY_PIVOT_SECONDS = 2.2
 /**
- * Deliberately the longest of the flight loops: a machine that takes off,
- * circles the park and lands again is telling a story with a beginning and an
- * end, and rushing it turns the whole thing back into a fairground spin.
+ * Speed over the threshold on landing, as a fraction of cruise.
+ *
+ * The first version flew the whole approach at cruise speed and only shed it
+ * once the wheels were down, which reads as an aeroplane arriving in a hurry.
+ * Real ones are slowest at touchdown; bleeding the speed off *down the
+ * approach* also makes the descent to the runway visibly gentler, because the
+ * sink rate is a component of it.
  */
-export const RUNWAY_FLIGHT_CYCLE_SECONDS = 34
-
-/** Cycle-phase boundaries of the biplane's seven stages. */
-const RUNWAY_ROLL_START = 0.05
-const RUNWAY_ROLL_END = 0.17
-const RUNWAY_CLIMB_END = 0.27
-const RUNWAY_CIRCUIT_END = 0.66
-const RUNWAY_APPROACH_END = 0.8
-const RUNWAY_LANDING_END = 0.9
-const RUNWAY_PIVOT_END = 0.98
+const RUNWAY_APPROACH_SPEED = 0.55
 
 export interface RunwayFlightParams {
   /** Usable runway length along local Z, in world units. */
@@ -508,6 +693,85 @@ const RUNWAY_ROTATE_FRACTION = 0.72
  */
 const RUNWAY_TOUCHDOWN_INSET = 0.14
 
+/** The fixed points the biplane's circuit is built from. */
+function runwayGeometry(params: RunwayFlightParams) {
+  const { runwayLength, restY, cruiseY, radiusX, radiusZ } = params
+  const half = runwayLength / 2
+  // Where the wheels leave the ground, still with runway to spare.
+  const rotateZ = -half + runwayLength * RUNWAY_ROTATE_FRACTION
+  // Where the climb tops out, and where the approach is flown back from —
+  // set by the climb angle, not by the length of the strip.
+  const climbOutZ = rotateZ + (cruiseY - restY) / RUNWAY_CLIMB_TANGENT
+  // Where the wheels come back on, a little past the far threshold.
+  const touchdownZ = half - runwayLength * RUNWAY_TOUCHDOWN_INSET
+  // Turning final: one straight leg from the end of the half circuit down to
+  // the runway threshold, which closes both the sideways offset the circuit
+  // opened up and the height.
+  const finalFrom = { x: -2 * radiusX, y: cruiseY, z: climbOutZ }
+  const finalTo = { x: 0, y: restY, z: touchdownZ }
+  return {
+    half,
+    rotateZ,
+    climbOutZ,
+    touchdownZ,
+    finalFrom,
+    finalTo,
+    rollLength: rotateZ + half,
+    climbLength: Math.hypot(cruiseY - restY, climbOutZ - rotateZ),
+    circuitLength: ellipsePerimeter(radiusX, radiusZ) / 2,
+    approachLength: Math.hypot(
+      finalTo.x - finalFrom.x,
+      finalTo.y - finalFrom.y,
+      finalTo.z - finalFrom.z,
+    ),
+    rolloutLength: touchdownZ + half,
+  }
+}
+
+const runwayTimelines = new WeakMap<RunwayFlightParams, FlightTimeline>()
+
+/**
+ * The seven legs, timed by how far each one actually is.
+ *
+ * This is the part that was wrong, and it was wrong in a way that no amount of
+ * tuning the old phase constants could have fixed. Those constants gave the
+ * approach 14% of the cycle and the circuit 39% — but on a world tour the
+ * approach is 78 units and the circuit is 94, so the aeroplane flew final at
+ * roughly twice its cruising speed. Handing the timeline the lengths and a
+ * single cruise speed makes every airborne leg run at the same pace by
+ * construction, at any scale, with nothing left to hand-tune.
+ *
+ * Only the two ground legs change speed, and only against a standstill: the
+ * take-off roll accelerates from rest to flying speed, the roll-out gives it
+ * all back. The aircraft is at exactly cruise speed at rotation, so the wheels
+ * leave the ground without the lurch the old profile had there (measured on
+ * the world tour: 5.98 units/s, then 0.07 one frame later).
+ */
+function runwayTimelineFor(params: RunwayFlightParams): FlightTimeline {
+  const cached = runwayTimelines.get(params)
+  if (cached) return cached
+  const geometry = runwayGeometry(params)
+  const timeline = buildFlightTimeline(
+    [
+      { length: 0, holdSeconds: RUNWAY_THRESHOLD_HOLD_SECONDS },
+      { length: geometry.rollLength, entrySpeed: 0, exitSpeed: 1 },
+      { length: geometry.climbLength },
+      { length: geometry.circuitLength },
+      { length: geometry.approachLength, entrySpeed: 1, exitSpeed: RUNWAY_APPROACH_SPEED },
+      { length: geometry.rolloutLength, entrySpeed: RUNWAY_APPROACH_SPEED, exitSpeed: 0 },
+      { length: 0, holdSeconds: RUNWAY_PIVOT_SECONDS },
+    ],
+    BIPLANE_CRUISE_SPEED,
+  )
+  runwayTimelines.set(params, timeline)
+  return timeline
+}
+
+/** One full circuit — hold, flight, roll-out and pivot — in seconds. */
+export function runwayFlightCycleSeconds(params: RunwayFlightParams): number {
+  return runwayTimelineFor(params).cycleSeconds
+}
+
 /**
  * A biplane working a short strip: hold at the threshold, accelerate down the
  * runway, climb away, sweep a half circuit out over the park, turn final,
@@ -533,103 +797,111 @@ export function runwayFlightPose(
   elapsedSeconds: number,
   params: RunwayFlightParams,
 ): RunwayFlightPose {
-  const { runwayLength, restY, cruiseY, radiusX, radiusZ } = params
-  const phase = cyclePhase(elapsedSeconds, RUNWAY_FLIGHT_CYCLE_SECONDS)
-  const half = runwayLength / 2
-  // Where the wheels leave the ground, still with runway to spare.
-  const rotateZ = -half + runwayLength * RUNWAY_ROTATE_FRACTION
-  // Where the climb tops out, and where the approach is flown back from —
-  // set by the climb angle, not by the length of the strip.
-  const climbOutZ = rotateZ + (cruiseY - restY) / RUNWAY_CLIMB_TANGENT
-  // Where the wheels come back on, a little past the far threshold.
-  const touchdownZ = half - runwayLength * RUNWAY_TOUCHDOWN_INSET
+  const { restY, cruiseY, radiusX, radiusZ } = params
+  const geometry = runwayGeometry(params)
+  const { half, rotateZ, climbOutZ, touchdownZ, finalFrom, finalTo } = geometry
+  const cursor = runwayTimelineFor(params).at(elapsedSeconds)
   const level = { bankRadians: 0 }
 
-  if (phase < RUNWAY_ROLL_START) {
-    return { x: 0, y: restY, z: -half, headingRadians: 0, ...level }
-  }
+  switch (cursor.index) {
+    case 0:
+      // Held at the threshold, lined up and waiting.
+      return { x: 0, y: restY, z: -half, headingRadians: 0, ...level }
 
-  if (phase < RUNWAY_ROLL_END) {
-    // Accelerating: cubic ease-in, so the aircraft is visibly slow at the
-    // threshold and fast at rotation rather than sliding at constant speed.
-    const run = easeInCubic((phase - RUNWAY_ROLL_START) / (RUNWAY_ROLL_END - RUNWAY_ROLL_START))
-    return { x: 0, y: restY, z: -half + (rotateZ + half) * run, headingRadians: 0, ...level }
-  }
+    case 1:
+      // The take-off roll. `cursor.progress` is distance covered, not elapsed
+      // time, so the constant acceleration is in the timeline rather than in
+      // an easing curve applied here.
+      return {
+        x: 0,
+        y: restY,
+        z: -half + geometry.rollLength * cursor.progress,
+        headingRadians: 0,
+        ...level,
+      }
 
-  if (phase < RUNWAY_CLIMB_END) {
-    const climb = easeInOutCubic((phase - RUNWAY_ROLL_END) / (RUNWAY_CLIMB_END - RUNWAY_ROLL_END))
-    return {
-      x: 0,
-      y: restY + (cruiseY - restY) * climb,
-      z: rotateZ + (climbOutZ - rotateZ) * climb,
-      headingRadians: 0,
-      ...level,
+    case 2:
+      return {
+        x: 0,
+        y: restY + (cruiseY - restY) * cursor.progress,
+        z: rotateZ + (climbOutZ - rotateZ) * cursor.progress,
+        headingRadians: 0,
+        ...level,
+      }
+
+    case 3: {
+      const theta = cursor.progress * Math.PI
+      const point = padTangentCircuit(theta, radiusX, radiusZ)
+      return {
+        x: point.x,
+        y: cruiseY,
+        z: climbOutZ + point.z,
+        headingRadians: point.headingRadians,
+        // Eased in and out over the turn so the wings are level entering and
+        // leaving it, rather than snapping to a bank angle on the first frame.
+        bankRadians: RUNWAY_MAX_BANK * Math.sin(theta),
+      }
     }
-  }
 
-  if (phase < RUNWAY_CIRCUIT_END) {
-    const lap = (phase - RUNWAY_CLIMB_END) / (RUNWAY_CIRCUIT_END - RUNWAY_CLIMB_END)
-    const theta = lap * Math.PI
-    const point = padTangentCircuit(theta, radiusX, radiusZ)
-    return {
-      x: point.x,
-      y: cruiseY,
-      z: climbOutZ + point.z,
-      headingRadians: point.headingRadians,
-      // Eased in and out over the turn so the wings are level entering and
-      // leaving it, rather than snapping to a bank angle on the first frame.
-      bankRadians: RUNWAY_MAX_BANK * Math.sin(theta),
+    case 4: {
+      const glide = cursor.progress
+      return {
+        x: finalFrom.x + (finalTo.x - finalFrom.x) * glide,
+        y: finalFrom.y + (finalTo.y - finalFrom.y) * glide,
+        z: finalFrom.z + (finalTo.z - finalFrom.z) * glide,
+        headingRadians: Math.atan2(finalTo.x - finalFrom.x, finalTo.z - finalFrom.z),
+        ...level,
+      }
     }
+
+    case 5:
+      // Rolling out on the reciprocal, shedding the speed it landed with.
+      return {
+        x: 0,
+        y: restY,
+        z: touchdownZ - geometry.rolloutLength * cursor.progress,
+        headingRadians: Math.PI,
+        ...level,
+      }
+
+    default:
+      // Turning round on the spot at the threshold, ready to depart again.
+      // The only leg whose `progress` is elapsed time rather than distance,
+      // because nothing is travelling.
+      return {
+        x: 0,
+        y: restY,
+        z: -half,
+        headingRadians: Math.PI + Math.PI * easeInOutCubic(cursor.progress),
+        ...level,
+      }
   }
+}
 
-  // Turning final: one straight leg from the end of the half circuit down to
-  // the runway threshold, which closes both the sideways offset the circuit
-  // opened up and the height.
-  const finalFrom = { x: -2 * radiusX, y: cruiseY, z: climbOutZ }
-  const finalTo = { x: 0, y: restY, z: touchdownZ }
-  const finalHeading = Math.atan2(finalTo.x - finalFrom.x, finalTo.z - finalFrom.z)
-
-  if (phase < RUNWAY_APPROACH_END) {
-    const glide = easeInOutCubic(
-      (phase - RUNWAY_CIRCUIT_END) / (RUNWAY_APPROACH_END - RUNWAY_CIRCUIT_END),
-    )
-    return {
-      x: finalFrom.x + (finalTo.x - finalFrom.x) * glide,
-      y: finalFrom.y + (finalTo.y - finalFrom.y) * glide,
-      z: finalFrom.z + (finalTo.z - finalFrom.z) * glide,
-      headingRadians: finalHeading,
-      ...level,
-    }
+/**
+ * How long one lap of a ride's animation takes, or `null` for animations that
+ * have no natural home to return to.
+ *
+ * Exists for `tickFacilityModel`, which needs to know when a ride that has
+ * stopped taking passengers has got back to where it started.
+ *
+ * Three of the four flying kinds have that notion — they park on a pad or a
+ * threshold, so leaving one stopped in mid-air looks broken. **The paraglider
+ * deliberately does not.** Its wing never lands: `glide-soar` is one closed
+ * loop at altitude with no ground station anywhere on it, so "finish the lap"
+ * would only move where in the sky it hangs. Everything else either spins on
+ * the spot or travels a loop short enough that stopping anywhere on it is
+ * unremarkable.
+ */
+export function rideAnimationCycleSeconds(animation: RideAnimation): number | null {
+  switch (animation.kind) {
+    case 'balloon-drift':
+      return hotAirBalloonCycleSeconds(animation)
+    case 'heli-tour':
+      return helicopterTourCycleSeconds(animation)
+    case 'runway-flight':
+      return runwayFlightCycleSeconds(animation)
+    default:
+      return null
   }
-
-  if (phase < RUNWAY_LANDING_END) {
-    // Rolling out on the reciprocal, decelerating: the mirror of the takeoff
-    // ease, so it arrives at the threshold barely moving.
-    const roll =
-      1 -
-      easeInCubic(1 - (phase - RUNWAY_APPROACH_END) / (RUNWAY_LANDING_END - RUNWAY_APPROACH_END))
-    return {
-      x: 0,
-      y: restY,
-      z: touchdownZ - (touchdownZ + half) * roll,
-      headingRadians: Math.PI,
-      ...level,
-    }
-  }
-
-  if (phase < RUNWAY_PIVOT_END) {
-    // Turning round on the spot at the threshold, ready to depart again.
-    const turn = easeInOutCubic(
-      (phase - RUNWAY_LANDING_END) / (RUNWAY_PIVOT_END - RUNWAY_LANDING_END),
-    )
-    return {
-      x: 0,
-      y: restY,
-      z: -half,
-      headingRadians: Math.PI + Math.PI * turn,
-      ...level,
-    }
-  }
-
-  return { x: 0, y: restY, z: -half, headingRadians: 0, ...level }
 }

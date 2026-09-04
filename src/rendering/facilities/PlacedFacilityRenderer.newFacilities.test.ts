@@ -77,25 +77,32 @@ describe('PlacedFacilityRenderer M11 new facilities', () => {
     const restingY = rig!.position.y
     // The tethering cables are gone with the tether itself (M11 §9.1 item 1):
     // horizontal drift is the motion cue now.
-    renderer.update(6)
-    expect(rig!.position.y).toBeGreaterThan(restingY + 1)
-
-    // Sample a full cycle: the balloon must wander clear of its own 4x4
-    // footprint (half-width 4 at cellSize 2), not just bob in place.
-    let peakDrift = Math.hypot(rig!.position.x, rig!.position.z)
-    for (let step = 0; step < 60; step += 1) {
-      renderer.update(0.25)
+    //
+    // Sampled over a long window rather than a named cycle length: in game the
+    // balloon flies a map-scale tour whose duration is derived from how far it
+    // actually travels, so there is no constant here to divide by any more.
+    // The claims are unchanged — it climbs well clear of the pad, and it
+    // wanders clear of its own 4x4 footprint (half-width 4 at cellSize 2)
+    // rather than bobbing in place.
+    let peakDrift = 0
+    let peakHeight = restingY
+    for (let step = 0; step < 600; step += 1) {
+      renderer.update(0.4)
       peakDrift = Math.max(peakDrift, Math.hypot(rig!.position.x, rig!.position.z))
+      peakHeight = Math.max(peakHeight, rig!.position.y)
     }
+    expect(peakHeight).toBeGreaterThan(restingY + 1)
     expect(peakDrift).toBeGreaterThan(4)
 
     const followed = renderer.getFollowWorldPosition('balloon-1')
     expect(followed).not.toBeNull()
 
     renderer.sync([createFacility('balloon-1', 'hot-air-balloon', 'idle')])
-    renderer.update(1)
-    // Idle: the animated root stops driving new position updates and the
-    // running-gated burner light dims (checked via material access below).
+    // Long enough for the balloon to fly itself home first: the burner stays
+    // lit all the way down, and only dims once the basket is back on the pad.
+    // Dimming it the instant the queue empties would leave a lit-out balloon
+    // still crossing the park.
+    for (let step = 0; step < 3000; step += 1) renderer.update(0.1)
     const burnerMaterial = (() => {
       let material: THREE.MeshStandardMaterial | undefined
       rig!.traverse((child) => {

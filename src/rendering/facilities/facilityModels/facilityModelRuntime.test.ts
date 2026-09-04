@@ -8,6 +8,7 @@ import {
   createMaterial,
   createSpinningGroup,
 } from './facilityModelCtx'
+import { rideAnimationCycleSeconds } from '../motionProfiles'
 import {
   applyRideAnimation,
   computeGlowPulse,
@@ -276,5 +277,110 @@ describe('applyRideAnimation', () => {
     expect(horse.position.y).not.toBe(1)
     // The platform, canopy and fence must stay put.
     expect(platform.position.y).toBe(5)
+  })
+})
+
+describe('tickFacilityModel flying home', () => {
+  /**
+   * A helicopter, wired the way its model builder wires one.
+   *
+   * The numbers do not have to be the shipped ones — what is under test is the
+   * gate, not the geometry.
+   */
+  const buildHelicopter = (): FacilityModelParts => {
+    const parts = createFacilityModelParts('Test helicopter')
+    const root = new THREE.Group()
+    parts.animatedRoot = root
+    parts.animation = { kind: 'heli-tour', restY: 0.2, cruiseY: 20, radiusX: 12, radiusZ: 12, riseY: 2 }
+    parts.group.add(root)
+    return parts
+  }
+
+  const cycle = (parts: FacilityModelParts) => rideAnimationCycleSeconds(parts.animation!)!
+
+  it('finishes the lap it is on after the ride stops taking passengers', () => {
+    // The reported bug. `running` tracks the ride's *economic* status, which is
+    // true for only part of a much longer `idle → boarding → safety-check →
+    // running → unloading → cleaning` loop. Freezing the flight clock with it
+    // left the helicopter stopped in mid-air, panel reading 「等待游客中」.
+    const parts = buildHelicopter()
+    const lap = cycle(parts)
+
+    tickFacilityModel(parts, lap * 0.4, true, 1, 1)
+    const strandedAt = parts.animatedRoot!.position.clone()
+    expect(strandedAt.y).toBeGreaterThan(5)
+
+    // Visitors stop coming. It must keep flying, not hang there.
+    tickFacilityModel(parts, 1, false, 1, 1)
+    expect(parts.animatedRoot!.position.equals(strandedAt)).toBe(false)
+    expect(parts.animationTime).toBeGreaterThan(lap * 0.4)
+  })
+
+  it('parks exactly on its pad at the end of that lap and then stays put', () => {
+    const parts = buildHelicopter()
+    const lap = cycle(parts)
+    tickFacilityModel(parts, lap * 0.5, true, 1, 1)
+
+    // Long enough to overshoot the end of the lap several times over.
+    tickFacilityModel(parts, lap * 3, false, 1, 1)
+    expect(parts.animationTime).toBeCloseTo(lap, 6)
+    expect(parts.animatedRoot!.position.y).toBeCloseTo(0.2, 6)
+    expect(Math.hypot(parts.animatedRoot!.position.x, parts.animatedRoot!.position.z)).toBeCloseTo(
+      0,
+      6,
+    )
+
+    // And having landed, it does not creep forward on later idle frames.
+    const parked = parts.animationTime
+    for (let frame = 0; frame < 10; frame += 1) tickFacilityModel(parts, 0.5, false, 1, 1)
+    expect(parts.animationTime).toBe(parked)
+  })
+
+  it('never takes off again on its own', () => {
+    // Flying home is not the same as flying: a closed ride must not start a
+    // second lap because nobody told it to.
+    const parts = buildHelicopter()
+    tickFacilityModel(parts, cycle(parts) * 0.9, true, 1, 1)
+    for (let frame = 0; frame < 400; frame += 1) tickFacilityModel(parts, 0.5, false, 1, 1)
+    expect(parts.animatedRoot!.position.y).toBeCloseTo(0.2, 6)
+  })
+
+  it('leaves a ride that has never run parked where its builder put it', () => {
+    const parts = buildHelicopter()
+    parts.animatedRoot!.position.set(0, 0.2, 0)
+    tickFacilityModel(parts, 5, false, 1, 1)
+    expect(parts.animationTime).toBe(0)
+    expect(parts.animatedRoot!.position.y).toBe(0.2)
+  })
+
+  it('still freezes an animation with no home to return to', () => {
+    // Only the flying kinds get this treatment. A carousel that stops mid-turn
+    // is just a carousel that has stopped.
+    const parts = createFacilityModelParts('Test carousel')
+    const root = new THREE.Group()
+    parts.animatedRoot = root
+    parts.animation = { kind: 'spin', speed: 1 }
+    parts.group.add(root)
+
+    tickFacilityModel(parts, 2, true, 1, 1)
+    const stoppedAt = parts.animationTime
+    tickFacilityModel(parts, 2, false, 1, 1)
+    expect(parts.animationTime).toBe(stoppedAt)
+  })
+
+  it('keeps the beacons lit while it is still in the air', () => {
+    // A machine flying itself home with its lights already dark looks broken.
+    const parts = buildHelicopter()
+    const material = new THREE.MeshStandardMaterial()
+    parts.runningLights.push({ material, litIntensity: 1.4, dimIntensity: 0.1 })
+
+    tickFacilityModel(parts, cycle(parts) * 0.4, true, 1, 1)
+    tickFacilityModel(parts, 1, false, 1, 1)
+    expect(material.emissiveIntensity).toBe(1.4)
+
+    // The frame it lands on still counts as airborne; the one after does not.
+    tickFacilityModel(parts, cycle(parts), false, 1, 1)
+    tickFacilityModel(parts, 0.1, false, 1, 1)
+    expect(material.emissiveIntensity).toBe(0.1)
   })
 })

@@ -2,6 +2,7 @@ import * as THREE from 'three'
 
 import {
   helicopterTourPose,
+  rideAnimationCycleSeconds,
   hotAirBalloonDriftPose,
   runwayFlightPose,
   paraglidingSoarPose,
@@ -20,6 +21,15 @@ import type { FacilityModelParts, RideAnimation } from './facilityModelTypes'
  * curves. See docs/planning/milestones/L2-设施模型注册表化-实施计划.md §2.4 and
  * docs/planning/milestones/建模与场景审核工作台-实施计划.md §1.2.
  */
+
+/**
+ * How close to the seam of its cycle counts as "parked".
+ *
+ * A ride flying itself home lands exactly on a multiple of its cycle, but only
+ * to within floating-point error; without a tolerance it would keep creeping
+ * forward by picometres forever instead of stopping.
+ */
+const PARKED_EPSILON_SECONDS = 1e-6
 
 /**
  * Same curve as `StreetlightGlowController`: hold a convincing warm glow
@@ -147,14 +157,40 @@ export function tickFacilityModel(
 ): void {
   applyClockDials(parts, dayFraction)
 
-  // The clock advances on `running` alone, no longer also requiring an
-  // animation to drive: otherwise a facility with spinning parts but no ride
-  // animation (a windmill, a radar dish) would never turn. Safe to widen
-  // because `animationTime`'s only consumers are the two blocks below, and
-  // `applyRideAnimation` keeps its original three-condition guard.
-  if (running) parts.animationTime += deltaSeconds
+  // A ride that has stopped taking passengers finishes the lap it is on.
+  //
+  // Without this the flight clock stops the instant `running` goes false — and
+  // `running` means the *economic* status, which is true for only 26–34 seconds
+  // out of a much longer loop (`idle → boarding → safety-check → running →
+  // unloading → cleaning`). While the flights were about that long the freeze
+  // landed near the pad often enough to pass unnoticed; once M13's world tours
+  // made them two to four times longer, the helicopter simply stopped in
+  // mid-air with its panel reading 「等待游客中」, then jerked forward again on
+  // the next batch of visitors. Flying rides now fly home first and park on
+  // their pad, which is also where a closed ride ought to be sitting.
+  const cycleSeconds = parts.animation ? rideAnimationCycleSeconds(parts.animation) : null
+  const phase = cycleSeconds === null ? 0 : parts.animationTime % cycleSeconds
+  const flyingHome = cycleSeconds !== null && phase > PARKED_EPSILON_SECONDS
+  const animating = running || flyingHome
 
-  if (parts.animatedRoot && parts.animation && running) {
+  if (running) {
+    // Requires `running` alone, not also an animation to drive: otherwise a
+    // facility with spinning parts but no ride animation (a windmill, a radar
+    // dish) would never turn.
+    parts.animationTime += deltaSeconds
+  } else if (flyingHome) {
+    const remaining = cycleSeconds! - phase
+    if (deltaSeconds >= remaining) {
+      // Land exactly on the seam rather than a hair past it, so the next tick
+      // reads as parked instead of as one frame into a fresh take-off.
+      parts.animationTime =
+        Math.round((parts.animationTime + remaining) / cycleSeconds!) * cycleSeconds!
+    } else {
+      parts.animationTime += deltaSeconds
+    }
+  }
+
+  if (parts.animatedRoot && parts.animation && animating) {
     applyRideAnimation(parts.animatedRoot, parts.animation, parts.animationTime)
   }
 
@@ -166,13 +202,15 @@ export function tickFacilityModel(
     part.object.rotation[part.axis] = parts.animationTime * part.speed
   }
 
+  // Lit while it is still in the air, not merely while it is selling tickets:
+  // a helicopter flying itself home with its beacon already dark looks broken.
   for (const light of parts.runningLights) {
-    light.material.emissiveIntensity = running ? light.litIntensity : light.dimIntensity
+    light.material.emissiveIntensity = animating ? light.litIntensity : light.dimIntensity
   }
 
   if (parts.nightGlow) {
     const glow = parts.nightGlow
-    const gate = (running ? 1 : glow.idleFactor) * nightFactor * pulse
+    const gate = (animating ? 1 : glow.idleFactor) * nightFactor * pulse
     glow.spriteMaterial.opacity = glow.spriteOpacity * gate
     glow.sprite.visible = glow.spriteMaterial.opacity > 0.001
     if (glow.lanternMaterial) {

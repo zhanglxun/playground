@@ -2,21 +2,65 @@ import { describe, expect, it } from 'vitest'
 
 import {
   DROP_TOWER_CYCLE_SECONDS,
-  HELICOPTER_TOUR_CYCLE_SECONDS,
-  PARAGLIDING_CYCLE_SECONDS,
-  HOT_AIR_BALLOON_CYCLE_SECONDS,
+  HELICOPTER_CRUISE_SPEED,
+  helicopterTourCycleSeconds,
+  paraglidingCycleSeconds,
+  hotAirBalloonCycleSeconds,
   OBSERVATION_TOWER_CYCLE_SECONDS,
   WATER_RIDE_CYCLE_SECONDS,
   dropTowerHeightFraction,
   helicopterTourPose,
   hotAirBalloonDriftPose,
   runwayFlightPose,
-  RUNWAY_FLIGHT_CYCLE_SECONDS,
+  runwayFlightCycleSeconds,
   padTangentCircuit,
   paraglidingSoarPose,
   observationTowerHeightFraction,
   waterRideBoatPose,
 } from './motionProfiles'
+
+/**
+ * Speed samples over one cycle, in world units per second.
+ *
+ * The flying rides are re-timed by arc length now (see `flightTiming.ts`), so
+ * "is this ride's motion smooth" is a question about its speed curve rather
+ * than about where its stage boundaries sit — and the stage boundaries no
+ * longer exist as constants to assert against anyway.
+ */
+function speedSamples(
+  cycleSeconds: number,
+  pose: (t: number) => { x: number; y: number; z: number },
+  samples = 2000,
+): number[] {
+  const speeds: number[] = []
+  let previous = pose(0)
+  for (let index = 1; index <= samples; index += 1) {
+    const current = pose((cycleSeconds * index) / samples)
+    speeds.push(
+      Math.hypot(current.x - previous.x, current.y - previous.y, current.z - previous.z) /
+        (cycleSeconds / samples),
+    )
+    previous = current
+  }
+  return speeds
+}
+
+function peakSpeed(
+  cycleSeconds: number,
+  pose: (t: number) => { x: number; y: number; z: number },
+): number {
+  return Math.max(...speedSamples(cycleSeconds, pose))
+}
+
+/** Mean speed while actually moving, i.e. ignoring holds on the pad. */
+function movingMeanSpeed(
+  cycleSeconds: number,
+  pose: (t: number) => { x: number; y: number; z: number },
+): number {
+  const moving = speedSamples(cycleSeconds, pose).filter((speed) => speed > 0.05)
+  return moving.reduce((total, speed) => total + speed, 0) / moving.length
+}
+
 
 describe('dropTowerHeightFraction', () => {
   it('starts at the bottom of a fresh cycle', () => {
@@ -78,40 +122,50 @@ describe('hotAirBalloonDriftPose', () => {
   // envelope size 8, so the footprint half-width is 4.
   const params = { restY: 0.75, cruiseY: 24, driftRadius: 8 }
   const halfWidth = 4
+  const cycle = hotAirBalloonCycleSeconds(params)
 
   it('starts and ends the cycle parked over the pad', () => {
-    const start = hotAirBalloonDriftPose(0, params)
-    const end = hotAirBalloonDriftPose(HOT_AIR_BALLOON_CYCLE_SECONDS * 0.99, params)
-    for (const pose of [start, end]) {
-      expect(pose.x).toBeCloseTo(0, 5)
-      expect(pose.z).toBeCloseTo(0, 5)
-      expect(pose.y).toBeCloseTo(params.restY, 5)
-    }
+    expect(hotAirBalloonDriftPose(0, params)).toEqual({ x: 0, y: params.restY, z: 0 })
+    // A hair before the wrap it is on final approach rather than already
+    // down, so this is "close enough to touch the pad", not "identical".
+    const end = hotAirBalloonDriftPose(cycle * 0.999, params)
+    expect(Math.hypot(end.x, end.z, end.y - params.restY)).toBeLessThan(0.02)
   })
 
   it('climbs to cruise altitude and comes back down', () => {
-    const midClimb = hotAirBalloonDriftPose(HOT_AIR_BALLOON_CYCLE_SECONDS * 0.17, params)
-    const cruising = hotAirBalloonDriftPose(HOT_AIR_BALLOON_CYCLE_SECONDS * 0.76, params)
-    const midDescent = hotAirBalloonDriftPose(HOT_AIR_BALLOON_CYCLE_SECONDS * 0.875, params)
-    expect(midClimb.y).toBeGreaterThan(params.restY)
-    expect(midClimb.y).toBeLessThan(params.cruiseY)
-    expect(cruising.y).toBeCloseTo(params.cruiseY, 5)
-    expect(midDescent.y).toBeLessThan(params.cruiseY)
-    expect(midDescent.y).toBeGreaterThan(params.restY)
+    const heights = Array.from({ length: 200 }, (_, index) =>
+      hotAirBalloonDriftPose((cycle * index) / 200, params),
+    ).map((pose) => pose.y)
+    const peak = Math.max(...heights)
+    const peakIndex = heights.indexOf(peak)
+    expect(peak).toBeGreaterThan(params.cruiseY - 0.01)
+    // Somewhere on the way up and somewhere on the way down, and both times
+    // between the two altitudes rather than at either of them.
+    expect(heights.slice(0, peakIndex).some((y) => y > params.restY && y < peak)).toBe(true)
+    expect(heights.slice(peakIndex).some((y) => y > params.restY && y < peak)).toBe(true)
+    expect(heights[heights.length - 1]).toBeCloseTo(params.restY, 1)
   })
 
-  it('drifts back over the pad before descending, with no jump at either seam', () => {
-    const driftStart = hotAirBalloonDriftPose(HOT_AIR_BALLOON_CYCLE_SECONDS * 0.28, params)
-    const driftEnd = hotAirBalloonDriftPose(HOT_AIR_BALLOON_CYCLE_SECONDS * 0.7199, params)
-    for (const pose of [driftStart, driftEnd]) {
-      expect(Math.hypot(pose.x, pose.z)).toBeLessThan(0.05)
-      expect(pose.y).toBeCloseTo(params.cruiseY, 1)
+  it('still lifts off over its own pad before the wind takes it', () => {
+    // The climb is no longer a separate vertical stage — the whole flight is
+    // one curve. What keeps the take-off reading as a balloon rising off its
+    // pad is that `balloonWindOffset`'s window holds the horizontal travel to
+    // almost nothing while the envelope is still filling. Assert that, because
+    // it is the property the staged version used to guarantee structurally.
+    let firstHalfHeight = 0
+    for (let t = 0; t < cycle; t += 0.05) {
+      const pose = hotAirBalloonDriftPose(t, params)
+      if (pose.y >= params.restY + (params.cruiseY - params.restY) * 0.5) {
+        firstHalfHeight = Math.hypot(pose.x, pose.z)
+        break
+      }
     }
+    expect(firstHalfHeight).toBeLessThan(halfWidth * 0.5)
   })
 
   it('wanders visibly outside the footprint at the peak of the drift', () => {
     let peak = 0
-    for (let t = 0; t < HOT_AIR_BALLOON_CYCLE_SECONDS; t += 0.05) {
+    for (let t = 0; t < cycle; t += 0.05) {
       const pose = hotAirBalloonDriftPose(t, params)
       peak = Math.max(peak, Math.hypot(pose.x, pose.z))
     }
@@ -124,7 +178,7 @@ describe('hotAirBalloonDriftPose', () => {
 
   it('never dips below the ground or climbs past the cruise ripple', () => {
     const rippleAllowance = (params.cruiseY - params.restY) * 0.06
-    for (let t = 0; t < HOT_AIR_BALLOON_CYCLE_SECONDS; t += 0.05) {
+    for (let t = 0; t < cycle; t += 0.05) {
       const { y } = hotAirBalloonDriftPose(t, params)
       expect(y).toBeGreaterThanOrEqual(0)
       expect(y).toBeLessThanOrEqual(params.cruiseY + rippleAllowance)
@@ -132,11 +186,35 @@ describe('hotAirBalloonDriftPose', () => {
   })
 
   it('is periodic across cycle boundaries', () => {
-    const first = hotAirBalloonDriftPose(HOT_AIR_BALLOON_CYCLE_SECONDS * 0.45, params)
-    const second = hotAirBalloonDriftPose(HOT_AIR_BALLOON_CYCLE_SECONDS * 2.45, params)
+    const first = hotAirBalloonDriftPose(cycle * 0.45, params)
+    const second = hotAirBalloonDriftPose(cycle * 2.45, params)
     expect(second.x).toBeCloseTo(first.x, 5)
     expect(second.y).toBeCloseTo(first.y, 5)
     expect(second.z).toBeCloseTo(first.z, 5)
+  })
+
+  it('takes proportionally longer over a bigger tour instead of flying faster', () => {
+    // The bug this whole redesign is about. The cycle used to be a constant
+    // 26 seconds whatever the drift radius, so a world-scale tour — four times
+    // the path — was simply flown four times as fast.
+    const tour = { restY: 0.75, cruiseY: 26, driftRadius: 62.5 }
+    const tourCycle = hotAirBalloonCycleSeconds(tour)
+    expect(tourCycle).toBeGreaterThan(cycle * 2.5)
+    expect(peakSpeed(tourCycle, (t) => hotAirBalloonDriftPose(t, tour))).toBeLessThan(
+      peakSpeed(cycle, (t) => hotAirBalloonDriftPose(t, params)) * 1.2,
+    )
+  })
+
+  it('drifts at a near-steady pace instead of lurching', () => {
+    // `balloonWindOffset` sweeps more than seven times faster at the middle of
+    // a pass than at its ends, so flying it at a constant rate of its own
+    // parameter is what produced the lurch the player reported. The path is
+    // measured and flown by arc length now.
+    const tour = { restY: 0.75, cruiseY: 26, driftRadius: 62.5 }
+    const tourCycle = hotAirBalloonCycleSeconds(tour)
+    expect(peakSpeed(tourCycle, (t) => hotAirBalloonDriftPose(t, tour))).toBeLessThan(
+      movingMeanSpeed(tourCycle, (t) => hotAirBalloonDriftPose(t, tour)) * 1.6,
+    )
   })
 })
 
@@ -178,9 +256,10 @@ describe('waterRideBoatPose', () => {
 
 describe('paraglidingSoarPose', () => {
   const params = { radiusX: 8.64, radiusZ: 4.32, cruiseY: 13.8, riseY: 1.92 }
+  const cycle = paraglidingCycleSeconds(params)
   const lap = (samples = 400) =>
     Array.from({ length: samples }, (_, index) =>
-      paraglidingSoarPose((PARAGLIDING_CYCLE_SECONDS * index) / samples, params),
+      paraglidingSoarPose((cycle * index) / samples, params),
     )
 
   it('traces a figure-eight that uses its full declared depth', () => {
@@ -220,10 +299,21 @@ describe('paraglidingSoarPose', () => {
   it('is deterministic and periodic', () => {
     const first = paraglidingSoarPose(3.7, params)
     expect(paraglidingSoarPose(3.7, params)).toEqual(first)
-    const next = paraglidingSoarPose(3.7 + PARAGLIDING_CYCLE_SECONDS, params)
+    const next = paraglidingSoarPose(3.7 + cycle, params)
     expect(next.x).toBeCloseTo(first.x, 6)
     expect(next.y).toBeCloseTo(first.y, 6)
     expect(next.z).toBeCloseTo(first.z, 6)
+  })
+
+  it('flies a bigger eight for longer rather than faster', () => {
+    // The glider never lands, so its whole cycle is one closed leg and the
+    // only thing that can go wrong at world scale is the cycle staying put
+    // while the eight grows. It used to be a flat 22 seconds.
+    const tour = { radiusX: 22, radiusZ: 22, cruiseY: 26, riseY: 2.2 }
+    expect(paraglidingCycleSeconds(tour)).toBeGreaterThan(cycle * 2)
+    expect(peakSpeed(paraglidingCycleSeconds(tour), (t) => paraglidingSoarPose(t, tour))).toBeLessThan(
+      peakSpeed(cycle, (t) => paraglidingSoarPose(t, params)) * 1.2,
+    )
   })
 })
 
@@ -272,41 +362,48 @@ describe('padTangentCircuit', () => {
 
 describe('helicopterTourPose', () => {
   const params = { restY: 0.5, cruiseY: 9, radiusX: 5, radiusZ: 4, riseY: 1.5 }
-  const at = (phase: number) => helicopterTourPose(HELICOPTER_TOUR_CYCLE_SECONDS * phase, params)
-  const lap = (samples = 600) =>
-    Array.from({ length: samples }, (_, index) =>
-      helicopterTourPose((HELICOPTER_TOUR_CYCLE_SECONDS * index) / samples, params),
+  const cycle = helicopterTourCycleSeconds(params)
+  const at = (phase: number) => helicopterTourPose(cycle * phase, params)
+  const lap = (samples = 2000) =>
+    Array.from({ length: samples + 1 }, (_, index) =>
+      helicopterTourPose((cycle * index) / samples, params),
     )
 
   it('rests on the pad at both ends of the cycle', () => {
-    for (const phase of [0, 0.03, 0.98]) {
-      const pose = at(phase)
+    for (const pose of [at(0), at(0.999)]) {
       expect(pose.x).toBeCloseTo(0, 6)
       expect(pose.z).toBeCloseTo(0, 6)
-      expect(pose.y).toBeCloseTo(params.restY, 6)
+      expect(pose.y).toBeCloseTo(params.restY, 1)
     }
   })
 
   it('takes off and lands vertically, never sliding off the pad', () => {
     // This is the entire reason `heli-tour` exists instead of reusing the
-    // glider's figure-eight: a sightseeing machine that never touches its
-    // own pad makes the pad meaningless. If a future refactor lets the climb
-    // drift horizontally, this fails.
-    for (const phase of [0.08, 0.12, 0.18, 0.21, 0.86, 0.9, 0.95]) {
-      const pose = at(phase)
+    // glider's figure-eight: a sightseeing machine that never touches its own
+    // pad makes the pad meaningless. Stated structurally rather than at fixed
+    // phases — anything below cruise altitude is climbing or descending, and
+    // all of that has to happen over the pad.
+    const climbing = lap().filter((pose) => pose.y < params.cruiseY - 1e-6)
+    expect(climbing.length).toBeGreaterThan(50)
+    for (const pose of climbing) {
       expect(pose.x).toBeCloseTo(0, 6)
       expect(pose.z).toBeCloseTo(0, 6)
       expect(pose.bankRadians).toBeCloseTo(0, 6)
     }
   })
 
-  it('climbs monotonically to cruise, then holds there before descending', () => {
-    const climb = [0.07, 0.1, 0.14, 0.18, 0.215].map((phase) => at(phase).y)
+  it('climbs monotonically to cruise, then descends monotonically back', () => {
+    const heights = lap().map((pose) => pose.y)
+    const reachedCruise = heights.findIndex((y) => y >= params.cruiseY - 1e-6)
+    const leftCruise = heights.length - 1 - [...heights].reverse().findIndex((y) => y >= params.cruiseY - 1e-6)
+    // Ignore the pad hold at the front, where the height does not change.
+    const climb = heights.slice(0, reachedCruise).filter((y) => y > params.restY)
+    const descent = heights.slice(leftCruise + 1)
+    expect(climb.length).toBeGreaterThan(20)
+    expect(descent.length).toBeGreaterThan(20)
     for (let index = 1; index < climb.length; index += 1) {
       expect(climb[index]!).toBeGreaterThan(climb[index - 1]!)
     }
-    expect(at(0.8).y).toBeCloseTo(params.cruiseY, 6)
-    const descent = [0.85, 0.89, 0.93, 0.955].map((phase) => at(phase).y)
     for (let index = 1; index < descent.length; index += 1) {
       expect(descent[index]!).toBeLessThan(descent[index - 1]!)
     }
@@ -319,22 +416,21 @@ describe('helicopterTourPose', () => {
     expect(Math.max(...distances)).toBeCloseTo(params.radiusX * 2, 0)
   })
 
-  it('stitches the circuit onto the climb and the hover with no jump', () => {
-    // The seams either side of the lap. A step in position, altitude or
-    // heading here reads as the model teleporting once per cycle — the kind
-    // of thing that is obvious in the gallery and invisible to unit tests
-    // that only sample mid-phase.
-    const seams: Array<[number, number]> = [
-      [0.219, 0.221],
-      [0.779, 0.781],
-    ]
-    for (const [before, after] of seams) {
-      const a = at(before)
-      const b = at(after)
-      expect(Math.hypot(b.x - a.x, b.z - a.z)).toBeLessThan(0.35)
-      expect(Math.abs(b.y - a.y)).toBeLessThan(0.05)
-      expect(Math.abs(b.bankRadians - a.bankRadians)).toBeLessThan(0.05)
+  it('never jumps in position, at any seam in the cycle', () => {
+    // Replaces a pair of hand-placed seam probes. Sampling the whole cycle
+    // catches a step wherever it is, including at seams a future edit adds —
+    // and the old probes only worked because the phase constants they named
+    // were hard-coded next door.
+    const poses = lap()
+    let biggest = 0
+    for (let index = 1; index < poses.length; index += 1) {
+      const a = poses[index - 1]!
+      const b = poses[index]!
+      biggest = Math.max(biggest, Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z))
     }
+    // One sample is cycle/2000 ≈ 30 ms of flight; anything beyond a few times
+    // the distance covered in that is a teleport, not motion.
+    expect(biggest).toBeLessThan(0.15)
   })
 
   it('banks into the circuit and is level again by the time it lands', () => {
@@ -351,28 +447,84 @@ describe('helicopterTourPose', () => {
   it('is deterministic and periodic', () => {
     const first = helicopterTourPose(7.3, params)
     expect(helicopterTourPose(7.3, params)).toEqual(first)
-    const next = helicopterTourPose(7.3 + HELICOPTER_TOUR_CYCLE_SECONDS, params)
+    const next = helicopterTourPose(7.3 + cycle, params)
     expect(next.x).toBeCloseTo(first.x, 6)
     expect(next.y).toBeCloseTo(first.y, 6)
     expect(next.z).toBeCloseTo(first.z, 6)
     expect(next.headingRadians).toBeCloseTo(first.headingRadians, 6)
   })
+
+  it('holds one pace right round the circuit', () => {
+    // The complaint this answers: on a world tour the machine used to stop
+    // dead at every stage boundary and then jump back to full speed. Measured
+    // over the circuit only — the climb and the descent change speed on
+    // purpose, and averaging them in would hide a lurch in the lap itself.
+    const tour = { restY: 0.14, cruiseY: 26, radiusX: 20, radiusZ: 20, riseY: 2.4 }
+    const tourCycle = helicopterTourCycleSeconds(tour)
+    const samples = 4000
+    const lapSpeeds: number[] = []
+    let previous = helicopterTourPose(0, tour)
+    for (let index = 1; index <= samples; index += 1) {
+      const pose = helicopterTourPose((tourCycle * index) / samples, tour)
+      // On the circuit: out over the park rather than over the pad.
+      if (Math.hypot(pose.x, pose.z) > 1 && Math.hypot(previous.x, previous.z) > 1) {
+        lapSpeeds.push(
+          Math.hypot(pose.x - previous.x, pose.y - previous.y, pose.z - previous.z) /
+            (tourCycle / samples),
+        )
+      }
+      previous = pose
+    }
+    // Two claims, and the second is the one the player feels. The lap never
+    // exceeds cruise speed, and it changes so gradually between samples ~14 ms
+    // apart that there is no step anywhere in it. It does *vary* — the machine
+    // leaves and rejoins the pad below cruise on purpose — but it ramps.
+    expect(Math.max(...lapSpeeds)).toBeLessThanOrEqual(HELICOPTER_CRUISE_SPEED * 1.02)
+    const steps = lapSpeeds.slice(1).map((speed, index) => Math.abs(speed - lapSpeeds[index]!))
+    expect(Math.max(...steps)).toBeLessThan(0.02)
+  })
+
+  it('settles onto its pad instead of dropping onto it', () => {
+    // The descent used to mirror the climb, so the machine accelerated back to
+    // 90% of cruise on the way down and covered the last quarter of its height
+    // in under four seconds — a helicopter falling, not landing.
+    const tour = { restY: 0.14, cruiseY: 26, radiusX: 20, radiusZ: 20, riseY: 2.4 }
+    const tourCycle = helicopterTourCycleSeconds(tour)
+    const samples = 4000
+    let worstSink = 0
+    let previous = helicopterTourPose(0, tour)
+    for (let index = 1; index <= samples; index += 1) {
+      const pose = helicopterTourPose((tourCycle * index) / samples, tour)
+      worstSink = Math.max(worstSink, (previous.y - pose.y) / (tourCycle / samples))
+      previous = pose
+    }
+    expect(worstSink).toBeLessThan(HELICOPTER_CRUISE_SPEED * 0.45)
+  })
+
+  it('takes proportionally longer over a bigger tour instead of flying faster', () => {
+    const tour = { restY: 0.14, cruiseY: 26, radiusX: 20, radiusZ: 20, riseY: 2.4 }
+    expect(helicopterTourCycleSeconds(tour)).toBeGreaterThan(cycle * 2.5)
+    expect(peakSpeed(helicopterTourCycleSeconds(tour), (t) => helicopterTourPose(t, tour))).toBeLessThan(
+      peakSpeed(cycle, (t) => helicopterTourPose(t, params)) * 1.2,
+    )
+  })
 })
 
 describe('runwayFlightPose', () => {
   const params = { runwayLength: 16, restY: 0.3, cruiseY: 26, radiusX: 20, radiusZ: 20 }
-  const at = (phase: number) => runwayFlightPose(RUNWAY_FLIGHT_CYCLE_SECONDS * phase, params)
-  const lap = (samples = 400) =>
-    Array.from({ length: samples }, (_, index) =>
-      runwayFlightPose((RUNWAY_FLIGHT_CYCLE_SECONDS * index) / samples, params),
+  const cycle = runwayFlightCycleSeconds(params)
+  const at = (phase: number) => runwayFlightPose(cycle * phase, params)
+  const lap = (samples = 2000) =>
+    Array.from({ length: samples + 1 }, (_, index) =>
+      runwayFlightPose((cycle * index) / samples, params),
     )
   const half = params.runwayLength / 2
+  const airborne = (pose: { y: number }) => pose.y > params.restY + 1e-9
 
   it('starts and finishes parked on the threshold facing down the runway', () => {
     // The cycle has to close exactly, or every lap begins with the aircraft
     // teleporting back to the start.
-    for (const phase of [0, 0.02, 0.995]) {
-      const pose = at(phase)
+    for (const pose of [at(0), at(0.999)]) {
       expect(pose.x).toBeCloseTo(0, 6)
       expect(pose.z).toBeCloseTo(-half, 6)
       expect(pose.y).toBeCloseTo(params.restY, 6)
@@ -384,22 +536,23 @@ describe('runwayFlightPose', () => {
     // Holding the wheels down until the last metre and only then pitching up
     // reads as a car leaving a ramp. It should be climbing away *over* the
     // remaining tarmac.
-    const rollStart = at(0.06)
-    const rollEnd = at(0.169)
-    expect(rollStart.y).toBeCloseTo(params.restY, 6)
-    expect(rollEnd.y).toBeCloseTo(params.restY, 6)
-    expect(rollStart.z).toBeCloseTo(-half, 1)
-    expect(rollEnd.z).toBeGreaterThan(0)
-    expect(rollEnd.z).toBeLessThan(half)
-    // And it is genuinely still over the strip when it leaves the ground.
-    expect(at(0.18).z).toBeLessThan(half)
-    expect(at(0.18).y).toBeGreaterThan(params.restY)
+    const poses = lap()
+    const liftOff = poses.findIndex(airborne)
+    expect(liftOff).toBeGreaterThan(0)
+    const rotate = poses[liftOff]!
+    expect(rotate.z).toBeGreaterThan(0)
+    expect(rotate.z).toBeLessThan(half)
+    // And the take-off roll before it really was a roll along the strip.
+    expect(poses[liftOff - 1]!.y).toBeCloseTo(params.restY, 6)
   })
 
   it('accelerates down the runway instead of sliding at constant speed', () => {
-    const a = at(0.07).z - at(0.06).z
-    const b = at(0.16).z - at(0.15).z
-    expect(b).toBeGreaterThan(a * 2)
+    const poses = lap()
+    const liftOff = poses.findIndex(airborne)
+    const rollStart = poses.findIndex((pose, index) => index > 0 && pose.z > -half + 1e-9)
+    const early = poses[rollStart + 4]!.z - poses[rollStart + 3]!.z
+    const late = poses[liftOff - 2]!.z - poses[liftOff - 3]!.z
+    expect(late).toBeGreaterThan(early * 2)
   })
 
   it('climbs out at a shallow angle instead of standing on its tail', () => {
@@ -407,52 +560,57 @@ describe('runwayFlightPose', () => {
     // so a world-scale tour climbing 26 units over a 7-unit run went up at
     // 74°. The angle is now fixed by `RUNWAY_CLIMB_TANGENT` whatever the
     // cruise height, so a taller tour simply climbs for longer.
-    const start = at(0.171)
-    const top = at(0.269)
-    const rise = top.y - start.y
-    const run = top.z - start.z
+    const poses = lap()
+    const liftOff = poses.findIndex(airborne)
+    const topOfClimb = poses.findIndex((pose) => pose.y >= params.cruiseY - 1e-6)
+    const rise = poses[topOfClimb]!.y - poses[liftOff]!.y
+    const run = poses[topOfClimb]!.z - poses[liftOff]!.z
     expect(Math.atan2(rise, run)).toBeLessThan(0.6)
     expect(Math.atan2(rise, run)).toBeGreaterThan(0.4)
   })
 
   it('climbs to cruise and stays there through the circuit', () => {
-    expect(at(0.22).y).toBeGreaterThan(params.restY)
-    expect(at(0.22).y).toBeLessThan(params.cruiseY)
-    for (const phase of [0.3, 0.45, 0.6]) {
-      expect(at(phase).y).toBeCloseTo(params.cruiseY, 6)
-    }
+    const heights = lap().map((pose) => pose.y)
+    const atCruise = heights.filter((y) => Math.abs(y - params.cruiseY) < 1e-6)
+    // The whole circuit is flown level, and it is the longest leg of the lap.
+    expect(atCruise.length).toBeGreaterThan(heights.length * 0.2)
   })
 
   it('comes back down the reciprocal, not the way it took off', () => {
     // The half circuit exists precisely so the aircraft returns facing the
     // other way; landing back on the original heading would strand it at the
     // far end of the strip.
-    const landing = at(0.85)
-    expect(Math.cos(landing.headingRadians)).toBeCloseTo(-1, 5)
-    expect(landing.y).toBeCloseTo(params.restY, 6)
+    const poses = lap()
+    const lastAirborne = poses.length - 1 - [...poses].reverse().findIndex(airborne)
+    const rollOut = poses[lastAirborne + 2]!
+    expect(Math.cos(rollOut.headingRadians)).toBeCloseTo(-1, 5)
+    expect(rollOut.y).toBeCloseTo(params.restY, 6)
   })
 
   it('touches down on the strip and rolls to a stop at the threshold', () => {
-    // Sampled at the phase boundaries themselves: the roll-out decelerates,
-    // so it covers a seventh of the strip in the first 5% of its time and a
-    // mid-phase sample would say nothing useful about where it started.
-    // Touches down a little past the far threshold rather than on the
-    // numbers, then rolls all the way back to where it started.
-    expect(at(0.8).z).toBeLessThan(half)
-    expect(at(0.8).z).toBeGreaterThan(half * 0.5)
-    expect(at(0.899).z).toBeCloseTo(-half, 1)
+    // Touches down a little past the far threshold rather than on the numbers,
+    // then rolls all the way back to where it started.
+    const poses = lap()
+    const touchdown = poses[poses.length - [...poses].reverse().findIndex(airborne)]!
+    expect(touchdown.z).toBeLessThan(half)
+    expect(touchdown.z).toBeGreaterThan(half * 0.5)
+    expect(at(0.999).z).toBeCloseTo(-half, 3)
   })
 
   it('pivots on the spot at the end instead of drifting round', () => {
-    const during = [0.91, 0.94, 0.97].map((phase) => at(phase))
-    for (const pose of during) {
+    const poses = lap()
+    const lastAirborne = poses.length - 1 - [...poses].reverse().findIndex(airborne)
+    const pivoting = poses
+      .slice(lastAirborne)
+      .filter((pose) => Math.abs(pose.z + half) < 1e-6 && Math.cos(pose.headingRadians) < 0.999)
+    expect(pivoting.length).toBeGreaterThan(10)
+    for (const pose of pivoting) {
       expect(pose.x).toBeCloseTo(0, 6)
-      expect(pose.z).toBeCloseTo(-half, 6)
       expect(pose.y).toBeCloseTo(params.restY, 6)
     }
-    // And it actually turns through the pivot rather than snapping at the end.
-    expect(Math.cos(during[0]!.headingRadians)).toBeLessThan(0)
-    expect(Math.cos(during[2]!.headingRadians)).toBeGreaterThan(0.5)
+    // And it actually sweeps through the turn rather than snapping at the end.
+    expect(Math.cos(pivoting[0]!.headingRadians)).toBeLessThan(0)
+    expect(Math.cos(pivoting[pivoting.length - 1]!.headingRadians)).toBeGreaterThan(0.5)
   })
 
   it('never flies below the ground or above its cruise', () => {
@@ -462,9 +620,11 @@ describe('runwayFlightPose', () => {
   })
 
   it('banks only while turning, and is level on both roll-outs', () => {
-    const banks = lap().map((pose) => pose.bankRadians)
-    expect(Math.max(...banks)).toBeGreaterThan(0.3)
-    for (const phase of [0.1, 0.85, 0.94]) expect(at(phase).bankRadians).toBeCloseTo(0, 6)
+    const poses = lap()
+    expect(Math.max(...poses.map((pose) => pose.bankRadians))).toBeGreaterThan(0.3)
+    for (const pose of poses.filter((candidate) => !airborne(candidate))) {
+      expect(pose.bankRadians).toBeCloseTo(0, 6)
+    }
   })
 
   it('leaves the strip far enough to read as touring, not circling the field', () => {
@@ -475,8 +635,72 @@ describe('runwayFlightPose', () => {
   it('is deterministic and periodic', () => {
     const first = runwayFlightPose(9.1, params)
     expect(runwayFlightPose(9.1, params)).toEqual(first)
-    const next = runwayFlightPose(9.1 + RUNWAY_FLIGHT_CYCLE_SECONDS, params)
+    const next = runwayFlightPose(9.1 + cycle, params)
     expect(next.x).toBeCloseTo(first.x, 6)
     expect(next.z).toBeCloseTo(first.z, 6)
+  })
+
+  it('holds one speed from rotation right round the circuit', () => {
+    // The reported bug, and the sharpest measurement of it. Timing the legs by
+    // hand-picked phase fractions gave the approach 14% of the cycle for 78
+    // units of path and the circuit 39% for 94 — so the aeroplane flew final
+    // at twice its cruising speed, having stopped dead at the seam between
+    // them. Timing by arc length makes climb and circuit the same pace by
+    // construction, whatever the tour scale. (The approach is deliberately
+    // slower; that is the next test.)
+    const speeds: number[] = []
+    const samples = 4000
+    let previous = runwayFlightPose(0, params)
+    for (let index = 1; index <= samples; index += 1) {
+      const pose = runwayFlightPose((cycle * index) / samples, params)
+      // Climbing or level at cruise, i.e. everything from rotation to the top
+      // of the descent. The ground legs and the approach change speed on
+      // purpose and would hide a lurch here if averaged in.
+      const climbingOrLevel = (candidate: { x: number; y: number }) =>
+        airborne(candidate) && candidate.x === 0 && candidate.y <= params.cruiseY
+      if (
+        (climbingOrLevel(pose) || Math.abs(pose.y - params.cruiseY) < 1e-6) &&
+        (climbingOrLevel(previous) || Math.abs(previous.y - params.cruiseY) < 1e-6)
+      ) {
+        speeds.push(
+          Math.hypot(pose.x - previous.x, pose.y - previous.y, pose.z - previous.z) /
+            (cycle / samples),
+        )
+      }
+      previous = pose
+    }
+    const mean = speeds.reduce((total, speed) => total + speed, 0) / speeds.length
+    expect(speeds.length).toBeGreaterThan(500)
+    expect(Math.min(...speeds) / mean).toBeGreaterThan(0.9)
+    expect(Math.max(...speeds) / mean).toBeLessThan(1.1)
+  })
+
+  it('bleeds the speed off down the approach rather than at the wheels', () => {
+    // Flying final at cruise speed and only braking once the wheels were down
+    // read as an aeroplane in a hurry to get home. It should be slowest over
+    // the threshold — which also makes the descent to the runway gentler,
+    // because the sink rate is a component of the approach speed.
+    const poses = lap(4000)
+    const speeds = poses
+      .slice(1)
+      .map((pose, index) =>
+        Math.hypot(
+          pose.x - poses[index]!.x,
+          pose.y - poses[index]!.y,
+          pose.z - poses[index]!.z,
+        ),
+      )
+    const lastAirborne = poses.length - 1 - [...poses].reverse().findIndex(airborne)
+    const overTheThreshold = speeds[lastAirborne - 2]!
+    const cruising = Math.max(...speeds.slice(0, lastAirborne - 200))
+    expect(overTheThreshold).toBeLessThan(cruising * 0.7)
+  })
+
+  it('flies a bigger circuit for longer instead of faster', () => {
+    const local = { ...params, cruiseY: 6.1, radiusX: 3.96, radiusZ: 4.32 }
+    expect(cycle).toBeGreaterThan(runwayFlightCycleSeconds(local) * 2)
+    expect(peakSpeed(cycle, (t) => runwayFlightPose(t, params))).toBeLessThan(
+      peakSpeed(runwayFlightCycleSeconds(local), (t) => runwayFlightPose(t, local)) * 1.2,
+    )
   })
 })

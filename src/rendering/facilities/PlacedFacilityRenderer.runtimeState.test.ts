@@ -105,20 +105,33 @@ describe('PlacedFacilityRenderer runtime state', () => {
     renderer.dispose()
   })
 
-  it('stops animating again when the ride leaves the running state', () => {
+  it('flies the balloon home when the ride leaves the running state, then holds it', () => {
+    // Not "stops animating": that was the bug. `running` is the ride's economic
+    // status, true for only part of a much longer status loop, so freezing the
+    // flight clock with it stranded the balloon in mid-air. It finishes the
+    // flight it is on, lands on its pad, and stays there until visitors return.
     const { scene, renderer } = createSceneAndRenderer()
     const facility = createFacility('balloon-2', 'hot-air-balloon', 'running')
     renderer.sync([facility])
     const rig = scene.getObjectByName('Facility balloon-2')!.getObjectByName('Hot Air Balloon Rig')!
 
-    for (let frame = 0; frame < 40; frame += 1) renderer.update(0.1)
+    for (let frame = 0; frame < 300; frame += 1) renderer.update(0.1)
+    expect(rig.position.y).toBeGreaterThan(2)
 
     facility.status = 'unloading'
     renderer.refreshRuntimeState([facility])
-    const heldPosition = rig.position.clone()
-    for (let frame = 0; frame < 40; frame += 1) renderer.update(0.1)
+    const strandedAt = rig.position.clone()
+    renderer.update(1)
+    expect(rig.position.distanceTo(strandedAt)).toBeGreaterThan(0)
 
-    expect(rig.position.distanceTo(heldPosition)).toBeCloseTo(0, 5)
+    // Long enough to complete any lap it could have been part-way through.
+    for (let frame = 0; frame < 3000; frame += 1) renderer.update(0.1)
+    const landedAt = rig.position.clone()
+    expect(landedAt.x).toBeCloseTo(0, 5)
+    expect(landedAt.z).toBeCloseTo(0, 5)
+
+    for (let frame = 0; frame < 40; frame += 1) renderer.update(0.1)
+    expect(rig.position.distanceTo(landedAt)).toBeCloseTo(0, 6)
 
     renderer.dispose()
   })

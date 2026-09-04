@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
 import { FACILITY_DEFINITIONS } from '../../../data/facilities'
+import { helicopterTourCycleSeconds } from '../motionProfiles'
 import { disposeFacilityModelParts } from './facilityModelCtx'
 import { tickFacilityModel } from './facilityModelRuntime'
 import {
@@ -83,7 +84,7 @@ describe('glacier helicopter facility model', () => {
     disposeFacilityModelParts(parts)
   })
 
-  it('spins the main rotor about Y and the tail rotor about X, only while running', () => {
+  it('spins the main rotor about Y and the tail rotor about X, only while airborne', () => {
     const parts = build()
     const axes = parts.spinningParts.map((part) => part.axis)
     expect(axes).toContain('y')
@@ -95,8 +96,21 @@ describe('glacier helicopter facility model', () => {
       expect(part.object.rotation[part.axis]).not.toBe(0)
     }
 
+    // "Airborne", not merely "running": a machine flying itself home after the
+    // queue dried up keeps its rotors turning all the way to the pad. They stop
+    // once it is parked, and not before.
+    const cycle = helicopterTourCycleSeconds(
+      parts.animation as Extract<typeof parts.animation, { kind: 'heli-tour' }>,
+    )
+    tickFacilityModel(parts, cycle * 0.5, false, 1, 1)
+    const midFlight = parts.spinningParts.map((part) => part.object.rotation[part.axis])
+    tickFacilityModel(parts, cycle, false, 1, 1)
+    parts.spinningParts.forEach((part, index) => {
+      expect(part.object.rotation[part.axis]).not.toBe(midFlight[index])
+    })
+
     const frozen = parts.spinningParts.map((part) => part.object.rotation[part.axis])
-    tickFacilityModel(parts, 1, false, 1, 1)
+    tickFacilityModel(parts, 5, false, 1, 1)
     parts.spinningParts.forEach((part, index) => {
       expect(part.object.rotation[part.axis]).toBe(frozen[index])
     })
@@ -107,20 +121,33 @@ describe('glacier helicopter facility model', () => {
     const parts = build()
     const heli = parts.animatedRoot!
     const animation = parts.animation as Extract<typeof parts.animation, { kind: 'heli-tour' }>
+    // Walked rather than sampled at fixed phases: the leg boundaries are
+    // derived from the length of the path now, so naming a phase fraction
+    // here would just be re-inventing the constants that caused the bug.
+    const cycle = helicopterTourCycleSeconds(animation)
+    const step = cycle / 400
+    const flight = Array.from({ length: 400 }, () => {
+      tickFacilityModel(parts, step, true, 1, 1)
+      return { x: heli.position.x, y: heli.position.y, z: heli.position.z }
+    })
 
-    // Mid-climb: off the ground but still exactly over the pad.
-    tickFacilityModel(parts, 24 * 0.14, true, 1, 1)
-    expect(heli.position.y).toBeGreaterThan(animation.restY)
-    expect(Math.hypot(heli.position.x, heli.position.z)).toBeCloseTo(0, 5)
+    // Climbs and descends dead over the pad — the whole reason `heli-tour`
+    // exists rather than reusing the glider's figure-eight.
+    const climbing = flight.filter(
+      (pose) => pose.y > animation.restY + 0.01 && pose.y < animation.cruiseY - 0.01,
+    )
+    expect(climbing.length).toBeGreaterThan(20)
+    for (const pose of climbing) {
+      expect(Math.hypot(pose.x, pose.z)).toBeCloseTo(0, 5)
+    }
 
-    // Mid-tour: out over the park.
-    tickFacilityModel(parts, 24 * 0.36, true, 1, 1)
-    expect(Math.hypot(heli.position.x, heli.position.z)).toBeGreaterThan(1)
+    // And genuinely tours: out over the park, not hovering in place.
+    expect(Math.max(...flight.map((pose) => Math.hypot(pose.x, pose.z)))).toBeGreaterThan(1)
 
-    // End of cycle: parked again.
-    tickFacilityModel(parts, 24 * 0.49, true, 1, 1)
-    expect(heli.position.y).toBeCloseTo(animation.restY, 5)
-    expect(Math.hypot(heli.position.x, heli.position.z)).toBeCloseTo(0, 5)
+    // Back on the pad by the end of the cycle.
+    const last = flight[flight.length - 1]!
+    expect(last.y).toBeCloseTo(animation.restY, 3)
+    expect(Math.hypot(last.x, last.z)).toBeCloseTo(0, 5)
     disposeFacilityModelParts(parts)
   })
 

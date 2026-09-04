@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { FACILITY_DEFINITIONS } from '../../../data/facilities'
 import { BIPLANE_RUNWAY_FACILITY_MODELS, createBiplaneRunwayModel } from './biplaneRunwayModel'
+import { runwayFlightCycleSeconds } from '../motionProfiles'
 import { disposeFacilityModelParts } from './facilityModelCtx'
 import { tickFacilityModel } from './facilityModelRuntime'
 
@@ -76,19 +77,22 @@ describe('biplane runway facility model', () => {
     disposeFacilityModelParts(parts)
   })
 
-  it('spins the propeller about the aircraft’s forward axis, only while running', () => {
+  it('spins the propeller about the aircraft’s forward axis, only while flying', () => {
     // A nose propeller turns about Z, not Y — the case the first draft of the
     // spinning-part API would have got wrong by hard-coding an axis.
     const parts = build()
     expect(parts.spinningParts.map((part) => part.axis)).toEqual(['z'])
 
     tickFacilityModel(parts, 1, true, 1, 1)
-    const spun = parts.spinningParts[0]!.object.rotation.z
-    expect(spun).not.toBe(0)
+    expect(parts.spinningParts[0]!.object.rotation.z).not.toBe(0)
     expect(parts.spinningParts[0]!.object.rotation.y).toBe(0)
 
-    tickFacilityModel(parts, 1, false, 1, 1)
-    expect(parts.spinningParts[0]!.object.rotation.z).toBe(spun)
+    // It keeps turning while the aeroplane flies itself home after the queue
+    // dries up, and stops once the aircraft is back on the threshold.
+    tickFacilityModel(parts, runwayFlightCycleSeconds(parts.animation as RunwayFlight), false, 1, 1)
+    const parked = parts.spinningParts[0]!.object.rotation.z
+    tickFacilityModel(parts, 5, false, 1, 1)
+    expect(parts.spinningParts[0]!.object.rotation.z).toBe(parked)
     disposeFacilityModelParts(parts)
   })
 
@@ -96,20 +100,32 @@ describe('biplane runway facility model', () => {
     const parts = build()
     const plane = parts.animatedRoot!
     const animation = parts.animation as RunwayFlight
+    // Walked rather than sampled at fixed phases: each leg is now timed by how
+    // far it actually is, so naming phase fractions here would re-introduce
+    // exactly the hand-picked constants that made the aeroplane fly final at
+    // twice its cruising speed.
+    const cycle = runwayFlightCycleSeconds(animation)
+    const step = cycle / 500
+    const half = animation.runwayLength / 2
+    const flight = Array.from({ length: 500 }, () => {
+      tickFacilityModel(parts, step, true, 1, 1)
+      return { y: plane.position.y, z: plane.position.z }
+    })
 
-    // Take-off roll: moved down the strip, still on the ground.
-    tickFacilityModel(parts, 34 * 0.15, true, 1, 1)
-    expect(plane.position.y).toBeCloseTo(animation.restY, 5)
-    expect(plane.position.z).toBeGreaterThan(-animation.runwayLength / 2)
+    // A take-off roll: on the ground, moving down the strip.
+    const rolling = flight.filter(
+      (pose) => pose.y <= animation.restY + 1e-9 && pose.z > -half + 0.01,
+    )
+    expect(rolling.length).toBeGreaterThan(10)
 
-    // Circuit: airborne and well away from the strip.
-    tickFacilityModel(parts, 34 * 0.3, true, 1, 1)
-    expect(plane.position.y).toBeCloseTo(animation.cruiseY, 5)
+    // A circuit: level at cruise for a good stretch of the lap.
+    const cruising = flight.filter((pose) => Math.abs(pose.y - animation.cruiseY) < 1e-6)
+    expect(cruising.length).toBeGreaterThan(50)
 
     // Back on the threshold at the end of the cycle.
-    tickFacilityModel(parts, 34 * 0.54, true, 1, 1)
-    expect(plane.position.y).toBeCloseTo(animation.restY, 5)
-    expect(plane.position.z).toBeCloseTo(-animation.runwayLength / 2, 4)
+    const last = flight[flight.length - 1]!
+    expect(last.y).toBeCloseTo(animation.restY, 5)
+    expect(last.z).toBeCloseTo(-half, 3)
     disposeFacilityModelParts(parts)
   })
 
