@@ -2,6 +2,12 @@ import { useCallback, useEffect, useState } from 'react'
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js'
 
 import { getAuthErrorMessage } from './authErrors'
+import {
+  applyAuthSessionEvent,
+  createAuthSessionState,
+  restoreAuthSession,
+  setCurrentUserAdmin,
+} from './authSession'
 import { getSupabaseClient } from '../supabase/client'
 
 export interface SupabaseAuthState {
@@ -23,10 +29,8 @@ export interface SupabaseAuthState {
 
 export function useSupabaseAuth(): SupabaseAuthState {
   const client = getSupabaseClient()
-  const [session, setSession] = useState<Session | null>(null)
-  const [loading, setLoading] = useState(Boolean(client))
-  const [isAdmin, setIsAdmin] = useState(false)
-  const [passwordRecovery, setPasswordRecovery] = useState(false)
+  const [authSession, setAuthSession] = useState(() => createAuthSessionState(Boolean(client)))
+  const { session, loading, isAdmin, passwordRecovery } = authSession
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -41,15 +45,11 @@ export function useSupabaseAuth(): SupabaseAuthState {
     void client.auth.getSession().then(({ data, error: sessionError }) => {
       if (!active) return
       if (sessionError) setError('无法恢复登录状态，请重新登录。')
-      setSession(data.session)
-      setLoading(false)
+      setAuthSession(restoreAuthSession(sessionError ? null : data.session))
     })
     const { data } = client.auth.onAuthStateChange((event: AuthChangeEvent, nextSession) => {
       if (!active) return
-      setSession(nextSession)
-      setLoading(false)
-      if (!nextSession) setIsAdmin(false)
-      setPasswordRecovery(event === 'PASSWORD_RECOVERY')
+      setAuthSession((current) => applyAuthSessionEvent(current, event, nextSession))
     })
     return () => {
       active = false
@@ -69,10 +69,12 @@ export function useSupabaseAuth(): SupabaseAuthState {
         if (!active) return
         if (roleError) {
           console.warn('[cloud-auth] unable to load role:', roleError.message)
-          setIsAdmin(false)
+          setAuthSession((current) => setCurrentUserAdmin(current, session.user.id, false))
           return
         }
-        setIsAdmin(data?.role === 'admin')
+        setAuthSession((current) =>
+          setCurrentUserAdmin(current, session.user.id, data?.role === 'admin'),
+        )
       })
     return () => {
       active = false
@@ -169,7 +171,7 @@ export function useSupabaseAuth(): SupabaseAuthState {
         setError(getAuthErrorMessage(updateError))
         return false
       }
-      setPasswordRecovery(false)
+      setAuthSession((current) => ({ ...current, passwordRecovery: false }))
       setMessage('密码已更新，请使用新密码登录。')
       return true
     },
@@ -193,7 +195,11 @@ export function useSupabaseAuth(): SupabaseAuthState {
         return false
       }
       if (data.user) {
-        setSession((current) => (current ? { ...current, user: data.user } : current))
+        setAuthSession((current) =>
+          current.session
+            ? { ...current, session: { ...current.session, user: data.user } }
+            : current,
+        )
       }
       setMessage('个人资料已更新。')
       return true

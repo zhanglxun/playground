@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react'
 import loginPoster from '../assets/login-showcase-poster.jpg'
 import type { SupabaseAuthState } from '../auth/useSupabaseAuth'
 
-type LoginMode = 'sign-in' | 'sign-up' | 'verify' | 'new-password'
+type LoginMode = 'sign-in' | 'sign-up' | 'verify' | 'forgot-password' | 'new-password'
 
 interface LoginScreenProps {
   auth: SupabaseAuthState
@@ -34,6 +34,10 @@ export function LoginScreen({ auth, onTryGuest }: LoginScreenProps) {
       void auth.verifySignUpCode(email, confirmation)
       return
     }
+    if (activeMode === 'forgot-password') {
+      void auth.resetPassword(email)
+      return
+    }
     void auth.updatePassword(password)
   }
 
@@ -44,7 +48,9 @@ export function LoginScreen({ auth, onTryGuest }: LoginScreenProps) {
         ? '创建云端档案'
         : activeMode === 'verify'
           ? '确认邮箱'
-          : '设置新密码'
+          : activeMode === 'forgot-password'
+            ? '重设密码'
+            : '设置新密码'
 
   return (
     <main className="login-screen">
@@ -68,7 +74,9 @@ export function LoginScreen({ auth, onTryGuest }: LoginScreenProps) {
             <p>
               {activeMode === 'verify'
                 ? `验证码已发送至 ${email || '你的邮箱'}。`
-                : '登录后，就可以同步属于自己的乐园档案。'}
+                : activeMode === 'forgot-password'
+                  ? '输入注册邮箱，我们会发送一封重设密码邮件。'
+                  : '登录后，就可以同步属于自己的乐园档案。'}
             </p>
           </div>
 
@@ -108,7 +116,7 @@ export function LoginScreen({ auth, onTryGuest }: LoginScreenProps) {
                   onChange={(event) => setConfirmation(event.target.value.replace(/\D/g, ''))}
                 />
               </label>
-            ) : (
+            ) : activeMode !== 'forgot-password' ? (
               <label>
                 {activeMode === 'new-password' ? '新密码' : '密码'}
                 <input
@@ -120,7 +128,7 @@ export function LoginScreen({ auth, onTryGuest }: LoginScreenProps) {
                   onChange={(event) => setPassword(event.target.value)}
                 />
               </label>
-            )}
+            ) : null}
             <button type="submit" className="login-primary" disabled={!auth.enabled}>
               {activeMode === 'sign-in'
                 ? '登录'
@@ -128,7 +136,9 @@ export function LoginScreen({ auth, onTryGuest }: LoginScreenProps) {
                   ? '发送验证码'
                   : activeMode === 'verify'
                     ? '确认并登录'
-                    : '更新密码'}
+                    : activeMode === 'forgot-password'
+                      ? '发送重设邮件'
+                      : '更新密码'}
             </button>
           </form>
 
@@ -149,6 +159,9 @@ export function LoginScreen({ auth, onTryGuest }: LoginScreenProps) {
                 <button type="button" onClick={() => setMode('sign-up')}>
                   还没有账号？注册
                 </button>
+                <button type="button" onClick={() => setMode('forgot-password')}>
+                  忘记密码？
+                </button>
               </>
             )}
             {activeMode === 'sign-up' && (
@@ -159,6 +172,11 @@ export function LoginScreen({ auth, onTryGuest }: LoginScreenProps) {
             {activeMode === 'verify' && (
               <button type="button" onClick={() => setMode('sign-up')}>
                 返回重新注册
+              </button>
+            )}
+            {activeMode === 'forgot-password' && (
+              <button type="button" onClick={() => setMode('sign-in')}>
+                返回登录
               </button>
             )}
           </div>
