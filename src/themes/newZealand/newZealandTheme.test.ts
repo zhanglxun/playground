@@ -29,11 +29,14 @@ describe('NEW_ZEALAND_THEME', () => {
     )
   })
 
-  it('声明围栏激活的牛羊、洞窟萤火虫、生态季节和双探索点', () => {
+  it('声明围栏激活的牛羊、洞窟萤火虫和生态季节，不声明探索点（无交互入口，见 M9 §11 R-1）', () => {
     const extensions = NEW_ZEALAND_THEME.extensions ?? []
     expect(extensions.filter(({ kind }) => kind === 'animal-population')).toHaveLength(3)
-    expect(extensions.filter(({ kind }) => kind === 'exploration-site')).toHaveLength(2)
     expect(extensions.filter(({ kind }) => kind === 'environmental-modifier')).toHaveLength(1)
+    // No 'exploration-site' extensions: removed per M9 §11 R-1 (dead task,
+    // no discovery interaction entry point). The extension array's inferred
+    // type no longer includes that kind at all, so there is nothing left to
+    // assert here beyond the type check itself.
     expect(extensions).toEqual(
       expect.arrayContaining([
         expect.objectContaining({

@@ -46,26 +46,13 @@ export const NEW_ZEALAND_EXTENSIONS = [
     targetElementIds: ['south-island-pasture', 'north-island-fern-forest'],
     intensity: 0.85,
   },
-  {
-    id: 'tekapo-stargazing',
-    name: '蒂卡波星空探索',
-    kind: 'exploration-site',
-    siteElementId: 'lake-tekapo',
-    discoveries: [
-      { id: 'southern-cross', label: '找到南十字星' },
-      { id: 'milky-way', label: '观察银河光带' },
-      { id: 'dark-sky', label: '认识暗夜星空保护区' },
-    ],
-  },
-  {
-    id: 'waitomo-cave-discovery',
-    name: '怀托摩洞窟探索',
-    kind: 'exploration-site',
-    siteElementId: 'waitomo-glowworm-grotto',
-    discoveries: [
-      { id: 'glowworm-light', label: '发现萤火虫蓝光' },
-      { id: 'limestone-arch', label: '观察石灰岩洞顶' },
-      { id: 'underground-stream', label: '找到地下溪流' },
-    ],
-  },
+  // NOTE: This theme intentionally does NOT declare any `exploration-site`
+  // extensions. It used to declare two (Tekapo starlight + Waitomo cave),
+  // but nothing in the UI/input layer ever calls
+  // `Game.discoverExplorationSite()` for them, so the 🧩 collection tab
+  // showed two tasks players could see but never complete. Removed per
+  // docs/planning/milestones/M9-新西兰新城市规划.md §11 R-1, option (a).
+  // `ExplorationSiteSystem` / `generateExplorationCollectionTasks` remain
+  // generic engine capabilities for a future theme that adds a real
+  // discovery interaction entry point.
 ] as const satisfies readonly ThemeExtensionDefinition[]
