@@ -8,7 +8,7 @@ interface ModelGalleryScreenProps {
 
 /**
  * Admin-only in-app wrapper around `mountModelGallery()` — see
- * docs/planning/建模与场景审核工作台-实施计划.md. Gated the same way as
+ * docs/planning/milestones/建模与场景审核工作台-实施计划.md. Gated the same way as
  * `AdminOverviewScreen`: a menu item in `AccountMenu` only an admin session
  * sees, plus a defence-in-depth `auth.isAdmin` check at the call site in
  * `App.tsx`.

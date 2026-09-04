@@ -42,7 +42,7 @@ import type { FacilityModelBuilder } from './facilityModelTypes'
  * 表里的模型全部自动获得，闭包模型则要逐个补写。
  *
  * 唯一的例外是某个动作确实无法用 `RideAnimation` 描述、必须写成闭包。那就必须
- * 登记到 docs/planning/L2-设施模型注册表化-实施计划.md §10 的例外表，写清为什么
+ * 登记到 docs/planning/milestones/L2-设施模型注册表化-实施计划.md §10 的例外表，写清为什么
  * ——好让日后维护的人知道这里有个特例，以及它存在的理由。
  */
 export const FACILITY_MODEL_REGISTRY: Record<string, FacilityModelBuilder> = {

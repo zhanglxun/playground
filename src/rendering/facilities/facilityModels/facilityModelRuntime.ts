@@ -11,8 +11,8 @@ import type { FacilityModelParts, RideAnimation } from './facilityModelTypes'
  * whole point of extracting it: the workbench only earns its keep if a
  * judgement made there transfers to the game, which cannot be true if the
  * two sides each run their own copy of the animation switch and the glow
- * curves. See docs/planning/L2-设施模型注册表化-实施计划.md §2.4 and
- * docs/planning/建模与场景审核工作台-实施计划.md §1.2.
+ * curves. See docs/planning/milestones/L2-设施模型注册表化-实施计划.md §2.4 and
+ * docs/planning/milestones/建模与场景审核工作台-实施计划.md §1.2.
  */
 
 /**

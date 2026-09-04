@@ -12,7 +12,7 @@ import type { FacilityModelParts, NightGlow } from './facilityModelTypes'
  * out verbatim with `rendered` renamed to `parts` — the migration of the 12
  * inline builders depends on this staying a mechanical rename, so resist
  * "improving" anything here.
- * See docs/planning/L2-设施模型注册表化-实施计划.md §2.2.
+ * See docs/planning/milestones/L2-设施模型注册表化-实施计划.md §2.2.
  */
 
 export function createFacilityModelParts(name: string): FacilityModelParts {

@@ -54,7 +54,7 @@ import { buildVisitorFigure } from '../rendering/visitors/visitorFigure'
 import { VISITOR_REFERENCE_HEIGHT } from './visitorScaleReference'
 
 /**
- * Model gallery — see docs/planning/建模与场景审核工作台-实施计划.md.
+ * Model gallery — see docs/planning/milestones/建模与场景审核工作台-实施计划.md.
  *
  * Every decoration model in the registry, laid out in one shared grid so
  * scale and colour are directly comparable, each with a real-height visitor
@@ -140,7 +140,7 @@ const FACILITY_DEFINITIONS_BY_MODEL_KEY = new Map<string, FacilityDefinition>(
  * copied verbatim from each theme's `*Facilities.ts` so the wording matches
  * what players see. `road` is deliberately absent: roads render through
  * `rendering/roads`, an entirely separate path with no model registry — see
- * docs/planning/L2-设施模型注册表化-实施计划.md §1.2, it gets its own plan. */
+ * docs/planning/milestones/L2-设施模型注册表化-实施计划.md §1.2, it gets its own plan. */
 const FACILITY_CATEGORY_GROUPS: ReadonlyArray<{
   readonly id: FacilityCategory
   readonly label: string
@@ -1211,7 +1211,7 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
 
   // Roads render through `rendering/roads`, an entirely separate path with
   // no model registry, so this row stays disabled — it gets its own plan.
-  // See docs/planning/L2-设施模型注册表化-实施计划.md §1.2.
+  // See docs/planning/milestones/L2-设施模型注册表化-实施计划.md §1.2.
   const roadWrap = el('div', 'model-gallery-field')
   const roadList = el('div', 'model-gallery-groups is-placeholder')
   const roadLabel = el('label')

@@ -10,7 +10,7 @@ import type { FacilityModelParts } from './facilityModelTypes'
  * **This is not a pattern to copy.** The two M3 large rides are the only
  * models in the park that implement their own animation inside a closure
  * instead of describing it as `RideAnimation` data — see
- * docs/planning/L2-设施模型注册表化-实施计划.md §10 for the standing rule that
+ * docs/planning/milestones/L2-设施模型注册表化-实施计划.md §10 for the standing rule that
  * every new model must use the registry style. The adapter exists because
  * they predate the registry, not because the shape is worth repeating.
  *

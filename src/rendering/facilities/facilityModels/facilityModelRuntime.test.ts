@@ -15,7 +15,7 @@ import type { FacilityModelParts } from './facilityModelTypes'
  * used to hold inline, so migrating the 12 inline builders one at a time
  * cannot quietly change how any of them behaves per frame — and so the model
  * gallery, which drives facilities through the same functions, shows what
- * the game shows. See docs/planning/L2-设施模型注册表化-实施计划.md §4.2.
+ * the game shows. See docs/planning/milestones/L2-设施模型注册表化-实施计划.md §4.2.
  */
 
 /** The pre-extraction expression, reproduced here as the reference. */

@@ -16,7 +16,7 @@
  * "约为游客身高 N 倍" reading in the gallery divides by it. Accessories are
  * free to sit above it — a hat is allowed to be taller than its wearer.
  *
- * See docs/planning/建模与场景审核工作台-实施计划.md §3.3.
+ * See docs/planning/milestones/建模与场景审核工作台-实施计划.md §3.3.
  */
 
 /** Head sphere centre height in `visitorFigure.ts`. */

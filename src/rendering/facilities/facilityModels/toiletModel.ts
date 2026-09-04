@@ -14,7 +14,7 @@ import type {
 
 /**
  * 考拉洗手间 — a static 2×2 public facility, and the simplest of the eight
- * phase-two migrations (see docs/planning/L2-设施模型注册表化-实施计划.md §5):
+ * phase-two migrations (see docs/planning/milestones/L2-设施模型注册表化-实施计划.md §5):
  * no animation, no running lights, no shared kit helpers.
  *
  * Geometry is a verbatim move; the only change is reading `worldWidth` from

@@ -8,7 +8,7 @@ import { FACILITY_MODEL_REGISTRY } from './facilityModelRegistry'
 
 /**
  * Guards the migration itself (see
- * docs/planning/L2-设施模型注册表化-实施计划.md §4.2): every registry key must
+ * docs/planning/milestones/L2-设施模型注册表化-实施计划.md §4.2): every registry key must
  * name a facility that actually exists, and every built model must obey the
  * `FacilityModelParts` contract. The complementary "nothing got orphaned"
  * direction — that each facility still renders — stays covered

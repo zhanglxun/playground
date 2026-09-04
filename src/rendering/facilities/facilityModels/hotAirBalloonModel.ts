@@ -23,7 +23,7 @@ import type {
 
 /**
  * 热气球 — the hardest of the four pilot migrations (see
- * docs/planning/L2-设施模型注册表化-实施计划.md §5), and the one that
+ * docs/planning/milestones/L2-设施模型注册表化-实施计划.md §5), and the one that
  * exercises every slot on `FacilityModelParts` at once: a `balloon-drift`
  * animation on an `animatedRoot`, `runningLights`, a `nightGlow` with both a
  * halo sprite and a lantern-lit envelope, and a `followTarget`.

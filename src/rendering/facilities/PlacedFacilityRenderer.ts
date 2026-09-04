@@ -33,7 +33,7 @@ import type { FacilityModelParts } from './facilityModels/facilityModelTypes'
  * same `parts` record rather than keeping their own resource lists: they are
  * just more meshes, and sharing one dispose path and one highlight path is
  * simpler than three parallel tables.
- * See docs/planning/L2-设施模型注册表化-实施计划.md §2.5.
+ * See docs/planning/milestones/L2-设施模型注册表化-实施计划.md §2.5.
  */
 interface RenderedFacility {
   skinId: string | null

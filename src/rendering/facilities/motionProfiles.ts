@@ -245,7 +245,7 @@ const GLIDE_BANK_GAIN = 0.3
  * height, which reads as a carousel arm on a long boom. A paraglider is
  * *riding the air* — the figure-eight, the altitude change and the bank are
  * what sell it, and all three are cheap to describe as data. See
- * docs/planning/L2-设施模型注册表化-实施计划.md §10 — new motion belongs in a
+ * docs/planning/milestones/L2-设施模型注册表化-实施计划.md §10 — new motion belongs in a
  * `RideAnimation` kind like this, not in a per-model closure.
  */
 export function paraglidingSoarPose(

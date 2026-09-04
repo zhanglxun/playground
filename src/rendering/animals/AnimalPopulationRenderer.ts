@@ -34,7 +34,7 @@ const up = new THREE.Vector3(0, 1, 0)
  * **物种的造型与每帧行为全部来自 `ANIMAL_MODEL_REGISTRY`**，本类不含任何
  * `speciesId` 判断。改造前它是 L2 之前的内联 if 分派（每物种一条 `if` + 一个私有
  * 建造方法，兜底是 `createSheepBatch`），M12 §13 D-2 拍板清掉；理由与
- * [L2 §10](../../../docs/planning/L2-设施模型注册表化-实施计划.md) 一致。
+ * [L2 §10](../../../docs/planning/milestones/L2-设施模型注册表化-实施计划.md) 一致。
  *
  * 每帧行为一共四条，都由物种的数据字段描述，在下面 `update()` 里统一驱动：
  * `hover`（悬停高度与锚定面）、`nightGlow`（夜间发光）、`yawOffset`（朝向偏置）、

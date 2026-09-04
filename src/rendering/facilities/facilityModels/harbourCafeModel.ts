@@ -16,7 +16,7 @@ import type {
 /**
  * 海港咖啡厅 — a static 3×3 shop, and the last of the twelve inline builders
  * to leave `PlacedFacilityRenderer` (see
- * docs/planning/L2-设施模型注册表化-实施计划.md §5).
+ * docs/planning/milestones/L2-设施模型注册表化-实施计划.md §5).
  *
  * Geometry is a verbatim move; `worldWidth` now comes from the build input.
  */

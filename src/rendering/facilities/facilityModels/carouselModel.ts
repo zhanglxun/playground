@@ -14,7 +14,7 @@ import type {
 
 /**
  * 旋转木马 — the park's signature ride, and the most involved of the four
- * pilot migrations (see docs/planning/L2-设施模型注册表化-实施计划.md §5).
+ * pilot migrations (see docs/planning/milestones/L2-设施模型注册表化-实施计划.md §5).
  *
  * Migrated third because it exercises two things the static props don't:
  * the `carousel-gallop` animation, which drives each mount independently

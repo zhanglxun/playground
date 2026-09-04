@@ -25,7 +25,7 @@ export function createEntranceMaterial(): THREE.MeshStandardMaterial {
  * same marker beside every facility and reviewers can catch a flag that
  * clips into or hides the model it belongs to. Appends into the model's own
  * `parts` record so it shares one dispose path with everything else.
- * See docs/planning/L2-设施模型注册表化-实施计划.md §3.
+ * See docs/planning/milestones/L2-设施模型注册表化-实施计划.md §3.
  *
  * @param cellSize world units per grid cell (`MapGrid.cellSize`, 2 in every theme).
  */

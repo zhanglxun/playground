@@ -10,7 +10,7 @@ import type { FacilityDefinition } from '../../../domain/facilities/Facility'
  *
  * Moved here from `PlacedFacilityRenderer` (where it was a non-exported
  * local type) so facility model builders and the model gallery can both
- * name it — see docs/planning/L2-设施模型注册表化-实施计划.md §2.3.
+ * name it — see docs/planning/milestones/L2-设施模型注册表化-实施计划.md §2.3.
  */
 export type RideAnimation =
   | { kind: 'spin'; speed: number }
@@ -106,7 +106,7 @@ export interface NightGlow {
  * construction (easy to write, easy to unit test, no closure state), and the
  * single shared `tickFacilityModel()` owns all per-frame behaviour so the
  * game and the model gallery cannot drift apart. See
- * docs/planning/L2-设施模型注册表化-实施计划.md §2.1.
+ * docs/planning/milestones/L2-设施模型注册表化-实施计划.md §2.1.
  */
 /**
  * One clock face's two hands, each parented to a pivot whose local XY plane

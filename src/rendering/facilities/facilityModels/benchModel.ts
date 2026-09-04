@@ -16,7 +16,7 @@ import type {
  * 彩色长椅 — a static 2×1 public facility.
  *
  * The second builder migrated (see
- * docs/planning/L2-设施模型注册表化-实施计划.md §5), chosen for the one thing
+ * docs/planning/milestones/L2-设施模型注册表化-实施计划.md §5), chosen for the one thing
  * the trash bin didn't exercise: sizing from the reserved world-space
  * footprint rather than fixed numbers. Geometry is a verbatim move; the only
  * change is reading `worldWidth`/`worldDepth` from the build input instead

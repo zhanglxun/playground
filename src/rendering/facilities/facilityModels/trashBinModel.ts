@@ -12,7 +12,7 @@ import type { FacilityModelBuilder, FacilityModelParts } from './facilityModelTy
  * 环保垃圾桶 — a 1×1 public facility, and the smallest model in the park.
  *
  * Deliberately the first builder migrated out of `PlacedFacilityRenderer`
- * (see docs/planning/L2-设施模型注册表化-实施计划.md §5): it is the only one
+ * (see docs/planning/milestones/L2-设施模型注册表化-实施计划.md §5): it is the only one
  * that reads nothing from its `FacilityDefinition`, so it exercises the
  * registry lookup and the parts contract with nothing else in the way.
  *

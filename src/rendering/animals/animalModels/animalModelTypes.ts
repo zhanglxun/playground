@@ -6,7 +6,7 @@ import type * as THREE from 'three'
  * 为什么要这一层：`AnimalPopulationRenderer` 原来是 L2 之前的**内联 if 分派**，
  * 每加一个物种就在 `createBatch()` 里加一条 `if (speciesId === …)` 加一个私有方法；
  * 兜底还是 `createSheepBatch`，`speciesId` 写错时不报错，会在沙滩上静默渲染出一群羊。
- * M12 §13 D-2 拍板清掉，理由与 [L2 §10](../../../../docs/planning/L2-设施模型注册表化-实施计划.md)
+ * M12 §13 D-2 拍板清掉，理由与 [L2 §10](../../../../docs/planning/milestones/L2-设施模型注册表化-实施计划.md)
  * 一致：往共享运行时里加的公共行为（悬停、夜光、朝向偏置），注册表里的物种**全部
  * 自动获得**，内联分支则要逐个补写。
  *
