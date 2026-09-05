@@ -1,11 +1,10 @@
 import { expect, test } from '@playwright/test'
 
+import { backToThemeSelection, enterNewPark, selectTheme } from './helpers/parkEntry'
+
 test('新建广州主题，体验预置花车引导并恢复独立存档', async ({ page }) => {
   test.setTimeout(90_000)
-  await page.goto('/')
-  await page.getByRole('button', { name: '先以游客模式体验' }).click()
-  const guangzhouCard = page.getByRole('article', { name: '广州主题' })
-  await guangzhouCard.getByRole('button', { name: '新建乐园' }).click()
+  await enterNewPark(page, 'guangzhou')
 
   await expect(page.getByText('欢迎来到珠江两岸', { exact: true })).toBeVisible()
   await expect(page.getByLabel('广州主题公园三维场景')).toBeVisible()
@@ -28,12 +27,15 @@ test('新建广州主题，体验预置花车引导并恢复独立存档', async
   await page.getByRole('button', { name: '收起建造菜单' }).click()
   await page.getByRole('button', { name: '保存游戏' }).click()
   await expect(page.getByText('游戏已保存。', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '← 主题选择' }).click()
+  await backToThemeSelection(page)
 
-  await expect(
-    page.getByRole('article', { name: '广州主题' }).getByRole('button', { name: '继续乐园' }),
-  ).toBeVisible()
-  await expect(
-    page.getByRole('article', { name: '悉尼主题' }).getByRole('button', { name: '新建乐园' }),
-  ).toBeVisible()
+  // ⚠ 「继续上次游玩」与「＋ 新建档案」都在**右侧英雄区**，不在侧栏项里：侧栏只负责选中
+  // 主题。所以这两条断言要各自先 `selectTheme` 再看按钮，不能像旧版那样在卡片里找。
+  await selectTheme(page, 'guangzhou')
+  await expect(page.getByRole('button', { name: '继续上次游玩 →' })).toBeVisible()
+
+  // 悉尼还没有档案，所以只有「＋ 新建档案」，没有「继续上次游玩」
+  await selectTheme(page, 'sydney')
+  await expect(page.getByRole('button', { name: '＋ 新建档案' }).first()).toBeVisible()
+  await expect(page.getByRole('button', { name: '继续上次游玩 →' })).toHaveCount(0)
 })

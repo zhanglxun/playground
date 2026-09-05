@@ -1,9 +1,12 @@
 import { expect, test } from '@playwright/test'
 
+import { CURRENT_GAME_SAVE_VERSION } from '../src/save/GameSave'
+
 test('无损迁移 V2 悉尼存档到主题槽位并继续游玩', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: '先以游客模式体验' }).click()
-  await expect(page.getByRole('heading', { name: '选择你要经营的主题乐园' })).toBeVisible()
+  // 改版后选择页没有这个标题了；改用护照头部这个稳定标识
+  await expect(page.getByLabel('世界主题护照')).toBeVisible()
   await page.evaluate(async () => {
     // 不传版本号：打开成应用已经建好的当前版本数据库（首屏加载时应用自己已经
     // open 过一次），直接往已存在的 game-saves store 里写旧版 V2 存档即可，
@@ -78,8 +81,8 @@ test('无损迁移 V2 悉尼存档到主题槽位并继续游玩', async ({ page
 
   await page.reload()
   await page.getByRole('button', { name: '先以游客模式体验' }).click()
-  await expect(page.getByRole('button', { name: '继续乐园' })).toBeVisible()
-  await page.getByRole('button', { name: '继续乐园' }).click()
+  await expect(page.getByRole('button', { name: '继续上次游玩 →' })).toBeVisible()
+  await page.getByRole('button', { name: '继续上次游玩 →' }).click()
 
   await expect(page.getByText('第一座游乐设施', { exact: true })).toBeVisible()
   await expect(page.getByText('🪙 777', { exact: true })).toBeVisible()
@@ -106,7 +109,9 @@ test('无损迁移 V2 悉尼存档到主题槽位并继续游玩', async ({ page
 
   expect(storage.legacyExists).toBe(false)
   expect(storage.save).toMatchObject({
-    version: 5,
+    // 断言当前版本常量本身，而不是写死一个数字——`CURRENT_GAME_SAVE_VERSION`
+    // 从 5 升到 6 时这条 spec 就是这么过期的。
+    version: CURRENT_GAME_SAVE_VERSION,
     themeId: 'sydney',
     themeVersion: 1,
     initialSceneVersion: 1,

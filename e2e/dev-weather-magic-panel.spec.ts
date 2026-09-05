@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
 
+import { enterNewPark } from './helpers/parkEntry'
+
 // 「天气魔法」是原 dev-only 天气调试面板的正式玩法继任者。在 dev server
 // (import.meta.env.DEV === true) 下，🪄 面板无余额限制且不扣星
 // (weatherMagicUnlimited)，让开发者无需等待真实过渡即可即时强制
@@ -15,12 +17,7 @@ test('dev weather magic panel forces state during tutorial without errors', asyn
   })
   page.on('pageerror', (error) => pageErrors.push(error.message))
 
-  await page.goto('/')
-  await page.getByRole('button', { name: '先以游客模式体验' }).click()
-  await page
-    .getByRole('article', { name: '悉尼主题' })
-    .getByRole('button', { name: '新建乐园' })
-    .click()
+  await enterNewPark(page, 'sydney')
 
   // 教程任务卡片仍在显示……
   await expect(page.getByText('欢迎来到悉尼港', { exact: true })).toBeVisible()
@@ -38,8 +35,12 @@ test('dev weather magic panel forces state during tutorial without errors', asyn
   await panel.getByRole('button', { name: '雨', exact: true }).click()
   await panel.getByRole('button', { name: '大风', exact: true }).click()
   await panel.getByRole('button', { name: '冬', exact: true }).click()
-  await panel.getByRole('button', { name: '🌙夜晚', exact: true }).click()
   await panel.getByRole('button', { name: /施法/ }).click()
+
+  // 昼夜时段**不在天气魔法面板里**——它后来被拆成了 HUD 顶部独立的一条昼夜带
+  // （`.day-scale-bands`），时段名也从「夜晚」换成了 `TIME_OF_DAY_LABELS` 那八档。
+  // 这条 spec 原先在面板里找「🌙夜晚」，因此一直超时。
+  await page.locator('.day-scale-bands').getByRole('button', { name: '深夜' }).click()
 
   await page.waitForTimeout(500)
 

@@ -6,7 +6,9 @@ test('保存中又发生修改，退出 flush 等到最后状态提交', async (
     const gamePath = '/src/game/Game.ts'
     const { Game } = await import(gamePath)
     let release!: () => void
-    const gate = new Promise<void>((resolve) => { release = resolve })
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
     const persisted: number[] = []
     let coins = 500
     let calls = 0
@@ -23,7 +25,9 @@ test('保存中又发生修改，退出 flush 等到最后状态提交', async (
     const automatic = game.saveGame()
     coins = 800
     let exitFinished = false
-    const exit = game.flushSaveGame().then(() => { exitFinished = true })
+    const exit = game.flushSaveGame().then(() => {
+      exitFinished = true
+    })
     await Promise.resolve()
     const finishedBeforeCommit = exitFinished
     release()
@@ -78,7 +82,11 @@ test('真实 IndexedDB：正文和同步标记一起回滚，旧下载不能覆�
     const databaseName = 'acceptance-atomic-save'
     const persistence = new IndexedDbLocalSavePersistence({ databaseName })
     const slots = new IndexedDbSaveSlotRepository({ databaseName })
-    const slot = createSaveSlot({ ownerScope: 'user:acceptance', themeId: 'sydney', name: '事务验收' })
+    const slot = createSaveSlot({
+      ownerScope: 'user:acceptance',
+      themeId: 'sydney',
+      name: '事务验收',
+    })
     await slots.save(slot)
     const storageKey = getSaveSlotStorageKey(slot.ownerScope, slot.id)
     const identity = { ownerScope: slot.ownerScope, slotId: slot.id, storageKey }
@@ -105,14 +113,25 @@ test('真实 IndexedDB：正文和同步标记一起回滚，旧下载不能覆�
 
     await persistence.commitGameSave({ ...identity, save: makeSaveForSyncTest(800) })
     const remote = {
-      id: slot.id, userId: 'acceptance', themeId: 'sydney', slotName: slot.name,
-      payload: makeSaveForSyncTest(300), payloadHash: 'test-hash', saveVersion: 6,
-      summary: null, revision: 2, savedAt: slot.createdAt, deletedAt: null,
-      createdAt: slot.createdAt, updatedAt: slot.updatedAt,
+      id: slot.id,
+      userId: 'acceptance',
+      themeId: 'sydney',
+      slotName: slot.name,
+      payload: makeSaveForSyncTest(300),
+      payloadHash: 'test-hash',
+      saveVersion: 6,
+      summary: null,
+      revision: 2,
+      savedAt: slot.createdAt,
+      deletedAt: null,
+      createdAt: slot.createdAt,
+      updatedAt: slot.updatedAt,
     }
     const applied = await persistence.applyRemoteContent({
-      ...identity, expectedLocalRevision: before.slot.localRevision,
-      remote, remoteContentHash: 'test-content-hash',
+      ...identity,
+      expectedLocalRevision: before.slot.localRevision,
+      remote,
+      remoteContentHash: 'test-content-hash',
     })
     const afterDownload = await persistence.loadSnapshot(slot.ownerScope, slot.id, storageKey)
     return { rejected, before, afterAbort, applied, afterDownload }

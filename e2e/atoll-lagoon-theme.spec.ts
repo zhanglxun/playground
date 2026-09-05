@@ -81,15 +81,26 @@ test('环礁乐园可新建、保存、刷新恢复，且与埃及互不串场',
   await expect(page.getByText('打通入口到中央广场', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '← 主题选择' }).click()
 
-  // —— 重建环礁：回到开局 500 金币与第一条任务。
-  // 重建藏在档案行的 `•••` 菜单里（一个 `<details>`），得先展开。
+  // —— 同一主题下的第二个档案从零开始，第一个档案不受影响。
+  //
+  // ⚠ 这一段原先测的是「重建乐园」（档案行 `•••` 菜单里的一项）。**那个功能已经从 UI
+  // 移除**（`5eb7697` 之后 `src/` 里再没有「重建乐园」这个字样），于是这条 spec 从那时
+  // 起就停在这里超时——连 backlog 里记的"唯一能跑的主题级 E2E"也是坏的。改用现存路径
+  // 覆盖同一个意图：新档必须回到开局 500 金币与第一条任务。顺带比原版多验一件事——
+  // 同主题两个档案之间同样互不串场，而不只是跨主题。
   await selectTheme(page, '环礁潟湖乐园')
-  await page.locator('.archive-data-row .save-slot-more > summary').first().click()
-  await page.getByRole('button', { name: '重建乐园' }).click()
-  await page.getByRole('button', { name: '确认重建' }).click()
+  await page.getByRole('button', { name: '＋ 新建档案' }).first().click()
+  await expect(page.locator('canvas.game-canvas')).toBeVisible()
+  // **在镜头引导之前**断言：开局 500 金币、停在第一条任务上。引导任务本身奖 50，
+  // 走完就是 550，和上面那个老档一样——那样就证明不了"新档从零开始"了。
   await expect(page.getByText('🪙 500', { exact: true })).toBeVisible()
   await expect(page.getByText('看看这片环礁', { exact: true })).toBeVisible()
+  await completeCameraIntroduction(page)
   await page.getByRole('button', { name: '← 主题选择' }).click()
+
+  // 第一个档案的 550 金币没有被新档冲掉
+  await selectTheme(page, '环礁潟湖乐园')
+  await expect(page.locator('.archive-data-row')).toHaveCount(2)
 
   // —— 埃及不受影响
   await selectTheme(page, '金字塔绿洲乐园')

@@ -1,5 +1,9 @@
 import { expect, type Locator, type Page, test } from '@playwright/test'
 
+import { CURRENT_GAME_SAVE_VERSION } from '../src/save/GameSave'
+
+import { enterAsGuest, selectTheme } from './helpers/parkEntry'
+
 interface PreviewPoint {
   screenX: number
   screenY: number
@@ -43,12 +47,12 @@ async function placeAt(page: Page, point: PreviewPoint): Promise<void> {
 
 test('巴黎主题完成艺术花园、拆除、铺装与 V4 存档恢复闭环', async ({ page }) => {
   test.setTimeout(180_000)
-  await page.goto('/')
-  await page.getByRole('button', { name: '先以游客模式体验' }).click()
-  const parisCard = page.getByRole('article', { name: '巴黎主题' })
-  await expect(parisCard.getByRole('heading', { name: '塞纳河艺术乐园' })).toBeVisible()
-  const newPark = parisCard.getByRole('button', { name: '新建乐园' })
-  const continuePark = parisCard.getByRole('button', { name: '继续乐园' })
+  await enterAsGuest(page)
+  // 侧栏只负责选中主题；「＋ 新建档案」「继续上次游玩」都在右侧英雄区，
+  // 旧版那种在卡片里找按钮的写法在改版后必然找不到。
+  await selectTheme(page, 'paris')
+  const newPark = page.getByRole('button', { name: '＋ 新建档案' }).first()
+  const continuePark = page.getByRole('button', { name: '继续上次游玩 →' })
   if (await newPark.isVisible()) await newPark.click()
   else await continuePark.click()
 
@@ -100,8 +104,10 @@ test('巴黎主题完成艺术花园、拆除、铺装与 V4 存档恢复闭环'
   const decorationCount = Number(await canvas.getAttribute('data-decoration-count'))
   await page.reload()
   await page.getByRole('button', { name: '先以游客模式体验' }).click()
-  const reloadCard = page.getByRole('article', { name: '巴黎主题' })
-  await reloadCard.getByRole('button', { name: '继续乐园' }).click()
+  // 侧栏只负责选中主题；「＋ 新建档案」「继续上次游玩」都在右侧英雄区，
+  // 旧版那种在卡片里找按钮的写法在改版后必然找不到。
+  await selectTheme(page, 'paris')
+  await page.getByRole('button', { name: '继续上次游玩 →' }).click()
   const restoredCanvas = page.locator('canvas.game-canvas')
   await expect(page.getByText('自动存档已恢复。')).toBeVisible()
   await expect(restoredCanvas).toHaveAttribute('data-decoration-count', String(decorationCount))
@@ -129,5 +135,11 @@ test('巴黎主题完成艺术花园、拆除、铺装与 V4 存档恢复闭环'
       },
     )
   })
-  expect(saved).toMatchObject({ version: 5, themeId: 'paris', completedZones: ['art-garden'] })
+  // 断言当前版本常量本身，而不是写死数字——`CURRENT_GAME_SAVE_VERSION` 从 5 升到 6 时
+  // 这条 spec 就是这么过期的。
+  expect(saved).toMatchObject({
+    version: CURRENT_GAME_SAVE_VERSION,
+    themeId: 'paris',
+    completedZones: ['art-garden'],
+  })
 })

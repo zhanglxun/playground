@@ -3,6 +3,8 @@ import path from 'node:path'
 
 import { expect, test } from '@playwright/test'
 
+import { enterNewPark } from './helpers/parkEntry'
+
 // Task 5/6 review follow-up: real-browser smoke check that the new
 // EnvironmentRenderer (sky/fog/light lerp driven by WeatherSystem) renders
 // without runtime errors and actually paints the canvas. This is a cheap,
@@ -24,12 +26,7 @@ test('weather environment renders without console/page errors', async ({ page })
     pageErrors.push(error.message)
   })
 
-  await page.goto('/')
-  await page.getByRole('button', { name: '先以游客模式体验' }).click()
-  await page
-    .getByRole('article', { name: '悉尼主题' })
-    .getByRole('button', { name: '新建乐园' })
-    .click()
+  await enterNewPark(page, 'sydney')
   await expect(page.getByText('欢迎来到悉尼港', { exact: true })).toBeVisible()
 
   const canvas = page.locator('canvas.game-canvas')

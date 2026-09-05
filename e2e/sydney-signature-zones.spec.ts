@@ -1,49 +1,7 @@
-import { expect, type Locator, type Page, test } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 
-interface PreviewPoint {
-  screenX: number
-  screenY: number
-  gridX: number
-  gridY: number
-}
-
-async function readPreview(page: Page, x: number, y: number): Promise<PreviewPoint | null> {
-  await page.mouse.move(x, y)
-  const text = await page.locator('.placement-status').textContent()
-  const match = text?.match(/位置可用 · 网格 (\d+), (\d+)/)
-  return match ? { screenX: x, screenY: y, gridX: Number(match[1]), gridY: Number(match[2]) } : null
-}
-
-async function findOpenPoint(
-  page: Page,
-  canvas: Locator,
-  avoid?: PreviewPoint,
-): Promise<PreviewPoint> {
-  const box = await canvas.boundingBox()
-  if (!box) throw new Error('无法读取悉尼场景画布')
-  for (let y = box.y + 180; y < box.y + box.height - 80; y += 24) {
-    for (let x = box.x + 120; x < box.x + box.width - 360; x += 24) {
-      const point = await readPreview(page, x, y)
-      if (!point) continue
-      if (
-        avoid &&
-        Math.max(Math.abs(point.gridX - avoid.gridX), Math.abs(point.gridY - avoid.gridY)) <= 6
-      )
-        continue
-      return point
-    }
-  }
-  throw new Error('未找到可用的装饰建造位置')
-}
-
-function offsetGridPoint(origin: PreviewPoint, dx: number, dy: number): PreviewPoint {
-  return {
-    screenX: origin.screenX + dx * 14.4,
-    screenY: origin.screenY + dy * 9.2,
-    gridX: origin.gridX + dx,
-    gridY: origin.gridY + dy,
-  }
-}
+import { enterAsGuest, selectTheme } from './helpers/parkEntry'
+import { findOpenBlock } from './helpers/gridPointer'
 
 async function placeAt(page: Page, point: PreviewPoint): Promise<void> {
   await page.mouse.click(point.screenX, point.screenY)
@@ -52,12 +10,12 @@ async function placeAt(page: Page, point: PreviewPoint): Promise<void> {
 
 test('悉尼海港海洋区：放置装饰、成区铺装与拆除失效', async ({ page }) => {
   test.setTimeout(120_000)
-  await page.goto('/')
-  await page.getByRole('button', { name: '先以游客模式体验' }).click()
-  const sydneyCard = page.getByRole('article', { name: '悉尼主题' })
-  await expect(sydneyCard.getByRole('heading', { name: '海港小小乐园' })).toBeVisible()
-  const newPark = sydneyCard.getByRole('button', { name: '新建乐园' })
-  const continuePark = sydneyCard.getByRole('button', { name: '继续乐园' })
+  await enterAsGuest(page)
+  // 侧栏只负责选中主题；「＋ 新建档案」「继续上次游玩」都在右侧英雄区，
+  // 旧版那种在卡片里找按钮的写法在改版后必然找不到。
+  await selectTheme(page, 'sydney')
+  const newPark = page.getByRole('button', { name: '＋ 新建档案' }).first()
+  const continuePark = page.getByRole('button', { name: '继续上次游玩 →' })
   if (await newPark.isVisible()) await newPark.click()
   else await continuePark.click()
 
@@ -69,13 +27,9 @@ test('悉尼海港海洋区：放置装饰、成区铺装与拆除失效', async
   await expect(page.getByRole('button', { name: /迷你灯塔/ })).toBeVisible()
 
   await page.getByRole('button', { name: /贝壳长椅/ }).click()
-  const first = await findOpenPoint(page, canvas)
-  const points = [
-    first,
-    offsetGridPoint(first, 1, 0),
-    offsetGridPoint(first, 0, 1),
-    offsetGridPoint(first, 1, 1),
-  ]
+  // 屏幕坐标由**运行时实测的基向量**推出来，不再用写死的每格像素数（见 gridPointer.ts）
+  const points = await findOpenBlock(page, canvas)
+  const first = points[0]!
   for (const point of points) await placeAt(page, point)
 
   await expect(canvas).toHaveAttribute('data-formed-zones', /harbour-ocean/)
@@ -104,11 +58,12 @@ test('悉尼海港海洋区：放置装饰、成区铺装与拆除失效', async
 
 test('悉尼澳洲丛林区：放置装饰后与海港区各自独立成区', async ({ page }) => {
   test.setTimeout(120_000)
-  await page.goto('/')
-  await page.getByRole('button', { name: '先以游客模式体验' }).click()
-  const sydneyCard = page.getByRole('article', { name: '悉尼主题' })
-  const newPark = sydneyCard.getByRole('button', { name: '新建乐园' })
-  const continuePark = sydneyCard.getByRole('button', { name: '继续乐园' })
+  await enterAsGuest(page)
+  // 侧栏只负责选中主题；「＋ 新建档案」「继续上次游玩」都在右侧英雄区，
+  // 旧版那种在卡片里找按钮的写法在改版后必然找不到。
+  await selectTheme(page, 'sydney')
+  const newPark = page.getByRole('button', { name: '＋ 新建档案' }).first()
+  const continuePark = page.getByRole('button', { name: '继续上次游玩 →' })
   if (await newPark.isVisible()) await newPark.click()
   else await continuePark.click()
 
@@ -121,13 +76,8 @@ test('悉尼澳洲丛林区：放置装饰后与海港区各自独立成区', as
   await expect(page.getByRole('button', { name: /迷你灯塔/ })).toBeHidden()
 
   await page.getByRole('button', { name: /桉树丛/ }).click()
-  const first = await findOpenPoint(page, canvas)
-  const points = [
-    first,
-    offsetGridPoint(first, 1, 0),
-    offsetGridPoint(first, 0, 1),
-    offsetGridPoint(first, 1, 1),
-  ]
+  // 屏幕坐标由**运行时实测的基向量**推出来，不再用写死的每格像素数（见 gridPointer.ts）
+  const points = await findOpenBlock(page, canvas)
   for (const point of points) await placeAt(page, point)
 
   await expect(canvas).toHaveAttribute('data-formed-zones', /australian-bush/)

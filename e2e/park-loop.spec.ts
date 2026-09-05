@@ -1,13 +1,10 @@
 import { expect, test } from '@playwright/test'
 
+import { enterNewPark } from './helpers/parkEntry'
+
 test('completes the first playable park loop and restores its save', async ({ page }) => {
   test.setTimeout(90_000)
-  await page.goto('/')
-  await page.getByRole('button', { name: '先以游客模式体验' }).click()
-  await page
-    .getByRole('article', { name: '悉尼主题' })
-    .getByRole('button', { name: '新建乐园' })
-    .click()
+  await enterNewPark(page, 'sydney')
   await expect(page.getByText('欢迎来到悉尼港', { exact: true })).toBeVisible()
 
   await page.mouse.move(700, 350)
@@ -46,7 +43,7 @@ test('completes the first playable park loop and restores its save', async ({ pa
   expect(savedMissionIds).toEqual(['tutorial-1'])
   await page.reload()
   await page.getByRole('button', { name: '先以游客模式体验' }).click()
-  await page.getByRole('button', { name: '继续乐园' }).click()
+  await page.getByRole('button', { name: '继续上次游玩 →' }).click()
   await expect(page.getByText('第一座游乐设施', { exact: true })).toBeVisible()
 
   await page.getByRole('button', { name: '🔨 建造' }).click()

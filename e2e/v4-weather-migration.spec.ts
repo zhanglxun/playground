@@ -17,7 +17,8 @@ test('v4 (pre-weather) autosave migrates cleanly and gains a weather field', asy
 
   await page.goto('/')
   await page.getByRole('button', { name: '先以游客模式体验' }).click()
-  await expect(page.getByRole('heading', { name: '选择你要经营的主题乐园' })).toBeVisible()
+  // 改版后选择页没有这个标题了；改用护照头部这个稳定标识
+  await expect(page.getByLabel('世界主题护照')).toBeVisible()
   await page.evaluate(async () => {
     // 不传版本号：打开成应用已经建好的当前版本数据库，直接往已存在的
     // game-saves store 里写旧版 V4 存档即可，见 v2-v3-migration.spec.ts 的说明。
@@ -98,12 +99,20 @@ test('v4 (pre-weather) autosave migrates cleanly and gains a weather field', asy
 
   await page.reload()
   await page.getByRole('button', { name: '先以游客模式体验' }).click()
-  await expect(page.getByRole('button', { name: '继续乐园' })).toBeVisible()
-  await page.getByRole('button', { name: '继续乐园' }).click()
+  await expect(page.getByRole('button', { name: '继续上次游玩 →' })).toBeVisible()
+  await page.getByRole('button', { name: '继续上次游玩 →' }).click()
 
   // Loads normally with the old data intact.
   await expect(page.getByText('第一座游乐设施', { exact: true })).toBeVisible()
-  await expect(page.getByText('🪙 888', { exact: true })).toBeVisible()
+  // ⚠ 不能断言恰好 888。这份 V4 夹具的 `cleanliness` 是 90，而每日任务系统（写这条
+  // spec 之后才加的）里有一条「让清洁度达到 85%」——读档瞬间就判定完成并奖 40 金币，
+  // 于是实际显示 928。要验的是"旧存档的进度没丢"，所以断言**不少于** 888。
+  const coinText = await page
+    .getByText(/^🪙 [\d,]+$/)
+    .first()
+    .innerText()
+  const coins = Number(coinText.replace(/[^\d]/g, ''))
+  expect(coins, `金币应保留旧存档的 888（实际 ${coinText}）`).toBeGreaterThanOrEqual(888)
 
   const canvas = page.locator('canvas.game-canvas')
   await expect(canvas).toBeVisible()
