@@ -22,6 +22,7 @@ import {
   tickFacilityModel,
 } from './facilityModels/facilityModelRuntime'
 import type { FacilityModelParts } from './facilityModels/facilityModelTypes'
+import { pruneSubTexelShadowCasters } from '../shadowBudget'
 
 /**
  * One facility standing in the park: the built model (`parts`, from a
@@ -287,6 +288,10 @@ export class PlacedFacilityRenderer {
     parts.group.traverse((object) => {
       object.userData.facilityId = facilityId
     })
+    // 设施模型是全场投影物的大头（埃及 1,203 个投影物里绝大多数来自这里），而
+    // `addMesh()` / `m3` 的 `mesh()` 对每个部件都无差别写死 `castShadow`。把投不出
+    // 一个阴影纹素的部件摘掉，见 `shadowBudget.ts`。
+    pruneSubTexelShadowCasters(parts.group)
     this.scene.add(parts.group)
     this.rendered.set(facilityId, rendered)
     return rendered

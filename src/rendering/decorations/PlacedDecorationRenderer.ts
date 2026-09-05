@@ -5,6 +5,7 @@ import {
   type DecorationInstance,
 } from '../../domain/decorations/Decoration'
 import { MapGrid } from '../../domain/world/MapGrid'
+import { pruneSubTexelShadowCasters } from '../shadowBudget'
 import {
   DECORATION_MODEL_REGISTRY,
   type DecorationModelBuilder,
@@ -102,6 +103,7 @@ export class PlacedDecorationRenderer {
       wrapper.traverse((object) => {
         object.userData.decorationId = item.id
       })
+      pruneSubTexelShadowCasters(wrapper)
       this.scene.add(wrapper)
       this.rendered.set(item.id, wrapper)
       this.modelInstances.set(item.id, modelInstance)

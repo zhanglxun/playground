@@ -15,6 +15,12 @@ import { StreetlightGlowController } from './environment/StreetlightGlowControll
 import { WindSwayController } from './environment/WindSwayController'
 import { HorizonBackdrop } from './environment/HorizonBackdrop'
 import { GridOverlay } from './GridOverlay'
+import {
+  MIN_SHADOW_CASTER_SIZE,
+  SHADOW_EXTENT,
+  SHADOW_MAP_SIZE,
+  pruneSubTexelShadowCasters,
+} from './shadowBudget'
 
 /**
  * How far the sun sits from the view target.
@@ -30,21 +36,6 @@ const SUN_DISTANCE = 69.5
 
 /** Scratch vector for the per-frame sun placement; avoids a frame-rate allocation. */
 const sunDirection = new THREE.Vector3()
-
-/**
- * Half-width of the sun's shadow frustum and the rain/snow spawn radius, in
- * world units.
- *
- * Kept small on purpose and recentred on the camera's view target every frame
- * (see `update`) rather than sized to fit a whole map. A frustum wide enough to
- * cover New Zealand's full extent in one static box — as the four smaller
- * cities' maps allowed — would spread the same 1024x1024 shadow map over a much
- * larger area and blur every shadow the player is actually looking at. Value
- * matches the box the four original cities fit inside untouched, so their
- * shadow sharpness is unchanged; only maps bigger than that now benefit from
- * the recentering.
- */
-const SHADOW_EXTENT = 70
 
 export class SceneManager {
   readonly scene = new THREE.Scene()
@@ -72,6 +63,8 @@ export class SceneManager {
   ) {
     const { environment } = worldDefinition
     this.world = createWorld(worldDefinition)
+    // 世界布景只建一次，裁剪也只跑一次。设施与装饰各自在自己的渲染器里裁（它们会反复重建）。
+    pruneSubTexelShadowCasters(this.world.root, MIN_SHADOW_CASTER_SIZE)
     this.scene.background = new THREE.Color(environment.backgroundColor)
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false })
@@ -90,7 +83,7 @@ export class SceneManager {
     this.sun = new THREE.DirectionalLight(0xfff1cd, 3.2)
     this.sun.position.set(-35, 55, 24)
     this.sun.castShadow = true
-    this.sun.shadow.mapSize.set(1024, 1024)
+    this.sun.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE)
     // Low-elevation sun rakes across surfaces at dawn and dusk, which is exactly
     // the geometry that produces shadow acne. `normalBias` offsets the lookup
     // along the surface normal and is the standard fix; the depth-only `bias`

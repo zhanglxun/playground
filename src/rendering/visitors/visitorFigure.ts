@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { pruneSubTexelShadowCasters } from '../shadowBudget'
 
 /**
  * The one place a visitor figure is built.
@@ -177,6 +178,10 @@ export function buildVisitorFigure({
   root.traverse((object) => {
     if (object instanceof THREE.Mesh) object.castShadow = true
   })
+  // 胳膊、手、腿、镜片的横截面都不到 0.14 世界单位 = 不足一个阴影纹素，投不出任何
+  // 可分辨的东西，却每人各要一次阴影通道提交（一张图二十来个游客 ≈ 两百次）。头、
+  // 躯干、帽子、裙摆都够大，留着——落在地上的还是一团认得出是人的影子。
+  pruneSubTexelShadowCasters(root)
 
   return { root, geometries, materials }
 }
