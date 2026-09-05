@@ -91,6 +91,56 @@ export class RoadNetwork {
     return this.cells.has(keyOf(coordinate))
   }
 
+  /**
+   * 从一个**不在路网上**的格子出发，找一条通往最近道路的短路径。
+   *
+   * 用途：玩家把游客脚下的路拆了。`RoadPathfinder.findPath` 要求起点在路上，否则直接
+   * 返回 `start-not-on-road`——所以这些游客不管路网后来怎么修都寻不到路，除非玩家正好
+   * 把他脚下那一格补回来。他们需要先自己走回路网。
+   *
+   * **搜索刻意穿过任意界内格子，不看地形也不看占用**：游客是站在一块曾经是路的地方，
+   * 走几步回到旁边的路上，这几步允许穿过草地或建筑边角；把它限制成"只走可建造地面"
+   * 反而会在被建筑围住时找不到出路，又变回卡死。距离上限挡住了滥用——超过就说明
+   * 附近整片路都没了，那是调用方该放弃的情形。
+   *
+   * 返回的路径**含起点**，末尾是那格道路，可直接喂给行走逻辑；附近没有路则返回 null。
+   */
+  findPathToNearestRoad(from: GridCoordinate, maxSteps = 8): GridCoordinate[] | null {
+    if (this.hasRoad(from)) return [{ ...from }]
+    const cameFrom = new Map<string, GridCoordinate | null>()
+    let frontier: GridCoordinate[] = [from]
+    cameFrom.set(keyOf(from), null)
+
+    for (let step = 0; step < maxSteps && frontier.length > 0; step += 1) {
+      const next: GridCoordinate[] = []
+      for (const current of frontier) {
+        for (const candidate of [
+          { x: current.x + 1, y: current.y },
+          { x: current.x - 1, y: current.y },
+          { x: current.x, y: current.y + 1 },
+          { x: current.x, y: current.y - 1 },
+        ]) {
+          const key = keyOf(candidate)
+          if (cameFrom.has(key) || !this.grid.isInBounds(candidate)) continue
+          cameFrom.set(key, current)
+          // BFS 逐层展开，所以第一个碰到的道路格就是最近的。
+          if (this.hasRoad(candidate)) {
+            const path: GridCoordinate[] = []
+            let node: GridCoordinate | null | undefined = candidate
+            while (node) {
+              path.unshift({ ...node })
+              node = cameFrom.get(keyOf(node))
+            }
+            return path
+          }
+          next.push(candidate)
+        }
+      }
+      frontier = next
+    }
+    return null
+  }
+
   getNeighbors(coordinate: GridCoordinate): GridCoordinate[] {
     return [
       { x: coordinate.x + 1, y: coordinate.y },

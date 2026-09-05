@@ -16,6 +16,14 @@ export interface VisitorSystemOptions {
 
 const DEFAULT_NAMES = ['米娅', '奥利弗', '艾拉', '诺亚', '露比', '利奥', '莉莉', '杰克']
 
+/**
+ * 被困且附近找不到任何道路时，多久后放弃离场。
+ *
+ * 取 20 秒（游戏内时间）：足够玩家把拆错的路接回来，又不至于让整片路被拆时游客
+ * 无限堆积——他们占着 `targetVisitorCount` 上限，新游客会进不来。
+ */
+const STRANDED_GIVE_UP_SECONDS = 20
+
 export class VisitorSystem {
   private readonly entrance: GridCoordinate
   private readonly targetVisitorCount: number
@@ -31,6 +39,8 @@ export class VisitorSystem {
   private nextSequence = 1
   private targetVisitorBonus = 0
   private walkingSpeedMultiplier = 1
+  /** 每个被困游客已经等了多久。见 `updateStranded`——刻意不进存档。 */
+  private readonly strandedSeconds = new Map<string, number>()
 
   constructor(
     private readonly pool: VisitorPool,
@@ -69,7 +79,11 @@ export class VisitorSystem {
       this.updateVisitor(visitor, deltaSeconds)
       if (visitor.state === 'exited') toRelease.push(visitor.id)
     }
-    toRelease.forEach((visitorId) => this.pool.release(visitorId))
+    toRelease.forEach((visitorId) => {
+      // 计时器随游客一起走，否则这张表会随会话无限增长。
+      this.strandedSeconds.delete(visitorId)
+      this.pool.release(visitorId)
+    })
   }
 
   spawnNow(elapsedGameSeconds: number): VisitorInstance | null {
@@ -202,6 +216,8 @@ export class VisitorSystem {
         this.chooseTarget(visitor)
       }
       this.advanceWalking(visitor, deltaSeconds)
+    } else if (visitor.state === 'wandering') {
+      this.updateStranded(visitor, deltaSeconds)
     } else if (
       visitor.state === 'queueing' &&
       !this.isFacilityAvailable(visitor.target?.entityId)
@@ -214,6 +230,59 @@ export class VisitorSystem {
     if (visitor.state === 'walking' || visitor.state === 'leaving') {
       visitor.energy = Math.max(visitor.energy - deltaSeconds * 0.12, 0)
     }
+  }
+
+  /**
+   * 走不了的游客怎么自救。
+   *
+   * **`wandering` 以前是个死状态**：`planPath` 失败时会写入它（比如玩家拆掉了游客脚下
+   * 的路），但 `updateVisitor` 里没有任何分支再读它——游客就此永久定住，连道路接回来
+   * 都不会恢复，因为换版重规划只在 `walking`/`leaving` 分支里跑。UI 上显示"闲逛"，
+   * 实际是卡死。
+   *
+   * 更麻烦的是第二层：`RoadPathfinder.findPath` 要求**起点在路上**。站在被拆格子上的
+   * 游客即使能重试也永远是 `start-not-on-road`，除非玩家正好补回他脚下那一格。所以
+   * 光加重试不够，得先把人送回路网。
+   *
+   * 三步，按代价从低到高：已经在路上就直接重新决策；不在路上就走回最近的一格路；
+   * 附近整片路都没了才放弃离场。
+   */
+  private updateStranded(visitor: VisitorInstance, deltaSeconds: number): void {
+    // 正在走回路网的途中。`advanceWalking` 在 target 为 null 时抵达即转
+    // `choosing-target`，所以走完自然就回到正常决策，不需要额外的收尾。
+    if (visitor.currentPath.length > 0) {
+      this.advanceWalking(visitor, deltaSeconds)
+      return
+    }
+
+    if (this.pathfinder.hasRoad(visitor.currentGridPosition)) {
+      this.strandedSeconds.delete(visitor.id)
+      visitor.state = 'choosing-target'
+      return
+    }
+
+    const rescue = this.pathfinder.findPathToNearestRoad(visitor.currentGridPosition)
+    if (rescue && rescue.length > 1) {
+      this.strandedSeconds.delete(visitor.id)
+      visitor.target = null
+      visitor.currentPath = rescue
+      visitor.pathIndex = 0
+      visitor.pathProgress = 0
+      return
+    }
+
+    // 附近确实没有路可回（玩家把整片路都拆了）。计时离场，否则这些游客会一直累积在
+    // 场上，既占着数量上限让新游客进不来，也永远不会消失。
+    //
+    // 计时器**刻意不进存档**：它是"当前这次被困了多久"，重新加载后从零开始重数是对的，
+    // 而且给 `VisitorInstance` 加字段要动存档格式。
+    const stranded = (this.strandedSeconds.get(visitor.id) ?? 0) + deltaSeconds
+    if (stranded >= STRANDED_GIVE_UP_SECONDS) {
+      this.strandedSeconds.delete(visitor.id)
+      visitor.state = 'exited'
+      return
+    }
+    this.strandedSeconds.set(visitor.id, stranded)
   }
 
   private chooseTarget(visitor: VisitorInstance): void {

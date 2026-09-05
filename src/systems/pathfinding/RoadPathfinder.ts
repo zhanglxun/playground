@@ -90,6 +90,15 @@ export class RoadPathfinder {
     return { success: true, path, fromCache: false }
   }
 
+  hasRoad(coordinate: GridCoordinate): boolean {
+    return this.roads.hasRoad(coordinate)
+  }
+
+  /** 见 `RoadNetwork.findPathToNearestRoad`：把脱离路网的游客送回路上。 */
+  findPathToNearestRoad(from: GridCoordinate, maxSteps?: number): GridCoordinate[] | null {
+    return this.roads.findPathToNearestRoad(from, maxSteps)
+  }
+
   clearCache(): void {
     this.cache.clear()
     this.cachedRoadVersion = this.roads.getVersion()
