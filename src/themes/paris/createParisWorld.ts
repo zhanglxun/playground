@@ -64,16 +64,86 @@ function createLawnMaterial(): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({ map: texture, roughness: 0.94 })
 }
 
+/**
+ * 本次建造过程中共享的材质与几何体。
+ *
+ * **背景**：`box()` 原先每次调用都 `new` 一份几何体和材质。它是这个文件里最常用的
+ * 构件辅助（41 处调用，多数还在循环里），于是巴黎以 280 个 Mesh 用掉 227 个材质、
+ * 334 个几何体收场——其余五个主题是 36–84 个材质。这违反
+ * `建模视觉升级实施计划` §8.2「同一物种……不能为每个实例创建独立材质」，也让驱动层
+ * 完全没法合批。
+ *
+ * **为什么是「每次建造重置」而不是模块级常驻**：`SceneManager.dispose()` 会遍历场景
+ * 把材质和几何体逐个 dispose。常驻缓存会在主题切换后，把已经 dispose 掉的 GPU 资源
+ * 发给下一个世界。缓存的生命周期必须和世界一致。
+ *
+ * **为什么用模块级变量而不是给 `box()` 加参数**：`createParisWorld()` 是同步构建的，
+ * 同一时刻只有一个 build 在跑；给 41 个调用点各加一个参数只会把真正的改动淹掉。
+ */
+let sharedBoxMaterials = new Map<string, THREE.MeshStandardMaterial>()
+let sharedBoxGeometries = new Map<string, THREE.BoxGeometry>()
+
+/** 在每次 `createParisWorld()` 开头调用，切断与上一个世界的资源牵连。 */
+function resetSharedBoxCaches(): void {
+  sharedBoxMaterials = new Map()
+  sharedBoxGeometries = new Map()
+  sharedBannerMaterial = null
+}
+
+/**
+ * 按尺寸复用几何体。**刻意按精确尺寸建键，而不是共享一个单位立方体再靠 scale 拉伸**
+ * ——后者能把几何体压到 1 个，但会改变每个盒子的变换语义，而这轮改动要保证像素级
+ * 零变化。等视觉验收完再考虑。
+ */
+function boxGeometry(size: readonly [number, number, number]): THREE.BoxGeometry {
+  const key = size.join('x')
+  const cached = sharedBoxGeometries.get(key)
+  if (cached) return cached
+  const geometry = new THREE.BoxGeometry(...size)
+  sharedBoxGeometries.set(key, geometry)
+  return geometry
+}
+
+/**
+ * 参数相同就复用同一个 `MeshStandardMaterial`。
+ *
+ * ⚠ **有三类材质绝不能走这里**，它们在运行时被就地改写，共享会把改动漏给无关物体：
+ *
+ * 1. **发光件**：`StreetlightGlowController` 按材质身份改写 `emissiveIntensity`
+ *    （见该文件 129 行）。凡是挂 `userData.isLampBulb` 或 `isStreetlightGlowSurface`
+ *    的物体，其材质共享出去就会让别的东西也在夜里亮起来。
+ * 2. **季节染色件**：草坪与树冠进了 `seasonalMaterials`，`SeasonTintController` 会
+ *    `material.color.copy(base).multiply(tint)`。共享等于把秋色刷到不该变色的东西上。
+ * 3. **河面**：`update()` 每帧改它的 `opacity`。
+ *
+ * 判断标准很简单：**这个材质创建之后还会不会被写**。会写就 `new`，不会写就共享。
+ */
+function sharedStandard(
+  params: THREE.MeshStandardMaterialParameters & { color: number },
+): THREE.MeshStandardMaterial {
+  const key = JSON.stringify(
+    Object.entries(params)
+      .filter(([, value]) => value !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : 1)),
+  )
+  const cached = sharedBoxMaterials.get(key)
+  if (cached) return cached
+  const material = new THREE.MeshStandardMaterial(params)
+  sharedBoxMaterials.set(key, material)
+  return material
+}
+
+function boxMaterial(color: number, roughness: number): THREE.MeshStandardMaterial {
+  return sharedStandard({ color, roughness })
+}
+
 function box(
   size: readonly [number, number, number],
   color: number,
   position: readonly [number, number, number],
   roughness = 0.82,
 ): THREE.Mesh {
-  const mesh = new THREE.Mesh(
-    new THREE.BoxGeometry(...size),
-    new THREE.MeshStandardMaterial({ color, roughness }),
-  )
+  const mesh = new THREE.Mesh(boxGeometry(size), boxMaterial(color, roughness))
   mesh.position.set(...position)
   mesh.castShadow = true
   mesh.receiveShadow = true
@@ -157,14 +227,14 @@ function createTricolorFlagField(
 
   const masts = new THREE.InstancedMesh(
     new THREE.CylinderGeometry(0.075, 0.1, poleHeight, 6),
-    new THREE.MeshStandardMaterial({ color: 0xe8e4da, roughness: 0.5, metalness: 0.3 }),
+    sharedStandard({ color: 0xe8e4da, roughness: 0.5, metalness: 0.3 }),
     positions.length,
   )
   const bands = [BLEU, BLANC, ROUGE].map(
     (color) =>
       new THREE.InstancedMesh(
         new THREE.BoxGeometry(bandLength, clothHeight, 0.05),
-        new THREE.MeshStandardMaterial({ color, roughness: 0.72, side: THREE.DoubleSide }),
+        sharedStandard({ color, roughness: 0.72, side: THREE.DoubleSide }),
         positions.length,
       ),
   )
@@ -230,8 +300,16 @@ function createTricolorFlagField(
  * the long axis is X (drapes) or Z (parapet banners), and the whole scene's
  * tricolour cloth costs one object per banner instead of three. The texture is
  * built per call so a park teardown can never dispose another park's material.
+ *
+ * 2026-09-05：材质与那张纹理改为**每次建造一份**（而不是每面旗一份）。原先 13 面横幅
+ * 各自建一个材质加一张 canvas 纹理，是巴黎材质与纹理数偏高的第二大来源（最大的是
+ * `box()`）。上面这句「per call 才不会跨乐园 dispose」的顾虑仍然成立，只是现在由
+ * `resetSharedBoxCaches()` 保证——缓存的生命周期和世界一致，不跨世界。
  */
-function createTricolorBanner(size: readonly [number, number, number]): THREE.Mesh {
+let sharedBannerMaterial: THREE.MeshStandardMaterial | null = null
+
+function bannerMaterial(): THREE.MeshStandardMaterial {
+  if (sharedBannerMaterial) return sharedBannerMaterial
   const material = new THREE.MeshStandardMaterial({ color: BLANC, roughness: 0.74 })
   if (typeof document !== 'undefined') {
     const canvas = document.createElement('canvas')
@@ -250,7 +328,12 @@ function createTricolorBanner(size: readonly [number, number, number]): THREE.Me
       material.color.set(0xffffff)
     }
   }
-  const banner = new THREE.Mesh(new THREE.BoxGeometry(...size), material)
+  sharedBannerMaterial = material
+  return material
+}
+
+function createTricolorBanner(size: readonly [number, number, number]): THREE.Mesh {
+  const banner = new THREE.Mesh(boxGeometry(size), bannerMaterial())
   banner.castShadow = true
   return banner
 }
@@ -741,15 +824,22 @@ function createTreeInstances(groundY: number): TreeInstances {
   // about its own ground point (see its per-instance pivot handling), instead of
   // rotating the whole batch as one rigid body — the whole-field sweep this
   // comment used to warn about is fixed at the controller level.
+  // 2026-09-05：整体疏化到原先的一半左右（113 → 60）。原本每条林带的间距都密到
+  // 相邻树冠彼此咬合，从游戏镜头看是一圈连续的绿墙而不是一排树，把中间的开阔草坪也
+  // 挤小了。**加大的是间距，不是删掉某条林带**——每条带子的构图角色（背景双排、两侧
+  // 纵列、开阔地的花树轴线）都保留，只是让树与树之间透出地面。
+  //
+  // ⚠ 树是 `InstancedMesh`，疏化不会减少 draw call，只减三角面。这轮改动的目的是
+  // 构图，不是管线开销。
   const positions: Array<[number, number]> = []
-  for (let x = -68; x <= 68; x += 6) positions.push([x, -28], [x, -48])
-  for (let z = -20; z <= 48; z += 7) positions.push([-65, z], [47, z])
-  for (const z of [-19, -11, -3, 5, 13, 21]) positions.push([-57, z], [-63, z])
-  for (const z of [-5, 5, 15, 37, 47]) positions.push([46, z], [70, z])
+  for (let x = -68; x <= 68; x += 12) positions.push([x, -28], [x, -48])
+  for (let z = -20; z <= 48; z += 13) positions.push([-65, z], [47, z])
+  for (const z of [-19, -3, 13]) positions.push([-57, z], [-63, z])
+  for (const z of [-5, 15, 47]) positions.push([46, z], [70, z])
   // Blossom alleys framing the park's open middle, so the green belt reads as
   // a designed avenue rather than a hedge at the map border.
-  for (let x = -62; x <= 62; x += 8) positions.push([x, -24.2])
-  for (let x = -40; x <= 34; x += 9) positions.push([x, 52])
+  for (let x = -62; x <= 62; x += 14) positions.push([x, -24.2])
+  for (let x = -40; x <= 34; x += 16) positions.push([x, 52])
   const trunk = new THREE.InstancedMesh(
     new THREE.CylinderGeometry(0.22, 0.34, 3.3, 7),
     new THREE.MeshStandardMaterial({ color: 0x6f4d39, roughness: 1 }),
@@ -1156,7 +1246,12 @@ function createSkyline(groundY: number): AnimatedScenery {
     balconies.setMatrixAt(index, matrix)
     // Only the tallest variant (index % 5 === 4) gets a roof flag, which keeps
     // every mast planted on an identical ridge height.
-    if (index % 5 === 4) flagPositions.push([x, z])
+    //
+    // 2026-09-05：由 `% 5` 收到 `% 10`，屋顶旗 26 → 13。**`% 10 === 4` 是
+    // `% 5 === 4` 的严格子集**（两者都要求 index mod 5 = 4），所以上面那条「所有旗杆
+    // 同屋脊高度」的不变量原样成立——改成 `% 10 === 9` 之类同样成立，但换成
+    // `% 8` 这种与 5 不整除的步长就会把旗插到矮楼上去。
+    if (index % 10 === 4) flagPositions.push([x, z])
   })
   for (const mesh of [buildings, roofs, awnings, balconies]) {
     mesh.castShadow = true
@@ -1298,7 +1393,7 @@ function createCar(color: number): THREE.Group {
   const car = new THREE.Group()
   car.add(box([2.3, 0.62, 1.18], color, [0, 0.52, 0]))
   car.add(box([1.15, 0.52, 1.02], 0xa9c3ca, [-0.15, 1.02, 0], 0.35))
-  const wheelMaterial = new THREE.MeshStandardMaterial({ color: 0x25282a, roughness: 0.9 })
+  const wheelMaterial = sharedStandard({ color: 0x25282a, roughness: 0.9 })
   for (const x of [-0.72, 0.72]) {
     for (const z of [-0.62, 0.62]) {
       const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.14, 8), wheelMaterial)
@@ -1352,13 +1447,13 @@ function createSeineBoat(index: number): THREE.Group {
   } else {
     const mast = new THREE.Mesh(
       new THREE.CylinderGeometry(0.06, 0.08, 1.7, 7),
-      new THREE.MeshStandardMaterial({ color: 0x4e514e, roughness: 0.7 }),
+      sharedStandard({ color: 0x4e514e, roughness: 0.7 }),
     )
     mast.position.set(-length * 0.24, 2.35, 0)
     boat.add(mast)
   }
 
-  const lifebuoyMaterial = new THREE.MeshStandardMaterial({ color: 0xe66c3d, roughness: 0.7 })
+  const lifebuoyMaterial = sharedStandard({ color: 0xe66c3d, roughness: 0.7 })
   for (const side of [-1, 1]) {
     const lifebuoy = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.07, 6, 12), lifebuoyMaterial)
     lifebuoy.position.set(length * 0.08, 1.05, side * (width * 0.52))
@@ -1377,6 +1472,8 @@ function createSeineBoat(index: number): THREE.Group {
 }
 
 export function createParisWorld(definition: Readonly<WorldDefinition>): WorldRuntime {
+  // 必须在任何 `box()` 之前——见 `resetSharedBoxCaches` 上方关于 dispose 的说明。
+  resetSharedBoxCaches()
   const root = new THREE.Group()
   root.name = 'Paris Theme World'
   const groundY = definition.environment.groundSurfaceY
@@ -1543,11 +1640,14 @@ export function createParisWorld(definition: Readonly<WorldDefinition>): WorldRu
   // arms leave free.
   const westFlagPositions: Array<[number, number]> = []
   const eastFlagPositions: Array<[number, number]> = []
-  for (let z = -14; z <= 46; z += 8) {
+  // 2026-09-05：大道旗距 8 → 14，环凯旋门的斜向旗由 4 个角度减到 2 个。原先两侧各
+  // 14 面旗把凯旋门整个围住，三色旗的高饱和红蓝在俯视镜头下比地标本身还抢眼——旗是
+  // 用来给大道定向的，不该盖过它指向的东西。
+  for (let z = -14; z <= 46; z += 14) {
     westFlagPositions.push([46.2, z])
     eastFlagPositions.push([57.8, z])
   }
-  for (const degrees of [30, 60, 120, 150]) {
+  for (const degrees of [45, 135]) {
     const radians = THREE.MathUtils.degToRad(degrees)
     westFlagPositions.push([52 + Math.cos(radians) * 14.6, 26 + Math.sin(radians) * 14.6])
     eastFlagPositions.push([52 - Math.cos(radians) * 14.6, 26 - Math.sin(radians) * 14.6])
