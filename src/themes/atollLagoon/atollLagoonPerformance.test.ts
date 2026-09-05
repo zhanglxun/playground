@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
+import { summarizeSceneCost } from '../../rendering/sceneCost'
 import { ATOLL_LAGOON_THEME } from './atollLagoonTheme'
 import { createAtollLagoonWorld } from './createAtollLagoonWorld'
 
@@ -54,6 +55,24 @@ describe('环礁场景的性能预算', () => {
 
     runtime.dispose()
     expect(runtime.root.parent).toBeNull()
+  })
+
+  /**
+   * **2026-09-05 实测基线**：draw call 467、三角面 27,162、材质 84、几何体 278。
+   *
+   * **六个主题里 draw call 最高的一个，而三角面排倒数第二**——这个反差就是上面那段
+   * 注释描述的结构：453 个普通 Mesh 几乎全是逐行地块，每块面数极少但各要提交一次。
+   * 环礁是 draw-call-bound，不是 triangle-bound；将来若要优化这个场景，砍面数没有
+   * 意义，只有减少提交次数才有效，而那条路被「外岛必须可独立摆放」挡着。
+   */
+  it('draw call 与材质数守在预算内', () => {
+    const runtime = createAtollLagoonWorld(ATOLL_LAGOON_THEME.world)
+    const cost = summarizeSceneCost(runtime.root)
+
+    expect(cost.drawCalls).toBeLessThan(540)
+    expect(cost.materials).toBeLessThan(110)
+
+    runtime.dispose()
   })
 
   it('岸线椰林进了摆动组，北坡树林与礁石留在组外', () => {

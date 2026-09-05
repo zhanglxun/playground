@@ -13,6 +13,22 @@ import type { DecorationPreviewSnapshot } from '../input/DecorationPreviewContro
 interface DebugSnapshot {
   camera: { x: number; y: number; z: number }
   fps: number
+  /** 采样窗口内 95 分位的帧时间（毫秒）。平均 FPS 会把偶发长帧抹平，这个不会。 */
+  frameMsP95: number
+  /** 窗口内最糟的一帧（毫秒）。它和 p95 拉开差距就说明有卡顿而非整体偏慢。 */
+  frameMsMax: number
+  /** 每帧 CPU 模拟耗时均值（毫秒），即 `fixedUpdate` 的累计。 */
+  updateMs: number
+  /** 每帧渲染提交耗时均值（毫秒）。与 `updateMs` 拆开才能判断瓶颈在 CPU 还是 GPU。 */
+  renderMs: number
+  /** 最近一帧的真实 draw call 数，来自 `renderer.info`。 */
+  drawCalls: number
+  /** 最近一帧实际绘制的三角面数（已含视锥剔除）。 */
+  triangles: number
+  /** 当前驻留的几何体数。切主题或拆设施后不回落 = `dispose()` 漏了。 */
+  geometries: number
+  /** 当前驻留的纹理数。同上，是资源泄漏探针。 */
+  textures: number
 }
 
 /** 0~1 的园区一天进度，驱动 HUD 时钟。0 与 1 都是午夜。 */
@@ -99,6 +115,14 @@ export const useGameStore = create<GameUiState>((set) => ({
   isPaused: false,
   speed: 1,
   fps: 0,
+  frameMsP95: 0,
+  frameMsMax: 0,
+  updateMs: 0,
+  renderMs: 0,
+  drawCalls: 0,
+  triangles: 0,
+  geometries: 0,
+  textures: 0,
   camera: { x: 0, y: 0, z: 0 },
   buildableCellCount: 0,
   gridCellSize: 0,

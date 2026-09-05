@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
+import { summarizeSceneCost } from '../../rendering/sceneCost'
 import { createEgyptWorld } from './createEgyptWorld'
 import { EGYPT_THEME } from './egyptTheme'
 
@@ -30,5 +31,24 @@ describe('Egypt world performance budget', () => {
 
     runtime.dispose()
     expect(runtime.root.parent).toBeNull()
+  })
+
+  /**
+   * **2026-09-05 实测基线**：draw call 312、三角面 22,635、材质 41、几何体 302。
+   *
+   * 上面那条断言守的是场景图规模（对象数、批次数），这条守的是**提交成本**。两者会
+   * 分头失效：把一批实例化棕榈拆成 40 个独立 Mesh，对象数只涨 40（离 400 上限还很
+   * 远），draw call 却直接从 312 跳到 352。
+   */
+  it('draw call 与材质数守在预算内', () => {
+    const runtime = createEgyptWorld(EGYPT_THEME.world)
+    const cost = summarizeSceneCost(runtime.root)
+
+    expect(cost.drawCalls).toBeLessThan(380)
+    expect(cost.triangles).toBeLessThan(30_000)
+    // 284 个 Mesh 只用 41 个材质——同类构件在共享材质（§8.2 的硬要求）。
+    expect(cost.materials).toBeLessThan(70)
+
+    runtime.dispose()
   })
 })

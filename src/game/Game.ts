@@ -73,6 +73,7 @@ import { EventBus } from './EventBus'
 import { GameClock, type GameSpeed } from './GameClock'
 import type { GameEvents } from './gameEvents'
 import { GameLoop } from './GameLoop'
+import { percentile } from './frameStats'
 
 /**
  * Time of day a brand-new park opens at, on the 0–24 clock the daylight curve
@@ -128,6 +129,13 @@ export class Game {
   private hiddenMovingFacilityId: string | null = null
   private elapsedSinceDebugUpdate = 0
   private frameCountSinceDebugUpdate = 0
+  /** 本帧内所有 `fixedUpdate` 的累计耗时；每帧在 `render()` 里读走并清零。
+   * 固定步长循环一帧可能跑 0~8 次 update，所以必须累加而不是取单次。 */
+  private updateMsThisFrame = 0
+  /** 当前采样窗口内的逐帧耗时（毫秒），窗口结束时算 p95 与峰值后清空。 */
+  private readonly frameMsSamples: number[] = []
+  private updateMsInWindow = 0
+  private renderMsInWindow = 0
   private lastFacilityProjectionKey = ''
   private autosaveElapsed = 0
   private autosaveSuspended = false
@@ -436,7 +444,13 @@ export class Game {
     this.loop = new GameLoop(
       this.clock,
       {
-        fixedUpdate: (deltaSeconds) => this.fixedUpdate(deltaSeconds),
+        // 在回调这一层计时，而不是改 `fixedUpdate` 的函数体——这样 CPU 模拟耗时的
+        // 度量点和被度量的逻辑保持解耦，往 fixedUpdate 里加系统不用动计时代码。
+        fixedUpdate: (deltaSeconds) => {
+          const startedAt = performance.now()
+          this.fixedUpdate(deltaSeconds)
+          this.updateMsThisFrame += performance.now() - startedAt
+        },
         render: (_alpha, realDeltaSeconds) => this.render(realDeltaSeconds),
       },
       {
@@ -1051,9 +1065,10 @@ export class Game {
   }
 
   private render(realDeltaSeconds: number): void {
+    const startedAt = performance.now()
     this.cameraController.update(realDeltaSeconds)
     this.sceneManager.render(this.cameraController.camera)
-    this.updateDebugState(realDeltaSeconds)
+    this.updateDebugState(realDeltaSeconds, performance.now() - startedAt)
   }
 
   private readonly resize = (): void => {
@@ -1491,17 +1506,37 @@ export class Game {
     return messages[reason]
   }
 
-  private updateDebugState(realDeltaSeconds: number): void {
+  private updateDebugState(realDeltaSeconds: number, renderMs: number): void {
     this.elapsedSinceDebugUpdate += realDeltaSeconds
     this.frameCountSinceDebugUpdate += 1
+    this.frameMsSamples.push(realDeltaSeconds * 1_000)
+    this.updateMsInWindow += this.updateMsThisFrame
+    this.renderMsInWindow += renderMs
+    this.updateMsThisFrame = 0
 
     if (this.elapsedSinceDebugUpdate < 0.5) return
 
     const position = this.cameraController.getPosition()
+    const frames = this.frameCountSinceDebugUpdate
+    // `getRenderStats()` 读的是刚画完那一帧的 `renderer.info`（每帧自动清零），所以
+    // 这里拿到的是窗口末帧的快照，不是窗口平均——draw call 帧间几乎不变，快照够用，
+    // 而且比累加再平均更容易和浏览器 profiler 对上。
+    const renderStats = this.sceneManager.getRenderStats()
     useGameStore.getState().setDebug({
-      fps: Math.round(this.frameCountSinceDebugUpdate / this.elapsedSinceDebugUpdate),
+      fps: Math.round(frames / this.elapsedSinceDebugUpdate),
+      frameMsP95: percentile(this.frameMsSamples, 0.95),
+      frameMsMax: percentile(this.frameMsSamples, 1),
+      updateMs: this.updateMsInWindow / frames,
+      renderMs: this.renderMsInWindow / frames,
+      drawCalls: renderStats.drawCalls,
+      triangles: renderStats.triangles,
+      geometries: renderStats.geometries,
+      textures: renderStats.textures,
       camera: { x: position.x, y: position.y, z: position.z },
     })
+    this.frameMsSamples.length = 0
+    this.updateMsInWindow = 0
+    this.renderMsInWindow = 0
     useGameStore.getState().setClock(this.clock.getSnapshot())
     const dayCycle = this.weatherSystem.getState()
     useGameStore.getState().setDayCycle({

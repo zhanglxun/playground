@@ -169,6 +169,36 @@ export class SceneManager {
     this.renderer.render(this.scene, camera)
   }
 
+  /**
+   * 刚渲染完的那一帧的真实提交成本，以及当前驻留的 GPU 资源数。
+   *
+   * `renderer.info.render` 的 `autoReset` 默认为真——每次 `render()` 开头清零，所以
+   * 这里读到的是**最近一帧**的数字，必须在 `render()` 之后调用才有意义。
+   *
+   * `memory` 那两项不会每帧清零，是累计驻留量。它们是**资源泄漏的探针**：拆掉设施或
+   * 切换主题之后如果 geometries / textures 不回落，就说明 `dispose()` 漏了东西
+   * （`建模视觉升级实施计划` §8.2 的第一条要求）。
+   *
+   * 与 `sceneCost.ts` 的关系：那边是场景图静态推算，能进 CI 但不含驱动层的实际剔除；
+   * 这里是地面真相，只在浏览器里有。两边对不上时以这里为准，并回头校准那边的口径。
+   */
+  getRenderStats(): {
+    drawCalls: number
+    triangles: number
+    geometries: number
+    textures: number
+    programs: number
+  } {
+    const { render, memory, programs } = this.renderer.info
+    return {
+      drawCalls: render.calls,
+      triangles: render.triangles,
+      geometries: memory.geometries,
+      textures: memory.textures,
+      programs: programs?.length ?? 0,
+    }
+  }
+
   resize(width: number, height: number, pixelRatio: number): void {
     this.renderer.setPixelRatio(pixelRatio)
     this.renderer.setSize(width, height, false)

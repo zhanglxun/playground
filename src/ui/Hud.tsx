@@ -59,6 +59,12 @@ function formatGameTime(elapsedSeconds: number): string {
   return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}`
 }
 
+/** 三角面数常在数万到数十万之间，写全会把调试面板撑宽，超过一万就压成 k。 */
+function formatCount(value: number): string {
+  if (value < 10_000) return String(value)
+  return `${(value / 1_000).toFixed(0)}k`
+}
+
 export function Hud({
   branding,
   onGridVisibilityChange,
@@ -76,6 +82,14 @@ export function Hud({
     camera,
     elapsedGameSeconds,
     fps,
+    frameMsP95,
+    frameMsMax,
+    updateMs,
+    renderMs,
+    drawCalls,
+    triangles,
+    geometries,
+    textures,
     gridCellSize,
     isGridVisible,
     isPaused,
@@ -241,7 +255,22 @@ export function Hud({
 
       {import.meta.env.DEV && (
         <aside className="debug-panel" aria-label="开发调试信息">
-          <span>FPS {fps}</span>
+          {/* 帧率单独一个数没有诊断力——桌面端顶着 vsync 常年 120，对"多了五千个三角
+              面"完全不敏感。p95 与峰值才能把偶发长帧暴露出来。 */}
+          <span>
+            FPS {fps} <em>p95 {frameMsP95.toFixed(1)}ms · 峰值 {frameMsMax.toFixed(1)}ms</em>
+          </span>
+          {/* CPU 模拟与渲染提交拆开：掉帧时先看这两个数谁大，再决定往哪边查。 */}
+          <span>
+            更新 {updateMs.toFixed(2)}ms · 渲染 {renderMs.toFixed(2)}ms
+          </span>
+          <span>
+            DC {drawCalls} · 三角 {formatCount(triangles)}
+          </span>
+          {/* 驻留资源：切主题、拆设施后这两个数不回落就是 dispose 漏了。 */}
+          <span>
+            几何 {geometries} · 纹理 {textures}
+          </span>
           <span>游戏时间 {formatGameTime(elapsedGameSeconds)}</span>
           <span>
             镜头 {camera.x.toFixed(0)}, {camera.y.toFixed(0)}, {camera.z.toFixed(0)}

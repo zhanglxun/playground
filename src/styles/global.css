@@ -1804,13 +1804,24 @@ button:disabled {
   top: 98px;
   right: 16px;
   display: flex;
-  gap: 14px;
+  /* 面板从 4 项长到 7 项（帧时间分位、CPU/GPU 拆分、draw call、驻留资源）。限宽后
+     换行，避免在窄视口把画布横向盖掉一整条。 */
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: min(560px, calc(100vw - 32px));
+  gap: 4px 14px;
   padding: 9px 13px;
   border-radius: 12px;
   background: rgb(19 42 57 / 78%);
   color: #eafff3;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.72rem;
+}
+
+/* 帧时间分位是 FPS 的注脚，压暗一档，让主读数仍然一眼可见。 */
+.debug-panel em {
+  color: rgb(234 255 243 / 62%);
+  font-style: normal;
 }
 
 .debug-weather-panel {
