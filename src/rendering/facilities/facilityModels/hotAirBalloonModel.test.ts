@@ -1,3 +1,4 @@
+import type * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
 import { FACILITY_DEFINITIONS } from '../../../data/facilities'
@@ -73,6 +74,23 @@ describe('hot air balloon facility model', () => {
     const landed = rig.position.clone()
     tickFacilityModel(parts, 30, false, 1, 1)
     expect(rig.position.equals(landed)).toBe(true)
+    disposeFacilityModelParts(parts)
+  })
+
+  it('carries its riders into the sky instead of leaving them on the pad', () => {
+    // The riders group used to hang off the static model root, so lift-off
+    // left two little figures standing on the empty landing pad.
+    const parts = buildBalloon()
+    const rig = parts.animatedRoot!
+    let riders: THREE.Object3D | undefined
+    parts.group.traverse((object) => {
+      if (object.name === 'Hot Air Balloon Riders') riders = object
+    })
+    expect(riders).toBeDefined()
+
+    let ancestor = riders!.parent
+    while (ancestor && ancestor !== rig) ancestor = ancestor.parent
+    expect(ancestor).toBe(rig)
     disposeFacilityModelParts(parts)
   })
 

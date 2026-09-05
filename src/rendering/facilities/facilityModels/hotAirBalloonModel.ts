@@ -225,7 +225,9 @@ export function createHotAirBalloonModel({
     0,
     rig,
   )
-  const riders = createFeatureGroup(parts, 'Hot Air Balloon Riders')
+  // On `rig`, not the model root: the riders fly with the balloon. Parented
+  // to the root they stayed standing on the empty landing pad after lift-off.
+  const riders = createFeatureGroup(parts, 'Hot Air Balloon Riders', rig)
   for (const [x, shirt] of [
     [-0.15, riderShirtA],
     [0.15, riderShirtB],

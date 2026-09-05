@@ -61,10 +61,23 @@ export function createMaterial(
   return material
 }
 
-export function createFeatureGroup(parts: FacilityModelParts, name: string): THREE.Group {
+/**
+ * A named sub-group for one visual feature, so a model's tree reads as parts
+ * rather than a flat pile of meshes.
+ *
+ * `parent` defaults to the static model root, which is right for the ground
+ * features most callers build. Pass the moving parent explicitly for anything
+ * that has to ride an `animatedRoot` — a group left on the root stays behind
+ * on the ground when the ride takes off.
+ */
+export function createFeatureGroup(
+  parts: FacilityModelParts,
+  name: string,
+  parent: THREE.Group = parts.group,
+): THREE.Group {
   const group = new THREE.Group()
   group.name = name
-  parts.group.add(group)
+  parent.add(group)
   return group
 }
 
