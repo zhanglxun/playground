@@ -123,9 +123,8 @@ function registerSceneElement<T extends THREE.Object3D>(element: T, sceneElement
   return element
 }
 
-// The refined, procedural Opera House (img2threejs methodology) is authored at a
-// ~50-unit preview scale; this shrinks it to sit alongside the 38-unit bridge and
-// the park without overpowering them — footprint ≈ 19 × 12, apex ≈ 8.5 tall.
+// The silhouette-only Opera House is authored at a 50-unit preview scale;
+// keep its park footprint at 19 × 12, with the apex about 7.4 units tall.
 const OPERA_SCALE = 0.38
 
 function createOperaHouse(definition: Readonly<WorldDefinition>): OperaHouseModel {

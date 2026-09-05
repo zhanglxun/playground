@@ -1,9 +1,9 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>悉尼歌剧院 · 精细化预览</title>
+    <title>悉尼歌剧院 · 低面数轮廓预览</title>
     <style>
       html,
       body {
@@ -17,7 +17,10 @@
         left: 14px;
         top: 14px;
         z-index: 5;
-        font: 12px/1.5 system-ui, -apple-system, sans-serif;
+        font:
+          12px/1.5 system-ui,
+          -apple-system,
+          sans-serif;
         color: #fff;
         background: rgba(9, 20, 33, 0.5);
         border: 1px solid rgba(255, 255, 255, 0.15);
@@ -31,7 +34,12 @@
     </style>
   </head>
   <body>
-    <div id="hud"><b>悉尼歌剧院 · 精细化预览</b><br />拖拽旋转 · 滚轮缩放 · img2threejs 方法论 · 人字纹瓷砖贴图</div>
+    <div id="hud">
+      <b>悉尼歌剧院 · 低面数轮廓预览</b><br />拖拽旋转 · 滚轮缩放 · 双厅拱壳 · 纯色材质 ·
+      <span id="model-stats"></span><br /><button id="view-oblique">整体</button>
+      <button id="view-side">侧面</button> <button id="view-front">端面</button>
+      <button id="view-top">俯视</button> <button id="wireframe">线框</button>
+    </div>
     <script type="module" src="/src/themes/sydney/opera/operaHousePreview.ts"></script>
   </body>
 </html>

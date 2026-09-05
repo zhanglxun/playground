@@ -19,7 +19,7 @@ scene.background = new THREE.Color(0x8fd0ee)
 scene.fog = new THREE.Fog(0x8fd0ee, 120, 260)
 
 const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 1000)
-camera.position.set(26, 20, -34)
+camera.position.set(48, 32, -58)
 
 const controls = new OrbitControls(camera, renderer.domElement)
 controls.target.set(0, 6, 0)
@@ -62,6 +62,33 @@ scene.add(water)
 
 const opera = createOperaHouseModel()
 scene.add(opera.group)
+
+let triangles = 0
+opera.group.traverse((node) => {
+  if (node instanceof THREE.Mesh)
+    triangles += (node.geometry.index?.count ?? node.geometry.getAttribute('position').count) / 3
+})
+document.getElementById('model-stats')!.textContent =
+  `${triangles.toLocaleString()} 三角面 · 3 网格 · 0 贴图`
+const views: Record<string, [number, number, number]> = {
+  oblique: [48, 32, -58],
+  side: [0, 18, -74],
+  front: [72, 18, 0],
+  top: [0, 80, 0.01],
+}
+for (const [name, position] of Object.entries(views)) {
+  document.getElementById(`view-${name}`)!.addEventListener('click', () => {
+    camera.position.set(...position)
+    controls.target.set(0, 6, 0)
+    controls.update()
+  })
+}
+document.getElementById('wireframe')!.addEventListener('click', () => {
+  opera.group.traverse((node) => {
+    if (node instanceof THREE.Mesh && node.material instanceof THREE.MeshStandardMaterial)
+      node.material.wireframe = !node.material.wireframe
+  })
+})
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight
