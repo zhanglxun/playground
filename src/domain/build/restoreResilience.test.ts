@@ -43,7 +43,7 @@ function facilityAt(id: string, definitionId: string, x: number, y: number): Fac
     durability: 100,
     gridPosition: { x, y },
     totalRevenue: 0,
-    entranceNodeId: null,
+    entranceNodeId: undefined,
     queueVisitorIds: [],
     ridingVisitorIds: [],
   }
