@@ -137,6 +137,12 @@ function morphSpans(spans: readonly Span[], cells: number): Span[] {
  */
 const ISLAND_LIFT = 0.08
 
+/**
+ * 一层"地块"——把一组行区间铺成一块有厚度的板（岛草、沙滩、外岛的四层岛体）。
+ *
+ * 返回的 `Group` 里只有**一个 `InstancedMesh`**。保留 `Group` 这层壳是因为调用方
+ * （尤其是外岛）会把它挂进可拖动的地标子树，壳让那层结构保持稳定。
+ */
 function createPlate(
   spans: readonly Span[],
   y: number,
@@ -145,17 +151,23 @@ function createPlate(
   origin: { x: number; z: number } = { x: 0, z: 0 },
 ): THREE.Group {
   const group = new THREE.Group()
-  const geometry = new THREE.BoxGeometry(1, 1, 1)
-  for (const span of spans) {
+  if (spans.length === 0) return group
+  // 逐行一个实例，不是逐行一个 Mesh：几何与材质本来就共享，行与行只差变换矩阵。
+  // 主岛草板 56 行、沙滩环 58 行，光这两块从 114 次提交降到 2 次。
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), material, spans.length)
+  const dummy = new THREE.Object3D()
+  for (const [index, span] of spans.entries()) {
     const width = (span.maxX - span.minX + 1) * CELL_SIZE
     const start = cellCenter(span.minX, span.y)
     const end = cellCenter(span.maxX, span.y)
-    const mesh = new THREE.Mesh(geometry, material)
-    mesh.scale.set(width, thickness, CELL_SIZE)
-    mesh.position.set((start.x + end.x) / 2 - origin.x, y - thickness / 2, start.z - origin.z)
-    mesh.receiveShadow = true
-    group.add(mesh)
+    dummy.scale.set(width, thickness, CELL_SIZE)
+    dummy.position.set((start.x + end.x) / 2 - origin.x, y - thickness / 2, start.z - origin.z)
+    dummy.updateMatrix()
+    mesh.setMatrixAt(index, dummy.matrix)
   }
+  mesh.instanceMatrix.needsUpdate = true
+  mesh.receiveShadow = true
+  group.add(mesh)
   return group
 }
 
@@ -433,23 +445,96 @@ function createOuterOcean(waterLevel: number): THREE.Mesh {
  * 锥形叶片压扁成叶冠（M12 §4.2 记的"棕榈不用从零做"）。这里没有直接 import
  * 悉尼的几何体，因为 `sharedVegetationGeometries` 是悉尼世界文件的模块私有常量。
  */
-function createPalm(scale: number, materials: { trunk: THREE.Material; frond: THREE.Material }) {
+/** 一棵棕榈的摆放。`scale` 同时决定树高与叶展，与旧 `createPalm(scale)` 口径一致。 */
+interface PalmPlacement {
+  x: number
+  y: number
+  z: number
+  scale: number
+  rotationY: number
+}
+
+/**
+ * 一簇棕榈 —— **两个 `InstancedMesh`（树干一批、叶片一批），不是每棵 7 个 Mesh**。
+ *
+ * 前身 `createPalm()` 每棵树造 1 根干 + 6 片叶共 7 个独立 Mesh。外岛与酒店一共 18 棵，
+ * 单这一项就是 126 次 draw call，占环礁全场的四分之一强。几何与材质本来就已经是共享的，
+ * 逐棵之间只差一个变换矩阵——这正是实例化要买的东西。
+ *
+ * ⚠ **按簇实例化，不跨簇合并。** 三座外岛各是一个可在场景编辑器里拖动的地标，酒店也是；
+ * 把它们的棕榈并进一个全场批次，拖动地标时树会留在原地（地标抽取的完整性问题）。所以
+ * 每个簇自己一批：外岛 3 簇 + 酒店 1 簇 = 8 个 `InstancedMesh`，仍然比 126 个 Mesh 便宜。
+ *
+ * 几何改成**单位高度** + 逐实例缩放，视觉与旧版逐棵建几何完全等价：旧版把高度烘进
+ * `CylinderGeometry(…, height, …)`，新版用 `S(1, height, 1)` 缩单位圆柱，矩阵合成
+ * （`T·R·S`）的结果一样；叶片同理，旧版 `ConeGeometry(0.55, 2.6*scale, 4)` + `S(0.85,1,0.42)`
+ * 等于新版 `ConeGeometry(0.55, 1, 4)` + `S(0.85, 2.6*scale, 0.42)`。
+ */
+function createPalmCluster(
+  placements: readonly PalmPlacement[],
+  materials: { trunk: THREE.Material; frond: THREE.Material },
+): THREE.Group {
   const group = new THREE.Group()
-  const height = 6.1 * scale
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.38, height, 6), materials.trunk)
-  trunk.position.y = height / 2
-  trunk.castShadow = true
-  // 主干微微弯：直挺挺的圆柱在俯视镜头下读成电线杆
-  trunk.rotation.z = 0.09
-  group.add(trunk)
-  for (let i = 0; i < 6; i += 1) {
-    const angle = (i / 6) * Math.PI * 2 + 0.4
-    const frond = new THREE.Mesh(new THREE.ConeGeometry(0.55, 2.6 * scale, 4), materials.frond)
-    frond.position.set(Math.cos(angle) * 1.1 * scale, height - 0.15, Math.sin(angle) * 1.1 * scale)
-    frond.rotation.set(Math.cos(angle) * 0.95, -angle, Math.PI / 2 + Math.sin(angle) * 0.95)
-    frond.scale.set(0.85, 1, 0.42)
-    frond.castShadow = true
-    group.add(frond)
+  if (placements.length === 0) return group
+
+  const trunks = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.18, 0.38, 1, 6),
+    materials.trunk,
+    placements.length,
+  )
+  const fronds = new THREE.InstancedMesh(
+    new THREE.ConeGeometry(0.55, 1, 4),
+    materials.frond,
+    placements.length * 6,
+  )
+
+  const palm = new THREE.Matrix4()
+  const local = new THREE.Matrix4()
+  const world = new THREE.Matrix4()
+  const position = new THREE.Vector3()
+  const quaternion = new THREE.Quaternion()
+  const euler = new THREE.Euler()
+  const scaleVector = new THREE.Vector3()
+  let frondIndex = 0
+
+  for (const [index, placement] of placements.entries()) {
+    const height = 6.1 * placement.scale
+    palm.compose(
+      position.set(placement.x, placement.y, placement.z),
+      quaternion.setFromEuler(euler.set(0, placement.rotationY, 0)),
+      scaleVector.set(1, 1, 1),
+    )
+
+    // 主干微微弯：直挺挺的圆柱在俯视镜头下读成电线杆
+    local.compose(
+      position.set(0, height / 2, 0),
+      quaternion.setFromEuler(euler.set(0, 0, 0.09)),
+      scaleVector.set(1, height, 1),
+    )
+    trunks.setMatrixAt(index, world.multiplyMatrices(palm, local))
+
+    for (let i = 0; i < 6; i += 1) {
+      const angle = (i / 6) * Math.PI * 2 + 0.4
+      local.compose(
+        position.set(
+          Math.cos(angle) * 1.1 * placement.scale,
+          height - 0.15,
+          Math.sin(angle) * 1.1 * placement.scale,
+        ),
+        quaternion.setFromEuler(
+          euler.set(Math.cos(angle) * 0.95, -angle, Math.PI / 2 + Math.sin(angle) * 0.95),
+        ),
+        scaleVector.set(0.85, 2.6 * placement.scale, 0.42),
+      )
+      fronds.setMatrixAt(frondIndex, world.multiplyMatrices(palm, local))
+      frondIndex += 1
+    }
+  }
+
+  for (const mesh of [trunks, fronds]) {
+    mesh.instanceMatrix.needsUpdate = true
+    mesh.castShadow = true
+    group.add(mesh)
   }
   return group
 }
@@ -515,23 +600,39 @@ function createIslet(
     }
   }
   const palmCount = Math.min(capCells.length, patch.radius >= 5.5 ? 7 : 4)
+  const palms: PalmPlacement[] = []
   for (let i = 0; i < palmCount; i += 1) {
     const cell = capCells[Math.floor((i / palmCount) * capCells.length + i * 3) % capCells.length]!
-    const palm = createPalm(0.55 + hashUnit(cell.x, cell.z) * 0.35, materials)
-    palm.position.set(cell.x, grassTop, cell.z)
-    palm.rotation.y = hashUnit(cell.z, cell.x) * Math.PI * 2
-    root.add(palm)
+    palms.push({
+      x: cell.x,
+      y: grassTop,
+      z: cell.z,
+      scale: 0.55 + hashUnit(cell.x, cell.z) * 0.35,
+      rotationY: hashUnit(cell.z, cell.x) * Math.PI * 2,
+    })
   }
-  // 岸边礁石：几块低多边形岩石打断草帽的规整边缘
-  for (const span of [spans[0]!, spans[spans.length - 1]!, spans[spans.length >> 1]!]) {
+  // 这一簇挂在外岛自己的子树里，跟着地标一起拖动（见 `createPalmCluster` 的 ⚠）
+  root.add(createPalmCluster(palms, materials))
+
+  // 岸边礁石：几块低多边形岩石打断草帽的规整边缘。三块一批，同样走实例化。
+  const rockSpans = [spans[0]!, spans[spans.length - 1]!, spans[spans.length >> 1]!]
+  const rocks = new THREE.InstancedMesh(
+    new THREE.DodecahedronGeometry(1, 0),
+    materials.rock,
+    rockSpans.length,
+  )
+  const dummy = new THREE.Object3D()
+  for (const [index, span] of rockSpans.entries()) {
     const world = cellCenter(span.minX, span.y)
-    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 0), materials.rock)
-    rock.position.set(world.x - origin.x, sandTop, world.z - origin.z)
-    rock.scale.set(1.3 * scale, 0.85 * scale, 1.1 * scale)
-    rock.rotation.set(0.3, hashUnit(span.y, span.minX) * 6.28, 0.2)
-    rock.castShadow = true
-    root.add(rock)
+    dummy.position.set(world.x - origin.x, sandTop, world.z - origin.z)
+    dummy.scale.set(1.3 * scale, 0.85 * scale, 1.1 * scale)
+    dummy.rotation.set(0.3, hashUnit(span.y, span.minX) * 6.28, 0.2)
+    dummy.updateMatrix()
+    rocks.setMatrixAt(index, dummy.matrix)
   }
+  rocks.instanceMatrix.needsUpdate = true
+  rocks.castShadow = true
+  root.add(rocks)
   return root
 }
 
@@ -1191,16 +1292,16 @@ function createHotel(definition: Readonly<WorldDefinition>): THREE.Group {
   }
 
   const palmMaterials = { trunk: flat(COLORS.trunk), frond: flat(COLORS.frond) }
-  for (const [x, z, scale] of [
-    [12.6, -4.2, 0.85],
-    [-13.2, -5.6, 0.7],
-    [8.5, 7.4, 0.6],
-  ]) {
-    const palm = createPalm(scale!, palmMaterials)
-    palm.position.set(x!, 0.45, z!)
-    palm.rotation.y = x!
-    root.add(palm)
-  }
+  root.add(
+    createPalmCluster(
+      [
+        [12.6, -4.2, 0.85],
+        [-13.2, -5.6, 0.7],
+        [8.5, 7.4, 0.6],
+      ].map(([x, z, scale]) => ({ x: x!, y: 0.45, z: z!, scale: scale!, rotationY: x! })),
+      palmMaterials,
+    ),
+  )
   return root
 }
 

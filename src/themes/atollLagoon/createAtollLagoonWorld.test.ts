@@ -152,14 +152,31 @@ describe('createAtollLagoonWorld 的水上物件', () => {
   it('岛草顶面正好等于 groundSurfaceY（设施/道路/网格的共同锚点）', () => {
     const { groundSurfaceY } = ATOLL_LAGOON_THEME.world.environment
     let grassTop = -Infinity
+    const matrix = new THREE.Matrix4()
+    const position = new THREE.Vector3()
+    const quaternion = new THREE.Quaternion()
+    const scale = new THREE.Vector3()
     world.root.traverse((object) => {
-      if (!(object instanceof THREE.Mesh) || object instanceof THREE.InstancedMesh) return
+      if (!(object instanceof THREE.Mesh)) return
       const material = object.material as THREE.MeshStandardMaterial
       if (material.color.getHex() !== 0x7fc98a) return
-      const position = object.getWorldPosition(new THREE.Vector3())
-      // 只看主岛：三座外岛的草帽用的是同一份材质，但高度按各自的礁盘算
-      if (Math.hypot(position.x, position.z) > 12) return
-      grassTop = Math.max(grassTop, position.y + object.scale.y / 2)
+      // 岛草板是 `createPlate()` 铺的 `InstancedMesh`（一行一个实例），顶面高度得从
+      // 实例矩阵里解，不能只看节点自身的 position/scale——那两个值在实例化之后恒为
+      // 原点与 1，早期版本把 `InstancedMesh` 直接 return 掉，等于把这条契约的守卫
+      // 关掉了。
+      const instances =
+        object instanceof THREE.InstancedMesh
+          ? Array.from({ length: object.count }, (_, index) => {
+              object.getMatrixAt(index, matrix)
+              return matrix.clone().premultiply(object.matrixWorld)
+            })
+          : [object.matrixWorld.clone()]
+      for (const instance of instances) {
+        instance.decompose(position, quaternion, scale)
+        // 只看主岛：三座外岛的草帽用的是同一份材质，但高度按各自的礁盘算
+        if (Math.hypot(position.x, position.z) > 12) continue
+        grassTop = Math.max(grassTop, position.y + scale.y / 2)
+      }
     })
     expect(grassTop, '没找到岛草板——颜色常量改了就同步改这里').toBeGreaterThan(-Infinity)
     expect(grassTop).toBeCloseTo(groundSurfaceY, 5)

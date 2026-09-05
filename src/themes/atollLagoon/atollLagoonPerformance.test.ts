@@ -9,16 +9,19 @@ import { createAtollLagoonWorld } from './createAtollLagoonWorld'
  * 环礁场景的性能预算 —— M12 §7.3「性能预算在实施前记录为可回归的验收阈值」，以及
  * 新增主题检查清单 §4。照埃及 `egyptPerformance.test.ts` 的写法。
  *
- * **2026-09-03 的实测基线**：对象 524、`InstancedMesh` 14、普通 Mesh 453、
- * 三角面约 27,900。
+ * **2026-09-05 收口后的实测基线**：对象 201、`InstancedMesh` 37、普通 Mesh 121、
+ * draw call 158、三角面 27,162。（收口前：对象 524、`InstancedMesh` 14、普通 Mesh 453、
+ * draw call 467。）
  *
- * 453 个普通 Mesh 看着多，但它们几乎全是 `createPlate()` 铺出来的**逐行地块**：主岛、
- * 沙滩环、三座外岛的四层岛体、北坡各自按行合并成长条盒子，一行一个 Mesh。这已经是
- * 逐格建盒子的几十分之一（100×100 的图逐格是上万个），再往下压就要改成 `BufferGeometry`
- * 手工合并——那会同时废掉「场景编辑器拖动外岛」这条路（外岛得是独立可摆放的子树）。
+ * 那 453 个普通 Mesh 几乎全是 `createPlate()` 铺出来的**逐行地块**与外岛/酒店的逐棵
+ * 棕榈。旧注释在这里下过一个结论——"再往下压就要改成 `BufferGeometry` 手工合并，那会
+ * 废掉「场景编辑器拖动外岛」这条路"——**这个结论是错的**：手工合并不是唯一出路，
+ * `InstancedMesh` 就够了。逐行地块行与行之间只差一个变换矩阵，棕榈棵与棵之间也一样，
+ * 而实例化**按簇建批**不影响子树结构：每座外岛保留自己的地块批与棕榈批，照样能整体拖动。
+ * 三角面一格没变（27,162 前后一致）说明这是纯提交次数的优化，视觉完全等价。
  *
- * 真正守着 §7.3「重复景物必须实例化」的是 `instancedCount`：椰林、坡林、礁石、珊瑚、
- * 鱼群、北坡地块全部批处理，一类一个 draw call。
+ * 守着 §7.3「重复景物必须实例化」的是 `instancedCount`：椰林、坡林、礁石、珊瑚、鱼群、
+ * 北坡地块、以及现在的地块与外岛棕榈，全部批处理，一类一个 draw call。
  */
 describe('环礁场景的性能预算', () => {
   it('重复景物全部实例化，且能扛住一小时连续 update', { timeout: 20_000 }, () => {
@@ -39,8 +42,8 @@ describe('环礁场景的性能预算', () => {
       }
     })
 
-    expect(instancedCount).toBeGreaterThanOrEqual(12)
-    expect(objectCount).toBeLessThan(600)
+    expect(instancedCount).toBeGreaterThanOrEqual(30)
+    expect(objectCount).toBeLessThan(260)
     // 三角面预算：留出批次 D 装饰摆满后的余量，超过说明有人把某类重复景物改回了逐个 Mesh
     expect(triangles).toBeLessThan(60_000)
 
@@ -58,18 +61,20 @@ describe('环礁场景的性能预算', () => {
   })
 
   /**
-   * **2026-09-05 实测基线**：draw call 467、三角面 27,162、材质 84、几何体 278。
+   * **2026-09-05 收口后的实测基线**：draw call 158、三角面 27,162、材质 84、几何体 154。
    *
-   * **六个主题里 draw call 最高的一个，而三角面排倒数第二**——这个反差就是上面那段
-   * 注释描述的结构：453 个普通 Mesh 几乎全是逐行地块，每块面数极少但各要提交一次。
-   * 环礁是 draw-call-bound，不是 triangle-bound；将来若要优化这个场景，砍面数没有
-   * 意义，只有减少提交次数才有效，而那条路被「外岛必须可独立摆放」挡着。
+   * 收口前这里是 467，**六个主题里 draw call 最高的一个，而三角面排倒数第二**——那个
+   * 反差正是"逐行地块 + 逐棵棕榈，每块面数极少却各要提交一次"的签名。环礁是
+   * draw-call-bound 而不是 triangle-bound 这个判断没错，错的是当时以为提交次数压不下去。
+   * 现在它是六个主题里 draw call 最低的一个。
+   *
+   * 阈值 200 留了 26% 余量给后续装饰；材质 84 没动过（这轮不碰材质）。
    */
   it('draw call 与材质数守在预算内', () => {
     const runtime = createAtollLagoonWorld(ATOLL_LAGOON_THEME.world)
     const cost = summarizeSceneCost(runtime.root)
 
-    expect(cost.drawCalls).toBeLessThan(540)
+    expect(cost.drawCalls).toBeLessThan(200)
     expect(cost.materials).toBeLessThan(110)
 
     runtime.dispose()
