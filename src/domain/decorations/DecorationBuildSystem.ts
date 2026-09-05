@@ -1,6 +1,6 @@
 import type { FacilityRotation } from '../facilities/Facility'
 import type { GridCoordinate } from '../world/MapGrid'
-import type { PlacementFailureReason } from '../world/MapOccupancy'
+import type { PlacementFailureReason, SkippedRestoreEntry } from '../world/MapOccupancy'
 import { MapOccupancy } from '../world/MapOccupancy'
 import {
   getDecorationOccupiedCells,
@@ -83,20 +83,56 @@ export class DecorationBuildSystem {
   getSnapshot(): DecorationInstance[] {
     return [...this.instances.values()].map((value) => structuredClone(value))
   }
-  restore(instances: readonly DecorationInstance[]): void {
+  /**
+   * 把存档里的装饰放回地图。**返回放不回去的那些**，口径与
+   * `ParkBuildSystem.restore` 一致——见 `SkippedRestoreEntry` 的说明。
+   */
+  restore(instances: readonly DecorationInstance[]): SkippedRestoreEntry[] {
     for (const id of this.instances.keys()) this.occupancy.release(id)
     this.instances.clear()
     this.undoIds.length = 0
+    const skipped: SkippedRestoreEntry[] = []
     let highest = 0
     for (const source of instances) {
       const definition = this.definitions[source.definitionId]
-      if (!definition) continue
+      if (!definition) {
+        skipped.push({
+          entityId: source.id,
+          definitionId: source.definitionId,
+          kind: 'decoration',
+          reason: 'definition-missing',
+        })
+        continue
+      }
       const instance = structuredClone(source)
+      if (this.instances.has(instance.id)) {
+        skipped.push({
+          entityId: instance.id,
+          definitionId: instance.definitionId,
+          kind: 'decoration',
+          reason: 'duplicate-id',
+        })
+        continue
+      }
+      const placement = this.occupancy.checkPlacement(
+        getDecorationOccupiedCells(instance, definition),
+      )
+      if (!placement.valid) {
+        skipped.push({
+          entityId: instance.id,
+          definitionId: instance.definitionId,
+          kind: 'decoration',
+          reason: placement.reason,
+          coordinate: placement.coordinate,
+        })
+        continue
+      }
       this.occupancy.occupyDecoration(instance, definition)
       this.instances.set(instance.id, instance)
       const match = /^decoration-(\d+)$/.exec(instance.id)
       if (match) highest = Math.max(highest, Number(match[1]))
     }
     this.nextId = highest + 1
+    return skipped
   }
 }

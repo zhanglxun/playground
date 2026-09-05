@@ -66,6 +66,7 @@ import { ParkEventSystem } from '../systems/events/ParkEventSystem'
 import { WeatherSystem } from '../systems/weather/WeatherSystem'
 import { SEASONS, type BaseWeather, type Season, type WindLevel } from '../domain/weather/Weather'
 import type { ThemePack } from '../themes/types'
+import { describeSkippedRestore } from '../domain/world/describeSkippedRestore'
 import { createInitialParkSnapshot } from '../themes/createInitialParkSnapshot'
 import { isInitialFacilityActionAllowed } from '../themes/initialFacilityPolicy'
 import { validateThemePack } from '../themes/validateThemePack'
@@ -692,13 +693,19 @@ export class Game {
     const save = await loadSaveForTheme(this.saveRepository, this.saveSlotId, this.theme)
     if (!save || this.disposed) return false
     this.parkBuildSystem.restore({ coins: save.resources.coins, facilities: [] })
+    this.decorationBuildSystem.restore([])
     this.roadNetwork.restore(
       save.roads.length > 0
         ? save.roads
         : [{ coordinate: { ...this.theme.world.entrance }, visitorCount: 0 }],
     )
-    this.parkBuildSystem.restore({ coins: save.resources.coins, facilities: save.facilities })
-    this.decorationBuildSystem.restore(save.decorations)
+    const skippedOnLoad = [
+      ...this.parkBuildSystem.restore({
+        coins: save.resources.coins,
+        facilities: save.facilities,
+      }),
+      ...this.decorationBuildSystem.restore(save.decorations),
+    ]
     this.completedZonePackIds.clear()
     save.completedZonePackIds.forEach((id) => this.completedZonePackIds.add(id))
     this.facilitySkinSelections.clear()
@@ -761,7 +768,16 @@ export class Game {
     this.syncVisitors()
     this.publishClock()
     this.lastPersistedContentHash = await hashGameSaveContent(save)
-    this.setActionMessage('自动存档已恢复。')
+    this.setActionMessage(
+      skippedOnLoad.length > 0
+        ? `自动存档已恢复，但有 ${skippedOnLoad.length} 项放不回原位：${describeSkippedRestore(skippedOnLoad)}`
+        : '自动存档已恢复。',
+    )
+    if (skippedOnLoad.length > 0) {
+      // 同时打到控制台：这条消息几秒后就被别的提示挤掉，而这是排查存档为什么变脏的
+      // 唯一线索——哪个实体、在哪一格、因为什么。
+      console.warn('存档恢复时跳过了以下实体', skippedOnLoad)
+    }
     return true
   }
 

@@ -14,6 +14,30 @@ export interface CellOccupant {
 
 export type PlacementFailureReason = 'out-of-bounds' | 'not-buildable' | 'occupied'
 
+/**
+ * 一个在 `restore()` 时放不回地图的实体。
+ *
+ * **为什么恢复要能跳过，而不是抛错**：设施与装饰的存档只记 `gridPosition` 和
+ * `rotation`，**占哪些格是加载时用当前定义的 footprint 现算的**。所以任何一次
+ * 地形调整、footprint 变更、旋转语义变化，都可能让一个早先合法的实体变得放不下。
+ *
+ * 原先 `restore()` 对「定义缺失」是 `continue` 跳过，对「放不下」却直接抛
+ * `PlacementError`。这个不对称没有道理，后果却很重：**一个实体出问题，整个存档就
+ * 打不开了**，玩家连乐园都进不去（`Game.start()` → `loadGame()` 抛错 →
+ * App 显示「场景暂时无法启动」）。
+ *
+ * 现在两种情况都跳过并记录下来，由调用方决定怎么告诉玩家。损失一个设施远好过
+ * 损失整个档案。
+ */
+export interface SkippedRestoreEntry {
+  entityId: string
+  definitionId: string
+  kind: 'facility' | 'decoration'
+  reason: PlacementFailureReason | 'definition-missing' | 'duplicate-id'
+  /** 具体是哪一格挡住了；`definition-missing` 与 `duplicate-id` 没有这一项。 */
+  coordinate?: GridCoordinate
+}
+
 export type PlacementResult =
   | { valid: true }
   | {

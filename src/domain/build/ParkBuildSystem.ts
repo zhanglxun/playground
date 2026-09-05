@@ -5,7 +5,7 @@ import {
   getFacilityOccupiedCells,
 } from '../facilities/Facility'
 import type { GridCoordinate } from '../world/MapGrid'
-import type { PlacementFailureReason } from '../world/MapOccupancy'
+import type { PlacementFailureReason, SkippedRestoreEntry } from '../world/MapOccupancy'
 import { MapOccupancy } from '../world/MapOccupancy'
 import { RoadNetwork } from '../world/RoadNetwork'
 
@@ -247,21 +247,62 @@ export class ParkBuildSystem {
     }
   }
 
-  restore(snapshot: Pick<ParkBuildSnapshot, 'coins' | 'facilities'>): void {
+  /**
+   * 把存档里的设施放回地图。**返回放不回去的那些**，调用方负责告诉玩家。
+   *
+   * 见 `SkippedRestoreEntry` 上的说明：这里刻意不抛错。存档只记锚点与旋转，占格是
+   * 加载时按当前 footprint 现算的，所以「早先能放、现在放不下」是正常会发生的事，
+   * 不该让整个档案打不开。
+   */
+  restore(snapshot: Pick<ParkBuildSnapshot, 'coins' | 'facilities'>): SkippedRestoreEntry[] {
     for (const facilityId of this.facilities.keys()) this.occupancy.release(facilityId)
     this.facilities.clear()
     this.undoBuildIds.length = 0
     this.coins = snapshot.coins
+    const skipped: SkippedRestoreEntry[] = []
     let highestGeneratedId = 0
     for (const source of snapshot.facilities) {
       const definition = this.definitions[source.definitionId]
-      if (!definition) continue
+      if (!definition) {
+        skipped.push({
+          entityId: source.id,
+          definitionId: source.definitionId,
+          kind: 'facility',
+          reason: 'definition-missing',
+        })
+        continue
+      }
       const facility = cloneFacility(source)
+      // 重复 id 会让 `occupancy.occupy()` 抛「实体已占用地图」，同样能废掉整个存档。
+      if (this.facilities.has(facility.id)) {
+        skipped.push({
+          entityId: facility.id,
+          definitionId: facility.definitionId,
+          kind: 'facility',
+          reason: 'duplicate-id',
+        })
+        continue
+      }
+      // 先查后占：`occupyFacility` 内部检查失败会抛，这里要的是跳过而不是中断。
+      const placement = this.occupancy.checkPlacement(
+        getFacilityOccupiedCells(facility, definition),
+      )
+      if (!placement.valid) {
+        skipped.push({
+          entityId: facility.id,
+          definitionId: facility.definitionId,
+          kind: 'facility',
+          reason: placement.reason,
+          coordinate: placement.coordinate,
+        })
+        continue
+      }
       this.occupancy.occupyFacility(facility, definition)
       this.facilities.set(facility.id, facility)
       const generatedId = /^facility-(\d+)$/.exec(facility.id)
       if (generatedId) highestGeneratedId = Math.max(highestGeneratedId, Number(generatedId[1]))
     }
     this.nextId = highestGeneratedId + 1
+    return skipped
   }
 }
