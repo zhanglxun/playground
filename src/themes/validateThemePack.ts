@@ -187,10 +187,21 @@ function validateSaveMigrations(theme: ThemePack): void {
 function validateEnvironment(theme: ThemePack): void {
   const { environment } = theme.world
   for (const [name, value] of Object.entries(environment)) {
+    // `horizon` 是唯一的非数值项，单独校验；其余全是标量。
+    if (name === 'horizon') continue
     if (!Number.isFinite(value)) throw new Error(`主题 ${theme.id} 的环境参数 ${name} 无效`)
   }
   if (environment.fogNear < 0 || environment.fogFar <= environment.fogNear) {
     throw new Error(`主题 ${theme.id} 的雾效范围无效`)
+  }
+  const { horizon } = environment
+  if (horizon !== undefined) {
+    if (!Number.isInteger(horizon.color) || horizon.color < 0 || horizon.color > 0xffffff) {
+      throw new Error(`主题 ${theme.id} 的地平线底板颜色无效`)
+    }
+    if (horizon.y !== undefined && !Number.isFinite(horizon.y)) {
+      throw new Error(`主题 ${theme.id} 的地平线底板高度无效`)
+    }
   }
 }
 

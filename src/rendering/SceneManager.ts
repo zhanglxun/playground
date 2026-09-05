@@ -13,6 +13,7 @@ import { SeasonTintController } from './environment/SeasonTintController'
 import { SnowParticles } from './environment/SnowParticles'
 import { StreetlightGlowController } from './environment/StreetlightGlowController'
 import { WindSwayController } from './environment/WindSwayController'
+import { HorizonBackdrop } from './environment/HorizonBackdrop'
 import { GridOverlay } from './GridOverlay'
 
 /**
@@ -60,6 +61,7 @@ export class SceneManager {
   private readonly rainbowEffect: RainbowEffect
   private readonly fireworksBurst: FireworksBurst
   private readonly seasonTintController: SeasonTintController
+  private readonly horizonBackdrop: HorizonBackdrop
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -118,6 +120,7 @@ export class SceneManager {
       this.sun,
       weatherPalette,
     )
+    this.horizonBackdrop = new HorizonBackdrop(this.scene, environment)
     this.streetlightGlowController = new StreetlightGlowController(this.scene)
     this.rainParticles = new RainParticles(this.scene, environment.groundSurfaceY)
     this.snowParticles = new SnowParticles(this.scene, environment.groundSurfaceY)
@@ -142,6 +145,7 @@ export class SceneManager {
     const direction = computeSunDirection(weatherState.daylight, weatherState.dayFraction)
     sunDirection.set(direction.x, direction.y, direction.z)
     this.sun.position.copy(viewTarget).addScaledVector(sunDirection, SUN_DISTANCE)
+    this.horizonBackdrop.update(viewTarget)
     this.rainParticles.setCenter(viewTarget.x, viewTarget.z)
     this.snowParticles.setCenter(viewTarget.x, viewTarget.z)
 
@@ -209,6 +213,7 @@ export class SceneManager {
   }
 
   dispose(): void {
+    this.horizonBackdrop.dispose()
     this.streetlightGlowController.dispose()
     this.seasonTintController.dispose()
     this.gridOverlay.dispose()

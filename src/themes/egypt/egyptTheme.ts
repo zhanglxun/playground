@@ -121,6 +121,9 @@ export const EGYPT_THEME = {
       backgroundColor: 0x8fcfe8,
       fogNear: 120,
       fogFar: 250,
+      // 地平线底板：镜头压到 80° 时填满画面下沿，见 `WorldEnvironmentDefinition.horizon`。
+      // 外围是沙漠，取沙地自身的颜色。落位仍在水位之下——尼罗河在 `waterLevel`，底板抬到沙漠高度会把河盖住。
+      horizon: { color: 0xd7b477 },
     },
     camera: {
       boundary: 50,

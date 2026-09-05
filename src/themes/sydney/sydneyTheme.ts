@@ -75,6 +75,9 @@ export const SYDNEY_THEME = {
       backgroundColor: 0x9adcf7,
       fogNear: 110,
       fogFar: 230,
+      // 地平线底板：镜头压到 80° 时填满画面下沿，见 `WorldEnvironmentDefinition.horizon`。
+      // 外围是海港，取水面自身的颜色（原来的水面只有 260×220，不够填满压低后的画面）。
+      horizon: { color: 0x3caed1 },
     },
     camera: {
       boundary: 46,

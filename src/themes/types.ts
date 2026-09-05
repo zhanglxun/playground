@@ -25,6 +25,22 @@ export interface WorldEnvironmentDefinition {
   backgroundColor: number
   fogNear: number
   fogFar: number
+  /**
+   * 地平线底板：一张跟着镜头走的大平面，只负责在镜头压到最低时填满画面下沿。
+   *
+   * **为什么需要**：镜头是正交的，`maxPolarAngleDegrees` 是 80——离水平只有 10°。压到
+   * 那个角度时，屏幕下半部分看的是地面朝相机方向延伸出去的部分，而各主题的地面都是
+   * 有限的（埃及最宽的背景板 420×2.6，是条带子不是平面；新西兰干脆没有平面）。越过
+   * 边界就没有任何几何体，露出 `scene.background`，成为画面下方一条灰白带。
+   *
+   * 环礁没有这个毛病，因为它自带 `createOuterOcean()`——六倍地图大小的静态外海。这个
+   * 字段是把那套做法提取成所有主题共用的东西；**环礁不配置它**，它自己那张外海的材质
+   * 必须和礁湖面逐字一致（见该函数注释），换成共享的反而会打架。
+   *
+   * `y` 省略时取 `waterLevel - 0.08`，与环礁外海同一档位。地面高于水面的主题（埃及的
+   * 沙漠）可以抬高它，让边缘的落差不明显。
+   */
+  horizon?: { color: number; y?: number }
 }
 
 export interface WorldCameraDefinition {

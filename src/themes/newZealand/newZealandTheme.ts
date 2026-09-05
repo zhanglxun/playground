@@ -114,6 +114,9 @@ export const NEW_ZEALAND_THEME = {
       backgroundColor: 0x9fd4ea,
       fogNear: 130,
       fogFar: 280,
+      // 地平线底板：镜头压到 80° 时填满画面下沿，见 `WorldEnvironmentDefinition.horizon`。
+      // 外围是同一片大洋，取海面自身的颜色（`createNewZealandWorld` 那张 1020 见方的海面就是它）。
+      horizon: { color: 0x2f7d99 },
     },
     camera: {
       // Framed on the South Island park, at the same relative offset from the

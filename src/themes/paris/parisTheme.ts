@@ -100,6 +100,9 @@ export const PARIS_THEME: ThemePack = {
       backgroundColor: 0xa9d8f2,
       fogNear: 135,
       fogFar: 280,
+      // 地平线底板：镜头压到 80° 时填满画面下沿，见 `WorldEnvironmentDefinition.horizon`。
+      // 外围是绿地而不是水，取那片大草坡的颜色。
+      horizon: { color: 0x7fae6a },
     },
     camera: {
       boundary: 68,

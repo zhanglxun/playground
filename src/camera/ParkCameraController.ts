@@ -57,7 +57,41 @@ export class ParkCameraController {
     this.readyForInteraction = true
   }
 
+  /**
+   * 按当前缩放夹紧俯仰角，让视锥底边永远不沉到地平面以下。
+   *
+   * **为什么需要**：镜头是正交的，视锥是个**盒子**而不是棱锥。屏幕底边那条光线的起点
+   * 是 `相机位置 − 半画幅 × 上方向`，它的高度是
+   *
+   *     y = R·cos(θ) − halfHeight·sin(θ)
+   *
+   * （θ 是极角，R 是相机到目标的距离）。一旦 y < 0，这条光线就从地平面**以下**出发、
+   * 而且继续向下走——它永远碰不到任何水平面，画面下沿必然露出 `scene.background`。
+   * 各主题原本都配 `maxPolarAngleDegrees: 80`，而按上式算出来的上限是 50°–68°，
+   * 所以六个主题**全都**会露白，环礁最严重（半画幅 167，上限只有 50.5°）。
+   *
+   * 令 y ≥ 0 得 `θ ≤ atan(R / halfHeight)`。半画幅随缩放变化，所以这个上限必须每帧
+   * 重算，不能写死在主题配置里——缩得越远，能压的角度越小。
+   *
+   * 与地平线底板（`HorizonBackdrop`）是**互补**关系，缺一不可：这里保证光线朝下打到
+   * 地平面，底板保证那个落点上真的有东西——落点离目标 150 单位开外，早已超出各主题
+   * 自己的地面范围。
+   */
+  private applyHorizonClamp(): void {
+    const radius = this.camera.position.distanceTo(this.controls.target)
+    const halfHeight = this.config.viewHeight / (2 * Math.max(this.camera.zoom, 0.01))
+    const configuredMax = THREE.MathUtils.degToRad(this.config.maxPolarAngleDegrees)
+    const horizonLimit = Math.atan2(radius, halfHeight)
+    // 下限兜住 `minPolarAngle`：极端缩放下算出来的上限可能比最小俯仰还小，那样
+    // OrbitControls 会拿到 max < min，镜头直接锁死。
+    this.controls.maxPolarAngle = Math.max(
+      this.controls.minPolarAngle,
+      Math.min(configuredMax, horizonLimit),
+    )
+  }
+
   update(deltaSeconds = 0): void {
+    this.applyHorizonClamp()
     if (this.followGetter) {
       const desired = this.followGetter()
       if (!desired) {

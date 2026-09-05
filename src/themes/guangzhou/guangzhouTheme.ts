@@ -76,6 +76,9 @@ export const GUANGZHOU_THEME = {
       backgroundColor: 0xa8d9ee,
       fogNear: 110,
       fogFar: 230,
+      // 地平线底板：镜头压到 80° 时填满画面下沿，见 `WorldEnvironmentDefinition.horizon`。
+      // 外围是珠江，取江面自身的颜色。
+      horizon: { color: 0x38a8c8 },
     },
     camera: {
       boundary: 46,
