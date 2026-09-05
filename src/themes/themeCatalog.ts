@@ -1,4 +1,5 @@
 import type { ThemeId } from './types'
+import type { ThemeUnlockCondition } from './themeUnlock'
 
 export interface ThemeCatalogEntry {
   id: ThemeId
@@ -7,6 +8,13 @@ export interface ThemeCatalogEntry {
   description: string
   icon: string
   availability: 'playable' | 'planned'
+  /**
+   * 解锁条件。**未解锁卡片上那句话由它推导**（`describeThemeUnlock`），不要在 UI 里
+   * 另写一份——那正是这份字段要根除的问题，见 `themeUnlock.ts` 顶部。
+   *
+   * 六个已上线主题一律 `always`：解锁系统只管新主题，不去锁老玩家已经在玩的乐园。
+   */
+  unlock: ThemeUnlockCondition
 }
 
 export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
@@ -17,6 +25,7 @@ export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
     description: '在歌剧院、海港大桥和滨水天际线之间建设亲子主题乐园。',
     icon: '🌉',
     availability: 'playable',
+    unlock: { kind: 'always' },
   },
   {
     id: 'guangzhou',
@@ -25,6 +34,7 @@ export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
     description: '沿珠江探索广州塔、珠江新城与岭南绿化主题。',
     icon: '🌆',
     availability: 'playable',
+    unlock: { kind: 'always' },
   },
   {
     id: 'paris',
@@ -33,6 +43,7 @@ export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
     description: '在卢浮宫、玻璃金字塔与塞纳河畔建设优雅的艺术主题乐园。',
     icon: '🗼',
     availability: 'playable',
+    unlock: { kind: 'always' },
   },
   {
     id: 'egypt',
@@ -41,6 +52,7 @@ export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
     description: '在吉萨金字塔、狮身人面像与尼罗河畔建设阳光沙漠主题乐园。',
     icon: '🐫',
     availability: 'playable',
+    unlock: { kind: 'always' },
   },
   {
     id: 'new-zealand',
@@ -49,6 +61,7 @@ export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
     description: '在南岛库克山牧场与北岛银蕨森林之间架起跨海大桥，经营一座横跨两岛的乐园。',
     icon: '🐑',
     availability: 'playable',
+    unlock: { kind: 'always' },
   },
   {
     id: 'atoll-lagoon',
@@ -57,5 +70,28 @@ export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
     description: '在礁湖、白沙滩与三座外岛之间经营一座热带海岛乐园，看帆船、鱼群与海鸟往来。',
     icon: '🐠',
     availability: 'playable',
+    unlock: { kind: 'always' },
+  },
+  // —— 以下是尚未开发的主题。它们过去硬编码在 `ThemeSelectionScreen` 的
+  // `LOCKED_THEME_PREVIEWS` 里，副标题是手写的、和实际判定无关的一句承诺。现在它们
+  // 和已上线主题走同一份目录、同一套解锁条件，卡片文案由条件推导。
+  // 设定出处：docs/planning/后续自然奇观主题规划.md
+  {
+    id: 'glacier-aurora',
+    cityName: '冰川极光',
+    title: '冰川极光乐园',
+    description: '在蓝冰、漂浮冰山和夜空光幕之间经营一座科考式乐园。',
+    icon: '❄️',
+    availability: 'planned',
+    unlock: { kind: 'coins-in-one-park', amount: 30_000 },
+  },
+  {
+    id: 'red-rock-canyon',
+    cityName: '红岩峡谷',
+    title: '红岩峡谷乐园',
+    description: '沿峡谷台地、河湾和日落崖壁修建一座勇气与地质探索乐园。',
+    icon: '🏜️',
+    availability: 'planned',
+    unlock: { kind: 'themes-visited', count: 3 },
   },
 ]

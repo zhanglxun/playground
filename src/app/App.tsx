@@ -48,6 +48,7 @@ import { SceneEditorScreen } from '../ui/SceneEditorScreen'
 import { LoginScreen } from '../ui/LoginScreen'
 import { ObjectPanel } from '../ui/ObjectPanel'
 import { ThemeSelectionScreen } from '../ui/ThemeSelectionScreen'
+import { evaluateThemeUnlock, type ThemeUnlockStats } from '../themes/themeUnlock'
 import { VisitorPanel } from '../ui/VisitorPanel'
 import { useGameStore } from '../store/gameStore'
 
@@ -127,16 +128,17 @@ export function App() {
   const [showSceneEditor, setShowSceneEditor] = useState(false)
   const [accountSettingsSection, setAccountSettingsSection] =
     useState<AccountSettingsSection | null>(null)
+  /** 未解锁卡片的进度数据。和 `saveSlots` 一起在 `refreshSelection` 里算出来。 */
+  const [unlockStats, setUnlockStats] = useState<ThemeUnlockStats>({
+    bestParkCoins: 0,
+    themesVisited: 0,
+  })
 
   const refreshSelection = useCallback(async () => {
     setSelectionLoading(true)
     setSelectionError(null)
     try {
-      const loadedProfile = unlockThemes(
-        await profileRepository.load(),
-        THEME_CATALOG.filter(({ availability }) => availability === 'playable').map(({ id }) => id),
-      )
-      await profileRepository.save(loadedProfile)
+      const storedProfile = await profileRepository.load()
       await migrateLegacySaveSlots({
         ownerScope,
         themes: themeRegistry.list(),
@@ -187,6 +189,23 @@ export function App() {
           )
         }),
       )
+      // —— 解锁判定。**必须放在这里**，不能放在读档之前：判据要用刚算出来的
+      // `slotsByTheme`。只读摘要里的金币，不碰存档正文（选择页的快路径，见 D5）。
+      const stats: ThemeUnlockStats = {
+        bestParkCoins: Object.values(slotsByTheme)
+          .flat()
+          .reduce((best, slot) => Math.max(best, slot.summary?.coins ?? 0), 0),
+        themesVisited: storedProfile.passportStamps.length,
+      }
+      const loadedProfile = unlockThemes(
+        storedProfile,
+        THEME_CATALOG.filter(
+          (entry) =>
+            entry.availability === 'playable' && evaluateThemeUnlock(entry.unlock, stats).unlocked,
+        ).map(({ id }) => id),
+      )
+      await profileRepository.save(loadedProfile)
+      setUnlockStats(stats)
       setProfile(loadedProfile)
       setSaveSlots(slotsByTheme)
       if (auth.session) {
@@ -707,6 +726,7 @@ export function App() {
         <ThemeSelectionScreen
           entries={THEME_CATALOG}
           profile={profile}
+          unlockStats={unlockStats}
           accountMenu={
             auth.session ? (
               <AccountMenu

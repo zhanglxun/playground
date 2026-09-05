@@ -3,6 +3,11 @@ import { useState, type ReactNode } from 'react'
 import type { PlayerProfile } from '../profile'
 import type { SaveSlotSummary } from '../save'
 import type { ThemeCatalogEntry } from '../themes/themeCatalog'
+import {
+  describeThemeUnlock,
+  formatThemeUnlockProgress,
+  type ThemeUnlockStats,
+} from '../themes/themeUnlock'
 
 interface ThemeSelectionScreenProps {
   entries: readonly ThemeCatalogEntry[]
@@ -17,18 +22,11 @@ interface ThemeSelectionScreenProps {
   onCopy: (themeId: string, slotId: string) => void
   onManualSync?: () => void
   manualSyncing?: boolean
+  /** 未解锁卡片上的进度由它算。缺省按"一无所有"渲染，卡片仍然显示正确的条件文案。 */
+  unlockStats?: ThemeUnlockStats
 }
 
-interface LockedThemePreview {
-  title: string
-  subtitle: string
-  icon: string
-}
-
-const LOCKED_THEME_PREVIEWS: readonly LockedThemePreview[] = [
-  { title: '冰川极光乐园', subtitle: '收集 30,000 金币后开放', icon: '❄️' },
-  { title: '红岩峡谷乐园', subtitle: '完成 3 个主题任务后开放', icon: '🏜️' },
-]
+const EMPTY_UNLOCK_STATS: ThemeUnlockStats = { bestParkCoins: 0, themesVisited: 0 }
 
 export function ThemeSelectionScreen({
   entries,
@@ -43,10 +41,15 @@ export function ThemeSelectionScreen({
   onCopy,
   onManualSync,
   manualSyncing,
+  unlockStats = EMPTY_UNLOCK_STATS,
 }: ThemeSelectionScreenProps) {
   const unlockedEntries = entries.filter(
     (entry) => entry.availability === 'playable' && profile.unlockedThemeIds.includes(entry.id),
   )
+  // 未解锁 = 目录里没进"已解锁"那一列的全部条目。既包含还没开发的主题（`planned`），
+  // 也包含将来上线后条件尚未达成的可玩主题——两者在这张列表里没有区别，玩家只关心
+  // "还差什么"。副标题与进度都由 `unlock` 条件推导，UI 里不再有手写的承诺文案。
+  const lockedEntries = entries.filter((entry) => !unlockedEntries.includes(entry))
   const defaultThemeId =
     (profile.lastPlayedThemeId &&
     unlockedEntries.some((entry) => entry.id === profile.lastPlayedThemeId)
@@ -81,7 +84,9 @@ export function ThemeSelectionScreen({
           </div>
           <div className="workbench-topbar-status">
             <span>
-              已到访 <b>{profile.passportStamps.length}</b> / 12
+              {/* 分母取目录条目数。原先写死 12，而目录里只有 8 个主题——和未解锁卡片
+                  当初那两句手写文案是同一类问题：一个不跟着数据走的数字。 */}
+              已到访 <b>{profile.passportStamps.length}</b> / {entries.length}
             </span>
             <span>
               徽章 <b>{profile.badges.length}</b>
@@ -130,24 +135,28 @@ export function ThemeSelectionScreen({
             </SidebarSection>
 
             <SidebarSection
-              title={`未解锁 ${LOCKED_THEME_PREVIEWS.length}`}
+              title={`未解锁 ${lockedEntries.length}`}
               className="locked-theme-section"
             >
-              {LOCKED_THEME_PREVIEWS.map((theme) => (
-                <div
-                  className="theme-nav-item is-locked"
-                  key={theme.title}
-                  aria-label={`${theme.title}，尚未解锁`}
-                >
-                  <span className="locked-theme-icon" aria-hidden="true">
-                    {theme.icon}
-                  </span>
-                  <span className="theme-nav-copy">
-                    <strong>{theme.title}</strong>
-                    <small>{theme.subtitle}</small>
-                  </span>
-                </div>
-              ))}
+              {lockedEntries.map((entry) => {
+                const progress = formatThemeUnlockProgress(entry.unlock, unlockStats)
+                return (
+                  <div
+                    className="theme-nav-item is-locked"
+                    key={entry.id}
+                    aria-label={`${entry.title}，尚未解锁`}
+                  >
+                    <span className="locked-theme-icon" aria-hidden="true">
+                      {entry.icon}
+                    </span>
+                    <span className="theme-nav-copy">
+                      <strong>{entry.title}</strong>
+                      <small>{describeThemeUnlock(entry.unlock)}</small>
+                      {progress && <small className="locked-theme-progress">{progress}</small>}
+                    </span>
+                  </div>
+                )
+              })}
             </SidebarSection>
           </aside>
 

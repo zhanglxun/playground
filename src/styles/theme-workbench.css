@@ -276,6 +276,14 @@ button.theme-nav-item.is-selected:hover {
   font-size: 17px;
 }
 
+/* 解锁进度（12,400 / 30,000）。比条件文案再淡一档：条件是"要做什么"，
+   进度是"做到哪了"，前者才是玩家第一眼要读的。 */
+.locked-theme-progress {
+  color: #9aa5a1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
 .theme-dashboard {
   padding: 24px 28px 40px;
 }
