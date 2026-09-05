@@ -8,6 +8,7 @@ import { MapGrid } from '../../domain/world/MapGrid'
 import { ThemeRegistry } from '../ThemeRegistry'
 import { createInitialParkSnapshot } from '../createInitialParkSnapshot'
 import { validateThemePack } from '../validateThemePack'
+import { createEgyptWorld } from './createEgyptWorld'
 import { EGYPT_SCENE_ELEMENT_IDS, EGYPT_TERRAIN, EGYPT_THEME } from './egyptTheme'
 
 describe('EGYPT_THEME', () => {
@@ -283,5 +284,69 @@ describe('Egypt signature zones', () => {
       expect(zone.scope).toBe('egypt')
       expect(zone.zoneDetection).toEqual({ minCount: 4, adjacency: 8 })
     }
+  })
+})
+
+describe('尼罗河两岸的地面分层', () => {
+  /**
+   * 横贯全屏的背景板（外围沙漠、对岸沙丘、两岸绿边、乐园场地）一旦有两块的同向
+   * 立面落在同一个 z 上，深度缓冲每帧挑一张赢，屏幕上就是一条永不停止的闪烁带。
+   * 2026-09-05 修的就是对岸水线：三块地的近端全部收在 z = -38。
+   *
+   * 这条断言按"同向立面"判定：法线相反的一对里只有一张会被渲染（背面剔除），
+   * 不会打架，所以 min.z 只和 min.z 比、max.z 只和 max.z 比。
+   */
+  it('宽幅地面板之间没有同向共面立面', () => {
+    const runtime = createEgyptWorld(EGYPT_THEME.world)
+    runtime.root.updateMatrixWorld(true)
+
+    const slabs: Array<{ name: string; box: THREE.Box3 }> = []
+    runtime.root.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return
+      const box = new THREE.Box3().setFromObject(object)
+      // 只看横贯视野的宽幅地面板：局部小物件即使共面也只闪一小块，不是这条守的。
+      if (box.max.x - box.min.x < 50) return
+      slabs.push({ name: object.name || object.parent?.name || object.type, box })
+    })
+    expect(slabs.length).toBeGreaterThanOrEqual(5)
+
+    const overlap = (a: number, b: number, c: number, d: number) => Math.min(b, d) - Math.max(a, c)
+    const conflicts: string[] = []
+    for (let i = 0; i < slabs.length; i += 1)
+      for (let j = i + 1; j < slabs.length; j += 1) {
+        const a = slabs[i]!
+        const b = slabs[j]!
+        for (const edge of ['min', 'max'] as const) {
+          if (Math.abs(a.box[edge].z - b.box[edge].z) > 0.02) continue
+          const sharedX = overlap(a.box.min.x, a.box.max.x, b.box.min.x, b.box.max.x)
+          const sharedY = overlap(a.box.min.y, a.box.max.y, b.box.min.y, b.box.max.y)
+          if (sharedX > 1 && sharedY > 0.05)
+            conflicts.push(`${a.name} 与 ${b.name} 在 z=${a.box[edge].z.toFixed(2)} 共面`)
+        }
+      }
+
+    expect(conflicts).toEqual([])
+    runtime.dispose()
+  })
+
+  /** 绿边独占水线，另外两块必须依次退到它下面藏起来。 */
+  it('对岸水线由绿边独占，沙漠与沙丘依次后退', () => {
+    const runtime = createEgyptWorld(EGYPT_THEME.world)
+    runtime.root.updateMatrixWorld(true)
+    const nearEdgeZ = (name: string) => {
+      let edge = Number.NEGATIVE_INFINITY
+      runtime.root.traverse((object) => {
+        if (!(object instanceof THREE.Mesh)) return
+        if ((object.name || object.parent?.name) !== name) return
+        const box = new THREE.Box3().setFromObject(object)
+        if (box.min.z < -37 && box.max.z > edge) edge = box.max.z
+      })
+      return edge
+    }
+
+    expect(nearEdgeZ('尼罗河两岸绿洲农田')).toBeCloseTo(-38, 5)
+    expect(nearEdgeZ('外围沙漠')).toBeLessThan(-38)
+    expect(nearEdgeZ('尼罗河对岸沙丘')).toBeLessThan(nearEdgeZ('外围沙漠'))
+    runtime.dispose()
   })
 })

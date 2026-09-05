@@ -38,6 +38,10 @@ export interface SaveSlot {
   lastSyncErrorCode?: string
   deletedAt?: string
   syncState: 'local-only' | 'syncing' | 'synced' | 'pending-delete' | 'conflict' | 'error'
+  /** Lightweight list data, persisted with the payload in the same transaction. */
+  summary?: { coins: number; savedAt: string }
+  /** Distinguishes a missing payload from an old slot whose summary has not been backfilled. */
+  hasPayload?: boolean
 }
 
 export interface SaveSlotSummary extends SaveSlot {

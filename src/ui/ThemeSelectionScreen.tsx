@@ -67,7 +67,7 @@ export function ThemeSelectionScreen({
   const slots = [...(saveSlots[selectedThemeKey] ?? [])].sort(
     (left, right) => getLastPlayedAt(right) - getLastPlayedAt(left),
   )
-  const recentSlot = slots.find((slot) => slot.save && !slot.error)
+  const recentSlot = slots.find((slot) => (slot.save || slot.hasPayload) && !slot.error)
 
   if (!selectedTheme) return null
 
@@ -314,7 +314,8 @@ function SaveSlotRow({
   onCopy,
   onResolveConflict,
 }: SaveSlotRowProps) {
-  const canContinue = Boolean(slot.save) && !slot.error && slot.syncState !== 'conflict'
+  const canContinue =
+    Boolean(slot.save || slot.hasPayload) && !slot.error && slot.syncState !== 'conflict'
   return (
     <div className="archive-row archive-data-row" role="row">
       <div className="archive-name" role="cell">
@@ -322,9 +323,13 @@ function SaveSlotRow({
         {isRecent && <span className="recent-badge">上次</span>}
         {slot.error && <small className="theme-save-error">{slot.error}</small>}
       </div>
-      <span role="cell">{slot.save ? slot.save.resources.coins.toLocaleString('zh-CN') : '—'}</span>
+      <span role="cell">
+        {(slot.save?.resources.coins ?? slot.summary?.coins)?.toLocaleString('zh-CN') ?? '—'}
+      </span>
       <span className="archive-muted" role="cell">
-        {slot.save ? formatRecentTime(slot.save.savedAt) : '尚未保存进度'}
+        {slot.save || slot.summary
+          ? formatRecentTime(slot.save?.savedAt ?? slot.summary!.savedAt)
+          : '尚未保存进度'}
       </span>
       <span className={`sync-label sync-label-${slot.syncState}`} role="cell">
         {getSyncStateLabel(slot.syncState)}
@@ -346,7 +351,7 @@ function SaveSlotRow({
             <button type="button" onClick={onRename}>
               重命名
             </button>
-            <button type="button" onClick={onCopy} disabled={!slot.save || Boolean(slot.error)}>
+            <button type="button" onClick={onCopy} disabled={!canContinue}>
               复制乐园
             </button>
             <button type="button" className="save-slot-delete-action" onClick={onDelete}>
@@ -466,7 +471,7 @@ function getSyncStateLabel(state: SaveSlotSummary['syncState']): string {
 }
 
 function getLastPlayedAt(slot: SaveSlotSummary): number {
-  const timestamp = Date.parse(slot.save?.savedAt ?? slot.updatedAt)
+  const timestamp = Date.parse(slot.save?.savedAt ?? slot.summary?.savedAt ?? slot.updatedAt)
   return Number.isNaN(timestamp) ? 0 : timestamp
 }
 

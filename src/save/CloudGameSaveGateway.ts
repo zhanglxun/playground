@@ -60,29 +60,29 @@ export class CloudGameSaveGateway {
     return data ? toRecord(data) : null
   }
 
-  async insert(write: CloudSaveWrite): Promise<CloudSaveRecord> {
+  async insert(write: CloudSaveWrite): Promise<CloudSaveSummary> {
     const { data, error } = await this.client
       .from('game_saves')
       .insert(toWriteRow(write))
-      .select(FULL_COLUMNS)
+      .select(LIST_COLUMNS)
       .single()
     if (error) throw new CloudSaveError(error.code ?? 'cloud-insert-failed', error.message)
-    return toRecord(data)
+    return toSummary(data)
   }
 
   async conditionalUpdate(
     write: CloudSaveWrite,
     baseRevision: number,
-  ): Promise<CloudSaveRecord | null> {
+  ): Promise<CloudSaveSummary | null> {
     const { data, error } = await this.client
       .from('game_saves')
       .update(toWriteRow(write))
       .eq('id', write.slot.id)
       .eq('revision', baseRevision)
-      .select(FULL_COLUMNS)
+      .select(LIST_COLUMNS)
       .maybeSingle()
     if (error) throw new CloudSaveError(error.code ?? 'cloud-update-failed', error.message)
-    return data ? toRecord(data) : null
+    return data ? toSummary(data) : null
   }
 
   /**

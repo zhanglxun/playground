@@ -1,5 +1,4 @@
 import type { GameSaveRepository } from './GameSaveRepository'
-import type { GameSave } from './GameSave'
 import { hashGameSave, hashGameSaveContent } from './GameSaveHash'
 import {
   CloudSaveError,
@@ -11,6 +10,8 @@ import { createRecoveryCandidate } from './RecoveryCandidate'
 import type { RecoveryCandidateRepository } from './RecoveryCandidateRepository'
 import { createSaveSlot, getSaveSlotStorageKey, type SaveSlot } from './SaveSlot'
 import type { SaveSlotRepository } from './SaveSlotRepository'
+import type { LocalSavePersistencePort } from './LocalSavePersistence'
+import type { ParkWriteLockPort } from './ParkWriteLock'
 
 export type SaveSyncResult =
   | { status: 'synced'; slot: SaveSlot }
@@ -21,8 +22,8 @@ export type SaveSyncResult =
 export interface CloudGameSavePort {
   list(themeId: string): Promise<CloudSaveSummary[]>
   load(slotId: string): Promise<CloudSaveRecord | null>
-  insert(write: CloudSaveWrite): Promise<CloudSaveRecord>
-  conditionalUpdate(write: CloudSaveWrite, baseRevision: number): Promise<CloudSaveRecord | null>
+  insert(write: CloudSaveWrite): Promise<CloudSaveSummary>
+  conditionalUpdate(write: CloudSaveWrite, baseRevision: number): Promise<CloudSaveSummary | null>
   conditionalRename(
     slotId: string,
     name: string,
@@ -31,6 +32,7 @@ export interface CloudGameSavePort {
 }
 
 class LocalSaveChangedDuringSyncError extends Error {}
+class RemoteApplyDeferredError extends Error {}
 
 export class SaveSyncService {
   /**
@@ -44,12 +46,15 @@ export class SaveSyncService {
    * writing, so there's no window left to race in.
    */
   private readonly slotLocks = new Map<string, Promise<unknown>>()
+  private readonly activeSlots = new Set<string>()
 
   constructor(
     private readonly localSaves: GameSaveRepository,
     private readonly localSlots: SaveSlotRepository,
     private readonly cloud: CloudGameSavePort,
     private readonly recoveryCandidates: RecoveryCandidateRepository,
+    private readonly localPersistence?: LocalSavePersistencePort,
+    private readonly writeLocks?: ParkWriteLockPort,
   ) {}
 
   async syncAll(
@@ -82,8 +87,40 @@ export class SaveSyncService {
     await this.downloadRemoteOnly(ownerScope, remoteSlots)
   }
 
+  /**
+   * One lightweight list refresh for the selection screen. Payloads are only
+   * fetched for new parks, missing local bodies, or a clean park whose cloud
+   * revision advanced on another device.
+   */
+  async refreshThemeMetadata(ownerScope: string, userId: string, themeId: string): Promise<void> {
+    this.assertOwner(ownerScope, userId)
+    const remoteSlots = await this.cloud.list(themeId)
+    await this.downloadRemoteOnly(ownerScope, remoteSlots)
+    for (const remote of remoteSlots) {
+      const local = await this.localSlots.get(ownerScope, remote.id)
+      if (
+        local &&
+        !local.dirty &&
+        local.syncState !== 'conflict' &&
+        (local.cloudRevision !== remote.revision || local.hasPayload === false)
+      ) {
+        await this.syncSlot(ownerScope, userId, local.id)
+      }
+    }
+  }
+
   async syncSlot(ownerScope: string, userId: string, slotId: string): Promise<SaveSyncResult> {
     return this.withSlotLock(slotId, () => this.performSyncSlot(ownerScope, userId, slotId))
+  }
+
+  async activateSlot(ownerScope: string, slotId: string): Promise<void> {
+    await this.withSlotLock(slotId, async () => {
+      this.activeSlots.add(`${ownerScope}\u0000${slotId}`)
+    })
+  }
+
+  deactivateSlot(ownerScope: string, slotId: string): void {
+    this.activeSlots.delete(`${ownerScope}\u0000${slotId}`)
   }
 
   private async performSyncSlot(
@@ -98,7 +135,27 @@ export class SaveSyncService {
       lastSyncErrorCode: undefined,
     }))
     if (!slot) throw new Error('找不到需要同步的乐园')
-    const expectedLocalRevision = slot.localRevision
+    const storageKey = getSaveSlotStorageKey(ownerScope, slot.id)
+    let snapshot: Awaited<ReturnType<LocalSavePersistencePort['loadSnapshot']>>
+    try {
+      snapshot = this.localPersistence
+        ? await this.localPersistence.loadSnapshot(ownerScope, slot.id, storageKey)
+        : null
+    } catch (error) {
+      const failed =
+        (await this.localSlots.update(ownerScope, slot.id, (current) => ({
+          ...current,
+          syncState: 'error',
+          lastSyncErrorCode: 'local-payload-unreadable',
+        }))) ?? slot
+      return {
+        status: 'error',
+        slot: failed,
+        error: error instanceof Error ? error : new Error('本机存档无法读取'),
+      }
+    }
+    const snapshotSlot = snapshot?.slot ?? slot
+    const expectedLocalRevision = snapshotSlot.localRevision
     // 只有这个乐园干净地同步完成（没有待处理冲突），才清掉上一次冲突解决时
     // 留下的短期恢复候选——正好对应 design §8.6"至少保留到下一次成功同步"。
     const synced = async (settledSlot: SaveSlot): Promise<SaveSyncResult> => {
@@ -107,16 +164,79 @@ export class SaveSyncService {
       return { status: 'synced', slot: settledSlot }
     }
     try {
-      const storageKey = getSaveSlotStorageKey(ownerScope, slot.id)
-      const localSave = slot.deletedAt ? null : await this.localSaves.load(storageKey)
-      if (!slot.deletedAt && !localSave) return { status: 'skipped', slot }
+      const localSave = snapshotSlot.deletedAt
+        ? null
+        : this.localPersistence
+          ? (snapshot?.save ?? null)
+          : await this.localSaves.load(storageKey)
+      if (!snapshotSlot.deletedAt && !localSave) {
+        const remote = await this.cloud.load(slot.id)
+        if (!remote?.payload) throw new Error('本机存档内容缺失，且无法从云端恢复')
+        return synced(
+          await this.acceptRemoteContent(
+            snapshotSlot,
+            remote,
+            expectedLocalRevision,
+            await this.validateAndHashRemoteContent(remote),
+          ),
+        )
+      }
       const localHash = localSave ? await hashGameSave(localSave) : null
       const localContentHash = localSave ? await hashGameSaveContent(localSave) : null
+      // The persisted revision is the optimistic-concurrency baseline. The
+      // common dirty path therefore needs one conditional write, not a full
+      // payload download followed by a write. A miss (or an uncertain prior
+      // response) falls through to load-and-reconcile below.
+      if (snapshotSlot.dirty && snapshotSlot.cloudRevision !== undefined) {
+        const sameContentAsBaseline =
+          snapshotSlot.cloudContentHash !== undefined &&
+          localContentHash === snapshotSlot.cloudContentHash &&
+          (snapshotSlot.deletedAt ?? null) === (snapshotSlot.cloudDeletedAt ?? null)
+        if (
+          sameContentAsBaseline &&
+          snapshotSlot.cloudSlotName !== undefined &&
+          snapshotSlot.name !== snapshotSlot.cloudSlotName
+        ) {
+          const renamed = await this.cloud.conditionalRename(
+            snapshotSlot.id,
+            snapshotSlot.name,
+            snapshotSlot.cloudRevision,
+          )
+          if (renamed) {
+            return synced(
+              await this.acceptRemoteMetadata(
+                snapshotSlot,
+                renamed,
+                expectedLocalRevision,
+                localContentHash,
+              ),
+            )
+          }
+        } else if (!sameContentAsBaseline) {
+          const updated = await this.cloud.conditionalUpdate(
+            { slot: snapshotSlot, userId, payload: localSave, payloadHash: localHash },
+            snapshotSlot.cloudRevision,
+          )
+          if (updated) {
+            return synced(
+              await this.acceptRemoteMetadata(
+                snapshotSlot,
+                updated,
+                expectedLocalRevision,
+                localContentHash,
+              ),
+            )
+          }
+        }
+      }
       const remote = await this.cloud.load(slot.id)
 
       if (!remote) {
+        if (snapshotSlot.cloudRevision !== undefined) {
+          throw new Error('已同步的云端乐园无法读取，已保留本机版本等待恢复')
+        }
         const inserted = await this.cloud.insert({
-          slot,
+          slot: snapshotSlot,
           userId,
           payload: localSave,
           payloadHash: localHash,
@@ -142,7 +262,7 @@ export class SaveSyncService {
           return synced(
             await this.acceptRemoteContent(
               slot,
-              upgraded,
+              { ...remote, ...upgraded },
               expectedLocalRevision,
               remoteContentHash,
             ),
@@ -171,18 +291,6 @@ export class SaveSyncService {
             ),
           )
         }
-      }
-
-      // A matching revision normally means this device may upload its latest
-      // gameplay state. However, a local persistence failure can leave this
-      // device with fewer built assets while retaining the old cloud revision.
-      // Do not silently turn that loss into the new cloud truth: make the
-      // player choose between the two versions instead.
-      if (
-        slot.cloudRevision === remote.revision &&
-        this.wouldDiscardBuiltAssets(localSave, remote)
-      ) {
-        return this.markConflict(ownerScope, slot, remote)
       }
 
       if (slot.cloudRevision === remote.revision) {
@@ -239,6 +347,15 @@ export class SaveSyncService {
       const normalized = error instanceof Error ? error : new Error('云同步失败')
       if (normalized instanceof LocalSaveChangedDuringSyncError) {
         return { status: 'skipped', slot: await this.requireSlot(ownerScope, slot.id) }
+      }
+      if (normalized instanceof RemoteApplyDeferredError) {
+        const deferred =
+          (await this.localSlots.update(ownerScope, slot.id, (current) => ({
+            ...current,
+            syncState: 'error',
+            lastSyncErrorCode: 'remote-apply-deferred',
+          }))) ?? slot
+        return { status: 'error', slot: deferred, error: normalized }
       }
       const failed =
         (await this.localSlots.update(ownerScope, slot.id, (current) => ({
@@ -415,7 +532,29 @@ export class SaveSyncService {
     expectedLocalRevision: number,
     remoteContentHash: string | null,
   ): Promise<SaveSlot> {
+    if (this.activeSlots.has(`${slot.ownerScope}\u0000${slot.id}`)) {
+      throw new RemoteApplyDeferredError(
+        '云端有更新；已延后到离开当前乐园后应用，以保护游戏中的进度',
+      )
+    }
+    const lock = await this.writeLocks?.acquire(`${slot.ownerScope}:${slot.id}`)
+    if (this.writeLocks && !lock) {
+      throw new RemoteApplyDeferredError('另一个标签页正在使用此乐园，已延后应用云端更新')
+    }
+    try {
     const storageKey = getSaveSlotStorageKey(slot.ownerScope, slot.id)
+    if (this.localPersistence) {
+      const accepted = await this.localPersistence.applyRemoteContent({
+        ownerScope: slot.ownerScope,
+        slotId: slot.id,
+        storageKey,
+        expectedLocalRevision,
+        remote,
+        remoteContentHash,
+      })
+      if (!accepted) throw new LocalSaveChangedDuringSyncError('同步期间出现了更新的本机存档')
+      return accepted
+    }
     const current = await this.requireSlot(slot.ownerScope, slot.id)
     if (current.localRevision !== expectedLocalRevision) {
       throw new LocalSaveChangedDuringSyncError('同步期间出现了更新的本机存档')
@@ -429,12 +568,15 @@ export class SaveSyncService {
       }
       await this.localSaves.save(storageKey, remote.payload)
     }
-    return this.acceptRemoteMetadata(
+    return await this.acceptRemoteMetadata(
       { ...slot, name: remote.slotName, deletedAt: remote.deletedAt ?? undefined },
       remote,
       expectedLocalRevision,
       remoteContentHash,
     )
+    } finally {
+      lock?.release()
+    }
   }
 
   private async acceptRemoteMetadata(
@@ -444,6 +586,7 @@ export class SaveSyncService {
     remoteContentHash: string | null,
   ): Promise<SaveSlot> {
     const synced = await this.localSlots.update(slot.ownerScope, slot.id, (current) => {
+      if ((current.cloudRevision ?? -1) > remote.revision) return current
       const hasNewerLocalWrite = current.localRevision !== expectedLocalRevision
       return {
         ...current,
@@ -519,13 +662,6 @@ export class SaveSyncService {
         ? remote.deletedAt !== slot.cloudDeletedAt
         : remote.revision !== slot.cloudRevision && Boolean(remote.deletedAt)
     return contentChanged || nameChanged || deletionChanged
-  }
-
-  private wouldDiscardBuiltAssets(local: GameSave | null, remote: CloudSaveRecord): boolean {
-    if (!local || !remote.payload || remote.deletedAt) return false
-    const localBuiltAssets = local.facilities.length + local.decorations.length
-    const remoteBuiltAssets = remote.payload.facilities.length + remote.payload.decorations.length
-    return localBuiltAssets < remoteBuiltAssets
   }
 
   private async markConflict(

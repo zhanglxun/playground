@@ -139,6 +139,8 @@ export class Game {
   private lastPersistedContentHash: string | null = null
   private readonly onEntitySelected: () => void
   private readonly onSavePersisted: (save: GameSave) => void | Promise<void>
+  private readonly persistSave: (save: GameSave) => Promise<void>
+  private saveAgainRequested = false
   private disposed = false
   private readonly activeEventTypes = new Set<string>()
   private readonly completedZonePackIds = new Set<string>()
@@ -156,6 +158,7 @@ export class Game {
       loadExistingSave?: boolean
       onEntitySelected?: () => void
       onSavePersisted?: (save: GameSave) => void | Promise<void>
+      persistSave?: (save: GameSave) => Promise<void>
     } = {},
   ) {
     validateThemePack(theme)
@@ -164,6 +167,8 @@ export class Game {
     this.loadExistingSave = options.loadExistingSave ?? true
     this.onEntitySelected = options.onEntitySelected ?? (() => undefined)
     this.onSavePersisted = options.onSavePersisted ?? (() => undefined)
+    this.persistSave =
+      options.persistSave ?? ((save) => this.saveRepository.save(this.saveSlotId, save))
     const { world, initialState } = theme
     const facilities = theme.facilities.definitions
     const initialPark = createInitialParkSnapshot(theme)
@@ -634,8 +639,18 @@ export class Game {
 
   async saveGame(): Promise<boolean> {
     if (this.disposed) return false
-    if (this.savePromise) return this.savePromise
-    this.savePromise = this.persistCurrentGame()
+    if (this.savePromise) {
+      this.saveAgainRequested = true
+      return this.savePromise
+    }
+    this.savePromise = (async () => {
+      let saved = false
+      do {
+        this.saveAgainRequested = false
+        saved = (await this.persistCurrentGame()) || saved
+      } while (this.saveAgainRequested && !this.disposed)
+      return saved
+    })()
     try {
       return await this.savePromise
     } finally {
@@ -643,10 +658,19 @@ export class Game {
     }
   }
 
+  /** Waits for an in-flight save and then persists one final, freshly captured snapshot. */
+  async flushSaveGame(): Promise<boolean> {
+    if (this.disposed) return false
+    this.saveAgainRequested = true
+    const active = this.savePromise
+    if (active) return active
+    return this.saveGame()
+  }
+
   async requestSaveGame(): Promise<void> {
     if (this.startPromise) await this.startPromise
     if (this.disposed) return
-    await this.saveGame()
+    await this.flushSaveGame()
     this.setActionMessage('游戏已保存。')
   }
 
@@ -763,7 +787,7 @@ export class Game {
     })
     const contentHash = await hashGameSaveContent(save)
     if (contentHash === this.lastPersistedContentHash) return false
-    await this.saveRepository.save(this.saveSlotId, save)
+    await this.persistSave(save)
     await this.onSavePersisted(save)
     this.lastPersistedContentHash = contentHash
     return true

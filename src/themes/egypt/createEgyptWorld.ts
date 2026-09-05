@@ -581,6 +581,24 @@ const NILE_GROVE_PLANTS: readonly PlantPlacement[] = [
 ]
 
 /**
+ * 对岸水线：玩家看到的那条岸缘，由绿洲农田的绿边独占。
+ *
+ * 外围沙漠、对岸沙丘、绿边原先近端**全部**正好收在 z = -38：三张朝 +z 的立面完全
+ * 共面，深度缓冲每帧挑一张赢，对岸水边就出现一条横贯全屏、永不停止的闪烁带。
+ * 现在让沙漠和沙丘依次后退、藏到绿边（底面 +0.21、顶面 +0.55）下面——可见的顶面
+ * 一点没动，共面立面没了。
+ *
+ * ⚠ 改这三个数时必须一起改：任意两块的近端一旦重新对齐，闪烁就会原样回来。
+ * `createEgyptWorld` 的共面立面回归测试守着这条。
+ */
+const FAR_BANK_WATERLINE_Z = -38
+/** 外围沙漠退 10cm：立面落在绿边正下方，只在绿边底面以下露出一道背景沙墙。 */
+const OUTER_DESERT_FAR_EDGE_Z = FAR_BANK_WATERLINE_Z - 0.1
+/** 对岸沙丘再退 20cm：立面整张埋进外围沙漠与绿边里，完全看不见。 */
+const FAR_BANK_NEAR_EDGE_Z = FAR_BANK_WATERLINE_Z - 0.3
+const FAR_BANK_BACK_Z = -58
+
+/**
  * The green Nile.
  *
  * Egypt is a desert with a ribbon of farmland down the middle, and the scene
@@ -597,7 +615,7 @@ function createNileGreenBelt(groundY: number): THREE.Group {
   // The turf lips run the full width of the backdrop, so the fertile ribbon
   // follows the river off both horizons the way the real valley does.
   const farEdge = new THREE.Mesh(new THREE.BoxGeometry(420, 0.34, 2.6), materials.fertile)
-  farEdge.position.set(0, groundY - 0.04, -39.3)
+  farEdge.position.set(0, groundY - 0.04, FAR_BANK_WATERLINE_Z - 1.3)
 
   // Near bank: a narrower turf lip so the player's buildable sand starts right
   // behind it rather than being swallowed by scenery.
@@ -781,11 +799,14 @@ function createOasisLandmark(
     const farZ = canalToRiverZ - poolZ
     const length = Math.max(2, nearZ - farZ)
     const centerZ = (nearZ + farZ) / 2
+    // 渠首要伸进池子里 1.6，所以渠的两层和池子的三层是叠着的：**四个顶面必须两两
+    // 错开**（池子是 +0.52 / +0.54 / +0.55），否则叠合处深度缓冲会打架。渠自己保持
+    // 岸比水低 2cm 的关系。
     const bank = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.5, length), materials.fertile)
-    bank.position.set(-1, groundY - 0.15, centerZ)
+    bank.position.set(-1, groundY - 0.16, centerZ)
     bank.receiveShadow = true
     const water = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.5, length), materials.shallows)
-    water.position.set(-1, groundY - 0.13, centerZ)
+    water.position.set(-1, groundY - 0.14, centerZ)
     group.add(bank, water)
   }
   return group
@@ -1199,14 +1220,23 @@ export function createEgyptWorld(definition: Readonly<WorldDefinition>): WorldRu
   // downstream of the water so the Nile itself runs on to both horizons rather
   // than stopping at the map edge. Their surface sits 2cm under the park plate
   // to avoid coplanar flicker with it and with the far bank.
+  //
+  // 边界按 [起点 z, 终点 z] 写，而不是"深度 + 中心"：这两块的**朝向河的那一端**必须
+  // 和它盖住的地块错开（见 FAR_BANK_WATERLINE_Z），写成深度会把这个约束藏起来。
   const outerDesert = new THREE.Group()
   outerDesert.name = '外围沙漠'
-  for (const [depth, centerZ] of [
-    [240, 94],
-    [220, -148],
+  for (const [fromZ, toZ] of [
+    // 近岸一侧：终点收在乐园场地（-26）与近岸绿边（-26.1）之间，两张立面都不共面
+    // ——玩家把镜头转到河对岸往回看时，共面的就是这一对。缺的 10cm 在场地下面、
+    // 近岸绿边底下，看不见。
+    [214, -25.9],
+    [-258, OUTER_DESERT_FAR_EDGE_Z],
   ] as const) {
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(420, 0.9, depth), materials.outerDesert)
-    slab.position.set(0, definition.environment.groundSurfaceY - 0.47, centerZ)
+    const slab = new THREE.Mesh(
+      new THREE.BoxGeometry(420, 0.9, Math.abs(toZ - fromZ)),
+      materials.outerDesert,
+    )
+    slab.position.set(0, definition.environment.groundSurfaceY - 0.47, (fromZ + toZ) / 2)
     slab.receiveShadow = true
     slab.userData.skipShadow = true
     outerDesert.add(slab)
@@ -1219,9 +1249,16 @@ export function createEgyptWorld(definition: Readonly<WorldDefinition>): WorldRu
   // the grid's `background` cells; the rest is pure backdrop, and it is what
   // gives the village, temple and palm groves room to sit as a real landscape
   // instead of being crammed into a strip.
-  const farBank = new THREE.Mesh(new THREE.BoxGeometry(112, 0.8, 20), materials.farBank)
+  const farBank = new THREE.Mesh(
+    new THREE.BoxGeometry(112, 0.8, FAR_BANK_NEAR_EDGE_Z - FAR_BANK_BACK_Z),
+    materials.farBank,
+  )
   farBank.name = '尼罗河对岸沙丘'
-  farBank.position.set(0, definition.environment.groundSurfaceY - 0.4, -48)
+  farBank.position.set(
+    0,
+    definition.environment.groundSurfaceY - 0.4,
+    (FAR_BANK_BACK_Z + FAR_BANK_NEAR_EDGE_Z) / 2,
+  )
 
   const waterLevel = definition.environment.waterLevel
   const river = register(new THREE.Group(), 'nile-river')

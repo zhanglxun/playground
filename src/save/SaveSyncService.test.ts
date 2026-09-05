@@ -51,7 +51,7 @@ describe('SaveSyncService', () => {
     expect(fixture.cloud.rows.get(fixture.slot.id)?.payload?.resources.coins).toBe(900)
   })
 
-  it('requires a conflict decision before replacing a same-revision cloud save with fewer builds', async () => {
+  it('allows an intentional demolition when the cloud revision still matches', async () => {
     const fixture = await createFixture()
     await fixture.service.syncSlot(OWNER_SCOPE, USER_ID, fixture.slot.id)
 
@@ -78,9 +78,9 @@ describe('SaveSyncService', () => {
 
     const result = await fixture.service.syncSlot(OWNER_SCOPE, USER_ID, fixture.slot.id)
 
-    expect(result.status).toBe('conflict')
-    expect(fixture.cloud.fullUpdateWrites).toHaveLength(0)
-    expect(fixture.cloud.rows.get(fixture.slot.id)?.payload?.facilities).toHaveLength(2)
+    expect(result.status).toBe('synced')
+    expect(fixture.cloud.fullUpdateWrites).toHaveLength(1)
+    expect(fixture.cloud.rows.get(fixture.slot.id)?.payload?.facilities).toHaveLength(0)
   })
 
   it('downloads the remote branch when dirty is stale but local gameplay content did not change', async () => {
@@ -269,7 +269,7 @@ describe('SaveSyncService', () => {
       releaseLoad = resolve
     })
     let gated = false
-    fixture.cloud.onLoad = async () => {
+    fixture.cloud.onConditionalUpdate = async () => {
       if (gated) return
       gated = true
       markLoadEntered()
@@ -305,6 +305,36 @@ describe('SaveSyncService', () => {
       'synced',
     )
     expect(fixture.cloud.rows.get(fixture.slot.id)?.payload?.resources.coins).toBe(700)
+  })
+
+  it('defers a remote download while Game owns the in-memory park', async () => {
+    const fixture = await createFixture()
+    await fixture.service.syncSlot(OWNER_SCOPE, USER_ID, fixture.slot.id)
+    const remoteSave = makeSaveForSyncTest(900, '2026-07-22T02:00:00.000Z')
+    const current = fixture.cloud.rows.get(fixture.slot.id)!
+    fixture.cloud.rows.set(fixture.slot.id, {
+      ...current,
+      payload: remoteSave,
+      payloadHash: await hashGameSave(remoteSave),
+      revision: 2,
+    })
+
+    await fixture.service.activateSlot(OWNER_SCOPE, fixture.slot.id)
+    const deferred = await fixture.service.syncSlot(OWNER_SCOPE, USER_ID, fixture.slot.id)
+    expect(deferred.status).toBe('error')
+    expect(
+      (await fixture.saves.load(getSaveSlotStorageKey(OWNER_SCOPE, fixture.slot.id)))?.resources
+        .coins,
+    ).toBe(500)
+
+    fixture.service.deactivateSlot(OWNER_SCOPE, fixture.slot.id)
+    expect((await fixture.service.syncSlot(OWNER_SCOPE, USER_ID, fixture.slot.id)).status).toBe(
+      'synced',
+    )
+    expect(
+      (await fixture.saves.load(getSaveSlotStorageKey(OWNER_SCOPE, fixture.slot.id)))?.resources
+        .coins,
+    ).toBe(900)
   })
 
   it('keeps both conflict versions by preserving the UUID for cloud and creating a local copy', async () => {
@@ -434,6 +464,7 @@ class FakeCloudGateway implements CloudGameSavePort {
    * test observe/force concurrency around the one real network-ish call
    * every sync path makes early on. */
   onLoad: (() => Promise<void>) | null = null
+  onConditionalUpdate: (() => Promise<void>) | null = null
 
   async list(themeId: string): Promise<CloudSaveSummary[]> {
     return [...this.rows.values()].filter((row) => row.themeId === themeId)
@@ -457,6 +488,7 @@ class FakeCloudGateway implements CloudGameSavePort {
     write: CloudSaveWrite,
     baseRevision: number,
   ): Promise<CloudSaveRecord | null> {
+    if (this.onConditionalUpdate) await this.onConditionalUpdate()
     this.fullUpdateWrites.push(structuredClone(write))
     const current = this.rows.get(write.slot.id)
     if (!current || current.revision !== baseRevision) return null
