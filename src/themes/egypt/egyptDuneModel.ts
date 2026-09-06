@@ -9,9 +9,9 @@ import * as THREE from 'three'
  * | 岩体的做法 | 沙丘的对应物 |
  * | --- | --- |
  * | 不等间距的沉积岩层 | 不等间距的等高环——脊线附近加密，那里的剪影最要紧 |
- * | `pow(1-t, 1.6)` 的山麓裙摆 | 最外一环**正好落在地表**，沙丘融进沙地而不是坐在上面 |
+ * | `pow(1-t, 1.6)` 的山麓裙摆 | 升余弦剖面：坡脚与脊**两端的表面都是水平的**，沙丘融进沙地 |
  * | 竖向侵蚀纹 `sin(11θ)+sin(7θ)` | 风纹：两个频率的角向起伏 |
- * | 破口顶盖 | **刃状脊线**：越往上越压扁横风向半径，顶环收成一条线而不是穹顶 |
+ * | 破口顶盖 | **圆滑的脊**：升余弦收口，顶端是一条线而不是一个尖，见 `RADIUS_STEPS` |
  * | 横向岩层色 × 纵向矿脉色 | 高度分带色 × **迎风/背风系数** |
  *
  * ## 上一版为什么不行
@@ -19,7 +19,7 @@ import * as THREE from 'three'
  * 上一版是 `SphereGeometry(1,16,8)` 压扁后沉进地里 55%。三个后果：完全对称所以没有
  * 风向、球面没有脊线所以没有剪影、整体一个纯色所以从游戏镜头看是**沙地上的一块浅色
  * 污渍**而不是隆起。真实沙丘的辨识特征恰恰是那三样：迎风面缓、背风面陡到休止角、
- * 中间一条锐利的脊。
+ * 中间一条脊——但那条脊是**圆滑**的：沙的休止角约 34°，堆不出刀刃。
  *
  * ## 参数
  *
@@ -46,10 +46,26 @@ const SAND_BANDS = [
 ]
 
 /**
- * 等高环的高度。**刻意不等间距**：脊线附近（0.7 以上）加密，因为剪影全在那儿；
- * 底部稀疏，反正贴着地面看不出分段。
+ * 环的**半径**比例，从底（1）到脊（0）。高度由 `duneHeightProfile` 从它算出来。
+ *
+ * ## 为什么按半径取环，而不是按高度
+ *
+ * 沙丘的剖面要求**两端的表面都是水平的**：底部要平缓地融进沙地（不能是断崖），
+ * 顶部要圆滑地翻过去（不能是刀刃）。按高度 t 取环时，这要求半径对 t 的导数在两端
+ * 都趋于无穷，没有哪个常见函数能同时做到——我试过 `(1-t)^k`（顶部收成尖）和
+ * `sqrt(1-t²)`（底部成断崖、顶部成平台带锐边），两次都只解决了一头。
+ *
+ * 按半径 u 取环就简单了：高度用升余弦 `H·(1+cos(πu))/2`，它在 u=0 与 u=1 处导数
+ * 都是 0，于是脊和坡脚的表面天然都是水平的。
+ *
+ * 仍然**不等间距**：脊线附近加密，剪影全在那儿。
  */
-const LEVELS = [0, 0.07, 0.17, 0.29, 0.42, 0.55, 0.68, 0.79, 0.88, 0.95, 1]
+const RADIUS_STEPS = [1, 0.93, 0.84, 0.74, 0.63, 0.52, 0.41, 0.3, 0.2, 0.1, 0]
+
+/** 升余弦：u=1（坡脚）→ 0，u=0（脊）→ 1，两端导数均为 0。 */
+function duneHeightProfile(u: number): number {
+  return 0.5 + 0.5 * Math.cos(Math.PI * u)
+}
 
 export function createEgyptDuneGeometry(
   length: number,
@@ -70,11 +86,13 @@ export function createEgyptDuneGeometry(
   const meander = options.crestMeander ?? 0.08
 
   const rings: THREE.Vector3[][] = []
-  for (const t of LEVELS) {
+  for (const u of RADIUS_STEPS) {
     const ring: THREE.Vector3[] = []
-    // 顺风向的收缩比横风向慢——沙丘越往上越像一条脊，而不是一个越来越小的圆。
-    const alongScale = Math.pow(1 - t, 0.62)
-    const acrossScale = Math.pow(1 - t, 1.5)
+    const t = duneHeightProfile(u)
+    // 顺风向在脊上保留 0.28 的长度——脊是一条**线**，不是一个点。横风向线性收到 0，
+    // 配合升余弦的高度曲线，脊处的表面仍然是水平的（dy/du 与 d横向/du 在那里的比是 0）。
+    const alongScale = 0.28 + 0.72 * u
+    const acrossScale = u
     // 背风侧偏移：整个截面随高度往背风方向挪，于是迎风面被拉缓、背风面被挤陡，
     // 自然形成休止角那一侧的滑落面。不用为"陡面"单独建几何。
     const leeShift = t * t * 0.52
@@ -88,11 +106,15 @@ export function createEgyptDuneGeometry(
 
       const along = (Math.cos(angle) * alongScale * ripple + leeShift + crest) * length * elongation
       const across = Math.sin(angle) * acrossScale * ripple * width
+      // **脊的两端要落下去。** 顺风向的两个端点（cosθ = ±1）在脊高度上比中段低两成，
+      // 于是脊是"中间高、两头渐渐没入沙里"，而不是一条等高的线到端点戛然而止——
+      // 后者会在两端各留一个尖角，实测很显眼。真实沙丘的两个角本来也比脊心矮。
+      const hornDrop = 1 - 0.22 * (1 - u) * (1 - u) * Math.cos(angle) * Math.cos(angle)
       // 局部坐标转到风向坐标系。
       ring.push(
         new THREE.Vector3(
           along * Math.cos(windAngle) - across * Math.sin(windAngle),
-          height * t,
+          height * t * hornDrop,
           along * Math.sin(windAngle) + across * Math.cos(windAngle),
         ),
       )
@@ -141,11 +163,11 @@ export function createEgyptDuneGeometry(
     }
   }
 
-  // **脊线用缝合，不用扇形顶盖。**
+  // **顶脊用缝合，不用扇形顶盖。**
   //
   // 扇形收口（所有顶点连到形心）会在脊上留下一条折痕：顶盖是按 sector 逐块着色的，
-  // 与侧面的法线一平均就出现一道亮暗突变。顶环已经被 `acrossScale` 压成一条细长的
-  // 沿风向的线，把它的两条半边直接缝起来，得到的就是一条真正的刃状脊。
+  // 与侧面的法线一平均就出现一道亮暗突变。顶环的横风向半径是 0、顺风向还留着 0.28，
+  // 所以它就是一条沿风向的线段；把两条半边缝起来即为脊。
   const top = rings[rings.length - 1]!
   const half = sides / 2
   for (let k = 0; k < half; k += 1) {

@@ -167,6 +167,36 @@ let scores: [ThemeScore] = [
     accentProgram: 24,
     accentPattern: [(0.5, 3, 1), (2.5, 2, 1)]
   ),
+  // 美国西南部的峡谷地貌：不用“酒吧乡村乐队”的热闹节拍，也不借用任何原住民音乐
+  // 符号。以 6/8 的慢行步伐、指弹木吉他和稀疏口琴，写出从高原望向河谷的日落感。
+  ThemeScore(
+    id: "red-rock-canyon",
+    title: "红岩峡谷 · 日落回声",
+    tempo: 92,
+    beatsPerBar: 6,
+    barCount: 24,
+    reverbMix: 19,
+    chords: [
+      [38, 45, 50, 54, 57, 62], [43, 50, 55, 59, 62, 67],
+      [35, 42, 47, 50, 54, 59], [45, 52, 57, 61, 64, 69],
+    ],
+    accompanimentProgram: 25, // steel-string guitar, a dry fingerpicked trail pulse
+    accompanimentPattern: [
+      (0, 0, 0), (0.5, 2, 0), (1.0, 3, 0), (1.5, 1, 0), (2.0, 2, 0), (2.5, 4, 0),
+      (3.0, 0, 0), (3.5, 2, 0), (4.0, 3, 0), (4.5, 1, 0), (5.0, 2, 1), (5.5, 3, 0),
+    ],
+    bassProgram: 32,
+    padProgram: 89, // restrained warm air, held back until the vista opens
+    leadProgram: 22, // harmonica, used as a distant answer rather than a country lead
+    leadPhrase: [
+      [(0, 1.5, 62), (1.5, 0.75, 66), (2.5, 0.5, 69), (3, 1.5, 71), (4.5, 1.5, 69)],
+      [(0, 1.5, 67), (1.5, 1.5, 66), (3, 1.5, 64), (4.5, 1.5, 62)],
+      [(0, 0.75, 59), (0.75, 0.75, 62), (1.5, 1.5, 66), (3, 0.75, 69), (3.75, 0.75, 71), (4.5, 1.5, 69)],
+      [(0, 1.5, 69), (1.5, 1.5, 66), (3, 1.5, 64), (4.5, 1.5, 62)],
+    ],
+    accentProgram: 105, // occasional banjo glint; never a driving bluegrass layer
+    accentPattern: [(0.75, 3, 0), (3.75, 2, 1)]
+  ),
 ]
 
 func makeParts(for score: ThemeScore) -> [Part] {
@@ -398,4 +428,3 @@ guard !selectedScores.isEmpty else {
   exit(2)
 }
 for score in selectedScores { try render(score) }
-
