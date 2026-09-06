@@ -2095,6 +2095,10 @@ button:disabled {
 
 .facility-card {
   display: flex;
+  /* 卡片列是 `overflow-y: auto` 的纵向弹性容器，默认 `flex-shrink: 1` 会把内容多于
+     一行的卡片压扁，文字溢出去压到下一张卡上（道路样式卡带了说明文案后就撞上了）。
+     卡片一律不许被压缩，超出的部分由容器自己滚动。 */
+  flex-shrink: 0;
   align-items: center;
   gap: 9px;
   padding: 9px 12px;

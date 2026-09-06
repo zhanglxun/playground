@@ -82,6 +82,26 @@ export function createFeatureGroup(
 }
 
 /**
+ * 主升力／推进旋翼的统一角速度（弧度/秒）。直升机主旋翼和双翼机螺旋桨共用这一个值。
+ *
+ * **为什么必须共用一个常量**：两架飞行器只是航线不同（`heli-tour` 对 `runway-flight`），
+ * 动力输出的观感应当一致。此前主旋翼写死 9、螺旋桨写死 26，同屏放在一起时直升机像是
+ * 在滑翔而不是在飞——旋翼慢到能数清叶片。
+ *
+ * **为什么是 22 而不是更快**：叶片是旋转对称的，采样频率决定了转速上限。主旋翼 4 叶，
+ * 对称周期 90°（1.571 弧度）；要让眼睛判定出正确的转向，每帧转过的角度必须小于对称
+ * 周期的一半（0.785 弧度）。22 rad/s 在 60fps 下每帧 0.37 弧度、30fps 下 0.73 弧度，
+ * 两档都留有余量。再快就会出现"车轮倒转"错觉，读起来是坏了而不是快。
+ */
+export const ROTOR_SPIN_SPEED = 22
+
+/**
+ * 尾桨角速度。真机上尾桨远快于主旋翼，这里取 2 倍——它只有 2 叶、对称周期 180°，
+ * 容得下这个倍数（30fps 下每帧 1.47 弧度 < 1.571）。
+ */
+export const TAIL_ROTOR_SPIN_SPEED = ROTOR_SPIN_SPEED * 2
+
+/**
  * A pivot that `tickFacilityModel` spins about one of its own axes while the
  * facility runs — a rotor mast, a propeller hub (see `SpinningPart`).
  *

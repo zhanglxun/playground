@@ -966,7 +966,7 @@ export function App() {
         onSelectDecoration={(definitionId) =>
           gameRef.current?.startBuildingDecoration(definitionId)
         }
-        onSelectRoad={() => gameRef.current?.startBuildingRoad()}
+        onSelectRoad={(styleId) => gameRef.current?.startBuildingRoad(styleId)}
         onRemoveRoad={() => gameRef.current?.startRemovingRoad()}
         onUndo={() => gameRef.current?.undoLastBuild()}
       />

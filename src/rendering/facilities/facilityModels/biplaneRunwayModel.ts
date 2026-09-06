@@ -9,6 +9,7 @@ import {
   createFeatureGroup,
   createMaterial,
   createSpinningGroup,
+  ROTOR_SPIN_SPEED,
 } from './facilityModelCtx'
 import type {
   FacilityModelBuildInput,
@@ -238,7 +239,9 @@ export function createBiplaneRunwayModel({
   // Open cockpit, set just behind the upper wing's leading edge.
   addMesh(parts, new THREE.BoxGeometry(0.46, 0.34, 0.62), glass, 0, bodyY + 0.36, -0.15, plane)
   // Cowling and propeller. The prop turns about the aircraft's own forward
-  // axis — the case a hard-coded `rotation.y` would have got wrong.
+  // axis — the case a hard-coded `rotation.y` would have got wrong. Speed is
+  // the shared `ROTOR_SPIN_SPEED`, the same number the helicopter's main rotor
+  // uses: the two aircraft differ in flight path, not in apparent engine power.
   addMesh(
     parts,
     new THREE.CylinderGeometry(0.32, 0.3, 0.34, 8),
@@ -249,7 +252,16 @@ export function createBiplaneRunwayModel({
     plane,
     new THREE.Euler(Math.PI / 2, 0, 0),
   )
-  const propeller = createSpinningGroup(parts, 'Propeller', 'z', 26, 0, bodyY + 0.02, 2.78, plane)
+  const propeller = createSpinningGroup(
+    parts,
+    'Propeller',
+    'z',
+    ROTOR_SPIN_SPEED,
+    0,
+    bodyY + 0.02,
+    2.78,
+    plane,
+  )
   // Kept well inside the wingspan: the first pass gave it blades nearly half
   // the span, which from any normal angle read as a big X bolted to the nose.
   addMesh(parts, new THREE.BoxGeometry(0.1, 1.6, 0.05), wing, 0, 0, 0, propeller)

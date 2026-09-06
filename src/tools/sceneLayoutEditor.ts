@@ -12,6 +12,7 @@ import { resolveFogView } from '../rendering/environment/EnvironmentRenderer'
 import { themeRegistry } from '../themes'
 import { listThemesForTools } from '../themes/drafts'
 import { formatLandmarkModule } from './landmarkModuleFormat'
+import { frameOrthographicView } from './orthographicFraming'
 import type { LandmarkPlacement, ThemePack } from '../themes/types'
 import '../styles/sceneLayoutEditor.css'
 
@@ -249,9 +250,50 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
     controls.target.set(...config.initialTarget)
     camera.zoom = 1
     resize()
+    frameLandmarks()
     applyLighting()
     renderList()
     renderDetail()
+  }
+
+  /**
+   * 两块浮层面板各自占的像素宽度（外边距 + 宽度 + 同样的外边距当余白）。**必须和
+   * `sceneLayoutEditor.css` 里的 `.scene-editor-panel` / `.scene-editor-detail`
+   * 保持一致**——取景靠它把内容从面板底下让开，一旦对不上，症状只是地标又悄悄躲到
+   * 面板后面。
+   */
+  const LEFT_PANEL_PX = 12 + 272 + 12
+  const RIGHT_PANEL_PX = 12 + 296 + 12
+
+  /**
+   * 开局取景：把**这个主题的全部地标**装进画面。
+   *
+   * 原来直接用主题的 `world.camera`，也就是游戏内那台镜头。问题是那台镜头是按
+   * "跟着玩家的园区"调的，和"看清你要摆的这批地标"没有关系，于是按主题视高的大小
+   * 随机地过近或过远：悉尼（视高 76）开局把歌剧院、海港大桥、灯塔三个都切在画外；
+   * 新西兰（视高 96，而世界跨度 144×600）四个地标一个都不在画面里——`focusOn` 的
+   * 注释早就写明了这件事，只是当时用"逐个对准"绕过去了。编辑器打开就该看见它要编辑
+   * 的东西。
+   *
+   * `maxZoom: 1` 是"绝不比游戏内的默认取景更近"：地标摆得对不对，必须在玩家真会
+   * 看到的画幅下判断，凑到眼前看反而会做出在游戏里不成立的决定。
+   */
+  function frameLandmarks(): void {
+    const box = new THREE.Box3()
+    const boxes = entries
+      .filter((entry): entry is EditorLandmark & { object: THREE.Object3D } => !!entry.object)
+      .map((entry) => box.setFromObject(entry.object).clone())
+    // 一个地标都没解析出来（主题还没登记地标，或 id 对不上）时什么都不做，保留
+    // 主题自己的镜头——那至少是个能用的取景，而不是把镜头甩到原点。
+    frameOrthographicView({
+      camera,
+      controls,
+      boxes,
+      canvasWidth: container.clientWidth || window.innerWidth,
+      insetLeftPx: LEFT_PANEL_PX,
+      insetRightPx: RIGHT_PANEL_PX,
+      maxZoom: 1,
+    })
   }
 
   /**
@@ -327,9 +369,15 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
   panel.appendChild(el('p', 'scene-editor-label')).textContent = '地标'
   const list = panel.appendChild(el('div', 'scene-editor-list'))
 
+  // 对应游戏 HUD 的「回到公园中心」和画廊的同名按钮：一键回到打开编辑器时的取景。
+  const resetView = panel.appendChild(el('button', 'scene-editor-reset-view'))
+  resetView.type = 'button'
+  resetView.textContent = '⤢ 回到画面中心'
+  resetView.addEventListener('click', () => frameLandmarks())
+
   const hint = panel.appendChild(el('p', 'scene-editor-note'))
   hint.textContent =
-    '左键拖动=平移镜头 · Shift/⌘+左键=旋转 · 滚轮缩放。选中地标后在右侧面板拖动「水平位置」，或直接在场景里拖动它。'
+    '左键拖动=平移镜头 · Shift/⌘+左键=旋转 · 滚轮缩放。选中地标后在右侧面板拖动「水平位置」，或直接在场景里拖动它。开局取景装下该主题的全部地标；跨度大的主题（新西兰 144×600）请用地标条目里的「镜头对准它」凑近看。'
 
   // ------------------------------------------------------------- 详情/导出
 
@@ -664,7 +712,20 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
     camera.updateProjectionMatrix()
   }
 
-  const resizeObserver = new ResizeObserver(() => resize())
+  /**
+   * 首次真实布局之前，容器常常还是 0×0，`resize()` 只能退回 `window.innerWidth`
+   * 去解画幅——开局那一次取景于是是按一个假的宽高比算的。所以在编辑者自己动镜头
+   * 之前，每次 resize 都重取一次景；一旦动过，resize 就不许再把他停镜头的地方丢掉。
+   */
+  let cameraAdjustedByUser = false
+  controls.addEventListener('start', () => {
+    cameraAdjustedByUser = true
+  })
+
+  const resizeObserver = new ResizeObserver(() => {
+    resize()
+    if (!cameraAdjustedByUser) frameLandmarks()
+  })
   resizeObserver.observe(container)
 
   const clock = new THREE.Clock()

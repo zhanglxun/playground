@@ -96,15 +96,21 @@
   font-weight: normal;
 }
 
-/* Facility category placeholders (rides/shops/public facilities/roads) —
- * reserved ahead of L2, see mountModelGallery()'s FACILITY_CATEGORY_PLACEHOLDERS. */
-.model-gallery-panel .model-gallery-groups.is-placeholder label {
-  color: #9aacb8;
-  cursor: not-allowed;
+/* 「回到画面中心」—— mountModelGallery() 里 frameVisibleEntries() 的按钮，
+ * 对应游戏 HUD 的「回到公园中心」。 */
+.model-gallery-panel .model-gallery-reset-view {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid #c3d3e0;
+  border-radius: 7px;
+  background: #f2f7fb;
+  color: #17324d;
+  font: inherit;
+  cursor: pointer;
 }
 
-.model-gallery-panel .model-gallery-groups.is-placeholder input {
-  cursor: not-allowed;
+.model-gallery-panel .model-gallery-reset-view:hover {
+  background: #e4eef6;
 }
 
 .model-gallery-panel .model-gallery-groups-note {

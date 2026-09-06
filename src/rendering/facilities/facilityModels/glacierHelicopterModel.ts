@@ -7,6 +7,8 @@ import {
   createFeatureGroup,
   createMaterial,
   createSpinningGroup,
+  ROTOR_SPIN_SPEED,
+  TAIL_ROTOR_SPIN_SPEED,
 } from './facilityModelCtx'
 import { WORLD_TOUR_CRUISE_Y } from '../motionProfiles'
 import type {
@@ -230,12 +232,24 @@ export function createGlacierHelicopterModel({
   }
 
   // ---- Rotors ------------------------------------------------------------
-  // Main rotor: turns about its own Y. Four blades, deliberately slower than
-  // a real one — at 60 fps anything near a true 400 rpm strobes into a
-  // standing pattern and reads as broken rather than fast.
+  // Main rotor: turns about its own Y. Four blades, at the same
+  // `ROTOR_SPIN_SPEED` the biplane's propeller uses — the two aircraft differ
+  // in flight path, not in how hard their engines appear to be working. The
+  // constant is capped well below a real 400 rpm because four blades alias
+  // into a standing (or backwards) pattern long before that; see its comment
+  // in `facilityModelCtx.ts` for the arithmetic.
   const mast = cabinY + 1.02
   addMesh(parts, new THREE.CylinderGeometry(0.11, 0.14, 0.42, 8), metal, 0, mast - 0.2, 0.15, heli)
-  const mainRotor = createSpinningGroup(parts, 'Main Rotor', 'y', 9, 0, mast, 0.15, heli)
+  const mainRotor = createSpinningGroup(
+    parts,
+    'Main Rotor',
+    'y',
+    ROTOR_SPIN_SPEED,
+    0,
+    mast,
+    0.15,
+    heli,
+  )
   addMesh(parts, new THREE.CylinderGeometry(0.2, 0.2, 0.16, 8), metal, 0, 0, 0, mainRotor)
   for (let index = 0; index < 4; index += 1) {
     addMesh(
@@ -257,7 +271,7 @@ export function createGlacierHelicopterModel({
     parts,
     'Tail Rotor',
     'x',
-    22,
+    TAIL_ROTOR_SPIN_SPEED,
     0.22,
     cabinY + 0.66,
     -3.46,

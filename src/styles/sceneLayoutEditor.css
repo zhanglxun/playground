@@ -197,6 +197,25 @@
   resize: vertical;
 }
 
+/* 「回到画面中心」——`frameLandmarks()` 的按钮，对应游戏 HUD 的「回到公园中心」。
+   和 `.scene-editor-reset`（单个地标的「重置数值」）不同色，免得在同一屏里被当成
+   "把地标改回去"。 */
+.scene-editor-reset-view {
+  width: 100%;
+  margin-top: 8px;
+  padding: 7px 10px;
+  border: 1px solid #c3d3e0;
+  border-radius: 10px;
+  background: #f2f7fb;
+  color: #17324d;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.scene-editor-reset-view:hover {
+  background: #e4eef6;
+}
+
 .scene-editor-copy,
 .scene-editor-reset {
   width: 100%;

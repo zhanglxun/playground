@@ -81,9 +81,61 @@ describe('RoadNetwork', () => {
         ],
         [{ x: 1, y: 1 }],
       ),
-    ).toEqual([{ coordinate: { x: 2, y: 1 }, visitorCount: 0 }])
+    ).toEqual([{ coordinate: { x: 2, y: 1 }, visitorCount: 0, style: 'walkway' }])
     expect(roads.hasRoad({ x: 1, y: 1 })).toBe(true)
     expect(occupancy.getOccupant({ x: 2, y: 1 })).toBeNull()
     expect(roads.getVersion()).toBe(version + 1)
+  })
+
+  describe('道路样式', () => {
+    it('造价按样式算，不再是固定的每格 2 金币', () => {
+      const { roads } = createNetwork()
+      const path = createOrthogonalRoadPath({ x: 1, y: 1 }, { x: 3, y: 1 })
+      expect(roads.validatePath(path, 'grass-path')).toMatchObject({ cost: 3 })
+      expect(roads.validatePath(path, 'boardwalk')).toMatchObject({ cost: 9 })
+      // 不传样式时落到步行道，和改造前的行为逐位一致
+      expect(roads.validatePath(path)).toMatchObject({ cost: 6 })
+    })
+
+    it('铺什么样式，格子就记什么样式', () => {
+      const { roads } = createNetwork()
+      roads.addPath([{ x: 1, y: 1 }], 'boardwalk')
+      roads.addPath([{ x: 2, y: 1 }], 'grass-path')
+      expect(roads.getSnapshot().cells.map((cell) => cell.style).sort()).toEqual([
+        'boardwalk',
+        'grass-path',
+      ])
+    })
+
+    it('返还按每格自己的样式算', () => {
+      const { roads } = createNetwork()
+      roads.addPath([{ x: 1, y: 1 }], 'boardwalk')
+      roads.addPath([{ x: 2, y: 1 }], 'grass-path')
+      const removed = roads.removePath([
+        { x: 1, y: 1 },
+        { x: 2, y: 1 },
+      ])
+      expect(roads.refundFor(removed)).toBe(2)
+    })
+
+    /**
+     * 加 `style` 字段的前提就是**不 bump 存档版本号**（bump 会让所有已存在的云端
+     * 存档同步失败）。代价是必须容忍两种脏输入：老存档根本没有这个字段，以及被改坏
+     * 的存档里写着一个不认识的字符串。两种都要落到步行道，而不是整档载入失败。
+     */
+    it('恢复老存档（无样式字段）与未知样式都落到步行道', () => {
+      const { roads } = createNetwork()
+      roads.restore([
+        { coordinate: { x: 1, y: 1 }, visitorCount: 0 },
+        { coordinate: { x: 2, y: 1 }, visitorCount: 3, style: 'boardwalk' },
+        { coordinate: { x: 3, y: 1 }, visitorCount: 0, style: 'moon-rock' as never },
+      ])
+      const cells = roads.getSnapshot().cells
+      expect(cells.find((cell) => cell.coordinate.x === 1)?.style).toBe('walkway')
+      expect(cells.find((cell) => cell.coordinate.x === 2)?.style).toBe('boardwalk')
+      expect(cells.find((cell) => cell.coordinate.x === 3)?.style).toBe('walkway')
+      // 样式容错不该顺手吃掉别的字段
+      expect(cells.find((cell) => cell.coordinate.x === 2)?.visitorCount).toBe(3)
+    })
   })
 })

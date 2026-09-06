@@ -1,10 +1,23 @@
 import type { GridCoordinate } from './MapGrid'
 import { MapGrid } from './MapGrid'
 import { MapOccupancy, type PlacementFailureReason } from './MapOccupancy'
+import {
+  DEFAULT_ROAD_STYLE_ID,
+  isRoadStyleId,
+  roadCostPerCell,
+  roadRefundPerCell,
+  type RoadStyleId,
+} from './RoadStyle'
 
 export interface RoadCell {
   coordinate: GridCoordinate
   visitorCount: number
+  /**
+   * 铺装样式。**可选**：老存档没有这个字段，读回来落到 `DEFAULT_ROAD_STYLE_ID`，
+   * 所以加这个字段**不需要 bump `CURRENT_GAME_SAVE_VERSION`**——那会让所有已存在的
+   * 云端存档同步失败（见 docs 里那次事故）。写出去时总是带上，读回来时才容错。
+   */
+  style?: RoadStyleId
 }
 
 export type RoadPlacementResult =
@@ -38,10 +51,16 @@ export class RoadNetwork {
   constructor(
     private readonly grid: MapGrid,
     private readonly occupancy: MapOccupancy,
-    readonly costPerCell = 2,
   ) {}
 
-  validatePath(path: readonly GridCoordinate[]): RoadPlacementResult {
+  /**
+   * @param style 要铺的样式。只影响造价和外观——寻路、连通性、游客速度都不看它，
+   *   见 `RoadStyle.ts` 顶部的说明。
+   */
+  validatePath(
+    path: readonly GridCoordinate[],
+    style: RoadStyleId = DEFAULT_ROAD_STYLE_ID,
+  ): RoadPlacementResult {
     const added: RoadCell[] = []
     const seen = new Set<string>()
     for (const coordinate of path) {
@@ -52,13 +71,16 @@ export class RoadNetwork {
       if (!placement.valid) {
         return { success: false, reason: placement.reason, coordinate: { ...coordinate } }
       }
-      added.push({ coordinate: { ...coordinate }, visitorCount: 0 })
+      added.push({ coordinate: { ...coordinate }, visitorCount: 0, style })
     }
-    return { success: true, added, cost: added.length * this.costPerCell }
+    return { success: true, added, cost: added.length * roadCostPerCell(style) }
   }
 
-  addPath(path: readonly GridCoordinate[]): RoadPlacementResult {
-    const result = this.validatePath(path)
+  addPath(
+    path: readonly GridCoordinate[],
+    style: RoadStyleId = DEFAULT_ROAD_STYLE_ID,
+  ): RoadPlacementResult {
+    const result = this.validatePath(path, style)
     if (!result.success || result.added.length === 0) return result
     result.added.forEach((cell) => {
       const key = keyOf(cell.coordinate)
@@ -67,6 +89,13 @@ export class RoadNetwork {
     })
     this.version += 1
     return { ...result, added: result.added.map((cell) => this.cloneCell(cell)) }
+  }
+
+  /**
+   * 拆除返还总额。按每格自己的样式算——木栈道拆了不该只按步行道返。
+   */
+  refundFor(cells: readonly RoadCell[]): number {
+    return cells.reduce((total, cell) => total + roadRefundPerCell(cell.style), 0)
   }
 
   removePath(
@@ -165,7 +194,9 @@ export class RoadNetwork {
     for (const key of this.cells.keys()) this.occupancy.release(`road:${key}`)
     this.cells.clear()
     for (const cell of cells) {
-      const result = this.addPath([cell.coordinate])
+      // 脏数据/老存档：读不出样式就按步行道恢复，绝不因为一个未知字符串就整档载入失败。
+      const style = isRoadStyleId(cell.style) ? cell.style : DEFAULT_ROAD_STYLE_ID
+      const result = this.addPath([cell.coordinate], style)
       if (!result.success)
         throw new Error(`无法恢复道路 ${keyOf(cell.coordinate)}: ${result.reason}`)
       const restored = this.cells.get(keyOf(cell.coordinate))
