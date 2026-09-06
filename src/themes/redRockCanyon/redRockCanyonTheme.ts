@@ -111,15 +111,14 @@ export const RED_ROCK_CANYON_THEME = {
     entrance: { x: 32, y: 51 },
     environment: {
       groundSurfaceY: 0.5,
-      // 河在 −2 层（−8 单位）再往下 0.12，水位取它——雨雪粒子与"水面"锚点都读这个值。
+      // 河床为 -7.5；主题水位维持既有环境锚点，河面由世界几何定位。
       waterLevel: -7.7,
       backgroundColor: 0x74baea,
       fogNear: 130,
       fogFar: 280,
-      // 地平线底板取平原自身的红土色，且明确压在地表下一点点：默认值是
-      // `waterLevel - 0.08`，而这里的水位在峡谷底，用默认值会在画面下沿露出一条
-      // 位于河床高度的红带。
-      horizon: { color: 0xc9906c, y: 0.2 },
+      // 整屏底板必须低于最低河床。放在平原下会把负层峡谷和河水全部盖住，
+      // 而不创建 HorizonBackdrop 的场景编辑器仍正常，形成两种不同的场景。
+      horizon: { color: 0xdcb595, y: -8 },
     },
     camera: {
       // 地图 112×112 世界单位。视高比悉尼（100 单位 / 76）略放大，好让北缘的孤峰
@@ -180,6 +179,13 @@ export const RED_ROCK_CANYON_THEME = {
       'toilet',
       'oasis-rest-stop',
       'observation-tower',
+      'ferris-wheel',
+      'roller-coaster',
+      'drop-tower',
+      'water-ride',
+      'paragliding',
+      'hot-air-balloon',
+      'harbour-cafe',
     ],
   },
   events: RED_ROCK_CANYON_EVENT_DEFINITIONS,

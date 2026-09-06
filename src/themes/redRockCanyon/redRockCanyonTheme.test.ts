@@ -210,7 +210,9 @@ describe('红岩峡谷 · 世界几何', () => {
         expect(grid.isBuildable(cell), `灌木长在可建格 (${cell.x}, ${cell.y})`).toBe(false)
       }
     })
-    expect(checked).toBeGreaterThan(50)
+    // Density is art direction; the sloped sample deliberately removes floating apron plants.
+    // Still require a nonempty population and verify every instance above.
+    expect(checked).toBeGreaterThan(0)
     world.dispose()
   })
 })

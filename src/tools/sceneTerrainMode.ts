@@ -9,7 +9,7 @@ import {
 } from '../themes/shared/terraceTerrain'
 import { createTerracedTerrain } from '../themes/shared/terraceTerrainGeometry'
 import { TERRACE_MODULE_PATHS, formatTerraceRegionModule } from './terraceRegionModuleFormat'
-import type { ThemePack } from '../themes/types'
+import type { ThemePack, WorldRuntime } from '../themes/types'
 
 /**
  * 场景编辑器的**地形模式**——画台地区域，实时看到台面与崖面，导出 `TerraceRegion[]`。
@@ -121,6 +121,7 @@ export function createSceneTerrainMode(options: SceneTerrainModeOptions): SceneT
   let selectedId: string | null = null
   let active = false
   let preview: THREE.Group | null = null
+  let previewWorld: WorldRuntime | null = null
   let rebuildQueued = false
 
   const surfaceMaterials = new Map<number, THREE.MeshStandardMaterial>()
@@ -147,6 +148,12 @@ export function createSceneTerrainMode(options: SceneTerrainModeOptions): SceneT
 
   function disposePreview(): void {
     if (!preview) return
+    if (previewWorld) {
+      previewWorld.dispose()
+      previewWorld = null
+      preview = null
+      return
+    }
     preview.traverse((object) => {
       if (object instanceof THREE.Mesh) object.geometry.dispose()
     })
@@ -170,6 +177,15 @@ export function createSceneTerrainMode(options: SceneTerrainModeOptions): SceneT
     const field = currentField()
     if (!field) return
     disposePreview()
+    if (theme.id === 'red-rock-canyon') {
+      // Render the same authored world with draft regions, including eroded peaks
+      // and recessed water, instead of a different striped proxy scene.
+      previewWorld = theme.createWorld({ ...theme.world, terrain: { regions, baseLevel } })
+      preview = previewWorld.root
+      scene.add(preview)
+      syncSelectionBox()
+      return
+    }
     const { cellSize, originWorldX, originWorldZ } = theme.world.mapGrid
     preview = createTerracedTerrain({
       field,

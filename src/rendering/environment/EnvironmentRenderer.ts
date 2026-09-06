@@ -1,3 +1,4 @@
+import { GradientSky } from './GradientSky'
 import * as THREE from 'three'
 
 import {
@@ -69,20 +70,11 @@ export function resolveFogView(
   }
 }
 
-/** Phase light colours resolved once; `update` only reads and blends them. */
-const PHASE_COLORS: Record<DayPhase, { sun: THREE.Color; sky: THREE.Color; ground: THREE.Color }> =
-  Object.fromEntries(
-    DAY_PHASES.map((phase) => [
-      phase,
-      {
-        sun: new THREE.Color(DAY_CYCLE_LIGHTS[phase].sun),
-        sky: new THREE.Color(DAY_CYCLE_LIGHTS[phase].hemisphereSky),
-        ground: new THREE.Color(DAY_CYCLE_LIGHTS[phase].hemisphereGround),
-      },
-    ]),
-  ) as Record<DayPhase, { sun: THREE.Color; sky: THREE.Color; ground: THREE.Color }>
+type PhaseColors = Record<DayPhase, { sun: THREE.Color; sky: THREE.Color; ground: THREE.Color }>
 
 export class EnvironmentRenderer {
+  private readonly gradient: GradientSky | null
+  private readonly phaseColors: PhaseColors
   private readonly currentSky = new THREE.Color()
   private readonly fromSky = new THREE.Color()
   private readonly toSky = new THREE.Color()
@@ -101,6 +93,20 @@ export class EnvironmentRenderer {
     // this game's orthographic camera. near/far are placeholders; `update`
     // solves them from the live camera on the first frame.
     this.scene.fog = new THREE.Fog(0xffffff, 1, 2)
+    this.gradient = palette.skyGradient ? new GradientSky(palette.skyGradient) : null
+    this.phaseColors = Object.fromEntries(
+      DAY_PHASES.map((phase) => {
+        const entry = palette.lighting?.phases?.[phase] ?? DAY_CYCLE_LIGHTS[phase]
+        return [
+          phase,
+          {
+            sun: new THREE.Color(entry.sun),
+            sky: new THREE.Color(entry.hemisphereSky),
+            ground: new THREE.Color(entry.hemisphereGround),
+          },
+        ]
+      }),
+    ) as PhaseColors
   }
 
   update(state: WeatherState, view: FogView): void {
@@ -128,6 +134,16 @@ export class EnvironmentRenderer {
 
     const fog = this.scene.fog as THREE.Fog
     fog.color.copy(this.currentSky)
+    if (this.gradient) {
+      const clear = lerp(
+        state.previousWeather === 'sunny' ? 1 : 0.25,
+        state.baseWeather === 'sunny' ? 1 : 0.25,
+        progress,
+      )
+      this.gradient.update(this.currentSky, state.daylight, phase, clear)
+      this.scene.background = this.gradient.texture
+      fog.color.copy(this.gradient.horizon)
+    }
     if (view.span >= MIN_LAID_OUT_SPAN) {
       const fromRange = this.palette.fogRange[state.previousWeather]
       const toRange = this.palette.fogRange[state.baseWeather]
@@ -148,15 +164,23 @@ export class EnvironmentRenderer {
     // directional light is flat zero from 19:00 to 05:00 and the scene is lit
     // only by uniform hemisphere ambient, with no shading and no shadows.
     this.sun.intensity = Math.max(
-      sunIntensity * state.daylight,
+      sunIntensity *
+        Math.max(state.daylight, (this.palette.lighting?.twilightSunFraction ?? 0) * twilight),
       sunIntensity * MOONLIGHT_FRACTION * phase.night,
     )
     this.hemisphere.intensity = 1 + state.daylight * 1.3 + NIGHT_AMBIENT_LIFT * phase.night
     this.renderer.toneMappingExposure = 0.72 + state.daylight * 0.28
 
-    blendPhases(phase, 'sun', this.sun.color)
-    blendPhases(phase, 'sky', this.hemisphere.color)
-    blendPhases(phase, 'ground', this.hemisphere.groundColor)
+    this.hemisphere.intensity += twilight * (this.palette.lighting?.twilightAmbientLift ?? 0)
+    this.renderer.toneMappingExposure +=
+      twilight * (this.palette.lighting?.twilightExposureLift ?? 0)
+
+    blendPhases(phase, 'sun', this.sun.color, this.phaseColors)
+    blendPhases(phase, 'sky', this.hemisphere.color, this.phaseColors)
+    blendPhases(phase, 'ground', this.hemisphere.groundColor, this.phaseColors)
+  }
+  dispose(): void {
+    this.gradient?.dispose()
   }
 }
 
@@ -171,12 +195,13 @@ function blendPhases(
   weights: Record<DayPhase, number>,
   channel: 'sun' | 'sky' | 'ground',
   target: THREE.Color,
+  phaseColors: PhaseColors,
 ): void {
   target.setRGB(0, 0, 0)
   for (const phase of DAY_PHASES) {
     const weight = weights[phase]
     if (weight <= 0) continue
-    const source = PHASE_COLORS[phase][channel]
+    const source = phaseColors[phase][channel]
     target.r += source.r * weight
     target.g += source.g * weight
     target.b += source.b * weight
