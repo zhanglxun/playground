@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test'
 
 import { backToThemeSelection, createPark, enterAsGuest, selectTheme } from './helpers/parkEntry'
-import { findOpenPoint, measureGridBasis, readPreview } from './helpers/gridPointer'
+import { findOpenPoint, readPreview } from './helpers/gridPointer'
+import { RED_ROCK_TERRAIN_FIELD } from '../src/themes/redRockCanyon/redRockCanyonTerrain'
 
 /**
  * 红岩峡谷——第七个可玩主题，也是**首个带高度的主题**。
@@ -49,32 +50,30 @@ test('红岩峡谷：满足条件后解锁，只能在红土平原上建造', as
   const canvas = page.locator('canvas.game-canvas')
   const spot = await findOpenPoint(page, canvas)
 
-  // —— **反面才是这条 spec 的重点**：孤峰与河床上探不出可用位置。
+  // —— **反面才是这条 spec 的重点**：可建的格子必须全部在 0 层。
   //
-  // `findOpenPoint` 只在「位置可用」的格子上停下，所以它找到的一定是 0 层平原；那只
-  // 证明了平原能建，没证明高处不能建。这里实测屏幕→网格的基向量，再算出几个**已知
-  // 位于非 0 层**的格子的屏幕坐标，断言那儿读不出「位置可用」。
+  // `findOpenPoint` 只在「位置可用」的格子上停下，所以它找到的一定是平原；那只证明了
+  // 平原能建，没证明高处不能建。
   //
-  // 用一次线性外推、不做迭代修正：目标格本来就不可建，`findGridPoint` 的迭代靠的正是
-  // 「读到可用位置」，在这里用不了。外推差一格无所谓——孤峰横跨 7 格以上，河床也有
-  // 4 格宽，差一格仍然落在里面。
-  const basis = await measureGridBasis(page, spot)
-  const OFF_PLAIN_CELLS = [
-    { name: '西手套孤峰', x: 20, y: 8 },
-    { name: '梅里克孤峰', x: 47, y: 10 },
-    { name: '峡谷河床', x: 10, y: 27 },
-  ]
-  for (const cell of OFF_PLAIN_CELLS) {
-    const { a, b, c, d } = basis.inverse
-    const dx = cell.x - spot.gridX
-    const dy = cell.y - spot.gridY
-    const preview = await readPreview(
-      page,
-      Math.round(spot.screenX + a * dx + c * dy),
-      Math.round(spot.screenY + b * dx + d * dy),
-    )
-    expect(preview, `${cell.name}(${cell.x}, ${cell.y}) 竟然可以建造`).toBeNull()
+  // 做法是**扫一遍画布、把所有报「位置可用」的格子收集起来**，再逐个核对层号。
+  // 不走「算出孤峰的屏幕坐标再去探」那条路：那要先实测屏幕→网格的基向量，而
+  // `measureGridBasis` 需要基准点四周有可建格——实测它在这里就失败了，因为从左上角扫
+  // 到的第一个可建点贴着峡谷边，±60px 两个方向都落在崖上。收集式断言不依赖任何几何
+  // 外推，也顺带覆盖了整张图而不是三个采样点。
+  const box = (await canvas.boundingBox())!
+  const offPlain: string[] = []
+  let sampled = 0
+  for (let y = box.y + 120; y < box.y + box.height - 80; y += 40) {
+    for (let x = box.x + 100; x < box.x + box.width - 360; x += 40) {
+      const preview = await readPreview(page, x, y)
+      if (!preview) continue
+      sampled += 1
+      const level = RED_ROCK_TERRAIN_FIELD.levelAt(preview.gridX, preview.gridY)
+      if (level !== 0) offPlain.push(`(${preview.gridX}, ${preview.gridY})=${level} 层`)
+    }
   }
+  expect(sampled, '整张图都探不到可建位置，扫描本身坏了').toBeGreaterThan(20)
+  expect(offPlain, `${offPlain.length} 个非 0 层的格子可以建造`).toEqual([])
 
   await page.mouse.click(spot.screenX, spot.screenY)
   await expect(page.getByText('建造成功', { exact: false }).first()).toBeVisible({
