@@ -1,3 +1,4 @@
+import { RED_ROCK_CANYON_THEME } from './redRockCanyon/redRockCanyonTheme'
 import type { ThemePack } from './types'
 
 /**
@@ -29,11 +30,10 @@ import type { ThemePack } from './types'
  *
  * 见 docs/planning/milestones/M12-环岛礁湖乐园场景规划.md §13 D-5。
  *
- * **当前为空**：唯一的住客「热带环礁乐园」已于 2026-09-03 毕业进 `themeRegistry`。
- * 这一层刻意留着——它是下一个在建主题的落脚点，删了下次还得重建，而且
- * `listThemesForTools()` 的调用点（预览页、场景编辑器、若干跨主题测试）都还在用它。
+ * **当前住客**：「红岩峡谷乐园」（2026-09-06 起），台地地形系统的第一个用户。
+ * 上一位住客「热带环礁乐园」已于 2026-09-03 毕业进 `themeRegistry`。
  */
-export const DRAFT_THEMES: readonly ThemePack[] = []
+export const DRAFT_THEMES: readonly ThemePack[] = [RED_ROCK_CANYON_THEME]
 
 /** 正式 + 草稿，按 id 去重——开发工具用这个列表，生产代码一律用 `themeRegistry`。 */
 export function listThemesForTools(registered: readonly ThemePack[]): ThemePack[] {

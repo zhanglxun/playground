@@ -19,7 +19,7 @@ describe('TerraceField 层号解析', () => {
   it('没被任何区域覆盖的格子取 baseLevel', () => {
     const field = new TerraceField(4, 4, [])
     expect(field.levelAt(0, 0)).toBe(0)
-    expect(new TerraceField(4, 4, [], -1).levelAt(3, 3)).toBe(-1)
+    expect(new TerraceField(4, 4, [], { baseLevel: -1 }).levelAt(3, 3)).toBe(-1)
   })
 
   it('矩形按闭区间算，两端都算在内', () => {
@@ -90,6 +90,65 @@ describe('TerraceField 层号解析', () => {
     const field = mesaField()
     expect(() => field.levelAt(8, 0)).toThrow(RangeError)
     expect(() => field.levelAt(-1, 0)).toThrow(RangeError)
+  })
+})
+
+describe('孤岛清理', () => {
+  it('缺省不清理——不配就什么都不动', () => {
+    const field = new TerraceField(5, 5, [
+      { id: '柱', level: 3, shape: { kind: 'rect', minX: 2, minY: 2, maxX: 2, maxY: 2 } },
+    ])
+    expect(field.levelAt(2, 2)).toBe(3)
+  })
+
+  it('一格的孤岛并进周围的层——椭圆尖端会留下这种 1 格高柱', () => {
+    const field = new TerraceField(
+      5,
+      5,
+      [{ id: '柱', level: 3, shape: { kind: 'rect', minX: 2, minY: 2, maxX: 2, maxY: 2 } }],
+      { minIslandCells: 3 },
+    )
+    expect(field.levelAt(2, 2)).toBe(0)
+    expect(field.cliffs()).toEqual([])
+  })
+
+  it('够大的块不动——清理只针对残渣，不该啃掉真的地貌', () => {
+    const field = new TerraceField(
+      8,
+      8,
+      [{ id: '台', level: 3, shape: { kind: 'rect', minX: 2, minY: 2, maxX: 4, maxY: 4 } }],
+      { minIslandCells: 3 },
+    )
+    expect(field.levelAt(3, 3)).toBe(3)
+  })
+
+  it('并进的是边界上最多见的那一层，不是随便一个邻居', () => {
+    // 1 格的 +3 孤岛，三面挨着 +1、一面挨着 0 → 应该并成 +1
+    const field = new TerraceField(
+      5,
+      5,
+      [
+        { id: '裙', level: 1, shape: { kind: 'rect', minX: 1, minY: 1, maxX: 3, maxY: 2 } },
+        { id: '柱', level: 3, shape: { kind: 'rect', minX: 2, minY: 2, maxX: 2, maxY: 2 } },
+      ],
+      { minIslandCells: 3 },
+    )
+    expect(field.levelAt(2, 2)).toBe(1)
+  })
+
+  it('边界统计基于同一份原始层号，不会被先改写的邻居带偏', () => {
+    // 两个各 1 格的孤岛贴在一起：若边算边改，后一个会把前一个刚写进去的值当邻居
+    const field = new TerraceField(
+      6,
+      3,
+      [
+        { id: 'a', level: 2, shape: { kind: 'rect', minX: 2, minY: 1, maxX: 2, maxY: 1 } },
+        { id: 'b', level: 3, shape: { kind: 'rect', minX: 3, minY: 1, maxX: 3, maxY: 1 } },
+      ],
+      { minIslandCells: 2 },
+    )
+    expect(field.levelAt(2, 1)).toBe(0)
+    expect(field.levelAt(3, 1)).toBe(0)
   })
 })
 

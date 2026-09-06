@@ -8,6 +8,7 @@ import egyptSource from '../themes/egypt/egyptLandmarks.ts?raw'
 import guangzhouSource from '../themes/guangzhou/guangzhouLandmarks.ts?raw'
 import newZealandSource from '../themes/newZealand/newZealandLandmarks.ts?raw'
 import parisSource from '../themes/paris/parisLandmarks.ts?raw'
+import redRockCanyonSource from '../themes/redRockCanyon/redRockCanyonLandmarks.ts?raw'
 import sydneySource from '../themes/sydney/sydneyLandmarks.ts?raw'
 import { themeRegistry } from '../themes'
 import { listThemesForTools } from '../themes/drafts'
@@ -24,10 +25,11 @@ const SOURCES: Readonly<Record<string, string>> = {
   egypt: egyptSource,
   'new-zealand': newZealandSource,
   'atoll-lagoon': atollLagoonSource,
+  'red-rock-canyon': redRockCanyonSource,
 }
 
 /**
- * 防格式漂移：仓库里现存的 5 个地标模块，必须与 `formatLandmarkModule()` 现在
+ * 防格式漂移：仓库里现存的每个地标模块，必须与 `formatLandmarkModule()` 现在
  * 生成的结果**逐字节相同**。
  *
  * 没有这条断言，第一次在编辑器里点保存就会把整个文件按新格式重排，产出一个

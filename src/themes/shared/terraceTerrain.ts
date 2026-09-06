@@ -152,6 +152,20 @@ function assertShape(region: TerraceRegion): void {
   }
 }
 
+export interface TerraceFieldOptions {
+  /** 没被任何区域覆盖的格子的层号，缺省 0（= 主建设面 = `groundSurfaceY`）。 */
+  baseLevel?: TerraceLevel
+  /**
+   * 小于这个格数的**孤岛**会被并进它周围最主要的层。缺省 0 = 不清理。
+   *
+   * 为什么需要：椭圆按格心光栅化，两端必然收成 1~2 格宽的尖。一格的尖在几何上就是
+   * 一根 1 格见方、整整一层高的石柱——红岩实测在平原正中留下过一根 4 单位高的孤柱。
+   * 这是**所有用椭圆画地形的主题都会碰到的残渣**，所以清理放在这里，而不是让每个
+   * 主题去手工挪椭圆参数躲开它。
+   */
+  minIslandCells?: number
+}
+
 /**
  * 逐格层号 + 由它派生的台面与崖面。
  *
@@ -163,16 +177,13 @@ export class TerraceField {
   readonly height: number
   private readonly cells: Int8Array
 
-  /**
-   * @param baseLevel 没有任何区域覆盖到的格子的层号。红岩用 0（主平原是默认底），
-   *   若某个主题的默认面是谷底则传负数。
-   */
   constructor(
     width: number,
     height: number,
     regions: readonly TerraceRegion[],
-    baseLevel: TerraceLevel = 0,
+    options: TerraceFieldOptions = {},
   ) {
+    const baseLevel = options.baseLevel ?? 0
     if (!Number.isInteger(width) || width <= 0) throw new RangeError('width 必须是正整数')
     if (!Number.isInteger(height) || height <= 0) throw new RangeError('height 必须是正整数')
     if (!Number.isInteger(baseLevel)) throw new RangeError('baseLevel 必须是整数')
@@ -199,6 +210,64 @@ export class TerraceField {
         }
       }
     }
+    if (options.minIslandCells && options.minIslandCells > 1) {
+      this.mergeSmallIslands(options.minIslandCells)
+    }
+  }
+
+  /**
+   * 把小于 `minCells` 的四连通同层块并进周围最多见的那一层。
+   *
+   * 只做一轮：清掉一个孤岛可能让相邻的另一个孤岛变大到不再需要清理，反复迭代会
+   * 把地形越啃越平。一轮足以消掉光栅化的尖端，而尖端正是唯一要处理的东西。
+   */
+  private mergeSmallIslands(minCells: number): void {
+    const visited = new Uint8Array(this.width * this.height)
+    const rewrites: Array<{ cells: number[]; level: TerraceLevel }> = []
+    for (let start = 0; start < this.cells.length; start += 1) {
+      if (visited[start]) continue
+      const level = this.cells[start]!
+      const component: number[] = []
+      const border = new Map<TerraceLevel, number>()
+      const queue = [start]
+      visited[start] = 1
+      while (queue.length > 0) {
+        const index = queue.pop()!
+        component.push(index)
+        const x = index % this.width
+        const y = (index - x) / this.width
+        for (const [nx, ny] of [
+          [x + 1, y],
+          [x - 1, y],
+          [x, y + 1],
+          [x, y - 1],
+        ] as const) {
+          if (nx < 0 || ny < 0 || nx >= this.width || ny >= this.height) continue
+          const neighbor = ny * this.width + nx
+          const neighborLevel = this.cells[neighbor]!
+          if (neighborLevel !== level) {
+            border.set(neighborLevel, (border.get(neighborLevel) ?? 0) + 1)
+            continue
+          }
+          if (visited[neighbor]) continue
+          visited[neighbor] = 1
+          queue.push(neighbor)
+        }
+      }
+      if (component.length >= minCells || border.size === 0) continue
+      let best: TerraceLevel = level
+      let bestCount = -1
+      for (const [candidate, count] of border) {
+        if (count > bestCount) {
+          best = candidate
+          bestCount = count
+        }
+      }
+      rewrites.push({ cells: component, level: best })
+    }
+    // 统一改写：边界统计必须全部基于同一份原始层号，边算边改会让后面的块看到
+    // 已经被抹掉的邻居。
+    for (const { cells, level } of rewrites) for (const index of cells) this.cells[index] = level
   }
 
   levelAt(x: number, y: number): TerraceLevel {

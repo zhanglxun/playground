@@ -191,7 +191,7 @@ export function createSceneTerrainMode(options: SceneTerrainModeOptions): SceneT
     if (!theme) return null
     const { width, height } = theme.world.mapGrid
     try {
-      return new TerraceField(width, height, regions, baseLevel)
+      return new TerraceField(width, height, regions, { baseLevel })
     } catch {
       // 编辑中途出现非法区域（半径拖到 0 之类）时保留上一帧的预览，别把画面清空。
       return null

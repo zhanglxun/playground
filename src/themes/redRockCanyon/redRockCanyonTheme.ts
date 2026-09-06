@@ -1,0 +1,180 @@
+import { FACILITY_DEFINITIONS } from '../../data/facilities'
+import { createRedRockCanyonWorld } from './createRedRockCanyonWorld'
+import { RED_ROCK_CANYON_EVENT_DEFINITIONS } from './redRockCanyonEvents'
+import { RED_ROCK_CANYON_FACILITY_CATALOG } from './redRockCanyonFacilities'
+import { RED_ROCK_CANYON_LANDMARKS } from './redRockCanyonLandmarks'
+import {
+  RED_ROCK_CANYON_INITIAL_UNLOCKED_FACILITY_IDS,
+  RED_ROCK_CANYON_MISSIONS,
+} from './redRockCanyonMissions'
+import {
+  CELL_SIZE,
+  MAP_HEIGHT,
+  MAP_WIDTH,
+  ORIGIN_WORLD_X,
+  ORIGIN_WORLD_Z,
+  RED_ROCK_TERRAIN_REGIONS,
+  createTerrainOverrides,
+} from './redRockCanyonTerrain'
+import { redRockCanyonWeatherPalette } from './redRockCanyonWeather'
+import type { ThemePack } from '../types'
+
+function rectangleCells(minX: number, maxX: number, minY: number, maxY: number) {
+  const cells: Array<{ x: number; y: number }> = []
+  for (let y = minY; y <= maxY; y += 1) {
+    for (let x = minX; x <= maxX; x += 1) cells.push({ x, y })
+  }
+  return cells
+}
+
+/** 岩拱脚下这一片不许盖东西，否则设施会直接穿进拱圈里。 */
+const ARCH_PROTECTED_ZONE = {
+  id: 'red-rock-arch-zone',
+  name: '风蚀岩拱保护区',
+  cells: rectangleCells(41, 48, 23, 25),
+} as const
+
+const RED_ROCK_PROTECTED_ZONES = [ARCH_PROTECTED_ZONE] as const
+
+/**
+ * 红岩峡谷乐园——**在建草稿**。
+ *
+ * 它在 `DRAFT_THEMES` 里而不是 `themeRegistry`：半成品主题一进注册表，每个用户的云
+ * 同步都会开始带上它的 id。毕业条件见 `docs/planning/新增主题检查清单.md`。
+ *
+ * 这是台地地形系统的**第一个用户**——地貌不是画在世界文件里的装饰几何，而是
+ * `redRockCanyonTerrain.ts` 里的逐格层号。v1 只有 0 层（红土平原）可建，谷底与孤峰
+ * 是看得见上不去的景观；放开台顶是 `BUILDABLE_TERRACE_LEVELS` 加两条射线的事。
+ */
+export const RED_ROCK_CANYON_THEME = {
+  id: 'red-rock-canyon',
+  version: 1,
+  branding: {
+    cityName: '红岩峡谷',
+    gameTitle: '小小乐园经理',
+    sceneAriaLabel: '红岩峡谷主题公园三维场景',
+    tutorialCompleteMessage: '继续在红土平原上自由建设你的峡谷乐园。',
+  },
+  world: {
+    mapGrid: {
+      width: MAP_WIDTH,
+      height: MAP_HEIGHT,
+      cellSize: CELL_SIZE,
+      originWorldX: ORIGIN_WORLD_X,
+      originWorldZ: ORIGIN_WORLD_Z,
+      // 放到整张图那么大：可建边界由 `classifyCell` 的 `BORDER_MARGIN_CELLS` 说了算，
+      // 网格再收一次就成了第二份真相（实测对不上过）。半径要盖住对角线才不会抢话。
+      buildableRadius: 80,
+      buildableHalfWidth: (MAP_WIDTH * CELL_SIZE) / 2,
+      buildableHalfDepth: (MAP_HEIGHT * CELL_SIZE) / 2,
+      // 地形覆盖由层号派生，不手写——手抄一份就是可建格与画出来的崖对不上的开始。
+      terrainOverrides: [
+        ...createTerrainOverrides(),
+        ...RED_ROCK_PROTECTED_ZONES.flatMap((zone) =>
+          zone.cells.map((coordinate) => ({ coordinate, terrain: 'protected' as const })),
+        ),
+      ].filter(
+        // 保护区落在可建格上，地形覆盖里不会有重复项；这里兜住"保护区压到了崖上"
+        // 的手滑——校验器会拒绝重复坐标，静默去重比抛错更难查，所以只去重不静默。
+        (override, index, all) =>
+          all.findIndex(
+            ({ coordinate }) =>
+              coordinate.x === override.coordinate.x && coordinate.y === override.coordinate.y,
+          ) === index,
+      ),
+    },
+    entrance: { x: 32, y: 51 },
+    environment: {
+      groundSurfaceY: 0.5,
+      // 河在 −2 层（−8 单位）再往下 0.12，水位取它——雨雪粒子与"水面"锚点都读这个值。
+      waterLevel: -7.7,
+      backgroundColor: 0x74baea,
+      fogNear: 130,
+      fogFar: 280,
+      // 地平线底板取平原自身的红土色，且明确压在地表下一点点：默认值是
+      // `waterLevel - 0.08`，而这里的水位在峡谷底，用默认值会在画面下沿露出一条
+      // 位于河床高度的红带。
+      horizon: { color: 0xc9906c, y: 0.2 },
+    },
+    camera: {
+      // 地图 112×112 世界单位。视高比悉尼（100 单位 / 76）略放大，好让北缘的孤峰
+      // 和南缘的入口能同框——这个主题的看点正是那道天际线。
+      boundary: 54,
+      initialPosition: [82, 78, 82],
+      initialTarget: [0, 0, -6],
+      viewHeight: 88,
+      minPolarAngleDegrees: 26,
+      maxPolarAngleDegrees: 80,
+      minZoom: 0.7,
+      maxZoom: 4.5,
+    },
+    landmarks: RED_ROCK_CANYON_LANDMARKS,
+    terrain: { regions: RED_ROCK_TERRAIN_REGIONS },
+  },
+  scene: {
+    landmarks: [
+      {
+        id: 'red-rock-arch',
+        name: '风蚀岩拱',
+        kind: 'natural',
+        protectedZoneId: 'red-rock-arch-zone',
+      },
+    ],
+    ambientElements: [
+      { id: 'red-rock-outer-desert', name: '外围沙原', kind: 'skyline' },
+      {
+        id: 'red-rock-outer-desert-dressing',
+        name: '外围沙原的灌丛、碎石与沙斑',
+        kind: 'vegetation',
+      },
+      { id: 'red-rock-terraces', name: '红土平原、峡谷台阶与三座孤峰', kind: 'skyline' },
+      { id: 'red-rock-river', name: '峡谷底的河', kind: 'water' },
+      { id: 'red-rock-scrub', name: '沙漠灌丛与枯木', kind: 'vegetation' },
+      { id: 'red-rock-horizon-mesas', name: '远景台地', kind: 'skyline' },
+      {
+        id: 'canyon-welcome-gate',
+        name: '峡谷乐园入口',
+        kind: 'entrance',
+        interactionAnchor: { x: 32, y: 48 },
+      },
+    ],
+    protectedZones: RED_ROCK_PROTECTED_ZONES,
+  },
+  createWorld: createRedRockCanyonWorld,
+  facilities: RED_ROCK_CANYON_FACILITY_CATALOG,
+  models: {
+    facilityModelKeys: Object.values(FACILITY_DEFINITIONS).map(({ modelKey }) => modelKey),
+  },
+  missions: {
+    definitions: RED_ROCK_CANYON_MISSIONS,
+    initialUnlockedFacilityIds: RED_ROCK_CANYON_INITIAL_UNLOCKED_FACILITY_IDS,
+    referencedFacilityIds: [
+      'carousel',
+      'bench',
+      'ice-cream-shop',
+      'toilet',
+      'oasis-rest-stop',
+      'observation-tower',
+    ],
+  },
+  events: RED_ROCK_CANYON_EVENT_DEFINITIONS,
+  weatherPalette: redRockCanyonWeatherPalette,
+  initialState: {
+    layoutVersion: 1,
+    coins: 500,
+    cleanliness: 75,
+    roads: [
+      { x: 32, y: 51 },
+      { x: 32, y: 50 },
+      { x: 32, y: 49 },
+      { x: 32, y: 48 },
+    ],
+    facilities: [],
+    cameraFocusTargetId: 'red-rock-arch',
+    guide: {
+      targetId: 'canyon-welcome-gate',
+      approachRoad: { x: 32, y: 48 },
+    },
+    minimumBuildableRatio: 0.6,
+  },
+} as const satisfies ThemePack

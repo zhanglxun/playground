@@ -19,6 +19,7 @@ export const LANDMARK_MODULE_PATHS: Readonly<Record<string, string>> = {
   // 草稿主题（`src/themes/drafts.ts`）同样要能保存——它们正是最需要在编辑器里
   // 反复调地标位置的那一批。
   'atoll-lagoon': 'src/themes/atollLagoon/atollLagoonLandmarks.ts',
+  'red-rock-canyon': 'src/themes/redRockCanyon/redRockCanyonLandmarks.ts',
 }
 
 /** 生成文件的首行标记——保存端点用它确认收到的确实是一份地标模块。 */
