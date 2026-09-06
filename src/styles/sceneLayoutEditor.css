@@ -231,3 +231,19 @@
 .scene-editor-copy {
   background: #d8ecf4;
 }
+
+/* 地形模式区块。刻意不写 `display`：`hidden` 属性靠 UA 的 `[hidden]{display:none}`
+ * 生效，这里一旦写上 `display: block`，特异性更高就把隐藏压过去了。 */
+.scene-editor-terrain {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgb(23 50 77 / 12%);
+}
+
+.scene-editor-terrain .scene-editor-modes {
+  margin-top: 8px;
+}
+
+.scene-editor-terrain-detail textarea {
+  margin-top: 6px;
+}

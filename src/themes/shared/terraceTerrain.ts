@@ -102,7 +102,13 @@ export interface TerraceCliff {
   bottomLevel: TerraceLevel
 }
 
-function pointInShape(shape: TerraceShape, x: number, y: number): boolean {
+/**
+ * 某一格是否落在这个形状里。判定点取格心（直接用格索引代入）。
+ *
+ * 公开出来是给编辑器做命中测试用的：那里要"点到的是哪个区域"，逐个区域建一整张
+ * `TerraceField` 去问是 O(区域数 × 格数)，点一下就是几十万次判定。
+ */
+export function shapeContainsCell(shape: TerraceShape, x: number, y: number): boolean {
   switch (shape.kind) {
     case 'rect':
       return x >= shape.minX && x <= shape.maxX && y >= shape.minY && y <= shape.maxY
@@ -189,7 +195,7 @@ export class TerraceField {
     for (const region of regions) {
       for (let y = 0; y < height; y += 1) {
         for (let x = 0; x < width; x += 1) {
-          if (pointInShape(region.shape, x, y)) this.cells[y * width + x] = region.level
+          if (shapeContainsCell(region.shape, x, y)) this.cells[y * width + x] = region.level
         }
       }
     }

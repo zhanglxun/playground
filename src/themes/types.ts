@@ -9,6 +9,7 @@ import type { GameSave } from '../save/GameSave'
 import type { DecorationDefinition, DecorationInstance } from '../domain/decorations/Decoration'
 import type { WeatherPalette } from '../domain/weather/Weather'
 import type { ThemeExtensionDefinition } from '../domain/extensions/ThemeExtensionTypes'
+import type { TerraceLevel, TerraceRegion } from './shared/terraceTerrain'
 
 export type ThemeId = string
 
@@ -76,12 +77,27 @@ export interface LandmarkPlacement {
   scale?: number
 }
 
+/**
+ * 台地地形——**可选**。不配它的主题就是一层平地，与台地系统落地之前完全一致；
+ * 六个已上线主题因此一行都不用改。
+ *
+ * 逐格层号由 `regions` 按列表顺序算出（后写的赢），世界几何由
+ * `createTerracedTerrain()` 生成。层号不进存档：它是主题资产，随版本走。
+ * 见 `docs/planning/台地地形系统与红岩峡谷场景-实施计划.md` §2。
+ */
+export interface WorldTerrainDefinition {
+  regions: readonly TerraceRegion[]
+  /** 没被任何区域覆盖的格子的层号，缺省 0（= 主建设面 = `groundSurfaceY`）。 */
+  baseLevel?: TerraceLevel
+}
+
 export interface WorldDefinition {
   mapGrid: MapGridConfig
   entrance: GridCoordinate
   environment: WorldEnvironmentDefinition
   camera: WorldCameraDefinition
   landmarks: readonly LandmarkPlacement[]
+  terrain?: WorldTerrainDefinition
 }
 
 /**

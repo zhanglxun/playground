@@ -13,6 +13,8 @@ import { themeRegistry } from '../themes'
 import { listThemesForTools } from '../themes/drafts'
 import { formatLandmarkModule } from './landmarkModuleFormat'
 import { frameOrthographicView } from './orthographicFraming'
+import { createSceneTerrainMode } from './sceneTerrainMode'
+import { TERRACE_STEP_HEIGHT } from '../themes/shared/terraceTerrain'
 import type { LandmarkPlacement, ThemePack } from '../themes/types'
 import '../styles/sceneLayoutEditor.css'
 
@@ -254,6 +256,7 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
     applyLighting()
     renderList()
     renderDetail()
+    terrain.setTheme(theme)
   }
 
   /**
@@ -338,6 +341,9 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
   const landmarkMode = modeList.appendChild(el('button', 'scene-editor-mode is-active'))
   landmarkMode.type = 'button'
   landmarkMode.textContent = '🗿 地标（自由坐标）'
+  const terrainMode = modeList.appendChild(el('button', 'scene-editor-mode'))
+  terrainMode.type = 'button'
+  terrainMode.textContent = '⛰ 地形（台地）'
   const layoutMode = modeList.appendChild(el('button', 'scene-editor-mode'))
   layoutMode.type = 'button'
   layoutMode.disabled = true
@@ -365,23 +371,87 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
   gridInput.checked = true
   gridRow.appendChild(document.createTextNode(' 显示可建网格参照'))
 
-  panel.appendChild(el('hr'))
-  panel.appendChild(el('p', 'scene-editor-label')).textContent = '地标'
-  const list = panel.appendChild(el('div', 'scene-editor-list'))
-
   // 对应游戏 HUD 的「回到公园中心」和画廊的同名按钮：一键回到打开编辑器时的取景。
   const resetView = panel.appendChild(el('button', 'scene-editor-reset-view'))
   resetView.type = 'button'
   resetView.textContent = '⤢ 回到画面中心'
-  resetView.addEventListener('click', () => frameLandmarks())
+  resetView.addEventListener('click', () => resetViewForMode())
 
-  const hint = panel.appendChild(el('p', 'scene-editor-note'))
+  // 地标专属的一整块。地形模式下整块收起来，而不是逐个元素去 hidden。
+  const landmarkSection = panel.appendChild(el('div', 'scene-editor-section'))
+  landmarkSection.appendChild(el('hr'))
+  landmarkSection.appendChild(el('p', 'scene-editor-label')).textContent = '地标'
+  const list = landmarkSection.appendChild(el('div', 'scene-editor-list'))
+
+  const hint = landmarkSection.appendChild(el('p', 'scene-editor-note'))
   hint.textContent =
     '左键拖动=平移镜头 · Shift/⌘+左键=旋转 · 滚轮缩放。选中地标后在右侧面板拖动「水平位置」，或直接在场景里拖动它。开局取景装下该主题的全部地标；跨度大的主题（新西兰 144×600）请用地标条目里的「镜头对准它」凑近看。'
 
   // ------------------------------------------------------------- 详情/导出
 
   const detail = container.appendChild(el('div', 'scene-editor-detail'))
+  const landmarkDetail = detail.appendChild(el('div', 'scene-editor-section'))
+
+  /**
+   * 地形模式。它自带面板与详情两块 DOM，挂进现有两栏；切模式时**把主题自己的世界
+   * 藏起来**——要判断的是地貌而不是和既有布景抢画面，而且新场景在写出
+   * `createWorld()` 之前根本没有世界可显示。建造网格两个模式下都留着：区域坐标是格
+   * 坐标，看得见格线才好落点。
+   */
+  const terrain = createSceneTerrainMode({
+    scene,
+    camera,
+    domElement: renderer.domElement,
+    setWorldVisible: (visible) => {
+      if (world) world.root.visible = visible
+    },
+  })
+  panel.appendChild(terrain.panelSection)
+  detail.appendChild(terrain.detailSection)
+
+  type EditorMode = 'landmark' | 'terrain'
+  let mode: EditorMode = 'landmark'
+
+  function setMode(next: EditorMode): void {
+    mode = next
+    landmarkMode.classList.toggle('is-active', next === 'landmark')
+    terrainMode.classList.toggle('is-active', next === 'terrain')
+    landmarkSection.hidden = next !== 'landmark'
+    landmarkDetail.hidden = next !== 'landmark'
+    selectionBox.visible = next === 'landmark' && selectionBox.visible
+    terrain.setActive(next === 'terrain')
+    resetViewForMode()
+  }
+
+  landmarkMode.addEventListener('click', () => setMode('landmark'))
+  terrainMode.addEventListener('click', () => setMode('terrain'))
+
+  /** 地形模式下"回到画面中心"要装下整张地图，而不是几个地标。 */
+  function resetViewForMode(): void {
+    if (mode === 'landmark') {
+      frameLandmarks()
+      return
+    }
+    const { width, height, cellSize, originWorldX, originWorldZ } = theme.world.mapGrid
+    frameOrthographicView({
+      camera,
+      controls,
+      boxes: [
+        new THREE.Box3(
+          new THREE.Vector3(originWorldX, 0, originWorldZ),
+          new THREE.Vector3(
+            originWorldX + width * cellSize,
+            TERRACE_STEP_HEIGHT * 3,
+            originWorldZ + height * cellSize,
+          ),
+        ),
+      ],
+      canvasWidth: container.clientWidth || window.innerWidth,
+      insetLeftPx: LEFT_PANEL_PX,
+      insetRightPx: RIGHT_PANEL_PX,
+      maxZoom: 1,
+    })
+  }
 
   function renderList(): void {
     list.replaceChildren()
@@ -406,9 +476,9 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
   }
 
   function renderDetail(): void {
-    detail.replaceChildren()
+    landmarkDetail.replaceChildren()
 
-    const heading = detail.appendChild(el('div', 'scene-editor-detail-heading'))
+    const heading = landmarkDetail.appendChild(el('div', 'scene-editor-detail-heading'))
     heading.appendChild(el('h2')).textContent = selectedId
       ? (entries.find((entry) => entry.id === selectedId)?.name ?? '')
       : '未选中地标'
@@ -424,7 +494,7 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
         max: number,
         step: number,
       ) => {
-        const field = detail.appendChild(el('div', 'scene-editor-field'))
+        const field = landmarkDetail.appendChild(el('div', 'scene-editor-field'))
         const caption = field.appendChild(el('label', 'scene-editor-label'))
         const row = field.appendChild(el('div', 'scene-editor-row'))
         const slider = row.appendChild(el('input'))
@@ -473,7 +543,7 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
         0.1,
       )
 
-      const rotField = detail.appendChild(el('div', 'scene-editor-field'))
+      const rotField = landmarkDetail.appendChild(el('div', 'scene-editor-field'))
       const rotLabel = rotField.appendChild(el('label', 'scene-editor-label'))
       const rot = rotField.appendChild(el('input'))
       rot.type = 'range'
@@ -493,7 +563,7 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
         renderExport()
       })
 
-      const scaleField = detail.appendChild(el('div', 'scene-editor-field'))
+      const scaleField = landmarkDetail.appendChild(el('div', 'scene-editor-field'))
       const scaleLabel = scaleField.appendChild(el('label', 'scene-editor-label'))
       const scaleInput = scaleField.appendChild(el('input'))
       scaleInput.type = 'range'
@@ -513,12 +583,12 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
         renderExport()
       })
 
-      const recenter = detail.appendChild(el('button', 'scene-editor-reset'))
+      const recenter = landmarkDetail.appendChild(el('button', 'scene-editor-reset'))
       recenter.type = 'button'
       recenter.textContent = '⌖ 镜头对准它'
       recenter.addEventListener('click', () => focusOn(entry))
 
-      const reset = detail.appendChild(el('button', 'scene-editor-reset'))
+      const reset = landmarkDetail.appendChild(el('button', 'scene-editor-reset'))
       reset.type = 'button'
       reset.textContent = '↺ 还原这个地标'
       reset.addEventListener('click', () => {
@@ -528,21 +598,21 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
         renderDetail()
       })
     } else {
-      detail.appendChild(el('p', 'scene-editor-note')).textContent =
+      landmarkDetail.appendChild(el('p', 'scene-editor-note')).textContent =
         '在左侧点一个地标开始编辑，或直接在场景里点它。'
     }
 
-    detail.appendChild(el('hr'))
-    exportHeading = detail.appendChild(el('p', 'scene-editor-label'))
-    const note = detail.appendChild(el('p', 'scene-editor-note'))
+    landmarkDetail.appendChild(el('hr'))
+    exportHeading = landmarkDetail.appendChild(el('p', 'scene-editor-label'))
+    const note = landmarkDetail.appendChild(el('p', 'scene-editor-note'))
     note.textContent = canSave
       ? '「保存」直接写回该主题的地标模块（整文件覆盖，只有开发服务器下可用）。改动落在 git 工作区里，照常走 diff 复核与测试闸门。'
       : '当前不是开发服务器，无法写文件。复制这段内容覆盖该主题的 …Landmarks.ts，再跑 sceneLandmarkAlignment.test.ts。'
-    exportBox = detail.appendChild(el('textarea', 'scene-editor-export'))
+    exportBox = landmarkDetail.appendChild(el('textarea', 'scene-editor-export'))
     exportBox.readOnly = true
     exportBox.rows = 8
     if (canSave) {
-      const save = detail.appendChild(el('button', 'scene-editor-copy'))
+      const save = landmarkDetail.appendChild(el('button', 'scene-editor-copy'))
       save.type = 'button'
       save.textContent = '💾 保存到主题文件'
       save.addEventListener('click', () => {
@@ -574,7 +644,7 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
       })
     }
 
-    const copy = detail.appendChild(el('button', 'scene-editor-copy'))
+    const copy = landmarkDetail.appendChild(el('button', 'scene-editor-copy'))
     copy.type = 'button'
     copy.textContent = canSave ? '复制 TS 片段（备用）' : '复制 TS 片段'
     copy.addEventListener('click', () => {
@@ -776,6 +846,7 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
       }
       renderer.dispose()
       panel.remove()
+      terrain.dispose()
       detail.remove()
       renderer.domElement.remove()
       container.classList.remove('scene-editor-mount')
