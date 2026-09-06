@@ -67,5 +67,25 @@ describe('audio preferences', () => {
 
     expect(loadAudioPreferences(storage)).toEqual(DEFAULT_AUDIO_PREFERENCES)
   })
-})
 
+  it('migrates v1 switches and lowers both saved channel volumes by five points', () => {
+    const storage = createStorage()
+    storage.setItem(
+      'theme-park:audio-preferences:v1',
+      JSON.stringify({
+        musicEnabled: false,
+        effectsEnabled: true,
+        musicVolume: 0.25,
+        effectsVolume: 0.55,
+      }),
+    )
+
+    expect(loadAudioPreferences(storage)).toEqual({
+      musicEnabled: false,
+      effectsEnabled: true,
+      musicVolume: 0.2,
+      effectsVolume: 0.5,
+    })
+    expect(storage.getItem(AUDIO_PREFERENCES_STORAGE_KEY)).not.toBeNull()
+  })
+})

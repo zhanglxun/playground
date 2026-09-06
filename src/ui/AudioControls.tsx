@@ -23,7 +23,7 @@ const STATUS_LABELS = {
 
 export function AudioControls({ themeId, cityName }: AudioControlsProps) {
   const [manager] = useState(() => new AudioManager({ storage: localStorage }))
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(true)
   const snapshot = useSyncExternalStore(manager.subscribe, manager.getSnapshot, manager.getSnapshot)
   const incomeFeedback = useGameStore((state) => state.incomeFeedback)
   const actionMessage = useGameStore((state) => state.actionMessage)
@@ -36,6 +36,7 @@ export function AudioControls({ themeId, cityName }: AudioControlsProps) {
 
   useEffect(() => {
     manager.setMusicSource(musicSource)
+    if (musicSource) void manager.activate()
     return () => manager.stopMusic()
   }, [manager, musicSource])
 
@@ -84,6 +85,14 @@ export function AudioControls({ themeId, cityName }: AudioControlsProps) {
             <small className={`audio-status is-${snapshot.status}`}>
               {musicSource ? STATUS_LABELS[snapshot.status] : '配乐制作中'}
             </small>
+            <button
+              className="audio-panel-close"
+              type="button"
+              aria-label="关闭声音设置面板"
+              onClick={() => setOpen(false)}
+            >
+              ×
+            </button>
           </header>
 
           <button

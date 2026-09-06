@@ -1,12 +1,13 @@
 import type { AudioPreferences } from './types'
 
-export const AUDIO_PREFERENCES_STORAGE_KEY = 'theme-park:audio-preferences:v1'
+export const AUDIO_PREFERENCES_STORAGE_KEY = 'theme-park:audio-preferences:v2'
+const LEGACY_AUDIO_PREFERENCES_STORAGE_KEY = 'theme-park:audio-preferences:v1'
 
 export const DEFAULT_AUDIO_PREFERENCES: Readonly<AudioPreferences> = {
   musicEnabled: true,
   effectsEnabled: true,
-  musicVolume: 0.25,
-  effectsVolume: 0.55,
+  musicVolume: 0.2,
+  effectsVolume: 0.5,
 }
 
 function clampVolume(value: unknown, fallback: number): number {
@@ -35,10 +36,26 @@ export function normalizeAudioPreferences(value: unknown): AudioPreferences {
 
 export function loadAudioPreferences(storage: Storage): AudioPreferences {
   const stored = storage.getItem(AUDIO_PREFERENCES_STORAGE_KEY)
-  if (!stored) return { ...DEFAULT_AUDIO_PREFERENCES }
+  if (stored) {
+    try {
+      return normalizeAudioPreferences(JSON.parse(stored))
+    } catch {
+      return { ...DEFAULT_AUDIO_PREFERENCES }
+    }
+  }
+
+  const legacyStored = storage.getItem(LEGACY_AUDIO_PREFERENCES_STORAGE_KEY)
+  if (!legacyStored) return { ...DEFAULT_AUDIO_PREFERENCES }
 
   try {
-    return normalizeAudioPreferences(JSON.parse(stored))
+    const legacy = normalizeAudioPreferences(JSON.parse(legacyStored))
+    const migrated = normalizeAudioPreferences({
+      ...legacy,
+      musicVolume: legacy.musicVolume - 0.05,
+      effectsVolume: legacy.effectsVolume - 0.05,
+    })
+    saveAudioPreferences(storage, migrated)
+    return migrated
   } catch {
     return { ...DEFAULT_AUDIO_PREFERENCES }
   }
@@ -50,4 +67,3 @@ export function saveAudioPreferences(storage: Storage, preferences: AudioPrefere
     JSON.stringify(normalizeAudioPreferences(preferences)),
   )
 }
-

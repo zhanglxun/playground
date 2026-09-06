@@ -1367,6 +1367,7 @@ button:disabled {
 }
 
 .audio-controls-panel {
+  position: relative;
   width: 286px;
   padding: 16px;
   border: 2px solid rgb(255 255 255 / 82%);
@@ -1387,6 +1388,32 @@ button:disabled {
 
 .audio-controls-panel header {
   margin-bottom: 14px;
+  padding-right: 28px;
+}
+
+.audio-panel-close {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  display: grid;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: #edf3f5;
+  color: #476878;
+  font-size: 1.15rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.audio-panel-close:hover {
+  background: #f06c61;
+  color: #fff;
 }
 
 .audio-controls-panel header div {
