@@ -15,7 +15,9 @@ import { RED_ROCK_TERRAIN_FIELD } from '../src/themes/redRockCanyon/redRockCanyo
  *    这条如果坏了，玩家能把设施盖到悬崖上而单元测试察觉不到。
  */
 test('红岩峡谷：满足条件后解锁，只能在红土平原上建造', async ({ page }) => {
-  test.setTimeout(180_000)
+  // 这条 spec 要先经营三个主题才能解锁红岩，再全画布扫一遍可建格，本来就长。
+  // 180s 在世界几何变重（三角面 80k → 234k）之后不够用了，实测 3.1m。
+  test.setTimeout(300_000)
   await enterAsGuest(page)
 
   // —— 一开始锁着，而且卡片上那句话由解锁条件推导，不是手写文案
@@ -63,8 +65,9 @@ test('红岩峡谷：满足条件后解锁，只能在红土平原上建造', as
   const box = (await canvas.boundingBox())!
   const offPlain: string[] = []
   let sampled = 0
-  for (let y = box.y + 120; y < box.y + box.height - 80; y += 40) {
-    for (let x = box.x + 100; x < box.x + box.width - 360; x += 40) {
+  // 步长 56：孤峰与峡谷在屏幕上都远比这宽，采样密度够用，而 40 会让整条 spec 超时。
+  for (let y = box.y + 120; y < box.y + box.height - 80; y += 56) {
+    for (let x = box.x + 100; x < box.x + box.width - 360; x += 56) {
       const preview = await readPreview(page, x, y)
       if (!preview) continue
       sampled += 1

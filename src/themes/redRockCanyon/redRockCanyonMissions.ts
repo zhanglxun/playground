@@ -76,17 +76,54 @@ export const RED_ROCK_CANYON_MISSIONS = [
       },
     ],
   },
+  /**
+   * 收尾任务——**必须带 `unlockFreeBuild`**。
+   *
+   * 建造菜单的解锁完全由这条任务链决定：它从 `initialUnlockedFacilityIds` 起步，只靠
+   * `unlockFacilityIds` 增长，最后由 `unlockFreeBuild` 一次放开全部。
+   * `ProgressionSystem` 里那张「摩天轮 3 星、过山车 6 星…」的表**没有接到建造菜单上**，
+   * 指望不上。
+   *
+   * 这条第一版漏了 `unlockFreeBuild`，于是摩天轮、过山车、跳楼机、激流勇进、滑翔伞、
+   * 热气球、直升机、双翼机、咖啡厅、垃圾桶、钟楼、小屋组在红岩里**永远建不了**——
+   * 教程走完也解不开，而主题文案还写着「继续在红土平原上自由建设」。
+   *
+   * 目标也换掉了：第一版要求「攒到 3 颗快乐星星」，而这条链自己只给 2 颗
+   * （tutorial-2 与 tutorial-4 各 1 颗），第 3 颗只能等每日任务刷新——教程会卡在那儿。
+   * 现在两个目标都用手上已解锁的设施就能完成。两条毛病都由
+   * `missionChainCompleteness.test.ts` 钉住。
+   */
   {
     id: 'tutorial-5',
-    title: '看看这片红土有多大',
-    rewardLabel: '奖励：120 金币、解锁瞭望塔',
-    reward: { coins: 120, unlockFacilityIds: ['observation-tower'] },
+    title: '让峡谷有人气',
+    rewardLabel: '奖励：200 金币、1 颗快乐星星、解锁全部设施',
+    reward: {
+      coins: 200,
+      happyStars: 1,
+      unlockFacilityIds: [
+        'observation-tower',
+        'ferris-wheel',
+        'roller-coaster',
+        'drop-tower',
+        'water-ride',
+        'paragliding',
+        'hot-air-balloon',
+        'harbour-cafe',
+      ],
+      unlockFreeBuild: true,
+    },
     objectives: [
       {
-        id: 'earn-happy-stars',
-        label: '攒到 3 颗快乐星星',
-        metric: MISSION_METRICS.happyStars,
-        target: 3,
+        id: 'build-ice-cream-shop',
+        label: '建造一间雪糕亭',
+        metric: MISSION_METRICS.facilityBuilt('ice-cream-shop'),
+        target: 1,
+      },
+      {
+        id: 'ride-carousel-eight',
+        label: '让 8 位游客完成旋转木马体验',
+        metric: MISSION_METRICS.facilityUsed('carousel'),
+        target: 8,
         progress: 'fraction',
       },
     ],
