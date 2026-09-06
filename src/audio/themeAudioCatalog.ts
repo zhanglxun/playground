@@ -1,0 +1,32 @@
+import type { ThemeAudioScene } from './types'
+
+const scene = (themeId: string, title: string): ThemeAudioScene => ({
+  themeId,
+  music: {
+    title,
+    day: `/audio/themes/${themeId}/day.mp3`,
+  },
+})
+
+export const THEME_AUDIO_SCENES: Readonly<Record<string, ThemeAudioScene>> = {
+  sydney: scene('sydney', '悉尼港 · 海风启航'),
+  guangzhou: scene('guangzhou', '珠江 · 晨风'),
+  paris: scene('paris', '塞纳河 · 旋舞'),
+  egypt: scene('egypt', '尼罗河 · 金色微风'),
+  'new-zealand': scene('new-zealand', '南岛 · 原野'),
+  'atoll-lagoon': scene('atoll-lagoon', '潟湖 · 晴浪'),
+}
+
+export const AUDIO_EFFECTS = {
+  buildComplete: '/audio/effects/build-complete.mp3',
+  coin: '/audio/effects/coin.mp3',
+  missionComplete: '/audio/effects/mission-complete.mp3',
+} as const
+
+export function getThemeMusicSource(themeId: string): string | null {
+  return THEME_AUDIO_SCENES[themeId]?.music.day ?? null
+}
+
+export function getThemeMusicTitle(themeId: string): string | null {
+  return THEME_AUDIO_SCENES[themeId]?.music.title ?? null
+}
