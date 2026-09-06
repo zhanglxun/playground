@@ -30,6 +30,7 @@ export const THEME_TITLES = {
   egypt: '金字塔绿洲乐园',
   newZealand: '南北岛牧场乐园',
   atollLagoon: '环礁潟湖乐园',
+  redRockCanyon: '红岩峡谷乐园',
 } as const
 
 export type ThemeKey = keyof typeof THEME_TITLES

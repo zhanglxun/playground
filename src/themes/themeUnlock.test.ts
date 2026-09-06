@@ -61,17 +61,41 @@ describe('主题目录与解锁条件的一致性', () => {
     }
   })
 
-  it('六个已上线主题一律 always——解锁系统只管新主题，不锁老玩家', () => {
-    for (const entry of THEME_CATALOG.filter((e) => e.availability === 'playable')) {
-      expect(entry.unlock.kind, `${entry.title} 不该带条件`).toBe('always')
+  /**
+   * 解锁系统落地（2026-09-06）时**已经上线**的六个主题。
+   *
+   * 它们必须永远是 `always`：当初的决定是「做真解锁，但只管新主题」——给已经在玩的
+   * 玩家上锁，等于把他们自己的乐园关在门外。
+   *
+   * 这条规则**不能写成「所有 playable 都是 always」**。红岩峡谷 2026-09-06 上线时正是
+   * 第一个带真实条件的可玩主题，那样写会把它误判成违规。名单是显式的，新主题加进
+   * 目录时不需要动它。
+   */
+  const GRANDFATHERED_THEME_IDS = [
+    'sydney',
+    'guangzhou',
+    'paris',
+    'egypt',
+    'new-zealand',
+    'atoll-lagoon',
+  ] as const
+
+  it('解锁系统上线前就在的六个主题一律 always——不锁老玩家', () => {
+    for (const id of GRANDFATHERED_THEME_IDS) {
+      const entry = THEME_CATALOG.find((candidate) => candidate.id === id)
+      expect(entry, `目录里少了 ${id}`).toBeDefined()
+      expect(entry!.availability).toBe('playable')
+      expect(entry!.unlock.kind, `${entry!.title} 不该带条件`).toBe('always')
     }
   })
 
-  it('未开发的主题带真实条件，且都能生成一句人话', () => {
-    const planned = THEME_CATALOG.filter((entry) => entry.availability === 'planned')
-    expect(planned.length).toBeGreaterThan(0)
-    for (const entry of planned) {
-      expect(entry.unlock.kind, `${entry.title} 是占位主题，条件不该是 always`).not.toBe('always')
+  it('之后新增的主题都带真实条件，且都能生成一句人话', () => {
+    const newer = THEME_CATALOG.filter(
+      (entry) => !(GRANDFATHERED_THEME_IDS as readonly string[]).includes(entry.id),
+    )
+    expect(newer.length).toBeGreaterThan(0)
+    for (const entry of newer) {
+      expect(entry.unlock.kind, `${entry.title} 是新主题，条件不该是 always`).not.toBe('always')
       expect(describeThemeUnlock(entry.unlock)).toMatch(/后开放$/)
       expect(evaluateThemeUnlock(entry.unlock, nothing).unlocked).toBe(false)
     }

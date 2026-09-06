@@ -14,6 +14,7 @@ import {
   ORIGIN_WORLD_X,
   ORIGIN_WORLD_Z,
   RED_ROCK_TERRAIN_REGIONS,
+  classifyCell,
   createTerrainOverrides,
 } from './redRockCanyonTerrain'
 import { redRockCanyonWeatherPalette } from './redRockCanyonWeather'
@@ -44,6 +45,11 @@ function archProtectedCells(): Array<{ x: number; y: number }> {
       // 落到图外的格子直接丢掉：`MapGrid` 会拒绝越界的地形覆盖。岩拱本身是不是被拖出
       // 了地图，交给主题测试去报——在这里静默补救只会把问题藏起来。
       if (x < 0 || y < 0 || x >= MAP_WIDTH || y >= MAP_HEIGHT) continue
+      // **只保护本来能建的格子。** 保护区的语义是「本来能建、现在不许建」，已经是崖、
+      // 河或图边留白的格子根本不需要这个标记；把它们也算进来会和地形覆盖撞车，
+      // `MapGrid` 拒绝重复坐标，一去重就把 `protected` 静默丢掉，注册时才炸
+      // （2026-09-06 岩拱被拖到东边、保护区铺到最外圈那次就是这样）。
+      if (classifyCell(x, y) !== 'buildable') continue
       cells.push({ x, y })
     }
   }
@@ -90,20 +96,17 @@ export const RED_ROCK_CANYON_THEME = {
       buildableHalfWidth: (MAP_WIDTH * CELL_SIZE) / 2,
       buildableHalfDepth: (MAP_HEIGHT * CELL_SIZE) / 2,
       // 地形覆盖由层号派生，不手写——手抄一份就是可建格与画出来的崖对不上的开始。
+      //
+      // **这里不去重。** 保护区的格子已经在 `archProtectedCells()` 里滤成「本来可建」的
+      // 那些，与地形覆盖天然不相交。曾经在这里挂过一个去重过滤器兜底，它的实际效果是
+      // 把撞车的 `protected` 静默丢掉、产出一份非法的 ThemePack，直到注册时才炸——
+      // 比让 `MapGrid` 当场拒绝重复坐标难查得多。
       terrainOverrides: [
         ...createTerrainOverrides(),
         ...RED_ROCK_PROTECTED_ZONES.flatMap((zone) =>
           zone.cells.map((coordinate) => ({ coordinate, terrain: 'protected' as const })),
         ),
-      ].filter(
-        // 保护区落在可建格上，地形覆盖里不会有重复项；这里兜住"保护区压到了崖上"
-        // 的手滑——校验器会拒绝重复坐标，静默去重比抛错更难查，所以只去重不静默。
-        (override, index, all) =>
-          all.findIndex(
-            ({ coordinate }) =>
-              coordinate.x === override.coordinate.x && coordinate.y === override.coordinate.y,
-          ) === index,
-      ),
+      ],
     },
     entrance: { x: 32, y: 51 },
     environment: {

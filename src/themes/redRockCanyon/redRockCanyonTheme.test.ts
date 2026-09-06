@@ -122,25 +122,35 @@ describe('红岩峡谷 · 岩拱与它的保护区', () => {
     })
     const box = new THREE.Box3().setFromObject(arch!)
     const { cellSize, originWorldX, originWorldZ } = RED_ROCK_CANYON_THEME.world.mapGrid
-    const zone = RED_ROCK_CANYON_THEME.scene.protectedZones.find(
-      ({ id }) => id === 'red-rock-arch-zone',
-    )!
-    const covered = new Set(zone.cells.map(({ x, y }) => `${x}:${y}`))
+    const grid = new MapGrid(RED_ROCK_CANYON_THEME.world.mapGrid)
 
-    // 逐格检查岩拱包围盒压到的每一格都被保护区盖住——断言在可见量上，而不是
-    // 「保护区有 27 格」这种拦不住漂移的数字。
+    // 断言的是**真正在意的那件事**：岩拱压到的每一格都盖不了东西。
+    //
+    // 上一版断言的是「每一格都在保护区里」，太窄——岩拱边缘会探进地图最外圈的不可建
+    // 留白，那几格本来就建不了，不需要保护标记（保护区只收「本来可建」的格子，否则
+    // 会和地形覆盖撞车）。按「不可建」来断言把两种情况都覆盖了，也直说了意图。
     const minX = Math.floor((box.min.x - originWorldX) / cellSize)
     const maxX = Math.floor((box.max.x - originWorldX) / cellSize)
     const minY = Math.floor((box.min.z - originWorldZ) / cellSize)
     const maxY = Math.floor((box.max.z - originWorldZ) / cellSize)
-    const missing: string[] = []
+    const buildableUnderArch: string[] = []
     for (let y = minY; y <= maxY; y += 1) {
       for (let x = minX; x <= maxX; x += 1) {
         if (x < 0 || y < 0 || x >= MAP_WIDTH || y >= MAP_HEIGHT) continue
-        if (!covered.has(`${x}:${y}`)) missing.push(`${x}:${y}`)
+        if (grid.isBuildable({ x, y })) buildableUnderArch.push(`${x}:${y}`)
       }
     }
-    expect(missing, `岩拱压到了 ${missing.length} 个未受保护的格子`).toEqual([])
+    expect(
+      buildableUnderArch,
+      `岩拱底下还有 ${buildableUnderArch.length} 格可以盖东西，设施会穿进拱圈里`,
+    ).toEqual([])
+
+    // 保护区本身不能空——空的保护区意味着推导逻辑坏了，而上面那条断言会因为
+    // 「岩拱在图外、压到的格子都不可建」而照样通过。
+    const zone = RED_ROCK_CANYON_THEME.scene.protectedZones.find(
+      ({ id }) => id === 'red-rock-arch-zone',
+    )!
+    expect(zone.cells.length).toBeGreaterThan(0)
     world.dispose()
   })
 })
