@@ -96,6 +96,55 @@ describe('红岩峡谷 · ThemePack 契约', () => {
   })
 })
 
+describe('红岩峡谷 · 岩拱与它的保护区', () => {
+  it('岩拱落在地图之内', () => {
+    // 2026-09-06 实测：在编辑器里拖动地标可以把它拖出地图（拖到过 x=63.8，而地图
+    // x 只到 56）。出图之后 `cameraFocusTargetId` 会把开局镜头对到图外，保护区也
+    // 无处安放，而没有任何既有闸门会拦——`sceneLandmarkAlignment.test.ts` 只遍历
+    // `themeRegistry`，草稿主题不在里面。
+    const grid = new MapGrid(RED_ROCK_CANYON_THEME.world.mapGrid)
+    const placement = RED_ROCK_CANYON_THEME.world.landmarks.find(
+      ({ id }) => id === 'red-rock-arch',
+    )!
+    const cell = grid.worldToGrid({ x: placement.position[0], z: placement.position[2] })
+    expect(
+      cell,
+      `岩拱在 (${placement.position[0]}, ${placement.position[2]}) 已经出了地图`,
+    ).not.toBeNull()
+  })
+
+  it('保护区跟着地标走，并且盖得住岩拱的包围盒', () => {
+    const world = RED_ROCK_CANYON_THEME.createWorld(RED_ROCK_CANYON_THEME.world)
+    world.root.updateMatrixWorld(true)
+    let arch: THREE.Object3D | undefined
+    world.root.traverse((object) => {
+      if (object.userData.sceneElementId === 'red-rock-arch') arch = object
+    })
+    const box = new THREE.Box3().setFromObject(arch!)
+    const { cellSize, originWorldX, originWorldZ } = RED_ROCK_CANYON_THEME.world.mapGrid
+    const zone = RED_ROCK_CANYON_THEME.scene.protectedZones.find(
+      ({ id }) => id === 'red-rock-arch-zone',
+    )!
+    const covered = new Set(zone.cells.map(({ x, y }) => `${x}:${y}`))
+
+    // 逐格检查岩拱包围盒压到的每一格都被保护区盖住——断言在可见量上，而不是
+    // 「保护区有 27 格」这种拦不住漂移的数字。
+    const minX = Math.floor((box.min.x - originWorldX) / cellSize)
+    const maxX = Math.floor((box.max.x - originWorldX) / cellSize)
+    const minY = Math.floor((box.min.z - originWorldZ) / cellSize)
+    const maxY = Math.floor((box.max.z - originWorldZ) / cellSize)
+    const missing: string[] = []
+    for (let y = minY; y <= maxY; y += 1) {
+      for (let x = minX; x <= maxX; x += 1) {
+        if (x < 0 || y < 0 || x >= MAP_WIDTH || y >= MAP_HEIGHT) continue
+        if (!covered.has(`${x}:${y}`)) missing.push(`${x}:${y}`)
+      }
+    }
+    expect(missing, `岩拱压到了 ${missing.length} 个未受保护的格子`).toEqual([])
+    world.dispose()
+  })
+})
+
 describe('红岩峡谷 · 世界几何', () => {
   it('岩拱坐落在 groundSurfaceY 上，且高到能当首屏地标', () => {
     const world = RED_ROCK_CANYON_THEME.createWorld(RED_ROCK_CANYON_THEME.world)

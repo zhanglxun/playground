@@ -19,19 +19,41 @@ import {
 import { redRockCanyonWeatherPalette } from './redRockCanyonWeather'
 import type { ThemePack } from '../types'
 
-function rectangleCells(minX: number, maxX: number, minY: number, maxY: number) {
+/**
+ * 岩拱脚下这一片不许盖东西，否则设施会直接穿进拱圈里。
+ *
+ * **格子从地标坐标推导，不手写。** 手写的那一版在编辑器里把岩拱拖走之后原地不动，
+ * 保护区和地标就脱钩了——2026-09-06 实测过一次：岩拱被拖到 x=63.8（已经出了地图），
+ * 而保护区还钉在原来那 8×3 格上，平原正中留着一块什么都没有却不许建的地。
+ *
+ * 半宽半深来自 `createArch()` 的实际尺寸（`spanHalf` 5.5 + 拱脚半宽 1.7，进深 1.9），
+ * 各留一格余量。改模型尺寸时这里要跟着改——`redRockCanyonTheme.test.ts` 会核对
+ * 保护区确实盖住了岩拱的包围盒。
+ */
+const ARCH_HALF_WIDTH_CELLS = 4
+const ARCH_HALF_DEPTH_CELLS = 2
+
+function archProtectedCells(): Array<{ x: number; y: number }> {
+  const placement = RED_ROCK_CANYON_LANDMARKS.find(({ id }) => id === 'red-rock-arch')
+  if (!placement) throw new Error('缺少岩拱的地标摆放')
+  const centerX = Math.floor((placement.position[0] - ORIGIN_WORLD_X) / CELL_SIZE)
+  const centerY = Math.floor((placement.position[2] - ORIGIN_WORLD_Z) / CELL_SIZE)
   const cells: Array<{ x: number; y: number }> = []
-  for (let y = minY; y <= maxY; y += 1) {
-    for (let x = minX; x <= maxX; x += 1) cells.push({ x, y })
+  for (let y = centerY - ARCH_HALF_DEPTH_CELLS; y <= centerY + ARCH_HALF_DEPTH_CELLS; y += 1) {
+    for (let x = centerX - ARCH_HALF_WIDTH_CELLS; x <= centerX + ARCH_HALF_WIDTH_CELLS; x += 1) {
+      // 落到图外的格子直接丢掉：`MapGrid` 会拒绝越界的地形覆盖。岩拱本身是不是被拖出
+      // 了地图，交给主题测试去报——在这里静默补救只会把问题藏起来。
+      if (x < 0 || y < 0 || x >= MAP_WIDTH || y >= MAP_HEIGHT) continue
+      cells.push({ x, y })
+    }
   }
   return cells
 }
 
-/** 岩拱脚下这一片不许盖东西，否则设施会直接穿进拱圈里。 */
 const ARCH_PROTECTED_ZONE = {
   id: 'red-rock-arch-zone',
   name: '风蚀岩拱保护区',
-  cells: rectangleCells(41, 48, 23, 25),
+  cells: archProtectedCells(),
 } as const
 
 const RED_ROCK_PROTECTED_ZONES = [ARCH_PROTECTED_ZONE] as const

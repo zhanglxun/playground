@@ -1,6 +1,9 @@
 /**
  * 场景编辑器保存端点的白名单——**刻意不 import 任何东西**。
  *
+ * 覆盖两类可保存模块：**地标摆放**与**台地区域**。两者结构相同（主题 id → 文件路径
+ * + 一行内容标记），保存端点因此只有一套逻辑。
+ *
  * 它同时被应用侧（`landmarkModuleFormat.ts`）和构建侧（`vite/sceneEditorSavePlugin.ts`）
  * 引用。构建侧那个 tsconfig 只有 `lib: ES2023`、没有 DOM——如果这里 import 了
  * 主题层的类型，整条依赖链（`themes/types` → three → `GameSave` …）都会被拖进
@@ -22,5 +25,17 @@ export const LANDMARK_MODULE_PATHS: Readonly<Record<string, string>> = {
   'red-rock-canyon': 'src/themes/redRockCanyon/redRockCanyonLandmarks.ts',
 }
 
+/**
+ * 主题 id → 它的台地区域模块路径。
+ *
+ * 只有真正带地形的主题才在这里；六个已上线主题是单层平地，没有台地区域可存。
+ */
+export const TERRACE_MODULE_PATHS: Readonly<Record<string, string>> = {
+  'red-rock-canyon': 'src/themes/redRockCanyon/redRockCanyonTerraceRegions.ts',
+}
+
 /** 生成文件的首行标记——保存端点用它确认收到的确实是一份地标模块。 */
 export const LANDMARK_MODULE_MARKER = '// 本文件由「场景编辑器」'
+
+/** 台地区域模块的首行标记。与地标的不同，免得两种内容互相写错文件。 */
+export const TERRACE_MODULE_MARKER = '// 台地区域：本文件由「场景编辑器」'

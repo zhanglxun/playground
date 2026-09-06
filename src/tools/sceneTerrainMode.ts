@@ -8,6 +8,7 @@ import {
   type TerraceShape,
 } from '../themes/shared/terraceTerrain'
 import { createTerracedTerrain } from '../themes/shared/terraceTerrainGeometry'
+import { TERRACE_MODULE_PATHS, formatTerraceRegionModule } from './terraceRegionModuleFormat'
 import type { ThemePack } from '../themes/types'
 
 /**
@@ -34,6 +35,8 @@ function el<K extends keyof HTMLElementTagNameMap>(
 
 interface EditorRegion {
   id: string
+  name?: string
+  group?: string
   level: number
   shape: TerraceShape
 }
@@ -107,42 +110,6 @@ function describeShape(shape: TerraceShape): string {
     case 'polygon':
       return `多边形 ${shape.points.length} 点`
   }
-}
-
-function shapeSource(shape: TerraceShape): string {
-  switch (shape.kind) {
-    case 'ellipse':
-      return `{ kind: 'ellipse', cx: ${shape.cx}, cy: ${shape.cy}, rx: ${shape.rx}, ry: ${shape.ry}${
-        shape.rotation ? `, rotation: ${shape.rotation}` : ''
-      } }`
-    case 'rect':
-      return `{ kind: 'rect', minX: ${shape.minX}, minY: ${shape.minY}, maxX: ${shape.maxX}, maxY: ${shape.maxY} }`
-    case 'polygon':
-      return `{ kind: 'polygon', points: [${shape.points
-        .map(([x, y]) => `[${x}, ${y}]`)
-        .join(', ')}] }`
-  }
-}
-
-/** 导出成可直接粘进 `xxxTheme.ts` 的 `terrain` 字面量。 */
-export function terrainModuleSource(regions: readonly EditorRegion[], baseLevel: number): string {
-  const body = regions
-    .map(
-      (region) =>
-        `        { id: '${region.id}', level: ${region.level}, shape: ${shapeSource(region.shape)} },`,
-    )
-    .join('\n')
-  return [
-    '    // 由场景编辑器「地形模式」导出。层号 0 = 主建设面 = groundSurfaceY。',
-    '    terrain: {',
-    baseLevel === 0 ? null : `      baseLevel: ${baseLevel},`,
-    '      regions: [',
-    body,
-    '      ],',
-    '    },',
-  ]
-    .filter((line): line is string => line !== null)
-    .join('\n')
 }
 
 export function createSceneTerrainMode(options: SceneTerrainModeOptions): SceneTerrainModeHandle {
@@ -289,7 +256,7 @@ export function createSceneTerrainMode(options: SceneTerrainModeOptions): SceneT
   function addRegion(shape: TerraceShape): void {
     if (!theme) return
     const id = `terrace-${regions.length + 1}`
-    regions = [...regions, { id, level: 1, shape }]
+    regions = [...regions, { id, name: `新区域 ${regions.length + 1}`, level: 1, shape }]
     selectedId = id
     render()
     rebuild()
@@ -326,9 +293,11 @@ export function createSceneTerrainMode(options: SceneTerrainModeOptions): SceneT
       const row = list.appendChild(el('button', 'scene-editor-item'))
       row.type = 'button'
       if (region.id === selectedId) row.classList.add('is-selected')
-      row.appendChild(el('strong')).textContent =
-        `${region.level >= 0 ? '+' : ''}${region.level} 层`
-      row.appendChild(el('small')).textContent = describeShape(region.shape)
+      // 名字在前、层号形状在后。只显示「+3 层椭圆 3.5×2.5 @ (20, 8)」时，八个区域里
+      // 根本认不出哪个是哪座孤峰——这正是「这三座柱子不能移动」那个观感的一半来源。
+      row.appendChild(el('strong')).textContent = region.name ?? region.id
+      row.appendChild(el('small')).textContent =
+        `${region.level >= 0 ? '+' : ''}${region.level} 层 · ${describeShape(region.shape)}`
       row.addEventListener('click', () => {
         selectedId = region.id
         render()
@@ -361,36 +330,83 @@ export function createSceneTerrainMode(options: SceneTerrainModeOptions): SceneT
       queueRebuild()
       renderExport()
       renderList()
+      refreshHeading()
       syncSelectionBox()
     })
   }
 
+  /**
+   * 刷新详情面板标题下那行形状摘要。
+   *
+   * 单独拎出来是因为**滑杆回调里不能调 `renderDetail()`**——那会把面板连同正在
+   * 拖的那根滑杆一起重建，拖动当场中断。只改这一行文本就没这个问题。
+   */
+  let headingSummary: HTMLElement | null = null
+  function refreshHeading(): void {
+    const region = regions.find((item) => item.id === selectedId)
+    if (!headingSummary || !region) return
+    headingSummary.textContent = region.group
+      ? `${describeShape(region.shape)} · 与「${region.group}」同组，拖动时一起走`
+      : describeShape(region.shape)
+  }
+
   let exportBox = el('textarea')
+  /** 保存端点只在 `npm run dev` 下存在（vite 插件 `apply: 'serve'`）。 */
+  let canSave = false
+  void fetch('/__scene-editor/terrain')
+    .then((response) => (response.ok ? response.json() : null))
+    .then((body: unknown) => {
+      canSave = typeof body === 'object' && body !== null && 'available' in body
+      if (canSave) renderDetail()
+    })
+    .catch(() => {
+      /* 生产环境没有这个端点，保持只读导出即可 */
+    })
 
   function renderExport(): void {
-    exportBox.value = terrainModuleSource(regions, baseLevel)
+    exportBox.value = theme ? formatTerraceRegionModule(theme.id, regions) : ''
   }
 
   function renderDetail(): void {
     detailSection.replaceChildren()
+    headingSummary = null
     const region = regions.find((item) => item.id === selectedId)
 
     const heading = detailSection.appendChild(el('div', 'scene-editor-detail-heading'))
-    heading.appendChild(el('h2')).textContent = region ? region.id : '未选中区域'
+    heading.appendChild(el('h2')).textContent = region ? (region.name ?? region.id) : '未选中区域'
     if (region) {
-      heading.appendChild(el('small')).textContent = describeShape(region.shape)
+      headingSummary = heading.appendChild(el('small'))
+      refreshHeading()
 
       slider(detailSection, '层号', region.level, -3, 4, (next) => {
         region.level = next
       })
+
+      const width = theme?.world.mapGrid.width ?? 100
+      const height = theme?.world.mapGrid.height ?? 100
+      const center = shapeCenter(region.shape)
+
+      /**
+       * 位置滑杆——**和场景里拖动一样带上整组**。
+       *
+       * 不带的话两条路径行为不一致：拖动时一座孤峰的裙摆和峰体一起走，改滑杆却只动
+       * 一块，剪影当场散掉。半径类滑杆不走这里，那是在改单块的大小。
+       */
+      const moveGroup = (dx: number, dy: number) => {
+        const moving = region.group
+          ? regions.filter((item) => item.group === region.group)
+          : [region]
+        for (const item of moving) item.shape = translateShape(item.shape, dx, dy)
+      }
+      slider(detailSection, '位置 X', Math.round(center.x), 0, width, (next) => {
+        moveGroup(next - Math.round(shapeCenter(region.shape).x), 0)
+      })
+      slider(detailSection, '位置 Y', Math.round(center.y), 0, height, (next) => {
+        moveGroup(0, next - Math.round(shapeCenter(region.shape).y))
+      })
+
       if (region.shape.kind === 'ellipse') {
         const shape = region.shape
-        slider(detailSection, '中心 X', shape.cx, 0, theme?.world.mapGrid.width ?? 100, (next) => {
-          shape.cx = next
-        })
-        slider(detailSection, '中心 Y', shape.cy, 0, theme?.world.mapGrid.height ?? 100, (next) => {
-          shape.cy = next
-        })
         slider(detailSection, '半径 X', shape.rx, 1, 80, (next) => {
           shape.rx = next
         })
@@ -399,19 +415,11 @@ export function createSceneTerrainMode(options: SceneTerrainModeOptions): SceneT
         })
       } else if (region.shape.kind === 'rect') {
         const shape = region.shape
-        const width = theme?.world.mapGrid.width ?? 100
-        const height = theme?.world.mapGrid.height ?? 100
-        slider(detailSection, '左 X', shape.minX, 0, width, (next) => {
-          shape.minX = Math.min(next, shape.maxX)
+        slider(detailSection, '宽（格）', shape.maxX - shape.minX + 1, 1, width, (next) => {
+          shape.maxX = shape.minX + next - 1
         })
-        slider(detailSection, '右 X', shape.maxX, 0, width, (next) => {
-          shape.maxX = Math.max(next, shape.minX)
-        })
-        slider(detailSection, '上 Y', shape.minY, 0, height, (next) => {
-          shape.minY = Math.min(next, shape.maxY)
-        })
-        slider(detailSection, '下 Y', shape.maxY, 0, height, (next) => {
-          shape.maxY = Math.max(next, shape.minY)
+        slider(detailSection, '深（格）', shape.maxY - shape.minY + 1, 1, height, (next) => {
+          shape.maxY = shape.minY + next - 1
         })
       }
 
@@ -427,14 +435,48 @@ export function createSceneTerrainMode(options: SceneTerrainModeOptions): SceneT
     }
 
     detailSection.appendChild(el('hr'))
-    detailSection.appendChild(el('p', 'scene-editor-label')).textContent =
-      '导出（粘进主题的 world 里）'
+    detailSection.appendChild(el('p', 'scene-editor-label')).textContent = '台地区域模块'
+    detailSection.appendChild(el('p', 'scene-editor-note')).textContent =
+      '「保存」整文件写回主题目录下的 xxxTerraceRegions.ts（只有开发服务器下才有这个端点）。改动落在 git 工作区里，照常走 diff 复核与测试闸门。'
     exportBox = detailSection.appendChild(el('textarea', 'scene-editor-export'))
     exportBox.readOnly = true
     renderExport()
-    const copy = detailSection.appendChild(el('button', 'scene-editor-copy'))
+
+    if (theme && canSave && TERRACE_MODULE_PATHS[theme.id]) {
+      const save = detailSection.appendChild(el('button', 'scene-editor-copy'))
+      save.type = 'button'
+      save.textContent = '⌸ 保存到主题文件'
+      save.addEventListener('click', () => {
+        const currentTheme = theme
+        if (!currentTheme) return
+        save.disabled = true
+        save.textContent = '保存中…'
+        void fetch('/__scene-editor/terrain', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ themeId: currentTheme.id, source: exportBox.value }),
+        })
+          .then(async (response) => {
+            const body: unknown = await response.json().catch(() => null)
+            if (!response.ok) {
+              const message =
+                typeof body === 'object' && body !== null && 'error' in body
+                  ? String((body as { error: unknown }).error)
+                  : `HTTP ${response.status}`
+              throw new Error(message)
+            }
+            save.textContent = '已保存 ✓ 页面即将刷新'
+          })
+          .catch((caught: unknown) => {
+            save.disabled = false
+            save.textContent = `保存失败：${caught instanceof Error ? caught.message : String(caught)}`
+          })
+      })
+    }
+
+    const copy = detailSection.appendChild(el('button', 'scene-editor-reset'))
     copy.type = 'button'
-    copy.textContent = '复制片段'
+    copy.textContent = '复制整份文件'
     copy.addEventListener('click', () => {
       void navigator.clipboard.writeText(exportBox.value)
     })
@@ -502,7 +544,12 @@ export function createSceneTerrainMode(options: SceneTerrainModeOptions): SceneT
     const dx = cell.x - dragging.fromX
     const dy = cell.y - dragging.fromY
     if (dx === 0 && dy === 0) return
-    dragging.region.shape = translateShape(dragging.region.shape, dx, dy)
+    // 同组一起走：一座孤峰在数据上是裙摆 + 峰体两个区域，它们的相对位置就是那个
+    // 「裙摆托着平顶」的剪影。只拖其中一个，两次拖动之间剪影就散了。
+    const moving = dragging.region.group
+      ? regions.filter((item) => item.group === dragging!.region.group)
+      : [dragging.region]
+    for (const item of moving) item.shape = translateShape(item.shape, dx, dy)
     dragging.fromX = cell.x
     dragging.fromY = cell.y
     queueRebuild()
@@ -528,6 +575,8 @@ export function createSceneTerrainMode(options: SceneTerrainModeOptions): SceneT
       theme = next
       regions = (next.world.terrain?.regions ?? []).map((region) => ({
         id: region.id,
+        name: region.name,
+        group: region.group,
         level: region.level,
         shape: region.shape,
       }))

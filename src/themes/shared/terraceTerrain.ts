@@ -70,6 +70,21 @@ export type TerraceShape = TerraceEllipseShape | TerraceRectShape | TerracePolyg
 export interface TerraceRegion {
   /** 编辑器里的稳定标识，也是导出字面量里的可读锚点。 */
   id: string
+  /**
+   * 给人看的名字。编辑器的区域列表用它——只显示「+3 层椭圆 3.5×2.5 @ (20, 8)」的话，
+   * 八个区域里根本认不出哪个是哪座孤峰。缺省回落到 `id`。
+   */
+  name?: string
+  /**
+   * 分组。**同组的区域一起移动。**
+   *
+   * 一座孤峰在数据上是两个区域（裙摆 + 峰体），它们的相对位置就是那个「裙摆托着
+   * 平顶」的剪影。分开拖不但费事，还会在两次拖动之间把剪影拆散——实测这正是
+   * 「这三座柱子不能移动」那个观感的来源：能拖，但拖了就散。
+   *
+   * 只影响编辑器的交互，不参与层号解析。
+   */
+  group?: string
   level: TerraceLevel
   shape: TerraceShape
 }
