@@ -9,5 +9,5 @@
 import type { LandmarkPlacement } from '../types'
 
 export const RED_ROCK_CANYON_LANDMARKS = [
-  { id: 'red-rock-arch', position: [33, 0.5, -7], rotationY: 0.22 },
+  { id: 'red-rock-arch', position: [46.783, 0.5, -15.636], rotationY: 0.22 },
 ] as const satisfies readonly LandmarkPlacement[]
