@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 
 import { createEgyptBalloonFlock } from './egyptBalloonFlock'
+import { createEgyptDuneGeometry } from './egyptDuneModel'
 import type { WorldDefinition, WorldRuntime } from '../types'
 import { placeLandmark } from '../shared/landmarkPlacement'
 
@@ -163,7 +164,9 @@ const materials = {
   paintedTrim: new THREE.MeshStandardMaterial({ color: 0x2f9c9e, roughness: 0.7 }),
   paintedAccent: new THREE.MeshStandardMaterial({ color: 0xc9552f, roughness: 0.72 }),
   lapis: new THREE.MeshStandardMaterial({ color: 0x2a55a0, roughness: 0.6 }),
-  duneRidge: new THREE.MeshStandardMaterial({ color: 0xd8b06c, roughness: 0.98 }),
+  // 沙丘改走顶点色（`egyptDuneModel` 同时按高度分带与迎风/背风着色），所以材质本身
+  // 不带颜色，只负责把顶点色打开。
+  dune: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.98 }),
   /**
    * Open desert continuing past the map edge so the park is not a floating
    * slab. Same ripple texture as the playfield but tiled far coarser and keyed
@@ -1031,15 +1034,23 @@ function createRiverQuay(groundY: number, waterLevel: number): THREE.Group {
 }
 
 /**
- * Low dune ridges on the far horizon.
+ * 远景沙丘。
  *
- * Kept deliberately shallow and set well outside the 112x96 map footprint: they
- * exist to close the horizon behind the valley, and anything taller reads as a
- * wall of sand crowding the park rather than as distance.
+ * 几何走 `egyptDuneModel.ts`（手法见那个文件顶部）。上一版是压扁的 `SphereGeometry`
+ * 沉进地里 55%：完全对称所以没有风向、球面没有脊线所以没有剪影、整体一个纯色，
+ * 从游戏镜头看是**沙地上的一块浅色污渍**而不是隆起。
+ *
+ * 仍然刻意保持低矮、并且全部摆在 112×96 地图之外：它们的任务是把河谷背后的地平线
+ * 收住，再高就成了一堵逼近园区的沙墙，而不是距离感。
+ *
+ * **风向统一。** 同一片沙漠里的沙丘背风面朝同一个方向、各自只差一点点；朝向不一致
+ * 会让整片背景看起来是随手撒的。这里统一朝西南偏西，与主光方向相配，好让背风面
+ * 真的落在暗部。
  */
 function createDistantDunes(groundY: number): THREE.Group {
   const group = register(new THREE.Group(), 'egypt-distant-dunes')
   group.name = '远景沙丘'
+  const BASE_WIND = Math.PI * 0.78
   const ridges: Array<[x: number, z: number, width: number, height: number]> = [
     // Far horizon.
     [-62, -76, 46, 4.5],
@@ -1058,10 +1069,24 @@ function createDistantDunes(groundY: number): THREE.Group {
     [-20, 62, 26, 2.4],
     [30, 60, 22, 2.2],
   ]
-  for (const [x, z, width, height] of ridges) {
-    const ridge = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 8), materials.duneRidge)
-    ridge.position.set(x, groundY - height * 0.55, z)
-    ridge.scale.set(width, height, width * 0.34)
+  for (const [index, [x, z, width, height]] of ridges.entries()) {
+    // 高度乘 1.8：真实沙丘高约为宽的 1/10，照实做在这个俯视机位下读成薄饼。
+    // 背景元素要的是"一眼认得出是沙丘"，适度夸张比按比例更对。
+    const geometry = createEgyptDuneGeometry(
+      width * 0.5,
+      width * 0.2,
+      height * 1.8,
+      index * 1.7 + 0.4,
+      {
+        // 每座只在基准风向上下摆 ±0.13 弧度，够打破整齐又不至于各朝各的。
+        windAngle: BASE_WIND + (((index * 37) % 11) / 11 - 0.5) * 0.26,
+        elongation: 1.15,
+      },
+    )
+    const ridge = new THREE.Mesh(geometry, materials.dune)
+    // **底环正好坐在地表**，不再往下沉——沉下去就有一条硬相交线，沙丘看着是嵌在
+    // 沙地里的球缺；坐在地表上、最外环半径最大且高度为 0，它才是从沙地里长出来的。
+    ridge.position.set(x, groundY, z)
     ridge.userData.skipShadow = true
     group.add(ridge)
   }

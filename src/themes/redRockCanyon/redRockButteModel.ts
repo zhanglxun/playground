@@ -54,7 +54,7 @@ export function createRedRockButteGeometry(
     colors: number[] = []
   const color = new THREE.Color()
   const palette = options.mesa
-    ? [0xa995aa, 0xad98ab, 0xaf98a9, 0xb599aa, 0xaf90a5, 0xb997ac, 0xbe9daf, 0xc8a9b8, 0xd0b4bf]
+    ? [0x978b8d, 0x9e9292, 0xa49593, 0xac9d98, 0xaa9895, 0xb09e99, 0xb7a8a1, 0xc1b1aa, 0xcab9b1]
     : [0xbd856c, 0xc18b70, 0xc08265, 0xbf7354, 0xba6247, 0xc26c4e, 0xc77653, 0xcc7d59, 0xd18c67]
   function triangle(
     a: THREE.Vector3,
@@ -83,12 +83,12 @@ export function createRedRockButteGeometry(
     }
   }
   const top = rings[rings.length - 1]!
-  // A nearly flat cap with local chips, rather than a fan of triangles climbing
-  // to one central point. Preserve the authored maximum height at one rim vertex.
-  top[0]!.y = height
+  // Keep the crown as one quiet plane. Its broken outline carries the silhouette;
+  // per-sector colour on the cap would read as an artificial radial star.
+  top.forEach((point) => (point.y = height))
   const topY = top.reduce((sum, p) => sum + p.y, 0) / top.length
   const center = new THREE.Vector3(options.offsetX ?? 0, topY, options.offsetZ ?? 0)
-  for (let i = 0; i < sides; i++) triangle(center, top[(i + 1) % sides]!, top[i]!, 8, i)
+  for (let i = 0; i < sides; i++) triangle(center, top[(i + 1) % sides]!, top[i]!, 8, 0)
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))

@@ -326,11 +326,11 @@ export function createRedRockCanyonWorld(definition: Readonly<WorldDefinition>):
   for (let layer = 0; layer < 2; layer++) {
     const horizonMat = mat(layer ? 0xc7c2d2 : 0xffffff, { vertexColors: true, flatShading: true })
     materials.add(horizonMat)
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 6; i++) {
       const seed = i + layer * 31
-      const rx = 10 + hash(seed, 23) * 18,
-        rz = 8 + hash(seed, 31) * 9,
-        height = 7 + hash(seed, 29) * 12
+      const rx = 9 + hash(seed, 23) * 12,
+        rz = 7 + hash(seed, 31) * 7,
+        height = 3.5 + hash(seed, 29) * 5.5
       const mesa = new THREE.Mesh(
         createRedRockButteGeometry(rx, rz, height, seed, {
           crownX: 0.68,
@@ -339,8 +339,8 @@ export function createRedRockCanyonWorld(definition: Readonly<WorldDefinition>):
         }),
         horizonMat,
       )
-      const t = (i - 4) * 39 + (hash(seed, 17) - 0.5) * 17,
-        push = 91 + layer * 54 + hash(seed, 37) * 27
+      const t = (i - 2.5) * 66 + (hash(seed, 17) - 0.5) * 18,
+        push = 150 + layer * 92 + hash(seed, 37) * 22
       mesa.position.set(away.x * push + right.x * t, groundY - 0.2, away.z * push + right.z * t)
       mesa.rotation.y = hash(seed, 41) * Math.PI
       horizon.add(mesa)
