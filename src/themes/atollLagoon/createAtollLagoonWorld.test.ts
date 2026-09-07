@@ -2,7 +2,14 @@ import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
 import { ATOLL_LAGOON_THEME } from './atollLagoonTheme'
-import { ATOLL, CELL_SIZE, classifyCell, islandRadiusAt } from './atollLagoonTerrain'
+import {
+  ATOLL,
+  CELL_SIZE,
+  classifyCell,
+  islandRadiusAt,
+  islandSpans,
+  cellCenter,
+} from './atollLagoonTerrain'
 
 /**
  * 批次 C 的**水上物件位置契约**。
@@ -215,5 +222,39 @@ describe('createAtollLagoonWorld 的水上物件', () => {
     world.root.updateMatrixWorld(true)
     const after = boat.getWorldPosition(new THREE.Vector3())
     expect(before.distanceTo(after)).toBeGreaterThan(1)
+  })
+
+  it('柔化岸缘仍覆盖原有边界格的四角，并维持建设顶面高度', () => {
+    let grass: THREE.InstancedMesh | undefined
+    world.root.traverse((object) => {
+      if (!(object instanceof THREE.InstancedMesh)) return
+      const material = object.material as THREE.MeshStandardMaterial
+      if (
+        material.color.getHex() === 0x7fc98a &&
+        object.geometry.getAttribute('position').count > 300
+      )
+        grass = object
+    })
+    expect(grass).toBeDefined()
+    const ray = new THREE.Raycaster()
+    for (const span of islandSpans()) {
+      for (const x of [span.minX, span.maxX]) {
+        const center = cellCenter(x, span.y)
+        for (const dx of [-CELL_SIZE / 2, CELL_SIZE / 2]) {
+          for (const dz of [-CELL_SIZE / 2, CELL_SIZE / 2]) {
+            ray.set(
+              new THREE.Vector3(center.x + dx, 10, center.z + dz),
+              new THREE.Vector3(0, -1, 0),
+            )
+            const hits = ray.intersectObject(grass!, false)
+            expect(hits.length, `岸缘漏出建设格 ${x},${span.y}`).toBeGreaterThan(0)
+            expect(hits[0]!.point.y).toBeCloseTo(
+              ATOLL_LAGOON_THEME.world.environment.groundSurfaceY,
+              5,
+            )
+          }
+        }
+      }
+    }
   })
 })

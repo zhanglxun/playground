@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { createPalmTrunkGeometry, createPalmFrondGeometry } from './palmGeometry'
 
 import type { WorldDefinition, WorldRuntime } from '../types'
 import { buildAnimalModel } from '../../rendering/animals/animalModels/animalModelCtx'
@@ -141,7 +142,7 @@ function morphSpans(spans: readonly Span[], cells: number): Span[] {
 const ISLAND_LIFT = 0.08
 
 /**
- * 一层"地块"——把一组行区间铺成一块有厚度的板（岛草、沙滩、外岛的四层岛体）。
+ * 从格子行区间恢复连续岸缘，柔化轮廓后生成平顶与倾斜侧面。
  *
  * 返回的 `Group` 里只有**一个 `InstancedMesh`**。保留 `Group` 这层壳是因为调用方
  * （尤其是外岛）会把它挂进可拖动的地标子树，壳让那层结构保持稳定。
@@ -155,19 +156,95 @@ function createPlate(
 ): THREE.Group {
   const group = new THREE.Group()
   if (spans.length === 0) return group
-  // 逐行一个实例，不是逐行一个 Mesh：几何与材质本来就共享，行与行只差变换矩阵。
-  // 主岛草板 56 行、沙滩环 58 行，光这两块从 114 次提交降到 2 次。
-  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), material, spans.length)
-  const dummy = new THREE.Object3D()
-  for (const [index, span] of spans.entries()) {
-    const width = (span.maxX - span.minX + 1) * CELL_SIZE
-    const start = cellCenter(span.minX, span.y)
-    const end = cellCenter(span.maxX, span.y)
-    dummy.scale.set(width, thickness, CELL_SIZE)
-    dummy.position.set((start.x + end.x) / 2 - origin.x, y - thickness / 2, start.z - origin.z)
-    dummy.updateMatrix()
-    mesh.setMatrixAt(index, dummy.matrix)
+  // Recover a continuous silhouette from the same occupied rows. An outward
+  // envelope keeps every playable cell covered while rounding the stair corners.
+  const segments = origin.x === 0 && origin.z === 0 ? 192 : 64
+  const radii: number[] = []
+  for (let i = 0; i < segments; i += 1) {
+    const angle = (i / segments) * Math.PI * 2
+    const dx = Math.cos(angle)
+    const dz = Math.sin(angle)
+    let radius = 0
+    for (const span of spans) {
+      const start = cellCenter(span.minX, span.y)
+      const end = cellCenter(span.maxX, span.y)
+      const bounds = [
+        [start.x - CELL_SIZE / 2 - origin.x, end.x + CELL_SIZE / 2 - origin.x, dx],
+        [start.z - CELL_SIZE / 2 - origin.z, start.z + CELL_SIZE / 2 - origin.z, dz],
+      ]
+      let near = 0
+      let far = Infinity
+      for (const [lo, hi, direction] of bounds) {
+        if (Math.abs(direction!) < 1e-8) {
+          if (lo! > 0 || hi! < 0) far = -1
+        } else {
+          near = Math.max(near, Math.min(lo! / direction!, hi! / direction!))
+          far = Math.min(far, Math.max(lo! / direction!, hi! / direction!))
+        }
+      }
+      if (far >= near) radius = Math.max(radius, far)
+    }
+    radii.push(radius)
   }
+  // A ray can miss an exact grid corner between angular samples. Include all
+  // boundary corners in both neighbouring bins before smoothing outward.
+  for (const span of spans) {
+    for (const x of [span.minX, span.maxX]) {
+      const center = cellCenter(x, span.y)
+      for (const dx of [-CELL_SIZE / 2, CELL_SIZE / 2]) {
+        for (const dz of [-CELL_SIZE / 2, CELL_SIZE / 2]) {
+          const px = center.x + dx - origin.x
+          const pz = center.z + dz - origin.z
+          const angle = (Math.atan2(pz, px) + Math.PI * 2) % (Math.PI * 2)
+          const bin = Math.floor((angle / (Math.PI * 2)) * segments)
+          for (const index of [bin, (bin + 1) % segments])
+            radii[index] = Math.max(radii[index]!, Math.hypot(px, pz))
+        }
+      }
+    }
+  }
+  const positions = [0, 0.5, 0]
+  const indices: number[] = []
+  const envelope = radii.map((_, i) => {
+    let radius = 0
+    for (let j = -4; j <= 4; j += 1)
+      radius = Math.max(radius, radii[(i + j + segments) % segments]!)
+    return radius
+  })
+  for (let i = 0; i < segments; i += 1) {
+    const angle = (i / segments) * Math.PI * 2
+    let radius = 0
+    for (let j = -2; j <= 2; j += 1) radius += envelope[(i + j + segments) % segments]! / 5
+    radius += 0.22
+    // A modest sandy pocket beside the entrance, entirely outside the grass.
+    if (
+      material instanceof THREE.MeshStandardMaterial &&
+      material.color.getHex() === COLORS.sand &&
+      origin.x === 0 &&
+      origin.z === 0
+    )
+      radius += 2.4 * Math.exp(-((angleDistance(angle, 0.95) / 0.3) ** 2))
+    positions.push(Math.cos(angle) * radius, 0.5, Math.sin(angle) * radius)
+    positions.push(Math.cos(angle) * (radius + 0.45), -0.5, Math.sin(angle) * (radius + 0.45))
+  }
+  for (let i = 0; i < segments; i += 1) {
+    const a = 1 + i * 2
+    const b = 1 + ((i + 1) % segments) * 2
+    indices.push(0, b, a, a, b, a + 1, b, b + 1, a + 1)
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  const mesh = new THREE.InstancedMesh(geometry, material, 1)
+  mesh.setMatrixAt(
+    0,
+    new THREE.Matrix4().compose(
+      new THREE.Vector3(0, y - thickness / 2, 0),
+      new THREE.Quaternion(),
+      new THREE.Vector3(1, thickness, 1),
+    ),
+  )
   mesh.instanceMatrix.needsUpdate = true
   mesh.receiveShadow = true
   group.add(mesh)
@@ -212,6 +289,43 @@ function createCoastAnnulus(
   geometry.setIndex(indices)
   const mesh = new THREE.Mesh(geometry, material)
   mesh.position.y = y
+  return mesh
+}
+
+/** Short broken shorelets at the entrance-side sandy pocket. */
+function createEntranceSurf(waterLevel: number): THREE.Mesh {
+  const positions: number[] = []
+  for (let band = 0; band < 2; band += 1) {
+    for (let i = 0; i < 32; i += 1) {
+      if (i % 11 === 0 || i % 11 === 1) continue
+      const angles = [0.65 + i * 0.018, 0.65 + (i + 1) * 0.018]
+      const corners: number[][] = []
+      for (const angle of angles) {
+        const bulge = 2.4 * Math.exp(-((angleDistance(angle, 0.95) / 0.3) ** 2))
+        const radius = (islandRadiusAt(angle) + 2.1) * CELL_SIZE + bulge + band * 0.9
+        for (const width of [0, 0.15 + Math.sin(i * 0.4) * 0.04])
+          corners.push([
+            Math.cos(angle) * (radius + width),
+            waterLevel + 0.55,
+            Math.sin(angle) * (radius + width),
+          ])
+      }
+      for (const index of [0, 2, 1, 1, 2, 3]) positions.push(...corners[index]!)
+    }
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.computeVertexNormals()
+  const mesh = new THREE.Mesh(
+    geometry,
+    flat(COLORS.foam, {
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  )
+  mesh.name = 'Entrance beach shorelets'
   return mesh
 }
 
@@ -578,10 +692,8 @@ interface PalmPlacement {
  * 把它们的棕榈并进一个全场批次，拖动地标时树会留在原地（地标抽取的完整性问题）。所以
  * 每个簇自己一批：外岛 3 簇 + 酒店 1 簇 = 8 个 `InstancedMesh`，仍然比 126 个 Mesh 便宜。
  *
- * 几何改成**单位高度** + 逐实例缩放，视觉与旧版逐棵建几何完全等价：旧版把高度烘进
- * `CylinderGeometry(…, height, …)`，新版用 `S(1, height, 1)` 缩单位圆柱，矩阵合成
- * （`T·R·S`）的结果一样；叶片同理，旧版 `ConeGeometry(0.55, 2.6*scale, 4)` + `S(0.85,1,0.42)`
- * 等于新版 `ConeGeometry(0.55, 1, 4)` + `S(0.85, 2.6*scale, 0.42)`。
+ * 单位高度弯曲树干与沿 +X 延伸的拱垂叶片，按每棵树的位置、朝向和尺度实例化。
+ * 叶片长短不一，保留稀疏的低多边形树冠，不把每片小叶拆成独立模型。
  */
 function createPalmCluster(
   placements: readonly PalmPlacement[],
@@ -591,12 +703,12 @@ function createPalmCluster(
   if (placements.length === 0) return group
 
   const trunks = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.18, 0.38, 1, 6),
+    createPalmTrunkGeometry(),
     materials.trunk,
     placements.length,
   )
   const fronds = new THREE.InstancedMesh(
-    new THREE.ConeGeometry(0.55, 1, 4),
+    createPalmFrondGeometry(),
     materials.frond,
     placements.length * 6,
   )
@@ -629,15 +741,13 @@ function createPalmCluster(
     for (let i = 0; i < 6; i += 1) {
       const angle = (i / 6) * Math.PI * 2 + 0.4
       local.compose(
-        position.set(
-          Math.cos(angle) * 1.1 * placement.scale,
-          height - 0.15,
-          Math.sin(angle) * 1.1 * placement.scale,
+        position.set((-Math.sin(0.09) * height) / 2 + 0.1, height - 0.15, 0),
+        quaternion.setFromEuler(euler.set(0, -angle, ((i % 3) - 1) * 0.06)),
+        scaleVector.set(
+          (3.2 + 0.45 * Math.sin(i * 2.7)) * placement.scale,
+          2.4 * placement.scale,
+          2.6 * placement.scale,
         ),
-        quaternion.setFromEuler(
-          euler.set(Math.cos(angle) * 0.95, -angle, Math.PI / 2 + Math.sin(angle) * 0.95),
-        ),
-        scaleVector.set(0.85, 2.6 * placement.scale, 0.42),
       )
       fronds.setMatrixAt(frondIndex, world.multiplyMatrices(palm, local))
       frondIndex += 1
@@ -851,13 +961,17 @@ function createIslandVegetation(
     }
   }
 
-  const trunkGeometry = new THREE.CylinderGeometry(0.18, 0.38, 1, 6)
-  const frondGeometry = new THREE.ConeGeometry(0.6, 1, 4)
+  const trunkGeometry = createPalmTrunkGeometry()
+  const frondGeometry = createPalmFrondGeometry()
   const canopyGeometry = new THREE.IcosahedronGeometry(1, 0)
 
   // —— 岸线椰子树：主干 6.1 世界单位，比例照悉尼 `'palm'`
   const palmTrunks = new THREE.InstancedMesh(trunkGeometry, flat(COLORS.trunk), shore.length)
-  const palmFronds = new THREE.InstancedMesh(frondGeometry, flat(COLORS.frond), shore.length * 6)
+  const palmFronds = new THREE.InstancedMesh(
+    frondGeometry,
+    flat(COLORS.frond, { side: THREE.DoubleSide }),
+    shore.length * 6,
+  )
   const dummy = new THREE.Object3D()
   let frondIndex = 0
   for (const [index, cell] of shore.entries()) {
@@ -873,12 +987,12 @@ function createIslandVegetation(
     for (let i = 0; i < 6; i += 1) {
       const angle = (i / 6) * Math.PI * 2 + hashUnit(cell.x, i)
       dummy.position.set(
-        world.x + Math.cos(angle) * 1.1 * scale,
+        world.x - (Math.sin(0.08) * height) / 2 + 0.1,
         groundSurfaceY + height - 0.15,
-        world.z + Math.sin(angle) * 1.1 * scale,
+        world.z,
       )
-      dummy.rotation.set(Math.cos(angle) * 0.95, -angle, Math.PI / 2 + Math.sin(angle) * 0.95)
-      dummy.scale.set(0.85 * scale, 2.6 * scale, 0.42 * scale)
+      dummy.rotation.set(0, -angle, ((i % 3) - 1) * 0.06)
+      dummy.scale.set((3.2 + 0.4 * hashUnit(cell.x, i)) * scale, 2.4 * scale, 2.6 * scale)
       dummy.updateMatrix()
       palmFronds.setMatrixAt(frondIndex, dummy.matrix)
       frondIndex += 1
@@ -892,7 +1006,7 @@ function createIslandVegetation(
   }
 
   // —— 北坡树林：隔格一棵，树冠色按高度分两档，读出坡地的高低
-  const wooded = slope.filter((cell) => (cell.x + cell.y) % 2 === 0)
+  const wooded = slope.filter((cell) => hashUnit(cell.x * 2.7, cell.y * 3.1) < 0.42)
   const woodTrunks = new THREE.InstancedMesh(trunkGeometry, flat(COLORS.trunk), wooded.length)
   const canopies = new THREE.InstancedMesh(canopyGeometry, flat(0xffffff), wooded.length)
   const tint = new THREE.Color()
@@ -901,8 +1015,10 @@ function createIslandVegetation(
   for (const [index, cell] of wooded.entries()) {
     const world = cellCenter(cell.x, cell.y)
     const top = groundSurfaceY + slopeLiftAt(cell.x, cell.y)
-    const scale = 0.85 + hashUnit(cell.x * 3, cell.y * 5) * 0.5
+    const scale = 0.65 + hashUnit(cell.x * 3, cell.y * 5) * 0.85
     const height = 2.4 * scale
+    world.x += (hashUnit(cell.x, cell.y * 7) - 0.5) * 0.9
+    world.z += (hashUnit(cell.y, cell.x * 7) - 0.5) * 0.9
     dummy.position.set(world.x, top + height / 2, world.z)
     dummy.rotation.set(0, 0, 0)
     dummy.scale.set(0.9, height, 0.9)
@@ -1404,7 +1520,33 @@ function createHotel(definition: Readonly<WorldDefinition>): THREE.Group {
     root.add(box([1.7, 0.24, 0.75], COLORS.foam, [x!, 0.57, z!]))
   }
 
-  const palmMaterials = { trunk: flat(COLORS.trunk), frond: flat(COLORS.frond) }
+  const palmMaterials = {
+    trunk: flat(COLORS.trunk),
+    frond: flat(COLORS.frond, { side: THREE.DoubleSide }),
+  }
+  // Small planted terraces soften the deck corners without changing its footprint.
+  const planters = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), trim, 4)
+  const shrubs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), flat(0x52875c), 4)
+  const planterMatrix = new THREE.Object3D()
+  for (const [index, [x, z]] of [
+    [-12, -7],
+    [11, -7],
+    [11.7, 6.4],
+    [-12, 2],
+  ].entries()) {
+    planterMatrix.position.set(x!, 0.78, z!)
+    planterMatrix.scale.set(2.1, 0.65, 1.35)
+    planterMatrix.updateMatrix()
+    planters.setMatrixAt(index, planterMatrix.matrix)
+    planterMatrix.position.y = 1.45
+    planterMatrix.scale.set(1.25, 0.8 + index * 0.09, 0.9)
+    planterMatrix.updateMatrix()
+    shrubs.setMatrixAt(index, planterMatrix.matrix)
+  }
+  planters.instanceMatrix.needsUpdate = true
+  shrubs.instanceMatrix.needsUpdate = true
+  shrubs.castShadow = true
+  root.add(planters, shrubs)
   root.add(
     createPalmCluster(
       [
@@ -1562,19 +1704,21 @@ export function createAtollLagoonWorld(definition: Readonly<WorldDefinition>): W
     flat(COLORS.wetSand, { transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
   )
   const foam = createCoastAnnulus(
-    0.9,
-    2.4,
+    1.8,
+    2.02,
     waterLevel + 0.66,
     new THREE.MeshStandardMaterial({
       color: COLORS.foam,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.48,
       roughness: 1,
       depthWrite: false,
       side: THREE.DoubleSide,
     }),
   )
   foam.renderOrder = 2
+  const entranceSurf = createEntranceSurf(waterLevel).translateY(-foam.position.y)
+  foam.add(entranceSurf)
 
   const isletMaterials = {
     reef: flat(COLORS.reef),
@@ -1582,7 +1726,7 @@ export function createAtollLagoonWorld(definition: Readonly<WorldDefinition>): W
     grass: flat(COLORS.grass),
     slope: flat(COLORS.slope),
     trunk: flat(COLORS.trunk),
-    frond: flat(COLORS.frond),
+    frond: flat(COLORS.frond, { side: THREE.DoubleSide }),
     rock: flat(COLORS.rock),
   }
   const isletSpans = new Map(coralPatchSpans().map(({ id, spans: rows }) => [id, rows]))
@@ -1650,6 +1794,8 @@ export function createAtollLagoonWorld(definition: Readonly<WorldDefinition>): W
     seasonalMaterials: [islandGrass, ...vegetation.seasonalMaterials, isletMaterials.frond],
     update(elapsedGameSeconds) {
       lagoon.update(elapsedGameSeconds)
+      ;(entranceSurf.material as THREE.MeshStandardMaterial).opacity =
+        0.38 + Math.sin(elapsedGameSeconds * 0.8) * 0.16
       fishSchool.update(elapsedGameSeconds)
       sailboats.update(elapsedGameSeconds)
       buoys.update(elapsedGameSeconds)
