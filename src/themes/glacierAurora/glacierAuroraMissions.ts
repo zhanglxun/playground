@@ -2,15 +2,11 @@ import {
   MISSION_METRICS,
   type MissionDefinition,
 } from '../../domain/missions/TutorialMissionSystem'
+import { GLACIER_AURORA_FACILITY_CATALOG } from './glacierAuroraFacilities'
 
-export const GLACIER_AURORA_INITIAL_UNLOCKED_FACILITY_IDS = [
-  'carousel',
-  'bench',
-  'ice-cream-shop',
-  'toilet',
-  'trash-bin',
-  'glacier-helicopter',
-] as const
+export const GLACIER_AURORA_INITIAL_UNLOCKED_FACILITY_IDS = Object.keys(
+  GLACIER_AURORA_FACILITY_CATALOG.definitions,
+) as readonly string[]
 
 export const GLACIER_AURORA_MISSIONS = [
   {
