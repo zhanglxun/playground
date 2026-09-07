@@ -1,4 +1,5 @@
 import type { ThemePack } from './types'
+import { GLACIER_AURORA_THEME } from './glacierAurora/glacierAuroraTheme'
 
 /**
  * 在建主题（草稿）——**只被开发工具引用**，不进 `themeRegistry`，不进 `THEME_CATALOG`。
@@ -34,7 +35,7 @@ import type { ThemePack } from './types'
  * 它是下一个在建主题（冰川极光）的落脚点，删了下次还得重建，而且
  * `listThemesForTools()` 的调用点（预览页、场景编辑器、若干跨主题测试）都还在用它。
  */
-export const DRAFT_THEMES: readonly ThemePack[] = []
+export const DRAFT_THEMES: readonly ThemePack[] = [GLACIER_AURORA_THEME]
 
 /** 正式 + 草稿，按 id 去重——开发工具用这个列表，生产代码一律用 `themeRegistry`。 */
 export function listThemesForTools(registered: readonly ThemePack[]): ThemePack[] {

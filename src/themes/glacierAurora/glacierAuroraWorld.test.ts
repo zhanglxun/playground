@@ -1,0 +1,59 @@
+import * as THREE from 'three'
+import { describe, expect, it } from 'vitest'
+import { summarizeSceneCost } from '../../rendering/sceneCost'
+import { GLACIER_AURORA_THEME } from './glacierAuroraTheme'
+import { createGlacierAuroraWorld } from './createGlacierAuroraWorld'
+import { cellCenter, classifyCell } from './glacierAuroraTerrain'
+
+describe('冰海厚冰台样板', () => {
+  it('建设格落在实际冰台顶面，地标与配置坐标一致', () => {
+    const world = createGlacierAuroraWorld(GLACIER_AURORA_THEME.world)
+    world.root.updateMatrixWorld(true)
+    const shelf = world.root.children.find(
+      (object) => object.userData.sceneElementId === 'glacier-ice-shelf',
+    )!
+    const ray = new THREE.Raycaster()
+    for (let y = 0; y < 80; y += 1)
+      for (let x = 0; x < 80; x += 1) {
+        if (classifyCell(x, y) !== 'buildable') continue
+        const p = cellCenter({ x, y })
+        ray.set(new THREE.Vector3(p.x, 40, p.z), new THREE.Vector3(0, -1, 0))
+        const hits = ray.intersectObject(shelf, false)
+        expect(hits.length).toBeGreaterThan(0)
+        expect(hits[0]!.point.y).toBeCloseTo(8, 5)
+      }
+    for (const landmark of GLACIER_AURORA_THEME.world.landmarks) {
+      const object = world.root.children.find(
+        (item) => item.userData.sceneElementId === landmark.id,
+      )!
+      expect(object.position.toArray()).toEqual([...landmark.position])
+      const bounds = new THREE.Box3().setFromObject(object)
+      expect(bounds.min.length()).toBeLessThan(150)
+      expect(bounds.max.length()).toBeLessThan(150)
+    }
+    world.dispose()
+  })
+
+  it('浮冰运动保持有限数值，样板不超过场景预算，资源只释放一次', () => {
+    const world = createGlacierAuroraWorld(GLACIER_AURORA_THEME.world)
+    const cost = summarizeSceneCost(world.root)
+    expect(cost.drawCalls).toBeLessThan(100)
+    expect(cost.triangles).toBeLessThan(60000)
+    for (const time of [0, 20, 3600]) world.update(time)
+    const resources = new Set<THREE.BufferGeometry>()
+    world.root.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return
+      const position = object.geometry.getAttribute('position')
+      for (const value of position.array) expect(Number.isFinite(value)).toBe(true)
+      resources.add(object.geometry)
+    })
+    let disposals = 0
+    resources.forEach((geometry) =>
+      geometry.addEventListener('dispose', () => {
+        disposals += 1
+      }),
+    )
+    world.dispose()
+    expect(disposals).toBe(resources.size)
+  })
+})
