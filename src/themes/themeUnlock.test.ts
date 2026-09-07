@@ -16,15 +16,13 @@ describe('主题解锁条件', () => {
   })
 
   it('金币门槛按单座乐园算，不是所有档案求和', () => {
-    const condition = { kind: 'coins-in-one-park', amount: 30_000 } as const
+    const condition = { kind: 'coins-in-one-park', amount: 20_000 } as const
     // 判据只看 `bestParkCoins`——调用方（App）用 Math.max 归并，不用求和。
     // 新档开局就送 500 金币，求和可以靠反复建新档刷出来。
     expect(evaluateThemeUnlock(condition, { ...nothing, bestParkCoins: 29_999 }).unlocked).toBe(
       false,
     )
-    expect(evaluateThemeUnlock(condition, { ...nothing, bestParkCoins: 30_000 }).unlocked).toBe(
-      true,
-    )
+    expect(evaluateThemeUnlock(condition, { ...nothing, bestParkCoins: 20_000 }).unlocked).toBe(true)
   })
 
   it('主题数门槛读护照印章', () => {
@@ -36,10 +34,10 @@ describe('主题解锁条件', () => {
   it('进度不会超过目标——已达成时显示满格而不是溢出的数字', () => {
     expect(
       formatThemeUnlockProgress(
-        { kind: 'coins-in-one-park', amount: 30_000 },
+        { kind: 'coins-in-one-park', amount: 20_000 },
         { ...nothing, bestParkCoins: 48_000 },
       ),
-    ).toBe('30,000 / 30,000')
+    ).toBe('20,000 / 20,000')
   })
 
   it('always 没有进度可言', () => {

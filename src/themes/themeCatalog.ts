@@ -82,8 +82,8 @@ export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
     title: '冰川极光乐园',
     description: '在蓝冰、漂浮冰山和夜空光幕之间经营一座科考式乐园。',
     icon: '❄️',
-    availability: 'planned',
-    unlock: { kind: 'coins-in-one-park', amount: 30_000 },
+    availability: 'playable',
+    unlock: { kind: 'coins-in-one-park', amount: 20_000 },
   },
   {
     id: 'red-rock-canyon',

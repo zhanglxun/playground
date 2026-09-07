@@ -1,5 +1,16 @@
 import { createGlacierAuroraWorld } from './createGlacierAuroraWorld'
+import { GLACIER_AURORA_FACILITY_CATALOG } from './glacierAuroraFacilities'
+import {
+  GLACIER_AURORA_DECORATION_MODEL_KEYS,
+  GLACIER_AURORA_DECORATIONS,
+  GLACIER_AURORA_FACILITY_SKINS,
+  GLACIER_AURORA_ZONES,
+} from './glacierAuroraDecorations'
 import type { ParkEventDefinition, ParkEventType } from '../../domain/events/ParkEvent'
+import {
+  GLACIER_AURORA_INITIAL_UNLOCKED_FACILITY_IDS,
+  GLACIER_AURORA_MISSIONS,
+} from './glacierAuroraMissions'
 import { glacierAuroraWeatherPalette } from './glacierAuroraWeather'
 import {
   CELL_SIZE,
@@ -128,17 +139,24 @@ export const GLACIER_AURORA_THEME = {
     protectedZones: [GLACIER_PROTECTED_ZONE],
   },
   createWorld: createGlacierAuroraWorld,
-  facilities: {
-    definitions: {},
-    presentations: {},
-    menuItems: [],
-    categories: [],
-    sharedFacilityIds: [],
-    themeSpecificFacilityIds: [],
+  facilities: GLACIER_AURORA_FACILITY_CATALOG,
+  models: {
+    facilityModelKeys: Object.values(GLACIER_AURORA_FACILITY_CATALOG.definitions).map(
+      ({ modelKey }) => modelKey,
+    ),
+    decorationModelKeys: GLACIER_AURORA_DECORATION_MODEL_KEYS,
   },
-  models: { facilityModelKeys: [] },
-  missions: { definitions: [], initialUnlockedFacilityIds: [], referencedFacilityIds: [] },
+  missions: {
+    definitions: GLACIER_AURORA_MISSIONS,
+    initialUnlockedFacilityIds: GLACIER_AURORA_INITIAL_UNLOCKED_FACILITY_IDS,
+    referencedFacilityIds: Object.keys(GLACIER_AURORA_FACILITY_CATALOG.definitions),
+  },
   events: GLACIER_EVENTS,
+  content: {
+    zonePacks: GLACIER_AURORA_ZONES,
+    decorations: GLACIER_AURORA_DECORATIONS,
+    facilitySkins: GLACIER_AURORA_FACILITY_SKINS,
+  },
   weatherPalette: glacierAuroraWeatherPalette,
   initialState: {
     layoutVersion: 1,

@@ -5,6 +5,7 @@ import { GUANGZHOU_THEME } from './guangzhou/guangzhouTheme'
 import { PARIS_THEME } from './paris/parisTheme'
 import { EGYPT_THEME } from './egypt/egyptTheme'
 import { NEW_ZEALAND_THEME } from './newZealand/newZealandTheme'
+import { GLACIER_AURORA_THEME } from './glacierAurora/glacierAuroraTheme'
 import { RED_ROCK_CANYON_THEME } from './redRockCanyon/redRockCanyonTheme'
 
 export const themeRegistry = new ThemeRegistry([
@@ -14,10 +15,12 @@ export const themeRegistry = new ThemeRegistry([
   EGYPT_THEME,
   NEW_ZEALAND_THEME,
   ATOLL_LAGOON_THEME,
+  GLACIER_AURORA_THEME,
   RED_ROCK_CANYON_THEME,
 ])
 export {
   ATOLL_LAGOON_THEME,
+  GLACIER_AURORA_THEME,
   EGYPT_THEME,
   GUANGZHOU_THEME,
   NEW_ZEALAND_THEME,

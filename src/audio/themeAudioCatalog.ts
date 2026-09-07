@@ -16,6 +16,7 @@ export const THEME_AUDIO_SCENES: Readonly<Record<string, ThemeAudioScene>> = {
   'new-zealand': scene('new-zealand', '南岛 · 原野'),
   'atoll-lagoon': scene('atoll-lagoon', '潟湖 · 晴浪'),
   'red-rock-canyon': scene('red-rock-canyon', '红岩峡谷 · 日落回声'),
+  'glacier-aurora': scene('glacier-aurora', '冰川极光 · 寒光'),
 }
 
 export const AUDIO_EFFECTS = {
