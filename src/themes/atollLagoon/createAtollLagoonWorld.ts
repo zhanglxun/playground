@@ -30,7 +30,7 @@ import {
 
 const COLORS = {
   deep: 0x11557f,
-  lagoon: 0x2fb3bd,
+  lagoon: 0x197d99,
   shoal: 0x5fd8c6,
   shallow: 0x9eeed4,
   foam: 0xf7fff7,
@@ -40,6 +40,9 @@ const COLORS = {
   slope: 0x6ba874,
   rock: 0x8b8578,
   reef: 0x6f7d78,
+  reefShelf: 0x70765d,
+  reefSand: 0x9fdcca,
+  trench: 0x125d78,
   frond: 0x4f9e63,
   trunk: 0x8a6a45,
   coral: [0xd96ba0, 0xe89a4f, 0xc06fd9, 0x59c9c2],
@@ -239,9 +242,8 @@ const CALM_POCKET = { centre: FISH_SCHOOL_CENTRE, innerRadius: 15, outerRadius: 
  *
  * - **波陡** `Σ(振幅 × 频率)` 决定看不看得见。第一版是 0.34 × 0.055 ≈ 1°，平面着色
  *   需要面与面的法线有夹角才出棱，1° 在任何光照下都是一片纯色。但陡过头也不行：
- *   13° 的时候背光的面暗成深蓝，整片海读成一地波点。现在约 7°——**起伏只负责给海面
- *   一点浮动感，"浪"的读感交给浪尖白沫线去承担**。正交俯视看不出高低，看得出的是
- *   颜色；Wind Waker 的大海也是靠一圈圈白沫线，而不是靠高低起伏。
+ *   13° 的时候背光的面暗成深蓝，整片海读成一地波点。现在约 7°，只负责给海面
+ *   一点浮动感；白沫只留给连续海岸浪线，避免逐面白色三角块掩盖礁床。
  * - **波长** `2π / 频率` 决定读成什么。频率 0.055 的波长是 114 世界单位，比主岛直径
  *   （约 116）还长——整个礁湖只放得下一个波峰，读成一块块深浅不一的"水坑"而不是浪。
  *   现在波长 12–22，礁湖宽度里能排下三四道浪脊。
@@ -254,7 +256,7 @@ const WAVES = [
   // 一地深蓝色的鳞片/波点（实测现象）。加一层波长约 75 世界单位的涌浪把网打散。
   { fx: 0.061, fz: 0.048, speed: 0.31, amplitude: 0.22 },
 ] as const
-/** 三层振幅之和——用来把波高归一化成 0..1，判定哪些顶点算"浪尖"。 */
+/** 波形理论峰值，用来把全部顶点位移抬到静水面以上。 */
 const WAVE_PEAK = WAVES.reduce((sum, wave) => sum + wave.amplitude, 0)
 
 function waveHeight(x: number, z: number, elapsed: number): number {
@@ -271,41 +273,195 @@ function smoothstep(edge0: number, edge1: number, value: number): number {
 }
 
 /**
- * 礁湖海面 —— **一张顶点着色的动画平面，取代原来三层叠起来的半透明水面**。
+ * 环礁的水下视觉数据。它只驱动单张不透明海面的海床纹理和少量露水礁脊；不参与格子
+ * 分类，因此不会改变可建设地、船路或外岛的编辑器位置。
  *
- * 为什么改成一张：三层（外海平面 + 礁湖圆盘 + 逐行盒子铺的浅海环）都是
- * `transparent: true`，互相重叠时 three.js 按物体中心排序，每帧顺序可能不同——
- * 这就是"波浪有时候显示、有时候不显示"的真凶。更糟的是浅海环由逐行 `BoxGeometry`
- * 铺成，半透明让它的**侧壁**也可见，在岸边拼出一圈锯齿状的"牙齿"。
- *
- * 顺带修掉第二个 bug：礁湖圆盘写的是
- * `new THREE.CircleGeometry(radius, segments * 2, segments)`，而 `CircleGeometry`
- * 的第三个参数是 `thetaStart`（弧度），不是环数——它没有环数参数，本身就是个
- * **扇形三角面片**，只有圆心 1 个 + 边缘 57 个顶点。内部没有顶点，顶点位移当然
- * 位移不出任何波浪。
- *
- * 现在的做法：
- * - 一张不透明的 `PlaneGeometry`，均匀网格，顶点位移 + 平面着色 → 真正的低多边形棱面；
- * - 深海/礁湖/浅滩三层水色改用**顶点色带**表达，色带按"离真实岸线多远"分段，
- *   所以它天然贴着 `islandRadiusAt()` 的岸线走，也就不再需要那圈锯齿盒子；
- * - 浪尖每帧混入白沫色。Wind Waker 的大海就是"一片蓝被一圈圈白沫打断"，
- *   而不是靠反射；参考见 M12 §4.1 的资料链接。
- *
- * 波陡是关键数值：第一版振幅 0.34、频率 0.055，最大坡度只有
- * `atan(0.34 × 0.055) ≈ 1°`——平面着色需要**面与面的法线有夹角**才会出棱，1° 的
- * 夹角在任何光照下都是一片纯色。现在三层合起来 `Σ(amp × freq) ≈ 0.21`，约 12°。
+ * 每段刻意有不同的宽度、完整度与半径。空出来的方位就是航道：俯视时先读到的是
+ * 破碎浅礁围住的开阔潟湖，而不是一条均匀的青色光圈。
+ */
+interface ReefShelfSegment {
+  angle: number
+  halfWidth: number
+  innerCells: number
+  outerCells: number
+  seed: number
+}
+
+const REEF_SHELVES: readonly ReefShelfSegment[] = [
+  { angle: -1.72, halfWidth: 0.58, innerCells: 42.5, outerCells: 55.5, seed: 1.2 },
+  { angle: -0.18, halfWidth: 0.51, innerCells: 44, outerCells: 56.5, seed: 3.7 },
+  { angle: 1.27, halfWidth: 0.43, innerCells: 43.5, outerCells: 53.5, seed: 6.1 },
+  { angle: 2.58, halfWidth: 0.62, innerCells: 40.5, outerCells: 54.5, seed: 8.4 },
+] as const
+
+function angleDistance(a: number, b: number): number {
+  let delta = Math.abs(a - b)
+  if (delta > Math.PI) delta = Math.PI * 2 - delta
+  return delta
+}
+
+/** Deterministic, smoothly interpolated seabed noise, evaluated only at creation. */
+function reefNoise(x: number, z: number): number {
+  const ix = Math.floor(x)
+  const iz = Math.floor(z)
+  const u = smoothstep(0, 1, x - ix)
+  const v = smoothstep(0, 1, z - iz)
+  const hash = (a: number, b: number) => {
+    const n = Math.sin(a * 127.1 + b * 311.7) * 43758.5453
+    return n - Math.floor(n)
+  }
+  return THREE.MathUtils.lerp(
+    THREE.MathUtils.lerp(hash(ix, iz), hash(ix + 1, iz), u),
+    THREE.MathUtils.lerp(hash(ix, iz + 1), hash(ix + 1, iz + 1), u),
+    v,
+  )
+}
+
+/** 0–1 的礁台覆盖度；孔洞与破碎边缘在这里一次预计算，不进每帧 update。 */
+function reefShelfAt(x: number, z: number): { shelf: number; sandHole: number; trench: number } {
+  const angle = Math.atan2(z, x)
+  const radius = Math.hypot(x, z) / CELL_SIZE
+  let shelf = 0
+  let sandHole = 0
+  let trench = 0
+  for (const segment of REEF_SHELVES) {
+    const lateral = angleDistance(angle, segment.angle) / segment.halfWidth
+    if (lateral >= 1) continue
+    // 边线缓慢起伏，避免四段都变成完美的扇形带。
+    const wobble =
+      (reefNoise(x * 0.075 + segment.seed, z * 0.075) - 0.5) * 7 +
+      (reefNoise(x * 0.28, z * 0.28 + segment.seed) - 0.5) * 1.8
+    const inner = segment.innerCells + wobble
+    const outer = segment.outerCells + wobble * 0.8 - lateral ** 3 * 3
+    const radial = Math.min(
+      smoothstep(inner - 0.35, inner + 0.75, radius),
+      1 - smoothstep(outer - 0.95, outer + 0.25, radius),
+    )
+    const coverage = radial * smoothstep(1, 0.68, lateral)
+    shelf = Math.max(shelf, coverage)
+    // 浅沙孔洞只落在礁台内部；低频项使它们是成片空洞，不是椒盐噪声。
+    const warp = reefNoise(x * 0.09, z * 0.09) * 5
+    const hole =
+      reefNoise(x * 0.19 + warp, z * 0.19 - warp) * 0.55 +
+      reefNoise(x * 0.64 + 7, z * 0.64) * 0.3 +
+      reefNoise(x * 1.7, z * 1.7) * 0.15
+    sandHole = Math.max(sandHole, coverage * smoothstep(0.36, 0.61, hole))
+    // 礁台内侧的暗色深槽把浅礁和中央水体分开。
+    trench = Math.max(
+      trench,
+      (1 - lateral) *
+        smoothstep(inner - 4.4, inner - 1.2, radius) *
+        (1 - smoothstep(inner - 0.35, inner + 0.8, radius)),
+    )
+  }
+  return { shelf, sandHole, trench }
+}
+
+/**
+ * 只让最外缘几段礁脊略微露出水面。合成一张几何体，保持一个 draw call；它们位于
+ * 43 格之外，现有帆船最外航线是 41 格，视觉上也不会堵住航道。
+ */
+function createReefOutcrops(waterLevel: number): THREE.InstancedMesh {
+  const outcrops: { x: number; z: number; scale: number; rotation: number }[] = []
+  for (const shelf of REEF_SHELVES) {
+    for (const fraction of [0.18, 0.48, 0.82]) {
+      // 每段跳开一块，不能重新长成一条灰色堤坝。
+      if ((shelf.seed + fraction * 10) % 2 > 1.45) continue
+      const angle = shelf.angle + (fraction - 0.5) * shelf.halfWidth * 1.45
+      const radius =
+        (shelf.outerCells - 2.4 + Math.sin(fraction * 16 + shelf.seed) * 1.1) * CELL_SIZE
+      outcrops.push({
+        x: Math.cos(angle) * radius,
+        z: Math.sin(angle) * radius,
+        scale: 1.2 + fraction * 0.8,
+        rotation: angle + shelf.seed,
+      })
+    }
+  }
+  const mesh = new THREE.InstancedMesh(
+    new THREE.DodecahedronGeometry(1, 0),
+    flat(COLORS.reef, { roughness: 1 }),
+    outcrops.length,
+  )
+  const matrix = new THREE.Matrix4()
+  for (const [index, outcrop] of outcrops.entries()) {
+    matrix.compose(
+      new THREE.Vector3(outcrop.x, waterLevel + 0.025, outcrop.z),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(0.16, outcrop.rotation, -0.09)),
+      new THREE.Vector3(outcrop.scale * 2.5, 0.24, outcrop.scale * 1.45),
+    )
+    mesh.setMatrixAt(index, matrix)
+  }
+  mesh.instanceMatrix.needsUpdate = true
+  mesh.name = 'Broken outer reef outcrops'
+  mesh.receiveShadow = true
+  return mesh
+}
+
+/**
+ * 海床图案是静态 DataTexture，而不是低分辨率水面顶点色。1024² 像素让礁台的外轮廓、
+ * 暗色礁斑和浅沙孔洞在常用俯视缩放下仍有清晰的形状；生成只发生在世界创建时。
+ */
+function createReefWaterTexture(halfExtent: number): THREE.DataTexture {
+  const size = 1024
+  const data = new Uint8Array(size * size * 4)
+  const scratch = new THREE.Color()
+  const shallow = new THREE.Color(COLORS.shallow)
+  const shoal = new THREE.Color(COLORS.shoal)
+  const lagoon = new THREE.Color(COLORS.lagoon)
+  const deep = new THREE.Color(COLORS.deep)
+  const reefShelf = new THREE.Color(COLORS.reefShelf)
+  const reefSand = new THREE.Color(COLORS.reefSand)
+  const trench = new THREE.Color(COLORS.trench)
+  const lagoonEdge = ATOLL.lagoonRadius * CELL_SIZE
+  for (let row = 0; row < size; row += 1) {
+    for (let column = 0; column < size; column += 1) {
+      const x = ((column + 0.5) / size - 0.5) * halfExtent * 2
+      // PlaneGeometry 绕 X 旋转后，UV 的 v 与世界 z 方向相反。
+      const z = (0.5 - (row + 0.5) / size) * halfExtent * 2
+      const radius = Math.hypot(x, z)
+      const coast = islandRadiusAt(Math.atan2(z, x)) * CELL_SIZE
+      const depth = radius - coast
+      if (depth < 6) scratch.copy(shallow).lerp(shoal, smoothstep(0, 6, depth))
+      else scratch.copy(shoal).lerp(lagoon, smoothstep(6, 22, depth))
+      const reef = reefShelfAt(x, z)
+      scratch.lerp(trench, reef.trench * 0.82)
+      const grain = reefNoise(x * 0.85, z * 0.85)
+      scratch.lerp(reefShelf, reef.shelf * (0.55 + grain * 0.4))
+      scratch.lerp(reefSand, reef.sandHole * 0.95)
+      // 外海只接管开口，不能把外缘礁台重新染回深蓝。
+      scratch.lerp(deep, smoothstep(lagoonEdge + 2, lagoonEdge + 16, radius) * (1 - reef.shelf))
+      const pixel = (row * size + column) * 4
+      const display = scratch.convertLinearToSRGB()
+      data[pixel] = Math.round(display.r * 255)
+      data[pixel + 1] = Math.round(display.g * 255)
+      data[pixel + 2] = Math.round(display.b * 255)
+      data[pixel + 3] = 255
+    }
+  }
+  const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat)
+  texture.colorSpace = THREE.SRGBColorSpace
+  // Mipmaps keep the fine reef grain stable at distant camera scales.
+  texture.magFilter = THREE.LinearFilter
+  texture.generateMipmaps = true
+  texture.minFilter = THREE.LinearMipmapLinearFilter
+  texture.needsUpdate = true
+  return texture
+}
+
+/** Single opaque animated surface with a precomputed seabed texture.
+ * Reef colours stay in world UVs; flat-shaded geometry supplies subtle wave light.
+ * Keeping one top surface avoids transparent layer sorting and visible box walls.
  */
 function createLagoonSurface(waterLevel: number) {
   // 半幅只要盖住环礁（外海格半径 49 × 2 = 98 世界单位）再留一圈过渡就够——镜头拉到
   // 最远时画面外围由那张静态外海底板顶上，细分应该花在看得清波浪的地方。
-  const halfExtent = 108
+  // 礁台外缘延伸到约 113 世界单位，水面必须盖到 120 之外才能留出外海过渡。
+  const halfExtent = 128
   // 3.5 世界单位一格：波长 12–22 里排得下 3.5–6 个面，切得出棱面又不至于产生摩尔纹。
   // 再细一档（88 段）顶点数会翻到 4.6 万，每帧三次 sin 的循环就超出 §7.3 的预算了。
   const segments = 62
-  // `toNonIndexed()` 是**关键**，不是优化：索引化的平面让相邻三角面共用顶点，顶点色
-  // 于是被插值成一片片柔和的晕，浪尖白沫读成天上掉下来的云絮而不是浪。拆开索引后
-  // 每个三角面有自己的三个顶点，同一面三顶点写同一个颜色 = 逐面纯色，和平面着色的
-  // 棱面严丝合缝对齐。代价是顶点数 ×3（约 1.9 万），仍在一次 draw call 里。
+  // Separate face normals retain the established low-poly water lighting.
   const geometry = new THREE.PlaneGeometry(
     halfExtent * 2,
     halfExtent * 2,
@@ -318,20 +474,8 @@ function createLagoonSurface(waterLevel: number) {
 
   const baseX = new Float32Array(count)
   const baseZ = new Float32Array(count)
-  /** 每个顶点的静水色（线性空间 RGB），浪尖白沫按帧往它上面混。 */
-  const baseColor = new Float32Array(count * 3)
-  /** 波幅缩放：岸边与平面外沿都收到 0，免得浪尖穿出沙滩或在拼接处露出台阶。 */
+  /** 波幅缩放：岸边与平面外沿都收到 0，免得波峰穿出沙滩或在拼接处露出台阶。 */
   const waveMask = new Float32Array(count)
-  /** 逐面的白沫上限：礁湖里最明显，深海不留。 */
-  const foamMask = new Float32Array(count)
-  /** 每帧的原始波高（未经 `waveMask` 削减），白沫判定用它。 */
-  const raw = new Float32Array(count)
-
-  const scratch = new THREE.Color()
-  const shallow = new THREE.Color(COLORS.shallow)
-  const shoal = new THREE.Color(COLORS.shoal)
-  const lagoon = new THREE.Color(COLORS.lagoon)
-  const deep = new THREE.Color(COLORS.deep)
   const lagoonEdge = ATOLL.lagoonRadius * CELL_SIZE
 
   for (let i = 0; i < count; i += 1) {
@@ -348,15 +492,6 @@ function createLagoonSurface(waterLevel: number) {
     // 单位扰动一路放大出去，色带于是从环礁向外长成一圈触手（第一版的实测现象）。
     const offshore = smoothstep(lagoonEdge - 8, lagoonEdge + 8, radius)
 
-    // 礁湖环从岸线到外缘只有 36 世界单位宽，浅滩带给到 30 就把整圈吃光了，礁湖色
-    // 根本没机会出现——三层水色只剩两层
-    if (depth < 6) scratch.copy(shallow).lerp(shoal, smoothstep(0, 6, depth))
-    else scratch.copy(shoal).lerp(lagoon, smoothstep(6, 22, depth))
-    scratch.lerp(deep, offshore)
-    baseColor[i * 3] = scratch.r
-    baseColor[i * 3 + 1] = scratch.g
-    baseColor[i * 3 + 2] = scratch.b
-
     const edgeFade = smoothstep(halfExtent, halfExtent - 18, Math.max(Math.abs(x), Math.abs(z)))
     // 外海的浪压到四成：满振幅时整片深蓝被棱面明暗切成一块块"水坑"，正是 §10 风险表
     // 头一条"海面过亮或过花"。礁湖里要看得见浪，外海只要看得见是海。
@@ -366,21 +501,15 @@ function createLagoonSurface(waterLevel: number) {
       Math.hypot(x - CALM_POCKET.centre.x, z - CALM_POCKET.centre.z),
     )
     waveMask[i] = smoothstep(1, 12, depth) * edgeFade * (1 - offshore * 0.62) * calm
-    // 白沫**只在礁湖里**。外海留一点点的时候，孤立的单个三角面会各自变白，读成
-    // 撒在海上的纸片而不是浪沫——白沫要成条才像浪，成点就是脏。
-    // 平静湾里也不该起白沫：镜面平的水面冒白浪自相矛盾
-    foamMask[i] = (1 - offshore) * edgeFade * calm
   }
 
-  geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(baseColor), 3))
-  const color = geometry.getAttribute('color') as THREE.BufferAttribute
-  const foam = new THREE.Color(COLORS.foam)
+  const seaBed = createReefWaterTexture(halfExtent)
 
   const mesh = new THREE.Mesh(
     geometry,
     // 不透明是刻意的：这张面是海的**底色**，下面没有需要透出来的东西，而
     // `transparent: true` 会把它扔进按中心排序的透明队列，正是排序抖动的来源。
-    flat(0xffffff, { vertexColors: true, roughness: 0.72, metalness: 0 }),
+    flat(0xffffff, { map: seaBed, roughness: 0.72, metalness: 0 }),
   )
   mesh.position.y = waterLevel
   // 海面不接阴影：影子落在水上会把"水是透的"这个读感抵掉，低多边形水面也不需要。
@@ -396,30 +525,14 @@ function createLagoonSurface(waterLevel: number) {
         // ——底板于是从每一个够深的波谷里**顶出来**，在礁湖上画出一片硬边深蓝色斑块。
         // 那些斑块看着像光影，其实是另一张面：把太阳仰角调到 89° 它们纹丝不动，
         // 因为它们根本不是明暗。排查时先怀疑过顶点色带和自阴影，都不是。
-        raw[i] = waveHeight(baseX[i]!, baseZ[i]!, elapsed)
-        position.setY(i, (raw[i]! + WAVE_PEAK) * 0.5 * waveMask[i]!)
-      }
-      // 白沫逐**面**算：取三顶点原始波高的均值，三顶点写同一个颜色。用原始波高而不是
-      // 位移后的 y，是因为后者已经被 `waveMask` 削过，岸边的浪脊会被削得判不出来。
-      for (let face = 0; face < count; face += 3) {
-        const height = (raw[face]! + raw[face + 1]! + raw[face + 2]!) / 3
-        // 阈值必须**低**（0.18）：四层正弦叠加的极大值是一个个孤立的尖，阈值一高，
-        // 过关的就只有那几个尖，每个尖是一个三角面，读成撒在海上的白纸片。压低阈值
-        // 让相邻的面一起过关，白沫才连成浪脊。强度相应降到 0.42，否则整片礁湖发白。
-        const crest = smoothstep(0.18, 0.92, height / WAVE_PEAK) * foamMask[face]! * 0.42
-        for (let v = face; v < face + 3; v += 1) {
-          const offset = v * 3
-          color.setXYZ(
-            v,
-            baseColor[offset]! + (foam.r - baseColor[offset]!) * crest,
-            baseColor[offset + 1]! + (foam.g - baseColor[offset + 1]!) * crest,
-            baseColor[offset + 2]! + (foam.b - baseColor[offset + 2]!) * crest,
-          )
-        }
+        const raw = waveHeight(baseX[i]!, baseZ[i]!, elapsed)
+        position.setY(i, (raw + WAVE_PEAK) * 0.5 * waveMask[i]!)
       }
       position.needsUpdate = true
-      color.needsUpdate = true
       geometry.computeVertexNormals()
+    },
+    dispose() {
+      seaBed.dispose()
     },
   }
 }
@@ -1488,6 +1601,8 @@ export function createAtollLagoonWorld(definition: Readonly<WorldDefinition>): W
   const sailboats = createSailboats(waterLevel)
   const buoys = createBuoys(waterLevel)
   const coral = createCoral(waterLevel)
+  // 与水下色斑共用 REEF_SHELVES；只留稀疏的低矮礁块，不能连成堤坝。
+  coral.add(createReefOutcrops(waterLevel))
   const jetty = createJetty(definition)
   const lighthouse = createLighthouse(definition)
   const hotel = createHotel(definition)
@@ -1542,6 +1657,7 @@ export function createAtollLagoonWorld(definition: Readonly<WorldDefinition>): W
     },
     dispose() {
       fishSchool.dispose()
+      lagoon.dispose()
       root.removeFromParent()
     },
   }

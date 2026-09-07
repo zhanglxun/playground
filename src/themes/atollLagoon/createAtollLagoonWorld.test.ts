@@ -137,6 +137,30 @@ describe('createAtollLagoonWorld 的水上物件', () => {
     ).toBeLessThan(26)
   })
 
+  it('以破碎外礁块表达礁台，且礁块在现有帆船航线之外', () => {
+    const coral = findGroup(world.root, 'atoll-coral-reefs')
+    let ridge: THREE.Mesh | undefined
+    coral.traverse((object) => {
+      if (object.name === 'Broken outer reef outcrops' && object instanceof THREE.Mesh)
+        ridge = object
+    })
+    expect(ridge, '没有找到分段外礁块').toBeDefined()
+    // 低矮实体只放在最外缘：最外船路是 41 格，留两格以上的视觉航道余量。
+    let nearestCells = Infinity
+    const matrix = new THREE.Matrix4()
+    const position = new THREE.Vector3()
+    const outcrops = ridge as THREE.InstancedMesh
+    for (let i = 0; i < outcrops.count; i += 1) {
+      outcrops.getMatrixAt(i, matrix)
+      position.setFromMatrixPosition(matrix)
+      nearestCells = Math.min(nearestCells, distanceInCells(position.x, position.z))
+    }
+    expect(nearestCells).toBeGreaterThan(43)
+    // 所有破碎礁块合进一个实例批次，不能为了礁脊退回逐块提交。
+    expect(ridge).toBeInstanceOf(THREE.InstancedMesh)
+    expect((ridge as THREE.InstancedMesh).count).toBeGreaterThan(3)
+  })
+
   /**
    * 可建造地面的可见顶面必须**正好等于** `groundSurfaceY`。
    *
