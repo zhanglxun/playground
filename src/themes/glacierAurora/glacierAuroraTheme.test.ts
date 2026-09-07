@@ -51,4 +51,11 @@ describe('冰川极光草稿 ThemePack', () => {
     expect(classifyWorldPoint(-10, 32)).toBe('protected')
     expect(classifyWorldPoint(32, 8)).toBe('buildable')
   })
+
+  it('西南偏西的原冰拱位置已扩为连续、可建设的厚冰台', () => {
+    // This point was outside the original shelf radius. It is intentionally
+    // inside the modest western extension and remains clear of the north-wall
+    // protection band, so the visual extension also contributes real capacity.
+    expect(classifyWorldPoint(-60, -8)).toBe('buildable')
+  })
 })

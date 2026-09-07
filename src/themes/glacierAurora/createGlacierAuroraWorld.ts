@@ -105,21 +105,27 @@ function createOcean() {
   const size = 512
   const data = new Uint8Array(size * size * 4)
   const color = new THREE.Color()
-  const deep = new THREE.Color(0x205977)
-  const shallow = new THREE.Color(0x5ac0d5)
-  const reflection = new THREE.Color(0x7397b4)
+  // The water around a floating ice shelf reads as shallow, cold and luminous:
+  // reserve the dark blue for the open sea, then let the ice skirt lift it over
+  // several metres instead of drawing a narrow neon outline around the coast.
+  const deep = new THREE.Color(0x2f7593)
+  const shallow = new THREE.Color(0x9ce8ed)
+  const reflection = new THREE.Color(0xbfe5e7)
   for (let y = 0; y < size; y += 1)
     for (let x = 0; x < size; x += 1) {
       const px = (x / (size - 1) - 0.5) * 500
       const pz = (0.5 - y / (size - 1)) * 500
       const angle = Math.atan2(pz, px)
       const coastDistance = Math.hypot(px, pz) - glacierRadiusAt(angle)
-      const skirt = Math.exp(-Math.max(0, coastDistance) / (2.6 + Math.sin(angle * 5) ** 2 * 2))
+      const skirt = Math.exp(-Math.max(0, coastDistance) / (6 + Math.sin(angle * 5) ** 2 * 4))
       const ripple = Math.sin(px * 1.6 + pz * 2.3 + Math.sin(pz * 0.3) * 2) * 0.5 + 0.5
+      const caustic =
+        Math.max(0, Math.sin(px * 2.5 + pz * 0.65) * Math.sin(px * 0.45 - pz * 2.15)) *
+        skirt
       color
         .copy(deep)
-        .lerp(shallow, skirt * 0.78)
-        .lerp(reflection, ripple * 0.07)
+        .lerp(shallow, skirt * 0.88)
+        .lerp(reflection, ripple * (0.045 + skirt * 0.075) + caustic * 0.13)
       color.convertLinearToSRGB()
       const offset = (y * size + x) * 4
       data[offset] = color.r * 255
@@ -137,8 +143,8 @@ function createOcean() {
   geometry.rotateX(-Math.PI / 2)
   const material = new THREE.MeshStandardMaterial({
     map: texture,
-    roughness: 0.34,
-    metalness: 0.15,
+    roughness: 0.2,
+    metalness: 0.04,
   })
   const mesh = new THREE.Mesh(geometry, material)
   mesh.userData.sceneElementId = 'glacier-ocean'
@@ -219,8 +225,7 @@ export function createGlacierAuroraWorld(definition: Readonly<WorldDefinition>):
   const ocean = createOcean()
   root.add(ocean.mesh)
   const camp = placeLandmark(createIceCamp(), definition, 'glacier-camp')
-  const arch = placeLandmark(createIceArch(), definition, 'glacier-ice-arch')
-  root.add(camp, arch)
+  root.add(camp)
 
   const north = placeLandmark(new THREE.Group(), definition, 'glacier-north-wall')
   for (const [x, z, rx, rz, h] of [

@@ -97,7 +97,6 @@ export const GLACIER_AURORA_THEME = {
       { id: 'glacier-camp', position: [32, 8, 8] },
       { id: 'glacier-north-wall', position: [0, 8, -30] },
       { id: 'glacier-south-fracture', position: [-10, 8, 32] },
-      { id: 'glacier-ice-arch', position: [-62, 0, -30] },
     ],
   },
   scene: {
@@ -120,7 +119,6 @@ export const GLACIER_AURORA_THEME = {
         kind: 'natural',
         protectedZoneId: GLACIER_PROTECTED_ZONE.id,
       },
-      { id: 'glacier-ice-arch', name: '西北冰拱', kind: 'natural' },
     ],
     ambientElements: [
       { id: 'glacier-ice-shelf', name: '中央厚冰台', kind: 'skyline' },

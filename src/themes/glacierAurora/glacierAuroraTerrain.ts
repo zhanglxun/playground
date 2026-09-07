@@ -37,7 +37,12 @@ export function glacierRadiusAt(angle: number): number {
       0.05 * Math.sin(angle * 3 + 0.4) +
       0.026 * Math.sin(angle * 7 - 0.8) -
       0.14 * cove(2.5, 0.22) -
-      0.1 * cove(0.5, 0.18))
+      0.1 * cove(0.5, 0.18) +
+      // West-south-west: a modest continuous shelf extension replaces the
+      // former detached ice arch.  It shares this same outline with the mesh
+      // and terrain classifier, so it is real ice-table area rather than a
+      // decorative object placed on the sea.
+      0.14 * cove(-2.94, 0.28))
   )
 }
 

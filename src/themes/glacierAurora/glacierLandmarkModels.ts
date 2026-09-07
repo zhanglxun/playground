@@ -196,41 +196,36 @@ function setIceFacetColors(geometry: THREE.BufferGeometry): void {
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
 }
 
-/** A 18 m-wide, 17 m-tall iceberg arch with an actual open sea aperture. */
+/**
+ * A weathered iceberg arch.  The low, wide base is intentionally much broader
+ * than its opening: the void should feel melted through a continuous ice slab,
+ * not cut from a decorative freestanding arch.
+ */
 export function createIceArch(): THREE.Group {
   const root = new THREE.Group()
-  root.name = '通透冰拱'
+  root.name = '风蚀融冰拱'
   const outline = new THREE.Shape()
-  outline.moveTo(-9, 0)
-  outline.lineTo(-8.65, 5.4)
-  outline.lineTo(-7.3, 10.7)
-  outline.lineTo(-4.8, 14.6)
-  outline.lineTo(-1.4, 16.45)
-  outline.lineTo(1.2, 17)
-  outline.lineTo(4.3, 15.25)
-  outline.lineTo(7.25, 10.2)
-  outline.lineTo(8.6, 4.65)
-  outline.lineTo(9, 0)
-  outline.lineTo(-9, 0)
+  outline.moveTo(-14, 0)
+  outline.bezierCurveTo(-13.8, 4.3, -12.7, 7.8, -10.9, 10.65)
+  outline.bezierCurveTo(-8.8, 14.2, -5.55, 15.9, -1.8, 16.55)
+  outline.bezierCurveTo(1.0, 17.22, 4.6, 16.28, 7.35, 14.28)
+  outline.bezierCurveTo(10.8, 11.8, 12.55, 7.0, 13.55, 0)
+  outline.lineTo(-14, 0)
   const opening = new THREE.Path()
-  opening.moveTo(-4.65, 0)
-  opening.lineTo(-4.38, 4.7)
-  opening.lineTo(-3.15, 8.15)
-  opening.lineTo(-1.25, 10.15)
-  opening.lineTo(0.85, 10.7)
-  opening.lineTo(2.75, 9.05)
-  opening.lineTo(4.05, 5.25)
-  opening.lineTo(4.55, 0)
-  opening.lineTo(-4.65, 0)
+  opening.moveTo(-6.65, 0)
+  opening.bezierCurveTo(-6.55, 3.8, -5.55, 7.2, -3.85, 8.85)
+  opening.bezierCurveTo(-1.75, 10.95, 1.3, 11.5, 3.35, 9.7)
+  opening.bezierCurveTo(5.55, 7.65, 6.3, 3.4, 6.55, 0)
+  opening.lineTo(-6.65, 0)
   outline.holes.push(opening)
 
   const bodyGeometry = new THREE.ExtrudeGeometry(outline, {
-    depth: 7,
+    depth: 11,
     bevelEnabled: true,
     bevelSegments: 1,
-    bevelSize: 0.28,
-    bevelThickness: 0.28,
-    curveSegments: 1,
+    bevelSize: 0.5,
+    bevelThickness: 0.5,
+    curveSegments: 5,
   }).toNonIndexed()
   setIceFacetColors(bodyGeometry)
   bodyGeometry.computeVertexNormals()
@@ -242,7 +237,7 @@ export function createIceArch(): THREE.Group {
     metalness: 0.04,
   })
   const arch = new THREE.Mesh(bodyGeometry, ice)
-  arch.position.z = -3.5
+  arch.position.z = -5.5
   arch.castShadow = arch.receiveShadow = true
   root.add(arch)
   return root
