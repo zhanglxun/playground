@@ -82,16 +82,21 @@ export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
     title: '冰川极光乐园',
     description: '在蓝冰、漂浮冰山和夜空光幕之间经营一座科考式乐园。',
     icon: '❄️',
-    availability: 'planned',
-    unlock: { kind: 'coins-in-one-park', amount: 30_000 },
+    availability: 'playable',
+    unlock: { kind: 'coins-in-one-park', amount: 20_000 },
   },
   {
     id: 'red-rock-canyon',
     cityName: '红岩峡谷',
     title: '红岩峡谷乐园',
-    description: '沿峡谷台地、河湾和日落崖壁修建一座勇气与地质探索乐园。',
+    description: '在红土平原上经营乐园，脚下是切进高原的河谷，天边立着三座平顶孤峰。',
     icon: '🏜️',
-    availability: 'planned',
+    // 第七个可玩主题（2026-09-06），也是**首个带高度的主题**——地貌是台地系统的逐格
+    // 层号，不是画在世界文件里的装饰几何。见
+    // docs/planning/台地地形系统与红岩峡谷场景-实施计划.md。
+    availability: 'playable',
+    // 这是解锁系统落地后**第一个带真实条件的主题**：六个老主题一律 `always`，
+    // 锁只管新的。卡片上那句「经营过 3 个主题后开放」由这个条件推导，不是手写文案。
     unlock: { kind: 'themes-visited', count: 3 },
   },
 ]

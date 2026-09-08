@@ -5,6 +5,7 @@ import type { ClockSnapshot, GameSpeed } from '../game/GameClock'
 import type { BuildPreviewSnapshot } from '../input/BuildPreviewController'
 import type { FacilityInstance } from '../domain/facilities/Facility'
 import type { RoadPreviewSnapshot } from '../input/RoadDrawController'
+import { DEFAULT_ROAD_STYLE_ID, type RoadStyleId } from '../domain/world/RoadStyle'
 import type { TutorialMissionSnapshot } from '../domain/missions/TutorialMissionSystem'
 import type { VisitorInstance } from '../domain/visitors/Visitor'
 import type { DecorationInstance } from '../domain/decorations/Decoration'
@@ -58,6 +59,11 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   roadDrawing: boolean
   roadPreviewCost: number
   roadPreviewValid: boolean | null
+  /**
+   * 当前铺路模式选中的样式。**只在 `roadModeActive` 为真时有意义**——退出铺路模式
+   * 后它保留最后一次的选择，好让建造菜单在重新进入时高亮回同一张卡片。
+   */
+  roadStyleId: RoadStyleId
   roadCellCount: number
   roadGraphVersion: number
   visitorCount: number
@@ -131,6 +137,7 @@ export const useGameStore = create<GameUiState>((set) => ({
   roadDrawing: false,
   roadPreviewCost: 0,
   roadPreviewValid: null,
+  roadStyleId: DEFAULT_ROAD_STYLE_ID,
   roadCellCount: 0,
   roadGraphVersion: 0,
   visitorCount: 0,
@@ -215,6 +222,7 @@ export const useGameStore = create<GameUiState>((set) => ({
       roadDrawing: snapshot.drawing,
       roadPreviewCost: snapshot.cost,
       roadPreviewValid: snapshot.isValid,
+      roadStyleId: snapshot.style,
     }),
   setRoadState: (roadCellCount, roadGraphVersion) => set({ roadCellCount, roadGraphVersion }),
   setVisitorCount: (visitorCount) => set({ visitorCount }),

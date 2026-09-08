@@ -206,6 +206,7 @@ export class SceneManager {
   }
 
   dispose(): void {
+    this.environmentRenderer.dispose()
     this.horizonBackdrop.dispose()
     this.streetlightGlowController.dispose()
     this.seasonTintController.dispose()

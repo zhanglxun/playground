@@ -1,6 +1,6 @@
 import type { LandmarkPlacement } from '../themes/types'
 
-export { LANDMARK_MODULE_MARKER, LANDMARK_MODULE_PATHS } from './landmarkModuleTargets'
+export { LANDMARK_MODULE_MARKER, LANDMARK_MODULE_PATHS } from './sceneEditorSaveTargets'
 
 /**
  * 生成 `src/themes/<主题>/<主题>Landmarks.ts` 的**完整**文件内容。

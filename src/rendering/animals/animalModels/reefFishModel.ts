@@ -27,6 +27,7 @@ export const buildReefFish: AnimalModelBuilder = (ctx) => {
   const body = ctx.material({ color: 0xf5b53f, opacity: 0.88, ...submerged })
   const stripe = ctx.material({ color: 0x2f4f6b, opacity: 0.88, ...submerged })
   const fin = ctx.material({ color: 0xffe3a1, opacity: 0.7, ...submerged })
+  const eye = ctx.material({ color: 0x172838, opacity: 0.92, ...submerged })
 
   // 身体压扁成侧扁形——热带礁鱼的剪影是"竖着的椭圆"，不是纺锤
   ctx.part({
@@ -35,11 +36,27 @@ export const buildReefFish: AnimalModelBuilder = (ctx) => {
     position: [0, 0, 0],
     scale: [0.55, 1.05, 1.35],
   })
+  // Short wedge-like muzzle makes +Z unambiguously the swimming direction.
   ctx.part({
-    geometry: new THREE.BoxGeometry(0.12, 0.3, 0.07),
-    material: stripe,
-    position: [0, 0.01, 0.05],
+    geometry: new THREE.ConeGeometry(0.12, 0.18, 5),
+    material: body,
+    position: [0, -0.015, 0.31],
+    rotation: [Math.PI / 2, 0, 0],
+    scale: [0.55, 1, 0.78],
   })
+  // Two broad vertical bands remain legible through the lagoon surface.
+  for (const side of [-1, 1]) {
+    ctx.part({
+      geometry: new THREE.BoxGeometry(0.025, 0.31, 0.075),
+      material: stripe,
+      position: [side * 0.12, 0.01, 0.07],
+    })
+    ctx.part({
+      geometry: new THREE.BoxGeometry(0.025, 0.25, 0.065),
+      material: stripe,
+      position: [side * 0.12, 0, -0.12],
+    })
+  }
   // 尾鳍
   ctx.part({
     geometry: new THREE.ConeGeometry(0.16, 0.22, 3),
@@ -55,6 +72,22 @@ export const buildReefFish: AnimalModelBuilder = (ctx) => {
     position: [0, 0.2, -0.02],
     scale: [0.3, 1, 1.6],
   })
+  // Paired pectoral fins break the body outline when viewed from either side.
+  for (const side of [-1, 1]) {
+    ctx.part({
+      geometry: new THREE.ConeGeometry(0.065, 0.16, 3),
+      material: fin,
+      position: [side * 0.1, -0.03, 0.08],
+      rotation: [0.15, 0, side * 1.08],
+      scale: [0.55, 1, 1],
+    })
+    ctx.part({
+      geometry: new THREE.SphereGeometry(0.027, 5, 4),
+      material: eye,
+      position: [side * 0.115, 0.07, 0.22],
+      scale: [0.45, 1, 1],
+    })
+  }
   return {
     hover: { anchor: 'water', base: 0.14, amplitude: 0.1, speed: 1.15 },
     castShadow: false,

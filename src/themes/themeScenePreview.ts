@@ -15,7 +15,8 @@ import {
   AnimalPopulationRenderer,
   type AnimalHabitatRuntime,
 } from '../rendering/animals/AnimalPopulationRenderer'
-import { resolveFogView } from '../rendering/environment/EnvironmentRenderer'
+import { EnvironmentRenderer, resolveFogView } from '../rendering/environment/EnvironmentRenderer'
+import { HorizonBackdrop } from '../rendering/environment/HorizonBackdrop'
 import { themeRegistry } from './index'
 import { listThemesForTools } from './drafts'
 import type { ThemePack } from './types'
@@ -158,6 +159,10 @@ sun.shadow.camera.near = 1
 sun.shadow.camera.far = 220
 scene.add(hemisphere, sun)
 
+// Theme atmosphere uses the same production renderer, including optional gradient sky.
+const environment = new EnvironmentRenderer(scene, renderer, hemisphere, sun, palette)
+const backdrop = new HorizonBackdrop(scene, theme.world.environment)
+
 const world = theme.createWorld(theme.world)
 scene.add(world.root)
 
@@ -238,6 +243,33 @@ const fogOverride = {
 }
 
 function solveFog(): void {
+  environment.update(
+    {
+      baseWeather: weather,
+      previousWeather: weather,
+      transitionProgress: 1,
+      daylight,
+      dayFraction,
+      clockDayFraction: dayFraction,
+      pinnedTimeOfDay: null,
+      windLevel: 'calm',
+      season: 'spring',
+      rainbowActive: false,
+      rainbowRemainingSeconds: 0,
+    },
+    resolveFogView(camera, controls.target),
+  )
+  backdrop.update(controls.target)
+  // Keep this harness's explicit art-direction overrides available.
+  sun.color.copy(colorParam('sunColor', sun.color))
+  hemisphere.color.copy(colorParam('hemiSky', hemisphere.color))
+  hemisphere.groundColor.copy(colorParam('hemiGround', hemisphere.groundColor))
+  if (params.has('sunFloor'))
+    sun.intensity = Math.max(sun.intensity, Number(params.get('sunFloor')))
+  if (params.has('skyColor')) {
+    scene.background = sky
+    ;(scene.fog as THREE.Fog).color.copy(sky)
+  }
   const view = resolveFogView(camera, controls.target)
   const paletteRange = palette.fogRange[weather]
   const range = {
@@ -268,3 +300,12 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix()
   renderer.setSize(window.innerWidth, window.innerHeight)
 })
+
+window.addEventListener(
+  'pagehide',
+  () => {
+    environment.dispose()
+    backdrop.dispose()
+  },
+  { once: true },
+)

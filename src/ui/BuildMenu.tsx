@@ -1,5 +1,6 @@
 import { useState } from 'react'
 
+import { ROAD_STYLES, type RoadStyleId } from '../domain/world/RoadStyle'
 import { useGameStore } from '../store/gameStore'
 import type { ThemeFacilityCatalog } from '../themes/createThemeFacilityCatalog'
 import type { ThemeContent } from '../themes/types'
@@ -13,7 +14,7 @@ interface BuildMenuProps {
   onRotate: () => void
   onSelectFacility: (definitionId: string) => void
   onSelectDecoration: (definitionId: string) => void
-  onSelectRoad: () => void
+  onSelectRoad: (styleId: RoadStyleId) => void
   onRemoveRoad: () => void
   onUndo: () => void
 }
@@ -54,6 +55,7 @@ export function BuildMenu({
     roadModeActive,
     roadPreviewCost,
     roadPreviewValid,
+    roadStyleId,
     missions,
   } = useGameStore()
   const [activeCategory, setActiveCategory] = useState('all')
@@ -71,11 +73,13 @@ export function BuildMenu({
       )
     : []
 
+  const activeRoadStyle = ROAD_STYLES.find(({ id }) => id === roadStyleId) ?? ROAD_STYLES[0]!
+
   const statusMessage = (() => {
     if (roadModeActive) {
       if (roadPreviewValid === false) return '道路不能穿过设施或不可建造区域'
-      if (roadPreviewValid) return `松开鼠标铺设道路 · 🪙 ${roadPreviewCost}`
-      return '在地图上按住并拖动鼠标铺设道路。'
+      if (roadPreviewValid) return `松开鼠标铺设${activeRoadStyle.label} · 🪙 ${roadPreviewCost}`
+      return `在地图上按住并拖动鼠标铺设${activeRoadStyle.label}。`
     }
     if (!activeDefinitionId && !activeDecorationDefinitionId)
       return '选择设施、装饰或道路，开始规划你的乐园。'
@@ -97,7 +101,7 @@ export function BuildMenu({
               <span className="panel-label">建造模式</span>
               <strong>
                 {roadModeActive
-                  ? '铺设步行道路'
+                  ? `铺设${activeRoadStyle.label}`
                   : movingFacilityId
                     ? '移动已建设施'
                     : activeDefinitionId || activeDecorationDefinitionId
@@ -237,31 +241,40 @@ export function BuildMenu({
             })}
             {showRoadTools && (
               <>
-                <button
-                  className={
-                    roadModeActive ? 'facility-card selected road-card' : 'facility-card road-card'
-                  }
-                  type="button"
-                  aria-pressed={roadModeActive}
-                  data-tutorial-target="road-tool"
-                  disabled={!missions.freeBuildUnlocked && coins < 2 && !roadModeActive}
-                  onClick={onSelectRoad}
-                >
-                  <span className="facility-icon" aria-hidden="true">
-                    🛤️
-                  </span>
-                  <span>
-                    <strong>步行道路</strong>
-                    <small>🪙 2 / 格</small>
-                  </span>
-                </button>
+                {ROAD_STYLES.map((style, index) => {
+                  const active = roadModeActive && roadStyleId === style.id
+                  return (
+                    <button
+                      className={
+                        active ? 'facility-card selected road-card' : 'facility-card road-card'
+                      }
+                      key={style.id}
+                      type="button"
+                      aria-pressed={active}
+                      /* 教程只认第一张卡片。教程步骤讲的是"铺一条路"，不是"选某一档
+                         样式"，所以锚点跟着列表首项走，加档、改名都不会让教程指空。 */
+                      data-tutorial-target={index === 0 ? 'road-tool' : undefined}
+                      disabled={!missions.freeBuildUnlocked && coins < style.costPerCell && !active}
+                      onClick={() => onSelectRoad(style.id)}
+                    >
+                      <span className="facility-icon" aria-hidden="true">
+                        {style.icon}
+                      </span>
+                      <span>
+                        <strong>{style.label}</strong>
+                        <small>🪙 {style.costPerCell} / 格</small>
+                        <small>{style.description}</small>
+                      </span>
+                    </button>
+                  )
+                })}
                 <button className="facility-card road-card" type="button" onClick={onRemoveRoad}>
                   <span className="facility-icon" aria-hidden="true">
                     🚧
                   </span>
                   <span>
                     <strong>拆除道路</strong>
-                    <small>返还 🪙 1 / 格</small>
+                    <small>按所拆样式返还金币</small>
                   </span>
                 </button>
               </>

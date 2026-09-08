@@ -51,7 +51,8 @@ test('completes the first playable park loop and restores its save', async ({ pa
   await page.mouse.move(500, 400)
   await page.mouse.click(500, 400)
   await page.getByRole('button', { name: '取消' }).click()
-  await page.getByRole('button', { name: /步行道路/ }).click()
+  // 道路分三档样式（步行道 / 草径 / 木栈道），这里铺默认那一档
+  await page.getByRole('button', { name: /步行道/ }).click()
   await page.mouse.move(370, 500)
   await page.mouse.down()
   await page.mouse.move(452, 422, { steps: 8 })

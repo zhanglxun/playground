@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import type { GridCoordinate } from '../domain/world/MapGrid'
 import { MapGrid } from '../domain/world/MapGrid'
 import { createOrthogonalRoadPath, RoadNetwork } from '../domain/world/RoadNetwork'
+import { DEFAULT_ROAD_STYLE_ID, type RoadStyleId } from '../domain/world/RoadStyle'
 import { RoadRenderer } from '../rendering/roads/RoadRenderer'
 
 export interface RoadPreviewSnapshot {
@@ -12,6 +13,8 @@ export interface RoadPreviewSnapshot {
   isValid: boolean | null
   cost: number
   mode: 'build' | 'remove'
+  /** 正在铺的样式。拆除模式下这个字段无意义，保留上一次的值即可。 */
+  style: RoadStyleId
 }
 
 export class RoadDrawController {
@@ -29,6 +32,7 @@ export class RoadDrawController {
     isValid: null,
     cost: 0,
     mode: 'build',
+    style: DEFAULT_ROAD_STYLE_ID,
   }
 
   constructor(
@@ -40,7 +44,11 @@ export class RoadDrawController {
     groundSurfaceY: number,
     private readonly canAfford: (cost: number) => boolean,
     private readonly onChange: (snapshot: RoadPreviewSnapshot) => void,
-    private readonly onCommit: (path: GridCoordinate[], mode: 'build' | 'remove') => void,
+    private readonly onCommit: (
+      path: GridCoordinate[],
+      mode: 'build' | 'remove',
+      style: RoadStyleId,
+    ) => void,
   ) {
     this.plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -groundSurfaceY)
     canvas.addEventListener('pointerdown', this.onPointerDown)
@@ -49,10 +57,10 @@ export class RoadDrawController {
     window.addEventListener('keydown', this.onKeyDown)
   }
 
-  start(mode: 'build' | 'remove' = 'build'): void {
+  start(mode: 'build' | 'remove' = 'build', style: RoadStyleId = DEFAULT_ROAD_STYLE_ID): void {
     this.active = true
     this.canvas.classList.add('building')
-    this.publish({ active: true, drawing: false, path: [], isValid: null, cost: 0, mode })
+    this.publish({ active: true, drawing: false, path: [], isValid: null, cost: 0, mode, style })
   }
 
   cancel(): void {
@@ -68,6 +76,7 @@ export class RoadDrawController {
       isValid: null,
       cost: 0,
       mode: this.snapshot.mode,
+      style: this.snapshot.style,
     })
   }
 
@@ -111,6 +120,7 @@ export class RoadDrawController {
       this.onCommit(
         path.map((cell) => ({ ...cell })),
         this.snapshot.mode,
+        this.snapshot.style,
       )
     this.startCell = null
     this.renderer.clearPreview()
@@ -121,6 +131,7 @@ export class RoadDrawController {
       isValid: null,
       cost: 0,
       mode: this.snapshot.mode,
+      style: this.snapshot.style,
     })
   }
 
@@ -141,15 +152,17 @@ export class RoadDrawController {
         isValid: removable,
         cost: 0,
         mode: 'remove',
+        style: this.snapshot.style,
       })
       return
     }
-    const validation = this.roads.validatePath(path)
+    const style = this.snapshot.style
+    const validation = this.roads.validatePath(path, style)
     const valid =
       validation.success && validation.added.length > 0 && this.canAfford(validation.cost)
     const cost = validation.success ? validation.cost : 0
     this.renderer.showPreview(path, valid)
-    this.publish({ active: true, drawing: true, path, isValid: valid, cost, mode: 'build' })
+    this.publish({ active: true, drawing: true, path, isValid: valid, cost, mode: 'build', style })
   }
 
   private eventToCell(event: PointerEvent): GridCoordinate | null {

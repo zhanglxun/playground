@@ -1,4 +1,4 @@
-import type { TimeOfDayLabel } from './dayCycle'
+import type { DayPhase, PhaseLightColors, TimeOfDayLabel } from './dayCycle'
 
 export type BaseWeather = 'sunny' | 'cloudy' | 'rain' | 'fog'
 export type WindLevel = 'calm' | 'breezy' | 'gusty'
@@ -107,6 +107,14 @@ export interface FogRange {
 /** 主题包提供的纯数据调色板，渲染层照单插值，不写渲染代码。 */
 export interface WeatherPalette {
   sky: Record<BaseWeather, { day: number; night: number }>
+  /** Opt-in art direction; absent fields preserve all existing theme lighting. */
+  skyGradient?: { day: number; night: number; dawn: number; dusk: number }
+  lighting?: {
+    phases?: Partial<Record<DayPhase, PhaseLightColors>>
+    twilightAmbientLift?: number
+    twilightSunFraction?: number
+    twilightExposureLift?: number
+  }
   /**
    * 晨昏时天空/雾色偏向的第三档颜色。
    *

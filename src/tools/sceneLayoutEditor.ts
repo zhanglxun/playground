@@ -1,17 +1,15 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 
-import {
-  DAY_CYCLE_LIGHTS,
-  DAY_PHASES,
-  MOONLIGHT_FRACTION,
-  computePhaseWeights,
-  computeSunDirection,
-} from '../domain/weather/dayCycle'
-import { resolveFogView } from '../rendering/environment/EnvironmentRenderer'
+import { computeSunDirection } from '../domain/weather/dayCycle'
+import { EnvironmentRenderer, resolveFogView } from '../rendering/environment/EnvironmentRenderer'
+import { HorizonBackdrop } from '../rendering/environment/HorizonBackdrop'
 import { themeRegistry } from '../themes'
 import { listThemesForTools } from '../themes/drafts'
 import { formatLandmarkModule } from './landmarkModuleFormat'
+import { frameOrthographicView } from './orthographicFraming'
+import { createSceneTerrainMode } from './sceneTerrainMode'
+import { TERRACE_STEP_HEIGHT } from '../themes/shared/terraceTerrain'
 import type { LandmarkPlacement, ThemePack } from '../themes/types'
 import '../styles/sceneLayoutEditor.css'
 
@@ -130,6 +128,8 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
 
   let theme: ThemePack = listThemesForTools(themeRegistry.list())[0]!
   let hour = 13
+  let environment: EnvironmentRenderer | undefined
+  let backdrop: HorizonBackdrop | undefined
   let world: { root: THREE.Group; update(seconds: number): void; dispose(): void } | undefined
   let gridHelper: THREE.LineSegments | undefined
   let entries: EditorLandmark[] = []
@@ -142,43 +142,29 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
 
   // ---------------------------------------------------------------- 场景装配
 
-  /** 镜像 `themeScenePreview.ts` 的昼夜解算，好让这里判断的位置在真实光照下成立。 */
+  /** Use the game renderer so sky, twilight and theme light overrides cannot drift. */
   function applyLighting(): void {
-    const palette = theme.weatherPalette
     const dayFraction = (((hour / 24) % 1) + 1) % 1
     const daylight = Math.min(1, Math.max(0, Math.sin(((hour - 5) / 14) * Math.PI)))
-    const phase = computePhaseWeights(daylight, dayFraction)
-
-    const blend = (channel: 'sun' | 'hemisphereSky' | 'hemisphereGround') => {
-      const out = new THREE.Color(0, 0, 0)
-      for (const key of DAY_PHASES) {
-        const weight = phase[key]
-        if (weight <= 0) continue
-        const source = new THREE.Color(DAY_CYCLE_LIGHTS[key][channel])
-        out.r += source.r * weight
-        out.g += source.g * weight
-        out.b += source.b * weight
-      }
-      return out
-    }
-
-    const sky = new THREE.Color(palette.sky.sunny.night).lerp(
-      new THREE.Color(palette.sky.sunny.day),
-      daylight,
+    environment?.update(
+      {
+        baseWeather: 'sunny',
+        previousWeather: 'sunny',
+        transitionProgress: 1,
+        daylight,
+        dayFraction,
+        clockDayFraction: dayFraction,
+        pinnedTimeOfDay: null,
+        windLevel: 'calm',
+        season: 'spring',
+        rainbowActive: false,
+        rainbowRemainingSeconds: 0,
+      },
+      resolveFogView(camera, controls.target),
     )
-    scene.background = sky
-    if (!scene.fog) scene.fog = new THREE.Fog(sky.getHex(), 1, 2)
-    ;(scene.fog as THREE.Fog).color.copy(sky)
-
-    hemisphere.intensity = 1 + daylight * 1.3
-    hemisphere.color.copy(blend('hemisphereSky'))
-    hemisphere.groundColor.copy(blend('hemisphereGround'))
-    const sunBasis = palette.sunIntensity.sunny
-    sun.intensity = Math.max(sunBasis * MOONLIGHT_FRACTION * phase.night, sunBasis * daylight)
-    sun.color.copy(blend('sun'))
     const direction = computeSunDirection(daylight, dayFraction)
     sun.position.set(direction.x * 69.5, direction.y * 69.5, direction.z * 69.5)
-    renderer.toneMappingExposure = 0.72 + daylight * 0.28
+    backdrop?.update(controls.target)
   }
 
   /** 可建网格的参照线——地标不吸附它，只是给拖动一个空间尺度感。 */
@@ -220,7 +206,11 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
       world = undefined
     }
     disposeGrid()
+    environment?.dispose()
+    backdrop?.dispose()
     theme = next
+    environment = new EnvironmentRenderer(scene, renderer, hemisphere, sun, theme.weatherPalette)
+    backdrop = new HorizonBackdrop(scene, theme.world.environment)
     selectedId = null
     selectionBox.visible = false
 
@@ -249,9 +239,51 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
     controls.target.set(...config.initialTarget)
     camera.zoom = 1
     resize()
+    frameLandmarks()
     applyLighting()
     renderList()
     renderDetail()
+    terrain.setTheme(theme)
+  }
+
+  /**
+   * 两块浮层面板各自占的像素宽度（外边距 + 宽度 + 同样的外边距当余白）。**必须和
+   * `sceneLayoutEditor.css` 里的 `.scene-editor-panel` / `.scene-editor-detail`
+   * 保持一致**——取景靠它把内容从面板底下让开，一旦对不上，症状只是地标又悄悄躲到
+   * 面板后面。
+   */
+  const LEFT_PANEL_PX = 12 + 272 + 12
+  const RIGHT_PANEL_PX = 12 + 296 + 12
+
+  /**
+   * 开局取景：把**这个主题的全部地标**装进画面。
+   *
+   * 原来直接用主题的 `world.camera`，也就是游戏内那台镜头。问题是那台镜头是按
+   * "跟着玩家的园区"调的，和"看清你要摆的这批地标"没有关系，于是按主题视高的大小
+   * 随机地过近或过远：悉尼（视高 76）开局把歌剧院、海港大桥、灯塔三个都切在画外；
+   * 新西兰（视高 96，而世界跨度 144×600）四个地标一个都不在画面里——`focusOn` 的
+   * 注释早就写明了这件事，只是当时用"逐个对准"绕过去了。编辑器打开就该看见它要编辑
+   * 的东西。
+   *
+   * `maxZoom: 1` 是"绝不比游戏内的默认取景更近"：地标摆得对不对，必须在玩家真会
+   * 看到的画幅下判断，凑到眼前看反而会做出在游戏里不成立的决定。
+   */
+  function frameLandmarks(): void {
+    const box = new THREE.Box3()
+    const boxes = entries
+      .filter((entry): entry is EditorLandmark & { object: THREE.Object3D } => !!entry.object)
+      .map((entry) => box.setFromObject(entry.object).clone())
+    // 一个地标都没解析出来（主题还没登记地标，或 id 对不上）时什么都不做，保留
+    // 主题自己的镜头——那至少是个能用的取景，而不是把镜头甩到原点。
+    frameOrthographicView({
+      camera,
+      controls,
+      boxes,
+      canvasWidth: container.clientWidth || window.innerWidth,
+      insetLeftPx: LEFT_PANEL_PX,
+      insetRightPx: RIGHT_PANEL_PX,
+      maxZoom: 1,
+    })
   }
 
   /**
@@ -296,6 +328,9 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
   const landmarkMode = modeList.appendChild(el('button', 'scene-editor-mode is-active'))
   landmarkMode.type = 'button'
   landmarkMode.textContent = '🗿 地标（自由坐标）'
+  const terrainMode = modeList.appendChild(el('button', 'scene-editor-mode'))
+  terrainMode.type = 'button'
+  terrainMode.textContent = '⛰ 地形（台地）'
   const layoutMode = modeList.appendChild(el('button', 'scene-editor-mode'))
   layoutMode.type = 'button'
   layoutMode.disabled = true
@@ -323,17 +358,87 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
   gridInput.checked = true
   gridRow.appendChild(document.createTextNode(' 显示可建网格参照'))
 
-  panel.appendChild(el('hr'))
-  panel.appendChild(el('p', 'scene-editor-label')).textContent = '地标'
-  const list = panel.appendChild(el('div', 'scene-editor-list'))
+  // 对应游戏 HUD 的「回到公园中心」和画廊的同名按钮：一键回到打开编辑器时的取景。
+  const resetView = panel.appendChild(el('button', 'scene-editor-reset-view'))
+  resetView.type = 'button'
+  resetView.textContent = '⤢ 回到画面中心'
+  resetView.addEventListener('click', () => resetViewForMode())
 
-  const hint = panel.appendChild(el('p', 'scene-editor-note'))
+  // 地标专属的一整块。地形模式下整块收起来，而不是逐个元素去 hidden。
+  const landmarkSection = panel.appendChild(el('div', 'scene-editor-section'))
+  landmarkSection.appendChild(el('hr'))
+  landmarkSection.appendChild(el('p', 'scene-editor-label')).textContent = '地标'
+  const list = landmarkSection.appendChild(el('div', 'scene-editor-list'))
+
+  const hint = landmarkSection.appendChild(el('p', 'scene-editor-note'))
   hint.textContent =
-    '左键拖动=平移镜头 · Shift/⌘+左键=旋转 · 滚轮缩放。选中地标后在右侧面板拖动「水平位置」，或直接在场景里拖动它。'
+    '左键拖动=平移镜头 · Shift/⌘+左键=旋转 · 滚轮缩放。选中地标后在右侧面板拖动「水平位置」，或直接在场景里拖动它。开局取景装下该主题的全部地标；跨度大的主题（新西兰 144×600）请用地标条目里的「镜头对准它」凑近看。'
 
   // ------------------------------------------------------------- 详情/导出
 
   const detail = container.appendChild(el('div', 'scene-editor-detail'))
+  const landmarkDetail = detail.appendChild(el('div', 'scene-editor-section'))
+
+  /**
+   * 地形模式。它自带面板与详情两块 DOM，挂进现有两栏；切模式时**把主题自己的世界
+   * 藏起来**——要判断的是地貌而不是和既有布景抢画面，而且新场景在写出
+   * `createWorld()` 之前根本没有世界可显示。建造网格两个模式下都留着：区域坐标是格
+   * 坐标，看得见格线才好落点。
+   */
+  const terrain = createSceneTerrainMode({
+    scene,
+    camera,
+    domElement: renderer.domElement,
+    setWorldVisible: (visible) => {
+      if (world) world.root.visible = visible
+    },
+  })
+  panel.appendChild(terrain.panelSection)
+  detail.appendChild(terrain.detailSection)
+
+  type EditorMode = 'landmark' | 'terrain'
+  let mode: EditorMode = 'landmark'
+
+  function setMode(next: EditorMode): void {
+    mode = next
+    landmarkMode.classList.toggle('is-active', next === 'landmark')
+    terrainMode.classList.toggle('is-active', next === 'terrain')
+    landmarkSection.hidden = next !== 'landmark'
+    landmarkDetail.hidden = next !== 'landmark'
+    selectionBox.visible = next === 'landmark' && selectionBox.visible
+    terrain.setActive(next === 'terrain')
+    resetViewForMode()
+  }
+
+  landmarkMode.addEventListener('click', () => setMode('landmark'))
+  terrainMode.addEventListener('click', () => setMode('terrain'))
+
+  /** 地形模式下"回到画面中心"要装下整张地图，而不是几个地标。 */
+  function resetViewForMode(): void {
+    if (mode === 'landmark') {
+      frameLandmarks()
+      return
+    }
+    const { width, height, cellSize, originWorldX, originWorldZ } = theme.world.mapGrid
+    frameOrthographicView({
+      camera,
+      controls,
+      boxes: [
+        new THREE.Box3(
+          new THREE.Vector3(originWorldX, 0, originWorldZ),
+          new THREE.Vector3(
+            originWorldX + width * cellSize,
+            TERRACE_STEP_HEIGHT * 3,
+            originWorldZ + height * cellSize,
+          ),
+        ),
+      ],
+      canvasWidth: container.clientWidth || window.innerWidth,
+      insetLeftPx: LEFT_PANEL_PX,
+      insetRightPx: RIGHT_PANEL_PX,
+      maxZoom: 1,
+    })
+  }
 
   function renderList(): void {
     list.replaceChildren()
@@ -358,9 +463,9 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
   }
 
   function renderDetail(): void {
-    detail.replaceChildren()
+    landmarkDetail.replaceChildren()
 
-    const heading = detail.appendChild(el('div', 'scene-editor-detail-heading'))
+    const heading = landmarkDetail.appendChild(el('div', 'scene-editor-detail-heading'))
     heading.appendChild(el('h2')).textContent = selectedId
       ? (entries.find((entry) => entry.id === selectedId)?.name ?? '')
       : '未选中地标'
@@ -376,7 +481,7 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
         max: number,
         step: number,
       ) => {
-        const field = detail.appendChild(el('div', 'scene-editor-field'))
+        const field = landmarkDetail.appendChild(el('div', 'scene-editor-field'))
         const caption = field.appendChild(el('label', 'scene-editor-label'))
         const row = field.appendChild(el('div', 'scene-editor-row'))
         const slider = row.appendChild(el('input'))
@@ -425,7 +530,7 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
         0.1,
       )
 
-      const rotField = detail.appendChild(el('div', 'scene-editor-field'))
+      const rotField = landmarkDetail.appendChild(el('div', 'scene-editor-field'))
       const rotLabel = rotField.appendChild(el('label', 'scene-editor-label'))
       const rot = rotField.appendChild(el('input'))
       rot.type = 'range'
@@ -445,7 +550,7 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
         renderExport()
       })
 
-      const scaleField = detail.appendChild(el('div', 'scene-editor-field'))
+      const scaleField = landmarkDetail.appendChild(el('div', 'scene-editor-field'))
       const scaleLabel = scaleField.appendChild(el('label', 'scene-editor-label'))
       const scaleInput = scaleField.appendChild(el('input'))
       scaleInput.type = 'range'
@@ -465,12 +570,12 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
         renderExport()
       })
 
-      const recenter = detail.appendChild(el('button', 'scene-editor-reset'))
+      const recenter = landmarkDetail.appendChild(el('button', 'scene-editor-reset'))
       recenter.type = 'button'
       recenter.textContent = '⌖ 镜头对准它'
       recenter.addEventListener('click', () => focusOn(entry))
 
-      const reset = detail.appendChild(el('button', 'scene-editor-reset'))
+      const reset = landmarkDetail.appendChild(el('button', 'scene-editor-reset'))
       reset.type = 'button'
       reset.textContent = '↺ 还原这个地标'
       reset.addEventListener('click', () => {
@@ -480,21 +585,21 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
         renderDetail()
       })
     } else {
-      detail.appendChild(el('p', 'scene-editor-note')).textContent =
+      landmarkDetail.appendChild(el('p', 'scene-editor-note')).textContent =
         '在左侧点一个地标开始编辑，或直接在场景里点它。'
     }
 
-    detail.appendChild(el('hr'))
-    exportHeading = detail.appendChild(el('p', 'scene-editor-label'))
-    const note = detail.appendChild(el('p', 'scene-editor-note'))
+    landmarkDetail.appendChild(el('hr'))
+    exportHeading = landmarkDetail.appendChild(el('p', 'scene-editor-label'))
+    const note = landmarkDetail.appendChild(el('p', 'scene-editor-note'))
     note.textContent = canSave
       ? '「保存」直接写回该主题的地标模块（整文件覆盖，只有开发服务器下可用）。改动落在 git 工作区里，照常走 diff 复核与测试闸门。'
       : '当前不是开发服务器，无法写文件。复制这段内容覆盖该主题的 …Landmarks.ts，再跑 sceneLandmarkAlignment.test.ts。'
-    exportBox = detail.appendChild(el('textarea', 'scene-editor-export'))
+    exportBox = landmarkDetail.appendChild(el('textarea', 'scene-editor-export'))
     exportBox.readOnly = true
     exportBox.rows = 8
     if (canSave) {
-      const save = detail.appendChild(el('button', 'scene-editor-copy'))
+      const save = landmarkDetail.appendChild(el('button', 'scene-editor-copy'))
       save.type = 'button'
       save.textContent = '💾 保存到主题文件'
       save.addEventListener('click', () => {
@@ -526,7 +631,7 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
       })
     }
 
-    const copy = detail.appendChild(el('button', 'scene-editor-copy'))
+    const copy = landmarkDetail.appendChild(el('button', 'scene-editor-copy'))
     copy.type = 'button'
     copy.textContent = canSave ? '复制 TS 片段（备用）' : '复制 TS 片段'
     copy.addEventListener('click', () => {
@@ -664,7 +769,20 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
     camera.updateProjectionMatrix()
   }
 
-  const resizeObserver = new ResizeObserver(() => resize())
+  /**
+   * 首次真实布局之前，容器常常还是 0×0，`resize()` 只能退回 `window.innerWidth`
+   * 去解画幅——开局那一次取景于是是按一个假的宽高比算的。所以在编辑者自己动镜头
+   * 之前，每次 resize 都重取一次景；一旦动过，resize 就不许再把他停镜头的地方丢掉。
+   */
+  let cameraAdjustedByUser = false
+  controls.addEventListener('start', () => {
+    cameraAdjustedByUser = true
+  })
+
+  const resizeObserver = new ResizeObserver(() => {
+    resize()
+    if (!cameraAdjustedByUser) frameLandmarks()
+  })
   resizeObserver.observe(container)
 
   const clock = new THREE.Clock()
@@ -674,14 +792,7 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
     elapsed += clock.getDelta()
     world?.update(elapsed)
     controls.update()
-    // 雾锚定在实时相机上，所以每次缩放/平移后都要重解——与 `EnvironmentRenderer`
-    // 和 `themeScenePreview.ts` 的 `solveFog()` 同一套算式。
-    if (scene.fog instanceof THREE.Fog) {
-      const view = resolveFogView(camera, controls.target)
-      const range = theme.weatherPalette.fogRange.sunny
-      scene.fog.near = Math.max(0, view.depth + range.near * view.span)
-      scene.fog.far = Math.max(scene.fog.near + 1, view.depth + range.far * view.span)
-    }
+    applyLighting()
     if (selectionBox.visible) selectionBox.update()
     renderer.render(scene, camera)
   }
@@ -707,6 +818,8 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
       renderer.domElement.removeEventListener('pointermove', onPointerMove)
       renderer.domElement.removeEventListener('pointerup', onPointerUp)
       renderer.domElement.removeEventListener('pointercancel', onPointerUp)
+      environment?.dispose()
+      backdrop?.dispose()
       controls.dispose()
       disposeGrid()
       if (world) {
@@ -715,6 +828,7 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
       }
       renderer.dispose()
       panel.remove()
+      terrain.dispose()
       detail.remove()
       renderer.domElement.remove()
       container.classList.remove('scene-editor-mount')

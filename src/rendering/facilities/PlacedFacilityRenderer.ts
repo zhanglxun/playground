@@ -23,6 +23,7 @@ import {
 } from './facilityModels/facilityModelRuntime'
 import type { FacilityModelParts } from './facilityModels/facilityModelTypes'
 import { pruneSubTexelShadowCasters } from '../shadowBudget'
+import type { FacilitySkinOverride } from '../../themes/types'
 
 /**
  * One facility standing in the park: the built model (`parts`, from a
@@ -72,6 +73,7 @@ export class PlacedFacilityRenderer {
     private readonly grid: MapGrid,
     private readonly definitions: Readonly<Record<string, FacilityDefinition>>,
     private readonly groundSurfaceY: number,
+    private readonly skinDefinitions: Readonly<Record<string, FacilitySkinOverride>> = {},
   ) {}
 
   sync(
@@ -306,6 +308,74 @@ export class PlacedFacilityRenderer {
     parts.group.userData.facilitySkinId = skinId
     const width = definition.footprint.width * this.grid.cellSize
     const depth = definition.footprint.height * this.grid.cellSize
+    const visual = this.skinDefinitions[skinId]?.visual
+
+    // Theme data owns the visible treatment. This avoids growing an
+    // ever-longer hard-coded list of skin ids in the renderer.
+    if (visual) {
+      const primary = createMaterial(parts, visual.primaryColor)
+      const secondary = createMaterial(parts, visual.secondaryColor)
+      const accent = createMaterial(parts, visual.accentColor)
+      accent.emissive.setHex(visual.accentColor)
+      accent.emissiveIntensity = 0.35
+      if (visual.detail === 'carousel-crown') {
+        addMesh(
+          parts,
+          new THREE.TorusGeometry(Math.min(width, depth) * 0.43, 0.1, 8, 24),
+          primary,
+          0,
+          Math.min(width, depth) * 0.7,
+          0,
+          parts.group,
+          new THREE.Euler(Math.PI / 2, 0, 0),
+        )
+        for (const x of [-width * 0.34, width * 0.34]) {
+          addMesh(parts, new THREE.ConeGeometry(0.2, 0.46, 8), secondary, x, 1.92, -depth * 0.36)
+          addMesh(parts, new THREE.SphereGeometry(0.13, 8, 6), accent, x, 2.18, -depth * 0.36)
+        }
+      } else if (visual.detail === 'kiosk-awning') {
+        addMesh(
+          parts,
+          new THREE.BoxGeometry(width * 0.94, 0.16, depth * 0.42),
+          primary,
+          0,
+          1.58,
+          -depth * 0.2,
+        )
+        for (const x of [-width * 0.3, width * 0.3]) {
+          addMesh(
+            parts,
+            new THREE.CylinderGeometry(0.055, 0.055, 0.56, 8),
+            secondary,
+            x,
+            1.3,
+            -depth * 0.2,
+          )
+          addMesh(parts, new THREE.SphereGeometry(0.1, 8, 6), accent, x, 1.78, -depth * 0.42)
+        }
+      } else {
+        addMesh(
+          parts,
+          new THREE.CylinderGeometry(width * 0.42, width * 0.42, 0.08, 20),
+          primary,
+          0,
+          0.05,
+          0,
+        )
+        addMesh(
+          parts,
+          new THREE.TorusGeometry(width * 0.34, 0.05, 8, 20),
+          secondary,
+          0,
+          0.1,
+          0,
+          parts.group,
+          new THREE.Euler(Math.PI / 2, 0, 0),
+        )
+        addMesh(parts, new THREE.SphereGeometry(0.12, 8, 6), accent, 0, 0.38, 0)
+      }
+      return
+    }
 
     if (skinId === 'art-carousel') {
       const gold = createMaterial(parts, 0xd3a849)

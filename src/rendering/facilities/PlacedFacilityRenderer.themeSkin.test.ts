@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { FACILITY_DEFINITIONS } from '../../data/facilities'
 import type { FacilityInstance } from '../../domain/facilities/Facility'
 import { MapGrid } from '../../domain/world/MapGrid'
+import { GLACIER_AURORA_FACILITY_SKINS } from '../../themes/glacierAurora/glacierAuroraDecorations'
 import { PlacedFacilityRenderer } from './PlacedFacilityRenderer'
 
 describe('PlacedFacilityRenderer theme skins', () => {
@@ -22,6 +23,51 @@ describe('PlacedFacilityRenderer theme skins', () => {
     queueVisitorIds: [],
     ridingVisitorIds: [],
     totalRevenue: 0,
+  })
+
+  it('renders data-driven Glacier Aurora skin treatments instead of name-only overrides', () => {
+    const scene = new THREE.Scene()
+    const grid = new MapGrid({
+      width: 30,
+      height: 30,
+      cellSize: 2,
+      originWorldX: -30,
+      originWorldZ: -30,
+      buildableRadius: 28,
+    })
+    const renderer = new PlacedFacilityRenderer(
+      scene,
+      grid,
+      FACILITY_DEFINITIONS,
+      0,
+      GLACIER_AURORA_FACILITY_SKINS,
+    )
+    const facilities = [
+      createFacility('glacier-carousel', 'carousel'),
+      createFacility('glacier-kiosk', 'ice-cream-shop'),
+      createFacility('glacier-heli', 'glacier-helicopter'),
+    ]
+    renderer.sync(facilities, {
+      'glacier-carousel': 'glacier-ice-carousel',
+      'glacier-kiosk': 'arctic-cream-kiosk',
+      'glacier-heli': 'arctic-helicopter',
+    })
+
+    for (const [id, color] of [
+      ['glacier-carousel', 0x5c99c6],
+      ['glacier-kiosk', 0x4c829c],
+      ['glacier-heli', 0x396d89],
+    ] as const) {
+      const facility = scene.getObjectByName(`Facility ${id}`)
+      const colors: number[] = []
+      facility?.traverse((object) => {
+        if (object instanceof THREE.Mesh && object.material instanceof THREE.MeshStandardMaterial)
+          colors.push(object.material.color.getHex())
+      })
+      expect(facility?.userData.facilitySkinId).toBeDefined()
+      expect(colors).toContain(color)
+    }
+    renderer.dispose()
   })
 
   it('gives everyday facilities readable secondary structures without replacing entrance state', () => {

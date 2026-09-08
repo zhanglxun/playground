@@ -50,6 +50,7 @@ import { ObjectPanel } from '../ui/ObjectPanel'
 import { ThemeSelectionScreen } from '../ui/ThemeSelectionScreen'
 import { evaluateThemeUnlock, type ThemeUnlockStats } from '../themes/themeUnlock'
 import { VisitorPanel } from '../ui/VisitorPanel'
+import { AudioControls } from '../ui/AudioControls'
 import { useGameStore } from '../store/gameStore'
 
 interface ActivePark {
@@ -871,6 +872,7 @@ export function App() {
           }
           weatherMagicUnlimited={import.meta.env.DEV}
         />
+        <AudioControls themeId={activeTheme.id} cityName={activeTheme.branding.cityName} />
         <button
           className="theme-exit-button"
           type="button"
@@ -966,7 +968,7 @@ export function App() {
         onSelectDecoration={(definitionId) =>
           gameRef.current?.startBuildingDecoration(definitionId)
         }
-        onSelectRoad={() => gameRef.current?.startBuildingRoad()}
+        onSelectRoad={(styleId) => gameRef.current?.startBuildingRoad(styleId)}
         onRemoveRoad={() => gameRef.current?.startRemovingRoad()}
         onUndo={() => gameRef.current?.undoLastBuild()}
       />

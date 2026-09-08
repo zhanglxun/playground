@@ -5,6 +5,9 @@ import { FACILITY_DEFINITIONS } from '../data/facilities'
 import { M3_FACILITY_DEFINITIONS } from '../data/m3Facilities'
 import type { DecorationDefinition } from '../domain/decorations/Decoration'
 import type { FacilityCategory, FacilityDefinition } from '../domain/facilities/Facility'
+import { MapGrid } from '../domain/world/MapGrid'
+import type { RoadCell } from '../domain/world/RoadNetwork'
+import { ROAD_STYLES, roadRefundPerCell, type RoadStyle } from '../domain/world/RoadStyle'
 import {
   DAY_CYCLE_LIGHTS,
   DAY_PHASES,
@@ -50,6 +53,8 @@ import { GUANGZHOU_DECORATIONS } from '../themes/guangzhou/guangzhouDecorations'
 import { NEW_ZEALAND_DECORATIONS } from '../themes/newZealand/newZealandDecorations'
 import { SYDNEY_DECORATIONS } from '../themes/sydney/sydneyDecorations'
 import '../styles/modelGallery.css'
+import { RoadRenderer } from '../rendering/roads/RoadRenderer'
+import { frameOrthographicView } from './orthographicFraming'
 import { buildVisitorFigure } from '../rendering/visitors/visitorFigure'
 import { VISITOR_REFERENCE_HEIGHT } from './visitorScaleReference'
 
@@ -87,9 +92,10 @@ interface ModelGroup {
   readonly id: string
   readonly label: string
   /** Which registry the group's models come from — decorations build a
-   * `DecorationModelInstance`, facilities a `FacilityModelParts`. The two
-   * have different per-frame contracts, so cells carry the distinction. */
-  readonly kind: 'decoration' | 'facility'
+   * `DecorationModelInstance`, facilities a `FacilityModelParts`, roads a
+   * `RoadRenderer` batch. The three have different per-frame and disposal
+   * contracts, so cells carry the distinction. */
+  readonly kind: 'decoration' | 'facility' | 'road'
 }
 
 interface DecorationGroup extends ModelGroup {
@@ -138,9 +144,9 @@ const FACILITY_DEFINITIONS_BY_MODEL_KEY = new Map<string, FacilityDefinition>(
 
 /** The build-menu categories facilities are filed under. ids/labels/icons
  * copied verbatim from each theme's `*Facilities.ts` so the wording matches
- * what players see. `road` is deliberately absent: roads render through
- * `rendering/roads`, an entirely separate path with no model registry — see
- * docs/planning/milestones/L2-设施模型注册表化-实施计划.md §1.2, it gets its own plan. */
+ * what players see. Roads are not one of these — they render through
+ * `rendering/roads`, an entirely separate path with no model registry, so
+ * they get their own block below (`ROAD_GROUP`). */
 const FACILITY_CATEGORY_GROUPS: ReadonlyArray<{
   readonly id: FacilityCategory
   readonly label: string
@@ -155,6 +161,27 @@ const FACILITY_GROUPS: readonly ModelGroup[] = FACILITY_CATEGORY_GROUPS.map((cat
   label: category.label,
   kind: 'facility' as const,
 }))
+
+const ROAD_GROUP: ModelGroup = { id: 'road', label: '🛤️ 道路', kind: 'road' }
+
+/**
+ * The tile pattern every road cell is built from, in grid coordinates on a
+ * 5×5 scratch grid.
+ *
+ * Deliberately an **L with a stub**, not a straight run: the three things a
+ * road style has to be judged on are the long edge, the *outside* corner and
+ * the *inside* corner, and a straight strip shows only the first. The stub at
+ * (2,2) also produces a T-junction, which is where the trim-shortening rule
+ * (`RoadRenderer.trimMatrix`) either works or leaves a flickering overlap.
+ */
+const ROAD_DEMO_PATH: ReadonlyArray<readonly [number, number]> = [
+  [1, 1],
+  [2, 1],
+  [3, 1],
+  [3, 2],
+  [3, 3],
+  [2, 2],
+]
 
 /**
  * One cell to build, resolved before any three.js object exists so the two
@@ -182,6 +209,12 @@ type CellSpec =
         parts: FacilityModelParts
         largeRideModel: LargeRideModel | null
       }
+    }
+  | {
+      readonly kind: 'road'
+      readonly modelKey: string
+      readonly group: ModelGroup
+      readonly style: RoadStyle
     }
 
 function collectCellSpecs(): CellSpec[] {
@@ -258,6 +291,9 @@ function collectCellSpecs(): CellSpec[] {
       })
     }
   }
+  for (const style of ROAD_STYLES) {
+    specs.push({ kind: 'road', modelKey: `road-${style.id}`, group: ROAD_GROUP, style })
+  }
   return specs
 }
 
@@ -275,7 +311,7 @@ const DEFINITIONS_BY_MODEL_KEY = new Map<string, DecorationDefinition>(
 )
 
 interface GalleryEntry {
-  readonly kind: 'decoration' | 'facility'
+  readonly kind: 'decoration' | 'facility' | 'road'
   readonly modelKey: string
   readonly group: ModelGroup
   readonly definition: DecorationDefinition | null
@@ -294,6 +330,14 @@ interface GalleryEntry {
    * `PlacedFacilityRenderer.update()` does in game.
    */
   readonly largeRideModel: LargeRideModel | null
+  /**
+   * Set for road cells only. Roads have no model registry and no per-frame
+   * behaviour — the renderer is kept purely so `dispose()` can free the
+   * geometries and materials it owns, which no other path here tracks.
+   */
+  readonly roadRenderer: RoadRenderer | null
+  /** Set for road cells only; drives the detail panel's facts. */
+  readonly roadStyle: RoadStyle | null
   readonly error: string | null
   readonly bbox: THREE.Box3
   readonly meshCount: number
@@ -392,6 +436,47 @@ function buildFollowTargetMarker(owned: OwnedResources): THREE.Mesh {
   const marker = new THREE.Mesh(geometry, material)
   marker.name = 'Follow Target Marker'
   return marker
+}
+
+/**
+ * Builds one road cell: a short stretch of road in one style, laid out on a
+ * throwaway 5×5 grid and re-centred on the pad.
+ *
+ * Roads are the one thing in this gallery with **no model builder at all** —
+ * `RoadRenderer` owns both the geometry and the layout rules (which edges get
+ * a curb, how corners are shortened so they don't z-fight). So the cell drives
+ * the real renderer rather than reproducing its output, exactly as the
+ * facility cells drive the real `tickFacilityModel`. A reviewer looking at a
+ * corner here is looking at the same code the park runs.
+ *
+ * `groundSurfaceY` is 0 because the cell root already sits on the pad; the
+ * renderer's own offsets are relative to it either way.
+ */
+function buildRoadCell(style: RoadStyle): RoadRenderer {
+  const grid = new MapGrid({
+    width: 5,
+    height: 5,
+    cellSize: GRID_CELL_SIZE,
+    originWorldX: -(5 * GRID_CELL_SIZE) / 2,
+    originWorldZ: -(5 * GRID_CELL_SIZE) / 2,
+    buildableRadius: 5 * GRID_CELL_SIZE,
+  })
+  // The renderer adds its root to whatever scene it is handed; a throwaway
+  // one keeps that side effect off the gallery scene, and the caller then
+  // parents `root` into the cell itself.
+  const renderer = new RoadRenderer(grid, new THREE.Scene(), 0)
+  const cells: RoadCell[] = ROAD_DEMO_PATH.map(([x, y]) => ({
+    coordinate: { x, y },
+    visitorCount: 0,
+    style: style.id,
+  }))
+  renderer.sync(cells)
+  // Centre the pattern on the pad. The demo path is not symmetric about the
+  // grid's middle, and an off-centre stretch reads as "this style is offset"
+  // rather than "this cell is laid out differently from the others".
+  const centre = new THREE.Box3().setFromObject(renderer.root).getCenter(new THREE.Vector3())
+  renderer.root.position.set(-centre.x, 0, -centre.z)
+  return renderer
 }
 
 function buildErrorPlaceholder(owned: OwnedResources): THREE.Group {
@@ -506,8 +591,18 @@ function describeEntry(entry: GalleryEntry): {
     ])
   }
 
+  const road = entry.roadStyle
   const facility = entry.facilityDefinition
-  if (facility) {
+  if (road) {
+    primary.push(['描述', road.description])
+    primary.push(['铺设造价', `🪙 ${road.costPerCell} / 格`])
+    primary.push(['拆除返还', `🪙 ${roadRefundPerCell(road.id)} / 格`])
+    primary.push(['路面顶面高度', `${road.surface.topY} （相对可建造地面）`])
+    primary.push(['镶边', road.trim ? `有，顶面 ${road.trim.height}` : '无'])
+    primary.push(['面层贴花', road.inlay ? `${road.inlay.count} 块 / 格（${road.inlay.layout}）` : '无'])
+    // 样式只改外观和造价，不改任何数值——把这条写在面板上，免得审核时反复问。
+    primary.push(['对玩法的影响', '仅造价与外观；寻路、连通性、游客速度均与其它样式一致'])
+  } else if (facility) {
     primary.push(['描述', facility.description])
     primary.push(['建造费用', `🪙 ${facility.buildCost}`])
     primary.push(['退款比例', `${Math.round(facility.refundRate * 100)}%`])
@@ -563,8 +658,8 @@ function describeEntry(entry: GalleryEntry): {
 
   const basic: Array<[string, string]> = [
     ['modelKey', entry.modelKey],
-    ['类型', entry.kind === 'facility' ? 'facility' : 'decoration'],
-    ['定义 ID', definition?.id ?? facility?.id ?? '—'],
+    ['类型', entry.kind],
+    ['定义 ID', definition?.id ?? facility?.id ?? road?.id ?? '—'],
     ['mesh 数', String(entry.meshCount)],
     ['material 数', String(entry.materialCount)],
   ]
@@ -620,6 +715,16 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
 
   const padGeometry = new THREE.CircleGeometry(PAD_SIZE / 2, 24)
   padGeometry.rotateX(-Math.PI / 2)
+  /**
+   * Road cells need their own pad: `ROAD_DEMO_PATH` spans 3×3 build cells
+   * (6 world units) plus curbs, which overhangs the decoration pad. Sized off
+   * the constant rather than hard-coded so lengthening the demo path can't
+   * silently push the road off its own pad.
+   */
+  const ROAD_PAD_SIZE = Math.max(PAD_SIZE, 3 * GRID_CELL_SIZE * 1.45)
+  const ROAD_SPACING = ROAD_PAD_SIZE + 3
+  const roadPadGeometry = new THREE.CircleGeometry(ROAD_PAD_SIZE / 2, 24)
+  roadPadGeometry.rotateX(-Math.PI / 2)
   const padMaterial = new THREE.MeshStandardMaterial({ color: 0xcdd6c4, roughness: 0.95 })
   const footprintFillMaterial = new THREE.MeshBasicMaterial({
     color: FOOTPRINT_FILL_COLOR,
@@ -633,7 +738,7 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     opacity: 0.6,
   })
   const owned: OwnedResources = {
-    geometries: [padGeometry, facilityPadGeometry],
+    geometries: [padGeometry, facilityPadGeometry, roadPadGeometry],
     materials: [padMaterial, footprintFillMaterial, footprintLineMaterial],
   }
   const getFootprintGeometry = makeFootprintGeometryCache(owned)
@@ -643,19 +748,28 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
 
   for (const spec of specs) {
     const { modelKey, group } = spec
-    const padSize = spec.kind === 'facility' ? FACILITY_PAD_SIZE : PAD_SIZE
+    const padSize =
+      spec.kind === 'facility'
+        ? FACILITY_PAD_SIZE
+        : spec.kind === 'road'
+          ? ROAD_PAD_SIZE
+          : PAD_SIZE
     const cellRoot = new THREE.Group()
     cellRoot.name = `Gallery Cell ${modelKey}`
 
     let instance: DecorationModelInstance | null = null
     let parts: FacilityModelParts | null = null
     let largeRideModel: LargeRideModel | null = null
+    let roadRenderer: RoadRenderer | null = null
     let error: string | null = null
     let modelRoot: THREE.Object3D
     try {
       if (spec.kind === 'decoration') {
         instance = spec.build()
         modelRoot = instance.group
+      } else if (spec.kind === 'road') {
+        roadRenderer = buildRoadCell(spec.style)
+        modelRoot = roadRenderer.root
       } else {
         const built = spec.build()
         parts = built.parts
@@ -679,7 +793,11 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     cellRoot.add(figure)
 
     const pad = new THREE.Mesh(
-      spec.kind === 'facility' ? facilityPadGeometry : padGeometry,
+      spec.kind === 'facility'
+        ? facilityPadGeometry
+        : spec.kind === 'road'
+          ? roadPadGeometry
+          : padGeometry,
       padMaterial,
     )
     pad.receiveShadow = true
@@ -688,6 +806,7 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     const definition =
       spec.kind === 'decoration' ? (DEFINITIONS_BY_MODEL_KEY.get(modelKey) ?? null) : null
     const facilityDefinition = spec.kind === 'facility' ? spec.definition : null
+    const roadStyle = spec.kind === 'road' ? spec.style : null
     const footprint = definition?.footprint ?? facilityDefinition?.footprint ?? null
 
     let footprintOverlay: THREE.Group | null = null
@@ -729,6 +848,8 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
       instance,
       parts,
       largeRideModel,
+      roadRenderer,
+      roadStyle,
       error,
       bbox,
       meshCount: counts.meshCount,
@@ -741,50 +862,58 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     entryByCellRoot.set(cellRoot, entry)
   }
 
-  const decorationCount = entries.filter((entry) => entry.kind === 'decoration').length
-  const facilityCount = entries.length - decorationCount
-  const GRID_COLUMNS = Math.max(1, Math.ceil(Math.sqrt(decorationCount)))
-  const GRID_ROWS = Math.max(1, Math.ceil(decorationCount / GRID_COLUMNS))
-  const FACILITY_COLUMNS = Math.max(1, Math.ceil(Math.sqrt(facilityCount)))
-  const FACILITY_ROWS = Math.max(1, Math.ceil(facilityCount / FACILITY_COLUMNS))
-
   /**
-   * Two stacked blocks: decorations on their tight grid, then facilities
-   * below on a wider one. Column counts are fixed up front (from the full
-   * set, not the filtered one) so a cell doesn't jump to a different column
-   * every time a filter changes; only the compaction within a block moves.
+   * Three stacked blocks — decorations on their tight grid, then facilities
+   * on a wider one, then roads.
    *
-   * The facility block's Z origin follows the *visible* decoration rows, so
-   * unticking every decoration group pulls the facilities up rather than
-   * leaving a large empty gap above them.
+   * Each block has its own pitch because the three kinds differ by an order
+   * of magnitude in ground area: laying them all on one grid makes the big
+   * rides overlap their neighbours and leaves acres of empty pad around a
+   * lamp post. Column counts are computed once from the **full** set, not the
+   * filtered one, so a cell doesn't jump to a different column every time a
+   * filter changes — only the compaction within a block moves.
+   *
+   * Each block's Z origin follows the rows the blocks above it are *actually
+   * showing*, so unticking a whole kind pulls the ones below it up rather
+   * than leaving a large empty gap.
    */
-  function reflowVisibleEntries(): void {
-    let decorationIndex = 0
-    let facilityIndex = 0
-    for (const entry of entries) {
-      entry.cellRoot.visible = entry.visible
-      if (!entry.visible) continue
-      if (entry.kind === 'decoration') decorationIndex += 1
-      else facilityIndex += 1
-    }
-    const visibleDecorationRows = Math.ceil(decorationIndex / GRID_COLUMNS)
-    const facilityZ0 = visibleDecorationRows > 0 ? visibleDecorationRows * SPACING + BLOCK_GAP : 0
+  const LAYOUT_BLOCKS = (['decoration', 'facility', 'road'] as const).map((kind) => {
+    const count = entries.filter((entry) => entry.kind === kind).length
+    const spacing =
+      kind === 'facility' ? FACILITY_SPACING : kind === 'road' ? ROAD_SPACING : SPACING
+    const columns = Math.max(1, Math.ceil(Math.sqrt(count)))
+    return { kind, spacing, columns, rows: Math.max(1, Math.ceil(count / columns)) }
+  })
 
-    decorationIndex = 0
-    facilityIndex = 0
-    for (const entry of entries) {
-      if (!entry.visible) continue
-      if (entry.kind === 'decoration') {
-        const col = decorationIndex % GRID_COLUMNS
-        const row = Math.floor(decorationIndex / GRID_COLUMNS)
-        entry.cellRoot.position.set(col * SPACING, 0, row * SPACING)
-        decorationIndex += 1
-      } else {
-        const col = facilityIndex % FACILITY_COLUMNS
-        const row = Math.floor(facilityIndex / FACILITY_COLUMNS)
-        entry.cellRoot.position.set(col * FACILITY_SPACING, 0, facilityZ0 + row * FACILITY_SPACING)
-        facilityIndex += 1
+  /** The widest a block can ever get. Blocks are centred on this. */
+  const LAYOUT_WIDTH = Math.max(...LAYOUT_BLOCKS.map((block) => block.columns * block.spacing))
+
+  function reflowVisibleEntries(): void {
+    for (const entry of entries) entry.cellRoot.visible = entry.visible
+
+    let z0 = 0
+    for (const block of LAYOUT_BLOCKS) {
+      const visibleInBlock = entries.filter(
+        (entry) => entry.visible && entry.kind === block.kind,
+      ).length
+      // Centre each block on the widest one. Left-aligning them (the first
+      // version) put the three-cell road block hard against the left edge of a
+      // facility block five times its width, so it sat in a corner under the
+      // control panel while the middle of the screen was empty — which is
+      // exactly what "the models aren't in the middle" looked like.
+      const blockWidth = Math.min(visibleInBlock, block.columns) * block.spacing
+      const x0 = (LAYOUT_WIDTH - blockWidth) / 2
+
+      let index = 0
+      for (const entry of entries) {
+        if (!entry.visible || entry.kind !== block.kind) continue
+        const col = index % block.columns
+        const row = Math.floor(index / block.columns)
+        entry.cellRoot.position.set(x0 + col * block.spacing, 0, z0 + row * block.spacing)
+        index += 1
       }
+      const visibleRows = Math.ceil(index / block.columns)
+      if (visibleRows > 0) z0 += visibleRows * block.spacing + BLOCK_GAP
     }
   }
   reflowVisibleEntries()
@@ -851,8 +980,11 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
   renderer.shadowMap.type = THREE.PCFShadowMap
   mount.appendChild(renderer.domElement)
 
-  const gridSpanX = Math.max(GRID_COLUMNS * SPACING, FACILITY_COLUMNS * FACILITY_SPACING)
-  const gridSpanZ = GRID_ROWS * SPACING + BLOCK_GAP + FACILITY_ROWS * FACILITY_SPACING
+  const gridSpanX = LAYOUT_WIDTH
+  const gridSpanZ = LAYOUT_BLOCKS.reduce(
+    (total, block) => total + block.rows * block.spacing + BLOCK_GAP,
+    -BLOCK_GAP,
+  )
   const viewHeight = Math.max(gridSpanX, gridSpanZ) * 0.85
   const halfHeight = viewHeight / 2
   const camera = new THREE.OrthographicCamera(
@@ -929,6 +1061,65 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
       return Math.max(restingTop, flightTop) + 2
     }),
   )
+  /**
+   * How much of the frustum the fitted content fills. Below 1 so the outermost
+   * pads keep a margin instead of touching the window edge, and so a cell that
+   * grows a little (a taller model, a longer road demo) doesn't immediately
+   * get clipped.
+   */
+  const FIT_MARGIN = 0.9
+
+  /**
+   * Horizontal space the two floating panels take, in CSS pixels — the sum of
+   * each panel's `left`/`right` offset, its width, and the same offset again
+   * as breathing room. **Must track `modelGallery.css`'s
+   * `.model-gallery-panel` / `.model-gallery-detail-panel`**; the fit uses them
+   * to keep content out from under the panels, and if they drift the only
+   * symptom is cells quietly hiding behind a panel again.
+   */
+  const LEFT_PANEL_PX = 12 + 264 + 12
+  const RIGHT_PANEL_PX = 12 + 280 + 12
+
+  /**
+   * Frames the camera on whatever is **currently visible**.
+   *
+   * The gallery used to compute one fixed camera from the *unfiltered* grid's
+   * span and never touch it again: `viewHeight = max(spanX, spanZ) * 0.85`,
+   * target at the full grid's centre. Two things went wrong with that. The
+   * span is measured on the ground plane, but the camera looks down a
+   * three-quarter diagonal, so the projected content is wider than the span
+   * and overflowed the window — the view opened too close. And because the
+   * target was the *full* grid's centre while `reflowVisibleEntries` compacts
+   * the visible cells toward the origin, any filter left the models bunched in
+   * the top-left with empty grid where the camera was pointing.
+   *
+   * The measurement itself lives in `orthographicFraming.ts`, shared with the
+   * scene layout editor, which opened with the same class of bug.
+   */
+  function frameVisibleEntries(): void {
+    const cellBox = new THREE.Box3()
+    const boxes: THREE.Box3[] = []
+    for (const entry of entries) {
+      if (!entry.visible) continue
+      boxes.push(cellBox.setFromObject(entry.cellRoot).clone())
+    }
+    const framed = frameOrthographicView({
+      camera,
+      controls,
+      boxes,
+      canvasWidth: mountSize().width,
+      insetLeftPx: LEFT_PANEL_PX,
+      insetRightPx: RIGHT_PANEL_PX,
+      margin: FIT_MARGIN,
+    })
+    if (!framed) return
+    // The pan clamp runs every frame anyway; applying it here too means the
+    // freshly framed target is already legal, instead of being tugged sideways
+    // on the very next frame and losing the centring we just computed.
+    clampPan()
+    controls.update()
+  }
+
   function clampPan(): void {
     const clampedX = THREE.MathUtils.clamp(controls.target.x, panMinX, panMaxX)
     const clampedY = THREE.MathUtils.clamp(controls.target.y, panMinY, panMaxY)
@@ -945,6 +1136,16 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     camera.position.z += dz
   }
 
+  /**
+   * Set the first time the reviewer orbits, pans or zooms. Until then the view
+   * is still "whatever the gallery chose", and re-fitting it on resize is
+   * helpful — the mount is often 0×0 on the very first layout pass, so the
+   * opening frame would otherwise be solved against a fallback aspect ratio
+   * and come out mis-framed. Once the camera has been touched, resizing must
+   * not throw away where the reviewer parked it.
+   */
+  let cameraAdjustedByUser = false
+
   function handleResize(): void {
     const { width, height } = mountSize()
     const nextAspect = width / height
@@ -952,7 +1153,11 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     camera.right = halfHeight * nextAspect
     camera.updateProjectionMatrix()
     renderer.setSize(width, height)
+    if (!cameraAdjustedByUser) frameVisibleEntries()
   }
+  controls.addEventListener('start', () => {
+    cameraAdjustedByUser = true
+  })
   const resizeObserver = new ResizeObserver(handleResize)
   resizeObserver.observe(mount)
   window.addEventListener('resize', handleResize)
@@ -990,7 +1195,11 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     // Facilities carry their display name on `facilityDefinition`, not
     // `definition` (which is the decoration side) — without this a facility's
     // panel was headed with its English modelKey instead of 旋转木马 etc.
-    title.textContent = entry.definition?.name ?? entry.facilityDefinition?.name ?? entry.modelKey
+    title.textContent =
+      entry.definition?.name ??
+      entry.facilityDefinition?.name ??
+      entry.roadStyle?.label ??
+      entry.modelKey
     const subtitle = el('small')
     subtitle.textContent = entry.group.label
     titles.append(title, subtitle)
@@ -1217,26 +1426,27 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
   facilityNote.textContent = `${migratedCount}/${FACILITY_DEFINITIONS_BY_MODEL_KEY.size} 个设施。摩天轮与过山车走 m3/LargeRideModels.ts 的自驱动模型，经适配器接入（见 L2 实施计划 §9/§10）`
   facilityWrap.appendChild(facilityNote)
 
-  // Roads render through `rendering/roads`, an entirely separate path with
-  // no model registry, so this row stays disabled — it gets its own plan.
-  // See docs/planning/milestones/L2-设施模型注册表化-实施计划.md §1.2.
-  const roadWrap = el('div', 'model-gallery-field')
-  const roadList = el('div', 'model-gallery-groups is-placeholder')
-  const roadLabel = el('label')
-  const roadCheckbox = el('input')
-  roadCheckbox.type = 'checkbox'
-  roadCheckbox.disabled = true
-  roadLabel.append(roadCheckbox, ' 🛤️ 道路')
-  roadList.appendChild(roadLabel)
-  roadWrap.appendChild(roadList)
+  // Roads render through `rendering/roads` rather than a model registry, so
+  // their cells drive the real `RoadRenderer` instead of a builder — see
+  // `buildRoadCell`. The block is one cell per style.
+  const roadWrap = addGroupSection('样式（道路）', [ROAD_GROUP])
   const roadNote = el('p', 'model-gallery-groups-note')
-  roadNote.textContent = '道路走独立渲染路径，需单独立项《道路建模与审核计划》，暂不可用'
+  roadNote.textContent = `${ROAD_STYLES.length} 档道路样式，走 rendering/roads 的实例化渲染路径（与游戏同一份代码）。每格演示一段带内外转角与三岔口的路，样式只影响外观与造价`
   roadWrap.appendChild(roadNote)
-  panel.appendChild(roadWrap)
+
+  // The counterpart of the game HUD's 「回到公园中心」: one click puts the view
+  // back to the framing the gallery opens with, for whatever is on screen now.
+  const resetViewButton = el('button', 'model-gallery-reset-view')
+  resetViewButton.type = 'button'
+  resetViewButton.textContent = '⤢ 回到画面中心'
+  resetViewButton.addEventListener('click', () => frameVisibleEntries())
+  const resetViewField = el('div', 'model-gallery-field')
+  resetViewField.appendChild(resetViewButton)
+  panel.appendChild(resetViewField)
 
   const hintEl = el('div', 'model-gallery-status')
   hintEl.textContent =
-    '左键拖动移动视角 · Shift/⌘ + 左键或中键拖动旋转 · 滚轮缩放 · 方向键或右键拖动平移（范围已限制，与游戏内镜头操作一致）'
+    '左键拖动移动视角 · Shift/⌘ + 左键或中键拖动旋转 · 滚轮缩放 · 方向键或右键拖动平移（范围已限制，与游戏内镜头操作一致）· 切换筛选会自动重新取景'
   panel.appendChild(hintEl)
 
   const statusEl = el('div', 'model-gallery-status')
@@ -1288,9 +1498,15 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     }
     if (selectedEntry && !selectedEntry.visible) selectEntry(null)
     reflowVisibleEntries()
+    // Re-frame on every filter change, not just at startup: `reflowVisibleEntries`
+    // compacts the survivors toward the origin, so a camera left pointing at
+    // the old centre ends up staring at empty grid with the models bunched in
+    // a corner.
+    frameVisibleEntries()
     const decorationTotal = entries.filter((entry) => entry.kind === 'decoration').length
-    const facilityTotal = entries.length - decorationTotal
-    statusEl.textContent = `共 ${entries.length} 个模型（装饰 ${decorationTotal} · 设施 ${facilityTotal}） · 显示 ${visibleCount} 个${errorCount > 0 ? ` · ${errorCount} 个报错` : ''}`
+    const roadTotal = entries.filter((entry) => entry.kind === 'road').length
+    const facilityTotal = entries.length - decorationTotal - roadTotal
+    statusEl.textContent = `共 ${entries.length} 个模型（装饰 ${decorationTotal} · 设施 ${facilityTotal} · 道路 ${roadTotal}） · 显示 ${visibleCount} 个${errorCount > 0 ? ` · ${errorCount} 个报错` : ''}`
   }
 
   const onHourInput = () => {
@@ -1391,6 +1607,7 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     controls,
     entries,
     select: selectEntry,
+    frame: frameVisibleEntries,
     focus(modelKey: string, distance = 6) {
       const entry = entries.find((candidate) => candidate.modelKey === modelKey)
       if (!entry) {
@@ -1424,6 +1641,9 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
         // Owns its own geometries/materials — `disposeFacilityModelParts`
         // above finds none of them (see `wrapLargeRideModel`).
         entry.largeRideModel?.dispose()
+        // Same story for roads: the renderer owns three geometries and up to
+        // three materials per style, tracked nowhere else.
+        entry.roadRenderer?.dispose()
       }
       owned.geometries.forEach((geometry) => geometry.dispose())
       owned.materials.forEach((material) => material.dispose())

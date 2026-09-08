@@ -5,6 +5,7 @@ import { DecorationBuildSystem } from '../domain/decorations/DecorationBuildSyst
 import { MapGrid, type GridCoordinate } from '../domain/world/MapGrid'
 import { MapOccupancy } from '../domain/world/MapOccupancy'
 import { RoadNetwork } from '../domain/world/RoadNetwork'
+import { DEFAULT_ROAD_STYLE_ID, getRoadStyle, type RoadStyleId } from '../domain/world/RoadStyle'
 import { CharmField } from '../domain/world/CharmField'
 import { detectZones, type FormedZone } from '../domain/world/ZoneDetector'
 import type { CreateVisitorOptions, VisitorInstance } from '../domain/visitors/Visitor'
@@ -289,6 +290,7 @@ export class Game {
       this.mapGrid,
       facilities,
       groundSurfaceY,
+      theme.content?.facilitySkins,
     )
     this.placedDecorationRenderer = new PlacedDecorationRenderer(
       this.sceneManager.scene,
@@ -854,14 +856,18 @@ export class Game {
     this.setActionMessage('移动鼠标选择位置，点击公园放置装饰。')
   }
 
-  startBuildingRoad(): void {
+  /** @param styleId 要铺的道路样式；不传按默认的步行道。 */
+  startBuildingRoad(styleId: RoadStyleId = DEFAULT_ROAD_STYLE_ID): void {
     this.cancelBuilding()
     this.selectFacility(null)
-    this.roadDrawController.start()
+    const style = getRoadStyle(styleId)
+    this.roadDrawController.start('build', style.id)
     this.cameraController.setInputEnabled(false)
     this.sceneManager.setGridVisible(true)
     useGameStore.getState().setGridVisible(true)
-    this.setActionMessage('在地图上按住并拖动鼠标铺路，每格需要 2 金币。')
+    this.setActionMessage(
+      `在地图上按住并拖动鼠标铺设${style.label}，每格需要 ${style.costPerCell} 金币。`,
+    )
   }
 
   startRemovingRoad(): void {
@@ -1066,11 +1072,6 @@ export class Game {
     if (publishUi) this.uiPublishElapsed %= 0.25
     if (publishUi) this.publishAnimalState()
     this.updateCleanliness(publishUi)
-    this.placedFacilityRenderer.update(
-      deltaSeconds,
-      weatherState.daylight,
-      weatherState.dayFraction,
-    )
     this.syncVisitors(publishUi)
     this.syncFacilityRuntimeState()
     this.autosaveElapsed += deltaSeconds
@@ -1082,6 +1083,30 @@ export class Game {
 
   private render(realDeltaSeconds: number): void {
     const startedAt = performance.now()
+    // 设施模型的每帧推进放在渲染阶段，不在 `fixedUpdate` 里。
+    //
+    // `fixedUpdate` 的步长是固定的 1/20 秒，而旋翼、螺旋桨这类高速旋转件的角度是按
+    // 时间直接求值的（`tickFacilityModel` 里 `rotation = animationTime * speed`）。
+    // 一秒只写 20 次角度，叶片每步要跨过 0.4~1.3 弧度，接近甚至越过叶片自身的旋转
+    // 对称周期，于是螺旋桨在游戏里频闪、看着像慢转或倒转；而模型画廊是挂在 rAF 上
+    // 按显示帧推进的，同一个转速常量在那边转得干净。**同一份模型在两处观感不一致，
+    // 画廊作为审核工作台就失效了**，所以这里改成和画廊同源：按渲染帧推进。
+    //
+    // 传进去的是**游戏时间**而不是墙钟时间——暂停要停住、2x/4x 要跟着快，这是玩家对
+    // 倍速的既有预期；只是采样点从 20Hz 变成显示帧率。
+    //
+    // 必须排在 `cameraController.update()` **之前**：相机跟随会在 update 里回调
+    // `getFollowWorldPosition()` 读设施动画件的世界坐标，先更新才不会跟丢一帧。
+    //
+    // 副作用一条，留给性能分支：这份耗时从此计入 `renderMs` 而不是 `updateMsThisFrame`，
+    // 调试 HUD 上会看到「更新」降、「渲染」升。是账目搬家，不是真的变慢。
+    const { isPaused, speed } = this.clock.getSnapshot()
+    const weatherState = this.weatherSystem.getState()
+    this.placedFacilityRenderer.update(
+      isPaused ? 0 : realDeltaSeconds * speed,
+      weatherState.daylight,
+      weatherState.dayFraction,
+    )
     this.cameraController.update(realDeltaSeconds)
     this.sceneManager.render(this.cameraController.camera)
     this.updateDebugState(realDeltaSeconds, performance.now() - startedAt)
@@ -1382,6 +1407,7 @@ export class Game {
   private readonly commitRoadPath = (
     path: { x: number; y: number }[],
     mode: 'build' | 'remove',
+    style: RoadStyleId,
   ): void => {
     if (mode === 'remove') {
       const removed = this.roadNetwork.removePath(path, [this.theme.world.entrance])
@@ -1389,7 +1415,8 @@ export class Game {
         this.setActionMessage('选中区域没有可拆除的道路。')
         return
       }
-      const refund = removed.length
+      // 逐格按它自己的样式返还——木栈道拆了不该只按步行道返。
+      const refund = this.roadNetwork.refundFor(removed)
       this.parkBuildSystem.grantCoins(refund)
       this.roadRenderer.sync(this.roadNetwork.getSnapshot().cells)
       const snapshot = this.roadNetwork.getSnapshot()
@@ -1398,7 +1425,7 @@ export class Game {
       this.setActionMessage(`已拆除 ${removed.length} 格道路，返还 ${refund} 金币。`)
       return
     }
-    const validation = this.roadNetwork.validatePath(path)
+    const validation = this.roadNetwork.validatePath(path, style)
     if (!validation.success) {
       this.setActionMessage(this.getBuildFailureMessage(validation.reason))
       return
@@ -1411,13 +1438,15 @@ export class Game {
       this.setActionMessage('金币不足，无法铺设这段道路。')
       return
     }
-    const result = this.roadNetwork.addPath(path)
+    const result = this.roadNetwork.addPath(path, style)
     if (!result.success) return
     this.roadRenderer.sync(this.roadNetwork.getSnapshot().cells)
     const roadSnapshot = this.roadNetwork.getSnapshot()
     useGameStore.getState().setRoadState(roadSnapshot.cells.length, roadSnapshot.version)
     this.syncPlacedFacilities()
-    this.setActionMessage(`道路铺设完成：${result.added.length} 格，花费 ${result.cost} 金币。`)
+    this.setActionMessage(
+      `${getRoadStyle(style).label}铺设完成：${result.added.length} 格，花费 ${result.cost} 金币。`,
+    )
   }
 
   private syncVisitors(publishUi = true): void {

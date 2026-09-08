@@ -9,14 +9,78 @@ import { ThemeRegistry } from '../ThemeRegistry'
 import { createInitialParkSnapshot } from '../createInitialParkSnapshot'
 import { validateThemePack } from '../validateThemePack'
 import { createEgyptWorld } from './createEgyptWorld'
+import { createEgyptDuneGeometry } from './egyptDuneModel'
 import { EGYPT_SCENE_ELEMENT_IDS, EGYPT_TERRAIN, EGYPT_THEME } from './egyptTheme'
 
 describe('EGYPT_THEME', () => {
+  it('沙丘共享顶点法线、无退化面，并保持低缓轮廓', () => {
+    const geometry = createEgyptDuneGeometry(20, 8, 3.5, 2)
+    expect(geometry.index).not.toBeNull()
+    expect(geometry.getAttribute('normal')).toBeDefined()
+    const position = geometry.getAttribute('position')
+    const index = geometry.index!
+    const a = new THREE.Vector3()
+    const b = new THREE.Vector3()
+    const c = new THREE.Vector3()
+    let degenerate = 0
+    let inverted = 0
+    for (let face = 0; face < index.count; face += 3) {
+      a.fromBufferAttribute(position, index.getX(face))
+      b.fromBufferAttribute(position, index.getX(face + 1))
+      c.fromBufferAttribute(position, index.getX(face + 2))
+      const normal = b.clone().sub(a).cross(c.clone().sub(a))
+      if (normal.lengthSq() < 1e-8) degenerate += 1
+      if (normal.y <= 0) inverted += 1
+    }
+    expect(degenerate).toBe(0)
+    // A height field whose projected triangles all keep the same winding
+    // cannot fold back through itself or expose black back-facing needles.
+    expect(inverted).toBe(0)
+    geometry.computeBoundingBox()
+    expect(geometry.boundingBox!.max.y).toBeLessThanOrEqual(3.55)
+    geometry.dispose()
+  })
+
+  it('尼罗河使用单张无透明侧壁的连续水面，沙地共享材质', () => {
+    const runtime = createEgyptWorld(EGYPT_THEME.world)
+    let riverSurfaces = 0
+    let riverBoxes = 0
+    let riverTransparent = 0
+    const sandMaterials = new Set<THREE.Material>()
+    runtime.root.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return
+      if (object.userData.waterSurface) {
+        riverSurfaces += 1
+        if (object.geometry instanceof THREE.BoxGeometry) riverBoxes += 1
+        const meshMaterials = Array.isArray(object.material) ? object.material : [object.material]
+        riverTransparent += meshMaterials.filter((material) => material.transparent).length
+      }
+      if (
+        ['绿洲乐园场地', '尼罗河对岸沙丘'].includes(object.name) ||
+        ['外围沙漠', '远景沙丘'].includes(object.parent?.name ?? '')
+      ) {
+        sandMaterials.add(Array.isArray(object.material) ? object.material[0]! : object.material)
+      }
+    })
+    expect(riverSurfaces).toBe(1)
+    expect(riverBoxes).toBe(0)
+    expect(riverTransparent).toBe(0)
+    expect(sandMaterials.size).toBe(1)
+    runtime.dispose()
+  })
+
   it('可作为独立 ThemePack 校验、注册和确定性初始化', () => {
     expect(() => validateThemePack(EGYPT_THEME)).not.toThrow()
     const registry = new ThemeRegistry([EGYPT_THEME])
     expect(registry.get('egypt')).toBe(EGYPT_THEME)
     expect(createInitialParkSnapshot(EGYPT_THEME)).toEqual(createInitialParkSnapshot(EGYPT_THEME))
+  })
+
+  it('用沙地基色衔接低角度地平线，且底板低于河面基准', () => {
+    expect(EGYPT_THEME.world.environment.horizon).toEqual({ color: 0xe8ce96, y: -0.57 })
+    expect(EGYPT_THEME.world.environment.horizon!.y).toBeLessThan(
+      EGYPT_THEME.world.environment.waterLevel,
+    )
   })
 
   it('复用共享经营规则并提供埃及设施展示覆盖', () => {
@@ -288,6 +352,30 @@ describe('Egypt signature zones', () => {
 })
 
 describe('尼罗河两岸的地面分层', () => {
+  it('两岸河岸带都朝上并高于沙地', () => {
+    const runtime = createEgyptWorld(EGYPT_THEME.world)
+    let bank: THREE.Object3D | undefined
+    runtime.root.traverse((object) => {
+      if (object.userData.sceneElementId === 'nile-green-belt') bank = object
+    })
+    const ribbons = (bank?.children ?? []).filter(
+      (object): object is THREE.Mesh =>
+        object instanceof THREE.Mesh && object.geometry.type === 'BufferGeometry',
+    )
+    expect(ribbons).toHaveLength(4)
+    for (const ribbon of ribbons) {
+      const positions = ribbon.geometry.getAttribute('position')
+      const normals = ribbon.geometry.getAttribute('normal')
+      expect(ribbon.position.y + positions.getY(0)).toBeGreaterThan(
+        EGYPT_THEME.world.environment.groundSurfaceY,
+      )
+      for (let vertex = 0; vertex < normals.count; vertex += 1) {
+        expect(normals.getY(vertex)).toBeGreaterThan(0.99)
+      }
+    }
+    runtime.dispose()
+  })
+
   /**
    * 横贯全屏的背景板（外围沙漠、对岸沙丘、两岸绿边、乐园场地）一旦有两块的同向
    * 立面落在同一个 z 上，深度缓冲每帧挑一张赢，屏幕上就是一条永不停止的闪烁带。

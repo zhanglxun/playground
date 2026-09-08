@@ -73,6 +73,7 @@ export const EGYPT_SCENE_ELEMENT_IDS = [
   'nubian-village-west',
   'nubian-village-east',
   'egypt-distant-dunes',
+  'egypt-desert-scatter',
   'egypt-balloon-flock',
 ] as const
 
@@ -121,9 +122,11 @@ export const EGYPT_THEME = {
       backgroundColor: 0x8fcfe8,
       fogNear: 120,
       fogFar: 250,
-      // 地平线底板：镜头压到 80° 时填满画面下沿，见 `WorldEnvironmentDefinition.horizon`。
-      // 外围是沙漠，取沙地自身的颜色。落位仍在水位之下——尼罗河在 `waterLevel`，底板抬到沙漠高度会把河盖住。
-      horizon: { color: 0xd7b477 },
+      // Match the sand texture's base colour. The backdrop and outer desert
+      // receive the same scene lighting, so their join disappears at low
+      // angles instead of exposing the old dark-brown rectangle. Keep the
+      // follower plane just below the Nile datum so it cannot cover the river.
+      horizon: { color: 0xe8ce96, y: -0.57 },
     },
     camera: {
       boundary: 50,
@@ -190,6 +193,7 @@ export const EGYPT_THEME = {
       // Background-bank architecture: 'skyline' is the ambient kind for scenery
       // that frames the horizon; 'architecture' is reserved for landmarks.
       { id: 'egypt-distant-dunes', name: '远景沙丘', kind: 'skyline' },
+      { id: 'egypt-desert-scatter', name: '荒漠草灌碎石', kind: 'vegetation' },
       { id: 'egypt-balloon-flock', name: '背景热气球群', kind: 'skyline' },
     ],
     protectedZones: [
