@@ -6,6 +6,7 @@ import { GUANGZHOU_LION_DANCE_DECORATION_MODELS } from './guangzhouLionDanceMode
 import { EGYPT_EXPLORATION_DECORATION_MODELS } from './egyptExplorationModels'
 import { EGYPT_MARKET_OASIS_DECORATION_MODELS } from './egyptMarketOasisModels'
 import { GUANGZHOU_WATER_TOWN_DECORATION_MODELS } from './guangzhouWaterTownModels'
+import { GLACIER_AURORA_DECORATION_MODELS } from './glacierAuroraModels'
 import { NEW_ZEALAND_FOREST_DECORATION_MODELS } from './newZealandForestModels'
 import { NEW_ZEALAND_PASTURE_DECORATION_MODELS } from './newZealandPastureModels'
 import { SYDNEY_BUSH_DECORATION_MODELS } from './sydneyBushModels'
@@ -47,4 +48,5 @@ export const DECORATION_MODEL_REGISTRY: Record<string, DecorationModelBuilder> =
   ...NEW_ZEALAND_FOREST_DECORATION_MODELS,
   ...ATOLL_CORAL_DECORATION_MODELS,
   ...ATOLL_BAY_RESORT_DECORATION_MODELS,
+  ...GLACIER_AURORA_DECORATION_MODELS,
 }

@@ -5,11 +5,7 @@ import { DecorationBuildSystem } from '../domain/decorations/DecorationBuildSyst
 import { MapGrid, type GridCoordinate } from '../domain/world/MapGrid'
 import { MapOccupancy } from '../domain/world/MapOccupancy'
 import { RoadNetwork } from '../domain/world/RoadNetwork'
-import {
-  DEFAULT_ROAD_STYLE_ID,
-  getRoadStyle,
-  type RoadStyleId,
-} from '../domain/world/RoadStyle'
+import { DEFAULT_ROAD_STYLE_ID, getRoadStyle, type RoadStyleId } from '../domain/world/RoadStyle'
 import { CharmField } from '../domain/world/CharmField'
 import { detectZones, type FormedZone } from '../domain/world/ZoneDetector'
 import type { CreateVisitorOptions, VisitorInstance } from '../domain/visitors/Visitor'
@@ -294,6 +290,7 @@ export class Game {
       this.mapGrid,
       facilities,
       groundSurfaceY,
+      theme.content?.facilitySkins,
     )
     this.placedDecorationRenderer = new PlacedDecorationRenderer(
       this.sceneManager.scene,

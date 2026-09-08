@@ -23,6 +23,7 @@ export const LANDMARK_MODULE_PATHS: Readonly<Record<string, string>> = {
   // 反复调地标位置的那一批。
   'atoll-lagoon': 'src/themes/atollLagoon/atollLagoonLandmarks.ts',
   'red-rock-canyon': 'src/themes/redRockCanyon/redRockCanyonLandmarks.ts',
+  'glacier-aurora': 'src/themes/glacierAurora/glacierAuroraLandmarks.ts',
 }
 
 /**

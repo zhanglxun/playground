@@ -11,7 +11,7 @@ import {
   glacierRadiusAt,
 } from './glacierAuroraTerrain'
 
-describe('冰川极光草稿 ThemePack', () => {
+describe('冰川极光 ThemePack', () => {
   it('通过完整 ThemePack 校验', () => {
     expect(() => validateThemePack(GLACIER_AURORA_THEME)).not.toThrow()
   })

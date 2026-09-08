@@ -19,10 +19,12 @@ describe('主题解锁条件', () => {
     const condition = { kind: 'coins-in-one-park', amount: 20_000 } as const
     // 判据只看 `bestParkCoins`——调用方（App）用 Math.max 归并，不用求和。
     // 新档开局就送 500 金币，求和可以靠反复建新档刷出来。
-    expect(evaluateThemeUnlock(condition, { ...nothing, bestParkCoins: 29_999 }).unlocked).toBe(
+    expect(evaluateThemeUnlock(condition, { ...nothing, bestParkCoins: 19_999 }).unlocked).toBe(
       false,
     )
-    expect(evaluateThemeUnlock(condition, { ...nothing, bestParkCoins: 20_000 }).unlocked).toBe(true)
+    expect(evaluateThemeUnlock(condition, { ...nothing, bestParkCoins: 20_000 }).unlocked).toBe(
+      true,
+    )
   })
 
   it('主题数门槛读护照印章', () => {

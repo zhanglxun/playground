@@ -4,6 +4,12 @@ import {
 } from '../../domain/missions/TutorialMissionSystem'
 import { GLACIER_AURORA_FACILITY_CATALOG } from './glacierAuroraFacilities'
 
+/**
+ * 冰川是开放式科考营地：18 个共享设施从第一天起即可建设。
+ *
+ * 这是主题体验的刻意例外，不走通用教程的逐项设施解锁；教程奖励因此只发放
+ * 金币与快乐星星，绝不能再写成“解锁”已经可用的设施。
+ */
 export const GLACIER_AURORA_INITIAL_UNLOCKED_FACILITY_IDS = Object.keys(
   GLACIER_AURORA_FACILITY_CATALOG.definitions,
 ) as readonly string[]
@@ -39,9 +45,9 @@ export const GLACIER_AURORA_MISSIONS = [
   {
     id: 'glacier-first-ride',
     title: '点亮第一项体验',
-    rewardLabel: '奖励：100 金币，解锁休闲长椅',
+    rewardLabel: '奖励：100 金币',
     category: 'tutorial',
-    reward: { coins: 100, unlockFacilityIds: ['bench'] },
+    reward: { coins: 100 },
     objectives: [
       {
         id: 'build-carousel',
@@ -60,9 +66,9 @@ export const GLACIER_AURORA_MISSIONS = [
   {
     id: 'glacier-service-start',
     title: '先搭建基础服务',
-    rewardLabel: '奖励：120 金币、1 颗快乐星星，解锁洗手间与垃圾桶',
+    rewardLabel: '奖励：120 金币、1 颗快乐星星',
     category: 'tutorial',
-    reward: { coins: 120, happyStars: 1, unlockFacilityIds: ['toilet', 'trash-bin'] },
+    reward: { coins: 120, happyStars: 1 },
     objectives: [
       {
         id: 'build-ice-cream',
@@ -81,12 +87,11 @@ export const GLACIER_AURORA_MISSIONS = [
   {
     id: 'glacier-final-step',
     title: '开启全场景建设',
-    rewardLabel: '奖励：200 金币、1 颗快乐星星、解锁空中航线与自由建造',
+    rewardLabel: '奖励：200 金币、1 颗快乐星星、完成科考营启程',
     category: 'tutorial',
     reward: {
       coins: 200,
       happyStars: 1,
-      unlockFacilityIds: ['glacier-helicopter'],
       unlockFreeBuild: true,
     },
     objectives: [

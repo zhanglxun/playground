@@ -14,7 +14,7 @@ export const GLACIER_AURORA_DECORATIONS = {
     zonePackId: 'icefront-plaza',
     charm: 9,
     charmRadius: 4,
-    modelKey: 'sydney-mini-lighthouse',
+    modelKey: 'glacier-signal-tower',
   },
   'polaris-bench': {
     id: 'polaris-bench',
@@ -28,7 +28,7 @@ export const GLACIER_AURORA_DECORATIONS = {
     zonePackId: 'icefront-plaza',
     charm: 3,
     charmRadius: 2,
-    modelKey: 'sydney-shell-bench',
+    modelKey: 'glacier-ice-bench',
   },
   'frost-dockline': {
     id: 'frost-dockline',
@@ -42,7 +42,7 @@ export const GLACIER_AURORA_DECORATIONS = {
     zonePackId: 'icefront-plaza',
     charm: 2,
     charmRadius: 2,
-    modelKey: 'sydney-mooring-bollards',
+    modelKey: 'glacier-marker-posts',
   },
   'frost-willow': {
     id: 'frost-willow',
@@ -56,7 +56,7 @@ export const GLACIER_AURORA_DECORATIONS = {
     zonePackId: 'ice-terrace',
     charm: 4,
     charmRadius: 2,
-    modelKey: 'sydney-eucalyptus-grove',
+    modelKey: 'glacier-crystal-shrub',
   },
   'aurora-lamp': {
     id: 'aurora-lamp',
@@ -71,7 +71,7 @@ export const GLACIER_AURORA_DECORATIONS = {
     charm: 5,
     charmRadius: 3,
     nightGlow: true,
-    modelKey: 'atoll-buoy-string',
+    modelKey: 'glacier-aurora-lamp',
   },
   'observation-pod': {
     id: 'observation-pod',
@@ -86,7 +86,7 @@ export const GLACIER_AURORA_DECORATIONS = {
     charm: 7,
     charmRadius: 3,
     interaction: 'photo',
-    modelKey: 'atoll-diving-telescope',
+    modelKey: 'glacier-observation-pod',
   },
 } as const satisfies Record<string, DecorationDefinition>
 
@@ -100,8 +100,8 @@ export const GLACIER_AURORA_ZONES: readonly ZonePack[] = [
     name: '冰前广场',
     icon: '🧭',
     scope: 'glacier-aurora',
-    palette: 'navy-white',
-    groundPavingKey: 'wood-boardwalk',
+    palette: 'polar-station',
+    groundPavingKey: 'packed-snow',
     decorations: ['icefront-lighthouse', 'polaris-bench', 'frost-dockline'],
     facilitySkins: ['glacier-ice-carousel'],
     unlock: {},
@@ -112,8 +112,8 @@ export const GLACIER_AURORA_ZONES: readonly ZonePack[] = [
     name: '冰面展台',
     icon: '⛅',
     scope: 'glacier-aurora',
-    palette: 'light-gravel',
-    groundPavingKey: 'sand',
+    palette: 'aurora-ice',
+    groundPavingKey: 'blue-ice-chips',
     decorations: ['frost-willow', 'aurora-lamp', 'observation-pod'],
     facilitySkins: ['arctic-cream-kiosk', 'arctic-helicopter'],
     unlock: {},
@@ -128,6 +128,13 @@ export const GLACIER_AURORA_FACILITY_SKINS: Readonly<Record<string, FacilitySkin
     zonePackId: 'icefront-plaza',
     name: '晶光旋转木马',
     modelKey: 'carousel-low-poly',
+    palette: 'polar-station',
+    visual: {
+      primaryColor: 0x5c99c6,
+      secondaryColor: 0xdff7ff,
+      accentColor: 0x87f1e7,
+      detail: 'carousel-crown',
+    },
   },
   'arctic-cream-kiosk': {
     id: 'arctic-cream-kiosk',
@@ -135,6 +142,13 @@ export const GLACIER_AURORA_FACILITY_SKINS: Readonly<Record<string, FacilitySkin
     zonePackId: 'ice-terrace',
     name: '寒地补给站',
     modelKey: 'ice-cream-kiosk-low-poly',
+    palette: 'aurora-ice',
+    visual: {
+      primaryColor: 0x4c829c,
+      secondaryColor: 0xd9f2f6,
+      accentColor: 0x8ee6df,
+      detail: 'kiosk-awning',
+    },
   },
   'arctic-helicopter': {
     id: 'arctic-helicopter',
@@ -142,5 +156,12 @@ export const GLACIER_AURORA_FACILITY_SKINS: Readonly<Record<string, FacilitySkin
     zonePackId: 'ice-terrace',
     name: '极地观光直升机',
     modelKey: 'glacier-helicopter-low-poly',
+    palette: 'aurora-ice',
+    visual: {
+      primaryColor: 0x396d89,
+      secondaryColor: 0xbfe4f0,
+      accentColor: 0x90f3d3,
+      detail: 'helicopter-beacon',
+    },
   },
 } as const

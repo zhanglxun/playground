@@ -23,10 +23,10 @@ test('主题工作台：已解锁与未解锁分区、护照计数、建档后�
   // 这两句话必须和 `THEME_CATALOG` 里的条件对得上，否则就回到了"文案撒谎"的老问题。
   const locked = page.locator('.theme-nav-item.is-locked')
   await expect(locked).toHaveCount(2)
-  await expect(locked.filter({ hasText: '冰川极光乐园' })).toContainText('30,000 金币')
+  await expect(locked.filter({ hasText: '冰川极光乐园' })).toContainText('20,000 金币')
   await expect(locked.filter({ hasText: '红岩峡谷乐园' })).toContainText('经营过 3 个主题')
   // 一无所有时进度是 0
-  await expect(locked.filter({ hasText: '冰川极光乐园' })).toContainText('0 / 30,000')
+  await expect(locked.filter({ hasText: '冰川极光乐园' })).toContainText('0 / 20,000')
 
   // —— 护照分母跟着目录条目数走（6 个可玩 + 2 个规划中），不是写死的数字
   await expect(page.getByText(/已到访\s*0\s*\/\s*8/)).toBeVisible()

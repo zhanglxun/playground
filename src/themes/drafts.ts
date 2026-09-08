@@ -1,10 +1,13 @@
 import type { ThemePack } from './types'
 
 /**
- * 草稿主题用于“场景编辑器 / 预览页”的开发可见性。
+ * 在建主题（草稿）——只被开发工具引用，不进 `themeRegistry`，不进 `THEME_CATALOG`。
  *
- * 这些主题不会进 `themeRegistry`，也不在 `THEME_CATALOG` 的正式解锁列表里；
- * 但会和正式注册表的并集一起暴露给工具链，支持在建内容可视化。
+ * `themeRegistry` 同时驱动云同步与存档槽枚举；半成品主题一旦登记，每位用户都会
+ * 开始同步该 id。草稿层让场景预览和编辑器能够调试内容，同时不把未毕业主题暴露给
+ * 玩家、存档或同步流程。详情见新增主题检查清单 §1。
+ *
+ * 当前为空：冰川极光已毕业为正式可玩主题。保留这一层，供下一张在建主题使用。
  */
 export const DRAFT_THEMES: readonly ThemePack[] = []
 

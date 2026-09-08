@@ -18,13 +18,13 @@ export function createGlacierSkySample(): THREE.Mesh {
       }
       void main() {
         float height=smoothstep(0.60,1.0,vUv.y);
-        vec3 low=mix(vec3(.58,.77,.87),vec3(1.0,.66,.48),warmth);
-        vec3 high=mix(vec3(.25,.48,.69),vec3(.33,.43,.65),warmth);
+        vec3 low=mix(vec3(.57,.76,.86),vec3(1.0,.61,.43),warmth);
+        vec3 high=mix(vec3(.24,.46,.67),vec3(.43,.37,.59),warmth);
         vec3 sky=mix(low,high,height);
         vec2 p=vUv*vec2(8.,43.);
         float n=noise(p)*.6+noise(p*2.1)*.27+noise(p*4.3)*.13;
         float cloud=smoothstep(.43,.72,n)*smoothstep(.61,.78,vUv.y)*.65;
-        vec3 cloudColor=mix(vec3(.83,.89,.93),mix(vec3(1.,.72,.65),vec3(.68,.62,.77),height),warmth);
+        vec3 cloudColor=mix(vec3(.80,.88,.92),mix(vec3(1.,.67,.55),vec3(.67,.55,.72),height),warmth);
         sky=mix(sky,cloudColor,cloud);
         // Rare-night dressing: narrow, soft curtains stay behind the ice and
         // never compete with the sunset.  The irregular lower edge avoids a

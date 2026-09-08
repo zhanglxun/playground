@@ -204,6 +204,16 @@ export interface FacilitySkinOverride {
   name: string
   modelKey: string
   palette?: string
+  /**
+   * Renderer-consumed skin treatment. `palette` remains a human-readable
+   * grouping label; this object carries the actual colors and detail recipe.
+   */
+  visual?: {
+    primaryColor: number
+    secondaryColor: number
+    accentColor: number
+    detail: 'carousel-crown' | 'kiosk-awning' | 'helicopter-beacon'
+  }
 }
 
 export interface ThemeContent {

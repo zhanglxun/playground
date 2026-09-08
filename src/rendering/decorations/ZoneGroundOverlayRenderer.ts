@@ -27,6 +27,9 @@ const GROUND_PAVING_COLORS: Readonly<Record<string, number>> = {
   'coral-shingle': 0xe8c3ae,
   // 海湾度假区 `bay-resort`：暖白沙滩 + 木板步道，比珊瑚碎石更黄更亮.
   'boardwalk-sand': 0xdfc188,
+  // 冰川极光：压雪营地与露出的蓝冰碎屑，避免把木板或沙漠色铺到冰面上。
+  'packed-snow': 0xd7eaf0,
+  'blue-ice-chips': 0x92c7d6,
 }
 
 export class ZoneGroundOverlayRenderer {

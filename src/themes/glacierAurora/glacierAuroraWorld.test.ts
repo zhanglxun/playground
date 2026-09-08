@@ -5,7 +5,7 @@ import { GLACIER_AURORA_THEME } from './glacierAuroraTheme'
 import { createGlacierAuroraWorld } from './createGlacierAuroraWorld'
 import { cellCenter, classifyCell } from './glacierAuroraTerrain'
 
-describe('冰海厚冰台样板', () => {
+describe('冰海厚冰台乐园', () => {
   it('建设格落在实际冰台顶面，地标与配置坐标一致', () => {
     const world = createGlacierAuroraWorld(GLACIER_AURORA_THEME.world)
     world.root.updateMatrixWorld(true)
@@ -34,13 +34,20 @@ describe('冰海厚冰台样板', () => {
     world.dispose()
   })
 
-  it('浮冰运动保持有限数值，样板不超过场景预算，资源只释放一次', () => {
+  it('浮冰运动保持有限数值，场景不超过预算，资源只释放一次', () => {
     const world = createGlacierAuroraWorld(GLACIER_AURORA_THEME.world)
     const cost = summarizeSceneCost(world.root)
     expect(cost.drawCalls).toBeLessThan(100)
     expect(cost.triangles).toBeLessThan(60000)
     for (const time of [0, 20, 3600]) world.update(time)
     const resources = new Set<THREE.BufferGeometry>()
+    const drift = world.root.children.find(
+      (object) => object.userData.sceneElementId === 'glacier-drift-ice',
+    ) as THREE.InstancedMesh
+    let driftDisposals = 0
+    drift.addEventListener('dispose', () => {
+      driftDisposals += 1
+    })
     world.root.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return
       const position = object.geometry.getAttribute('position')
@@ -55,5 +62,6 @@ describe('冰海厚冰台样板', () => {
     )
     world.dispose()
     expect(disposals).toBe(resources.size)
+    expect(driftDisposals).toBe(1)
   })
 })

@@ -11,22 +11,22 @@ export const glacierAuroraWeatherPalette: WeatherPalette = {
   skyGradient: {
     day: 0x88b6d5,
     night: 0x152b4a,
-    dawn: 0xf0b7ad,
-    dusk: 0xf4b99c,
+    dawn: 0xf1ae9f,
+    dusk: 0xf29f7e,
   },
   // Fog supplies the distant horizon band while the clear-sky colour above it
   // stays lavender blue. Keeping the ambient light cool prevents white snow
   // from inheriting the horizon's pink hue.
-  twilightSky: { dawn: 0xc8afce, dusk: 0xb6acd2 },
+  twilightSky: { dawn: 0xcda4c2, dusk: 0xc18bb8 },
   lighting: {
     phases: {
       day: { sun: 0xfff4e8, hemisphereSky: 0xe7f5ff, hemisphereGround: 0x7795a8 },
-      dawn: { sun: 0xffd2ae, hemisphereSky: 0xdcebf7, hemisphereGround: 0x76889b },
-      dusk: { sun: 0xffbd98, hemisphereSky: 0xd4e5f3, hemisphereGround: 0x71869c },
+      dawn: { sun: 0xffc9a4, hemisphereSky: 0xd9edf7, hemisphereGround: 0x74899d },
+      dusk: { sun: 0xffae82, hemisphereSky: 0xd2e4f4, hemisphereGround: 0x6b8299 },
     },
-    twilightAmbientLift: 1.1,
+    twilightAmbientLift: 0.8,
     twilightSunFraction: 0.85,
-    twilightExposureLift: 0.2,
+    twilightExposureLift: 0.1,
   },
   fogRange: {
     sunny: { near: 0.5, far: 3.1 },

@@ -17,7 +17,7 @@ const hash = (n: number) => {
   return x - Math.floor(x)
 }
 
-/** Thick solid shelf: flat snow cap, uneven vertical flutes, submerged blue foot.
+/** Thick solid shelf: level snow cap, uneven vertical flutes, submerged blue foot.
  * Rings share their angular ordering, so the walls cannot fold over themselves.
  */
 function iceBody(
@@ -41,7 +41,18 @@ function iceBody(
     top + (broken ? Math.sin(x * 0.18 + seed) * 0.95 + Math.cos(z * 0.23) * 0.65 : 0)
   const capTriangle = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, depth: number) => {
     if (depth === 0) {
-      for (const p of [a, b, c]) vertex(new THREE.Vector3(p.x, capHeight(p.x, p.z), p.z), snow)
+      for (const p of [a, b, c]) {
+        // The build surface remains exactly level, while wind-packed snow
+        // reads as terrain through color alone.
+        const drift =
+          0.035 +
+          0.045 * Math.sin(p.x * 0.13 + p.z * 0.09 + seed) +
+          0.025 * Math.cos(p.z * 0.21 - p.x * 0.06)
+        vertex(
+          new THREE.Vector3(p.x, capHeight(p.x, p.z), p.z),
+          snow.clone().lerp(whiteIce, THREE.MathUtils.clamp(drift, 0, 0.1)),
+        )
+      }
       return
     }
     const ab = a.clone().add(b).multiplyScalar(0.5)
@@ -105,27 +116,25 @@ function createOcean() {
   const size = 512
   const data = new Uint8Array(size * size * 4)
   const color = new THREE.Color()
-  // The water around a floating ice shelf reads as shallow, cold and luminous:
-  // reserve the dark blue for the open sea, then let the ice skirt lift it over
-  // several metres instead of drawing a narrow neon outline around the coast.
-  const deep = new THREE.Color(0x2f7593)
-  const shallow = new THREE.Color(0x9ce8ed)
-  const reflection = new THREE.Color(0xbfe5e7)
+  // A broad, desaturated ice-water transition reads as reflected sky rather
+  // than a neon selection outline around the coast.
+  const deep = new THREE.Color(0x2b6e89)
+  const shallow = new THREE.Color(0x6fa9b7)
+  const reflection = new THREE.Color(0xb5d7d8)
   for (let y = 0; y < size; y += 1)
     for (let x = 0; x < size; x += 1) {
       const px = (x / (size - 1) - 0.5) * 500
       const pz = (0.5 - y / (size - 1)) * 500
       const angle = Math.atan2(pz, px)
       const coastDistance = Math.hypot(px, pz) - glacierRadiusAt(angle)
-      const skirt = Math.exp(-Math.max(0, coastDistance) / (6 + Math.sin(angle * 5) ** 2 * 4))
+      const skirt = Math.exp(-Math.max(0, coastDistance) / (22 + Math.sin(angle * 5) ** 2 * 8))
       const ripple = Math.sin(px * 1.6 + pz * 2.3 + Math.sin(pz * 0.3) * 2) * 0.5 + 0.5
       const caustic =
-        Math.max(0, Math.sin(px * 2.5 + pz * 0.65) * Math.sin(px * 0.45 - pz * 2.15)) *
-        skirt
+        Math.max(0, Math.sin(px * 2.5 + pz * 0.65) * Math.sin(px * 0.45 - pz * 2.15)) * skirt
       color
         .copy(deep)
-        .lerp(shallow, skirt * 0.88)
-        .lerp(reflection, ripple * (0.045 + skirt * 0.075) + caustic * 0.13)
+        .lerp(shallow, skirt * 0.62)
+        .lerp(reflection, ripple * (0.035 + skirt * 0.05) + caustic * 0.07)
       color.convertLinearToSRGB()
       const offset = (y * size + x) * 4
       data[offset] = color.r * 255
@@ -168,10 +177,10 @@ function createOcean() {
   }
 }
 
-/** First art sample, deliberately isolated from the playable registry. */
+/** Playable glacier world: a level build surface framed by blue ice and sunset. */
 export function createGlacierAuroraWorld(definition: Readonly<WorldDefinition>): WorldRuntime {
   const root = new THREE.Group()
-  root.name = '冰川极光 · 厚冰台视觉样板'
+  root.name = '冰川极光 · 厚冰台乐园'
   root.add(createGlacierSkySample())
   const sharedIce = iceMaterial()
   const shelf = new THREE.Mesh(iceBody(glacierRadiusAt, 8, 192, 3), sharedIce)
@@ -294,6 +303,9 @@ export function createGlacierAuroraWorld(definition: Readonly<WorldDefinition>):
     root,
     update,
     dispose() {
+      // InstancedMesh owns GPU-side instance attributes in addition to its
+      // shared geometry/material. Its explicit dispose event releases them.
+      drift.dispose()
       const geometries = new Set<THREE.BufferGeometry>()
       const materials = new Set<THREE.Material>()
       const textures = new Set<THREE.Texture>()

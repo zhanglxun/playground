@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 
 /**
- * Small, self-contained scene landmarks for the glacier sample.  Their bases sit
+ * Small, self-contained scene landmarks for the playable glacier theme. Their bases sit
  * at local y = 0 so the theme factory can place them directly on its ice shelf.
  */
 

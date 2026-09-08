@@ -1,4 +1,5 @@
 import { createGlacierAuroraWorld } from './createGlacierAuroraWorld'
+import { GLACIER_AURORA_LANDMARKS } from './glacierAuroraLandmarks'
 import { GLACIER_AURORA_FACILITY_CATALOG } from './glacierAuroraFacilities'
 import {
   GLACIER_AURORA_DECORATION_MODEL_KEYS,
@@ -104,11 +105,7 @@ export const GLACIER_AURORA_THEME = {
       minZoom: 0.7,
       maxZoom: 4.5,
     },
-    landmarks: [
-      { id: 'glacier-camp', position: [32, 8, 8] },
-      { id: 'glacier-north-wall', position: [0, 8, -30] },
-      { id: 'glacier-south-fracture', position: [-10, 8, 32] },
-    ],
+    landmarks: GLACIER_AURORA_LANDMARKS,
   },
   scene: {
     landmarks: [
