@@ -1,8 +1,14 @@
 import * as THREE from 'three'
+import {
+  compileCarnivalGeometry,
+  createPopcornKernel,
+  createCarnivalDetailSphere,
+} from './carnivalGeometry'
+import { applyCarnivalPreviewMotion, type CarnivalPreviewMotion } from './carnivalPreviewAnimation'
 export interface CarnivalModelInstance {
   readonly group: THREE.Group
   dispose(): void
-  update?(elapsedGameSeconds: number, daylight: number): void
+  update?(elapsedGameSeconds: number, daylight: number, running?: boolean): void
 }
 
 /** Gallery-only prototypes: no economy, save ids or theme injection yet. */
@@ -97,7 +103,8 @@ export function buildCarnivalModel(key: CarnivalModel['key']): CarnivalModelInst
   const materials = new Map<number, THREE.MeshStandardMaterial>()
   const textures: THREE.Texture[] = []
   const extraMaterials: THREE.Material[] = []
-  const animations: Array<(time: number) => void> = []
+  const motions: CarnivalPreviewMotion[] = []
+  const flagMaterials = new Map<number, THREE.MeshStandardMaterial>()
   // Match the existing carousel / ice-cream palette; ornament carries the grandeur.
   const cream = 0xfff0cf,
     blue = 0x52b9cf,
@@ -131,7 +138,11 @@ export function buildCarnivalModel(key: CarnivalModel['key']): CarnivalModelInst
   }
   // Reuse primitive geometry within each model, including all lights and popcorn kernels.
   const unitBox = new THREE.BoxGeometry(1, 1, 1)
-  const unitBall = new THREE.SphereGeometry(1, 12, 8)
+  const unitBall = new THREE.SphereGeometry(1, 10, 6)
+  const smallBall = createCarnivalDetailSphere()
+  const kernel = createPopcornKernel()
+  geometries.add(smallBall)
+  geometries.add(kernel)
   geometries.add(unitBox)
   geometries.add(unitBall)
   const box = (w: number, h: number, d: number, x: number, y: number, z: number, c = cream) => {
@@ -140,19 +151,19 @@ export function buildCarnivalModel(key: CarnivalModel['key']): CarnivalModelInst
     return m
   }
   const ball = (r: number, x: number, y: number, z: number, c = gold) => {
-    const m = mesh(unitBall, c, x, y, z)
+    const m = mesh(r < 0.2 ? smallBall : unitBall, c, x, y, z)
     m.scale.setScalar(r)
     return m
   }
   const cylinder = (r: number, h: number, x: number, y: number, z: number, c = blue, top = r) =>
-    mesh(new THREE.CylinderGeometry(top, r, h, 24), c, x, y, z)
-  const tube = (points: number[][], radius = 0.035, color = gold) =>
-    mesh(
+    mesh(new THREE.CylinderGeometry(top, r, h, r < 0.3 ? 8 : 16), c, x, y, z)
+  const tube = (points: number[][], radius = 0.035, color = gold) => {
+    const object = mesh(
       new THREE.TubeGeometry(
         new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(p[0]!, p[1]!, p[2]!))),
-        Math.max(16, points.length * 6),
+        points.length === 2 ? 1 : Math.min(48, Math.max(8, points.length)),
         radius,
-        6,
+        radius < 0.08 ? 4 : 6,
         false,
       ),
       color,
@@ -160,8 +171,14 @@ export function buildCarnivalModel(key: CarnivalModel['key']): CarnivalModelInst
       0,
       0,
     )
-  const ring = (r: number, x: number, y: number, z: number, color = gold, thickness = 0.035) =>
-    mesh(new THREE.TorusGeometry(r, thickness, 6, 32), color, x, y, z)
+    if (radius < 0.08) object.castShadow = false
+    return object
+  }
+  const ring = (r: number, x: number, y: number, z: number, color = gold, thickness = 0.035) => {
+    const object = mesh(new THREE.TorusGeometry(r, thickness, 4, r > 1 ? 48 : 20), color, x, y, z)
+    if (r < 0.3) object.castShadow = false
+    return object
+  }
   const star = (r: number, x: number, y: number, z: number) => {
     const shape = new THREE.Shape()
     for (let i = 0; i < 10; i++) {
@@ -172,7 +189,7 @@ export function buildCarnivalModel(key: CarnivalModel['key']): CarnivalModelInst
     }
     shape.closePath()
     return mesh(
-      new THREE.ExtrudeGeometry(shape, { depth: 0.055, bevelEnabled: false }),
+      new THREE.ExtrudeGeometry(shape, { depth: 0.055, steps: 1, bevelEnabled: false }),
       gold,
       x,
       y,
@@ -210,6 +227,8 @@ export function buildCarnivalModel(key: CarnivalModel['key']): CarnivalModelInst
         extraMaterials.push(material)
         const face = mesh(new THREE.PlaneGeometry(w, h), color, x, y, z + 0.071)
         face.material = material
+        // The solid signboard casts the silhouette; its overlaid text never needs a shadow pass.
+        face.castShadow = false
       }
     }
     return board
@@ -231,13 +250,16 @@ export function buildCarnivalModel(key: CarnivalModel['key']): CarnivalModelInst
     }
     geometry.computeVertexNormals()
     const flag = mesh(geometry, color, x, y, z)
-    const material = mat(color).clone()
-    material.side = THREE.DoubleSide
-    extraMaterials.push(material)
-    flag.material = material
-    animations.push((t) => {
-      flag.rotation.y = Math.sin(t * 2 + x) * 0.12
-    })
+    if (!flagMaterials.has(color)) {
+      const material = mat(color).clone()
+      material.side = THREE.DoubleSide
+      extraMaterials.push(material)
+      flagMaterials.set(color, material)
+    }
+    flag.material = flagMaterials.get(color)!
+    flag.castShadow = false
+    flag.name = 'carnival-flag'
+    motions.push({ kind: 'flag', object: flag, phase: x })
   }
   const scroll = (x: number, y: number, z: number, scale = 1, side = 1) => {
     tube(
@@ -279,21 +301,13 @@ export function buildCarnivalModel(key: CarnivalModel['key']): CarnivalModelInst
   const cart = (color: number) => {
     box(2.15, 0.83, 1.25, 0, 0.85, 0, color)
     box(2.4, 0.12, 1.45, 0, 1.32, 0, gold)
-    for (const z of [-0.71, 0.71]) for (const x of [-0.8, 0.8]) wheel(x, 0.38, z, 0.35)
+    for (const z of [-0.71, 0.71]) for (const x of [-0.8, 0.8]) wheel(x, 0.415, z, 0.35)
     for (const x of [-0.75, 0.75]) scroll(x, 0.88, 0.64, 0.5, x < 0 ? -1 : 1)
   }
   const popcorn = (x: number, y: number, z: number, radius: number) => {
-    ball(radius, x, y, z, cream)
-    for (let i = 0; i < 3; i++) {
-      const a = (i * Math.PI * 2) / 3
-      ball(
-        radius * 0.67,
-        x + Math.cos(a) * radius * 0.65,
-        y + radius * 0.35,
-        z + Math.sin(a) * radius * 0.65,
-        i % 2 ? cream : 0xffda79,
-      )
-    }
+    const object = mesh(kernel, cream, x, y, z)
+    object.scale.setScalar(radius)
+    object.castShadow = false
   }
   const popcornBucket = (x: number, y: number, z: number, r: number, h: number) => {
     cylinder(r * 0.8, h, x, y + h / 2, z, cream, r)
@@ -366,6 +380,7 @@ export function buildCarnivalModel(key: CarnivalModel['key']): CarnivalModelInst
     })
     extraMaterials.push(glassMat)
     glass.material = glassMat
+    glass.castShadow = false
     for (let i = 0; i < 12; i++)
       popcorn(
         (i % 4) * 0.32 - 0.5,
@@ -605,10 +620,8 @@ export function buildCarnivalModel(key: CarnivalModel['key']): CarnivalModelInst
         }
         for (let j = 0; j < 3; j++) ball(0.12, x + (j - 1) * 0.32, 1.02, 0.35, cream)
         const thrown = ball(0.11, x, 1.05, 0.4, gold)
-        animations.push((t) => {
-          const u = (t * 0.42) % 1
-          thrown.position.set(x, 1.05 + u * 0.5 + Math.sin(u * Math.PI) * 0.42, 0.4 - u * 1.3)
-        })
+        thrown.name = 'carnival-thrown-ball'
+        motions.push({ kind: 'ball-toss', object: thrown, x })
       } else if (i === 0) {
         box(1.3, 0.1, 0.85, x, 1.02, -0.6, cream)
         for (let j = 0; j < 6; j++) {
@@ -620,11 +633,8 @@ export function buildCarnivalModel(key: CarnivalModel['key']): CarnivalModelInst
         for (let j = 0; j < 3; j++)
           ring(0.17, (j - 1) * 0.37, 0.94, 0.42, red).rotation.x = Math.PI / 2
         const tossed = ring(0.19, 0, 1.7, -0.5, gold)
-        animations.push((t) => {
-          const u = (t * 0.32) % 1
-          tossed.position.set(0, 0.98 + Math.sin(u * Math.PI) * 0.75, 0.35 - u)
-          tossed.rotation.x = -Math.PI / 2 + Math.sin(u * Math.PI) * 0.5
-        })
+        tossed.name = 'carnival-tossed-ring'
+        motions.push({ kind: 'ring-toss', object: tossed })
       } else {
         for (const y of [1.13, 1.69]) {
           box(1.4, 0.065, 0.42, x, y - 0.2, -0.81, gold)
@@ -774,7 +784,7 @@ export function buildCarnivalModel(key: CarnivalModel['key']): CarnivalModelInst
       [2, 0],
       [2, 2],
     ] as const) {
-      box(2, 0.1, 2, x, 0.05, z, blue)
+      box(2, 0.09, 2, x, 0.055, z, blue)
       if (x < 2) {
         for (const side of [-1, 1]) box(1.9, 0.005, 0.12, x, 0.1025, z + side * 0.88, red)
         box(0.55, 0.01, 0.13, x, 0.11, z, gold)
@@ -802,7 +812,7 @@ export function buildCarnivalModel(key: CarnivalModel['key']): CarnivalModelInst
         assembly.name = 'carriage-wheel'
         for (const child of group.children.slice(before)) assembly.add(child)
         assembly.rotation.y = Math.PI / 2
-        assembly.position.set(x, 0.43, z)
+        assembly.position.set(x, 0.455, z)
         group.add(assembly)
       }
     // Open passenger compartment, velvet bench and raised footboard.
@@ -897,37 +907,24 @@ export function buildCarnivalModel(key: CarnivalModel['key']): CarnivalModelInst
       for (let i = 0; i < 7; i++) ball(0.038, x, 1.1, -0.75 + i * 0.25, bulbColor)
     }
   }
-  const batches: THREE.InstancedMesh[] = []
-  if (key === 'popcorn-cart' || key === 'balloon-cart') {
-    group.updateMatrixWorld(true)
-    for (const geometry of [unitBall, unitBox]) {
-      for (const material of materials.values()) {
-        const candidates = group.children.filter(
-          (object): object is THREE.Mesh =>
-            object instanceof THREE.Mesh &&
-            object.geometry === geometry &&
-            object.material === material,
-        )
-        if (candidates.length < 3) continue
-        const batch = new THREE.InstancedMesh(geometry, material, candidates.length)
-        batch.name = 'shared-static-detail'
-        batch.castShadow = true
-        batch.receiveShadow = true
-        candidates.forEach((object, i) => {
-          batch.setMatrixAt(i, object.matrix)
-          group.remove(object)
-        })
-        batch.computeBoundingBox()
-        batch.computeBoundingSphere()
-        group.add(batch)
-        batches.push(batch)
-      }
-    }
-  }
+  const batches = compileCarnivalGeometry(
+    group,
+    geometries,
+    new Set(motions.map((m) => m.object)),
+    kernel,
+  )
+  // Pausing retains the exact pose and resumes without a jump in the preview clock.
+  let lastElapsed: number | null = null
+  let motionTime = 0
+  let disposed = false
   group.name = `carnival-${key}`
   return {
     group,
-    update: (elapsed, daylight) => {
+    update: (elapsed, daylight, running = true) => {
+      if (disposed) return
+      const delta = lastElapsed === null ? 0 : Math.max(0, elapsed - lastElapsed)
+      lastElapsed = elapsed
+      if (running) motionTime += delta
       const material = materials.get(bulbColor)
       if (material) {
         material.emissive.setHex(bulbColor)
@@ -938,9 +935,11 @@ export function buildCarnivalModel(key: CarnivalModel['key']): CarnivalModelInst
         trim.emissive.setHex(gold)
         trim.emissiveIntensity = (1 - daylight) * 0.18
       }
-      animations.forEach((animate) => animate(elapsed))
+      applyCarnivalPreviewMotion(motions, motionTime)
     },
     dispose: () => {
+      if (disposed) return
+      disposed = true
       batches.forEach((batch) => batch.dispose())
       geometries.forEach((g) => g.dispose())
       materials.forEach((m) => m.dispose())

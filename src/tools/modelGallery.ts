@@ -1,3 +1,5 @@
+import { summarizeSceneCost } from '../rendering/sceneCost'
+import { CARNIVAL_MODEL_BUDGETS } from './carnival/carnivalModelBudgets'
 import {
   CARNIVAL_MODELS,
   carnivalKey,
@@ -636,6 +638,18 @@ function describeEntry(entry: GalleryEntry): {
         : '运行实体，不占建设格',
     ])
     primary.push(['接入状态', '仅模型画廊；玩法与正式数值待后续接入'])
+    if (entry.instance) {
+      const cost = summarizeSceneCost(entry.instance.group)
+      const budget = CARNIVAL_MODEL_BUDGETS[prototype.key]
+      primary.push([
+        '主通道提交',
+        `${cost.drawCalls} / 预算 ${budget.drawCalls}（不含阴影、展台和游客标尺）`,
+      ])
+      primary.push([
+        '三角面',
+        `${cost.triangles.toLocaleString()} / 预算 ${budget.triangles.toLocaleString()}`,
+      ])
+    }
   }
   const road = entry.roadStyle
   const facility = entry.facilityDefinition
@@ -1667,7 +1681,13 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
         // implementations: both sides still run the one copy of each.
         entry.largeRideModel?.update(scaledDelta, facilityRunning)
       } else {
-        entry.instance?.update?.(elapsed, daylight)
+        if (CARNIVAL_BY_KEY.has(entry.modelKey)) {
+          ;(entry.instance as CarnivalModelInstance | null)?.update?.(
+            elapsed,
+            daylight,
+            facilityRunning,
+          )
+        } else entry.instance?.update?.(elapsed, daylight)
       }
     }
 
