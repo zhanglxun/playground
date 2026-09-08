@@ -1,3 +1,9 @@
+import {
+  CARNIVAL_MODELS,
+  carnivalKey,
+  buildCarnivalModel,
+  type CarnivalModelInstance,
+} from './carnival/carnivalModels'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 
@@ -95,7 +101,7 @@ interface ModelGroup {
    * `DecorationModelInstance`, facilities a `FacilityModelParts`, roads a
    * `RoadRenderer` batch. The three have different per-frame and disposal
    * contracts, so cells carry the distinction. */
-  readonly kind: 'decoration' | 'facility' | 'road'
+  readonly kind: 'decoration' | 'facility' | 'road' | 'parade'
 }
 
 interface DecorationGroup extends ModelGroup {
@@ -133,6 +139,19 @@ const DECORATION_GROUPS: readonly DecorationGroup[] = (
     { id: 'atoll-bay', label: '环礁 · 海湾度假', builders: ATOLL_BAY_RESORT_DECORATION_MODELS },
   ] as const
 ).map((group) => ({ ...group, kind: 'decoration' as const }))
+
+const CARNIVAL_GROUPS: readonly ModelGroup[] = [
+  '商店',
+  '游乐设施',
+  '公共设施',
+  '道路',
+  '游行花车',
+].map((category) => ({
+  id: `carnival-${category}`,
+  label: category,
+  kind: category === '道路' ? 'road' : category === '游行花车' ? 'parade' : 'facility',
+}))
+const CARNIVAL_BY_KEY = new Map(CARNIVAL_MODELS.map((model) => [carnivalKey(model), model]))
 
 /** modelKey → its `FacilityDefinition`, across the base catalogue and the
  * M3 large rides. The facility counterpart of `DEFINITIONS_BY_MODEL_KEY`. */
@@ -189,6 +208,12 @@ const ROAD_DEMO_PATH: ReadonlyArray<readonly [number, number]> = [
  */
 type CellSpec =
   | {
+      readonly kind: 'prototype'
+      readonly modelKey: string
+      readonly group: ModelGroup
+      readonly build: () => CarnivalModelInstance
+    }
+  | {
       readonly kind: 'decoration'
       readonly modelKey: string
       readonly group: ModelGroup
@@ -223,6 +248,14 @@ function collectCellSpecs(): CellSpec[] {
     for (const modelKey of Object.keys(group.builders).sort()) {
       specs.push({ kind: 'decoration', modelKey, group, build: group.builders[modelKey]! })
     }
+  }
+  for (const model of CARNIVAL_MODELS) {
+    specs.push({
+      kind: 'prototype',
+      modelKey: carnivalKey(model),
+      group: CARNIVAL_GROUPS.find((group) => group.label === model.category)!,
+      build: () => buildCarnivalModel(model.key),
+    })
   }
   for (const [index, category] of FACILITY_CATEGORY_GROUPS.entries()) {
     const group = FACILITY_GROUPS[index]!
@@ -311,7 +344,7 @@ const DEFINITIONS_BY_MODEL_KEY = new Map<string, DecorationDefinition>(
 )
 
 interface GalleryEntry {
-  readonly kind: 'decoration' | 'facility' | 'road'
+  readonly kind: 'decoration' | 'facility' | 'road' | 'parade'
   readonly modelKey: string
   readonly group: ModelGroup
   readonly definition: DecorationDefinition | null
@@ -320,7 +353,7 @@ interface GalleryEntry {
   /** Build footprint in grid cells, from whichever definition this cell has. */
   readonly footprint: { width: number; height: number } | null
   readonly cellRoot: THREE.Group
-  readonly instance: DecorationModelInstance | null
+  readonly instance: DecorationModelInstance | CarnivalModelInstance | null
   /** Set for facility cells only; driven per frame by `tickFacilityModel`. */
   readonly parts: FacilityModelParts | null
   /**
@@ -591,6 +624,19 @@ function describeEntry(entry: GalleryEntry): {
     ])
   }
 
+  const prototype = CARNIVAL_BY_KEY.get(entry.modelKey)
+  if (prototype) {
+    primary.push(['审核阶段', 'M15-B · 模型初版 / 待尺度审核'])
+    primary.push(['建造分类', prototype.category])
+    primary.push(['计划职责', prototype.purpose])
+    primary.push([
+      '候选占地',
+      prototype.footprint
+        ? `${prototype.footprint[0]}×${prototype.footprint[1]} 格`
+        : '运行实体，不占建设格',
+    ])
+    primary.push(['接入状态', '仅模型画廊；玩法与正式数值待后续接入'])
+  }
   const road = entry.roadStyle
   const facility = entry.facilityDefinition
   if (road) {
@@ -599,7 +645,10 @@ function describeEntry(entry: GalleryEntry): {
     primary.push(['拆除返还', `🪙 ${roadRefundPerCell(road.id)} / 格`])
     primary.push(['路面顶面高度', `${road.surface.topY} （相对可建造地面）`])
     primary.push(['镶边', road.trim ? `有，顶面 ${road.trim.height}` : '无'])
-    primary.push(['面层贴花', road.inlay ? `${road.inlay.count} 块 / 格（${road.inlay.layout}）` : '无'])
+    primary.push([
+      '面层贴花',
+      road.inlay ? `${road.inlay.count} 块 / 格（${road.inlay.layout}）` : '无',
+    ])
     // 样式只改外观和造价，不改任何数值——把这条写在面板上，免得审核时反复问。
     primary.push(['对玩法的影响', '仅造价与外观；寻路、连通性、游客速度均与其它样式一致'])
   } else if (facility) {
@@ -748,23 +797,24 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
 
   for (const spec of specs) {
     const { modelKey, group } = spec
+    const displayKind = spec.kind === 'prototype' ? group.kind : spec.kind
     const padSize =
-      spec.kind === 'facility'
+      displayKind === 'facility' || displayKind === 'parade'
         ? FACILITY_PAD_SIZE
-        : spec.kind === 'road'
+        : displayKind === 'road'
           ? ROAD_PAD_SIZE
           : PAD_SIZE
     const cellRoot = new THREE.Group()
     cellRoot.name = `Gallery Cell ${modelKey}`
 
-    let instance: DecorationModelInstance | null = null
+    let instance: DecorationModelInstance | CarnivalModelInstance | null = null
     let parts: FacilityModelParts | null = null
     let largeRideModel: LargeRideModel | null = null
     let roadRenderer: RoadRenderer | null = null
     let error: string | null = null
     let modelRoot: THREE.Object3D
     try {
-      if (spec.kind === 'decoration') {
+      if (spec.kind === 'decoration' || spec.kind === 'prototype') {
         instance = spec.build()
         modelRoot = instance.group
       } else if (spec.kind === 'road') {
@@ -793,9 +843,9 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     cellRoot.add(figure)
 
     const pad = new THREE.Mesh(
-      spec.kind === 'facility'
+      displayKind === 'facility' || displayKind === 'parade'
         ? facilityPadGeometry
-        : spec.kind === 'road'
+        : displayKind === 'road'
           ? roadPadGeometry
           : padGeometry,
       padMaterial,
@@ -807,7 +857,11 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
       spec.kind === 'decoration' ? (DEFINITIONS_BY_MODEL_KEY.get(modelKey) ?? null) : null
     const facilityDefinition = spec.kind === 'facility' ? spec.definition : null
     const roadStyle = spec.kind === 'road' ? spec.style : null
-    const footprint = definition?.footprint ?? facilityDefinition?.footprint ?? null
+    const candidateFootprint = CARNIVAL_BY_KEY.get(modelKey)?.footprint
+    const footprint =
+      definition?.footprint ??
+      facilityDefinition?.footprint ??
+      (candidateFootprint ? { width: candidateFootprint[0], height: candidateFootprint[1] } : null)
 
     let footprintOverlay: THREE.Group | null = null
     if (footprint) {
@@ -838,7 +892,7 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     groundGroup.add(cellRoot)
 
     const entry: GalleryEntry = {
-      kind: spec.kind,
+      kind: displayKind,
       modelKey,
       group,
       definition,
@@ -877,10 +931,14 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
    * showing*, so unticking a whole kind pulls the ones below it up rather
    * than leaving a large empty gap.
    */
-  const LAYOUT_BLOCKS = (['decoration', 'facility', 'road'] as const).map((kind) => {
+  const LAYOUT_BLOCKS = (['decoration', 'facility', 'road', 'parade'] as const).map((kind) => {
     const count = entries.filter((entry) => entry.kind === kind).length
     const spacing =
-      kind === 'facility' ? FACILITY_SPACING : kind === 'road' ? ROAD_SPACING : SPACING
+      kind === 'facility' || kind === 'parade'
+        ? FACILITY_SPACING
+        : kind === 'road'
+          ? ROAD_SPACING
+          : SPACING
     const columns = Math.max(1, Math.ceil(Math.sqrt(count)))
     return { kind, spacing, columns, rows: Math.max(1, Math.ceil(count / columns)) }
   })
@@ -1196,6 +1254,7 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     // `definition` (which is the decoration side) — without this a facility's
     // panel was headed with its English modelKey instead of 旋转木马 etc.
     title.textContent =
+      CARNIVAL_BY_KEY.get(entry.modelKey)?.name ??
       entry.definition?.name ??
       entry.facilityDefinition?.name ??
       entry.roadStyle?.label ??
@@ -1393,8 +1452,8 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
 
   const searchInput = el('input')
   searchInput.type = 'text'
-  searchInput.placeholder = '例如 lighthouse'
-  panel.appendChild(field('关键字（modelKey）', searchInput))
+  searchInput.placeholder = '例如 爆米花 / carnival'
+  panel.appendChild(field('关键字（名称 / modelKey）', searchInput))
 
   const groupChecks: HTMLInputElement[] = []
 
@@ -1418,10 +1477,25 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     return wrap
   }
 
+  const carnivalSection = el('div', 'model-gallery-field')
+  panel.appendChild(carnivalSection)
+  const carnivalButton = el('button', 'model-gallery-reset-view')
+  carnivalButton.textContent = '只看嘉年华建模（11 项）'
+  carnivalButton.addEventListener('click', () => {
+    searchInput.value = ''
+    groupChecks.forEach((input) => {
+      input.checked = input.dataset.group?.startsWith('carnival-') ?? false
+    })
+    applyFilter()
+  })
+  carnivalSection.appendChild(carnivalButton)
   addGroupSection('主题分组（装饰）', DECORATION_GROUPS)
 
-  const facilityWrap = addGroupSection('分类（设施）', FACILITY_GROUPS)
-  const migratedCount = entries.filter((entry) => entry.kind === 'facility').length
+  const facilityWrap = addGroupSection('分类（设施，含 M15-B 初版）', [
+    ...FACILITY_GROUPS,
+    ...CARNIVAL_GROUPS.filter((group) => group.kind === 'facility'),
+  ])
+  const migratedCount = entries.filter((entry) => entry.facilityDefinition !== null).length
   const facilityNote = el('p', 'model-gallery-groups-note')
   facilityNote.textContent = `${migratedCount}/${FACILITY_DEFINITIONS_BY_MODEL_KEY.size} 个设施。摩天轮与过山车走 m3/LargeRideModels.ts 的自驱动模型，经适配器接入（见 L2 实施计划 §9/§10）`
   facilityWrap.appendChild(facilityNote)
@@ -1429,7 +1503,14 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
   // Roads render through `rendering/roads` rather than a model registry, so
   // their cells drive the real `RoadRenderer` instead of a builder — see
   // `buildRoadCell`. The block is one cell per style.
-  const roadWrap = addGroupSection('样式（道路）', [ROAD_GROUP])
+  const roadWrap = addGroupSection('样式（道路，含初版）', [
+    ROAD_GROUP,
+    ...CARNIVAL_GROUPS.filter((group) => group.kind === 'road'),
+  ])
+  addGroupSection(
+    '游行花车（基座 / 运行车体初版）',
+    CARNIVAL_GROUPS.filter((group) => group.kind === 'parade'),
+  )
   const roadNote = el('p', 'model-gallery-groups-note')
   roadNote.textContent = `${ROAD_STYLES.length} 档道路样式，走 rendering/roads 的实例化渲染路径（与游戏同一份代码）。每格演示一段带内外转角与三岔口的路，样式只影响外观与造价`
   roadWrap.appendChild(roadNote)
@@ -1491,7 +1572,11 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     let errorCount = 0
     for (const entry of entries) {
       const groupOn = activeGroups.has(entry.group.id)
-      const keywordOn = keyword.length === 0 || entry.modelKey.toLowerCase().includes(keyword)
+      const keywordOn =
+        keyword.length === 0 ||
+        `${entry.modelKey} ${CARNIVAL_BY_KEY.get(entry.modelKey)?.name ?? entry.definition?.name ?? entry.facilityDefinition?.name ?? ''}`
+          .toLowerCase()
+          .includes(keyword)
       entry.visible = groupOn && keywordOn
       if (entry.visible) visibleCount += 1
       if (entry.error) errorCount += 1
@@ -1505,8 +1590,9 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     frameVisibleEntries()
     const decorationTotal = entries.filter((entry) => entry.kind === 'decoration').length
     const roadTotal = entries.filter((entry) => entry.kind === 'road').length
-    const facilityTotal = entries.length - decorationTotal - roadTotal
-    statusEl.textContent = `共 ${entries.length} 个模型（装饰 ${decorationTotal} · 设施 ${facilityTotal} · 道路 ${roadTotal}） · 显示 ${visibleCount} 个${errorCount > 0 ? ` · ${errorCount} 个报错` : ''}`
+    const facilityTotal = entries.filter((entry) => entry.kind === 'facility').length
+    const paradeTotal = entries.filter((entry) => entry.kind === 'parade').length
+    statusEl.textContent = `共 ${entries.length} 个模型（装饰 ${decorationTotal} · 设施 ${facilityTotal} · 道路 ${roadTotal} · 游行花车 ${paradeTotal}） · 显示 ${visibleCount} 个${errorCount > 0 ? ` · ${errorCount} 个报错` : ''}`
   }
 
   const onHourInput = () => {
@@ -1580,7 +1666,7 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
         // makes right after its own `tickFacilityModel`. Two calls, not two
         // implementations: both sides still run the one copy of each.
         entry.largeRideModel?.update(scaledDelta, facilityRunning)
-      } else if (animateInput.checked) {
+      } else {
         entry.instance?.update?.(elapsed, daylight)
       }
     }

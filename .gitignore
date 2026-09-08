@@ -12,3 +12,6 @@ e2e/.artifacts
 .superpowers/
 .claude/worktrees/
 nginx/
+
+# Local model review screenshots and generated artifacts
+/output/
