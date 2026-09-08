@@ -148,7 +148,7 @@ describe('Sydney signature zones', () => {
       'harbour-ocean',
       'australian-bush',
     ])
-    expect(Object.keys(SYDNEY_THEME.content?.decorations ?? {})).toHaveLength(12)
+    expect(Object.keys(SYDNEY_THEME.content?.decorations ?? {})).toHaveLength(15)
     expect(SYDNEY_THEME.content?.facilitySkins).toHaveProperty('ocean-ferris-wheel')
     expect(SYDNEY_THEME.content?.facilitySkins).toHaveProperty('jungle-carousel')
     for (const zone of SYDNEY_THEME.content?.zonePacks ?? []) {

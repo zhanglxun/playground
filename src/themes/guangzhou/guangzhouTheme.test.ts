@@ -167,7 +167,7 @@ describe('Guangzhou signature zones', () => {
       'lingnan-water-town',
       'lion-dance-playground',
     ])
-    expect(Object.keys(GUANGZHOU_THEME.content?.decorations ?? {})).toHaveLength(12)
+    expect(Object.keys(GUANGZHOU_THEME.content?.decorations ?? {})).toHaveLength(15)
     expect(GUANGZHOU_THEME.content?.facilitySkins).toHaveProperty('water-town-ice-cream-kiosk')
     expect(GUANGZHOU_THEME.content?.facilitySkins).toHaveProperty('lion-dance-carousel')
     for (const zone of GUANGZHOU_THEME.content?.zonePacks ?? []) {

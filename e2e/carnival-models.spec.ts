@@ -34,7 +34,7 @@ test('gallery running switch freezes carnival game motion while exposing model c
     const { mountModelGallery } = (await import(path)) as typeof import('../src/tools/modelGallery')
     mountModelGallery(document.getElementById('audit-gallery')!)
   })
-  await page.getByText('只看嘉年华建模（11 项）').click()
+  await page.getByText('只看嘉年华建模（14 项）').click()
   await page.evaluate(() => {
     const gallery = (
       window as unknown as {

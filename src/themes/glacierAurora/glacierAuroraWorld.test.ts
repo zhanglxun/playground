@@ -34,6 +34,33 @@ describe('冰海厚冰台乐园', () => {
     world.dispose()
   })
 
+  it('正式地图包含一套海上生态，并通过世界时钟驱动船和动物', () => {
+    const world = createGlacierAuroraWorld(GLACIER_AURORA_THEME.world)
+    const marine = world.root.children.filter(
+      (object) => object.userData.sceneElementId === 'glacier-marine-life',
+    )
+    expect(marine).toHaveLength(1)
+    const ship = world.root.getObjectByName('极光号 · 红色破冰船')!
+    const seal = world.root.getObjectByName('海豹前身')!
+    const start = ship.position.clone()
+    const rest = seal.rotation.x
+    world.update(6)
+    expect(ship.position.distanceTo(start)).toBeGreaterThan(5)
+    expect(seal.rotation.x).toBeLessThan(rest - 0.5)
+    const instances: THREE.InstancedMesh[] = []
+    world.root.traverse((object) => {
+      if (object instanceof THREE.InstancedMesh) instances.push(object)
+    })
+    let releases = 0
+    instances.forEach((object) =>
+      object.addEventListener('dispose', () => {
+        releases += 1
+      }),
+    )
+    world.dispose()
+    expect(releases).toBe(instances.length)
+  })
+
   it('浮冰运动保持有限数值，场景不超过预算，资源只释放一次', () => {
     const world = createGlacierAuroraWorld(GLACIER_AURORA_THEME.world)
     const cost = summarizeSceneCost(world.root)

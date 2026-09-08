@@ -1,3 +1,5 @@
+import { CARNIVAL_STREETSCAPE } from '../data/carnivalStreetscape'
+import { CARNIVAL_STREETSCAPE_MODELS } from '../rendering/decorations/decorationModels/carnivalStreetscapeModels'
 import { CARNIVAL_FACILITY_DEFINITIONS } from '../data/carnivalFacilities'
 import { buildCarnivalEntranceMarker } from './carnival/carnivalEntranceMarker'
 import { summarizeSceneCost } from '../rendering/sceneCost'
@@ -115,6 +117,11 @@ interface DecorationGroup extends ModelGroup {
 
 const DECORATION_GROUPS: readonly DecorationGroup[] = (
   [
+    {
+      id: 'carnival-streetscape',
+      label: '嘉年华 · 路边配套',
+      builders: CARNIVAL_STREETSCAPE_MODELS,
+    },
     { id: 'sydney-harbour', label: '悉尼 · 海港', builders: SYDNEY_HARBOUR_DECORATION_MODELS },
     { id: 'sydney-bush', label: '悉尼 · 灌木丛', builders: SYDNEY_BUSH_DECORATION_MODELS },
     {
@@ -359,6 +366,7 @@ function collectCellSpecs(): CellSpec[] {
  * either, see the module doc comment above). */
 const DEFINITIONS_BY_MODEL_KEY = new Map<string, DecorationDefinition>(
   [
+    ...Object.values(CARNIVAL_STREETSCAPE),
     ...Object.values(SYDNEY_DECORATIONS),
     ...Object.values(GUANGZHOU_DECORATIONS),
     ...Object.values(EGYPT_DECORATIONS),
@@ -1534,7 +1542,7 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
   const carnivalSection = el('div', 'model-gallery-field')
   panel.appendChild(carnivalSection)
   const carnivalButton = el('button', 'model-gallery-reset-view')
-  carnivalButton.textContent = '只看嘉年华建模（11 项）'
+  carnivalButton.textContent = '只看嘉年华建模（14 项）'
   carnivalButton.addEventListener('click', () => {
     searchInput.value = ''
     groupChecks.forEach((input) => {

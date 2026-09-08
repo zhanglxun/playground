@@ -8,6 +8,8 @@ export interface FacilityPresentation {
   modelKey: string
   icon: string
   menuOrder: number
+  /** Optional build-menu grouping; simulation category stays on the definition. */
+  menuCategory?: string
   followable?: boolean
   accentColor?: string
 }

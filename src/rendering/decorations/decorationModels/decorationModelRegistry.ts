@@ -1,3 +1,4 @@
+import { CARNIVAL_STREETSCAPE_MODELS } from './carnivalStreetscapeModels'
 import * as THREE from 'three'
 
 import { ATOLL_BAY_RESORT_DECORATION_MODELS } from './atollBayResortModels'
@@ -38,6 +39,7 @@ export type DecorationModelBuilder = () => DecorationModelInstance
  * decorations only).
  */
 export const DECORATION_MODEL_REGISTRY: Record<string, DecorationModelBuilder> = {
+  ...CARNIVAL_STREETSCAPE_MODELS,
   ...SYDNEY_HARBOUR_DECORATION_MODELS,
   ...SYDNEY_BUSH_DECORATION_MODELS,
   ...GUANGZHOU_WATER_TOWN_DECORATION_MODELS,

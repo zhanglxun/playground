@@ -882,6 +882,12 @@ export function App() {
           {exitingPark ? '正在保存…' : '← 主题选择'}
         </button>
         <ObjectPanel
+          onStartParade={(id, reverse) => gameRef.current?.startParade(id, reverse)}
+          onStopParade={() => gameRef.current?.stopParade()}
+          skins={activeTheme.content?.facilitySkins}
+          onSkinChange={(facilityId, skinId) =>
+            gameRef.current?.setFacilitySkin(facilityId, skinId)
+          }
           catalog={activeTheme.facilities}
           onClose={() => gameRef.current?.selectFacility(null)}
           onDemolish={(facilityId) => gameRef.current?.demolishFacility(facilityId)}

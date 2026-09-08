@@ -24,7 +24,7 @@ import { getThemeAutosaveSlot, loadThemeSave, migrateSaveForTheme } from '../sav
 import { validateThemePack } from './validateThemePack'
 
 for (const theme of themeRegistry.list()) {
-  it(`${theme.id}: all eight shared facilities build, operate, rotate and round-trip`, async () => {
+  it(`${theme.id}: all shared facilities build, operate, rotate and round-trip`, async () => {
     expect(() => validateThemePack(theme)).not.toThrow()
     const grid = new MapGrid(theme.world.mapGrid)
     const definitions = theme.facilities.definitions

@@ -200,7 +200,8 @@ export interface ZonePack {
 export interface FacilitySkinOverride {
   id: string
   baseFacilityType: string
-  zonePackId: string
+  zonePackId?: string
+  activation?: 'manual'
   name: string
   modelKey: string
   palette?: string
@@ -212,7 +213,7 @@ export interface FacilitySkinOverride {
     primaryColor: number
     secondaryColor: number
     accentColor: number
-    detail: 'carousel-crown' | 'kiosk-awning' | 'helicopter-beacon'
+    detail: 'carousel-crown' | 'kiosk-awning' | 'helicopter-beacon' | 'rainbow-wheel'
   }
 }
 

@@ -1,3 +1,4 @@
+import type { ParadeSnapshot } from '../rendering/parade/ParadeRenderer'
 import type { TimeOfDayLabel } from '../domain/weather/dayCycle'
 import { create } from 'zustand'
 
@@ -113,10 +114,14 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   showIncomeFeedback: (amount: number, visitorCount: number) => void
   setSpeed: (speed: GameSpeed) => void
   setFollowTarget: (target: { type: 'facility' | 'visitor'; id: string } | null) => void
+  parade: ParadeSnapshot
+  setParade: (parade: ParadeSnapshot) => void
   setBadges: (badges: string[]) => void
 }
 
 export const useGameStore = create<GameUiState>((set) => ({
+  parade: { gateId: null, status: 'idle', progress: 0, remaining: 0 },
+  setParade: (parade) => set({ parade }),
   elapsedGameSeconds: 0,
   isPaused: false,
   speed: 1,

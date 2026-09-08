@@ -69,7 +69,8 @@ export function BuildMenu({
     ? catalog.menuItems.filter(
         ({ definitionId }) =>
           activeCategory === 'all' ||
-          catalog.definitions[definitionId]?.category === activeCategory,
+          (catalog.presentations[definitionId]?.menuCategory ??
+            catalog.definitions[definitionId]?.category) === activeCategory,
       )
     : []
 

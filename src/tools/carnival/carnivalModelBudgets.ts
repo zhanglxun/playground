@@ -90,6 +90,6 @@ export const CARNIVAL_MODEL_BUDGETS: Record<
     triangles: 5000,
     geometries: 5,
     materials: 5,
-    height: [3.4, 3.6],
+    height: [4.1, 4.4],
   },
 }

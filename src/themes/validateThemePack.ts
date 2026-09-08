@@ -68,7 +68,11 @@ export function validateThemePack(theme: ThemePack): void {
       throw new Error(`主题 ${theme.id} 的建造菜单配置无效`)
     }
     menuFacilityIds.add(item.definitionId)
-    if (!categoryIds.has(definitions[item.definitionId]!.category)) {
+    const menuCategory = theme.facilities.presentations[item.definitionId]?.menuCategory
+    if (
+      !categoryIds.has(definitions[item.definitionId]!.category) ||
+      (menuCategory && !categoryIds.has(menuCategory))
+    ) {
       throw new Error(`主题 ${theme.id} 的设施 ${item.definitionId} 引用了未知分类`)
     }
   }
@@ -159,7 +163,7 @@ function validateContent(theme: ThemePack): void {
   for (const [id, skin] of Object.entries(theme.content.facilitySkins)) {
     if (
       skin.id !== id ||
-      !zoneIds.has(skin.zonePackId) ||
+      (skin.zonePackId ? !zoneIds.has(skin.zonePackId) : skin.activation !== 'manual') ||
       !theme.facilities.definitions[skin.baseFacilityType] ||
       !theme.models.facilityModelKeys.includes(skin.modelKey)
     )

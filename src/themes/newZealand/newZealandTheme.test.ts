@@ -242,7 +242,7 @@ describe('New Zealand signature zones', () => {
       'pastoral-pasture',
       'fern-forest',
     ])
-    expect(Object.keys(NEW_ZEALAND_THEME.content?.decorations ?? {})).toHaveLength(11)
+    expect(Object.keys(NEW_ZEALAND_THEME.content?.decorations ?? {})).toHaveLength(14)
     expect(NEW_ZEALAND_THEME.content?.facilitySkins).toHaveProperty('pasture-carousel')
     expect(NEW_ZEALAND_THEME.content?.facilitySkins).toHaveProperty('windmill-observation-tower')
     expect(NEW_ZEALAND_THEME.content?.facilitySkins).toHaveProperty('fern-forest-ferris-wheel')

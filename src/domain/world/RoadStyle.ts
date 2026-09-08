@@ -1,7 +1,7 @@
 /**
  * 道路样式表。
  *
- * 只有**外观和造价**两件事随样式变化。寻路（`RoadPathfinder`）、连通性判定
+ * 外观和造价随样式变化；巡游车道还作为后续路线内容的选择标记，不改变通行和营业数值。寻路（`RoadPathfinder`）、连通性判定
  * （`ParkBuildSystem.refreshRoadConnections`）、游客移动速度一律不看样式——道路就是
  * 道路，铺哪一种都一样走得通。这条边界是刻意划的：一旦让样式影响数值，既有存档的
  * 园区收益平衡会被静默改写，而玩家换皮肤时并不预期这个后果。
@@ -10,7 +10,7 @@
  * 建造菜单按 `ROAD_STYLES` 的顺序列卡片，存档不需要动版本号——`RoadCell.style` 是
  * 可选字段，读不到就落到 `DEFAULT_ROAD_STYLE_ID`。
  */
-export type RoadStyleId = 'walkway' | 'grass-path' | 'boardwalk'
+export type RoadStyleId = 'walkway' | 'grass-path' | 'boardwalk' | 'parade-lane'
 
 export interface RoadStyleSurface {
   /** 铺装块颜色。 */
@@ -146,6 +146,24 @@ export const ROAD_STYLES: readonly RoadStyle[] = [
       lengthRatio: 0.16,
       widthRatio: 0.94,
       thickness: 0.02,
+      layout: 'plank',
+    },
+  },
+  {
+    id: 'parade-lane',
+    label: '巡游车道',
+    icon: '🎊',
+    description: '红蓝金嘉年华铺装 · 游客正常通行',
+    costPerCell: 3,
+    surface: { color: 0x52b9cf, roughness: 0.85, tileRatio: 1, topY: 0.1, thickness: 0.09 },
+    trim: { color: 0xffcc5c, roughness: 0.65, height: 0.125, widthRatio: 0.06 },
+    inlay: {
+      color: 0xef7c78,
+      roughness: 0.8,
+      count: 2,
+      lengthRatio: 0.18,
+      widthRatio: 0.56,
+      thickness: 0.015,
       layout: 'plank',
     },
   },

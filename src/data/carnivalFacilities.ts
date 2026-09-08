@@ -106,6 +106,19 @@ const specs = [
     3,
     '供游客停留休憩，未来可承接巡游庆典演出。',
   ],
+  [
+    'parade-base',
+    '星月花车起点门',
+    'public-facility',
+    '🎠',
+    180,
+    1,
+    8,
+    0,
+    3,
+    2,
+    '在入口旗前铺设闭合巡游车道，选中起点门试运行星月花车。',
+  ],
 ] as const
 export const CARNIVAL_FACILITY_IDS = specs.map(([key]) => `carnival-${key}`)
 export const CARNIVAL_FACILITY_DEFINITIONS: Readonly<Record<string, FacilityDefinition>> =
@@ -153,6 +166,11 @@ export const CARNIVAL_FACILITY_DEFINITIONS: Readonly<Record<string, FacilityDefi
 export const CARNIVAL_FACILITY_MENU = Object.fromEntries(
   specs.map(([key, , , icon], index) => [
     `carnival-${key}`,
-    { icon, menuOrder: 120 + index, accentColor: '#EF7C78' },
+    {
+      icon,
+      menuOrder: 120 + index,
+      accentColor: '#EF7C78',
+      ...(key === 'parade-base' ? { followable: true, menuCategory: 'parade' } : {}),
+    },
   ]),
 )

@@ -94,7 +94,7 @@ export const CARNIVAL_MODELS = [
     category: '游行花车',
     footprint: null,
     purpose:
-      '皇家庆典马车式独立运行实体；金色辐条大轮、圆鼓车厢、草莓粉冠顶、卷草纹、宫灯和月牙；无建设占格，宽度不超过 1.5。',
+      '皇家庆典马车式独立运行实体；金色辐条大轮、圆鼓车厢、草莓粉冠顶、卷草纹、宫灯和月牙；无建设占格；短轴距轮组约 1.8 宽，华盖车厢约 2.9 宽，允许上层悬出路沿。',
   },
 ] as const
 export type CarnivalModel = (typeof CARNIVAL_MODELS)[number]
@@ -121,8 +121,6 @@ export function buildCarnivalAsset(
 ) {
   const nominal = carnivalDefaultLayout(key)
   const layout = resolveCarnivalModelLayout(nominal.worldWidth, nominal.worldDepth, input)
-  if (key === 'star-moon-float' && input.worldWidth > 1.5)
-    throw new RangeError('花车运行实体宽度不得超过 1.5')
   const root = new THREE.Group()
   const group = new THREE.Group()
   group.name = 'carnival-authoring-frame'
@@ -872,9 +870,12 @@ export function buildCarnivalAsset(
       }
     }
   } else if (key === 'star-moon-float') {
-    // A narrow royal carriage: large spoked wheels, rounded coach, crown canopy,
-    // gilded ribs and scrollwork. Its full envelope stays within the 1.5-unit lane budget.
-    box(1.17, 0.17, 2.72, 0, 0.48, 0, gold)
+    // Short, wide wheelbase supports an overhanging ceremonial coach.
+    const beforeFloat = new Set(group.children)
+    const chassis: THREE.Object3D[] = []
+    const coachParts: THREE.Object3D[] = []
+    box(1.17, 0.48, 2.72, 0, 0.65, 0, gold)
+    chassis.push(group.children[group.children.length - 1]!)
     const coach = ball(1, 0, 0.91, -0.1, blue)
     coach.scale.set(0.57, 0.51, 1.1)
     box(1.14, 0.14, 2.3, 0, 1.05, -0.12, gold)
@@ -885,6 +886,7 @@ export function buildCarnivalAsset(
         wheel(0, 0, 0, 0.39)
         const assembly = new THREE.Group()
         assembly.name = 'carriage-wheel'
+        chassis.push(assembly)
         for (const child of group.children.slice(before)) assembly.add(child)
         assembly.rotation.y = Math.PI / 2
         assembly.position.set(x, 0.455, z)
@@ -980,6 +982,39 @@ export function buildCarnivalAsset(
         red,
       )
       for (let i = 0; i < 7; i++) ball(0.038, x, 1.1, -0.75 + i * 0.25, bulbColor)
+    }
+    for (const object of [...group.children]) {
+      if (beforeFloat.has(object)) continue
+      if (chassis.includes(object)) {
+        const frame = new THREE.Group()
+        if (object.name === 'carriage-wheel') {
+          // Keep the wheels round; shorten axle spacing independently of tire radius.
+          frame.scale.set(1.22, 0.6, 0.6)
+          object.position.z *= 0.32 / 0.6
+        } else frame.scale.set(1.22, 1, 0.42)
+        group.add(frame)
+        frame.add(object)
+      } else {
+        const frame = new THREE.Group()
+        coachParts.push(object)
+        frame.scale.set(2.4, 1.1, 1.05)
+        frame.position.y = 0.45
+        group.add(frame)
+        frame.add(object)
+      }
+    }
+    root.updateMatrixWorld(true)
+    const chassisBounds = new THREE.Box3()
+    chassis.forEach((object) => chassisBounds.union(new THREE.Box3().setFromObject(object)))
+    const coachBounds = new THREE.Box3()
+    coachParts.forEach((object) => coachBounds.union(new THREE.Box3().setFromObject(object)))
+    root.userData.paradeCoachBounds = {
+      min: coachBounds.min.toArray(),
+      max: coachBounds.max.toArray(),
+    }
+    root.userData.paradeChassisBounds = {
+      min: chassisBounds.min.toArray(),
+      max: chassisBounds.max.toArray(),
     }
   }
   const batches = compileCarnivalGeometry(

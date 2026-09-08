@@ -133,6 +133,8 @@ export const GLACIER_AURORA_THEME = withCarnivalFacilities({
       { id: 'glacier-ice-shelf', name: '中央厚冰台', kind: 'skyline' },
       { id: 'glacier-ocean', name: '环岛冰海', kind: 'water' },
       { id: 'glacier-drift-ice', name: '外围漂浮冰', kind: 'watercraft' },
+      { id: 'glacier-marine-life', name: '浮冰动物栖息地', kind: 'watercraft' },
+      { id: 'glacier-icebreaker', name: '极光号破冰船', kind: 'watercraft' },
     ],
     protectedZones: [GLACIER_PROTECTED_ZONE],
   },

@@ -90,6 +90,11 @@ test('migrates an M2 save and exposes a buildable ferris wheel', async ({ page }
   await page.getByRole('button', { name: '回到公园中心' }).click()
   await expect(page.getByRole('button', { name: '🎥 跟随视角' })).toBeVisible()
 
+  await page.getByRole('button', { name: '使用摩天轮彩虹夜光' }).click()
+  await expect(page.getByText('已使用摩天轮彩虹夜光，夜间更明亮。', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '恢复原版外观' }).click()
+  await expect(page.getByText('已恢复设施原版外观。', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '使用摩天轮彩虹夜光' }).click()
   await page.getByRole('button', { name: '保存游戏' }).click()
 
   const stored = await page.evaluate(async () => {
@@ -98,20 +103,24 @@ test('migrates an M2 save and exposes a buildable ferris wheel', async ({ page }
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })
-    return new Promise<{ version: number; definitionIds: string[] }>((resolve, reject) => {
-      const request = database.transaction('game-saves').objectStore('game-saves').getAll()
-      request.onsuccess = () => {
-        const record = request.result.find(({ save }) => save?.themeId === 'sydney')
-        resolve({
-          version: record.save.version,
-          definitionIds: record.save.facilities.map(
-            (item: { definitionId: string }) => item.definitionId,
-          ),
-        })
-      }
-      request.onerror = () => reject(request.error)
-    })
+    return new Promise<{ version: number; definitionIds: string[]; skins: string[] }>(
+      (resolve, reject) => {
+        const request = database.transaction('game-saves').objectStore('game-saves').getAll()
+        request.onsuccess = () => {
+          const record = request.result.find(({ save }) => save?.themeId === 'sydney')
+          resolve({
+            version: record.save.version,
+            skins: Object.values(record.save.facilitySkinSelections),
+            definitionIds: record.save.facilities.map(
+              (item: { definitionId: string }) => item.definitionId,
+            ),
+          })
+        }
+        request.onerror = () => reject(request.error)
+      },
+    )
   })
   expect(stored.version).toBe(6)
   expect(stored.definitionIds).toContain('ferris-wheel')
+  expect(stored.skins).toContain('carnival-rainbow-wheel')
 })

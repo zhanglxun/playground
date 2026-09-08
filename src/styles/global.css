@@ -2391,6 +2391,8 @@ button:disabled {
   z-index: 2;
   display: flex;
   width: 260px;
+  max-height: calc(100% - 222px);
+  overflow-y: auto;
   flex-direction: column;
   gap: 9px;
   padding: 16px;
@@ -2399,6 +2401,16 @@ button:disabled {
   background: rgb(255 255 255 / 92%);
   box-shadow: 0 12px 28px rgb(23 50 77 / 18%);
   backdrop-filter: blur(12px);
+}
+
+.object-panel > * {
+  flex-shrink: 0;
+}
+
+.object-panel-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .object-panel-heading {
@@ -2553,6 +2565,7 @@ button:disabled {
 
   .object-panel {
     top: 224px;
+    max-height: calc(100% - 296px);
     right: 8px;
     width: min(250px, calc(100% - 16px));
   }

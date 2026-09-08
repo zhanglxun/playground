@@ -27,6 +27,7 @@ export type FacilityType =
   | 'game-street'
   | 'entrance-gate'
   | 'celebration-plaza'
+  | 'parade-base'
 
 export type FacilityCategory = 'ride' | 'shop' | 'public-facility'
 
@@ -88,6 +89,8 @@ export interface FacilityInstance {
   queueVisitorIds: string[]
   ridingVisitorIds: string[]
   totalRevenue: number
+  /** Optional parade direction; missing in old saves means forward. */
+  paradeReverse?: boolean
   entranceNodeId?: string
   exitNodeId?: string
 }

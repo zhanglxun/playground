@@ -12,7 +12,7 @@ describe('Paris theme', () => {
       'art-garden',
       'seine-riverside',
     ])
-    expect(Object.keys(PARIS_THEME.content?.decorations ?? {})).toHaveLength(8)
+    expect(Object.keys(PARIS_THEME.content?.decorations ?? {})).toHaveLength(11)
     expect(PARIS_THEME.missions.definitions).toHaveLength(4)
     expect(PARIS_THEME.world.mapGrid).toMatchObject({ width: 72, height: 54 })
     const grid = new MapGrid(PARIS_THEME.world.mapGrid)

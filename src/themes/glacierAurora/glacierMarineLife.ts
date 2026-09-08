@@ -1,9 +1,10 @@
 import * as THREE from 'three'
 
-/** Editor-only art trial. Attached to the world so its normal disposal owns all resources. */
-export function createGlacierMarinePreview() {
+/** Shared animated marine scenery; the world owns geometry, materials and instance disposal. */
+export function createGlacierMarineLife() {
   const root = new THREE.Group()
-  root.name = '冰海生态预览 · 红船与动物浮冰'
+  root.name = '冰海生态 · 红船与动物浮冰'
+  root.userData.sceneElementId = 'glacier-marine-life'
   const surfaces = new Map<number, THREE.MeshStandardMaterial>()
   const surface = (color: number) => {
     if (!surfaces.has(color))
@@ -37,7 +38,11 @@ export function createGlacierMarinePreview() {
     w: number,
     h: number,
     d: number,
-  ) => part(p, new THREE.BoxGeometry(w, h, d), color, x, y, z)
+  ) => {
+    const mesh = part(p, new THREE.BoxGeometry(1, 1, 1), color, x, y, z)
+    mesh.scale.set(w, h, d)
+    return mesh
+  }
   const oval = (
     p: THREE.Object3D,
     color: number,
@@ -67,6 +72,7 @@ export function createGlacierMarinePreview() {
   }
   const ship = new THREE.Group()
   ship.name = '极光号 · 红色破冰船'
+  ship.userData.sceneElementId = 'glacier-icebreaker'
   root.add(ship)
   ship.scale.set(0.78, 0.94, 1.32)
   // Bow faces +Z; a broad stern and tapered raised bow make the silhouette legible.
@@ -124,19 +130,38 @@ export function createGlacierMarinePreview() {
   const wake = new THREE.Group()
   wake.name = '沿历史航迹扩散的碎浪'
   root.add(wake)
-  const foamGeometry = new THREE.CircleGeometry(1, 10)
-  foamGeometry.rotateX(-Math.PI / 2)
-  const foamPatches = Array.from({ length: 84 }, (_, i) => {
-    const material = new THREE.MeshBasicMaterial({
-      color: i % 3 === 0 ? 0xe0eef0 : 0xb5d7dc,
-      transparent: true,
+  // One transparent draw for all foam; vertex alpha keeps the original fade.
+  const circle = new THREE.CircleGeometry(1, 10)
+  circle.rotateX(-Math.PI / 2)
+  const flatCircle = circle.toNonIndexed()
+  const foamVertices = Float32Array.from(flatCircle.getAttribute('position').array)
+  circle.dispose()
+  flatCircle.dispose()
+  const foamPatches = Array.from({ length: 84 }, (_, i) =>
+    Object.assign(new THREE.Object3D(), {
       opacity: 0,
-      depthWrite: false,
-    })
-    const mesh = new THREE.Mesh(foamGeometry, material)
-    wake.add(mesh)
-    return mesh
-  })
+      color: new THREE.Color(i % 3 === 0 ? 0xe0eef0 : 0xb5d7dc),
+    }),
+  )
+  const foamGeometry = new THREE.BufferGeometry()
+  const foamPositions = new THREE.BufferAttribute(
+    new Float32Array(foamVertices.length * foamPatches.length),
+    3,
+  )
+  const foamColors = new THREE.BufferAttribute(
+    new Float32Array((foamVertices.length / 3) * 4 * foamPatches.length),
+    4,
+  )
+  foamPositions.setUsage(THREE.DynamicDrawUsage)
+  foamColors.setUsage(THREE.DynamicDrawUsage)
+  foamGeometry.setAttribute('position', foamPositions)
+  foamGeometry.setAttribute('color', foamColors)
+  const foamMesh = new THREE.Mesh(
+    foamGeometry,
+    new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }),
+  )
+  foamMesh.frustumCulled = false
+  wake.add(foamMesh)
   const floes: THREE.Group[] = []
   const addFloe = (x: number, z: number, radius: number, seed: number) => {
     const group = new THREE.Group()
@@ -280,6 +305,37 @@ export function createGlacierMarinePreview() {
   seal(addFloe(65, -25, 5, 4), 0, 0, 1.7)
   addFloe(-39, -56, 6, 5)
   addFloe(15, 62, 4, 6)
+  // Repeated animal and ship primitives share a draw per shape/material.
+  // Keep hidden source joints for animation, and copy their transforms to instances.
+  const buckets = new Map<string, THREE.Mesh[]>()
+  root.traverse((object) => {
+    if (
+      !(object instanceof THREE.Mesh) ||
+      !['SphereGeometry', 'BoxGeometry'].includes(object.geometry.type)
+    )
+      return
+    const material = object.material as THREE.Material
+    const key = `${object.geometry.type}:${material.uuid}`
+    if (!buckets.has(key)) buckets.set(key, [])
+    buckets.get(key)!.push(object)
+  })
+  const batches = [...buckets.values()].map((sources) => {
+    const first = sources[0]!
+    const mesh = new THREE.InstancedMesh(first.geometry, first.material, sources.length)
+    mesh.name = '冰海生态合批'
+    mesh.castShadow = true
+    mesh.receiveShadow = true
+    mesh.frustumCulled = false
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+    sources.forEach((source) => {
+      source.visible = false
+    })
+    root.add(mesh)
+    return { mesh, sources }
+  })
+  const rootInverse = new THREE.Matrix4()
+  const instanceMatrix = new THREE.Matrix4()
+  const foamVertex = new THREE.Vector3()
   const update = (time: number) => {
     const p = course(time)
     ship.position.set(p.x, 0.12 + Math.sin(time * 0.72) * 0.07, p.z)
@@ -312,13 +368,32 @@ export function createGlacierMarinePreview() {
       foam.rotation.y = Math.atan2(emitted.tx, emitted.tz) + Math.sin(i * 2.4) * 0.5
       const size = 0.18 + age * 0.055
       foam.scale.set(size * (0.9 + (i % 3) * 0.16), 1, size * 1.7)
-      foam.material.opacity = 0.55 * Math.min(1, age * 2) * (1 - fraction) ** 1.6
+      foam.opacity = 0.55 * Math.min(1, age * 2) * (1 - fraction) ** 1.6
     })
     motions.forEach((animate) => animate(time))
     floes.forEach((floe, i) => {
       floe.position.y = Math.sin(time * 0.5 + i) * 0.1
       floe.rotation.z = Math.sin(time * 0.32 + i) * 0.012
     })
+    root.updateWorldMatrix(true, true)
+    rootInverse.copy(root.matrixWorld).invert()
+    batches.forEach(({ mesh, sources }) => {
+      sources.forEach((source, i) =>
+        mesh.setMatrixAt(i, instanceMatrix.multiplyMatrices(rootInverse, source.matrixWorld)),
+      )
+      mesh.instanceMatrix.needsUpdate = true
+    })
+    foamPatches.forEach((foam, i) => {
+      foam.updateMatrix()
+      for (let v = 0; v < foamVertices.length / 3; v++) {
+        foamVertex.fromArray(foamVertices, v * 3).applyMatrix4(foam.matrix)
+        const index = (i * foamVertices.length) / 3 + v
+        foamPositions.setXYZ(index, foamVertex.x, foamVertex.y, foamVertex.z)
+        foamColors.setXYZW(index, foam.color.r, foam.color.g, foam.color.b, foam.opacity)
+      }
+    })
+    foamPositions.needsUpdate = true
+    foamColors.needsUpdate = true
   }
   update(0)
   return { root, update }

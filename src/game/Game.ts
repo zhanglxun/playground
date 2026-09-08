@@ -1,3 +1,9 @@
+import { ParadeRenderer } from '../rendering/parade/ParadeRenderer'
+import { extractParadeRoute, type ParadeRouteResult } from '../domain/parade/ParadeRoute'
+import {
+  getFacilityEntranceCoordinate,
+  getFacilityOccupiedCells,
+} from '../domain/facilities/Facility'
 import type { TimeOfDayLabel } from '../domain/weather/dayCycle'
 import { ParkCameraController } from '../camera/ParkCameraController'
 import { ParkBuildSystem, type BuildFailureReason } from '../domain/build/ParkBuildSystem'
@@ -100,6 +106,9 @@ export class Game {
   private readonly sceneElementAnchors: Readonly<Record<string, GridCoordinate>>
   private readonly explorationSiteAnchors = new Map<string, GridCoordinate>()
   private lastRoadVersionForExploration = -1
+  private readonly paradeRenderer: ParadeRenderer
+  private paradeRouteCache: { key: string; result: ParadeRouteResult } | null = null
+  private paradeUiKey = ''
   private readonly roadNetwork: RoadNetwork
   private readonly roadPathfinder: RoadPathfinder
   private readonly visitorPool = new VisitorPool({ initialSize: 20, maxSize: 80 })
@@ -303,6 +312,8 @@ export class Game {
       this.mapGrid,
       groundSurfaceY,
     )
+    this.paradeRenderer = new ParadeRenderer(this.mapGrid, this.sceneManager.scene, groundSurfaceY)
+    useGameStore.getState().setParade(this.paradeRenderer.snapshot())
     this.roadRenderer = new RoadRenderer(this.mapGrid, this.sceneManager.scene, groundSurfaceY)
     this.visitorRenderer = new VisitorRenderer(
       this.sceneManager.scene,
@@ -615,6 +626,11 @@ export class Game {
   }
 
   startFollowingFacility(facilityId: string): void {
+    if (this.paradeRenderer.active && this.paradeRenderer.snapshot().gateId === facilityId) {
+      if (this.cameraController.startFollow(() => this.paradeRenderer.getFollowWorldPosition()))
+        useGameStore.getState().setFollowTarget({ type: 'facility', id: facilityId })
+      return
+    }
     const started = this.cameraController.startFollow(() =>
       this.placedFacilityRenderer.getFollowWorldPosition(facilityId),
     )
@@ -696,6 +712,9 @@ export class Game {
     if (!save || this.disposed) return false
     this.parkBuildSystem.restore({ coins: save.resources.coins, facilities: [] })
     this.decorationBuildSystem.restore([])
+    this.paradeRenderer.stop(false)
+    this.paradeRenderer.clearProblems()
+    this.paradeRouteCache = null
     this.roadNetwork.restore(
       save.roads.length > 0
         ? save.roads
@@ -825,6 +844,83 @@ export class Game {
     return true
   }
 
+  startParade(facilityId: string, reverse = false): void {
+    const facility = this.parkBuildSystem.getFacility(facilityId)
+    if (!facility || facility.definitionId !== 'carnival-parade-base') return
+    if (this.paradeRenderer.active) {
+      this.setActionMessage('请先停止当前巡游。')
+      return
+    }
+    if (this.paradeRenderer.snapshot().remaining > 0) {
+      this.setActionMessage('花车正在准备，请等待冷却结束。')
+      return
+    }
+    const definition = this.theme.facilities.definitions[facility.definitionId]!
+    const entrance = getFacilityEntranceCoordinate(facility, definition)
+    const key = `${this.roadNetwork.getVersion()}:${entrance.x}:${entrance.y}:${reverse}`
+    if (this.paradeRouteCache?.key !== key)
+      this.paradeRouteCache = {
+        key,
+        result: extractParadeRoute(this.roadNetwork.getSnapshot().cells, entrance, reverse),
+      }
+    const route = this.paradeRouteCache.result
+    if (!route.valid) {
+      this.paradeRenderer.showProblems(route.cells)
+      this.setActionMessage(route.message)
+      return
+    }
+    this.cancelBuilding()
+    const plazas = this.parkBuildSystem
+      .getSnapshot()
+      .facilities.filter((f) => f.definitionId === 'carnival-celebration-plaza')
+      .map((f) => ({
+        id: f.id,
+        entrance: getFacilityEntranceCoordinate(
+          f,
+          this.theme.facilities.definitions[f.definitionId]!,
+        ),
+      }))
+    if (this.paradeRenderer.start(facilityId, route.cells, plazas)) {
+      this.parkBuildSystem.setParadeReverse(facilityId, reverse)
+      this.syncPlacedFacilities()
+      this.setActionMessage(
+        `${route.message} 星月花车开始${reverse ? '反向' : '正向'}试运行，本次不扣费；完成一圈后返回准备。`,
+      )
+      this.publishParadeState()
+    } else if (this.paradeRenderer.lastStartError) {
+      this.setActionMessage(this.paradeRenderer.lastStartError)
+    }
+  }
+  stopParade(): void {
+    this.paradeRenderer.stop()
+    this.paradeRenderer.clearProblems()
+    this.publishParadeState()
+    this.setActionMessage('巡游已停止，可继续编辑道路和起点门。')
+  }
+  private publishParadeState(): void {
+    const state = this.paradeRenderer.snapshot(),
+      key = JSON.stringify(state)
+    if (key !== this.paradeUiKey) {
+      this.paradeUiKey = key
+      useGameStore.getState().setParade(state)
+    }
+  }
+
+  setFacilitySkin(facilityId: string, skinId: string | null): void {
+    const facility = this.parkBuildSystem.getFacility(facilityId)
+    if (!facility) return
+    const skin = skinId ? this.theme.content?.facilitySkins[skinId] : undefined
+    if (
+      skinId &&
+      (!skin || skin.activation !== 'manual' || skin.baseFacilityType !== facility.definitionId)
+    )
+      return
+    if (skinId) this.facilitySkinSelections.set(facilityId, skinId)
+    else this.facilitySkinSelections.delete(facilityId)
+    this.syncPlacedFacilities()
+    this.setActionMessage(skin ? `已使用${skin.name}，夜间更明亮。` : '已恢复设施原版外观。')
+  }
+
   startBuilding(definitionId: string): void {
     if (
       !this.tutorialMissions.isFreeBuildUnlocked() &&
@@ -894,6 +990,10 @@ export class Game {
   }
 
   undoLastBuild(): void {
+    if (this.paradeRenderer.active) {
+      this.setActionMessage('请先停止巡游，再撤销建造。')
+      return
+    }
     const result = this.parkBuildSystem.undoLastBuild()
     if (!result.success) {
       this.setActionMessage('当前没有可以撤销的建造。')
@@ -921,6 +1021,10 @@ export class Game {
   }
 
   startMovingFacility(facilityId: string): void {
+    if (this.paradeRenderer.blocksFacilityEdit(facilityId)) {
+      this.setActionMessage('请先停止巡游，再移动起点门或沿线广场。')
+      return
+    }
     if (!isInitialFacilityActionAllowed(this.theme, facilityId, 'move')) {
       this.setActionMessage('这是主题初始引导设施，当前不能移动。')
       return
@@ -941,6 +1045,10 @@ export class Game {
   }
 
   demolishFacility(facilityId: string): void {
+    if (this.paradeRenderer.blocksFacilityEdit(facilityId)) {
+      this.setActionMessage('请先停止巡游，再拆除起点门或沿线广场。')
+      return
+    }
     if (!isInitialFacilityActionAllowed(this.theme, facilityId, 'demolish')) {
       this.setActionMessage('这是主题初始引导设施，当前不能拆除。')
       return
@@ -978,6 +1086,7 @@ export class Game {
     this.buildPreviewController.dispose()
     this.decorationPreviewController.dispose()
     this.roadDrawController.dispose()
+    this.paradeRenderer.dispose()
     this.roadRenderer.dispose()
     this.visitorRenderer.dispose()
     this.parkEntranceRenderer.dispose()
@@ -1107,6 +1216,8 @@ export class Game {
       weatherState.daylight,
       weatherState.dayFraction,
     )
+    this.paradeRenderer.update(isPaused ? 0 : realDeltaSeconds * speed, weatherState.daylight)
+    this.publishParadeState()
     this.cameraController.update(realDeltaSeconds)
     this.sceneManager.render(this.cameraController.camera)
     this.updateDebugState(realDeltaSeconds, performance.now() - startedAt)
@@ -1169,6 +1280,14 @@ export class Game {
     if (decorationPreview.activeDecorationDefinitionId) {
       if (!decorationPreview.isValid || !decorationPreview.anchor) {
         this.setActionMessage('这里不能放置装饰。')
+        return
+      }
+      const cells = getFacilityOccupiedCells(
+        { gridPosition: decorationPreview.anchor, rotation: decorationPreview.rotation },
+        this.theme.content!.decorations[decorationPreview.activeDecorationDefinitionId]!,
+      )
+      if (this.paradeRenderer.blocksRoadEdit(cells)) {
+        this.setActionMessage('请先停止巡游，再在车道旁放置装饰。')
         return
       }
       const result = this.decorationBuildSystem.place(
@@ -1234,6 +1353,14 @@ export class Game {
       return
     }
 
+    const cells = getFacilityOccupiedCells(
+      { gridPosition: preview.anchor, rotation: preview.rotation },
+      this.theme.facilities.definitions[preview.activeDefinitionId]!,
+    )
+    if (this.paradeRenderer.blocksRoadEdit(cells)) {
+      this.setActionMessage('请先停止巡游，再在车道旁建造或移动设施。')
+      return
+    }
     const result = preview.movingFacilityId
       ? this.parkBuildSystem.move(preview.movingFacilityId, preview.anchor, preview.rotation)
       : this.parkBuildSystem.place(preview.activeDefinitionId, preview.anchor, preview.rotation)
@@ -1386,7 +1513,7 @@ export class Game {
     const formedIds = new Set(formedZones.map(({ zonePackId }) => zonePackId))
     const facilities = this.parkBuildSystem.getSnapshot().facilities
     for (const skin of Object.values(content.facilitySkins)) {
-      if (!formedIds.has(skin.zonePackId)) continue
+      if (!skin.zonePackId || !formedIds.has(skin.zonePackId)) continue
       const target = facilities.find((facility) => facility.definitionId === skin.baseFacilityType)
       if (target && !this.facilitySkinSelections.has(target.id))
         this.facilitySkinSelections.set(target.id, skin.id)
@@ -1409,6 +1536,11 @@ export class Game {
     mode: 'build' | 'remove',
     style: RoadStyleId,
   ): void => {
+    if (this.paradeRenderer.blocksRoadEdit(path)) {
+      this.setActionMessage('请先停止巡游，再修改绑定车道及相邻道路。')
+      return
+    }
+    this.paradeRenderer.clearProblems()
     if (mode === 'remove') {
       const removed = this.roadNetwork.removePath(path, [this.theme.world.entrance])
       if (removed.length === 0) {

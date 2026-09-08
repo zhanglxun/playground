@@ -1,3 +1,4 @@
+import { addRainbowWheelSkin } from './facilityModels/rainbowWheelSkin'
 import * as THREE from 'three'
 
 import type { FacilityDefinition, FacilityInstance } from '../../domain/facilities/Facility'
@@ -312,6 +313,10 @@ export class PlacedFacilityRenderer {
 
     // Theme data owns the visible treatment. This avoids growing an
     // ever-longer hard-coded list of skin ids in the renderer.
+    if (visual?.detail === 'rainbow-wheel') {
+      addRainbowWheelSkin(parts, width)
+      return
+    }
     if (visual) {
       const primary = createMaterial(parts, visual.primaryColor)
       const secondary = createMaterial(parts, visual.secondaryColor)

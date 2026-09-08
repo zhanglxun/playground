@@ -1,3 +1,4 @@
+import type { FacilitySkinOverride } from '../themes/types'
 import { useState } from 'react'
 
 import { useGameStore } from '../store/gameStore'
@@ -5,6 +6,10 @@ import type { ThemeFacilityCatalog } from '../themes/createThemeFacilityCatalog'
 
 interface ObjectPanelProps {
   catalog: ThemeFacilityCatalog
+  skins?: Readonly<Record<string, FacilitySkinOverride>>
+  onStartParade?: (id: string, reverse: boolean) => void
+  onStopParade?: () => void
+  onSkinChange?: (facilityId: string, skinId: string | null) => void
   onClose: () => void
   onDemolish: (facilityId: string) => void
   onMove: (facilityId: string) => void
@@ -15,6 +20,10 @@ interface ObjectPanelProps {
 
 export function ObjectPanel({
   catalog,
+  skins,
+  onStartParade,
+  onStopParade,
+  onSkinChange,
   onClose,
   onDemolish,
   onMove,
@@ -22,13 +31,16 @@ export function ObjectPanel({
   onFollow,
   onStopFollow,
 }: ObjectPanelProps) {
-  const { facilities, selectedFacilityId, followTarget } = useGameStore()
+  const { facilities, selectedFacilityId, followTarget, parade } = useGameStore()
   const [confirmingFacilityId, setConfirmingFacilityId] = useState<string | null>(null)
   const facility = facilities.find(({ id }) => id === selectedFacilityId)
   if (!facility) return null
 
   const definition = catalog.definitions[facility.definitionId]
   if (!definition) return null
+  const manualSkins = Object.values(skins ?? {}).filter(
+    (skin) => skin.activation === 'manual' && skin.baseFacilityType === facility.definitionId,
+  )
   const refund = Math.floor(definition.buildCost * definition.refundRate)
   const confirming = confirmingFacilityId === facility.id
   const connectedToRoad = facility.status !== 'closed' && Boolean(facility.entranceNodeId)
@@ -56,6 +68,39 @@ export function ObjectPanel({
         </button>
       </div>
 
+      {definition.id === 'carnival-parade-base' && onStartParade && (
+        <section className="object-panel-actions" aria-label="花车巡游">
+          <p>入口旗前接单格宽闭合巡游车道；普通道路可连接环路。</p>
+          <output aria-live="polite">
+            {parade.status === 'running'
+              ? `巡游中 · ${parade.progress}%`
+              : parade.status === 'performing'
+                ? `广场停留 · ${parade.remaining} 秒`
+                : parade.status === 'cooldown'
+                  ? `准备中 · ${parade.remaining} 秒`
+                  : '花车待命'}
+          </output>
+          <button
+            type="button"
+            className="object-action primary"
+            disabled={parade.status !== 'idle'}
+            onClick={() => onStartParade(facility.id, facility.paradeReverse === true)}
+          >
+            试运行巡游（不扣费）
+          </button>
+          <button
+            type="button"
+            className="object-action primary"
+            disabled={parade.status !== 'idle'}
+            onClick={() => onStartParade(facility.id, facility.paradeReverse !== true)}
+          >
+            反向试运行
+          </button>
+          <button className="object-action" type="button" onClick={onStopParade}>
+            停止巡游
+          </button>
+        </section>
+      )}
       <dl className="facility-facts">
         <div>
           <dt>状态</dt>
@@ -131,6 +176,18 @@ export function ObjectPanel({
       >
         {confirming ? `确认拆除 · 返还 ${refund}` : `拆除 · 返还 ${refund}`}
       </button>
+      {manualSkins.length > 0 && onSkinChange && (
+        <div className="object-panel-actions" aria-label="设施外观">
+          {manualSkins.map((skin) => (
+            <button key={skin.id} type="button" onClick={() => onSkinChange(facility.id, skin.id)}>
+              使用{skin.name}
+            </button>
+          ))}
+          <button type="button" onClick={() => onSkinChange(facility.id, null)}>
+            恢复原版外观
+          </button>
+        </div>
+      )}
     </aside>
   )
 }

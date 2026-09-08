@@ -4,6 +4,7 @@ import { placeLandmark } from '../shared/landmarkPlacement'
 import { glacierRadiusAt } from './glacierAuroraTerrain'
 import { createIceArch, createIceCamp } from './glacierLandmarkModels'
 import { createGlacierSkySample } from './glacierSkySample'
+import { createGlacierMarineLife } from './glacierMarineLife'
 
 const iceMaterial = () =>
   new THREE.MeshStandardMaterial({
@@ -283,8 +284,11 @@ export function createGlacierAuroraWorld(definition: Readonly<WorldDefinition>):
     })
   }
   root.add(drift)
+  const marine = createGlacierMarineLife()
+  root.add(marine.root)
   const update = (time: number) => {
     ocean.update(time)
+    marine.update(time)
     for (const [i, p] of icePositions.entries()) {
       dummy.position.set(
         p.x + Math.sin(time * 0.035 + i) * 0.4,
@@ -305,7 +309,9 @@ export function createGlacierAuroraWorld(definition: Readonly<WorldDefinition>):
     dispose() {
       // InstancedMesh owns GPU-side instance attributes in addition to its
       // shared geometry/material. Its explicit dispose event releases them.
-      drift.dispose()
+      root.traverse((object) => {
+        if (object instanceof THREE.InstancedMesh) object.dispose()
+      })
       const geometries = new Set<THREE.BufferGeometry>()
       const materials = new Set<THREE.Material>()
       const textures = new Set<THREE.Texture>()

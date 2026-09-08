@@ -345,7 +345,7 @@ describe('Egypt signature zones', () => {
       'pyramid-exploration',
       'market-oasis',
     ])
-    expect(Object.keys(EGYPT_THEME.content?.decorations ?? {})).toHaveLength(10)
+    expect(Object.keys(EGYPT_THEME.content?.decorations ?? {})).toHaveLength(13)
     expect(EGYPT_THEME.content?.facilitySkins).toHaveProperty('desert-observation-tower')
     expect(EGYPT_THEME.content?.facilitySkins).toHaveProperty('market-carousel')
     for (const zone of EGYPT_THEME.content?.zonePacks ?? []) {

@@ -144,6 +144,11 @@ export class ParkBuildSystem {
     }
   }
 
+  setParadeReverse(facilityId: string, reverse: boolean): void {
+    const facility = this.facilities.get(facilityId)
+    if (facility?.definitionId === 'carnival-parade-base') facility.paradeReverse = reverse
+  }
+
   getFacility(facilityId: string): FacilityInstance | null {
     const instance = this.facilities.get(facilityId)
     return instance ? cloneFacility(instance) : null

@@ -13,8 +13,9 @@ test('formal carnival builders retain browser budgets and release uploaded textu
     return auditCarnivalBrowserResources(true)
   })
   expect(result.failures).toEqual([])
-  expect(result.mainCalls).toBeLessThanOrEqual(145)
-  expect(result.triangles).toBeLessThanOrEqual(35000)
+  // The ninth formal facility is the existing parade-base asset (budget 24 calls / 4,500 triangles).
+  expect(result.mainCalls).toBeLessThanOrEqual(145 + 24)
+  expect(result.triangles).toBeLessThanOrEqual(35000 + 4500)
   expect(result.textureUploads).toBeGreaterThan(20)
 })
 
