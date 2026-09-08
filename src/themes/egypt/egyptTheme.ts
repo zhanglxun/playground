@@ -1,3 +1,4 @@
+import { withCarnivalFacilities } from '../withCarnivalFacilities'
 import { FACILITY_DEFINITIONS } from '../../data/facilities'
 import { createEgyptWorld } from './createEgyptWorld'
 import { EGYPT_LANDMARKS } from './egyptLandmarks'
@@ -77,7 +78,7 @@ export const EGYPT_SCENE_ELEMENT_IDS = [
   'egypt-balloon-flock',
 ] as const
 
-export const EGYPT_THEME = {
+export const EGYPT_THEME = withCarnivalFacilities({
   id: 'egypt',
   version: 1,
   branding: {
@@ -476,4 +477,4 @@ export const EGYPT_THEME = {
     },
     minimumBuildableRatio: 0.6,
   },
-} as const satisfies ThemePack
+} as const satisfies ThemePack)

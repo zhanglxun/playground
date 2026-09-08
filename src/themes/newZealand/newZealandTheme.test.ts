@@ -1,3 +1,4 @@
+import { CARNIVAL_FACILITY_IDS } from '../../data/carnivalFacilities'
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
@@ -52,9 +53,10 @@ describe('NEW_ZEALAND_THEME', () => {
   })
 
   it('复用共享经营规则并提供新西兰设施展示覆盖', () => {
-    expect(NEW_ZEALAND_THEME.facilities.sharedFacilityIds).toEqual(
-      Object.keys(FACILITY_DEFINITIONS),
-    )
+    expect(NEW_ZEALAND_THEME.facilities.sharedFacilityIds).toEqual([
+      ...Object.keys(FACILITY_DEFINITIONS),
+      ...CARNIVAL_FACILITY_IDS,
+    ])
     expect(NEW_ZEALAND_THEME.facilities.themeSpecificFacilityIds).toEqual([])
     expect(NEW_ZEALAND_THEME.facilities.definitions.carousel).toMatchObject({
       buildCost: FACILITY_DEFINITIONS.carousel.buildCost,

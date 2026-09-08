@@ -115,7 +115,7 @@ export class TutorialMissionSystem {
 
   constructor(
     private readonly missionDefinitions: readonly MissionDefinition[],
-    initialUnlockedFacilityIds: readonly string[],
+    private readonly initialUnlockedFacilityIds: readonly string[],
     private readonly onReward: (mission: MissionDefinition) => void,
     private readonly onDailyReward: (task: MissionDefinition) => void = () => {},
     private readonly onDailyAllClear: () => void = () => {},
@@ -287,6 +287,7 @@ export class TutorialMissionSystem {
     this.happyStars = snapshot.happyStars
     this.freeBuildUnlocked = snapshot.freeBuildUnlocked ?? false
     this.unlocked.clear()
+    this.initialUnlockedFacilityIds.forEach((id) => this.unlocked.add(id))
     snapshot.unlockedFacilityIds.forEach((id) => this.unlocked.add(id))
     for (const mission of this.missionDefinitions) {
       if (!this.completed.has(mission.id)) continue

@@ -1,3 +1,4 @@
+import { withCarnivalFacilities } from '../withCarnivalFacilities'
 import { FACILITY_DEFINITIONS } from '../../data/facilities'
 import { createGuangzhouWorld } from './createGuangzhouWorld'
 import { GUANGZHOU_LANDMARKS } from './guangzhouLandmarks'
@@ -35,7 +36,7 @@ export const GUANGZHOU_SCENE_ELEMENT_IDS = [
   'guangzhou-outer-traffic',
 ] as const
 
-export const GUANGZHOU_THEME = {
+export const GUANGZHOU_THEME = withCarnivalFacilities({
   id: 'guangzhou',
   version: 1,
   branding: {
@@ -216,4 +217,4 @@ export const GUANGZHOU_THEME = {
     },
     minimumBuildableRatio: 0.6,
   },
-} as const satisfies ThemePack
+} as const satisfies ThemePack)

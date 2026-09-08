@@ -1,3 +1,4 @@
+import { withCarnivalFacilities } from '../withCarnivalFacilities'
 import { FACILITY_DEFINITIONS } from '../../data/facilities'
 import type { ThemePack } from '../types'
 import {
@@ -65,7 +66,7 @@ const ROADS = joinRoads(
 
 const PROTECTED_ZONES = protectedZoneCells()
 
-export const ATOLL_LAGOON_THEME = {
+export const ATOLL_LAGOON_THEME = withCarnivalFacilities({
   id: 'atoll-lagoon',
   version: 1,
   branding: {
@@ -239,4 +240,4 @@ export const ATOLL_LAGOON_THEME = {
     },
     minimumBuildableRatio: 0.6,
   },
-} as const satisfies ThemePack
+} as const satisfies ThemePack)

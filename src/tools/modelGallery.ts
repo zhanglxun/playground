@@ -1,3 +1,5 @@
+import { CARNIVAL_FACILITY_DEFINITIONS } from '../data/carnivalFacilities'
+import { buildCarnivalEntranceMarker } from './carnival/carnivalEntranceMarker'
 import { summarizeSceneCost } from '../rendering/sceneCost'
 import { CARNIVAL_MODEL_BUDGETS } from './carnival/carnivalModelBudgets'
 import {
@@ -158,9 +160,11 @@ const CARNIVAL_BY_KEY = new Map(CARNIVAL_MODELS.map((model) => [carnivalKey(mode
 /** modelKey → its `FacilityDefinition`, across the base catalogue and the
  * M3 large rides. The facility counterpart of `DEFINITIONS_BY_MODEL_KEY`. */
 const FACILITY_DEFINITIONS_BY_MODEL_KEY = new Map<string, FacilityDefinition>(
-  [...Object.values(FACILITY_DEFINITIONS), ...Object.values(M3_FACILITY_DEFINITIONS)].map(
-    (definition) => [definition.modelKey, definition],
-  ),
+  [
+    ...Object.values(FACILITY_DEFINITIONS),
+    ...Object.values(M3_FACILITY_DEFINITIONS),
+    ...Object.values(CARNIVAL_FACILITY_DEFINITIONS),
+  ].map((definition) => [definition.modelKey, definition]),
 )
 
 /** The build-menu categories facilities are filed under. ids/labels/icons
@@ -252,18 +256,36 @@ function collectCellSpecs(): CellSpec[] {
     }
   }
   for (const model of CARNIVAL_MODELS) {
-    specs.push({
-      kind: 'prototype',
-      modelKey: carnivalKey(model),
-      group: CARNIVAL_GROUPS.find((group) => group.label === model.category)!,
-      build: () => buildCarnivalModel(model.key),
-    })
+    const modelKey = carnivalKey(model)
+    const group = CARNIVAL_GROUPS.find((group) => group.label === model.category)!
+    const definition = CARNIVAL_FACILITY_DEFINITIONS[modelKey]
+    if (definition)
+      specs.push({
+        kind: 'facility',
+        modelKey,
+        group,
+        definition,
+        build: () => ({
+          parts: FACILITY_MODEL_REGISTRY[modelKey]!({
+            definition,
+            worldWidth: definition.footprint.width * GRID_CELL_SIZE,
+            worldDepth: definition.footprint.height * GRID_CELL_SIZE,
+            facilityId: `gallery-${modelKey}`,
+            flightRange: 0,
+          }),
+          largeRideModel: null,
+        }),
+      })
+    else
+      specs.push({ kind: 'prototype', modelKey, group, build: () => buildCarnivalModel(model.key) })
   }
   for (const [index, category] of FACILITY_CATEGORY_GROUPS.entries()) {
     const group = FACILITY_GROUPS[index]!
     const keys = Object.keys(FACILITY_MODEL_REGISTRY)
       .filter(
-        (modelKey) => FACILITY_DEFINITIONS_BY_MODEL_KEY.get(modelKey)?.category === category.id,
+        (modelKey) =>
+          !CARNIVAL_BY_KEY.has(modelKey) &&
+          FACILITY_DEFINITIONS_BY_MODEL_KEY.get(modelKey)?.category === category.id,
       )
       .sort()
     for (const modelKey of keys) {
@@ -637,13 +659,21 @@ function describeEntry(entry: GalleryEntry): {
         ? `${prototype.footprint[0]}×${prototype.footprint[1]} 格`
         : '运行实体，不占建设格',
     ])
-    primary.push(['接入状态', '仅模型画廊；玩法与正式数值待后续接入'])
-    if (entry.instance) {
-      const cost = summarizeSceneCost(entry.instance.group)
+    primary.push([
+      '接入状态',
+      CARNIVAL_FACILITY_DEFINITIONS[entry.modelKey]
+        ? '已接入八主题建造与营业；巡游、收集奖励待后续'
+        : '预览模型；巡游待后续接入',
+    ])
+    if (prototype.footprint && prototype.key !== 'parade-lane')
+      primary.push(['入口标识', '绿色小旗为接路状态预览；实际连通性待场景接入'])
+    const costRoot = entry.instance?.group ?? entry.parts?.group.getObjectByName(entry.modelKey)
+    if (costRoot) {
+      const cost = summarizeSceneCost(costRoot)
       const budget = CARNIVAL_MODEL_BUDGETS[prototype.key]
       primary.push([
         '主通道提交',
-        `${cost.drawCalls} / 预算 ${budget.drawCalls}（不含阴影、展台和游客标尺）`,
+        `${cost.drawCalls} / 预算 ${budget.drawCalls}（不含阴影、入口旗、展台和游客标尺）`,
       ])
       primary.push([
         '三角面',
@@ -831,6 +861,10 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
       if (spec.kind === 'decoration' || spec.kind === 'prototype') {
         instance = spec.build()
         modelRoot = instance.group
+        if (spec.kind === 'prototype') {
+          parts = buildCarnivalEntranceMarker(CARNIVAL_BY_KEY.get(modelKey)!.key)
+          if (parts) cellRoot.add(parts.group)
+        }
       } else if (spec.kind === 'road') {
         roadRenderer = buildRoadCell(spec.style)
         modelRoot = roadRenderer.root
@@ -842,8 +876,14 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
         // reviewer can see a flag that clips into or hides the model it
         // belongs to. Its material is tracked on `parts`, so it is released
         // along with everything else.
-        addEntranceMarker(parts, createEntranceMaterial(), spec.definition, GRID_CELL_SIZE)
-        if (parts.followTarget) parts.followTarget.add(buildFollowTargetMarker(owned))
+        const entranceMaterial = createEntranceMaterial()
+        if (CARNIVAL_BY_KEY.has(modelKey)) {
+          entranceMaterial.color.setHex(0x43cc72)
+          entranceMaterial.emissive.setHex(0x165a31)
+        }
+        addEntranceMarker(parts, entranceMaterial, spec.definition, GRID_CELL_SIZE)
+        if (parts.followTarget && !CARNIVAL_BY_KEY.has(modelKey))
+          parts.followTarget.add(buildFollowTargetMarker(owned))
         modelRoot = parts.group
       }
     } catch (caught) {
@@ -1503,6 +1543,24 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     applyFilter()
   })
   carnivalSection.appendChild(carnivalButton)
+  let scaleReview: { dispose(): void } | undefined
+  const scaleButton = el('button', 'model-gallery-reset-view')
+  scaleButton.textContent = '嘉年华三主题尺度对照'
+  scaleButton.addEventListener('click', async () => {
+    scaleButton.disabled = true
+    try {
+      const { mountCarnivalScaleReview } = await import('./carnival/carnivalScaleReview')
+      if (!disposed)
+        scaleReview = mountCarnivalScaleReview(() => {
+          scaleButton.disabled = false
+          scaleReview = undefined
+        })
+    } finally {
+      if (!scaleReview) scaleButton.disabled = false
+    }
+  })
+  carnivalSection.appendChild(scaleButton)
+
   addGroupSection('主题分组（装饰）', DECORATION_GROUPS)
 
   const facilityWrap = addGroupSection('分类（设施，含 M15-B 初版）', [
@@ -1649,6 +1707,10 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
   function tick(): void {
     if (disposed) return
     const delta = clock.getDelta()
+    if (scaleReview) {
+      rafId = requestAnimationFrame(tick)
+      return
+    }
     const daylight = applyDaylight(Number(hourInput.value))
 
     const scaledDelta = animateInput.checked ? delta * Number(timeScaleInput.value || '1') : 0
@@ -1680,15 +1742,16 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
         // makes right after its own `tickFacilityModel`. Two calls, not two
         // implementations: both sides still run the one copy of each.
         entry.largeRideModel?.update(scaledDelta, facilityRunning)
-      } else {
-        if (CARNIVAL_BY_KEY.has(entry.modelKey)) {
-          ;(entry.instance as CarnivalModelInstance | null)?.update?.(
-            elapsed,
-            daylight,
-            facilityRunning,
-          )
-        } else entry.instance?.update?.(elapsed, daylight)
       }
+      // Prototype entrance-marker parts have their own lifecycle, but must not
+      // replace the model's animation update. Both paths run when both exist.
+      if (CARNIVAL_BY_KEY.has(entry.modelKey)) {
+        ;(entry.instance as CarnivalModelInstance | null)?.update?.(
+          elapsed,
+          daylight,
+          facilityRunning,
+        )
+      } else if (!entry.parts) entry.instance?.update?.(elapsed, daylight)
     }
 
     controls.update()
@@ -1733,6 +1796,7 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     dispose() {
       if (disposed) return
       disposed = true
+      scaleReview?.dispose()
       cancelAnimationFrame(rafId)
       resizeObserver.disconnect()
       window.removeEventListener('resize', handleResize)

@@ -1,3 +1,4 @@
+import { withCarnivalFacilities } from '../withCarnivalFacilities'
 import { createGlacierAuroraWorld } from './createGlacierAuroraWorld'
 import { GLACIER_AURORA_LANDMARKS } from './glacierAuroraLandmarks'
 import { GLACIER_AURORA_FACILITY_CATALOG } from './glacierAuroraFacilities'
@@ -65,7 +66,7 @@ const GLACIER_EVENTS = {
   },
 } as const satisfies Record<ParkEventType, ParkEventDefinition>
 
-export const GLACIER_AURORA_THEME = {
+export const GLACIER_AURORA_THEME = withCarnivalFacilities({
   id: 'glacier-aurora',
   version: 1,
   branding: {
@@ -171,4 +172,4 @@ export const GLACIER_AURORA_THEME = {
     guide: { targetId: 'glacier-camp', approachRoad: { x: 56, y: 44 } },
     minimumBuildableRatio: 0.9,
   },
-} as const satisfies ThemePack
+} as const satisfies ThemePack)

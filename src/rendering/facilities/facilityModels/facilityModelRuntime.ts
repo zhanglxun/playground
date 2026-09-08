@@ -1,3 +1,4 @@
+import { applyCarnivalPreviewMotion } from '../carnival/carnivalPreviewAnimation'
 import * as THREE from 'three'
 
 import {
@@ -56,6 +57,9 @@ export function applyRideAnimation(
   elapsedSeconds: number,
 ): void {
   switch (animation.kind) {
+    case 'carnival':
+      applyCarnivalPreviewMotion(animation.motions, elapsedSeconds)
+      return
     case 'spin':
       root.rotation.y = elapsedSeconds * animation.speed
       return
@@ -156,6 +160,10 @@ export function tickFacilityModel(
   dayFraction = 0.5,
 ): void {
   applyClockDials(parts, dayFraction)
+  for (const accent of parts.emissiveAccents ?? []) {
+    accent.material.emissive.setHex(accent.color)
+    accent.material.emissiveIntensity = accent.day + (accent.night - accent.day) * nightFactor
+  }
 
   // A ride that has stopped taking passengers finishes the lap it is on.
   //

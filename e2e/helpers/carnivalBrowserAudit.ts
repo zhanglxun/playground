@@ -1,10 +1,14 @@
+import { CARNIVAL_FACILITY_DEFINITIONS } from '../../src/data/carnivalFacilities'
+import { FACILITY_MODEL_REGISTRY } from '../../src/rendering/facilities/facilityModels/facilityModelRegistry'
+import { disposeFacilityModelParts } from '../../src/rendering/facilities/facilityModels/facilityModelCtx'
+import { tickFacilityModel } from '../../src/rendering/facilities/facilityModels/facilityModelRuntime'
 import * as THREE from 'three'
 import { CARNIVAL_MODELS, buildCarnivalModel } from '../../src/tools/carnival/carnivalModels'
 import { CARNIVAL_MODEL_BUDGETS } from '../../src/tools/carnival/carnivalModelBudgets'
 import { summarizeSceneCost } from '../../src/rendering/sceneCost'
 
 /** Imported through Vite so renderer and assets use one Three.js module instance. */
-export function auditCarnivalBrowserResources() {
+export function auditCarnivalBrowserResources(formal = false) {
   const renderer = new THREE.WebGLRenderer()
   renderer.setSize(480, 480)
   renderer.shadowMap.enabled = true
@@ -41,7 +45,25 @@ export function auditCarnivalBrowserResources() {
   try {
     for (let cycle = 0; cycle < 3; cycle++) {
       for (const model of CARNIVAL_MODELS) {
-        const instance = buildCarnivalModel(model.key)
+        const definition = CARNIVAL_FACILITY_DEFINITIONS[`carnival-${model.key}`]
+        if (formal && !definition) continue
+        const parts = formal
+          ? FACILITY_MODEL_REGISTRY[definition!.modelKey]!({
+              definition: definition!,
+              worldWidth: definition!.footprint.width * 2,
+              worldDepth: definition!.footprint.height * 2,
+              facilityId: `audit-${model.key}`,
+              flightRange: 0,
+            })
+          : null
+        const instance = parts
+          ? {
+              group: parts.group,
+              update: (delta: number, daylight: number, running: boolean) =>
+                tickFacilityModel(parts, delta, running, 1 - daylight, 1),
+              dispose: () => disposeFacilityModelParts(parts),
+            }
+          : buildCarnivalModel(model.key)
         scene.add(instance.group)
         const resources = new Map<object, number>()
         const watch = (resource: {

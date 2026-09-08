@@ -1,3 +1,4 @@
+import type { CarnivalPreviewMotion } from '../carnival/carnivalPreviewAnimation'
 import * as THREE from 'three'
 
 import type { FacilityDefinition } from '../../../domain/facilities/Facility'
@@ -13,6 +14,7 @@ import type { FacilityDefinition } from '../../../domain/facilities/Facility'
  * name it — see docs/planning/milestones/L2-设施模型注册表化-实施计划.md §2.3.
  */
 export type RideAnimation =
+  | { kind: 'carnival'; motions: readonly CarnivalPreviewMotion[] }
   | { kind: 'spin'; speed: number }
   | {
       kind: 'vertical-bob'
@@ -190,6 +192,15 @@ export interface FacilityModelParts {
    * its facility was deselected.
    */
   readonly materials: THREE.MeshStandardMaterial[]
+  /** Additional owned GPU resources for compiled/instanced models. */
+  textures?: THREE.Texture[]
+  instancedMeshes?: THREE.InstancedMesh[]
+  emissiveAccents?: {
+    material: THREE.MeshStandardMaterial
+    color: number
+    day: number
+    night: number
+  }[]
   readonly runningLights: RunningLight[]
   /**
    * Sub-assemblies spun about their own axis by the runtime (see

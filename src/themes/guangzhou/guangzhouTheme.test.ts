@@ -1,3 +1,4 @@
+import { CARNIVAL_FACILITY_IDS } from '../../data/carnivalFacilities'
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 
@@ -21,7 +22,10 @@ describe('GUANGZHOU_THEME', () => {
   })
 
   it('复用共享经营规则并提供广州设施展示覆盖', () => {
-    expect(GUANGZHOU_THEME.facilities.sharedFacilityIds).toEqual(Object.keys(FACILITY_DEFINITIONS))
+    expect(GUANGZHOU_THEME.facilities.sharedFacilityIds).toEqual([
+      ...Object.keys(FACILITY_DEFINITIONS),
+      ...CARNIVAL_FACILITY_IDS,
+    ])
     expect(GUANGZHOU_THEME.facilities.themeSpecificFacilityIds).toEqual([])
     expect(GUANGZHOU_THEME.facilities.definitions.carousel).toMatchObject({
       buildCost: FACILITY_DEFINITIONS.carousel.buildCost,

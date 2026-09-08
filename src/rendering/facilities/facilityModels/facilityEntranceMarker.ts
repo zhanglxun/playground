@@ -32,7 +32,7 @@ export function createEntranceMaterial(): THREE.MeshStandardMaterial {
 export function addEntranceMarker(
   parts: FacilityModelParts,
   entranceMaterial: THREE.MeshStandardMaterial,
-  definition: FacilityDefinition,
+  definition: Pick<FacilityDefinition, 'footprint' | 'entranceOffset'>,
   cellSize: number,
 ): void {
   const cell = cellSize

@@ -1,3 +1,4 @@
+import { withCarnivalFacilities } from '../withCarnivalFacilities'
 import { FACILITY_DEFINITIONS } from '../../data/facilities'
 import { createRedRockCanyonWorld } from './createRedRockCanyonWorld'
 import { RED_ROCK_CANYON_EVENT_DEFINITIONS } from './redRockCanyonEvents'
@@ -74,7 +75,7 @@ const RED_ROCK_PROTECTED_ZONES = [ARCH_PROTECTED_ZONE] as const
  * `redRockCanyonTerrain.ts` 里的逐格层号。v1 只有 0 层（红土平原）可建，谷底与孤峰
  * 是看得见上不去的景观；放开台顶是 `BUILDABLE_TERRACE_LEVELS` 加两条射线的事。
  */
-export const RED_ROCK_CANYON_THEME = {
+export const RED_ROCK_CANYON_THEME = withCarnivalFacilities({
   id: 'red-rock-canyon',
   version: 1,
   branding: {
@@ -208,4 +209,4 @@ export const RED_ROCK_CANYON_THEME = {
     },
     minimumBuildableRatio: 0.6,
   },
-} as const satisfies ThemePack
+} as const satisfies ThemePack)

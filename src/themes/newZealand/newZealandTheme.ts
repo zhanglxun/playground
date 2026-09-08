@@ -1,3 +1,4 @@
+import { withCarnivalFacilities } from '../withCarnivalFacilities'
 import { FACILITY_DEFINITIONS } from '../../data/facilities'
 import { createNewZealandWorld } from './createNewZealandWorld'
 import { NEW_ZEALAND_LANDMARKS } from './newZealandLandmarks'
@@ -78,7 +79,7 @@ export const NEW_ZEALAND_SCENE_ELEMENT_IDS = [
   'canopy-valley-mist',
 ] as const
 
-export const NEW_ZEALAND_THEME = {
+export const NEW_ZEALAND_THEME = withCarnivalFacilities({
   id: 'new-zealand',
   version: 1,
   branding: {
@@ -415,6 +416,6 @@ export const NEW_ZEALAND_THEME = {
     },
     minimumBuildableRatio: 0.6,
   },
-} as const satisfies ThemePack
+} as const satisfies ThemePack)
 
 export { BRIDGE_CORRIDOR }

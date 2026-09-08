@@ -1,3 +1,4 @@
+import { withCarnivalFacilities } from '../withCarnivalFacilities'
 import { FACILITY_DEFINITIONS } from '../../data/facilities'
 import type { ThemePack } from '../types'
 import { createParisWorld } from './createParisWorld'
@@ -67,7 +68,7 @@ const eiffelCells = rectangleCells(59, 71, 18, 30)
 // 凯旋门位于两个网格中心之间（61.5, 39.5）；保护区只覆盖环岛本身，避免空地被误锁。
 const triumphCells = circleCells(61.5, 39.5, 7)
 
-export const PARIS_THEME: ThemePack = {
+export const PARIS_THEME: ThemePack = withCarnivalFacilities({
   id: 'paris',
   version: 2,
   branding: {
@@ -367,4 +368,4 @@ export const PARIS_THEME: ThemePack = {
     guide: { targetId: 'paris-art-carousel', approachRoad: { x: 33, y: 42 } },
     minimumBuildableRatio: 0.6,
   },
-}
+})

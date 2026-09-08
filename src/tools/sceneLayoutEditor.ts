@@ -6,6 +6,7 @@ import { EnvironmentRenderer, resolveFogView } from '../rendering/environment/En
 import { HorizonBackdrop } from '../rendering/environment/HorizonBackdrop'
 import { themeRegistry } from '../themes'
 import { listThemesForTools } from '../themes/drafts'
+import { createGlacierMarinePreview } from '../themes/glacierAurora/glacierMarinePreview'
 import { formatLandmarkModule } from './landmarkModuleFormat'
 import { frameOrthographicView } from './orthographicFraming'
 import { createSceneTerrainMode } from './sceneTerrainMode'
@@ -222,6 +223,15 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
     }))
 
     world = theme.createWorld(theme.world)
+    if (theme.id === 'glacier-aurora') {
+      const marine = createGlacierMarinePreview()
+      world.root.add(marine.root)
+      const updateWorld = world.update.bind(world)
+      world.update = (seconds: number) => {
+        updateWorld(seconds)
+        marine.update(seconds)
+      }
+    }
     scene.add(world.root)
     world.root.updateMatrixWorld(true)
     for (const entry of entries) {

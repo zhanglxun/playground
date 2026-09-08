@@ -1,3 +1,4 @@
+import { CARNIVAL_FACILITY_MODELS } from './carnivalFacilityModels'
 import { BENCH_FACILITY_MODELS } from './benchModel'
 import { CAROUSEL_FACILITY_MODELS } from './carouselModel'
 import { BIPLANE_RUNWAY_FACILITY_MODELS } from './biplaneRunwayModel'
@@ -48,6 +49,7 @@ import type { FacilityModelBuilder } from './facilityModelTypes'
  * ——好让日后维护的人知道这里有个特例，以及它存在的理由。
  */
 export const FACILITY_MODEL_REGISTRY: Record<string, FacilityModelBuilder> = {
+  ...CARNIVAL_FACILITY_MODELS,
   ...TRASH_BIN_FACILITY_MODELS,
   ...BENCH_FACILITY_MODELS,
   ...CAROUSEL_FACILITY_MODELS,

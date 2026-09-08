@@ -283,7 +283,13 @@ export function getFacilityGlowTexture(): THREE.Texture | null {
  * the blades hung off it registered their geometries and materials on
  * `parts.geometries`/`parts.materials` through `addMesh`/`createMaterial`.
  */
+const disposedParts = new WeakSet<FacilityModelParts>()
+
 export function disposeFacilityModelParts(parts: FacilityModelParts): void {
+  if (disposedParts.has(parts)) return
+  disposedParts.add(parts)
+  parts.instancedMeshes?.forEach((mesh) => mesh.dispose())
+  parts.textures?.forEach((texture) => texture.dispose())
   parts.geometries.forEach((geometry) => geometry.dispose())
   parts.materials.forEach((material) => material.dispose())
   parts.runningLights.forEach((light) => light.material.dispose())

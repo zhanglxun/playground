@@ -19,6 +19,14 @@ export type FacilityType =
   | 'oasis-rest-stop'
   | 'clock-tower'
   | 'cottage-cluster'
+  | 'popcorn-cart'
+  | 'balloon-cart'
+  | 'candy-kiosk'
+  | 'ticket-kiosk'
+  | 'circus-tent'
+  | 'game-street'
+  | 'entrance-gate'
+  | 'celebration-plaza'
 
 export type FacilityCategory = 'ride' | 'shop' | 'public-facility'
 

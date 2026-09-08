@@ -1,3 +1,4 @@
+import { withCarnivalFacilities } from '../withCarnivalFacilities'
 import { FACILITY_DEFINITIONS } from '../../data/facilities'
 import { createSydneyWorld } from './createSydneyWorld'
 import { SYDNEY_LANDMARKS } from './sydneyLandmarks'
@@ -45,7 +46,7 @@ export const SYDNEY_BACKGROUND_ELEMENT_IDS = [
   'harbour-traffic',
 ] as const
 
-export const SYDNEY_THEME = {
+export const SYDNEY_THEME = withCarnivalFacilities({
   id: 'sydney',
   version: 1,
   branding: {
@@ -192,4 +193,4 @@ export const SYDNEY_THEME = {
     },
     minimumBuildableRatio: 0.6,
   },
-} as const satisfies ThemePack
+} as const satisfies ThemePack)

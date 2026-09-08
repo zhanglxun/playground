@@ -147,7 +147,7 @@ export class VisitorSystem {
     if (definition.type === 'bench') {
       visitor.energy = Math.min(visitor.energy + 30, 100)
       visitor.happiness = Math.min(visitor.happiness + 3, 100)
-    } else if (definition.type === 'ice-cream-shop') {
+    } else if (['ice-cream-shop', 'popcorn-cart', 'candy-kiosk'].includes(definition.type)) {
       visitor.hunger = Math.max(visitor.hunger - 40, 0)
       visitor.happiness = Math.min(visitor.happiness + 5, 100)
     } else {

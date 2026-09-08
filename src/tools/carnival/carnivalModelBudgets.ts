@@ -20,21 +20,24 @@ export const CARNIVAL_MODEL_BUDGETS: Record<
     height: [4.5, 4.8],
   },
   'balloon-cart': {
-    drawCalls: 20,
+    // Tethered moving bouquet batches separately from the cart.
+    drawCalls: 24,
     triangles: 7500,
-    geometries: 22,
+    geometries: 26,
     materials: 13,
     height: [6.2, 6.5],
   },
   'candy-kiosk': {
-    drawCalls: 13,
+    // Two independently rotating two-material candy signs add four submissions.
+    drawCalls: 17,
     triangles: 3500,
-    geometries: 15,
+    geometries: 19,
     materials: 9,
     height: [4.2, 4.6],
   },
   'ticket-kiosk': {
-    drawCalls: 11,
+    // Separate moving ticket and fixed dispenser slot.
+    drawCalls: 12,
     triangles: 1800,
     geometries: 13,
     materials: 9,

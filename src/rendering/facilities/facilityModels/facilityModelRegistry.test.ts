@@ -1,3 +1,4 @@
+import { CARNIVAL_FACILITY_DEFINITIONS } from '../../../data/carnivalFacilities'
 import { describe, expect, it } from 'vitest'
 
 import { FACILITY_DEFINITIONS } from '../../../data/facilities'
@@ -18,6 +19,7 @@ import { FACILITY_MODEL_REGISTRY } from './facilityModelRegistry'
 
 const ALL_DEFINITIONS: Record<string, FacilityDefinition> = {
   ...FACILITY_DEFINITIONS,
+  ...CARNIVAL_FACILITY_DEFINITIONS,
   ...M3_FACILITY_DEFINITIONS,
 }
 
