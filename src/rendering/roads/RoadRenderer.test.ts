@@ -242,3 +242,25 @@ describe('RoadRenderer', () => {
     })
   })
 })
+
+it('aligns parade ribbons with straight roads and leaves corners clear, ignoring other road styles', () => {
+  const { renderer } = createRenderer()
+  try {
+    for (const vertical of [false, true]) {
+      renderer.sync([
+        ...styledRoad('parade-lane', [3, 3], vertical ? [3, 4] : [4, 3]),
+        ...styledRoad('walkway', vertical ? [4, 3] : [3, 4]),
+      ])
+      const inlays = findInstanced(renderer.root, 'Road Inlay (parade-lane)')!
+      expect(inlays.count).toBe(4)
+      for (const bounds of instanceBoxes(inlays)) {
+        const size = bounds.getSize(new THREE.Vector3())
+        expect(vertical ? size.z : size.x).toBeGreaterThan(vertical ? size.x : size.z)
+      }
+    }
+    renderer.sync(styledRoad('parade-lane', [3, 3], [4, 3], [4, 4]))
+    expect(findInstanced(renderer.root, 'Road Inlay (parade-lane)')!.count).toBe(4)
+  } finally {
+    renderer.dispose()
+  }
+})

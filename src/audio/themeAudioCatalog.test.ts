@@ -27,3 +27,14 @@ describe('theme audio catalog', () => {
     expect(getThemeMusicTitle('unknown')).toBeNull()
   })
 })
+
+it('uses parade music for motion and performances, restores the selected theme after stopping', async () => {
+  const { getParkMusic, PARADE_MUSIC } = await import('./themeAudioCatalog')
+  for (const status of ['running', 'performing']) {
+    expect(getParkMusic('paris', status)).toEqual(PARADE_MUSIC)
+  }
+  for (const status of ['idle', 'cooldown']) {
+    expect(getParkMusic('paris', status).source).toBe('/audio/themes/paris/day.mp3')
+    expect(getParkMusic('sydney', status).source).toBe('/audio/themes/sydney/day.mp3')
+  }
+})

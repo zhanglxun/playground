@@ -34,3 +34,40 @@ describe('VisitorRenderer follow target', () => {
     renderer.dispose()
   })
 })
+
+it('faces all four travel directions, retains heading at rest and resets pooled figures', () => {
+  const scene = new THREE.Scene()
+  const renderer = new VisitorRenderer(scene, createDefaultMapGrid(), 0, 1)
+  const visitor = createVisitorInstance({
+    id: 'turning',
+    name: 'Mia',
+    entrance: { x: 24, y: 24 },
+    enteredAtGameSeconds: 0,
+  })
+  for (const [dx, dy] of [
+    [1, 0],
+    [0, 1],
+    [-1, 0],
+    [0, -1],
+  ]) {
+    visitor.currentPath = [
+      { x: 24, y: 24 },
+      { x: 24 + dx!, y: 24 + dy! },
+    ]
+    visitor.pathProgress = 0.5
+    renderer.sync([visitor])
+    const figure = scene.getObjectByName('Pooled Visitor')!
+    const facing = new THREE.Vector3(0, 0, 1).applyQuaternion(figure.quaternion)
+    expect(facing.x).toBeCloseTo(dx!)
+    expect(facing.z).toBeCloseTo(dy!)
+  }
+  const figure = scene.getObjectByName('Pooled Visitor')!
+  const heading = figure.rotation.y
+  visitor.currentPath = []
+  renderer.sync([visitor])
+  expect(figure.rotation.y).toBe(heading)
+  renderer.sync([])
+  renderer.sync([visitor])
+  expect(figure.rotation.y).toBe(0)
+  renderer.dispose()
+})

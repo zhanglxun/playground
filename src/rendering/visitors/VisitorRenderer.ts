@@ -40,12 +40,17 @@ export class VisitorRenderer {
       if (!model) {
         model = this.available.pop() ?? this.createModel()
         model.root.visible = true
+        model.root.rotation.set(0, 0, 0)
         model.root.userData.visitorId = visitor.id
         this.active.set(visitor.id, model)
       }
       const current = this.grid.gridToWorld(visitor.currentGridPosition)
       const nextCell = visitor.currentPath[visitor.pathIndex + 1]
       const next = nextCell ? this.grid.gridToWorld(nextCell) : current
+      // Figures face local +Z. Keep the last heading while stopped.
+      const dx = next.x - current.x
+      const dz = next.z - current.z
+      if (dx !== 0 || dz !== 0) model.root.rotation.y = Math.atan2(dx, dz)
       const progress = Math.min(Math.max(visitor.pathProgress, 0), 1)
       model.root.position.set(
         THREE.MathUtils.lerp(current.x, next.x, progress),

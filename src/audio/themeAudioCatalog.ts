@@ -32,3 +32,14 @@ export function getThemeMusicSource(themeId: string): string | null {
 export function getThemeMusicTitle(themeId: string): string | null {
   return THEME_AUDIO_SCENES[themeId]?.music.title ?? null
 }
+
+export const PARADE_MUSIC = {
+  source: '/audio/parade/flower-fairy-march.mp3',
+  title: '花间环游 · 花车巡游',
+} as const
+
+export function getParkMusic(themeId: string, paradeStatus: string) {
+  return paradeStatus === 'running' || paradeStatus === 'performing'
+    ? PARADE_MUSIC
+    : { source: getThemeMusicSource(themeId), title: getThemeMusicTitle(themeId) }
+}

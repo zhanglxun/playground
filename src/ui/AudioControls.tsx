@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 
 import { AudioManager } from '../audio/AudioManager'
-import { AUDIO_EFFECTS, getThemeMusicSource, getThemeMusicTitle } from '../audio/themeAudioCatalog'
+import { AUDIO_EFFECTS, getParkMusic } from '../audio/themeAudioCatalog'
 import { useGameStore } from '../store/gameStore'
 
 interface AudioControlsProps {
@@ -39,16 +39,20 @@ export function AudioControls({ themeId, cityName }: AudioControlsProps) {
   const previousIncomeId = useRef(incomeFeedback?.id)
   const previousActionMessage = useRef(actionMessage)
   const previousMissionCount = useRef(completedMissionCount)
-  const musicSource = getThemeMusicSource(themeId)
-  const musicTitle = getThemeMusicTitle(themeId) ?? `${cityName}主题音乐`
+  const paradeStatus = useGameStore((state) => state.parade.status)
+  const music = getParkMusic(themeId, paradeStatus)
+  const musicSource = music.source
+  const musicTitle = music.title ?? `${cityName}主题音乐`
 
   useEffect(() => {
     manager.setMusicSource(musicSource)
-    if (musicSource) void manager.activate()
-    return () => manager.stopMusic()
   }, [manager, musicSource])
 
-  useEffect(() => () => manager.dispose(), [manager])
+  useEffect(() => {
+    // Preserve initial theme activation; a parade source change never activates audio.
+    void manager.activate()
+    return () => manager.dispose()
+  }, [manager])
 
   useEffect(() => {
     if (incomeFeedback && incomeFeedback.id !== previousIncomeId.current) {

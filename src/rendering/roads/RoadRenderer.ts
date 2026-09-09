@@ -121,6 +121,7 @@ export class RoadRenderer {
 
     const trims: THREE.Matrix4[] = []
     const inlays: THREE.Matrix4[] = []
+    const sameStyle = new Set(cells.map(({ coordinate }) => cellKey(coordinate.x, coordinate.y)))
     const trimWidth = style.trim ? cellSize * style.trim.widthRatio : 0
 
     for (const [index, { coordinate }] of cells.entries()) {
@@ -134,13 +135,32 @@ export class RoadRenderer {
       if (style.trim) {
         for (const { dx, dy } of NEIGHBOURS) {
           if (isRoad(coordinate.x + dx, coordinate.y + dy)) continue
-          trims.push(
-            this.trimMatrix(world, coordinate, dx, dy, cellSize, trimWidth, style, isRoad),
-          )
+          trims.push(this.trimMatrix(world, coordinate, dx, dy, cellSize, trimWidth, style, isRoad))
         }
       }
       if (style.inlay) {
-        inlays.push(...this.inlayMatrices(world, cellSize, style, surfaceTopY))
+        let rotation = 0
+        if (style.id === 'parade-lane') {
+          const horizontal = [-1, 1].some((d) =>
+            sameStyle.has(cellKey(coordinate.x + d, coordinate.y)),
+          )
+          const vertical = [-1, 1].some((d) =>
+            sameStyle.has(cellKey(coordinate.x, coordinate.y + d)),
+          )
+          // Corners/junctions have no single travel axis; leave the centre clear.
+          if (horizontal && vertical) continue
+          // The long axis of each ribbon follows the road, including end cells.
+          rotation = vertical ? Math.PI / 2 : 0
+        }
+        const matrices = this.inlayMatrices(world, cellSize, style, surfaceTopY)
+        if (rotation) {
+          const turn = new THREE.Matrix4()
+            .makeTranslation(world.x, 0, world.z)
+            .multiply(new THREE.Matrix4().makeRotationY(rotation))
+            .multiply(new THREE.Matrix4().makeTranslation(-world.x, 0, -world.z))
+          matrices.forEach((matrix) => matrix.premultiply(turn))
+        }
+        inlays.push(...matrices)
       }
     }
 

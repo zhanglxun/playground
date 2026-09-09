@@ -94,6 +94,8 @@ export class AudioManager {
       this.updateSnapshot({ status: 'waiting', errorMessage: null })
       return
     }
+    // Failed/blocked autoplay is retried only by an explicit activation.
+    if (this.snapshot.status === 'error') return
     if (this.currentMusic?.src.endsWith(source) && this.snapshot.status === 'playing') return
     void this.transitionTo(source)
   }
@@ -200,10 +202,7 @@ export class AudioManager {
     return true
   }
 
-  private crossfade(
-    incoming: ManagedAudioElement,
-    outgoing: ManagedAudioElement | null,
-  ): void {
+  private crossfade(incoming: ManagedAudioElement, outgoing: ManagedAudioElement | null): void {
     const startedAt = this.now()
     const step = (): void => {
       const progress = Math.min(1, (this.now() - startedAt) / CROSSFADE_MS)
@@ -224,6 +223,8 @@ export class AudioManager {
   }
 
   private pauseMusic(): void {
+    // Invalidate play() promises still pending when the user switches music off.
+    this.transitionId += 1
     this.cancelCrossfade()
     this.currentMusic?.pause()
     this.fadingMusic?.pause()

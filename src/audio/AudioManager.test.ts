@@ -93,3 +93,59 @@ describe('AudioManager', () => {
   })
 })
 
+it('switches loops without activating muted music and restores the latest theme', async () => {
+  const { manager, elements } = createManager()
+  manager.setMusicSource('/theme.mp3')
+  await manager.activate()
+  manager.setMusicSource('/parade.mp3')
+  await Promise.resolve()
+  expect(manager.getSnapshot().currentMusicSource).toBe('/parade.mp3')
+  expect(elements[1]?.loop).toBe(true)
+  manager.setPreferences({ musicEnabled: false })
+  manager.setMusicSource('/theme.mp3')
+  expect(elements).toHaveLength(2)
+  manager.setMusicSource('/parade.mp3')
+  expect(elements).toHaveLength(2)
+  manager.setPreferences({ musicEnabled: true })
+  await Promise.resolve()
+  expect(manager.getSnapshot().currentMusicSource).toBe('/parade.mp3')
+  manager.setMusicSource('/theme.mp3')
+  await Promise.resolve()
+  expect(manager.getSnapshot().currentMusicSource).toBe('/theme.mp3')
+  manager.dispose()
+})
+
+it('does not resurrect a pending track after the user disables music', async () => {
+  const { manager, elements } = createManager()
+  await manager.activate()
+  manager.setMusicSource('/parade.mp3')
+  manager.setPreferences({ musicEnabled: false })
+  await Promise.resolve()
+  expect(manager.getSnapshot().status).toBe('muted')
+  expect(elements[0]?.pause).toHaveBeenCalled()
+  manager.dispose()
+})
+
+it('does not start a parade before activation or retry browser-blocked music automatically', async () => {
+  const { manager, elements } = createManager()
+  manager.setMusicSource('/parade.mp3')
+  expect(elements).toHaveLength(0)
+  await manager.activate()
+  manager.setPreferences({ musicEnabled: false })
+  elements[0]!.play.mockRejectedValue(new Error('blocked'))
+  // A separate manager with denied browser playback exercises explicit retry semantics.
+  const denied = new AudioManager({
+    storage: createStorage(),
+    createAudio: () => elements[0]!,
+    requestFrame: () => 0,
+    cancelFrame: () => {},
+  })
+  denied.setMusicSource('/theme.mp3')
+  await denied.activate()
+  expect(denied.getSnapshot().status).toBe('error')
+  elements[0]!.play.mockClear()
+  denied.setMusicSource('/parade.mp3')
+  expect(elements[0]!.play).not.toHaveBeenCalled()
+  manager.dispose()
+  denied.dispose()
+})
