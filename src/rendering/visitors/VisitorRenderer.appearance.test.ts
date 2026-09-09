@@ -44,9 +44,14 @@ describe('visitor appearance', () => {
     // stubby legs mostly hidden by the torso.
     const { scene, renderer } = buildPool(6)
     for (const figure of figures(scene)) {
-      const armsAndHands = figure.children.filter(
-        (child) => child instanceof THREE.Mesh && Math.abs(child.position.x) > 0.2,
-      )
+      const armsAndHands: THREE.Mesh[] = []
+      figure.traverse((child) => {
+        if (
+          child instanceof THREE.Mesh &&
+          Math.abs(child.getWorldPosition(new THREE.Vector3()).x) > 0.2
+        )
+          armsAndHands.push(child)
+      })
       expect(armsAndHands.length).toBeGreaterThanOrEqual(4)
     }
     renderer.dispose()

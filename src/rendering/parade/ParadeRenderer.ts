@@ -12,6 +12,12 @@ export interface ParadeSnapshot {
   progress: number
   remaining: number
 }
+export interface ParadeAudienceContext {
+  position: THREE.Vector3
+  angle: number
+  elapsed: number
+  status: 'running' | 'performing'
+}
 export class ParadeRenderer {
   readonly root = new THREE.Group()
   private model: ReturnType<typeof buildCarnivalModel> | null = null
@@ -22,6 +28,7 @@ export class ParadeRenderer {
   private pause = 0
   private gateId: string | null = null
   private readonly visitedPlazas = new Set<string>()
+  private readonly audiencePosition = new THREE.Vector3()
   private plazas: { id: string; point: THREE.Vector2 }[] = []
   private roadKeys = new Set<string>()
   private problemMesh: THREE.InstancedMesh | null = null
@@ -40,6 +47,17 @@ export class ParadeRenderer {
   }
   get active() {
     return this.model !== null
+  }
+  getAudienceContext(): ParadeAudienceContext | null {
+    if (!this.model || !this.path) return null
+    const snapshot = this.snapshot()
+    if (snapshot.status !== 'running' && snapshot.status !== 'performing') return null
+    return {
+      position: this.audiencePosition.copy(this.model.group.position),
+      angle: this.model.group.rotation.y,
+      elapsed: this.elapsed,
+      status: snapshot.status,
+    }
   }
   snapshot(): ParadeSnapshot {
     return {

@@ -2,12 +2,23 @@ import * as THREE from 'three'
 
 import type { VisitorInstance } from '../../domain/visitors/Visitor'
 import { MapGrid } from '../../domain/world/MapGrid'
+import type { ParadeAudienceContext } from '../parade/ParadeRenderer'
 import { buildVisitorFigure } from './visitorFigure'
 
 interface VisitorModel {
   root: THREE.Group
   geometries: THREE.BufferGeometry[]
   materials: THREE.MeshStandardMaterial[]
+  basePosition: THREE.Vector3
+  baseHeading: number
+  leftArm: THREE.Object3D
+  rightArm: THREE.Object3D
+}
+
+interface AudienceCandidate {
+  id: string
+  model: VisitorModel
+  distance: number
 }
 
 export class VisitorRenderer {
@@ -16,6 +27,10 @@ export class VisitorRenderer {
   private readonly active = new Map<string, VisitorModel>()
   private readonly available: VisitorModel[] = []
   private readonly allModels: VisitorModel[] = []
+  private readonly audienceCandidates: AudienceCandidate[] = []
+  private readonly candidateById = new Map<string, AudienceCandidate>()
+  private readonly towardFloat = new THREE.Vector3()
+  private readonly roadNormal = new THREE.Vector3()
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -32,6 +47,7 @@ export class VisitorRenderer {
       if (activeIds.has(visitorId)) continue
       model.root.visible = false
       this.active.delete(visitorId)
+      this.candidateById.delete(visitorId)
       this.available.push(model)
     }
 
@@ -41,6 +57,7 @@ export class VisitorRenderer {
         model = this.available.pop() ?? this.createModel()
         model.root.visible = true
         model.root.rotation.set(0, 0, 0)
+        model.baseHeading = 0
         model.root.userData.visitorId = visitor.id
         this.active.set(visitor.id, model)
       }
@@ -50,14 +67,69 @@ export class VisitorRenderer {
       // Figures face local +Z. Keep the last heading while stopped.
       const dx = next.x - current.x
       const dz = next.z - current.z
-      if (dx !== 0 || dz !== 0) model.root.rotation.y = Math.atan2(dx, dz)
+      if (dx !== 0 || dz !== 0) model.baseHeading = Math.atan2(dx, dz)
       const progress = Math.min(Math.max(visitor.pathProgress, 0), 1)
-      model.root.position.set(
+      model.basePosition.set(
         THREE.MathUtils.lerp(current.x, next.x, progress),
         this.groundSurfaceY,
         THREE.MathUtils.lerp(current.z, next.z, progress),
       )
+      model.root.position.copy(model.basePosition)
+      model.root.rotation.y = model.baseHeading
     })
+  }
+
+  /** Visual-only crowd response. It never alters a visitor's path, speed or saved state. */
+  updateParadeAudience(context: ParadeAudienceContext | null): void {
+    const radius = context?.status === 'performing' ? 8 : 5.5
+    const limit = context?.status === 'performing' ? 24 : 16
+    this.audienceCandidates.length = 0
+    for (const [id, model] of this.active) {
+      model.root.position.copy(model.basePosition)
+      model.root.rotation.y = model.baseHeading
+      model.leftArm.rotation.set(0, 0, 0)
+      model.rightArm.rotation.set(0, 0, 0)
+      if (!context) continue
+      const distance = model.basePosition.distanceTo(context.position)
+      if (distance > radius) continue
+      let candidate = this.candidateById.get(id)
+      if (!candidate) {
+        candidate = { id, model, distance }
+        this.candidateById.set(id, candidate)
+      } else {
+        candidate.model = model
+        candidate.distance = distance
+      }
+      this.audienceCandidates.push(candidate)
+    }
+    if (!context) return
+    this.audienceCandidates.sort(
+      (a, b) => a.distance - b.distance || this.phaseFor(a.id) - this.phaseFor(b.id),
+    )
+
+    for (let index = 0; index < Math.min(limit, this.audienceCandidates.length); index += 1) {
+      const { id, model } = this.audienceCandidates[index]!
+
+      const phase =
+        context.elapsed * Math.PI * (context.status === 'performing' ? 1.9 : 1.35) +
+        this.phaseFor(id)
+      this.towardFloat.subVectors(context.position, model.basePosition)
+      model.root.rotation.y = Math.atan2(this.towardFloat.x, this.towardFloat.z)
+      if (context.status === 'running') {
+        this.roadNormal.set(-Math.cos(context.angle), 0, Math.sin(context.angle))
+        const side = Math.sign(this.roadNormal.dot(this.towardFloat)) || 1
+        model.root.position.addScaledVector(this.roadNormal, side * 0.34)
+      } else {
+        model.root.position.y += 0.035 + Math.max(0, Math.sin(phase)) * 0.055
+      }
+      const waveLeft = this.phaseFor(id) % 2 < 1
+      const wavingArm = waveLeft ? model.leftArm : model.rightArm
+      wavingArm.rotation.z = (waveLeft ? 1 : -1) * (0.75 + Math.sin(phase) * 0.35)
+      if (context.status === 'performing') {
+        const otherArm = waveLeft ? model.rightArm : model.leftArm
+        otherArm.rotation.z = (waveLeft ? -1 : 1) * (0.25 + Math.sin(phase * 0.5) * 0.18)
+      }
+    }
   }
 
   pickVisitor(event: MouseEvent, camera: THREE.Camera, canvas: HTMLCanvasElement): string | null {
@@ -106,6 +178,8 @@ export class VisitorRenderer {
     this.active.clear()
     this.available.length = 0
     this.allModels.length = 0
+    this.audienceCandidates.length = 0
+    this.candidateById.clear()
   }
 
   private createModel(): VisitorModel {
@@ -119,8 +193,19 @@ export class VisitorRenderer {
       root: figure.root,
       geometries: figure.geometries,
       materials: figure.materials,
+      basePosition: new THREE.Vector3(),
+      baseHeading: 0,
+      leftArm: figure.root.getObjectByName('Visitor Left Arm')!,
+      rightArm: figure.root.getObjectByName('Visitor Right Arm')!,
     }
     this.allModels.push(model)
     return model
+  }
+
+  private phaseFor(id: string): number {
+    let hash = 0
+    for (let index = 0; index < id.length; index += 1)
+      hash = (hash * 31 + id.charCodeAt(index)) >>> 0
+    return (hash / 2 ** 32) * Math.PI * 2
   }
 }

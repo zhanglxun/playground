@@ -1217,6 +1217,7 @@ export class Game {
       weatherState.dayFraction,
     )
     this.paradeRenderer.update(isPaused ? 0 : realDeltaSeconds * speed, weatherState.daylight)
+    this.visitorRenderer.updateParadeAudience(this.paradeRenderer.getAudienceContext())
     this.publishParadeState()
     this.cameraController.update(realDeltaSeconds)
     this.sceneManager.render(this.cameraController.camera)

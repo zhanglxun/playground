@@ -71,3 +71,45 @@ it('faces all four travel directions, retains heading at rest and resets pooled 
   expect(figure.rotation.y).toBe(0)
   renderer.dispose()
 })
+
+it('lets only nearby visitors face and wave to the active float, then restores their walking pose', () => {
+  const scene = new THREE.Scene()
+  const grid = createDefaultMapGrid()
+  const renderer = new VisitorRenderer(scene, grid, 0, 2)
+  const near = createVisitorInstance({
+    id: 'near',
+    name: 'Near',
+    entrance: { x: 24, y: 24 },
+    enteredAtGameSeconds: 0,
+  })
+  const far = createVisitorInstance({
+    id: 'far',
+    name: 'Far',
+    entrance: { x: 40, y: 40 },
+    enteredAtGameSeconds: 0,
+  })
+  renderer.sync([near, far])
+  const nearbyFigure = scene.children.find((node) => node.userData.visitorId === 'near')!
+  const farFigure = scene.children.find((node) => node.userData.visitorId === 'far')!
+  const floatPosition = nearbyFigure.position.clone().add(new THREE.Vector3(1, 0, 1))
+
+  renderer.updateParadeAudience({
+    position: floatPosition,
+    angle: 0,
+    elapsed: 1,
+    status: 'performing',
+  })
+  expect(nearbyFigure.rotation.y).not.toBe(0)
+  expect(nearbyFigure.position.y).toBeGreaterThan(0)
+  expect(
+    Math.abs(nearbyFigure.getObjectByName('Visitor Left Arm')!.rotation.z) +
+      Math.abs(nearbyFigure.getObjectByName('Visitor Right Arm')!.rotation.z),
+  ).toBeGreaterThan(0)
+  expect(farFigure.position.y).toBe(0)
+
+  renderer.updateParadeAudience(null)
+  expect(nearbyFigure.position.y).toBe(0)
+  expect(nearbyFigure.getObjectByName('Visitor Left Arm')!.rotation.z).toBe(0)
+  expect(nearbyFigure.getObjectByName('Visitor Right Arm')!.rotation.z).toBe(0)
+  renderer.dispose()
+})

@@ -123,12 +123,16 @@ export function buildVisitorFigure({
   const armGeometry = track(new THREE.CapsuleGeometry(0.062, 0.3, 3, 5))
   const handGeometry = track(new THREE.SphereGeometry(0.062, 6, 5))
   for (const side of [-1, 1] as const) {
+    const armPose = new THREE.Group()
+    armPose.name = side < 0 ? 'Visitor Left Arm' : 'Visitor Right Arm'
+    armPose.position.set(side * 0.235, 0.86, 0)
     const arm = new THREE.Mesh(armGeometry, shirt)
-    arm.position.set(side * 0.235, 0.74, 0)
+    arm.position.set(0, -0.12, 0)
     arm.rotation.z = side * 0.22
     const hand = new THREE.Mesh(handGeometry, skin)
-    hand.position.set(side * 0.285, 0.55, 0)
-    root.add(arm, hand)
+    hand.position.set(side * 0.05, -0.31, 0)
+    armPose.add(arm, hand)
+    root.add(armPose)
   }
 
   if (wearsSkirt) {
