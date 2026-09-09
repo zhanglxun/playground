@@ -21,7 +21,7 @@ test('carnival previews stay within browser budgets and release uploaded resourc
   // Moving product displays have a bounded +10-call allowance; marker helpers excluded.
   expect(result.mainCalls).toBeLessThanOrEqual(170)
   console.log('carnival browser cost', result.mainCalls, result.triangles)
-  expect(result.triangles).toBeLessThanOrEqual(45_000)
+  expect(result.triangles).toBeLessThanOrEqual(60_000)
 })
 
 test('gallery running switch freezes carnival game motion while exposing model cost', async ({
@@ -34,7 +34,26 @@ test('gallery running switch freezes carnival game motion while exposing model c
     const { mountModelGallery } = (await import(path)) as typeof import('../src/tools/modelGallery')
     mountModelGallery(document.getElementById('audit-gallery')!)
   })
-  await page.getByText('只看嘉年华建模（14 项）').click()
+  await page.getByText('只看嘉年华建模（13 项）').click()
+  const paradeEntries = await page.evaluate(() => {
+    const gallery = (
+      window as unknown as {
+        __modelGallery: {
+          entries: Array<{
+            modelKey: string
+            instance: { group: import('three').Group } | null
+          }>
+        }
+      }
+    ).__modelGallery
+    const combined = gallery.entries.find((e) => e.modelKey === 'carnival-parade-base')
+    return {
+      separateVehicle: gallery.entries.some((e) => e.modelKey === 'carnival-star-moon-float'),
+      gate: !!combined?.instance?.group.getObjectByName('carnival-parade-base'),
+      vehicle: !!combined?.instance?.group.getObjectByName('carnival-star-moon-float'),
+    }
+  })
+  expect(paradeEntries).toEqual({ separateVehicle: false, gate: true, vehicle: true })
   await page.evaluate(() => {
     const gallery = (
       window as unknown as {

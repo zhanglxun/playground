@@ -87,9 +87,9 @@ export const CARNIVAL_MODEL_BUDGETS: Record<
   },
   'star-moon-float': {
     drawCalls: 5,
-    triangles: 5000,
+    triangles: 20000,
     geometries: 5,
     materials: 5,
-    height: [4.1, 4.4],
+    height: [4.8, 5.3],
   },
 }

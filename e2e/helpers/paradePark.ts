@@ -16,9 +16,9 @@ export async function prepareParadePark() {
     ...Array.from({ length: 7 }, (_, i) => ({ x: 19, y: 26 - i })),
   ]
   const instances = [
-    ['parade-base', 21, 17],
+    ['parade-base', 23, 17],
     ['popcorn-cart', 21, 22],
-    ['balloon-cart', 23, 20],
+    ['balloon-cart', 25, 22],
     ['celebration-plaza', 24, 24],
   ].map(([key, x, y]) =>
     createFacilityInstance(`review-${key}`, theme.facilities.definitions[`carnival-${key}`]!, {
@@ -57,7 +57,7 @@ export async function prepareParadePark() {
   const controller = new ParkCameraController(document.createElement('canvas'), theme.world.camera)
   controller.resize(1440, 900)
   controller.update(0)
-  const point = grid.gridToWorld({ x: 22, y: 18 })
+  const point = grid.gridToWorld({ x: 24, y: 18 })
   const p = new THREE.Vector3(
     point.x,
     theme.world.environment.groundSurfaceY + 1.2,

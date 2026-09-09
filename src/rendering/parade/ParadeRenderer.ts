@@ -1,3 +1,4 @@
+import { PARADE_VEHICLE } from '../facilities/carnival/flowerFairyFloat'
 import { findParadeClearanceProblems } from './ParadeClearance'
 import * as THREE from 'three'
 import { MapGrid, type GridCoordinate } from '../../domain/world/MapGrid'
@@ -67,10 +68,7 @@ export class ParadeRenderer {
       this.grid.cellSize,
     )
     // Match the gallery: wheelbase follows the lane, the larger coach may overhang.
-    const model = buildCarnivalModel('star-moon-float', {
-      worldWidth: this.grid.cellSize * 0.75,
-      worldDepth: this.grid.cellSize * 1.5,
-    })
+    const model = buildCarnivalModel('star-moon-float')
     const problems = findParadeClearanceProblems(
       model.group,
       path,
@@ -107,22 +105,17 @@ export class ParadeRenderer {
     return true
   }
   blocksRoadEdit(cells: readonly GridCoordinate[]) {
-    return (
-      this.active &&
-      cells.some(({ x, y }) =>
-        [
-          { x, y },
-          { x: x + 1, y: y + 1 },
-          { x: x + 1, y: y - 1 },
-          { x: x - 1, y: y + 1 },
-          { x: x - 1, y: y - 1 },
-          { x: x + 1, y },
-          { x: x - 1, y },
-          { x, y: y + 1 },
-          { x, y: y - 1 },
-        ].some((c) => this.roadKeys.has(paradeCellKey(c))),
-      )
+    if (!this.active) return false
+    // Include the long body's rotational sweep, not just its wheel track.
+    const margin = Math.ceil(
+      Math.hypot(PARADE_VEHICLE.length / 2, PARADE_VEHICLE.width / 2 + 0.1) / this.grid.cellSize,
     )
+    return cells.some(({ x, y }) => {
+      for (let dx = -margin; dx <= margin; dx++)
+        for (let dy = -margin; dy <= margin; dy++)
+          if (this.roadKeys.has(paradeCellKey({ x: x + dx, y: y + dy }))) return true
+      return false
+    })
   }
   blocksFacilityEdit(id: string) {
     return this.active && (id === this.gateId || this.plazas.some((p) => p.id === id))

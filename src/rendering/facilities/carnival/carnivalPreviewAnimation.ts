@@ -6,7 +6,14 @@ export type CarnivalPreviewMotion =
   | { kind: 'ball-toss'; object: THREE.Object3D; x: number }
   | { kind: 'ring-toss'; object: THREE.Object3D }
   | {
-      kind: 'popcorn-burst' | 'balloon-sway' | 'ticket-feed' | 'trapeze-swing'
+      kind:
+        | 'popcorn-burst'
+        | 'balloon-sway'
+        | 'ticket-feed'
+        | 'trapeze-swing'
+        | 'princess-body'
+        | 'princess-greeting'
+        | 'princess-singing'
       object: THREE.Object3D
     }
   | { kind: 'candy-turn'; object: THREE.Object3D; direction: number }
@@ -39,6 +46,17 @@ export function applyCarnivalPreviewMotion(
       motion.object.position.z = 0.72 + Math.sin(time * 1.5) ** 2 * 0.3
     } else if (motion.kind === 'trapeze-swing') {
       motion.object.rotation.x = Math.sin(time * 1.8) * 0.25
+    } else if (motion.kind === 'princess-body') {
+      const phase = (time * Math.PI) / 4
+      motion.object.rotation.y = Math.sin(phase) * 0.3
+      motion.object.rotation.z = Math.sin(phase * 2) * 0.025
+    } else if (motion.kind === 'princess-greeting') {
+      const phase = (time * Math.PI) / 4
+      motion.object.rotation.z = -0.8 - (Math.sin(phase) * 0.5 + 0.5) * 0.8
+      motion.object.rotation.x = -0.25 + Math.sin(phase * 2) * 0.18
+    } else if (motion.kind === 'princess-singing') {
+      motion.object.rotation.z = 0.22 + Math.sin((time * Math.PI) / 2) * 0.06
+      motion.object.rotation.x = -0.28
     }
   }
 }

@@ -33,10 +33,10 @@ describe('carnival preview acceptance', () => {
               model.footprint[1] * 2 * (model.key === 'entrance-gate' ? 0.35 : 0.5),
             )
           } else {
-            expect(size.x).toBeGreaterThan(2.7)
-            expect(size.x).toBeLessThanOrEqual(3.1)
-            expect(size.z).toBeGreaterThan(2.7)
-            expect(size.z).toBeLessThan(3.2)
+            expect(size.x).toBeGreaterThan(3.3)
+            expect(size.x).toBeLessThanOrEqual(3.8)
+            expect(size.z).toBeGreaterThan(7.4)
+            expect(size.z).toBeLessThanOrEqual(8.1)
           }
           expect(summarizeSceneCost(instance.group)).toEqual(initialCost)
         }

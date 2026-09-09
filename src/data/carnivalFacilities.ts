@@ -108,7 +108,7 @@ const specs = [
   ],
   [
     'parade-base',
-    '星月花车起点门',
+    '花车起点门',
     'public-facility',
     '🎠',
     180,
@@ -117,7 +117,7 @@ const specs = [
     0,
     3,
     2,
-    '在入口旗前铺设闭合巡游车道，选中起点门试运行星月花车。',
+    '在入口旗前铺设闭合巡游车道，选中起点门试运行花仙子花车。',
   ],
 ] as const
 export const CARNIVAL_FACILITY_IDS = specs.map(([key]) => `carnival-${key}`)

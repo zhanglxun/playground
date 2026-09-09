@@ -4,7 +4,7 @@ import { placeLandmark } from '../shared/landmarkPlacement'
 import { glacierRadiusAt } from './glacierAuroraTerrain'
 import { createIceArch, createIceCamp } from './glacierLandmarkModels'
 import { createGlacierSkySample } from './glacierSkySample'
-import { createGlacierMarineLife } from './glacierMarineLife'
+import { createGlacierMarineLife, icebreakerCourseDistance } from './glacierMarineLife'
 
 const iceMaterial = () =>
   new THREE.MeshStandardMaterial({
@@ -51,7 +51,7 @@ function iceBody(
           0.025 * Math.cos(p.z * 0.21 - p.x * 0.06)
         vertex(
           new THREE.Vector3(p.x, capHeight(p.x, p.z), p.z),
-          snow.clone().lerp(whiteIce, THREE.MathUtils.clamp(drift, 0, 0.1)),
+          snow.clone().lerp(whiteIce, THREE.MathUtils.clamp(drift * 2.3, 0, 0.24)),
         )
       }
       return
@@ -251,21 +251,44 @@ export function createGlacierAuroraWorld(definition: Readonly<WorldDefinition>):
     north.add(block)
   }
   const cave = createIceArch()
-  cave.scale.set(0.7, 0.65, 0.8)
-  cave.position.set(-1, 0, 2)
+  // Keep the opening taller than the surrounding blue-ice blocks so it reads
+  // as a pass in the northern wall rather than a blue sliver between them.
+  cave.scale.set(1.06, 0.92, 0.92)
+  cave.position.set(-2, 0, 3)
   north.add(cave)
   root.add(north)
 
   const south = placeLandmark(new THREE.Group(), definition, 'glacier-south-fracture')
-  for (const [x, z, rx, rz, h] of [
-    [-17, -2, 10, 5, 4],
-    [-1, 0, 6, 4, 2.2],
-    [11, -2, 5, 5, 3.5],
+  // Separate shards and visible blue seams make this a fractured ice front,
+  // instead of several near-coplanar plates that visually intersect.
+  const fractureMaterial = new THREE.MeshStandardMaterial({
+    color: 0x286f8b,
+    roughness: 0.84,
+    transparent: true,
+    opacity: 0.72,
+    side: THREE.DoubleSide,
+  })
+  for (const [x, z, rx, rz, h, turn] of [
+    [-19, -4, 7.6, 3.8, 3.2, -0.18],
+    [-7, 1, 4.8, 3.2, 2.1, 0.1],
+    [5, -2, 5.3, 3.5, 3.1, -0.12],
+    [16, 2, 4.6, 3, 2.5, 0.2],
   ]) {
     const block = new THREE.Mesh(iceBody(ellipse(rx!, rz!, x!), h!, 48, z! + 10), sharedIce)
     block.position.set(x!, 0, z!)
+    block.rotation.y = turn!
     block.castShadow = true
     south.add(block)
+  }
+  for (const [x, z, width, depth, turn] of [
+    [-13, -1, 8.8, 0.42, -0.31],
+    [-1, 0, 7.8, 0.38, 0.24],
+    [10, 0, 7.2, 0.4, -0.28],
+  ]) {
+    const seam = new THREE.Mesh(new THREE.PlaneGeometry(width!, depth!), fractureMaterial)
+    seam.position.set(x!, 0.025, z!)
+    seam.rotation.set(-Math.PI / 2, 0, turn!)
+    south.add(seam)
   }
   root.add(south)
 
@@ -274,8 +297,19 @@ export function createGlacierAuroraWorld(definition: Readonly<WorldDefinition>):
   const dummy = new THREE.Object3D()
   const icePositions: Array<{ x: number; z: number; scale: number; rotation: number }> = []
   for (let i = 0; i < drift.count; i += 1) {
-    const angle = hash(i + 4) * Math.PI * 2
-    const radius = glacierRadiusAt(angle) + 6 + hash(i + 28) ** 2 * 40
+    let angle = hash(i + 4) * Math.PI * 2
+    let radius = glacierRadiusAt(angle) + 6 + hash(i + 28) ** 2 * 40
+    // A drifting floe is scenery, not an obstacle course.  Resample only the
+    // offending candidate so the distribution and its deterministic seed stay
+    // visually stable while the red ship never clips through solid ice.
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      const x = Math.cos(angle) * radius
+      const z = Math.sin(angle) * radius
+      const scale = 0.5 + hash(i + 17) ** 3 * 4.5
+      if (icebreakerCourseDistance(x, z) >= 3.2 + scale) break
+      angle = hash(i * 17 + attempt * 41 + 104) * Math.PI * 2
+      radius = glacierRadiusAt(angle) + 6 + hash(i * 23 + attempt * 13 + 128) ** 2 * 40
+    }
     icePositions.push({
       x: Math.cos(angle) * radius,
       z: Math.sin(angle) * radius,

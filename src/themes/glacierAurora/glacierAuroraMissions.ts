@@ -86,13 +86,12 @@ export const GLACIER_AURORA_MISSIONS = [
   },
   {
     id: 'glacier-final-step',
-    title: '开启全场景建设',
-    rewardLabel: '奖励：200 金币、1 颗快乐星星、完成科考营启程',
+    title: '完成科考营启程',
+    rewardLabel: '奖励：200 金币、1 颗快乐星星',
     category: 'tutorial',
     reward: {
       coins: 200,
       happyStars: 1,
-      unlockFreeBuild: true,
     },
     objectives: [
       {

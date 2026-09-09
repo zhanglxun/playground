@@ -1,3 +1,5 @@
+import { createFlowerFairyFloat, PARADE_VEHICLE } from './flowerFairyFloat'
+import { createFlowerPrincess } from './flowerPrincess'
 import { resolveCarnivalModelLayout, type CarnivalModelLayoutInput } from './carnivalModelLayout'
 import * as THREE from 'three'
 import {
@@ -83,18 +85,18 @@ export const CARNIVAL_MODELS = [
   },
   {
     key: 'parade-base',
-    name: '星月庆典花车 · 起点门基座',
+    name: '花仙子花车 · 起点门与运行车体',
     category: '游行花车',
     footprint: [3, 2],
     purpose: '玩家实际建造对象；湖蓝金色双塔皇冠门、出发红毯与启动台；后续负责路线绑定和巡游启动。',
   },
   {
     key: 'star-moon-float',
-    name: '星月庆典花车 · 运行车体',
+    name: '花仙子花车',
     category: '游行花车',
     footprint: null,
     purpose:
-      '皇家庆典马车式独立运行实体；金色辐条大轮、圆鼓车厢、草莓粉冠顶、卷草纹、宫灯和月牙；无建设占格；短轴距轮组约 1.8 宽，华盖车厢约 2.9 宽，允许上层悬出路沿。',
+      '花仙子主题运行车体；长 8、宽 3.6、高 5.2；包裹花境、前舞台、藤蔓拱廊、阳台与屋檐。道路仅驱动行驶路线，不决定车体尺寸。',
   },
 ] as const
 export type CarnivalModel = (typeof CARNIVAL_MODELS)[number]
@@ -103,8 +105,8 @@ export const carnivalKey = (model: CarnivalModel) => `carnival-${model.key}`
 /** Gallery defaults are candidates, not formal economy/save definitions. */
 export function carnivalDefaultLayout(key: CarnivalModel['key']): CarnivalModelLayoutInput {
   const model = CARNIVAL_MODELS.find((model) => model.key === key)!
-  const worldWidth = model.footprint ? model.footprint[0] * 2 : 1.5
-  const worldDepth = model.footprint ? model.footprint[1] * 2 : 3
+  const worldWidth = model.footprint ? model.footprint[0] * 2 : PARADE_VEHICLE.width
+  const worldDepth = model.footprint ? model.footprint[1] * 2 : PARADE_VEHICLE.length
   return {
     worldWidth,
     worldDepth,
@@ -744,20 +746,32 @@ export function buildCarnivalAsset(
       0.055,
     )
     bulbs(archPoints.map((p) => [p[0]!, p[1]! - 0.08, z + 0.25]))
-    sign(
-      departure ? '星月庆典 · 出发' : '嘉年华',
-      2.25,
-      0.47,
-      0,
-      3.54,
-      z + 0.31,
-      departure ? blue : red,
-    )
+    sign(departure ? '花车起点门' : '嘉年华', 2.25, 0.47, 0, 3.54, z + 0.31, departure ? blue : red)
     for (const side of [-1, 1]) {
       scroll(side * 1.85, 3.27, z + 0.27, 1.3, side)
       star(0.22, side * 1.47, 3.95, z)
     }
-    crown(0, 4.01, z, 0.37)
+    if (departure) {
+      // Floral medallion and a climbing garland keep the gate theme-neutral in
+      // name while visually belonging to the first flower-fairy skin.
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 3
+        const petal = ball(0.18, Math.cos(a) * 0.24, 4.05 + Math.sin(a) * 0.24, z + 0.1, red)
+        petal.scale.z = 0.1
+      }
+      ball(0.12, 0, 4.05, z + 0.16, gold)
+      for (const side of [-1, 1])
+        for (let i = 0; i < 8; i++) {
+          const leaf = ball(
+            0.12,
+            side * 2.25 + Math.sin(i * 1.5) * 0.2,
+            0.5 + i * 0.3,
+            z + 0.32,
+            mint,
+          )
+          leaf.scale.set(0.18, 0.085, 0.07)
+        }
+    } else crown(0, 4.01, z, 0.37)
     for (let i = 0; i < 9; i++)
       pennant(
         -1.85 + i * 0.42,
@@ -776,8 +790,8 @@ export function buildCarnivalAsset(
       for (const x of [-1.22, 1.22]) box(0.07, 0.016, 3.4, x, 0.15, 0, gold)
       star(0.65, 0, 0.17, 0.6).rotation.x = -Math.PI / 2
       for (const x of [-2.24, 2.24]) {
-        cylinder(0.2, 0.7, x, 0.5, 1.15, blue)
-        crown(x, 0.9, 1.15, 0.19)
+        cylinder(0.2, 0.7, x, 0.5, 0.55, blue)
+        crown(x, 0.9, 0.55, 0.19)
         tube(
           [
             [x, 1.1, 0.6],
@@ -788,7 +802,7 @@ export function buildCarnivalAsset(
           red,
         )
       }
-      sign('启动巡游', 0.7, 0.24, -2.1, 1.37, 1.22, purple)
+      sign('启动巡游', 0.7, 0.24, -2.1, 1.37, 0.62, purple)
     }
   } else if (key === 'celebration-plaza') {
     cylinder(2.84, 0.13, 0, 0.065, 0, blue)
@@ -870,152 +884,25 @@ export function buildCarnivalAsset(
       }
     }
   } else if (key === 'star-moon-float') {
-    // Short, wide wheelbase supports an overhanging ceremonial coach.
-    const beforeFloat = new Set(group.children)
-    const chassis: THREE.Object3D[] = []
-    const coachParts: THREE.Object3D[] = []
-    box(1.17, 0.48, 2.72, 0, 0.65, 0, gold)
-    chassis.push(group.children[group.children.length - 1]!)
-    const coach = ball(1, 0, 0.91, -0.1, blue)
-    coach.scale.set(0.57, 0.51, 1.1)
-    box(1.14, 0.14, 2.3, 0, 1.05, -0.12, gold)
-    for (const x of [-0.64, 0.64])
-      for (const z of [-0.91, 0.86]) {
-        // Build a wheel in XY then rotate its complete assembly into the YZ side plane.
-        const before = group.children.length
-        wheel(0, 0, 0, 0.39)
-        const assembly = new THREE.Group()
-        assembly.name = 'carriage-wheel'
-        chassis.push(assembly)
-        for (const child of group.children.slice(before)) assembly.add(child)
-        assembly.rotation.y = Math.PI / 2
-        assembly.position.set(x, 0.455, z)
-        group.add(assembly)
-      }
-    // Open passenger compartment, velvet bench and raised footboard.
-    box(0.95, 0.11, 1.7, 0, 1.16, -0.22, red)
-    box(0.88, 0.32, 0.23, 0, 1.37, -0.85, red)
-    box(0.82, 0.09, 0.4, 0, 0.71, 1.27, blue)
-    for (const x of [-0.5, 0.5]) {
-      for (const z of [-0.85, 0.65])
-        tube(
-          [
-            [x, 1.1, z],
-            [x * 1.06, 1.73, z],
-            [x * 0.77, 2.25, z * 0.7],
-          ],
-          0.035,
-        )
-      tube(
-        [
-          [x, 1.4, -0.8],
-          [x, 1.26, 0],
-          [x, 1.4, 0.75],
-        ],
-        0.045,
-      )
-      for (let i = 0; i < 7; i++) {
-        const z = -0.76 + i * 0.24
-        tube(
-          [
-            [x, 1.09, z],
-            [x, 1.32, z],
-          ],
-          0.02,
-        )
-      }
-      // Side filigree lives in YZ, using a separately rotated scroll assembly.
-      for (const z of [-0.42, 0.45]) {
-        const before = group.children.length
-        scroll(0, 0, 0, 0.62, z < 0 ? -1 : 1)
-        const ornament = new THREE.Group()
-        for (const child of group.children.slice(before)) ornament.add(child)
-        ornament.rotation.y = Math.PI / 2
-        ornament.position.set(x * 1.13, 0.88, z)
-        group.add(ornament)
-      }
-      for (const z of [-0.86, 0.86]) {
-        cylinder(0.055, 0.27, x, 1.57, z, gold)
-        ball(0.085, x, 1.77, z, bulbColor)
-      }
-    }
-    const canopy = ball(1, 0, 2.08, -0.12, pink)
-    canopy.scale.set(0.58, 0.27, 0.91)
-    for (let i = 0; i < 8; i++) {
-      const a = (i * Math.PI) / 4
-      tube(
-        Array.from({ length: 10 }, (_, j) => {
-          const t = ((j / 9) * Math.PI) / 2
-          return [
-            Math.cos(a) * Math.sin(t) * 0.59,
-            2.08 + Math.cos(t) * 0.28,
-            -0.12 + Math.sin(a) * Math.sin(t) * 0.92,
-          ]
-        }),
-        0.026,
-      )
-    }
-    crown(0, 2.4, -0.12, 0.23)
-    // Crescent mounted longitudinally, so ornament does not widen the carriage.
-    const moon = mesh(
-      new THREE.TorusGeometry(0.27, 0.055, 8, 24, Math.PI * 1.5),
-      gold,
-      0,
-      2.96,
-      -0.13,
-    )
-    moon.rotation.y = Math.PI / 2
-    const topper = star(0.17, 0, 3.27, -0.13)
-    topper.rotation.y = Math.PI / 2
-    for (const z of [-0.7, 0.5]) {
-      const s = star(0.15, 0.585, 0.93, z)
-      s.rotation.y = Math.PI / 2
-    }
-    for (const x of [-0.5, 0.5]) {
-      tube(
-        [
-          [x, 1.1, -1.1],
-          [x * 0.8, 0.83, -1.28],
-          [x * 0.5, 0.9, -1.42],
-        ],
-        0.07,
-        red,
-      )
-      for (let i = 0; i < 7; i++) ball(0.038, x, 1.1, -0.75 + i * 0.25, bulbColor)
-    }
-    for (const object of [...group.children]) {
-      if (beforeFloat.has(object)) continue
-      if (chassis.includes(object)) {
-        const frame = new THREE.Group()
-        if (object.name === 'carriage-wheel') {
-          // Keep the wheels round; shorten axle spacing independently of tire radius.
-          frame.scale.set(1.22, 0.6, 0.6)
-          object.position.z *= 0.32 / 0.6
-        } else frame.scale.set(1.22, 1, 0.42)
-        group.add(frame)
-        frame.add(object)
-      } else {
-        const frame = new THREE.Group()
-        coachParts.push(object)
-        frame.scale.set(2.4, 1.1, 1.05)
-        frame.position.y = 0.45
-        group.add(frame)
-        frame.add(object)
-      }
+    const vehicle = createFlowerFairyFloat()
+    group.add(vehicle.group)
+    const princess = createFlowerPrincess()
+    group.add(princess.root)
+    princess.geometries.forEach((g) => geometries.add(g))
+    extraMaterials.push(princess.material)
+    motions.push(...princess.motions)
+    vehicle.geometries.forEach((g) => geometries.add(g))
+    extraMaterials.push(vehicle.materials[0]!)
+    materials.set(bulbColor, vehicle.glow)
+    for (const key of ['paradeChassisBounds', 'paradeCoachBounds']) {
+      const source = vehicle.group.userData[key] as { min: number[]; max: number[] }
+      const bounds = new THREE.Box3(
+        new THREE.Vector3().fromArray(source.min),
+        new THREE.Vector3().fromArray(source.max),
+      ).applyMatrix4(layout.matrix)
+      root.userData[key] = { min: bounds.min.toArray(), max: bounds.max.toArray() }
     }
     root.updateMatrixWorld(true)
-    const chassisBounds = new THREE.Box3()
-    chassis.forEach((object) => chassisBounds.union(new THREE.Box3().setFromObject(object)))
-    const coachBounds = new THREE.Box3()
-    coachParts.forEach((object) => coachBounds.union(new THREE.Box3().setFromObject(object)))
-    root.userData.paradeCoachBounds = {
-      min: coachBounds.min.toArray(),
-      max: coachBounds.max.toArray(),
-    }
-    root.userData.paradeChassisBounds = {
-      min: chassisBounds.min.toArray(),
-      max: chassisBounds.max.toArray(),
-    }
   }
   const batches = compileCarnivalGeometry(
     root,

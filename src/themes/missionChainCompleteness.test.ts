@@ -43,6 +43,16 @@ describe('教程任务链的完整性', () => {
 
   it('任务链必须走得到自由建造——否则大半个建造菜单永远锁着', () => {
     for (const theme of THEMES) {
+      const startsOpen =
+        theme.missions.initialUnlockedFacilityIds.length ===
+        Object.keys(theme.facilities.definitions).length
+      if (startsOpen) {
+        expect(
+          theme.missions.definitions.some((mission) => mission.reward.unlockFreeBuild),
+          `${theme.id} 开放式主题不应保留没有实际效果的 unlockFreeBuild 奖励`,
+        ).toBe(false)
+        continue
+      }
       const granting = theme.missions.definitions.filter(
         (mission) => mission.reward.unlockFreeBuild,
       )

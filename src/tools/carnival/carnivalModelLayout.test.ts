@@ -82,7 +82,7 @@ it('invalid layout is rejected before allocating resources', () => {
       entranceLocal: { x: 0, z: 0 },
     }),
   ).toThrow()
-  const float = buildCarnivalModel('star-moon-float', { worldWidth: 1.5, worldDepth: 3 })
+  const float = buildCarnivalModel('star-moon-float', { worldWidth: 3.6, worldDepth: 8 })
   expect(
     new THREE.Box3().setFromObject(float.group).getSize(new THREE.Vector3()).x,
   ).toBeGreaterThan(2)

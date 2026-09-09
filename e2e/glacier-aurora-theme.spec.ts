@@ -34,6 +34,12 @@ async function unlockGlacierForAcceptance(page: Page): Promise<void> {
 
 test('冰川极光可保存、刷新恢复，并与悉尼档案隔离', async ({ page }) => {
   test.setTimeout(120_000)
+  const threeWarnings: string[] = []
+  page.on('console', (message) => {
+    if (message.type() === 'warning' && message.text().startsWith('THREE.')) {
+      threeWarnings.push(message.text())
+    }
+  })
   await enterAsGuest(page)
   await unlockGlacierForAcceptance(page)
 
@@ -46,6 +52,7 @@ test('冰川极光可保存、刷新恢复，并与悉尼档案隔离', async ({
   await expect(page.getByLabel('冰海厚冰台与晚霞营地三维场景')).toBeVisible()
   await expect(page.getByText('🪙 500', { exact: true })).toBeVisible()
   await expect(page.getByText('欢迎来到冰川科考营', { exact: true })).toBeVisible()
+  await page.screenshot({ path: 'output/glacier-aurora/opening-scene.png' })
   await page.getByRole('button', { name: '保存游戏' }).click()
   await expect(page.getByText('游戏已保存。', { exact: true })).toBeVisible()
   await backToThemeSelection(page)
@@ -68,4 +75,5 @@ test('冰川极光可保存、刷新恢复，并与悉尼档案隔离', async ({
   await backToThemeSelection(page)
   await selectTheme(page, 'glacierAurora')
   await expect(page.locator('.archive-data-row')).toHaveCount(2)
+  expect(threeWarnings).toEqual([])
 })

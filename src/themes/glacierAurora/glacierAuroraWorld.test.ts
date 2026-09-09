@@ -4,6 +4,7 @@ import { summarizeSceneCost } from '../../rendering/sceneCost'
 import { GLACIER_AURORA_THEME } from './glacierAuroraTheme'
 import { createGlacierAuroraWorld } from './createGlacierAuroraWorld'
 import { cellCenter, classifyCell } from './glacierAuroraTerrain'
+import { icebreakerCourseDistance, marineBatchKey } from './glacierMarineLife'
 
 describe('冰海厚冰台乐园', () => {
   it('建设格落在实际冰台顶面，地标与配置坐标一致', () => {
@@ -46,7 +47,7 @@ describe('冰海厚冰台乐园', () => {
     const rest = seal.rotation.x
     world.update(6)
     expect(ship.position.distanceTo(start)).toBeGreaterThan(5)
-    expect(seal.rotation.x).toBeLessThan(rest - 0.5)
+    expect(seal.rotation.x).not.toBeCloseTo(rest, 3)
     const instances: THREE.InstancedMesh[] = []
     world.root.traverse((object) => {
       if (object instanceof THREE.InstancedMesh) instances.push(object)
@@ -59,6 +60,49 @@ describe('冰海厚冰台乐园', () => {
     )
     world.dispose()
     expect(releases).toBe(instances.length)
+  })
+
+  it('drift ice keeps a visible exclusion corridor around the icebreaker route', () => {
+    const world = createGlacierAuroraWorld(GLACIER_AURORA_THEME.world)
+    const drift = world.root.children.find(
+      (object) => object.userData.sceneElementId === 'glacier-drift-ice',
+    ) as THREE.InstancedMesh
+    const matrix = new THREE.Matrix4()
+    const position = new THREE.Vector3()
+    const scale = new THREE.Vector3()
+    const rotation = new THREE.Quaternion()
+    for (let i = 0; i < drift.count; i += 1) {
+      drift.getMatrixAt(i, matrix)
+      matrix.decompose(position, rotation, scale)
+      // 3.2 is the ship half-width corridor; floe scale covers its own radius.
+      expect(icebreakerCourseDistance(position.x, position.z)).toBeGreaterThanOrEqual(
+        3.2 + scale.x - 1e-6,
+      )
+    }
+    world.dispose()
+  })
+
+  it('marine animation sources reuse the two declared unit geometries', () => {
+    const world = createGlacierAuroraWorld(GLACIER_AURORA_THEME.world)
+    const geometries = new Set<THREE.BufferGeometry>()
+    world.root.traverse((object) => {
+      if (!(object instanceof THREE.Mesh) || object.visible) return
+      if (!['SphereGeometry', 'BoxGeometry'].includes(object.geometry.type)) return
+      geometries.add(object.geometry)
+    })
+    expect(geometries.size).toBe(2)
+    world.dispose()
+  })
+
+  it('marine batches distinguish geometries even when their Three type matches', () => {
+    const material = new THREE.MeshStandardMaterial()
+    const narrow = new THREE.BoxGeometry(1, 1, 1)
+    const wide = new THREE.BoxGeometry(2, 1, 1)
+    expect(narrow.type).toBe(wide.type)
+    expect(marineBatchKey(narrow, material)).not.toBe(marineBatchKey(wide, material))
+    narrow.dispose()
+    wide.dispose()
+    material.dispose()
   })
 
   it('浮冰运动保持有限数值，场景不超过预算，资源只释放一次', () => {

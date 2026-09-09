@@ -884,7 +884,7 @@ export class Game {
       this.parkBuildSystem.setParadeReverse(facilityId, reverse)
       this.syncPlacedFacilities()
       this.setActionMessage(
-        `${route.message} 星月花车开始${reverse ? '反向' : '正向'}试运行，本次不扣费；完成一圈后返回准备。`,
+        `${route.message} 花仙子花车开始${reverse ? '反向' : '正向'}试运行，本次不扣费；完成一圈后返回准备。`,
       )
       this.publishParadeState()
     } else if (this.paradeRenderer.lastStartError) {

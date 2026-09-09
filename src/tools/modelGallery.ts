@@ -1,3 +1,4 @@
+import { buildCarnivalParadePreview } from './carnival/carnivalParadePreview'
 import { CARNIVAL_STREETSCAPE } from '../data/carnivalStreetscape'
 import { CARNIVAL_STREETSCAPE_MODELS } from '../rendering/decorations/decorationModels/carnivalStreetscapeModels'
 import { CARNIVAL_FACILITY_DEFINITIONS } from '../data/carnivalFacilities'
@@ -263,6 +264,16 @@ function collectCellSpecs(): CellSpec[] {
     }
   }
   for (const model of CARNIVAL_MODELS) {
+    if (model.key === 'star-moon-float') continue
+    if (model.key === 'parade-base') {
+      specs.push({
+        kind: 'prototype',
+        modelKey: carnivalKey(model),
+        group: CARNIVAL_GROUPS.find((g) => g.label === '游行花车')!,
+        build: buildCarnivalParadePreview,
+      })
+      continue
+    }
     const modelKey = carnivalKey(model)
     const group = CARNIVAL_GROUPS.find((group) => group.label === model.category)!
     const definition = CARNIVAL_FACILITY_DEFINITIONS[modelKey]
@@ -658,7 +669,9 @@ function describeEntry(entry: GalleryEntry): {
 
   const prototype = CARNIVAL_BY_KEY.get(entry.modelKey)
   if (prototype) {
-    primary.push(['审核阶段', 'M15-B · 模型初版 / 待尺度审核'])
+    primary.push(['审核阶段', 'M15-B · 模型视觉评审'])
+    if (prototype.key === 'parade-base')
+      primary.push(['组合展示', '花仙子花车 + 花车起点门；环线仅用于画廊预览'])
     primary.push(['建造分类', prototype.category])
     primary.push(['计划职责', prototype.purpose])
     primary.push([
@@ -678,7 +691,14 @@ function describeEntry(entry: GalleryEntry): {
     const costRoot = entry.instance?.group ?? entry.parts?.group.getObjectByName(entry.modelKey)
     if (costRoot) {
       const cost = summarizeSceneCost(costRoot)
-      const budget = CARNIVAL_MODEL_BUDGETS[prototype.key]
+      const baseBudget = CARNIVAL_MODEL_BUDGETS[prototype.key]
+      const budget =
+        prototype.key === 'parade-base'
+          ? {
+              drawCalls: baseBudget.drawCalls + CARNIVAL_MODEL_BUDGETS['star-moon-float'].drawCalls,
+              triangles: baseBudget.triangles + CARNIVAL_MODEL_BUDGETS['star-moon-float'].triangles,
+            }
+          : baseBudget
       primary.push([
         '主通道提交',
         `${cost.drawCalls} / 预算 ${budget.drawCalls}（不含阴影、入口旗、展台和游客标尺）`,
@@ -814,6 +834,9 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
   const facilityPadGeometry = new THREE.CircleGeometry(FACILITY_PAD_SIZE / 2, 28)
   facilityPadGeometry.rotateX(-Math.PI / 2)
 
+  const PARADE_PAD_SIZE = 35
+  const paradePadGeometry = new THREE.CircleGeometry(PARADE_PAD_SIZE / 2, 40)
+  paradePadGeometry.rotateX(-Math.PI / 2)
   const padGeometry = new THREE.CircleGeometry(PAD_SIZE / 2, 24)
   padGeometry.rotateX(-Math.PI / 2)
   /**
@@ -839,7 +862,7 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     opacity: 0.6,
   })
   const owned: OwnedResources = {
-    geometries: [padGeometry, facilityPadGeometry, roadPadGeometry],
+    geometries: [padGeometry, facilityPadGeometry, roadPadGeometry, paradePadGeometry],
     materials: [padMaterial, footprintFillMaterial, footprintLineMaterial],
   }
   const getFootprintGeometry = makeFootprintGeometryCache(owned)
@@ -851,11 +874,13 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     const { modelKey, group } = spec
     const displayKind = spec.kind === 'prototype' ? group.kind : spec.kind
     const padSize =
-      displayKind === 'facility' || displayKind === 'parade'
-        ? FACILITY_PAD_SIZE
-        : displayKind === 'road'
-          ? ROAD_PAD_SIZE
-          : PAD_SIZE
+      displayKind === 'parade'
+        ? PARADE_PAD_SIZE
+        : displayKind === 'facility'
+          ? FACILITY_PAD_SIZE
+          : displayKind === 'road'
+            ? ROAD_PAD_SIZE
+            : PAD_SIZE
     const cellRoot = new THREE.Group()
     cellRoot.name = `Gallery Cell ${modelKey}`
 
@@ -905,11 +930,13 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     cellRoot.add(figure)
 
     const pad = new THREE.Mesh(
-      displayKind === 'facility' || displayKind === 'parade'
-        ? facilityPadGeometry
-        : displayKind === 'road'
-          ? roadPadGeometry
-          : padGeometry,
+      displayKind === 'parade'
+        ? paradePadGeometry
+        : displayKind === 'facility'
+          ? facilityPadGeometry
+          : displayKind === 'road'
+            ? roadPadGeometry
+            : padGeometry,
       padMaterial,
     )
     pad.receiveShadow = true
@@ -996,11 +1023,13 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
   const LAYOUT_BLOCKS = (['decoration', 'facility', 'road', 'parade'] as const).map((kind) => {
     const count = entries.filter((entry) => entry.kind === kind).length
     const spacing =
-      kind === 'facility' || kind === 'parade'
-        ? FACILITY_SPACING
-        : kind === 'road'
-          ? ROAD_SPACING
-          : SPACING
+      kind === 'parade'
+        ? PARADE_PAD_SIZE + 3
+        : kind === 'facility'
+          ? FACILITY_SPACING
+          : kind === 'road'
+            ? ROAD_SPACING
+            : SPACING
     const columns = Math.max(1, Math.ceil(Math.sqrt(count)))
     return { kind, spacing, columns, rows: Math.max(1, Math.ceil(count / columns)) }
   })
@@ -1542,7 +1571,7 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
   const carnivalSection = el('div', 'model-gallery-field')
   panel.appendChild(carnivalSection)
   const carnivalButton = el('button', 'model-gallery-reset-view')
-  carnivalButton.textContent = '只看嘉年华建模（14 项）'
+  carnivalButton.textContent = '只看嘉年华建模（13 项）'
   carnivalButton.addEventListener('click', () => {
     searchInput.value = ''
     groupChecks.forEach((input) => {

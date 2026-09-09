@@ -226,7 +226,7 @@ export function createIceArch(): THREE.Group {
     bevelSize: 0.5,
     bevelThickness: 0.5,
     curveSegments: 5,
-  }).toNonIndexed()
+  })
   setIceFacetColors(bodyGeometry)
   bodyGeometry.computeVertexNormals()
   const ice = new THREE.MeshStandardMaterial({

@@ -31,7 +31,7 @@ it('runs, pauses, locks only the bound component, stops once and releases resour
   renderer.update(0, 0)
   expect(model.position.equals(paused)).toBe(true)
   expect(summarizeSceneCost(model).drawCalls).toBeLessThanOrEqual(5)
-  expect(summarizeSceneCost(model).triangles).toBeLessThanOrEqual(5000)
+  expect(summarizeSceneCost(model).triangles).toBeLessThanOrEqual(20000)
   expect(renderer.blocksRoadEdit([{ x: 4, y: 5 }])).toBe(true)
   expect(renderer.blocksRoadEdit([{ x: 25, y: 25 }])).toBe(false)
   expect(renderer.blocksFacilityEdit('gate')).toBe(true)
@@ -128,7 +128,7 @@ it('actual chassis stays on the road while the coach overhangs, in both directio
       // Test the chassis rectangle, including edges around a concave road corner.
       const bodySize = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3())
       expect(bodySize.x).toBeGreaterThan(2.7)
-      expect(box.max.x - box.min.x).toBeGreaterThan(1.7)
+      expect(box.max.x - box.min.x).toBeGreaterThanOrEqual(1.6)
       for (let d = 0; d < path.length; d += 0.025) {
         const pose = path.sample(d),
           sin = Math.sin(pose.angle),

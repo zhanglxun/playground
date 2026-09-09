@@ -1,11 +1,49 @@
 import * as THREE from 'three'
 
+export const ICEBREAKER_ROUTE_SECONDS = 240
+
+export interface IcebreakerRoutePoint {
+  x: number
+  z: number
+  tx: number
+  tz: number
+}
+
+/** Shared mathematical course for the ship and the drift-ice clearance rule. */
+export function icebreakerCourse(time: number): IcebreakerRoutePoint {
+  const phase = (time * Math.PI * 2) / ICEBREAKER_ROUTE_SECONDS
+  const angle = 0.95 + phase + 0.035 * Math.sin(phase * 2)
+  const dx = -91 * Math.sin(angle)
+  const dz = 78 * Math.cos(angle)
+  const length = Math.hypot(dx, dz)
+  return { x: 91 * Math.cos(angle), z: 78 * Math.sin(angle), tx: dx / length, tz: dz / length }
+}
+
+/** Minimum horizontal distance to the complete, slightly non-elliptical ship course. */
+export function icebreakerCourseDistance(x: number, z: number): number {
+  let nearest = Infinity
+  for (let sample = 0; sample < 720; sample += 1) {
+    const point = icebreakerCourse((sample / 720) * ICEBREAKER_ROUTE_SECONDS)
+    nearest = Math.min(nearest, Math.hypot(point.x - x, point.z - z))
+  }
+  return nearest
+}
+
+/** Only identical geometry resources may share an instance batch. */
+export function marineBatchKey(geometry: THREE.BufferGeometry, material: THREE.Material): string {
+  return `${geometry.uuid}:${material.uuid}`
+}
+
 /** Shared animated marine scenery; the world owns geometry, materials and instance disposal. */
 export function createGlacierMarineLife() {
   const root = new THREE.Group()
   root.name = '冰海生态 · 红船与动物浮冰'
   root.userData.sceneElementId = 'glacier-marine-life'
   const surfaces = new Map<number, THREE.MeshStandardMaterial>()
+  // These are function-local: a world owns and disposes them, so module-level
+  // geometry would be stale after switching away from and back to this theme.
+  const unitBox = new THREE.BoxGeometry(1, 1, 1)
+  const unitOval = new THREE.SphereGeometry(1, 10, 7)
   const surface = (color: number) => {
     if (!surfaces.has(color))
       surfaces.set(
@@ -39,7 +77,7 @@ export function createGlacierMarineLife() {
     h: number,
     d: number,
   ) => {
-    const mesh = part(p, new THREE.BoxGeometry(1, 1, 1), color, x, y, z)
+    const mesh = part(p, unitBox, color, x, y, z)
     mesh.scale.set(w, h, d)
     return mesh
   }
@@ -53,7 +91,7 @@ export function createGlacierMarineLife() {
     h: number,
     d: number,
   ) => {
-    const m = part(p, new THREE.SphereGeometry(1, 10, 7), color, x, y, z)
+    const m = part(p, unitOval, color, x, y, z)
     m.scale.set(w, h, d)
     return m
   }
@@ -99,8 +137,10 @@ export function createGlacierMarineLife() {
   deck.scale(0.92, 1, 0.92)
   deck.computeVertexNormals()
   const deckMesh = part(ship, deck, 0xd3c4a1, 0, 2.37, 0)
-  deckMesh.material = surface(0xd3c4a1)
-  deckMesh.material.side = THREE.DoubleSide
+  // Do not mutate the cached material: another deck-coloured part should not
+  // silently inherit DoubleSide merely because it was created later.
+  deckMesh.material = surface(0xd3c4a1).clone()
+  ;(deckMesh.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide
   box(ship, white, 0, 3.2, -1.6, 4.1, 1.7, 4.5)
   box(ship, white, 0, 4.55, -0.7, 4.6, 1.05, 2.3)
   box(ship, dark, 0, 4.6, 0.48, 3.9, 0.55, 0.06)
@@ -119,14 +159,6 @@ export function createGlacierMarineLife() {
   box(ship, red, 0, 2.7, 3.9, 0.6, 0.7, 1.7)
   // Sample the same route for the boat and historical stern emission positions.
   // Slight speed variation is smooth, with heading derived from the route tangent.
-  const course = (time: number) => {
-    const phase = (time * Math.PI * 2) / 240
-    const angle = 0.95 + phase + 0.035 * Math.sin(phase * 2)
-    const dx = -91 * Math.sin(angle),
-      dz = 78 * Math.cos(angle)
-    const length = Math.hypot(dx, dz)
-    return { x: 91 * Math.cos(angle), z: 78 * Math.sin(angle), tx: dx / length, tz: dz / length }
-  }
   const wake = new THREE.Group()
   wake.name = '沿历史航迹扩散的碎浪'
   root.add(wake)
@@ -232,7 +264,7 @@ export function createGlacierMarineLife() {
     const up = new THREE.Vector3(0, 1, 0)
     motions.push((time) => {
       // Rest, rise, hold and lower; quintic easing brings each phase to rest.
-      const cycle = ((time + phase + 30) % 15) / 15
+      const cycle = ((((time + phase) % 15) + 15) % 15) / 15
       const ease = (v: number) => {
         const t = THREE.MathUtils.clamp(v, 0, 1)
         return t * t * t * (t * (t * 6 - 15) + 10)
@@ -315,7 +347,9 @@ export function createGlacierMarineLife() {
     )
       return
     const material = object.material as THREE.Material
-    const key = `${object.geometry.type}:${material.uuid}`
+    // A type name is not a geometry identity.  Using it would make a future
+    // BoxGeometry(2, 1, 1) silently render as whichever box joined first.
+    const key = marineBatchKey(object.geometry, material)
     if (!buckets.has(key)) buckets.set(key, [])
     buckets.get(key)!.push(object)
   })
@@ -337,7 +371,7 @@ export function createGlacierMarineLife() {
   const instanceMatrix = new THREE.Matrix4()
   const foamVertex = new THREE.Vector3()
   const update = (time: number) => {
-    const p = course(time)
+    const p = icebreakerCourse(time)
     ship.position.set(p.x, 0.12 + Math.sin(time * 0.72) * 0.07, p.z)
     ship.rotation.set(
       Math.sin(time * 0.57) * 0.009,
@@ -350,7 +384,7 @@ export function createGlacierMarineLife() {
       const lifetime = 12 + (i % 5) * 0.8
       const age = (((time + i * 0.618) % lifetime) + lifetime) % lifetime
       const fraction = age / lifetime
-      const emitted = course(time - age)
+      const emitted = icebreakerCourse(time - age)
       const side = (i % 3) - 1
       const spread = side * (0.55 + age * 0.17) + Math.sin(i * 12.7) * (0.18 + age * 0.055)
       const stern = 7.5
@@ -369,6 +403,13 @@ export function createGlacierMarineLife() {
       const size = 0.18 + age * 0.055
       foam.scale.set(size * (0.9 + (i % 3) * 0.16), 1, size * 1.7)
       foam.opacity = 0.55 * Math.min(1, age * 2) * (1 - fraction) ** 1.6
+      foam.updateMatrix()
+      for (let v = 0; v < foamVertices.length / 3; v++) {
+        foamVertex.fromArray(foamVertices, v * 3).applyMatrix4(foam.matrix)
+        const index = (i * foamVertices.length) / 3 + v
+        foamPositions.setXYZ(index, foamVertex.x, foamVertex.y, foamVertex.z)
+        foamColors.setXYZW(index, foam.color.r, foam.color.g, foam.color.b, foam.opacity)
+      }
     })
     motions.forEach((animate) => animate(time))
     floes.forEach((floe, i) => {
@@ -382,15 +423,6 @@ export function createGlacierMarineLife() {
         mesh.setMatrixAt(i, instanceMatrix.multiplyMatrices(rootInverse, source.matrixWorld)),
       )
       mesh.instanceMatrix.needsUpdate = true
-    })
-    foamPatches.forEach((foam, i) => {
-      foam.updateMatrix()
-      for (let v = 0; v < foamVertices.length / 3; v++) {
-        foamVertex.fromArray(foamVertices, v * 3).applyMatrix4(foam.matrix)
-        const index = (i * foamVertices.length) / 3 + v
-        foamPositions.setXYZ(index, foamVertex.x, foamVertex.y, foamVertex.z)
-        foamColors.setXYZW(index, foam.color.r, foam.color.g, foam.color.b, foam.opacity)
-      }
     })
     foamPositions.needsUpdate = true
     foamColors.needsUpdate = true
