@@ -25,6 +25,8 @@ export class ParadeRenderer {
   private distance = 0
   private elapsed = 0
   private cooldown = 0
+  /** Natural laps are consumed by Game, so manual stops never pay a reward. */
+  private completedRuns = 0
   private pause = 0
   private gateId: string | null = null
   private readonly visitedPlazas = new Set<string>()
@@ -47,6 +49,11 @@ export class ParadeRenderer {
   }
   get active() {
     return this.model !== null
+  }
+  consumeCompletedRuns(): number {
+    const completedRuns = this.completedRuns
+    this.completedRuns = 0
+    return completedRuns
   }
   getAudienceContext(): ParadeAudienceContext | null {
     if (!this.model || !this.path) return null
@@ -165,6 +172,7 @@ export class ParadeRenderer {
     if (this.pause > 0) this.pause = Math.max(0, this.pause - dt)
     else this.distance += dt * 1.2
     if (this.distance >= this.path.length) {
+      this.completedRuns += 1
       this.stop()
       return
     }
@@ -215,6 +223,7 @@ export class ParadeRenderer {
   dispose() {
     if (this.disposed) return
     this.stop(false)
+    this.completedRuns = 0
     this.clearProblems()
     this.root.removeFromParent()
     this.disposed = true

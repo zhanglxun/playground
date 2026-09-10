@@ -67,6 +67,19 @@ it('pauses once for ten seconds at a connected celebration plaza', () => {
   expect(renderer.snapshot().progress).toBeGreaterThan(progress)
   renderer.dispose()
 })
+it('reports one rewardable completion only for a natural full lap', () => {
+  const renderer = new ParadeRenderer(grid, new THREE.Scene(), 0)
+  expect(renderer.start('gate', rectangle)).toBe(true)
+  for (let i = 0; i < 500 && renderer.active; i++) renderer.update(0.1, 1)
+  expect(renderer.active).toBe(false)
+  expect(renderer.consumeCompletedRuns()).toBe(1)
+  expect(renderer.consumeCompletedRuns()).toBe(0)
+  renderer.update(31, 1)
+  expect(renderer.start('gate', rectangle)).toBe(true)
+  renderer.stop()
+  expect(renderer.consumeCompletedRuns()).toBe(0)
+  renderer.dispose()
+})
 it('actual chassis stays on the road while the coach overhangs, in both directions', () => {
   // A 3x3 ring is the tightest valid loop; the concave example contains adjacent opposite turns.
   const stepped = [

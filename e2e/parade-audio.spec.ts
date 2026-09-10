@@ -37,7 +37,7 @@ test('parade music obeys the player switch and restores the theme on stop', asyn
   await page.getByRole('checkbox', { name: '背景音乐', exact: true }).uncheck()
   await page.getByRole('button', { name: '关闭声音设置面板' }).click()
   await page.mouse.click(point.x, point.y)
-  await page.getByRole('button', { name: '试运行巡游（不扣费）' }).click()
+  await page.getByRole('button', { name: '启动巡游（⭐×1）' }).click()
   await expect(page.getByText(/巡游中 ·/)).toBeVisible()
   await expect.poll(audible).toEqual([])
   await page.getByRole('button', { name: '打开声音设置', exact: true }).click()

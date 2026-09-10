@@ -59,9 +59,14 @@ describe('model gallery scale reference', () => {
     expect(meshNames(galleryFigure)).toEqual(meshNames(gameFigure))
 
     // And it still has arms — the specific thing the stale ruler was missing.
-    const arms = galleryFigure.root.children.filter(
-      (child) => child instanceof THREE.Mesh && Math.abs(child.position.x) > 0.2,
-    )
+    const arms: THREE.Mesh[] = []
+    galleryFigure.root.traverse((child) => {
+      if (
+        child instanceof THREE.Mesh &&
+        Math.abs(child.getWorldPosition(new THREE.Vector3()).x) > 0.2
+      )
+        arms.push(child)
+    })
     expect(arms.length).toBeGreaterThanOrEqual(4)
   })
 

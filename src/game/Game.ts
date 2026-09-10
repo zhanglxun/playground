@@ -869,6 +869,10 @@ export class Game {
       this.setActionMessage(route.message)
       return
     }
+    if (this.progressionSystem.getAvailableHappyStars() < 1) {
+      this.setActionMessage('快乐星不足，需要 ⭐×1 才能启动花仙子花车。')
+      return
+    }
     this.cancelBuilding()
     const plazas = this.parkBuildSystem
       .getSnapshot()
@@ -881,10 +885,17 @@ export class Game {
         ),
       }))
     if (this.paradeRenderer.start(facilityId, route.cells, plazas)) {
+      if (!this.progressionSystem.spendHappyStars(1)) {
+        this.paradeRenderer.stop(false)
+        this.setActionMessage('快乐星不足，需要 ⭐×1 才能启动花仙子花车。')
+        this.publishParadeState()
+        return
+      }
       this.parkBuildSystem.setParadeReverse(facilityId, reverse)
       this.syncPlacedFacilities()
+      this.publishProgression()
       this.setActionMessage(
-        `${route.message} 花仙子花车开始${reverse ? '反向' : '正向'}试运行，本次不扣费；完成一圈后返回准备。`,
+        `${route.message} 花仙子花车开始${reverse ? '反向' : '正向'}巡游，消耗 ⭐×1；完成一圈可获得 ⭐×2。`,
       )
       this.publishParadeState()
     } else if (this.paradeRenderer.lastStartError) {
@@ -904,6 +915,15 @@ export class Game {
       this.paradeUiKey = key
       useGameStore.getState().setParade(state)
     }
+  }
+  private settleCompletedParades(): void {
+    const completedRuns = this.paradeRenderer.consumeCompletedRuns()
+    if (!completedRuns) return
+    const reward = completedRuns * 2
+    this.progressionSystem.grantHappyStars(reward)
+    this.publishProgression()
+    this.syncMissionState()
+    this.setActionMessage(`花仙子花车完成巡游，获得 ⭐×${reward}。`)
   }
 
   setFacilitySkin(facilityId: string, skinId: string | null): void {
@@ -1217,6 +1237,7 @@ export class Game {
       weatherState.dayFraction,
     )
     this.paradeRenderer.update(isPaused ? 0 : realDeltaSeconds * speed, weatherState.daylight)
+    this.settleCompletedParades()
     this.visitorRenderer.updateParadeAudience(this.paradeRenderer.getAudienceContext())
     this.publishParadeState()
     this.cameraController.update(realDeltaSeconds)

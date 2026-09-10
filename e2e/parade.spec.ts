@@ -29,9 +29,17 @@ test('player starts a float on their saved parade loop, pauses, protects edits a
   await page.getByRole('button', { name: '继续上次游玩 →' }).click()
   await expect(page.locator('canvas.game-canvas')).toBeVisible()
   await page.mouse.click(point.x, point.y)
-  await expect(page.getByRole('button', { name: '试运行巡游（不扣费）' })).toBeVisible()
-  await page.getByRole('button', { name: '试运行巡游（不扣费）' }).click()
+  const availableHappyStars = () =>
+    page.evaluate(async () => {
+      const path = '/src/store/gameStore.ts'
+      const { useGameStore } = (await import(path)) as typeof import('../src/store/gameStore')
+      return useGameStore.getState().availableHappyStars
+    })
+  const starsBeforeStart = await availableHappyStars()
+  await expect(page.getByRole('button', { name: '启动巡游（⭐×1）' })).toBeVisible()
+  await page.getByRole('button', { name: '启动巡游（⭐×1）' }).click()
   await expect(page.getByText(/巡游中 ·/)).toBeVisible()
+  await expect.poll(availableHappyStars).toBe(starsBeforeStart - 1)
   await page.getByRole('button', { name: '移动或旋转' }).click()
   await expect(
     page.getByText('请先停止巡游，再移动起点门或沿线广场。', { exact: true }),
@@ -56,8 +64,9 @@ test('player starts a float on their saved parade loop, pauses, protects edits a
   await expect(page.getByText(/广场停留 ·/)).toBeVisible({ timeout: 25000 })
   await page.screenshot({ path: 'output/carnival/parade-plaza.png' })
   await expect(page.getByText(/准备中 ·/)).toBeVisible({ timeout: 25000 })
-  await expect(page.getByRole('button', { name: '反向试运行' })).toBeEnabled({ timeout: 25000 })
-  await page.getByRole('button', { name: '反向试运行' }).click()
+  await expect.poll(availableHappyStars).toBe(starsBeforeStart + 1)
+  await expect(page.getByRole('button', { name: '反向启动（⭐×1）' })).toBeEnabled({ timeout: 25000 })
+  await page.getByRole('button', { name: '反向启动（⭐×1）' }).click()
   await expect.poll(progress).toBeGreaterThan(4)
   await page.getByRole('button', { name: '停止巡游', exact: true }).click()
   await expect(

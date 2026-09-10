@@ -86,7 +86,7 @@ export function ObjectPanel({
             disabled={parade.status !== 'idle'}
             onClick={() => onStartParade(facility.id, facility.paradeReverse === true)}
           >
-            试运行巡游（不扣费）
+            启动巡游（⭐×1）
           </button>
           <button
             type="button"
@@ -94,7 +94,7 @@ export function ObjectPanel({
             disabled={parade.status !== 'idle'}
             onClick={() => onStartParade(facility.id, facility.paradeReverse !== true)}
           >
-            反向试运行
+            反向启动（⭐×1）
           </button>
           <button className="object-action" type="button" onClick={onStopParade}>
             停止巡游
