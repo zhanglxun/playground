@@ -55,6 +55,7 @@ docs/
   - [`天气魔法与快乐星经济设计.md`](./design/specs/天气魔法与快乐星经济设计.md) — 天气魔法玩法、快乐星"累计获得"与"可用余额"分离模型的设计依据。
   - [`任务系统与奖励经济设计.md`](./design/specs/任务系统与奖励经济设计.md) — 每日任务/成就/主题区收集三类任务的引擎设计、奖励经济与 UI 呈现规则。
   - [`云存档同步与多乐园设计.md`](./design/specs/云存档同步与多乐园设计.md) — Supabase 云同步、多乐园槽位、revision/CAS 冲突处理的完整方案设计。
+  - [`Steam桌面发行与平台服务架构.md`](./design/specs/Steam桌面发行与平台服务架构.md) — Steam 首发、Electron 桌面封装、Steam Cloud 文件存档、平台服务接口与未来跨平台云同步的决策基线。
 - [`视觉参考补充-demo与preview.md`](./design/视觉参考补充-demo与preview.md) — 对 `demo/demo.html`、`demo/preview.html` 的补充审计，聚焦规划文档尚未覆盖的 2D UI 视觉语言和镜头预设参考。
 - `reviews/` 下按日期存放的专项体验评审，命名为 `YYYY-MM-DD-主题.md`。已有：
   - [`2026-07-21-场景建筑与建造菜单体验评审.md`](./design/reviews/2026-07-21-场景建筑与建造菜单体验评审.md)
