@@ -622,9 +622,12 @@ function createTrees(): THREE.Group {
     const angle = (index / 60) * Math.PI * 2 + (index % 3) * 0.035
     const radius = 48 + (index % 5) * 2.35
     const kind = kinds[index % kinds.length]!
+    // This ring palm otherwise grows through the Opera House at (-38, -36).
+    // Move the whole placement west of the podium, including its spreading fronds.
+    const besideOpera = index === 37
     treePlacements[kind].push({
-      x: Math.cos(angle) * radius,
-      z: Math.sin(angle) * radius,
+      x: besideOpera ? -54 : Math.cos(angle) * radius,
+      z: besideOpera ? -36 : Math.sin(angle) * radius,
       scale: 0.72 + (index % 6) * 0.1,
       rotation: angle + (index % 4) * 0.22,
     })
