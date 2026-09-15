@@ -49,6 +49,7 @@ function setup(facilities: FacilityInstance[] = [facility()]) {
     targetVisitorCount: 2,
     spawnIntervalSeconds: 1,
     walkingCellsPerSecond: 2,
+    definitions: FACILITY_DEFINITIONS,
   })
   return { facilities, pool, system }
 }
@@ -137,5 +138,44 @@ describe('VisitorSystem', () => {
     )
     expect(visitor).toMatchObject({ hunger: 30, budget: 74, state: 'choosing-target' })
     expect(pool.getStats().active).toBeGreaterThan(0)
+  })
+
+  it('still prefers the closer facility when both queues are empty', () => {
+    const near = facility({ id: 'near', gridPosition: { x: 3, y: 4 }, entranceNodeId: 'road:3:4' })
+    const far = facility({ id: 'far', gridPosition: { x: 5, y: 4 }, entranceNodeId: 'road:5:4' })
+    const { system } = setup([near, far])
+    const visitor = system.spawnNow(0)!
+    system.update(0, 0)
+    expect(visitor.target?.entityId).toBe('near')
+  })
+
+  it('prefers a less busy facility over a closer one that already has a long queue', () => {
+    const near = facility({
+      id: 'near',
+      gridPosition: { x: 3, y: 4 },
+      entranceNodeId: 'road:3:4',
+      // carousel 运力 8：20 人排队远超运力，但还没到硬性排除的 24 人。
+      queueVisitorIds: Array.from({ length: 20 }, (_, i) => `queued-${i}`),
+    })
+    const far = facility({ id: 'far', gridPosition: { x: 5, y: 4 }, entranceNodeId: 'road:5:4' })
+    const { system } = setup([near, far])
+    const visitor = system.spawnNow(0)!
+    system.update(0, 0)
+    expect(visitor.target?.entityId).toBe('far')
+  })
+
+  it('excludes a facility whose queue has piled up past the hard cap, even if it is reachable', () => {
+    const near = facility({
+      id: 'near',
+      gridPosition: { x: 3, y: 4 },
+      entranceNodeId: 'road:3:4',
+      // 运力 8 × 3 倍硬性上限 = 24，达到即被彻底排除出候选。
+      queueVisitorIds: Array.from({ length: 24 }, (_, i) => `queued-${i}`),
+    })
+    const far = facility({ id: 'far', gridPosition: { x: 5, y: 4 }, entranceNodeId: 'road:5:4' })
+    const { system } = setup([near, far])
+    const visitor = system.spawnNow(0)!
+    system.update(0, 0)
+    expect(visitor.target?.entityId).toBe('far')
   })
 })

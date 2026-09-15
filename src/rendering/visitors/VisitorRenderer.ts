@@ -1,9 +1,22 @@
 import * as THREE from 'three'
 
 import type { VisitorInstance } from '../../domain/visitors/Visitor'
+import { deriveVisitorMood, type VisitorMoodIcon } from '../../domain/visitors/VisitorMood'
 import { MapGrid } from '../../domain/world/MapGrid'
 import type { ParadeAudienceContext } from '../parade/ParadeRenderer'
 import { buildVisitorFigure } from './visitorFigure'
+import { getMoodIconMaterial } from './visitorMoodIcons'
+
+/**
+ * 头顶顶点固定在 1.34（见 `visitorFigure.ts` 头注释），气泡浮在头顶留出的间隙之上。
+ *
+ * **尺寸故意明显大于头部**（头部直径约 0.44）。2026-09-15 实测：默认镜头缩放下
+ * （悉尼 viewHeight 76、zoom 1）整个游客只有几个像素高，按头部同等大小做气泡在
+ * 这个距离下等于隐形，只有做到头部 2 倍以上才能在默认视角被一眼看到；正交相机
+ * 缩放時气泡与角色按同一比例放大，不需要为不同 `viewHeight` 的主题单独调参。
+ */
+const MOOD_SPRITE_HEIGHT = 2.0
+const MOOD_SPRITE_SCALE = 1.1
 
 interface VisitorModel {
   root: THREE.Group
@@ -13,6 +26,9 @@ interface VisitorModel {
   baseHeading: number
   leftArm: THREE.Object3D
   rightArm: THREE.Object3D
+  moodSprite: THREE.Sprite
+  /** 上一帧挂的心情图标；`null` 表示不挂。喂给 `deriveVisitorMood` 做滞后判断，不进存档。 */
+  moodIcon: VisitorMoodIcon | null
 }
 
 interface AudienceCandidate {
@@ -59,6 +75,10 @@ export class VisitorRenderer {
         model.root.rotation.set(0, 0, 0)
         model.baseHeading = 0
         model.root.userData.visitorId = visitor.id
+        // 复用池里上一个游客的心情状态不该带过来——新游客从"entering"开始，
+        // 气泡该由它自己的需求值重新判定。
+        model.moodIcon = null
+        model.moodSprite.visible = false
         this.active.set(visitor.id, model)
       }
       const current = this.grid.gridToWorld(visitor.currentGridPosition)
@@ -76,6 +96,13 @@ export class VisitorRenderer {
       )
       model.root.position.copy(model.basePosition)
       model.root.rotation.y = model.baseHeading
+
+      const mood = deriveVisitorMood(visitor, model.moodIcon)
+      if (mood !== model.moodIcon) {
+        model.moodIcon = mood
+        model.moodSprite.visible = mood !== null
+        if (mood) model.moodSprite.material = getMoodIconMaterial(mood)
+      }
     })
   }
 
@@ -189,6 +216,14 @@ export class VisitorRenderer {
     const figure = buildVisitorFigure({ variant: this.allModels.length })
     figure.root.visible = false
     this.scene.add(figure.root)
+    // 材质是 `visitorMoodIcons.ts` 里的模块级单例，占位选哪个图标无所谓——
+    // 隐藏状态下不会被看到，真正显示前 `sync()` 总会先按当前心情换一次。
+    const moodSprite = new THREE.Sprite(getMoodIconMaterial('lost'))
+    moodSprite.name = 'Visitor Mood Sprite'
+    moodSprite.visible = false
+    moodSprite.position.set(0, MOOD_SPRITE_HEIGHT, 0)
+    moodSprite.scale.setScalar(MOOD_SPRITE_SCALE)
+    figure.root.add(moodSprite)
     const model = {
       root: figure.root,
       geometries: figure.geometries,
@@ -197,6 +232,8 @@ export class VisitorRenderer {
       baseHeading: 0,
       leftArm: figure.root.getObjectByName('Visitor Left Arm')!,
       rightArm: figure.root.getObjectByName('Visitor Right Arm')!,
+      moodSprite,
+      moodIcon: null,
     }
     this.allModels.push(model)
     return model

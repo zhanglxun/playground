@@ -1733,6 +1733,41 @@ button:disabled {
   border-color: #53c5b3;
 }
 
+/*
+ * "今日游客最想要什么"横幅（VisitorMood.ts §summarizeParkMood）。文案会随
+ * 分辨率换行——不用 `.resource-list span` 那种 `white-space: nowrap`，窄屏
+ * 下横幅可能比资源胶囊长得多。
+ */
+.park-mood-banner {
+  position: absolute;
+  top: 90px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  max-width: min(480px, calc(100% - 32px));
+  padding: 7px 16px;
+  border: 3px solid #cfe0e6;
+  border-radius: 18px;
+  background: rgb(255 255 255 / 92%);
+  color: #174a66;
+  font-weight: 800;
+  text-align: center;
+  box-shadow: 0 8px 20px rgb(23 50 77 / 16%);
+  pointer-events: none;
+}
+
+.park-mood-banner-lost {
+  border-color: #f06c61;
+}
+
+.park-mood-banner-hungry {
+  border-color: #e5b94f;
+}
+
+.park-mood-banner-tired {
+  border-color: #4da976;
+}
+
 .time-controls {
   justify-content: flex-end;
 }

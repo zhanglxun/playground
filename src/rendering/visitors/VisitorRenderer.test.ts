@@ -113,3 +113,36 @@ it('lets only nearby visitors face and wave to the active float, then restores t
   expect(nearbyFigure.getObjectByName('Visitor Right Arm')!.rotation.z).toBe(0)
   renderer.dispose()
 })
+
+it('shows the mood sprite only while a need is out of range, and clears it for a reused pooled figure', () => {
+  const scene = new THREE.Scene()
+  const renderer = new VisitorRenderer(scene, createDefaultMapGrid(), 0, 1)
+  const visitor = createVisitorInstance({
+    id: 'moody',
+    name: 'Mia',
+    entrance: { x: 24, y: 24 },
+    enteredAtGameSeconds: 0,
+  })
+  renderer.sync([visitor])
+  const figure = scene.getObjectByName('Pooled Visitor')!
+  const moodSprite = figure.getObjectByName('Visitor Mood Sprite')!
+  // Freshly spawned visitor (hunger 15, energy 90, happiness 75) has nothing out of range yet.
+  expect(moodSprite.visible).toBe(false)
+
+  visitor.hunger = 90
+  renderer.sync([visitor])
+  expect(moodSprite.visible).toBe(true)
+
+  // Visitor leaves and the pooled figure is handed to a brand new one — the
+  // previous visitor's hungry flag must not leak into the reused figure.
+  renderer.sync([])
+  const nextVisitor = createVisitorInstance({
+    id: 'fresh',
+    name: 'Noah',
+    entrance: { x: 24, y: 24 },
+    enteredAtGameSeconds: 0,
+  })
+  renderer.sync([nextVisitor])
+  expect(figure.getObjectByName('Visitor Mood Sprite')!.visible).toBe(false)
+  renderer.dispose()
+})

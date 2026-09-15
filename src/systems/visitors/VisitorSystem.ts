@@ -24,6 +24,20 @@ const DEFAULT_NAMES = ['米娅', '奥利弗', '艾拉', '诺亚', '露比', '利
  */
 const STRANDED_GIVE_UP_SECONDS = 20
 
+/**
+ * 排队人数达到运力的这个倍数后，新游客不再把它当候选目标——避免热门设施排队
+ * 无限堆高，而旁边空闲的同类设施没人去。已经在路上的游客不受影响，只影响
+ * 「选下一个去哪」这一步，见 `findBestFacility`。
+ */
+const MAX_QUEUE_CAPACITY_MULTIPLIER = 3
+
+/**
+ * 排队人数每达到一倍运力，对该设施打分扣多少分；`scoreFacility` 里按比例线性
+ * 扣，封顶到 `MAX_QUEUE_CAPACITY_MULTIPLIER` 倍——超过硬性排除线的设施已经
+ * 被上面那条规则挡掉了，这里的封顶只是让公式本身自洽。
+ */
+const QUEUE_PENALTY_PER_CAPACITY = 10
+
 export class VisitorSystem {
   private readonly entrance: GridCoordinate
   private readonly targetVisitorCount: number
@@ -317,6 +331,11 @@ export class VisitorSystem {
       if (facility.status !== 'idle' || !facility.entranceNodeId) continue
       const definition = this.definitions[facility.definitionId]
       if (definition?.capacity === 0 || (definition && budget < definition.ticketPrice)) continue
+      if (
+        definition &&
+        facility.queueVisitorIds.length >= definition.capacity * MAX_QUEUE_CAPACITY_MULTIPLIER
+      )
+        continue
       const entrance = this.parseRoadNode(facility.entranceNodeId)
       if (!entrance) continue
       const route = this.pathfinder.findPath(start, entrance)
@@ -324,13 +343,14 @@ export class VisitorSystem {
       if (budget < 0) continue
       const candidate = { facility, entrance, pathLength: route.path.length }
       const score =
-        this.scoreFacility(definition, route.path.length, visitor) +
+        this.scoreFacility(definition, route.path.length, visitor, facility.queueVisitorIds.length) +
         Math.min(Math.max(this.getFacilityCharmBonus(facility, entrance), 0), 12)
       const bestScore = best
         ? this.scoreFacility(
             this.definitions[best.facility.definitionId],
             best.pathLength,
             visitor,
+            best.facility.queueVisitorIds.length,
           ) + Math.min(Math.max(this.getFacilityCharmBonus(best.facility, best.entrance), 0), 12)
         : Number.NEGATIVE_INFINITY
       if (
@@ -402,6 +422,7 @@ export class VisitorSystem {
     definition: FacilityDefinition | undefined,
     pathLength: number,
     visitor?: VisitorInstance,
+    queueLength = 0,
   ): number {
     if (!definition) return -pathLength
     const distanceScore = Math.max(30 - pathLength, 0)
@@ -424,6 +445,14 @@ export class VisitorSystem {
             : visitor?.type === 'sightseeing' && definition.scenery > 5
               ? 18
               : 8
-    return needScore + preferenceScore + distanceScore * 0.5
+    // 排队越接近/超过运力，扣分越多，让游客更愿意分流到没那么挤的同类设施；
+    // 真正挤爆的（≥ MAX_QUEUE_CAPACITY_MULTIPLIER 倍）在 findBestFacility 里已经
+    // 被硬性排除，这里只处理还没到硬线、但已经开始排队的中间状态。
+    const occupancyPenalty =
+      definition.capacity > 0
+        ? Math.min(queueLength / definition.capacity, MAX_QUEUE_CAPACITY_MULTIPLIER) *
+          QUEUE_PENALTY_PER_CAPACITY
+        : 0
+    return needScore + preferenceScore + distanceScore * 0.5 - occupancyPenalty
   }
 }

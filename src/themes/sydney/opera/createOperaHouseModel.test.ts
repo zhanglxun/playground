@@ -12,21 +12,30 @@ describe('Opera House background prop', () => {
       if (!(node instanceof THREE.Mesh)) return
       meshes++
       const positions = node.geometry.getAttribute('position')
-      triangles += positions.count / 3
+      const normals = node.geometry.getAttribute('normal')
+      expect(normals.count).toBe(positions.count)
+      for (let i = 0; i < normals.count; i++) {
+        expect(new THREE.Vector3().fromBufferAttribute(normals, i).length()).toBeCloseTo(1, 3)
+      }
+      const indices = node.geometry.index
+      const count = indices?.count ?? positions.count
+      triangles += count / 3
       expect(node.material.map).toBeNull()
       expect(node.material.transparent).toBe(false)
       const a = new THREE.Vector3()
       const b = new THREE.Vector3()
       const c = new THREE.Vector3()
-      for (let i = 0; i < positions.count; i += 3) {
-        a.fromBufferAttribute(positions, i)
-        b.fromBufferAttribute(positions, i + 1).sub(a)
-        c.fromBufferAttribute(positions, i + 2).sub(a)
+      for (let i = 0; i < count; i += 3) {
+        a.fromBufferAttribute(positions, indices?.getX(i) ?? i)
+        b.fromBufferAttribute(positions, indices?.getX(i + 1) ?? i + 1).sub(a)
+        c.fromBufferAttribute(positions, indices?.getX(i + 2) ?? i + 2).sub(a)
         expect(b.cross(c).lengthSq()).toBeGreaterThan(1e-10)
       }
     })
     expect(meshes).toBeLessThanOrEqual(3)
-    expect(triangles).toBeLessThanOrEqual(1300)
+    // Blender-authored solid shells and edge ribs replace the old 1,300-face
+    // approximation. Keep a bounded landmark budget and three material batches.
+    expect(triangles).toBeLessThanOrEqual(12000)
     model.dispose()
   })
 

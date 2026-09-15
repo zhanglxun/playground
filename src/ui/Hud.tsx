@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   describeTimeOfDay,
   TIME_OF_DAY_LABELS,
@@ -6,6 +6,7 @@ import {
 } from '../domain/weather/dayCycle'
 import { BASE_WEATHERS, SEASONS, WIND_LEVELS } from '../domain/weather/Weather'
 import type { BaseWeather, Season, WindLevel } from '../domain/weather/Weather'
+import { summarizeParkMood, type ParkNeedAlert } from '../domain/visitors/VisitorMood'
 import type { GameSpeed } from '../game/GameClock'
 import { GAME_SPEEDS } from '../game/GameClock'
 import { useGameStore } from '../store/gameStore'
@@ -31,6 +32,16 @@ const SEASON_LABELS: Record<Season, string> = {
   summer: '夏',
   autumn: '秋',
   winter: '冬',
+}
+
+/**
+ * "今日游客最想要什么"横幅文案。判定逻辑在 `VisitorMood.ts`，这里只管展示；
+ * 阈值、优先级和防抖全部在那份纯函数里，UI 不重复计算。
+ */
+const PARK_MOOD_LABELS: Record<ParkNeedAlert, string> = {
+  lost: '😵 有游客走丢了，检查一下道路是不是断开了',
+  hungry: '🍔 不少游客饿了，考虑加个小吃摊',
+  tired: '😴 不少游客累了，加几张长椅让他们歇歇',
 }
 
 interface HudProps {
@@ -96,6 +107,7 @@ export function Hud({
     coins,
     speed,
     visitorCount,
+    visitors,
     missions,
     incomeFeedback,
     cleanliness,
@@ -109,6 +121,7 @@ export function Hud({
   } = useGameStore()
   const [leftPanelTab, setLeftPanelTab] = useState<'tutorial' | 'tasks'>('tutorial')
   const [confirmingSkip, setConfirmingSkip] = useState(false)
+  const parkMoodAlert = useMemo(() => summarizeParkMood(visitors), [visitors])
 
   return (
     <div className="hud">
@@ -165,6 +178,15 @@ export function Hud({
           ))}
         </div>
       </header>
+
+      {parkMoodAlert && (
+        <div
+          className={`park-mood-banner park-mood-banner-${parkMoodAlert.alert}`}
+          role="status"
+        >
+          {PARK_MOOD_LABELS[parkMoodAlert.alert]}
+        </div>
+      )}
 
       <div className="hud-left">
         <aside className="mission-card">
