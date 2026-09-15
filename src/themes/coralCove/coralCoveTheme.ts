@@ -7,9 +7,9 @@ import type { CellTerrainOverride } from '../../domain/world/MapGrid'
 import { MISSION_METRICS } from '../../domain/missions/TutorialMissionSystem'
 
 const terrainOverrides: CellTerrainOverride[] = []
-for (let y = 0; y < 48; y++) {
-  for (let x = 0; x < 48; x++) {
-    if (islandHeight(x - 23.5, y - 23.5) < 0.3) {
+for (let y = 0; y < 96; y++) {
+  for (let x = 0; x < 96; x++) {
+    if (islandHeight(x - 47.5, y - 47.5) < 0.3) {
       terrainOverrides.push({ coordinate: { x, y }, terrain: 'water' })
     }
   }
@@ -20,22 +20,22 @@ export const CORAL_COVE_THEME: ThemePack = {
   id: 'coral-cove',
   version: 1,
   branding: {
-    cityName: '珊瑚秘湾 · 在建',
+    cityName: '珊瑚秘湾',
     gameTitle: '珊瑚秘湾',
     sceneAriaLabel: '珊瑚秘湾独立海岛场景',
     tutorialCompleteMessage: '在浅湾与椰林之间，慢慢发现海岛。',
   },
   world: {
     mapGrid: {
-      width: 48,
-      height: 48,
+      width: 96,
+      height: 96,
       cellSize: 1,
-      originWorldX: -24,
-      originWorldZ: -24,
-      buildableRadius: 48,
+      originWorldX: -48,
+      originWorldZ: -48,
+      buildableRadius: 96,
       terrainOverrides,
     },
-    entrance: { x: 24, y: 26 },
+    entrance: { x: 48, y: 50 },
     environment: {
       groundSurfaceY: 1.35,
       waterLevel: 0,
@@ -44,15 +44,15 @@ export const CORAL_COVE_THEME: ThemePack = {
       fogFar: 240,
     },
     camera: {
-      boundary: 32,
+      boundary: 52,
       // Orthographic framing is unchanged; the longer boom keeps the lower
       // frustum above sea level when orbiting toward the allowed low angle.
       initialPosition: [58, 68, 86],
       initialTarget: [0, 0, 1],
-      viewHeight: 36,
+      viewHeight: 38,
       minPolarAngleDegrees: 24,
       maxPolarAngleDegrees: 75,
-      minZoom: 0.6,
+      minZoom: 0.45,
       maxZoom: 4,
     },
     landmarks: CORAL_COVE_LANDMARKS,
@@ -66,6 +66,8 @@ export const CORAL_COVE_THEME: ThemePack = {
       { id: 'cove-reef-west', name: '西湾珊瑚花园', kind: 'natural' },
       { id: 'cove-reef-east', name: '东湾珊瑚花园', kind: 'natural' },
       { id: 'cove-reef-south', name: '南湾珊瑚花园', kind: 'natural' },
+      { id: 'cove-secondary', name: '错位椰林副岛', kind: 'natural' },
+      { id: 'cove-reef-secondary', name: '副岛珊瑚生态带', kind: 'natural' },
       { id: 'cove-boat', name: '小艇与巡游航迹', kind: 'infrastructure' },
     ],
     ambientElements: [
@@ -122,10 +124,10 @@ export const CORAL_COVE_THEME: ThemePack = {
     layoutVersion: 1,
     coins: 500,
     cleanliness: 90,
-    roads: [{ x: 24, y: 26 }],
+    roads: [{ x: 48, y: 50 }],
     facilities: [],
     cameraFocusTargetId: 'cove-cottage',
-    guide: { targetId: 'cove-cottage', approachRoad: { x: 24, y: 26 } },
+    guide: { targetId: 'cove-cottage', approachRoad: { x: 48, y: 50 } },
     minimumBuildableRatio: 0.6,
   },
 }

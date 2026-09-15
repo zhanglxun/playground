@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import type { WorldDefinition, WorldRuntime } from '../types'
-import { CoveModelContext, islandHeight, shoreRadius, random } from './coveGeometry'
+import { CoveModelContext, islandHeight, COVE_ISLANDS, shorePoint, random } from './coveGeometry'
 import {
   buildBoat,
   buildCottage,
@@ -8,34 +8,39 @@ import {
   buildJetty,
   buildPalms,
   buildReef,
+  buildSecondaryIsland,
 } from './coveAssets'
+import { attachCoveNavigation, createCoveNavigation, isCoveNavigable } from './coveNavigation'
+import { createCoveEcology } from './coveEcology'
+import { createCoveWaterEffects } from './coveWaterEffects'
+import { createCoveFloatingProps } from './coveFloatingProps'
 
 /** Single shared clock: deterministic presentation, no accumulating per-frame particles. */
 export function boatPose(t: number): { x: number; z: number; heading: number } {
   const angle = t * 0.085 + 0.95
-  const x = Math.cos(angle) * 15.8,
-    z = Math.sin(angle) * 13.7
-  return { x, z, heading: Math.atan2(-15.8 * Math.sin(angle), 13.7 * Math.cos(angle)) }
+  const x = 3 + Math.cos(angle) * 19.5,
+    z = 2 + Math.sin(angle) * 17
+  return { x, z, heading: Math.atan2(-19.5 * Math.sin(angle), 17 * Math.cos(angle)) }
 }
 
 function createTerrain(ctx: CoveModelContext, time: { value: number }): THREE.Mesh {
-  // Concentrate samples at the shoreline, not in the featureless open ocean.
-  const vertices: number[] = [0, islandHeight(0, 0), 0],
+  // One continuous sampled seabed covers both islands; a sparse skirt reaches the horizon.
+  const vertices: number[] = [],
     indices: number[] = []
-  const sides = 192,
-    radii = [...Array.from({ length: 60 }, (_, i) => (i + 1) * 0.45), 45, 80, 150, 500, 1500]
-  for (const radius of radii)
-    for (let j = 0; j < sides; j++) {
-      const a = (j / sides) * Math.PI * 2
-      vertices.push(Math.cos(a) * radius, 0, Math.sin(a) * radius)
+  const xs = [-1500, -100, ...Array.from({ length: 137 }, (_, i) => -65 + i * 0.7), 100, 1500]
+  const zs = [-1500, -100, ...Array.from({ length: 127 }, (_, i) => -56 + i * 0.7), 100, 1500]
+  for (const z of zs) for (const x of xs) vertices.push(x, 0, z)
+  for (let row = 0; row < zs.length - 1; row++) {
+    for (let col = 0; col < xs.length - 1; col++) {
+      const a = row * xs.length + col,
+        b = a + 1,
+        c = a + xs.length,
+        d = c + 1
+      // Alternating diagonals avoid a conspicuous directional faceting pattern.
+      if ((row + col) % 2) indices.push(a, c, d, a, d, b)
+      else indices.push(a, c, b, b, c, d)
     }
-  for (let j = 0; j < sides; j++) indices.push(0, 1 + ((j + 1) % sides), 1 + j)
-  for (let ring = 0; ring < radii.length - 1; ring++)
-    for (let j = 0; j < sides; j++) {
-      const a = 1 + ring * sides + j,
-        b = 1 + ring * sides + ((j + 1) % sides)
-      indices.push(a, b, a + sides, b, b + sides, a + sides)
-    }
+  }
   const geometry = ctx.geometry(new THREE.BufferGeometry())
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3))
   geometry.setIndex(indices)
@@ -43,8 +48,8 @@ function createTerrain(ctx: CoveModelContext, time: { value: number }): THREE.Me
   const colors: number[] = []
   const dry = new THREE.Color(0xf1d89d),
     wet = new THREE.Color(0xd2cd96)
-  const shallow = new THREE.Color(0x62c5b6),
-    deep = new THREE.Color(0x075174)
+  const shallow = new THREE.Color(0x63cbb6),
+    deep = new THREE.Color(0x056586)
   for (let i = 0; i < positions.count; i++) {
     const x = positions.getX(i),
       z = positions.getZ(i),
@@ -142,16 +147,19 @@ function createFoam(ctx: CoveModelContext, time: { value: number }): THREE.Mesh 
   const p: number[] = [],
     uv: number[] = [],
     index: number[] = []
-  for (let i = 0; i <= 384; i++) {
-    const a = (i / 384) * Math.PI * 2
-    for (const edge of [0, 1]) {
-      const r = shoreRadius(a) + 0.15 + edge * 0.34
-      p.push(Math.cos(a) * r, 0.06, Math.sin(a) * r * 0.88)
-      uv.push(i / 384, edge)
-    }
-    if (i < 384) {
-      const j = i * 2
-      index.push(j, j + 1, j + 2, j + 1, j + 3, j + 2)
+  for (const island of COVE_ISLANDS) {
+    const start = p.length / 3
+    for (let i = 0; i <= 384; i++) {
+      const a = (i / 384) * Math.PI * 2
+      for (const edge of [0, 1]) {
+        const point = shorePoint(a, island, 0.15 + edge * 0.34)
+        p.push(point[0], 0.06, point[1])
+        uv.push(i / 384, edge)
+      }
+      if (i < 384) {
+        const j = start + i * 2
+        index.push(j, j + 1, j + 2, j + 1, j + 3, j + 2)
+      }
     }
   }
   const g = ctx.geometry(new THREE.BufferGeometry())
@@ -191,118 +199,41 @@ function createFoam(ctx: CoveModelContext, time: { value: number }): THREE.Mesh 
   return mesh
 }
 
-function createWake(ctx: CoveModelContext, parent: THREE.Group): (t: number) => void {
-  const count = 64,
-    p = new Float32Array((count + 1) * 2 * 3),
-    uv: number[] = [],
-    idx: number[] = []
-  for (let i = 0; i <= count; i++) {
-    uv.push(i / count, 0, i / count, 1)
-    if (i < count) {
-      const j = i * 2
-      idx.push(j, j + 1, j + 2, j + 1, j + 3, j + 2)
-    }
-  }
-  const g = ctx.geometry(new THREE.BufferGeometry())
-  g.setAttribute('position', new THREE.BufferAttribute(p, 3).setUsage(THREE.DynamicDrawUsage))
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
-  g.setIndex(idx)
-  const normals = new Float32Array(p.length)
-  for (let i = 1; i < normals.length; i += 3) normals[i] = 1
-  g.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
-  const m = ctx.material(
-    new THREE.MeshStandardMaterial({
-      color: 0xe5f7e9,
-      opacity: 0.65,
-      transparent: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    }),
-  )
-  m.onBeforeCompile = (shader) => {
-    shader.vertexShader = 'varying vec2 wakeUv;\n' + shader.vertexShader
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      '#include <begin_vertex>\nwakeUv=uv;',
-    )
-    shader.fragmentShader = 'varying vec2 wakeUv;\n' + shader.fragmentShader
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <color_fragment>',
-      `#include <color_fragment>
-      float edge=abs(wakeUv.y-.5)*2.0;
-      float streak=smoothstep(.35,.8,edge)*(1.0-smoothstep(.85,1.0,edge));
-      float bubbles=.55+.45*sin(wakeUv.x*213.0+wakeUv.y*39.0);
-      diffuseColor.a *= (1.0-wakeUv.x)*streak*bubbles;`,
-    )
-  }
-  m.customProgramCacheKey = () => 'coral-cove-wake-v1'
-  const mesh = new THREE.Mesh(g, m)
-  mesh.frustumCulled = false
-  mesh.renderOrder = 5
-  parent.add(mesh)
-  return (t) => {
-    for (let i = 0; i <= count; i++) {
-      const age = i * 0.12,
-        pose = boatPose(t - age)
-      const width = 0.4 + (i / count) * 1.45
-      for (let side = 0; side < 2; side++) {
-        const sign = side ? 1 : -1,
-          j = (i * 2 + side) * 3
-        p[j] = pose.x - Math.sin(pose.heading) * 1.1 + Math.cos(pose.heading) * width * sign
-        p[j + 1] = 0.055
-        p[j + 2] = pose.z - Math.cos(pose.heading) * 1.1 - Math.sin(pose.heading) * width * sign
-      }
-    }
-    g.attributes.position!.needsUpdate = true
-  }
-}
-
-function createFish(ctx: CoveModelContext, parent: THREE.Group, seed: number): (t: number) => void {
-  const count = 12
-  const body = new THREE.InstancedMesh(ctx.round, ctx.solid, count)
-  const tail = new THREE.InstancedMesh(ctx.sphere, ctx.solid, count)
-  const matrix = new THREE.Matrix4(),
-    position = new THREE.Vector3(),
-    rotation = new THREE.Quaternion()
-  body.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-  tail.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-  body.frustumCulled = false
-  tail.frustumCulled = false
-  for (let i = 0; i < count; i++) {
-    const color = new THREE.Color([0xded781, 0x6bbac3, 0x7d96b8][i % 3]!)
-    body.setColorAt(i, color)
-    tail.setColorAt(i, color)
-  }
-  parent.add(body, tail)
-  return (t) => {
-    for (let i = 0; i < count; i++) {
-      const phase = t * 0.23 + i * 2.4 + seed
-      const x = Math.sin(phase) * 1.7 + ((i % 3) - 1) * 0.4
-      const z = Math.cos(phase * 0.7) * 2.6
-      const world = parent.localToWorld(new THREE.Vector3(x, 0, z))
-      const y =
-        Math.min(-0.28, islandHeight(world.x, world.z) + 0.7 + random(i) * 0.3) - parent.position.y
-      const angle = Math.atan2(Math.cos(phase), -Math.sin(phase * 0.7))
-      rotation.setFromAxisAngle(new THREE.Vector3(0, 1, 0), angle)
-      position.set(x, y, z)
-      matrix.compose(position, rotation, new THREE.Vector3(0.075, 0.11, 0.22))
-      body.setMatrixAt(i, matrix)
-      position.x -= Math.sin(angle) * 0.22
-      position.z -= Math.cos(angle) * 0.22
-      matrix.compose(position, rotation, new THREE.Vector3(0.13, 0.035, 0.1))
-      tail.setMatrixAt(i, matrix)
-    }
-    body.instanceMatrix.needsUpdate = true
-    tail.instanceMatrix.needsUpdate = true
-  }
-}
-
 export function createCoralCoveWorld(definition: Readonly<WorldDefinition>): WorldRuntime {
   const ctx = new CoveModelContext(),
     root = new THREE.Group(),
     time = { value: 0 }
   root.name = 'Coral Cove · independent scenic study'
   const updates: ((t: number) => void)[] = []
+  const obstaclePoint = new THREE.Vector3()
+  const navigation = createCoveNavigation({
+    isNavigable(x, z) {
+      if (!isCoveNavigable(x, z)) return false
+      const jetty = root.children.find((o) => o.userData.sceneElementId === 'cove-jetty')
+      if (!jetty) return true
+      jetty.worldToLocal(obstaclePoint.set(x, 0, z))
+      const margin = 1.05 / Math.max(0.01, jetty.scale.x)
+      return (
+        !(
+          Math.abs(obstaclePoint.x) < 0.95 + margin &&
+          obstaclePoint.z > -0.11 - margin &&
+          obstaclePoint.z < 7.1 + margin
+        ) &&
+        !(
+          Math.abs(obstaclePoint.x) < 1.775 + margin &&
+          obstaclePoint.z > 7.04 - margin &&
+          obstaclePoint.z < 9.795 + margin
+        )
+      )
+    },
+  })
+  attachCoveNavigation(root, navigation)
+  const effects = createCoveWaterEffects(ctx, root)
+  const ecology = createCoveEcology(ctx, root)
+  const floating = createCoveFloatingProps(ctx)
+  root.add(floating.root)
+  updates.push(floating.update)
+  let lastTime = 0
   root.add(createTerrain(ctx, time), createWater(ctx, time), createFoam(ctx, time))
   for (const placement of definition.landmarks) {
     const group = new THREE.Group()
@@ -326,24 +257,38 @@ export function createCoralCoveWorld(definition: Readonly<WorldDefinition>): Wor
       case 'cove-garden':
         buildGarden(ctx, group)
         break
+      case 'cove-secondary':
+        buildSecondaryIsland(ctx, group)
+        break
       case 'cove-boat': {
         const boat = new THREE.Group()
         boat.name = 'Motorboat'
         group.add(boat)
         buildBoat(ctx, boat)
-        const wake = createWake(ctx, group)
         updates.push((t) => {
-          const p = boatPose(t)
-          boat.position.set(p.x, 0.045 + Math.sin(t * 1.7) * 0.025, p.z)
+          const p = navigation.active ? navigation.pose : { ...boatPose(t), speed: 1.3 }
+          if (navigation.active)
+            boat.position.copy(
+              group.worldToLocal(new THREE.Vector3(p.x, 0.045 + Math.sin(t * 1.7) * 0.025, p.z)),
+            )
+          else boat.position.set(p.x, 0.045 + Math.sin(t * 1.7) * 0.025, p.z)
           boat.rotation.set(Math.sin(t) * 0.02, p.heading, Math.sin(t * 0.8) * 0.025)
-          wake(t)
+          if (navigation.active) boat.rotation.y -= group.rotation.y
+          const worldPose = boat.getWorldPosition(new THREE.Vector3())
+          const state = {
+            ...p,
+            x: worldPose.x,
+            z: worldPose.z,
+            heading: p.heading + (navigation.active ? 0 : group.rotation.y),
+          }
+          effects.update(t, state)
+          ecology.update(t, state, navigation.active)
         })
         break
       }
       default: {
         const seed = placement.id.endsWith('west') ? 12 : placement.id.endsWith('east') ? 24 : 36
         buildReef(ctx, group, seed)
-        updates.push(createFish(ctx, group, seed))
       }
     }
   }
@@ -355,11 +300,17 @@ export function createCoralCoveWorld(definition: Readonly<WorldDefinition>): Wor
       if (disposed || !Number.isFinite(elapsed)) return
       time.value = Math.max(0, elapsed)
       root.updateMatrixWorld(true)
+      ctx.updateGrounding()
+      navigation.update(Math.max(0, time.value - lastTime))
+      lastTime = time.value
       updates.forEach((update) => update(time.value))
     },
     dispose() {
       if (disposed) return
       disposed = true
+      navigation.clearInput()
+      navigation.active = false
+      ecology.dispose()
       root.traverse((object) => {
         if (object instanceof THREE.InstancedMesh) object.dispose()
       })

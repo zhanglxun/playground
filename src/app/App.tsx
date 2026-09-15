@@ -48,6 +48,7 @@ import { SceneEditorScreen } from '../ui/SceneEditorScreen'
 import { LoginScreen } from '../ui/LoginScreen'
 import { ObjectPanel } from '../ui/ObjectPanel'
 import { ThemeSelectionScreen } from '../ui/ThemeSelectionScreen'
+import { ScenicSceneScreen } from '../ui/ScenicSceneScreen'
 import { evaluateThemeUnlock, type ThemeUnlockStats } from '../themes/themeUnlock'
 import { VisitorPanel } from '../ui/VisitorPanel'
 import { AudioControls } from '../ui/AudioControls'
@@ -117,6 +118,7 @@ export function App() {
   const [selectionLoading, setSelectionLoading] = useState(true)
   const [selectionError, setSelectionError] = useState<string | null>(null)
   const [activePark, setActivePark] = useState<ActivePark | null>(null)
+  const [scenicOpen, setScenicOpen] = useState(false)
   const [startupError, setStartupError] = useState<string | null>(null)
   const [buildDrawerOpen, setBuildDrawerOpen] = useState(false)
   const [gameReady, setGameReady] = useState(false)
@@ -688,6 +690,10 @@ export function App() {
     return <LoginScreen auth={auth} onTryGuest={() => setGuestMode(true)} />
   }
 
+  if (!activePark && scenicOpen) {
+    return <ScenicSceneScreen onBack={() => setScenicOpen(false)} />
+  }
+
   if (!activePark && accountSettingsSection && auth.session) {
     const metadataName = auth.session.user.user_metadata?.display_name
     const displayName =
@@ -726,6 +732,7 @@ export function App() {
       <>
         <ThemeSelectionScreen
           entries={THEME_CATALOG}
+          onEnterScenic={() => setScenicOpen(true)}
           profile={profile}
           unlockStats={unlockStats}
           accountMenu={

@@ -9,13 +9,37 @@ export function shoreRadius(angle: number): number {
   return 9.2 + 0.7 * Math.sin(angle * 3 + 0.5) + 0.4 * Math.cos(angle * 5 - 1)
 }
 
-export function islandHeight(x: number, z: number): number {
+export const COVE_ISLANDS = [
+  { id: 'main', center: [0, 0], scale: Math.sqrt(1.3), rotation: 0 },
+  { id: 'secondary', center: [-34, -25], scale: Math.sqrt(1.04), rotation: 0.65 },
+] as const
+export type CoveIsland = (typeof COVE_ISLANDS)[number]
+
+export function shorePoint(angle: number, island: CoveIsland, offset = 0): [number, number] {
+  const radius = shoreRadius(angle) * island.scale + offset
+  const x = Math.cos(angle) * radius
+  const z = Math.sin(angle) * radius * 0.88
+  return [
+    island.center[0] + x * Math.cos(island.rotation) - z * Math.sin(island.rotation),
+    island.center[1] + x * Math.sin(island.rotation) + z * Math.cos(island.rotation),
+  ]
+}
+
+export function islandSurfaceHeight(x: number, z: number, island: CoveIsland): number {
+  const dx = x - island.center[0],
+    dz = z - island.center[1]
+  x = (dx * Math.cos(island.rotation) + dz * Math.sin(island.rotation)) / island.scale
+  z = (-dx * Math.sin(island.rotation) + dz * Math.cos(island.rotation)) / island.scale
   const r = Math.hypot(x, z / 0.88)
   const edge = shoreRadius(Math.atan2(z / 0.88, x))
   const d = r - edge
   if (d < -3) return 1.35
   if (d < 0) return 1.35 * Math.sin(((-d / 3) * Math.PI) / 2)
   return -Math.min(5.8, d * 0.28 + d * d * 0.012)
+}
+
+export function islandHeight(x: number, z: number): number {
+  return Math.max(...COVE_ISLANDS.map((island) => islandSurfaceHeight(x, z, island)))
 }
 
 export function leafGeometry(n = 20, notched = true): THREE.BufferGeometry {
@@ -38,7 +62,11 @@ export function leafGeometry(n = 20, notched = true): THREE.BufferGeometry {
   return g
 }
 
-type Placement = { matrix: THREE.Matrix4; color: THREE.Color }
+type Placement = {
+  matrix: THREE.Matrix4
+  color: THREE.Color
+  anchor?: readonly [number, number, number]
+}
 export type Vec3 = readonly [number, number, number]
 
 /** Batches remain inside each editable landmark. All resources belong to this world. */
@@ -72,6 +100,66 @@ export class CoveModelContext {
     THREE.Object3D,
     Map<string, { geometry: THREE.BufferGeometry; material: THREE.Material; entries: Placement[] }>
   >()
+  private groundAnchor: readonly [number, number, number] | undefined
+  private groundedBatches: {
+    root: THREE.Object3D
+    mesh: THREE.InstancedMesh
+    entries: Placement[]
+    signature: string
+  }[] = []
+
+  constructor() {
+    this.sphere.computeVertexNormals()
+  }
+
+  /** Generate invariant local geometry; projection is identical live and after a layout reload. */
+  onGround(x: number, z: number, build: () => void, maximumHeight = Infinity): void {
+    const previous = this.groundAnchor
+    this.groundAnchor = [x, z, maximumHeight]
+    try {
+      build()
+    } finally {
+      this.groundAnchor = previous
+    }
+  }
+
+  updateGrounding(): void {
+    const anchor = new THREE.Vector3(),
+      inverse = new THREE.Matrix4(),
+      matrix = new THREE.Matrix4()
+    for (const batch of this.groundedBatches) {
+      batch.root.updateWorldMatrix(true, false)
+      const signature = batch.root.matrixWorld.elements.join(',')
+      if (signature === batch.signature) continue
+      batch.signature = signature
+      inverse.copy(batch.root.matrixWorld).invert()
+      batch.entries.forEach((entry, i) => {
+        matrix.copy(entry.matrix)
+        if (entry.anchor) {
+          anchor.set(entry.anchor[0], 0, entry.anchor[1]).applyMatrix4(batch.root.matrixWorld)
+          const height = islandHeight(anchor.x, anchor.z)
+          anchor.y = height + batch.root.position.y
+          anchor.applyMatrix4(inverse)
+          // Shallow reef patches shrink as a whole around their anchor, instead
+          // of coral tips protruding through the water or being sunk into sand.
+          const verticalScale = Math.hypot(...batch.root.matrixWorld.elements.slice(4, 7))
+          const depthScale = Number.isFinite(entry.anchor[2])
+            ? THREE.MathUtils.clamp((-height - 0.12) / (1.5 * verticalScale), 0, 1)
+            : 1
+          matrix.scale(new THREE.Vector3(depthScale, depthScale, depthScale))
+          matrix.elements[12] =
+            entry.anchor[0] + (entry.matrix.elements[12]! - entry.anchor[0]) * depthScale
+          matrix.elements[13] = entry.matrix.elements[13]! * depthScale + anchor.y
+          matrix.elements[14] =
+            entry.anchor[1] + (entry.matrix.elements[14]! - entry.anchor[1]) * depthScale
+          if (height > entry.anchor[2]) matrix.scale(new THREE.Vector3(0, 0, 0))
+        }
+        batch.mesh.setMatrixAt(i, matrix)
+      })
+      batch.mesh.instanceMatrix.needsUpdate = true
+      batch.mesh.computeBoundingSphere()
+    }
+  }
 
   geometry<T extends THREE.BufferGeometry>(g: T): T {
     this.geometries.add(g)
@@ -108,6 +196,7 @@ export class CoveModelContext {
         new THREE.Vector3(...scale),
       ),
       color: new THREE.Color(color),
+      anchor: this.groundAnchor,
     })
   }
   beam(parent: THREE.Object3D, start: Vec3, end: Vec3, radius: number, color: number): void {
@@ -138,13 +227,17 @@ export class CoveModelContext {
         mesh.receiveShadow = true
         mesh.computeBoundingSphere()
         parent.add(mesh)
+        if (batch.entries.some((entry) => entry.anchor))
+          this.groundedBatches.push({ root: parent, mesh, entries: batch.entries, signature: '' })
       }
     this.batches.clear()
+    this.updateGrounding()
   }
   dispose(): void {
     this.geometries.forEach((g) => g.dispose())
     this.materials.forEach((m) => m.dispose())
     this.textures.forEach((t) => t.dispose())
     this.batches.clear()
+    this.groundedBatches.length = 0
   }
 }

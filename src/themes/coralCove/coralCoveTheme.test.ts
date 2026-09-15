@@ -46,6 +46,13 @@ describe('珊瑚秘湾独立编辑场景', () => {
     expect(cost.triangles).toBeLessThanOrEqual(200_000)
     expect(cost.materials).toBeLessThanOrEqual(20)
     expect(cost.instancedMeshes).toBeGreaterThan(30)
+    // Include the full emitted wake and every timed animal event, not just empty startup pools.
+    for (let i = 0; i <= 180; i++) {
+      world.update(i / 20)
+      const animatedCost = summarizeSceneCost(world.root)
+      expect(animatedCost.drawCalls).toBeLessThanOrEqual(70)
+      expect(animatedCost.triangles).toBeLessThanOrEqual(200_000)
+    }
     const geometries = new Set<THREE.BufferGeometry>()
     world.root.traverse((o) => {
       if (o instanceof THREE.Mesh) geometries.add(o.geometry)
@@ -94,10 +101,17 @@ describe('珊瑚秘湾独立编辑场景', () => {
   })
 
   it('keeps the default motorboat loop entirely outside the island', () => {
+    const placement = CORAL_COVE_THEME.world.landmarks.find((p) => p.id === 'cove-jetty')!
+    const jetty = new THREE.Object3D()
+    jetty.position.set(...placement.position)
+    jetty.rotation.y = placement.rotationY ?? 0
+    jetty.updateMatrixWorld(true)
     for (let t = 0; t < 150; t += 0.25) {
       const p = boatPose(t)
       expect(islandHeight(p.x, p.z)).toBeLessThan(-1)
       expect(Number.isFinite(p.heading)).toBe(true)
+      const local = jetty.worldToLocal(new THREE.Vector3(p.x, 0, p.z))
+      expect(Math.abs(local.x) > 2.9 || local.z < -1.2 || local.z > 10.9).toBe(true)
     }
   })
 })

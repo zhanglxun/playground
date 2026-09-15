@@ -16,7 +16,8 @@ test('主题工作台：已解锁与未解锁分区、护照计数、建档后�
   await enterAsGuest(page)
 
   // —— 六个已上线主题都在「已解锁」里
-  await expect(page.locator('.theme-nav-item:not(.is-locked)')).toHaveCount(6)
+  // 观赏驾驶入口不属于经营主题/档案数量。
+  await expect(page.locator('.theme-nav-item[class*="home-theme-"]:not(.is-locked)')).toHaveCount(6)
   await expect(page.getByRole('heading', { name: '海港小小乐园', level: 1 })).toBeVisible()
 
   // —— 两张未解锁卡片。**副标题由解锁条件推导**，不是手写文案（见 themeUnlock.ts）：

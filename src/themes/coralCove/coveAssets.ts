@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { CoveModelContext, islandHeight, random, type Vec3 } from './coveGeometry'
+import { CoveModelContext, random, type Vec3 } from './coveGeometry'
 
 const WOOD = 0xab743c,
   LIGHT_WOOD = 0xd4a866,
@@ -118,52 +118,60 @@ export function buildJetty(ctx: CoveModelContext, root: THREE.Group): void {
     }
 }
 
-export function buildPalms(ctx: CoveModelContext, root: THREE.Group): void {
-  const trees = [
-    [-2, -1, 8.3, 0.5],
-    [3.3, -2.8, 7.2, 2.6],
-    [-3.7, 4.6, 6.8, 0.2],
-    [8, -1.5, 5.8, 2.5],
-    [-2.5, -3.6, 5.1, -1.4],
-  ]
+export function buildPalms(ctx: CoveModelContext, root: THREE.Group, secondary = false): void {
+  const trees = secondary
+    ? [
+        [-2.8, -1, 6.8, 0.5],
+        [1.9, -2.4, 5.8, 2.6],
+        [0.2, 2, 4.8, -0.6],
+      ]
+    : [
+        [-2, -1, 8.3, 0.5],
+        [3.3, -2.8, 7.2, 2.6],
+        [-3.7, 4.6, 6.8, 0.2],
+        [8, -1.5, 5.8, 2.5],
+        [-2.5, -3.6, 5.1, -1.4],
+      ]
   for (const [index, tree] of trees.entries()) {
     const [x, z, height, direction] = tree as [number, number, number, number]
-    const base = Math.max(0.6, islandHeight(x - 3, z - 3.5))
-    const bendX = Math.cos(direction) * 1.25,
-      bendZ = Math.sin(direction) * 1.25
-    for (let j = 0; j < 19; j++) {
-      const a = j / 19,
-        b = (j + 1) / 19
-      ctx.beam(
-        root,
-        [x + bendX * a * a, base + height * a, z + bendZ * a * a],
-        [x + bendX * b * b, base + height * b, z + bendZ * b * b],
-        0.2 - a * 0.1,
-        j % 3 ? 0xa9986b : 0xc4b589,
-      )
-    }
-    const crown: Vec3 = [x + bendX, base + height, z + bendZ]
-    for (let j = 0; j < 11; j++) {
-      const angle = (j * Math.PI * 2) / 11 + index * 0.7
-      const length = 3.1 + random(j + index * 11) * 0.9
-      ctx.add(
-        root,
-        ctx.leaf,
-        GREENS[j % 5]!,
-        crown,
-        [length, length, length],
-        [0, angle, j % 3 === 0 ? 0.28 : -0.12],
-        ctx.foliage,
-      )
-    }
-    for (let j = 0; j < 3; j++)
-      ctx.add(
-        root,
-        ctx.round,
-        0x918754,
-        [crown[0] + Math.cos(j * 2) * 0.22, crown[1] - 0.2, crown[2] + Math.sin(j * 2) * 0.22],
-        [0.22, 0.25, 0.22],
-      )
+    const base = 0
+    ctx.onGround(x, z, () => {
+      const bendX = Math.cos(direction) * 1.25,
+        bendZ = Math.sin(direction) * 1.25
+      for (let j = 0; j < 19; j++) {
+        const a = j / 19,
+          b = (j + 1) / 19
+        ctx.beam(
+          root,
+          [x + bendX * a * a, base + height * a, z + bendZ * a * a],
+          [x + bendX * b * b, base + height * b, z + bendZ * b * b],
+          0.2 - a * 0.1,
+          j % 3 ? 0xa9986b : 0xc4b589,
+        )
+      }
+      const crown: Vec3 = [x + bendX, base + height, z + bendZ]
+      for (let j = 0; j < 11; j++) {
+        const angle = (j * Math.PI * 2) / 11 + index * 0.7
+        const length = 3.1 + random(j + index * 11) * 0.9
+        ctx.add(
+          root,
+          ctx.leaf,
+          GREENS[j % 5]!,
+          crown,
+          [length, length, length],
+          [0, angle, j % 3 === 0 ? 0.28 : -0.12],
+          ctx.foliage,
+        )
+      }
+      for (let j = 0; j < 3; j++)
+        ctx.add(
+          root,
+          ctx.round,
+          0x918754,
+          [crown[0] + Math.cos(j * 2) * 0.22, crown[1] - 0.2, crown[2] + Math.sin(j * 2) * 0.22],
+          [0.22, 0.25, 0.22],
+        )
+    })
   }
 }
 
@@ -192,11 +200,12 @@ function shrub(
 
 export function buildGarden(ctx: CoveModelContext, root: THREE.Group): void {
   const centres = [
-    [-5, -1, 1.7],
-    [3, -4, 1.8],
-    [-4.5, 3.2, 1.2],
-    [4.3, 1.3, 1.4],
+    [-5.5, -1, 1.9],
+    [3, -4.5, 1.8],
+    [-4.5, 3.2, 1.6],
+    [5.5, 1.3, 1.7],
     [0.5, -5.8, 1.4],
+    [1, 4.5, 1.25],
   ]
   for (const [k, c] of centres.entries())
     for (let i = 0; i < 15; i++) {
@@ -204,34 +213,38 @@ export function buildGarden(ctx: CoveModelContext, root: THREE.Group): void {
       const radius = Math.sqrt(random(i * 17 + k * 30)) * c[2]!
       const x = c[0]! + Math.cos(angle) * radius,
         z = c[1]! + Math.sin(angle) * radius
-      const y = Math.max(0.2, islandHeight(x - 1, z))
-      shrub(ctx, root, x, z, 0.48 + random(i * 31) * 0.58, i + k, y)
-      if (i % 3 === 0)
-        for (let f = 0; f < 5; f++) {
-          ctx.add(
-            root,
-            ctx.round,
-            f % 2 ? 0xe89ac1 : 0xd36a9c,
-            [
-              x + Math.cos(f * 2.4) * 0.22,
-              y + 0.5 + random(f + i) * 0.2,
-              z + Math.sin(f * 2.4) * 0.22,
-            ],
-            [0.13, 0.15, 0.13],
-          )
-        }
+      const y = 0
+      ctx.onGround(x, z, () => {
+        shrub(ctx, root, x, z, 0.48 + random(i * 31) * 0.58, i + k, y)
+        if (i % 3 === 0)
+          for (let f = 0; f < 5; f++) {
+            ctx.add(
+              root,
+              ctx.round,
+              f % 2 ? 0xe89ac1 : 0xd36a9c,
+              [
+                x + Math.cos(f * 2.4) * 0.22,
+                y + 0.5 + random(f + i) * 0.2,
+                z + Math.sin(f * 2.4) * 0.22,
+              ],
+              [0.13, 0.15, 0.13],
+            )
+          }
+      })
     }
   // A meandering, deliberately empty approach through the garden.
   for (let i = 0; i < 11; i++) {
     const x = 0.1 + i * 0.46,
       z = 2.5 + i * 0.39
-    ctx.add(
-      root,
-      ctx.box,
-      i % 3 ? 0xc6b999 : 0xd7caaa,
-      [x, islandHeight(x - 1, z) + 0.055, z],
-      [0.75, 0.11, 0.4],
-      [0, 0.35 + random(i) * 0.3, 0],
+    ctx.onGround(x, z, () =>
+      ctx.add(
+        root,
+        ctx.box,
+        i % 3 ? 0xc6b999 : 0xd7caaa,
+        [x, 0.055, z],
+        [0.75, 0.11, 0.4],
+        [0, 0.35 + random(i) * 0.3, 0],
+      ),
     )
   }
   for (let i = 0; i < 16; i++) {
@@ -239,16 +252,20 @@ export function buildGarden(ctx: CoveModelContext, root: THREE.Group): void {
       r = 6 + random(i * 3) * 1.5
     const x = Math.cos(a) * r,
       z = Math.sin(a) * r * 0.8
-    ctx.add(
-      root,
-      ctx.sphere,
-      i % 2 ? 0xb7b296 : 0xa4a68e,
-      [x, islandHeight(x - 1, z) + 0.17, z],
-      [0.2 + random(i) * 0.3, 0.2 + random(i * 2) * 0.3, 0.3],
-      [i, i * 2, 0],
+    ctx.onGround(x, z, () =>
+      ctx.add(
+        root,
+        ctx.sphere,
+        i % 2 ? 0xb7b296 : 0xa4a68e,
+        [x, 0.17, z],
+        [0.2 + random(i) * 0.3, 0.2 + random(i * 2) * 0.3, 0.3],
+        [i, i * 2, 0],
+      ),
     )
   }
-  // Information sign with typographic canvas, not an image-generation asset.
+  buildNoticeboard(ctx, root)
+  buildAnchorRocks(ctx, root)
+  // Harbour sign retained at the open sand approach.
   ctx.add(root, ctx.box, DARK_WOOD, [3.9, 1.65, 3.4], [0.12, 1.55, 0.12])
   ctx.add(root, ctx.box, WOOD, [3.9, 2.35, 3.4], [1.5, 0.58, 0.14])
   if (typeof document !== 'undefined') {
@@ -276,93 +293,225 @@ export function buildGarden(ctx: CoveModelContext, root: THREE.Group): void {
 
 export function buildReef(ctx: CoveModelContext, root: THREE.Group, seed: number): void {
   const colors = [0xc387b1, 0x827fb1, 0xc3bd67, 0x79b5a2, 0xce986e, 0x5f9ca4]
-  // Individual mini-clusters, with exposed sand between the four silhouettes.
+  // Individual mini-clusters, with exposed sand between five silhouettes.
   for (let i = 0; i < 25; i++) {
-    const x = (random(i * 13 + seed) - 0.5) * 5.5
-    const z = (random(i * 31 + seed) - 0.5) * 8.5
-    const world = root.localToWorld(new THREE.Vector3(x, 0, z))
-    const y = islandHeight(world.x, world.z) + 0.08 - root.position.y
-    if (y + root.position.y > -0.7) continue
-    const scale = 0.42 + random(i * 43 + seed) * 0.45
-    const color = colors[(i + seed) % colors.length]!
-    ctx.add(root, ctx.sphere, 0x78988c, [x, y - 0.08, z], [scale * 1.2, 0.24, scale], [0, i, 0])
-    switch (i % 4) {
-      case 0: // Stacked plates, pale rim, slender stems.
-        for (let j = 0; j < 3; j++) {
+    // A stratified crescent follows the shore instead of forming a rectangular
+    // nursery block. Local +X points inward; a narrow irregular depth band and
+    // staggered gaps keep all five silhouettes legible at the same instance cost.
+    const z = ((i + random(i * 31 + seed) * 0.6) / 25 - 0.5) * 15
+    const x = z * z * 0.038 - 1.1 + (random(i * 13 + seed) - 0.5) * 1.9
+    const y = 0.08
+    ctx.onGround(
+      x,
+      z,
+      () => {
+        const scale = 0.42 + random(i * 43 + seed) * 0.45
+        const color = colors[(i + seed) % colors.length]!
+        if (i % 3 === 0)
           ctx.add(
             root,
-            ctx.cylinder,
-            color,
-            [x, y + j * 0.23 + 0.15, z],
-            [scale * (1 - j * 0.17), 0.08, scale * (1 - j * 0.17)],
+            ctx.sphere,
+            0x78988c,
+            [x, y - 0.13, z],
+            [scale * 1.2, 0.23, scale * 0.8],
+            [0.2, i, 0.15],
           )
-          ctx.add(
-            root,
-            ctx.ring,
-            0xc4d3b4,
-            [x, y + j * 0.23 + 0.19, z],
-            [scale * (0.9 - j * 0.15), scale * (0.9 - j * 0.15), 0.2],
-            [Math.PI / 2, 0, 0],
-          )
+        switch (i % 5) {
+          case 0: // Stacked plates, pale rim, slender stems.
+            for (let j = 0; j < 3; j++) {
+              ctx.add(
+                root,
+                ctx.cylinder,
+                color,
+                [x, y + j * 0.23 + 0.15, z],
+                [scale * (1 - j * 0.17), 0.08, scale * (1 - j * 0.17)],
+              )
+              ctx.add(
+                root,
+                ctx.ring,
+                0xc4d3b4,
+                [x, y + j * 0.23 + 0.19, z],
+                [scale * (0.9 - j * 0.15), scale * (0.9 - j * 0.15), 0.2],
+                [Math.PI / 2, 0, 0],
+              )
+            }
+            break
+          case 1: // Hollow sponge mouths, not solid cone tips.
+            for (let j = 0; j < 4; j++) {
+              const dx = Math.cos(j * 2.4) * scale * 0.6,
+                dz = Math.sin(j * 2.4) * scale * 0.6
+              const h = scale * (0.65 + random(j + i) * 0.8)
+              ctx.add(
+                root,
+                ctx.tube,
+                color,
+                [x + dx, y + h * 0.5, z + dz],
+                [scale * 0.25, h, scale * 0.25],
+                [0, 0, 0],
+                ctx.foliage,
+              )
+              ctx.add(
+                root,
+                ctx.round,
+                0x356e76,
+                [x + dx, y + h - 0.08, z + dz],
+                [scale * 0.15, 0.018, scale * 0.15],
+              )
+            }
+            break
+          case 2: // Branching fan, recursive silhouette in a broad plane.
+            for (let j = 0; j < 5; j++) {
+              const dx = (j - 2) * scale * 0.38
+              const top: Vec3 = [
+                x + dx,
+                y + scale * (1.25 - Math.abs(j - 2) * 0.18),
+                z + Math.sin(j) * 0.15,
+              ]
+              ctx.beam(root, [x, y, z], top, 0.045, color)
+              for (const s of [-1, 1])
+                ctx.beam(
+                  root,
+                  [top[0] * 0.5 + x * 0.5, top[1] - 0.2, top[2]],
+                  [top[0] + s * 0.17, top[1] + 0.22, top[2]],
+                  0.025,
+                  color,
+                )
+            }
+            break
+          case 3: // Cauliflower dome, readable rounded lobes.
+            for (let j = 0; j < 9; j++)
+              ctx.add(
+                root,
+                ctx.round,
+                color,
+                [
+                  x + Math.cos(j * 2.4) * scale * 0.43,
+                  y + 0.2 + random(j + i) * scale * 0.45,
+                  z + Math.sin(j * 2.4) * scale * 0.43,
+                ],
+                [scale * 0.38, scale * 0.36, scale * 0.38],
+              )
+            break
+          default: // Tiered rosette with curved flaring tips, distinct from plates and fans.
+            for (let j = 0; j < 12; j++)
+              ctx.add(
+                root,
+                ctx.shrubLeaf,
+                color,
+                [x, y + Math.floor(j / 4) * scale * 0.25, z],
+                [scale * (1.1 - Math.floor(j / 4) * 0.18), scale, scale * 1.3],
+                [0, j * 2.4, 0.4 + Math.floor(j / 4) * 0.18],
+                ctx.foliage,
+              )
         }
-        break
-      case 1: // Hollow sponge mouths, not solid cone tips.
-        for (let j = 0; j < 4; j++) {
-          const dx = Math.cos(j * 2.4) * scale * 0.6,
-            dz = Math.sin(j * 2.4) * scale * 0.6
-          const h = scale * (0.65 + random(j + i) * 0.8)
+        // Seven narrow upright blades replace three full terrestrial shrubs.
+        // This improves the underwater silhouette and saves geometry for the second island.
+        for (let j = 0; j < 7; j++)
           ctx.add(
             root,
-            ctx.tube,
-            color,
-            [x + dx, y + h * 0.5, z + dz],
-            [scale * 0.25, h, scale * 0.25],
-            [0, 0, 0],
+            ctx.shrubLeaf,
+            [0x4b9290, 0x65a393, 0x367d80][j % 3]!,
+            [x + scale + Math.cos(j * 2.4) * 0.22, y, z + Math.sin(j * 2.4) * 0.22],
+            [0.5 + random(i + j) * 0.45, 0.6, 0.35],
+            [0, j * 2.4, 1.05],
             ctx.foliage,
           )
-          ctx.add(
-            root,
-            ctx.round,
-            0x356e76,
-            [x + dx, y + h - 0.08, z + dz],
-            [scale * 0.15, 0.018, scale * 0.15],
-          )
-        }
-        break
-      case 2: // Branching fan, recursive silhouette in a broad plane.
-        for (let j = 0; j < 5; j++) {
-          const dx = (j - 2) * scale * 0.38
-          const top: Vec3 = [
-            x + dx,
-            y + scale * (1.25 - Math.abs(j - 2) * 0.18),
-            z + Math.sin(j) * 0.15,
-          ]
-          ctx.beam(root, [x, y, z], top, 0.045, color)
-          for (const s of [-1, 1])
-            ctx.beam(
-              root,
-              [top[0] * 0.5 + x * 0.5, top[1] - 0.2, top[2]],
-              [top[0] + s * 0.17, top[1] + 0.22, top[2]],
-              0.025,
-              color,
-            )
-        }
-        break
-      default: // Cauliflower dome, readable rounded lobes.
-        for (let j = 0; j < 9; j++)
-          ctx.add(
-            root,
-            ctx.round,
-            color,
-            [
-              x + Math.cos(j * 2.4) * scale * 0.43,
-              y + 0.2 + random(j + i) * scale * 0.45,
-              z + Math.sin(j * 2.4) * scale * 0.43,
-            ],
-            [scale * 0.38, scale * 0.36, scale * 0.38],
-          )
+      },
+      -0.7,
+    )
+  }
+}
+
+/** A sheltered green board, not a second cottage or a gameplay task surface. */
+export function buildNoticeboard(ctx: CoveModelContext, root: THREE.Group): void {
+  const x = 5.8,
+    z = 0.3
+  ctx.onGround(x, z, () => {
+    for (const side of [-1, 1]) {
+      ctx.add(root, ctx.box, DARK_WOOD, [x + side * 0.95, 1.25, z], [0.16, 2.5, 0.16])
+      ctx.add(
+        root,
+        ctx.box,
+        LIGHT_WOOD,
+        [x + side * 0.56, 2.6, z],
+        [1.25, 0.16, 0.95],
+        [0, 0, -side * 0.28],
+      )
     }
-    for (let j = 0; j < 3; j++) shrub(ctx, root, x + scale + j * 0.12, z + j * 0.2, 0.3, i + j, y)
+    ctx.add(root, ctx.box, LIGHT_WOOD, [x, 1.55, z], [2.05, 1.65, 0.15])
+    ctx.add(root, ctx.box, 0x347e73, [x, 1.55, z + 0.095], [1.78, 1.37, 0.05])
+    ctx.add(root, ctx.round, 0xe3d39b, [x, 1.62, z + 0.14], [0.5, 0.5, 0.025])
+    ctx.add(root, ctx.round, 0x729d60, [x, 1.62, z + 0.17], [0.4, 0.4, 0.025])
+    for (const side of [-1, 1]) {
+      ctx.add(root, ctx.round, 0xf3e8bd, [x + side * 0.15, 1.73, z + 0.21], [0.06, 0.075, 0.025])
+      shrub(ctx, root, x + side * 1.05, z + 0.25, 0.85, side + 5, 0)
+    }
+    ctx.add(root, ctx.box, 0xf3e8bd, [x, 1.43, z + 0.21], [0.26, 0.05, 0.025])
+  })
+}
+
+export function buildAnchorRocks(ctx: CoveModelContext, root: THREE.Group): void {
+  const x = 3.7,
+    z = -5.2
+  ctx.onGround(x, z, () => {
+    ctx.add(root, ctx.sphere, 0xc4c0a1, [x, 0.95, z], [1.35, 1.5, 1.15], [0.1, 0.35, 0.12])
+    ctx.add(root, ctx.sphere, 0xd6d0ac, [x - 0.35, 2.2, z - 0.1], [0.95, 0.9, 0.8], [0.1, 0.9, 0.1])
+    ctx.add(root, ctx.sphere, 0xaaa98d, [x + 1.2, 0.45, z + 0.1], [0.9, 0.7, 0.8], [0, 1.4, 0])
+    const metal = 0xad6638
+    ctx.beam(root, [x - 0.25, 2.65, z + 0.55], [x - 0.6, 4.85, z + 0.55], 0.09, metal)
+    ctx.beam(root, [x - 1, 4.35, z + 0.55], [x + 0.03, 4.6, z + 0.55], 0.085, metal)
+    // Ring assembled from the existing cylinder batch to avoid a new draw/material.
+    for (let i = 0; i < 10; i++) {
+      const a = (i * Math.PI) / 5,
+        b = ((i + 1) * Math.PI) / 5
+      ctx.beam(
+        root,
+        [x - 0.65 + Math.cos(a) * 0.2, 5.01 + Math.sin(a) * 0.24, z + 0.55],
+        [x - 0.65 + Math.cos(b) * 0.2, 5.01 + Math.sin(b) * 0.24, z + 0.55],
+        0.055,
+        metal,
+      )
+    }
+    for (const side of [-1, 1]) {
+      ctx.beam(
+        root,
+        [x - 0.25, 2.65, z + 0.55],
+        [x - 0.25 + side * 0.65, 2.95, z + 0.55],
+        0.09,
+        metal,
+      )
+      ctx.beam(
+        root,
+        [x - 0.25 + side * 0.65, 2.95, z + 0.55],
+        [x - 0.25 + side * 0.7, 3.28, z + 0.55],
+        0.1,
+        metal,
+      )
+    }
+  })
+}
+
+/** Naturally sparse second island; all coordinates are local and keep tree size unchanged. */
+export function buildSecondaryIsland(ctx: CoveModelContext, root: THREE.Group): void {
+  buildPalms(ctx, root, true)
+  for (let i = 0; i < 32; i++) {
+    const angle = i * 2.4,
+      r = 1.2 + random(i * 9) * 3.2
+    const x = Math.cos(angle) * r,
+      z = Math.sin(angle) * r * 0.7
+    ctx.onGround(x, z, () => {
+      shrub(ctx, root, x, z, 0.55 + random(i * 3) * 0.5, i, 0)
+      if (i % 5 === 0) ctx.add(root, ctx.round, 0xd792b0, [x, 0.45, z], [0.22, 0.16, 0.2])
+      if (i % 4 === 0)
+        ctx.add(
+          root,
+          ctx.sphere,
+          i % 8 ? 0xb9b59b : 0xd0c7a7,
+          [x + 0.5, 0.25, z],
+          [0.65, 0.5, 0.6],
+          [0, i, 0],
+        )
+    })
   }
 }
 
@@ -403,7 +552,4 @@ export function buildBoat(ctx: CoveModelContext, root: THREE.Group): void {
   ctx.add(root, ctx.box, 0x435558, [0, 0.18, -1.28], [0.32, 0.52, 0.35])
   ctx.beam(root, [-0.45, 0.4, -0.9], [-0.45, 1.25, -0.9], 0.025, WOOD)
   ctx.add(root, ctx.box, 0xdf846b, [-0.28, 1.12, -0.9], [0.33, 0.23, 0.025])
-  ctx.add(root, ctx.round, 0xefc99b, [0, 0.83, -0.45], [0.15, 0.18, 0.15])
-  ctx.add(root, ctx.cylinder, 0xf2d68d, [0, 0.97, -0.45], [0.22, 0.055, 0.22])
-  ctx.add(root, ctx.round, 0x759c9f, [0, 0.57, -0.48], [0.18, 0.22, 0.15])
 }
