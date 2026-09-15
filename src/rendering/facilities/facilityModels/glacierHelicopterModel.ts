@@ -20,7 +20,7 @@ import type {
 /**
  * 冰川直升机 — a sightseeing helicopter that lifts vertically off its pad,
  * flies one lap of a circuit over the park and settles back down.
- * See docs/planning/M13-冰川直升机与跑道双翼飞机.md §3.1.
+ * See docs/planning/milestones/M13-冰川直升机与跑道双翼飞机.md §3.1.
  *
  * Three things here are load-bearing and easy to break by accident:
  *

@@ -52,14 +52,24 @@ export function extractParadeRoute(
       ]),
       message: '巡游车道不能铺成 2×2 实心块，请保留单格宽闭环。',
     }
-  const invalid = cells.filter(
-    (c) => adjacentCells(c).filter((n) => seen.has(paradeCellKey(n))).length !== 2,
+  const open = cells.filter(
+    (c) => adjacentCells(c).filter((n) => seen.has(paradeCellKey(n))).length < 2,
   )
-  if (invalid.length)
+  if (open.length)
     return {
       valid: false,
-      cells: invalid,
-      message: '车道尚未闭合或存在分叉，红色标记处每格应恰好连接两格巡游车道。',
+      cells: open,
+      message: '巡游车道尚未闭合，红色标记处的车道只接了一格，需要再接一格才能围成环。',
+    }
+  const crossing = cells.filter(
+    (c) => adjacentCells(c).filter((n) => seen.has(paradeCellKey(n))).length > 2,
+  )
+  if (crossing.length)
+    return {
+      valid: false,
+      cells: crossing,
+      message:
+        '巡游车道在红色标记处与自身或另一段车道交叉了，系统暂不支持车道立交，请改线避开、留出至少一格间隔。',
     }
   const ordered: GridCoordinate[] = [{ ...entrance }]
   let previous = start

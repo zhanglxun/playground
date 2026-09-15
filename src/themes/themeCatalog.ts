@@ -93,7 +93,7 @@ export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
     icon: '🏜️',
     // 第七个可玩主题（2026-09-06），也是**首个带高度的主题**——地貌是台地系统的逐格
     // 层号，不是画在世界文件里的装饰几何。见
-    // docs/planning/台地地形系统与红岩峡谷场景-实施计划.md。
+    // docs/planning/milestones/台地地形系统与红岩峡谷场景-实施计划.md。
     availability: 'playable',
     // 这是解锁系统落地后**第一个带真实条件的主题**：六个老主题一律 `always`，
     // 锁只管新的。卡片上那句「经营过 3 个主题后开放」由这个条件推导，不是手写文案。

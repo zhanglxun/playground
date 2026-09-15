@@ -14,7 +14,7 @@ import type { ThemePack, WorldRuntime } from '../themes/types'
 /**
  * 场景编辑器的**地形模式**——画台地区域，实时看到台面与崖面，导出 `TerraceRegion[]`。
  *
- * 立项与拍板见 `docs/planning/台地地形系统与红岩峡谷场景-实施计划.md`。三条设计前提：
+ * 立项与拍板见 `docs/planning/milestones/台地地形系统与红岩峡谷场景-实施计划.md`。三条设计前提：
  *
  * - **笔刷是区域不是格子**（该文档 D7）。逐格涂色要落盘 JSON，破坏编辑器"只导出不
  *   写文件"的护栏，而且 72×300 的 diff 等同二进制大块，code review 就失效了。

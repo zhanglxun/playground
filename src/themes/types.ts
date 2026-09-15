@@ -83,7 +83,7 @@ export interface LandmarkPlacement {
  *
  * 逐格层号由 `regions` 按列表顺序算出（后写的赢），世界几何由
  * `createTerracedTerrain()` 生成。层号不进存档：它是主题资产，随版本走。
- * 见 `docs/planning/台地地形系统与红岩峡谷场景-实施计划.md` §2。
+ * 见 `docs/planning/milestones/台地地形系统与红岩峡谷场景-实施计划.md` §2。
  */
 export interface WorldTerrainDefinition {
   regions: readonly TerraceRegion[]

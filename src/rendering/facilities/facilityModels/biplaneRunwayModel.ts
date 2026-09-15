@@ -20,7 +20,7 @@ import type {
 /**
  * 跑道双翼机 — a classic biplane working a short strip: it rolls, climbs
  * away, sweeps a circuit over the park, turns final and lands back on the
- * reciprocal. See docs/planning/M13-冰川直升机与跑道双翼飞机.md §3.2.
+ * reciprocal. See docs/planning/milestones/M13-冰川直升机与跑道双翼飞机.md §3.2.
  *
  * The load-bearing decisions, so they are not re-derived by accident:
  *

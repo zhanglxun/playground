@@ -55,7 +55,7 @@ export function formatTerraceRegionModule(
 // 写在同目录手写的地形文件里，那些理由机器覆盖不掉。
 //
 // 顺序即图层顺序：后写的区域覆盖先写的。同 \`group\` 的区域在编辑器里一起移动。
-// 见 docs/planning/台地地形系统与红岩峡谷场景-实施计划.md §2.2。
+// 见 docs/planning/milestones/台地地形系统与红岩峡谷场景-实施计划.md §2.2。
 import type { TerraceRegion } from '../shared/terraceTerrain'
 
 export const ${constant} = [
