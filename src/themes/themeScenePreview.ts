@@ -285,6 +285,7 @@ solveFog()
 let elapsed = Number(params.get('time') ?? 0)
 renderer.setAnimationLoop(() => {
   elapsed += 1 / 60
+  if (theme.id === 'coral-cove') world.root.userData.coveDaylight = daylight
   world.update(elapsed)
   animalSystem.update(1 / 60)
   animalRenderer.update(elapsed, daylight, animalHabitats)

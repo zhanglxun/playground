@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { CoveModelContext, islandHeight, random } from './coveGeometry'
 import type { CoveBoatPose } from './coveNavigation'
+import { CORAL_COVE_LANDMARKS } from './coralCoveLandmarks'
 
 /** Closed, shallow-water loops, deliberately clear of both island shorelines. */
 export function coveTurtlePose(t: number, index: number) {
@@ -139,23 +140,25 @@ export function createCoveEcology(ctx: CoveModelContext, root: THREE.Group) {
       )
     }
   }
-  const fishHomes = Array.from({ length: 30 }, (_, i) => {
+  const fishHomes = Array.from({ length: 48 }, (_, i) => {
     const a = i * 2.39996
-    const radius = 0.5 + random(i + 8) * 1.7
+    const radius = 0.5 + random(i + 8) * (i >= 30 ? 6 : 1.7)
     return {
       x: Math.cos(a) * radius,
       z: Math.sin(a) * radius * 1.4,
-      reef: i % 4,
+      reef: i >= 30 ? 3 : i % 4,
       seed: random(i + 80),
     }
   })
   const reefIds = ['cove-reef-west', 'cove-reef-east', 'cove-reef-south', 'cove-reef-secondary']
-  const reefDefaults = [
-    [-12.5, 1.5, 0.35],
-    [12.5, -2, -0.6],
-    [0, 13.3, 1.5],
-    [-34, -20, -0.4],
-  ] as const
+  const reefDefaults = reefIds.map((id) => {
+    const placement = CORAL_COVE_LANDMARKS.find((item) => item.id === id)!
+    return [
+      placement.position[0],
+      placement.position[2],
+      'rotationY' in placement ? placement.rotationY : 0,
+    ] as const
+  })
   const reefNodes = new Map<string, THREE.Object3D>()
   const worldPoint = new THREE.Vector3()
   function reefPoint(index: number, x: number, z: number) {

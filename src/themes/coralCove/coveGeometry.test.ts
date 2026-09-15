@@ -7,7 +7,7 @@ import {
   shorePoint,
   shoreRadius,
 } from './coveGeometry'
-import { buildBoat, buildPalms, buildReef } from './coveAssets'
+import { buildBoat, buildPalms, buildReef, buildGardenPlants } from './coveAssets'
 import { CORAL_COVE_LANDMARKS } from './coralCoveLandmarks'
 
 function polygonArea(points: readonly (readonly [number, number])[]): number {
@@ -66,7 +66,7 @@ describe('coral cove dual-island terrain and stable asset grounding', () => {
     expect(gap).toBeLessThan(25)
   })
 
-  it.each(['palms', 'reef'])(
+  it.each(['palms', 'reef', 'flowers'])(
     'keeps %s move/rotate/scale projection identical on reload',
     (kind) => {
       const create = (moved: boolean) => {
@@ -81,6 +81,7 @@ describe('coral cove dual-island terrain and stable asset grounding', () => {
         }
         if (moved) move()
         if (kind === 'palms') buildPalms(ctx, root)
+        else if (kind === 'flowers') buildGardenPlants(ctx, root, 'board')
         else buildReef(ctx, root, 7)
         ctx.flush()
         if (!moved) {

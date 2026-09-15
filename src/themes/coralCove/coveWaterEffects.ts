@@ -115,15 +115,15 @@ export function createCoveWaterEffects(ctx: CoveModelContext, root: THREE.Group)
       for (let i = 0; i < spray.count; i++) {
         const phase = (time * 2.7 + i / 24) % 1,
           side = i % 2 ? 1 : -1
-        const forward = (pose.speed < 0 ? -0.95 : 1.1) - phase * 0.32
+        const forward = (pose.speed < 0 ? -1.3 : 1.55) - phase * 0.2
         const offset = side * (0.3 + phase * 0.5) * intensity
         position.set(
           pose.x + Math.sin(pose.heading) * forward + Math.cos(pose.heading) * offset,
-          0.07 + Math.sin(phase * Math.PI) * 0.23 * intensity,
+          0.08 + Math.sin(phase * Math.PI) * 0.38 * intensity,
           pose.z + Math.cos(pose.heading) * forward - Math.sin(pose.heading) * offset,
         )
-        const size = (0.025 + random(i) * 0.025) * (1 - phase) * intensity
-        scale.set(size, size * 1.8, size)
+        const size = (0.06 + random(i) * 0.04) * (1 - phase * 0.7) * intensity
+        scale.set(size * 1.4, size * 0.75, size * 1.5)
         matrix.compose(position, rotation, scale)
         spray.setMatrixAt(i, matrix)
       }

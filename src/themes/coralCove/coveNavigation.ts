@@ -17,7 +17,7 @@ export interface CoveBoatInput {
   target?: { x: number; z: number }
 }
 export interface CoveNavigation {
-  /** Editor/preview never enable this; the scenic host explicitly takes control. */
+  /** Editor/preview never enable this; the standard Game input binding takes control. */
   active: boolean
   readonly pose: CoveBoatPose
   setInput(input: CoveBoatInput): void

@@ -19,6 +19,15 @@ export interface ThemeCatalogEntry {
 
 export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
   {
+    id: 'coral-cove',
+    cityName: '珊瑚秘湾',
+    title: '珊瑚秘湾',
+    description: '在双岛花园与珊瑚浅湾之间自由驾驶，保留标准建设、天气与任务系统。',
+    icon: '🏝️',
+    availability: 'playable',
+    unlock: { kind: 'always' },
+  },
+  {
     id: 'sydney',
     cityName: '悉尼',
     title: '海港小小乐园',

@@ -1,5 +1,4 @@
 import type { ThemePack } from './types'
-import { CORAL_COVE_THEME } from './coralCove/coralCoveTheme'
 
 /**
  * 在建主题（草稿）——只被开发工具引用，不进 `themeRegistry`，不进 `THEME_CATALOG`。
@@ -8,9 +7,9 @@ import { CORAL_COVE_THEME } from './coralCove/coralCoveTheme'
  * 开始同步该 id。草稿层让场景预览和编辑器能够调试内容，同时不把未毕业主题暴露给
  * 玩家、存档或同步流程。详情见新增主题检查清单 §1。
  *
- * 珊瑚秘湾为独立视觉样板：编辑器可见，不进入正式经营存档。
+ * 珊瑚秘湾已转入正式主题，使用通用经营与存档入口。
  */
-export const DRAFT_THEMES: readonly ThemePack[] = [CORAL_COVE_THEME]
+export const DRAFT_THEMES: readonly ThemePack[] = []
 
 /** 正式 + 草稿，按 id 去重——开发工具用这个列表，生产代码一律用 `themeRegistry`。 */
 export function listThemesForTools(registered: readonly ThemePack[]): ThemePack[] {

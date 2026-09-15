@@ -7,15 +7,97 @@ import { validateThemePack } from '../validateThemePack'
 import { themeRegistry } from '../index'
 import { listThemesForTools } from '../drafts'
 import { summarizeSceneCost } from '../../rendering/sceneCost'
+import { MapGrid } from '../../domain/world/MapGrid'
+import {
+  CORAL_COVE_JETTY_ENTRANCE,
+  CORAL_COVE_OLD_ENTRANCE,
+  migrateCoralCoveV1ToV2,
+} from './coralCoveSaveMigrations'
 
 describe('珊瑚秘湾独立编辑场景', () => {
-  it('validates without registering a production theme or save slot', () => {
+  it('provides movable layered plants, whole-map orbit and warm lamps', () => {
+    const world = CORAL_COVE_THEME.createWorld(CORAL_COVE_THEME.world)
+    expect(CORAL_COVE_THEME.world.camera.initialTarget).toEqual([-17, 0, -12.5])
+    for (const id of ['cove-plants-board', 'cove-plants-bench']) {
+      const root = world.root.children.find((o) => o.userData.sceneElementId === id)!
+      const leaves = root.children.find(
+        (o) =>
+          o instanceof THREE.InstancedMesh &&
+          (o.material as THREE.Material).side === THREE.DoubleSide,
+      ) as THREE.InstancedMesh
+      const ys = Array.from(
+        { length: leaves.count },
+        (_, i) => leaves.instanceMatrix.array[i * 16 + 13]!,
+      )
+      expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(0.5)
+    }
+    world.root.userData.coveDaylight = 0
+    world.update(1)
+    const lamps = world.root.children.filter(
+      (o) => o instanceof THREE.PointLight,
+    ) as THREE.PointLight[]
+    expect(lamps).toHaveLength(2)
+    expect(lamps.every((l) => l.intensity > 0)).toBe(true)
+    world.root.userData.coveDaylight = 1
+    world.update(2)
+    expect(lamps.every((l) => l.intensity === 0)).toBe(true)
+    world.dispose()
+  })
+  it('uses petalled garden blooms and denser deep/secondary reef patches', () => {
+    const world = CORAL_COVE_THEME.createWorld(CORAL_COVE_THEME.world)
+    for (const id of ['cove-garden', 'cove-secondary']) {
+      const group = world.root.children.find((o) => o.userData.sceneElementId === id)!
+      expect(
+        group.children.some(
+          (o) =>
+            o instanceof THREE.InstancedMesh && o.geometry.name === 'Five-petal tropical flower',
+        ),
+      ).toBe(true)
+    }
+    const reefs = world.root.children.filter((o) =>
+      String(o.userData.sceneElementId).startsWith('cove-reef-'),
+    )
+    expect(reefs.map((o) => o.userData.reefPatchCount).sort((a, b) => a - b)).toEqual([
+      35, 35, 35, 60,
+    ])
+    const foam = world.root.children.find(
+      (o) => o.userData.sceneElementId === 'cove-foam',
+    ) as THREE.Mesh
+    const heights = Array.from(
+      (foam.geometry.attributes.position!.array as Float32Array).filter((_, i) => i % 3 === 1),
+    )
+    expect(Math.max(...heights)).toBeGreaterThan(0.2) // swash reaches the sloping beach, not just a flat sea ring
+    world.dispose()
+  })
+  it('registers a standard theme with one editor entry and driving tutorial', () => {
     expect(() => validateThemePack(CORAL_COVE_THEME)).not.toThrow()
-    expect(themeRegistry.list().some((t) => t.id === 'coral-cove')).toBe(false)
+    expect(themeRegistry.get('coral-cove')).toBe(CORAL_COVE_THEME)
+    expect(CORAL_COVE_THEME.missions.definitions[0]!.objectives.map((o) => o.metric)).toContain(
+      'cove:driven',
+    )
     expect(
       listThemesForTools(themeRegistry.list()).filter((t) => t.id === 'coral-cove'),
     ).toHaveLength(1)
     expect(CORAL_COVE_THEME.extensions).toEqual([])
+  })
+
+  it('puts the visitor gate at the island-side entrance to the jetty', () => {
+    const grid = new MapGrid(CORAL_COVE_THEME.world.mapGrid)
+    expect(CORAL_COVE_THEME.world.entrance).toEqual(CORAL_COVE_JETTY_ENTRANCE)
+    expect(grid.isBuildable(CORAL_COVE_JETTY_ENTRANCE)).toBe(true)
+    expect(CORAL_COVE_THEME.initialState.roads).toEqual([CORAL_COVE_JETTY_ENTRANCE])
+    expect(CORAL_COVE_THEME.initialState.guide.approachRoad).toEqual(CORAL_COVE_JETTY_ENTRANCE)
+  })
+
+  it('moves existing Coral Cove saves from the cottage forecourt to the jetty gate', () => {
+    const migrated = migrateCoralCoveV1ToV2({
+      themeId: 'coral-cove',
+      initialSceneVersion: 1,
+      roads: [{ coordinate: CORAL_COVE_OLD_ENTRANCE, style: 'grass-path', visitorCount: 0 }],
+      visitors: [],
+    } as never)
+    expect(migrated.initialSceneVersion).toBe(2)
+    expect(migrated.roads[0]!.coordinate).toEqual(CORAL_COVE_JETTY_ENTRANCE)
   })
 
   it('exposes each editable landmark and ambient element exactly once at its declared placement', () => {

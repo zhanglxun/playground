@@ -1,5 +1,6 @@
 import * as THREE from 'three'
-import { CoveModelContext, random, type Vec3 } from './coveGeometry'
+import { CoveModelContext, random, COVE_ISLANDS, shorePoint, type Vec3 } from './coveGeometry'
+import { CORAL_COVE_LANDMARKS } from './coralCoveLandmarks'
 
 const WOOD = 0xab743c,
   LIGHT_WOOD = 0xd4a866,
@@ -113,9 +114,24 @@ export function buildJetty(ctx: CoveModelContext, root: THREE.Group): void {
   for (const x of [-1.65, 1.65])
     for (const z of [7.2, 9.6]) {
       ctx.add(root, ctx.cylinder, DARK_WOOD, [x, -0.1, z], [0.15, 3.8, 0.15])
-      ctx.add(root, ctx.box, 0x414f46, [x, 1.91, z], [0.28, 0.35, 0.28])
-      ctx.add(root, ctx.box, 0xf0d399, [x, 1.94, z], [0.22, 0.2, 0.22], [0, 0, 0], ctx.glow)
+      buildLantern(ctx, root, x, 0.78, z)
     }
+}
+
+function buildLantern(
+  ctx: CoveModelContext,
+  root: THREE.Group,
+  x: number,
+  y: number,
+  z: number,
+): void {
+  ctx.add(root, ctx.cylinder, DARK_WOOD, [x, y + 0.7, z], [0.07, 1.4, 0.07])
+  ctx.add(root, ctx.box, 0x514736, [x, y + 1.64, z], [0.4, 0.09, 0.4])
+  ctx.add(root, ctx.box, 0x514736, [x, y + 1.17, z], [0.35, 0.08, 0.35])
+  ctx.add(root, ctx.box, 0xffd890, [x, y + 1.4, z], [0.24, 0.38, 0.24], [0, 0, 0], ctx.glow)
+  for (const dx of [-0.15, 0.15])
+    for (const dz of [-0.15, 0.15])
+      ctx.add(root, ctx.box, 0x514736, [x + dx, y + 1.4, z + dz], [0.035, 0.45, 0.035])
 }
 
 export function buildPalms(ctx: CoveModelContext, root: THREE.Group, secondary = false): void {
@@ -145,21 +161,22 @@ export function buildPalms(ctx: CoveModelContext, root: THREE.Group, secondary =
           root,
           [x + bendX * a * a, base + height * a, z + bendZ * a * a],
           [x + bendX * b * b, base + height * b, z + bendZ * b * b],
-          0.2 - a * 0.1,
+          0.34 - a * 0.14,
           j % 3 ? 0xa9986b : 0xc4b589,
         )
       }
       const crown: Vec3 = [x + bendX, base + height, z + bendZ]
-      for (let j = 0; j < 11; j++) {
-        const angle = (j * Math.PI * 2) / 11 + index * 0.7
-        const length = 3.1 + random(j + index * 11) * 0.9
+      for (let j = 0; j < 16; j++) {
+        const tier = Math.floor(j / 8)
+        const angle = ((j % 8) * Math.PI * 2) / 8 + index * 0.7 + tier * 0.39
+        const length = (tier ? 3.05 : 3.65) + random(j + index * 11) * 0.65
         ctx.add(
           root,
           ctx.leaf,
           GREENS[j % 5]!,
           crown,
-          [length, length, length],
-          [0, angle, j % 3 === 0 ? 0.28 : -0.12],
+          [length, length, length * 1.4],
+          [0, angle, tier ? 0.62 : -0.04],
           ctx.foliage,
         )
       }
@@ -184,54 +201,109 @@ function shrub(
   seed: number,
   y: number,
 ): void {
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 12; i++) {
+    const tier = Math.floor(i / 4),
+      length = scale * (1.15 - tier * 0.16)
     const angle = i * 2.4 + seed
     ctx.add(
       root,
-      ctx.shrubLeaf,
+      ctx.gardenLeaf,
       GREENS[(i + seed) % 5]!,
-      [x, y, z],
-      [scale, scale * 1.7, scale * 2.1],
-      [0, angle, 0.65 + random(i + seed) * 0.5],
+      [x, y + tier * scale * 0.43, z],
+      [length, length, length * 2.2],
+      [0, angle, 0.25 + tier * 0.22 + random(i + seed) * 0.2],
       ctx.foliage,
     )
   }
 }
 
-export function buildGarden(ctx: CoveModelContext, root: THREE.Group): void {
-  const centres = [
-    [-5.5, -1, 1.9],
-    [3, -4.5, 1.8],
-    [-4.5, 3.2, 1.6],
-    [5.5, 1.3, 1.7],
-    [0.5, -5.8, 1.4],
-    [1, 4.5, 1.25],
-  ]
+function flowerGeometry(ctx: CoveModelContext): THREE.BufferGeometry {
+  // Five cupped petals, not spherical berries. One shared geometry for all blooms.
+  const petals: number[] = []
+  for (let petal = 0; petal < 5; petal++) {
+    const a = (petal * Math.PI * 2) / 5
+    const point = (theta: number): number[] => {
+      const radial = 0.16 + 0.15 * Math.cos(theta),
+        lateral = 0.115 * Math.sin(theta)
+      return [
+        Math.cos(a) * radial - Math.sin(a) * lateral,
+        0.025 + 0.05 * Math.cos(theta),
+        Math.sin(a) * radial + Math.cos(a) * lateral,
+      ]
+    }
+    for (let j = 0; j < 8; j++)
+      petals.push(
+        Math.cos(a) * 0.16,
+        0.015,
+        Math.sin(a) * 0.16,
+        ...point((j * Math.PI) / 4),
+        ...point(((j + 1) * Math.PI) / 4),
+      )
+  }
+  const bloom = ctx.geometry(new THREE.BufferGeometry())
+  bloom.setAttribute('position', new THREE.Float32BufferAttribute(petals, 3))
+  bloom.computeVertexNormals()
+  bloom.name = 'Five-petal tropical flower'
+  return bloom
+}
+
+export function buildGardenPlants(
+  ctx: CoveModelContext,
+  root: THREE.Group,
+  variant = 'house',
+): void {
+  const bloom = flowerGeometry(ctx)
+  const centres =
+    variant === 'house'
+      ? [
+          [-5.5, -1, 1.9],
+          [3, -4.5, 1.8],
+          [-4.5, 3.2, 1.6],
+          [0.5, -5.8, 1.4],
+        ]
+      : variant === 'board'
+        ? [
+            [0, 0, 1.7],
+            [1.2, -1.5, 1],
+          ]
+        : [
+            [0, 0, 1.25],
+            [-1.3, 0.5, 1],
+          ]
   for (const [k, c] of centres.entries())
-    for (let i = 0; i < 15; i++) {
+    for (let i = 0; i < 11; i++) {
       const angle = random(i * 11 + k * 100) * Math.PI * 2
       const radius = Math.sqrt(random(i * 17 + k * 30)) * c[2]!
       const x = c[0]! + Math.cos(angle) * radius,
         z = c[1]! + Math.sin(angle) * radius
       const y = 0
       ctx.onGround(x, z, () => {
-        shrub(ctx, root, x, z, 0.48 + random(i * 31) * 0.58, i + k, y)
-        if (i % 3 === 0)
-          for (let f = 0; f < 5; f++) {
+        const plantScale =
+          (0.65 + random(i * 31 + k) * 0.65) * (variant === 'board' && k === 0 ? 0.75 : 1)
+        shrub(ctx, root, x, z, plantScale, i + k, y)
+        if (i % 2 === 0)
+          for (let f = 0; f < 2; f++) {
+            const fx = x + Math.cos(f * 2.4 + i) * 0.24,
+              fz = z + Math.sin(f * 2.4 + i) * 0.24
+            const fy = y + plantScale * (0.95 + random(f + i) * 0.25),
+              size = 0.8 + random(i + f + k) * 0.5
             ctx.add(
               root,
-              ctx.round,
-              f % 2 ? 0xe89ac1 : 0xd36a9c,
-              [
-                x + Math.cos(f * 2.4) * 0.22,
-                y + 0.5 + random(f + i) * 0.2,
-                z + Math.sin(f * 2.4) * 0.22,
-              ],
-              [0.13, 0.15, 0.13],
+              bloom,
+              [0xe76990, 0xefb6bd, 0xc9477b, 0xf4d6a8][(i + f + k) % 4]!,
+              [fx, fy, fz],
+              [size, size, size],
+              [0.12, f + i, 0.16],
+              ctx.foliage,
             )
+            ctx.add(root, ctx.cylinder, 0xf3c15a, [fx, fy + 0.035, fz], [0.068, 0.045, 0.068])
           }
       })
     }
+}
+
+export function buildGarden(ctx: CoveModelContext, root: THREE.Group): void {
+  buildGardenPlants(ctx, root)
   // A meandering, deliberately empty approach through the garden.
   for (let i = 0; i < 11; i++) {
     const x = 0.1 + i * 0.46,
@@ -255,7 +327,7 @@ export function buildGarden(ctx: CoveModelContext, root: THREE.Group): void {
     ctx.onGround(x, z, () =>
       ctx.add(
         root,
-        ctx.sphere,
+        ctx.rock,
         i % 2 ? 0xb7b296 : 0xa4a68e,
         [x, 0.17, z],
         [0.2 + random(i) * 0.3, 0.2 + random(i * 2) * 0.3, 0.3],
@@ -265,6 +337,25 @@ export function buildGarden(ctx: CoveModelContext, root: THREE.Group): void {
   }
   buildNoticeboard(ctx, root)
   buildAnchorRocks(ctx, root)
+  // A separate outdoor rest nook; the small porch seat is retained as well.
+  ctx.onGround(0.5, 4.3, () => {
+    for (const x of [-0.35, 1.35])
+      for (const z of [4, 4.6]) ctx.add(root, ctx.box, DARK_WOOD, [x, 0.32, z], [0.12, 0.65, 0.12])
+    for (let i = 0; i < 4; i++)
+      ctx.add(root, ctx.box, LIGHT_WOOD, [0.5, 0.7, 3.95 + i * 0.19], [2.1, 0.12, 0.16])
+    for (let i = 0; i < 3; i++)
+      ctx.add(root, ctx.box, WOOD, [0.5, 0.92 + i * 0.2, 3.83], [2.1, 0.15, 0.1])
+    for (const x of [-0.55, 1.55]) ctx.add(root, ctx.box, WOOD, [x, 0.95, 4.28], [0.12, 0.12, 0.95])
+    ctx.add(root, ctx.round, 0xf0e6ce, [0.05, 0.92, 4.25], [0.29, 0.23, 0.23])
+    ctx.add(root, ctx.round, 0x2c9d9e, [0.65, 0.89, 4.35], [0.24, 0.2, 0.22])
+    ctx.add(root, ctx.box, 0xc96849, [1, 0.81, 4.5], [0.5, 0.04, 0.85])
+    ctx.add(root, ctx.box, 0xc96849, [1, 0.55, 4.91], [0.5, 0.55, 0.04])
+  })
+  for (const [x, z] of [
+    [3, 3.7],
+    [5.8, 2],
+  ])
+    ctx.onGround(x!, z!, () => buildLantern(ctx, root, x!, 0, z!))
   // Harbour sign retained at the open sand approach.
   ctx.add(root, ctx.box, DARK_WOOD, [3.9, 1.65, 3.4], [0.12, 1.55, 0.12])
   ctx.add(root, ctx.box, WOOD, [3.9, 2.35, 3.4], [1.5, 0.58, 0.14])
@@ -294,12 +385,32 @@ export function buildGarden(ctx: CoveModelContext, root: THREE.Group): void {
 export function buildReef(ctx: CoveModelContext, root: THREE.Group, seed: number): void {
   const colors = [0xc387b1, 0x827fb1, 0xc3bd67, 0x79b5a2, 0xce986e, 0x5f9ca4]
   // Individual mini-clusters, with exposed sand between five silhouettes.
-  for (let i = 0; i < 25; i++) {
+  const secondary = root.userData.sceneElementId === 'cove-reef-secondary'
+  const count = secondary ? 60 : 35
+  root.userData.reefPatchCount = count
+  for (let i = 0; i < count; i++) {
     // A stratified crescent follows the shore instead of forming a rectangular
     // nursery block. Local +X points inward; a narrow irregular depth band and
     // staggered gaps keep all five silhouettes legible at the same instance cost.
-    const z = ((i + random(i * 31 + seed) * 0.6) / 25 - 0.5) * 15
-    const x = z * z * 0.038 - 1.1 + (random(i * 13 + seed) - 0.5) * 1.9
+    let z = (((i % 25) + random(i * 31 + seed) * 0.6) / 25 - 0.5) * 15
+    let x = z * z * 0.038 - 1.1 + (random(i * 13 + seed) - 0.5) * 1.9
+    if (i >= 25) {
+      if (secondary) {
+        const placement = CORAL_COVE_LANDMARKS.find((p) => p.id === 'cove-reef-secondary')!
+        const patch = Math.floor((i - 25) / 5),
+          within = (i - 25) % 5
+        const [wx, wz] = shorePoint(
+          patch * 2.39996 + (within - 2) * 0.085,
+          COVE_ISLANDS[1],
+          3 + random(patch * 71) * 4.8 + (within % 3) * 0.5,
+        )
+        const dx = wx - placement.position[0],
+          dz = wz - placement.position[2],
+          a = placement.rotationY
+        x = dx * Math.cos(a) - dz * Math.sin(a)
+        z = dx * Math.sin(a) + dz * Math.cos(a)
+      } else x -= 3 + random(i * 91 + seed) * 4
+    }
     const y = 0.08
     ctx.onGround(
       x,
@@ -326,14 +437,15 @@ export function buildReef(ctx: CoveModelContext, root: THREE.Group, seed: number
                 [x, y + j * 0.23 + 0.15, z],
                 [scale * (1 - j * 0.17), 0.08, scale * (1 - j * 0.17)],
               )
-              ctx.add(
-                root,
-                ctx.ring,
-                0xc4d3b4,
-                [x, y + j * 0.23 + 0.19, z],
-                [scale * (0.9 - j * 0.15), scale * (0.9 - j * 0.15), 0.2],
-                [Math.PI / 2, 0, 0],
-              )
+              if (j === 2)
+                ctx.add(
+                  root,
+                  ctx.reefRim,
+                  0xc4d3b4,
+                  [x, y + j * 0.23 + 0.19, z],
+                  [scale * (0.9 - j * 0.15), scale * (0.9 - j * 0.15), 0.2],
+                  [Math.PI / 2, 0, 0],
+                )
             }
             break
           case 1: // Hollow sponge mouths, not solid cone tips.
@@ -352,7 +464,7 @@ export function buildReef(ctx: CoveModelContext, root: THREE.Group, seed: number
               )
               ctx.add(
                 root,
-                ctx.round,
+                ctx.reefLobe,
                 0x356e76,
                 [x + dx, y + h - 0.08, z + dz],
                 [scale * 0.15, 0.018, scale * 0.15],
@@ -382,7 +494,7 @@ export function buildReef(ctx: CoveModelContext, root: THREE.Group, seed: number
             for (let j = 0; j < 9; j++)
               ctx.add(
                 root,
-                ctx.round,
+                ctx.reefLobe,
                 color,
                 [
                   x + Math.cos(j * 2.4) * scale * 0.43,
@@ -404,9 +516,9 @@ export function buildReef(ctx: CoveModelContext, root: THREE.Group, seed: number
                 ctx.foliage,
               )
         }
-        // Seven narrow upright blades replace three full terrestrial shrubs.
+        // Five narrow blades per patch; density comes from many irregular patches.
         // This improves the underwater silhouette and saves geometry for the second island.
-        for (let j = 0; j < 7; j++)
+        for (let j = 0; j < 5; j++)
           ctx.add(
             root,
             ctx.shrubLeaf,
@@ -454,9 +566,9 @@ export function buildAnchorRocks(ctx: CoveModelContext, root: THREE.Group): void
   const x = 3.7,
     z = -5.2
   ctx.onGround(x, z, () => {
-    ctx.add(root, ctx.sphere, 0xc4c0a1, [x, 0.95, z], [1.35, 1.5, 1.15], [0.1, 0.35, 0.12])
-    ctx.add(root, ctx.sphere, 0xd6d0ac, [x - 0.35, 2.2, z - 0.1], [0.95, 0.9, 0.8], [0.1, 0.9, 0.1])
-    ctx.add(root, ctx.sphere, 0xaaa98d, [x + 1.2, 0.45, z + 0.1], [0.9, 0.7, 0.8], [0, 1.4, 0])
+    ctx.add(root, ctx.rock, 0xc4c0a1, [x, 0.95, z], [1.35, 1.5, 1.15], [0.1, 0.35, 0.12])
+    ctx.add(root, ctx.rock, 0xd6d0ac, [x - 0.35, 2.2, z - 0.1], [0.95, 0.9, 0.8], [0.1, 0.9, 0.1])
+    ctx.add(root, ctx.rock, 0xaaa98d, [x + 1.2, 0.45, z + 0.1], [0.9, 0.7, 0.8], [0, 1.4, 0])
     const metal = 0xad6638
     ctx.beam(root, [x - 0.25, 2.65, z + 0.55], [x - 0.6, 4.85, z + 0.55], 0.09, metal)
     ctx.beam(root, [x - 1, 4.35, z + 0.55], [x + 0.03, 4.6, z + 0.55], 0.085, metal)
@@ -494,6 +606,7 @@ export function buildAnchorRocks(ctx: CoveModelContext, root: THREE.Group): void
 /** Naturally sparse second island; all coordinates are local and keep tree size unchanged. */
 export function buildSecondaryIsland(ctx: CoveModelContext, root: THREE.Group): void {
   buildPalms(ctx, root, true)
+  const bloom = flowerGeometry(ctx)
   for (let i = 0; i < 32; i++) {
     const angle = i * 2.4,
       r = 1.2 + random(i * 9) * 3.2
@@ -501,11 +614,14 @@ export function buildSecondaryIsland(ctx: CoveModelContext, root: THREE.Group): 
       z = Math.sin(angle) * r * 0.7
     ctx.onGround(x, z, () => {
       shrub(ctx, root, x, z, 0.55 + random(i * 3) * 0.5, i, 0)
-      if (i % 5 === 0) ctx.add(root, ctx.round, 0xd792b0, [x, 0.45, z], [0.22, 0.16, 0.2])
+      if (i % 3 === 0) {
+        ctx.add(root, bloom, 0xe697b5, [x, 0.48, z], [1, 1, 1], [0.12, i, 0.16], ctx.foliage)
+        ctx.add(root, ctx.cylinder, 0xf3c15a, [x, 0.515, z], [0.065, 0.045, 0.065])
+      }
       if (i % 4 === 0)
         ctx.add(
           root,
-          ctx.sphere,
+          ctx.rock,
           i % 8 ? 0xb9b59b : 0xd0c7a7,
           [x + 0.5, 0.25, z],
           [0.65, 0.5, 0.6],

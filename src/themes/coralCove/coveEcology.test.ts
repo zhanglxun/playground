@@ -93,3 +93,22 @@ describe('Coral Cove bounded ecology', () => {
       }
   })
 })
+it('populates the secondary reef with at least twenty submerged fish', () => {
+  const ctx = new CoveModelContext(),
+    root = new THREE.Group()
+  const ecology = createCoveEcology(ctx, root)
+  ecology.update(0, { x: 60, z: 60 })
+  const bodies = root.getObjectByName('cove-ecology')!.children[0] as THREE.InstancedMesh
+  let secondary = 0
+  // Fish bodies are emitted first, followed by birds/flying fish/turtles.
+  for (let i = 0; i < 48; i++) {
+    if (
+      bodies.instanceMatrix.array[i * 16 + 12]! < -15 &&
+      bodies.instanceMatrix.array[i * 16 + 13]! < 0
+    )
+      secondary++
+  }
+  expect(secondary).toBeGreaterThanOrEqual(20)
+  ecology.dispose()
+  ctx.dispose()
+})

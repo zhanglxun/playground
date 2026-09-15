@@ -22,7 +22,6 @@ interface ThemeSelectionScreenProps {
   onCopy: (themeId: string, slotId: string) => void
   onManualSync?: () => void
   manualSyncing?: boolean
-  onEnterScenic?: () => void
   /** 未解锁卡片上的进度由它算。缺省按"一无所有"渲染，卡片仍然显示正确的条件文案。 */
   unlockStats?: ThemeUnlockStats
 }
@@ -42,7 +41,6 @@ export function ThemeSelectionScreen({
   onCopy,
   onManualSync,
   manualSyncing,
-  onEnterScenic,
   unlockStats = EMPTY_UNLOCK_STATS,
 }: ThemeSelectionScreenProps) {
   const unlockedEntries = entries.filter(
@@ -135,21 +133,6 @@ export function ThemeSelectionScreen({
                 </button>
               ))}
             </SidebarSection>
-
-            {onEnterScenic && (
-              <SidebarSection title="观赏与驾驶">
-                <button type="button" className="theme-nav-item" onClick={onEnterScenic}>
-                  <span className="locked-theme-icon" aria-hidden="true">
-                    🏝️
-                  </span>
-                  <span className="theme-nav-copy">
-                    <strong>珊瑚秘湾</strong>
-                    <small>直接进入 · 不创建经营档案</small>
-                  </span>
-                  <i className="theme-nav-online" aria-label="可进入" />
-                </button>
-              </SidebarSection>
-            )}
 
             <SidebarSection
               title={`未解锁 ${lockedEntries.length}`}

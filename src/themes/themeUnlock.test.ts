@@ -89,9 +89,14 @@ describe('主题目录与解锁条件的一致性', () => {
     }
   })
 
-  it('之后新增的主题都带真实条件，且都能生成一句人话', () => {
+  it('珊瑚秘湾从观赏入口迁入，保留直接开放', () => {
+    expect(THEME_CATALOG.find((entry) => entry.id === 'coral-cove')!.unlock.kind).toBe('always')
+  })
+  it('其余新增的主题都带真实条件，且都能生成一句人话', () => {
     const newer = THEME_CATALOG.filter(
-      (entry) => !(GRANDFATHERED_THEME_IDS as readonly string[]).includes(entry.id),
+      (entry) =>
+        entry.id !== 'coral-cove' &&
+        !(GRANDFATHERED_THEME_IDS as readonly string[]).includes(entry.id),
     )
     expect(newer.length).toBeGreaterThan(0)
     for (const entry of newer) {

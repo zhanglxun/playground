@@ -142,6 +142,7 @@ export class SceneManager {
     this.rainParticles.setCenter(viewTarget.x, viewTarget.z)
     this.snowParticles.setCenter(viewTarget.x, viewTarget.z)
 
+    this.world.root.userData.coveDaylight = weatherState.daylight
     this.world.update(elapsedGameSeconds)
     this.environmentRenderer.update(weatherState, resolveFogView(camera, viewTarget))
     this.streetlightGlowController.update(weatherState.daylight)

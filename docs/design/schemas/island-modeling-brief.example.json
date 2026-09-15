@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 1,
+  "themeId": "coral-cove",
+  "intent": "示例任务单：复用长椅旁分层花丛。仅示例，未授权再改当前场景。",
+  "scope": {
+    "host": "standard-game",
+    "pipeline": "procedural-threejs",
+    "allowedPaths": [
+      "src/themes/coralCove/coveAssets.ts",
+      "src/themes/coralCove/coralCoveLandmarks.ts"
+    ],
+    "preserve": ["双岛面积与间距", "标准Game、存档、输入与天气", "长椅座面和步道可见"],
+    "excluded": ["不新增角色或GLB资产", "不改通用框架或任意复制植物功能"]
+  },
+  "references": [
+    {
+      "source": "docs/design/reviews/coral-cove-evidence/reference-annotated-island.png",
+      "observed": ["椅旁宽叶和红花有高低层次，石头收边"],
+      "unproven": ["无法从截图确定原作是否使用实例化或哪种建模软件"]
+    }
+  ],
+  "assets": [
+    {
+      "id": "bench-garden",
+      "kind": "plant",
+      "rootId": "cove-plants-bench",
+      "editUnit": "landmark-group",
+      "seed": 41,
+      "grounding": "terrain",
+      "silhouette": "不规则隆起的叶簇，红花高于地被，座面前留白",
+      "layers": ["低层地被", "中层上拱宽叶", "高层红花和竖叶"],
+      "motion": { "mode": "static", "capacity": 0, "timeSource": "none", "space": "local" },
+      "acceptance": [
+        "近景与低角度不再像贴地平面",
+        "移动旋转均匀缩放后接地与重建一致",
+        "花丛不遮座面与步道"
+      ]
+    }
+  ],
+  "budget": {
+    "scope": "world-subtree",
+    "drawCallsMax": 70,
+    "trianglesMax": 200000,
+    "materialsMax": 20,
+    "targetFps": 60,
+    "device": "目标桌面真实GPU，采集时补充型号与刷新率",
+    "rationale": "沿用当前珊瑚秘湾world子树测试阈值；标准Game整帧成本另测，这不是所有新主题的默认预算。"
+  },
+  "verification": {
+    "commands": ["npx vitest run src/themes/coralCove", "npm run typecheck", "npm run build"],
+    "captures": [
+      {
+        "id": "bench-close",
+        "host": "editor-preview",
+        "viewport": [1440, 1000],
+        "dpr": 1,
+        "camera": { "position": [58, 68, 86], "target": [0, 0, 0], "zoom": 2.2 },
+        "weather": "sunny",
+        "hour": 13,
+        "elapsedSeconds": 2.3,
+        "medium": "image"
+      },
+      {
+        "id": "whole-game",
+        "host": "standard-game",
+        "viewport": [1600, 1000],
+        "dpr": 1,
+        "camera": { "position": [41, 68, 72.5], "target": [-17, 0, -12.5], "zoom": 1 },
+        "weather": "sunny",
+        "hour": 9,
+        "elapsedSeconds": null,
+        "medium": "image"
+      }
+    ],
+    "status": { "implementation": "planned", "automated": "pending", "visual": "pending" },
+    "evidence": [],
+    "limitations": [
+      "这是待执行示例，镜头参数是验收计划而非新截图记录",
+      "不承诺任意嵌套或非均匀缩放"
+    ]
+  }
+}

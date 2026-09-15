@@ -3,7 +3,7 @@
 set -euo pipefail
 
 project_root="$(cd "$(dirname "$0")/.." && pwd)"
-theme_ids=(guangzhou paris egypt new-zealand atoll-lagoon red-rock-canyon)
+theme_ids=(guangzhou paris egypt new-zealand atoll-lagoon coral-cove red-rock-canyon)
 
 swift "$project_root/tools/generateRemainingThemeMusic.swift" "${theme_ids[@]}"
 

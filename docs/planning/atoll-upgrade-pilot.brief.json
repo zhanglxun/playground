@@ -1,0 +1,116 @@
+{
+  "schemaVersion": 1,
+  "themeId": "atoll-lagoon",
+  "intent": "待用户确认的A02局部花园样板任务单；不是开工授权，其他任务以四岛清单为准。",
+  "scope": {
+    "host": "standard-game",
+    "pipeline": "procedural-threejs",
+    "allowedPaths": [
+      "src/themes/atollLagoon/",
+      "docs/design/reviews/atoll-upgrade-assessment/"
+    ],
+    "preserve": [
+      "主岛建设区和groundSurfaceY=0.5",
+      "外岛位置、面积及保护格",
+      "标准Game、天气、任务、存档与既有设施"
+    ],
+    "excluded": [
+      "不添加驾驶或新动物",
+      "不修改共享模型影响其他主题",
+      "不在此样板中替换水体"
+    ]
+  },
+  "references": [
+    {
+      "source": "docs/design/reviews/atoll-upgrade-assessment/overview.png",
+      "observed": [
+        "主岛岸边椰树稀疏，酒店周边缺少连续高低花园节点",
+        "主岛中央留作建设空间"
+      ],
+      "unproven": [
+        "此次预览未加载真实玩家经营设施，实际摆放空间需开工前核对"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "hotel-garden-pilot",
+      "kind": "plant",
+      "rootId": "atoll-hotel-garden-pilot",
+      "editUnit": "landmark-group",
+      "seed": 41,
+      "grounding": "terrain",
+      "silhouette": "酒店外围一个不规则隆起的宽叶红花簇，保留门口与建设空间",
+      "layers": [
+        "低层地被与石块",
+        "中层有弧度宽叶",
+        "高层花茎与少量竖叶"
+      ],
+      "motion": {
+        "mode": "static",
+        "capacity": 0,
+        "timeSource": "none",
+        "space": "local"
+      },
+      "acceptance": [
+        "rootId是拟新增ID，确认后再补布局、语义和构造分派，不复用酒店根节点破坏移动粒度",
+        "默认镜头和近景可读且不遮门，已有设施占用范围不放植物",
+        "移动旋转均匀缩放后的实时接地与保存重建一致"
+      ]
+    }
+  ],
+  "budget": {
+    "scope": "world-subtree",
+    "drawCallsMax": 199,
+    "trianglesMax": 59999,
+    "materialsMax": 109,
+    "targetFps": 60,
+    "device": "A00采集目标桌面真实GPU、浏览器、DPR和刷新率，当前未做性能实测",
+    "rationale": "对应当前环礁测试严格小于200绘制/60000三角/110材质，另保留对象<260约束；不套用珊瑚秘湾预算，若不足先提交修改预算建议。"
+  },
+  "verification": {
+    "commands": [
+      "npx vitest run src/themes/atollLagoon src/themes/sceneLandmarkAlignment.test.ts",
+      "npm run typecheck",
+      "npm run build"
+    ],
+    "captures": [
+      {
+        "id": "whole-reference",
+        "host": "editor-preview",
+        "viewport": [
+          1440,
+          1000
+        ],
+        "dpr": 1,
+        "camera": {
+          "position": [
+            120,
+            120,
+            150
+          ],
+          "target": [
+            0,
+            0,
+            0
+          ],
+          "zoom": 1
+        },
+        "weather": "sunny",
+        "hour": 13,
+        "elapsedSeconds": null,
+        "medium": "image"
+      }
+    ],
+    "status": {
+      "implementation": "planned",
+      "automated": "pending",
+      "visual": "pending"
+    },
+    "evidence": [],
+    "limitations": [
+      "A00补齐酒店近景、低角度、夜景及旧档镜头后再实施，此单不代表完整验收矩阵",
+      "任务清单与样板待确认，不得自动修改场景"
+    ]
+  }
+}

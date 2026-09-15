@@ -13,6 +13,8 @@ export const CORAL_COVE_LANDMARKS = [
   { id: 'cove-jetty', position: [4.6, 0, 6.2], rotationY: -0.35 },
   { id: 'cove-palms', position: [-3, 0, -3.5] },
   { id: 'cove-garden', position: [-1, 0, 0] },
+  { id: 'cove-plants-board', position: [4.5, 0, 1.3] },
+  { id: 'cove-plants-bench', position: [-3.7, 0, 4.9] },
   { id: 'cove-reef-west', position: [-12.5, 0, 1.5], rotationY: -0.1 },
   { id: 'cove-reef-east', position: [12.5, 0, -2], rotationY: 2.95 },
   { id: 'cove-reef-south', position: [0, 0, 13.3], rotationY: 1.5 },

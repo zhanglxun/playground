@@ -125,6 +125,7 @@ export class Game {
   private readonly loadExistingSave: boolean
   private readonly sceneManager: SceneManager
   private readonly cameraController: ParkCameraController
+  private readonly coveDriving?: ReturnType<typeof bindCoveDriving>
   private readonly buildPreviewController: BuildPreviewController
   private readonly decorationPreviewController: DecorationPreviewController
   private readonly placedFacilityRenderer: PlacedFacilityRenderer
@@ -294,6 +295,23 @@ export class Game {
       },
       onFollowLost: () => useGameStore.getState().setFollowTarget(null),
     })
+    const coveNavigation = this.sceneManager.scene.children.map(getCoveNavigation).find(Boolean)
+    if (coveNavigation) {
+      this.coveDriving = bindCoveDriving(
+        canvas,
+        this.cameraController.camera,
+        coveNavigation,
+        () =>
+          !this.clock.getSnapshot().isPaused &&
+          !this.buildPreviewController.getSnapshot().activeDefinitionId &&
+          !this.roadDrawController.isActive() &&
+          !this.decorationPreviewController.getSnapshot().activeDecorationDefinitionId,
+        (metric) => {
+          this.tutorialMissions.recordMetric(metric, 1)
+          this.syncMissionState()
+        },
+      )
+    }
     this.placedFacilityRenderer = new PlacedFacilityRenderer(
       this.sceneManager.scene,
       this.mapGrid,
@@ -1100,6 +1118,7 @@ export class Game {
     this.disposed = true
 
     this.loop.stop()
+    this.coveDriving?.dispose()
     this.resizeObserver.disconnect()
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown)
     this.canvas.removeEventListener('click', this.handleCanvasClick)
@@ -1240,6 +1259,7 @@ export class Game {
     this.settleCompletedParades()
     this.visitorRenderer.updateParadeAudience(this.paradeRenderer.getAudienceContext())
     this.publishParadeState()
+    this.coveDriving?.update()
     this.cameraController.update(realDeltaSeconds)
     this.sceneManager.render(this.cameraController.camera)
     this.updateDebugState(realDeltaSeconds, performance.now() - startedAt)
@@ -1747,3 +1767,5 @@ export class Game {
     this.frameCountSinceDebugUpdate = 0
   }
 }
+import { bindCoveDriving } from '../themes/coralCove/bindCoveDriving'
+import { getCoveNavigation } from '../themes/coralCove/coveNavigation'

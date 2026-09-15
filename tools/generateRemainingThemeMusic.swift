@@ -167,6 +167,37 @@ let scores: [ThemeScore] = [
     accentProgram: 24,
     accentPattern: [(0.5, 3, 1), (2.5, 2, 1)]
   ),
+  // 原创的琉球海岛民歌取向：两层三线琴拨奏、开放弦低音与克制木击。
+  // 不使用既有民歌旋律、和声进行、录音或人声；它不是任何单一作品的仿作。
+  ThemeScore(
+    id: "coral-cove",
+    title: "珊瑚秘湾 · 潮歌",
+    tempo: 88,
+    beatsPerBar: 4,
+    barCount: 32,
+    reverbMix: 15,
+    chords: [
+      // Root–fifth–octave voicings retain the unfilled air between plucks.
+      [50, 57, 62, 64, 69, 74], [47, 54, 59, 62, 66, 71],
+      [45, 52, 57, 59, 64, 69], [43, 50, 55, 57, 62, 67],
+    ],
+    accompanimentProgram: 106, // shamisen: closest General MIDI voice to a bright sanshin-like pluck
+    accompanimentPattern: [
+      (0, 0, 0), (0.5, 2, 0), (1, 3, 0), (1.5, 2, 0),
+      (2, 0, 1), (2.5, 2, 0), (3, 4, 0), (3.5, 2, 0),
+    ],
+    bassProgram: 32,
+    padProgram: 89, // only a quiet sea-air tail beneath the acoustic attack
+    leadProgram: 106, // a second, higher shamisen phrase rather than a western flute lead
+    leadPhrase: [
+      [(0, 0.5, 69), (0.5, 0.5, 71), (1, 1, 74), (2, 0.5, 76), (2.5, 0.5, 74), (3, 1, 71)],
+      [(0, 1, 69), (1, 0.5, 66), (1.5, 0.5, 64), (2, 0.5, 66), (2.5, 0.5, 69), (3, 1, 71)],
+      [(0, 0.5, 71), (0.5, 0.5, 74), (1, 1, 76), (2, 0.5, 74), (2.5, 0.5, 71), (3, 1, 69)],
+      [(0, 0.5, 67), (0.5, 0.5, 69), (1, 1, 71), (2, 0.5, 69), (2.5, 0.5, 67), (3, 1, 69)],
+    ],
+    accentProgram: 115, // woodblock: understated hand-percussion, never a pop drum kit
+    accentPattern: [(0.5, 2, 0), (1.5, 3, 0), (2.5, 2, 0), (3.5, 4, 0)]
+  ),
   // 美国西南部的峡谷地貌：不用“酒吧乡村乐队”的热闹节拍，也不借用任何原住民音乐
   // 符号。以 6/8 的慢行步伐、指弹木吉他和稀疏口琴，写出从高原望向河谷的日落感。
   ThemeScore(
@@ -278,12 +309,13 @@ func makeParts(for score: ThemeScore) -> [Part] {
     }
   }
 
+  let isCoralCove = score.id == "coral-cove"
   return [
-    Part(program: score.accompanimentProgram, pan: -0.28, volume: 0.78, notes: accompaniment),
-    Part(program: score.bassProgram, pan: 0, volume: 0.56, notes: bass),
-    Part(program: score.padProgram, pan: 0.18, volume: 0.42, notes: pads),
-    Part(program: score.leadProgram, pan: 0.12, volume: 0.72, notes: lead),
-    Part(program: score.accentProgram, pan: 0.34, volume: 0.52, notes: accents),
+    Part(program: score.accompanimentProgram, pan: -0.22, volume: isCoralCove ? 1.0 : 0.78, notes: accompaniment),
+    Part(program: score.bassProgram, pan: 0, volume: isCoralCove ? 0.46 : 0.56, notes: bass),
+    Part(program: score.padProgram, pan: 0.18, volume: isCoralCove ? 0.18 : 0.42, notes: pads),
+    Part(program: score.leadProgram, pan: 0.16, volume: isCoralCove ? 0.86 : 0.72, notes: lead),
+    Part(program: score.accentProgram, pan: 0.32, volume: isCoralCove ? 0.62 : 0.52, notes: accents),
   ]
 }
 

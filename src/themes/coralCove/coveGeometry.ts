@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js'
 
 export const random = (seed: number): number => {
   const value = Math.sin(seed * 127.1 + 311.7) * 43758.5453
@@ -39,7 +40,29 @@ export function islandSurfaceHeight(x: number, z: number, island: CoveIsland): n
 }
 
 export function islandHeight(x: number, z: number): number {
-  return Math.max(...COVE_ISLANDS.map((island) => islandSurfaceHeight(x, z, island)))
+  const raw = Math.max(...COVE_ISLANDS.map((island) => islandSurfaceHeight(x, z, island)))
+  if (raw >= -0.7) return raw
+  // A shared irregular lagoon shelf joins the islands underwater, without moving either shore.
+  const t = THREE.MathUtils.clamp((x * -34 + z * -25) / (34 * 34 + 25 * 25), 0, 1)
+  const lateral = Math.hypot(x + 34 * t, z + 25 * t)
+  const shelf =
+    -2.1 -
+    3.7 * THREE.MathUtils.smoothstep(lateral, 4, 24) +
+    0.18 * Math.sin(x * 0.19 + z * 0.11) * Math.cos(z * 0.23)
+  const blended = Math.max(raw, shelf)
+  return THREE.MathUtils.lerp(raw, blended, THREE.MathUtils.smoothstep(-raw, 0.7, 1.6))
+}
+
+function bushLeafGeometry(): THREE.BufferGeometry {
+  const g = leafGeometry(6, false),
+    p = g.attributes.position!
+  for (let i = 0; i < p.count; i++) {
+    const t = p.getX(i),
+      ridge = i % 3 === 1 ? 0.045 : 0
+    p.setY(i, Math.sin(t * Math.PI) * 0.36 - t * t * 0.06 + ridge)
+  }
+  g.computeVertexNormals()
+  return g
 }
 
 export function leafGeometry(n = 20, notched = true): THREE.BufferGeometry {
@@ -80,8 +103,28 @@ export class CoveModelContext {
   readonly cylinder = this.geometry(new THREE.CylinderGeometry(0.8, 1, 1, 8))
   readonly tube = this.geometry(new THREE.CylinderGeometry(0.72, 1, 1, 12, 1, true))
   readonly ring = this.geometry(new THREE.TorusGeometry(1, 0.12, 5, 16))
-  readonly leaf = this.geometry(leafGeometry())
+  readonly leaf = this.geometry(leafGeometry(14))
   readonly shrubLeaf = this.geometry(leafGeometry(6, false))
+  readonly reefLobe = this.geometry(new THREE.SphereGeometry(1, 5, 4))
+  readonly reefRim = this.geometry(new THREE.TorusGeometry(1, 0.1, 4, 12))
+  readonly gardenLeaf = this.geometry(bushLeafGeometry())
+  readonly rock = this.geometry(
+    new ConvexGeometry(
+      [
+        [-0.8, -0.6, -0.6],
+        [0.6, -0.6, -0.8],
+        [0.95, -0.5, 0.35],
+        [0.4, -0.55, 0.85],
+        [-0.7, -0.55, 0.7],
+        [-1, -0.1, 0],
+        [-0.65, 0.5, -0.5],
+        [0.35, 0.85, -0.55],
+        [0.72, 0.5, 0.25],
+        [0.2, 0.65, 0.6],
+        [-0.6, 0.35, 0.5],
+      ].map((p) => new THREE.Vector3(...(p as [number, number, number]))),
+    ),
+  )
   readonly solid = this.material(
     new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.87 }),
   )

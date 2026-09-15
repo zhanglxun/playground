@@ -1,4 +1,5 @@
 import { ThemeRegistry } from './ThemeRegistry'
+import { CORAL_COVE_THEME } from './coralCove/coralCoveTheme'
 import { ATOLL_LAGOON_THEME } from './atollLagoon/atollLagoonTheme'
 import { SYDNEY_THEME } from './sydney/sydneyTheme'
 import { GUANGZHOU_THEME } from './guangzhou/guangzhouTheme'
@@ -17,6 +18,7 @@ export const themeRegistry = new ThemeRegistry([
   ATOLL_LAGOON_THEME,
   GLACIER_AURORA_THEME,
   RED_ROCK_CANYON_THEME,
+  CORAL_COVE_THEME,
 ])
 export {
   ATOLL_LAGOON_THEME,

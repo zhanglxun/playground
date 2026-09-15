@@ -5,6 +5,7 @@ import {
   buildBoat,
   buildCottage,
   buildGarden,
+  buildGardenPlants,
   buildJetty,
   buildPalms,
   buildReef,
@@ -47,7 +48,7 @@ function createTerrain(ctx: CoveModelContext, time: { value: number }): THREE.Me
   const positions = geometry.attributes.position!
   const colors: number[] = []
   const dry = new THREE.Color(0xf1d89d),
-    wet = new THREE.Color(0xd2cd96)
+    wet = new THREE.Color(0xb5a477)
   const shallow = new THREE.Color(0x63cbb6),
     deep = new THREE.Color(0x056586)
   for (let i = 0; i < positions.count; i++) {
@@ -57,7 +58,7 @@ function createTerrain(ctx: CoveModelContext, time: { value: number }): THREE.Me
     positions.setY(i, y)
     const color =
       y > 0
-        ? wet.clone().lerp(dry, THREE.MathUtils.smoothstep(y, 0, 1.15))
+        ? wet.clone().lerp(dry, THREE.MathUtils.smoothstep(y, 0.12, 0.75))
         : wet
             .clone()
             .lerp(shallow, THREE.MathUtils.smoothstep(-y, 0, 1.4))
@@ -88,7 +89,18 @@ function createTerrain(ctx: CoveModelContext, time: { value: number }): THREE.Me
       float caustic=pow(1.0-smoothstep(.015,.15,cells),2.0);
       float underwater=(1.0-smoothstep(-.08,.08,coveWorld.y))*(1.0-smoothstep(2.0,4.8,-coveWorld.y));
       diffuseColor.rgb += vec3(.022,.035,.027)*caustic*underwater;
+      float sandGrain=fract(sin(dot(coveWorld.xz,vec2(127.1,311.7)))*43758.5453);
+      float sandMask=smoothstep(-.15,.15,coveWorld.y);
+      diffuseColor.rgb *= 1.0+(sandGrain-.5)*.045*sandMask;
+      float wetBand=smoothstep(-.06,.06,coveWorld.y)*(1.0-smoothstep(.15,.55,coveWorld.y));
+      float wash=.5+.5*sin(coveTime*1.14+coveWorld.x*.15+coveWorld.z*.12);
+      diffuseColor.rgb *= 1.0-wetBand*wash*.075;
     `,
+    )
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <roughnessmap_fragment>',
+      `#include <roughnessmap_fragment>
+      roughnessFactor=mix(.48,1.0,smoothstep(.05,.65,abs(coveWorld.y)));`,
     )
   }
   material.customProgramCacheKey = () => 'coral-cove-seabed-v1'
@@ -149,16 +161,20 @@ function createFoam(ctx: CoveModelContext, time: { value: number }): THREE.Mesh 
     index: number[] = []
   for (const island of COVE_ISLANDS) {
     const start = p.length / 3
+    const across = 4
     for (let i = 0; i <= 384; i++) {
       const a = (i / 384) * Math.PI * 2
-      for (const edge of [0, 1]) {
-        const point = shorePoint(a, island, 0.15 + edge * 0.34)
-        p.push(point[0], 0.06, point[1])
-        uv.push(i / 384, edge)
+      for (let edge = 0; edge <= across; edge++) {
+        const point = shorePoint(a, island, -0.9 + (edge / across) * 3.5)
+        p.push(point[0], Math.max(0, islandHeight(point[0], point[1])) + 0.045, point[1])
+        uv.push(i / 384, edge / across)
       }
       if (i < 384) {
-        const j = start + i * 2
-        index.push(j, j + 1, j + 2, j + 1, j + 3, j + 2)
+        for (let edge = 0; edge < across; edge++) {
+          const j = start + i * (across + 1) + edge,
+            k = j + across + 1
+          index.push(j, j + 1, k, j + 1, k + 1, k)
+        }
       }
     }
   }
@@ -169,9 +185,9 @@ function createFoam(ctx: CoveModelContext, time: { value: number }): THREE.Mesh 
   g.computeVertexNormals()
   const m = ctx.material(
     new THREE.MeshStandardMaterial({
-      color: 0xf3f5d9,
+      color: 0xf8fcf8,
       transparent: true,
-      opacity: 0.65,
+      opacity: 0.9,
       depthWrite: false,
       side: THREE.DoubleSide,
     }),
@@ -187,9 +203,17 @@ function createFoam(ctx: CoveModelContext, time: { value: number }): THREE.Mesh 
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <color_fragment>',
       `#include <color_fragment>
-      float broken=smoothstep(-.3,.6,sin(foamUv.x*110.0+coveTime*.6)+sin(foamUv.x*47.0-coveTime*.4));
-      float line=1.0-smoothstep(.08,.37,abs(foamUv.y-.42-sin(foamUv.x*130.0+coveTime)*.14));
-      diffuseColor.a *= broken*line;`,
+      float shore=foamUv.x*6.2831853;
+      float progress=fract(coveTime/5.5+sin(shore*3.0)*.075);
+      float front=.94-progress*.96+sin(shore*21.0+coveTime*.35)*.018;
+      float distanceToFront=foamUv.y-front;
+      float crest=exp(-pow(distanceToFront/.034,2.0));
+      float lace=exp(-pow((distanceToFront-.045)/.07,2.0));
+      float grain=fract(sin(dot(floor(vec2(foamUv.x*1800.0,foamUv.y*130.0)),vec2(127.1,311.7)))*43758.5453);
+      float broken=smoothstep(-.6,.5,sin(shore*19.0)+sin(shore*37.0+coveTime*.25));
+      float envelope=smoothstep(0.0,.12,progress)*(1.0-smoothstep(.7,1.0,progress));
+      float second=exp(-pow((foamUv.y-fract(front+.43))/.012,2.0))*.22;
+      diffuseColor.a *= envelope*(crest+.7*lace*grain+second)*(.4+.6*broken);`,
     )
   }
   m.customProgramCacheKey = () => 'coral-cove-foam-v1'
@@ -257,6 +281,12 @@ export function createCoralCoveWorld(definition: Readonly<WorldDefinition>): Wor
       case 'cove-garden':
         buildGarden(ctx, group)
         break
+      case 'cove-plants-board':
+        buildGardenPlants(ctx, group, 'board')
+        break
+      case 'cove-plants-bench':
+        buildGardenPlants(ctx, group, 'bench')
+        break
       case 'cove-secondary':
         buildSecondaryIsland(ctx, group)
         break
@@ -293,6 +323,19 @@ export function createCoralCoveWorld(definition: Readonly<WorldDefinition>): Wor
     }
   }
   ctx.flush()
+  const lamps = [new THREE.PointLight(0xffc06b, 0, 7, 2), new THREE.PointLight(0xffc06b, 0, 7, 2)]
+  root.add(...lamps)
+  updates.push(() => {
+    const daylight = typeof root.userData.coveDaylight === 'number' ? root.userData.coveDaylight : 1
+    ctx.glow.emissiveIntensity = 0.5 + (1 - daylight) * 2
+    const jetty = root.children.find((o) => o.userData.sceneElementId === 'cove-jetty')!
+    lamps[0]!.position.copy(jetty.localToWorld(new THREE.Vector3(0, 2.2, 8.4)))
+    const garden = root.children.find((o) => o.userData.sceneElementId === 'cove-garden')!
+    const position = garden.localToWorld(new THREE.Vector3(3, 0, 3.7))
+    position.y = islandHeight(position.x, position.z) + 1.5
+    lamps[1]!.position.copy(position)
+    lamps.forEach((l) => (l.intensity = (1 - daylight) * 5))
+  })
   let disposed = false
   const runtime: WorldRuntime = {
     root,

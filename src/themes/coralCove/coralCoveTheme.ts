@@ -5,6 +5,10 @@ import { createCoralCoveWorld } from './createCoralCoveWorld'
 import { islandHeight } from './coveGeometry'
 import type { CellTerrainOverride } from '../../domain/world/MapGrid'
 import { MISSION_METRICS } from '../../domain/missions/TutorialMissionSystem'
+import {
+  CORAL_COVE_JETTY_ENTRANCE,
+  CORAL_COVE_SAVE_MIGRATIONS,
+} from './coralCoveSaveMigrations'
 
 const terrainOverrides: CellTerrainOverride[] = []
 for (let y = 0; y < 96; y++) {
@@ -15,10 +19,10 @@ for (let y = 0; y < 96; y++) {
   }
 }
 
-/** Editor-only scenic study. No production save slot or gameplay launch entry. */
+/** Standard buildable theme, with a small island footprint and optional boat controls. */
 export const CORAL_COVE_THEME: ThemePack = {
   id: 'coral-cove',
-  version: 1,
+  version: 2,
   branding: {
     cityName: '珊瑚秘湾',
     gameTitle: '珊瑚秘湾',
@@ -35,7 +39,9 @@ export const CORAL_COVE_THEME: ThemePack = {
       buildableRadius: 96,
       terrainOverrides,
     },
-    entrance: { x: 48, y: 50 },
+    // Island-side landing of the wood jetty: this puts the gate at the dock
+    // without placing visitors or the entrance model out over open water.
+    entrance: CORAL_COVE_JETTY_ENTRANCE,
     environment: {
       groundSurfaceY: 1.35,
       waterLevel: 0,
@@ -47,9 +53,9 @@ export const CORAL_COVE_THEME: ThemePack = {
       boundary: 52,
       // Orthographic framing is unchanged; the longer boom keeps the lower
       // frustum above sea level when orbiting toward the allowed low angle.
-      initialPosition: [58, 68, 86],
-      initialTarget: [0, 0, 1],
-      viewHeight: 38,
+      initialPosition: [41, 68, 72.5],
+      initialTarget: [-17, 0, -12.5],
+      viewHeight: 60,
       minPolarAngleDegrees: 24,
       maxPolarAngleDegrees: 75,
       minZoom: 0.45,
@@ -63,6 +69,8 @@ export const CORAL_COVE_THEME: ThemePack = {
       { id: 'cove-jetty', name: '绳栏木码头', kind: 'infrastructure' },
       { id: 'cove-palms', name: '弯月椰林', kind: 'natural' },
       { id: 'cove-garden', name: '沙径与花园', kind: 'natural' },
+      { id: 'cove-plants-board', name: '公告牌高低花丛（可移动）', kind: 'natural' },
+      { id: 'cove-plants-bench', name: '长椅前花丛（可移动）', kind: 'natural' },
       { id: 'cove-reef-west', name: '西湾珊瑚花园', kind: 'natural' },
       { id: 'cove-reef-east', name: '东湾珊瑚花园', kind: 'natural' },
       { id: 'cove-reef-south', name: '南湾珊瑚花园', kind: 'natural' },
@@ -80,20 +88,30 @@ export const CORAL_COVE_THEME: ThemePack = {
   createWorld: createCoralCoveWorld,
   facilities: ATOLL_LAGOON_THEME.facilities,
   models: ATOLL_LAGOON_THEME.models,
-  // Drafts share the ThemePack contract. A single observation guide is useful
-  // for a future launch; the editor itself does not run missions or economy.
   missions: {
     definitions: [
       {
         id: 'cove-look-around',
-        title: '慢慢看看珊瑚秘湾',
+        title: '珊瑚秘湾：浏览与驾驶指南',
         rewardLabel: '继续自由观察',
         reward: { coins: 0 },
         objectives: [
           {
             id: 'cove-look-closer',
-            label: '缩放镜头看看浅湾与木码头',
+            label: '滚轮缩放；左键平移，按住 Shift 拖动旋转',
             metric: MISSION_METRICS.cameraZoomed,
+            target: 1,
+          },
+          {
+            id: 'cove-drive',
+            label: '在场景中按住右键驶向鼠标；或 W 前进、S 减速/倒车、A/D 转向',
+            metric: 'cove:driven',
+            target: 1,
+          },
+          {
+            id: 'cove-stop',
+            label: '驾驶后按 Space 停船；镜头保持当前位置，建设时驾驶暂停',
+            metric: 'cove:stopped',
             target: 1,
           },
         ],
@@ -104,6 +122,13 @@ export const CORAL_COVE_THEME: ThemePack = {
   },
   events: ATOLL_LAGOON_THEME.events,
   extensions: [],
+  content: {
+    ...ATOLL_LAGOON_THEME.content!,
+    zonePacks: ATOLL_LAGOON_THEME.content!.zonePacks.map((zone) => ({
+      ...zone,
+      scope: 'coral-cove',
+    })),
+  },
   weatherPalette: {
     ...ATOLL_LAGOON_THEME.weatherPalette,
     sky: {
@@ -121,13 +146,14 @@ export const CORAL_COVE_THEME: ThemePack = {
     sunIntensity: { sunny: 3.2, cloudy: 1.8, rain: 1.1, fog: 0.8 },
   },
   initialState: {
-    layoutVersion: 1,
+    layoutVersion: 2,
     coins: 500,
     cleanliness: 90,
-    roads: [{ x: 48, y: 50 }],
+    roads: [CORAL_COVE_JETTY_ENTRANCE],
     facilities: [],
     cameraFocusTargetId: 'cove-cottage',
-    guide: { targetId: 'cove-cottage', approachRoad: { x: 48, y: 50 } },
+    guide: { targetId: 'cove-cottage', approachRoad: CORAL_COVE_JETTY_ENTRANCE },
     minimumBuildableRatio: 0.6,
   },
+  saveMigrations: CORAL_COVE_SAVE_MIGRATIONS,
 }

@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Procedural island authoring and acceptance brief",
+  "description": "Design-time work order only; not ThemePack, runtime geometry or save data.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "themeId",
+    "intent",
+    "scope",
+    "references",
+    "assets",
+    "budget",
+    "verification"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "themeId": { "$ref": "#/$defs/id" },
+    "intent": { "$ref": "#/$defs/text" },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["host", "pipeline", "allowedPaths", "preserve", "excluded"],
+      "properties": {
+        "host": { "enum": ["standard-game", "editor-preview"] },
+        "pipeline": { "const": "procedural-threejs" },
+        "allowedPaths": { "$ref": "#/$defs/textList" },
+        "preserve": { "$ref": "#/$defs/textList" },
+        "excluded": { "$ref": "#/$defs/textList" }
+      }
+    },
+    "references": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["source", "observed", "unproven"],
+        "properties": {
+          "source": { "$ref": "#/$defs/text" },
+          "observed": { "$ref": "#/$defs/textList" },
+          "unproven": { "type": "array", "items": { "$ref": "#/$defs/text" } }
+        }
+      }
+    },
+    "assets": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "rootId",
+          "editUnit",
+          "seed",
+          "grounding",
+          "silhouette",
+          "layers",
+          "motion",
+          "acceptance"
+        ],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "kind": {
+            "enum": [
+              "plant",
+              "reef",
+              "animal",
+              "architecture",
+              "prop",
+              "watercraft",
+              "terrain",
+              "water-effect",
+              "lighting"
+            ]
+          },
+          "rootId": { "$ref": "#/$defs/id" },
+          "editUnit": { "enum": ["landmark-group", "individual", "not-editable"] },
+          "seed": { "type": "integer", "minimum": 0 },
+          "grounding": { "enum": ["terrain", "seabed", "water-level", "fixed-local"] },
+          "silhouette": { "$ref": "#/$defs/text" },
+          "layers": { "$ref": "#/$defs/textList" },
+          "motion": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["mode", "capacity", "timeSource", "space"],
+            "properties": {
+              "mode": { "enum": ["static", "periodic", "event", "driven"] },
+              "capacity": { "type": "integer", "minimum": 0 },
+              "timeSource": { "enum": ["none", "world-elapsed", "standard-game"] },
+              "space": { "enum": ["local", "world"] }
+            },
+            "allOf": [
+              {
+                "if": { "properties": { "mode": { "const": "static" } } },
+                "then": {
+                  "properties": { "capacity": { "const": 0 }, "timeSource": { "const": "none" } }
+                },
+                "else": {
+                  "properties": {
+                    "capacity": { "minimum": 1 },
+                    "timeSource": { "enum": ["world-elapsed", "standard-game"] }
+                  }
+                }
+              }
+            ]
+          },
+          "acceptance": { "$ref": "#/$defs/textList" }
+        }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "drawCallsMax",
+        "trianglesMax",
+        "materialsMax",
+        "targetFps",
+        "device",
+        "rationale"
+      ],
+      "properties": {
+        "scope": { "enum": ["world-subtree", "full-game-renderer"] },
+        "drawCallsMax": { "type": "integer", "minimum": 1 },
+        "trianglesMax": { "type": "integer", "minimum": 1 },
+        "materialsMax": { "type": "integer", "minimum": 1 },
+        "targetFps": { "type": "number", "exclusiveMinimum": 0 },
+        "device": { "$ref": "#/$defs/text" },
+        "rationale": { "$ref": "#/$defs/text" }
+      }
+    },
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commands", "captures", "status", "evidence", "limitations"],
+      "properties": {
+        "commands": { "$ref": "#/$defs/textList" },
+        "captures": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "host",
+              "viewport",
+              "dpr",
+              "camera",
+              "weather",
+              "hour",
+              "elapsedSeconds",
+              "medium"
+            ],
+            "properties": {
+              "id": { "$ref": "#/$defs/id" },
+              "host": { "enum": ["standard-game", "editor-preview"] },
+              "viewport": {
+                "type": "array",
+                "items": { "type": "integer", "minimum": 1 },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "dpr": { "type": "number", "exclusiveMinimum": 0 },
+              "camera": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["position", "target", "zoom"],
+                "properties": {
+                  "position": { "$ref": "#/$defs/vec3" },
+                  "target": { "$ref": "#/$defs/vec3" },
+                  "zoom": { "type": "number", "exclusiveMinimum": 0 }
+                }
+              },
+              "weather": { "$ref": "#/$defs/text" },
+              "hour": { "type": "number", "minimum": 0, "exclusiveMaximum": 24 },
+              "elapsedSeconds": { "type": ["number", "null"], "minimum": 0 },
+              "medium": { "enum": ["image", "video"] }
+            }
+          }
+        },
+        "status": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["implementation", "automated", "visual"],
+          "properties": {
+            "implementation": { "enum": ["planned", "done"] },
+            "automated": { "enum": ["pending", "passed", "failed"] },
+            "visual": { "enum": ["pending", "approved", "changes-requested"] }
+          }
+        },
+        "evidence": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+        "limitations": { "type": "array", "items": { "$ref": "#/$defs/text" } }
+      }
+    }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+    "text": { "type": "string", "minLength": 1, "pattern": "\\S" },
+    "textList": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/text" } },
+    "vec3": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
+  }
+}
