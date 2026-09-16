@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { MapGrid } from '../../domain/world/MapGrid'
 import {
   CELL_SIZE,
+  CORAL_PATCHES,
   ENTRANCE,
   MAP_HEIGHT,
   MAP_WIDTH,
@@ -13,7 +14,15 @@ import {
   createTerrainOverrides,
   islandSpans,
   isLagoon,
+  cellCenter,
+  islandRadiusAt,
 } from './atollLagoonTerrain'
+import {
+  ATOLL_ISLET_SHAPES,
+  isletCoastDistance,
+  isletHeightAt,
+  isletRadiusAt,
+} from './atollIsletShape'
 
 /**
  * 环礁地形的形状契约。
@@ -23,6 +32,85 @@ import {
  * 可建面积调没了。
  */
 describe('atoll lagoon terrain', () => {
+  it('preserves the existing main-island buildable footprint', () => {
+    let count = 0
+    let coordinateSum = 0
+    for (let y = 0; y < MAP_HEIGHT; y++)
+      for (let x = 0; x < MAP_WIDTH; x++) {
+        if (classifyCell(x, y) !== 'buildable') continue
+        count++
+        coordinateSum += y * MAP_WIDTH + x
+      }
+    expect(count).toBe(2318)
+    expect(coordinateSum).toBe(11949779)
+  })
+
+  it('grows original visible island areas by 15% without scaling assets or extending map bounds', () => {
+    for (const patch of CORAL_PATCHES) {
+      const shape = ATOLL_ISLET_SHAPES[patch.id as keyof typeof ATOLL_ISLET_SHAPES]
+      const origin = cellCenter(patch.x, patch.y)
+      let squaredRadius = 0
+      for (let i = 0; i < 1024; i++) {
+        const angle = (i / 1024) * Math.PI * 2
+        const radius = isletRadiusAt(patch.id, angle)
+        squaredRadius += radius * radius
+        expect(Math.abs(origin.x + Math.cos(angle) * radius)).toBeLessThan(100)
+        expect(Math.abs(origin.z + Math.sin(angle) * radius)).toBeLessThan(100)
+        expect(
+          isletHeightAt(patch.id, Math.cos(angle) * radius, Math.sin(angle) * radius),
+        ).toBeCloseTo(0, 8)
+      }
+      expect(((squaredRadius / 1024) * Math.PI) / shape.baselineArea).toBeCloseTo(1.15, 6)
+      expect(isletHeightAt(patch.id, 0, 0)).toBeGreaterThan(1)
+      expect(isletHeightAt(patch.id, 100, 100)).toBeLessThan(0)
+    }
+  })
+
+  it('uses the visible asymmetric coast for every protected cell', () => {
+    for (let y = 0; y < MAP_HEIGHT; y++)
+      for (let x = 0; x < MAP_WIDTH; x++) {
+        const inside = CORAL_PATCHES.some(
+          (patch) =>
+            isletCoastDistance(patch.id, (x - patch.x) * CELL_SIZE, (y - patch.y) * CELL_SIZE) <= 0,
+        )
+        expect(classifyCell(x, y) === 'protected').toBe(inside)
+      }
+  })
+
+  it('opens main-to-islet shore gaps by approximately 10% after expansion', () => {
+    const previousCenters = [
+      [-1.575, -92.093],
+      [88.361, 0.964],
+      [-66, 48],
+    ]
+    for (const [index, patch] of CORAL_PATCHES.entries()) {
+      const origin = cellCenter(patch.x, patch.y)
+      let previousGap = Infinity
+      let currentGap = Infinity
+      for (let i = 0; i < 256; i++) {
+        const angle = (i / 256) * Math.PI * 2
+        const radius = islandRadiusAt(angle) * CELL_SIZE
+        const x = Math.cos(angle) * radius
+        const z = Math.sin(angle) * radius
+        const previous = previousCenters[index]!
+        previousGap = Math.min(
+          previousGap,
+          Math.hypot(x - previous[0]!, z - previous[1]!) - patch.radius * CELL_SIZE,
+        )
+        for (let j = 0; j < 256; j++) {
+          const a = (j / 256) * Math.PI * 2
+          const r = isletRadiusAt(patch.id, a)
+          currentGap = Math.min(
+            currentGap,
+            Math.hypot(x - origin.x - Math.cos(a) * r, z - origin.z - Math.sin(a) * r),
+          )
+        }
+      }
+      expect(currentGap / previousGap).toBeGreaterThan(1.08)
+      expect(currentGap / previousGap).toBeLessThan(1.16)
+    }
+  })
+
   it('keeps buildable area inside the 2,100–2,600 target from M12 §3.4', () => {
     const counts = countTerrain()
     expect(counts.buildable).toBeGreaterThanOrEqual(2100)

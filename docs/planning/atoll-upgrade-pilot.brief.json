@@ -1,23 +1,28 @@
 {
   "schemaVersion": 1,
   "themeId": "atoll-lagoon",
-  "intent": "待用户确认的A02局部花园样板任务单；不是开工授权，其他任务以四岛清单为准。",
+  "intent": "已授权四岛视觉升级与剩余开发收口；实现和自动验证完成，用户视觉认可仍pending。",
   "scope": {
     "host": "standard-game",
     "pipeline": "procedural-threejs",
     "allowedPaths": [
       "src/themes/atollLagoon/",
-      "docs/design/reviews/atoll-upgrade-assessment/"
+      "docs/design/reviews/atoll-upgrade-assessment/",
+      "docs/planning/环礁潟湖乐园-四岛视觉升级任务清单.md",
+      "docs/planning/atoll-upgrade-pilot.brief.json",
+      "scripts/capture-atoll-upgrade.mjs",
+      "scripts/audit-atoll-live-coast.mjs",
+      "e2e/atoll-upgrade-render.spec.ts"
     ],
     "preserve": [
       "主岛建设区和groundSurfaceY=0.5",
-      "外岛位置、面积及保护格",
+      "主岛主体位置和功能，三外岛布局可按获批面积和净距调整；保护格需与新轮廓一致",
       "标准Game、天气、任务、存档与既有设施"
     ],
     "excluded": [
       "不添加驾驶或新动物",
       "不修改共享模型影响其他主题",
-      "不在此样板中替换水体"
+      "不推翻主岛建设结构、不引入新存档格式或独立观赏模式"
     ]
   },
   "references": [
@@ -36,11 +41,11 @@
     {
       "id": "hotel-garden-pilot",
       "kind": "plant",
-      "rootId": "atoll-hotel-garden-pilot",
+      "rootId": "atoll-island-hotel",
       "editUnit": "landmark-group",
       "seed": 41,
-      "grounding": "terrain",
-      "silhouette": "酒店外围一个不规则隆起的宽叶红花簇，保留门口与建设空间",
+      "grounding": "fixed-local",
+      "silhouette": "原酒店四个花箱内的三层宽叶红粉花，取代球灌木；随酒店地标整体编辑，不新增独立花丛ID",
       "layers": [
         "低层地被与石块",
         "中层有弧度宽叶",
@@ -53,9 +58,86 @@
         "space": "local"
       },
       "acceptance": [
-        "rootId是拟新增ID，确认后再补布局、语义和构造分派，不复用酒店根节点破坏移动粒度",
+        "复用现有酒店地标根节点，花箱和花簇局部坐标统一；编辑粒度是酒店整体，不声称逐株移动或复制",
         "默认镜头和近景可读且不遮门，已有设施占用范围不放植物",
-        "移动旋转均匀缩放后的实时接地与保存重建一致"
+        "移动旋转均匀缩放后相对花箱位置保持，保存重建一致"
+      ]
+    },
+    {
+      "id": "three-islet-shapes",
+      "kind": "terrain",
+      "rootId": "atoll-islet-north",
+      "editUnit": "landmark-group",
+      "seed": 42,
+      "grounding": "water-level",
+      "silhouette": "北椰林/东花园/西南礁石三主题的不规则轮廓，实际陆地面积约+15%，扩建后岸到岸净距约+10%",
+      "layers": [
+        "连续沙坡而非同心叠盘",
+        "保留沙地与植被留白",
+        "新轮廓与保护区/水岸/植物高度同源"
+      ],
+      "motion": {
+        "mode": "static",
+        "capacity": 0,
+        "timeSource": "none",
+        "space": "local"
+      },
+      "acceptance": [
+        "同样规则适用于atoll-islet-east和atoll-islet-southwest",
+        "面积计算基于原实际陆地，不把线性增幅当面积",
+        "帆船/栈道净空、保存重建保护格与新岛形一致",
+        "树木道具不随岛面积同比放大"
+      ]
+    },
+    {
+      "id": "existing-resort-architecture",
+      "kind": "architecture",
+      "rootId": "atoll-island-hotel",
+      "editUnit": "landmark-group",
+      "seed": 43,
+      "grounding": "fixed-local",
+      "silhouette": "保留酒店多层主体、灯塔、入口码头与观景栈道，升级精致度假木构风格",
+      "layers": [
+        "木板露台/桥面",
+        "百叶窗/窗框/栏杆/廊架",
+        "可见灯芯、灯塔入口与台阶"
+      ],
+      "motion": {
+        "mode": "static",
+        "capacity": 0,
+        "timeSource": "none",
+        "space": "local"
+      },
+      "acceptance": [
+        "细节随各自原地标根节点移动，不新增玩法与地图格式",
+        "门口/窗/平台和灯芯可见，保持建设空地",
+        "emissive不声称照亮周围；夜景待视觉检查"
+      ]
+    },
+    {
+      "id": "four-island-water-ecology",
+      "kind": "water-effect",
+      "rootId": "atoll-lagoon-water",
+      "editUnit": "not-editable",
+      "seed": 44,
+      "grounding": "water-level",
+      "silhouette": "统一深浅水色、干湿沙、推进碎浪和珊瑚鱼群分区；水体路线与资产可见性共同验收",
+      "layers": [
+        "连续海底与深浅色",
+        "干湿沙过渡及白色泡沫",
+        "多形珊瑚海草与多区鱼群"
+      ],
+      "motion": {
+        "mode": "periodic",
+        "capacity": 1,
+        "timeSource": "world-elapsed",
+        "space": "world"
+      },
+      "acceptance": [
+        "capacity=1指水体更新器，鱼群与粒子池以最终实现测试给出上限",
+        "不靠鱼浮出海面冒充水下可见；无排序闪烁",
+        "岸浪需录屏验证推进碎裂淡出，非静态白圈",
+        "不添加新物种或手动驾驶"
       ]
     }
   ],
@@ -65,7 +147,7 @@
     "trianglesMax": 59999,
     "materialsMax": 109,
     "targetFps": 60,
-    "device": "A00采集目标桌面真实GPU、浏览器、DPR和刷新率，当前未做性能实测",
+    "device": "Apple M5 Pro / Chromium headed ANGLE Metal / 1440x1000 DPR1；布景成本为静态子树估算，不代表60fps认证",
     "rationale": "对应当前环礁测试严格小于200绘制/60000三角/110材质，另保留对象<260约束；不套用珊瑚秘湾预算，若不足先提交修改预算建议。"
   },
   "verification": {
@@ -100,17 +182,55 @@
         "hour": 13,
         "elapsedSeconds": null,
         "medium": "image"
+      },
+      {
+        "id": "shore-motion",
+        "host": "editor-preview",
+        "viewport": [
+          1440,
+          1000
+        ],
+        "dpr": 1,
+        "camera": {
+          "position": [
+            120,
+            120,
+            150
+          ],
+          "target": [
+            0,
+            0,
+            0
+          ],
+          "zoom": 1
+        },
+        "weather": "sunny",
+        "hour": 13,
+        "elapsedSeconds": null,
+        "medium": "video"
       }
     ],
     "status": {
-      "implementation": "planned",
-      "automated": "pending",
+      "implementation": "done",
+      "automated": "passed",
       "visual": "pending"
     },
-    "evidence": [],
+    "evidence": [
+      "docs/design/reviews/atoll-upgrade-assessment/completion/README.md",
+      "docs/design/reviews/atoll-upgrade-assessment/completion/after-capture-report.json",
+      "docs/design/reviews/atoll-upgrade-assessment/completion/live-coast-gpu-report.json",
+      "docs/design/reviews/atoll-upgrade-assessment/completion/standard-game-performance.json",
+      "docs/design/reviews/atoll-upgrade-assessment/completion/standard-game.png",
+      "docs/design/reviews/atoll-upgrade-assessment/completion/after-shore-and-fish.webm"
+    ],
     "limitations": [
-      "A00补齐酒店近景、低角度、夜景及旧档镜头后再实施，此单不代表完整验收矩阵",
-      "任务清单与样板待确认，不得自动修改场景"
+      "用户视觉认可pending，不能以测试通过代替美术认可。",
+      "标准Game新建保存恢复与跨主题隔离已验证；未改用户存档，用户真实旧档自定义布局需人工验收。",
+      "海色与波浪随当前三岛实时变换同步，支持既有编辑器Y旋转/均匀缩放；不扩大为任意倾斜或非均匀缩放。",
+      "动态联动不自动重规划任意移岛后的航路或修复重叠布局；批准的默认布局已验证净空。",
+      "水体/泡沫不是物理流体，不新增物种/手动驾驶/人物/存档格式。",
+      "190draw/59140tris/95materials/237objects为世界子树静态成本；正式Game新档10秒实测见报告，不代表全设备或满园性能认证。",
+      "近景/夜景及视频实际镜头见采集脚本；旧证据保留为第一轮历史。"
     ]
   }
 }

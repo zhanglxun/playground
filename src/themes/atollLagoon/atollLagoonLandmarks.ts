@@ -13,7 +13,7 @@ export const ATOLL_LAGOON_LANDMARKS = [
   { id: 'atoll-reef-lighthouse', position: [-47.328, 0, -30.81] },
   { id: 'atoll-island-hotel', position: [44.568, 0.42, 10.3], rotationY: -0.022 },
   { id: 'atoll-snorkel-boardwalk', position: [-57.697, 0.42, 15.745] },
-  { id: 'atoll-islet-north', position: [-1.575, 0, -92.093] },
-  { id: 'atoll-islet-east', position: [88.361, 0, 0.964] },
-  { id: 'atoll-islet-southwest', position: [-66, 0, 48] },
+  { id: 'atoll-islet-north', position: [-1.575, 0, -89.8] },
+  { id: 'atoll-islet-east', position: [89.1, 0, 0.964] },
+  { id: 'atoll-islet-southwest', position: [-69.3, 0, 50.4] },
 ] as const satisfies readonly LandmarkPlacement[]

@@ -1,5 +1,7 @@
 import type { CellTerrainOverride, GridCoordinate } from '../../domain/world/MapGrid'
+import type { LandmarkPlacement } from '../types'
 import { ATOLL_LAGOON_LANDMARKS } from './atollLagoonLandmarks'
+import { isletCoastDistance } from './atollIsletShape'
 
 /**
  * 热带环礁乐园的地形数据——**逻辑地形与视觉海岸线的唯一来源**。
@@ -46,7 +48,8 @@ export const ATOLL = {
 } as const
 
 /**
- * 三座外岛的**半径**（格）。圆心不在这里——它在 `atollLagoonLandmarks.ts`，由场景
+ * 三座外岛的原始名义半径（格，供规模等级使用）；实际岸线由 `atollIsletShape.ts`
+ * 定义，面积为改造前实际陆地格面积的 115%。圆心在 `atollLagoonLandmarks.ts`，由场景
  * 编辑器拖动生成。
  *
  * 为什么圆心要放到地标数据里：外岛既是可拖的模型，又要决定哪些格子是 `protected`。
@@ -63,9 +66,9 @@ const ISLET_RADIUS: Record<string, number> = {
 }
 
 const ISLET_NAMES: Record<string, string> = {
-  'atoll-islet-north': '北礁绿岛',
-  'atoll-islet-east': '东礁绿岛',
-  'atoll-islet-southwest': '西南礁绿岛',
+  'atoll-islet-north': '北礁椰林岛',
+  'atoll-islet-east': '东礁花园岛',
+  'atoll-islet-southwest': '西南礁石生态岛',
 }
 
 /** 世界坐标 → 网格坐标（`cellCenter()` 的逆运算）。 */
@@ -83,6 +86,8 @@ export interface IsletPatch {
   readonly x: number
   readonly y: number
   readonly radius: number
+  readonly rotationY: number
+  readonly scale: number
 }
 
 /**
@@ -92,10 +97,20 @@ export interface IsletPatch {
  * `protected` 格会跟着一起走。
  */
 export const CORAL_PATCHES: readonly IsletPatch[] = Object.keys(ISLET_RADIUS).map((id) => {
-  const placement = ATOLL_LAGOON_LANDMARKS.find((landmark) => landmark.id === id)
+  const placement: LandmarkPlacement | undefined = ATOLL_LAGOON_LANDMARKS.find(
+    (landmark) => landmark.id === id,
+  )
   if (!placement) throw new Error(`外岛缺少地标摆放: ${id}`)
   const cell = cellFromWorld(placement.position[0], placement.position[2])
-  return { id, name: ISLET_NAMES[id] ?? id, x: cell.x, y: cell.y, radius: ISLET_RADIUS[id]! }
+  return {
+    id,
+    name: ISLET_NAMES[id] ?? id,
+    x: cell.x,
+    y: cell.y,
+    radius: ISLET_RADIUS[id]!,
+    rotationY: placement.rotationY ?? 0,
+    scale: placement.scale ?? 1,
+  }
 })
 
 /**
@@ -167,8 +182,12 @@ function isIslandLand(x: number, y: number): boolean {
 
 function coralAt(x: number, y: number): boolean {
   for (const patch of CORAL_PATCHES) {
-    const distance = Math.hypot(x + 0.5 - patch.x, y + 0.5 - patch.y)
-    if (distance + (hashUnit(x, y, 7) - 0.5) * 0.8 <= patch.radius) return true
+    // patch.x/y already use cell-center coordinates; no extra half-cell shift.
+    const dx = ((x - patch.x) * CELL_SIZE) / patch.scale
+    const dz = ((y - patch.y) * CELL_SIZE) / patch.scale
+    const cos = Math.cos(patch.rotationY)
+    const sin = Math.sin(patch.rotationY)
+    if (isletCoastDistance(patch.id, cos * dx - sin * dz, sin * dx + cos * dz) <= 0) return true
   }
   return false
 }
@@ -176,7 +195,7 @@ function coralAt(x: number, y: number): boolean {
 /**
  * 单元格地形分类——全主题唯一的地形判据。
  *
- * 顺序有意义：外海最先短路，珊瑚礁优先于陆地（保证珊瑚不会落在岛上），北坡最后
+ * 顺序有意义：外岛先判定，不让外海圆形界线切掉真实岛形；外海随后，北坡最后
  * 覆盖陆地判定。
  */
 export function classifyCell(x: number, y: number): AtollTerrain {
@@ -184,8 +203,8 @@ export function classifyCell(x: number, y: number): AtollTerrain {
   const dy = y + 0.5 - ATOLL.center.y
   const distance = Math.hypot(dx, dy)
 
-  if (distance > ATOLL.outerSeaRadius) return 'background'
   if (coralAt(x, y)) return 'protected'
+  if (distance > ATOLL.outerSeaRadius) return 'background'
   if (isIslandLand(x, y)) {
     return y <= northSlopeLimitAt(x) ? 'background' : 'buildable'
   }

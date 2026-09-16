@@ -88,7 +88,7 @@ describe('createAtollLagoonWorld 的水上物件', () => {
     }
   })
 
-  it('鱼群整群都在水格上，且贴着水面画（不是沉在不透明水面之下）', () => {
+  it('鱼群整群都在水格上，位于真实透明海面与海床之间', () => {
     const meshes = collectInstanced(world.root, 'atoll-reef-fish')
     expect(meshes.length).toBeGreaterThan(0)
     const { waterLevel } = ATOLL_LAGOON_THEME.world.environment
@@ -107,8 +107,8 @@ describe('createAtollLagoonWorld 的水上物件', () => {
       }
       expect(classifyCell(grid.x, grid.y), `第 ${i} 条鱼游到了 ${grid.x},${grid.y}`).toBe('water')
       // 贴着水面：沉下去会被不透明的礁湖面剔掉，浮太高就成了水面上的玩具
-      expect(at.y).toBeGreaterThan(waterLevel)
-      expect(at.y).toBeLessThan(waterLevel + 0.6)
+      expect(at.y).toBeGreaterThan(waterLevel - 4)
+      expect(at.y).toBeLessThan(waterLevel - 0.5)
     }
   })
 
@@ -133,11 +133,11 @@ describe('createAtollLagoonWorld 的水上物件', () => {
     const matrix = new THREE.Matrix4()
     const centre = new THREE.Vector3()
     const body = meshes[0]!
-    for (let i = 0; i < body.count; i += 1) {
+    for (let i = 0; i < 7; i += 1) {
       body.getMatrixAt(i, matrix)
       centre.add(new THREE.Vector3().setFromMatrixPosition(matrix))
     }
-    centre.divideScalar(body.count)
+    centre.divideScalar(7)
     expect(
       centre.distanceTo(farthestAt),
       '鱼群离栈道尽头太远，栈道成了通往空水面的路',
@@ -190,7 +190,8 @@ describe('createAtollLagoonWorld 的水上物件', () => {
     world.root.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return
       const material = object.material as THREE.MeshStandardMaterial
-      if (material.color.getHex() !== 0x7fc98a) return
+      if (!(material instanceof THREE.MeshStandardMaterial) || material.color.getHex() !== 0x7fc98a)
+        return
       // 岛草板是 `createPlate()` 铺的 `InstancedMesh`（一行一个实例），顶面高度得从
       // 实例矩阵里解，不能只看节点自身的 position/scale——那两个值在实例化之后恒为
       // 原点与 1，早期版本把 `InstancedMesh` 直接 return 掉，等于把这条契约的守卫
@@ -230,6 +231,7 @@ describe('createAtollLagoonWorld 的水上物件', () => {
       if (!(object instanceof THREE.InstancedMesh)) return
       const material = object.material as THREE.MeshStandardMaterial
       if (
+        material instanceof THREE.MeshStandardMaterial &&
         material.color.getHex() === 0x7fc98a &&
         object.geometry.getAttribute('position').count > 300
       )

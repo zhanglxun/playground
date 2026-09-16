@@ -15,3 +15,17 @@ nginx/
 
 # Local model review screenshots and generated artifacts
 /output/
+
+# Design-review captures are regenerated locally for visual QA. Keep Markdown
+# reviews in Git, but do not add their screenshot/video/report by-products.
+# Curated public images for the project README belong in docs/assets/readme/.
+/docs/design/reviews/**/*.png
+/docs/design/reviews/**/*.jpg
+/docs/design/reviews/**/*.jpeg
+/docs/design/reviews/**/*.gif
+/docs/design/reviews/**/*.webp
+/docs/design/reviews/**/*.mp4
+/docs/design/reviews/**/*.webm
+/docs/design/reviews/**/*-capture-report.json
+/docs/design/reviews/**/*-report.json
+/docs/design/reviews/**/*-performance.json

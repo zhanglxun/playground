@@ -4,6 +4,15 @@
 
 技术栈：Vite + React 19 + TypeScript（strict）+ Three.js + Zustand，Vitest 做单元/集成测试，Playwright 做关键玩法 E2E。
 
+## 游戏画面
+
+两张已纳入版本管理的稳定场景图用于项目展示；开发中的截图、录屏和性能采集报告会在本地生成，不再随评审记录提交。
+
+<p align="center">
+  <img src="./docs/design/reviews/coral-cove-evidence/round-2/main.png" alt="珊瑚秘湾：椰林小屋、码头、珊瑚和航行中的小船" width="48%" />
+  <img src="./docs/design/reviews/island-video-evidence/current-atoll-overview.png" alt="热带环礁：主岛、灯塔、海湾和外岛" width="48%" />
+</p>
+
 ## X 社区宣传文案（可直接发布）
 
 > 我们想做的，不是又一个“能转动的 3D 游乐园”。

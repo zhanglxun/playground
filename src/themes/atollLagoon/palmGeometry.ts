@@ -8,11 +8,11 @@ import * as THREE from 'three'
 export function createPalmTrunkGeometry(): THREE.BufferGeometry {
   const sides = 6
   const profile = [
-    { y: -0.5, x: 0, radius: 0.26 },
-    { y: -0.25, x: 0.012, radius: 0.23 },
-    { y: 0, x: 0.035, radius: 0.2 },
-    { y: 0.25, x: 0.07, radius: 0.17 },
-    { y: 0.5, x: 0.1, radius: 0.13 },
+    { y: -0.5, x: 0, radius: 0.38 },
+    { y: -0.25, x: 0.012, radius: 0.33 },
+    { y: 0, x: 0.035, radius: 0.28 },
+    { y: 0.25, x: 0.07, radius: 0.24 },
+    { y: 0.5, x: 0.1, radius: 0.19 },
   ]
   const positions: number[] = []
   const indices: number[] = []
@@ -62,10 +62,11 @@ export function createPalmTrunkGeometry(): THREE.BufferGeometry {
 export function createPalmFrondGeometry(): THREE.BufferGeometry {
   const stations = [
     { x: 0, y: 0, left: 0.025, right: 0.025 },
-    { x: 0.24, y: 0.105, left: 0.13, right: 0.105 },
-    { x: 0.5, y: 0.16, left: 0.115, right: 0.18 },
-    { x: 0.76, y: 0.055, left: 0.18, right: 0.095 },
-    { x: 1, y: -0.15, left: 0, right: 0 },
+    { x: 0.18, y: 0.13, left: 0.15, right: 0.13 },
+    { x: 0.38, y: 0.22, left: 0.22, right: 0.25 },
+    { x: 0.56, y: 0.21, left: 0.2, right: 0.17 },
+    { x: 0.8, y: 0.04, left: 0.16, right: 0.14 },
+    { x: 1, y: -0.21, left: 0, right: 0 },
   ]
   const positions: number[] = []
   const indices: number[] = []
