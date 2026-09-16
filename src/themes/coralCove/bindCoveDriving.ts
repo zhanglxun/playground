@@ -60,6 +60,7 @@ export function bindCoveDriving(
     event.preventDefault()
     keys.add(event.code)
     stopping = event.code === 'Space'
+    if (stopping) held = false
   }
   const keyUp = (event: KeyboardEvent) => {
     keys.delete(event.code)
@@ -94,15 +95,21 @@ export function bindCoveDriving(
         mouseHeld: held,
         target,
       })
-      if (Math.abs(navigation.pose.speed) > 0.3) driven = true
+      if (navigation.mode === 'manual' && Math.abs(navigation.pose.speed) > 0.3) driven = true
       if (driven && !reportedDrive) {
         reportedDrive = true
         record('cove:driven')
       }
-      if (driven && stopping && Math.abs(navigation.pose.speed) < 0.05 && !reportedStop) {
+      if (
+        driven &&
+        navigation.mode === 'manual' &&
+        Math.abs(navigation.pose.speed) < 0.05 &&
+        !reportedStop
+      ) {
         reportedStop = true
         record('cove:stopped')
       }
+      if (stopping && !keys.has('Space') && Math.abs(navigation.pose.speed) < 0.05) stopping = false
     },
     dispose() {
       clear()

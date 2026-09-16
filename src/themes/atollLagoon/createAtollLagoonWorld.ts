@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { softenAtollMainBeach } from './atollMainBeach'
 import { AtollDynamicCoasts } from './atollDynamicCoasts'
 import { createAtollBoatHull, createAtollBuoyBody } from './atollBoatGeometry'
 import { createAtollShoreFoam, bindAtollFoamLighting } from './atollShoreFoam'
@@ -22,7 +23,6 @@ import {
   MAP_WIDTH,
   cellCenter,
   coralPatchSpans,
-  islandRadiusAt,
   islandSpans,
   northSlopeCells,
   northSlopeLimitAt,
@@ -261,84 +261,6 @@ function createPlate(
 }
 
 /**
- * 贴着**真实岸线**的环带（浪花、湿沙）。
- *
- * 半径逐角度取自 `islandRadiusAt()`，不是一个平均半径的正圆——第一版浪花用
- * `RingGeometry` + 平均半径，海岸线的 ±3.4 格扰动让它在凸出岸段被岛体埋掉，
- * 只剩西侧一段弧（M12 §8 B 记录）。
- */
-function createCoastAnnulus(
-  innerCells: number,
-  outerCells: number,
-  y: number,
-  material: THREE.Material,
-  segments = 192,
-): THREE.Mesh {
-  const positions: number[] = []
-  const normals: number[] = []
-  const indices: number[] = []
-  for (let i = 0; i <= segments; i += 1) {
-    const angle = (i / segments) * Math.PI * 2
-    const coast = islandRadiusAt(angle)
-    const cos = Math.cos(angle)
-    const sin = Math.sin(angle)
-    for (const offset of [innerCells, outerCells]) {
-      const radius = (coast + offset) * CELL_SIZE
-      positions.push(cos * radius, 0, sin * radius)
-      normals.push(0, 1, 0)
-    }
-  }
-  for (let i = 0; i < segments; i += 1) {
-    const a = i * 2
-    indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3)
-  }
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
-  geometry.setIndex(indices)
-  const mesh = new THREE.Mesh(geometry, material)
-  mesh.position.y = y
-  return mesh
-}
-
-/** Short broken shorelets at the entrance-side sandy pocket. */
-function createEntranceSurf(waterLevel: number): THREE.Mesh {
-  const positions: number[] = []
-  for (let band = 0; band < 2; band += 1) {
-    for (let i = 0; i < 32; i += 1) {
-      if (i % 11 === 0 || i % 11 === 1) continue
-      const angles = [0.65 + i * 0.018, 0.65 + (i + 1) * 0.018]
-      const corners: number[][] = []
-      for (const angle of angles) {
-        const bulge = 2.4 * Math.exp(-((angleDistance(angle, 0.95) / 0.3) ** 2))
-        const radius = (islandRadiusAt(angle) + 2.1) * CELL_SIZE + bulge + band * 0.9
-        for (const width of [0, 0.15 + Math.sin(i * 0.4) * 0.04])
-          corners.push([
-            Math.cos(angle) * (radius + width),
-            waterLevel + 0.55,
-            Math.sin(angle) * (radius + width),
-          ])
-      }
-      for (const index of [0, 2, 1, 1, 2, 3]) positions.push(...corners[index]!)
-    }
-  }
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  geometry.computeVertexNormals()
-  const mesh = new THREE.Mesh(
-    geometry,
-    flat(COLORS.foam, {
-      transparent: true,
-      opacity: 0.62,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    }),
-  )
-  mesh.name = 'Entrance beach shorelets'
-  return mesh
-}
-
-/**
  * 浮潜湾热带鱼群的群游中心（世界坐标）。
  *
  * 对齐观景木栈道的尽头平台：栈道是拿来看鱼的，鱼就得在栈道下面。改栈道段数
@@ -516,7 +438,10 @@ function createReefOutcrops(waterLevel: number): THREE.InstancedMesh {
  * 海床图案是静态 DataTexture，而不是低分辨率水面顶点色。1024² 像素让礁台的外轮廓、
  * 暗色礁斑和浅沙孔洞在常用俯视缩放下仍有清晰的形状；生成只发生在世界创建时。
  */
-function createReefWaterTexture(halfExtent: number): THREE.DataTexture {
+function createReefWaterTexture(
+  halfExtent: number,
+  mainCoast: (angle: number) => number,
+): THREE.DataTexture {
   const size = 1024
   const data = new Uint8Array(size * size * 4)
   const scratch = new THREE.Color()
@@ -534,7 +459,7 @@ function createReefWaterTexture(halfExtent: number): THREE.DataTexture {
       // PlaneGeometry 绕 X 旋转后，UV 的 v 与世界 z 方向相反。
       const z = (0.5 - (row + 0.5) / size) * halfExtent * 2
       const radius = Math.hypot(x, z)
-      const coast = islandRadiusAt(Math.atan2(z, x)) * CELL_SIZE
+      const coast = mainCoast(Math.atan2(z, x))
       const depth = radius - coast
       if (depth < 6) scratch.copy(shallow).lerp(shoal, smoothstep(0, 6, depth))
       else scratch.copy(shoal).lerp(lagoon, smoothstep(6, 22, depth))
@@ -569,7 +494,11 @@ function createReefWaterTexture(halfExtent: number): THREE.DataTexture {
 /** One transparent animated surface over a continuous opaque seabed.
  * Fish/coral render with depth before the surface; edge alpha fades into open sea.
  */
-function createLagoonSurface(waterLevel: number, coasts: AtollDynamicCoasts) {
+function createLagoonSurface(
+  waterLevel: number,
+  coasts: AtollDynamicCoasts,
+  mainCoast: (angle: number) => number,
+) {
   // 半幅只要盖住环礁（外海格半径 49 × 2 = 98 世界单位）再留一圈过渡就够——镜头拉到
   // 最远时画面外围由那张静态外海底板顶上，细分应该花在看得清波浪的地方。
   // 礁台外缘延伸到约 113 世界单位，水面必须盖到 120 之外才能留出外海过渡。
@@ -604,7 +533,7 @@ function createLagoonSurface(waterLevel: number, coasts: AtollDynamicCoasts) {
     baseZ[i] = z
 
     const radius = Math.hypot(x, z)
-    const coast = islandRadiusAt(Math.atan2(z, x)) * CELL_SIZE
+    const coast = mainCoast(Math.atan2(z, x))
     // depth = 离岸线多远（世界单位）。负数表示落在岛体底下，看不见。
     mainDepth[i] = radius - coast
     // 礁湖到深海的界：按**绝对半径**判，不按离岸距离。离岸距离会把岸线的 ±6.8 世界
@@ -622,7 +551,7 @@ function createLagoonSurface(waterLevel: number, coasts: AtollDynamicCoasts) {
     fixedMask[i] = edgeFade * (1 - offshore * 0.62) * calm
   }
 
-  const seaBed = createReefWaterTexture(halfExtent)
+  const seaBed = createReefWaterTexture(halfExtent, mainCoast)
 
   // A real opaque seabed, followed by ONE transparent surface. Ecology writes depth
   // before this pass; the surface fades out at its perimeter into the deep-sea floor.
@@ -1950,33 +1879,11 @@ export function createAtollLagoonWorld(definition: Readonly<WorldDefinition>): W
   const island = createPlate(spans, groundSurfaceY, 2.2, islandGrass)
   const slope = createNorthSlope(sceneBaseY)
 
-  // 湿沙带 + 浪花线：两圈都贴着 `islandRadiusAt()` 的真实岸线
-  const wetSand = createCoastAnnulus(
-    0.6,
-    1.9,
-    sceneBaseY + 0.06,
-    flat(COLORS.wetSand, { transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
-  )
-  const foam = createCoastAnnulus(
-    1.8,
-    2.02,
-    waterLevel + 0.66,
-    new THREE.MeshStandardMaterial({
-      color: COLORS.foam,
-      transparent: true,
-      opacity: 0.12,
-      roughness: 1,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    }),
-  )
-  foam.renderOrder = 2
-  const entranceSurf = createEntranceSurf(waterLevel).translateY(-foam.position.y)
-  foam.add(entranceSurf)
-  const travellingSurf = createAtollShoreFoam(
-    (angle) => islandRadiusAt(angle) * CELL_SIZE + 2.6,
-    waterLevel + 0.68,
-  )
+  const mainBeach = softenAtollMainBeach(beach, sceneBaseY + 0.02, waterLevel)
+  const travellingSurf = createAtollShoreFoam(mainBeach.radiusAt, waterLevel + 0.045, {
+    heightAt: (distance) => Math.max(waterLevel, mainBeach.heightAt(distance)) + 0.045,
+  })
+  const foam = new THREE.Group()
   foam.add(travellingSurf.mesh)
 
   const gardenMaterial = flat(0xffffff, { side: THREE.DoubleSide, roughness: 0.86 })
@@ -2003,7 +1910,7 @@ export function createAtollLagoonWorld(definition: Readonly<WorldDefinition>): W
     islets.children,
     CORAL_PATCHES.map((patch) => patch.id),
   )
-  const lagoon = createLagoonSurface(waterLevel, coastField)
+  const lagoon = createLagoonSurface(waterLevel, coastField, mainBeach.radiusAt)
 
   const vegetation = createIslandVegetation(spans, sceneBaseY, waterLevel, gardenMaterial)
   // —— 批次 C：环境生命。寄居蟹与海鸟走 `animal-population` 扩展（见
@@ -2072,7 +1979,6 @@ export function createAtollLagoonWorld(definition: Readonly<WorldDefinition>): W
     beach,
     island,
     slope,
-    wetSand,
     foam,
     vegetation.group,
     fishSchool.group,
@@ -2100,8 +2006,7 @@ export function createAtollLagoonWorld(definition: Readonly<WorldDefinition>): W
           ;(object.material as THREE.ShaderMaterial).uniforms.time!.value = elapsedGameSeconds
         }
       })
-      ;(entranceSurf.material as THREE.MeshStandardMaterial).opacity =
-        0.38 + Math.sin(elapsedGameSeconds * 0.8) * 0.16
+      mainBeach.update(elapsedGameSeconds)
       fishSchool.update(elapsedGameSeconds)
       sailboats.update(elapsedGameSeconds)
       buoys.update(elapsedGameSeconds)

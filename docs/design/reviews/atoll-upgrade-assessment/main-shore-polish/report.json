@@ -1,0 +1,20 @@
+{
+  "cost": {
+    "objects": 235,
+    "meshes": 122,
+    "instancedMeshes": 65,
+    "instances": 3399,
+    "drawCalls": 187,
+    "triangles": 59740,
+    "materials": 92,
+    "geometries": 174
+  },
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)",
+  "errors": [],
+  "viewport": [
+    1440,
+    1000
+  ],
+  "dpr": 1,
+  "animationFrozen": false
+}

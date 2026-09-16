@@ -1,5 +1,6 @@
 import type * as THREE from 'three'
 import { islandHeight } from './coveGeometry'
+import { COVE_CRUISE_ROUTE, findCruiseJoin } from './coveCruise'
 
 export interface CoveBoatPose {
   x: number
@@ -19,6 +20,7 @@ export interface CoveBoatInput {
 export interface CoveNavigation {
   /** Editor/preview never enable this; the standard Game input binding takes control. */
   active: boolean
+  readonly mode: 'manual' | 'cruise'
   readonly pose: CoveBoatPose
   setInput(input: CoveBoatInput): void
   update(dt: number): void
@@ -45,8 +47,16 @@ export function createCoveNavigation(
   const pose = { ...initial }
   const navigable = options.isNavigable ?? isCoveNavigable
   let input: CoveBoatInput = {}
+  let idle = 8
+  let mode: 'manual' | 'cruise' = 'cruise'
+  let join: { x: number; z: number }[] | null = null
+  let routeIndex = 0
+  let retry = 0
   const api: CoveNavigation = {
     active: false,
+    get mode() {
+      return mode
+    },
     pose,
     setInput(next) {
       input = { ...next, target: next.target ? { ...next.target } : undefined }
@@ -57,6 +67,10 @@ export function createCoveNavigation(
     reset() {
       Object.assign(pose, initial)
       input = {}
+      idle = 8
+      mode = 'cruise'
+      join = null
+      retry = 0
     },
     update(dt) {
       if (!api.active || !Number.isFinite(dt) || dt <= 0) return
@@ -66,26 +80,60 @@ export function createCoveNavigation(
         const step = Math.min(remaining, 1 / 120)
         remaining -= step
         const keyboard = input.forward || input.reverse || input.left || input.right || input.stop
+        const manual = keyboard || (input.mouseHeld && input.target)
+        if (manual) {
+          idle = 0
+          mode = 'manual'
+          join = null
+        } else idle += step
+        if (idle >= 8) mode = 'cruise'
         let targetSpeed = 0
         let turn = 0
+        let target = input.target
+        if (mode === 'cruise') {
+          retry -= step
+          if (join === null && retry <= 0) {
+            const result = findCruiseJoin(pose, navigable)
+            join = result?.path ?? null
+            routeIndex = result?.target ?? 0
+            retry = 2
+          }
+          if (join) {
+            if (join.length && Math.hypot(join[0]!.x - pose.x, join[0]!.z - pose.z) < 0.35)
+              join.shift()
+            if (
+              !join.length &&
+              Math.hypot(
+                COVE_CRUISE_ROUTE[routeIndex]!.x - pose.x,
+                COVE_CRUISE_ROUTE[routeIndex]!.z - pose.z,
+              ) < 0.7
+            )
+              routeIndex = (routeIndex + 1) % COVE_CRUISE_ROUTE.length
+            target = join[0] ?? COVE_CRUISE_ROUTE[routeIndex]
+          }
+        }
         if (keyboard) {
           targetSpeed = input.forward ? 3.4 : input.reverse ? -1.25 : 0
           turn = Number(Boolean(input.right)) - Number(Boolean(input.left))
         } else if (
-          input.mouseHeld &&
-          input.target &&
-          Number.isFinite(input.target.x + input.target.z)
+          (input.mouseHeld || mode === 'cruise') &&
+          target &&
+          Number.isFinite(target.x + target.z)
         ) {
-          const dx = input.target.x - pose.x,
-            dz = input.target.z - pose.z
+          const dx = target.x - pose.x,
+            dz = target.z - pose.z
           const error = Math.atan2(
             Math.sin(Math.atan2(dx, dz) - pose.heading),
             Math.cos(Math.atan2(dx, dz) - pose.heading),
           )
           turn = Math.max(-1, Math.min(1, error * 2))
           targetSpeed =
-            Math.min(3.4, Math.max(0, Math.hypot(dx, dz) - 1) * 1.3) *
-            Math.max(0.15, Math.cos(error))
+            (mode === 'cruise'
+              ? Math.min(2.1, Math.hypot(dx, dz) * 2)
+              : Math.min(3.4, Math.max(0, Math.hypot(dx, dz) - 1) * 1.3)) *
+            (mode === 'cruise'
+              ? Math.max(0, Math.cos(error)) ** 3
+              : Math.max(0.15, Math.cos(error)))
         }
         if (input.stop) {
           targetSpeed = 0
@@ -102,7 +150,10 @@ export function createCoveNavigation(
         if (navigable(x, z)) {
           pose.x = x
           pose.z = z
-        } else pose.speed = 0
+        } else {
+          pose.speed = 0
+          if (mode === 'cruise') join = null
+        }
       }
     },
   }

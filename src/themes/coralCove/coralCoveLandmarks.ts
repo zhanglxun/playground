@@ -18,7 +18,8 @@ export const CORAL_COVE_LANDMARKS = [
   { id: 'cove-reef-west', position: [-12.5, 0, 1.5], rotationY: -0.1 },
   { id: 'cove-reef-east', position: [12.5, 0, -2], rotationY: 2.95 },
   { id: 'cove-reef-south', position: [0, 0, 13.3], rotationY: 1.5 },
-  { id: 'cove-secondary', position: [-34, 0, -25], rotationY: 0.65 },
+  { id: 'cove-secondary', position: [-35.105, 0, -28.757], rotationY: 0.65 },
+  { id: 'cove-lookout', position: [-29.692, 0, -23.547], rotationY: 0.028 },
   { id: 'cove-reef-secondary', position: [-23, 0, -17], rotationY: 2.55 },
   { id: 'cove-boat', position: [0, 0, 0] },
 ] as const satisfies readonly LandmarkPlacement[]

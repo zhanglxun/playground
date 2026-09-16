@@ -75,6 +75,7 @@ export const CORAL_COVE_THEME: ThemePack = {
       { id: 'cove-reef-east', name: '东湾珊瑚花园', kind: 'natural' },
       { id: 'cove-reef-south', name: '南湾珊瑚花园', kind: 'natural' },
       { id: 'cove-secondary', name: '错位椰林副岛', kind: 'natural' },
+      { id: 'cove-lookout', name: '副岛瞭望塔与挂灯', kind: 'architecture' },
       { id: 'cove-reef-secondary', name: '副岛珊瑚生态带', kind: 'natural' },
       { id: 'cove-boat', name: '小艇与巡游航迹', kind: 'infrastructure' },
     ],
@@ -110,7 +111,7 @@ export const CORAL_COVE_THEME: ThemePack = {
           },
           {
             id: 'cove-stop',
-            label: '驾驶后按 Space 停船；镜头保持当前位置，建设时驾驶暂停',
+            label: 'Space 刹停；空闲 8 秒恢复双岛巡航，建设时驾驶暂停',
             metric: 'cove:stopped',
             target: 1,
           },

@@ -15,13 +15,12 @@ import { attachCoveNavigation, createCoveNavigation, isCoveNavigable } from './c
 import { createCoveEcology } from './coveEcology'
 import { createCoveWaterEffects } from './coveWaterEffects'
 import { createCoveFloatingProps } from './coveFloatingProps'
+import { coveCruisePose } from './coveCruise'
+import { buildCoveLookout, LOOKOUT_LAMP } from './coveLookout'
 
 /** Single shared clock: deterministic presentation, no accumulating per-frame particles. */
 export function boatPose(t: number): { x: number; z: number; heading: number } {
-  const angle = t * 0.085 + 0.95
-  const x = 3 + Math.cos(angle) * 19.5,
-    z = 2 + Math.sin(angle) * 17
-  return { x, z, heading: Math.atan2(-19.5 * Math.sin(angle), 17 * Math.cos(angle)) }
+  return coveCruisePose(t)
 }
 
 function createTerrain(ctx: CoveModelContext, time: { value: number }): THREE.Mesh {
@@ -290,13 +289,17 @@ export function createCoralCoveWorld(definition: Readonly<WorldDefinition>): Wor
       case 'cove-secondary':
         buildSecondaryIsland(ctx, group)
         break
+      case 'cove-lookout':
+        buildCoveLookout(ctx, group)
+        break
       case 'cove-boat': {
         const boat = new THREE.Group()
         boat.name = 'Motorboat'
         group.add(boat)
-        buildBoat(ctx, boat)
+        const updateFlag = buildBoat(ctx, boat)
         updates.push((t) => {
-          const p = navigation.active ? navigation.pose : { ...boatPose(t), speed: 1.3 }
+          const p = navigation.active ? navigation.pose : coveCruisePose(t)
+          updateFlag(t, p.speed, p.heading)
           if (navigation.active)
             boat.position.copy(
               group.worldToLocal(new THREE.Vector3(p.x, 0.045 + Math.sin(t * 1.7) * 0.025, p.z)),
@@ -323,7 +326,11 @@ export function createCoralCoveWorld(definition: Readonly<WorldDefinition>): Wor
     }
   }
   ctx.flush()
-  const lamps = [new THREE.PointLight(0xffc06b, 0, 7, 2), new THREE.PointLight(0xffc06b, 0, 7, 2)]
+  const lamps = [
+    new THREE.PointLight(0xffc06b, 0, 7, 2),
+    new THREE.PointLight(0xffc06b, 0, 7, 2),
+    new THREE.PointLight(0xffc06b, 0, 8, 2),
+  ]
   root.add(...lamps)
   updates.push(() => {
     const daylight = typeof root.userData.coveDaylight === 'number' ? root.userData.coveDaylight : 1
@@ -334,6 +341,11 @@ export function createCoralCoveWorld(definition: Readonly<WorldDefinition>): Wor
     const position = garden.localToWorld(new THREE.Vector3(3, 0, 3.7))
     position.y = islandHeight(position.x, position.z) + 1.5
     lamps[1]!.position.copy(position)
+    const lookout = root.children.find((o) => o.userData.sceneElementId === 'cove-lookout')!
+    const base = lookout.getWorldPosition(new THREE.Vector3())
+    const lamp = lookout.localToWorld(new THREE.Vector3(...LOOKOUT_LAMP))
+    lamp.y += islandHeight(base.x, base.z)
+    lamps[2]!.position.copy(lamp)
     lamps.forEach((l) => (l.intensity = (1 - daylight) * 5))
   })
   let disposed = false

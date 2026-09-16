@@ -5,6 +5,26 @@ import { getCoveNavigation } from './coveNavigation'
 import * as THREE from 'three'
 
 describe('actual-path boat foam and live collision integration', () => {
+  it('anchors a deforming flag at the bow and stops new spray when stationary', () => {
+    const world = CORAL_COVE_THEME.createWorld(CORAL_COVE_THEME.world)
+    const flag = world.root.getObjectByName('Fluttering bow pennant') as THREE.Mesh
+    expect(flag.position.z).toBeGreaterThan(1)
+    const positions = flag.geometry.attributes.position!
+    world.update(1)
+    const first = Array.from(positions.array)
+    world.update(1.2)
+    expect(Array.from(positions.array)).not.toEqual(first)
+    for (let i = 0; i < positions.count; i++)
+      if (positions.getX(i) === 0) expect(positions.getZ(i)).toBe(0)
+    const nav = getCoveNavigation(world.root)!
+    nav.active = true
+    nav.setInput({ stop: true })
+    world.update(1.3)
+    expect(
+      (world.root.getObjectByName('Speed-driven bow droplets') as THREE.InstancedMesh).count,
+    ).toBe(0)
+    world.dispose()
+  })
   it('preserves world positions through a turn and expires after stopping', () => {
     const history = new CoveWakeHistory()
     history.update(0, { x: 10, z: 15, heading: 0, speed: 2 })

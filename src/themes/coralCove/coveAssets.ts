@@ -631,7 +631,7 @@ export function buildSecondaryIsland(ctx: CoveModelContext, root: THREE.Group): 
   }
 }
 
-export function buildBoat(ctx: CoveModelContext, root: THREE.Group): void {
+export function buildBoat(ctx: CoveModelContext, root: THREE.Group) {
   const p: number[] = [],
     idx: number[] = []
   const outline = [
@@ -666,6 +666,37 @@ export function buildBoat(ctx: CoveModelContext, root: THREE.Group): void {
   for (const z of [-0.65, 0.25, 0.9])
     ctx.add(root, ctx.box, 0x4eaaa0, [0, 0.29, z], [0.97, 0.14, 0.26])
   ctx.add(root, ctx.box, 0x435558, [0, 0.18, -1.28], [0.32, 0.52, 0.35])
-  ctx.beam(root, [-0.45, 0.4, -0.9], [-0.45, 1.25, -0.9], 0.025, WOOD)
-  ctx.add(root, ctx.box, 0xdf846b, [-0.28, 1.12, -0.9], [0.33, 0.23, 0.025])
+  ctx.beam(root, [0, 0.4, 1.4], [0, 1.5, 1.4], 0.025, WOOD)
+  const flagGeometry = ctx.geometry(new THREE.PlaneGeometry(0.48, 0.3, 12, 4))
+  const flagMaterial = ctx.material(
+    new THREE.MeshStandardMaterial({
+      color: 0xe85d46,
+      side: THREE.DoubleSide,
+      roughness: 0.9,
+    }),
+  )
+  const flag = new THREE.Mesh(flagGeometry, flagMaterial)
+  flag.name = 'Fluttering bow pennant'
+  flag.position.set(0, 1.31, 1.4)
+  root.add(flag)
+  const vertices = flagGeometry.attributes.position!
+  const rest = Float32Array.from(vertices.array)
+  return (time: number, speed: number, heading: number) => {
+    // Apparent wind combines a steady world breeze with the boat's forward motion.
+    const windX = Math.cos(heading) * 0.6 - Math.sin(heading) * 0.25
+    const windZ = Math.sin(heading) * 0.6 + Math.cos(heading) * 0.25 - speed
+    flag.rotation.y = Math.atan2(-windZ, windX)
+    const strength = Math.min(1, Math.abs(speed) / 3)
+    for (let i = 0; i < vertices.count; i++) {
+      const u = (rest[i * 3]! + 0.24) / 0.48
+      vertices.setXYZ(
+        i,
+        u * 0.48,
+        rest[i * 3 + 1]! - u * 0.075 * (1 - strength) + Math.sin(time * 5 - u * 7) * u * 0.018,
+        Math.sin(time * (6 + strength * 5) - u * 9) * u * (0.025 + strength * 0.065),
+      )
+    }
+    vertices.needsUpdate = true
+    flagGeometry.computeVertexNormals()
+  }
 }

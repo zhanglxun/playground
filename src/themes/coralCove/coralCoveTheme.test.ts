@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { CORAL_COVE_THEME } from './coralCoveTheme'
 import { boatPose } from './createCoralCoveWorld'
 import { islandHeight } from './coveGeometry'
+import { LOOKOUT_LAMP } from './coveLookout'
 import { validateThemePack } from '../validateThemePack'
 import { themeRegistry } from '../index'
 import { listThemesForTools } from '../drafts'
@@ -15,6 +16,24 @@ import {
 } from './coralCoveSaveMigrations'
 
 describe('珊瑚秘湾独立编辑场景', () => {
+  it('keeps the lookout lantern attached when its editor landmark is moved, rotated and scaled', () => {
+    const world = CORAL_COVE_THEME.createWorld(CORAL_COVE_THEME.world)
+    const tower = world.root.children.find((o) => o.userData.sceneElementId === 'cove-lookout')!
+    expect(CORAL_COVE_THEME.scene.landmarks.some((o) => o.id === 'cove-lookout')).toBe(true)
+    tower.position.set(-30, 0.4, -24)
+    tower.rotation.y = 1.2
+    tower.scale.setScalar(1.3)
+    world.root.userData.coveDaylight = 0
+    world.update(1)
+    const expected = tower.localToWorld(new THREE.Vector3(...LOOKOUT_LAMP))
+    expected.y += islandHeight(-30, -24)
+    const lamps = world.root.children.filter(
+      (o) => o instanceof THREE.PointLight,
+    ) as THREE.PointLight[]
+    expect(lamps[2]!.position.distanceTo(expected)).toBeLessThan(0.00001)
+    expect(lamps[2]!.intensity).toBeGreaterThan(0)
+    world.dispose()
+  })
   it('provides movable layered plants, whole-map orbit and warm lamps', () => {
     const world = CORAL_COVE_THEME.createWorld(CORAL_COVE_THEME.world)
     expect(CORAL_COVE_THEME.world.camera.initialTarget).toEqual([-17, 0, -12.5])
@@ -36,7 +55,7 @@ describe('珊瑚秘湾独立编辑场景', () => {
     const lamps = world.root.children.filter(
       (o) => o instanceof THREE.PointLight,
     ) as THREE.PointLight[]
-    expect(lamps).toHaveLength(2)
+    expect(lamps).toHaveLength(3)
     expect(lamps.every((l) => l.intensity > 0)).toBe(true)
     world.root.userData.coveDaylight = 1
     world.update(2)
@@ -124,16 +143,16 @@ describe('珊瑚秘湾独立编辑场景', () => {
   it('keeps new scenic geometry batched, finite and within its independent budget', () => {
     const world = CORAL_COVE_THEME.createWorld(CORAL_COVE_THEME.world)
     const cost = summarizeSceneCost(world.root)
-    expect(cost.drawCalls).toBeLessThanOrEqual(70)
-    expect(cost.triangles).toBeLessThanOrEqual(200_000)
+    expect(cost.drawCalls).toBeLessThanOrEqual(73) // lookout: wood, round braces, lamp glass
+    expect(cost.triangles).toBeLessThanOrEqual(202_000) // existing 200k + compact lookout (2k maximum)
     expect(cost.materials).toBeLessThanOrEqual(20)
     expect(cost.instancedMeshes).toBeGreaterThan(30)
     // Include the full emitted wake and every timed animal event, not just empty startup pools.
     for (let i = 0; i <= 180; i++) {
       world.update(i / 20)
       const animatedCost = summarizeSceneCost(world.root)
-      expect(animatedCost.drawCalls).toBeLessThanOrEqual(70)
-      expect(animatedCost.triangles).toBeLessThanOrEqual(200_000)
+      expect(animatedCost.drawCalls).toBeLessThanOrEqual(73)
+      expect(animatedCost.triangles).toBeLessThanOrEqual(202_000)
     }
     const geometries = new Set<THREE.BufferGeometry>()
     world.root.traverse((o) => {

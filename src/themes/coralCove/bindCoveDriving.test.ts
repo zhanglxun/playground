@@ -33,6 +33,12 @@ it('captures right driving without moving the camera, yields to construction and
     record,
   )
   const cameraDown = vi.fn()
+  for (let i = 0; i < 180; i++) {
+    binding.update()
+    nav.update(1 / 60)
+  }
+  expect(nav.mode).toBe('cruise')
+  expect(record).not.toHaveBeenCalled()
   canvas.addEventListener('pointerdown', cameraDown)
   const pointer = () =>
     Object.assign(new Event('pointerdown', { cancelable: true }), {

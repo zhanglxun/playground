@@ -66,8 +66,9 @@ export function createCoveWaterEffects(ctx: CoveModelContext, root: THREE.Group)
       side: THREE.DoubleSide,
     }),
   )
-  const wake = new THREE.InstancedMesh(disk, material, 82 * 6)
-  const spray = new THREE.InstancedMesh(ctx.round, material, 24)
+  const wake = new THREE.InstancedMesh(disk, material, 82 * 6 + 40)
+  const droplet = ctx.geometry(new THREE.IcosahedronGeometry(1, 0))
+  const spray = new THREE.InstancedMesh(droplet, material, 64)
   wake.name = 'World-space broken stern foam'
   spray.name = 'Speed-driven bow droplets'
   for (const mesh of [wake, spray]) {
@@ -111,19 +112,38 @@ export function createCoveWaterEffects(ctx: CoveModelContext, root: THREE.Group)
       wake.count = index
       wake.instanceMatrix.needsUpdate = true
       const intensity = Math.min(1, Math.abs(pose.speed) / 3)
-      spray.count = Math.abs(pose.speed) < 0.18 ? 0 : 24
-      for (let i = 0; i < spray.count; i++) {
-        const phase = (time * 2.7 + i / 24) % 1,
-          side = i % 2 ? 1 : -1
-        const forward = (pose.speed < 0 ? -1.3 : 1.55) - phase * 0.2
-        const offset = side * (0.3 + phase * 0.5) * intensity
+      spray.count = Math.abs(pose.speed) < 0.18 ? 0 : 64
+      const crestCount = spray.count ? 40 : 0
+      const direction = pose.speed < 0 ? -1 : 1
+      for (let i = 0; i < crestCount; i++) {
+        const side = i % 2 ? 1 : -1
+        const u = Math.floor(i / 2) / 19
+        const pulse = 0.85 + 0.15 * Math.sin(time * 7 - u * 12 + side)
+        const forward = direction * (1.58 - u * 2.15)
+        const offset = side * (0.13 + Math.sin(u * Math.PI * 0.64) * (0.65 + intensity * 0.22))
         position.set(
           pose.x + Math.sin(pose.heading) * forward + Math.cos(pose.heading) * offset,
-          0.08 + Math.sin(phase * Math.PI) * 0.38 * intensity,
+          0.065,
           pose.z + Math.cos(pose.heading) * forward - Math.sin(pose.heading) * offset,
         )
-        const size = (0.06 + random(i) * 0.04) * (1 - phase * 0.7) * intensity
-        scale.set(size * 1.4, size * 0.75, size * 1.5)
+        const size = (0.075 + random(i + 20) * 0.065) * pulse * Math.sqrt(intensity)
+        scale.set(size * 1.25, 1, size * 0.85)
+        matrix.compose(position, rotation, scale)
+        wake.setMatrixAt(index++, matrix)
+      }
+      wake.count = index
+      for (let i = 0; i < spray.count; i++) {
+        const phase = (time * (1.7 + random(i + 4) * 0.7) + random(i + 8)) % 1,
+          side = i % 2 ? 1 : -1
+        const forward = direction * (1.5 - phase * (0.9 + random(i + 3) * 0.7))
+        const offset = side * (0.15 + phase * (0.55 + intensity * 0.45))
+        position.set(
+          pose.x + Math.sin(pose.heading) * forward + Math.cos(pose.heading) * offset,
+          0.065 + Math.sin(phase * Math.PI) * (0.12 + random(i + 9) * 0.22) * intensity,
+          pose.z + Math.cos(pose.heading) * forward - Math.sin(pose.heading) * offset,
+        )
+        const size = (0.045 + random(i) * 0.045) * Math.sin(Math.PI * phase) * Math.sqrt(intensity)
+        scale.set(size * 1.15, size * 0.85, size)
         matrix.compose(position, rotation, scale)
         spray.setMatrixAt(i, matrix)
       }
