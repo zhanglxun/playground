@@ -78,7 +78,7 @@ describe('EGYPT_THEME', () => {
   })
 
   it('用沙地基色衔接低角度地平线，且底板低于河面基准', () => {
-    expect(EGYPT_THEME.world.environment.horizon).toEqual({ color: 0xe8ce96, y: -0.57 })
+    expect(EGYPT_THEME.world.environment.horizon).toEqual({ color: 0xf2e3be, y: -0.57 })
     expect(EGYPT_THEME.world.environment.horizon!.y).toBeLessThan(
       EGYPT_THEME.world.environment.waterLevel,
     )

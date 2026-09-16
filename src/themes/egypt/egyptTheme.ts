@@ -127,7 +127,7 @@ export const EGYPT_THEME = withCarnivalFacilities({
       // receive the same scene lighting, so their join disappears at low
       // angles instead of exposing the old dark-brown rectangle. Keep the
       // follower plane just below the Nile datum so it cannot cover the river.
-      horizon: { color: 0xe8ce96, y: -0.57 },
+      horizon: { color: 0xf2e3be, y: -0.57 },
     },
     camera: {
       boundary: 50,

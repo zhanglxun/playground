@@ -61,18 +61,20 @@ function createPyramidStoneTexture(): THREE.MeshStandardMaterial {
 function createSandTexture(): THREE.MeshStandardMaterial {
   const size = 256
   const g = createCanvas(size, size)
-  if (!g) return new THREE.MeshStandardMaterial({ color: 0xe8ce96, roughness: 0.96 })
-  g.fillStyle = '#e8ce96'
+  // Keep the buildable desert a pale, low-saturation yellow. A deeper ochre
+  // base swallows the ripple work into one heavy yellow field at game scale.
+  if (!g) return new THREE.MeshStandardMaterial({ color: 0xf2e3be, roughness: 0.96 })
+  g.fillStyle = '#f2e3be'
   g.fillRect(0, 0, size, size)
   // Broad circular blotches read as stains once the texture repeats. Keep the
   // large scale variation directional, like wind-combed sand.
   const drift = g.createLinearGradient(0, 0, size, size)
-  drift.addColorStop(0, 'rgba(214, 180, 122, 0.1)')
-  drift.addColorStop(0.45, 'rgba(255, 244, 214, 0.04)')
-  drift.addColorStop(1, 'rgba(207, 169, 108, 0.1)')
+  drift.addColorStop(0, 'rgba(225, 203, 161, 0.1)')
+  drift.addColorStop(0.45, 'rgba(255, 250, 235, 0.045)')
+  drift.addColorStop(1, 'rgba(217, 192, 147, 0.1)')
   g.fillStyle = drift
   g.fillRect(0, 0, size, size)
-  g.strokeStyle = 'rgba(202, 166, 108, 0.2)'
+  g.strokeStyle = 'rgba(208, 181, 133, 0.16)'
   g.lineWidth = 1.3
   for (let y = 0; y < size; y += 23) {
     g.beginPath()
@@ -1590,8 +1592,9 @@ export function createEgyptWorld(definition: Readonly<WorldDefinition>): WorldRu
   )
   enableShadows(root)
 
+  // Sand does not turn orange with the calendar. Leave seasonal tinting to
+  // foliage and farmland so its pale base remains stable in every season.
   const seasonalMaterials: readonly THREE.MeshStandardMaterial[] = [
-    materials.sand,
     materials.palmFrond,
     materials.fertile,
     materials.farmland,
