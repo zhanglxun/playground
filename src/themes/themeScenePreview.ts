@@ -104,7 +104,9 @@ function blendPhase(channel: 'sun' | 'hemisphereSky' | 'hemisphereGround'): THRE
   for (const key of DAY_PHASES) {
     const weight = phase[key]
     if (weight <= 0) continue
-    const source = new THREE.Color(DAY_CYCLE_LIGHTS[key][channel])
+    const source = new THREE.Color(
+      (palette.lighting?.phases?.[key] ?? DAY_CYCLE_LIGHTS[key])[channel],
+    )
     out.r += source.r * weight
     out.g += source.g * weight
     out.b += source.b * weight

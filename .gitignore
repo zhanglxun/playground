@@ -30,4 +30,26 @@ nginx/
 /docs/design/reviews/**/*-report.json
 /docs/design/reviews/**/*-performance.json
 
+# Cliff-fortress art pipeline: keep scripts/READMEs/reports, drop bulky by-products
+# (Blender autosave backups, dated archive snapshots, checkpoints, preview images/videos).
+/art/cliff-fortress/archive/
+/art/cliff-fortress/**/*.blend[0-9]
+/art/cliff-fortress/blender/checkpoints/
+/art/cliff-fortress/**/*.png
+/art/cliff-fortress/**/*.jpg
+/art/cliff-fortress/**/*.jpeg
+/art/cliff-fortress/**/*.avif
+/art/cliff-fortress/**/*.webp
+/art/cliff-fortress/**/*.webm
+/art/cliff-fortress/**/*.mp4
 
+# Local editable art sources and retained paid originals (runtime mesh JSON stays tracked).
+/art/cliff-fortress/**/*.blend
+/art/cliff-fortress/local-assets/
+/art/cliff-fortress/references/
+/art/cliff-fortress/exports/*-report.json
+/art/cliff-fortress/exports/*-manifest.json
+# 18.9 MB 的完整 Blender 导出：glb 的构建输入，本地留档，不进仓库。
+/art/cliff-fortress/source-mesh/
+# 旧管线的溯源断言已随阶段 1 废除，这份报告只作本地记录。
+/art/cliff-fortress/exports/*.json

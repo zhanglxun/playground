@@ -38,5 +38,7 @@ export default defineConfig({
   },
   test: {
     include: ['src/**/*.test.{ts,tsx}'],
+    // 把 `public/` 当静态服务器，这样异步加载运行时资产的主题在测试里也能建出世界。
+    setupFiles: ['./src/testSetup.ts'],
   },
 })

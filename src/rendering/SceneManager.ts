@@ -53,6 +53,8 @@ export class SceneManager {
   private readonly fireworksBurst: FireworksBurst
   private readonly seasonTintController: SeasonTintController
   private readonly horizonBackdrop: HorizonBackdrop
+  /** 只用于挡住 `world.ready` 在 `dispose()` 之后才兑现的回调。 */
+  private disposed = false
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -65,6 +67,11 @@ export class SceneManager {
     this.world = createWorld(worldDefinition)
     // 世界布景只建一次，裁剪也只跑一次。设施与装饰各自在自己的渲染器里裁（它们会反复重建）。
     pruneSubTexelShadowCasters(this.world.root, MIN_SHADOW_CASTER_SIZE)
+    // 网格异步加载的主题（崖岛要塞）在 `ready` 之后才长齐，补裁一次；`castShadow` 只会被
+    // 摘掉不会被加回来，所以重复跑是幂等的。
+    void this.world.ready?.then(() => {
+      if (!this.disposed) pruneSubTexelShadowCasters(this.world.root, MIN_SHADOW_CASTER_SIZE)
+    })
     this.scene.background = new THREE.Color(environment.backgroundColor)
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false })
@@ -207,6 +214,7 @@ export class SceneManager {
   }
 
   dispose(): void {
+    this.disposed = true
     this.environmentRenderer.dispose()
     this.horizonBackdrop.dispose()
     this.streetlightGlowController.dispose()

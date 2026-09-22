@@ -22,5 +22,8 @@
     "noUncheckedIndexedAccess": true,
     "types": ["vitest/globals"]
   },
-  "include": ["src"]
+  "include": ["src"],
+  // 测试走 `tsconfig.test.json`：那边额外带 node 类型，好让测试读仓库里的二进制夹具
+  // （glb 之类）。业务代码仍然拿不到 node API——这正是下面 types 不写 "node" 的原因。
+  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/testSetup.ts"]
 }

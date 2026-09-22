@@ -167,6 +167,12 @@ export interface WorldRuntime {
   root: THREE.Group
   update(elapsedGameSeconds: number): void
   dispose(): void
+  /**
+   * 主题的世界还有异步部分没挂完时兑现（例如网格从 `public/` 运行时加载）。
+   * 同步建完的主题不设这个字段——`WorldFactory` 本身仍是同步契约，`root` 永远立即可用，
+   * 只是子树可能稍后才长齐。需要在"全部就位"之后再跑一遍的处理（阴影裁剪之类）要等它。
+   */
+  ready?: Promise<void>
   /** Shared vegetation/ground materials for SeasonTintController; omitted if a theme has none to register. */
   seasonalMaterials?: readonly THREE.MeshStandardMaterial[]
 }

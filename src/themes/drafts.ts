@@ -1,4 +1,5 @@
 import type { ThemePack } from './types'
+import { CLIFF_FORTRESS_THEME } from './cliffFortress/cliffFortressTheme'
 
 /**
  * 在建主题（草稿）——只被开发工具引用，不进 `themeRegistry`，不进 `THEME_CATALOG`。
@@ -9,7 +10,7 @@ import type { ThemePack } from './types'
  *
  * 珊瑚秘湾已转入正式主题，使用通用经营与存档入口。
  */
-export const DRAFT_THEMES: readonly ThemePack[] = []
+export const DRAFT_THEMES: readonly ThemePack[] = [CLIFF_FORTRESS_THEME]
 
 /** 正式 + 草稿，按 id 去重——开发工具用这个列表，生产代码一律用 `themeRegistry`。 */
 export function listThemesForTools(registered: readonly ThemePack[]): ThemePack[] {
