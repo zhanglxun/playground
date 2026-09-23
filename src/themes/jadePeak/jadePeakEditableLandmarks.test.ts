@@ -61,6 +61,12 @@ describe('jade editable living landmarks', () => {
       jadePeakHeight(worldCentre.x, worldCentre.z) - 0.3,
       3,
     )
+    const waterline = world.root.getObjectByName('水屋桩脚 · 海面接触波纹') as THREE.InstancedMesh
+    waterline.getMatrixAt(0, matrix)
+    const surfaceCentre = new THREE.Vector3().setFromMatrixPosition(matrix)
+    expect(surfaceCentre.x).toBeCloseTo(worldCentre.x, 3)
+    expect(surfaceCentre.z).toBeCloseTo(worldCentre.z, 3)
+    expect(surfaceCentre.y).toBeCloseTo(0.04, 3)
     world.dispose()
   })
 

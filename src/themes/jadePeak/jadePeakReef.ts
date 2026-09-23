@@ -48,8 +48,9 @@ function coralClump(
   z: number,
   depth: number,
   seed: number,
+  scaleFactor = 1,
 ) {
-  const scale = 0.5 + hash(seed) * 0.6
+  const scale = (0.5 + hash(seed) * 0.6) * scaleFactor
   const colour = CORAL[Math.floor(hash(seed + 1.7) * CORAL.length)]!
   const kind = Math.floor(hash(seed + 3.3) * 5)
   ctx.onGround(
@@ -179,8 +180,8 @@ function coralClump(
 export function buildJadeReef(ctx: LowPolyModelContext, root: THREE.Group): void {
   const { shore, reefEdge } = JADE_RADII
   const parts = reefGeometries(ctx)
-  let placed = 0
-  for (let i = 0; i < 2600 && placed < 420; i++) {
+  const candidates: { x: number; z: number; depth: number; seed: number; angle: number }[] = []
+  for (let i = 0; i < 3600; i++) {
     const seed = i * 5.31
     const angle = hash(seed) * Math.PI * 2
     // sqrt 让候选点在**面积**上均匀，不会全挤在内圈。
@@ -195,7 +196,50 @@ export function buildJadeReef(ctx: LowPolyModelContext, root: THREE.Group): void
     // 落在礁斑上才留——深沟里不长珊瑚。旁路留得太宽（原来 22% 无条件放行）会把珊瑚
     // 均匀摊满整个潟湖，礁斑的约束就白设了；收到 6%，只当作零星散生。
     if (reefPatchDensity(x, z) < 0.22 && hash(seed + 11.3) > 0.06) continue
-    coralClump(ctx, parts, root, x, z, depth, seed)
-    placed++
+    candidates.push({ x, z, depth, seed, angle })
+  }
+
+  // 从真实适水点里挑四个礁盘中心，再把邻近点优先编成珊瑚园。
+  // 总数仍封顶 420：集中主体使用原本散点的预算，不额外堆面数。
+  const used = new Set<number>()
+  const gardenAngles = [0.42, 1.84, 3.46, 5.12]
+  for (const target of gardenAngles) {
+    let center = candidates[0]
+    let best = -Infinity
+    for (const candidate of candidates) {
+      if (candidate.depth > -1.6) continue
+      const angularDistance = Math.abs(
+        Math.atan2(Math.sin(candidate.angle - target), Math.cos(candidate.angle - target)),
+      )
+      if (angularDistance > 0.45) continue
+      const score = reefPatchDensity(candidate.x, candidate.z) * 2 - angularDistance
+      if (score > best) {
+        best = score
+        center = candidate
+      }
+    }
+    if (!center) continue
+    const nearby = candidates
+      .map((candidate, index) => ({
+        index,
+        distance: Math.hypot(candidate.x - center.x, candidate.z - center.z),
+      }))
+      .filter(
+        ({ index, distance }) =>
+          !used.has(index) && distance < 12 && candidates[index]!.depth < -1.6,
+      )
+      .sort((a, b) => a.distance - b.distance)
+    for (const { index } of nearby.slice(0, 30)) used.add(index)
+  }
+  for (const index of used) {
+    const { x, z, depth, seed } = candidates[index]!
+    coralClump(ctx, parts, root, x, z, depth, seed, Math.min(1.75, -depth / 1.45))
+  }
+  // 背景礁斑只作陪衬，均匀抽稀，避免前 300 个候选形成采样方向偏置。
+  const remaining = candidates.filter((_, index) => !used.has(index))
+  const backgroundCount = Math.min(420 - used.size, remaining.length)
+  for (let i = 0; i < backgroundCount; i++) {
+    const candidate = remaining[Math.floor(((i + 0.5) * remaining.length) / backgroundCount)]!
+    coralClump(ctx, parts, root, candidate.x, candidate.z, candidate.depth, candidate.seed)
   }
 }

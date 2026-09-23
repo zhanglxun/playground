@@ -73,6 +73,8 @@ const PALM_GREENS = [0x5fa03a, 0x4c8f3e, 0x7cb44a, 0x3d7a46, 0x93c257]
  * 同明度的绿叠在绿上，远看只会糊成一片。
  */
 const FOREST_GREENS = [0x397557, 0x2c6148, 0x4d8657, 0x24563f, 0x62924e]
+const FOREST_LIGHT = [0x668d4d, 0x789e55, 0x5e8547]
+const FOREST_DARK = [0x254d3d, 0x305b46, 0x346449]
 const TRUNK = 0xa9986b,
   TRUNK_LIGHT = 0xc4b589,
   BRANCH = 0x6b5637
@@ -151,6 +153,7 @@ function forestTree(
   scale: number,
   seed: number,
   species: number,
+  palette: readonly number[],
 ) {
   const shrub = species === 2
   const trunkHeight = (shrub ? 0.55 : species === 1 ? 4.3 : 2.6) * scale
@@ -176,7 +179,7 @@ function forestTree(
       ctx.add(
         root,
         crown,
-        FOREST_GREENS[Math.floor(hash(seed + j * 2.7) * 5)]!,
+        palette[Math.floor(hash(seed + j * 2.7) * palette.length)]!,
         [cx, cy, cz],
         [width, width * (species === 1 ? 0.85 : 0.61), width * 0.85],
         [0.08, angle, 0.1],
@@ -189,7 +192,7 @@ function forestTree(
       ctx.add(
         root,
         blade,
-        FOREST_GREENS[(j + 2) % 5]!,
+        palette[(j + 2) % palette.length]!,
         [
           x + Math.cos(angle) * spread * 0.8,
           trunkHeight + scale * 0.6,
@@ -253,9 +256,18 @@ export function buildJadeFlora(ctx: LowPolyModelContext, root: THREE.Group): voi
   for (let cluster = 0; cluster < 34; cluster++) {
     const cs = cluster * 13.7
     const clusterAngle = (cluster / 34) * Math.PI * 2 + (hash(cs) - 0.5) * 0.16
-    // 约四分之一的位置留空，海岸线才有疏密。
-    if (hash(cs + 41) > 0.78) continue
-    const count = 2 + Math.floor(hash(cs + 5.1) * 4)
+    // 东南迎宾湾疏开视线，北侧密林岬聚树，西南沙嘴留出整片裸沙。
+    // 区域以世界方位为准，移动小屋不会带着整条海岸的植物迁移。
+    const quietSpit = clusterAngle > 1.9 && clusterAngle < 3.2
+    const welcomeBay = clusterAngle > 5.15 || clusterAngle < 0.35
+    const forestCape = clusterAngle > 3.35 && clusterAngle < 5.05
+    if (quietSpit ? hash(cs + 41) > 0.27 : welcomeBay ? hash(cs + 41) > 0.49 : hash(cs + 41) > 0.82)
+      continue
+    const count = quietSpit
+      ? 1 + Math.floor(hash(cs + 5.1) * 2)
+      : forestCape
+        ? 3 + Math.floor(hash(cs + 5.1) * 4)
+        : 2 + Math.floor(hash(cs + 5.1) * 3)
     for (let i = 0; i < count; i++) {
       const seed = cs + i * 3.77
       const angle = clusterAngle + (hash(seed) - 0.5) * 0.16
@@ -277,6 +289,9 @@ export function buildJadeFlora(ctx: LowPolyModelContext, root: THREE.Group): voi
   const planted: [number, number][] = []
   for (let cluster = 0; cluster < 95; cluster++) {
     const cs = cluster * 17.3 + 40
+    // 整个林簇共享一种色系，远景才会出现可辨识的斑块，而不是逐叶杂色。
+    const palette =
+      hash(cs + 31.7) < 0.13 ? FOREST_LIGHT : hash(cs + 31.7) < 0.28 ? FOREST_DARK : FOREST_GREENS
     const clusterAngle = hash(cs) * Math.PI * 2
     // sqrt 分布让簇心在面积上均匀，不会全挤在圆心。
     const clusterR = Math.sqrt(hash(cs + 2.7)) * peakFoot
@@ -313,6 +328,7 @@ export function buildJadeFlora(ctx: LowPolyModelContext, root: THREE.Group): voi
         0.83 + hash(seed + 9.1) * 0.42,
         seed,
         species,
+        palette,
       )
     }
   }

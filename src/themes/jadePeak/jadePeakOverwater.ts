@@ -99,6 +99,24 @@ export function buildJadeOverwater(
   const { route, houses } = jadeOverwaterLayout()
   const post = ctx.geometry(new THREE.CylinderGeometry(1, 1, 1, 6, 1, true))
   const roof = roofGeometry(ctx)
+  // 水位接触弧跟随可编辑水屋，桩脚落在海床、波纹落在海面，两层高度一眼可区分。
+  const contactArc = ctx.geometry(new THREE.RingGeometry(0.53, 0.73, 20, 1, 0, Math.PI * 1.25))
+  contactArc.rotateX(-Math.PI / 2)
+  const contactMaterial = ctx.material(
+    new THREE.MeshBasicMaterial({
+      color: 0xe9fff5,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  )
+  const contact = new THREE.InstancedMesh(contactArc, contactMaterial, houses.length * 6)
+  contact.name = '水屋桩脚 · 海面接触波纹'
+  contact.renderOrder = 5
+  contact.castShadow = false
+  contact.receiveShadow = false
+  root.add(contact)
   const pillar = (p: THREE.Vector2, top = FLOOR + 0.8) =>
     ctx.beam(root, [p.x, jadePeakHeight(p.x, p.y) - 0.3, p.y], [p.x, top, p.y], 0.105, DARK, post)
   const plankWalk = (
@@ -350,6 +368,12 @@ export function buildJadeOverwater(
       for (const [i, [u, v]] of pileSites.entries()) {
         const local = jadeHousePoint(origin, yaw, u, v)
         const surface = houseRoot.localToWorld(new THREE.Vector3(local.x, 0, local.y))
+        pose.compose(
+          pos.set(surface.x, 0.04, surface.z),
+          q.setFromAxisAngle(unitY, yaw + i * 1.7),
+          scale.setScalar(0.84 + ((index * 7 + i * 3) % 5) * 0.1),
+        )
+        contact.setMatrixAt(index * pileSites.length + i, pose)
         const seabed = jadePeakHeight(surface.x, surface.z) - 0.3
         const bottom = houseRoot.worldToLocal(new THREE.Vector3(surface.x, seabed, surface.z))
         const height = Math.max(0.1, FLOOR - bottom.y)
@@ -362,6 +386,8 @@ export function buildJadeOverwater(
       }
       piles.instanceMatrix.needsUpdate = true
       piles.computeBoundingSphere()
+      contact.instanceMatrix.needsUpdate = true
+      contact.computeBoundingSphere()
       const door = houseRoot.localToWorld(new THREE.Vector3(entrance.x, FLOOR, entrance.y))
       const start = new THREE.Vector3(join.x, FLOOR, join.y)
       const delta = door.clone().sub(start),

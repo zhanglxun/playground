@@ -43,6 +43,7 @@ function sampleAxis(): number[] {
 
 const COLOURS = {
   rock: new THREE.Color(0x85867b),
+  moss: new THREE.Color(0x4b735b),
   grassHigh: new THREE.Color(0x3f6950),
   grassLow: new THREE.Color(0x65894d),
   /** 可建海岸带的干沙：偏灰的暖色，设施摆上去才干净。 */
@@ -57,6 +58,7 @@ const COLOURS = {
 }
 
 const mountainTone = new THREE.Color()
+const rockTone = new THREE.Color()
 
 /**
  * 陆地配色**按半径分带**，不能只看高度。
@@ -93,10 +95,17 @@ function terrainColour(
   if (height > 0.05) {
     // 山体：低处草、高处露岩。岩色阈值给早了会让半山腰就转灰、整座山读成秃顶。
     const alpine = r < JADE_RADII.peakFoot ? jadeMountainSurface(x, z).rock : 0
+    // 苔只贴在靠林线的下段露岩，沿斜裂隙断续出现；峰顶保留暖灰岩的受光面。
+    const fissure = Math.sin(x * 0.32 + z * 0.23 + height * 0.38)
+    const moss =
+      THREE.MathUtils.smoothstep(alpine, 0.38, 0.9) *
+      (1 - THREE.MathUtils.smoothstep(height, 25, 42)) *
+      THREE.MathUtils.smoothstep(fissure, -0.25, 0.7) *
+      0.53
     mountainTone
       .copy(COLOURS.grassLow)
       .lerp(COLOURS.grassHigh, THREE.MathUtils.smoothstep(height, GROUND_Y, GROUND_Y + 10))
-      .lerp(COLOURS.rock, alpine)
+      .lerp(rockTone.copy(COLOURS.rock).lerp(COLOURS.moss, moss), alpine)
     // 统一岩层倾向的大明暗；不把整个山面铺成随机色块。
     if (alpine > 0) {
       const bedding = Math.sin(height * 0.72 + x * 0.1 - z * 0.05)
@@ -202,15 +211,16 @@ function createTerrain(clock: { value: number }) {
       '#include <color_fragment>',
       `#include <color_fragment>
       // 焦散：只在浅水看得见，深了衰减掉，否则整片远海都在闪。
-      vec2 q=jadeWorld.xz*3.6;
-      q+=vec2(sin(q.y*.63+jadeTime*.38),cos(q.x*.57-jadeTime*.29))*.7;
+      // 这张地图约为秘湾的数倍：焦散纹理按世界尺度放大，远景才不会碎成细网格。
+      vec2 q=jadeWorld.xz*.98;
+      q+=vec2(sin(q.y*.63+jadeTime*.38),cos(q.x*.57-jadeTime*.29))*.62;
       float cells=abs(sin(q.x+sin(q.y*.7))+sin(q.y+cos(q.x*.6)));
-      float caustic=pow(1.-smoothstep(.02,.2,cells),2.);
+      float caustic=pow(1.-smoothstep(.035,.3,cells),1.6);
       float shallow=(1.-smoothstep(.6,4.2,-jadeWorld.y))*(1.-smoothstep(-.1,.25,jadeWorld.y));
-      diffuseColor.rgb+=vec3(.022,.035,.027)*caustic*shallow;`,
+      diffuseColor.rgb+=vec3(.032,.048,.041)*caustic*shallow;`,
     )
   }
-  material.customProgramCacheKey = () => 'jade-terrain-v1'
+  material.customProgramCacheKey = () => 'jade-terrain-v2'
   const mesh = new THREE.Mesh(geometry, material)
   mesh.receiveShadow = true
   mesh.castShadow = true
@@ -219,16 +229,16 @@ function createTerrain(clock: { value: number }) {
   return { mesh, geometry, material }
 }
 
-/** 海面只有 2 个三角：带反光扰动的薄片，颜色全交给下面的地形。 */
+/** 海面只有 2 个三角：俯视透出海床，低视角以菲涅尔反射交代清楚水位。 */
 function createSurface(clock: { value: number }) {
   const geometry = new THREE.PlaneGeometry(5200, 5200)
   geometry.rotateX(-Math.PI / 2)
   const material = new THREE.MeshStandardMaterial({
     color: 0x3fa3bd,
     transparent: true,
-    opacity: 0.13,
+    opacity: 1,
     depthWrite: false,
-    roughness: 0.45,
+    roughness: 0.34,
     metalness: 0.06,
   })
   material.onBeforeCompile = (shader) => {
@@ -243,21 +253,29 @@ function createSurface(clock: { value: number }) {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <normal_fragment_maps>',
       `#include <normal_fragment_maps>
-      normal=normalize(normal+vec3(
-        sin(seaWorld.x*.42+seaWorld.z*.3+jadeTime*.6)*.07
-          +sin(seaWorld.x*1.8-seaWorld.z*1.05+jadeTime*.3)*.026,
-        cos(seaWorld.z*.4-jadeTime*.52)*.05,0.));`,
+      float localWave=1.-smoothstep(140.,220.,length(seaWorld.xz));
+      normal=normalize(normal+localWave*vec3(
+        sin(seaWorld.x*.19+seaWorld.z*.13+jadeTime*.55)*.065
+          +sin(seaWorld.x*.48-seaWorld.z*.29+jadeTime*.31)*.022,
+        cos(seaWorld.z*.21-jadeTime*.48)*.048,0.));`,
     )
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <color_fragment>',
       `#include <color_fragment>
-      float ripple=sin(seaWorld.x*1.3+seaWorld.z*.34+jadeTime)*sin(seaWorld.z*1.6-jadeTime*.6);
-      diffuseColor.rgb*=.995+.01*ripple;
-      float glint=pow(max(0.,sin(seaWorld.x*1.7+seaWorld.z*2.3+jadeTime)*sin(seaWorld.z*.82-jadeTime*.5)),16.);
-      diffuseColor.rgb+=glint*.05;`,
+      float localGlint=1.-smoothstep(140.,220.,length(seaWorld.xz));
+      float ripple=sin(seaWorld.x*.24+seaWorld.z*.11+sin(seaWorld.z*.07)*.7+jadeTime*.7)
+        *sin(seaWorld.z*.32+sin(seaWorld.x*.09)*.45-jadeTime*.43);
+      diffuseColor.rgb*=1.+localGlint*(-.01+.025*ripple);
+      float glint=pow(max(0.,sin(seaWorld.x*.33+seaWorld.z*.42+jadeTime*.62)
+        *sin(seaWorld.z*.17-jadeTime*.34)),8.);
+      diffuseColor.rgb+=vec3(.07,.11,.1)*glint*localGlint;
+      float facing=clamp(abs(normalize(cameraPosition-seaWorld).y),0.,1.);
+      float grazing=pow(1.-facing,2.);
+      float edge=1.-smoothstep(560.,780.,max(abs(seaWorld.x),abs(seaWorld.z)));
+      diffuseColor.a=mix(.19,.56,grazing)*edge;`,
     )
   }
-  material.customProgramCacheKey = () => 'jade-sea-v1'
+  material.customProgramCacheKey = () => 'jade-sea-v2'
   const mesh = new THREE.Mesh(geometry, material)
   mesh.position.y = -0.02
   mesh.renderOrder = 3
@@ -310,7 +328,7 @@ function createFoam(
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
   const material = new THREE.MeshStandardMaterial({
-    color: 0xe5f3e7,
+    color: 0xf1faf0,
     roughness: 1,
     transparent: true,
     depthWrite: false,
@@ -334,16 +352,17 @@ function createFoam(
       float progress=fract(jadeTime/6.5+sin(theta*3.)*.12);
       float front=.94-progress*.9+sin(theta*21.+jadeTime*.35)*.018;
       float distanceToFront=foamUV.y-front;
-      float crest=exp(-pow(distanceToFront/.038,2.));
-      float lace=exp(-pow((distanceToFront-.065)/.065,2.))*.28;
-      float grain=.55+.45*sin(theta*113.+sin(theta*37.)*2.+foamUV.y*45.);
+      float crest=exp(-pow(distanceToFront/.065,2.));
+      float lace=exp(-pow((distanceToFront-.09)/.11,2.))*.38;
+      float backwash=exp(-pow((distanceToFront-.27)/.15,2.))*.2;
+      float grain=.55+.45*sin(theta*73.+sin(theta*23.)*2.+foamUV.y*32.);
       float broken=.45+.55*smoothstep(-.6,.7,sin(theta*19.)+sin(theta*37.+jadeTime*.4)*.45);
       float envelope=smoothstep(0.,.13,progress)*(1.-smoothstep(.68,1.,progress));
-      diffuseColor.a*=foamStrength*foamUV.z*(crest+lace*grain)*broken*envelope;
+      diffuseColor.a*=foamStrength*foamUV.z*(crest+lace*grain+backwash*grain)*broken*envelope;
       if(diffuseColor.a<.008)discard;`,
     )
   }
-  material.customProgramCacheKey = () => 'jade-moving-foam-v2'
+  material.customProgramCacheKey = () => 'jade-moving-foam-v3'
   const mesh = new THREE.Mesh(geometry, material)
   mesh.name = outer ? '浅礁分段破浪' : '沙滩行进薄浪'
   mesh.renderOrder = 4
@@ -361,9 +380,9 @@ export function createJadePeakWorld(definition: Readonly<WorldDefinition>): Worl
     createTerrain(clock),
     createSurface(clock),
     // 内圈（岸线）的浪要明显：那是画面的主体边界。
-    createFoam(clock, (a) => JADE_RADII.shore + shoreDrift(a), 5.5, 0.8),
+    createFoam(clock, (a) => JADE_RADII.shore + shoreDrift(a), 8.5, 0.95),
     // 外圈（礁缘）的浪要弱：它是远景，压过岸线就抢戏，也显得人工。
-    createFoam(clock, (a) => reefEdgeAt(a) - 13, 24, 0.65, true),
+    createFoam(clock, (a) => reefEdgeAt(a) - 13, 29, 0.82, true),
   ]) {
     root.add(part.mesh)
     geometries.push(part.geometry)

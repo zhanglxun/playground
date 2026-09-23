@@ -26,6 +26,8 @@ export interface WorldEnvironmentDefinition {
   backgroundColor: number
   fogNear: number
   fogFar: number
+  /** Optional directional-shadow filter radius for a theme's large-scale foliage. */
+  shadowRadius?: number
   /**
    * 地平线底板：一张跟着镜头走的大平面，只负责在镜头压到最低时填满画面下沿。
    *

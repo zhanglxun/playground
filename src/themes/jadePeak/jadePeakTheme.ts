@@ -35,6 +35,7 @@ export const JADE_PEAK_THEME: ThemePack = {
       // 雾要在地形裙边（±860）之前收口，让边界藏进雾里而不是露出一条硬边。
       fogNear: 500,
       fogFar: 860,
+      shadowRadius: 3,
       // 刻意不设 `horizon`：它是不透明大平面，会挡住水下地形，深浅感就没了。
       // 地形本身铺到 ±2400，填地平线的活它自己干了——珊瑚秘湾同理。
     },

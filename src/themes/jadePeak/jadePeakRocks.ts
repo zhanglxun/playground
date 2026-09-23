@@ -24,6 +24,7 @@ import {
 
 /** 砂岩到玄武岩：火山岛的岩色偏冷偏暗，和暖沙拉开。 */
 const ROCK_TONES = [0x85867b, 0x70776f, 0x98998a, 0x626b64, 0xa1a08d]
+const MOSS_ROCK = [0x697d69, 0x647765, 0x788678, 0x586f5d]
 /** 浸在水里的礁石压暗偏绿——长了藻。 */
 const WET_ROCK = [0x5f6a5c, 0x515a50, 0x6b7565]
 
@@ -58,7 +59,20 @@ function rock(
 }
 
 export function buildJadeRocks(ctx: LowPolyModelContext, root: THREE.Group): void {
-  const { peakFoot, shore } = JADE_RADII
+  const { peakFoot, coastEdge, shore } = JADE_RADII
+
+  // 安静沙嘴只留几组半埋的小石，给稀疏棕榈之间的裸沙一个自然尺度。
+  for (let i = 0; i < 30; i++) {
+    const seed = i * 9.43 + 3800
+    const angle = 2.05 + hash(seed) * 0.96
+    const r = coastEdge + 4 + hash(seed + 2.1) * 5.5
+    const factor = 100 / shapedRadius(Math.cos(angle) * 100, Math.sin(angle) * 100)
+    const x = Math.cos(angle) * r * factor
+    const z = Math.sin(angle) * r * factor
+    if (jadePeakHeight(x, z) < 0.45) continue
+    const size = i % 7 === 0 ? 1.1 : 0.32 + hash(seed + 4.8) * 0.48
+    ctx.onGround(x, z, () => rock(ctx, root, x, size * 0.18, z, size, seed, ROCK_TONES))
+  }
 
   // 与主脊同向、深埋进山体的节理岩片，强调连续骨架而非撒一层石子。
   for (let i = 1; i < JADE_RIDGE.length - 1; i++) {
@@ -102,7 +116,9 @@ export function buildJadeRocks(ctx: LowPolyModelContext, root: THREE.Group): voi
       if (h < GROUND_Y + 20) continue
       // 一大带几小：单一尺寸的石头堆一眼就是复制粘贴。
       const size = i === 0 ? 2.2 + hash(seed + 6.1) * 1.6 : 0.6 + hash(seed + 6.1) * 1.1
-      ctx.onGround(x, z, () => rock(ctx, root, x, size * 0.3, z, size, seed, ROCK_TONES))
+      ctx.onGround(x, z, () =>
+        rock(ctx, root, x, size * 0.3, z, size, seed, h < GROUND_Y + 32 ? MOSS_ROCK : ROCK_TONES),
+      )
     }
   }
 
@@ -120,7 +136,7 @@ export function buildJadeRocks(ctx: LowPolyModelContext, root: THREE.Group): voi
     const slope = Math.abs(jadePeakHeight(x + 1.5, z + 1.5) - h) / 2.1
     if (slope < 0.35) continue
     const size = 0.3 + hash(seed + 4.3) * 0.55
-    ctx.onGround(x, z, () => rock(ctx, root, x, size * 0.25, z, size, seed, ROCK_TONES))
+    ctx.onGround(x, z, () => rock(ctx, root, x, size * 0.25, z, size, seed, MOSS_ROCK))
   }
 
   // —— 岸外礁石：**成簇**，不是沿岸排一圈 ——

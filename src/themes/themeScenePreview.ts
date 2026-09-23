@@ -151,6 +151,7 @@ if (params.has('sunElev') || params.has('sunAzim')) {
   sun.position.set(direction.x * 69.5, direction.y * 69.5, direction.z * 69.5)
 }
 sun.shadow.normalBias = 0.03
+sun.shadow.radius = theme.world.environment.shadowRadius ?? 1
 sun.castShadow = true
 sun.shadow.mapSize.set(2048, 2048)
 sun.shadow.camera.left = -90

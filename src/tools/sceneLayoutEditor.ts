@@ -209,6 +209,7 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
     environment?.dispose()
     backdrop?.dispose()
     theme = next
+    sun.shadow.radius = theme.world.environment.shadowRadius ?? 1
     environment = new EnvironmentRenderer(scene, renderer, hemisphere, sun, theme.weatherPalette)
     backdrop = new HorizonBackdrop(scene, theme.world.environment)
     selectedId = null

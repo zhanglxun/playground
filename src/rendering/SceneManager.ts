@@ -96,6 +96,7 @@ export class SceneManager {
     // along the surface normal and is the standard fix; the depth-only `bias`
     // would have to be cranked far enough to detach shadows from their casters.
     this.sun.shadow.normalBias = 0.03
+    this.sun.shadow.radius = environment.shadowRadius ?? 1
     this.sun.shadow.camera.left = -SHADOW_EXTENT
     this.sun.shadow.camera.right = SHADOW_EXTENT
     this.sun.shadow.camera.top = SHADOW_EXTENT
