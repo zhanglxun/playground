@@ -53,6 +53,8 @@ export interface WorldCameraDefinition {
   maxPolarAngleDegrees: number
   minZoom: number
   maxZoom: number
+  /** Keep the point under the cursor in view while scrolling into a large scene. */
+  zoomToCursor?: boolean
 }
 
 /**

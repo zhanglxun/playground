@@ -18,7 +18,9 @@ export interface ParkCameraInteractionCallbacks {
 export type FollowTargetPositionGetter = () => THREE.Vector3 | null
 
 export class ParkCameraController {
-  readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 400)
+  // 大画幅海岛的初始机位距目标超过 400；固定远裁剪面会把整座岛切掉。
+  // 与场景预览使用同一画幅比例，正式 Game 才能看到相同的地形与外海。
+  readonly camera: THREE.OrthographicCamera
   private readonly controls: OrbitControls
   private readyForInteraction = false
   private lastZoom = 1
@@ -31,6 +33,14 @@ export class ParkCameraController {
     private readonly config: Readonly<WorldCameraDefinition>,
     private readonly interaction: ParkCameraInteractionCallbacks = {},
   ) {
+    this.camera = new THREE.OrthographicCamera(
+      -1,
+      1,
+      1,
+      -1,
+      0.1,
+      Math.max(400, config.viewHeight * 4),
+    )
     this.camera.position.set(...config.initialPosition)
     this.camera.zoom = 1
 
@@ -44,6 +54,7 @@ export class ParkCameraController {
     this.controls.maxPolarAngle = THREE.MathUtils.degToRad(config.maxPolarAngleDegrees)
     this.controls.minZoom = config.minZoom
     this.controls.maxZoom = config.maxZoom
+    this.controls.zoomToCursor = config.zoomToCursor ?? false
     this.controls.mouseButtons.LEFT = THREE.MOUSE.PAN
     this.controls.mouseButtons.MIDDLE = THREE.MOUSE.ROTATE
     this.controls.mouseButtons.RIGHT = THREE.MOUSE.PAN

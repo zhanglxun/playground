@@ -64,6 +64,20 @@ describe('jade editable living landmarks', () => {
     world.dispose()
   })
 
+  it('does not upload static house bridges again until a house moves', () => {
+    const world = JADE_PEAK_THEME.createWorld(JADE_PEAK_THEME.world)
+    const house = byId(world.root, 'jade-waterhouse-1')
+    const bridge = world.root.getObjectByName('水屋 1 · 自动连接入户桥') as THREE.InstancedMesh
+    const version = bridge.instanceMatrix.version
+    world.update(1)
+    world.update(2)
+    expect(bridge.instanceMatrix.version).toBe(version)
+    house.position.x += 1
+    world.update(3)
+    expect(bridge.instanceMatrix.version).toBeGreaterThan(version)
+    world.dispose()
+  })
+
   it('rebuilds an edited house and its access bridge from saved landmark data', () => {
     const theme = JADE_PEAK_THEME
     const definition = {

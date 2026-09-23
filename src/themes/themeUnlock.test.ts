@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { THEME_CATALOG } from './themeCatalog'
+import { themeRegistry } from './index'
 import {
   describeThemeUnlock,
   evaluateThemeUnlock,
@@ -92,10 +93,22 @@ describe('主题目录与解锁条件的一致性', () => {
   it('珊瑚秘湾从观赏入口迁入，保留直接开放', () => {
     expect(THEME_CATALOG.find((entry) => entry.id === 'coral-cove')!.unlock.kind).toBe('always')
   })
+  it('翡翠孤峰作为第十个主题直接开放，目录与正式注册表一致', () => {
+    expect(themeRegistry.list()).toHaveLength(10)
+    expect(themeRegistry.get('jade-peak').id).toBe('jade-peak')
+    expect(THEME_CATALOG.find((entry) => entry.id === 'jade-peak')).toMatchObject({
+      availability: 'playable',
+      unlock: { kind: 'always' },
+    })
+    expect(new Set(THEME_CATALOG.map(({ id }) => id))).toEqual(
+      new Set(themeRegistry.list().map(({ id }) => id)),
+    )
+  })
   it('其余新增的主题都带真实条件，且都能生成一句人话', () => {
     const newer = THEME_CATALOG.filter(
       (entry) =>
         entry.id !== 'coral-cove' &&
+        entry.id !== 'jade-peak' &&
         !(GRANDFATHERED_THEME_IDS as readonly string[]).includes(entry.id),
     )
     expect(newer.length).toBeGreaterThan(0)

@@ -10,7 +10,7 @@ import type { LandmarkPlacement } from '../types'
 
 export const JADE_PEAK_LANDMARKS = [
   { id: 'jade-summit', position: [-4, 48, -13] },
-  { id: 'jade-mountain-cottage', position: [60, 3, -23], rotationY: 1.937 },
+  { id: 'jade-mountain-cottage', position: [53.4, 3, -24.274], rotationY: 1.937 },
   { id: 'jade-waterhouse-1', position: [88.449429, 0, -57.914988] },
   { id: 'jade-waterhouse-2', position: [107.111989, 0, -47.158183] },
   { id: 'jade-waterhouse-3', position: [105.478927, 0, -72.645492] },

@@ -21,7 +21,7 @@ const BASE = 0x5c8478
  * 本主题自备的低分辨率珊瑚件。
  *
  * 珊瑚秘湾的 `reefRim` 是 `TorusGeometry(1, .1, 4, 12)`（96 面），底座用 `sphere`（80 面）——
- * 在它 60 的画幅下值得。这里画幅 355，一丛珊瑚只有几个像素，照抄的话光底座就吃掉 5 万面。
+ * 在它 60 的画幅下值得。这里开场画幅 300，一丛珊瑚只有几个像素，照抄的话光底座就吃掉 5 万面。
  */
 function reefGeometries(ctx: LowPolyModelContext) {
   return {

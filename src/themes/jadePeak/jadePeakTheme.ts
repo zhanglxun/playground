@@ -11,8 +11,8 @@ const entrance = jadeEntranceCell()
 /**
  * 翡翠孤峰：火山孤峰 + 环礁潟湖。
  *
- * **阶段 A 灰模**——形体、水色、比例对不对是这一轮唯一要看的东西。设施、任务、天气暂时
- * 沿用环礁潟湖，不代表玩法已定；专属的水上设施在阶段 D。
+ * 第十个入口主题。场景已进入标准 Game；专属水上设施与生活化游客行为继续迭代。
+ * 当前共享环礁潟湖的设施与天气规则。
  *
  * 见 `docs/planning/翡翠孤峰-场景建设方案.md`。
  */
@@ -21,9 +21,9 @@ export const JADE_PEAK_THEME: ThemePack = {
   version: 1,
   branding: {
     cityName: '翡翠孤峰',
-    gameTitle: '翡翠孤峰 · 山脊与冠层精修',
+    gameTitle: '翡翠孤峰',
     sceneAriaLabel: '环礁中央的火山孤峰、绿松石潟湖与外围礁环',
-    tutorialCompleteMessage: '翡翠孤峰仍在灰模验证阶段。',
+    tutorialCompleteMessage: '继续沿海岸建设你的翡翠孤峰乐园。',
   },
   world: {
     mapGrid: { ...JADE_GRID, terrainOverrides: jadeTerrainOverrides() },
@@ -40,14 +40,18 @@ export const JADE_PEAK_THEME: ThemePack = {
     },
     camera: {
       boundary: 310,
-      // 参考是航拍俯视：机位抬高、压扁斜度，别让它变成近乎平视。
-      initialPosition: [140, 390, 180],
-      initialTarget: [0, 3, 0],
-      viewHeight: 355,
+      // 与其他海岛主题相近的斜俯视（约 56° 极角）；山脊有高度，海岸与浮桥也可见。
+      initialPosition: [170, 197, 235],
+      // The free-roam controller clamps its target to y=0 on first interaction.
+      // Start there as well so the first orbit does not jump.
+      initialTarget: [0, 0, 0],
+      viewHeight: 300,
       minPolarAngleDegrees: 14,
       maxPolarAngleDegrees: 76,
       minZoom: 0.4,
-      maxZoom: 6,
+      // 300 / 20 = 15 world units at maximum zoom, matching Coral Cove's 60 / 4.
+      maxZoom: 20,
+      zoomToCursor: true,
     },
     landmarks: JADE_PEAK_LANDMARKS,
   },
@@ -89,6 +93,13 @@ export const JADE_PEAK_THEME: ThemePack = {
   },
   events: ATOLL_LAGOON_THEME.events,
   extensions: [],
+  content: {
+    ...ATOLL_LAGOON_THEME.content!,
+    zonePacks: ATOLL_LAGOON_THEME.content!.zonePacks.map((zone) => ({
+      ...zone,
+      scope: 'jade-peak',
+    })),
+  },
   weatherPalette: ATOLL_LAGOON_THEME.weatherPalette,
   initialState: {
     layoutVersion: 1,

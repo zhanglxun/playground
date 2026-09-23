@@ -26,7 +26,7 @@ import {
  * 本主题自备的**低分辨率**叶片。
  *
  * 珊瑚秘湾的 `leaf` 是 `leafGeometry(14)`（56 面/片），因为它的画幅只有 60、镜头贴得近。
- * 翡翠孤峰的 `viewHeight` 是 355，一片棕榈叶在屏幕上只有几个像素——照抄高分辨率叶片
+ * 翡翠孤峰的开场 `viewHeight` 是 300，一片棕榈叶在全景里只有几个像素——照抄高分辨率叶片
  * 会把三角面顶到 72 万（实测），而画面上一点差别都看不出来。
  */
 function floraGeometries(ctx: LowPolyModelContext) {

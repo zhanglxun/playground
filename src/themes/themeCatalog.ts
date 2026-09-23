@@ -28,6 +28,15 @@ export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
     unlock: { kind: 'always' },
   },
   {
+    id: 'jade-peak',
+    cityName: '翡翠孤峰',
+    title: '翡翠孤峰',
+    description: '走进火山孤峰与环礁潟湖，在山岚小舍、白沙滩和 Z 字水屋浮桥之间建设海岛乐园。',
+    icon: '⛰️',
+    availability: 'playable',
+    unlock: { kind: 'always' },
+  },
+  {
     id: 'sydney',
     cityName: '悉尼',
     title: '海港小小乐园',
@@ -81,9 +90,7 @@ export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
     availability: 'playable',
     unlock: { kind: 'always' },
   },
-  // —— 以下是尚未开发的主题。它们过去硬编码在 `ThemeSelectionScreen` 的
-  // `LOCKED_THEME_PREVIEWS` 里，副标题是手写的、和实际判定无关的一句承诺。现在它们
-  // 和已上线主题走同一份目录、同一套解锁条件，卡片文案由条件推导。
+  // 以下主题最初作为未解锁规划项加入目录；开放状态和条件继续由同一份数据驱动。
   // 设定出处：docs/planning/后续自然奇观主题规划.md
   {
     id: 'glacier-aurora',

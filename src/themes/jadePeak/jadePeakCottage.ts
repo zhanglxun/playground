@@ -9,6 +9,15 @@ export function buildJadeCottage(ctx: LowPolyModelContext, root: THREE.Group): v
   model.scale.setScalar(1.32)
   root.add(model)
   buildCottage(ctx, model)
+  // The shared cottage already has individual terracotta tiles. At this island's
+  // much wider opening scale they merge into one orange patch, so give its roof
+  // a few structural lines that remain legible before zooming all the way in.
+  ctx.add(model, ctx.box, 0x76432d, [0, 5.18, -0.4], [0.26, 0.17, 4.5])
+  for (const z of [-1.65, 0.5]) {
+    for (const side of [-1, 1]) {
+      ctx.beam(model, [side * 0.12, 5.19, z], [side * 2.63, 3.16, z], 0.055, 0x875034)
+    }
+  }
   const garden = new THREE.Group()
   garden.name = '山岚小舍 · 树、花径与石景'
   root.add(garden)

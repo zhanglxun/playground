@@ -210,19 +210,40 @@ export function buildJadeOverwater(
           box(DARK, side * 2.37, FLOOR + 1.01 + j * 0.2, v, [0.04, 0.035, 0.4])
       }
     }
-    // 主屋厚茅檐 + 四层错开的草束，屋脊有压条。
+    // 主屋厚茅檐 + 四层错开的草束。四屋的冷暖略有差别，
+    // 大尺度下先读到组团，再拉近看檐口与草束。
+    const roofTones =
+      index % 2 === 0
+        ? [0x90734d, 0xb79b68, 0xa28658, 0xc0a873]
+        : [0x887452, 0xa9956e, 0x97845c, 0xb5a179]
     for (let layer = 0; layer < 4; layer++) {
       const scale = 1 - layer * 0.18
       ctx.add(
         houseRoot,
         roof,
-        [0x9d8257, 0xb19967, 0xa78c5e, 0xb9a16e][layer]!,
+        roofTones[layer]!,
         at(0, FLOOR + 2.58 + layer * 0.36, -0.3),
         [2.72 * scale, 1.82 * scale, 2.8 * scale],
         [0, yaw, 0],
       )
     }
-    box(DARK, 0, FLOOR + 4.43, -0.3, [0.17, 0.15, 2.7])
+    // Two broad woven bands sit on the exposed lower slope; they survive the
+    // overview scale where individual straw blades would simply alias away.
+    for (const u of [-1.95, 1.95])
+      box(index % 2 ? 0x726449 : 0x775d40, u, FLOOR + 3.16, -0.3, [0.2, 0.08, 4.65])
+    // Sloped straw bundles break up the broad single-colour faces. Their scale
+    // is chosen for a near play view, not sub-pixel strands seen only in a render.
+    for (const side of [-1, 1])
+      for (let i = 0; i < 5; i++) {
+        const v = -2.05 + i * 0.88
+        beam(
+          [side * 1.42, FLOOR + 3.52, v],
+          [side * 2.68, FLOOR + 2.62, v + (i % 2 ? 0.08 : -0.05)],
+          0.042,
+          i % 3 === 0 ? 0xd5bb85 : 0x796344,
+        )
+      }
+    box(DARK, 0, FLOOR + 4.43, -0.3, [0.28, 0.17, 3.15])
     // 露台小棚，与主屋留出可见的门和活动空间。
     for (const u of [-2.35, 2.35]) beam([u, FLOOR, 3.3], [u, FLOOR + 2.15, 3.3], 0.09, DARK)
     for (let u = -2.4; u <= 2.4; u += 0.6)
@@ -317,8 +338,15 @@ export function buildJadeOverwater(
       q = new THREE.Quaternion(),
       pos = new THREE.Vector3(),
       scale = new THREE.Vector3()
+    const lastHouseMatrix = new THREE.Matrix4()
+    let hasHouseMatrix = false
     movers.push(() => {
       houseRoot.updateWorldMatrix(true, false)
+      // The route and seabed are static. Rebuild these instance buffers only when
+      // the editable house actually moves; the world update also runs while orbiting.
+      if (hasHouseMatrix && lastHouseMatrix.equals(houseRoot.matrixWorld)) return
+      lastHouseMatrix.copy(houseRoot.matrixWorld)
+      hasHouseMatrix = true
       for (const [i, [u, v]] of pileSites.entries()) {
         const local = jadeHousePoint(origin, yaw, u, v)
         const surface = houseRoot.localToWorld(new THREE.Vector3(local.x, 0, local.y))
