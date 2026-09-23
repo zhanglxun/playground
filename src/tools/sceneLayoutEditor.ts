@@ -766,6 +766,10 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
     camera.right = halfHeight * aspect
     camera.top = halfHeight
     camera.bottom = -halfHeight
+    // 远裁剪面**跟着主题画幅走**，和 `themeScenePreview.ts` 同一套理由：写死的话，
+    // 画幅大的主题会被从中间切断（翡翠孤峰 `viewHeight` 355、机位到原点 450、地形铺到
+    // ±860，原来的 900 框不住远海）。`max(900, viewHeight * 4)` 保证没有主题会变小。
+    camera.far = Math.max(900, theme.world.camera.viewHeight * 4)
     camera.updateProjectionMatrix()
   }
 

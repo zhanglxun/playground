@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import atollLagoonSource from '../themes/atollLagoon/atollLagoonLandmarks.ts?raw'
 import coralCoveSource from '../themes/coralCove/coralCoveLandmarks.ts?raw'
 import cliffFortressSource from '../themes/cliffFortress/cliffFortressLandmarks.ts?raw'
+import jadePeakSource from '../themes/jadePeak/jadePeakLandmarks.ts?raw'
 import egyptSource from '../themes/egypt/egyptLandmarks.ts?raw'
 import guangzhouSource from '../themes/guangzhou/guangzhouLandmarks.ts?raw'
 import glacierAuroraSource from '../themes/glacierAurora/glacierAuroraLandmarks.ts?raw'
@@ -32,6 +33,7 @@ const SOURCES: Readonly<Record<string, string>> = {
   'glacier-aurora': glacierAuroraSource,
   'coral-cove': coralCoveSource,
   'cliff-fortress': cliffFortressSource,
+  'jade-peak': jadePeakSource,
 }
 
 /**

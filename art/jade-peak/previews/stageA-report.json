@@ -1,0 +1,31 @@
+{
+  "errors": [],
+  "cost": {
+    "objects": 25,
+    "meshes": 4,
+    "instancedMeshes": 15,
+    "instances": 12104,
+    "drawCalls": 19,
+    "triangles": 255300,
+    "materials": 6,
+    "geometries": 19
+  },
+  "views": [
+    [
+      "overview",
+      "pos=140,390,180&target=0,4,0&zoom=1.02"
+    ],
+    [
+      "peak",
+      "pos=85,155,130&target=0,18,0&zoom=1.9"
+    ],
+    [
+      "reef",
+      "pos=70,85,250&target=0,0,118&zoom=2.2"
+    ],
+    [
+      "resort",
+      "pos=150,90,60&target=95,0,-60&zoom=5.5"
+    ]
+  ]
+}

@@ -49,3 +49,7 @@
 - 布局坐标用 Three.js X/Y/Z，Blender 构建时转 X/-Z/Y。
 - 地形布局移动必须同步网格，不把装饰移动当作地形编辑。
 - Blender 源文件、checkpoint、参考图、截图均被 `.gitignore` 排除。**忽略不等于备份，本地源文件仍需正常备份。**
+
+## 外岛浅礁体验区概念设计（2026-09-23）
+
+`previews/outer-island-design-review.html` 展示新的 Three.js 风格场景概念图与外岛房屋候选布局。`docs/design/reviews/cliff-fortress/outer-island-scene-brief.md` 记录风格、资产模块、候选坐标、性能预算与验收镜头。此阶段仅设计，外岛水屋和新浅礁尚未进入 Blender 或正式场景。

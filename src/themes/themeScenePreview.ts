@@ -205,13 +205,24 @@ const animalRenderer = new AnimalPopulationRenderer(
 const { camera: cameraConfig } = theme.world
 const aspect = window.innerWidth / window.innerHeight
 const halfHeight = cameraConfig.viewHeight / 2
+/**
+ * 远裁剪面**按主题画幅推导**，不能写死。
+ *
+ * 原本硬编码 400。此前所有主题的 `viewHeight` 都 ≤ 200，机位离场景不远，从没碰到上限；
+ * 翡翠孤峰的 `viewHeight` 是 355、礁环半径 148、地形裙边铺到 ±860，机位到原点就有 450——
+ * **连岛心都在远裁剪面之外**，画面被从中间切断，看着像一条地平线，很容易误判成雾或者
+ * 地形边界（本轮就误判过两次）。
+ *
+ * 取 `max(400, viewHeight * 4)`：没有任何主题的远裁剪面会因此变小。
+ */
+const far = Math.max(400, cameraConfig.viewHeight * 4)
 const camera = new THREE.OrthographicCamera(
   -halfHeight * aspect,
   halfHeight * aspect,
   halfHeight,
   -halfHeight,
   0.1,
-  400,
+  far,
 )
 const positionParam = params.get('pos')?.split(',').map(Number)
 camera.position.set(
