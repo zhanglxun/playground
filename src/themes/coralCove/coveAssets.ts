@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { CoveModelContext, random, COVE_ISLANDS, shorePoint, type Vec3 } from './coveGeometry'
 import { CORAL_COVE_LANDMARKS } from './coralCoveLandmarks'
 import { buildIslandSign, flowerGeometry } from '../shared/islandCottage'
+import { LowPolyModelContext } from '../shared/lowPolyModelContext'
 export { buildCottage } from '../shared/islandCottage'
 
 const WOOD = 0xab743c,
@@ -507,7 +508,7 @@ export function buildSecondaryIsland(ctx: CoveModelContext, root: THREE.Group): 
   }
 }
 
-export function buildBoat(ctx: CoveModelContext, root: THREE.Group) {
+export function buildBoat(ctx: LowPolyModelContext, root: THREE.Group) {
   const p: number[] = [],
     idx: number[] = []
   const outline = [

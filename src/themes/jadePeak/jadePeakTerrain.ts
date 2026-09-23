@@ -13,8 +13,8 @@ import type { CellTerrain, CellTerrainOverride } from '../../domain/world/MapGri
  *   r=0        孤峰顶 PEAK_Y
  *   r≈56       山脚，落到海岸带高度（山占陆地约 64%，与参考图一致）
  *   56～77     海岸带（可建造，平；向沙滩多让出约 2～3 格）
- *   77～88     沙滩，缓缓下到水面（坡比约 3.7:1）
- *   88～132    潟湖浅盘
+ *   77～96     沙滩，缓缓下到水面（坡比约 6.3:1）
+ *   96～132    潟湖浅盘
  *   132～148   礁环（抬起，接近水面，破浪）
  *   >148      外海，快速收敛到定深
  * ```
@@ -40,8 +40,14 @@ export const JADE_RADII = {
   peakFoot: 56,
   /** 海岸带外缘：由此向外入沙滩。 */
   coastEdge: 77,
-  /** 沙滩外缘 = 岸线。坡道宽 11、落差 3，仍比珊瑚秘湾（实测 2.3:1）缓。 */
-  shore: 88,
+  /**
+   * 沙滩外缘 = 岸线。坡道宽 19、落差 3，坡比约 6.3:1。
+   *
+   * 原来是 88（宽 11、3.7:1）。珊瑚秘湾的"缓"主要来自陆地只高出水面 1.35，本主题的
+   * `GROUND_Y` 是 3 且不能动（可建面都落在那个平面上），所以只能靠拉长坡道补偿。
+   * **加宽沙滩不占可建面**：可建带在 `coastEdge`(77) 以内，这 8 个单位是从潟湖借的。
+   */
+  shore: 96,
   /** 潟湖外缘，礁环内侧。 */
   lagoonEdge: 132,
   /** 礁环外缘，此外是外海。 */
@@ -111,8 +117,12 @@ export function reefEdgeAt(angle: number): number {
  * 而不是我在某几个角度上摆了三个鼓包。
  */
 export function shoreDrift(angle: number): number {
-  const n = angularNoise(angle, 1.7)
-  return n * 13 + Math.max(0, n) ** 3 * 34
+  // 近景海岸不用细碎高频尖角，避免高度场采样后读成锯齿。
+  const n =
+    Math.sin(angle * 2 + 1.7) * 0.5 +
+    Math.sin(angle * 4 - 2.21) * 0.25 +
+    Math.sin(angle * 6 + 3.57) * 0.1
+  return n * 12 + Math.max(0, n) ** 3 * 18
 }
 
 /** 让正圆变成不规则岛形：三个低频谐波，不加噪声，灰模阶段要能一眼看懂。 */

@@ -4,9 +4,9 @@ import { placeLandmark } from '../shared/landmarkPlacement'
 import type { WorldDefinition } from '../types'
 import { JADE_RADII, jadePeakHeight, shapedRadius, shoreDrift } from './jadePeakTerrain'
 
-const DECK = 0xb99769,
-  DARK = 0x70543b,
-  RAIL = 0xd9c6a1,
+const DECK = 0xb8844c,
+  DARK = 0x70472e,
+  RAIL = 0xe0bc82,
   WALL = 0xe9dfc5
 const FLOOR = 1.15
 
@@ -118,13 +118,48 @@ export function buildJadeOverwater(
   contact.receiveShadow = false
   root.add(contact)
   const pillar = (p: THREE.Vector2, top = FLOOR + 0.8) =>
-    ctx.beam(root, [p.x, jadePeakHeight(p.x, p.y) - 0.3, p.y], [p.x, top, p.y], 0.105, DARK, post)
+    ctx.beam(root, [p.x, jadePeakHeight(p.x, p.y) - 0.3, p.y], [p.x, top, p.y], 0.14, DARK, post)
+
+  /**
+   * 柱头灯笼。**坐在扶手柱顶上**，不是插在走道中间。
+   *
+   * 照珊瑚秘湾码头那盏的构造：深色底座 → 四根角框夹着发光窗格 → 深色顶盖（略外挑）。
+   * 只给一个发亮的方块是不够的——夜里是亮了，白天就是个莫名其妙的白盒子；
+   * 有框有盖才读得出「这是一盏灯」。
+   */
+  const lanternHead = (parent: THREE.Object3D, x: number, y: number, z: number, yaw = 0, s = 1) => {
+    const place = (
+      color: number,
+      dy: number,
+      scale: Vec3,
+      dx = 0,
+      dz = 0,
+      material?: THREE.Material,
+    ) =>
+      ctx.add(
+        parent,
+        ctx.box,
+        color,
+        [x + dx * s, y + dy * s, z + dz * s],
+        [scale[0] * s, scale[1] * s, scale[2] * s],
+        [0, yaw, 0],
+        material,
+      )
+    place(DARK, 0, [0.46, 0.1, 0.46]) // 底座
+    place(0xffe7b8, 0.3, [0.34, 0.52, 0.34], 0, 0, ctx.glow) // 发光窗格
+    for (const dx of [-0.17, 0.17])
+      for (const dz of [-0.17, 0.17]) place(DARK, 0.3, [0.07, 0.56, 0.07], dx, dz) // 四根角框
+    place(DARK, 0.61, [0.54, 0.1, 0.54]) // 顶盖略外挑
+    place(DARK, 0.69, [0.16, 0.08, 0.16]) // 顶钮
+  }
   const plankWalk = (
     a: THREE.Vector2,
     b: THREE.Vector2,
     width: number,
     joins: THREE.Vector2[] = [],
     ramp = false,
+    cornerStart = false,
+    cornerEnd = false,
   ) => {
     const d = b.clone().sub(a),
       length = d.length(),
@@ -138,20 +173,37 @@ export function buildJadeOverwater(
       ctx.add(
         root,
         ctx.box,
-        i % 5 === 0 ? 0xad875c : DECK,
+        [DECK, 0xc99759, 0xa86f3e, 0xd0a46a, DECK][i % 5]!,
         [p.x, yAt(t), p.y],
-        [width, 0.16, length / n - 0.025],
+        [width, 0.2, length / n - 0.025],
         [0, yaw, 0],
       )
+      if (i % 4 === 1)
+        ctx.add(
+          root,
+          ctx.box,
+          0x92623d,
+          [p.x, yAt(t) + 0.103, p.y],
+          [width * 0.62, 0.008, 0.023],
+          [0, yaw, 0],
+        )
     }
-    const count = Math.ceil(length / 2.7)
+    // Structural piles remain below the deck; the sparse edge posts only carry
+    // a rope. The old 2.7-unit rhythm made a forest of poles and lanterns.
+    const count = Math.ceil(length / 5.2)
     for (const side of [-1, 1]) {
       for (let i = 0; i <= count; i++) {
         const t = i / count,
           p = jadeHousePoint(a.clone().lerp(b, t), yaw, side * (width / 2 - 0.12), 0)
+        if (cornerStart && i === 0) continue
         if (joins.some((j) => j.distanceTo(p) < 1.7)) continue
         pillar(p, yAt(t) + 0.75)
+        // Only a real change of direction gets a pair of wayfinding lights.
+        if (cornerEnd && i === count) lanternHead(root, p.x, yAt(t) + 0.8, p.y, yaw)
         if (i < count) {
+          // At turns, keep the walking opening clear instead of stretching a
+          // cable across the next bridge's entrance.
+          if ((cornerStart && i === 0) || (cornerEnd && i === count - 1)) continue
           const q = jadeHousePoint(
             a.clone().lerp(b, (i + 1) / count),
             yaw,
@@ -162,14 +214,18 @@ export function buildJadeOverwater(
             joins.some((j) => j.distanceTo(q) < 1.7 || j.distanceTo(p.clone().lerp(q, 0.5)) < 1.7)
           )
             continue
-          ctx.beam(
-            root,
-            [p.x, yAt(t) + 0.68, p.y],
-            [q.x, yAt((i + 1) / count) + 0.68, q.y],
-            0.045,
-            RAIL,
-            post,
-          )
+          for (let strand = 0; strand < 7; strand++) {
+            const from = strand / 7,
+              to = (strand + 1) / 7
+            const ropePoint = (u: number): Vec3 => [
+              THREE.MathUtils.lerp(p.x, q.x, u),
+              THREE.MathUtils.lerp(yAt(t), yAt((i + 1) / count), u) +
+                0.68 -
+                Math.sin(u * Math.PI) * 0.22,
+              THREE.MathUtils.lerp(p.y, q.y, u),
+            ]
+            ctx.beam(root, ropePoint(from), ropePoint(to), 0.025, 0xe0c899, post)
+          }
         }
       }
     }
@@ -178,13 +234,36 @@ export function buildJadeOverwater(
     plankWalk(
       p,
       route[i + 1]!,
-      2.25,
+      // 引桥比主桥宽：岸上入口是整条动线的起点，细得和中段一样就没有「入口」可言。
+      i === 0 ? 3.5 : 2.25,
       houses.filter((h) => h.segment === i).map((h) => h.join),
       i === 0,
+      i > 0,
+      i < route.length - 2,
     ),
   )
+  // 入口门廊：两根粗立柱扛一道横梁，柱脚各压一块基石，柱头各一盏灯。
+  {
+    const entry = route[0]!
+    const forward = route[1]!.clone().sub(entry).normalize()
+    const across = new THREE.Vector2(-forward.y, forward.x)
+    const mouth = entry.clone().addScaledVector(forward, 0.6)
+    for (const side of [-1, 1]) {
+      const p = mouth.clone().addScaledVector(across, side * 1.95)
+      const ground = jadePeakHeight(p.x, p.y)
+      ctx.add(root, ctx.box, 0xa2886a, [p.x, ground + 0.25, p.y], [1.05, 0.6, 1.05], [0, 0, 0])
+      ctx.beam(root, [p.x, ground + 0.4, p.y], [p.x, FLOOR + 2.5, p.y], 0.2, DARK, post)
+      lanternHead(root, p.x, FLOOR + 2.62, p.y, 0, 1.25)
+    }
+    // 横梁的长轴是 box 的局部 X；它必须沿两根立柱的 across 方向。
+    const yaw = Math.atan2(-across.y, across.x)
+    ctx.add(root, ctx.box, DARK, [mouth.x, FLOOR + 2.42, mouth.y], [4.5, 0.34, 0.42], [0, yaw, 0])
+    ctx.add(root, ctx.box, 0xa2886a, [mouth.x, FLOOR + 2.7, mouth.y], [4.9, 0.22, 0.6], [0, yaw, 0])
+  }
+  // Turning decks remain clear. Their lamps sit on the incoming edge posts,
+  // avoiding duplicate poles at the joint between two bridge directions.
   for (const p of route.slice(1)) {
-    ctx.add(root, ctx.box, DECK, [p.x, FLOOR - 0.02, p.y], [3, 0.19, 3], [0, -0.55, 0])
+    ctx.add(root, ctx.box, DECK, [p.x, FLOOR - 0.02, p.y], [3, 0.23, 3], [0, -0.55, 0])
   }
 
   houses.forEach(({ center, join, yaw }, index) => {
@@ -203,7 +282,7 @@ export function buildJadeOverwater(
     // 屋底、露台和桩基，逐根柱子采海床，不用屋心深度代替。
     box(DARK, 0, FLOOR - 0.1, 0.8, [5.6, 0.25, 7.3])
     for (let v = -2.6; v < 4.4; v += 0.38)
-      box(Math.round(v * 10) % 3 ? DECK : 0xc5a778, 0, FLOOR + 0.04, v, [5.55, 0.08, 0.35])
+      box(Math.round(v * 10) % 3 ? DECK : 0xd0a46a, 0, FLOOR + 0.04, v, [5.55, 0.11, 0.35])
     const pileSites = [-2.4, 2.4].flatMap((u) => [-2.3, 1, 4].map((v) => [u, v] as const))
     const piles = new THREE.InstancedMesh(post, ctx.solid, pileSites.length)
     piles.name = `水屋 ${index + 1} · 贴海床支柱`
@@ -221,58 +300,103 @@ export function buildJadeOverwater(
       box(DARK, 0, FLOOR + 1.1, v + Math.sign(v) * 0.07, [0.07, 2.1, 0.1])
     }
     for (const side of [-1, 1]) {
-      box(0x3b7677, side * 2.19, FLOOR + 1.43, -0.4, [0.06, 1.03, 1.65])
+      // 窗玻璃本身就是发光件——屋里有人，窗就该透光。原来这块是冷色实心板
+      // （0x3b7677），夜里一点光都不透，房子看着是空的。
+      ctx.add(
+        houseRoot,
+        ctx.box,
+        0xffd694,
+        at(side * 2.19, FLOOR + 1.43, -0.4),
+        [0.06, 1.03, 1.65],
+        [0, yaw, 0],
+        ctx.glow,
+      )
       for (const v of [-1.4, 0.6]) {
         box(index % 2 ? 0x75918a : 0x8b9d86, side * 2.28, FLOOR + 1.43, v, [0.15, 1.2, 0.46])
         for (let j = 0; j < 5; j++)
           box(DARK, side * 2.37, FLOOR + 1.01 + j * 0.2, v, [0.04, 0.035, 0.4])
       }
     }
-    // 主屋厚茅檐 + 四层错开的草束。四屋的冷暖略有差别，
-    // 大尺度下先读到组团，再拉近看檐口与草束。
-    const roofTones =
+    // 茅草顶。
+    //
+    // 上一版是 4 层错开的硬面叠加 + 2 道织纹条 + 5 组斜梁，读出来是**叠瓦不是扎草**。
+    // 差别不在层数，在这四件事：草顶的檐口很厚且断面圆钝、檐线参差不齐、坡面是一束束
+    // 草并排形成的密而浅的竖棱、顶脊是横向扎紧的一束。缺了这些，再叠多少层都还是瓦。
+    const straw =
       index % 2 === 0
-        ? [0x90734d, 0xb79b68, 0xa28658, 0xc0a873]
-        : [0x887452, 0xa9956e, 0x97845c, 0xb5a179]
-    for (let layer = 0; layer < 4; layer++) {
-      const scale = 1 - layer * 0.18
-      ctx.add(
-        houseRoot,
-        roof,
-        roofTones[layer]!,
-        at(0, FLOOR + 2.58 + layer * 0.36, -0.3),
-        [2.72 * scale, 1.82 * scale, 2.8 * scale],
-        [0, yaw, 0],
-      )
+        ? { deep: 0x876437, mid: 0xb88c4b, light: 0xdcb56e, tie: 0x604525 }
+        : { deep: 0x806039, mid: 0xac854b, light: 0xd4ad70, tie: 0x604525 }
+    // One pitched straw shell. Stacked solid roofs made conspicuous tile-like
+    // terraces; the exposed bundles below now supply the roof's texture.
+    ctx.add(houseRoot, roof, straw.mid, at(0, FLOOR + 2.66, -0.3), [2.78, 1.74, 2.86], [0, yaw, 0])
+    // P4-1 厚檐口：一圈比屋顶略大的扁环，断面钝而不是薄板边。四条边各一根，
+    // 比整圈环省面数，正交俯视下读到的也只是这四条。
+    for (const [u, v, sx, sz] of [
+      [0, -2.62, 5.5, 0.46],
+      [0, 2.02, 5.5, 0.46],
+      [-2.64, -0.3, 0.46, 5.1],
+      [2.64, -0.3, 0.46, 5.1],
+    ] as const)
+      box(straw.mid, u, FLOOR + 2.44, v, [sx, 0.42, sz])
+    // P4-2 毛边檐线：檐下挂一排长短不一的草簇。等长就又变成一条直边了。
+    for (let i = 0; i < 9; i++) {
+      const u = -2.4 + i * 0.6
+      const drop = 0.16 + ((i * 7) % 5) * 0.055
+      for (const v of [-2.72, 2.12])
+        box(straw.deep, u, FLOOR + 2.3 - drop / 2, v, [0.46, 0.3 + drop, 0.2])
     }
-    // Two broad woven bands sit on the exposed lower slope; they survive the
-    // overview scale where individual straw blades would simply alias away.
-    for (const u of [-1.95, 1.95])
-      box(index % 2 ? 0x726449 : 0x775d40, u, FLOOR + 3.16, -0.3, [0.2, 0.08, 4.65])
-    // Sloped straw bundles break up the broad single-colour faces. Their scale
-    // is chosen for a near play view, not sub-pixel strands seen only in a render.
+    for (let i = 0; i < 8; i++) {
+      const v = -2.3 + i * 0.6
+      const drop = 0.15 + ((i * 3) % 4) * 0.06
+      for (const u of [-2.74, 2.74])
+        box(straw.deep, u, FLOOR + 2.3 - drop / 2, v, [0.2, 0.3 + drop, 0.46])
+    }
+    // Close parallel straw bundles and alternating warm highlights read as
+    // woven thatch, rather than a few scratches on a smooth roof plane.
     for (const side of [-1, 1])
-      for (let i = 0; i < 5; i++) {
-        const v = -2.05 + i * 0.88
+      for (let i = 0; i < 17; i++) {
+        const v = -2.35 + i * 0.29
         beam(
-          [side * 1.42, FLOOR + 3.52, v],
-          [side * 2.68, FLOOR + 2.62, v + (i % 2 ? 0.08 : -0.05)],
-          0.042,
-          i % 3 === 0 ? 0xd5bb85 : 0x796344,
+          [side * 1.05, FLOOR + 3.84, v],
+          [side * 2.72, FLOOR + 2.78, v + (i % 2 ? 0.05 : -0.04)],
+          0.046,
+          i % 3 === 0 ? straw.light : straw.mid,
         )
       }
-    box(DARK, 0, FLOOR + 4.43, -0.3, [0.28, 0.17, 3.15])
+    // The camera approaches from the bridge and looks straight at a hip face.
+    // Its own straw lines are essential; side-slope lines alone disappear here.
+    for (const side of [-1, 1])
+      for (let i = 0; i < 9; i++) {
+        const u = -2.28 + i * 0.57
+        beam(
+          [u * 0.18, FLOOR + 4.2, side < 0 ? -1.7 : 1.1],
+          [u, FLOOR + 2.78, side < 0 ? -3.08 : 2.48],
+          0.039,
+          i % 3 === 0 ? straw.light : straw.mid,
+        )
+      }
+    // P4-4 扎起的屋脊：一束横向的草，两端略出头，再用两道深色绳扣扎住。
+    beam([0, FLOOR + 4.26, -2.5], [0, FLOOR + 4.26, 1.92], 0.19, straw.light)
+    for (const v of [-1.5, 0.9]) box(straw.tie, 0, FLOOR + 4.26, v, [0.44, 0.44, 0.13])
     // 露台小棚，与主屋留出可见的门和活动空间。
     for (const u of [-2.35, 2.35]) beam([u, FLOOR, 3.3], [u, FLOOR + 2.15, 3.3], 0.09, DARK)
     for (let u = -2.4; u <= 2.4; u += 0.6)
       beam([u, FLOOR + 2.35, 1.6], [u, FLOOR + 2.15, 3.5], 0.07, DARK)
     box(0xe0d7b5, -0.75, FLOOR + 2.23, 2.55, [3.1, 0.07, 1.9], -0.09)
     // 露台只围侧边，朝海面留下下水口。
+    const deckRope = (from: Vec3, to: Vec3) => {
+      const point = (t: number): Vec3 => [
+        THREE.MathUtils.lerp(from[0], to[0], t),
+        THREE.MathUtils.lerp(from[1], to[1], t) - Math.sin(t * Math.PI) * 0.15,
+        THREE.MathUtils.lerp(from[2], to[2], t),
+      ]
+      for (let i = 0; i < 6; i++) beam(point(i / 6), point((i + 1) / 6), 0.025, 0xe0c899)
+    }
     for (const side of [-1, 1]) {
       for (const v of [1.9, 3.05, 4.25])
         beam([side * 2.65, FLOOR, v], [side * 2.65, FLOOR + 0.78, v])
-      beam([side * 2.65, FLOOR + 0.73, 1.9], [side * 2.65, FLOOR + 0.73, 4.25], 0.045)
-      beam([side * 2.65, FLOOR + 0.73, 4.25], [side * 0.85, FLOOR + 0.73, 4.25], 0.045)
+      deckRope([side * 2.65, FLOOR + 0.73, 1.9], [side * 2.65, FLOOR + 0.73, 4.25])
+      deckRope([side * 2.65, FLOOR + 0.73, 4.25], [side * 0.85, FLOOR + 0.73, 4.25])
     }
     // 两张躺椅、织物、矮茶几与杯子：生活痕迹保持有用的尺度。
     for (const u of [-1.55, 1.5]) {
@@ -302,17 +426,31 @@ export function buildJadeOverwater(
     // 真正延伸到水里的双扶手梯与踏步。
     for (const u of [-0.48, 0.48]) beam([u, FLOOR + 0.45, 4.28], [u, -0.7, 4.85], 0.055, DARK)
     for (let j = 0; j < 6; j++) box(RAIL, 0, FLOOR - j * 0.32, 4.35 + j * 0.1, [1.04, 0.08, 0.27])
-    // 檐下灯、救生圈与系在桩边的独木舟。
-    box(DARK, 1.25, FLOOR + 1.95, 1.82, [0.22, 0.4, 0.24])
-    ctx.add(
-      houseRoot,
-      ctx.box,
-      0xffe0a3,
-      at(1.25, FLOOR + 1.96, 1.97),
-      [0.13, 0.23, 0.08],
-      [0, yaw, 0],
-      ctx.glow,
-    )
+    // One lantern by the front door is enough to mark an occupied waterhouse.
+    // The six existing seabed piles carry the deck; corner lamp posts were
+    // redundant and cluttered both the roofline and the access walk.
+    beam([1.82, FLOOR + 1.7, -2.25], [1.82, FLOOR + 1.7, -2.58], 0.07, DARK)
+    const doorLamp = at(1.82, FLOOR + 1.7, -2.58)
+    lanternHead(houseRoot, doorLamp[0], doorLamp[1], doorLamp[2], yaw, 0.76)
+    // 门缝里漏出来的光。
+    //
+    // 第一版把发光面放在 v = ±(2.24/1.64)，而屋身表面在 ±(2.275/1.675)——
+    // 整片灯**封在墙里面**，一个像素都看不到。发光面必须排在门板外侧。
+    // 做成窄缝而不是整扇亮：整扇亮在白天会变成一块惨白的门。
+    for (const [v, sign] of [
+      [-2.29, -1],
+      [1.69, 1],
+    ] as const)
+      for (const u of [-0.62, 0.62])
+        ctx.add(
+          houseRoot,
+          ctx.box,
+          0xffca7a,
+          at(u, FLOOR + 1.13, v + sign * 0.07),
+          [0.12, 2.05, 0.05],
+          [0, yaw, 0],
+          ctx.glow,
+        )
     ctx.add(
       houseRoot,
       ctx.ring,
@@ -337,15 +475,22 @@ export function buildJadeOverwater(
 
     // 支桥由固定主桥接点与可移动屋门实时求解；木桩每帧重新采海床。
     const plankCount = 22
-    const branch = new THREE.InstancedMesh(ctx.box, ctx.solid, plankCount + 2)
+    const ropeSegments = 7
+    const branch = new THREE.InstancedMesh(ctx.box, ctx.solid, plankCount + ropeSegments * 2)
     branch.name = `水屋 ${index + 1} · 自动连接入户桥`
-    for (let i = 0; i < plankCount + 2; i++)
-      branch.setColorAt(i, new THREE.Color(i < plankCount ? (i % 5 ? DECK : 0xad875c) : RAIL))
+    for (let i = 0; i < branch.count; i++)
+      branch.setColorAt(
+        i,
+        new THREE.Color(
+          i < plankCount ? [DECK, 0xc99759, 0xa86f3e, 0xd0a46a, DECK][i % 5]! : 0xe0c899,
+        ),
+      )
     branch.castShadow = true
     branch.receiveShadow = true
     root.add(branch)
-    const branchPiles = new THREE.InstancedMesh(post, ctx.solid, 2)
-    for (let i = 0; i < 2; i++) branchPiles.setColorAt(i, new THREE.Color(DARK))
+    const branchPiles = new THREE.InstancedMesh(post, ctx.solid, 4)
+    branchPiles.name = `水屋 ${index + 1} · 入户桥扶手立柱`
+    for (let i = 0; i < 4; i++) branchPiles.setColorAt(i, new THREE.Color(DARK))
     branchPiles.castShadow = true
     branchPiles.receiveShadow = true
     root.add(branchPiles)
@@ -354,6 +499,7 @@ export function buildJadeOverwater(
     const unitY = new THREE.Vector3(0, 1, 0)
     const pose = new THREE.Matrix4(),
       q = new THREE.Quaternion(),
+      ropeQ = new THREE.Quaternion(),
       pos = new THREE.Vector3(),
       scale = new THREE.Vector3()
     const lastHouseMatrix = new THREE.Matrix4()
@@ -405,23 +551,36 @@ export function buildJadeOverwater(
         branch.setMatrixAt(i, pose)
       }
       for (let side = 0; side < 2; side++) {
-        pos
-          .copy(start)
-          .lerp(door, 0.5)
-          .addScaledVector(lateral, (side ? 1 : -1) * 0.67)
-        pos.y += 0.53
-        pose.compose(pos, q, scale.set(0.06, 0.06, length))
-        branch.setMatrixAt(plankCount + side, pose)
-        const t = side ? 0.7 : 0.3
-        pos
-          .copy(start)
-          .lerp(door, t)
-          .addScaledVector(lateral, (side ? 1 : -1) * 0.67)
-        const seabed = jadePeakHeight(pos.x, pos.z) - 0.3
-        const height = Math.max(0.1, FLOOR + 0.53 - seabed)
-        pos.y = seabed + height / 2
-        pose.compose(pos, new THREE.Quaternion(), scale.set(0.105, height, 0.105))
-        branchPiles.setMatrixAt(side, pose)
+        const ropePoint = (fraction: number) => {
+          const t = 0.11 + fraction * 0.78
+          const point = start.clone().lerp(door, t)
+          point.addScaledVector(lateral, (side ? 1 : -1) * 0.67)
+          point.y = FLOOR + 0.53 - Math.sin(fraction * Math.PI) * 0.19
+          return point
+        }
+        for (let segment = 0; segment < ropeSegments; segment++) {
+          const from = ropePoint(segment / ropeSegments)
+          const to = ropePoint((segment + 1) / ropeSegments)
+          const span = to.clone().sub(from)
+          ropeQ.setFromUnitVectors(unitY, span.clone().normalize())
+          pose.compose(
+            from.add(to).multiplyScalar(0.5),
+            ropeQ,
+            scale.set(0.032, span.length(), 0.032),
+          )
+          branch.setMatrixAt(plankCount + side * ropeSegments + segment, pose)
+        }
+        for (const [end, t] of [0.11, 0.89].entries()) {
+          pos
+            .copy(start)
+            .lerp(door, t)
+            .addScaledVector(lateral, (side ? 1 : -1) * 0.67)
+          const seabed = jadePeakHeight(pos.x, pos.z) - 0.3
+          const height = Math.max(0.1, FLOOR + 0.53 - seabed)
+          pos.y = seabed + height / 2
+          pose.compose(pos, new THREE.Quaternion(), scale.set(0.105, height, 0.105))
+          branchPiles.setMatrixAt(side * 2 + end, pose)
+        }
       }
       branch.instanceMatrix.needsUpdate = true
       branchPiles.instanceMatrix.needsUpdate = true

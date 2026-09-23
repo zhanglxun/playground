@@ -3,6 +3,7 @@ import { ATOLL_LAGOON_THEME } from '../atollLagoon/atollLagoonTheme'
 import { MISSION_METRICS } from '../../domain/missions/TutorialMissionSystem'
 import { GROUND_Y, JADE_GRID, jadeEntranceCell, jadeTerrainOverrides } from './jadePeakTerrain'
 import { JADE_PEAK_LANDMARKS } from './jadePeakLandmarks'
+import { JADE_PALM_GROVES } from './jadePeakPalmGroves'
 import { createJadePeakWorld } from './createJadePeakWorld'
 
 // 从高度场推导，不写坐标字面量——手写的那个曾落在沙滩坡道上。
@@ -41,11 +42,12 @@ export const JADE_PEAK_THEME: ThemePack = {
     },
     camera: {
       boundary: 310,
-      // 与其他海岛主题相近的斜俯视（约 56° 极角）；山脊有高度，海岸与浮桥也可见。
-      initialPosition: [170, 197, 235],
-      // The free-roam controller clamps its target to y=0 on first interaction.
-      // Start there as well so the first orbit does not jump.
-      initialTarget: [0, 0, 0],
+      // 与其他海岛主题相近的斜俯视（约 54° 极角），朝向孤峰南坡：山岚小舍与水屋码头
+      // 都在取景框内。管理员截图核定的默认机位，见 docs/planning/翡翠孤峰-场景建设方案.md。
+      initialPosition: [235, 197, -170],
+      initialTarget: [15, 0, -15],
+      // 300 / 2.25 ≈ 133 的实际取景高度，让开场就是小舍+水屋这组近景，而不是整座孤峰的远景。
+      initialZoom: 2.25,
       viewHeight: 300,
       minPolarAngleDegrees: 14,
       maxPolarAngleDegrees: 76,
@@ -64,6 +66,16 @@ export const JADE_PEAK_THEME: ThemePack = {
         id: `jade-waterhouse-${i}`,
         name: `水屋 ${i}`,
         kind: 'architecture' as const,
+      })),
+      ...JADE_PALM_GROVES.map((grove, index) => ({
+        id: grove.id,
+        name: `椰林丛 ${index + 1}`,
+        kind: 'natural' as const,
+      })),
+      ...[1, 2, 3].map((index) => ({
+        id: `jade-driftwood-${index}`,
+        name: `沙滩漂流木 ${index}`,
+        kind: 'natural' as const,
       })),
     ],
     ambientElements: [{ id: 'jade-terrain', name: '孤峰、潟湖与礁环', kind: 'promenade' }],

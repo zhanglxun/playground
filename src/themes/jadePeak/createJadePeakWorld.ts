@@ -7,6 +7,9 @@ import { buildJadeCottage } from './jadePeakCottage'
 import { buildJadeReef } from './jadePeakReef'
 import { buildJadeOverwater } from './jadePeakOverwater'
 import { buildJadeRocks } from './jadePeakRocks'
+import { buildJadeDriftwood } from './jadePeakDriftwood'
+import { buildJadeFloatingLife } from './jadePeakFloatingLife'
+import { buildJadeEcology } from './jadePeakEcology'
 import {
   GROUND_Y,
   JADE_RADII,
@@ -35,7 +38,7 @@ import {
  */
 function sampleAxis(): number[] {
   const fine: number[] = []
-  for (let v = -180; v <= 180; v += 2.1) fine.push(v)
+  for (let v = -180; v <= 180; v += 1.95) fine.push(v)
   const outer: number[] = []
   for (let v = 186; v <= 270; v += 6) outer.push(v)
   return [-860, -380, ...outer.map((v) => -v).reverse(), ...fine, ...outer, 380, 860]
@@ -47,14 +50,22 @@ const COLOURS = {
   grassHigh: new THREE.Color(0x3f6950),
   grassLow: new THREE.Color(0x65894d),
   /** 可建海岸带的干沙：偏灰的暖色，设施摆上去才干净。 */
-  dune: new THREE.Color(0xd8caa2),
+  dune: new THREE.Color(0xe4d1a6),
   /** 滩坡的亮沙。 */
-  sand: new THREE.Color(0xece0ba),
-  /** 水线一带的湿沙，压暗一档，岸线才有层次。 */
-  wetSand: new THREE.Color(0xc2b083),
-  shallow: new THREE.Color(0x70cebd),
-  mid: new THREE.Color(0x298fa8),
-  deep: new THREE.Color(0x12516e),
+  sand: new THREE.Color(0xf1dca8),
+  /** 干湿之间的过渡档。缺了它，湿沙带的上缘是一条能看出来的硬色阶。 */
+  dampSand: new THREE.Color(0xd8c396),
+  /**
+   * 水线一带的湿沙。
+   *
+   * 要压得比直觉更狠：滩坡加宽到 30+ 单位之后，整片沙在全景下是一大块亮奶油色，
+   * 原来的 0xc2b083 和干沙差得太近，湿沙带糊在里面读不出来。真实湿沙本来也明显
+   * 更暗、更偏褐。
+   */
+  wetSand: new THREE.Color(0xb5a477),
+  shallow: new THREE.Color(0x63cbb6),
+  mid: new THREE.Color(0x32afa9),
+  deep: new THREE.Color(0x056586),
 }
 
 const mountainTone = new THREE.Color()
@@ -114,8 +125,14 @@ function terrainColour(
     // 山脚往外过渡到沙：跨 9 个单位，硬边会在山脚切出一圈假等高线；再叠一层犬牙。
     const edge = JADE_RADII.peakFoot + forestEdge(angle)
     const coastal = THREE.MathUtils.smoothstep(r, edge - 6, edge + 3)
-    // 干沙 → 亮沙 → 湿沙，沿滩坡往下走。沙嘴方位上亮沙要跟着外推。
-    const wet = 1 - THREE.MathUtils.smoothstep(height, 0.15, 1.1)
+    // 干沙 → 亮沙 → 潮湿沙 → 湿沙，沿滩坡往下走。沙嘴方位上亮沙要跟着外推。
+    //
+    // **阈值要卡在"整段饱和"而不是"一路渐变"。** 滩坡剖面是 smoothstep，越靠水线越平，
+    // 所以按高度取色时低处会被拉成一条很长的软渐变：上一版 0.1～1.55 虽然横跨 9.6 个
+    // 世界单位，却只有最后 1 个单位是满湿色，全景下整片沙滩糊成一块亮奶油。改成
+    // 高度 1.0 以下**全饱和**、1.0～1.75 快速过渡，湿沙带才真的读成一条带。
+    const damp = 1 - THREE.MathUtils.smoothstep(height, 2.05, 2.75)
+    const wet = 1 - THREE.MathUtils.smoothstep(height, 1.25, 2.05)
     const beachTone = target
       .copy(COLOURS.dune)
       .lerp(
@@ -126,6 +143,7 @@ function terrainColour(
           JADE_RADII.shore + shoreDrift(angle),
         ),
       )
+      .lerp(COLOURS.dampSand, damp)
       .lerp(COLOURS.wetSand, wet)
     return beachTone.lerp(mountainTone, 1 - coastal)
   }
@@ -133,9 +151,9 @@ function terrainColour(
   void r
   return target
     .copy(COLOURS.wetSand)
-    .lerp(COLOURS.shallow, THREE.MathUtils.smoothstep(-height, 0, 1.2))
-    .lerp(COLOURS.mid, THREE.MathUtils.smoothstep(-height, 1.5, 7))
-    .lerp(COLOURS.deep, THREE.MathUtils.smoothstep(-height, 5, 15))
+    .lerp(COLOURS.shallow, THREE.MathUtils.smoothstep(-height, 0, 1.8))
+    .lerp(COLOURS.mid, THREE.MathUtils.smoothstep(-height, 2.5, 9))
+    .lerp(COLOURS.deep, THREE.MathUtils.smoothstep(-height, 8, 20))
 }
 
 function createTerrain(clock: { value: number }) {
@@ -234,7 +252,7 @@ function createSurface(clock: { value: number }) {
   const geometry = new THREE.PlaneGeometry(5200, 5200)
   geometry.rotateX(-Math.PI / 2)
   const material = new THREE.MeshStandardMaterial({
-    color: 0x3fa3bd,
+    color: 0x399eae,
     transparent: true,
     opacity: 1,
     depthWrite: false,
@@ -272,10 +290,10 @@ function createSurface(clock: { value: number }) {
       float facing=clamp(abs(normalize(cameraPosition-seaWorld).y),0.,1.);
       float grazing=pow(1.-facing,2.);
       float edge=1.-smoothstep(560.,780.,max(abs(seaWorld.x),abs(seaWorld.z)));
-      diffuseColor.a=mix(.19,.56,grazing)*edge;`,
+      diffuseColor.a=mix(.13,.43,grazing)*edge;`,
     )
   }
-  material.customProgramCacheKey = () => 'jade-sea-v2'
+  material.customProgramCacheKey = () => 'jade-sea-v3'
   const mesh = new THREE.Mesh(geometry, material)
   mesh.position.y = -0.02
   mesh.renderOrder = 3
@@ -296,7 +314,8 @@ function createFoam(
     masks: number[] = [],
     indices: number[] = []
   const segments = 384,
-    rows = 8
+    // 浪带加宽之后 8 行不够：每行要跨近 2 个世界单位，浪面跟不住滩坡会切进沙里。
+    rows = 12
   for (let i = 0; i <= segments; i++) {
     const angle = (i / segments) * Math.PI * 2
     const factor = 100 / shapedRadius(Math.cos(angle) * 100, Math.sin(angle) * 100)
@@ -349,20 +368,21 @@ function createFoam(
       '#include <color_fragment>',
       `#include <color_fragment>
       float theta=foamUV.x*6.2831853;
-      float progress=fract(jadeTime/6.5+sin(theta*3.)*.12);
+      float progress=fract(jadeTime/8.5+sin(theta*3.)*.12);
       float front=.94-progress*.9+sin(theta*21.+jadeTime*.35)*.018;
       float distanceToFront=foamUV.y-front;
       float crest=exp(-pow(distanceToFront/.065,2.));
       float lace=exp(-pow((distanceToFront-.09)/.11,2.))*.38;
       float backwash=exp(-pow((distanceToFront-.27)/.15,2.))*.2;
       float grain=.55+.45*sin(theta*73.+sin(theta*23.)*2.+foamUV.y*32.);
-      float broken=.45+.55*smoothstep(-.6,.7,sin(theta*19.)+sin(theta*37.+jadeTime*.4)*.45);
+      float broken=.2+.8*smoothstep(-.6,.7,sin(theta*19.)+sin(theta*37.+jadeTime*.4)*.45);
+      float shoreline=exp(-pow((foamUV.y-.73+sin(theta*17.)*.008)/.024,2.))*.17;
       float envelope=smoothstep(0.,.13,progress)*(1.-smoothstep(.68,1.,progress));
-      diffuseColor.a*=foamStrength*foamUV.z*(crest+lace*grain+backwash*grain)*broken*envelope;
+      diffuseColor.a*=foamStrength*foamUV.z*((crest+lace*grain+backwash*grain)*envelope+shoreline)*broken;
       if(diffuseColor.a<.008)discard;`,
     )
   }
-  material.customProgramCacheKey = () => 'jade-moving-foam-v3'
+  material.customProgramCacheKey = () => 'jade-moving-foam-v5'
   const mesh = new THREE.Mesh(geometry, material)
   mesh.name = outer ? '浅礁分段破浪' : '沙滩行进薄浪'
   mesh.renderOrder = 4
@@ -380,7 +400,11 @@ export function createJadePeakWorld(definition: Readonly<WorldDefinition>): Worl
     createTerrain(clock),
     createSurface(clock),
     // 内圈（岸线）的浪要明显：那是画面的主体边界。
-    createFoam(clock, (a) => JADE_RADII.shore + shoreDrift(a), 8.5, 0.95),
+    //
+    // 浪带**整体往陆地挪**并加宽到 15.5：原来以水线为中心、宽 8.5，只能在水线附近
+    // 拍一下；湿沙带现在有 9 个单位宽，浪推不上去，那条带就永远是"颜色画上去的"。
+    // 现在覆盖水线内 11.25 到水线外 4.25，浪头能真的铺满湿沙再退回去。
+    createFoam(clock, (a) => JADE_RADII.shore + shoreDrift(a) - 3.5, 15.5, 1),
     // 外圈（礁缘）的浪要弱：它是远景，压过岸线就抢戏，也显得人工。
     createFoam(clock, (a) => reefEdgeAt(a) - 13, 29, 0.82, true),
   ]) {
@@ -392,10 +416,16 @@ export function createJadePeakWorld(definition: Readonly<WorldDefinition>): Worl
   // 植被：用珊瑚秘湾同一套装配上下文（共享原语 + 实例化批次 + 接地 + 统一释放）。
   // 接地采样直接给高度场函数——地形是程序化的，不需要对网格投射。
   const flora = new LowPolyModelContext(jadePeakHeight)
+  // 夜灯要比默认亮得多。`glow` 是 `LowPolyModelContext` 的**实例字段**，每个主题各有
+  // 一份材质，所以这里只改翡翠孤峰，珊瑚秘湾那份不受影响。默认的 0.75 是给画幅 60 的
+  // 近景主题定的；本主题画幅 300，同样的灯在屏幕上小得多，亮度不提就只剩几个暗橙点。
+  flora.glow.color.setHex(0xfff3da)
+  flora.glow.emissive.setHex(0xffc878)
+  flora.glow.emissiveIntensity = 2.6
   const floraRoot = new THREE.Group()
   floraRoot.name = '椰林 · 山林 · 地被'
   root.add(floraRoot)
-  buildJadeFlora(flora, floraRoot)
+  buildJadeFlora(flora, floraRoot, definition)
   // 珊瑚和植被共用同一个上下文：同几何同材质的小件会跨资产聚批，绘制次数不涨。
   const reefRoot = new THREE.Group()
   reefRoot.name = '潟湖珊瑚群'
@@ -414,8 +444,23 @@ export function createJadePeakWorld(definition: Readonly<WorldDefinition>): Worl
   rockRoot.name = '山脊露岩 · 沟谷碎石 · 岸外礁石'
   root.add(rockRoot)
   buildJadeRocks(flora, rockRoot)
+  const driftwoodRoot = new THREE.Group()
+  driftwoodRoot.name = '海滩漂流木'
+  root.add(driftwoodRoot)
+  buildJadeDriftwood(flora, driftwoodRoot, definition)
+  const updateEcology = buildJadeEcology(flora, root)
+  const updateFloatingLife = buildJadeFloatingLife(flora, root)
   flora.flush()
+  // 发光件交给 `StreetlightGlowController`（`SceneManager` 在正式 Game 里构造）：
+  // 它按 daylight 推 `emissiveIntensity` 并给每个实例补一圈广告牌光晕。
+  // 批次是 `flush()` 才建出来的，所以只能在这里按材质回头标记——凡是用 `glow`
+  // 材质的件，按定义就是灯，不需要再逐个传标志。
+  root.traverse((node) => {
+    const mesh = node as THREE.InstancedMesh
+    if (mesh.isInstancedMesh && mesh.material === flora.glow) mesh.userData.isLampBulb = true
+  })
   updateOverwater()
+  updateFloatingLife(0)
 
   // 峰顶本身是地形网格的一部分，这里只挂一个空组作为相机聚焦与引导的锚点，
   // 让 `sceneLandmarkAlignment` 的"数据说的位置 == 运行时位置"闸门有东西可校验。
@@ -432,6 +477,8 @@ export function createJadePeakWorld(definition: Readonly<WorldDefinition>): Worl
         clock.value = time
         flora.updateGrounding()
         updateOverwater()
+        updateEcology(time)
+        updateFloatingLife(time)
       }
     },
     dispose() {

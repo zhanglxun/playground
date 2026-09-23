@@ -10,9 +10,22 @@ import type { LandmarkPlacement } from '../types'
 
 export const JADE_PEAK_LANDMARKS = [
   { id: 'jade-summit', position: [-4, 48, -13] },
-  { id: 'jade-mountain-cottage', position: [53.4, 3, -24.274], rotationY: 1.937 },
+  { id: 'jade-mountain-cottage', position: [53.397, 3, -25.926], rotationY: 1.937 },
   { id: 'jade-waterhouse-1', position: [88.449429, 0, -57.914988] },
   { id: 'jade-waterhouse-2', position: [107.111989, 0, -47.158183] },
   { id: 'jade-waterhouse-3', position: [105.478927, 0, -72.645492] },
   { id: 'jade-waterhouse-4', position: [115.061787, 0, -67.729315] },
+  { id: 'jade-palm-grove-1', position: [-95.533, 0, -28.119], rotationY: -2.915 },
+  { id: 'jade-palm-grove-2', position: [-58.754, 0, -37.416], rotationY: -2.478 },
+  { id: 'jade-palm-grove-3', position: [-28.3, 0, -67.104], rotationY: -1.92 },
+  { id: 'jade-palm-grove-4', position: [12.274, 0, -73.158], rotationY: -1.326 },
+  { id: 'jade-palm-grove-5', position: [58.779, 0, -51.356], rotationY: -0.628 },
+  { id: 'jade-palm-grove-6', position: [54.974, 0, 36.709], rotationY: 0.384 },
+  { id: 'jade-palm-grove-7', position: [51.837, 0, 78.531], rotationY: 0.96 },
+  { id: 'jade-palm-grove-8', position: [-0.689, 0, 71.79], rotationY: 1.658 },
+  { id: 'jade-palm-grove-9', position: [-45.262, 0, 51.341], rotationY: 2.426 },
+  { id: 'jade-palm-grove-10', position: [-87.194, 0, 25.149], rotationY: 2.915 },
+  { id: 'jade-driftwood-1', position: [75, 0, 69], rotationY: 0.62 },
+  { id: 'jade-driftwood-2', position: [-68, 0, 51], rotationY: -0.38 },
+  { id: 'jade-driftwood-3', position: [-59, 0, -68], rotationY: 0.27 },
 ] as const satisfies readonly LandmarkPlacement[]

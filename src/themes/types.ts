@@ -57,6 +57,8 @@ export interface WorldCameraDefinition {
   maxZoom: number
   /** Keep the point under the cursor in view while scrolling into a large scene. */
   zoomToCursor?: boolean
+  /** Camera zoom applied on first load and on `reset()`. Defaults to 1 (unzoomed `viewHeight`). */
+  initialZoom?: number
 }
 
 /**

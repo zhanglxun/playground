@@ -27,7 +27,6 @@ function reefGeometries(ctx: LowPolyModelContext) {
   return {
     rim: ctx.geometry(new THREE.TorusGeometry(1, 0.1, 3, 8)),
     base: ctx.geometry(new THREE.SphereGeometry(1, 5, 3)),
-    branch: ctx.geometry(new THREE.CylinderGeometry(0.8, 1, 1, 5, 1, true)),
   }
 }
 
@@ -42,7 +41,7 @@ function hash(seed: number): number {
  */
 function coralClump(
   ctx: LowPolyModelContext,
-  parts: { rim: THREE.BufferGeometry; base: THREE.BufferGeometry; branch: THREE.BufferGeometry },
+  parts: { rim: THREE.BufferGeometry; base: THREE.BufferGeometry },
   root: THREE.Group,
   x: number,
   z: number,
@@ -110,23 +109,19 @@ function coralClump(
           break
         }
         case 2: {
-          // 鹿角珊瑚：一主枝加几根斜岔。
-          const top = scale * 1.15
-          ctx.beam(root, [x, 0, z], [x, top, z], scale * 0.1, colour, parts.branch)
+          // 低矮团块珊瑚：避免直立分叉枝在海床上读成枯木。
           for (let j = 0; j < 4; j++) {
-            const a = j * 1.9 + seed
-            const from: [number, number, number] = [x, top * (0.35 + hash(seed + j * 2.3) * 0.4), z]
-            ctx.beam(
+            const a = j * 1.7 + seed
+            const dx = Math.cos(a) * scale * 0.43
+            const dz = Math.sin(a) * scale * 0.43
+            ctx.add(
               root,
-              from,
-              [
-                x + Math.cos(a) * scale * 0.62,
-                from[1] + scale * 0.46,
-                z + Math.sin(a) * scale * 0.62,
-              ],
-              scale * 0.07,
-              colour,
-              parts.branch,
+              parts.base,
+              j === 0
+                ? colour
+                : CORAL[(Math.floor(hash(seed + j) * CORAL.length) + j) % CORAL.length]!,
+              [x + dx, scale * 0.2, z + dz],
+              [scale * 0.36, scale * 0.36, scale * 0.34],
             )
           }
           break

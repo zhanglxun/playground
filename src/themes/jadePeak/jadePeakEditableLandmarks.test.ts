@@ -14,6 +14,51 @@ function byId(root: THREE.Object3D, id: string): THREE.Object3D {
 }
 
 describe('jade editable living landmarks', () => {
+  it('places only three movable driftwood logs on dry sand', () => {
+    const theme = JADE_PEAK_THEME
+    const placements = theme.world.landmarks.filter((landmark) =>
+      landmark.id.startsWith('jade-driftwood-'),
+    )
+    expect(placements).toHaveLength(3)
+    const world = theme.createWorld(theme.world)
+    for (const placement of placements) {
+      const [x, , z] = placement.position
+      expect(jadePeakHeight(x, z)).toBeGreaterThan(0.5)
+      const log = byId(world.root, placement.id)
+      expect(log.children).toHaveLength(1)
+      expect(
+        (log.children[0] as THREE.InstancedMesh).geometry.getAttribute('position').count,
+      ).toBeGreaterThan(50)
+    }
+    world.dispose()
+  })
+
+  it('moves each palm grove as one editor landmark and reprojects its trunks', () => {
+    const theme = JADE_PEAK_THEME
+    const definition = {
+      ...theme.world,
+      landmarks: theme.world.landmarks.map((placement) =>
+        placement.id === 'jade-palm-grove-5'
+          ? { ...placement, position: [37, 0, -31] as const }
+          : placement,
+      ),
+    }
+    const world = theme.createWorld(definition)
+    const grove = byId(world.root, 'jade-palm-grove-5')
+    const neighbor = byId(world.root, 'jade-palm-grove-6')
+    expect(grove.position.toArray()).toEqual([37, 0, -31])
+    expect(grove.children).toHaveLength(1)
+    const palms = grove.children[0] as THREE.InstancedMesh
+    expect(palms.count).toBe(2)
+    const before = Array.from(palms.instanceMatrix.array)
+    const neighborPosition = neighbor.position.clone()
+    grove.position.x -= 12
+    world.update(1)
+    expect(Array.from(palms.instanceMatrix.array)).not.toEqual(before)
+    expect(neighbor.position).toEqual(neighborPosition)
+    world.dispose()
+  })
+
   it('registers cottage and four individual houses at their runtime positions', () => {
     const theme = JADE_PEAK_THEME
     const world = theme.createWorld(theme.world)
@@ -45,10 +90,22 @@ describe('jade editable living landmarks', () => {
     const entrance = jadeHousePoint(new THREE.Vector2(), layout.yaw, 0, -2.65)
     const door = house.localToWorld(new THREE.Vector3(entrance.x, 1.15, entrance.y))
     const bridge = world.root.getObjectByName('水屋 1 · 自动连接入户桥') as THREE.InstancedMesh
+    const branchPosts = world.root.getObjectByName('水屋 1 · 入户桥扶手立柱') as THREE.InstancedMesh
+    expect(branchPosts.count).toBe(4)
     const last = new THREE.Matrix4()
     bridge.getMatrixAt(21, last)
     const midpoint = new THREE.Vector3().setFromMatrixPosition(last)
     expect(midpoint.distanceTo(door)).toBeLessThan(0.35)
+    // Both sagging handropes remain beside the relocated walkway; none of
+    // their segments may cut across its walking centreline.
+    const access = new THREE.Vector2(door.x, door.z).sub(layout.join)
+    for (let i = 22; i < bridge.count; i++) {
+      bridge.getMatrixAt(i, last)
+      const rope = new THREE.Vector3().setFromMatrixPosition(last)
+      const offset = new THREE.Vector2(rope.x, rope.z).sub(layout.join)
+      const distance = Math.abs(offset.cross(access)) / access.length()
+      expect(distance).toBeGreaterThan(0.55)
+    }
     const piles = house.getObjectByName('水屋 1 · 贴海床支柱') as THREE.InstancedMesh
     const matrix = new THREE.Matrix4()
     piles.getMatrixAt(0, matrix)

@@ -219,7 +219,9 @@ function validateCamera(theme: ThemePack): void {
     camera.minPolarAngleDegrees < 0 ||
     camera.maxPolarAngleDegrees > 90 ||
     camera.maxPolarAngleDegrees <= camera.minPolarAngleDegrees ||
-    [...camera.initialPosition, ...camera.initialTarget].some((value) => !Number.isFinite(value))
+    [...camera.initialPosition, ...camera.initialTarget].some((value) => !Number.isFinite(value)) ||
+    (camera.initialZoom !== undefined &&
+      (camera.initialZoom < camera.minZoom || camera.initialZoom > camera.maxZoom))
   ) {
     throw new Error(`主题 ${theme.id} 的相机参数无效`)
   }

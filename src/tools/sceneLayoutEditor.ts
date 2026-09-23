@@ -125,6 +125,9 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
   controls.touches.ONE = THREE.TOUCH.PAN
   controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE
   controls.enableDamping = true
+  // 地形是单面高度场，从下方看是透空的：转到岛底下会直接看穿地面。
+  // OrbitControls 默认极角是 0～π，必须自己收住。上限留 2° 余量，别贴着水平面。
+  controls.maxPolarAngle = THREE.MathUtils.degToRad(88)
 
   let theme: ThemePack = listThemesForTools(themeRegistry.list())[0]!
   let hour = 13

@@ -231,7 +231,7 @@ camera.position.set(
   positionParam?.[1] ?? cameraConfig.initialPosition[1],
   positionParam?.[2] ?? cameraConfig.initialPosition[2],
 )
-camera.zoom = Number(params.get('zoom') ?? 1)
+camera.zoom = Number(params.get('zoom') ?? cameraConfig.initialZoom ?? 1)
 camera.updateProjectionMatrix()
 
 const controls = new OrbitControls(camera, renderer.domElement)

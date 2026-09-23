@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 
 import type { WorldCameraDefinition } from '../themes/types'
 import { smoothFollowPosition } from './followSmoothing'
+import { restoreOrbitRadius } from './orbitRadius'
 
 export interface ParkCameraInteractionCallbacks {
   onMove?: () => void
@@ -22,6 +23,11 @@ export class ParkCameraController {
   // 与场景预览使用同一画幅比例，正式 Game 才能看到相同的地形与外海。
   readonly camera: THREE.OrthographicCamera
   private readonly controls: OrbitControls
+  /**
+   * 相机到目标的固定半径。正交相机沿视轴平移不改变成像，所以这个值只是个姿态基准，
+   * 但它必须是**常量**——见 `clampTarget`。
+   */
+  private readonly orbitRadius: number
   private readyForInteraction = false
   private lastZoom = 1
   private lastPosition = new THREE.Vector3()
@@ -42,7 +48,11 @@ export class ParkCameraController {
       Math.max(400, config.viewHeight * 4),
     )
     this.camera.position.set(...config.initialPosition)
-    this.camera.zoom = 1
+    this.camera.zoom = config.initialZoom ?? 1
+    this.orbitRadius = Math.max(
+      1,
+      this.camera.position.distanceTo(new THREE.Vector3(...config.initialTarget)),
+    )
 
     this.controls = new OrbitControls(this.camera, domElement)
     this.controls.target.set(...config.initialTarget)
@@ -157,7 +167,7 @@ export class ParkCameraController {
   reset(): void {
     this.stopFollow()
     this.camera.position.set(...this.config.initialPosition)
-    this.camera.zoom = 1
+    this.camera.zoom = this.config.initialZoom ?? 1
     this.camera.updateProjectionMatrix()
     this.controls.target.set(...this.config.initialTarget)
     this.controls.update()
@@ -202,6 +212,8 @@ export class ParkCameraController {
       -cameraBoundary,
       cameraBoundary,
     )
+    // 半径塌缩会让镜头沉进地形，也会让 `applyHorizonClamp` 把俯仰锁死。见该函数注释。
+    restoreOrbitRadius(this.camera.position, this.controls.target, this.orbitRadius)
   }
 
   private readonly reportInteraction = (): void => {

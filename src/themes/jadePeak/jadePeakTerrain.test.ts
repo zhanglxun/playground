@@ -50,9 +50,11 @@ describe('jade peak sculpted ridge and closed shoreline', () => {
   it('builds finite geometry within the editable-world budget and releases it', () => {
     const world = JADE_PEAK_THEME.createWorld(JADE_PEAK_THEME.world)
     const cost = summarizeSceneCost(world.root)
-    expect(cost.triangles).toBeLessThan(320000)
-    expect(cost.drawCalls).toBeLessThanOrEqual(80)
-    expect(cost.materials).toBeLessThanOrEqual(12)
+    // Three floating cues, one patrolling boat and their shared seabed shadows
+    // add a small fixed cost while preserving the existing instancing budget.
+    expect(cost.triangles).toBeLessThan(321000)
+    expect(cost.drawCalls).toBeLessThanOrEqual(100)
+    expect(cost.materials).toBeLessThanOrEqual(16)
     const geometries = new Set<THREE.BufferGeometry>()
     const materials = new Set<THREE.Material>()
     world.root.traverse((object) => {

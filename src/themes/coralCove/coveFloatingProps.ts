@@ -1,16 +1,19 @@
 import * as THREE from 'three'
-import { CoveModelContext, type Vec3 } from './coveGeometry'
+import { LowPolyModelContext, type Vec3 } from '../shared/lowPolyModelContext'
 
 type Component = { prop: number; position: Vec3; scale: Vec3; rotation?: Vec3; color: number }
 
 /** Three shared draws for flagged buoys and a corked bottle; no collectible/gameplay state. */
-export function createCoveFloatingProps(ctx: CoveModelContext): {
+export function createCoveFloatingProps(
+  ctx: LowPolyModelContext,
+  options: { origins?: readonly Vec3[]; scale?: number } = {},
+): {
   root: THREE.Group
   update: (elapsed: number) => void
 } {
   const root = new THREE.Group()
   root.name = 'Flagged channel buoys and drifting corked bottle'
-  const origins: Vec3[] = [
+  const origins: readonly Vec3[] = options.origins ?? [
     [12.5, 0, 13],
     [16.5, 0, 10],
     [-23, 0, -19],
@@ -25,12 +28,13 @@ export function createCoveFloatingProps(ctx: CoveModelContext): {
     flags.push({ prop, position: [0, 0.89, 0], scale: [0.49, 0.29, 1], color: 0xf4d77a })
   }
   // Cylinder axis is the bottle axis. Leaning in update exposes the neck, cork and pale label.
-  cylinders.push(
-    { prop: 3, position: [0, 0, 0], scale: [0.14, 0.53, 0.14], color: 0x8bc3b2 },
-    { prop: 3, position: [0, 0.34, 0], scale: [0.069, 0.19, 0.069], color: 0x9fd0b9 },
-    { prop: 3, position: [0, 0.455, 0], scale: [0.072, 0.085, 0.072], color: 0xb18a57 },
-    { prop: 3, position: [0, -0.02, 0], scale: [0.143, 0.21, 0.143], color: 0xe1d8af },
-  )
+  if (origins.length > 3)
+    cylinders.push(
+      { prop: 3, position: [0, 0, 0], scale: [0.14, 0.53, 0.14], color: 0x8bc3b2 },
+      { prop: 3, position: [0, 0.34, 0], scale: [0.069, 0.19, 0.069], color: 0x9fd0b9 },
+      { prop: 3, position: [0, 0.455, 0], scale: [0.072, 0.085, 0.072], color: 0xb18a57 },
+      { prop: 3, position: [0, -0.02, 0], scale: [0.143, 0.21, 0.143], color: 0xe1d8af },
+    )
   const flag = ctx.geometry(new THREE.BufferGeometry())
   flag.setAttribute(
     'position',
@@ -78,7 +82,7 @@ export function createCoveFloatingProps(ctx: CoveModelContext): {
             (bottle ? 1.05 : 0) + Math.cos(phase) * 0.055,
           ),
         )
-        parent.compose(position, quaternion, scale.set(1, 1, 1))
+        parent.compose(position, quaternion, scale.setScalar(options.scale ?? 1))
         local.compose(
           position.set(...entry.position),
           quaternion.setFromEuler(euler.set(...(entry.rotation ?? [0, 0, 0]))),

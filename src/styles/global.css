@@ -2080,11 +2080,23 @@ button:disabled {
 }
 
 .debug-weather-row-label {
-  width: 32px;
+  /* 不能用固定 px 宽。字宽跟着字体和缩放走，而 32px 不动：换一套 CJK 回退字体或放大
+     一点，「天气 / 风力 / 季节」就被切掉右半边。按字号给最小宽度并禁止换行，
+     盒子永远至少和字一样宽。 */
+  flex: none;
+  min-width: 2.6em;
   color: #9fd8c8;
+  /* 和右侧选项同号：一个面板里两列文字不该一大一小。 */
+  font-size: 0.72rem;
+  white-space: nowrap;
 }
 
 .debug-weather-button {
+  /* 全局 `button` 有 44px 的触摸基线，会把这些单字选项撑成 44×44 的大方块，
+     和左侧 16px 高的标签完全不在一个尺度上。这个面板是密排的弹出层，
+     这里**刻意**压到 32px。 */
+  min-width: 32px;
+  min-height: 32px;
   padding: 2px 8px;
   border: 1px solid rgb(234 255 243 / 35%);
   border-radius: 8px;
