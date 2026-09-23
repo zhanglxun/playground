@@ -15,6 +15,14 @@
     sans-serif;
 }
 
+/* renderer.setSize(..., false) leaves the CSS size to us. Without this,
+ * DPR 2 displays the double-resolution drawing buffer at double CSS size. */
+.scene-editor-mount > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .scene-editor-panel,
 .scene-editor-detail {
   position: absolute;

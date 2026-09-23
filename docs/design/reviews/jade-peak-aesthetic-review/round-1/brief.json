@@ -1,0 +1,172 @@
+{
+  "schemaVersion": 1,
+  "themeId": "jade-peak",
+  "intent": "用户授权第一轮：修复地形接缝并精修主山脊、岩壁、森林冠层，加载实时预览等待反馈。",
+  "scope": {
+    "host": "editor-preview",
+    "pipeline": "procedural-threejs",
+    "allowedPaths": [
+      "src/themes/jadePeak/",
+      "docs/design/reviews/jade-peak-aesthetic-review/round-1/",
+      "docs/planning/翡翠孤峰-场景建设方案.md",
+      "src/styles/sceneLayoutEditor.css"
+    ],
+    "preserve": [
+      "海岸可建环带与地图尺度",
+      "现有水屋和水体风格",
+      "标准天气与预览、编辑器入口",
+      "其他主题和存档"
+    ],
+    "excluded": [
+      "不发布正式主题",
+      "本轮不扩展水屋与玩法",
+      "编辑器仅修复妨碍预览的高分屏画布尺寸，不改功能框架"
+    ]
+  },
+  "references": [
+    {
+      "source": "docs/design/reviews/jade-peak-aesthetic-review/README.md",
+      "observed": [
+        "主峰圆锥读感、山脚截断、稀疏窄叶冠层"
+      ],
+      "unproven": [
+        "新造型仍需用户视觉认可"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "jade-terrain",
+      "kind": "terrain",
+      "rootId": "jade-terrain",
+      "editUnit": "not-editable",
+      "seed": 41,
+      "grounding": "terrain",
+      "silhouette": "偏斜主脊、鞍部、连续岩壁与平缓山脚",
+      "layers": [
+        "主体",
+        "中层",
+        "地面衔接"
+      ],
+      "motion": {
+        "mode": "static",
+        "capacity": 0,
+        "timeSource": "none",
+        "space": "local"
+      },
+      "acceptance": [
+        "同机位全景及低角度轮廓可辨",
+        "无山脚与岸线高度突变",
+        "保留可建环带连通及设施容量"
+      ]
+    },
+    {
+      "id": "jade-flora",
+      "kind": "plant",
+      "rootId": "jade-flora",
+      "editUnit": "not-editable",
+      "seed": 41,
+      "grounding": "terrain",
+      "silhouette": "阔冠、高冠与脊线矮灌木，形成有林窗的厚冠层",
+      "layers": [
+        "主体",
+        "中层",
+        "地面衔接"
+      ],
+      "motion": {
+        "mode": "static",
+        "capacity": 0,
+        "timeSource": "none",
+        "space": "local"
+      },
+      "acceptance": [
+        "同机位全景及低角度轮廓可辨",
+        "无山脚与岸线高度突变",
+        "保留可建环带连通及设施容量"
+      ]
+    }
+  ],
+  "budget": {
+    "scope": "world-subtree",
+    "drawCallsMax": 40,
+    "trianglesMax": 320000,
+    "materialsMax": 12,
+    "targetFps": 60,
+    "device": "本机桌面浏览器；本轮记录场景成本，不作跨设备帧率认证",
+    "rationale": "当前255300面/19绘制；允许结构重塑小幅余量，优先减少碎叶并分配给冠层和岩脊。"
+  },
+  "verification": {
+    "commands": [
+      "npx vitest run src/themes/jadePeak src/themes/sceneLandmarkAlignment.test.ts",
+      "npm run typecheck",
+      "npm run build"
+    ],
+    "captures": [
+      {
+        "id": "overview",
+        "host": "editor-preview",
+        "viewport": [
+          1600,
+          1000
+        ],
+        "dpr": 1,
+        "camera": {
+          "position": [
+            140,
+            390,
+            180
+          ],
+          "target": [
+            0,
+            4,
+            0
+          ],
+          "zoom": 1.02
+        },
+        "weather": "sunny",
+        "hour": 13,
+        "elapsedSeconds": null,
+        "medium": "image"
+      },
+      {
+        "id": "peak",
+        "host": "editor-preview",
+        "viewport": [
+          1600,
+          1000
+        ],
+        "dpr": 1,
+        "camera": {
+          "position": [
+            85,
+            155,
+            130
+          ],
+          "target": [
+            0,
+            18,
+            0
+          ],
+          "zoom": 1.9
+        },
+        "weather": "sunny",
+        "hour": 13,
+        "elapsedSeconds": null,
+        "medium": "image"
+      }
+    ],
+    "status": {
+      "implementation": "done",
+      "automated": "passed",
+      "visual": "pending"
+    },
+    "evidence": [
+      "docs/design/reviews/jade-peak-aesthetic-review/round-1/report.json",
+      "docs/design/reviews/jade-peak-aesthetic-review/round-1/README.md"
+    ],
+    "limitations": [
+      "本轮为草稿主题实时渲染预览，未加入正式经营主题目录。",
+      "固定机位截图的动画时间未冻结；只用于静态山体和冠层比较。低机位可通过实时预览检查。"
+    ]
+  }
+}

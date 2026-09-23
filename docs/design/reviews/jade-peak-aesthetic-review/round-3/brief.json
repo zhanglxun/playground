@@ -1,0 +1,176 @@
+{
+  "schemaVersion": 1,
+  "themeId": "jade-peak",
+  "intent": "提取珊瑚秘湾的小屋、花瓣和木牌，新增山脚生活庭院；把四栋水屋各自注册为可在场景设计器移动的地标，移动后保持支桥和桩基接地。",
+  "scope": {
+    "host": "editor-preview",
+    "pipeline": "procedural-threejs",
+    "allowedPaths": [
+      "src/themes/shared/islandCottage.ts",
+      "src/themes/coralCove/coveAssets.ts",
+      "src/themes/jadePeak/",
+      "docs/design/reviews/jade-peak-aesthetic-review/round-3/",
+      "docs/planning/翡翠孤峰-场景建设方案.md",
+      "art/jade-peak/previews/"
+    ],
+    "preserve": [
+      "珊瑚秘湾外观和运行行为",
+      "前两轮翡翠孤峰山体、森林、外礁与Z字主桥",
+      "可建面、标准游戏和其他主题存档"
+    ],
+    "excluded": [
+      "本轮只做可编辑场景地标，不把背景小屋接入游客住宿或设施经济规则",
+      "不发布正式经营主题"
+    ]
+  },
+  "references": [
+    {
+      "source": "src/themes/coralCove/coveAssets.ts",
+      "observed": [
+        "小屋主体、花瓣造型、木牌可从场景特定代码提取",
+        "翡翠孤峰水屋当前由一个场景组整批生成，不能逐栋编辑"
+      ],
+      "unproven": [
+        "用户仍需审美验收"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "jade-mountain-cottage",
+      "kind": "architecture",
+      "rootId": "jade-mountain-cottage",
+      "editUnit": "landmark-group",
+      "seed": 41,
+      "grounding": "terrain",
+      "silhouette": "橙瓦小屋、阔冠树、花境、石径与中文木牌",
+      "layers": [
+        "主体",
+        "中层",
+        "地面衔接"
+      ],
+      "motion": {
+        "mode": "static",
+        "capacity": 0,
+        "timeSource": "none",
+        "space": "local"
+      },
+      "acceptance": [
+        "场景设计器可单独移动及旋转",
+        "庭院植物移动后接地",
+        "珊瑚秘湾共享主体不回退"
+      ]
+    },
+    {
+      "id": "jade-waterhouse-1",
+      "kind": "architecture",
+      "rootId": "jade-waterhouse-1",
+      "editUnit": "landmark-group",
+      "seed": 41,
+      "grounding": "seabed",
+      "silhouette": "独立水屋及活动露台",
+      "layers": [
+        "主体",
+        "中层",
+        "地面衔接"
+      ],
+      "motion": {
+        "mode": "static",
+        "capacity": 0,
+        "timeSource": "none",
+        "space": "local"
+      },
+      "acceptance": [
+        "四栋均有独立地标ID",
+        "入户桥随位移重连",
+        "桩底采真实海床",
+        "保存坐标重建后一致"
+      ]
+    }
+  ],
+  "budget": {
+    "scope": "world-subtree",
+    "drawCallsMax": 80,
+    "trianglesMax": 320000,
+    "materialsMax": 12,
+    "targetFps": 60,
+    "device": "本机桌面浏览器；本轮记录场景成本，不作跨设备帧率认证",
+    "rationale": "四栋水屋按可编辑根节点各自合批，新增庭院与活动支桥；场景子树实测72绘制/299384面/9材质。"
+  },
+  "verification": {
+    "commands": [
+      "npx vitest run src/themes/jadePeak src/themes/sceneLandmarkAlignment.test.ts src/tools/landmarkModuleFormat.test.ts src/themes/coralCove/coralCoveTheme.test.ts",
+      "npm run build",
+      "npx eslint src/themes/jadePeak src/themes/shared/islandCottage.ts src/themes/coralCove/coveAssets.ts",
+      "node scripts/capture-jade-peak.mjs R3b"
+    ],
+    "captures": [
+      {
+        "id": "cottage",
+        "host": "editor-preview",
+        "viewport": [
+          1600,
+          1000
+        ],
+        "dpr": 1,
+        "camera": {
+          "position": [
+            110,
+            110,
+            60
+          ],
+          "target": [
+            60,
+            3,
+            -23
+          ],
+          "zoom": 5.8
+        },
+        "weather": "sunny",
+        "hour": 13,
+        "elapsedSeconds": null,
+        "medium": "image"
+      },
+      {
+        "id": "resort",
+        "host": "editor-preview",
+        "viewport": [
+          1600,
+          1000
+        ],
+        "dpr": 1,
+        "camera": {
+          "position": [
+            150,
+            90,
+            60
+          ],
+          "target": [
+            95,
+            0,
+            -60
+          ],
+          "zoom": 5.5
+        },
+        "weather": "sunny",
+        "hour": 13,
+        "elapsedSeconds": null,
+        "medium": "image"
+      }
+    ],
+    "status": {
+      "implementation": "done",
+      "automated": "passed",
+      "visual": "pending"
+    },
+    "evidence": [
+      "docs/design/reviews/jade-peak-aesthetic-review/round-3/README.md",
+      "docs/design/reviews/jade-peak-aesthetic-review/round-3/report.json"
+    ],
+    "limitations": [
+      "草稿主题地图设计器可移动并保存地标文件；背景小屋尚非经营设施。",
+      "珊瑚秘湾全套测试中有一项已有坐标期望与已提交地标不一致，与本轮提取无关。",
+      "视觉仍待用户反馈。"
+    ]
+  }
+}

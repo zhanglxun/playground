@@ -21,7 +21,7 @@ export const JADE_PEAK_THEME: ThemePack = {
   version: 1,
   branding: {
     cityName: '翡翠孤峰',
-    gameTitle: '翡翠孤峰 · 灰模预览',
+    gameTitle: '翡翠孤峰 · 山脊与冠层精修',
     sceneAriaLabel: '环礁中央的火山孤峰、绿松石潟湖与外围礁环',
     tutorialCompleteMessage: '翡翠孤峰仍在灰模验证阶段。',
   },
@@ -52,7 +52,15 @@ export const JADE_PEAK_THEME: ThemePack = {
     landmarks: JADE_PEAK_LANDMARKS,
   },
   scene: {
-    landmarks: [{ id: 'jade-summit', name: '孤峰顶', kind: 'natural' }],
+    landmarks: [
+      { id: 'jade-summit', name: '孤峰顶', kind: 'natural' },
+      { id: 'jade-mountain-cottage', name: '山岚小舍与花园', kind: 'architecture' },
+      ...[1, 2, 3, 4].map((i) => ({
+        id: `jade-waterhouse-${i}`,
+        name: `水屋 ${i}`,
+        kind: 'architecture' as const,
+      })),
+    ],
     ambientElements: [{ id: 'jade-terrain', name: '孤峰、潟湖与礁环', kind: 'promenade' }],
     protectedZones: [],
   },

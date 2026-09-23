@@ -29,8 +29,8 @@ import type { CellTerrain, CellTerrainOverride } from '../../domain/world/MapGri
  */
 export const GROUND_Y = 3
 
-/** 孤峰顶的高度。相对海岸带约 29，是全场唯一的竖向重音。 */
-const PEAK_Y = 40
+/** 孤峰顶的高度。主脊、地标与地形共用这一真值。 */
+const PEAK_Y = 48
 
 /** 外海收敛到的固定深度。一路斜下去会在半透明水面下读成远处的丘陵。 */
 const ABYSS_Y = -13
@@ -51,17 +51,15 @@ export const JADE_RADII = {
 /**
  * 多倍频角向噪声，均值 0、幅度约 ±1。
  *
- * **自然形态靠它，不靠"摆特征"。** 初版的沙嘴是三个 `smoothstep` 摆出来的对称鼓包，
- * 礁环是把岛的轮廓等比放大一圈——同心、等宽、等高。两处的人工感都来自"参数是规则的"，
- * 加再多特征也盖不住。换成连续噪声之后，形态是**涌现**出来的：某个方位恰好噪声高就长出
- * 一条沙嘴，别处就只是海岸自然起伏。
+ * 岸线细化使用周期噪声；整数倍角保证 atan2 的 ±π 接缝处连续。
+ * 大尺度海湾、山脊与水道仍应有明确的设计骨架，噪声只负责打散规则边缘。
  */
 function angularNoise(angle: number, seed: number): number {
   return (
     Math.sin(angle * 2 + seed) * 0.5 +
-    Math.sin(angle * 3.7 - seed * 1.3) * 0.28 +
-    Math.sin(angle * 6.1 + seed * 2.1) * 0.15 +
-    Math.sin(angle * 11.3 - seed * 0.7) * 0.07
+    Math.sin(angle * 4 - seed * 1.3) * 0.28 +
+    Math.sin(angle * 6 + seed * 2.1) * 0.15 +
+    Math.sin(angle * 11 - seed * 0.7) * 0.07
   )
 }
 
@@ -133,36 +131,40 @@ function ridge(angle: number): number {
 }
 
 /**
- * 主峰与次峰。
- *
- * 初版用一条剖面曲线 `f(r)` 生成山体——凸曲线出来是一根锥子，改成凹曲线又塌成一张带沟的
- * 饼。**单一剖面曲线做不出火山岛的体量**：参考图里是一座主峰带两道次级峰，脊线是锯齿状的。
- * 所以改成几个峰的高度场取 `max`，再叠一层基座把它们连成一体。
+ * 手工设计的主脊、鞍部与支脊；各节点控制局部高度和背坡宽度。
+ * 共享给地形和节理岩片，避免装饰岩石与实际山势脱节。
  */
-const SUMMITS = [
-  { x: 0, z: -10, height: 40, reach: 54 },
-  { x: -26, z: 20, height: 31, reach: 38 },
-  { x: 28, z: 18, height: 26, reach: 33 },
+export const JADE_RIDGE = [
+  { x: -34, z: 25, height: 13, width: 19 },
+  { x: -25, z: 14, height: 34, width: 26 },
+  { x: -14, z: 1, height: 28, width: 28 },
+  { x: -4, z: -13, height: PEAK_Y, width: 30 },
+  { x: 8, z: -20, height: 35, width: 26 },
+  { x: 22, z: -12, height: 29, width: 23 },
+  { x: 34, z: 3, height: 12, width: 20 },
 ] as const
-
-/** 绕峰的放射状沟脊：让侧坡有棱有沟，不是光滑的圆锥面。 */
-function flutes(angle: number, seed: number): number {
-  return 0.86 + 0.14 * Math.cos(angle * 6 + seed) + 0.05 * Math.cos(angle * 11 - seed * 1.7)
-}
 
 /** 山体高度（绝对值，含 `GROUND_Y` 基面）。 */
 function mountainHeight(x: number, z: number): number {
   let top = GROUND_Y
-  for (const [i, s] of SUMMITS.entries()) {
-    const dx = x - s.x,
-      dz = z - s.z
-    const d = Math.hypot(dx, dz)
-    const flute = flutes(Math.atan2(dz, dx), i * 2.1)
-    const u = d / (s.reach * flute)
-    if (u >= 1) continue
-    // 凸falloff：山脚收得住，峰顶才立得起来。
-    const profile = Math.pow(1 - u, 1.35)
-    top = Math.max(top, GROUND_Y + (s.height - GROUND_Y) * profile)
+  for (let i = 0; i < JADE_RIDGE.length - 1; i++) {
+    const a = JADE_RIDGE[i]!,
+      b = JADE_RIDGE[i + 1]!
+    const dx = b.x - a.x,
+      dz = b.z - a.z
+    const length = Math.hypot(dx, dz)
+    const t = THREE.MathUtils.clamp(((x - a.x) * dx + (z - a.z) * dz) / (length * length), 0, 1)
+    const rx = x - THREE.MathUtils.lerp(a.x, b.x, t)
+    const rz = z - THREE.MathUtils.lerp(a.z, b.z, t)
+    const side = (dx * rz - dz * rx) / length
+    // 临海侧陡、背坡宽；脊线与鞍部先设计，再加低幅沟槽。
+    const width = THREE.MathUtils.lerp(a.width, b.width, t) * (side > 0 ? 0.61 : 1.12)
+    const d = Math.hypot(rx, rz) / width
+    const profile = 1 - THREE.MathUtils.smoothstep(d, 0, 1)
+    const crest = THREE.MathUtils.lerp(a.height, b.height, t)
+    const gullies = Math.sin(x * 0.31 + z * 0.17) * Math.sin(z * 0.22 - x * 0.09)
+    const relief = gullies * 1.35 * THREE.MathUtils.smoothstep(d, 0.1, 0.45) * profile
+    top = Math.max(top, GROUND_Y + (crest - GROUND_Y) * profile + relief)
   }
   return top
 }
@@ -182,14 +184,17 @@ export function shapedRadius(x: number, z: number): number {
 export function jadePeakHeight(x: number, z: number): number {
   const r = shapedRadius(x, z)
   const angle = Math.atan2(z, x)
-  const { peakFoot, coastEdge, shore, lagoonEdge, reefEdge } = JADE_RADII
+  const { peakFoot, coastEdge, shore, lagoonEdge } = JADE_RADII
 
   if (r < peakFoot) {
-    // 山体：几个峰取 max，再叠一层缓基座把它们连到平坦海岸带上。
+    // 脊线骨架与缓基座相交，再平滑收回海岸带。
     const t = 1 - r / peakFoot
     // 基座要抬得起来：0.22×t^2.1 在半山腰只有 5 的高度，山和海岸带之间留下一圈平绿饼。
     const apron = GROUND_Y + (PEAK_Y - GROUND_Y) * 0.45 * Math.pow(t, 1.6) * ridge(angle)
-    return Math.max(mountainHeight(x, z), apron)
+    // 支脊曾越过 r=56 后被直接切到 y=3，产生 11.26 单位断崖。
+    // 在保护的可建环带之前归零，边界两侧高度和一阶变化连续。
+    const envelope = 1 - THREE.MathUtils.smoothstep(r, peakFoot - 12, peakFoot)
+    return GROUND_Y + (Math.max(mountainHeight(x, z), apron) - GROUND_Y) * envelope
   }
   if (r < coastEdge) return GROUND_Y // 海岸带：平
 
@@ -201,48 +206,24 @@ export function jadePeakHeight(x: number, z: number): number {
     const t = (r - coastEdge) / (shoreR - coastEdge)
     return GROUND_Y * (1 - THREE.MathUtils.smoothstep(t, 0, 1)) - 0.25 * t
   }
-  // 以下各段都以**相邻段的端点值**为起止，段与段之间必须连续：
-  // 初版潟湖外缘收在 -0.40、礁环起点却是 -3.00，接缝处是一圈 2.6 单位的断崖。
-  const LAGOON_FLOOR = -3.2
-  const REEF_INNER = -1.1
-  const REEF_OUTER = -9
-
-  // 礁环**不能是岛轮廓的等比放大**——同心等宽的一圈凸起，一眼就是人工的。
-  // 给它自己的一套噪声：内外缘各自漂移，宽度因此处处不同。
-  const lagoonEdgeR = lagoonEdge + angularNoise(angle, 8.9) * 13
-  const reefEdgeR = reefEdge + angularNoise(angle, 2.2) * 11
-
-  if (r < lagoonEdgeR) {
-    // 潟湖浅盘：近岸浅 → 中段最深 → 靠礁环一侧回升。起点跟着岸线漂移，
-    // 否则沙舌根部会和潟湖底对不上，接缝处出现台阶。
-    const t = THREE.MathUtils.clamp((r - shoreR) / (lagoonEdgeR - shoreR), 0, 1)
-    const base =
-      t < 0.45
-        ? THREE.MathUtils.lerp(-0.25, LAGOON_FLOOR, THREE.MathUtils.smoothstep(t / 0.45, 0, 1))
-        : THREE.MathUtils.lerp(
-            LAGOON_FLOOR,
-            REEF_INNER,
-            THREE.MathUtils.smoothstep((t - 0.45) / 0.55, 0, 1),
-          )
-    // 潟湖外半段也撒礁斑，整片均匀的绿松石才不会读成一块塑料。
-    return base + reefPatchDensity(x, z) * 2.2 * THREE.MathUtils.smoothstep(t, 0.3, 0.8)
+  // 一条连续海床剖面：礁斑在内外坡共用同一包络，避免两段抬升系数不同造成断层。
+  const crest = Math.max(shoreR + 28, lagoonEdge + angularNoise(angle, 8.9) * 13)
+  const basin = THREE.MathUtils.lerp(shoreR, crest, 0.43)
+  const channel = THREE.MathUtils.smoothstep(Math.sin(angle * 3 + 0.7), 0.25, 0.95)
+  const reefFloor = -1.25 - channel * 2.1
+  let floor: number
+  if (r < basin) {
+    floor = THREE.MathUtils.lerp(-0.25, -3.2, THREE.MathUtils.smoothstep(r, shoreR, basin))
+  } else if (r < crest) {
+    floor = THREE.MathUtils.lerp(-3.2, reefFloor, THREE.MathUtils.smoothstep(r, basin, crest))
+  } else {
+    // 宽缓外坡替代窄带骤降；水道处更宽，轮廓不再是一条等宽蓝色边界。
+    const outer = crest + 56 + channel * 22 + angularNoise(angle, 2.2) * 9
+    floor = THREE.MathUtils.lerp(reefFloor, ABYSS_Y, THREE.MathUtils.smoothstep(r, crest, outer))
   }
-  if (r < reefEdgeR) {
-    // 礁区底面：整体还是内浅外深，但**礁斑由二维噪声抬起来**，斑块之间留深沟。
-    const t = (r - lagoonEdgeR) / (reefEdgeR - lagoonEdgeR)
-    const floor = THREE.MathUtils.lerp(
-      REEF_INNER,
-      REEF_OUTER,
-      THREE.MathUtils.smoothstep(t, 0.2, 1),
-    )
-    // 靠外缘礁斑逐渐消失，不然礁会一直长到深海里。
-    const fade = 1 - THREE.MathUtils.smoothstep(t, 0.55, 1)
-    return floor + reefPatchDensity(x, z) * 3.4 * fade
-  }
-  // 外海：出礁环之后快速收敛到定深，不再继续下斜——一路斜下去会在半透明水面下
-  // 读成远处的丘陵，参考图里的外海是一片平整的深蓝。
-  const t = (r - reefEdgeR) / 26
-  return THREE.MathUtils.lerp(REEF_OUTER, ABYSS_Y, THREE.MathUtils.smoothstep(t, 0, 1))
+  const innerFade = THREE.MathUtils.smoothstep(r, basin, crest - 3)
+  const outerFade = 1 - THREE.MathUtils.smoothstep(r, crest + 3, crest + 29)
+  return floor + reefPatchDensity(x, z) * 2.9 * innerFade * outerFade * (1 - channel * 0.65)
 }
 
 export const JADE_GRID = {
@@ -295,7 +276,22 @@ export function jadeTerrainOverrides(): CellTerrainOverride[] {
 }
 
 /** 峰顶，相机聚焦与引导的目标。 */
-export const JADE_SUMMIT: readonly [number, number, number] = [0, PEAK_Y, 0]
+export const JADE_SUMMIT: readonly [number, number, number] = [-4, PEAK_Y, -13]
+
+/** 岩壁、植被与地表配色共用坡度/露岩判断，避免树长进主岩面。 */
+export function jadeMountainSurface(
+  x: number,
+  z: number,
+): { height: number; slope: number; rock: number } {
+  const height = jadePeakHeight(x, z)
+  const dx = (jadePeakHeight(x + 0.6, z) - jadePeakHeight(x - 0.6, z)) / 1.2
+  const dz = (jadePeakHeight(x, z + 0.6) - jadePeakHeight(x, z - 0.6)) / 1.2
+  const slope = Math.hypot(dx, dz)
+  const steep =
+    THREE.MathUtils.smoothstep(slope, 0.8, 1.65) * THREE.MathUtils.smoothstep(height, 10, 22)
+  const crest = THREE.MathUtils.smoothstep(height, 35, 46)
+  return { height, slope, rock: Math.max(steep, crest) }
+}
 
 /**
  * 入口格**从高度场推导**，不写坐标字面量。

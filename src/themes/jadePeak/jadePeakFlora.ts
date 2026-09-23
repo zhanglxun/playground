@@ -1,6 +1,13 @@
 import * as THREE from 'three'
 import { LowPolyModelContext, leafGeometry, type Vec3 } from '../shared/lowPolyModelContext'
-import { GROUND_Y, JADE_RADII, jadePeakHeight, shapedRadius, shoreDrift } from './jadePeakTerrain'
+import {
+  GROUND_Y,
+  JADE_RADII,
+  jadePeakHeight,
+  jadeMountainSurface,
+  shapedRadius,
+  shoreDrift,
+} from './jadePeakTerrain'
 
 /**
  * 翡翠孤峰的植被——「翡翠」二字的来源。
@@ -23,7 +30,27 @@ import { GROUND_Y, JADE_RADII, jadePeakHeight, shapedRadius, shoreDrift } from '
  * 会把三角面顶到 72 万（实测），而画面上一点差别都看不出来。
  */
 function floraGeometries(ctx: LowPolyModelContext) {
+  // 闭合冠团承担中远景体积，轮廓宽叶承担近景辨识度。
+  const crown = new THREE.SphereGeometry(1, 7, 4)
+  const p = crown.attributes.position!
+  const colors: number[] = []
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i),
+      y = p.getY(i),
+      z = p.getZ(i)
+    const bulge = 1 + 0.12 * Math.sin(x * 5.1 + z * 3.7) + 0.07 * Math.cos(z * 6.3 - y * 3)
+    p.setXYZ(i, x * bulge, y + x * 0.1, z * bulge)
+    const light = THREE.MathUtils.lerp(0.57, 1, THREE.MathUtils.smoothstep(y, -1, 0.8))
+    colors.push(light, light, light)
+  }
+  crown.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  crown.computeVertexNormals()
+  const canopyMaterial = ctx.material(
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96 }),
+  )
   return {
+    crown: ctx.geometry(crown),
+    canopyMaterial,
     frond: ctx.geometry(leafGeometry(5)),
     blade: ctx.geometry(leafGeometry(3, false)),
     // 5 边、无端盖：10 面，而共享的 `cylinder` 是 32 面。树干一根接一根，差距成倍放大。
@@ -45,7 +72,7 @@ const PALM_GREENS = [0x5fa03a, 0x4c8f3e, 0x7cb44a, 0x3d7a46, 0x93c257]
  * 树冠必须和脚下的地面拉开明度差才有剪影——珊瑚秘湾是深绿压在暖沙上，一眼就是树；
  * 同明度的绿叠在绿上，远看只会糊成一片。
  */
-const FOREST_GREENS = [0x35682f, 0x2b5a2e, 0x3f7537, 0x24502b, 0x487c3c]
+const FOREST_GREENS = [0x397557, 0x2c6148, 0x4d8657, 0x24563f, 0x62924e]
 const TRUNK = 0xa9986b,
   TRUNK_LIGHT = 0xc4b589,
   BRANCH = 0x6b5637
@@ -111,37 +138,67 @@ function palm(
   })
 }
 
-/** 一棵山林阔叶树：短干 + 三层叶簇。低多边形的"簇状植物"手法。 */
+/** 三种剪影：偏心阔冠、高冠乔木、脊线矮灌木。 */
 function forestTree(
   ctx: LowPolyModelContext,
   blade: THREE.BufferGeometry,
   trunk: THREE.BufferGeometry,
+  crown: THREE.BufferGeometry,
+  canopyMaterial: THREE.Material,
   root: THREE.Group,
   x: number,
   z: number,
   scale: number,
   seed: number,
+  species: number,
 ) {
-  const trunkHeight = (1.5 + hash(seed) * 1.1) * scale
+  const shrub = species === 2
+  const trunkHeight = (shrub ? 0.55 : species === 1 ? 4.3 : 2.6) * scale
+  const spread = (shrub ? 1.7 : species === 1 ? 2.4 : 3.0) * scale
   ctx.onGround(x, z, () => {
-    ctx.beam(root, [x, 0, z], [x, trunkHeight, z], 0.16 * scale, BRANCH, trunk)
-    // 三层叶簇，逐层收小并错开方位——单层球冠会读成蘑菇。
-    for (let tier = 0; tier < 3; tier++) {
-      const tierY = trunkHeight + tier * 0.62 * scale
-      const spread = (1.15 - tier * 0.26) * scale
-      // 每层 2 片：三层共 6 片已经能读出簇状，9 片是全场面数的最大头（约 10 万面）。
-      for (let j = 0; j < 2; j++) {
-        const angle = (j / 2) * Math.PI * 2 + tier * 0.8 + seed
-        ctx.add(
-          root,
-          blade,
-          FOREST_GREENS[(j + tier) % FOREST_GREENS.length]!,
-          [x + Math.cos(angle) * spread * 0.55, tierY, z + Math.sin(angle) * spread * 0.55],
-          [spread * 1.5, spread * 1.5, spread * 1.5],
-          [0.42 - tier * 0.12, angle, 0],
-          ctx.foliage,
-        )
-      }
+    ctx.beam(
+      root,
+      [x, 0, z],
+      [x + 0.22 * scale, trunkHeight + scale, z],
+      (shrub ? 0.11 : 0.23) * scale,
+      BRANCH,
+      trunk,
+    )
+    for (let j = 0; j < 3; j++) {
+      const angle = seed + j * 2.4
+      const reach = j === 0 ? 0 : spread * 0.53
+      const cx = x + Math.cos(angle) * reach,
+        cz = z + Math.sin(angle) * reach
+      const cy = trunkHeight + (j === 0 ? 1.0 : j === 1 ? 0.25 : 0.6) * scale
+      if (!shrub && j > 0)
+        ctx.beam(root, [x, trunkHeight * 0.62, z], [cx, cy, cz], 0.11 * scale, BRANCH, trunk)
+      const width = spread * (j === 0 ? 0.85 : 0.62)
+      ctx.add(
+        root,
+        crown,
+        FOREST_GREENS[Math.floor(hash(seed + j * 2.7) * 5)]!,
+        [cx, cy, cz],
+        [width, width * (species === 1 ? 0.85 : 0.61), width * 0.85],
+        [0.08, angle, 0.1],
+        canopyMaterial,
+      )
+    }
+    // 少量阔叶只放在冠缘，不再用六片细叶代替整棵树的体积。
+    for (let j = 0; j < (shrub ? 5 : 3); j++) {
+      const angle = seed + j * 2.1
+      ctx.add(
+        root,
+        blade,
+        FOREST_GREENS[(j + 2) % 5]!,
+        [
+          x + Math.cos(angle) * spread * 0.8,
+          trunkHeight + scale * 0.6,
+          z + Math.sin(angle) * spread * 0.8,
+        ],
+        [scale * 1.5, scale * 1.4, scale * 3.8],
+        [0.18, angle, 0.1],
+        ctx.foliage,
+      )
     }
   })
 }
@@ -189,7 +246,7 @@ function grassTuft(
  */
 export function buildJadeFlora(ctx: LowPolyModelContext, root: THREE.Group): void {
   const { peakFoot, coastEdge, shore } = JADE_RADII
-  const { frond, blade, trunk } = floraGeometries(ctx)
+  const { frond, blade, trunk, crown, canopyMaterial } = floraGeometries(ctx)
 
   // —— 海岸椰林：沿沙滩内侧，**成簇**而不是等距单行 ——
   // 等距一圈一眼就是程序生成的；真实海岸是三五成群、群与群之间有豁口。
@@ -217,7 +274,8 @@ export function buildJadeFlora(ctx: LowPolyModelContext, root: THREE.Group): voi
 
   // —— 山体密林：成簇生长，山脚最密、越高越疏 ——
   // 均匀随机撒点出来是一片"噪点"；真实林子是一团一团的，团与团之间有林窗。
-  for (let cluster = 0; cluster < 90; cluster++) {
+  const planted: [number, number][] = []
+  for (let cluster = 0; cluster < 95; cluster++) {
     const cs = cluster * 17.3 + 40
     const clusterAngle = hash(cs) * Math.PI * 2
     // sqrt 分布让簇心在面积上均匀，不会全挤在圆心。
@@ -227,20 +285,35 @@ export function buildJadeFlora(ctx: LowPolyModelContext, root: THREE.Group): voi
     const cx = Math.cos(clusterAngle) * clusterR * lobeFactor,
       cz = Math.sin(clusterAngle) * clusterR * lobeFactor
     const spread = 4 + hash(cs + 7.7) * 7
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 18; i++) {
       const seed = cs + i * 7.13
       const a = hash(seed) * Math.PI * 2
       const d = Math.sqrt(hash(seed + 2.1)) * spread
       const x = cx + Math.cos(a) * d,
         z = cz + Math.sin(a) * d
-      const height = jadePeakHeight(x, z)
+      const { height, rock, slope } = jadeMountainSurface(x, z)
       if (isBuildableGround(x, z)) continue
-      // 树线：只有主峰最高那一截露岩，不该在半山腰就切一条硬边。
-      if (height > GROUND_Y + 31) continue
-      // 越高越疏，过渡拉长到 14～31，避免出现一条水平的林缘线。
-      const thinning = THREE.MathUtils.smoothstep(height, GROUND_Y + 14, GROUND_Y + 31)
-      if (hash(seed + 5.5) < thinning * 0.85) continue
-      forestTree(ctx, blade, trunk, root, x, z, 0.75 + hash(seed + 9.1) * 0.6, seed)
+      if (shapedRadius(x, z) > peakFoot - 3 || height < GROUND_Y + 0.15 || height > 42) continue
+      if (rock > 0.5 || slope > 1.55) continue
+      const thinning = THREE.MathUtils.smoothstep(height, 23, 42)
+      if (hash(seed + 5.5) < thinning * 0.65) continue
+      // 防止簇心堆叠；冠层可以重叠，树干不要扎成一束。
+      if (planted.some(([px, pz]) => Math.hypot(px - x, pz - z) < 2.5)) continue
+      planted.push([x, z])
+      const species = height > 27 || slope > 0.9 ? 2 : hash(seed + 12) > 0.76 ? 1 : 0
+      forestTree(
+        ctx,
+        blade,
+        trunk,
+        crown,
+        canopyMaterial,
+        root,
+        x,
+        z,
+        0.83 + hash(seed + 9.1) * 0.42,
+        seed,
+        species,
+      )
     }
   }
 

@@ -1,0 +1,82 @@
+{
+  "errors": [],
+  "cost": {
+    "objects": 26,
+    "meshes": 4,
+    "instancedMeshes": 16,
+    "instances": 8077,
+    "drawCalls": 20,
+    "triangles": 236824,
+    "materials": 7,
+    "geometries": 20
+  },
+  "views": [
+    [
+      "overview",
+      "pos=140,390,180&target=0,4,0&zoom=1.02"
+    ],
+    [
+      "peak",
+      "pos=85,155,130&target=0,18,0&zoom=1.9"
+    ],
+    [
+      "reef",
+      "pos=70,85,250&target=0,0,118&zoom=2.2"
+    ],
+    [
+      "resort",
+      "pos=150,90,60&target=95,0,-60&zoom=5.5"
+    ]
+  ],
+  "viewport": [
+    1600,
+    1000
+  ],
+  "dpr": 1,
+  "hour": 13,
+  "weather": "sunny",
+  "elapsedSeconds": null,
+  "captureMethod": "scripts/capture-jade-peak.mjs R1; animation running, capture after networkidle + 900ms; static mountain comparison only",
+  "buildable": {
+    "可建格": 1599,
+    "可建面积": 6396,
+    "入口": {
+      "x": 90,
+      "y": 120
+    },
+    "从入口可达": 1599,
+    "环最窄处格数": 3,
+    "目录种类": 18,
+    "最大设施": "roller-coaster 8x6",
+    "贪心摆放件数": 217,
+    "占用格": 1599,
+    "利用率": "100%",
+    "分项": {
+      "roller-coaster": 15,
+      "paragliding": 3,
+      "biplane-runway": 3,
+      "water-ride": 1,
+      "ferris-wheel": 9,
+      "carousel": 2,
+      "cottage-cluster": 2,
+      "harbour-cafe": 4,
+      "ice-cream-shop": 35,
+      "bench": 91,
+      "trash-bin": 52
+    }
+  },
+  "editorBrowserVerification": {
+    "selected": "jade-peak",
+    "dpr": 2,
+    "canvasCSS": [
+      2208,
+      1233
+    ],
+    "container": [
+      2208,
+      1233
+    ],
+    "gridVisible": false,
+    "saveClicked": false
+  }
+}

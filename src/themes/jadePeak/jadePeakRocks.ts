@@ -1,6 +1,13 @@
 import * as THREE from 'three'
 import { LowPolyModelContext } from '../shared/lowPolyModelContext'
-import { GROUND_Y, JADE_RADII, jadePeakHeight, shapedRadius, shoreDrift } from './jadePeakTerrain'
+import {
+  GROUND_Y,
+  JADE_RADII,
+  JADE_RIDGE,
+  jadePeakHeight,
+  shapedRadius,
+  shoreDrift,
+} from './jadePeakTerrain'
 
 /**
  * 岩石：山脊露岩、沟谷碎石、岸外礁石。
@@ -16,7 +23,7 @@ import { GROUND_Y, JADE_RADII, jadePeakHeight, shapedRadius, shoreDrift } from '
  */
 
 /** 砂岩到玄武岩：火山岛的岩色偏冷偏暗，和暖沙拉开。 */
-const ROCK_TONES = [0x7b7466, 0x6a6459, 0x8a8172, 0x5c574e, 0x968c7c]
+const ROCK_TONES = [0x85867b, 0x70776f, 0x98998a, 0x626b64, 0xa1a08d]
 /** 浸在水里的礁石压暗偏绿——长了藻。 */
 const WET_ROCK = [0x5f6a5c, 0x515a50, 0x6b7565]
 
@@ -52,6 +59,27 @@ function rock(
 
 export function buildJadeRocks(ctx: LowPolyModelContext, root: THREE.Group): void {
   const { peakFoot, shore } = JADE_RADII
+
+  // 与主脊同向、深埋进山体的节理岩片，强调连续骨架而非撒一层石子。
+  for (let i = 1; i < JADE_RIDGE.length - 1; i++) {
+    const p = JADE_RIDGE[i]!,
+      next = JADE_RIDGE[i + 1]!
+    const yaw = Math.atan2(next.x - p.x, next.z - p.z)
+    for (let j = 0; j < 2; j++) {
+      const x = p.x + Math.sin(yaw) * (j - 0.5) * 3.2
+      const z = p.z + Math.cos(yaw) * (j - 0.5) * 3.2
+      ctx.onGround(x, z, () =>
+        ctx.add(
+          root,
+          ctx.rock,
+          ROCK_TONES[(i + j) % 5]!,
+          [x, -1.4, z],
+          [2.2 + j * 0.7, 4.2 + hash(i * 7 + j) * 1.5, 4.6],
+          [0.15, yaw, -0.16],
+        ),
+      )
+    }
+  }
 
   // —— 山脊露岩：树线以上，成簇 ——
   // 树线在 GROUND_Y+31 附近渐稀，所以岩石从 +24 起就开始出现，两者有一段交错，

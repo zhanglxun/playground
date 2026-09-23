@@ -53,3 +53,6 @@ nginx/
 /art/cliff-fortress/source-mesh/
 # 旧管线的溯源断言已随阶段 1 废除，这份报告只作本地记录。
 /art/cliff-fortress/exports/*.json
+
+# Jade Peak art pipeline preview renders/reports: regenerated locally for visual QA, not tracked.
+/art/jade-peak/previews/

@@ -1,0 +1,280 @@
+{
+  "schemaVersion": 1,
+  "themeId": "jade-peak",
+  "intent": "用户要求水屋生活化、Z/S形栈桥，并修复标红的外礁断层、水色硬边和环形浪花。",
+  "scope": {
+    "host": "editor-preview",
+    "pipeline": "procedural-threejs",
+    "allowedPaths": [
+      "src/themes/jadePeak/",
+      "docs/design/reviews/jade-peak-aesthetic-review/round-2/",
+      "docs/planning/翡翠孤峰-场景建设方案.md",
+      "art/jade-peak/previews/"
+    ],
+    "preserve": [
+      "第一轮山脊和森林",
+      "海岸可建环带、地图尺度与设施容量",
+      "标准预览与编辑器入口",
+      "其他主题和存档"
+    ],
+    "excluded": [
+      "不发布正式经营主题",
+      "不增加玩法或游客交互",
+      "不改编辑器功能框架"
+    ]
+  },
+  "references": [
+    {
+      "source": "用户标红截图与珊瑚秘湾海床/水体实现",
+      "observed": [
+        "礁斑内外抬升系数跳变",
+        "外坡骤降导致水色边缘",
+        "持续环形白沫",
+        "弧形栈桥与密集圆锥屋顶"
+      ],
+      "unproven": [
+        "本轮美术效果仍需用户确认"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "jade-overwater",
+      "kind": "architecture",
+      "rootId": "jade-overwater",
+      "editUnit": "not-editable",
+      "seed": 41,
+      "grounding": "seabed",
+      "silhouette": "Z字主桥、四栋有私人露台的水屋、独立入户桥和端点凉棚",
+      "layers": [
+        "主体",
+        "中层",
+        "地面衔接"
+      ],
+      "motion": {
+        "mode": "static",
+        "capacity": 0,
+        "timeSource": "none",
+        "space": "local"
+      },
+      "acceptance": [
+        "入户桥与平台连通",
+        "四角桩基落在海床",
+        "屋顶留间距、露台家具可辨"
+      ]
+    },
+    {
+      "id": "jade-terrain",
+      "kind": "terrain",
+      "rootId": "jade-terrain",
+      "editUnit": "not-editable",
+      "seed": 41,
+      "grounding": "terrain",
+      "silhouette": "连续礁斑、低矮沙洲、宽缓外坡和浅深渐变",
+      "layers": [
+        "主体",
+        "中层",
+        "地面衔接"
+      ],
+      "motion": {
+        "mode": "static",
+        "capacity": 0,
+        "timeSource": "none",
+        "space": "local"
+      },
+      "acceptance": [
+        "海床密采样无高度突变",
+        "保持可建环带不变"
+      ]
+    },
+    {
+      "id": "jade-foam",
+      "kind": "water-effect",
+      "rootId": "jade-foam",
+      "editUnit": "not-editable",
+      "seed": 41,
+      "grounding": "water-level",
+      "silhouette": "浅礁间歇薄浪，不形成完整外圈白线",
+      "layers": [
+        "主体",
+        "中层",
+        "地面衔接"
+      ],
+      "motion": {
+        "mode": "periodic",
+        "capacity": 2,
+        "timeSource": "world-elapsed",
+        "space": "world"
+      },
+      "acceptance": [
+        "波峰行进与消散",
+        "外礁深水沟和干沙无白沫",
+        "参与昼夜光照"
+      ]
+    }
+  ],
+  "budget": {
+    "scope": "world-subtree",
+    "drawCallsMax": 40,
+    "trianglesMax": 320000,
+    "materialsMax": 12,
+    "targetFps": 60,
+    "device": "本机桌面浏览器；本轮记录场景成本，不作跨设备帧率认证",
+    "rationale": "第一轮236824面/20绘制；本轮将余量分配给外海细采样、浪带和可见生活细节。"
+  },
+  "verification": {
+    "commands": [
+      "npx vitest run src/themes/jadePeak src/themes/sceneLandmarkAlignment.test.ts src/tools/landmarkModuleFormat.test.ts",
+      "npm run build",
+      "npx eslint src/themes/jadePeak",
+      "node scripts/capture-jade-peak.mjs R2"
+    ],
+    "captures": [
+      {
+        "id": "overview",
+        "host": "editor-preview",
+        "viewport": [
+          1600,
+          1000
+        ],
+        "dpr": 1,
+        "camera": {
+          "position": [
+            140.0,
+            390.0,
+            180.0
+          ],
+          "target": [
+            0.0,
+            4.0,
+            0.0
+          ],
+          "zoom": 1.02
+        },
+        "weather": "sunny",
+        "hour": 13,
+        "elapsedSeconds": null,
+        "medium": "image"
+      },
+      {
+        "id": "peak",
+        "host": "editor-preview",
+        "viewport": [
+          1600,
+          1000
+        ],
+        "dpr": 1,
+        "camera": {
+          "position": [
+            85.0,
+            155.0,
+            130.0
+          ],
+          "target": [
+            0.0,
+            18.0,
+            0.0
+          ],
+          "zoom": 1.9
+        },
+        "weather": "sunny",
+        "hour": 13,
+        "elapsedSeconds": null,
+        "medium": "image"
+      },
+      {
+        "id": "reef",
+        "host": "editor-preview",
+        "viewport": [
+          1600,
+          1000
+        ],
+        "dpr": 1,
+        "camera": {
+          "position": [
+            70.0,
+            85.0,
+            250.0
+          ],
+          "target": [
+            0.0,
+            0.0,
+            118.0
+          ],
+          "zoom": 2.2
+        },
+        "weather": "sunny",
+        "hour": 13,
+        "elapsedSeconds": null,
+        "medium": "image"
+      },
+      {
+        "id": "resort",
+        "host": "editor-preview",
+        "viewport": [
+          1600,
+          1000
+        ],
+        "dpr": 1,
+        "camera": {
+          "position": [
+            150.0,
+            90.0,
+            60.0
+          ],
+          "target": [
+            95.0,
+            0.0,
+            -60.0
+          ],
+          "zoom": 5.5
+        },
+        "weather": "sunny",
+        "hour": 13,
+        "elapsedSeconds": null,
+        "medium": "image"
+      },
+      {
+        "id": "waves",
+        "host": "editor-preview",
+        "viewport": [
+          1280,
+          800
+        ],
+        "dpr": 1,
+        "camera": {
+          "position": [
+            70.0,
+            85.0,
+            250.0
+          ],
+          "target": [
+            0.0,
+            0.0,
+            118.0
+          ],
+          "zoom": 2.2
+        },
+        "weather": "sunny",
+        "hour": 13,
+        "elapsedSeconds": null,
+        "medium": "video"
+      }
+    ],
+    "status": {
+      "implementation": "done",
+      "automated": "passed",
+      "visual": "pending"
+    },
+    "evidence": [
+      "docs/design/reviews/jade-peak-aesthetic-review/round-2/README.md",
+      "docs/design/reviews/jade-peak-aesthetic-review/round-2/report.json",
+      "docs/design/reviews/jade-peak-aesthetic-review/round-2/waves.webm"
+    ],
+    "limitations": [
+      "当前是草稿主题的实时预览与编辑器，未注册正式经营主题。",
+      "录屏用于检查浪花形态和变化；未冻结模拟时间，不作跨设备帧率认证。",
+      "四栋水屋和家具为背景美术，尚不支持逐栋拖动或游客使用。"
+    ]
+  }
+}

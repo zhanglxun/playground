@@ -1,0 +1,63 @@
+{
+  "errors": [],
+  "cost": {
+    "objects": 31,
+    "meshes": 4,
+    "instancedMeshes": 21,
+    "instances": 8715,
+    "drawCalls": 25,
+    "triangles": 280976,
+    "materials": 8,
+    "geometries": 22
+  },
+  "views": [
+    [
+      "overview",
+      "pos=140,390,180&target=0,4,0&zoom=1.02"
+    ],
+    [
+      "peak",
+      "pos=85,155,130&target=0,18,0&zoom=1.9"
+    ],
+    [
+      "reef",
+      "pos=70,85,250&target=0,0,118&zoom=2.2"
+    ],
+    [
+      "resort",
+      "pos=150,90,60&target=95,0,-60&zoom=5.5"
+    ]
+  ],
+  "viewport": [
+    1600,
+    1000
+  ],
+  "dpr": 1,
+  "hour": 13,
+  "weather": "sunny",
+  "elapsedSeconds": null,
+  "tests": {
+    "files": 5,
+    "passed": 68
+  },
+  "build": "passed (existing bundle-size warning)",
+  "lint": "passed",
+  "houses": 4,
+  "editorBrowserVerification": {
+    "selected": "jade-peak",
+    "gridVisible": false,
+    "saveClicked": false
+  },
+  "motion": {
+    "video": "waves.webm",
+    "viewport": [
+      1280,
+      800
+    ],
+    "hour": 13,
+    "elapsedSeconds": null,
+    "notes": "连续录制约7秒；另有间隔3秒的静帧。预览时间按渲染帧累加，非固定模拟时间验收。"
+  },
+  "budgetScope": "world-subtree",
+  "visual": "pending"
+}

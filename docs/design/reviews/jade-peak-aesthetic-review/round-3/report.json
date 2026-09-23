@@ -1,0 +1,60 @@
+{
+  "errors": [],
+  "cost": {
+    "objects": 84,
+    "meshes": 5,
+    "instancedMeshes": 67,
+    "instances": 9480,
+    "drawCalls": 72,
+    "triangles": 299384,
+    "materials": 9,
+    "geometries": 25
+  },
+  "views": [
+    [
+      "overview",
+      "pos=140,390,180&target=0,4,0&zoom=1.02"
+    ],
+    [
+      "peak",
+      "pos=85,155,130&target=0,18,0&zoom=1.9"
+    ],
+    [
+      "reef",
+      "pos=70,85,250&target=0,0,118&zoom=2.2"
+    ],
+    [
+      "resort",
+      "pos=150,90,60&target=95,0,-60&zoom=5.5"
+    ]
+  ],
+  "visual": "pending",
+  "budgetScope": "world-subtree",
+  "tests": {
+    "targetedFiles": 7,
+    "passed": 82
+  },
+  "editor": {
+    "selected": "jade-peak",
+    "landmarks": [
+      "jade-summit",
+      "jade-mountain-cottage",
+      "jade-waterhouse-1",
+      "jade-waterhouse-2",
+      "jade-waterhouse-3",
+      "jade-waterhouse-4"
+    ],
+    "movedHouse1WithSlider": true,
+    "exportedPositionChanged": true,
+    "restoredDefault": true,
+    "savedToDiskByEditor": false
+  },
+  "coveRegression": {
+    "targetedThemeTest": "passed",
+    "fullSuiteExistingFailure": "coveGeometry.test.ts expects secondary island center [-34,-25], committed landmark is [-35.105,-28.757]; neither file changed in this work"
+  },
+  "additionalViews": {
+    "cottage": "pos=110,110,60&target=60,3,-23&zoom=5.8",
+    "cottage-low": "pos=98,44,18&target=60,3,-23&zoom=5.9"
+  }
+}
