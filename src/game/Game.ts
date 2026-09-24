@@ -344,6 +344,7 @@ export class Game {
       this.mapGrid,
       world.entrance,
       groundSurfaceY,
+      this.theme.id,
     )
     this.animalPopulationRenderer = new AnimalPopulationRenderer(
       this.sceneManager.scene,

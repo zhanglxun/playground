@@ -47,8 +47,11 @@ describe('jade editable living landmarks', () => {
     const grove = byId(world.root, 'jade-palm-grove-5')
     const neighbor = byId(world.root, 'jade-palm-grove-6')
     expect(grove.position.toArray()).toEqual([37, 0, -31])
-    // 第一个批次是椰树本身；其后是这丛树下的落椰与枯叶，同属一个地标，跟着一起挪。
-    const [palms, ...litter] = grove.children as THREE.InstancedMesh[]
+    // 椰树两档细节与落椰、枯叶同属一个地标，共用接地矩阵。
+    const palms = grove.getObjectByName('椰叶 · 远景轮廓') as THREE.InstancedMesh
+    const litter = grove.children.filter((child) => child instanceof THREE.InstancedMesh)
+    const detailed = grove.getObjectByName('椰叶 · 近景曲面与叶脉') as THREE.InstancedMesh
+    expect(detailed.instanceMatrix).toBe(palms.instanceMatrix)
     expect(palms!.count).toBe(2)
     expect(litter.length).toBeGreaterThan(0)
     const before = [palms!, ...litter].map((mesh) => Array.from(mesh.instanceMatrix.array))

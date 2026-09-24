@@ -2,9 +2,12 @@ import * as THREE from 'three'
 
 import type { GridCoordinate } from '../../domain/world/MapGrid'
 import { MapGrid } from '../../domain/world/MapGrid'
+import { buildJadeEntrance } from './jadeEntrance'
+import type { LowPolyModelContext } from '../../themes/shared/lowPolyModelContext'
 
 export class ParkEntranceRenderer {
   readonly root = new THREE.Group()
+  private readonly islandContext?: LowPolyModelContext
   private readonly geometries: THREE.BufferGeometry[] = []
   private readonly materials: THREE.MeshStandardMaterial[] = []
 
@@ -13,10 +16,16 @@ export class ParkEntranceRenderer {
     grid: MapGrid,
     coordinate: GridCoordinate,
     groundSurfaceY: number,
+    themeId?: string,
   ) {
     const world = grid.gridToWorld(coordinate)
     this.root.name = 'Park Visitor Entrance'
     this.root.position.set(world.x, groundSurfaceY, world.z)
+    if (themeId === 'jade-peak') {
+      this.islandContext = buildJadeEntrance(this.root)
+      scene.add(this.root)
+      return
+    }
     const coral = this.material(0xf06f5e)
     const cream = this.material(0xfff0c9)
     const postGeometry = this.geometry(new THREE.BoxGeometry(0.28, 2.4, 0.28))
@@ -32,6 +41,7 @@ export class ParkEntranceRenderer {
 
   dispose(): void {
     this.root.removeFromParent()
+    this.islandContext?.dispose()
     this.geometries.forEach((geometry) => geometry.dispose())
     this.materials.forEach((material) => material.dispose())
   }

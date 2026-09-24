@@ -26,11 +26,10 @@ import {
  */
 
 /**
- * 本主题自备的**低分辨率**叶片。
+ * 山林继续使用低面数冠团，海岸椰叶保留与珊瑚秘湾一致的近景曲面。
  *
- * 珊瑚秘湾的 `leaf` 是 `leafGeometry(14)`（56 面/片），因为它的画幅只有 60、镜头贴得近。
- * 翡翠孤峰的开场 `viewHeight` 是 300，一片棕榈叶在全景里只有几个像素——照抄高分辨率叶片
- * 会把三角面顶到 72 万（实测），而画面上一点差别都看不出来。
+ * 旧版按 viewHeight=300 将椰叶减到 5 段，但相机允许放大至可见高度 15；
+ * 近景因此暴露折线、稀疏叶脉。只恢复海岸椰叶，山林叶片仍用低面数原语。
  */
 function floraGeometries(ctx: LowPolyModelContext) {
   // 闭合冠团承担中远景体积，轮廓宽叶承担近景辨识度。
@@ -62,12 +61,15 @@ function floraGeometries(ctx: LowPolyModelContext) {
   }
 }
 
-function palmFrond(ctx: LowPolyModelContext): THREE.BufferGeometry {
-  // Coral Cove's leaves read as broad blades at cottage scale; preserve that
-  // silhouette with four segments so a whole movable grove remains affordable.
-  const leaf = leafGeometry(5)
+function palmFrond(ctx: LowPolyModelContext, segments = 5): THREE.BufferGeometry {
+  // Match Coral Cove's curved, notched outline; retain Jade's broader crown.
+  const leaf = leafGeometry(segments)
   const p = leaf.getAttribute('position')
-  for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) * 1.65)
+  for (let i = 0; i < p.count; i++) {
+    p.setZ(i, p.getZ(i) * 1.4)
+    // Shallow alternating folds catch light along the lateral veins.
+    if (i % 3 !== 1) p.setY(i, p.getY(i) + Math.cos(p.getX(i) * Math.PI * 14) * 0.009)
+  }
   leaf.computeVertexNormals()
   return ctx.geometry(leaf)
 }
@@ -127,7 +129,7 @@ export function colouredPart(
     // A lighter central rib and subtle transverse bands keep each large
     // frond readable at close camera distances without a texture draw call.
     const ridge = leaf ? 1.08 - Math.abs(local.getZ(v)) * 0.36 : 1
-    const vein = leaf ? 0.96 + Math.sin(local.getX(v) * 34) * 0.045 : 1
+    const vein = leaf ? 0.97 + Math.cos(local.getX(v) * Math.PI * 14) * 0.065 : 1
     rgb[i] = tint.r * ridge * vein
     rgb[i + 1] = tint.g * ridge * vein
     rgb[i + 2] = tint.b * ridge * vein
@@ -150,6 +152,7 @@ function palmGeometry(
   frond: THREE.BufferGeometry,
   trunk: THREE.BufferGeometry,
   leaning = false,
+  detailed = false,
 ): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = []
   const add = (source: THREE.BufferGeometry, color: number, matrix: THREE.Matrix4, leaf = false) =>
@@ -171,9 +174,10 @@ function palmGeometry(
     const height = 7.1,
       bendX = 1.15,
       bendZ = 0.62
-    for (let j = 0; j < 6; j++) {
-      const a = j / 6,
-        b = (j + 1) / 6
+    const segments = detailed ? 19 : 6
+    for (let j = 0; j < segments; j++) {
+      const a = j / segments,
+        b = (j + 1) / segments
       segment(
         new THREE.Vector3(bendX * a * a, height * a, bendZ * a * a),
         new THREE.Vector3(bendX * b * b, height * b, bendZ * b * b),
@@ -186,7 +190,7 @@ function palmGeometry(
     // 被风压斜、朝海伸出去的椰树：根部几乎贴着沙倒出去，越往上越朝光回弯——
     // 热带海滩上最有辨识度的那道"香蕉弧"。角度从 64° 渐收到 16°（离竖直的偏角）。
     const length = 10.2,
-      segments = 10
+      segments = detailed ? 19 : 10
     const point = new THREE.Vector3(0, 0.2, 0)
     for (let j = 0; j < segments; j++) {
       const a = j / segments
@@ -316,8 +320,11 @@ function litterPileGeometry(
 const palmKits = new WeakMap<LowPolyModelContext, ReturnType<typeof createPalmKit>>()
 function createPalmKit(ctx: LowPolyModelContext) {
   const geometries = floraGeometries(ctx)
+  const detailedFrond = palmFrond(ctx, 14)
   return {
     ...geometries,
+    detailedUpright: palmGeometry(ctx, detailedFrond, geometries.trunk, false, true),
+    detailedLeaning: palmGeometry(ctx, detailedFrond, geometries.trunk, true, true),
     upright: palmGeometry(ctx, geometries.frond, geometries.trunk),
     leaning: palmGeometry(ctx, geometries.frond, geometries.trunk, true),
     pile: litterPileGeometry(ctx, geometries.coconut, geometries.frond),
@@ -627,4 +634,45 @@ export function buildJadeFlora(
     if (jadePeakHeight(x, z) < 0.4) continue
     grassTuft(ctx, blade, root, x, z, seed)
   }
+}
+
+/** Standard THREE.LOD keeps whole-island cost unchanged while close views get
+ * Coral Cove's 14-segment leaves. Both levels share the grounded instance buffer.
+ */
+export function installJadePalmDetail(ctx: LowPolyModelContext, root: THREE.Group): () => void {
+  const kit = palmKit(ctx)
+  const targets: THREE.InstancedMesh[] = []
+  const detailMeshes: THREE.InstancedMesh[] = []
+  root.traverse((node) => {
+    if (
+      node instanceof THREE.InstancedMesh &&
+      (node.geometry === kit.upright || node.geometry === kit.leaning)
+    )
+      targets.push(node)
+  })
+  for (const low of targets) {
+    const parent = low.parent!
+    const high = new THREE.InstancedMesh(
+      low.geometry === kit.upright ? kit.detailedUpright : kit.detailedLeaning,
+      low.material,
+      low.count,
+    )
+    detailMeshes.push(high)
+    high.name = '椰叶 · 近景曲面与叶脉'
+    low.name = '椰叶 · 远景轮廓'
+    high.instanceMatrix = low.instanceMatrix
+    high.instanceColor = low.instanceColor
+    high.castShadow = low.castShadow
+    high.receiveShadow = low.receiveShadow
+    // A moved grove reprojects the shared matrices; do not retain a stale high-LOD sphere.
+    high.frustumCulled = false
+    const lod = new THREE.LOD()
+    lod.name = '椰树 · 距离细节'
+    parent.add(lod)
+    lod.addLevel(high, 0)
+    lod.addLevel(low, 48, 0.12)
+    high.visible = false
+    low.visible = true
+  }
+  return () => detailMeshes.forEach((mesh) => mesh.dispose())
 }

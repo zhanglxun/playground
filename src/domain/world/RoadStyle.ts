@@ -89,7 +89,7 @@ export const DEFAULT_ROAD_STYLE_ID: RoadStyleId = 'walkway'
  * 三档道路，顺序即建造菜单里的展示顺序。
  *
  * 所有主题共用同一份配色——路铺在绿草上要能和草分开，铺在沙地上要能和沙分开，所以
- * 步行道取暖沙、草径取深过草皮一档的苔绿、木栈道取红棕。三者在正交相机下的**明度**
+ * 步行道取暖沙、草径取深过草皮一档的苔绿、木栈道取浅暖木色。三者在正交相机下的**明度**
  * 也刻意拉开（亮 / 暗 / 中），远看不靠色相也能分辨。
  */
 export const ROAD_STYLES: readonly RoadStyle[] = [
@@ -132,15 +132,15 @@ export const ROAD_STYLES: readonly RoadStyle[] = [
     id: 'boardwalk',
     label: '木栈道',
     icon: '🪵',
-    description: '架高木板 · 配矮木栏',
+    description: '浅暖木板 · 配低平木栏',
     costPerCell: 3,
     // 抬高一档（顶面 0.22），栈道就该比地面高出来一截；和步行道的路缘顶面 0.2 也错开。
     // 厚 0.16 而不是 0.22：板底离地 0.06，投下的那道影子正是"架高"的读法来源。
-    surface: { color: 0x8a5a37, roughness: 0.78, tileRatio: 0.96, topY: 0.22, thickness: 0.16 },
-    // 矮木栏顶面 0.42，明显高过板面，从俯视角能看出两条边线。
-    trim: { color: 0x6b4326, roughness: 0.8, height: 0.42, widthRatio: 0.1 },
+    surface: { color: 0xb08a57, roughness: 0.78, tileRatio: 0.96, topY: 0.22, thickness: 0.16 },
+    // 灰米木色收边：顶面 0.30，比木板顶面 0.24 高 0.06，低平且不共面。
+    trim: { color: 0xa28c68, roughness: 0.8, height: 0.3, widthRatio: 0.08 },
     inlay: {
-      color: 0x9d6b45,
+      color: 0xc19a65,
       roughness: 0.75,
       count: 4,
       lengthRatio: 0.16,

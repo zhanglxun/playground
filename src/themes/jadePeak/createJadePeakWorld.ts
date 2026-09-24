@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import type { WorldDefinition, WorldRuntime } from '../types'
 import { placeLandmark } from '../shared/landmarkPlacement'
 import { LowPolyModelContext } from '../shared/lowPolyModelContext'
-import { buildJadeFlora, buildJadeLeaningPalms } from './jadePeakFlora'
+import { buildJadeFlora, buildJadeLeaningPalms, installJadePalmDetail } from './jadePeakFlora'
 import { buildJadeCottage } from './jadePeakCottage'
 import { buildJadeReef } from './jadePeakReef'
 import { buildJadeOverwater } from './jadePeakOverwater'
@@ -480,6 +480,7 @@ export function createJadePeakWorld(definition: Readonly<WorldDefinition>): Worl
   buildJadeBuoyString(flora, overwaterRoot)
   const updateFloatingLife = buildJadeFloatingLife(flora, root)
   flora.flush()
+  const disposePalmDetail = installJadePalmDetail(flora, root)
   // 发光件交给 `StreetlightGlowController`（`SceneManager` 在正式 Game 里构造）：
   // 它按 daylight 推 `emissiveIntensity` 并给每个实例补一圈广告牌光晕。
   // 批次是 `flush()` 才建出来的，所以只能在这里按材质回头标记——凡是用 `glow`
@@ -519,6 +520,7 @@ export function createJadePeakWorld(definition: Readonly<WorldDefinition>): Worl
       disposed = true
       geometries.forEach((g) => g.dispose())
       materials.forEach((m) => m.dispose())
+      disposePalmDetail()
       flora.dispose()
       root.removeFromParent()
       root.clear()

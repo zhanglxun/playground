@@ -1,7 +1,8 @@
 import * as THREE from 'three'
-import { buildCottage, buildIslandSign, flowerGeometry } from '../shared/islandCottage'
+import { buildCottage, flowerGeometry } from '../shared/islandCottage'
 import { LowPolyModelContext } from '../shared/lowPolyModelContext'
 import { buildJadeCottagePalms } from './jadePeakFlora'
+import { buildJadeGardenSign } from './jadePeakGardenSign'
 
 /** The cottage itself is Coral Cove's shared asset; the garden keeps its own movable root. */
 export function buildJadeCottage(ctx: LowPolyModelContext, root: THREE.Group): void {
@@ -31,14 +32,16 @@ export function buildJadeCottage(ctx: LowPolyModelContext, root: THREE.Group): v
     [-6.1, 4.7, 2.3],
     [5.8, 5.3, 2.5],
     [-3.4, 7.3, 1.7],
+    [4.7, 7.7, 0.85],
+    [7.2, 7.9, 0.8],
   ] as const
   for (const [k, [cx, cz, spread]] of beds.entries())
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < (k < 5 ? 10 : 4); i++) {
       const angle = i * 2.399 + k * 0.73
       const radius = Math.sqrt(((i * 17 + k * 11) % 19) / 19) * spread
       const x = cx + Math.cos(angle) * radius
       const z = cz + Math.sin(angle) * radius
-      const size = 0.72 + ((i * 7 + k * 3) % 8) * 0.075
+      const size = (k < 5 ? 0.72 : 0.42) + ((i * 7 + k * 3) % 8) * 0.075
       ctx.onGround(x, z, () => {
         for (let j = 0; j < 7; j++) {
           const tier = Math.floor(j / 4)
@@ -87,6 +90,6 @@ export function buildJadeCottage(ctx: LowPolyModelContext, root: THREE.Group): v
       ),
     )
   }
-  // Beside the front approach and facing the opening camera.
-  buildIslandSign(ctx, root, [-6.1, -0.85, 12.1], '山岚小舍', '翠岭 · 海风 · 慢生活', 0.2)
+  // Roofed sign on the house's right; low flowers leave its face exposed.
+  buildJadeGardenSign(ctx, root)
 }
