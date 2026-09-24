@@ -58,6 +58,7 @@ function floraGeometries(ctx: LowPolyModelContext) {
     blade: ctx.geometry(leafGeometry(3, false)),
     // 5 边、无端盖：10 面，而共享的 `cylinder` 是 32 面。树干一根接一根，差距成倍放大。
     trunk: ctx.geometry(new THREE.CylinderGeometry(0.8, 1, 1, 5, 1, true)),
+    coconut: ctx.geometry(new THREE.IcosahedronGeometry(1, 0)),
   }
 }
 
@@ -97,69 +98,128 @@ function isBuildableGround(x: number, z: number): boolean {
   return Math.abs(jadePeakHeight(x, z) - GROUND_Y) < 0.01
 }
 
+const compose = (
+  position: THREE.Vector3,
+  scale: THREE.Vector3,
+  rotation = new THREE.Quaternion(),
+) => new THREE.Matrix4().compose(position, rotation, scale)
+
+/** 把一个原语烘成带顶点色的零件，好和别的零件合并成一个实例化几何。 */
+export function colouredPart(
+  source: THREE.BufferGeometry,
+  color: number,
+  matrix: THREE.Matrix4,
+  leaf = false,
+): THREE.BufferGeometry {
+  let part = source.clone()
+  if (part.index) {
+    const expanded = part.toNonIndexed()
+    part.dispose()
+    part = expanded
+  }
+  for (const key of Object.keys(part.attributes))
+    if (key !== 'position' && key !== 'normal') part.deleteAttribute(key)
+  const tint = new THREE.Color(color)
+  const rgb = new Float32Array(part.getAttribute('position').count * 3)
+  const local = part.getAttribute('position')
+  for (let i = 0; i < rgb.length; i += 3) {
+    const v = i / 3
+    // A lighter central rib and subtle transverse bands keep each large
+    // frond readable at close camera distances without a texture draw call.
+    const ridge = leaf ? 1.08 - Math.abs(local.getZ(v)) * 0.36 : 1
+    const vein = leaf ? 0.96 + Math.sin(local.getX(v) * 34) * 0.045 : 1
+    rgb[i] = tint.r * ridge * vein
+    rgb[i + 1] = tint.g * ridge * vein
+    rgb[i + 2] = tint.b * ridge * vein
+  }
+  part.applyMatrix4(matrix)
+  part.setAttribute('color', new THREE.BufferAttribute(rgb, 3))
+  return part
+}
+
+export function mergeParts(ctx: LowPolyModelContext, parts: THREE.BufferGeometry[], label: string) {
+  const merged = mergeGeometries(parts, false)
+  parts.forEach((part) => part.dispose())
+  if (!merged) throw new Error(`${label}几何无法合并`)
+  return ctx.geometry(merged)
+}
+
 /** One coloured tree mesh, instanced once per grove so editable groups cost one draw each. */
 function palmGeometry(
   ctx: LowPolyModelContext,
   frond: THREE.BufferGeometry,
   trunk: THREE.BufferGeometry,
+  leaning = false,
 ): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = []
-  const compose = (
-    position: THREE.Vector3,
-    scale: THREE.Vector3,
-    rotation = new THREE.Quaternion(),
-  ) => new THREE.Matrix4().compose(position, rotation, scale)
-  const add = (
-    source: THREE.BufferGeometry,
-    color: number,
-    matrix: THREE.Matrix4,
-    leaf = false,
-  ) => {
-    let part = source.clone()
-    if (part.index) {
-      const expanded = part.toNonIndexed()
-      part.dispose()
-      part = expanded
-    }
-    for (const key of Object.keys(part.attributes))
-      if (key !== 'position' && key !== 'normal') part.deleteAttribute(key)
-    const tint = new THREE.Color(color)
-    const rgb = new Float32Array(part.getAttribute('position').count * 3)
-    const local = part.getAttribute('position')
-    for (let i = 0; i < rgb.length; i += 3) {
-      const v = i / 3
-      // A lighter central rib and subtle transverse bands keep each large
-      // frond readable at close camera distances without a texture draw call.
-      const ridge = leaf ? 1.08 - Math.abs(local.getZ(v)) * 0.36 : 1
-      const vein = leaf ? 0.96 + Math.sin(local.getX(v) * 34) * 0.045 : 1
-      rgb[i] = tint.r * ridge * vein
-      rgb[i + 1] = tint.g * ridge * vein
-      rgb[i + 2] = tint.b * ridge * vein
-    }
-    part.applyMatrix4(matrix)
-    part.setAttribute('color', new THREE.BufferAttribute(rgb, 3))
-    parts.push(part)
-  }
-  const height = 7.1,
-    bendX = 1.15,
-    bendZ = 0.62
-  for (let j = 0; j < 6; j++) {
-    const a = j / 6,
-      b = (j + 1) / 6
-    const start = new THREE.Vector3(bendX * a * a, height * a, bendZ * a * a)
-    const end = new THREE.Vector3(bendX * b * b, height * b, bendZ * b * b)
+  const add = (source: THREE.BufferGeometry, color: number, matrix: THREE.Matrix4, leaf = false) =>
+    parts.push(colouredPart(source, color, matrix, leaf))
+  const segment = (start: THREE.Vector3, end: THREE.Vector3, radius: number, color: number) => {
     const delta = end.clone().sub(start)
     add(
       trunk,
-      j % 3 ? TRUNK : TRUNK_LIGHT,
+      color,
       compose(
-        start.add(end).multiplyScalar(0.5),
-        new THREE.Vector3(0.3 - a * 0.13, delta.length(), 0.3 - a * 0.13),
+        start.clone().add(end).multiplyScalar(0.5),
+        new THREE.Vector3(radius, delta.length(), radius),
         new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), delta.normalize()),
       ),
     )
   }
-  const crown = new THREE.Vector3(bendX, height, bendZ)
+  let crown: THREE.Vector3
+  if (!leaning) {
+    const height = 7.1,
+      bendX = 1.15,
+      bendZ = 0.62
+    for (let j = 0; j < 6; j++) {
+      const a = j / 6,
+        b = (j + 1) / 6
+      segment(
+        new THREE.Vector3(bendX * a * a, height * a, bendZ * a * a),
+        new THREE.Vector3(bendX * b * b, height * b, bendZ * b * b),
+        0.3 - a * 0.13,
+        j % 3 ? TRUNK : TRUNK_LIGHT,
+      )
+    }
+    crown = new THREE.Vector3(bendX, height, bendZ)
+  } else {
+    // 被风压斜、朝海伸出去的椰树：根部几乎贴着沙倒出去，越往上越朝光回弯——
+    // 热带海滩上最有辨识度的那道"香蕉弧"。角度从 64° 渐收到 16°（离竖直的偏角）。
+    const length = 10.2,
+      segments = 10
+    const point = new THREE.Vector3(0, 0.2, 0)
+    for (let j = 0; j < segments; j++) {
+      const a = j / segments
+      const tilt = THREE.MathUtils.lerp(1.12, 0.28, a)
+      const next = point
+        .clone()
+        .add(
+          new THREE.Vector3(
+            Math.sin(tilt) * (length / segments),
+            Math.cos(tilt) * (length / segments),
+            Math.sin(a * 2.4) * 0.12,
+          ),
+        )
+      segment(point, next, 0.34 - a * 0.16, j % 3 ? TRUNK : TRUNK_LIGHT)
+      point.copy(next)
+    }
+    crown = point.clone()
+    // 裸露的根团：被浪掏空了沙，一圈须根从树干底部斜扎进沙里。
+    for (let j = 0; j < 11; j++) {
+      const angle = (j / 11) * Math.PI * 2 + hash(40 + j) * 0.4
+      const reach = 0.55 + hash(60 + j) * 0.45
+      segment(
+        new THREE.Vector3(
+          Math.cos(angle) * 0.12,
+          0.55 + hash(80 + j) * 0.2,
+          Math.sin(angle) * 0.12,
+        ),
+        new THREE.Vector3(Math.cos(angle) * reach, -0.15, Math.sin(angle) * reach),
+        0.06,
+        j % 2 ? 0x7c6947 : 0x8f7b55,
+      )
+    }
+  }
   for (let j = 0; j < 13; j++) {
     const tier = Math.floor(j / 7)
     const angle = ((j % 7) * Math.PI * 2) / 7 + tier * 0.39
@@ -196,20 +256,138 @@ function palmGeometry(
       ),
     )
   }
-  const merged = mergeGeometries(parts, false)
-  parts.forEach((part) => part.dispose())
-  if (!merged) throw new Error('椰树几何无法合并')
-  return ctx.geometry(merged)
+  return mergeParts(ctx, parts, '椰树')
 }
+
+/** 落椰：枯黄、褐色、还带青的混着。 */
+const FALLEN_COCONUT = [0x8a6a3e, 0x6b4f2e, 0xa7924f, 0x7d5e35]
+const DEAD_FROND = [0x7e6238, 0x6a5230, 0x8f7447]
+
+/**
+ * 一棵椰树冠下的一堆落椰 + 一片枯叶，**合成一个几何**，每丛树只多一个批次。
+ *
+ * 单颗椰子全景只有 1 像素，所以成堆；枯叶 3 单位长，全景约 10 像素，是这组里真正读得出来
+ * 的东西。堆半径约 1.3，放在沙滩斜坡上高差不到 0.2，整堆一起贴地就够了。
+ */
+function litterPileGeometry(
+  ctx: LowPolyModelContext,
+  coconut: THREE.BufferGeometry,
+  frond: THREE.BufferGeometry,
+): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = []
+  const nuts: [number, number, number][] = [
+    [0, 0, 0.29],
+    [0.5, 0.18, 0.27],
+    [0.22, -0.46, 0.3],
+    [-0.62, 0.35, 0.26],
+    [1.15, -0.55, 0.28],
+  ]
+  nuts.forEach(([x, z, size], i) =>
+    parts.push(
+      colouredPart(
+        coconut,
+        FALLEN_COCONUT[i % FALLEN_COCONUT.length]!,
+        compose(
+          new THREE.Vector3(x, size * 0.6, z),
+          new THREE.Vector3(size, size * 1.12, size),
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(i * 0.7, i * 1.3, 0)),
+        ),
+      ),
+    ),
+  )
+  // 压扁、收窄的叶片：原本拱起、梢头下垂，压扁后就是塌在沙上的一片枯叶；
+  // 宽度不收，整片摊平读成一张纸板。
+  parts.push(
+    colouredPart(
+      frond,
+      DEAD_FROND[0]!,
+      compose(
+        new THREE.Vector3(-0.4, 0.12, 0.7),
+        new THREE.Vector3(3, 0.66, 1.8),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -0.5, 0.06)),
+      ),
+      true,
+    ),
+  )
+  return mergeParts(ctx, parts, '落椰')
+}
+
+/** 三处椰树（海岸椰林、小舍椰树、倾斜椰树）共用一套几何和材质：材质预算按主题算。 */
+const palmKits = new WeakMap<LowPolyModelContext, ReturnType<typeof createPalmKit>>()
+function createPalmKit(ctx: LowPolyModelContext) {
+  const geometries = floraGeometries(ctx)
+  return {
+    ...geometries,
+    upright: palmGeometry(ctx, geometries.frond, geometries.trunk),
+    leaning: palmGeometry(ctx, geometries.frond, geometries.trunk, true),
+    pile: litterPileGeometry(ctx, geometries.coconut, geometries.frond),
+    material: ctx.material(
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.95,
+        side: THREE.DoubleSide,
+      }),
+    ),
+  }
+}
+/** 顶点色、双面的烘焙件共用这一份材质（椰树、落椰、潮线碎屑）。 */
+export function jadeBakedMaterial(ctx: LowPolyModelContext): THREE.Material {
+  return palmKit(ctx).material
+}
+function palmKit(ctx: LowPolyModelContext) {
+  let kit = palmKits.get(ctx)
+  if (!kit) palmKits.set(ctx, (kit = createPalmKit(ctx)))
+  return kit
+}
+
+function placePile(
+  ctx: LowPolyModelContext,
+  root: THREE.Group,
+  x: number,
+  z: number,
+  seed: number,
+): void {
+  const { pile, material } = palmKit(ctx)
+  const scale = 0.85 + hash(seed + 23.3) * 0.3
+  ctx.onGround(x, z, () =>
+    ctx.add(
+      root,
+      pile,
+      0xffffff,
+      [x, 0, z],
+      [scale, scale, scale],
+      [0, hash(seed + 24.1) * 6.28, 0],
+      material,
+    ),
+  )
+}
+
+/**
+ * 倾斜的椰树：可移动地标，局部 +x 就是它倒向的方向（摆放时朝海）。
+ * 树冠远远伸出去，所以落椰在冠下而不是根旁。
+ */
+export function buildJadeLeaningPalms(
+  ctx: LowPolyModelContext,
+  root: THREE.Group,
+  definition: Readonly<WorldDefinition>,
+): void {
+  const { leaning: geometry, material } = palmKit(ctx)
+  JADE_LEANING_PALMS.forEach((id, index) => {
+    const palm = placeLandmark(new THREE.Group(), definition, id)
+    palm.name = `倾斜椰树 ${index + 1}`
+    root.add(palm)
+    ctx.onGround(0, 0, () =>
+      ctx.add(palm, geometry, 0xffffff, [0, 0, 0], [1, 1, 1], [0, 0, 0], material),
+    )
+    placePile(ctx, palm, 6.4, 0.1, 4200 + index * 17)
+  })
+}
+
+export const JADE_LEANING_PALMS = ['jade-leaning-palm-1', 'jade-leaning-palm-2'] as const
 
 /** The cottage uses the same full-crowned palm asset as the movable coastal groves. */
 export function buildJadeCottagePalms(ctx: LowPolyModelContext, root: THREE.Group): void {
-  const frond = palmFrond(ctx)
-  const trunk = ctx.geometry(new THREE.CylinderGeometry(0.8, 1, 1, 5, 1, true))
-  const geometry = palmGeometry(ctx, frond, trunk)
-  const material = ctx.material(
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide }),
-  )
+  const { upright: geometry, material } = palmKit(ctx)
   for (const [x, z, scale, yaw] of [
     [-6.7, -4.6, 1.12, 0.3],
     [5.9, -5.4, 1.01, 2.2],
@@ -321,6 +499,23 @@ function grassTuft(
   })
 }
 
+/** 椰林丛内每棵树的组内局部位置——占地保护格与建模共用这一份。 */
+export function jadeGroveTreeLayout(index: number) {
+  const spec = JADE_PALM_GROVES[index]!
+  return Array.from({ length: spec.count }, (_, i) => {
+    const seed = 700 + index * 43.7 + i * 7.31
+    const angle = i * 2.399 + hash(seed) * 0.6
+    const radius = i === 0 ? 0 : (0.36 + Math.sqrt(hash(seed + 1.7)) * 0.64) * spec.spread
+    return {
+      x: Math.cos(angle) * radius,
+      z: Math.sin(angle) * radius,
+      scale: 0.79 + hash(seed + 4.2) * 0.31,
+      yaw: hash(seed + 3.1) * 6.28,
+      seed,
+    }
+  })
+}
+
 /**
  * 铺满全岛的植被。
  *
@@ -333,25 +528,17 @@ export function buildJadeFlora(
   definition: Readonly<WorldDefinition>,
 ): void {
   const { peakFoot, coastEdge } = JADE_RADII
-  const { frond, blade, trunk, crown, canopyMaterial } = floraGeometries(ctx)
-  const palmTree = palmGeometry(ctx, frond, trunk)
-  const palmMaterial = ctx.material(
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide }),
-  )
+  const { blade, trunk, crown, canopyMaterial } = floraGeometries(ctx)
+  const { upright: palmTree, material: palmMaterial } = palmKit(ctx)
 
+  const pendingLitter: (() => void)[] = []
   // —— 海岸椰林：疏密不等的独立树丛，留出大片无树的沙滩 ——
   // 树的位置在组内用局部坐标；移动/旋转整丛后 updateGrounding 会逐棵重新贴地。
   for (const [index, spec] of JADE_PALM_GROVES.entries()) {
     const grove = placeLandmark(new THREE.Group(), definition, spec.id)
     grove.name = `椰林丛 ${index + 1}`
     root.add(grove)
-    for (let i = 0; i < spec.count; i++) {
-      const seed = 700 + index * 43.7 + i * 7.31
-      const angle = i * 2.399 + hash(seed) * 0.6
-      const radius = i === 0 ? 0 : (0.36 + Math.sqrt(hash(seed + 1.7)) * 0.64) * spec.spread
-      const x = Math.cos(angle) * radius,
-        z = Math.sin(angle) * radius
-      const scale = 0.79 + hash(seed + 4.2) * 0.31
+    for (const { x, z, scale, yaw, seed } of jadeGroveTreeLayout(index)) {
       ctx.onGround(x, z, () =>
         ctx.add(
           grove,
@@ -359,11 +546,24 @@ export function buildJadeFlora(
           0xffffff,
           [x, 0, z],
           [scale, scale, scale],
-          [0, hash(seed + 3.1) * 6.28, 0],
+          [0, yaw, 0],
           palmMaterial,
         ),
       )
+      // 树冠在树干弯过去的那一侧：局部 (1.15, 0.62) 按树的朝向转过去。约六成的树下有落椰。
+      if (hash(seed + 21.3) < 0.6)
+        pendingLitter.push(() =>
+          placePile(
+            ctx,
+            grove,
+            x + (1.15 * Math.cos(yaw) + 0.62 * Math.sin(yaw)) * scale,
+            z + (-1.15 * Math.sin(yaw) + 0.62 * Math.cos(yaw)) * scale,
+            seed,
+          ),
+        )
     }
+    // 先把整丛椰树入批，再加落椰和枯叶：椰树批次保持是这个组的第一个子节点。
+    pendingLitter.splice(0).forEach((build) => build())
   }
 
   // —— 山体密林：成簇生长，山脚最密、越高越疏 ——

@@ -2,12 +2,21 @@ import * as THREE from 'three'
 import type { WorldDefinition, WorldRuntime } from '../types'
 import { placeLandmark } from '../shared/landmarkPlacement'
 import { LowPolyModelContext } from '../shared/lowPolyModelContext'
-import { buildJadeFlora } from './jadePeakFlora'
+import { buildJadeFlora, buildJadeLeaningPalms } from './jadePeakFlora'
 import { buildJadeCottage } from './jadePeakCottage'
 import { buildJadeReef } from './jadePeakReef'
 import { buildJadeOverwater } from './jadePeakOverwater'
 import { buildJadeRocks } from './jadePeakRocks'
 import { buildJadeDriftwood } from './jadePeakDriftwood'
+import { buildJadeStrand } from './jadePeakStrand'
+import { buildJadeShorePath } from './jadePeakShorePath'
+import { buildJadeFishers } from './jadePeakFishers'
+import {
+  buildJadeBuoyString,
+  buildJadeCanoe,
+  buildJadeFishingCamp,
+  buildJadeMidden,
+} from './jadePeakFishingCamp'
 import { buildJadeFloatingLife } from './jadePeakFloatingLife'
 import { buildJadeEcology } from './jadePeakEcology'
 import {
@@ -426,6 +435,7 @@ export function createJadePeakWorld(definition: Readonly<WorldDefinition>): Worl
   floraRoot.name = '椰林 · 山林 · 地被'
   root.add(floraRoot)
   buildJadeFlora(flora, floraRoot, definition)
+  buildJadeLeaningPalms(flora, floraRoot, definition)
   // 珊瑚和植被共用同一个上下文：同几何同材质的小件会跨资产聚批，绘制次数不涨。
   const reefRoot = new THREE.Group()
   reefRoot.name = '潟湖珊瑚群'
@@ -440,15 +450,34 @@ export function createJadePeakWorld(definition: Readonly<WorldDefinition>): Worl
   placeLandmark(cottage, definition, 'jade-mountain-cottage')
   root.add(cottage)
   buildJadeCottage(flora, cottage)
+  // 登岸木栈道挂在浮桥组下：同原语同材质，和浮桥的木板、立柱并成同一批次，不多出绘制次数。
+  const updateShorePath = buildJadeShorePath(flora, overwaterRoot, cottage, definition)
   const rockRoot = new THREE.Group()
   rockRoot.name = '山脊露岩 · 沟谷碎石 · 岸外礁石'
   root.add(rockRoot)
   buildJadeRocks(flora, rockRoot)
+  const strandRoot = new THREE.Group()
+  strandRoot.name = '潮线'
+  root.add(strandRoot)
+  buildJadeStrand(flora, strandRoot)
   const driftwoodRoot = new THREE.Group()
   driftwoodRoot.name = '海滩漂流木'
   root.add(driftwoodRoot)
   buildJadeDriftwood(flora, driftwoodRoot, definition)
   const updateEcology = buildJadeEcology(flora, root)
+  const updateFishers = buildJadeFishers(flora, root, overwaterRoot)
+  const camp = new THREE.Group()
+  camp.name = '渔家晒场 · 晒鱼架、晾网、鱼笼'
+  placeLandmark(camp, definition, 'jade-fishing-camp')
+  root.add(camp)
+  buildJadeFishingCamp(flora, camp)
+  const canoe = new THREE.Group()
+  canoe.name = '拖上岸的独木舟'
+  placeLandmark(canoe, definition, 'jade-canoe')
+  root.add(canoe)
+  buildJadeCanoe(flora, canoe)
+  buildJadeMidden(flora, cottage)
+  buildJadeBuoyString(flora, overwaterRoot)
   const updateFloatingLife = buildJadeFloatingLife(flora, root)
   flora.flush()
   // 发光件交给 `StreetlightGlowController`（`SceneManager` 在正式 Game 里构造）：
@@ -460,6 +489,8 @@ export function createJadePeakWorld(definition: Readonly<WorldDefinition>): Worl
     if (mesh.isInstancedMesh && mesh.material === flora.glow) mesh.userData.isLampBulb = true
   })
   updateOverwater()
+  updateShorePath()
+  updateFishers(0)
   updateFloatingLife(0)
 
   // 峰顶本身是地形网格的一部分，这里只挂一个空组作为相机聚焦与引导的锚点，
@@ -477,7 +508,9 @@ export function createJadePeakWorld(definition: Readonly<WorldDefinition>): Worl
         clock.value = time
         flora.updateGrounding()
         updateOverwater()
+        updateShorePath()
         updateEcology(time)
+        updateFishers(time)
         updateFloatingLife(time)
       }
     },

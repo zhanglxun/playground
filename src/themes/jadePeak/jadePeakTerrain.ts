@@ -246,7 +246,7 @@ export const JADE_GRID = {
 }
 
 /** 格心的世界坐标。 */
-function cellCentre(x: number, y: number): [number, number] {
+export function cellCentre(x: number, y: number): [number, number] {
   return [
     JADE_GRID.originWorldX + (x + 0.5) * JADE_GRID.cellSize,
     JADE_GRID.originWorldZ + (y + 0.5) * JADE_GRID.cellSize,
@@ -301,27 +301,6 @@ export function jadeMountainSurface(
     THREE.MathUtils.smoothstep(slope, 0.8, 1.65) * THREE.MathUtils.smoothstep(height, 10, 22)
   const crest = THREE.MathUtils.smoothstep(height, 35, 46)
   return { height, slope, rock: Math.max(steep, crest) }
-}
-
-/**
- * 入口格**从高度场推导**，不写坐标字面量。
- *
- * 初版手写了一个 `{x:64,y:86}`，实际落在沙滩坡道上（判定 background）——正是约定里
- * 要避免的那类"猜出来的坐标"。这里取南侧海岸带上离岛心最近的可建格。
- */
-export function jadeEntranceCell(): { x: number; y: number } {
-  let best: { x: number; y: number; score: number } | null = null
-  for (let y = 0; y < JADE_GRID.height; y++)
-    for (let x = 0; x < JADE_GRID.width; x++) {
-      const [wx, wz] = cellCentre(x, y)
-      if (wz <= 0) continue // 只在南半侧找，入口朝向镜头初始方位
-      if (jadeTerrainAt(wx, wz) !== 'buildable') continue
-      // 越靠正南、越靠海岸带外缘越好：入口该在临海一侧。
-      const score = wz - Math.abs(wx) * 0.6
-      if (!best || score > best.score) best = { x, y, score }
-    }
-  if (!best) throw new Error('翡翠孤峰：没有可用的入口格')
-  return { x: best.x, y: best.y }
 }
 
 /** 可建格数与面积——阶段 B 的填充验证要先看这两个数。 */

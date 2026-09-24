@@ -50,10 +50,16 @@ describe('jade peak sculpted ridge and closed shoreline', () => {
   it('builds finite geometry within the editable-world budget and releases it', () => {
     const world = JADE_PEAK_THEME.createWorld(JADE_PEAK_THEME.world)
     const cost = summarizeSceneCost(world.root)
-    // Three floating cues, one patrolling boat and their shared seabed shadows
-    // add a small fixed cost while preserving the existing instancing budget.
-    expect(cost.triangles).toBeLessThan(321000)
-    expect(cost.drawCalls).toBeLessThanOrEqual(100)
+    // 2026-09-24 海岸细节轮（潮线、落椰、倾斜椰树、漂木重做、秘湾船浪）从 320.9k 面 /
+    // 100 批次涨到 341.7k / 117：潮线色带 5.4k 面 + 烘焙碎屑 11k 面（各 1 批）；每丛可移动
+    // 椰林多一个落椰批次（10）；倾斜椰树各 2 批（4）；船浪由 1 个实例批次变成尾浪+飞沫 2 个。
+    // 材质数没涨——烘焙件共用椰树材质。同日步行动线：木栈道并进浮桥批次，只有跟着小舍
+    // 移动的火山石踏步多 1 批（118）。P6 渔民 +6（两个身体批次挂在各自地标组里，竿/线/
+    // 浮漂/咬钩的鱼四个全局池）→ 124。P6-5～P6-9 渔家器物 +8（晒场 4：竹竿、方木、晒鱼、
+    // 鱼笼；独木舟 2：船身、方木；贝壳堆 1；浮球串 1）→ 132，面数 352.9k。
+    // 再往上涨要先看真机帧时，不要顺手抬这几个数。
+    expect(cost.triangles).toBeLessThan(355000)
+    expect(cost.drawCalls).toBeLessThanOrEqual(132)
     expect(cost.materials).toBeLessThanOrEqual(16)
     const geometries = new Set<THREE.BufferGeometry>()
     const materials = new Set<THREE.Material>()

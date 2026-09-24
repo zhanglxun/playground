@@ -733,12 +733,13 @@ export class Game {
     this.paradeRenderer.stop(false)
     this.paradeRenderer.clearProblems()
     this.paradeRouteCache = null
-    this.roadNetwork.restore(
+    const skippedRoads = this.roadNetwork.restore(
       save.roads.length > 0
         ? save.roads
         : [{ coordinate: { ...this.theme.world.entrance }, visitorCount: 0 }],
     )
     const skippedOnLoad = [
+      ...skippedRoads,
       ...this.parkBuildSystem.restore({
         coins: save.resources.coins,
         facilities: save.facilities,

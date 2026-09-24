@@ -1,5 +1,6 @@
 import * as THREE from 'three'
-import { CoveModelContext, islandHeight, random } from './coveGeometry'
+import type { LowPolyModelContext } from '../shared/lowPolyModelContext'
+import { islandHeight, random } from './coveGeometry'
 
 export interface WakePose {
   x: number
@@ -51,8 +52,19 @@ export class CoveWakeHistory {
   }
 }
 
+export interface CoveWaterEffectsOptions {
+  /** Seabed sampler; foam is skipped where the bed breaks the surface. */
+  heightAt?: (x: number, z: number) => number
+  /** Boat model scale. Spacing and sizes scale with it; speeds are read in hull lengths. */
+  scale?: number
+}
+
 /** One batched bubble field for the wake and one for speed-driven bow spray. */
-export function createCoveWaterEffects(ctx: CoveModelContext, root: THREE.Group) {
+export function createCoveWaterEffects(
+  ctx: LowPolyModelContext,
+  root: THREE.Group,
+  { heightAt = islandHeight, scale: s = 1 }: CoveWaterEffectsOptions = {},
+) {
   const history = new CoveWakeHistory()
   const disk = ctx.geometry(new THREE.CircleGeometry(1, 7))
   disk.rotateX(-Math.PI / 2)
@@ -83,7 +95,8 @@ export function createCoveWaterEffects(ctx: CoveModelContext, root: THREE.Group)
   const rotation = new THREE.Quaternion()
   return {
     history,
-    update(time: number, pose: WakePose) {
+    update(time: number, worldPose: WakePose) {
+      const pose = { ...worldPose, speed: worldPose.speed / s }
       history.update(time, pose)
       let index = 0
       for (const sample of history.samples) {
@@ -92,14 +105,15 @@ export function createCoveWaterEffects(ctx: CoveModelContext, root: THREE.Group)
         for (let j = 0; j < 6; j++) {
           const side = j % 2 ? 1 : -1
           const seed = Math.floor(sample.time / 0.075) * 17 + j
-          const width = 0.35 + age * 0.16 + random(seed) * (0.12 + age * 0.11)
-          const behind = (sample.speed < 0 ? -1 : 1) * (1.05 + random(seed + 2) * 0.25)
+          const width = s * (0.35 + age * 0.16 + random(seed) * (0.12 + age * 0.11))
+          const behind = s * (sample.speed < 0 ? -1 : 1) * (1.05 + random(seed + 2) * 0.25)
           const x =
             sample.x - Math.sin(sample.heading) * behind + Math.cos(sample.heading) * width * side
           const z =
             sample.z - Math.cos(sample.heading) * behind - Math.sin(sample.heading) * width * side
-          if (islandHeight(x, z) > -0.03) continue
+          if (heightAt(x, z) > -0.03) continue
           const size =
+            s *
             (0.065 + random(seed + 3) * 0.1 + age * 0.055) *
             Math.sqrt(life) *
             Math.min(1, Math.abs(sample.speed) / 1.3)
@@ -119,14 +133,14 @@ export function createCoveWaterEffects(ctx: CoveModelContext, root: THREE.Group)
         const side = i % 2 ? 1 : -1
         const u = Math.floor(i / 2) / 19
         const pulse = 0.85 + 0.15 * Math.sin(time * 7 - u * 12 + side)
-        const forward = direction * (1.58 - u * 2.15)
-        const offset = side * (0.13 + Math.sin(u * Math.PI * 0.64) * (0.65 + intensity * 0.22))
+        const forward = s * direction * (1.58 - u * 2.15)
+        const offset = s * side * (0.13 + Math.sin(u * Math.PI * 0.64) * (0.65 + intensity * 0.22))
         position.set(
           pose.x + Math.sin(pose.heading) * forward + Math.cos(pose.heading) * offset,
           0.065,
           pose.z + Math.cos(pose.heading) * forward - Math.sin(pose.heading) * offset,
         )
-        const size = (0.075 + random(i + 20) * 0.065) * pulse * Math.sqrt(intensity)
+        const size = s * (0.075 + random(i + 20) * 0.065) * pulse * Math.sqrt(intensity)
         scale.set(size * 1.25, 1, size * 0.85)
         matrix.compose(position, rotation, scale)
         wake.setMatrixAt(index++, matrix)
@@ -135,14 +149,15 @@ export function createCoveWaterEffects(ctx: CoveModelContext, root: THREE.Group)
       for (let i = 0; i < spray.count; i++) {
         const phase = (time * (1.7 + random(i + 4) * 0.7) + random(i + 8)) % 1,
           side = i % 2 ? 1 : -1
-        const forward = direction * (1.5 - phase * (0.9 + random(i + 3) * 0.7))
-        const offset = side * (0.15 + phase * (0.55 + intensity * 0.45))
+        const forward = s * direction * (1.5 - phase * (0.9 + random(i + 3) * 0.7))
+        const offset = s * side * (0.15 + phase * (0.55 + intensity * 0.45))
         position.set(
           pose.x + Math.sin(pose.heading) * forward + Math.cos(pose.heading) * offset,
-          0.065 + Math.sin(phase * Math.PI) * (0.12 + random(i + 9) * 0.22) * intensity,
+          0.065 + s * Math.sin(phase * Math.PI) * (0.12 + random(i + 9) * 0.22) * intensity,
           pose.z + Math.cos(pose.heading) * forward - Math.sin(pose.heading) * offset,
         )
-        const size = (0.045 + random(i) * 0.045) * Math.sin(Math.PI * phase) * Math.sqrt(intensity)
+        const size =
+          s * (0.045 + random(i) * 0.045) * Math.sin(Math.PI * phase) * Math.sqrt(intensity)
         scale.set(size * 1.15, size * 0.85, size)
         matrix.compose(position, rotation, scale)
         spray.setMatrixAt(i, matrix)

@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest'
 
 import { FACILITY_DEFINITIONS } from '../../data/facilities'
 import { getRotatedFootprint } from '../../domain/facilities/Facility'
-import { JADE_GRID, jadeBuildableStats, jadeEntranceCell, jadeTerrainAt } from './jadePeakTerrain'
+import { MapGrid } from '../../domain/world/MapGrid'
+import { JADE_PEAK_THEME } from './jadePeakTheme'
+import { JADE_GRID, jadeBuildableStats } from './jadePeakTerrain'
 
 /**
  * 阶段 B1：这个岛装不装得下一个乐园。
@@ -23,15 +25,13 @@ interface Cell {
   y: number
 }
 
+/** 用主题真正交给游戏的网格（含生活节点保护格），而不是裸高度场。 */
 function buildableMask(): boolean[][] {
+  const grid = new MapGrid(JADE_PEAK_THEME.world.mapGrid)
   const mask: boolean[][] = []
   for (let y = 0; y < JADE_GRID.height; y++) {
     const row: boolean[] = []
-    for (let x = 0; x < JADE_GRID.width; x++) {
-      const wx = JADE_GRID.originWorldX + (x + 0.5) * JADE_GRID.cellSize
-      const wz = JADE_GRID.originWorldZ + (y + 0.5) * JADE_GRID.cellSize
-      row.push(jadeTerrainAt(wx, wz) === 'buildable')
-    }
+    for (let x = 0; x < JADE_GRID.width; x++) row.push(grid.isBuildable({ x, y }))
     mask.push(row)
   }
   return mask
@@ -117,13 +117,19 @@ function greedyPack(reachable: Set<string>) {
 
 describe('jade peak buildable ring (stage B1)', () => {
   const mask = buildableMask()
-  const entrance = jadeEntranceCell()
+  const entrance = JADE_PEAK_THEME.world.entrance
   const reachable = reachableFrom(mask, entrance)
   const stats = jadeBuildableStats()
+  const buildable = mask.flat().filter(Boolean).length
 
   it('keeps the whole coastal ring reachable from the entrance', () => {
     // 环被切断的话，玩家从入口走不到另一半，乐园就分成了互不相通的两块。
-    expect(reachable.size).toBe(stats.cells)
+    // 保护格（小舍庭院、石径、树干）也不能把环切断。
+    expect(reachable.size).toBe(buildable)
+  })
+
+  it('gives up at most 5% of the ring to the living landmarks', () => {
+    expect(buildable).toBeGreaterThan(stats.cells * 0.95)
   })
 
   it('has room for every facility in the catalogue', () => {

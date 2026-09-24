@@ -18,6 +18,27 @@ function createNetwork() {
 }
 
 describe('RoadNetwork', () => {
+  it('skips and reports saved road cells that became unbuildable instead of throwing', () => {
+    const grid = new MapGrid({
+      width: 8,
+      height: 8,
+      cellSize: 2,
+      originWorldX: -8,
+      originWorldZ: -8,
+      buildableRadius: 20,
+      terrainOverrides: [{ coordinate: { x: 2, y: 1 }, terrain: 'protected' }],
+    })
+    const roads = new RoadNetwork(grid, new MapOccupancy(grid))
+    const skipped = roads.restore([
+      { coordinate: { x: 1, y: 1 }, visitorCount: 0 },
+      { coordinate: { x: 2, y: 1 }, visitorCount: 3 },
+      { coordinate: { x: 3, y: 1 }, visitorCount: 0 },
+    ])
+    expect(skipped).toHaveLength(1)
+    expect(skipped[0]).toMatchObject({ kind: 'road', coordinate: { x: 2, y: 1 } })
+    expect(roads.getSnapshot().cells.map((cell) => cell.coordinate.x)).toEqual([1, 3])
+  })
+
   it('creates a continuous orthogonal path', () => {
     expect(createOrthogonalRoadPath({ x: 1, y: 1 }, { x: 3, y: 3 })).toEqual([
       { x: 1, y: 1 },
@@ -101,10 +122,12 @@ describe('RoadNetwork', () => {
       const { roads } = createNetwork()
       roads.addPath([{ x: 1, y: 1 }], 'boardwalk')
       roads.addPath([{ x: 2, y: 1 }], 'grass-path')
-      expect(roads.getSnapshot().cells.map((cell) => cell.style).sort()).toEqual([
-        'boardwalk',
-        'grass-path',
-      ])
+      expect(
+        roads
+          .getSnapshot()
+          .cells.map((cell) => cell.style)
+          .sort(),
+      ).toEqual(['boardwalk', 'grass-path'])
     })
 
     it('返还按每格自己的样式算', () => {

@@ -1,25 +1,35 @@
 import * as THREE from 'three'
 import { buildBoat } from '../coralCove/coveAssets'
 import { createCoveFloatingProps } from '../coralCove/coveFloatingProps'
-import { CoveWakeHistory } from '../coralCove/coveWaterEffects'
+import { createCoveWaterEffects } from '../coralCove/coveWaterEffects'
 import { LowPolyModelContext } from '../shared/lowPolyModelContext'
 import { JADE_TURTLE_PATHS, jadeTurtlePose } from './jadePeakEcology'
 import { jadePeakHeight } from './jadePeakTerrain'
 
-/** Shallow, open water: visible from the cottage/overwater side, clear of the bridge. */
+/** Shallow, open water: visible from the cottage/overwater side, clear of the bridge and the boat loop. */
+export const JADE_BOAT_SCALE = 2.6
 export const JADE_BUOYS = [
   [107, 14],
   [121, 48],
-  [133, -66],
+  [128, -86],
 ] as const
 
-/** A compact patrol in the eastern lagoon, clear of the waterhouses and reef edge. */
+/**
+ * 东侧外海的一圈巡航：从水屋的外海一侧擦过（净距约 18），两次越过东礁环（最浅 -1.26，
+ * 放大后的船底吃水约 0.47）。水屋栈桥横穿了潟湖，所以不能绕岛内圈。
+ *
+ * **速度按船身长度对齐珊瑚秘湾**，不是按世界单位：秘湾的船是 1 倍、每秒 1.4～2.3 个
+ * 船身单位；这里船放大 2.6 倍，世界速度要跟着乘 2.6，否则尾浪、船头浪和旗子都会按
+ * "几乎没动"去演——旧巡航圈只有秘湾的三分之一快，旗子一直垂着。
+ */
+const LOOP = { x: 176, z: -32, rx: 38, rz: 72, omega: 0.087 }
+
 export function jadeBoatPose(time: number) {
-  const angle = time * 0.07
-  const x = 135 + Math.cos(angle) * 14
-  const z = -25 + Math.sin(angle) * 27
-  const dx = -Math.sin(angle) * 14 * 0.07
-  const dz = Math.cos(angle) * 27 * 0.07
+  const angle = time * LOOP.omega
+  const x = LOOP.x + Math.cos(angle) * LOOP.rx
+  const z = LOOP.z + Math.sin(angle) * LOOP.rz
+  const dx = -Math.sin(angle) * LOOP.rx * LOOP.omega
+  const dz = Math.cos(angle) * LOOP.rz * LOOP.omega
   return { x, z, heading: Math.atan2(dx, dz), speed: Math.hypot(dx, dz) }
 }
 
@@ -33,9 +43,14 @@ export function buildJadeFloatingLife(ctx: LowPolyModelContext, root: THREE.Grou
 
   const boat = new THREE.Group()
   boat.name = '潟湖巡游小艇 · 秘湾同款'
-  boat.scale.setScalar(2.6)
+  boat.scale.setScalar(JADE_BOAT_SCALE)
   root.add(boat)
   const updateFlag = buildBoat(ctx, boat)
+  // 尾浪 + 船头浪 + 飞沫整套用秘湾的实现，按船的缩放放大。
+  const effects = createCoveWaterEffects(ctx, root, {
+    heightAt: jadePeakHeight,
+    scale: JADE_BOAT_SCALE,
+  })
 
   // A soft shadow on the sampled seabed makes the clear-water gap legible even
   // when the camera-following directional shadow atlas excludes the far lagoon.
@@ -74,38 +89,19 @@ export function buildJadeFloatingLife(ctx: LowPolyModelContext, root: THREE.Grou
   shadows.renderOrder = 2
   root.add(shadows)
 
-  const foamMaterial = ctx.material(
-    new THREE.MeshBasicMaterial({
-      color: 0xe6f4ec,
-      transparent: true,
-      opacity: 0.6,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    }),
-  )
-  const foamDisk = ctx.geometry(new THREE.CircleGeometry(1, 7))
-  foamDisk.rotateX(-Math.PI / 2)
-  const wake = new THREE.InstancedMesh(foamDisk, foamMaterial, 36)
-  wake.name = '巡游小艇 · 海面尾迹'
-  wake.frustumCulled = false
-  wake.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-  wake.renderOrder = 5
-  wake.count = 0
-  root.add(wake)
-  const history = new CoveWakeHistory()
   const matrix = new THREE.Matrix4()
   const position = new THREE.Vector3()
   const scale = new THREE.Vector3()
   const rotation = new THREE.Quaternion()
-  const boatPoint = new THREE.Vector2()
-  const forward = new THREE.Vector2()
 
   const putShadow = (index: number, x: number, z: number, sx: number, sz: number) => {
     const depth = -jadePeakHeight(x, z)
     const sxPos = x + depth * 0.34
     const szPos = z + depth * 0.24
     position.set(sxPos, jadePeakHeight(sxPos, szPos) + 0.055, szPos)
-    scale.set(sx + depth * 0.25, 1, sz + depth * 0.25)
+    // 深水里投影离船身太远，读成一块脱节的暗斑；真实水体里也早散射没了。
+    const fade = 1 - THREE.MathUtils.smoothstep(depth, 4.5, 8)
+    scale.set((sx + depth * 0.25) * fade, 1, (sz + depth * 0.25) * fade)
     shadows.setMatrixAt(index, matrix.compose(position, rotation, scale))
   }
 
@@ -113,9 +109,12 @@ export function buildJadeFloatingLife(ctx: LowPolyModelContext, root: THREE.Grou
     const time = Number.isFinite(elapsed) ? elapsed : 0
     floating.update(time)
     const pose = jadeBoatPose(time)
-    boat.position.set(pose.x, 0.1 + Math.sin(time * 1.7) * 0.07, pose.z)
-    boat.rotation.set(Math.sin(time) * 0.018, pose.heading, Math.sin(time * 0.8) * 0.025)
-    updateFlag(time, pose.speed, pose.heading)
+    // 起伏、横摇、纵摇和秘湾同一套相位；幅度是船身尺度里的量，所以随缩放放大。
+    boat.position.set(pose.x, 0.045 + Math.sin(time * 1.7) * 0.025 * JADE_BOAT_SCALE, pose.z)
+    boat.rotation.set(Math.sin(time) * 0.02, pose.heading, Math.sin(time * 0.8) * 0.025)
+    // 旗子读的是船身尺度的速度：世界速度 / 缩放，才和秘湾同一种飘法。
+    updateFlag(time, pose.speed / JADE_BOAT_SCALE, pose.heading)
+    effects.update(time, pose)
 
     JADE_BUOYS.forEach(([x, z], i) => putShadow(i, x, z, 3.7, 3.7))
     JADE_TURTLE_PATHS.forEach((_, i) => {
@@ -124,27 +123,5 @@ export function buildJadeFloatingLife(ctx: LowPolyModelContext, root: THREE.Grou
     })
     putShadow(JADE_BUOYS.length + JADE_TURTLE_PATHS.length, pose.x, pose.z, 5.2, 8.1)
     shadows.instanceMatrix.needsUpdate = true
-
-    history.update(time, pose)
-    let count = 0
-    for (let sampleIndex = 0; sampleIndex < history.samples.length; sampleIndex += 5) {
-      const sample = history.samples[sampleIndex]!
-      const age = time - sample.time
-      const fade = Math.sqrt(Math.max(0, 1 - age / 6))
-      forward.set(Math.sin(sample.heading), Math.cos(sample.heading))
-      boatPoint.set(sample.x, sample.z).addScaledVector(forward, -3.1)
-      for (const side of [-1, 1]) {
-        const offset = 0.6 + age * 0.38
-        position.set(
-          boatPoint.x + forward.y * offset * side,
-          0.045,
-          boatPoint.y - forward.x * offset * side,
-        )
-        scale.set((0.11 + age * 0.045) * fade, 1, (0.2 + age * 0.09) * fade)
-        wake.setMatrixAt(count++, matrix.compose(position, rotation, scale))
-      }
-    }
-    wake.count = count
-    wake.instanceMatrix.needsUpdate = true
   }
 }

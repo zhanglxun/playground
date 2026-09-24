@@ -1,13 +1,17 @@
 import type { ThemePack } from '../types'
 import { ATOLL_LAGOON_THEME } from '../atollLagoon/atollLagoonTheme'
 import { MISSION_METRICS } from '../../domain/missions/TutorialMissionSystem'
-import { GROUND_Y, JADE_GRID, jadeEntranceCell, jadeTerrainOverrides } from './jadePeakTerrain'
+import { GROUND_Y, JADE_GRID } from './jadePeakTerrain'
+import { jadeLivingFootprints, jadeTerrainOverridesWith } from './jadePeakFootprints'
+import { jadeSaveMigrations } from './jadePeakSaveMigrations'
 import { JADE_PEAK_LANDMARKS } from './jadePeakLandmarks'
 import { JADE_PALM_GROVES } from './jadePeakPalmGroves'
+import { JADE_LEANING_PALMS } from './jadePeakFlora'
 import { createJadePeakWorld } from './createJadePeakWorld'
 
-// 从高度场推导，不写坐标字面量——手写的那个曾落在沙滩坡道上。
-const entrance = jadeEntranceCell()
+// 从高度场与浮桥推导，不写坐标字面量——手写的那个曾落在沙滩坡道上。
+// 保护格由编辑器保存的地标数据现算：挪小舍、保存、重载，保护格跟着走。
+const { entrance, zones: protectedZones } = jadeLivingFootprints(JADE_PEAK_LANDMARKS)
 
 /**
  * 翡翠孤峰：火山孤峰 + 环礁潟湖。
@@ -19,7 +23,7 @@ const entrance = jadeEntranceCell()
  */
 export const JADE_PEAK_THEME: ThemePack = {
   id: 'jade-peak',
-  version: 1,
+  version: 2,
   branding: {
     cityName: '翡翠孤峰',
     gameTitle: '翡翠孤峰',
@@ -27,7 +31,7 @@ export const JADE_PEAK_THEME: ThemePack = {
     tutorialCompleteMessage: '继续沿海岸建设你的翡翠孤峰乐园。',
   },
   world: {
-    mapGrid: { ...JADE_GRID, terrainOverrides: jadeTerrainOverrides() },
+    mapGrid: { ...JADE_GRID, terrainOverrides: jadeTerrainOverridesWith(protectedZones) },
     entrance,
     environment: {
       groundSurfaceY: GROUND_Y,
@@ -41,7 +45,8 @@ export const JADE_PEAK_THEME: ThemePack = {
       // 地形本身铺到 ±2400，填地平线的活它自己干了——珊瑚秘湾同理。
     },
     camera: {
-      boundary: 310,
+      // 与建造网格（±176）对齐。原 310 能把焦点平移到礁环外很远，配合拉远就露出地形边界。
+      boundary: 176,
       // 与其他海岛主题相近的斜俯视（约 54° 极角），朝向孤峰南坡：山岚小舍与水屋码头
       // 都在取景框内。管理员截图核定的默认机位，见 docs/planning/翡翠孤峰-场景建设方案.md。
       initialPosition: [235, 197, -170],
@@ -51,7 +56,10 @@ export const JADE_PEAK_THEME: ThemePack = {
       viewHeight: 300,
       minPolarAngleDegrees: 14,
       maxPolarAngleDegrees: 76,
-      minZoom: 0.4,
+      // 可见高度 300/0.8 = 375：整岛加外礁一屏装下且四周留海。0.4（可见高度 750）时
+      // 天空、地形裙边的截断线都会进画面。焦点在 boundary 边缘时半画幅 ≈358，
+      // 最远看到 176+358 = 534，仍在海面淡出（560）以内。
+      minZoom: 0.8,
       // 300 / 20 = 15 world units at maximum zoom, matching Coral Cove's 60 / 4.
       maxZoom: 20,
       zoomToCursor: true,
@@ -61,7 +69,12 @@ export const JADE_PEAK_THEME: ThemePack = {
   scene: {
     landmarks: [
       { id: 'jade-summit', name: '孤峰顶', kind: 'natural' },
-      { id: 'jade-mountain-cottage', name: '山岚小舍与花园', kind: 'architecture' },
+      {
+        id: 'jade-mountain-cottage',
+        name: '山岚小舍与花园',
+        kind: 'architecture',
+        protectedZoneId: 'jade-cottage-grounds',
+      },
       ...[1, 2, 3, 4].map((i) => ({
         id: `jade-waterhouse-${i}`,
         name: `水屋 ${i}`,
@@ -77,11 +90,19 @@ export const JADE_PEAK_THEME: ThemePack = {
         name: `沙滩漂流木 ${index}`,
         kind: 'natural' as const,
       })),
+      ...JADE_LEANING_PALMS.map((id, index) => ({
+        id,
+        name: `倾斜椰树 ${index + 1}`,
+        kind: 'natural' as const,
+      })),
+      { id: 'jade-fishing-camp', name: '渔家晒场', kind: 'architecture' },
+      { id: 'jade-canoe', name: '拖上岸的独木舟', kind: 'architecture' },
     ],
     ambientElements: [{ id: 'jade-terrain', name: '孤峰、潟湖与礁环', kind: 'promenade' }],
-    protectedZones: [],
+    protectedZones,
   },
   createWorld: createJadePeakWorld,
+  saveMigrations: jadeSaveMigrations(entrance),
   facilities: ATOLL_LAGOON_THEME.facilities,
   models: ATOLL_LAGOON_THEME.models,
   missions: {
@@ -115,7 +136,7 @@ export const JADE_PEAK_THEME: ThemePack = {
   },
   weatherPalette: ATOLL_LAGOON_THEME.weatherPalette,
   initialState: {
-    layoutVersion: 1,
+    layoutVersion: 2,
     coins: 500,
     cleanliness: 90,
     roads: [entrance],

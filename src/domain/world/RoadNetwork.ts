@@ -1,6 +1,6 @@
 import type { GridCoordinate } from './MapGrid'
 import { MapGrid } from './MapGrid'
-import { MapOccupancy, type PlacementFailureReason } from './MapOccupancy'
+import { MapOccupancy, type PlacementFailureReason, type SkippedRestoreEntry } from './MapOccupancy'
 import {
   DEFAULT_ROAD_STYLE_ID,
   isRoadStyleId,
@@ -190,19 +190,33 @@ export class RoadNetwork {
     return this.version
   }
 
-  restore(cells: readonly RoadCell[]): void {
+  /**
+   * 放不回去的道路格**跳过并返回**，不抛错——和设施恢复同一原则。场景地标在编辑器里挪动后
+   * 保护格会跟着变，老存档里压在新保护格上的一格路以前会让整个档案打不开。
+   */
+  restore(cells: readonly RoadCell[]): SkippedRestoreEntry[] {
     for (const key of this.cells.keys()) this.occupancy.release(`road:${key}`)
     this.cells.clear()
+    const skipped: SkippedRestoreEntry[] = []
     for (const cell of cells) {
       // 脏数据/老存档：读不出样式就按步行道恢复，绝不因为一个未知字符串就整档载入失败。
       const style = isRoadStyleId(cell.style) ? cell.style : DEFAULT_ROAD_STYLE_ID
       const result = this.addPath([cell.coordinate], style)
-      if (!result.success)
-        throw new Error(`无法恢复道路 ${keyOf(cell.coordinate)}: ${result.reason}`)
+      if (!result.success) {
+        skipped.push({
+          entityId: `road:${keyOf(cell.coordinate)}`,
+          definitionId: style,
+          kind: 'road',
+          reason: result.reason,
+          coordinate: { ...cell.coordinate },
+        })
+        continue
+      }
       const restored = this.cells.get(keyOf(cell.coordinate))
       if (restored) restored.visitorCount = Math.max(0, Math.floor(cell.visitorCount))
     }
     this.version += 1
+    return skipped
   }
 
   private cloneCell(cell: RoadCell): RoadCell {

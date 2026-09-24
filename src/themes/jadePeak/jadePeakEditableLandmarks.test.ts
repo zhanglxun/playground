@@ -47,14 +47,17 @@ describe('jade editable living landmarks', () => {
     const grove = byId(world.root, 'jade-palm-grove-5')
     const neighbor = byId(world.root, 'jade-palm-grove-6')
     expect(grove.position.toArray()).toEqual([37, 0, -31])
-    expect(grove.children).toHaveLength(1)
-    const palms = grove.children[0] as THREE.InstancedMesh
-    expect(palms.count).toBe(2)
-    const before = Array.from(palms.instanceMatrix.array)
+    // 第一个批次是椰树本身；其后是这丛树下的落椰与枯叶，同属一个地标，跟着一起挪。
+    const [palms, ...litter] = grove.children as THREE.InstancedMesh[]
+    expect(palms!.count).toBe(2)
+    expect(litter.length).toBeGreaterThan(0)
+    const before = [palms!, ...litter].map((mesh) => Array.from(mesh.instanceMatrix.array))
     const neighborPosition = neighbor.position.clone()
     grove.position.x -= 12
     world.update(1)
-    expect(Array.from(palms.instanceMatrix.array)).not.toEqual(before)
+    ;[palms!, ...litter].forEach((mesh, i) =>
+      expect(Array.from(mesh.instanceMatrix.array)).not.toEqual(before[i]),
+    )
     expect(neighbor.position).toEqual(neighborPosition)
     world.dispose()
   })

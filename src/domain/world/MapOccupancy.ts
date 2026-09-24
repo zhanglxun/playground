@@ -32,7 +32,7 @@ export type PlacementFailureReason = 'out-of-bounds' | 'not-buildable' | 'occupi
 export interface SkippedRestoreEntry {
   entityId: string
   definitionId: string
-  kind: 'facility' | 'decoration'
+  kind: 'facility' | 'decoration' | 'road'
   reason: PlacementFailureReason | 'definition-missing' | 'duplicate-id'
   /** 具体是哪一格挡住了；`definition-missing` 与 `duplicate-id` 没有这一项。 */
   coordinate?: GridCoordinate

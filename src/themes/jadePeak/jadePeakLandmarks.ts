@@ -28,4 +28,8 @@ export const JADE_PEAK_LANDMARKS = [
   { id: 'jade-driftwood-1', position: [75, 0, 69], rotationY: 0.62 },
   { id: 'jade-driftwood-2', position: [-68, 0, 51], rotationY: -0.38 },
   { id: 'jade-driftwood-3', position: [-59, 0, -68], rotationY: 0.27 },
+  { id: 'jade-leaning-palm-1', position: [-42.4, 0, -60.6], rotationY: 2.182 },
+  { id: 'jade-leaning-palm-2', position: [46.5, 0, 80.5], rotationY: -1.047 },
+  { id: 'jade-fishing-camp', position: [65.5, 0, -41.5], rotationY: 2.18 },
+  { id: 'jade-canoe', position: [86, 0, -28], rotationY: -2.827 },
 ] as const satisfies readonly LandmarkPlacement[]
