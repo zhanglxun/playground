@@ -3,64 +3,70 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-<title>Water Study · 低多边形水面效果验证</title>
+<title>Water Study · 分层岸浪</title>
 <style>
-  :root{
-    --panel:rgba(9,20,33,.82);--line:rgba(255,255,255,.14);
-    --text:#eef7ff;--muted:#9db3c6;--accent:#4de0c1;
-  }
+  :root{--panel:rgba(12,24,36,.58);--line:rgba(255,255,255,.18);--text:#eef6fb;--muted:#a9bfce;--accent:#f4ead6}
   *{box-sizing:border-box}
-  html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#0a1622;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--text)}
+  html,body{margin:0;height:100%;overflow:hidden;background:#9cc4de;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--text)}
   canvas{display:block;touch-action:none}
-  #app{position:fixed;inset:0}
-  .glass{background:linear-gradient(180deg,var(--panel),rgba(8,18,30,.74));border:1px solid var(--line);box-shadow:0 12px 34px rgba(0,0,0,.32);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
-  #title{position:absolute;left:14px;top:14px;padding:10px 14px;border-radius:12px;z-index:5;max-width:420px}
-  #title b{font-size:13px;letter-spacing:.4px}
-  #title p{margin:6px 0 0;font-size:11px;line-height:1.55;color:var(--muted)}
-  #legend{position:absolute;right:14px;top:14px;width:230px;padding:10px 12px;border-radius:12px;z-index:5;font-size:11px;line-height:1.7}
-  #legend h4{margin:0 0 6px;font-size:11px;letter-spacing:.6px;color:#c7dced;text-transform:uppercase}
-  #legend label{display:flex;align-items:center;gap:7px;cursor:pointer}
-  #legend input[type=checkbox]{accent-color:var(--accent)}
-  #panel{position:absolute;left:14px;right:14px;bottom:14px;border-radius:14px;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:10px 16px;font-size:11px}
-  .ctl{display:flex;flex-direction:column;gap:3px;min-width:118px}
-  .ctl span{color:var(--muted);display:flex;justify-content:space-between}
-  .ctl input[type=range]{accent-color:var(--accent);width:118px}
-  #panel button{font:inherit;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:var(--text);border-radius:9px;padding:6px 10px;cursor:pointer}
-  #panel button.active{background:rgba(77,224,193,.22);border-color:rgba(77,224,193,.6);color:#b9fff2}
-  #ref{position:absolute;inset:0;z-index:4;pointer-events:none;object-fit:cover;width:100%;height:100%;opacity:0;transition:opacity .15s}
-  #fps{position:absolute;right:14px;bottom:78px;font-size:10px;color:var(--muted);z-index:5}
+  .glass{background:var(--panel);border:1px solid var(--line);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-radius:16px}
+  #title{position:absolute;top:22px;left:50%;transform:translateX(-50%);text-align:center;pointer-events:none;z-index:5}
+  #title h1{margin:0;font:300 34px/1 Georgia,"Times New Roman",serif;letter-spacing:.42em;color:#f6efe2;text-shadow:0 2px 18px rgba(0,0,0,.28)}
+  #title p{margin:10px 0 0;font-size:10px;letter-spacing:.32em;color:rgba(246,239,226,.82)}
+  #toggles{position:absolute;right:16px;top:16px;padding:10px 14px;font-size:11px;line-height:1.95;z-index:5}
+  #toggles label{display:flex;gap:8px;align-items:center;cursor:pointer}
+  #toggles input{accent-color:#f4ead6}
+  #stats{position:absolute;left:18px;bottom:24px;font-size:11px;line-height:1.85;letter-spacing:.08em;z-index:5;text-shadow:0 1px 4px rgba(0,0,0,.4);white-space:pre}
+  #hint{position:absolute;right:18px;bottom:24px;font-size:10px;line-height:1.85;letter-spacing:.12em;text-align:right;z-index:5;text-shadow:0 1px 4px rgba(0,0,0,.4)}
+  #panel{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);padding:10px 18px;z-index:5;display:flex;flex-direction:column;gap:8px;font-size:10px;letter-spacing:.12em;width:min(760px,calc(100vw - 32px))}
+  .row{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:center}
+  .chip{border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:999px;padding:4px 12px;font:inherit;letter-spacing:.12em;cursor:pointer}
+  .chip.active{background:var(--accent);color:#1b2530;border-color:var(--accent)}
+  .ctl{display:flex;align-items:center;gap:6px;color:var(--muted)}
+  .ctl input{width:84px;accent-color:#f4ead6}
+  .ctl b{color:var(--text);font-weight:500;min-width:40px;text-align:right}
+  .sep{width:1px;height:16px;background:var(--line)}
+  #ref{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;opacity:0;z-index:4}
+  #loading{position:absolute;inset:0;display:grid;place-items:center;z-index:9;font-size:12px;letter-spacing:.3em;background:#9cc4de}
+  @media (max-width:900px){#toggles,#hint,#stats{display:none}#title h1{font-size:22px}}
 </style>
 </head>
 <body>
-<div id="app">
-  <div id="title" class="glass">
-    <b>水面效果验证 Demo（纯 WebGL，非 Water Pro / 非 WebGPU）</b>
-    <p>用当前项目同款技术栈（three.js WebGLRenderer + 手写 ShaderMaterial）搭的独立场景，
-    对照参考截图验证几个可落地的点：多方向波叠加出的浪型位移、坡度驱动的碎浪泡沫、
-    浅礁联动的持续白水、太阳高光闪烁、深浅配色。右上角可逐项开关，
-    右下角可叠加参考图直接比对。</p>
+<div id="loading">BAKING SHORELINE…</div>
+<div id="title"><h1>WATER STUDY</h1><p>LAYERED SHORE BREAK · WEBGL</p></div>
+<div id="toggles" class="glass">
+  <label><input type="checkbox" id="tShore" checked /> 分层岸浪</label>
+  <label><input type="checkbox" id="tFoamTex" checked /> 泡沫蜂窝纹理</label>
+  <label><input type="checkbox" id="tRefract" checked /> 通透水体 / 折射</label>
+  <label><input type="checkbox" id="tCaustics" checked /> 海床焦散</label>
+  <label><input type="checkbox" id="tDetail" checked /> 细碎波纹</label>
+</div>
+<img id="ref" src="ref-wide.png" alt="" />
+<div id="stats"></div>
+<div id="hint">DRAG 旋转 · RIGHT-DRAG 平移 · SCROLL 缩放<br />C 切换机位（参考A / 参考B / 全景）</div>
+<div id="panel" class="glass">
+  <div class="row">
+    <button class="chip preset active" data-preset="tropical">TROPICAL</button>
+    <button class="chip preset" data-preset="calm">CALM</button>
+    <button class="chip preset" data-preset="swell">SWELL</button>
+    <span class="sep"></span>
+    <button class="chip" id="refA">参考 A</button>
+    <button class="chip" id="refB">参考 B</button>
+    <label class="ctl">叠加 <input id="refOpacity" type="range" min="0" max="100" value="0" /><b id="vRef">0%</b></label>
   </div>
-  <div id="legend" class="glass">
-    <h4>逐项开关</h4>
-    <label><input type="checkbox" id="cbDisp" checked/> 浪型位移</label>
-    <label><input type="checkbox" id="cbFoam" checked/> 碎浪 / 浅礁泡沫</label>
-    <label><input type="checkbox" id="cbSparkle" checked/> 高光闪烁</label>
-    <label><input type="checkbox" id="cbDepth" checked/> 深浅配色</label>
+  <div class="row">
+    <label class="ctl">浪向 <input id="swellDir" type="range" min="0" max="359" /><b id="vSwellDir"></b></label>
+    <label class="ctl">浪高 <input id="waveHeight" type="range" min="20" max="180" /><b id="vWaveHeight"></b></label>
+    <label class="ctl">周期 <input id="period" type="range" min="60" max="160" /><b id="vPeriod"></b></label>
+    <label class="ctl">泡沫 <input id="foam" type="range" min="0" max="160" /><b id="vFoam"></b></label>
+    <label class="ctl">太阳 <input id="sun" type="range" min="12" max="80" /><b id="vSun"></b></label>
+    <label class="ctl">清澈 <input id="clarity" type="range" min="40" max="180" /><b id="vClarity"></b></label>
   </div>
-  <img id="ref" src="ref-wide.png" alt="reference"/>
-  <div id="fps"></div>
-  <div id="panel" class="glass">
-    <div class="ctl"><span>风向 <b id="vWindDir">45°</b></span><input id="windDir" type="range" min="0" max="360" value="45"/></div>
-    <div class="ctl"><span>风速 <b id="vWindSpeed">1.0</b></span><input id="windSpeed" type="range" min="0" max="300" value="100"/></div>
-    <div class="ctl"><span>浪高 <b id="vWave">1.0</b></span><input id="wave" type="range" min="0" max="200" value="100"/></div>
-    <div class="ctl"><span>泡沫量 <b id="vFoam">1.0</b></span><input id="foam" type="range" min="0" max="200" value="100"/></div>
-    <div class="ctl"><span>太阳高度 <b id="vSun">38°</b></span><input id="sun" type="range" min="5" max="85" value="38"/></div>
-    <div class="ctl"><span>参考图叠加 <b id="vRef">0%</b></span><input id="refOpacity" type="range" min="0" max="100" value="0"/></div>
-    <button id="refWide" class="active">参考图 A</button>
-    <button id="refCalm">参考图 B</button>
-    <button id="qLow">LOW</button>
-    <button id="qMed">MED</button>
-    <button id="qHigh" class="active">HIGH</button>
+  <div class="row">
+    <span style="color:var(--muted)">QUALITY</span>
+    <button class="chip quality" data-q="low">LOW</button>
+    <button class="chip quality" data-q="med">MED</button>
+    <button class="chip quality active" data-q="high">HIGH</button>
   </div>
 </div>
 
@@ -71,481 +77,1086 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-const app = document.getElementById('app');
+// =====================================================================================
+// Island + shore distance field.
+// Every shore effect keys off one signed distance-to-coastline field (negative inland), baked
+// once on the CPU: breaking bands are iso-lines of this field, so they wrap the coast the way
+// refracted swell does, instead of running in straight lines or rings around arbitrary points.
+// =====================================================================================
+const SDF_HALF = 256;
+const SDF_N = 256;
+const SDF_CELL = (2 * SDF_HALF) / SDF_N;
+const ISLAND_R0 = 44;
+const COVE_ANGLE = Math.PI * 0.25;
+const SURF_WIDTH = 68;
+
+const smooth01 = (e0, e1, x) => {
+  const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+};
+const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+
+function coastRadius(t) {
+  const base =
+    ISLAND_R0 *
+    (1 +
+      0.16 * Math.sin(2 * t + 0.8) +
+      0.09 * Math.sin(3 * t + 2.1) +
+      0.05 * Math.sin(5 * t + 4.0) +
+      0.025 * Math.sin(9 * t + 1.3));
+  const cove = 15 * Math.exp(-Math.pow(angDiff(t, COVE_ANGLE) / 0.42, 2));
+  return base - cove;
+}
+
+function bakeShoreField() {
+  const M = 480;
+  const px = new Float32Array(M);
+  const pz = new Float32Array(M);
+  for (let i = 0; i < M; i++) {
+    const t = (i / M) * Math.PI * 2;
+    const r = coastRadius(t);
+    px[i] = Math.cos(t) * r;
+    pz[i] = Math.sin(t) * r;
+  }
+  // Segments grouped into chunks with bounding circles, so each texel only walks the chunks
+  // that could still beat its current best.
+  const CH = 16;
+  const chunks = [];
+  for (let c = 0; c < M; c += CH) {
+    let cx = 0, cz = 0;
+    for (let k = c; k <= c + CH; k++) { cx += px[k % M]; cz += pz[k % M]; }
+    cx /= CH + 1;
+    cz /= CH + 1;
+    let r = 0;
+    for (let k = c; k <= c + CH; k++) r = Math.max(r, Math.hypot(px[k % M] - cx, pz[k % M] - cz));
+    chunks.push({ c, cx, cz, r });
+  }
+  const lb = new Float32Array(chunks.length);
+  const segDist2 = (x, z, k) => {
+    const k2 = k + 1 === M ? 0 : k + 1;
+    const ax = px[k], az = pz[k];
+    const ex = px[k2] - ax, ez = pz[k2] - az;
+    const wx = x - ax, wz = z - az;
+    let t = (wx * ex + wz * ez) / (ex * ex + ez * ez);
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const dx = wx - ex * t, dz = wz - ez * t;
+    return dx * dx + dz * dz;
+  };
+  const exact = new Float32Array(SDF_N * SDF_N);
+  for (let j = 0; j < SDF_N; j++) {
+    const z = -SDF_HALF + (j + 0.5) * SDF_CELL;
+    for (let i = 0; i < SDF_N; i++) {
+      const x = -SDF_HALF + (i + 0.5) * SDF_CELL;
+      let first = 0;
+      for (let c = 0; c < chunks.length; c++) {
+        const ch = chunks[c];
+        lb[c] = Math.max(0, Math.hypot(x - ch.cx, z - ch.cz) - ch.r);
+        if (lb[c] < lb[first]) first = c;
+      }
+      let best = Infinity;
+      for (let k = chunks[first].c; k < Math.min(M, chunks[first].c + CH); k++) best = Math.min(best, segDist2(x, z, k));
+      for (let c = 0; c < chunks.length; c++) {
+        if (c === first || lb[c] * lb[c] >= best) continue;
+        for (let k = chunks[c].c; k < Math.min(M, chunks[c].c + CH); k++) best = Math.min(best, segDist2(x, z, k));
+      }
+      const inside = Math.hypot(x, z) < coastRadius(Math.atan2(z, x));
+      exact[j * SDF_N + i] = inside ? -Math.sqrt(best) : Math.sqrt(best);
+    }
+  }
+  // A blurred copy drives the wave phase: fronts then bend smoothly round the cove instead of
+  // creasing along the medial axis the exact field has in concave bays.
+  const smooth = exact.slice();
+  const tmp = new Float32Array(smooth.length);
+  const R = 4;
+  for (let pass = 0; pass < 3; pass++) {
+    for (let j = 0; j < SDF_N; j++)
+      for (let i = 0; i < SDF_N; i++) {
+        let s = 0;
+        for (let k = -R; k <= R; k++) s += smooth[j * SDF_N + Math.min(SDF_N - 1, Math.max(0, i + k))];
+        tmp[j * SDF_N + i] = s / (2 * R + 1);
+      }
+    for (let j = 0; j < SDF_N; j++)
+      for (let i = 0; i < SDF_N; i++) {
+        let s = 0;
+        for (let k = -R; k <= R; k++) s += tmp[Math.min(SDF_N - 1, Math.max(0, j + k)) * SDF_N + i];
+        smooth[j * SDF_N + i] = s / (2 * R + 1);
+      }
+  }
+  const data = new Uint16Array(SDF_N * SDF_N * 4);
+  const half = THREE.DataUtils.toHalfFloat;
+  for (let j = 0; j < SDF_N; j++)
+    for (let i = 0; i < SDF_N; i++) {
+      const idx = j * SDF_N + i;
+      const gx = (smooth[j * SDF_N + Math.min(SDF_N - 1, i + 1)] - smooth[j * SDF_N + Math.max(0, i - 1)]) / (2 * SDF_CELL);
+      const gz = (smooth[Math.min(SDF_N - 1, j + 1) * SDF_N + i] - smooth[Math.max(0, j - 1) * SDF_N + i]) / (2 * SDF_CELL);
+      data[idx * 4] = half(exact[idx]);
+      data[idx * 4 + 1] = half(smooth[idx]);
+      data[idx * 4 + 2] = half(gx);
+      data[idx * 4 + 3] = half(gz);
+    }
+  const tex = new THREE.DataTexture(data, SDF_N, SDF_N, THREE.RGBAFormat, THREE.HalfFloatType);
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return { exact, smooth, tex };
+}
+
+function sampleField(arr, x, z) {
+  const fx = (x + SDF_HALF) / SDF_CELL - 0.5;
+  const fz = (z + SDF_HALF) / SDF_CELL - 0.5;
+  if (fx < 0 || fz < 0 || fx > SDF_N - 1 || fz > SDF_N - 1) return Math.hypot(x, z) - ISLAND_R0;
+  const i0 = Math.floor(fx), j0 = Math.floor(fz);
+  const i1 = Math.min(i0 + 1, SDF_N - 1), j1 = Math.min(j0 + 1, SDF_N - 1);
+  const tx = fx - i0, tz = fz - j0;
+  const a = arr[j0 * SDF_N + i0], b = arr[j0 * SDF_N + i1];
+  const c = arr[j1 * SDF_N + i0], d = arr[j1 * SDF_N + i1];
+  return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
+}
+
+function hash2(i, j) {
+  const s = Math.sin(i * 127.1 + j * 311.7) * 43758.5453;
+  return s - Math.floor(s);
+}
+function vnoise(x, z) {
+  const i = Math.floor(x), j = Math.floor(z);
+  const fx = x - i, fz = z - j;
+  const ux = fx * fx * (3 - 2 * fx), uz = fz * fz * (3 - 2 * fz);
+  const a = hash2(i, j), b = hash2(i + 1, j), c = hash2(i, j + 1), d = hash2(i + 1, j + 1);
+  return (a * (1 - ux) + b * ux) * (1 - uz) + (c * (1 - ux) + d * ux) * uz;
+}
+function fbm(x, z) {
+  return vnoise(x, z) * 0.5 + vnoise(x * 2.1 + 5.2, z * 2.1 + 1.3) * 0.3 + vnoise(x * 4.3 + 9.1, z * 4.3 + 7.7) * 0.2;
+}
+
+// Beach slope, then a wide shallow turquoise shelf (the surf zone), then the drop-off to deep blue.
+function seabed(d) {
+  return -0.11 * Math.min(d, 7) - 2.0 * smooth01(5, 70, d) - 24 * smooth01(62, 118, d);
+}
+
+const loading = document.getElementById('loading');
+await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+const bakeStart = performance.now();
+const field = bakeShoreField();
+window.__bakeMs = Math.round(performance.now() - bakeStart);
+
+function groundHeight(x, z) {
+  const d = sampleField(field.exact, x, z);
+  if (d >= 0) return seabed(d) + (vnoise(x * 0.35, z * 0.35) - 0.5) * 0.08 * smooth01(2, 10, d);
+  const inland = -d;
+  return (
+    Math.min(inland, 9) * 0.13 +
+    smooth01(7, 34, inland) * (3.0 + 10 * fbm(x * 0.03 + 3.0, z * 0.03 - 1.0)) +
+    (vnoise(x * 0.2, z * 0.2) - 0.5) * 0.8 * smooth01(4, 14, inland)
+  );
+}
+
+function shoreFrame(theta, offshore) {
+  const r = coastRadius(theta);
+  const x = Math.cos(theta) * r, z = Math.sin(theta) * r;
+  const e = 1.5;
+  let nx = sampleField(field.exact, x + e, z) - sampleField(field.exact, x - e, z);
+  let nz = sampleField(field.exact, x, z + e) - sampleField(field.exact, x, z - e);
+  const len = Math.hypot(nx, nz) || 1;
+  nx /= len;
+  nz /= len;
+  return {
+    x: x + nx * offshore,
+    z: z + nz * offshore,
+    n: new THREE.Vector2(nx, nz),
+    t: new THREE.Vector2(-nz, nx),
+  };
+}
+
+// =====================================================================================
+// Renderer / scene
+// =====================================================================================
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1.0;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-app.prepend(renderer.domElement);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.autoUpdate = false;
+document.body.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x9fd6ee);
-scene.fog = new THREE.Fog(0x9fd6ee, 220, 420);
-
-const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 2000);
-camera.position.set(20, 58, 66);
+const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.5, 9000);
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(-25, 0, 15);
 controls.enableDamping = true;
-controls.minDistance = 8;
-controls.maxDistance = 260;
-controls.maxPolarAngle = Math.PI * 0.49;
+controls.maxPolarAngle = Math.PI * 0.47;
+controls.minDistance = 6;
+controls.maxDistance = 600;
 
-// ---- sky (simple vertical gradient dome) ----
+const P = {
+  swellDeg: 0,
+  waveHeight: 1.0,
+  period: 1.0,
+  foam: 1.0,
+  sunElev: 44,
+  clarity: 1.0,
+};
+const cove = shoreFrame(COVE_ANGLE, 0);
+P.swellDeg = Math.round(((Math.atan2(-cove.n.y, -cove.n.x) + 0.25) * 180) / Math.PI + 360) % 360;
+
+const shared = {
+  uTime: { value: 0 },
+  uSunDir: { value: new THREE.Vector3() },
+  uSunColor: { value: new THREE.Vector3() },
+  uAmbient: { value: new THREE.Vector3(0.62, 0.72, 0.84) },
+  uSkyZenith: { value: new THREE.Vector3(0.13, 0.33, 0.78) },
+  uSkyHorizon: { value: new THREE.Vector3(0.7, 0.81, 0.92) },
+  uCausticsOn: { value: 1 },
+};
+
+// ---- sky ----
 {
-  const skyGeo = new THREE.SphereGeometry(900, 24, 16);
-  const skyMat = new THREE.ShaderMaterial({
-    side: THREE.BackSide,
-    depthWrite: false,
-    uniforms: {
-      top: { value: new THREE.Color(0x2f7fd0) },
-      bottom: { value: new THREE.Color(0xdff3ff) },
-    },
-    vertexShader: `varying vec3 vPos; void main(){vPos=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader: `varying vec3 vPos; uniform vec3 top; uniform vec3 bottom;
-      void main(){float h=clamp(normalize(vPos).y*.5+.5,0.,1.);
-      gl_FragColor=vec4(mix(bottom,top,pow(h,.55)),1.);
-      #include <tonemapping_fragment>
-      #include <colorspace_fragment>
-      }`,
-  });
-  scene.add(new THREE.Mesh(skyGeo, skyMat));
+  const sky = new THREE.Mesh(
+    new THREE.SphereGeometry(5000, 32, 16),
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        uSunDir: shared.uSunDir,
+        uSunColor: shared.uSunColor,
+        uSkyZenith: shared.uSkyZenith,
+        uSkyHorizon: shared.uSkyHorizon,
+      },
+      vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `varying vec3 vDir; uniform vec3 uSunDir, uSunColor, uSkyZenith, uSkyHorizon;
+        void main(){
+          vec3 d = normalize(vDir);
+          vec3 c = mix(uSkyHorizon, uSkyZenith, pow(clamp(d.y, 0.0, 1.0), 0.5));
+          float s = max(dot(d, uSunDir), 0.0);
+          c += uSunColor * (pow(s, 900.0) * 6.0 + pow(s, 14.0) * 0.05);
+          gl_FragColor = vec4(c, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    }),
+  );
+  sky.renderOrder = -1;
+  sky.frustumCulled = false;
+  scene.add(sky);
 }
 
 // ---- lights ----
-const sun = new THREE.DirectionalLight(0xfff3d8, 2.4);
-sun.position.set(60, 70, 40);
-scene.add(sun);
-scene.add(new THREE.HemisphereLight(0xbfe3ff, 0x2c4a3e, 0.65));
+const sun = new THREE.DirectionalLight(0xfff1dc, 3.4);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -125, right: 125, top: 125, bottom: -125, near: 1, far: 600 });
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.03;
+scene.add(sun, sun.target);
+const hemi = new THREE.HemisphereLight(0xc4ddf4, 0x9c8f72, 1.1);
+scene.add(hemi);
 
-// ---- scene constants shared with the water shader ----
-const ISLAND_CENTER = new THREE.Vector2(-70, 40);
-const ISLAND_RADIUS = 34;
-const REEF_A = new THREE.Vector2(14, -14);
-const REEF_B = new THREE.Vector2(-18, 74);
-
-// ---- low-poly island ----
-function buildIsland() {
-  const group = new THREE.Group();
-  const rings = 7, seg = 28;
-  const positions = [], colors = [], indices = [];
-  const sand = new THREE.Color(0xe4d9b6), rock = new THREE.Color(0x8a8f6e), green = new THREE.Color(0x4f8f4a);
-  const rand = (s) => { const x = Math.sin(s * 127.1) * 43758.5453; return x - Math.floor(x); };
-  for (let r = 0; r <= rings; r++) {
-    const f = r / rings;
-    for (let i = 0; i <= seg; i++) {
-      const a = (i / seg) * Math.PI * 2;
-      const rr = ISLAND_RADIUS * f;
-      const wob = 1 + (rand(r * 31 + i) - 0.5) * 0.08;
-      const x = Math.cos(a) * rr * wob, z = Math.sin(a) * rr * wob;
-      const shape = Math.pow(1 - f, 1.5);
-      const height = 13 * shape + (rand(r * 13 + i * 7) - 0.5) * 0.4 * shape;
-      positions.push(x, r === rings ? -0.4 : height, z);
-      const c = new THREE.Color();
-      if (f > 0.82) c.copy(sand);
-      else if (f > 0.5) c.lerpColors(sand, rock, (0.82 - f) / 0.32);
-      else c.lerpColors(rock, green, 1 - f / 0.5);
-      colors.push(c.r, c.g, c.b);
-    }
-  }
-  for (let r = 0; r < rings; r++)
-    for (let i = 0; i < seg; i++) {
-      const a = r * (seg + 1) + i, b = a + 1, c = a + seg + 1, d = c + 1;
-      indices.push(a, b, c, b, d, c);
-    }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }))
-  mesh.position.set(ISLAND_CENTER.x, 0.15, ISLAND_CENTER.y);
-  mesh.castShadow = false;
-  group.add(mesh);
-
-  // a few low-poly palms
-  const trunkGeo = new THREE.CylinderGeometry(0.18, 0.32, 6, 5);
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x7a5a3a, roughness: 0.9 });
-  const frondGeo = new THREE.ConeGeometry(2.6, 0.35, 4);
-  const frondMat = new THREE.MeshStandardMaterial({ color: 0x3f8f4d, roughness: 0.8, flatShading: true });
-  const spots = [[-6, 6, 0.1], [4, -3, -0.05], [-2, 12, 0.15], [8, 8, -0.1]];
-  for (const [dx, dz, lean] of spots) {
-    const px = ISLAND_CENTER.x + dx, pz = ISLAND_CENTER.y + dz;
-    const dist = Math.hypot(dx, dz) / ISLAND_RADIUS;
-    const h = 13 * Math.pow(1 - dist, 1.5);
-    const trunk = new THREE.Mesh(trunkGeo, trunkMat);
-    trunk.position.set(px, h + 3, pz);
-    trunk.rotation.z = lean;
-    group.add(trunk);
-    for (let i = 0; i < 6; i++) {
-      const frond = new THREE.Mesh(frondGeo, frondMat);
-      frond.position.set(px + Math.sin(lean) * 3, h + 6, pz);
-      frond.rotation.set(Math.PI / 2.4, 0, (i / 6) * Math.PI * 2);
-      group.add(frond);
-    }
-  }
-
-  // wooden dock into the lagoon
-  const dockMat = new THREE.MeshStandardMaterial({ color: 0x6b4327, roughness: 0.85 });
-  const plankGeo = new THREE.BoxGeometry(2.2, 0.22, 1.1);
-  for (let i = 0; i < 9; i++) {
-    const plank = new THREE.Mesh(plankGeo, dockMat);
-    plank.position.set(ISLAND_CENTER.x + 22 + i * 2.1, 0.55, ISLAND_CENTER.y - 6);
-    group.add(plank);
-  }
-  const pileGeo = new THREE.CylinderGeometry(0.14, 0.14, 2.4, 6);
-  for (const t of [1, 4, 7]) {
-    for (const side of [-0.5, 0.5]) {
-      const pile = new THREE.Mesh(pileGeo, dockMat);
-      pile.position.set(ISLAND_CENTER.x + 22 + t * 2.1, -0.6, ISLAND_CENTER.y - 6 + side);
-      group.add(pile);
-    }
-  }
-
-  return group;
-}
-scene.add(buildIsland());
-
-// ---- simple low-poly boat for scale reference ----
-function buildBoat() {
-  const g = new THREE.Group();
-  const hullMat = new THREE.MeshStandardMaterial({ color: 0x5a3a24, roughness: 0.75, flatShading: true });
-  const hull = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 1.4, 10, 6, 1, false), hullMat);
-  hull.rotation.z = Math.PI / 2;
-  hull.scale.set(1, 1, 0.55);
-  g.add(hull);
-  const mastMat = new THREE.MeshStandardMaterial({ color: 0x3a2a1a });
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 9, 5), mastMat);
-  mast.position.y = 4.5;
-  g.add(mast);
-  const sailMat = new THREE.MeshStandardMaterial({ color: 0x1f2733, side: THREE.DoubleSide, roughness: 0.9 });
-  const sail = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 5.4), sailMat);
-  sail.position.set(0, 6, 0);
-  g.add(sail);
-  g.position.set(46, 0.4, -22);
-  g.rotation.y = 0.5;
-  return g;
-}
-const boat = buildBoat();
-scene.add(boat);
-
-// ---- floating buoys ----
-const buoys = [];
-{
-  const buoyGeo = new THREE.SphereGeometry(0.5, 8, 6);
-  const buoyMat = new THREE.MeshStandardMaterial({ color: 0xcc3b34, roughness: 0.6 });
-  const capMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
-  const spots = [[70, -8], [64, 4], [58, -16]];
-  for (const [x, z] of spots) {
-    const g = new THREE.Group();
-    g.add(new THREE.Mesh(buoyGeo, buoyMat));
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.5, 8), capMat);
-    cap.position.y = 0.55;
-    g.add(cap);
-    g.position.set(x, 0, z);
-    g.userData.phase = Math.random() * Math.PI * 2;
-    scene.add(g);
-    buoys.push(g);
-  }
-}
-
-// ---- water ----
-const WATER_SIZE = 320;
-const qualitySegs = { low: 60, med: 120, high: 190, ultra: 260 };
-let waterMesh = null;
-const waterUniforms = {
-  uTime: { value: 0 },
-  uWindDir: { value: new THREE.Vector2(0.7, 0.7) },
-  uWindSpeed: { value: 1.0 },
-  uWaveScale: { value: 1.0 },
-  uFoamAmount: { value: 1.0 },
-  uSunDir: { value: sun.position.clone().normalize() },
-  uIslandCenter: { value: ISLAND_CENTER },
-  uIslandRadius: { value: ISLAND_RADIUS },
-  uReefA: { value: REEF_A },
-  uReefB: { value: REEF_B },
-  uEnableDisp: { value: 1 },
-  uEnableFoam: { value: 1 },
-  uEnableSparkle: { value: 1 },
-  uEnableDepth: { value: 1 },
-};
-
-const waterVertex = `
-varying vec3 vWorldPos;
-varying vec2 vGrad;
-varying float vFoamCrest;
-varying float vDepth;
-uniform float uTime;
-uniform vec2 uWindDir;
-uniform float uWindSpeed;
-uniform float uWaveScale;
-uniform vec2 uIslandCenter;
-uniform float uIslandRadius;
-uniform vec2 uReefA;
-uniform vec2 uReefB;
-uniform float uEnableDisp;
-
-float seabedDepth(vec2 xz){
-  float distIsland = length(xz - uIslandCenter);
-  float depth = mix(-0.25, -22.0, smoothstep(uIslandRadius, uIslandRadius + 150.0, distIsland));
-  float da = length(xz - uReefA);
-  float db = length(xz - uReefB);
-  depth += (1.0 - smoothstep(0.0, 20.0, da)) * 4.2;
-  depth += (1.0 - smoothstep(0.0, 26.0, db)) * 3.4;
-  return min(depth, -0.12);
-}
-
-// one directional wave train: returns (height, dHdx, dHdz)
-vec3 dirWave(vec2 xz, vec2 dir, float wavelength, float amp, float speed, float t, float phase0){
-  float k = 6.28318 / wavelength;
-  float phase = dot(dir, xz) * k - t * speed + phase0;
-  float h = amp * sin(phase);
-  float dh = amp * cos(phase) * k;
-  return vec3(h, dh * dir.x, dh * dir.y);
-}
-
-// one outward-travelling radial wave (ripple ring), banded so it reads as a sweeping arc.
-// The ring radius is perturbed per-angle so it breaks up into an irregular arc instead of
-// a mathematically perfect (and very video-game-looking) concentric circle.
-vec3 radialWave(vec2 xz, vec2 center, float wavelength, float amp, float speed, float t, float fadeIn, float fadeOut){
-  vec2 d = xz - center;
-  float r0 = max(length(d), 0.001);
-  float angle = atan(d.y, d.x);
-  float r = r0 + sin(angle * 5.0 + t * 0.3) * 2.2 + sin(angle * 11.0 - t * 0.2) * 0.9;
-  float k = 6.28318 / wavelength;
-  float phase = r * k - t * speed;
-  float envelope = smoothstep(0.0, fadeIn, r0) * (1.0 - smoothstep(fadeOut * 0.7, fadeOut, r0));
-  float h = amp * sin(phase) * envelope;
-  float dh = amp * cos(phase) * k * envelope;
-  return vec3(h, dh * d.x / r0, dh * d.y / r0);
-}
-
-void waveField(vec2 xz, float t, out float height, out vec2 grad, out vec2 reefGrad){
-  vec2 wd = normalize(uWindDir);
-  vec2 wd2 = vec2(wd.x * 0.766 - wd.y * 0.643, wd.x * 0.643 + wd.y * 0.766);
-  vec2 wd3 = vec2(wd.x * 0.643 + wd.y * 0.766, -wd.x * 0.766 + wd.y * 0.643);
-  float spd = uWindSpeed;
-  vec3 a = dirWave(xz, wd, 42.0, 0.55, 1.0 * spd, t, 0.0);
-  vec3 b = dirWave(xz, wd2, 19.0, 0.24, 1.7 * spd, t, 2.1);
-  vec3 c = dirWave(xz, wd3, 8.0, 0.10, 2.6 * spd, t, 4.6);
-  vec3 rA = radialWave(xz, uReefA, 13.0, 0.30, 5.0 * spd, t, 6.0, 34.0);
-  vec3 rB = radialWave(xz, uReefB, 16.0, 0.22, 4.2 * spd, t, 7.0, 40.0);
-  height = (a.x + b.x + c.x + rA.x + rB.x) * uWaveScale;
-  grad = (a.yz + b.yz + c.yz + rA.yz + rB.yz) * uWaveScale;
-  // isolate the reef-break arcs from the general chop so foam reads as distinct breaking
-  // bands instead of keying off the noisy interference of the open-water chop waves
-  reefGrad = (rA.yz + rB.yz) * uWaveScale;
-}
-
-void main(){
-  vec3 pos = position;
-  vec3 worldPos = (modelMatrix * vec4(pos, 1.0)).xyz;
-  float depth = seabedDepth(worldPos.xz);
-  float shallowAtten = 1.0 - smoothstep(-3.5, -0.6, depth);
-  float h; vec2 grad; vec2 reefGrad;
-  waveField(worldPos.xz, uTime, h, grad, reefGrad);
-  h *= mix(0.15, 1.0, shallowAtten);
-  grad *= mix(0.15, 1.0, shallowAtten);
-  reefGrad *= mix(0.15, 1.0, shallowAtten);
-  pos.y += h * uEnableDisp;
-  worldPos.y = pos.y;
-  vWorldPos = worldPos;
-  vDepth = depth;
-  vGrad = grad;
-  vFoamCrest = length(reefGrad);
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+// =====================================================================================
+// Shared GLSL
+// =====================================================================================
+const GLSL_NOISE = /* glsl */ `
+float wsHash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+vec2 wsHash22(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
+float wsNoise(vec2 p){
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(wsHash12(i), wsHash12(i + vec2(1.0, 0.0)), u.x), mix(wsHash12(i + vec2(0.0, 1.0)), wsHash12(i + vec2(1.0, 1.0)), u.x), u.y);
 }
 `;
 
-const waterFragment = `
-varying vec3 vWorldPos;
-varying vec2 vGrad;
-varying float vFoamCrest;
-varying float vDepth;
+const GLSL_CAUSTICS = /* glsl */ `
+// Tileable caustic web (after Dave Hoskins' "Tileable Water Caustic").
+float wsCausticLayer(vec2 uv, float t){
+  const float TAU = 6.28318530718;
+  vec2 p = mod(uv * TAU, TAU) - 250.0;
+  vec2 i = p;
+  float c = 1.0;
+  const float inten = 0.005;
+  for (int n = 0; n < 4; n++){
+    float tt = t * (1.0 - (3.5 / float(n + 1)));
+    i = p + vec2(cos(tt - i.x) + sin(tt + i.y), sin(tt - i.y) + cos(tt + i.x));
+    c += 1.0 / length(vec2(p.x / (sin(i.x + tt) / inten), p.y / (cos(i.y + tt) / inten)));
+  }
+  c /= 4.0;
+  c = 1.17 - pow(c, 1.4);
+  return pow(abs(c), 8.0);
+}
+float wsCaustic(vec2 xz, float t){
+  vec2 q = mat2(0.8, -0.6, 0.6, 0.8) * xz;
+  return wsCausticLayer(xz / 7.0, t * 0.55) * 0.65 + wsCausticLayer(q / 10.5 + 0.37, t * 0.45 + 3.0) * 0.45;
+}
+`;
+
+const GLSL_SHORE = /* glsl */ `
+uniform sampler2D tSdf;
+uniform float uSdfHalf;
+uniform float uIslandR0;
+uniform float uSurfWidth;
+uniform float uShoreLambda;
+uniform float uShorePeriod;
+uniform float uWaveHeight;
+uniform float uPeriodScale;
+uniform vec2 uSwellDir;
 uniform float uTime;
-uniform vec2 uWindDir;
-uniform float uFoamAmount;
+
+// x: exact signed shore distance, y: smoothed, zw: gradient of the smoothed field (points seaward)
+vec4 shoreField(vec2 xz){
+  vec2 uv = xz / (2.0 * uSdfHalf) + 0.5;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0){
+    float r = max(length(xz), 1e-3);
+    float d = r - uIslandR0;
+    return vec4(d, d, xz / r);
+  }
+  return texture2D(tSdf, uv);
+}
+
+struct ShoreWave { float h; vec2 grad; float cover; };
+
+// One breaking band per cycle, travelling shoreward along the distance field. The profile is
+// skewed like a real breaker: a short steep face toward the beach, a long back slope, and a
+// foam trail left behind the crest that decays as the band moves on.
+ShoreWave shoreWave(vec2 xz, vec4 f, float t){
+  ShoreWave o;
+  o.h = 0.0; o.grad = vec2(0.0); o.cover = 0.0;
+  float W = uSurfWidth;
+  float d = f.y;
+  if (d > W) return o;
+  float dc = max(d, -6.0);
+  // shoaling: spacing ~2 wavelengths at the shelf edge, bunching to 1 at the beach
+  float u = dc - 0.25 * dc * dc / W;
+  float dudd = 1.0 - 0.5 * dc / W;
+  float wob = (wsNoise(xz * 0.021 + vec2(3.1, t * 0.013)) - 0.5) * 0.9 + (wsNoise(xz * 0.07 + 11.0) - 0.5) * 0.22;
+  float cyc = u / uShoreLambda + t / (uShorePeriod * uPeriodScale) + wob;
+  float n = floor(cyc);
+  float s = cyc - n;
+  float setAmp = 0.6 + 0.4 * wsHash12(vec2(n, 7.0));
+  float along = 0.72 + 0.28 * wsNoise(xz * 0.04 + vec2(n * 1.7, n * 0.3));
+  vec2 gn = f.zw / max(length(f.zw), 1e-4);
+  // coasts facing the incoming swell break hardest; the lee side stays comparatively calm
+  float exposure = mix(0.3, 1.0, smoothstep(-0.5, 0.6, dot(gn, -uSwellDir)));
+  float zone = smoothstep(W, W * 0.72, d);
+  float amp = uWaveHeight * 0.32 * zone * (0.42 + 0.58 * smoothstep(0.0, 0.4 * W, d)) * setAmp * along * exposure;
+  const float SC = 0.14;
+  float prof, dprof;
+  if (s < SC){
+    float x = s / SC;
+    prof = x * x * (3.0 - 2.0 * x);
+    dprof = 6.0 * x * (1.0 - x) / SC;
+  } else {
+    float x = (s - SC) / (1.0 - SC);
+    prof = pow(1.0 - x, 2.2);
+    dprof = -2.2 * pow(max(1.0 - x, 0.0), 1.2) / (1.0 - SC);
+  }
+  o.h = amp * (prof - 0.34);
+  o.grad = f.zw * (amp * dprof * dudd / uShoreLambda);
+  // the tumbling lip is a solid white line on the shoreward edge; behind it the foam the
+  // breaker leaves decays into lace, then clears to open turquoise before the next band
+  float front = smoothstep(SC - 0.06, SC - 0.005, s);
+  float trail = exp(-(s - SC) * 3.4);
+  // the trail tears into patches along the band; the crest line itself stays continuous
+  trail *= mix(0.55, 1.15, smoothstep(0.25, 0.75, wsNoise(xz * 0.09 + vec2(n * 3.1, n * 1.3))));
+  float band = s < SC ? front : trail;
+  float core = exp(-pow((s - SC + 0.015) / 0.075, 2.0));
+  float breaking = smoothstep(W * 0.97, W * 0.68, d);
+  float inner = smoothstep(18.0, 3.0, d);
+  float strength = breaking * mix(0.6, 1.0, setAmp * along) * mix(0.45, 1.0, exposure);
+  o.cover = (band * 1.05 + core * 1.1) * strength * (0.9 + 0.3 * inner) + inner * 0.25 * band;
+  return o;
+}
+
+// Long deep-water swell (geometry + normal), damped over the shelf where the breakers take over.
+vec3 swellWaves(vec2 xz, float d, float t){
+  vec3 acc = vec3(0.0);
+  float base = atan(uSwellDir.y, uSwellDir.x);
+  float damp = uWaveHeight * mix(0.22, 1.0, smoothstep(uSurfWidth * 0.55, uSurfWidth * 1.45, d));
+  for (int i = 0; i < 3; i++){
+    float fi = float(i);
+    float ang = base + (i == 0 ? 0.0 : (i == 1 ? 0.42 : -0.37));
+    float wl = i == 0 ? 42.0 : (i == 1 ? 24.0 : 13.0);
+    float a = i == 0 ? 0.26 : (i == 1 ? 0.14 : 0.07);
+    vec2 dir = vec2(cos(ang), sin(ang));
+    float k = 6.2831853 / wl;
+    float w = sqrt(9.81 * k) / uPeriodScale;
+    float ph = dot(dir, xz) * k - w * t + fi * 1.9;
+    acc.x += a * sin(ph);
+    acc.yz += dir * (a * k * cos(ph));
+  }
+  return acc * damp;
+}
+`;
+
+// =====================================================================================
+// Terrain: island and seabed are one mesh, so the waterline is simply where the water plane
+// cuts it. Caustics ride on the sun's direct term, so they vanish inside shadows.
+// =====================================================================================
+function axisValues(fine, step, far) {
+  const v = [];
+  const n = Math.round(fine / step);
+  for (let i = -n; i <= n; i++) v.push(i * step);
+  return [...far.slice().reverse().map((f) => -f), ...v, ...far];
+}
+function gridGeometry(ax, heightAt) {
+  const n = ax.length;
+  const pos = new Float32Array(n * n * 3);
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const k = (j * n + i) * 3;
+      pos[k] = ax[i];
+      pos[k + 1] = heightAt ? heightAt(ax[i], ax[j]) : 0;
+      pos[k + 2] = ax[j];
+    }
+  const idx = new Uint32Array((n - 1) * (n - 1) * 6);
+  let p = 0;
+  for (let j = 0; j < n - 1; j++)
+    for (let i = 0; i < n - 1; i++) {
+      const a = j * n + i, b = a + 1, c = a + n, d = c + 1;
+      idx[p++] = a; idx[p++] = c; idx[p++] = b;
+      idx[p++] = b; idx[p++] = c; idx[p++] = d;
+    }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  return g;
+}
+
+{
+  const ax = axisValues(250, 1.25, [320, 480, 800, 1500, 3000, 5200]);
+  const geo = gridGeometry(ax, groundHeight);
+  geo.computeVertexNormals();
+  const pos = geo.attributes.position.array;
+  const nrm = geo.attributes.normal.array;
+  const col = new Float32Array(pos.length);
+  const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  const seaSand = [0.84, 0.81, 0.71], seaDark = [0.62, 0.66, 0.6], wet = [0.6, 0.56, 0.47];
+  const dry = [0.87, 0.84, 0.76], grass = [0.3, 0.46, 0.2], grassDark = [0.19, 0.33, 0.14], rock = [0.43, 0.42, 0.4];
+  for (let k = 0; k < pos.length; k += 3) {
+    const x = pos[k], z = pos[k + 2];
+    const d = sampleField(field.exact, x, z);
+    const n = vnoise(x * 0.08, z * 0.08);
+    let c;
+    if (d > 0.4) {
+      c = mix3(seaSand, seaDark, smooth01(0.62, 0.85, fbm(x * 0.05, z * 0.05)) * 0.55 * smooth01(8, 25, d));
+      c = mix3(c, [0.5, 0.58, 0.56], smooth01(70, 120, d));
+    } else if (d > -1.8) {
+      c = mix3(dry, wet, smooth01(-1.8, -0.6, d));
+    } else {
+      const inland = -d;
+      c = mix3(dry, mix3(grass, grassDark, n), smooth01(8, 12, inland + (n - 0.5) * 4));
+      c = mix3(c, rock, smooth01(0.86, 0.72, nrm[k + 1]) * smooth01(6, 10, inland));
+    }
+    const v = 0.94 + 0.12 * vnoise(x * 0.9, z * 0.9);
+    col[k] = c[0] * v; col[k + 1] = c[1] * v; col[k + 2] = c[2] * v;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96 });
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = shared.uTime;
+    shader.uniforms.uSunDirC = shared.uSunDir;
+    shader.uniforms.uCausticsOn = shared.uCausticsOn;
+    shader.vertexShader = 'varying vec3 vWorldC;\n' + shader.vertexShader.replace(
+      '#include <project_vertex>',
+      '#include <project_vertex>\nvWorldC = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+    );
+    shader.fragmentShader =
+      'uniform float uTime; uniform vec3 uSunDirC; uniform float uCausticsOn; varying vec3 vWorldC;\n' +
+      GLSL_CAUSTICS +
+      shader.fragmentShader.replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+        float wDepth = -vWorldC.y;
+        if (wDepth > 0.0 && uCausticsOn > 0.5) {
+          vec2 proj = vWorldC.xz - uSunDirC.xz / max(uSunDirC.y, 0.2) * wDepth;
+          float cDist = length(cameraPosition - vWorldC);
+          float fade = smoothstep(0.0, 0.35, wDepth) * exp(-wDepth * 0.06) * (1.0 - smoothstep(110.0, 260.0, cDist));
+          reflectedLight.directDiffuse *= 1.0 + wsCaustic(proj, uTime) * 3.2 * fade;
+        }`,
+      );
+  };
+  mat.customProgramCacheKey = () => 'water-study-terrain-v2';
+  const terrain = new THREE.Mesh(geo, mat);
+  terrain.receiveShadow = true;
+  terrain.castShadow = true;
+  scene.add(terrain);
+}
+
+// =====================================================================================
+// Props (low-poly, only to frame the water like the reference)
+// =====================================================================================
+const props = new THREE.Group();
+scene.add(props);
+const shadowAll = (o) => o.traverse((c) => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
+
+function frondGeometry(len) {
+  const segs = 6, pos = [], idx = [];
+  for (let i = 0; i <= segs; i++) {
+    const u = i / segs;
+    const x = u * len;
+    const y = len * (0.2 * u - 0.34 * u * u);
+    const w = 0.62 * Math.sin(Math.PI * Math.min(1, u * 1.1)) * (1 - u * 0.35) + 0.04;
+    pos.push(x, y, -w, x, y + w * 0.32, 0, x, y, w);
+  }
+  for (let i = 0; i < segs; i++) {
+    const a = i * 3;
+    idx.push(a, a + 3, a + 1, a + 1, a + 3, a + 4, a + 1, a + 4, a + 2, a + 2, a + 4, a + 5);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+const trunkMat = new THREE.MeshStandardMaterial({ color: 0x7b5f45, roughness: 0.9, flatShading: true });
+const frondMat = new THREE.MeshStandardMaterial({ color: 0x3d7a34, roughness: 0.75, side: THREE.DoubleSide, flatShading: true });
+const frondGeo = frondGeometry(4.6);
+function palm(x, z, h, leanDir, lean) {
+  const g = new THREE.Group();
+  const tip = new THREE.Vector3(leanDir.x * lean, h, leanDir.y * lean);
+  const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(), new THREE.Vector3(tip.x * 0.15, h * 0.6, tip.z * 0.15), tip);
+  g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 8, 0.2, 6), trunkMat));
+  for (let i = 0; i < 8; i++) {
+    const f = new THREE.Mesh(frondGeo, frondMat);
+    f.position.copy(tip);
+    f.rotation.set(0, (i / 8) * Math.PI * 2 + hash2(x, i) * 0.5, (hash2(z, i) - 0.5) * 0.4);
+    g.add(f);
+  }
+  g.position.set(x, groundHeight(x, z) - 0.2, z);
+  shadowAll(g);
+  props.add(g);
+}
+
+const rockMat = new THREE.MeshStandardMaterial({ color: 0x5e6268, roughness: 0.92, flatShading: true });
+function rock(x, z, s) {
+  const geo = new THREE.IcosahedronGeometry(1, 1);
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i);
+    const k = 0.75 + 0.5 * hash2(Math.round(vx * 100) + x, Math.round(vz * 100) + Math.round(vy * 100));
+    p.setXYZ(i, vx * k * 1.2, vy * k * 0.7, vz * k);
+  }
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, rockMat);
+  m.scale.setScalar(s);
+  m.rotation.y = hash2(x, z) * 6.28;
+  m.position.set(x, groundHeight(x, z) + s * 0.15, z);
+  shadowAll(m);
+  props.add(m);
+}
+
+function hullShape(L, B) {
+  const s = new THREE.Shape();
+  s.moveTo(-L / 2, -B * 0.42);
+  s.lineTo(L / 2 - L * 0.28, -B / 2);
+  s.quadraticCurveTo(L / 2 - L * 0.04, -B * 0.36, L / 2 + L * 0.07, 0);
+  s.quadraticCurveTo(L / 2 - L * 0.04, B * 0.36, L / 2 - L * 0.28, B / 2);
+  s.lineTo(-L / 2, B * 0.42);
+  s.lineTo(-L / 2, -B * 0.42);
+  return s;
+}
+function ship() {
+  const g = new THREE.Group();
+  const hullMat = new THREE.MeshStandardMaterial({ color: 0x5a3721, roughness: 0.8, flatShading: true });
+  const deckMat = new THREE.MeshStandardMaterial({ color: 0x80552f, roughness: 0.85, flatShading: true });
+  const sailMat = new THREE.MeshStandardMaterial({ color: 0x1f2735, roughness: 0.9, side: THREE.DoubleSide, flatShading: true });
+  const hull = new THREE.ExtrudeGeometry(hullShape(16, 5.2), { depth: 3.2, bevelEnabled: true, bevelThickness: 0.45, bevelSize: 0.45, bevelSegments: 1 });
+  hull.rotateX(-Math.PI / 2);
+  hull.translate(0, -2.3, 0);
+  g.add(new THREE.Mesh(hull, [deckMat, hullMat]));
+  const castle = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.8, 4.4), hullMat);
+  castle.position.set(-5.8, 2.25, 0);
+  g.add(castle);
+  const mastMat = new THREE.MeshStandardMaterial({ color: 0x3d2a1b, roughness: 0.9 });
+  for (const [mx, mh] of [[1.8, 11.5], [-2.6, 9.5]]) {
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, mh, 6), mastMat);
+    mast.position.set(mx, 1.35 + mh / 2, 0);
+    g.add(mast);
+    for (const [sy, sw, sh] of [[mh * 0.42, 5.2, 3.4], [mh * 0.74, 4.0, 2.6]]) {
+      const sg = new THREE.PlaneGeometry(sw, sh, 6, 2);
+      const sp = sg.attributes.position;
+      for (let i = 0; i < sp.count; i++) sp.setZ(i, 0.55 * Math.cos((sp.getX(i) / sw) * Math.PI));
+      sg.rotateY(Math.PI / 2);
+      sg.computeVertexNormals();
+      const sail = new THREE.Mesh(sg, sailMat);
+      sail.position.set(mx + 0.4, 1.35 + sy, 0);
+      g.add(sail);
+    }
+  }
+  const sprit = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 5, 5), mastMat);
+  sprit.rotation.z = -1.15;
+  sprit.position.set(9.4, 2.6, 0);
+  g.add(sprit);
+  shadowAll(g);
+  return g;
+}
+function rowboat() {
+  const g = new THREE.Group();
+  const m1 = new THREE.MeshStandardMaterial({ color: 0x8a5230, roughness: 0.8, flatShading: true });
+  const m2 = new THREE.MeshStandardMaterial({ color: 0x6b3c22, roughness: 0.85, flatShading: true });
+  const geo = new THREE.ExtrudeGeometry(hullShape(4.2, 1.6), { depth: 0.7, bevelEnabled: true, bevelThickness: 0.12, bevelSize: 0.12, bevelSegments: 1 });
+  geo.rotateX(-Math.PI / 2);
+  geo.translate(0, -0.45, 0);
+  g.add(new THREE.Mesh(geo, [m2, m1]));
+  shadowAll(g);
+  return g;
+}
+
+const dockMat = new THREE.MeshStandardMaterial({ color: 0x8a5a36, roughness: 0.85, flatShading: true });
+function dock(theta, len) {
+  const f = shoreFrame(theta, -5);
+  const g = new THREE.Group();
+  const plank = new THREE.BoxGeometry(0.46, 0.14, 2.8);
+  for (let s = 0; s < len; s += 0.54) {
+    const p = new THREE.Mesh(plank, dockMat);
+    p.position.set(s, 1.0 + (hash2(s, 3) - 0.5) * 0.04, 0);
+    p.rotation.y = (hash2(s, 9) - 0.5) * 0.03;
+    g.add(p);
+  }
+  const post = new THREE.CylinderGeometry(0.16, 0.16, 6, 6);
+  for (let s = 1; s < len; s += 3.2)
+    for (const side of [-1.35, 1.35]) {
+      const p = new THREE.Mesh(post, dockMat);
+      p.position.set(s, -1.7, side);
+      g.add(p);
+    }
+  g.position.set(f.x, 0, f.z);
+  g.rotation.y = Math.atan2(-f.n.y, f.n.x);
+  shadowAll(g);
+  props.add(g);
+  return f;
+}
+
+{
+  for (let i = 0; i < 16; i++) {
+    const th = COVE_ANGLE - 1.1 + (i / 15) * 2.2 + (hash2(i, 1) - 0.5) * 0.08;
+    const f = shoreFrame(th, -7 - hash2(i, 2) * 9);
+    palm(f.x, f.z, 6.5 + hash2(i, 3) * 3, f.n, 1.2 + hash2(i, 4) * 2.2);
+  }
+  for (let i = 0; i < 14; i++) {
+    const th = (i / 14) * Math.PI * 2 + 0.3;
+    const f = shoreFrame(th, -14 - hash2(i, 5) * 10);
+    palm(f.x, f.z, 6 + hash2(i, 6) * 3, f.n, 0.8 + hash2(i, 7) * 1.5);
+  }
+  for (const [th, off, s] of [
+    [COVE_ANGLE + 0.78, -1, 2.4], [COVE_ANGLE + 0.83, 2.5, 1.6], [COVE_ANGLE + 0.72, 4, 1.1],
+    [COVE_ANGLE - 0.8, 0.5, 2.2], [COVE_ANGLE - 0.86, 3.5, 1.4], [COVE_ANGLE - 0.74, -2.5, 1.7],
+    [COVE_ANGLE + 0.12, -3, 1.2], [COVE_ANGLE - 0.25, -2, 0.9], [COVE_ANGLE + 0.5, 6, 1.0],
+    [COVE_ANGLE - 0.45, 8, 0.8], [COVE_ANGLE + 0.3, -6, 0.7],
+  ]) {
+    const f = shoreFrame(th, off);
+    rock(f.x, f.z, s);
+  }
+}
+const dockFrame = dock(COVE_ANGLE + 0.36, 20);
+const skiff = rowboat();
+{
+  const f = shoreFrame(COVE_ANGLE + 0.3, 9);
+  skiff.position.set(f.x, 0, f.z);
+  skiff.rotation.y = Math.atan2(-f.n.y, f.n.x) + 0.4;
+  props.add(skiff);
+}
+const galleon = ship();
+const shipFrame = shoreFrame(COVE_ANGLE - 0.3, 46);
+galleon.position.set(shipFrame.x, 0, shipFrame.z);
+galleon.rotation.y = Math.atan2(-shipFrame.t.y, shipFrame.t.x) + 0.25;
+props.add(galleon);
+const buoys = [];
+{
+  const red = new THREE.MeshStandardMaterial({ color: 0xc8322b, roughness: 0.5 });
+  const white = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.5 });
+  for (const [th, off] of [[COVE_ANGLE - 0.12, 74], [COVE_ANGLE + 0.18, 82]]) {
+    const f = shoreFrame(th, off);
+    const b = new THREE.Group();
+    b.add(new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 8), red));
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.28, 1.1, 10), white);
+    cap.position.y = 0.8;
+    b.add(cap);
+    b.position.set(f.x, 0, f.z);
+    b.userData.phase = th * 10;
+    shadowAll(b);
+    props.add(b);
+    buoys.push(b);
+  }
+}
+
+// =====================================================================================
+// Water
+// =====================================================================================
+const refractTarget = new THREE.WebGLRenderTarget(1, 1, {
+  type: THREE.HalfFloatType,
+  depthTexture: new THREE.DepthTexture(1, 1),
+});
+
+const waterUniforms = {
+  uTime: shared.uTime,
+  uSunDir: shared.uSunDir,
+  uSunColor: shared.uSunColor,
+  uAmbient: shared.uAmbient,
+  uSkyZenith: shared.uSkyZenith,
+  uSkyHorizon: shared.uSkyHorizon,
+  tSdf: { value: field.tex },
+  uSdfHalf: { value: SDF_HALF },
+  uIslandR0: { value: ISLAND_R0 },
+  uSurfWidth: { value: SURF_WIDTH },
+  uShoreLambda: { value: 8.5 },
+  uShorePeriod: { value: 7.0 },
+  uWaveHeight: { value: 1 },
+  uPeriodScale: { value: 1 },
+  uSwellDir: { value: new THREE.Vector2(1, 0) },
+  uFoamAmount: { value: 1 },
+  uClarity: { value: 1 },
+  tRefract: { value: refractTarget.texture },
+  tDepth: { value: refractTarget.depthTexture },
+  uResolution: { value: new THREE.Vector2(1, 1) },
+  uNear: { value: camera.near },
+  uFar: { value: camera.far },
+  uShoreOn: { value: 1 },
+  uFoamTexOn: { value: 1 },
+  uRefractOn: { value: 1 },
+  uDetailOn: { value: 1 },
+};
+
+const WATER_VERT = /* glsl */ `
+${GLSL_NOISE}
+${GLSL_SHORE}
+uniform float uShoreOn;
+varying vec3 vWorld;
+varying vec3 vView;
+void main(){
+  vec4 world = modelMatrix * vec4(position, 1.0);
+  // geometry only where the grid is fine; far water keeps its waves in the per-pixel normal
+  float fineFade = 1.0 - smoothstep(185.0, 222.0, max(abs(world.x), abs(world.z)));
+  vec4 f = shoreField(world.xz);
+  float h = swellWaves(world.xz, f.y, uTime).x;
+  if (uShoreOn > 0.5) h += shoreWave(world.xz, f, uTime).h;
+  world.y += h * fineFade;
+  vWorld = world.xyz;
+  vec4 view = viewMatrix * world;
+  vView = view.xyz;
+  gl_Position = projectionMatrix * view;
+}
+`;
+
+const WATER_FRAG = /* glsl */ `
+#include <packing>
+${GLSL_NOISE}
+${GLSL_SHORE}
+uniform sampler2D tRefract;
+uniform sampler2D tDepth;
+uniform vec2 uResolution;
+uniform float uNear;
+uniform float uFar;
 uniform vec3 uSunDir;
-uniform float uEnableFoam;
-uniform float uEnableSparkle;
-uniform float uEnableDepth;
+uniform vec3 uSunColor;
+uniform vec3 uAmbient;
+uniform vec3 uSkyZenith;
+uniform vec3 uSkyHorizon;
+uniform float uFoamAmount;
+uniform float uClarity;
+uniform float uShoreOn;
+uniform float uFoamTexOn;
+uniform float uRefractOn;
+uniform float uDetailOn;
+varying vec3 vWorld;
+varying vec3 vView;
 
-float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-float noise(vec2 p){
-  vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
-  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);
-}
-float fbm(vec2 p){
-  float v=0.0, a=0.5;
-  for(int i=0;i<4;i++){ v+=a*noise(p); p*=2.02; a*=0.55; }
-  return v;
+vec2 wsWorley(vec2 p, float t){
+  vec2 i = floor(p), f = fract(p);
+  float f1 = 8.0, f2 = 8.0;
+  for (int y = -1; y <= 1; y++)
+    for (int x = -1; x <= 1; x++){
+      vec2 g = vec2(float(x), float(y));
+      vec2 o = wsHash22(i + g);
+      o = 0.5 + 0.42 * sin(t + 6.2831853 * o);
+      vec2 r = g + o - f;
+      float d = dot(r, r);
+      if (d < f1){ f2 = f1; f1 = d; } else if (d < f2){ f2 = d; }
+    }
+  return sqrt(vec2(f1, f2));
 }
 
-vec3 depthColor(float depth){
-  vec3 sandC = vec3(0.86,0.80,0.60);
-  vec3 shallowC = vec3(0.10,0.80,0.70);
-  vec3 midC = vec3(0.04,0.48,0.60);
-  vec3 deepC = vec3(0.02,0.14,0.30);
-  vec3 col = mix(sandC, shallowC, smoothstep(-0.35, -0.05, depth));
-  col = mix(col, midC, smoothstep(-4.5, -0.9, depth));
-  col = mix(col, deepC, smoothstep(-16.0, -3.5, depth));
-  return col;
+// Bubble network: bright cell walls at two scales. Coverage then thresholds it, so dense foam
+// is solid white and thinning foam dissolves into lace with growing holes.
+float foamPattern(vec2 xz, float t){
+  vec2 warp = vec2(wsNoise(xz * 0.3), wsNoise(xz * 0.3 + 17.3)) - 0.5;
+  vec2 p = xz + warp * 1.4;
+  vec2 w1 = wsWorley(p * 1.15, t * 0.5);
+  vec2 w2 = wsWorley(p * 2.9 + 5.2, t * 0.8 + 1.0);
+  vec2 w3 = wsWorley(p * 6.4 + 9.7, t * 1.1 + 2.0);
+  float e1 = 1.0 - smoothstep(0.0, 0.46, w1.y - w1.x);
+  float e2 = 1.0 - smoothstep(0.0, 0.4, w2.y - w2.x);
+  float e3 = 1.0 - smoothstep(0.0, 0.5, w3.y - w3.x);
+  return max(max(e1, e2 * 0.85), e3 * 0.62) * 0.8 + 0.2 * wsNoise(xz * 3.3);
+}
+
+// Short capillary/wind ripples for glitter; each fades out once smaller than a few pixels.
+vec2 detailSlope(vec2 p, float t, float footprint){
+  vec2 g = vec2(0.0);
+  float base = atan(uSwellDir.y, uSwellDir.x);
+  for (int i = 0; i < 9; i++){
+    float fi = float(i);
+    // kept within ~±50° of the wind so far water shows long parallel wind lines, not cross-hatch
+    float ang = base + (fract(fi * 0.618034 + 0.1) - 0.5) * 1.7;
+    vec2 dir = vec2(cos(ang), sin(ang));
+    float wl = mix(0.8, 6.5, fract(fi * 0.381966 + 0.27));
+    float k = 6.2831853 / wl;
+    float ph = dot(dir, p) * k - sqrt(9.81 * k) * t + fi * 2.39;
+    float lod = 1.0 - smoothstep(0.25, 0.7, footprint / wl);
+    g += dir * (0.062 * cos(ph) * lod);
+  }
+  return g * sqrt(max(uWaveHeight, 0.05));
+}
+
+vec3 skyColor(vec3 dir){
+  return mix(uSkyHorizon, uSkyZenith, pow(clamp(dir.y, 0.0, 1.0), 0.5));
+}
+
+float sceneViewZ(vec2 uv){
+  return perspectiveDepthToViewZ(texture2D(tDepth, uv).x, uNear, uFar);
 }
 
 void main(){
-  vec3 viewDir = normalize(cameraPosition - vWorldPos);
-  vec3 sunDir = normalize(uSunDir);
+  const float INV_PI = 0.31830988618;
+  vec4 f = shoreField(vWorld.xz);
+  vec3 sw3 = swellWaves(vWorld.xz, f.y, uTime);
+  ShoreWave sw = shoreWave(vWorld.xz, f, uTime);
+  float footprint = length(fwidth(vWorld.xz));
 
-  // analytic wave-field gradient (smooth, per-vertex) instead of screen-space derivatives,
-  // which alias badly into a washed-out haze once the surface is viewed at grazing/distant angles
-  vec3 normal = normalize(vec3(-vGrad.x * 0.35, 1.0, -vGrad.y * 0.35));
-  // a few explicit wave trains beat against each other into a visible periodic pattern at
-  // distance (a real FFT ocean avoids this with hundreds of components); a touch of per-pixel
-  // noise on the normal breaks that regularity up cheaply without adding more wave octaves
-  vec2 detailUv = vWorldPos.xz * 0.6 + uWindDir * uTime * 0.05;
-  float detailX = noise(detailUv) - 0.5;
-  float detailZ = noise(detailUv * 2.3 + 7.0) - 0.5;
-  normal = normalize(normal + vec3(detailX, 0.0, detailZ) * 0.16);
+  vec2 slope = sw3.yz;
+  if (uShoreOn > 0.5) slope += sw.grad;
+  if (uDetailOn > 0.5) slope += detailSlope(vWorld.xz, uTime, footprint);
+  vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
+  vec3 toCam = cameraPosition - vWorld;
+  float dist = length(toCam);
+  vec3 V = toCam / dist;
+  vec3 light = uSunColor * max(uSunDir.y, 0.0) + uAmbient;
 
-  vec3 base = uEnableDepth > 0.5 ? depthColor(vDepth) : vec3(0.08,0.42,0.55);
+  // ---- water column: what lies under the surface, absorbed per channel ----
+  vec2 uv = gl_FragCoord.xy / uResolution;
+  float zWater = vView.z;
+  vec2 ruv = uv;
+  if (uRefractOn > 0.5){
+    vec2 cand = uv + slope * 0.035 / (1.0 + dist * 0.02);
+    if (sceneViewZ(cand) < zWater) ruv = cand;
+  }
+  float zScene = sceneViewZ(ruv);
+  float thick = clamp(length(vView) * (zScene / zWater - 1.0), 0.0, 400.0);
+  float below = max(0.0, V.y * thick);
+  vec3 scatter = vec3(0.012, 0.11, 0.28) * light * INV_PI;
+  vec3 body;
+  if (uRefractOn > 0.5){
+    // tuned so ~1.5 m over white sand reads saturated turquoise, and past the drop-off only the
+    // blue in-scatter is left
+    vec3 absorb = vec3(0.9, 0.25, 0.165) / uClarity;
+    vec3 T = exp(-absorb * (thick + below));
+    body = texture2D(tRefract, ruv).rgb * T + scatter * (1.0 - exp(-thick * 0.085 / uClarity));
+  } else {
+    body = mix(vec3(0.3, 0.85, 0.85) * light * INV_PI, scatter, 1.0 - exp(-below * 0.35));
+  }
 
-  float diff = 0.55 + 0.5 * max(dot(normal, sunDir), 0.0);
-  vec3 lit = base * diff;
+  // ---- surface: sky reflection + sun glint ----
+  vec3 R = reflect(-V, N);
+  R.y = abs(R.y);
+  float F = 0.02 + 0.98 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0);
+  vec3 col = mix(body, skyColor(R), F);
+  float sunDot = max(dot(R, uSunDir), 0.0);
+  vec3 glint = uSunColor * (pow(sunDot, 1400.0) * 4.0 + pow(sunDot, 120.0) * 0.08);
 
-  float fres = pow(1.0 - clamp(dot(normal, viewDir), 0.0, 1.0), 6.0);
-  vec3 skyTint = vec3(0.66,0.83,0.93);
-  lit = mix(lit, skyTint, fres * 0.2);
+  // ---- foam: breaking bands + contact foam where the water gets thin ----
+  float cover = uShoreOn > 0.5 ? sw.cover : 0.0;
+  float contact = 1.0 - smoothstep(0.02, 0.5, below);
+  cover = max(cover, contact * 0.9) * uFoamAmount;
+  float foam;
+  if (uFoamTexOn > 0.5){
+    float thr = 1.0 - cover * 1.3;
+    foam = smoothstep(thr, thr + 0.12, foamPattern(vWorld.xz, uTime)) * smoothstep(0.06, 0.16, cover);
+    foam = mix(foam, clamp(cover, 0.0, 1.0) * 0.75, smoothstep(0.05, 0.25, footprint));
+  } else {
+    foam = clamp(cover, 0.0, 1.0);
+  }
+  foam = clamp(foam, 0.0, 1.0);
+  col += glint * (1.0 - foam);
+  float ndl = max(dot(N, uSunDir), 0.0);
+  vec3 foamCol = vec3(0.93, 0.965, 0.985) * (uSunColor * (0.3 + 0.7 * ndl) + uAmbient) * INV_PI;
+  col = mix(col, foamCol, foam * 0.97);
 
-  // --- sparkle: tight sun highlight, gated by a per-cell noise so it reads as scattered glints ---
-  vec3 halfDir = normalize(viewDir + sunDir);
-  float spec = pow(max(dot(normal, halfDir), 0.0), 220.0);
-  vec2 glintCell = vWorldPos.xz * 3.2 + uWindDir * uTime * 0.6;
-  float glintGate = step(0.82, hash(floor(glintCell)));
-  float sparkle = spec * glintGate * 6.0 * uEnableSparkle;
-  lit += sparkle * vec3(1.0, 0.98, 0.9);
-
-  // --- foam: crest steepness OR shallow reef flat, textured with fbm lace ---
-  float crestFoam = smoothstep(0.1, 0.22, vFoamCrest);
-  float reefFoam = smoothstep(-2.6, -0.6, vDepth) * 0.85;
-  float foamRaw = max(crestFoam, reefFoam) * uFoamAmount;
-  vec2 driftUv = vWorldPos.xz * 0.35 + uWindDir * uTime * 0.12;
-  float lace = fbm(driftUv * 2.4);
-  float streak = 0.6 + 0.4 * sin(dot(vWorldPos.xz, uWindDir) * 0.6 - uTime * 1.4);
-  float foamMask = clamp(foamRaw * (0.35 + 0.65 * lace) * streak, 0.0, 1.0) * uEnableFoam;
-
-  vec3 foamColor = vec3(0.96, 0.99, 0.98);
-  vec3 final = mix(lit, foamColor, foamMask * 0.88);
-
-  gl_FragColor = vec4(final, 1.0);
+  col = mix(col, uSkyHorizon * 0.96, 1.0 - exp(-dist * 0.00055));
+  gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;
 
-function buildWater(segs) {
-  const geo = new THREE.PlaneGeometry(WATER_SIZE, WATER_SIZE, segs, segs);
-  geo.rotateX(-Math.PI / 2);
-  const mat = new THREE.ShaderMaterial({
-    uniforms: waterUniforms,
-    vertexShader: waterVertex,
-    fragmentShader: waterFragment,
-  });
-  const mesh = new THREE.Mesh(geo, mat);
-  return mesh;
-}
-
-function setQuality(level) {
-  if (waterMesh) {
-    scene.remove(waterMesh);
-    waterMesh.geometry.dispose();
-    waterMesh.material.dispose();
+const waterMaterial = new THREE.ShaderMaterial({
+  uniforms: waterUniforms,
+  vertexShader: WATER_VERT,
+  fragmentShader: WATER_FRAG,
+});
+let water = null;
+const QUALITY = { low: 2.0, med: 1.4, high: 1.0 };
+function setQuality(q) {
+  if (water) {
+    scene.remove(water);
+    water.geometry.dispose();
   }
-  waterMesh = buildWater(qualitySegs[level]);
-  scene.add(waterMesh);
-  for (const id of ['qLow', 'qMed', 'qHigh', 'qUltra']) {
-    const el = document.getElementById(id);
-    if (el) el.classList.remove('active');
-  }
-  const map = { low: 'qLow', med: 'qMed', high: 'qHigh', ultra: 'qUltra' };
-  document.getElementById(map[level])?.classList.add('active');
+  water = new THREE.Mesh(gridGeometry(axisValues(220, QUALITY[q], [300, 450, 700, 1100, 1800, 3000, 5200])), waterMaterial);
+  water.frustumCulled = false;
+  scene.add(water);
+  document.querySelectorAll('.quality').forEach((b) => b.classList.toggle('active', b.dataset.q === q));
 }
 setQuality('high');
 
-// ---- UI wiring ----
+// =====================================================================================
+// Params / UI
+// =====================================================================================
 const $ = (id) => document.getElementById(id);
-function windVector(deg) {
-  const r = (deg * Math.PI) / 180;
-  return new THREE.Vector2(Math.cos(r), Math.sin(r));
+const PRESETS = {
+  tropical: { waveHeight: 1.0, period: 1.0, foam: 1.0, clarity: 1.0, sunElev: 44 },
+  calm: { waveHeight: 0.5, period: 1.2, foam: 0.6, clarity: 1.4, sunElev: 52 },
+  swell: { waveHeight: 1.6, period: 0.85, foam: 1.35, clarity: 0.75, sunElev: 30 },
+};
+function applyParams() {
+  const a = (P.swellDeg * Math.PI) / 180;
+  waterUniforms.uSwellDir.value.set(Math.cos(a), Math.sin(a));
+  waterUniforms.uWaveHeight.value = P.waveHeight;
+  waterUniforms.uPeriodScale.value = P.period;
+  waterUniforms.uFoamAmount.value = P.foam;
+  waterUniforms.uClarity.value = P.clarity;
+  const el = (P.sunElev * Math.PI) / 180;
+  // behind-left of the island as seen from the cove, so palm shadows fall toward the camera
+  // like the reference and the sun's glint path lands outside the usual framing
+  const az = Math.atan2(-cove.n.y, -cove.n.x) + 1.05;
+  const dir = new THREE.Vector3(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
+  shared.uSunDir.value.copy(dir);
+  shared.uSunColor.value.set(1.0, 0.945, 0.86).multiplyScalar(sun.intensity * (0.55 + 0.45 * smooth01(8, 40, P.sunElev)));
+  sun.position.copy(dir).multiplyScalar(260);
+  const warm = smooth01(10, 35, P.sunElev);
+  sun.color.setRGB(1.0, 0.8 + 0.15 * warm, 0.62 + 0.24 * warm);
+  for (const [id, v, fmt] of [
+    ['swellDir', P.swellDeg, (x) => `${x}°`],
+    ['waveHeight', Math.round(P.waveHeight * 100), () => `${(0.85 * P.waveHeight).toFixed(2)}m`],
+    ['period', Math.round(P.period * 100), () => `${(7 * P.period).toFixed(1)}s`],
+    ['foam', Math.round(P.foam * 100), () => P.foam.toFixed(2)],
+    ['sun', P.sunElev, (x) => `${x}°`],
+    ['clarity', Math.round(P.clarity * 100), () => P.clarity.toFixed(2)],
+  ]) {
+    $(id).value = v;
+    $('v' + id[0].toUpperCase() + id.slice(1)).textContent = fmt(v);
+  }
 }
-$('windDir').oninput = (e) => {
-  const deg = +e.target.value;
-  $('vWindDir').textContent = deg + '°';
-  waterUniforms.uWindDir.value.copy(windVector(deg));
-};
-$('windSpeed').oninput = (e) => {
-  const v = +e.target.value / 100;
-  $('vWindSpeed').textContent = v.toFixed(2);
-  waterUniforms.uWindSpeed.value = v;
-};
-$('wave').oninput = (e) => {
-  const v = +e.target.value / 100;
-  $('vWave').textContent = v.toFixed(2);
-  waterUniforms.uWaveScale.value = v;
-};
-$('foam').oninput = (e) => {
-  const v = +e.target.value / 100;
-  $('vFoam').textContent = v.toFixed(2);
-  waterUniforms.uFoamAmount.value = v;
-};
-$('sun').oninput = (e) => {
-  const deg = +e.target.value;
-  $('vSun').textContent = deg + '°';
-  const r = (deg * Math.PI) / 180;
-  const dir = new THREE.Vector3(Math.cos(r) * 0.6, Math.sin(r), Math.cos(r) * 0.4).normalize();
-  sun.position.copy(dir.clone().multiplyScalar(90));
-  waterUniforms.uSunDir.value.copy(dir);
-};
+const bind = (id, key, scale = 1) =>
+  $(id).addEventListener('input', (e) => {
+    P[key] = +e.target.value / scale;
+    applyParams();
+  });
+bind('swellDir', 'swellDeg');
+bind('waveHeight', 'waveHeight', 100);
+bind('period', 'period', 100);
+bind('foam', 'foam', 100);
+bind('sun', 'sunElev');
+bind('clarity', 'clarity', 100);
+document.querySelectorAll('.preset').forEach((b) =>
+  b.addEventListener('click', () => {
+    Object.assign(P, PRESETS[b.dataset.preset]);
+    document.querySelectorAll('.preset').forEach((x) => x.classList.toggle('active', x === b));
+    applyParams();
+  }),
+);
+document.querySelectorAll('.quality').forEach((b) => b.addEventListener('click', () => setQuality(b.dataset.q)));
+const toggle = (id, u) => $(id).addEventListener('change', (e) => (u.value = e.target.checked ? 1 : 0));
+toggle('tShore', waterUniforms.uShoreOn);
+toggle('tFoamTex', waterUniforms.uFoamTexOn);
+toggle('tRefract', waterUniforms.uRefractOn);
+toggle('tCaustics', shared.uCausticsOn);
+toggle('tDetail', waterUniforms.uDetailOn);
 const refImg = $('ref');
-$('refOpacity').oninput = (e) => {
-  const v = +e.target.value;
-  $('vRef').textContent = v + '%';
-  refImg.style.opacity = v / 100;
-};
-$('refWide').onclick = () => { refImg.src = 'ref-wide.png'; $('refWide').classList.add('active'); $('refCalm').classList.remove('active'); };
-$('refCalm').onclick = () => { refImg.src = 'ref-calm.png'; $('refCalm').classList.add('active'); $('refWide').classList.remove('active'); };
-$('qLow').onclick = () => setQuality('low');
-$('qMed').onclick = () => setQuality('med');
-$('qHigh').onclick = () => setQuality('high');
-$('cbDisp').onchange = (e) => waterUniforms.uEnableDisp.value = e.target.checked ? 1 : 0;
-$('cbFoam').onchange = (e) => waterUniforms.uEnableFoam.value = e.target.checked ? 1 : 0;
-$('cbSparkle').onchange = (e) => waterUniforms.uEnableSparkle.value = e.target.checked ? 1 : 0;
-$('cbDepth').onchange = (e) => waterUniforms.uEnableDepth.value = e.target.checked ? 1 : 0;
+$('refOpacity').addEventListener('input', (e) => {
+  refImg.style.opacity = e.target.value / 100;
+  $('vRef').textContent = e.target.value + '%';
+});
+$('refA').addEventListener('click', () => { refImg.src = 'ref-wide.png'; setView(0); });
+$('refB').addEventListener('click', () => { refImg.src = 'ref-calm.png'; setView(1); });
 
-window.addEventListener('resize', () => {
+// Camera presets framed like the two reference shots, plus an overview.
+function view(frameTheta, back, side, up, tOff, nOff) {
+  const f = shoreFrame(frameTheta, nOff);
+  const target = new THREE.Vector3(f.x + f.t.x * tOff, 0, f.z + f.t.y * tOff);
+  const pos = new THREE.Vector3(target.x + f.n.x * back + f.t.x * side, up, target.z + f.n.y * back + f.t.y * side);
+  return { pos, target };
+}
+const VIEWS = [
+  view(COVE_ANGLE + 0.12, 50, 30, 36, 0, 22),
+  view(COVE_ANGLE - 0.05, 26, 52, 34, 10, 24),
+  { pos: new THREE.Vector3(190, 170, 190), target: new THREE.Vector3(0, 0, 0) },
+];
+let viewIndex = 0;
+function setView(i) {
+  viewIndex = i;
+  camera.position.copy(VIEWS[i].pos);
+  controls.target.copy(VIEWS[i].target);
+  controls.update();
+  $('refA').classList.toggle('active', i === 0);
+  $('refB').classList.toggle('active', i === 1);
+}
+addEventListener('keydown', (e) => {
+  if (e.key === 'c' || e.key === 'C') setView((viewIndex + 1) % VIEWS.length);
+});
+setView(0);
+applyParams();
+
+function resize() {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
-});
+  const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+  refractTarget.setSize(size.x, size.y);
+  waterUniforms.uResolution.value.copy(size);
+}
+addEventListener('resize', resize);
+resize();
+loading.remove();
 
-// ---- render loop ----
-const clock = new THREE.Clock();
-let frames = 0, fpsAccum = 0;
+// =====================================================================================
+// Loop: pass 1 renders everything except the water into a target (colour + depth), pass 2
+// renders the scene again with the water reading pass 1 for refraction and column thickness.
+// =====================================================================================
+const t0 = performance.now();
+let last = t0, frames = 0, fpsTime = 0, fps = 0;
 function tick() {
-  const dt = clock.getDelta();
-  const t = clock.elapsedTime;
-  waterUniforms.uTime.value = t;
-  for (const b of buoys) {
-    b.position.y = 0.15 + Math.sin(t * 1.1 + b.userData.phase) * 0.22;
-    b.rotation.z = Math.sin(t * 0.7 + b.userData.phase) * 0.08;
+  const now = performance.now();
+  const t = (now - t0) / 1000;
+  frames++;
+  fpsTime += now - last;
+  last = now;
+  if (fpsTime > 500) {
+    fps = Math.round((frames * 1000) / fpsTime);
+    frames = 0;
+    fpsTime = 0;
   }
-  boat.position.y = 0.4 + Math.sin(t * 0.6) * 0.18;
-  boat.rotation.z = Math.sin(t * 0.5) * 0.02;
+  shared.uTime.value = t;
+  galleon.position.y = 0.12 + Math.sin(t * 0.7) * 0.14;
+  galleon.rotation.z = Math.sin(t * 0.55) * 0.025;
+  galleon.rotation.x = Math.sin(t * 0.43 + 1) * 0.02;
+  skiff.position.y = Math.sin(t * 1.1) * 0.08;
+  for (const b of buoys) {
+    b.position.y = Math.sin(t * 1.3 + b.userData.phase) * 0.18;
+    b.rotation.z = Math.sin(t * 0.9 + b.userData.phase) * 0.12;
+  }
   controls.update();
+
+  renderer.shadowMap.needsUpdate = true;
+  water.visible = false;
+  renderer.setRenderTarget(refractTarget);
   renderer.render(scene, camera);
-  frames++; fpsAccum += dt;
-  if (fpsAccum > 0.5) { $('fps') && ($('fps').textContent = Math.round(frames / fpsAccum) + ' fps · ' + waterUniforms.uWaveScale.value.toFixed(1) + 'x wave'); frames = 0; fpsAccum = 0; }
+  water.visible = true;
+  renderer.setRenderTarget(null);
+  renderer.render(scene, camera);
+
+  $('stats').textContent =
+    `HDG ${String(P.swellDeg).padStart(3, '0')}°\n` +
+    `Hs  ${(0.85 * P.waveHeight).toFixed(2)} m\n` +
+    `T   ${(7 * P.period).toFixed(1)} s\n` +
+    `SUN ${P.sunElev.toFixed(1)}°\n` +
+    `${fps} FPS`;
   requestAnimationFrame(tick);
 }
 tick();
