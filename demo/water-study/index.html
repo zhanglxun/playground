@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>Water Study · 低多边形水面效果验证</title>
+<style>
+  :root{
+    --panel:rgba(9,20,33,.82);--line:rgba(255,255,255,.14);
+    --text:#eef7ff;--muted:#9db3c6;--accent:#4de0c1;
+  }
+  *{box-sizing:border-box}
+  html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#0a1622;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--text)}
+  canvas{display:block;touch-action:none}
+  #app{position:fixed;inset:0}
+  .glass{background:linear-gradient(180deg,var(--panel),rgba(8,18,30,.74));border:1px solid var(--line);box-shadow:0 12px 34px rgba(0,0,0,.32);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+  #title{position:absolute;left:14px;top:14px;padding:10px 14px;border-radius:12px;z-index:5;max-width:420px}
+  #title b{font-size:13px;letter-spacing:.4px}
+  #title p{margin:6px 0 0;font-size:11px;line-height:1.55;color:var(--muted)}
+  #legend{position:absolute;right:14px;top:14px;width:230px;padding:10px 12px;border-radius:12px;z-index:5;font-size:11px;line-height:1.7}
+  #legend h4{margin:0 0 6px;font-size:11px;letter-spacing:.6px;color:#c7dced;text-transform:uppercase}
+  #legend label{display:flex;align-items:center;gap:7px;cursor:pointer}
+  #legend input[type=checkbox]{accent-color:var(--accent)}
+  #panel{position:absolute;left:14px;right:14px;bottom:14px;border-radius:14px;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:10px 16px;font-size:11px}
+  .ctl{display:flex;flex-direction:column;gap:3px;min-width:118px}
+  .ctl span{color:var(--muted);display:flex;justify-content:space-between}
+  .ctl input[type=range]{accent-color:var(--accent);width:118px}
+  #panel button{font:inherit;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:var(--text);border-radius:9px;padding:6px 10px;cursor:pointer}
+  #panel button.active{background:rgba(77,224,193,.22);border-color:rgba(77,224,193,.6);color:#b9fff2}
+  #ref{position:absolute;inset:0;z-index:4;pointer-events:none;object-fit:cover;width:100%;height:100%;opacity:0;transition:opacity .15s}
+  #fps{position:absolute;right:14px;bottom:78px;font-size:10px;color:var(--muted);z-index:5}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="title" class="glass">
+    <b>水面效果验证 Demo（纯 WebGL，非 Water Pro / 非 WebGPU）</b>
+    <p>用当前项目同款技术栈（three.js WebGLRenderer + 手写 ShaderMaterial）搭的独立场景，
+    对照参考截图验证几个可落地的点：多方向波叠加出的浪型位移、坡度驱动的碎浪泡沫、
+    浅礁联动的持续白水、太阳高光闪烁、深浅配色。右上角可逐项开关，
+    右下角可叠加参考图直接比对。</p>
+  </div>
+  <div id="legend" class="glass">
+    <h4>逐项开关</h4>
+    <label><input type="checkbox" id="cbDisp" checked/> 浪型位移</label>
+    <label><input type="checkbox" id="cbFoam" checked/> 碎浪 / 浅礁泡沫</label>
+    <label><input type="checkbox" id="cbSparkle" checked/> 高光闪烁</label>
+    <label><input type="checkbox" id="cbDepth" checked/> 深浅配色</label>
+  </div>
+  <img id="ref" src="ref-wide.png" alt="reference"/>
+  <div id="fps"></div>
+  <div id="panel" class="glass">
+    <div class="ctl"><span>风向 <b id="vWindDir">45°</b></span><input id="windDir" type="range" min="0" max="360" value="45"/></div>
+    <div class="ctl"><span>风速 <b id="vWindSpeed">1.0</b></span><input id="windSpeed" type="range" min="0" max="300" value="100"/></div>
+    <div class="ctl"><span>浪高 <b id="vWave">1.0</b></span><input id="wave" type="range" min="0" max="200" value="100"/></div>
+    <div class="ctl"><span>泡沫量 <b id="vFoam">1.0</b></span><input id="foam" type="range" min="0" max="200" value="100"/></div>
+    <div class="ctl"><span>太阳高度 <b id="vSun">38°</b></span><input id="sun" type="range" min="5" max="85" value="38"/></div>
+    <div class="ctl"><span>参考图叠加 <b id="vRef">0%</b></span><input id="refOpacity" type="range" min="0" max="100" value="0"/></div>
+    <button id="refWide" class="active">参考图 A</button>
+    <button id="refCalm">参考图 B</button>
+    <button id="qLow">LOW</button>
+    <button id="qMed">MED</button>
+    <button id="qHigh" class="active">HIGH</button>
+  </div>
+</div>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.185.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.185.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const app = document.getElementById('app');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+app.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9fd6ee);
+scene.fog = new THREE.Fog(0x9fd6ee, 220, 420);
+
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 2000);
+camera.position.set(38, 34, 96);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(-10, 0, 10);
+controls.enableDamping = true;
+controls.minDistance = 8;
+controls.maxDistance = 260;
+controls.maxPolarAngle = Math.PI * 0.49;
+
+// ---- sky (simple vertical gradient dome) ----
+{
+  const skyGeo = new THREE.SphereGeometry(900, 24, 16);
+  const skyMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: {
+      top: { value: new THREE.Color(0x2f7fd0) },
+      bottom: { value: new THREE.Color(0xdff3ff) },
+    },
+    vertexShader: `varying vec3 vPos; void main(){vPos=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader: `varying vec3 vPos; uniform vec3 top; uniform vec3 bottom;
+      void main(){float h=clamp(normalize(vPos).y*.5+.5,0.,1.);
+      gl_FragColor=vec4(mix(bottom,top,pow(h,.55)),1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      }`,
+  });
+  scene.add(new THREE.Mesh(skyGeo, skyMat));
+}
+
+// ---- lights ----
+const sun = new THREE.DirectionalLight(0xfff3d8, 2.4);
+sun.position.set(60, 70, 40);
+scene.add(sun);
+scene.add(new THREE.HemisphereLight(0xbfe3ff, 0x2c4a3e, 0.65));
+
+// ---- scene constants shared with the water shader ----
+const ISLAND_CENTER = new THREE.Vector2(-70, 40);
+const ISLAND_RADIUS = 34;
+const REEF_A = new THREE.Vector2(14, -14);
+const REEF_B = new THREE.Vector2(-18, 74);
+
+// ---- low-poly island ----
+function buildIsland() {
+  const group = new THREE.Group();
+  const rings = 7, seg = 28;
+  const positions = [], colors = [], indices = [];
+  const sand = new THREE.Color(0xe4d9b6), rock = new THREE.Color(0x8a8f6e), green = new THREE.Color(0x4f8f4a);
+  const rand = (s) => { const x = Math.sin(s * 127.1) * 43758.5453; return x - Math.floor(x); };
+  for (let r = 0; r <= rings; r++) {
+    const f = r / rings;
+    for (let i = 0; i <= seg; i++) {
+      const a = (i / seg) * Math.PI * 2;
+      const rr = ISLAND_RADIUS * f;
+      const wob = 1 + (rand(r * 31 + i) - 0.5) * 0.08;
+      const x = Math.cos(a) * rr * wob, z = Math.sin(a) * rr * wob;
+      const shape = Math.pow(1 - f, 1.5);
+      const height = 13 * shape + (rand(r * 13 + i * 7) - 0.5) * 0.4 * shape;
+      positions.push(x, r === rings ? -0.4 : height, z);
+      const c = new THREE.Color();
+      if (f > 0.82) c.copy(sand);
+      else if (f > 0.5) c.lerpColors(sand, rock, (0.82 - f) / 0.32);
+      else c.lerpColors(rock, green, 1 - f / 0.5);
+      colors.push(c.r, c.g, c.b);
+    }
+  }
+  for (let r = 0; r < rings; r++)
+    for (let i = 0; i < seg; i++) {
+      const a = r * (seg + 1) + i, b = a + 1, c = a + seg + 1, d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }));
+  mesh.position.set(ISLAND_CENTER.x, 0.15, ISLAND_CENTER.y);
+  mesh.castShadow = false;
+  group.add(mesh);
+
+  // a few low-poly palms
+  const trunkGeo = new THREE.CylinderGeometry(0.18, 0.32, 6, 5);
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x7a5a3a, roughness: 0.9 });
+  const frondGeo = new THREE.ConeGeometry(2.6, 0.35, 4);
+  const frondMat = new THREE.MeshStandardMaterial({ color: 0x3f8f4d, roughness: 0.8, flatShading: true });
+  const spots = [[-6, 6, 0.1], [4, -3, -0.05], [-2, 12, 0.15], [8, 8, -0.1]];
+  for (const [dx, dz, lean] of spots) {
+    const px = ISLAND_CENTER.x + dx, pz = ISLAND_CENTER.y + dz;
+    const dist = Math.hypot(dx, dz) / ISLAND_RADIUS;
+    const h = 13 * Math.pow(1 - dist, 1.5);
+    const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+    trunk.position.set(px, h + 3, pz);
+    trunk.rotation.z = lean;
+    group.add(trunk);
+    for (let i = 0; i < 6; i++) {
+      const frond = new THREE.Mesh(frondGeo, frondMat);
+      frond.position.set(px + Math.sin(lean) * 3, h + 6, pz);
+      frond.rotation.set(Math.PI / 2.4, 0, (i / 6) * Math.PI * 2);
+      group.add(frond);
+    }
+  }
+
+  // wooden dock into the lagoon
+  const dockMat = new THREE.MeshStandardMaterial({ color: 0x6b4327, roughness: 0.85 });
+  const plankGeo = new THREE.BoxGeometry(2.2, 0.22, 1.1);
+  for (let i = 0; i < 9; i++) {
+    const plank = new THREE.Mesh(plankGeo, dockMat);
+    plank.position.set(ISLAND_CENTER.x + 22 + i * 2.1, 0.55, ISLAND_CENTER.y - 6);
+    group.add(plank);
+  }
+  const pileGeo = new THREE.CylinderGeometry(0.14, 0.14, 2.4, 6);
+  for (const t of [1, 4, 7]) {
+    for (const side of [-0.5, 0.5]) {
+      const pile = new THREE.Mesh(pileGeo, dockMat);
+      pile.position.set(ISLAND_CENTER.x + 22 + t * 2.1, -0.6, ISLAND_CENTER.y - 6 + side);
+      group.add(pile);
+    }
+  }
+
+  return group;
+}
+scene.add(buildIsland());
+
+// ---- simple low-poly boat for scale reference ----
+function buildBoat() {
+  const g = new THREE.Group();
+  const hullMat = new THREE.MeshStandardMaterial({ color: 0x5a3a24, roughness: 0.75, flatShading: true });
+  const hull = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 1.4, 10, 6, 1, false), hullMat);
+  hull.rotation.z = Math.PI / 2;
+  hull.scale.set(1, 1, 0.55);
+  g.add(hull);
+  const mastMat = new THREE.MeshStandardMaterial({ color: 0x3a2a1a });
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 9, 5), mastMat);
+  mast.position.y = 4.5;
+  g.add(mast);
+  const sailMat = new THREE.MeshStandardMaterial({ color: 0x1f2733, side: THREE.DoubleSide, roughness: 0.9 });
+  const sail = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 5.4), sailMat);
+  sail.position.set(0, 6, 0);
+  g.add(sail);
+  g.position.set(46, 0.4, -22);
+  g.rotation.y = 0.5;
+  return g;
+}
+const boat = buildBoat();
+scene.add(boat);
+
+// ---- floating buoys ----
+const buoys = [];
+{
+  const buoyGeo = new THREE.SphereGeometry(0.5, 8, 6);
+  const buoyMat = new THREE.MeshStandardMaterial({ color: 0xcc3b34, roughness: 0.6 });
+  const capMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
+  const spots = [[70, -8], [64, 4], [58, -16]];
+  for (const [x, z] of spots) {
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(buoyGeo, buoyMat));
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.5, 8), capMat);
+    cap.position.y = 0.55;
+    g.add(cap);
+    g.position.set(x, 0, z);
+    g.userData.phase = Math.random() * Math.PI * 2;
+    scene.add(g);
+    buoys.push(g);
+  }
+}
+
+// ---- water ----
+const WATER_SIZE = 320;
+const qualitySegs = { low: 60, med: 120, high: 190, ultra: 260 };
+let waterMesh = null;
+const waterUniforms = {
+  uTime: { value: 0 },
+  uWindDir: { value: new THREE.Vector2(0.7, 0.7) },
+  uWindSpeed: { value: 1.0 },
+  uWaveScale: { value: 1.0 },
+  uFoamAmount: { value: 1.0 },
+  uSunDir: { value: sun.position.clone().normalize() },
+  uIslandCenter: { value: ISLAND_CENTER },
+  uIslandRadius: { value: ISLAND_RADIUS },
+  uReefA: { value: REEF_A },
+  uReefB: { value: REEF_B },
+  uEnableDisp: { value: 1 },
+  uEnableFoam: { value: 1 },
+  uEnableSparkle: { value: 1 },
+  uEnableDepth: { value: 1 },
+};
+
+const waterVertex = `
+varying vec3 vWorldPos;
+varying float vFoamCrest;
+varying float vDepth;
+uniform float uTime;
+uniform vec2 uWindDir;
+uniform float uWindSpeed;
+uniform float uWaveScale;
+uniform vec2 uIslandCenter;
+uniform float uIslandRadius;
+uniform vec2 uReefA;
+uniform vec2 uReefB;
+uniform float uEnableDisp;
+
+float seabedDepth(vec2 xz){
+  float distIsland = length(xz - uIslandCenter);
+  float depth = mix(-0.25, -22.0, smoothstep(uIslandRadius, uIslandRadius + 150.0, distIsland));
+  float da = length(xz - uReefA);
+  float db = length(xz - uReefB);
+  depth += (1.0 - smoothstep(0.0, 20.0, da)) * 4.2;
+  depth += (1.0 - smoothstep(0.0, 26.0, db)) * 3.4;
+  return min(depth, -0.12);
+}
+
+// one directional wave train: returns (height, dHdx, dHdz)
+vec3 dirWave(vec2 xz, vec2 dir, float wavelength, float amp, float speed, float t){
+  float k = 6.28318 / wavelength;
+  float phase = dot(dir, xz) * k - t * speed;
+  float h = amp * sin(phase);
+  float dh = amp * cos(phase) * k;
+  return vec3(h, dh * dir.x, dh * dir.y);
+}
+
+// one outward-travelling radial wave (ripple ring), banded so it reads as a sweeping arc
+vec3 radialWave(vec2 xz, vec2 center, float wavelength, float amp, float speed, float t, float fadeIn, float fadeOut){
+  vec2 d = xz - center;
+  float r = max(length(d), 0.001);
+  float k = 6.28318 / wavelength;
+  float phase = r * k - t * speed;
+  float envelope = smoothstep(0.0, fadeIn, r) * (1.0 - smoothstep(fadeOut * 0.7, fadeOut, r));
+  float h = amp * sin(phase) * envelope;
+  float dh = amp * cos(phase) * k * envelope;
+  return vec3(h, dh * d.x / r, dh * d.y / r);
+}
+
+void waveField(vec2 xz, float t, out float height, out vec2 grad){
+  vec2 wd = normalize(uWindDir);
+  vec2 wd2 = vec2(wd.x * 0.766 - wd.y * 0.643, wd.x * 0.643 + wd.y * 0.766);
+  vec2 wd3 = vec2(wd.x * 0.643 + wd.y * 0.766, -wd.x * 0.766 + wd.y * 0.643);
+  float spd = uWindSpeed;
+  vec3 a = dirWave(xz, wd, 42.0, 0.55, 1.0 * spd, t);
+  vec3 b = dirWave(xz, wd2, 19.0, 0.24, 1.7 * spd, t);
+  vec3 c = dirWave(xz, wd3, 8.0, 0.10, 2.6 * spd, t);
+  vec3 rA = radialWave(xz, uReefA, 13.0, 0.42, 5.0 * spd, t, 8.0, 95.0);
+  vec3 rB = radialWave(xz, uReefB, 16.0, 0.30, 4.2 * spd, t, 10.0, 110.0);
+  height = (a.x + b.x + c.x + rA.x + rB.x) * uWaveScale;
+  grad = (a.yz + b.yz + c.yz + rA.yz + rB.yz) * uWaveScale;
+}
+
+void main(){
+  vec3 pos = position;
+  vec3 worldPos = (modelMatrix * vec4(pos, 1.0)).xyz;
+  float depth = seabedDepth(worldPos.xz);
+  float shallowAtten = 1.0 - smoothstep(-3.5, -0.6, depth);
+  float h; vec2 grad;
+  waveField(worldPos.xz, uTime, h, grad);
+  h *= mix(0.15, 1.0, shallowAtten);
+  grad *= mix(0.15, 1.0, shallowAtten);
+  pos.y += h * uEnableDisp;
+  worldPos.y = pos.y;
+  vWorldPos = worldPos;
+  vDepth = depth;
+  vFoamCrest = length(grad);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+}
+`;
+
+const waterFragment = `
+varying vec3 vWorldPos;
+varying float vFoamCrest;
+varying float vDepth;
+uniform float uTime;
+uniform vec2 uWindDir;
+uniform float uFoamAmount;
+uniform vec3 uSunDir;
+uniform float uEnableFoam;
+uniform float uEnableSparkle;
+uniform float uEnableDepth;
+
+float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float noise(vec2 p){
+  vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);
+}
+float fbm(vec2 p){
+  float v=0.0, a=0.5;
+  for(int i=0;i<4;i++){ v+=a*noise(p); p*=2.02; a*=0.55; }
+  return v;
+}
+
+vec3 depthColor(float depth){
+  vec3 sandC = vec3(0.86,0.80,0.60);
+  vec3 shallowC = vec3(0.10,0.80,0.70);
+  vec3 midC = vec3(0.04,0.48,0.60);
+  vec3 deepC = vec3(0.02,0.14,0.30);
+  vec3 col = mix(sandC, shallowC, smoothstep(-0.35, -0.05, depth));
+  col = mix(col, midC, smoothstep(-4.5, -0.9, depth));
+  col = mix(col, deepC, smoothstep(-16.0, -3.5, depth));
+  return col;
+}
+
+void main(){
+  vec3 viewDir = normalize(cameraPosition - vWorldPos);
+  vec3 sunDir = normalize(uSunDir);
+
+  // low-frequency slope reused as an approximate normal (no fine derivative pass needed for the study)
+  vec3 normal = normalize(vec3(-dFdx(vWorldPos.y) * 8.0, 1.0, -dFdy(vWorldPos.y) * 8.0));
+
+  vec3 base = uEnableDepth > 0.5 ? depthColor(vDepth) : vec3(0.08,0.42,0.55);
+
+  float diff = 0.55 + 0.5 * max(dot(normal, sunDir), 0.0);
+  vec3 lit = base * diff;
+
+  float fres = pow(1.0 - clamp(dot(normal, viewDir), 0.0, 1.0), 3.0);
+  vec3 skyTint = vec3(0.66,0.83,0.93);
+  lit = mix(lit, skyTint, fres * 0.5);
+
+  // --- sparkle: tight sun highlight, gated by a per-cell noise so it reads as scattered glints ---
+  vec3 half = normalize(viewDir + sunDir);
+  float spec = pow(max(dot(normal, half), 0.0), 220.0);
+  vec2 glintCell = vWorldPos.xz * 3.2 + uWindDir * uTime * 0.6;
+  float glintGate = step(0.82, hash(floor(glintCell)));
+  float sparkle = spec * glintGate * 6.0 * uEnableSparkle;
+  lit += sparkle * vec3(1.0, 0.98, 0.9);
+
+  // --- foam: crest steepness OR shallow reef flat, textured with fbm lace ---
+  float crestFoam = smoothstep(0.55, 1.25, vFoamCrest);
+  float reefFoam = smoothstep(-2.6, -0.6, vDepth) * 0.85;
+  float foamRaw = max(crestFoam, reefFoam) * uFoamAmount;
+  vec2 driftUv = vWorldPos.xz * 0.35 + uWindDir * uTime * 0.12;
+  float lace = fbm(driftUv * 2.4);
+  float streak = 0.6 + 0.4 * sin(dot(vWorldPos.xz, uWindDir) * 0.6 - uTime * 1.4);
+  float foamMask = clamp(foamRaw * (0.35 + 0.65 * lace) * streak, 0.0, 1.0) * uEnableFoam;
+
+  vec3 foamColor = vec3(0.96, 0.99, 0.98);
+  vec3 final = mix(lit, foamColor, foamMask * 0.88);
+
+  gl_FragColor = vec4(final, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+function buildWater(segs) {
+  const geo = new THREE.PlaneGeometry(WATER_SIZE, WATER_SIZE, segs, segs);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: waterUniforms,
+    vertexShader: waterVertex,
+    fragmentShader: waterFragment,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  return mesh;
+}
+function setQuality(level) {
+  if (waterMesh) {
+    scene.remove(waterMesh);
+    waterMesh.geometry.dispose();
+    waterMesh.material.dispose();
+  }
+  waterMesh = buildWater(qualitySegs[level]);
+  scene.add(waterMesh);
+  for (const id of ['qLow', 'qMed', 'qHigh', 'qUltra']) {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove('active');
+  }
+  const map = { low: 'qLow', med: 'qMed', high: 'qHigh', ultra: 'qUltra' };
+  document.getElementById(map[level])?.classList.add('active');
+}
+setQuality('high');
+
+// ---- UI wiring ----
+const $ = (id) => document.getElementById(id);
+function windVector(deg) {
+  const r = (deg * Math.PI) / 180;
+  return new THREE.Vector2(Math.cos(r), Math.sin(r));
+}
+$('windDir').oninput = (e) => {
+  const deg = +e.target.value;
+  $('vWindDir').textContent = deg + '°';
+  waterUniforms.uWindDir.value.copy(windVector(deg));
+};
+$('windSpeed').oninput = (e) => {
+  const v = +e.target.value / 100;
+  $('vWindSpeed').textContent = v.toFixed(2);
+  waterUniforms.uWindSpeed.value = v;
+};
+$('wave').oninput = (e) => {
+  const v = +e.target.value / 100;
+  $('vWave').textContent = v.toFixed(2);
+  waterUniforms.uWaveScale.value = v;
+};
+$('foam').oninput = (e) => {
+  const v = +e.target.value / 100;
+  $('vFoam').textContent = v.toFixed(2);
+  waterUniforms.uFoamAmount.value = v;
+};
+$('sun').oninput = (e) => {
+  const deg = +e.target.value;
+  $('vSun').textContent = deg + '°';
+  const r = (deg * Math.PI) / 180;
+  const dir = new THREE.Vector3(Math.cos(r) * 0.6, Math.sin(r), Math.cos(r) * 0.4).normalize();
+  sun.position.copy(dir.clone().multiplyScalar(90));
+  waterUniforms.uSunDir.value.copy(dir);
+};
+const refImg = $('ref');
+$('refOpacity').oninput = (e) => {
+  const v = +e.target.value;
+  $('vRef').textContent = v + '%';
+  refImg.style.opacity = v / 100;
+};
+$('refWide').onclick = () => { refImg.src = 'ref-wide.png'; $('refWide').classList.add('active'); $('refCalm').classList.remove('active'); };
+$('refCalm').onclick = () => { refImg.src = 'ref-calm.png'; $('refCalm').classList.add('active'); $('refWide').classList.remove('active'); };
+$('qLow').onclick = () => setQuality('low');
+$('qMed').onclick = () => setQuality('med');
+$('qHigh').onclick = () => setQuality('high');
+$('cbDisp').onchange = (e) => waterUniforms.uEnableDisp.value = e.target.checked ? 1 : 0;
+$('cbFoam').onchange = (e) => waterUniforms.uEnableFoam.value = e.target.checked ? 1 : 0;
+$('cbSparkle').onchange = (e) => waterUniforms.uEnableSparkle.value = e.target.checked ? 1 : 0;
+$('cbDepth').onchange = (e) => waterUniforms.uEnableDepth.value = e.target.checked ? 1 : 0;
+
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// ---- render loop ----
+const clock = new THREE.Clock();
+let frames = 0, fpsAccum = 0;
+function tick() {
+  const dt = clock.getDelta();
+  const t = clock.elapsedTime;
+  waterUniforms.uTime.value = t;
+  for (const b of buoys) {
+    b.position.y = 0.15 + Math.sin(t * 1.1 + b.userData.phase) * 0.22;
+    b.rotation.z = Math.sin(t * 0.7 + b.userData.phase) * 0.08;
+  }
+  boat.position.y = 0.4 + Math.sin(t * 0.6) * 0.18;
+  boat.rotation.z = Math.sin(t * 0.5) * 0.02;
+  controls.update();
+  renderer.render(scene, camera);
+  frames++; fpsAccum += dt;
+  if (fpsAccum > 0.5) { $('fps') && ($('fps').textContent = Math.round(frames / fpsAccum) + ' fps · ' + waterUniforms.uWaveScale.value.toFixed(1) + 'x wave'); frames = 0; fpsAccum = 0; }
+  requestAnimationFrame(tick);
+}
+tick();
+</script>
+</body>
+</html>
