@@ -68,6 +68,30 @@ describe('PlacedFacilityRenderer · 水上设施', () => {
     renderer.dispose()
   })
 
+  it('水上摩托跑起来后在世界空间拖出尾浪，拆除后尾浪一并释放', () => {
+    const scene = new THREE.Scene()
+    const renderer = new PlacedFacilityRenderer(
+      scene,
+      grid,
+      definitions,
+      env.groundSurfaceY,
+      {},
+      env.waterLevel,
+    )
+    const ski = { ...firstValid('jet-ski'), id: 'ski-1', status: 'running' as const }
+    renderer.sync([ski])
+    const wakes = scene.getObjectByName('Facility wakes')!
+    expect(wakes).toBeDefined()
+    for (let i = 0; i < 180; i++) renderer.update(1 / 60)
+    const foam = wakes.children.filter(
+      (child): child is THREE.InstancedMesh => child instanceof THREE.InstancedMesh,
+    )
+    expect(foam.reduce((sum, mesh) => sum + mesh.count, 0)).toBeGreaterThan(20)
+    renderer.sync([])
+    expect(scene.getObjectByName('Facility wakes')).toBeUndefined()
+    renderer.dispose()
+  })
+
   it('普通设施挪动仍只改摆放、不重建', () => {
     const scene = new THREE.Scene()
     const renderer = new PlacedFacilityRenderer(scene, grid, definitions, env.groundSurfaceY)

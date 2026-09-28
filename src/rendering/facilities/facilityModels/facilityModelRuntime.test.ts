@@ -291,7 +291,14 @@ describe('tickFacilityModel flying home', () => {
     const parts = createFacilityModelParts('Test helicopter')
     const root = new THREE.Group()
     parts.animatedRoot = root
-    parts.animation = { kind: 'heli-tour', restY: 0.2, cruiseY: 20, radiusX: 12, radiusZ: 12, riseY: 2 }
+    parts.animation = {
+      kind: 'heli-tour',
+      restY: 0.2,
+      cruiseY: 20,
+      radiusX: 12,
+      radiusZ: 12,
+      riseY: 2,
+    }
     parts.group.add(root)
     return parts
   }

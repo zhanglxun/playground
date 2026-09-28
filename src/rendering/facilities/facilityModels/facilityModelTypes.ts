@@ -106,28 +106,28 @@ export type RideAnimation =
     }
   | {
       /**
-       * 水上飞机：码头外水面滑跑起飞，外海上空半圈，S 弯对准航道后**逆向**触水，
-       * 滑回码头外的停靠点原地掉头。和 `runway-flight` 分开是因为每个接缝的航向都要
-       * 连续（见 `seaplaneCircuitPose`），且多一个浮筒水花强度要推给 `Seaplane Spray`。
-       * 整个动作在航道坐标系里：原点是停靠点，+Z 朝外海。
+       * 水上飞机：码头外水面滑跑起飞，接上以岛心为圆心的大圆绕岛一整圈，转回航道
+       * **逆向**触水，滑回码头外的停靠点原地掉头。整个动作在航道坐标系里：原点是停靠点，
+       * +Z 朝外海；`orbitX/Z` 是绕行圆心在航道坐标里的位置。见 `seaplaneCircuitPose`。
        */
       kind: 'seaplane-circuit'
       laneLength: number
       restY: number
       cruiseY: number
-      radiusX: number
-      radiusZ: number
+      orbitX: number
+      orbitZ: number
+      orbitRadius: number
     }
   | {
       /**
-       * 摩托艇拖曳伞：艇出港放伞、外海回转、回程收伞停回码头。动画根本身不动，
-       * 运行时按名字找子节点 `Tow Boat` / `Tow Sail` / `Tow Line` 分别摆放——
-       * 艇和伞走的是同一条路径上的两个点，不是一个刚体。见 `towParasailPose`。
+       * 摩托艇拖曳伞：艇出港慢慢放伞、在航道里跑一整个跑道形大圈、回程慢慢收伞停回码头。
+       * 动画根本身不动，运行时按名字找 `Tow Boat` / `Tow Sail`（其下 `Tow Sail Canopy`
+       * 随放伞程度张开）/ `Tow Line` 分别摆放。见 `towParasailPose`。
        */
       kind: 'tow-parasail'
-      outLength: number
-      radiusX: number
-      radiusZ: number
+      turnRadius: number
+      farZ: number
+      nearZ: number
       restY: number
       sailHeight: number
       towLength: number
@@ -249,6 +249,15 @@ export interface FacilityModelParts {
    * live rotors). Empty for everything that has neither.
    */
   readonly spinningParts: SpinningPart[]
+  /**
+   * 在水面上跑、要拖出尾浪的部件（船、水上摩托、贴水滑行的水上飞机）。
+   *
+   * 尾浪是**世界空间**的：已经画出去的白沫不能跟着船转，所以不能挂在模型里；游戏里由
+   * `PlacedFacilityRenderer` 给每个部件配一套与巡游小艇同款的尾浪/船头浪/飞沫
+   * （`createCoveWaterEffects`），逐帧按部件的世界位姿推进，部件离开水面就停止出浪。
+   * `scale` 是按小艇（长约 3.7）折算的船身比例。画廊没有水，不画尾浪。
+   */
+  wakeSources?: { object: THREE.Object3D; scale: number }[]
   animatedRoot: THREE.Group | null
   animation: RideAnimation | null
   animationTime: number
@@ -322,6 +331,11 @@ export interface FacilityWaterfront {
   pierStart: number
   dock: number
   waterY: number
+  /**
+   * 绕行观光的圆心（设施局部坐标）：地图中心，也就是岛心。水上飞机离水后绕它飞一整圈。
+   * 缺省时各 builder 用贴着模型的示意航线。
+   */
+  tourCenter?: { x: number; z: number } | null
 }
 
 export type FacilityModelBuilder = (input: FacilityModelBuildInput) => FacilityModelParts

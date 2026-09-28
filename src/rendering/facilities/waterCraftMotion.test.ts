@@ -11,8 +11,16 @@ import {
   towParasailPose,
 } from './waterCraftMotion'
 
-const SEAPLANE = { laneLength: 27, restY: -3.1, cruiseY: 13, radiusX: 14, radiusZ: 22.4 }
-const TOW = { outLength: 10, radiusX: 6.5, radiusZ: 12, restY: -3, sailHeight: 9, towLength: 9 }
+// 航道原点在岛心外约 110：绕岛半径取离水点再往外 10。
+const SEAPLANE = {
+  laneLength: 27,
+  restY: -3.1,
+  cruiseY: 13,
+  orbitX: 0,
+  orbitZ: -110,
+  orbitRadius: 136,
+}
+const TOW = { turnRadius: 9, farZ: 24.5, nearZ: 12, restY: -3, sailHeight: 14, towLength: 15 }
 const SLALOM = { centerZ: 9.7, radiusX: 5.5, radiusZ: 8.2, restY: -3 }
 
 function angleGap(a: number, b: number): number {
@@ -52,7 +60,7 @@ function trace<P extends { x: number; y: number; z: number; headingRadians: numb
 
 describe('水上飞机航线', () => {
   it('周期由航线长度派生：航程放大，周期变长而不是飞得更快', () => {
-    const small = seaplaneCircuitCycleSeconds({ ...SEAPLANE, radiusX: 7, radiusZ: 11 })
+    const small = seaplaneCircuitCycleSeconds({ ...SEAPLANE, orbitZ: -40, orbitRadius: 66 })
     const large = seaplaneCircuitCycleSeconds(SEAPLANE)
     expect(large).toBeGreaterThan(small)
   })
@@ -84,12 +92,20 @@ describe('水上飞机航线', () => {
     expect(highest).toBeCloseTo(SEAPLANE.cruiseY, 5)
   })
 
-  it('水花只在贴水滑行时出现', () => {
+  it('空中绕岛一整圈：离圆心的距离稳定在绕行半径附近，扫过的方位角接近 360°', () => {
     const cycle = seaplaneCircuitCycleSeconds(SEAPLANE)
-    for (let t = 0; t < cycle; t += 0.25) {
+    let swept = 0
+    let previous: number | null = null
+    for (let t = 0; t < cycle; t += 0.5) {
       const pose = seaplaneCircuitPose(t, SEAPLANE)
-      if (pose.y > SEAPLANE.restY + 0.01) expect(pose.spray, `t=${t}`).toBe(0)
+      if (pose.y < SEAPLANE.cruiseY - 0.01) continue
+      const radius = Math.hypot(pose.x - SEAPLANE.orbitX, pose.z - SEAPLANE.orbitZ)
+      expect(Math.abs(radius - SEAPLANE.orbitRadius), `t=${t}`).toBeLessThan(20)
+      const angle = Math.atan2(pose.z - SEAPLANE.orbitZ, pose.x - SEAPLANE.orbitX)
+      if (previous !== null) swept += angleGap(angle, previous)
+      previous = angle
     }
+    expect(swept).toBeGreaterThan(Math.PI * 1.6)
   })
 })
 
@@ -128,10 +144,27 @@ describe('摩托艇拖曳伞', () => {
     for (let t = 0; t < cycle; t += 0.25) {
       const { boat } = towParasailPose(t, TOW)
       expect(boat.x).toBeLessThanOrEqual(1e-6)
-      expect(boat.x).toBeGreaterThanOrEqual(-2 * TOW.radiusX - 1e-6)
+      expect(boat.x).toBeGreaterThanOrEqual(-2 * TOW.turnRadius - 1e-6)
       expect(boat.z).toBeGreaterThanOrEqual(-1e-6)
-      expect(boat.z).toBeLessThanOrEqual(TOW.outLength + TOW.radiusZ + 1e-6)
+      expect(boat.z).toBeLessThanOrEqual(TOW.farZ + TOW.turnRadius + 1e-6)
     }
+  })
+
+  it('伞慢慢升起、在高空停留大半程、再慢慢降回', () => {
+    const cycle = towParasailCycleSeconds(TOW)
+    let aloft = 0
+    let maxRise = 0
+    let previous = towParasailPose(0, TOW).sail.y
+    for (let t = 0.1; t < cycle; t += 0.1) {
+      const pose = towParasailPose(t, TOW)
+      if (pose.deploy > 0.95) aloft += 0.1
+      maxRise = Math.max(maxRise, Math.abs(pose.sail.y - previous) / 0.1)
+      previous = pose.sail.y
+    }
+    expect(cycle).toBeGreaterThan(35)
+    expect(aloft / cycle).toBeGreaterThan(0.3)
+    // 升降速度：14 高的伞，每秒升降不超过 2.5。
+    expect(maxRise).toBeLessThan(2.5)
   })
 })
 

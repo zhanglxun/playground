@@ -118,13 +118,26 @@ export function addParagliderWing(
   glider: THREE.Group,
   colors: ParagliderWingColors,
 ): void {
+  addParagliderCanopy(parts, glider, colors)
+  addParagliderPilot(parts, glider, colors)
+}
+
+/** 吊带离伞翼原点的高度：伞绳汇到这里，飞行员坐在这里。 */
+const HARNESS_Y = 0.42
+
+/**
+ * 伞衣 + 四组伞绳，原点在吊带处。单独导出给拖曳伞：伞衣可以单独缩放（折叠 → 张开），
+ * 坐在吊带上的人保持原尺寸——连人一起缩放读起来像小人在变大。
+ */
+export function addParagliderCanopy(
+  parts: FacilityModelParts,
+  glider: THREE.Group,
+  colors: ParagliderWingColors,
+): void {
   const canopyA = createMaterial(parts, colors.canopy)
   const canopyB = createMaterial(parts, colors.band)
   const canopyEdge = createMaterial(parts, colors.edge)
-  const harness = createMaterial(parts, colors.harness)
   const riser = createMaterial(parts, colors.riser)
-  const pilot = createMaterial(parts, colors.skin)
-  const jacket = createMaterial(parts, colors.jacket)
 
   // Canopy. Built as a genuine circular arc: each cell sits at angle φ on a
   // circle of radius R and is rolled by exactly φ, so neighbours meet edge to
@@ -178,7 +191,7 @@ export function addParagliderWing(
 
   // Rigging: four risers converging on the harness, replacing six parallel
   // rods that hung in mid-air and read as a fence under the wing.
-  const harnessY = 0.42
+  const harnessY = HARNESS_Y
   for (const anchorOffset of [-0.82, -0.3, 0.3, 0.82] as const) {
     const phi = anchorOffset * arcHalfAngle
     const top = new THREE.Vector3(
@@ -195,7 +208,18 @@ export function addParagliderWing(
     line.castShadow = true
     glider.add(line)
   }
+}
 
+/** 坐姿飞行员（吊带、身体、头、前伸的腿），原点同伞翼。 */
+export function addParagliderPilot(
+  parts: FacilityModelParts,
+  glider: THREE.Group,
+  colors: ParagliderWingColors,
+): void {
+  const harness = createMaterial(parts, colors.harness)
+  const pilot = createMaterial(parts, colors.skin)
+  const jacket = createMaterial(parts, colors.jacket)
+  const harnessY = HARNESS_Y
   // Seated pilot, so the ride reads as carrying a visitor rather than
   // flying an empty wing.
   addMesh(parts, new THREE.BoxGeometry(0.58, 0.22, 0.72), harness, 0, harnessY - 0.16, 0, glider)

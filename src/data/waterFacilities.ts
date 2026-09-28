@@ -43,7 +43,7 @@ export const WATER_FACILITY_DEFINITIONS = {
     type: 'parasail-tow',
     category: 'ride',
     name: '摩托艇拖曳伞',
-    description: '快艇出港把滑翔伞拉上天，绕潟湖外侧兜一圈，再把伞收回艇尾停回码头。',
+    description: '快艇出港慢慢把滑翔伞拉上高空，在潟湖里兜一个大圈，再把伞缓缓收回艇尾停回码头。',
     buildCost: 560,
     refundRate: 0.8,
     footprint: { width: 4, height: 3 },
@@ -59,8 +59,8 @@ export const WATER_FACILITY_DEFINITIONS = {
     waterfront: {
       maxPierLength: 34,
       dockReach: 5,
-      // 回程只往 -X 一侧绕，所以横向不对称。
-      lane: { length: 30, minX: -15, maxX: 3 },
+      // 跑道形大圈只往 -X 一侧绕，所以横向不对称；2026-09-28 加大，伞要飞得够久。
+      lane: { length: 40, minX: -20, maxX: 3 },
     },
   },
   seaplane: {
@@ -68,7 +68,7 @@ export const WATER_FACILITY_DEFINITIONS = {
     type: 'seaplane',
     category: 'ride',
     name: '潟湖水上飞机',
-    description: '在码头外的水面滑跑起飞，绕到外海看孤峰与礁环，再落回潟湖滑到岸边。',
+    description: '在码头外的水面滑跑起飞，绕整座孤峰飞一圈看礁环与潟湖，再落回水面滑到岸边。',
     buildCost: 950,
     refundRate: 0.8,
     footprint: { width: 4, height: 4 },

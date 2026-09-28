@@ -12,10 +12,8 @@ import { MapOccupancy } from '../../domain/world/MapOccupancy'
 import { disposeFacilityModelParts } from '../../rendering/facilities/facilityModels/facilityModelCtx'
 import { FACILITY_MODEL_REGISTRY } from '../../rendering/facilities/facilityModels/facilityModelRegistry'
 import { applyRideAnimation } from '../../rendering/facilities/facilityModels/facilityModelRuntime'
-import type {
-  FacilityModelParts,
-  FacilityWaterfront,
-} from '../../rendering/facilities/facilityModels/facilityModelTypes'
+import type { FacilityModelParts } from '../../rendering/facilities/facilityModels/facilityModelTypes'
+import { resolveFacilityWaterfront } from '../../rendering/facilities/facilityWaterfront'
 import { pierDeckHeightAt } from '../../rendering/facilities/facilityModels/waterfrontDock'
 import { rideAnimationCycleSeconds } from '../../rendering/facilities/motionProfiles'
 import { jetSkiSlalomCycleSeconds } from '../../rendering/facilities/waterCraftMotion'
@@ -53,12 +51,7 @@ function validPlacements(id: string): FacilityInstance[] {
 function build(id: string, instance: FacilityInstance) {
   const definition = definitions[id]!
   const route = resolveWaterfrontRoute(grid, instance, definition)!
-  const waterfront: FacilityWaterfront = {
-    heading: route.heading + THREE.MathUtils.degToRad(instance.rotation),
-    pierStart: route.pierStart,
-    dock: route.dock,
-    waterY: WATER_Y - GROUND_Y,
-  }
+  const waterfront = resolveFacilityWaterfront(grid, instance, definition, WATER_Y - GROUND_Y)!
   const parts = FACILITY_MODEL_REGISTRY[definition.modelKey]!({
     definition,
     worldWidth: definition.footprint.width * grid.cellSize,
@@ -154,8 +147,9 @@ describe('翡翠孤峰水上设施', () => {
     expect(failures.slice(0, 8)).toEqual([])
   })
 
-  it('水上飞机在空中时离地形始终有余量，且从不飞到孤峰上方', () => {
+  it('水上飞机绕岛飞一整圈：巡航段离岛心 100～170，空中离地形始终有余量', () => {
     const failures: string[] = []
+    const orbitRadii: number[] = []
     for (const instance of validPlacements('seaplane').filter((_, i) => i % 9 === 0)) {
       const { parts } = build('seaplane', instance)
       const probe = new THREE.Vector3()
@@ -166,11 +160,16 @@ describe('翡翠孤峰水上设施', () => {
         const terrain = jadePeakHeight(probe.x, probe.z)
         if (probe.y > WATER_Y + 0.5 && terrain > WATER_Y - 0.2 && probe.y - terrain < 1.2)
           failures.push(`clearance t=${t} ${(probe.y - terrain).toFixed(2)}`)
-        if (Math.hypot(probe.x, probe.z) < 70) failures.push(`over island t=${t}`)
+        // 升空（离水 3 以上）之后不得飞进岛的范围——停在码头、贴水滑行时本来就靠岸。
+        if (probe.y > WATER_Y + 3 && Math.hypot(probe.x, probe.z) < 90)
+          failures.push(`over island t=${t}`)
+        if (probe.y > WATER_Y + 15) orbitRadii.push(Math.hypot(probe.x, probe.z))
       })
       disposeFacilityModelParts(parts)
     }
     expect(failures.slice(0, 8)).toEqual([])
+    expect(Math.min(...orbitRadii)).toBeGreaterThan(100)
+    expect(Math.max(...orbitRadii)).toBeLessThan(172)
   })
 
   it('拖曳伞的伞始终在水面之上，放出时高过艇', () => {

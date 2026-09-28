@@ -130,12 +130,6 @@ export function applyRideAnimation(
       // 'YXZ'：先偏航、再俯仰、最后滚转，即飞机自身的机头/机翼轴——俯仰和滚转都要
       // 绕机体轴而不是世界轴。
       root.rotation.set(-pose.pitchRadians, pose.headingRadians, pose.bankRadians, 'YXZ')
-      const spray = namedChild(root, 'Seaplane Spray')
-      if (spray) {
-        const strength = Math.min(1, Math.max(0, pose.spray))
-        spray.visible = strength > 0.03
-        spray.scale.set(0.5 + strength * 0.5, strength, 0.4 + strength * 0.8)
-      }
       return
     }
     case 'tow-parasail': {
@@ -146,23 +140,23 @@ export function applyRideAnimation(
       if (boat) {
         boat.position.set(pose.boat.x, pose.boat.y, pose.boat.z)
         boat.rotation.set(0, pose.boat.headingRadians, pose.boat.bankRadians, 'YXZ')
-        const wake = namedChild(boat, 'Tow Boat Wake')
-        if (wake) {
-          wake.visible = pose.speedFraction > 0.05
-          wake.scale.set(1, 1, 0.3 + pose.speedFraction * 0.9)
-        }
       }
       if (sail) {
         sail.position.set(pose.sail.x, pose.sail.y, pose.sail.z)
         sail.rotation.set(0, pose.sail.headingRadians, pose.sail.bankRadians, 'YXZ')
-        // 收在艇尾时缩成一团，放出过程中张开。
-        sail.scale.setScalar(0.28 + 0.72 * pose.deploy)
+        // 只有伞衣随放伞程度张开；吊带上的游客始终是原尺寸。
+        const canopy = namedChild(sail, 'Tow Sail Canopy')
+        if (canopy) {
+          const base = typeof canopy.userData.baseScale === 'number' ? canopy.userData.baseScale : 1
+          const open = 0.18 + 0.82 * pose.deploy
+          canopy.scale.set(base * open, base * (0.35 + 0.65 * pose.deploy), base * open)
+        }
       }
       if (line && boat && sail) {
         // 拖绳从艇尾拉到伞下吊带：两端都跟着各自的朝向走。
         TOW_FROM.set(0, 0.62, -1.25).applyEuler(boat.rotation).add(boat.position)
         const harnessY = typeof sail.userData.harnessY === 'number' ? sail.userData.harnessY : 0.3
-        TOW_TO.set(0, harnessY * sail.scale.y, 0).add(sail.position)
+        TOW_TO.set(0, harnessY, 0).add(sail.position)
         TOW_SPAN.subVectors(TOW_TO, TOW_FROM)
         const length = TOW_SPAN.length()
         line.visible = pose.deploy > 0.03 && length > 0.2

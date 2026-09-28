@@ -13,8 +13,12 @@ import type {
   FacilityModelParts,
   RideAnimation,
 } from './facilityModelTypes'
-import { addParagliderWing, type ParagliderWingColors } from './paraglidingModel'
-import { addPointedHull, addSeatedRider, addWakeFan } from './waterCraftParts'
+import {
+  addParagliderCanopy,
+  addParagliderPilot,
+  type ParagliderWingColors,
+} from './paraglidingModel'
+import { addPointedHull, addSeatedRider } from './waterCraftParts'
 import { buildWaterfrontDock, laneLengthFor, resolveDockLayout } from './waterfrontDock'
 import { addThatchHut } from './waterfrontHut'
 
@@ -29,7 +33,7 @@ import { addThatchHut } from './waterfrontHut'
  * 艇刚走过的路径落后一段拖绳，转弯时被甩在外侧再跟上来，不是挂在艇后的一根吊杆。
  */
 
-const PARASAIL_SCALE = 1.5
+const PARASAIL_SCALE = 1.8
 
 /** 拖曳伞配色：红黄相间，远处和滑翔伞的绿伞分得开。 */
 const PARASAIL_COLORS: ParagliderWingColors = {
@@ -140,15 +144,17 @@ export function createParasailTowModel({
   const sail = new THREE.Group()
   sail.name = 'Tow Sail'
   tow.add(sail)
-  // 拖曳伞比滑翔伞大一圈：同一片伞翼放大 1.5 倍，全景下才读得出是一顶伞而不是一条红线。
+  // 伞衣单独成组、放大 1.8 倍并随放伞程度张开（运行时按 `baseScale` 缩放）；
+  // 吊带上的游客留在外层，始终是原尺寸——坐在艇尾等起飞，再被慢慢拉上天。
   const canopy = new THREE.Group()
   canopy.name = 'Tow Sail Canopy'
+  canopy.userData.baseScale = PARASAIL_SCALE
   canopy.scale.setScalar(PARASAIL_SCALE)
   sail.add(canopy)
-  addParagliderWing(parts, canopy, PARASAIL_COLORS)
-  // 拖绳挂在吊带上：伞翼原点就是吊带（见 `addParagliderWing`），放大后它仍在原点，
-  // 这里记下吊带下方座板的高度，运行时从这一点拉绳。
-  sail.userData.harnessY = 0.3 * PARASAIL_SCALE
+  addParagliderCanopy(parts, canopy, PARASAIL_COLORS)
+  addParagliderPilot(parts, sail, PARASAIL_COLORS)
+  // 拖绳挂在吊带座板上（伞翼原点就是吊带）。
+  sail.userData.harnessY = 0.3
   // 镜头跟随跟的是伞上的游客，不是开船的人。
   parts.followTarget = sail
 
@@ -162,19 +168,22 @@ export function createParasailTowModel({
   tow.add(line)
 
   const inGame = Boolean(waterfront)
-  const laneLength = laneLengthFor(definition, waterfront, 7)
+  const laneLength = laneLengthFor(definition, waterfront, 9)
   const sideRoom = inGame && definition.waterfront ? -definition.waterfront.lane.minX : 6
+  // 跑道形大圈：两头各一个半圆，远端贴着航道尽头，近端离码头留出一个半径多。
+  const turnRadius = Math.max(1.6, (sideRoom - 2) / 2)
   const animation: RideAnimation = {
     kind: 'tow-parasail',
-    outLength: laneLength * 0.42,
-    radiusX: Math.max(1.5, (sideRoom - 2) / 2),
-    radiusZ: laneLength * 0.5,
+    turnRadius,
+    farZ: laneLength - turnRadius - 1,
+    nearZ: Math.min(turnRadius + 3, (laneLength - turnRadius - 1) * 0.6),
     restY: layout.waterY,
-    sailHeight: inGame ? 9 : 3.2,
-    towLength: inGame ? 9 : 3,
+    sailHeight: inGame ? 14 : 3.6,
+    towLength: inGame ? 15 : 3.4,
   }
   parts.animation = animation
   applyRideAnimation(tow, animation, 0)
+  parts.wakeSources = [{ object: boat, scale: 1.1 }]
   return parts
 }
 
@@ -211,7 +220,6 @@ function buildTowBoat(parts: FacilityModelParts, boat: THREE.Group): void {
   )
   addMesh(parts, new THREE.BoxGeometry(0.9, 0.25, 0.9), deck, 0, 0.45, 0.1, boat)
   addSeatedRider(parts, boat, 0, 0.36, 0.2, 0x2a6f9a)
-  addWakeFan(parts, boat, 'Tow Boat Wake', -2.1, 1.6)
 }
 
 export const PARASAIL_TOW_FACILITY_MODELS: Record<string, FacilityModelBuilder> = {

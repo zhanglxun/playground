@@ -22,3 +22,8 @@ audio/
 六个已上线主题都使用独立编曲，不再回退到听感相似的占位嗡鸣。悉尼的生成入口是
 `tools/buildSydneyTheme.sh`，其余五个主题由 `tools/buildRemainingThemeMusic.sh` 生成。
 短音效仍由 `tools/generateDemoAudio.sh` 生成。
+
+翡翠孤峰使用独立原创曲《山岚碧潮》，运行资源为 `themes/jade-peak/day.mp3`。
+由 `tools/generateJadePeakMusic.py` 生成（numpy + ffmpeg），不依赖第三方音源。
+48 小节六拍循环，约 85 秒，立体声 160 kbps；设计与固定旋律动机见
+`docs/design/specs/翡翠孤峰-主题音乐.md`。主题开关、音量与巡游切换沿用统一音频系统。

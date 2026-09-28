@@ -87,9 +87,9 @@ describe('buildFlightTimeline', () => {
     // The bug class this module exists to make unrepresentable. Every flight
     // profile in the park used to end one stage at a standstill and begin the
     // next at full speed, because nothing ever compared the two numbers.
-    expect(() =>
-      buildFlightTimeline([{ length: 10, exitSpeed: 0.2 }, { length: 10 }], 3),
-    ).toThrow(/不连续/)
+    expect(() => buildFlightTimeline([{ length: 10, exitSpeed: 0.2 }, { length: 10 }], 3)).toThrow(
+      /不连续/,
+    )
   })
 
   it('rejects a seam that only breaks on the wrap back to the first leg', () => {
@@ -109,9 +109,9 @@ describe('buildFlightTimeline', () => {
     // It would take forever, literally: mean speed zero over a positive
     // distance. The fix is to split it into an accelerating and a
     // decelerating half, which is what the helicopter's climb does.
-    expect(() =>
-      buildFlightTimeline([{ length: 10, entrySpeed: 0, exitSpeed: 0 }], 3),
-    ).toThrow(/拆成/)
+    expect(() => buildFlightTimeline([{ length: 10, entrySpeed: 0, exitSpeed: 0 }], 3)).toThrow(
+      /拆成/,
+    )
   })
 
   it('rejects a hold with no duration and a negative length', () => {

@@ -3,7 +3,6 @@ import * as THREE from 'three'
 
 import type { FacilityDefinition, FacilityInstance } from '../../domain/facilities/Facility'
 import { getRotatedFootprint } from '../../domain/facilities/Facility'
-import { resolveWaterfrontRoute } from '../../domain/facilities/Waterfront'
 import { MapGrid, type GridCoordinate } from '../../domain/world/MapGrid'
 import {
   createM3LargeRideModel,
@@ -25,6 +24,8 @@ import {
 } from './facilityModels/facilityModelRuntime'
 import type { FacilityModelParts, FacilityWaterfront } from './facilityModels/facilityModelTypes'
 import { pruneSubTexelShadowCasters } from '../shadowBudget'
+import { FacilityWakes } from './facilityWakes'
+import { resolveFacilityWaterfront } from './facilityWaterfront'
 import type { FacilitySkinOverride } from '../../themes/types'
 
 /**
@@ -61,6 +62,8 @@ interface RenderedFacility {
    * 水上设施按建造时的位置/朝向解析码头，挪动后要重建；其余设施为 null，挪动只改摆放。
    */
   waterfrontKey: string | null
+  /** 水上设施在世界空间里拖出的尾浪；没有 `wakeSources` 的设施为 null。 */
+  wakes: FacilityWakes | null
   parts: FacilityModelParts
   entranceMaterial: THREE.MeshStandardMaterial
   largeRideModel: LargeRideModel | null
@@ -218,6 +221,10 @@ export class PlacedFacilityRenderer {
         rendered.largeRideModel?.group.userData.running === true
       tickFacilityModel(rendered.parts, deltaSeconds, running, nightFactor, pulse, dayFraction)
       rendered.largeRideModel?.update(deltaSeconds, running)
+      if (rendered.wakes) {
+        rendered.parts.group.updateMatrixWorld(true)
+        rendered.wakes.update(this.clockSeconds, deltaSeconds)
+      }
     }
   }
 
@@ -251,26 +258,16 @@ export class PlacedFacilityRenderer {
     return Math.max(0, Math.min(desired, toEdge + WORLD_TOUR_SCENERY_ALLOWANCE))
   }
 
-  /**
-   * 水上设施的码头与航道，换算到设施局部坐标。
-   *
-   * 领域层给的是世界偏航角；设施组绕 Y 转了 `-rotation`，局部偏航 = 世界偏航 + rotation。
-   * 解析不到（理论上放置校验已经挡住了，这里兜底老档/手改存档）就返回 null，模型退回
-   * 画廊的示意布局，而不是把码头伸进山里。
-   */
   private resolveWaterfront(
     definition: FacilityDefinition,
     instance: Pick<FacilityInstance, 'gridPosition' | 'rotation'>,
   ): FacilityWaterfront | null {
-    if (!definition.waterfront) return null
-    const route = resolveWaterfrontRoute(this.grid, instance, definition)
-    if (!route) return null
-    return {
-      heading: route.heading + THREE.MathUtils.degToRad(instance.rotation),
-      pierStart: route.pierStart,
-      dock: route.dock,
-      waterY: this.waterLevel - this.groundSurfaceY,
-    }
+    return resolveFacilityWaterfront(
+      this.grid,
+      instance,
+      definition,
+      this.waterLevel - this.groundSurfaceY,
+    )
   }
 
   private createRendered(
@@ -305,6 +302,9 @@ export class PlacedFacilityRenderer {
       parts,
       entranceMaterial,
       largeRideModel: null,
+      wakes: parts.wakeSources?.length
+        ? new FacilityWakes(this.scene, this.grid, this.waterLevel, parts.wakeSources)
+        : null,
     }
     parts.group.name = `Facility ${facilityId}`
     parts.group.userData.facilityId = facilityId
@@ -633,6 +633,7 @@ export class PlacedFacilityRenderer {
   private removeRendered(facilityId: string, rendered: RenderedFacility): void {
     this.scene.remove(rendered.parts.group)
     rendered.largeRideModel?.dispose()
+    rendered.wakes?.dispose()
     // Also releases the nightGlow materials, which deliberately live outside
     // `parts.materials` — see `NightGlow`.
     disposeFacilityModelParts(rendered.parts)

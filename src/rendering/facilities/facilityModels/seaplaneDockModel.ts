@@ -123,22 +123,39 @@ export function createSeaplaneDockModel({
   lane.add(plane)
   buildSeaplane(parts, plane)
 
-  const worldTour = flightRange > 0 && Boolean(waterfront)
   const restY = layout.waterY - 0.1
+  const laneLength = laneLengthFor(definition, waterfront, 6)
+  // 绕行圆心：游戏里是岛心（渲染器按地图中心换算成设施局部坐标），这里再换到航道坐标。
+  // 画廊没有岛，给一个贴着航道左前方的小圆。
+  const center = waterfront?.tourCenter
+  let orbitX = -4
+  let orbitZ = laneLength + 2
+  let orbitRadius = 4.5
+  if (center && flightRange > 0) {
+    const dx = center.x - lane.position.x
+    const dz = center.z - lane.position.z
+    const h = lane.rotation.y
+    orbitX = dx * Math.cos(h) - dz * Math.sin(h)
+    orbitZ = dx * Math.sin(h) + dz * Math.cos(h)
+    // 半径取"圆心到离水点"再往外 10：圆周落在码头外的潟湖与礁环上空，离孤峰足够远。
+    const liftoffDistance = Math.hypot(orbitX, laneLength * 0.6 - orbitZ)
+    orbitRadius = Math.min(165, liftoffDistance + 10)
+  }
   const animation: RideAnimation = {
     kind: 'seaplane-circuit',
-    laneLength: laneLengthFor(definition, waterfront, 6),
+    laneLength,
     restY,
-    cruiseY: worldTour ? layout.waterY + 16 : restY + 2.4,
-    radiusX: worldTour ? flightRange * 0.25 : 2.4,
-    radiusZ: worldTour ? flightRange * 0.4 : 3,
+    cruiseY: center && flightRange > 0 ? layout.waterY + 16 : restY + 2.4,
+    orbitX,
+    orbitZ,
+    orbitRadius,
   }
   parts.animation = animation
   // 建好就停在停靠点：`applyRideAnimation` 只在运行时写姿态，没载过客的飞机否则会
   // 停在航道原点、朝向默认的 +Z。
   applyRideAnimation(plane, animation, 0)
-  const spray = plane.getObjectByName('Seaplane Spray')
-  if (spray) spray.visible = false
+  // 贴水滑行时拖出与巡游小艇同款的尾浪（渲染器负责，见 `wakeSources`）。
+  parts.wakeSources = [{ object: plane, scale: 1.25 }]
   return parts
 }
 
@@ -152,27 +169,20 @@ function buildSeaplane(parts: FacilityModelParts, plane: THREE.Group): void {
   const stripe = createMaterial(parts, 0x2a9d95)
   const accent = createMaterial(parts, 0xe8745a)
   const float = createMaterial(parts, 0xe6e0d0)
-  const floatKeel = createMaterial(parts, 0x49565c)
+  const floatKeel = createMaterial(parts, 0x2f5f6b)
   const strut = createMaterial(parts, 0x8d949b)
   strut.roughness = 0.45
   const glass = createMaterial(parts, 0x284a5a)
   glass.roughness = 0.2
   const prop = createMaterial(parts, 0x3a3f44)
 
-  // 浮筒：两根胶囊体，下半压深色龙骨条——俯视时浮筒是飞机最先被认出来的部件。
+  // 浮筒：两条细长的小船体（V 形底、船头上翘、中段断级、尾部收细），上浅下深两色——
+  // 俯视时浮筒是飞机最先被认出来的部件，圆柱体读成两根柱子。
   for (const side of [-1, 1] as const) {
     const x = side * 1.2
-    addMesh(
-      parts,
-      new THREE.CapsuleGeometry(0.24, 4.1, 3, 8),
-      float,
-      x,
-      0.26,
-      0.15,
-      plane,
-      new THREE.Euler(Math.PI / 2, 0, 0),
-    )
-    addMesh(parts, new THREE.BoxGeometry(0.12, 0.1, 3.8), floatKeel, x, 0.06, 0.1, plane)
+    const { upper, lower } = pontoonHullGeometry(4.7, 0.27, 0.44)
+    addMesh(parts, upper, float, x, 0, 0.1, plane)
+    addMesh(parts, lower, floatKeel, x, 0, 0.1, plane)
     // 浮筒支柱：前后各一对，斜插到机腹。
     for (const z of [1.1, -0.7]) {
       addMesh(
@@ -295,44 +305,88 @@ function buildSeaplane(parts: FacilityModelParts, plane: THREE.Group): void {
   addMesh(parts, new THREE.BoxGeometry(0.08, 1.0, 0.85), hull, 0, bellyY + 1.3, -3.05, plane)
   addMesh(parts, new THREE.BoxGeometry(0.09, 0.3, 0.6), accent, 0, bellyY + 1.72, -3.1, plane)
   addMesh(parts, new THREE.BoxGeometry(2.4, 0.08, 0.6), hull, 0, bellyY + 0.86, -3.0, plane)
-
-  // 浮筒水花：滑跑和滑回时由运行时按速度缩放（`seaplane-circuit` 的 spray）。
-  const spray = new THREE.Group()
-  spray.name = 'Seaplane Spray'
-  plane.add(spray)
-  const foam = new THREE.MeshStandardMaterial({
-    color: 0xf4fbff,
-    transparent: true,
-    opacity: 0.72,
-    roughness: 0.3,
-    depthWrite: false,
-  })
-  parts.materials.push(foam)
-  for (const side of [-1, 1] as const) {
-    // 浮筒后方一道扇形水帘 + 侧向飞溅。
-    addMesh(
-      parts,
-      new THREE.ConeGeometry(0.55, 2.4, 6, 1, true),
-      foam,
-      side * 1.2,
-      0.3,
-      -2.6,
-      spray,
-      new THREE.Euler(-Math.PI / 2 + 0.25, 0, 0),
-    )
-    addMesh(
-      parts,
-      new THREE.BoxGeometry(0.9, 0.35, 0.08),
-      foam,
-      side * 1.62,
-      0.22,
-      1.2,
-      spray,
-      new THREE.Euler(0, side * 0.5, side * 0.4),
-    )
-  }
 }
 
 export const SEAPLANE_DOCK_FACILITY_MODELS: Record<string, FacilityModelBuilder> = {
   'seaplane-dock-low-poly': createSeaplaneDockModel,
+}
+
+/**
+ * 浮筒船体：沿 Z 放样的一串五边形截面（左舷沿、左舭、龙骨、右舭、右舷沿），船头 +Z。
+ *
+ * 形体要点——细长、船头上翘收尖、龙骨是 V 形、中段一道断级（浮筒机离水靠它）、尾部收窄
+ * 抬起。舭线以下单独成一份几何上深色，一眼读成"船底"而不是一根涂了色的柱子。
+ * 原点在中段龙骨触水点。
+ */
+export function pontoonHullGeometry(
+  length: number,
+  halfWidth: number,
+  depth: number,
+): { upper: THREE.BufferGeometry; lower: THREE.BufferGeometry } {
+  const sections: THREE.Vector3[][] = []
+  const count = 18
+  const step = 0.46
+  const ease = (a: number, b: number, v: number) => {
+    const t = Math.min(1, Math.max(0, (v - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+  }
+  for (let i = 0; i <= count; i += 1) {
+    const t = i / count
+    const z = (t - 0.5) * length
+    const w = halfWidth * (0.5 + 0.5 * ease(0, 0.28, t)) * (1 - 0.9 * ease(0.66, 1, t) ** 1.2)
+    const top = depth + 0.05 * ease(0.8, 1, t)
+    // 龙骨：船头一段向上弯，断级之后（尾段）缓缓抬起。
+    const bowRise = depth * 0.82 * ease(0.68, 1, t) ** 1.4
+    const sternRise = t < step ? depth * 0.1 + depth * 0.32 * (1 - t / step) : 0
+    const keel = Math.max(bowRise, sternRise)
+    const chine = keel + (top - keel) * 0.42
+    sections.push([
+      new THREE.Vector3(-w * 0.82, top, z),
+      new THREE.Vector3(-w, chine, z),
+      new THREE.Vector3(0, keel, z),
+      new THREE.Vector3(w, chine, z),
+      new THREE.Vector3(w * 0.82, top, z),
+    ])
+  }
+  const upper: number[] = []
+  const lower: number[] = []
+  const quad = (
+    out: number[],
+    a: THREE.Vector3,
+    b: THREE.Vector3,
+    c: THREE.Vector3,
+    d: THREE.Vector3,
+  ) => {
+    out.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z)
+    out.push(a.x, a.y, a.z, c.x, c.y, c.z, d.x, d.y, d.z)
+  }
+  for (let i = 0; i < count; i += 1) {
+    const s0 = sections[i]!
+    const s1 = sections[i + 1]!
+    for (let k = 0; k < 5; k += 1) {
+      const next = (k + 1) % 5
+      // 截面点按 左舷沿→左舭→龙骨→右舭→右舷沿 绕行，(a0, b0, b1) 的法线朝外。
+      quad(k === 1 || k === 2 ? lower : upper, s0[k]!, s0[next]!, s1[next]!, s1[k]!)
+    }
+  }
+  // 尾封板与船头尖：扇形封口，按法线朝向自动翻面。
+  const cap = (section: THREE.Vector3[], outward: number) => {
+    for (let k = 1; k < 4; k += 1) {
+      const a = section[0]!
+      let b = section[k]!
+      let c = section[k + 1]!
+      const normalZ = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+      if (Math.sign(normalZ) !== outward) [b, c] = [c, b]
+      upper.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z)
+    }
+  }
+  cap(sections[0]!, -1)
+  cap(sections[count]!, 1)
+  const build = (positions: number[]) => {
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+    geometry.computeVertexNormals()
+    return geometry
+  }
+  return { upper: build(upper), lower: build(lower) }
 }

@@ -61,7 +61,6 @@ function movingMeanSpeed(
   return moving.reduce((total, speed) => total + speed, 0) / moving.length
 }
 
-
 describe('dropTowerHeightFraction', () => {
   it('starts at the bottom of a fresh cycle', () => {
     expect(dropTowerHeightFraction(0)).toBeCloseTo(0, 5)
@@ -311,9 +310,9 @@ describe('paraglidingSoarPose', () => {
     // while the eight grows. It used to be a flat 22 seconds.
     const tour = { radiusX: 22, radiusZ: 22, cruiseY: 26, riseY: 2.2 }
     expect(paraglidingCycleSeconds(tour)).toBeGreaterThan(cycle * 2)
-    expect(peakSpeed(paraglidingCycleSeconds(tour), (t) => paraglidingSoarPose(t, tour))).toBeLessThan(
-      peakSpeed(cycle, (t) => paraglidingSoarPose(t, params)) * 1.2,
-    )
+    expect(
+      peakSpeed(paraglidingCycleSeconds(tour), (t) => paraglidingSoarPose(t, tour)),
+    ).toBeLessThan(peakSpeed(cycle, (t) => paraglidingSoarPose(t, params)) * 1.2)
   })
 })
 
@@ -395,7 +394,8 @@ describe('helicopterTourPose', () => {
   it('climbs monotonically to cruise, then descends monotonically back', () => {
     const heights = lap().map((pose) => pose.y)
     const reachedCruise = heights.findIndex((y) => y >= params.cruiseY - 1e-6)
-    const leftCruise = heights.length - 1 - [...heights].reverse().findIndex((y) => y >= params.cruiseY - 1e-6)
+    const leftCruise =
+      heights.length - 1 - [...heights].reverse().findIndex((y) => y >= params.cruiseY - 1e-6)
     // Ignore the pad hold at the front, where the height does not change.
     const climb = heights.slice(0, reachedCruise).filter((y) => y > params.restY)
     const descent = heights.slice(leftCruise + 1)
@@ -504,9 +504,9 @@ describe('helicopterTourPose', () => {
   it('takes proportionally longer over a bigger tour instead of flying faster', () => {
     const tour = { restY: 0.14, cruiseY: 26, radiusX: 20, radiusZ: 20, riseY: 2.4 }
     expect(helicopterTourCycleSeconds(tour)).toBeGreaterThan(cycle * 2.5)
-    expect(peakSpeed(helicopterTourCycleSeconds(tour), (t) => helicopterTourPose(t, tour))).toBeLessThan(
-      peakSpeed(cycle, (t) => helicopterTourPose(t, params)) * 1.2,
-    )
+    expect(
+      peakSpeed(helicopterTourCycleSeconds(tour), (t) => helicopterTourPose(t, tour)),
+    ).toBeLessThan(peakSpeed(cycle, (t) => helicopterTourPose(t, params)) * 1.2)
   })
 })
 
@@ -684,11 +684,7 @@ describe('runwayFlightPose', () => {
     const speeds = poses
       .slice(1)
       .map((pose, index) =>
-        Math.hypot(
-          pose.x - poses[index]!.x,
-          pose.y - poses[index]!.y,
-          pose.z - poses[index]!.z,
-        ),
+        Math.hypot(pose.x - poses[index]!.x, pose.y - poses[index]!.y, pose.z - poses[index]!.z),
       )
     const lastAirborne = poses.length - 1 - [...poses].reverse().findIndex(airborne)
     const overTheThreshold = speeds[lastAirborne - 2]!

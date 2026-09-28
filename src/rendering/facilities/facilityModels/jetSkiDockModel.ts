@@ -13,7 +13,7 @@ import type {
   FacilityModelParts,
   RideAnimation,
 } from './facilityModelTypes'
-import { addPointedHull, addSeatedRider, addWakeFan, sharedMaterial } from './waterCraftParts'
+import { addPointedHull, addSeatedRider, sharedMaterial } from './waterCraftParts'
 import {
   buildWaterfrontDock,
   laneLengthFor,
@@ -139,6 +139,7 @@ export function createJetSkiDockModel({
     buildJetSki(parts, ski, color, RIDER_VESTS[index]!, true)
   })
   parts.followTarget = slalom.children[0] ?? slalom
+  parts.wakeSources = slalom.children.map((object) => ({ object, scale: 0.62 }))
   parts.animation = animation
   applyRideAnimation(slalom, animation, 0)
 
@@ -176,7 +177,6 @@ function buildJetSki(
   addMesh(parts, new THREE.BoxGeometry(0.62, 0.05, 0.05), seat, 0, 0.58, 0.42, ski)
   if (!ridden) return
   addSeatedRider(parts, ski, 0, 0.32, -0.2, vest)
-  addWakeFan(parts, ski, `Jet Ski Wake`, -1.2, 0.9)
 }
 
 export const JET_SKI_DOCK_FACILITY_MODELS: Record<string, FacilityModelBuilder> = {

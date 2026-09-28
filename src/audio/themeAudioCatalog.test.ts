@@ -15,6 +15,9 @@ describe('theme audio catalog', () => {
       'egypt',
       'new-zealand',
       'atoll-lagoon',
+      'coral-cove',
+      'glacier-aurora',
+      'jade-peak',
       'red-rock-canyon',
     ]) {
       expect(getThemeMusicSource(themeId)).toBe(`/audio/themes/${themeId}/day.mp3`)
@@ -36,5 +39,9 @@ it('uses parade music for motion and performances, restores the selected theme a
   for (const status of ['idle', 'cooldown']) {
     expect(getParkMusic('paris', status).source).toBe('/audio/themes/paris/day.mp3')
     expect(getParkMusic('sydney', status).source).toBe('/audio/themes/sydney/day.mp3')
+    expect(getParkMusic('jade-peak', status)).toEqual({
+      source: '/audio/themes/jade-peak/day.mp3',
+      title: '翡翠孤峰 · 山岚碧潮',
+    })
   }
 })

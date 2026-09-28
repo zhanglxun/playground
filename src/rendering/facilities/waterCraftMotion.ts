@@ -11,10 +11,9 @@
 
 import type { FlightTimeline } from './flightTiming'
 import { buildFlightTimeline, measureArcLength } from './flightTiming'
-import { padTangentCircuit } from './motionProfiles'
 
-/** 世界单位/秒。水上飞机比双翼机（6.7）略慢：浮筒拖着，观光航线也不赶。 */
-export const SEAPLANE_CRUISE_SPEED = 6.2
+/** 世界单位/秒。水上飞机绕整座岛一圈，比双翼机（6.7）快一点，一圈约两分钟。 */
+export const SEAPLANE_CRUISE_SPEED = 8
 /** 拖伞快艇：伞要被拉得起来，速度不能太低；比水上摩托稳。 */
 export const TOW_BOAT_CRUISE_SPEED = 4.6
 /** 水上摩托：三台里最快、弯最急的一种。 */
@@ -90,10 +89,13 @@ export interface SeaplaneCircuitParams {
   restY: number
   /** 巡航高度。 */
   cruiseY: number
-  /** 半圈的横向半径——转弯甩出 2 × 这个距离。 */
-  radiusX: number
-  /** 半圈沿航道方向的半径。 */
-  radiusZ: number
+  /**
+   * 绕行圆心（航道坐标）。游戏里是**岛心**：飞机离水后接上一个绕岛的大圆，飞完一整圈
+   * 再转回自己的航道降落。画廊里没有岛，给一个贴着模型的小圆心。
+   */
+  orbitX: number
+  orbitZ: number
+  orbitRadius: number
 }
 
 export interface SeaplanePose {
@@ -105,116 +107,130 @@ export interface SeaplanePose {
   pitchRadians: number
   /** 右翼抬起为正（与 `runwayFlightPose` 相同约定）。 */
   bankRadians: number
-  /** 0～1：浮筒激起的水花强度，只在水面滑行时非零。 */
-  spray: number
 }
 
 /** 停靠点掉头 + 上客的总时长。 */
 const SEAPLANE_DOCK_SECONDS = 4
 /** 触水时的速度（占巡航比例）：最慢的时刻就是落水那一下。 */
 const SEAPLANE_TOUCHDOWN_SPEED = 0.5
-/** 爬升角 ~21°：比双翼机的 30° 平缓——浮筒机是"慢慢离开水面"的。 */
-const SEAPLANE_CLIMB_TANGENT = Math.tan(0.36)
-const SEAPLANE_ROTATE_FRACTION = 0.62
+const SEAPLANE_ROTATE_FRACTION = 0.6
 const SEAPLANE_TOUCHDOWN_FRACTION = 0.86
-const SEAPLANE_MAX_BANK = 0.38
+const SEAPLANE_MAX_BANK = 0.36
+/** 离水后多长的空中路程爬到巡航高度；进近多长的路程降回水面。 */
+const SEAPLANE_CLIMB_LENGTH = 55
+const SEAPLANE_DESCENT_LENGTH = 75
+/** 接入绕岛圆时沿圆周让出的角度（接入弯的长短），以及离开圆周时提前的角度。 */
+const SEAPLANE_JOIN_ANGLE = 0.35
+const SEAPLANE_EXIT_ANGLE = 0.55
 
-interface SeaplaneGeometry {
+interface SeaplanePlan {
   rotateZ: number
-  climbOutZ: number
   touchdownZ: number
-  approach: (u: number) => PathPoint
-  approachArc: ReturnType<typeof measureArcLength>
-  rollLength: number
-  climbLength: number
-  circuitLength: number
-  rolloutLength: number
+  /** 空中路径：接入弯 → 绕岛圆弧 → 转回航道的进近弯，u 只是拼接参数。 */
+  air: (u: number) => PathPoint
+  airArc: ReturnType<typeof measureArcLength>
+  timeline: FlightTimeline
 }
 
-const seaplaneGeometries = new WeakMap<SeaplaneCircuitParams, SeaplaneGeometry>()
-const seaplaneTimelines = new WeakMap<SeaplaneCircuitParams, FlightTimeline>()
+const seaplanePlans = new WeakMap<SeaplaneCircuitParams, SeaplanePlan>()
 
-function seaplaneGeometry(params: SeaplaneCircuitParams): SeaplaneGeometry {
-  const cached = seaplaneGeometries.get(params)
+function seaplanePlan(params: SeaplaneCircuitParams): SeaplanePlan {
+  const cached = seaplanePlans.get(params)
   if (cached) return cached
-  const { laneLength, restY, cruiseY, radiusX, radiusZ } = params
+  const { laneLength, orbitX, orbitZ, orbitRadius: R } = params
   const rotateZ = laneLength * SEAPLANE_ROTATE_FRACTION
-  const climbOutZ = rotateZ + (cruiseY - restY) / SEAPLANE_CLIMB_TANGENT
   const touchdownZ = laneLength * SEAPLANE_TOUCHDOWN_FRACTION
-  // 半圈结束在 (-2Rx, climbOutZ)、朝 -Z；回到航道要横移 2Rx。两端切线都顺着 -Z，
-  // 所以接缝处航向连续，中间是一段平缓的 S 弯，而不是一条斜线加两次急转。
-  const reach = (climbOutZ - touchdownZ) * 0.45
-  const p0 = { x: -2 * radiusX, z: climbOutZ }
-  const p1 = { x: -2 * radiusX, z: climbOutZ - reach }
-  const p2 = { x: 0, z: touchdownZ + reach }
-  const p3 = { x: 0, z: touchdownZ }
-  const approach = (u: number) => cubicBezier(p0, p1, p2, p3, u)
-  const approachArc = measureArcLength((u) => {
-    const point = approach(u)
-    return { x: point.x, y: 0, z: point.z }
+  const liftoff = { x: 0, z: rotateZ }
+  const phiLift = Math.atan2(liftoff.z - orbitZ, liftoff.x - orbitX)
+  // 绕行方向：让离水后的第一个弯朝 -X 转（航道局部），与其它飞行设施"出场左转"一致。
+  const direction = -Math.sin(phiLift) <= 0 ? 1 : -1
+  const onCircle = (phi: number): PathPoint => ({
+    x: orbitX + Math.cos(phi) * R,
+    z: orbitZ + Math.sin(phi) * R,
   })
-  // 周长的一半：padTangentCircuit 的 θ 0→π 是完整椭圆的一半。
-  const half = measureArcLength((u) => {
-    const point = padTangentCircuit(u * Math.PI, radiusX, radiusZ)
-    return { x: point.x, y: 0, z: point.z }
-  }).totalLength
-  const geometry: SeaplaneGeometry = {
-    rotateZ,
-    climbOutZ,
-    touchdownZ,
-    approach,
-    approachArc,
-    rollLength: rotateZ,
-    climbLength: Math.hypot(cruiseY - restY, climbOutZ - rotateZ),
-    circuitLength: half,
-    rolloutLength: touchdownZ,
+  const tangent = (phi: number): PathPoint => ({
+    x: -Math.sin(phi) * direction,
+    z: Math.cos(phi) * direction,
+  })
+  const phiJoin = phiLift + direction * SEAPLANE_JOIN_ANGLE
+  const phiExit = phiLift + direction * (Math.PI * 2 - SEAPLANE_EXIT_ANGLE)
+  const join = onCircle(phiJoin)
+  const joinTangent = tangent(phiJoin)
+  const joinReach = R * SEAPLANE_JOIN_ANGLE * 0.6
+  const exit = onCircle(phiExit)
+  const exitTangent = tangent(phiExit)
+  const touchdown = { x: 0, z: touchdownZ }
+  // 各段端点切线对齐，整条空中路径航向连续。
+  const joinCurve = (u: number) =>
+    cubicBezier(
+      liftoff,
+      { x: 0, z: rotateZ + joinReach },
+      { x: join.x - joinTangent.x * joinReach, z: join.z - joinTangent.z * joinReach },
+      join,
+      u,
+    )
+  const approachCurve = (u: number) =>
+    cubicBezier(
+      exit,
+      { x: exit.x + exitTangent.x * 24, z: exit.z + exitTangent.z * 24 },
+      { x: 0, z: touchdownZ + 32 },
+      touchdown,
+      u,
+    )
+  const joinEnd = 0.08
+  const arcEnd = 0.9
+  const air = (u: number): PathPoint => {
+    if (u <= joinEnd) return joinCurve(u / joinEnd)
+    if (u <= arcEnd) {
+      const t = (u - joinEnd) / (arcEnd - joinEnd)
+      return onCircle(phiJoin + (phiExit - phiJoin) * t)
+    }
+    return approachCurve((u - arcEnd) / (1 - arcEnd))
   }
-  seaplaneGeometries.set(params, geometry)
-  return geometry
-}
-
-function seaplaneTimeline(params: SeaplaneCircuitParams): FlightTimeline {
-  const cached = seaplaneTimelines.get(params)
-  if (cached) return cached
-  const geometry = seaplaneGeometry(params)
+  const airArc = measureArcLength((u) => {
+    const point = air(u)
+    return { x: point.x, y: 0, z: point.z }
+  }, 4096)
+  const descent = Math.min(SEAPLANE_DESCENT_LENGTH, airArc.totalLength * 0.3)
   const timeline = buildFlightTimeline(
     [
       { length: 0, holdSeconds: SEAPLANE_DOCK_SECONDS },
-      { length: geometry.rollLength, entrySpeed: 0, exitSpeed: 1 },
-      { length: geometry.climbLength },
-      { length: geometry.circuitLength },
-      {
-        length: geometry.approachArc.totalLength,
-        entrySpeed: 1,
-        exitSpeed: SEAPLANE_TOUCHDOWN_SPEED,
-      },
-      { length: geometry.rolloutLength, entrySpeed: SEAPLANE_TOUCHDOWN_SPEED, exitSpeed: 0 },
+      { length: rotateZ, entrySpeed: 0, exitSpeed: 1 },
+      { length: airArc.totalLength - descent },
+      { length: descent, entrySpeed: 1, exitSpeed: SEAPLANE_TOUCHDOWN_SPEED },
+      { length: touchdownZ, entrySpeed: SEAPLANE_TOUCHDOWN_SPEED, exitSpeed: 0 },
     ],
     SEAPLANE_CRUISE_SPEED,
   )
-  seaplaneTimelines.set(params, timeline)
-  return timeline
+  const plan = { rotateZ, touchdownZ, air, airArc, timeline }
+  seaplanePlans.set(params, plan)
+  return plan
 }
 
 export function seaplaneCircuitCycleSeconds(params: SeaplaneCircuitParams): number {
-  return seaplaneTimeline(params).cycleSeconds
+  return seaplanePlan(params).timeline.cycleSeconds
+}
+
+/** 空中路径上某点的高度：离水后缓缓爬升，进近段缓缓降回，两端垂直速度为零。 */
+function seaplaneAltitude(params: SeaplaneCircuitParams, s: number, total: number): number {
+  const climb = smoothstep(0, SEAPLANE_CLIMB_LENGTH, s)
+  const descent = 1 - smoothstep(total - Math.min(SEAPLANE_DESCENT_LENGTH, total * 0.3), total, s)
+  return params.restY + (params.cruiseY - params.restY) * Math.min(climb, descent)
 }
 
 /**
- * 水上飞机的一圈：停靠点掉头上客 → 顺航道水面滑跑 → 离水爬升 → 外海上空半圈 →
- * S 弯对准航道、边下降边减速 → 在航道外端触水 → 朝码头滑回停靠点。
+ * 水上飞机的一圈：停靠点掉头上客 → 顺航道水面滑跑 → 离水、边爬升边接上绕岛大圆 →
+ * 绕岛飞完一整圈 → 转回自己的航道、边下降边减速 → 在航道外端**逆向**触水 → 滑回码头。
  *
- * 降落是**逆向**落在同一条航道上的：顺向落地会停在航道外端，下一圈得先开回来；
- * 逆向落地正好滑回码头，也就是"水上降落、停在岸边"。
+ * 逆向降落是为了正好滑回停靠点（顺向落地会停在航道外端，下一圈得先开回来）。
  */
 export function seaplaneCircuitPose(
   elapsedSeconds: number,
   params: SeaplaneCircuitParams,
 ): SeaplanePose {
-  const { restY, cruiseY, radiusX, radiusZ } = params
-  const geometry = seaplaneGeometry(params)
-  const cursor = seaplaneTimeline(params).at(elapsedSeconds)
-  const climbAngle = Math.atan(SEAPLANE_CLIMB_TANGENT)
+  const plan = seaplanePlan(params)
+  const { restY } = params
+  const cursor = plan.timeline.at(elapsedSeconds)
   switch (cursor.index) {
     case 0:
       // 停在码头外掉头：上一圈滑回来时机头朝岸，这里原地转回朝外海。
@@ -225,81 +241,53 @@ export function seaplaneCircuitPose(
         headingRadians: Math.PI + Math.PI * easeInOutCubic(cursor.progress),
         pitchRadians: 0,
         bankRadians: 0,
-        spray: 0,
       }
-    case 1: {
-      // 滑跑后段机头微抬（浮筒机抬头滑水），离水那一刻正好接上爬升角的一半。
-      const lift = smoothstep(0.55, 1, cursor.progress)
+    case 1:
+      // 滑跑后段机头微抬（浮筒机抬头滑水）。
       return {
         x: 0,
         y: restY,
-        z: geometry.rollLength * cursor.progress,
+        z: plan.rotateZ * cursor.progress,
         headingRadians: 0,
-        pitchRadians: climbAngle * 0.5 * lift,
+        pitchRadians: 0.1 * smoothstep(0.55, 1, cursor.progress),
         bankRadians: 0,
-        spray: cursor.speedFraction,
       }
-    }
-    case 2: {
-      const t = cursor.progress
-      return {
-        x: 0,
-        y: restY + (cruiseY - restY) * t,
-        z: geometry.rotateZ + (geometry.climbOutZ - geometry.rotateZ) * t,
-        headingRadians: 0,
-        // 离水时是半角，很快抬到满角，爬到顶前改平进入转弯。
-        pitchRadians:
-          climbAngle * (0.5 + 0.5 * smoothstep(0, 0.2, t)) * (1 - smoothstep(0.75, 1, t)),
-        bankRadians: 0,
-        spray: 0,
-      }
-    }
+    case 2:
     case 3: {
-      const theta = cursor.progress * Math.PI
-      const point = padTangentCircuit(theta, radiusX, radiusZ)
+      const total = plan.airArc.totalLength
+      const cruiseLength = total - Math.min(SEAPLANE_DESCENT_LENGTH, total * 0.3)
+      const s =
+        cursor.index === 2
+          ? cursor.progress * cruiseLength
+          : cruiseLength + cursor.progress * (total - cruiseLength)
+      const u = plan.airArc.uAt(s / total)
+      const point = plan.air(u)
+      const { heading, curvature } = headingAndCurvature(plan.air, u)
+      const y = seaplaneAltitude(params, s, total)
+      const slope =
+        (seaplaneAltitude(params, Math.min(total, s + 0.5), total) -
+          seaplaneAltitude(params, Math.max(0, s - 0.5), total)) /
+        1
+      // 贴水那两小段（刚离水、将触水）坡度放平，触水时机翼水平。
+      const nearWater = smoothstep(4, 18, s) * (1 - smoothstep(total - 24, total - 4, s))
       return {
         x: point.x,
-        y: cruiseY,
-        z: geometry.climbOutZ + point.z,
-        headingRadians: point.headingRadians,
-        pitchRadians: 0,
-        bankRadians: SEAPLANE_MAX_BANK * Math.sin(theta),
-        spray: 0,
-      }
-    }
-    case 4: {
-      const u = geometry.approachArc.uAt(cursor.progress)
-      const point = geometry.approach(u)
-      const { heading, curvature } = headingAndCurvature(geometry.approach, u)
-      // 高度按"平飞进入、拉平触水"两端导数为零的曲线下降：下沉最快在中段，
-      // 接缝处垂直速度连续。
-      const descent = 1 - smoothstep(0, 1, cursor.progress)
-      return {
-        x: point.x,
-        y: restY + (cruiseY - restY) * descent,
+        y,
         z: point.z,
         headingRadians: heading,
-        // 进近机头微低，最后拉平时抬回来。
-        pitchRadians:
-          -0.08 * Math.sin(Math.PI * cursor.progress) + 0.06 * smoothstep(0.85, 1, cursor.progress),
-        // 贝塞尔端点曲率不为零；两端各淡入淡出一小段，接缝处坡度连续、触水时机翼放平。
+        pitchRadians: 0.1 * (1 - smoothstep(0, 10, s)) + Math.atan(slope),
         bankRadians:
-          SEAPLANE_MAX_BANK *
-          Math.tanh(-curvature * radiusX * 0.9) *
-          smoothstep(0, 0.15, cursor.progress) *
-          (1 - smoothstep(0.75, 0.95, cursor.progress)),
-        spray: 0,
+          SEAPLANE_MAX_BANK * Math.tanh(-curvature * params.orbitRadius * 1.2) * nearWater,
       }
     }
     default:
       return {
         x: 0,
         y: restY,
-        z: geometry.touchdownZ * (1 - cursor.progress),
+        z: plan.touchdownZ * (1 - cursor.progress),
         headingRadians: Math.PI,
         pitchRadians: 0.06 * (1 - smoothstep(0, 0.4, cursor.progress)),
         bankRadians: 0,
-        spray: cursor.speedFraction / SEAPLANE_TOUCHDOWN_SPEED,
       }
   }
 }
@@ -309,11 +297,12 @@ export function seaplaneCircuitPose(
 // ---------------------------------------------------------------------------
 
 export interface TowParasailParams {
-  /** 出港直线段长度。 */
-  outLength: number
-  /** 回转半圈的横向半径（回程在 -X 一侧，横向甩出 2 × 这个距离）。 */
-  radiusX: number
-  radiusZ: number
+  /** 回转半径：跑道形大圈的两头各是一个半圆，整圈在航道 -X 一侧占 2 × 这个宽度。 */
+  turnRadius: number
+  /** 大圈远端半圆的圆心离停靠点多远（沿航道）。 */
+  farZ: number
+  /** 大圈近端半圆的圆心离停靠点多远（沿航道），要大于回转半径，免得弯到码头上。 */
+  nearZ: number
   /** 艇身原点（吃水线）高度。 */
   restY: number
   /** 伞完全放出后离水面的高度。 */
@@ -327,7 +316,7 @@ export interface TowParasailPose {
   sail: { x: number; y: number; z: number; headingRadians: number; bankRadians: number }
   /** 0 = 伞收在艇尾，1 = 完全放出。 */
   deploy: number
-  /** 艇的速度（占巡航比例），驱动尾浪。 */
+  /** 艇的速度（占巡航比例）。 */
   speedFraction: number
 }
 
@@ -339,40 +328,43 @@ interface TowPlan {
   decelLength: number
 }
 
-const TOW_DOCK_SECONDS = 4.5
+const TOW_DOCK_SECONDS = 5
 const towPlans = new WeakMap<TowParasailParams, TowPlan>()
 
 function towPlan(params: TowParasailParams): TowPlan {
   const cached = towPlans.get(params)
   if (cached) return cached
-  const { outLength, radiusX, radiusZ } = params
-  // 三段拼成一条闭合于停靠点的路径：出港直线 → 左回半圈 → 贝塞尔 S 弯回停靠点。
-  // u 只是拼接参数，真正的匀速靠下面的弧长表。
-  const straightEnd = 0.25
-  const circuitEnd = 0.62
-  const reach = outLength * 0.5
-  const p0 = { x: -2 * radiusX, z: outLength }
-  const p1 = { x: -2 * radiusX, z: outLength - reach }
-  const p2 = { x: 0, z: reach }
-  const p3 = { x: 0, z: 0 }
+  const { turnRadius: R, farZ, nearZ } = params
+  // 出港直线 → 远端左回半圆 → 回程直线 → 近端半圆掉头 → 再出去一趟 → 远端半圆 → S 弯回港。
+  // 比一个来回长一倍多，全程仍在同一块航道里；u 只是拼接参数，匀速靠弧长表。
+  const reach = farZ * 0.5
+  const segments: ((t: number) => PathPoint)[] = [
+    (t) => ({ x: 0, z: t * farZ }),
+    (t) => ({ x: R * (Math.cos(t * Math.PI) - 1), z: farZ + R * Math.sin(t * Math.PI) }),
+    (t) => ({ x: -2 * R, z: farZ + (nearZ - farZ) * t }),
+    (t) => ({ x: -R - R * Math.cos(t * Math.PI), z: nearZ - R * Math.sin(t * Math.PI) }),
+    (t) => ({ x: 0, z: nearZ + (farZ - nearZ) * t }),
+    (t) => ({ x: R * (Math.cos(t * Math.PI) - 1), z: farZ + R * Math.sin(t * Math.PI) }),
+    (t) =>
+      cubicBezier(
+        { x: -2 * R, z: farZ },
+        { x: -2 * R, z: farZ - reach },
+        { x: 0, z: reach },
+        { x: 0, z: 0 },
+        t,
+      ),
+  ]
   const point = (u: number): PathPoint => {
-    if (u <= straightEnd) return { x: 0, z: (u / straightEnd) * outLength }
-    if (u <= circuitEnd) {
-      const circuit = padTangentCircuit(
-        ((u - straightEnd) / (circuitEnd - straightEnd)) * Math.PI,
-        radiusX,
-        radiusZ,
-      )
-      return { x: circuit.x, z: outLength + circuit.z }
-    }
-    return cubicBezier(p0, p1, p2, p3, (u - circuitEnd) / (1 - circuitEnd))
+    const scaled = Math.min(segments.length - 1e-9, Math.max(0, u * segments.length))
+    const index = Math.floor(scaled)
+    return segments[index]!(scaled - index)
   }
   const arc = measureArcLength((u) => {
     const p = point(u)
     return { x: p.x, y: 0, z: p.z }
-  }, 1024)
-  const accelLength = outLength * 0.55
-  const decelLength = Math.min(arc.totalLength * 0.2, outLength * 0.9)
+  }, 2048)
+  const accelLength = farZ * 0.5
+  const decelLength = farZ * 0.7
   const timeline = buildFlightTimeline(
     [
       { length: 0, holdSeconds: TOW_DOCK_SECONDS },
@@ -392,11 +384,11 @@ export function towParasailCycleSeconds(params: TowParasailParams): number {
 }
 
 /**
- * 拖曳伞的一圈：艇停在码头外、伞收在艇尾平台上 → 艇加速出港，拖绳放出、伞被拉起 →
- * 外海半圈 → 回程 S 弯里收绳、伞降回艇尾 → 减速停回停靠点并掉头。
+ * 拖曳伞的一圈：艇停在码头外、游客坐在艇尾平台、伞收着 → 艇加速出港，拖绳一点点放出，
+ * 伞被慢慢拉起 → 高空跟着艇跑完一整个大圈 → 回程慢慢收绳、伞降回艇尾 → 停回码头掉头。
  *
- * 伞不是固定挂在艇后的"吊杆"：它沿**艇刚走过的路径**落后一段拖绳长度，转弯时自然
- * 被甩在外侧再跟上来——这是拖曳伞最好认的动作。
+ * 升降各占约四分之一路程、用两端导数为零的曲线，起落都是"慢慢离开 / 慢慢落回"，
+ * 不是一出港就弹上天。伞沿**艇刚走过的路径**落后一段拖绳，转弯时被甩到外侧再跟上来。
  */
 export function towParasailPose(
   elapsedSeconds: number,
@@ -413,19 +405,22 @@ export function towParasailPose(
   const boatHeading = docked
     ? Math.PI + Math.PI * easeInOutCubic(cursor.progress)
     : boatFrame.heading
-  // 出港直线一过半开始放伞，回程最后一段收完。
+  const riseStart = plan.accelLength * 0.6
+  const rise = total * 0.26
+  const fallEnd = total - plan.decelLength * 0.4
+  // smoothstep 的峰值斜率比 smootherstep 低（1.5 对 1.875），升降更匀、更慢。
   const deploy = docked
     ? 0
     : Math.min(
-        smoothstep(plan.accelLength * 0.35, params.outLength * 0.95, s),
-        1 - smoothstep(total - plan.decelLength * 1.8, total - plan.decelLength * 0.5, s),
+        smoothstep(riseStart, riseStart + rise, s),
+        1 - smoothstep(fallEnd - rise, fallEnd, s),
       )
   const lagS = Math.max(0, s - params.towLength * deploy)
   const sailU = plan.arc.uAt(lagS / total)
   const sailPoint = plan.point(sailU)
   const sailFrame = headingAndCurvature(plan.point, sailU)
-  // 收着的时候伞坐在艇尾平台上，而不是艇中央。
-  const tuckBack = 1.1 * (1 - deploy)
+  // 收着的时候游客坐在艇尾平台上，而不是艇中央。
+  const tuckBack = 1.2 * (1 - deploy)
   const sailHeading = deploy > 0.02 ? sailFrame.heading : boatHeading
   return {
     boat: {
@@ -433,15 +428,14 @@ export function towParasailPose(
       y: params.restY,
       z: boatPoint.z,
       headingRadians: boatHeading,
-      // 艇在弯里向内压，幅度小。
-      bankRadians: docked ? 0 : 0.12 * Math.tanh(-boatFrame.curvature * params.radiusX),
+      bankRadians: docked ? 0 : 0.12 * Math.tanh(-boatFrame.curvature * params.turnRadius),
     },
     sail: {
       x: sailPoint.x - Math.sin(sailHeading) * tuckBack,
       y: params.restY + 0.55 + params.sailHeight * deploy,
       z: sailPoint.z - Math.cos(sailHeading) * tuckBack,
       headingRadians: sailHeading,
-      bankRadians: deploy * 0.3 * Math.tanh(-sailFrame.curvature * params.radiusX),
+      bankRadians: deploy * 0.3 * Math.tanh(-sailFrame.curvature * params.turnRadius),
     },
     deploy,
     speedFraction: cursor.speedFraction,
