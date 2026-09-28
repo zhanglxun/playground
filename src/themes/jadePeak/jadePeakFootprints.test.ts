@@ -62,9 +62,14 @@ describe('jade living landmarks: entrance, footprints and path', () => {
   })
 
   it('keeps the fishing camp and the beached canoe on the unbuildable beach slope', () => {
+    // 滩坡本来不可建；两处又被圈进水岸障碍（protected），让水上设施的码头绕开它们。
+    const obstacles = jadeLivingFootprints(JADE_PEAK_LANDMARKS).zones.find(
+      (zone) => zone.id === 'jade-shore-obstacles',
+    )!
     for (const id of ['jade-fishing-camp', 'jade-canoe']) {
       const [x, , z] = JADE_PEAK_LANDMARKS.find((l) => l.id === id)!.position
-      expect(grid.getTerrain(cellOf(x, z)), id).toBe('background')
+      expect(grid.getTerrain(cellOf(x, z)), id).toBe('protected')
+      expect(obstacles.cells, id).toContainEqual(cellOf(x, z))
       expect(jadePeakHeight(x, z), id).toBeGreaterThan(0.3)
     }
   })

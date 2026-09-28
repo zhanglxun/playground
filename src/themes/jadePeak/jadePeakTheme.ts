@@ -1,6 +1,5 @@
 import type { ThemePack } from '../types'
 import { ATOLL_LAGOON_THEME } from '../atollLagoon/atollLagoonTheme'
-import { MISSION_METRICS } from '../../domain/missions/TutorialMissionSystem'
 import { GROUND_Y, JADE_GRID } from './jadePeakTerrain'
 import { jadeLivingFootprints, jadeTerrainOverridesWith } from './jadePeakFootprints'
 import { jadeSaveMigrations } from './jadePeakSaveMigrations'
@@ -8,6 +7,11 @@ import { JADE_PEAK_LANDMARKS } from './jadePeakLandmarks'
 import { JADE_PALM_GROVES } from './jadePeakPalmGroves'
 import { JADE_LEANING_PALMS } from './jadePeakFlora'
 import { createJadePeakWorld } from './createJadePeakWorld'
+import {
+  JADE_PEAK_FACILITY_CATALOG,
+  JADE_PEAK_FACILITY_MODEL_KEYS,
+  JADE_PEAK_MISSIONS,
+} from './jadePeakFacilities'
 
 // 从高度场与浮桥推导，不写坐标字面量——手写的那个曾落在沙滩坡道上。
 // 保护格由编辑器保存的地标数据现算：挪小舍、保存、重载，保护格跟着走。
@@ -16,8 +20,8 @@ const { entrance, zones: protectedZones } = jadeLivingFootprints(JADE_PEAK_LANDM
 /**
  * 翡翠孤峰：火山孤峰 + 环礁潟湖。
  *
- * 第十个入口主题。场景已进入标准 Game；专属水上设施与生活化游客行为继续迭代。
- * 当前共享环礁潟湖的设施与天气规则。
+ * 第十个入口主题。共享环礁潟湖的设施、事件与天气规则，另加三种专属水上设施
+ * （水上摩托、摩托艇拖曳伞、水上飞机），见 `jadePeakFacilities.ts`。
  *
  * 见 `docs/planning/翡翠孤峰-场景建设方案.md`。
  */
@@ -103,27 +107,13 @@ export const JADE_PEAK_THEME: ThemePack = {
   },
   createWorld: createJadePeakWorld,
   saveMigrations: jadeSaveMigrations(entrance),
-  facilities: ATOLL_LAGOON_THEME.facilities,
-  models: ATOLL_LAGOON_THEME.models,
+  facilities: JADE_PEAK_FACILITY_CATALOG,
+  models: { ...ATOLL_LAGOON_THEME.models, facilityModelKeys: JADE_PEAK_FACILITY_MODEL_KEYS },
   missions: {
-    definitions: [
-      {
-        id: 'jade-look-around',
-        title: '认识翡翠孤峰',
-        rewardLabel: '观察孤峰与礁环',
-        reward: { coins: 0 },
-        objectives: [
-          {
-            id: 'jade-camera',
-            label: '缩放镜头，看清孤峰、潟湖与外围礁环',
-            metric: MISSION_METRICS.cameraZoomed,
-            target: 1,
-          },
-        ],
-      },
-    ],
-    initialUnlockedFacilityIds: Object.keys(ATOLL_LAGOON_THEME.facilities.definitions),
-    referencedFacilityIds: [],
+    definitions: JADE_PEAK_MISSIONS,
+    // 全开放：所有设施开局可建，理由见 `JADE_PEAK_MISSIONS`。
+    initialUnlockedFacilityIds: Object.keys(JADE_PEAK_FACILITY_CATALOG.definitions),
+    referencedFacilityIds: ['jet-ski', 'parasail-tow', 'seaplane'],
   },
   events: ATOLL_LAGOON_THEME.events,
   extensions: [],

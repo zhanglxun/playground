@@ -104,6 +104,45 @@ export type RideAnimation =
       radiusX: number
       radiusZ: number
     }
+  | {
+      /**
+       * 水上飞机：码头外水面滑跑起飞，外海上空半圈，S 弯对准航道后**逆向**触水，
+       * 滑回码头外的停靠点原地掉头。和 `runway-flight` 分开是因为每个接缝的航向都要
+       * 连续（见 `seaplaneCircuitPose`），且多一个浮筒水花强度要推给 `Seaplane Spray`。
+       * 整个动作在航道坐标系里：原点是停靠点，+Z 朝外海。
+       */
+      kind: 'seaplane-circuit'
+      laneLength: number
+      restY: number
+      cruiseY: number
+      radiusX: number
+      radiusZ: number
+    }
+  | {
+      /**
+       * 摩托艇拖曳伞：艇出港放伞、外海回转、回程收伞停回码头。动画根本身不动，
+       * 运行时按名字找子节点 `Tow Boat` / `Tow Sail` / `Tow Line` 分别摆放——
+       * 艇和伞走的是同一条路径上的两个点，不是一个刚体。见 `towParasailPose`。
+       */
+      kind: 'tow-parasail'
+      outLength: number
+      radiusX: number
+      radiusZ: number
+      restY: number
+      sailHeight: number
+      towLength: number
+    }
+  | {
+      /**
+       * 水上摩托："8"字绕圈，每台是动画根的一个直接子节点，按 `userData.slalomPhase`
+       * 错开相位（与 `carousel-gallop` 读 `bobPhase` 同一种写法）。
+       */
+      kind: 'jet-ski-slalom'
+      centerZ: number
+      radiusX: number
+      radiusZ: number
+      restY: number
+    }
 
 /**
  * A material that should brighten only while its facility is running — the
@@ -266,6 +305,23 @@ export interface FacilityModelBuildInput {
    * model; the flight is judged in-game.
    */
   flightRange: number
+  /**
+   * 水上设施的码头与航道，已经换算到设施**局部**坐标（设施旋转已抵消）：
+   * 码头从原点沿偏航 `heading` 伸出，`pierStart`/`dock` 是到原点的水平距离，
+   * `waterY` 是水面相对设施原点（= `groundSurfaceY`）的高度，通常为负。
+   *
+   * 游戏里由渲染器按设施在图上的位置解析（`resolveWaterfrontRoute`），模型画廊没有
+   * 地形、传 `null`，builder 退回一个贴着占地的示意布局——和 `flightRange = 0` 同理：
+   * 画廊审的是模型，码头多长、朝哪边在游戏里验。
+   */
+  waterfront?: FacilityWaterfront | null
+}
+
+export interface FacilityWaterfront {
+  heading: number
+  pierStart: number
+  dock: number
+  waterY: number
 }
 
 export type FacilityModelBuilder = (input: FacilityModelBuildInput) => FacilityModelParts

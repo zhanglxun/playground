@@ -9,6 +9,7 @@ import {
   paraglidingSoarPose,
   waterRideBoatPose,
 } from '../motionProfiles'
+import { jetSkiSlalomPose, seaplaneCircuitPose, towParasailPose } from '../waterCraftMotion'
 import type { FacilityModelParts, RideAnimation } from './facilityModelTypes'
 
 /**
@@ -49,6 +50,28 @@ export function computeNightFactor(daylight: number): number {
  */
 export function computeGlowPulse(clockSeconds: number): number {
   return 0.86 + 0.14 * Math.sin(clockSeconds * 1.7)
+}
+
+const UP = new THREE.Vector3(0, 1, 0)
+const TOW_FROM = new THREE.Vector3()
+const TOW_TO = new THREE.Vector3()
+const TOW_SPAN = new THREE.Vector3()
+
+/**
+ * 动画根下按名字找的部件，找一次就记住。
+ *
+ * 不把部件引用塞进 `userData`：`Object3D.toJSON()` 会把 `userData` 整个 JSON 化，
+ * 里面放对象引用就是循环结构。名字查找每个部件每个根只做一次。
+ */
+const namedChildCache = new WeakMap<THREE.Object3D, Map<string, THREE.Object3D | null>>()
+function namedChild(root: THREE.Object3D, name: string): THREE.Object3D | null {
+  let cache = namedChildCache.get(root)
+  if (!cache) {
+    cache = new Map()
+    namedChildCache.set(root, cache)
+  }
+  if (!cache.has(name)) cache.set(name, root.getObjectByName(name) ?? null)
+  return cache.get(name)!
 }
 
 export function applyRideAnimation(
@@ -101,6 +124,63 @@ export function applyRideAnimation(
       root.rotation.set(0, pose.headingRadians, pose.bankRadians, 'YZX')
       return
     }
+    case 'seaplane-circuit': {
+      const pose = seaplaneCircuitPose(elapsedSeconds, animation)
+      root.position.set(pose.x, pose.y, pose.z)
+      // 'YXZ'：先偏航、再俯仰、最后滚转，即飞机自身的机头/机翼轴——俯仰和滚转都要
+      // 绕机体轴而不是世界轴。
+      root.rotation.set(-pose.pitchRadians, pose.headingRadians, pose.bankRadians, 'YXZ')
+      const spray = namedChild(root, 'Seaplane Spray')
+      if (spray) {
+        const strength = Math.min(1, Math.max(0, pose.spray))
+        spray.visible = strength > 0.03
+        spray.scale.set(0.5 + strength * 0.5, strength, 0.4 + strength * 0.8)
+      }
+      return
+    }
+    case 'tow-parasail': {
+      const pose = towParasailPose(elapsedSeconds, animation)
+      const boat = namedChild(root, 'Tow Boat')
+      const sail = namedChild(root, 'Tow Sail')
+      const line = namedChild(root, 'Tow Line')
+      if (boat) {
+        boat.position.set(pose.boat.x, pose.boat.y, pose.boat.z)
+        boat.rotation.set(0, pose.boat.headingRadians, pose.boat.bankRadians, 'YXZ')
+        const wake = namedChild(boat, 'Tow Boat Wake')
+        if (wake) {
+          wake.visible = pose.speedFraction > 0.05
+          wake.scale.set(1, 1, 0.3 + pose.speedFraction * 0.9)
+        }
+      }
+      if (sail) {
+        sail.position.set(pose.sail.x, pose.sail.y, pose.sail.z)
+        sail.rotation.set(0, pose.sail.headingRadians, pose.sail.bankRadians, 'YXZ')
+        // 收在艇尾时缩成一团，放出过程中张开。
+        sail.scale.setScalar(0.28 + 0.72 * pose.deploy)
+      }
+      if (line && boat && sail) {
+        // 拖绳从艇尾拉到伞下吊带：两端都跟着各自的朝向走。
+        TOW_FROM.set(0, 0.62, -1.25).applyEuler(boat.rotation).add(boat.position)
+        const harnessY = typeof sail.userData.harnessY === 'number' ? sail.userData.harnessY : 0.3
+        TOW_TO.set(0, harnessY * sail.scale.y, 0).add(sail.position)
+        TOW_SPAN.subVectors(TOW_TO, TOW_FROM)
+        const length = TOW_SPAN.length()
+        line.visible = pose.deploy > 0.03 && length > 0.2
+        line.position.copy(TOW_FROM).addScaledVector(TOW_SPAN, 0.5)
+        line.quaternion.setFromUnitVectors(UP, TOW_SPAN.normalize())
+        line.scale.set(1, Math.max(0.001, length), 1)
+      }
+      return
+    }
+    case 'jet-ski-slalom':
+      root.children.forEach((child) => {
+        const phase = child.userData.slalomPhase
+        if (typeof phase !== 'number') return
+        const pose = jetSkiSlalomPose(elapsedSeconds, animation, phase)
+        child.position.set(pose.x, pose.y, pose.z)
+        child.rotation.set(0, pose.headingRadians, pose.bankRadians, 'YXZ')
+      })
+      return
     case 'heli-tour': {
       const pose = helicopterTourPose(elapsedSeconds, animation)
       root.position.set(pose.x, pose.y, pose.z)

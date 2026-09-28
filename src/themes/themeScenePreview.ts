@@ -11,6 +11,13 @@ import {
 import { AnimalPopulationSystem } from '../domain/extensions/AnimalPopulationSystem'
 import { resolveSceneElementAnchors } from '../domain/extensions/resolveSceneElementAnchors'
 import { MapGrid } from '../domain/world/MapGrid'
+import { MapOccupancy } from '../domain/world/MapOccupancy'
+import {
+  createFacilityInstance,
+  type FacilityInstance,
+  type FacilityRotation,
+} from '../domain/facilities/Facility'
+import { PlacedFacilityRenderer } from '../rendering/facilities/PlacedFacilityRenderer'
 import {
   AnimalPopulationRenderer,
   type AnimalHabitatRuntime,
@@ -36,6 +43,11 @@ import type { ThemePack } from './types'
  * `&hemiGround=`/`&skyColor=`/`&sunFloor=`, `&sunElev=`/`&sunAzim=` — let
  * candidate values be judged against a real scene before they are written into a
  * palette or the renderer.
+ *
+ * `&facilities=jet-ski,seaplane` 把设施放进场景并让它们一直运行，用来在真实地形上
+ * 审模型与动作（水上设施的码头朝向、航道、飞行路线都取决于摆放位置，画廊里看不出来）。
+ * 每个设施从 `&near=x,z`（缺省为镜头焦点）由近到远找第一个合法位置，走的是游戏同一套
+ * 放置校验与 `PlacedFacilityRenderer`。
  */
 const params = new URLSearchParams(window.location.search)
 const themeId = params.get('theme') ?? 'paris'
@@ -203,6 +215,52 @@ const animalRenderer = new AnimalPopulationRenderer(
   theme.world.environment.waterLevel,
 )
 
+/** `&facilities=`：在合法位置放下设施并保持运行，渲染走游戏同一个 `PlacedFacilityRenderer`。 */
+const facilityIds = (params.get('facilities') ?? '').split(',').filter(Boolean)
+const facilityRenderer = facilityIds.length
+  ? new PlacedFacilityRenderer(
+      scene,
+      animalGrid,
+      theme.facilities.definitions,
+      theme.world.environment.groundSurfaceY,
+      {},
+      theme.world.environment.waterLevel,
+    )
+  : null
+const placedFacilities: FacilityInstance[] = []
+if (facilityRenderer) {
+  const occupancy = new MapOccupancy(animalGrid)
+  const nearParam = params.get('near')?.split(',').map(Number)
+  const near = {
+    x: nearParam?.[0] ?? theme.world.camera.initialTarget[0],
+    z: nearParam?.[1] ?? theme.world.camera.initialTarget[2],
+  }
+  const anchors: { x: number; y: number; distance: number }[] = []
+  for (let y = 0; y < animalGrid.height; y++)
+    for (let x = 0; x < animalGrid.width; x++) {
+      const world = animalGrid.gridToWorld({ x, y })
+      anchors.push({ x, y, distance: Math.hypot(world.x - near.x, world.z - near.z) })
+    }
+  anchors.sort((a, b) => a.distance - b.distance)
+  for (const [index, id] of facilityIds.entries()) {
+    const definition = theme.facilities.definitions[id]
+    if (!definition) continue
+    search: for (const anchor of anchors)
+      for (const rotation of [0, 90, 180, 270] as FacilityRotation[]) {
+        const instance = createFacilityInstance(`preview-${index}`, definition, anchor, rotation)
+        if (!occupancy.checkFacilityPlacement(instance, definition).valid) continue
+        occupancy.occupyFacility(instance, definition)
+        placedFacilities.push({ ...instance, status: 'running', entranceNodeId: 'preview' })
+        break search
+      }
+  }
+  facilityRenderer.sync(placedFacilities)
+  // `&time=` 同样推进设施动画，截图能直接落在"飞机在空中""伞已放出"这些时刻。
+  const startTime = Number(params.get('time') ?? 0)
+  if (startTime > 0) facilityRenderer.update(startTime)
+  document.title = `${document.title} · ${placedFacilities.map((f) => `${f.definitionId}@${f.gridPosition.x},${f.gridPosition.y},${f.rotation}`).join(' ')}`
+}
+
 const { camera: cameraConfig } = theme.world
 const aspect = window.innerWidth / window.innerHeight
 const halfHeight = cameraConfig.viewHeight / 2
@@ -303,6 +361,7 @@ renderer.setAnimationLoop(() => {
   world.update(elapsed)
   animalSystem.update(1 / 60)
   animalRenderer.update(elapsed, daylight, animalHabitats)
+  facilityRenderer?.update(1 / 60, daylight, dayFraction)
   controls.update()
   solveFog()
   renderer.render(scene, camera)

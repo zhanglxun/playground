@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { FACILITY_DEFINITIONS } from '../../../data/facilities'
 import { M3_FACILITY_DEFINITIONS } from '../../../data/m3Facilities'
+import { WATER_FACILITY_DEFINITIONS } from '../../../data/waterFacilities'
 import type { FacilityDefinition } from '../../../domain/facilities/Facility'
 import { disposeFacilityModelParts } from './facilityModelCtx'
 import { FACILITY_MODEL_REGISTRY } from './facilityModelRegistry'
@@ -21,6 +22,7 @@ const ALL_DEFINITIONS: Record<string, FacilityDefinition> = {
   ...FACILITY_DEFINITIONS,
   ...CARNIVAL_FACILITY_DEFINITIONS,
   ...M3_FACILITY_DEFINITIONS,
+  ...WATER_FACILITY_DEFINITIONS,
 }
 
 /** The two rides deliberately resolved outside the registry — see
@@ -36,6 +38,9 @@ const M3_MODEL_KEYS = new Set(
 const KNOWN_MODEL_KEYS = new Set(
   Object.values(ALL_DEFINITIONS).map((definition) => definition.modelKey),
 )
+
+/** 动画根只是容器、运动全在子节点上的动画种类。 */
+const CONTAINER_KINDS = new Set(['tow-parasail', 'jet-ski-slalom'])
 
 describe('FACILITY_MODEL_REGISTRY', () => {
   it('has no orphan keys — every registered modelKey belongs to a real facility', () => {
@@ -91,7 +96,14 @@ describe('FACILITY_MODEL_REGISTRY', () => {
         facilityId: `test-${modelKey}`,
         flightRange: definition.flightRange ?? 0,
       })
-      if (parts.animatedRoot) {
+      if (parts.animatedRoot && parts.animation && CONTAINER_KINDS.has(parts.animation.kind)) {
+        // 动画根本身不动、只摆放子节点的两种水上设施：跟随目标必须是根下真正在动的
+        // 那个部件（伞上的游客、第一台水上摩托），跟随根等于镜头钉在码头外不动。
+        let node = parts.followTarget
+        while (node && node !== parts.animatedRoot) node = node.parent
+        expect(parts.followTarget, modelKey).not.toBe(parts.animatedRoot)
+        expect(node, modelKey).toBe(parts.animatedRoot)
+      } else if (parts.animatedRoot) {
         // Equivalence with the pre-migration `animatedRoot ?? …` fallback in
         // `getFollowWorldPosition`. See the plan's §2.3.
         expect(parts.followTarget, modelKey).toBe(parts.animatedRoot)

@@ -66,8 +66,9 @@ describe('正交镜头的轨道半径', () => {
     const { position, startRadius, endRadius } = runZoomLoop(false)
     // 记录 bug 的实际速度：十轮滚轮半径就掉一半（350.6 → 173.9），相机从 197 掉到 97.7。
     // 照这个速度再滚十几下就低于峰顶 48，相机进山体，画面上出现那道"拱门"。
+    // 阈值取相对值：默认机位/焦点调过一次后，绝对高度 100 就擦线失败了。
     expect(endRadius).toBeLessThan(startRadius * 0.55)
-    expect(position.y).toBeLessThan(100)
+    expect(position.y).toBeLessThan(CAMERA.initialPosition[1] * 0.55)
   })
 
   it('钉住半径后，相机高度与半径都不随缩放漂移', () => {

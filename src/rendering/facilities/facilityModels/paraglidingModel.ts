@@ -44,14 +44,6 @@ export function createParaglidingModel({
   const rock = createMaterial(parts, 0x8a7a63)
   const deckWood = createMaterial(parts, 0xb5854a)
   const rail = createMaterial(parts, 0x3f5b68)
-  const canopyA = createMaterial(parts, 0x4da34a)
-  const canopyB = createMaterial(parts, 0xf2f6f8)
-  const canopyEdge = createMaterial(parts, 0x2f6f34)
-  const harness = createMaterial(parts, 0x6b503a)
-  const riser = createMaterial(parts, 0xcfc6b2)
-  const pilot = createMaterial(parts, 0xf1b58a)
-  const jacket = createMaterial(parts, 0xd94f45)
-
   // Launch platform. Deliberately compact and pulled inside the footprint:
   // the entrance flag stands one cell beyond the pad on +Z, and the old
   // radius-2.1 outcrop at z≈6.5 swallowed it whole. Same lesson as the
@@ -88,6 +80,51 @@ export function createParaglidingModel({
     riseY: worldTour ? flightRange * 0.05 : size * 0.16,
   }
   parts.group.add(glider)
+
+  addParagliderWing(parts, glider, PARAGLIDER_WING_COLORS)
+
+  return parts
+}
+
+export interface ParagliderWingColors {
+  canopy: number
+  band: number
+  edge: number
+  harness: number
+  riser: number
+  skin: number
+  jacket: number
+}
+
+/** M11 验收过的配色：绿伞两道白带、红夹克。 */
+export const PARAGLIDER_WING_COLORS: ParagliderWingColors = {
+  canopy: 0x4da34a,
+  band: 0xf2f6f8,
+  edge: 0x2f6f34,
+  harness: 0x6b503a,
+  riser: 0xcfc6b2,
+  skin: 0xf1b58a,
+  jacket: 0xd94f45,
+}
+
+/**
+ * 伞衣、四组伞绳与坐姿飞行员，原点在吊带处（伞在上方约 2.35）。
+ *
+ * 从 `createParaglidingModel` 原样抽出，给翡翠孤峰的摩托艇拖曳伞复用——管理员要求
+ * 拖曳伞"用我们现在那个滑翔伞"，两处共用一份几何，改一处两边同时生效。
+ */
+export function addParagliderWing(
+  parts: FacilityModelParts,
+  glider: THREE.Group,
+  colors: ParagliderWingColors,
+): void {
+  const canopyA = createMaterial(parts, colors.canopy)
+  const canopyB = createMaterial(parts, colors.band)
+  const canopyEdge = createMaterial(parts, colors.edge)
+  const harness = createMaterial(parts, colors.harness)
+  const riser = createMaterial(parts, colors.riser)
+  const pilot = createMaterial(parts, colors.skin)
+  const jacket = createMaterial(parts, colors.jacket)
 
   // Canopy. Built as a genuine circular arc: each cell sits at angle φ on a
   // circle of radius R and is rolled by exactly φ, so neighbours meet edge to
@@ -183,8 +220,6 @@ export function createParaglidingModel({
     glider,
     new THREE.Euler(-0.32, 0, 0),
   )
-
-  return parts
 }
 
 export const PARAGLIDING_FACILITY_MODELS: Record<string, FacilityModelBuilder> = {

@@ -2,6 +2,7 @@ import type { SkippedRestoreEntry } from './MapOccupancy'
 
 const REASON_TEXT: Record<SkippedRestoreEntry['reason'], string> = {
   'not-buildable': '该地块不可建造',
+  'needs-waterfront': '这里伸不出通往开阔水面的码头',
   'out-of-bounds': '超出地图范围',
   occupied: '位置被其他建筑占用',
   'definition-missing': '找不到它的定义',

@@ -15,6 +15,9 @@ import { DROP_TOWER_FACILITY_MODELS } from './dropTowerModel'
 import { HARBOUR_CAFE_FACILITY_MODELS } from './harbourCafeModel'
 import { CLOCK_TOWER_FACILITY_MODELS } from './clockTowerModel'
 import { COTTAGE_CLUSTER_FACILITY_MODELS } from './cottageClusterModel'
+import { JET_SKI_DOCK_FACILITY_MODELS } from './jetSkiDockModel'
+import { PARASAIL_TOW_FACILITY_MODELS } from './parasailTowModel'
+import { SEAPLANE_DOCK_FACILITY_MODELS } from './seaplaneDockModel'
 import type { FacilityModelBuilder } from './facilityModelTypes'
 
 /**
@@ -66,4 +69,8 @@ export const FACILITY_MODEL_REGISTRY: Record<string, FacilityModelBuilder> = {
   ...HARBOUR_CAFE_FACILITY_MODELS,
   ...CLOCK_TOWER_FACILITY_MODELS,
   ...COTTAGE_CLUSTER_FACILITY_MODELS,
+  // 翡翠孤峰阶段 D：水上设施（岸上基座 + 码头 + 水面航道）。
+  ...JET_SKI_DOCK_FACILITY_MODELS,
+  ...PARASAIL_TOW_FACILITY_MODELS,
+  ...SEAPLANE_DOCK_FACILITY_MODELS,
 }

@@ -48,14 +48,14 @@ describe('coral cove dual-island terrain and stable asset grounding', () => {
     expect(islandHeight(0, 0)).toBe(1.35)
   })
 
-  it('keeps the moved secondary island aligned and leaves about one main-island width of water', () => {
+  it('keeps the secondary vegetation over the secondary island and leaves about one main-island width of water', () => {
+    // 副岛地形是静态的（COVE_ISLANDS），编辑器只能移动它上面的植被组；植被逐件经 onGround
+    // 贴地、落水即不生成，所以地标可以偏离地形中心（2026-09-16 编辑器里拖过一次），
+    // 但地标中心必须仍在副岛陆地上，否则整组植被会被静默清空。
     const secondary = CORAL_COVE_LANDMARKS.find((p) => p.id === 'cove-secondary')!
-    expect([secondary.position[0], secondary.position[2]]).toEqual([...COVE_ISLANDS[1].center])
-    const reef = CORAL_COVE_LANDMARKS.find((p) => p.id === 'cove-reef-secondary')!
-    expect([
-      reef.position[0] - secondary.position[0],
-      reef.position[2] - secondary.position[2],
-    ]).toEqual([11, 8])
+    expect(islandHeight(secondary.position[0], secondary.position[2])).toBeGreaterThan(1)
+    const [cx, cz] = COVE_ISLANDS[1].center
+    expect(Math.hypot(secondary.position[0] - cx, secondary.position[2] - cz)).toBeLessThan(5)
     const boundaries = COVE_ISLANDS.map((island) =>
       Array.from({ length: 180 }, (_, i) => shorePoint((i * Math.PI) / 90, island)),
     )

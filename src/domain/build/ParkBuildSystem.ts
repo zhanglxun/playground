@@ -1,9 +1,5 @@
 import type { FacilityDefinition, FacilityInstance, FacilityRotation } from '../facilities/Facility'
-import {
-  createFacilityInstance,
-  getFacilityEntranceCoordinate,
-  getFacilityOccupiedCells,
-} from '../facilities/Facility'
+import { createFacilityInstance, getFacilityEntranceCoordinate } from '../facilities/Facility'
 import type { GridCoordinate } from '../world/MapGrid'
 import type { PlacementFailureReason, SkippedRestoreEntry } from '../world/MapOccupancy'
 import { MapOccupancy } from '../world/MapOccupancy'
@@ -70,8 +66,7 @@ export class ParkBuildSystem {
       instanceId = this.idFactory()
     }
     const instance = createFacilityInstance(instanceId, definition, anchor, rotation)
-    const cells = getFacilityOccupiedCells(instance, definition)
-    const placement = this.occupancy.checkPlacement(cells)
+    const placement = this.occupancy.checkFacilityPlacement(instance, definition)
     if (!placement.valid) return { success: false, reason: placement.reason }
 
     this.occupancy.occupyFacility(instance, definition)
@@ -97,8 +92,9 @@ export class ParkBuildSystem {
       gridPosition: { ...anchor },
       rotation,
     }
-    const cells = getFacilityOccupiedCells(moved, definition)
-    const placement = this.occupancy.checkPlacement(cells, { ignoreEntityId: facilityId })
+    const placement = this.occupancy.checkFacilityPlacement(moved, definition, {
+      ignoreEntityId: facilityId,
+    })
     if (!placement.valid) return { success: false, reason: placement.reason }
 
     this.occupancy.release(facilityId)
@@ -289,9 +285,7 @@ export class ParkBuildSystem {
         continue
       }
       // 先查后占：`occupyFacility` 内部检查失败会抛，这里要的是跳过而不是中断。
-      const placement = this.occupancy.checkPlacement(
-        getFacilityOccupiedCells(facility, definition),
-      )
+      const placement = this.occupancy.checkFacilityPlacement(facility, definition)
       if (!placement.valid) {
         skipped.push({
           entityId: facility.id,

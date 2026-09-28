@@ -1,5 +1,6 @@
 import type { FacilityDefinition, FacilityInstance } from '../facilities/Facility'
 import { getFacilityOccupiedCells } from '../facilities/Facility'
+import { resolveWaterfrontRoute } from '../facilities/Waterfront'
 import type { DecorationDefinition, DecorationInstance } from '../decorations/Decoration'
 import { getDecorationOccupiedCells } from '../decorations/Decoration'
 import type { GridCoordinate } from './MapGrid'
@@ -12,7 +13,12 @@ export interface CellOccupant {
   kind: OccupantKind
 }
 
-export type PlacementFailureReason = 'out-of-bounds' | 'not-buildable' | 'occupied'
+/**
+ * `needs-waterfront`：水上设施占地本身合法，但从这里伸不出一条通往开阔水面的码头
+ * （见 `Waterfront.ts`）。
+ */
+export type PlacementFailureReason =
+  'out-of-bounds' | 'not-buildable' | 'occupied' | 'needs-waterfront'
 
 /**
  * 一个在 `restore()` 时放不回地图的实体。
@@ -94,6 +100,23 @@ export class MapOccupancy {
     }
 
     return { valid: true }
+  }
+
+  /**
+   * 设施的完整放置判定：占地格 + 设施自身的附加约束（目前只有水上设施的临海要求）。
+   *
+   * 建造、移动、预览和读档都走这里，而不是各自调 `checkPlacement` 再补判断——漏掉任何
+   * 一处，就会出现"预览是绿的、放下去却失败"或"读档时一台水上飞机落在内陆"。
+   */
+  checkFacilityPlacement(
+    instance: Pick<FacilityInstance, 'gridPosition' | 'rotation'>,
+    definition: FacilityDefinition,
+    options: PlacementCheckOptions = {},
+  ): PlacementResult {
+    const result = this.checkPlacement(getFacilityOccupiedCells(instance, definition), options)
+    if (!result.valid || !definition.waterfront) return result
+    if (resolveWaterfrontRoute(this.grid, instance, definition)) return result
+    return { valid: false, reason: 'needs-waterfront', coordinate: { ...instance.gridPosition } }
   }
 
   occupy(entityId: string, coordinates: readonly GridCoordinate[], kind: OccupantKind): void {

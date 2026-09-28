@@ -3,6 +3,7 @@ import * as THREE from 'three'
 
 import type { FacilityDefinition, FacilityInstance } from '../../domain/facilities/Facility'
 import { getRotatedFootprint } from '../../domain/facilities/Facility'
+import { resolveWaterfrontRoute } from '../../domain/facilities/Waterfront'
 import { MapGrid, type GridCoordinate } from '../../domain/world/MapGrid'
 import {
   createM3LargeRideModel,
@@ -22,7 +23,7 @@ import {
   computeNightFactor,
   tickFacilityModel,
 } from './facilityModels/facilityModelRuntime'
-import type { FacilityModelParts } from './facilityModels/facilityModelTypes'
+import type { FacilityModelParts, FacilityWaterfront } from './facilityModels/facilityModelTypes'
 import { pruneSubTexelShadowCasters } from '../shadowBudget'
 import type { FacilitySkinOverride } from '../../themes/types'
 
@@ -56,6 +57,10 @@ const WORLD_TOUR_SCENERY_ALLOWANCE = 30
 
 interface RenderedFacility {
   skinId: string | null
+  /**
+   * 水上设施按建造时的位置/朝向解析码头，挪动后要重建；其余设施为 null，挪动只改摆放。
+   */
+  waterfrontKey: string | null
   parts: FacilityModelParts
   entranceMaterial: THREE.MeshStandardMaterial
   largeRideModel: LargeRideModel | null
@@ -75,6 +80,8 @@ export class PlacedFacilityRenderer {
     private readonly definitions: Readonly<Record<string, FacilityDefinition>>,
     private readonly groundSurfaceY: number,
     private readonly skinDefinitions: Readonly<Record<string, FacilitySkinOverride>> = {},
+    /** 水面高度（世界 Y）。只有水上设施用得到；缺省时当作与地面齐平。 */
+    private readonly waterLevel: number = groundSurfaceY,
   ) {}
 
   sync(
@@ -92,11 +99,15 @@ export class PlacedFacilityRenderer {
       if (!definition) return
 
       const skinId = skinSelections[instance.id] ?? null
+      const waterfrontKey = definition.waterfront
+        ? `${instance.gridPosition.x}:${instance.gridPosition.y}:${instance.rotation}`
+        : null
       const existing = this.rendered.get(instance.id)
-      if (existing && existing.skinId !== skinId) this.removeRendered(instance.id, existing)
+      if (existing && (existing.skinId !== skinId || existing.waterfrontKey !== waterfrontKey))
+        this.removeRendered(instance.id, existing)
       const rendered =
         this.rendered.get(instance.id) ??
-        this.createRendered(instance.id, definition, skinId, instance.gridPosition)
+        this.createRendered(instance.id, definition, skinId, instance)
       this.positionRendered(rendered.parts.group, instance, definition)
       this.applyRuntimeState(rendered, instance)
     })
@@ -240,16 +251,40 @@ export class PlacedFacilityRenderer {
     return Math.max(0, Math.min(desired, toEdge + WORLD_TOUR_SCENERY_ALLOWANCE))
   }
 
+  /**
+   * 水上设施的码头与航道，换算到设施局部坐标。
+   *
+   * 领域层给的是世界偏航角；设施组绕 Y 转了 `-rotation`，局部偏航 = 世界偏航 + rotation。
+   * 解析不到（理论上放置校验已经挡住了，这里兜底老档/手改存档）就返回 null，模型退回
+   * 画廊的示意布局，而不是把码头伸进山里。
+   */
+  private resolveWaterfront(
+    definition: FacilityDefinition,
+    instance: Pick<FacilityInstance, 'gridPosition' | 'rotation'>,
+  ): FacilityWaterfront | null {
+    if (!definition.waterfront) return null
+    const route = resolveWaterfrontRoute(this.grid, instance, definition)
+    if (!route) return null
+    return {
+      heading: route.heading + THREE.MathUtils.degToRad(instance.rotation),
+      pierStart: route.pierStart,
+      dock: route.dock,
+      waterY: this.waterLevel - this.groundSurfaceY,
+    }
+  }
+
   private createRendered(
     facilityId: string,
     definition: FacilityDefinition,
     skinId: string | null,
-    gridPosition: GridCoordinate,
+    instance: Pick<FacilityInstance, 'gridPosition' | 'rotation'>,
   ): RenderedFacility {
+    const gridPosition = instance.gridPosition
     const entranceMaterial = createEntranceMaterial()
     const worldWidth = definition.footprint.width * this.grid.cellSize
     const worldDepth = definition.footprint.height * this.grid.cellSize
     const flightRange = this.resolveFlightRange(definition, gridPosition)
+    const waterfront = this.resolveWaterfront(definition, instance)
 
     // Every facility model now comes from the registry — the inline builders
     // and the `if/else` chain that used to live here are gone (L2 phase two).
@@ -259,11 +294,14 @@ export class PlacedFacilityRenderer {
     // rather than wrapped into a `FacilityModelBuilder`.
     const builder = FACILITY_MODEL_REGISTRY[definition.modelKey]
     const parts = builder
-      ? builder({ definition, worldWidth, worldDepth, facilityId, flightRange })
+      ? builder({ definition, worldWidth, worldDepth, facilityId, flightRange, waterfront })
       : createFacilityModelParts(`Facility ${facilityId}`)
 
     const rendered: RenderedFacility = {
       skinId,
+      waterfrontKey: definition.waterfront
+        ? `${gridPosition.x}:${gridPosition.y}:${instance.rotation}`
+        : null,
       parts,
       entranceMaterial,
       largeRideModel: null,

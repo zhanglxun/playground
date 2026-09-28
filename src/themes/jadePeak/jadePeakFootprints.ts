@@ -4,6 +4,7 @@ import type { LandmarkPlacement, ProtectedZone } from '../types'
 import { jadeGroveTreeLayout } from './jadePeakFlora'
 import { jadeOverwaterLayout } from './jadePeakOverwater'
 import { JADE_PALM_GROVES } from './jadePeakPalmGroves'
+import { jadeVolcanicRockClusters } from './jadePeakRocks'
 import { JADE_GRID, cellCentre, jadeTerrainAt, jadeTerrainOverrides } from './jadePeakTerrain'
 
 /**
@@ -14,8 +15,13 @@ import { JADE_GRID, cellCentre, jadeTerrainAt, jadeTerrainOverrides } from './ja
  *
  * 规则：
  * - 格子只要有一个采样点落进形状就判保护（半个格子压在花坛上也是穿帮）；
- * - 只把**本来可建**的格改成保护，坡、水保持原样；
+ * - 陆上生活节点只把**本来可建**的格改成保护；
  * - 入口格永不保护。
+ *
+ * 另有一块"水岸障碍"（`jade-shore-obstacles`）：浮桥、水屋、滩坡上的椰树与渔家道具所在的
+ * 水面/沙滩格。它们本来就不可建，圈成保护格**不影响任何建造**，唯一的作用是让水上设施的
+ * 码头和航道（`resolveWaterfrontRoute`）绕开它们——否则码头会从独木舟上穿过、水上飞机
+ * 会在水屋中间滑跑。同样由地标数据现算，挪了水屋，航道避让跟着走。
  */
 
 /** 浮桥登岸点：Z 字桥的第一个节点（浮桥由地形推导，不是可移动地标）。 */
@@ -156,6 +162,94 @@ function cellsWhere(
   return cells
 }
 
+/** 在某块世界范围里找所有"有采样点落进形状"的**本来不可建**的格（水、滩坡）。 */
+function obstacleCellsWhere(
+  bounds: THREE.Box2,
+  inside: (x: number, z: number) => boolean,
+): GridCoordinate[] {
+  const size = JADE_GRID.cellSize
+  const x0 = Math.max(0, Math.floor((bounds.min.x - JADE_GRID.originWorldX) / size))
+  const x1 = Math.min(
+    JADE_GRID.width - 1,
+    Math.floor((bounds.max.x - JADE_GRID.originWorldX) / size),
+  )
+  const y0 = Math.max(0, Math.floor((bounds.min.y - JADE_GRID.originWorldZ) / size))
+  const y1 = Math.min(
+    JADE_GRID.height - 1,
+    Math.floor((bounds.max.y - JADE_GRID.originWorldZ) / size),
+  )
+  const cells: GridCoordinate[] = []
+  for (let y = y0; y <= y1; y++)
+    for (let x = x0; x <= x1; x++) {
+      const [cx, cz] = cellCentre(x, y)
+      if (jadeTerrainAt(cx, cz) === 'buildable') continue
+      let hit = false
+      for (let sy = 0; !hit && sy < 3; sy++)
+        for (let sx = 0; !hit && sx < 3; sx++)
+          hit = inside(cx + ((sx + 0.5) / 3 - 0.5) * size, cz + ((sy + 0.5) / 3 - 0.5) * size)
+      if (hit) cells.push({ x, y })
+    }
+  return cells
+}
+
+/**
+ * 水岸障碍格：水上设施的码头与航道必须绕开的景观。半径取各自模型的外包再留一点余量
+ * （水屋含私人露台与支桥约 8，浮桥桥面半宽约 1.8 再加灯柱和垂链）。
+ */
+function jadeShoreObstacleCells(
+  landmarks: readonly LandmarkPlacement[],
+  entrance: GridCoordinate,
+): GridCoordinate[] {
+  const discs: { center: THREE.Vector2; radius: number }[] = []
+  const lines: { points: THREE.Vector2[]; radius: number }[] = [
+    { points: jadeOverwaterLayout().route, radius: 3.4 },
+    { points: jadeBoardwalkPoints(entrance), radius: 2 },
+  ]
+  const disc = (id: string, radius: number) => {
+    const placement = placementOf(landmarks, id)
+    discs.push({ center: new THREE.Vector2(placement.position[0], placement.position[2]), radius })
+  }
+  for (const i of [1, 2, 3, 4]) disc(`jade-waterhouse-${i}`, 8.5)
+  disc('jade-fishing-camp', 5)
+  disc('jade-canoe', 4)
+  for (const i of [1, 2, 3]) disc(`jade-driftwood-${i}`, 3.5)
+  disc('jade-leaning-palm-1', 3)
+  disc('jade-leaning-palm-2', 3)
+  // 海滩火山黑岩：码头不能从石头堆里穿过去。
+  for (const cluster of jadeVolcanicRockClusters(landmarks))
+    discs.push({ center: new THREE.Vector2(cluster.x, cluster.z), radius: cluster.radius })
+  JADE_PALM_GROVES.forEach((grove, index) => {
+    const placement = placementOf(landmarks, grove.id)
+    for (const { x, z } of jadeGroveTreeLayout(index))
+      // 树冠半径约 2.5；码头从树冠下穿过去比擦过树干更显眼，所以按树冠圈。
+      discs.push({ center: landmarkToWorld(placement, x, z), radius: 2.4 })
+  })
+  const seen = new Set<string>()
+  const cells: GridCoordinate[] = []
+  const add = (found: GridCoordinate[]) =>
+    found.forEach((cell) => {
+      const key = `${cell.x}:${cell.y}`
+      if (seen.has(key)) return
+      seen.add(key)
+      cells.push(cell)
+    })
+  for (const { center, radius } of discs)
+    add(
+      obstacleCellsWhere(
+        new THREE.Box2(center.clone().subScalar(radius), center.clone().addScalar(radius)),
+        (x, z) => Math.hypot(x - center.x, z - center.y) < radius,
+      ),
+    )
+  for (const { points, radius } of lines)
+    add(
+      obstacleCellsWhere(
+        new THREE.Box2().setFromPoints(points).expandByScalar(radius),
+        (x, z) => distanceToPolyline(new THREE.Vector2(x, z), points) < radius,
+      ),
+    )
+  return cells
+}
+
 function placementOf(landmarks: readonly LandmarkPlacement[], id: string): LandmarkPlacement {
   const placement = landmarks.find((landmark) => landmark.id === id)
   if (!placement) throw new Error(`翡翠孤峰：缺少地标 ${id}`)
@@ -287,18 +381,25 @@ export function jadeLivingFootprints(landmarks: readonly LandmarkPlacement[]): {
       ;(neighbour.cells as GridCoordinate[]).push({ x, y })
       claimed.add(`${x}:${y}`)
     }
+  const obstacles = jadeShoreObstacleCells(landmarks, entrance)
+  if (obstacles.length)
+    zones.push({ id: 'jade-shore-obstacles', name: '水岸景观（码头与航道避让）', cells: obstacles })
   return { entrance, zones }
 }
 
-/** 地形覆盖：高度场推导的不可建格 + 生活节点保护格。 */
+/**
+ * 地形覆盖：高度场推导的不可建格 + 保护格。保护格**覆盖**原分类——水岸障碍格本来就是
+ * 水/滩坡，已在高度场覆盖表里，直接拼接会让同一格出现两次（`MapGrid` 拒绝重复）。
+ */
 export function jadeTerrainOverridesWith(zones: readonly ProtectedZone[]): CellTerrainOverride[] {
-  return [
-    ...jadeTerrainOverrides(),
-    ...zones.flatMap((zone) =>
-      zone.cells.map((coordinate) => ({
+  const byCell = new Map<string, CellTerrainOverride>()
+  for (const override of jadeTerrainOverrides())
+    byCell.set(`${override.coordinate.x}:${override.coordinate.y}`, override)
+  for (const zone of zones)
+    for (const coordinate of zone.cells)
+      byCell.set(`${coordinate.x}:${coordinate.y}`, {
         coordinate: { ...coordinate },
-        terrain: 'protected' as const,
-      })),
-    ),
-  ]
+        terrain: 'protected',
+      })
+  return [...byCell.values()]
 }

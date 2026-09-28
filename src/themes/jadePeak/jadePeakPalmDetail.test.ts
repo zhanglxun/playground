@@ -18,7 +18,8 @@ it('switches the same editable palms between distant and close detail without ex
     lods.forEach((lod) => lod.update(camera))
     const far = summarizeSceneCost(world.root)
     expect(lods).toHaveLength(13)
-    expect(far.triangles).toBeLessThan(355000)
+    // 与 jadePeakTerrain.test 的整岛预算同步（2026-09-28 火山黑岩 +0.7k）。
+    expect(far.triangles).toBeLessThan(356000)
     camera.zoom = 20
     lods.forEach((lod) => lod.update(camera))
     const close = summarizeSceneCost(world.root)

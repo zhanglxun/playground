@@ -455,7 +455,7 @@ export function createJadePeakWorld(definition: Readonly<WorldDefinition>): Worl
   const rockRoot = new THREE.Group()
   rockRoot.name = '山脊露岩 · 沟谷碎石 · 岸外礁石'
   root.add(rockRoot)
-  buildJadeRocks(flora, rockRoot)
+  buildJadeRocks(flora, rockRoot, definition.landmarks)
   const strandRoot = new THREE.Group()
   strandRoot.name = '潮线'
   root.add(strandRoot)

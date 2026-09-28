@@ -16,6 +16,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 
 import { FACILITY_DEFINITIONS } from '../data/facilities'
 import { M3_FACILITY_DEFINITIONS } from '../data/m3Facilities'
+import { WATER_FACILITY_DEFINITIONS } from '../data/waterFacilities'
 import type { DecorationDefinition } from '../domain/decorations/Decoration'
 import type { FacilityCategory, FacilityDefinition } from '../domain/facilities/Facility'
 import { MapGrid } from '../domain/world/MapGrid'
@@ -172,6 +173,7 @@ const FACILITY_DEFINITIONS_BY_MODEL_KEY = new Map<string, FacilityDefinition>(
     ...Object.values(FACILITY_DEFINITIONS),
     ...Object.values(M3_FACILITY_DEFINITIONS),
     ...Object.values(CARNIVAL_FACILITY_DEFINITIONS),
+    ...Object.values(WATER_FACILITY_DEFINITIONS),
   ].map((definition) => [definition.modelKey, definition]),
 )
 

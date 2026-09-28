@@ -268,7 +268,10 @@ export function jadeTerrainAt(worldX: number, worldZ: number): CellTerrain {
       lowest = Math.min(lowest, h)
       highest = Math.max(highest, h)
     }
-  if (highest <= 0.05) return 'water'
+  // "水"要整格都有一点深度：刚没过水面的冲浪带归滩坡。水上设施的码头端和航道只认
+  // `water` 格（`resolveWaterfrontRoute`），按 0.05 判时浅滩舌带也算水，飞机会停在
+  // 0.1 深的沙上。
+  if (highest <= -0.15) return 'water'
   // 整格必须完整落在平坦海岸带上：山坡和沙滩都不可建。
   if (lowest < GROUND_Y - 0.01 || highest > GROUND_Y + 0.01) return 'background'
   return 'buildable'

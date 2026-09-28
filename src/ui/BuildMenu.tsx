@@ -22,6 +22,7 @@ interface BuildMenuProps {
 const FAILURE_MESSAGES = {
   'out-of-bounds': '设施超出了地图边界',
   'not-buildable': '这里不是可建造区域',
+  'needs-waterfront': '水上设施要贴着海岸建，码头外要有开阔水面',
   occupied: '这里已经有其他设施',
 } as const
 

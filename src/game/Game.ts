@@ -318,6 +318,7 @@ export class Game {
       facilities,
       groundSurfaceY,
       theme.content?.facilitySkins,
+      world.environment.waterLevel,
     )
     this.placedDecorationRenderer = new PlacedDecorationRenderer(
       this.sceneManager.scene,
@@ -1719,6 +1720,7 @@ export class Game {
     const messages: Record<BuildFailureReason, string> = {
       'out-of-bounds': '设施超出了地图边界。',
       'not-buildable': '这里不是可建造区域。',
+      'needs-waterfront': '水上设施要贴着海岸建：码头要能越过沙滩伸进开阔水面。',
       occupied: '这里已经有其他设施。',
       'insufficient-funds': '金币不足，无法建造这个设施。',
       'facility-not-found': '设施已经不存在。',

@@ -41,7 +41,7 @@ export function planFacilityPlacement(
   return {
     anchor,
     cells,
-    result: occupancy.checkPlacement(cells, { ignoreEntityId }),
+    result: occupancy.checkFacilityPlacement(previewInstance, definition, { ignoreEntityId }),
     rotation,
   }
 }

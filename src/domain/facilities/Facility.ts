@@ -1,4 +1,5 @@
 import type { GridCoordinate } from '../world/MapGrid'
+import type { WaterfrontRequirement } from './Waterfront'
 
 export type FacilityType =
   | 'carousel'
@@ -28,6 +29,9 @@ export type FacilityType =
   | 'entrance-gate'
   | 'celebration-plaza'
   | 'parade-base'
+  | 'jet-ski'
+  | 'parasail-tow'
+  | 'seaplane'
 
 export type FacilityCategory = 'ride' | 'shop' | 'public-facility'
 
@@ -65,6 +69,11 @@ export interface FacilityDefinition {
    * （见 M13 §11）。不写等于"不会离开自己的占地"。
    */
   flightRange?: number
+  /**
+   * 水上设施：必须建在海岸带外缘，码头伸向开阔水面（翡翠孤峰阶段 D）。
+   * 不写等于普通陆上设施。见 `Waterfront.ts`。
+   */
+  waterfront?: WaterfrontRequirement
 }
 
 export type FacilityStatus =
@@ -119,6 +128,20 @@ export function validateFacilityDefinition(definition: FacilityDefinition): void
 
   if (definition.refundRate < 0 || definition.refundRate > 1) {
     throw new RangeError('refundRate 必须在 0 到 1 之间')
+  }
+
+  const waterfront = definition.waterfront
+  if (
+    waterfront &&
+    !(
+      waterfront.maxPierLength > 0 &&
+      waterfront.dockReach >= 0 &&
+      waterfront.lane.length > 0 &&
+      waterfront.lane.minX <= 0 &&
+      waterfront.lane.maxX >= 0
+    )
+  ) {
+    throw new RangeError('waterfront 约束必须给出正的码头长度与航道长度，航道横向范围要跨过码头端')
   }
 }
 
