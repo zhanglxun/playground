@@ -5,7 +5,7 @@ import type { FacilityDefinition } from '../domain/facilities/Facility'
  *
  * **刻意不放进共享的 `FACILITY_DEFINITIONS`**：那张表要求每个主题的菜单元数据逐项覆盖
  * （`splitFacilityDefinitions` 缺项即抛错），而这三种设施离开有潟湖的海岛就建不了——
- * 放进去等于逼九个主题各写一行永远用不上的菜单。它们只经由翡翠孤峰的设施目录接入。
+ * 放进去等于逼九个主题各写一行永远用不上的菜单。它们由翡翠孤峰、珊瑚秘湾等支持水上建设的主题显式接入。
  *
  * 三者按解锁顺序排：水上摩托便宜、早开；拖曳伞居中；水上飞机是旗舰，票价与造价都对标
  * 跑道双翼机（900 / 25）而略高——它多了一整条码头。
@@ -19,14 +19,15 @@ export const WATER_FACILITY_DEFINITIONS = {
     type: 'jet-ski',
     category: 'ride',
     name: '潟湖水上摩托',
-    description: '在码头外的浮标赛道上跑"8"字，三台错开出发，溅起一路白浪。',
+    description: '三台水上摩托错开出港，沿着海岸一路飙出去再兜回来，溅起一路白浪。',
     buildCost: 320,
     refundRate: 0.8,
     footprint: { width: 3, height: 3 },
     entranceOffset: { x: 1, y: 3 },
     capacity: 3,
-    cycleDurationSeconds: 22,
-    ticketPrice: 12,
+    // 2026-09-28 沿岸远足：一趟要开出去几十个单位再回来，一轮从 22 秒加到 40 秒，票价跟着涨。
+    cycleDurationSeconds: 40,
+    ticketPrice: 18,
     excitement: 62,
     scenery: 45,
     familyFriendly: 55,
@@ -36,6 +37,7 @@ export const WATER_FACILITY_DEFINITIONS = {
       maxPierLength: 34,
       dockReach: 5,
       lane: { length: 24, minX: -7, maxX: 7 },
+      excursion: { offset: 18, bandInner: 11, bandOuter: 5, maxSweep: 1.1 },
     },
   },
   'parasail-tow': {
@@ -43,14 +45,14 @@ export const WATER_FACILITY_DEFINITIONS = {
     type: 'parasail-tow',
     category: 'ride',
     name: '摩托艇拖曳伞',
-    description: '快艇出港慢慢把滑翔伞拉上高空，在潟湖里兜一个大圈，再把伞缓缓收回艇尾停回码头。',
+    description: '快艇出港慢慢把滑翔伞拉上高空，沿着海岸远远地兜一趟，再把伞缓缓收回艇尾停回码头。',
     buildCost: 560,
     refundRate: 0.8,
     footprint: { width: 4, height: 3 },
     entranceOffset: { x: 1, y: 3 },
     capacity: 2,
-    cycleDurationSeconds: 30,
-    ticketPrice: 18,
+    cycleDurationSeconds: 55,
+    ticketPrice: 26,
     excitement: 72,
     scenery: 80,
     familyFriendly: 50,
@@ -61,6 +63,7 @@ export const WATER_FACILITY_DEFINITIONS = {
       dockReach: 5,
       // 跑道形大圈只往 -X 一侧绕，所以横向不对称；2026-09-28 加大，伞要飞得够久。
       lane: { length: 40, minX: -20, maxX: 3 },
+      excursion: { offset: 22, bandInner: 13, bandOuter: 6, maxSweep: 1.1 },
     },
   },
   seaplane: {

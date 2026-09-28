@@ -2,6 +2,7 @@ import type { CarnivalPreviewMotion } from '../carnival/carnivalPreviewAnimation
 import * as THREE from 'three'
 
 import type { FacilityDefinition } from '../../../domain/facilities/Facility'
+import type { LaneExcursion } from '../waterCraftMotion'
 
 /**
  * Per-facility decorative motion. Each kind maps to a distinct physical
@@ -131,17 +132,22 @@ export type RideAnimation =
       restY: number
       sailHeight: number
       towLength: number
+      excursion?: LaneExcursion | null
     }
   | {
       /**
-       * 水上摩托："8"字绕圈，每台是动画根的一个直接子节点，按 `userData.slalomPhase`
-       * 错开相位（与 `carousel-gallop` 读 `bobPhase` 同一种写法）。
+       * 水上摩托：一趟 = 设施一轮运行。三台艇从浮码头外的泊位错开出港，各跑一条每趟
+       * 重新随机的路线，再按顺序靠回泊位——趟与趟之间停在码头边。每台是动画根的直接子节点，
+       * 按 `userData.skiIndex` 对应泊位。见 `jetSkiRidePose`。
        */
-      kind: 'jet-ski-slalom'
-      centerZ: number
-      radiusX: number
-      radiusZ: number
+      kind: 'jet-ski-ride'
+      cycleSeconds: number
+      courseNearZ: number
+      courseFarZ: number
+      halfWidth: number
       restY: number
+      seed: number
+      excursion?: LaneExcursion | null
     }
 
 /**
@@ -336,6 +342,12 @@ export interface FacilityWaterfront {
    * 缺省时各 builder 用贴着模型的示意航线。
    */
   tourCenter?: { x: number; z: number } | null
+  /**
+   * 沿岸远足弧线（设施局部坐标）：圆心同 `tourCenter`，`startAngle` 是码头端所在方位
+   * （`atan2(z, x)`），`sweepPlus` / `sweepMinus` 是沿角度增大 / 减小方向各能开出去多少弧度。
+   * 两边都开不出去时为 null。见 `WaterfrontRequirement.excursion`。
+   */
+  excursion?: { radius: number; startAngle: number; sweepPlus: number; sweepMinus: number } | null
 }
 
 export type FacilityModelBuilder = (input: FacilityModelBuildInput) => FacilityModelParts

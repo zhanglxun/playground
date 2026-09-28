@@ -38,6 +38,7 @@ import {
 import { getSupabaseClient } from '../supabase/client'
 import { themeRegistry } from '../themes'
 import { THEME_CATALOG } from '../themes/themeCatalog'
+import { PlacementPanel } from '../ui/PlacementPanel'
 import { BuildMenu } from '../ui/BuildMenu'
 import { AccountMenu } from '../ui/AccountMenu'
 import { AccountSettingsScreen, type AccountSettingsSection } from '../ui/AccountSettingsScreen'
@@ -46,6 +47,7 @@ import { Hud } from '../ui/Hud'
 import { ModelGalleryScreen } from '../ui/ModelGalleryScreen'
 import { SceneEditorScreen } from '../ui/SceneEditorScreen'
 import { LoginScreen } from '../ui/LoginScreen'
+import { DecorationPanel } from '../ui/DecorationPanel'
 import { ObjectPanel } from '../ui/ObjectPanel'
 import { ThemeSelectionScreen } from '../ui/ThemeSelectionScreen'
 import { evaluateThemeUnlock, type ThemeUnlockStats } from '../themes/themeUnlock'
@@ -61,7 +63,9 @@ interface ActivePark {
 }
 
 export function App() {
-  const selectedDecorationId = useGameStore((state) => state.selectedDecorationId)
+  const placingObject = useGameStore((state) =>
+    Boolean(state.activeDefinitionId || state.activeDecorationDefinitionId),
+  )
   const decorations = useGameStore((state) => state.decorations)
   const formedZonePackIds = useGameStore((state) => state.formedZonePackIds)
   const activeFacilitySkinIds = useGameStore((state) => state.activeFacilitySkinIds)
@@ -69,6 +73,7 @@ export function App() {
   const paddockReady = useGameStore((state) => state.paddockReady)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const gameRef = useRef<Game | null>(null)
+  const [activeGame, setActiveGame] = useState<Game | null>(null)
   const cloudRefreshesRef = useRef(new Map<string, Promise<void>>())
   const auth = useSupabaseAuth()
   const [saveRepository] = useState<GameSaveRepository>(() => new IndexedDbGameSaveRepository())
@@ -297,6 +302,7 @@ export function App() {
           onSavePersisted: () => undefined,
         })
         gameRef.current = game
+        setActiveGame(game)
         await game.start()
         if (!cancelled) setGameReady(true)
       } catch (error) {
@@ -310,7 +316,10 @@ export function App() {
       setGameReady(false)
       game?.dispose()
       syncService?.deactivateSlot(ownerScope, activePark.slotId)
-      if (gameRef.current === game) gameRef.current = null
+      if (gameRef.current === game) {
+        gameRef.current = null
+        setActiveGame(null)
+      }
       writeLock?.release()
     }
   }, [
@@ -891,58 +900,28 @@ export function App() {
           catalog={activeTheme.facilities}
           onClose={() => gameRef.current?.selectFacility(null)}
           onDemolish={(facilityId) => gameRef.current?.demolishFacility(facilityId)}
+          onRotate={(id, direction) => gameRef.current?.rotateFacility(id, direction)}
           onMove={(facilityId) => gameRef.current?.startMovingFacility(facilityId)}
           onRepair={(facilityId) => gameRef.current?.repairFacility(facilityId)}
           onFollow={(facilityId) => gameRef.current?.startFollowingFacility(facilityId)}
           onStopFollow={() => gameRef.current?.stopFollowing()}
         />
-        <VisitorPanel
-          definitions={activeTheme.facilities.definitions}
-          onClose={() => gameRef.current?.selectVisitor(null)}
-          onFollow={(visitorId) => gameRef.current?.startFollowingVisitor(visitorId)}
-          onStopFollow={() => gameRef.current?.stopFollowing()}
+        {!placingObject && (
+          <VisitorPanel
+            definitions={activeTheme.facilities.definitions}
+            onClose={() => gameRef.current?.selectVisitor(null)}
+            onFollow={(visitorId) => gameRef.current?.startFollowingVisitor(visitorId)}
+            onStopFollow={() => gameRef.current?.stopFollowing()}
+          />
+        )}
+        <DecorationPanel
+          definitions={activeTheme.content?.decorations}
+          onClose={() => useGameStore.getState().setSelectedDecoration(null)}
+          onMove={(id) => activeGame?.startMovingDecoration(id)}
+          onRotate={(id, direction) => activeGame?.rotateDecoration(id, direction)}
+          onInteract={handleDecorationInteract}
+          onDemolish={handleDecorationDemolish}
         />
-        {selectedDecorationId &&
-          (() => {
-            const instance = decorations.find(({ id }) => id === selectedDecorationId)
-            const definition = instance
-              ? activeTheme.content?.decorations[instance.definitionId]
-              : undefined
-            return definition ? (
-              <section className="object-panel decoration-panel" aria-label="装饰详情">
-                <button
-                  className="icon-button"
-                  type="button"
-                  aria-label="关闭装饰详情"
-                  onClick={() => useGameStore.getState().setSelectedDecoration(null)}
-                >
-                  ×
-                </button>
-                <span className="panel-label">主题装饰</span>
-                <strong>{definition.name}</strong>
-                <p>{definition.description}</p>
-                <small>
-                  魅力 +{definition.charm ?? 0} · 半径 {definition.charmRadius ?? 0} 格
-                </small>
-                {definition.interaction && definition.interaction !== 'none' && (
-                  <button
-                    className="secondary-button"
-                    type="button"
-                    onClick={() => handleDecorationInteract(selectedDecorationId)}
-                  >
-                    {definition.interaction === 'photo' ? '📷 拍照留念' : '✨ 许下心愿'}
-                  </button>
-                )}
-                <button
-                  className="danger-button"
-                  type="button"
-                  onClick={() => handleDecorationDemolish(selectedDecorationId)}
-                >
-                  拆除装饰
-                </button>
-              </section>
-            ) : null
-          })()}
         {startupError && (
           <section className="error-card" role="alert">
             <strong>场景暂时无法启动</strong>
@@ -963,6 +942,13 @@ export function App() {
           </button>
         )}
       </div>
+      <PlacementPanel
+        definitions={activeTheme.facilities.definitions}
+        decorations={activeTheme.content?.decorations}
+        onRotate={(direction) => gameRef.current?.rotateBuildPreview(direction)}
+        onCancel={() => gameRef.current?.cancelBuilding()}
+        onContinuous={(enabled) => gameRef.current?.setContinuousBuilding(enabled)}
+      />
       <BuildMenu
         catalog={activeTheme.facilities}
         content={activeTheme.content}
@@ -970,10 +956,14 @@ export function App() {
         onClose={() => setBuildDrawerOpen(false)}
         onCancel={() => gameRef.current?.cancelBuilding()}
         onRotate={() => gameRef.current?.rotateBuildPreview()}
-        onSelectFacility={(definitionId) => gameRef.current?.startBuilding(definitionId)}
-        onSelectDecoration={(definitionId) =>
+        onSelectFacility={(definitionId) => {
+          gameRef.current?.startBuilding(definitionId)
+          setBuildDrawerOpen(false)
+        }}
+        onSelectDecoration={(definitionId) => {
           gameRef.current?.startBuildingDecoration(definitionId)
-        }
+          setBuildDrawerOpen(false)
+        }}
         onSelectRoad={(styleId) => gameRef.current?.startBuildingRoad(styleId)}
         onRemoveRoad={() => gameRef.current?.startRemovingRoad()}
         onUndo={() => gameRef.current?.undoLastBuild()}

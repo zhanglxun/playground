@@ -56,6 +56,10 @@ export class PlacedDecorationRenderer {
       group.rotation.y = THREE.MathUtils.degToRad(-item.rotation)
     }
   }
+  setVisible(id: string, visible: boolean): void {
+    const group = this.rendered.get(id)
+    if (group) group.visible = visible
+  }
   pick(event: MouseEvent, camera: THREE.Camera, canvas: HTMLCanvasElement): string | null {
     const bounds = canvas.getBoundingClientRect()
     this.pointer.set(

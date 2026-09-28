@@ -5,7 +5,7 @@ import { COTTAGE_PATH_START, jadeBoardwalkPoints, jadeStonePathPoints } from './
 import { jadePeakHeight } from './jadePeakTerrain'
 
 /**
- * 小舍—入口—浮桥的步行动线（场景美术；游客不走，占的格子由 `jadeLivingFootprints` 保护）。
+ * 小舍—入口—浮桥的步行动线（场景美术；庭院外的贴地石径可被玩家道路覆盖）。
  *
  * - **木栈道**：入口格 → 浮桥登岸牌坊。立柱和纵梁都用方木（`box`），与浮桥同批次，不多占绘制次数。
  *   斜切下滩坡，桥面从海岸带地面线性降到浮桥桥面
@@ -136,7 +136,7 @@ export function buildJadeShorePath(
         matrix.compose(
           new THREE.Vector3(p.x, jadePeakHeight(p.x, p.y) + 0.03, p.y),
           new THREE.Quaternion().setFromEuler(new THREE.Euler(0, hash(count + 2) * Math.PI, 0)),
-          new THREE.Vector3(size, 0.09, size * (0.75 + hash(count + 9) * 0.2)),
+          new THREE.Vector3(size, 0.025, size * (0.75 + hash(count + 9) * 0.2)),
         )
         stones.setMatrixAt(count++, matrix)
         nextStone += 0.82

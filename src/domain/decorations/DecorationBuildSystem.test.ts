@@ -51,3 +51,56 @@ describe('DecorationBuildSystem', () => {
     expect(coins).toBe(100)
   })
 })
+
+it('rotates and moves atomically: collision keeps the original object, occupancy and coins', () => {
+  let coins = 100
+  const grid = new MapGrid({
+    width: 12,
+    height: 12,
+    cellSize: 2,
+    originWorldX: 0,
+    originWorldZ: 0,
+    buildableRadius: 30,
+  })
+  const occupancy = new MapOccupancy(grid)
+  const definition = {
+    id: 'bench',
+    category: 'decoration' as const,
+    name: '长椅',
+    menuIcon: '🪑',
+    description: '长方形',
+    buildCost: 20,
+    refundRate: 0.5,
+    footprint: { width: 2, height: 1 },
+    modelKey: 'bench',
+  }
+  const system = new DecorationBuildSystem(
+    occupancy,
+    { bench: definition },
+    {
+      canAfford: (cost) => coins >= cost,
+      spend: (cost) => {
+        coins -= cost
+        return true
+      },
+      grantCoins: (amount) => {
+        coins += amount
+      },
+    },
+  )
+  const result = system.place('bench', { x: 4, y: 4 }, 0)
+  if (!result.success) throw new Error(result.reason)
+  occupancy.occupy('blocker', [{ x: 4, y: 5 }], 'road')
+  expect(system.move(result.value.id, { x: 4, y: 4 }, 90)).toEqual({
+    success: false,
+    reason: 'occupied',
+  })
+  expect(system.getSnapshot()[0]).toEqual(result.value)
+  expect(occupancy.getOccupant({ x: 5, y: 4 })?.entityId).toBe(result.value.id)
+  expect(coins).toBe(80)
+  occupancy.release('blocker')
+  expect(system.move(result.value.id, { x: 4, y: 4 }, 90).success).toBe(true)
+  expect(occupancy.getOccupant({ x: 5, y: 4 })).toBeNull()
+  expect(occupancy.getOccupant({ x: 4, y: 5 })?.entityId).toBe(result.value.id)
+  expect(coins).toBe(80)
+})

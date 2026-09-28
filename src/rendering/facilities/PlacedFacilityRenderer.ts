@@ -85,6 +85,7 @@ export class PlacedFacilityRenderer {
     private readonly skinDefinitions: Readonly<Record<string, FacilitySkinOverride>> = {},
     /** 水面高度（世界 Y）。只有水上设施用得到；缺省时当作与地面齐平。 */
     private readonly waterLevel: number = groundSurfaceY,
+    private readonly previewOnly = false,
   ) {}
 
   sync(
@@ -302,9 +303,10 @@ export class PlacedFacilityRenderer {
       parts,
       entranceMaterial,
       largeRideModel: null,
-      wakes: parts.wakeSources?.length
-        ? new FacilityWakes(this.scene, this.grid, this.waterLevel, parts.wakeSources)
-        : null,
+      wakes:
+        !this.previewOnly && parts.wakeSources?.length
+          ? new FacilityWakes(this.scene, this.grid, this.waterLevel, parts.wakeSources)
+          : null,
     }
     parts.group.name = `Facility ${facilityId}`
     parts.group.userData.facilityId = facilityId

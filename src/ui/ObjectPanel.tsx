@@ -12,6 +12,7 @@ interface ObjectPanelProps {
   onSkinChange?: (facilityId: string, skinId: string | null) => void
   onClose: () => void
   onDemolish: (facilityId: string) => void
+  onRotate?: (facilityId: string, direction: number) => void
   onMove: (facilityId: string) => void
   onRepair: (facilityId: string) => void
   onFollow: (facilityId: string) => void
@@ -27,14 +28,22 @@ export function ObjectPanel({
   onClose,
   onDemolish,
   onMove,
+  onRotate,
   onRepair,
   onFollow,
   onStopFollow,
 }: ObjectPanelProps) {
-  const { facilities, selectedFacilityId, followTarget, parade } = useGameStore()
+  const {
+    facilities,
+    selectedFacilityId,
+    followTarget,
+    parade,
+    activeDefinitionId,
+    activeDecorationDefinitionId,
+  } = useGameStore()
   const [confirmingFacilityId, setConfirmingFacilityId] = useState<string | null>(null)
   const facility = facilities.find(({ id }) => id === selectedFacilityId)
-  if (!facility) return null
+  if (!facility || activeDefinitionId || activeDecorationDefinitionId) return null
 
   const definition = catalog.definitions[facility.definitionId]
   if (!definition) return null
@@ -163,9 +172,17 @@ export function ObjectPanel({
       )}
       {facility.status !== 'repairing' && (
         <button className="object-action primary" type="button" onClick={() => onMove(facility.id)}>
-          移动或旋转
+          移动
         </button>
       )}
+      <div className="object-panel-actions rotation-actions" aria-label="旋转">
+        <button type="button" onClick={() => onRotate?.(facility.id, -1)}>
+          ↶ 左转 90°
+        </button>
+        <button type="button" onClick={() => onRotate?.(facility.id, 1)}>
+          ↻ 右转 90°
+        </button>
+      </div>
       <button
         className={confirming ? 'object-action danger confirming' : 'object-action danger'}
         type="button"

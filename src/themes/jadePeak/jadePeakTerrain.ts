@@ -191,7 +191,7 @@ export function shapedRadius(x: number, z: number): number {
  * 海岸带刻意做成**平的**：设施要落在同一个面上，斜坡上的建造面是另一个系统的问题
  * （见台地地形系统），本主题不碰。
  */
-export function jadePeakHeight(x: number, z: number): number {
+export function jadeNaturalHeight(x: number, z: number): number {
   const r = shapedRadius(x, z)
   const angle = Math.atan2(z, x)
   const { peakFoot, coastEdge, shore, lagoonEdge } = JADE_RADII
@@ -236,6 +236,22 @@ export function jadePeakHeight(x: number, z: number): number {
   return floor + reefPatchDensity(x, z) * 2.9 * innerFade * outerFade * (1 - channel * 0.65)
 }
 
+/** 小舍外围的连续陆上通道；边缘平滑接回山脚，网格与模型共用同一高度场。 */
+export function jadePeakHeight(x: number, z: number): number {
+  const natural = jadeNaturalHeight(x, z)
+  if (x < 40 || x > 60 || z < -36 || z > -12) return natural
+  const distanceToBox = (minX: number, maxX: number, minZ: number, maxZ: number) =>
+    Math.hypot(Math.max(minX - x, 0, x - maxX), Math.max(minZ - z, 0, z - maxZ))
+  const distance = Math.min(
+    distanceToBox(42, 44, -34, -22),
+    distanceToBox(44, 46, -24, -18),
+    distanceToBox(46, 48, -20, -14),
+    distanceToBox(48, 58, -16, -14),
+  )
+  const weight = 1 - THREE.MathUtils.smoothstep(distance, 0, 2)
+  return THREE.MathUtils.lerp(natural, GROUND_Y, weight)
+}
+
 export const JADE_GRID = {
   width: 176,
   height: 176,
@@ -258,13 +274,17 @@ export function cellCentre(x: number, y: number): [number, number] {
  *
  * 判定用整格的四角而不只是格心：半个格子悬在沙滩上的设施同样是穿帮。
  */
-export function jadeTerrainAt(worldX: number, worldZ: number): CellTerrain {
+export function jadeTerrainAt(
+  worldX: number,
+  worldZ: number,
+  heightAt = jadePeakHeight,
+): CellTerrain {
   const half = JADE_GRID.cellSize / 2
   let lowest = Infinity
   let highest = -Infinity
   for (const dx of [-half, half])
     for (const dz of [-half, half]) {
-      const h = jadePeakHeight(worldX + dx, worldZ + dz)
+      const h = heightAt(worldX + dx, worldZ + dz)
       lowest = Math.min(lowest, h)
       highest = Math.max(highest, h)
     }

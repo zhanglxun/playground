@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { FacilitySkinOverride } from '../themes/types'
 
 import type { FacilityDefinition, FacilityRotation } from '../domain/facilities/Facility'
 import { planFacilityPlacement } from '../domain/build/BuildPlacementPlanner'
@@ -14,12 +15,14 @@ export interface BuildPreviewSnapshot {
   hoveredCell: GridCoordinate | null
   isValid: boolean | null
   failureReason: PlacementFailureReason | null
+  entranceConnected?: boolean
   movingFacilityId: string | null
   rotation: FacilityRotation
 }
 
 export interface BuildPreviewStartOptions {
   movingFacilityId?: string
+  skinId?: string | null
   rotation?: FacilityRotation
 }
 
@@ -53,9 +56,11 @@ export class BuildPreviewController {
     scene: THREE.Scene,
     groundSurfaceY: number,
     private readonly onChange: (snapshot: BuildPreviewSnapshot) => void,
+    skins: Readonly<Record<string, FacilitySkinOverride>> = {},
+    waterLevel = groundSurfaceY,
   ) {
     this.groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -groundSurfaceY)
-    this.renderer = new BuildPreviewRenderer(scene, grid, groundSurfaceY)
+    this.renderer = new BuildPreviewRenderer(scene, grid, groundSurfaceY, skins, waterLevel)
     canvas.addEventListener('pointermove', this.onPointerMove)
     canvas.addEventListener('pointerleave', this.onPointerLeave)
     window.addEventListener('keydown', this.onKeyDown)
@@ -66,17 +71,17 @@ export class BuildPreviewController {
     this.hoveredCell = null
     this.movingFacilityId = options.movingFacilityId ?? null
     this.rotation = options.rotation ?? 0
-    this.renderer.setDefinition(definition)
+    this.renderer.setDefinition(definition, options.skinId)
     this.renderer.hidePlacement()
     this.canvas.classList.add('building')
     this.publishEmptyPlacement()
   }
 
-  rotate(): void {
+  rotate(direction = 1): void {
     if (!this.activeDefinition) return
 
     const currentIndex = ROTATIONS.indexOf(this.rotation)
-    this.rotation = ROTATIONS[(currentIndex + 1) % ROTATIONS.length] ?? 0
+    this.rotation = ROTATIONS[(currentIndex + direction + ROTATIONS.length) % ROTATIONS.length] ?? 0
     this.refreshPlacement()
   }
 
@@ -134,7 +139,7 @@ export class BuildPreviewController {
 
   private readonly onPointerLeave = (): void => {
     if (!this.activeDefinition) return
-    this.clearPointerPlacement()
+    // Keep the last anchor while the pointer operates the information panel.
   }
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
@@ -143,7 +148,7 @@ export class BuildPreviewController {
     if (event.key === 'Escape') {
       this.cancel()
     } else if (event.key.toLowerCase() === 'r') {
-      this.rotate()
+      this.rotate(event.shiftKey ? -1 : 1)
     }
   }
 

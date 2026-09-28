@@ -164,6 +164,8 @@ export class Game {
   private disposed = false
   private readonly activeEventTypes = new Set<string>()
   private readonly completedZonePackIds = new Set<string>()
+  private continuousBuilding = false
+  private movingDecorationId: string | null = null
   private readonly facilitySkinSelections = new Map<string, string>()
   private readonly resizeObserver = new ResizeObserver(() => this.resize())
   private currentDayIndex = -1
@@ -383,6 +385,7 @@ export class Game {
         beginRide: (visitorId, definition) => this.visitorSystem.beginRide(visitorId, definition),
         chargeAndFinishRide: (visitorId, ticketPrice, definition) =>
           this.visitorSystem.chargeAndFinishRide(visitorId, ticketPrice, definition),
+        releaseRide: (visitorId) => this.visitorSystem.releaseRide(visitorId),
       },
       {
         onRevenue: (_facilityId, amount, visitorCount) => {
@@ -449,6 +452,8 @@ export class Game {
       this.sceneManager.scene,
       groundSurfaceY,
       this.handleBuildPreviewChange,
+      theme.content?.facilitySkins,
+      world.environment.waterLevel,
     )
     this.decorationPreviewController = new DecorationPreviewController(
       canvas,
@@ -458,9 +463,15 @@ export class Game {
       this.sceneManager.scene,
       groundSurfaceY,
       (snapshot) => {
+        if (!snapshot.activeDecorationDefinitionId && this.movingDecorationId) {
+          this.placedDecorationRenderer.setVisible(this.movingDecorationId, true)
+          this.movingDecorationId = null
+        }
         const isPlacingDecoration = snapshot.activeDecorationDefinitionId !== null
+        if (!isPlacingDecoration) this.setActionMessage(null)
         useGameStore.getState().setDecorationPreview(snapshot)
         this.sceneManager.setGridVisible(isPlacingDecoration)
+        useGameStore.getState().setGridVisible(isPlacingDecoration)
         this.cameraController.setInputEnabled(!isPlacingDecoration)
       },
     )
@@ -972,6 +983,7 @@ export class Game {
     }
     this.cancelBuilding()
     this.selectFacility(null)
+    useGameStore.getState().setSelectedDecoration(null)
     const definition = this.theme.facilities.definitions[definitionId]
     if (!definition) {
       this.setActionMessage('找不到设施配置。')
@@ -984,6 +996,7 @@ export class Game {
   startBuildingDecoration(definitionId: string): void {
     this.cancelBuilding()
     this.selectFacility(null)
+    useGameStore.getState().setSelectedDecoration(null)
     const definition = this.theme.content?.decorations[definitionId]
     if (!definition) {
       this.setActionMessage('找不到装饰配置。')
@@ -1017,10 +1030,14 @@ export class Game {
     this.setActionMessage('拖动选择要拆除的道路，入口道路会自动保留。')
   }
 
-  rotateBuildPreview(): void {
+  setContinuousBuilding(enabled: boolean): void {
+    this.continuousBuilding = enabled
+  }
+
+  rotateBuildPreview(direction = 1): void {
     if (this.decorationPreviewController.getSnapshot().activeDecorationDefinitionId)
-      this.decorationPreviewController.rotate()
-    else this.buildPreviewController.rotate()
+      this.decorationPreviewController.rotate(direction)
+    else this.buildPreviewController.rotate(direction)
   }
 
   cancelBuilding(): void {
@@ -1050,6 +1067,7 @@ export class Game {
 
   selectFacility(facilityId: string | null): void {
     if (this.cameraController.isFollowing()) this.stopFollowing()
+    if (facilityId) useGameStore.getState().setSelectedDecoration(null)
     this.placedFacilityRenderer.setSelected(facilityId)
     useGameStore.getState().setSelectedFacility(facilityId)
   }
@@ -1075,14 +1093,93 @@ export class Game {
     const definition = this.theme.facilities.definitions[facility.definitionId]
     if (!definition) return
 
+    if (
+      facility.status === 'repairing' ||
+      facility.ridingVisitorIds.length ||
+      facility.queueVisitorIds.length
+    ) {
+      this.setActionMessage('请等待游客离开或维修完成，再移动设施。')
+      return
+    }
     this.cancelBuilding()
+    if (this.cameraController.isFollowing()) this.stopFollowing()
     this.hiddenMovingFacilityId = facilityId
     this.placedFacilityRenderer.setVisible(facilityId, false)
     this.buildPreviewController.start(definition, {
       movingFacilityId: facilityId,
+      skinId: this.facilitySkinSelections.get(facilityId),
       rotation: facility.rotation,
     })
     this.setActionMessage('选择新位置并点击确认；取消后设施会回到原位。')
+  }
+
+  rotateFacility(facilityId: string, direction = 1): void {
+    const facility = this.parkBuildSystem.getFacility(facilityId)
+    if (!facility) return
+    if (
+      this.paradeRenderer.blocksFacilityEdit(facilityId) ||
+      !isInitialFacilityActionAllowed(this.theme, facilityId, 'move') ||
+      facility.status === 'repairing' ||
+      facility.ridingVisitorIds.length ||
+      facility.queueVisitorIds.length
+    ) {
+      this.setActionMessage('当前设施正在使用、维修或受保护，请稍后旋转。')
+      return
+    }
+    const rotation = ((facility.rotation + direction * 90 + 360) % 360) as typeof facility.rotation
+    const definition = this.theme.facilities.definitions[facility.definitionId]!
+    if (
+      this.paradeRenderer.blocksRoadEdit(
+        getFacilityOccupiedCells({ gridPosition: facility.gridPosition, rotation }, definition),
+      )
+    ) {
+      this.setActionMessage('请先停止巡游，再旋转设施。')
+      return
+    }
+    const result = this.parkBuildSystem.move(facilityId, facility.gridPosition, rotation)
+    if (!result.success) {
+      this.setActionMessage(this.getBuildFailureMessage(result.reason))
+      return
+    }
+    this.syncPlacedFacilities()
+    this.setActionMessage('设施已原地旋转。')
+  }
+
+  startMovingDecoration(id: string): void {
+    const item = this.decorationBuildSystem.getSnapshot().find((item) => item.id === id)
+    const definition = item && this.theme.content?.decorations[item.definitionId]
+    if (!item || !definition) return
+    if (this.paradeRenderer.blocksRoadEdit(getFacilityOccupiedCells(item, definition))) {
+      this.setActionMessage('请先停止巡游。')
+      return
+    }
+    this.cancelBuilding()
+    if (this.cameraController.isFollowing()) this.stopFollowing()
+    this.movingDecorationId = id
+    this.placedDecorationRenderer.setVisible(id, false)
+    this.decorationPreviewController.start(definition, id, item.rotation)
+  }
+
+  rotateDecoration(id: string, direction = 1): void {
+    const item = this.decorationBuildSystem.getSnapshot().find((item) => item.id === id)
+    if (!item) return
+    const rotation = ((item.rotation + direction * 90 + 360) % 360) as typeof item.rotation
+    const definition = this.theme.content!.decorations[item.definitionId]!
+    if (
+      this.paradeRenderer.blocksRoadEdit(
+        getFacilityOccupiedCells({ ...item, rotation }, definition),
+      )
+    ) {
+      this.setActionMessage('请先停止巡游。')
+      return
+    }
+    const result = this.decorationBuildSystem.move(id, item.gridPosition, rotation)
+    if (!result.success) {
+      this.setActionMessage('这里不能旋转装饰，已保留原状。')
+      return
+    }
+    this.syncPlacedDecorations()
+    this.setActionMessage('装饰已原地旋转。')
   }
 
   demolishFacility(facilityId: string): void {
@@ -1121,6 +1218,7 @@ export class Game {
     this.disposed = true
 
     this.loop.stop()
+    this.cancelBuilding()
     this.coveDriving?.dispose()
     this.resizeObserver.disconnect()
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown)
@@ -1286,9 +1384,23 @@ export class Game {
 
   private readonly handleBuildPreviewChange = (snapshot: BuildPreviewSnapshot): void => {
     const isBuilding = snapshot.activeDefinitionId !== null
+    if (!isBuilding) this.setActionMessage(null)
     this.sceneManager.setGridVisible(isBuilding)
     useGameStore.getState().setGridVisible(isBuilding)
-    useGameStore.getState().setBuildPreview(snapshot)
+    const definition = snapshot.activeDefinitionId
+      ? this.theme.facilities.definitions[snapshot.activeDefinitionId]
+      : null
+    const entranceConnected = Boolean(
+      definition &&
+      snapshot.anchor &&
+      this.roadNetwork.hasRoad(
+        getFacilityEntranceCoordinate(
+          { gridPosition: snapshot.anchor, rotation: snapshot.rotation },
+          definition,
+        ),
+      ),
+    )
+    useGameStore.getState().setBuildPreview({ ...snapshot, entranceConnected })
     // OrbitControls treats a single-finger drag as a camera pan (touches.ONE
     // = PAN), which otherwise fights the same touchmove stream a touch user
     // drags across to position the build preview.
@@ -1335,11 +1447,34 @@ export class Game {
         this.setActionMessage('请先停止巡游，再在车道旁放置装饰。')
         return
       }
-      const result = this.decorationBuildSystem.place(
-        decorationPreview.activeDecorationDefinitionId,
-        decorationPreview.anchor,
-        decorationPreview.rotation,
-      )
+      const movingId = this.movingDecorationId
+      const movingDecoration = movingId
+        ? this.decorationBuildSystem.getSnapshot().find((item) => item.id === movingId)
+        : null
+      if (
+        movingDecoration &&
+        this.paradeRenderer.blocksRoadEdit(
+          getFacilityOccupiedCells(
+            movingDecoration,
+            this.theme.content!.decorations[movingDecoration.definitionId]!,
+          ),
+        )
+      ) {
+        this.cancelBuilding()
+        this.setActionMessage('装饰所在位置已用于巡游，移动已取消。')
+        return
+      }
+      const result = movingId
+        ? this.decorationBuildSystem.move(
+            movingId,
+            decorationPreview.anchor,
+            decorationPreview.rotation,
+          )
+        : this.decorationBuildSystem.place(
+            decorationPreview.activeDecorationDefinitionId,
+            decorationPreview.anchor,
+            decorationPreview.rotation,
+          )
       if (!result.success) {
         this.setActionMessage(
           result.reason === 'insufficient-funds'
@@ -1348,10 +1483,16 @@ export class Game {
         )
         return
       }
-      this.tutorialMissions.recordMetric(`decoration:built:${result.value.definitionId}`)
-      this.tutorialMissions.recordMetric('daily:decorations-built', 1)
-      this.tutorialMissions.recordMetric('achv:decorations', 1)
+      if (!movingId)
+        this.tutorialMissions.recordMetric(`decoration:built:${result.value.definitionId}`)
+      if (!movingId) {
+        this.tutorialMissions.recordMetric('daily:decorations-built', 1)
+        this.tutorialMissions.recordMetric('achv:decorations', 1)
+      }
       this.syncPlacedDecorations()
+      if (movingId || !this.continuousBuilding) this.decorationPreviewController.cancel()
+      else this.decorationPreviewController.refresh()
+      useGameStore.getState().setSelectedDecoration(result.value.id)
       this.setActionMessage('装饰放置成功！')
       return
     }
@@ -1398,6 +1539,22 @@ export class Game {
       return
     }
 
+    if (preview.movingFacilityId) {
+      const current = this.parkBuildSystem.getFacility(preview.movingFacilityId)
+      if (
+        current &&
+        (current.status === 'repairing' ||
+          current.ridingVisitorIds.length ||
+          current.queueVisitorIds.length ||
+          this.paradeRenderer.blocksFacilityEdit(current.id))
+      ) {
+        this.cancelBuilding()
+        this.selectFacility(current.id)
+        this.setActionMessage('设施已开始接待游客、维修或巡游，移动已取消。')
+        return
+      }
+    }
+
     const cells = getFacilityOccupiedCells(
       { gridPosition: preview.anchor, rotation: preview.rotation },
       this.theme.facilities.definitions[preview.activeDefinitionId]!,
@@ -1424,8 +1581,11 @@ export class Game {
       this.setActionMessage('设施已移动到新位置。')
     } else {
       this.tutorialMissions.recordMetric('daily:facilities-built', 1)
-      this.setActionMessage('建造成功！继续移动鼠标可以连续建造。')
-      this.buildPreviewController.refresh()
+      if (!this.continuousBuilding) {
+        this.buildPreviewController.cancel()
+        this.selectFacility(result.value.id)
+      } else this.buildPreviewController.refresh()
+      this.setActionMessage('建造成功！')
     }
   }
 

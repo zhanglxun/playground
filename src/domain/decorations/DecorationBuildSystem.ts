@@ -54,6 +54,27 @@ export class DecorationBuildSystem {
     return { success: true, value: structuredClone(instance) }
   }
 
+  move(
+    id: string,
+    anchor: GridCoordinate,
+    rotation: FacilityRotation,
+  ): DecorationBuildResult<DecorationInstance> {
+    const current = this.instances.get(id)
+    if (!current) return { success: false, reason: 'decoration-not-found' }
+    const definition = this.definitions[current.definitionId]
+    if (!definition) return { success: false, reason: 'definition-not-found' }
+    const moved = { ...current, gridPosition: { ...anchor }, rotation }
+    const placement = this.occupancy.checkPlacement(getDecorationOccupiedCells(moved, definition), {
+      ignoreEntityId: id,
+    })
+    if (!placement.valid) return { success: false, reason: placement.reason }
+    this.occupancy.release(id)
+    this.occupancy.occupyDecoration(moved, definition)
+    this.instances.set(id, moved)
+    this.undoIds.length = 0
+    return { success: true, value: structuredClone(moved) }
+  }
+
   demolish(id: string): DecorationBuildResult<{ refund: number }> {
     const instance = this.instances.get(id)
     if (!instance) return { success: false, reason: 'decoration-not-found' }

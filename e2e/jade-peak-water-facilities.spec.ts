@@ -31,9 +31,11 @@ test('jade-peak: water facilities are in the build menu and only build on the co
   const box = (await canvas.boundingBox())!
   let sawWaterfrontHint = false
   let placedAt: { x: number; y: number } | null = null
-  scan: for (let y = box.y + 140; y < box.y + box.height - 60; y += 28) {
-    // 右侧留出建造面板。
-    for (let x = box.x + 80; x < box.x + box.width - 380; x += 28) {
+  // 默认镜头下，小舍与浮桥这一段海岸落在画面中下部：只扫这一块，全屏扫在软件渲染下太慢。
+  // 读的是建造抽屉里的状态栏——选中设施后抽屉收起、换成底部放置工具栏，但状态栏的文字仍随
+  // 鼠标更新，且只有它写明失败原因。
+  scan: for (let y = box.y + box.height * 0.45; y < box.y + box.height * 0.85; y += 20) {
+    for (let x = box.x + box.width * 0.35; x < box.x + box.width * 0.8; x += 20) {
       await page.mouse.move(x, y)
       const text = (await status.textContent()) ?? ''
       if (text.includes('贴着海岸')) sawWaterfrontHint = true
@@ -46,7 +48,8 @@ test('jade-peak: water facilities are in the build menu and only build on the co
   expect(sawWaterfrontHint, '内陆悬停应提示"水上设施要贴着海岸建"').toBe(true)
   expect(placedAt, '海岸带外缘应能放下水上摩托').not.toBeNull()
   await page.mouse.click(placedAt!.x, placedAt!.y)
-  await expect(page.getByText('建造成功！继续移动鼠标可以连续建造。')).toBeVisible()
+  // 文案随建造交互改版变过（原「建造成功！继续移动鼠标可以连续建造。」），只认前缀。
+  await expect(page.getByText(/^建造成功/)).toBeVisible()
   await page.screenshot({ path: 'test-results/jade-peak-water-facility.png' })
   expect(errors).toEqual([])
 })

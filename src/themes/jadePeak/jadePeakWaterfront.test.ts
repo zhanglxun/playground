@@ -16,7 +16,6 @@ import type { FacilityModelParts } from '../../rendering/facilities/facilityMode
 import { resolveFacilityWaterfront } from '../../rendering/facilities/facilityWaterfront'
 import { pierDeckHeightAt } from '../../rendering/facilities/facilityModels/waterfrontDock'
 import { rideAnimationCycleSeconds } from '../../rendering/facilities/motionProfiles'
-import { jetSkiSlalomCycleSeconds } from '../../rendering/facilities/waterCraftMotion'
 import { GROUND_Y, jadePeakHeight } from './jadePeakTerrain'
 import { JADE_PEAK_THEME } from './jadePeakTheme'
 
@@ -70,7 +69,10 @@ function build(id: string, instance: FacilityInstance) {
 function movers(parts: FacilityModelParts): THREE.Object3D[] {
   const root = parts.animatedRoot!
   if (root.name === 'Tow Parasail') return [root.getObjectByName('Tow Boat')!]
-  if (root.name === 'Jet Ski Slalom') return [...root.children]
+  if (root.name === 'Jet Ski Fleet') return [...root.children]
+  // 容器根本身不动：名字对不上就等于没检查，宁可直接失败。
+  if (root.children.length > 0 && root.name.startsWith('Jet Ski'))
+    throw new Error(`未识别的水上摩托动画根：${root.name}`)
   return [root]
 }
 
@@ -83,9 +85,7 @@ function draftOf(mover: THREE.Object3D): number {
 
 function sampleCycle(parts: FacilityModelParts, visit: (t: number) => void): void {
   const animation = parts.animation!
-  const cycle =
-    rideAnimationCycleSeconds(animation) ??
-    (animation.kind === 'jet-ski-slalom' ? jetSkiSlalomCycleSeconds(animation) : 60)
+  const cycle = rideAnimationCycleSeconds(animation) ?? 60
   for (let t = 0; t <= cycle; t += 0.25) {
     applyRideAnimation(parts.animatedRoot!, animation, t)
     parts.group.updateMatrixWorld(true)
@@ -188,5 +188,29 @@ describe('翡翠孤峰水上设施', () => {
     })
     expect(highest).toBeGreaterThan(7)
     disposeFacilityModelParts(parts)
+  })
+
+  it.each([
+    ['jet-ski', 45],
+    ['parasail-tow', 60],
+  ] as const)('%s 沿海岸远足：多数位置离码头最远超过 %s', (id, expected) => {
+    const reaches: number[] = []
+    for (const instance of validPlacements(id).filter((_, i) => i % 9 === 0)) {
+      const { parts } = build(id, instance)
+      const mover = movers(parts)[0]!
+      const start = new THREE.Vector3()
+      const probe = new THREE.Vector3()
+      parts.group.updateMatrixWorld(true)
+      mover.getWorldPosition(start)
+      let farthest = 0
+      sampleCycle(parts, () => {
+        mover.getWorldPosition(probe)
+        farthest = Math.max(farthest, probe.distanceTo(start))
+      })
+      reaches.push(farthest)
+      disposeFacilityModelParts(parts)
+    }
+    reaches.sort((a, b) => a - b)
+    expect(reaches[reaches.length >> 1]).toBeGreaterThan(expected)
   })
 })

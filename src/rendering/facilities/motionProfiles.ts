@@ -12,7 +12,11 @@
 import type { RideAnimation } from './facilityModels/facilityModelTypes'
 import type { ArcLengthMap, FlightTimeline } from './flightTiming'
 import { buildFlightTimeline, ellipsePerimeter, measureArcLength } from './flightTiming'
-import { seaplaneCircuitCycleSeconds, towParasailCycleSeconds } from './waterCraftMotion'
+import {
+  jetSkiRideCycleSeconds,
+  seaplaneCircuitCycleSeconds,
+  towParasailCycleSeconds,
+} from './waterCraftMotion'
 
 export const DROP_TOWER_CYCLE_SECONDS = 6
 export const OBSERVATION_TOWER_CYCLE_SECONDS = 10
@@ -902,12 +906,13 @@ export function rideAnimationCycleSeconds(animation: RideAnimation): number | nu
       return helicopterTourCycleSeconds(animation)
     case 'runway-flight':
       return runwayFlightCycleSeconds(animation)
-    // 两台会回码头的水上设施：停客时开完这一圈、停回停靠点，而不是冻在外海。
-    // 水上摩托没有"家"——它一直在 "8" 字上兜，停在哪儿都说得通。
+    // 三台水上设施都会回码头：停客时开完这一趟、停回泊位，而不是冻在水中间。
     case 'seaplane-circuit':
       return seaplaneCircuitCycleSeconds(animation)
     case 'tow-parasail':
       return towParasailCycleSeconds(animation)
+    case 'jet-ski-ride':
+      return jetSkiRideCycleSeconds(animation)
     default:
       return null
   }

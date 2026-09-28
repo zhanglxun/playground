@@ -44,6 +44,12 @@ function setup() {
         visitor.state = 'riding'
         return true
       },
+      releaseRide: (id) => {
+        const visitor = pool.getActive(id)
+        if (!visitor || visitor.state !== 'riding') return false
+        visitor.state = 'choosing-target'
+        return true
+      },
       chargeAndFinishRide: (id, price) => {
         const visitor = pool.getActive(id)
         if (!visitor || visitor.state !== 'riding' || visitor.budget < price) return false
@@ -103,5 +109,39 @@ describe('FacilitySystem', () => {
       'visitor-2',
       'visitor-3',
     ])
+  })
+
+  /**
+   * 2026-09-28 实机：潟湖水上摩托面板一直显示「游客上车中」、队列 9 / 乘坐 3，状态在上车和
+   * 空闲之间来回闪。原因是上一批乘客没被放下来：运行途中出了故障（或入口断路被判关闭），
+   * 这一轮跳过了卸客，修好 / 接回路后 `ridingVisitorIds` 还挂着那三位，`beginRideBatch`
+   * 于是永远返回空批次。
+   */
+  it.each(['broken', 'closed'] as const)(
+    'recovers the stranded riders when a ride is interrupted by %s',
+    (interruption) => {
+      const { builds, pool, system } = setup()
+      system.update(0)
+      system.update(0.1)
+      system.update(0.1)
+      expect(builds.getFacility('carousel-1')).toMatchObject({ status: 'running' })
+      builds.setFacilityStatus('carousel-1', interruption)
+      system.update(0.5)
+      builds.setFacilityStatus('carousel-1', 'idle')
+      for (let step = 0; step < 20; step += 1) system.update(0.1)
+      const facility = builds.getFacility('carousel-1')!
+      // 被打断的那两位放下来重新找去处，排在后面的第三位接着坐上去。
+      expect(facility.ridingVisitorIds).not.toContain('visitor-1')
+      expect(pool.getActive('visitor-1')!.state).not.toBe('riding')
+      expect(builds.getSnapshot().facilities[0]!.totalRevenue).toBeGreaterThan(0)
+    },
+  )
+
+  it('releases a rider who cannot afford the ticket instead of leaving them riding forever', () => {
+    const { builds, pool, system } = setup()
+    pool.getActive('visitor-1')!.budget = 0
+    for (let step = 0; step < 30; step += 1) system.update(0.1)
+    expect(pool.getActive('visitor-1')!.state).not.toBe('riding')
+    expect(builds.getFacility('carousel-1')!.ridingVisitorIds).not.toContain('visitor-1')
   })
 })

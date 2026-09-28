@@ -45,6 +45,7 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   animalPopulations: Record<string, number>
   paddockReady: boolean
   activeDecorationDefinitionId: string | null
+  movingDecorationId: string | null
   decorationAnchor: DecorationPreviewSnapshot['anchor']
   decorationIsValid: DecorationPreviewSnapshot['isValid']
   decorationFailureReason: DecorationPreviewSnapshot['failureReason']
@@ -187,6 +188,7 @@ export const useGameStore = create<GameUiState>((set) => ({
   animalPopulations: {},
   paddockReady: false,
   activeDecorationDefinitionId: null,
+  movingDecorationId: null,
   decorationAnchor: null,
   decorationIsValid: null,
   decorationFailureReason: null,
@@ -211,6 +213,7 @@ export const useGameStore = create<GameUiState>((set) => ({
   setDecorationPreview: (snapshot) =>
     set({
       activeDecorationDefinitionId: snapshot.activeDecorationDefinitionId,
+      movingDecorationId: snapshot.movingDecorationId,
       decorationAnchor: snapshot.anchor,
       decorationIsValid: snapshot.isValid,
       decorationFailureReason: snapshot.failureReason,

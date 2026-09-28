@@ -13,20 +13,20 @@ import type {
   FacilityModelParts,
   RideAnimation,
 } from './facilityModelTypes'
-import { addPointedHull, addSeatedRider, sharedMaterial } from './waterCraftParts'
+import { addPointedHull, sharedMaterial } from './waterCraftParts'
 import {
   buildWaterfrontDock,
+  excursionInLane,
   laneLengthFor,
   resolveDockLayout,
-  WATERFRONT_PARK_GAP,
 } from './waterfrontDock'
 import { addThatchHut } from './waterfrontHut'
 
 /**
  * 水上摩托 — 翡翠孤峰阶段 D 最早解锁的水上设施。见 docs/planning/翡翠孤峰-场景建设方案.md。
  *
- * 三台水上摩托在码头外的浮标赛道上跑 "8" 字，按 1/3 圈错开（经过交叉点的时刻均匀
- * 相隔 1/6 圈，不会在中间撞上）；浮码头旁边再系着一台备用的。
+ * 三台艇平时并排靠在浮码头外；每轮运行错开出港，各跑一条每趟重新随机的路线，再按顺序
+ * 靠回来。第一版是三台在同一个"8"字上一直兜圈，不运行时就冻在水中间，看着像坏了。
  */
 const JET_SKI_COLORS = [0xe8573f, 0x22a39a, 0xf2c14e] as const
 const RIDER_VESTS = [0xf08a24, 0xf6e04b, 0xf08a24] as const
@@ -36,9 +36,10 @@ export function createJetSkiDockModel({
   worldWidth,
   worldDepth,
   waterfront,
+  facilityId,
 }: Pick<
   FacilityModelBuildInput,
-  'definition' | 'worldWidth' | 'worldDepth' | 'waterfront'
+  'definition' | 'worldWidth' | 'worldDepth' | 'waterfront' | 'facilityId'
 >): FacilityModelParts {
   const parts = createFacilityModelParts('Jet ski dock')
   const layout = resolveDockLayout(waterfront, worldDepth)
@@ -91,29 +92,34 @@ export function createJetSkiDockModel({
 
   const lane = buildWaterfrontDock(parts, layout)
   const restY = layout.waterY
-  const laneLength = laneLengthFor(definition, waterfront, 6)
+  const laneLength = laneLengthFor(definition, waterfront, 7)
   const inGame = Boolean(waterfront) && Boolean(definition.waterfront)
   const sideRoom = inGame
     ? Math.min(-definition.waterfront!.lane.minX, definition.waterfront!.lane.maxX)
     : 3.5
-  const radiusZ = Math.max(1.6, (laneLength - 2) / 2)
   const animation: RideAnimation = {
-    kind: 'jet-ski-slalom',
-    centerZ: radiusZ + 1.5,
-    radiusX: Math.max(1.4, sideRoom - 1.5),
-    radiusZ,
+    kind: 'jet-ski-ride',
+    // 一趟正好是一轮运行：运行开始时出港，运行结束时三台都已靠回泊位。
+    cycleSeconds: definition.cycleDurationSeconds,
+    // 近端离泊位留出约 5 的转弯半径：出港、回泊都是顺弯，不原地甩头。
+    courseNearZ: 5.5,
+    courseFarZ: Math.max(8, laneLength - 1),
+    halfWidth: Math.max(1.6, sideRoom - 1.2),
     restY,
+    seed: hashSeed(facilityId),
+    // 沿海岸横向开出去再回来；开不出去（画廊、四周都是障碍）就在骑行区里兜圈。
+    excursion: excursionInLane(lane, waterfront),
   }
 
-  // 浮标赛道：两头各一个、"8" 字两翼外侧各两个。
+  // 浮标：散在骑行区四周，只圈出一片水，不画固定赛道。
   const course = createFeatureGroup(parts, 'Jet Ski Course', lane)
+  const edge = animation.halfWidth + 1.3
   const markers: [number, number][] = [
-    [0, animation.centerZ - radiusZ - 1.4],
-    [0, animation.centerZ + radiusZ + 1.4],
-    [animation.radiusX + 1.2, animation.centerZ + radiusZ * 0.7],
-    [-(animation.radiusX + 1.2), animation.centerZ + radiusZ * 0.7],
-    [animation.radiusX + 1.2, animation.centerZ - radiusZ * 0.7],
-    [-(animation.radiusX + 1.2), animation.centerZ - radiusZ * 0.7],
+    [-edge, animation.courseNearZ + 1.5],
+    [edge, animation.courseNearZ + 2.5],
+    [-edge * 0.9, animation.courseFarZ * 0.62],
+    [edge * 0.95, animation.courseFarZ * 0.55],
+    [0.8, animation.courseFarZ + 1.4],
   ]
   markers.forEach(([x, z], index) => {
     addMesh(
@@ -127,56 +133,107 @@ export function createJetSkiDockModel({
     )
   })
 
-  const slalom = new THREE.Group()
-  slalom.name = 'Jet Ski Slalom'
-  lane.add(slalom)
-  parts.animatedRoot = slalom
+  const fleet = new THREE.Group()
+  fleet.name = 'Jet Ski Fleet'
+  lane.add(fleet)
+  parts.animatedRoot = fleet
   JET_SKI_COLORS.forEach((color, index) => {
     const ski = new THREE.Group()
     ski.name = `Jet Ski ${index + 1}`
-    ski.userData.slalomPhase = index / JET_SKI_COLORS.length
-    slalom.add(ski)
-    buildJetSki(parts, ski, color, RIDER_VESTS[index]!, true)
+    ski.userData.skiIndex = index
+    fleet.add(ski)
+    buildJetSki(parts, ski, color, RIDER_VESTS[index]!)
   })
-  parts.followTarget = slalom.children[0] ?? slalom
-  parts.wakeSources = slalom.children.map((object) => ({ object, scale: 0.62 }))
+  parts.followTarget = fleet.children[0] ?? fleet
+  parts.wakeSources = fleet.children.map((object) => ({ object, scale: 0.62 }))
   parts.animation = animation
-  applyRideAnimation(slalom, animation, 0)
-
-  // 系在浮码头旁的备用艇：停靠点在浮码头外 `WATERFRONT_PARK_GAP`，它贴着浮码头一侧。
-  const spare = new THREE.Group()
-  spare.name = 'Moored Jet Ski'
-  spare.position.set(2.2, restY, -WATERFRONT_PARK_GAP + 1.6)
-  spare.rotation.y = Math.PI / 2
-  lane.add(spare)
-  buildJetSki(parts, spare, 0xf4f1ea, 0, false)
+  // 建好就停在泊位上。
+  applyRideAnimation(fleet, animation, 0)
   return parts
 }
 
-/** 一台水上摩托：艇身、座垫、把手，有人骑时加一位穿救生衣的游客与尾浪。 */
+/** facilityId → 路线种子：同一台设施重载后路线不变。 */
+function hashSeed(text: string): number {
+  let hash = 2166136261
+  for (let i = 0; i < text.length; i += 1) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619)
+  return (hash >>> 0) % 100000
+}
+
+/**
+ * 一台水上摩托：尖头艇身、车头罩与把手座、座垫、后脚踏，骑手前倾扶把。
+ *
+ * 全景下一台艇只有十几像素，读出"水上摩托"靠的是三件事：艇身上翘的车头罩、艇上那个
+ * 前倾的骑手、艇尾的白浪（尾浪由渲染器画）。
+ */
 function buildJetSki(
   parts: FacilityModelParts,
   ski: THREE.Group,
   color: number,
   vest: number,
-  ridden: boolean,
 ): void {
-  addPointedHull(parts, ski, { length: 2.3, beam: 0.9, height: 0.42, draft: 0.16, color })
-  const seat = sharedMaterial(parts, 0x2b3138)
-  addMesh(parts, new THREE.BoxGeometry(0.42, 0.16, 0.95), seat, 0, 0.34, -0.25, ski)
+  addPointedHull(parts, ski, { length: 2.4, beam: 0.92, height: 0.34, draft: 0.14, color })
+  const body = sharedMaterial(parts, color)
+  const trim = sharedMaterial(parts, 0xf4f1ea)
+  const dark = sharedMaterial(parts, 0x2b3138)
+  // 车头罩：艇身前段上翘的一块，是水上摩托区别于小艇的剪影。
   addMesh(
     parts,
-    new THREE.BoxGeometry(0.5, 0.26, 0.3),
-    seat,
+    new THREE.BoxGeometry(0.62, 0.22, 0.8),
+    body,
     0,
-    0.4,
-    0.45,
+    0.3,
+    0.55,
     ski,
-    new THREE.Euler(-0.4, 0, 0),
+    new THREE.Euler(-0.28, 0, 0),
   )
-  addMesh(parts, new THREE.BoxGeometry(0.62, 0.05, 0.05), seat, 0, 0.58, 0.42, ski)
-  if (!ridden) return
-  addSeatedRider(parts, ski, 0, 0.32, -0.2, vest)
+  addMesh(parts, new THREE.BoxGeometry(0.64, 0.05, 0.6), trim, 0, 0.23, 0.02, ski)
+  // 把手座 + 把手。
+  addMesh(
+    parts,
+    new THREE.BoxGeometry(0.26, 0.2, 0.22),
+    dark,
+    0,
+    0.5,
+    0.28,
+    ski,
+    new THREE.Euler(-0.35, 0, 0),
+  )
+  addMesh(parts, new THREE.BoxGeometry(0.66, 0.05, 0.05), dark, 0, 0.6, 0.24, ski)
+  // 座垫与后脚踏。
+  addMesh(parts, new THREE.BoxGeometry(0.36, 0.14, 0.8), dark, 0, 0.36, -0.4, ski)
+  addMesh(parts, new THREE.BoxGeometry(0.7, 0.04, 0.5), dark, 0, 0.2, -0.95, ski)
+  addLeaningRider(parts, ski, vest)
+}
+
+/** 前倾的骑手：身体压低向前、双臂伸向把手。 */
+function addLeaningRider(parts: FacilityModelParts, ski: THREE.Group, vestColor: number): void {
+  const vest = sharedMaterial(parts, vestColor)
+  const skin = sharedMaterial(parts, 0xf1b58a)
+  const shorts = sharedMaterial(parts, 0x2a6f9a)
+  addMesh(parts, new THREE.BoxGeometry(0.34, 0.16, 0.42), shorts, 0, 0.5, -0.36, ski)
+  addMesh(
+    parts,
+    new THREE.CapsuleGeometry(0.16, 0.3, 3, 8),
+    vest,
+    0,
+    0.78,
+    -0.2,
+    ski,
+    new THREE.Euler(0.45, 0, 0),
+  )
+  addMesh(parts, new THREE.SphereGeometry(0.16, 8, 6), skin, 0, 1.06, -0.04, ski)
+  for (const side of [-1, 1] as const) {
+    addMesh(
+      parts,
+      new THREE.BoxGeometry(0.08, 0.08, 0.46),
+      skin,
+      side * 0.2,
+      0.74,
+      0.08,
+      ski,
+      new THREE.Euler(0.35, 0, 0),
+    )
+  }
 }
 
 export const JET_SKI_DOCK_FACILITY_MODELS: Record<string, FacilityModelBuilder> = {

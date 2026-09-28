@@ -1,3 +1,5 @@
+import { WATER_FACILITY_DEFINITIONS, WATER_FACILITY_IDS } from '../../data/waterFacilities'
+import { withWaterFacilities } from '../withWaterFacilities'
 import type { ThemePack } from '../types'
 import { ATOLL_LAGOON_THEME } from '../atollLagoon/atollLagoonTheme'
 import { CORAL_COVE_LANDMARKS } from './coralCoveLandmarks'
@@ -5,10 +7,9 @@ import { createCoralCoveWorld } from './createCoralCoveWorld'
 import { islandHeight } from './coveGeometry'
 import type { CellTerrainOverride } from '../../domain/world/MapGrid'
 import { MISSION_METRICS } from '../../domain/missions/TutorialMissionSystem'
-import {
-  CORAL_COVE_JETTY_ENTRANCE,
-  CORAL_COVE_SAVE_MIGRATIONS,
-} from './coralCoveSaveMigrations'
+import { CORAL_COVE_JETTY_ENTRANCE, CORAL_COVE_SAVE_MIGRATIONS } from './coralCoveSaveMigrations'
+
+const facilities = withWaterFacilities(ATOLL_LAGOON_THEME.facilities)
 
 const terrainOverrides: CellTerrainOverride[] = []
 for (let y = 0; y < 96; y++) {
@@ -87,8 +88,14 @@ export const CORAL_COVE_THEME: ThemePack = {
     protectedZones: [],
   },
   createWorld: createCoralCoveWorld,
-  facilities: ATOLL_LAGOON_THEME.facilities,
-  models: ATOLL_LAGOON_THEME.models,
+  facilities,
+  models: {
+    ...ATOLL_LAGOON_THEME.models,
+    facilityModelKeys: [
+      ...ATOLL_LAGOON_THEME.models.facilityModelKeys,
+      ...WATER_FACILITY_IDS.map((id) => WATER_FACILITY_DEFINITIONS[id].modelKey),
+    ],
+  },
   missions: {
     definitions: [
       {
@@ -118,7 +125,7 @@ export const CORAL_COVE_THEME: ThemePack = {
         ],
       },
     ],
-    initialUnlockedFacilityIds: Object.keys(ATOLL_LAGOON_THEME.facilities.definitions),
+    initialUnlockedFacilityIds: Object.keys(facilities.definitions),
     referencedFacilityIds: [],
   },
   events: ATOLL_LAGOON_THEME.events,

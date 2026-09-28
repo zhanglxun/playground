@@ -10,6 +10,12 @@ export interface FacilitySystemVisitorPort {
     definition?: FacilityDefinition,
   ) => boolean
   getActiveVisitors: () => readonly VisitorInstance[]
+  /**
+   * 把一位乘客从设施上放下来、让他重新找去处（不收钱、不加开心值）。用于运行被故障或
+   * 断路打断、以及付不起票的乘客——不放下来的话他会永远停在"乘坐中"，还会占着设施。
+   * 可选：缺省时退化为 0 元结算。
+   */
+  releaseRide?: (visitorId: string) => boolean
 }
 
 export interface FacilitySystemOptions {
@@ -72,6 +78,15 @@ export class FacilitySystem {
       this.phaseElapsed.delete(facility.id)
       return
     }
+    // 上一批乘客还挂在设施上、却已不在乘坐流程里：运行途中被故障或断路（关闭）打断，
+    // 修好 / 接回路后直接回到了空闲。不放下来的话 `beginRideBatch` 永远返回空批次，设施就在
+    // 「上车中 ⇄ 空闲」之间死循环，面板上是"有人排队、一直上车"（2026-09-28 水上摩托实机）。
+    if (
+      facility.ridingVisitorIds.length > 0 &&
+      (facility.status === 'idle' || facility.status === 'boarding')
+    ) {
+      this.releaseStrandedRiders(facility)
+    }
     const elapsed = (this.phaseElapsed.get(facility.id) ?? 0) + deltaSeconds
 
     switch (facility.status) {
@@ -108,11 +123,25 @@ export class FacilitySystem {
     const paidVisitorIds = facility.ridingVisitorIds.filter((visitorId) =>
       this.visitors.chargeAndFinishRide(visitorId, definition.ticketPrice, definition),
     )
+    // 付不起票的乘客也要放下来，否则他们停在"乘坐中"再也不会离开。
+    for (const visitorId of facility.ridingVisitorIds)
+      if (!paidVisitorIds.includes(visitorId)) this.release(visitorId)
     const revenue = this.builds.finishRideBatch(facility.id, paidVisitorIds, definition.ticketPrice)
     if (revenue > 0) this.options.onRevenue?.(facility.id, revenue, paidVisitorIds.length)
     if (paidVisitorIds.length > 0)
       this.options.onRideCompleted?.(facility.id, paidVisitorIds.length)
     this.transition(facility.id, 'cleaning')
+  }
+
+  private releaseStrandedRiders(facility: FacilityInstance): void {
+    for (const visitorId of facility.ridingVisitorIds) this.release(visitorId)
+    this.builds.finishRideBatch(facility.id, [], 0)
+    facility.ridingVisitorIds = []
+  }
+
+  private release(visitorId: string): void {
+    if (this.visitors.releaseRide) this.visitors.releaseRide(visitorId)
+    else this.visitors.chargeAndFinishRide(visitorId, 0)
   }
 
   private transition(facilityId: string, status: FacilityInstance['status']): void {

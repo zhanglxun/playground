@@ -40,7 +40,7 @@ const KNOWN_MODEL_KEYS = new Set(
 )
 
 /** 动画根只是容器、运动全在子节点上的动画种类。 */
-const CONTAINER_KINDS = new Set(['tow-parasail', 'jet-ski-slalom'])
+const CONTAINER_KINDS = new Set(['tow-parasail', 'jet-ski-ride'])
 
 describe('FACILITY_MODEL_REGISTRY', () => {
   it('has no orphan keys — every registered modelKey belongs to a real facility', () => {

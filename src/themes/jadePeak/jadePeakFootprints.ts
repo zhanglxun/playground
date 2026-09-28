@@ -5,10 +5,16 @@ import { jadeGroveTreeLayout } from './jadePeakFlora'
 import { jadeOverwaterLayout } from './jadePeakOverwater'
 import { JADE_PALM_GROVES } from './jadePeakPalmGroves'
 import { jadeVolcanicRockClusters } from './jadePeakRocks'
-import { JADE_GRID, cellCentre, jadeTerrainAt, jadeTerrainOverrides } from './jadePeakTerrain'
+import {
+  JADE_GRID,
+  cellCentre,
+  jadeNaturalHeight,
+  jadeTerrainAt,
+  jadeTerrainOverrides,
+} from './jadePeakTerrain'
 
 /**
- * 生活节点的占地：小舍庭院、小舍到入口的石径、落在可建带上的椰树树干。
+ * 生活节点的占地：小舍庭院、落在可建带上的椰树树干。庭院外石径可铺路覆盖。
  *
  * **唯一真相是地标局部坐标下的形状**，保护格由编辑器保存的地标数据现算——挪了小舍、保存、
  * 重载，保护格自动跟着走，不存在"模型挪了保护区没挪"的第二份数据。
@@ -19,7 +25,7 @@ import { JADE_GRID, cellCentre, jadeTerrainAt, jadeTerrainOverrides } from './ja
  * - 入口格永不保护。
  *
  * 另有一块"水岸障碍"（`jade-shore-obstacles`）：浮桥、水屋、滩坡上的椰树与渔家道具所在的
- * 水面/沙滩格。它们本来就不可建，圈成保护格**不影响任何建造**，唯一的作用是让水上设施的
+ * 水面/沙滩格。按原始地形识别这些障碍，局部修整后的地面也不能建穿实物；同时让水上设施的
  * 码头和航道（`resolveWaterfrontRoute`）绕开它们——否则码头会从独木舟上穿过、水上飞机
  * 会在水屋中间滑跑。同样由地标数据现算，挪了水屋，航道避让跟着走。
  */
@@ -162,7 +168,7 @@ function cellsWhere(
   return cells
 }
 
-/** 在某块世界范围里找所有"有采样点落进形状"的**本来不可建**的格（水、滩坡）。 */
+/** 按修整前地形圈水岸实物，避免新通道的可建格侵入既有景观。 */
 function obstacleCellsWhere(
   bounds: THREE.Box2,
   inside: (x: number, z: number) => boolean,
@@ -182,7 +188,7 @@ function obstacleCellsWhere(
   for (let y = y0; y <= y1; y++)
     for (let x = x0; x <= x1; x++) {
       const [cx, cz] = cellCentre(x, y)
-      if (jadeTerrainAt(cx, cz) === 'buildable') continue
+      if (jadeTerrainAt(cx, cz, jadeNaturalHeight) === 'buildable') continue
       let hit = false
       for (let sy = 0; !hit && sy < 3; sy++)
         for (let sx = 0; !hit && sx < 3; sx++)
@@ -261,7 +267,7 @@ function placementOf(landmarks: readonly LandmarkPlacement[], id: string): Landm
  *
  * 1. 先圈小舍庭院和树干——小舍正对浮桥，"离登岸点最近的可建格"就在它前院里；
  * 2. 再在剩下的格子里挑入口：离登岸点最近、且四邻里至少两格仍可建（不能被圈死）；
- * 3. 最后按入口画石径并圈格。
+ * 3. 保留庭院外石径的铺路权限，圈定水岸实物后再检查连通性。
  *
  * 游客坐船来，从浮桥走上岸进园；默认镜头也正对这一侧。v1 的入口按"南半侧"挑，镜头改到
  * z<0 一侧后它落在孤峰背后，见 `jadePeakSaveMigrations`。
@@ -328,7 +334,19 @@ export function jadeLivingFootprints(landmarks: readonly LandmarkPlacement[]): {
   for (let y = 0; y < JADE_GRID.height; y++)
     for (let x = 0; x < JADE_GRID.width; x++) {
       if (!free(x, y)) continue
-      const open = [free(x + 1, y), free(x - 1, y), free(x, y + 1), free(x, y - 1)].filter(Boolean)
+      // 扩建通道不移动既有入口，旧存档的道路与游客出生格保持原位。
+      const [originalX, originalZ] = cellCentre(x, y)
+      if (jadeTerrainAt(originalX, originalZ, jadeNaturalHeight) !== 'buildable') continue
+      const originallyFree = (nx: number, ny: number) => {
+        const [wx, wz] = cellCentre(nx, ny)
+        return free(nx, ny) && jadeTerrainAt(wx, wz, jadeNaturalHeight) === 'buildable'
+      }
+      const open = [
+        originallyFree(x + 1, y),
+        originallyFree(x - 1, y),
+        originallyFree(x, y + 1),
+        originallyFree(x, y - 1),
+      ].filter(Boolean)
       if (open.length < 2) continue
       const [wx, wz] = cellCentre(x, y)
       const distance = Math.hypot(wx - landing.x, wz - landing.y)
@@ -337,15 +355,11 @@ export function jadeLivingFootprints(landmarks: readonly LandmarkPlacement[]): {
   if (!best) throw new Error('翡翠孤峰：没有可用的入口格')
   const entrance = { x: best.x, y: best.y }
 
-  const path = jadeStonePathPoints(landmarkToWorld(cottage, ...COTTAGE_PATH_START), entrance)
+  // 庭院外的贴地石径可以被玩家道路覆盖，不再把入口的另一侧封死。
   push(
-    'jade-shore-path',
-    '小舍石径',
-    cellsWhere(
-      new THREE.Box2().setFromPoints(path).expandByScalar(1.2),
-      (x, z) => distanceToPolyline(new THREE.Vector2(x, z), path) < 0.9,
-      entrance,
-    ),
+    'jade-shore-obstacles',
+    '水岸景观（码头与航道避让）',
+    jadeShoreObstacleCells(landmarks, entrance),
   )
   // 被保护格和坡围死、从入口走不到的零星可建格：并入相邻保护区，不留一块永远用不上的空地。
   const reached = new Set<string>([`${entrance.x}:${entrance.y}`])
@@ -381,9 +395,6 @@ export function jadeLivingFootprints(landmarks: readonly LandmarkPlacement[]): {
       ;(neighbour.cells as GridCoordinate[]).push({ x, y })
       claimed.add(`${x}:${y}`)
     }
-  const obstacles = jadeShoreObstacleCells(landmarks, entrance)
-  if (obstacles.length)
-    zones.push({ id: 'jade-shore-obstacles', name: '水岸景观（码头与航道避让）', cells: obstacles })
   return { entrance, zones }
 }
 

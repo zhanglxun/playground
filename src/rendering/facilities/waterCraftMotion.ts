@@ -1,3 +1,5 @@
+import * as THREE from 'three'
+
 /**
  * 水上设施的运动数学（翡翠孤峰阶段 D）：水上飞机、摩托艇拖曳伞、水上摩托。
  *
@@ -16,7 +18,7 @@ import { buildFlightTimeline, measureArcLength } from './flightTiming'
 export const SEAPLANE_CRUISE_SPEED = 8
 /** 拖伞快艇：伞要被拉得起来，速度不能太低；比水上摩托稳。 */
 export const TOW_BOAT_CRUISE_SPEED = 4.6
-/** 水上摩托：三台里最快、弯最急的一种。 */
+/** 水上摩托的参考巡航速度：一趟的路线长度按它和一趟时长配平（实际随路线长短浮动）。 */
 export const JET_SKI_CRUISE_SPEED = 5.4
 
 interface PathPoint {
@@ -38,6 +40,20 @@ function cubicBezier(
   return {
     x: a * p0.x + b * p1.x + c * p2.x + d * p3.x,
     z: a * p0.z + b * p1.z + c * p2.z + d * p3.z,
+  }
+}
+
+/** 过一串航点的 Catmull-Rom 曲线（向心参数化，不会在折角处打结）。 */
+function catmullRom(points: PathPoint[]): (u: number) => PathPoint {
+  const curve = new THREE.CatmullRomCurve3(
+    points.map((p) => new THREE.Vector3(p.x, 0, p.z)),
+    false,
+    'centripetal',
+  )
+  const probe = new THREE.Vector3()
+  return (u) => {
+    curve.getPoint(Math.min(1, Math.max(0, u)), probe)
+    return { x: probe.x, z: probe.z }
   }
 }
 
@@ -76,6 +92,71 @@ function headingAndCurvature(
   const span = (back + ahead) / 2
   const heading = Math.atan2(c.x - a.x, c.z - a.z)
   return { heading, curvature: span > 1e-9 && back > 1e-9 && ahead > 1e-9 ? turn / span : 0 }
+}
+
+/**
+ * 沿岸远足弧线（航道坐标）：圆心、半径、码头端方位，以及沿方位角增大 / 减小方向各能开出去
+ * 的弧度。由 `excursionInLane` 从渲染器解析的设施局部弧线换算而来。
+ */
+export interface LaneExcursion {
+  cx: number
+  cz: number
+  radius: number
+  startAngle: number
+  sweepPlus: number
+  sweepMinus: number
+}
+
+interface ExcursionRoute {
+  direction: number
+  reach: number
+  /** 去程在弧线半径上的额外偏移（车队里各艇错开）。 */
+  lane: number
+  /** 回程向岸侧收进来多少：往返两条线不交叉。 */
+  inward: number
+  weave: { amplitude: number; frequency: number; phase: number }
+}
+
+/**
+ * 出港 → 开上外侧弧线、顺着海岸横向开出去（带一点蛇形）→ 向岸侧掉头 → 沿内侧弧线开回来
+ * → 回港。`start`/`end` 两头各带一个对准点，出港、回港都是顺直的。
+ */
+function excursionPoints(
+  ex: LaneExcursion,
+  route: ExcursionRoute,
+  start: PathPoint,
+  end: PathPoint,
+): PathPoint[] {
+  const at = (phi: number, r: number): PathPoint => ({
+    x: ex.cx + Math.cos(phi) * r,
+    z: ex.cz + Math.sin(phi) * r,
+  })
+  const { direction: dir, reach, lane, inward, weave } = route
+  const outer = ex.radius + lane
+  const inner = ex.radius - inward
+  const points: PathPoint[] = [start, { x: start.x, z: start.z + 3.2 }]
+  const steps = Math.max(3, Math.ceil(reach / 0.05))
+  for (let k = 0; k <= steps; k += 1) {
+    const phi = ex.startAngle + dir * (0.03 + (reach - 0.03) * (k / steps))
+    const sway = weave.amplitude * Math.sin(k * weave.frequency + weave.phase) * Math.min(1, k / 3)
+    points.push(at(phi, outer + sway))
+  }
+  // 掉头：在弧线尽头向岸侧兜一个半圆。
+  const end0 = ex.startAngle + dir * reach
+  points.push(at(end0 + dir * 0.03, (outer + inner) / 2))
+  for (let k = steps; k >= 0; k -= 1) {
+    const phi = ex.startAngle + dir * (0.09 + (reach - 0.09) * (k / steps))
+    const sway = weave.amplitude * 0.5 * Math.sin(k * weave.frequency * 0.7 + weave.phase + 1.3)
+    points.push(at(phi, inner + sway))
+  }
+  points.push({ x: end.x, z: end.z + 4.5 }, end)
+  return points
+}
+
+/** 选远足方向：两侧都够开就随机，否则去空间大的那一侧。 */
+function pickDirection(ex: LaneExcursion, random: () => number): number {
+  if (ex.sweepPlus >= 0.25 && ex.sweepMinus >= 0.25) return random() < 0.5 ? 1 : -1
+  return ex.sweepPlus >= ex.sweepMinus ? 1 : -1
 }
 
 // ---------------------------------------------------------------------------
@@ -309,7 +390,12 @@ export interface TowParasailParams {
   sailHeight: number
   /** 拖绳完全放出后伞落后于艇的路径距离。 */
   towLength: number
+  /** 沿岸远足弧线：有就走远足路线，没有（画廊、开不出去的位置）退回航道里的大圈。 */
+  excursion?: LaneExcursion | null
 }
+
+/** 拖曳伞沿岸单程最多开多远（世界单位）：再长伞就一直在高空、看不出起落。 */
+const TOW_EXCURSION_REACH = 90
 
 export interface TowParasailPose {
   boat: { x: number; y: number; z: number; headingRadians: number; bankRadians: number }
@@ -354,10 +440,31 @@ function towPlan(params: TowParasailParams): TowPlan {
         t,
       ),
   ]
-  const point = (u: number): PathPoint => {
+  const racetrack = (u: number): PathPoint => {
     const scaled = Math.min(segments.length - 1e-9, Math.max(0, u * segments.length))
     const index = Math.floor(scaled)
     return segments[index]!(scaled - index)
+  }
+  let point = racetrack
+  const ex = params.excursion
+  if (ex) {
+    const direction = ex.sweepPlus >= ex.sweepMinus ? 1 : -1
+    const available = direction > 0 ? ex.sweepPlus : ex.sweepMinus
+    const curve = catmullRom(
+      excursionPoints(
+        ex,
+        {
+          direction,
+          reach: Math.min(available, TOW_EXCURSION_REACH / ex.radius),
+          lane: 0,
+          inward: 9,
+          weave: { amplitude: 1.2, frequency: 0.7, phase: 0.4 },
+        },
+        { x: 0, z: 0 },
+        { x: 0, z: 0 },
+      ),
+    )
+    point = curve
   }
   const arc = measureArcLength((u) => {
     const p = point(u)
@@ -446,14 +553,19 @@ export function towParasailPose(
 // 水上摩托
 // ---------------------------------------------------------------------------
 
-export interface JetSkiSlalomParams {
-  /** "8"字中心离停靠点多远（沿航道）。 */
-  centerZ: number
-  /** 横向半幅。 */
-  radiusX: number
-  /** 纵向半幅：长轴顺着航道，整片活动区是一条窄长水面。 */
-  radiusZ: number
+export interface JetSkiRideParams {
+  /** 一趟的总时长 = 设施一轮运行的时长：运行开始时从码头出发，运行结束时正好靠回码头。 */
+  cycleSeconds: number
+  /** 自由骑行区沿航道的范围（航道坐标，原点是停靠点）。 */
+  courseNearZ: number
+  courseFarZ: number
+  /** 自由骑行区的横向半宽。 */
+  halfWidth: number
   restY: number
+  /** 路线随机种子：同一台设施每次重载路线一致，不同设施各不相同。 */
+  seed: number
+  /** 沿岸远足弧线：有就沿海岸横向开出去再回来，没有（画廊、开不出去）退回骑行区里的小圈。 */
+  excursion?: LaneExcursion | null
 }
 
 export interface JetSkiPose {
@@ -461,57 +573,271 @@ export interface JetSkiPose {
   y: number
   z: number
   headingRadians: number
-  /** 压弯：水上摩托向弯内侧倾，右翼（+X）抬起为正。 */
+  /** 压弯：向弯内侧倾，右翼（+X）抬起为正。 */
   bankRadians: number
 }
 
-const jetSkiArcs = new WeakMap<JetSkiSlalomParams, ReturnType<typeof measureArcLength>>()
+/** 三台艇在浮码头外的泊位（航道坐标 x），与模型里的艇一一对应。 */
+export const JET_SKI_SLOTS = [-2.1, 0, 2.1] as const
+/** 泊位中心离停靠点多远：艇头贴着浮码头外沿（浮码头中心在 z = -4）。 */
+export const JET_SKI_SLOT_Z = -1.7
+const JET_SKI_HOLD_SECONDS = 2.4
+const JET_SKI_PIVOT_SECONDS = 1.6
+const JET_SKI_TAIL_SECONDS = 0.8
+const JET_SKI_STAGGER_SECONDS = 1.4
+/** 出发与靠泊各占的加减速比例（梯形速度曲线）。 */
+const JET_SKI_RAMP = 0.14
 
-function jetSkiPoint(params: JetSkiSlalomParams, u: number): PathPoint {
-  const theta = u * Math.PI * 2
-  // 长轴沿 Z 的伯努利双纽线变体（与滑翔伞同一族），交叉点在 "8" 字中心。
-  return {
-    x: Math.sin(2 * theta) * params.radiusX,
-    z: params.centerZ + Math.sin(theta) * params.radiusZ,
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
 }
 
-function jetSkiArc(params: JetSkiSlalomParams) {
-  const cached = jetSkiArcs.get(params)
-  if (cached) return cached
-  const arc = measureArcLength((u) => {
-    const p = jetSkiPoint(params, u)
-    return { x: p.x, y: 0, z: p.z }
-  })
-  jetSkiArcs.set(params, arc)
-  return arc
+interface JetSkiLap {
+  point: (u: number) => PathPoint
+  arc: ReturnType<typeof measureArcLength>
 }
 
-export function jetSkiSlalomCycleSeconds(params: JetSkiSlalomParams): number {
-  return jetSkiArc(params).totalLength / JET_SKI_CRUISE_SPEED
+/** 三台艇之间允许的最近中心距：泊位间距 2.1、艇宽约 0.9。 */
+const JET_SKI_MIN_GAP = 1.7
+const JET_SKI_ATTEMPTS = 24
+
+const jetSkiLapSets = new WeakMap<JetSkiRideParams, Map<number, JetSkiLap[]>>()
+
+function buildLap(points: PathPoint[]): JetSkiLap {
+  const curve = new THREE.CatmullRomCurve3(
+    points.map((p) => new THREE.Vector3(p.x, 0, p.z)),
+    false,
+    'centripetal',
+  )
+  const probe = new THREE.Vector3()
+  const point = (u: number): PathPoint => {
+    curve.getPoint(u, probe)
+    return { x: probe.x, z: probe.z }
+  }
+  const arc = measureArcLength((u) => {
+    const p = point(u)
+    return { x: p.x, y: 0, z: p.z }
+  }, 512)
+  return { point, arc }
 }
 
 /**
- * 一台水上摩托在 "8" 字上的位置。`phase` 是它在整圈里的错位（0～1）：三台按 1/3 错开时，
- * 经过交叉点的时刻均匀相隔 1/6 圈，永远不会在 "8" 字中心撞上。
+ * 一台艇一趟的航点：出泊位 → 绕一个随机扰动的椭圆走一圈多 → 回泊位。
+ *
+ * 绕行角度一路单调、不折返——第一版航点远近左右来回跳，曲线在折返处几乎打结，艇原地
+ * 甩头。椭圆的圆心、大小、绕行方向和每个航点的半径都随机，三台各偏一侧、互不雷同，
+ * 每趟也换一套。`banded` 是保底布局：椭圆收窄在自己那条纵向水道里，三台互不交叉。
  */
-export function jetSkiSlalomPose(
+function lapPoints(
+  params: JetSkiRideParams,
+  ski: number,
+  random: () => number,
+  banded: boolean,
+  direction: number,
+): PathPoint[] {
+  const slotX = JET_SKI_SLOTS[ski] ?? 0
+  const { courseNearZ: near, courseFarZ: far, halfWidth } = params
+  const bias = ski === 0 ? -1 : ski === 2 ? 1 : 0
+  const halfDepth = (far - near) / 2
+  const cx = banded
+    ? ((ski - 1) * 2 * halfWidth) / 3
+    : bias * halfWidth * (0.25 + random() * 0.2) + (random() - 0.5) * halfWidth * 0.2
+  const cz = near + halfDepth + (random() - 0.5) * halfDepth * 0.2
+  const rx = banded ? Math.max(0.8, halfWidth / 3 - 1) : halfWidth * (0.5 + random() * 0.25)
+  const rz = halfDepth * (0.72 + random() * 0.22)
+  const points: PathPoint[] = [
+    { x: slotX, z: JET_SKI_SLOT_Z },
+    { x: slotX, z: JET_SKI_SLOT_Z + 3 },
+  ]
+  // 从椭圆最靠码头的一点起绕整一圈，回到近端再顺势靠泊。
+  const steps = 8
+  for (let k = 0; k <= steps; k += 1) {
+    const theta = -Math.PI / 2 + (direction * k * Math.PI * 2) / steps
+    const wobble = 0.92 + random() * 0.16
+    points.push({ x: cx + Math.cos(theta) * rx * wobble, z: cz + Math.sin(theta) * rz * wobble })
+  }
+  // 回泊位前先对准自己的泊位：骑行区近端离泊位留了一个转弯半径，不会原地甩头。
+  points.push({ x: slotX, z: JET_SKI_SLOT_Z + 3 }, { x: slotX, z: JET_SKI_SLOT_Z })
+  return points
+}
+
+/**
+ * 第 `lap` 趟三台艇的路线，**一起**生成：按真实的出发时刻逐帧量三台之间的距离，太近就
+ * 换一组随机航点重来；试满次数还不行，退回各走一条纵向水道的保底布局。每趟都换一套，
+ * 同一台设施重载后路线一致（种子来自 facilityId）。
+ */
+function jetSkiLapSet(params: JetSkiRideParams, lap: number): JetSkiLap[] {
+  let cache = jetSkiLapSets.get(params)
+  if (!cache) {
+    cache = new Map()
+    jetSkiLapSets.set(params, cache)
+  }
+  const cached = cache.get(lap)
+  if (cached) return cached
+  let chosen: JetSkiLap[] | null = null
+  for (let attempt = 0; attempt <= JET_SKI_ATTEMPTS && !chosen; attempt += 1) {
+    const banded = attempt === JET_SKI_ATTEMPTS
+    const random = mulberry32(params.seed * 7919 + lap * 1299709 + attempt * 104729)
+    // 三台同向绕行，像车队一样前后错开跟进；方向每趟随机。反向绕会在远端迎面相遇。
+    const direction = random() < 0.5 ? 1 : -1
+    const ex = params.excursion
+    const laps = ex
+      ? excursionLaps(params, ex, random, banded)
+      : JET_SKI_SLOTS.map((_, ski) => buildLap(lapPoints(params, ski, random, banded, direction)))
+    if (banded || lapsKeepApart(params, laps)) chosen = laps
+  }
+  cache.set(lap, chosen!)
+  // 只留最近几趟：时间只会往前走。
+  if (cache.size > 6) cache.delete(cache.keys().next().value!)
+  return chosen!
+}
+
+/**
+ * 远足版的一趟：三台同向沿海岸开出去，各自在弧线上错开一条线、带不同的蛇形，按真实时刻
+ * 错开出发。单程长度按一趟的时长配平，保底布局就是三条互不相交的平行线、不带蛇形。
+ */
+function excursionLaps(
+  params: JetSkiRideParams,
+  ex: LaneExcursion,
+  random: () => number,
+  banded: boolean,
+): JetSkiLap[] {
+  const direction = pickDirection(ex, random)
+  const available = direction > 0 ? ex.sweepPlus : ex.sweepMinus
+  const count = JET_SKI_SLOTS.length
+  const duration =
+    params.cycleSeconds -
+    JET_SKI_HOLD_SECONDS -
+    JET_SKI_TAIL_SECONDS -
+    (count - 1) * JET_SKI_STAGGER_SECONDS
+  const approach = Math.hypot(
+    ex.cx + Math.cos(ex.startAngle) * ex.radius,
+    ex.cz + Math.sin(ex.startAngle) * ex.radius,
+  )
+  const budget = duration * JET_SKI_CRUISE_SPEED - 2 * approach - 18
+  const reach = Math.max(0.1, Math.min(available, budget / (2 * ex.radius)))
+  return JET_SKI_SLOTS.map((slotX, ski) =>
+    buildLap(
+      excursionPoints(
+        ex,
+        {
+          direction,
+          reach: reach * (banded ? 1 : 0.9 + random() * 0.1),
+          lane: (ski - 1) * (banded ? 2.4 : 1.6),
+          inward: 7 + (ski - 1) * (banded ? 2.4 : 1.2),
+          weave: banded
+            ? { amplitude: 0, frequency: 1, phase: 0 }
+            : {
+                amplitude: 0.8 + random() * 1.4,
+                frequency: 0.6 + random() * 0.6,
+                phase: random() * 6.28,
+              },
+        },
+        { x: slotX, z: JET_SKI_SLOT_Z },
+        { x: slotX, z: JET_SKI_SLOT_Z },
+      ),
+    ),
+  )
+}
+
+function lapsKeepApart(params: JetSkiRideParams, laps: JetSkiLap[]): boolean {
+  for (let t = 0; t < params.cycleSeconds; t += 0.1) {
+    const points = laps.map((lap, ski) => lapPosition(params, lap, ski, t).point)
+    for (let i = 0; i < points.length; i += 1)
+      for (let j = i + 1; j < points.length; j += 1)
+        if (Math.hypot(points[i]!.x - points[j]!.x, points[i]!.z - points[j]!.z) < JET_SKI_MIN_GAP)
+          return false
+  }
+  return true
+}
+
+/** 一趟之内某时刻的位置（不含掉头朝向）；`t` 是这一趟里的秒数。 */
+function lapPosition(
+  params: JetSkiRideParams,
+  lap: JetSkiLap,
+  ski: number,
+  t: number,
+): { point: PathPoint; u: number; speed: number; moving: boolean } {
+  const count = JET_SKI_SLOTS.length
+  const start = JET_SKI_HOLD_SECONDS + ski * JET_SKI_STAGGER_SECONDS
+  const duration =
+    params.cycleSeconds -
+    JET_SKI_HOLD_SECONDS -
+    JET_SKI_TAIL_SECONDS -
+    (count - 1) * JET_SKI_STAGGER_SECONDS
+  if (t < start)
+    return {
+      point: { x: JET_SKI_SLOTS[ski] ?? 0, z: JET_SKI_SLOT_Z },
+      u: 0,
+      speed: 0,
+      moving: false,
+    }
+  const { progress, speed } = trapezoid((t - start) / duration)
+  const u = lap.arc.uAt(progress)
+  return { point: lap.point(u), u, speed, moving: true }
+}
+
+/** 梯形速度曲线：0～1 的时间映射到 0～1 的路程，两端各有一段匀加 / 匀减速。 */
+function trapezoid(t: number): { progress: number; speed: number } {
+  const a = JET_SKI_RAMP
+  const peak = 1 / (1 - a)
+  if (t <= 0) return { progress: 0, speed: 0 }
+  if (t >= 1) return { progress: 1, speed: 0 }
+  if (t < a) return { progress: (peak * t * t) / (2 * a), speed: (peak * t) / a }
+  if (t > 1 - a) {
+    const r = 1 - t
+    return { progress: 1 - (peak * r * r) / (2 * a), speed: (peak * r) / a }
+  }
+  return { progress: peak * (t - a / 2), speed: peak }
+}
+
+export function jetSkiRideCycleSeconds(params: JetSkiRideParams): number {
+  return params.cycleSeconds
+}
+
+/**
+ * 一台水上摩托在一趟里的位姿。
+ *
+ * 一趟 = 设施一轮运行：先在泊位原地掉头（上一趟是艇头朝码头靠进来的），按编号错开
+ * 出港，各自跑一条随机路线，再按同样的顺序靠回泊位。趟与趟之间停在码头边，不会冻在
+ * 水中间；运行时长刚好一趟，所以一轮结束时三台都已靠泊。
+ */
+export function jetSkiRidePose(
   elapsedSeconds: number,
-  params: JetSkiSlalomParams,
-  phase: number,
+  params: JetSkiRideParams,
+  ski: number,
 ): JetSkiPose {
-  const arc = jetSkiArc(params)
-  const cycle = arc.totalLength / JET_SKI_CRUISE_SPEED
-  const progress = (((elapsedSeconds / cycle + phase) % 1) + 1) % 1
-  const u = arc.uAt(progress)
-  const point = jetSkiPoint(params, u)
-  const { heading, curvature } = headingAndCurvature((v) => jetSkiPoint(params, v), u, true)
+  const cycle = params.cycleSeconds
+  const lapIndex = Math.floor(elapsedSeconds / cycle)
+  const t = elapsedSeconds - lapIndex * cycle
+  const lap = jetSkiLapSet(params, lapIndex)[ski]!
+  const at = lapPosition(params, lap, ski, t)
+  const bob = Math.sin(elapsedSeconds * 3.1 + ski * 2.3) * 0.03
+  if (!at.moving) {
+    // 靠泊：艇头朝码头；出发前最后一小段原地掉头朝外海。
+    const start = JET_SKI_HOLD_SECONDS + ski * JET_SKI_STAGGER_SECONDS
+    const turn = smoothstep(start - JET_SKI_PIVOT_SECONDS, start, t)
+    return {
+      x: at.point.x,
+      y: params.restY + bob * 0.4,
+      z: at.point.z,
+      headingRadians: Math.PI + Math.PI * turn,
+      bankRadians: 0,
+    }
+  }
+  const { heading, curvature } = headingAndCurvature(lap.point, at.u)
   return {
-    x: point.x,
-    // 轻微颠簸：两台错开频率，不会同步上下。
-    y: params.restY + Math.sin(elapsedSeconds * 3.1 + phase * 11) * 0.035,
-    z: point.z,
+    x: at.point.x,
+    y: params.restY + bob,
+    z: at.point.z,
     headingRadians: heading,
-    bankRadians: 0.42 * Math.tanh(-curvature * params.radiusX * 1.4),
+    bankRadians: 0.4 * Math.tanh(-curvature * params.halfWidth * 1.3) * Math.min(1, at.speed),
   }
 }

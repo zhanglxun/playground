@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  JET_SKI_CRUISE_SPEED,
   SEAPLANE_CRUISE_SPEED,
-  jetSkiSlalomCycleSeconds,
-  jetSkiSlalomPose,
+  JET_SKI_SLOTS,
+  JET_SKI_SLOT_Z,
+  jetSkiRidePose,
   seaplaneCircuitCycleSeconds,
   seaplaneCircuitPose,
   towParasailCycleSeconds,
@@ -21,7 +21,14 @@ const SEAPLANE = {
   orbitRadius: 136,
 }
 const TOW = { turnRadius: 9, farZ: 24.5, nearZ: 12, restY: -3, sailHeight: 14, towLength: 15 }
-const SLALOM = { centerZ: 9.7, radiusX: 5.5, radiusZ: 8.2, restY: -3 }
+const RIDE = {
+  cycleSeconds: 22,
+  courseNearZ: 5.5,
+  courseFarZ: 17,
+  halfWidth: 5.8,
+  restY: -3,
+  seed: 4242,
+}
 
 function angleGap(a: number, b: number): number {
   let d = (a - b) % (Math.PI * 2)
@@ -168,30 +175,93 @@ describe('摩托艇拖曳伞', () => {
   })
 })
 
-describe('水上摩托 "8" 字', () => {
-  it('三台按 1/3 错开时互不相撞', () => {
-    const cycle = jetSkiSlalomCycleSeconds(SLALOM)
-    let closest = Infinity
-    for (let t = 0; t < cycle; t += 0.05) {
-      const poses = [0, 1 / 3, 2 / 3].map((phase) => jetSkiSlalomPose(t, SLALOM, phase))
-      for (let i = 0; i < 3; i++)
-        for (let j = i + 1; j < 3; j++)
-          closest = Math.min(
-            closest,
-            Math.hypot(poses[i]!.x - poses[j]!.x, poses[i]!.z - poses[j]!.z),
-          )
+describe('水上摩托自由骑行', () => {
+  it('每一趟的开头和结尾三台都停在各自泊位上', () => {
+    for (const lap of [0, 1, 5]) {
+      for (const [ski, slot] of JET_SKI_SLOTS.entries()) {
+        for (const t of [lap * 22 + 0.01, lap * 22 + 21.99]) {
+          const pose = jetSkiRidePose(t, RIDE, ski)
+          expect(
+            Math.hypot(pose.x - slot, pose.z - JET_SKI_SLOT_Z),
+            `lap ${lap} ski ${ski} t=${t}`,
+          ).toBeLessThan(0.05)
+        }
+      }
     }
-    // 艇长 2.3：中心距 3 以上才不会重叠。
-    expect(closest).toBeGreaterThan(3)
   })
 
-  it('匀速：一圈里的速度波动很小', () => {
-    const cycle = jetSkiSlalomCycleSeconds(SLALOM)
-    const { speeds } = trace((t) => jetSkiSlalomPose(t, { ...SLALOM }, 0), cycle)
-    const planar = speeds.map((speed) => speed)
-    const mean = planar.reduce((a, b) => a + b, 0) / planar.length
-    expect(mean).toBeGreaterThan(JET_SKI_CRUISE_SPEED * 0.9)
-    // 竖向颠簸也计入了位移，峰值/均值留一点余量。
-    expect(Math.max(...planar) / mean).toBeLessThan(1.2)
+  it('每趟路线都不一样，三台也各走各的', () => {
+    const at = (t: number, ski: number) => jetSkiRidePose(t, RIDE, ski)
+    const a = at(11, 0)
+    const b = at(22 + 11, 0)
+    const c = at(11, 2)
+    expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(1)
+    expect(Math.hypot(a.x - c.x, a.z - c.z)).toBeGreaterThan(1)
+  })
+
+  it('路线在骑行区内，三台多趟下来都不相撞，航向连续', () => {
+    let closest = Infinity
+    let maxTurn = 0
+    for (let lap = 0; lap < 25; lap++) {
+      let previous = [0, 1, 2].map((ski) => jetSkiRidePose(lap * 22, RIDE, ski))
+      for (let t = lap * 22 + 0.05; t < lap * 22 + 22; t += 0.05) {
+        const poses = [0, 1, 2].map((ski) => jetSkiRidePose(t, RIDE, ski))
+        for (const pose of poses) {
+          expect(Math.abs(pose.x)).toBeLessThan(RIDE.halfWidth + 2.5)
+          expect(pose.z).toBeLessThan(RIDE.courseFarZ + 2.5)
+          expect(pose.z).toBeGreaterThan(JET_SKI_SLOT_Z - 0.5)
+        }
+        for (let i = 0; i < 3; i++) {
+          const moved = Math.hypot(poses[i]!.x - previous[i]!.x, poses[i]!.z - previous[i]!.z)
+          if (moved > 0.02)
+            maxTurn = Math.max(
+              maxTurn,
+              angleGap(poses[i]!.headingRadians, previous[i]!.headingRadians),
+            )
+          for (let j = i + 1; j < 3; j++)
+            closest = Math.min(
+              closest,
+              Math.hypot(poses[i]!.x - poses[j]!.x, poses[i]!.z - poses[j]!.z),
+            )
+        }
+        previous = poses
+      }
+    }
+    // 泊位间距 2.1、艇宽 0.92：中心距不低于 1.6 就不会重叠。
+    expect(closest).toBeGreaterThan(1.6)
+    expect(maxTurn).toBeLessThan(0.35)
+  })
+
+  it('沿岸远足：横向开出去几十个单位，三台多趟不相撞，每趟首尾停在泊位', () => {
+    // 航道原点在岛心外约 110，远足弧线半径 128，两侧各能开 0.6 弧度。
+    const excursion = {
+      cx: 0,
+      cz: -110,
+      radius: 128,
+      startAngle: Math.PI / 2,
+      sweepPlus: 0.6,
+      sweepMinus: 0.6,
+    }
+    const params = { ...RIDE, cycleSeconds: 40, excursion }
+    let closest = Infinity
+    let farthest = 0
+    for (let lap = 0; lap < 12; lap++) {
+      for (let t = lap * 40; t < lap * 40 + 40; t += 0.1) {
+        const poses = [0, 1, 2].map((ski) => jetSkiRidePose(t, params, ski))
+        for (const pose of poses) farthest = Math.max(farthest, Math.hypot(pose.x, pose.z))
+        for (let i = 0; i < 3; i++)
+          for (let j = i + 1; j < 3; j++)
+            closest = Math.min(
+              closest,
+              Math.hypot(poses[i]!.x - poses[j]!.x, poses[i]!.z - poses[j]!.z),
+            )
+      }
+      for (const [ski, slot] of JET_SKI_SLOTS.entries()) {
+        const pose = jetSkiRidePose(lap * 40 + 39.99, params, ski)
+        expect(Math.hypot(pose.x - slot, pose.z - JET_SKI_SLOT_Z)).toBeLessThan(0.05)
+      }
+    }
+    expect(closest).toBeGreaterThan(1.6)
+    expect(farthest).toBeGreaterThan(45)
   })
 })

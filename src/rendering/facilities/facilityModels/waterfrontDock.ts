@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { FacilityDefinition } from '../../../domain/facilities/Facility'
 import { createMaterial } from './facilityModelCtx'
 import type { FacilityModelParts, FacilityWaterfront } from './facilityModelTypes'
+import type { LaneExcursion } from '../waterCraftMotion'
 
 /**
  * 三种水上设施（水上摩托、拖曳伞、水上飞机）共用的码头：岸上占地边缘伸出的木栈桥、
@@ -315,4 +316,28 @@ function addLantern(
     z,
     new THREE.Euler(0, Math.PI / 4, 0),
   )
+}
+
+/**
+ * 设施局部坐标里的沿岸远足弧线 → 航道坐标（`buildWaterfrontDock` 返回的航道组）。
+ * 航道组在设施局部里平移到停靠点、绕 Y 转了 `heading`：点先平移再转，方位角加上 `heading`。
+ */
+export function excursionInLane(
+  lane: THREE.Group,
+  waterfront: FacilityWaterfront | null | undefined,
+): LaneExcursion | null {
+  const ex = waterfront?.excursion
+  const center = waterfront?.tourCenter
+  if (!ex || !center) return null
+  const h = lane.rotation.y
+  const dx = center.x - lane.position.x
+  const dz = center.z - lane.position.z
+  return {
+    cx: dx * Math.cos(h) - dz * Math.sin(h),
+    cz: dx * Math.sin(h) + dz * Math.cos(h),
+    radius: ex.radius,
+    startAngle: ex.startAngle + h,
+    sweepPlus: ex.sweepPlus,
+    sweepMinus: ex.sweepMinus,
+  }
 }

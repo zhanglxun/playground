@@ -23,6 +23,13 @@ export interface WaterfrontRequirement {
    * X 是与之垂直的横向（`minX`/`maxX` 可以不对称——拖曳伞的回程只往一侧绕）。
    */
   lane: { length: number; minX: number; maxX: number }
+  /**
+   * 沿岸远足：出港后开到离码头 `offset` 远的外侧水面，再顺着绕岛的弧线横向开出去、
+   * 折返回来。弧线上 `[radius - bandInner, radius + bandOuter]` 这条带必须整片是水，
+   * 能开多远（最多 `maxSweep` 弧度）由渲染器沿弧线逐段检查决定——碰到浮桥、水屋、
+   * 沙洲就停。不是放置条件：开不出去的位置退回航道里的小圈。
+   */
+  excursion?: { offset: number; bandInner: number; bandOuter: number; maxSweep: number }
 }
 
 export interface WaterfrontRoute {

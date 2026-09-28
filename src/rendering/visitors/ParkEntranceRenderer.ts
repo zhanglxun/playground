@@ -2,6 +2,7 @@ import * as THREE from 'three'
 
 import type { GridCoordinate } from '../../domain/world/MapGrid'
 import { MapGrid } from '../../domain/world/MapGrid'
+import { jadeLandingPoint } from '../../themes/jadePeak/jadePeakFootprints'
 import { buildJadeEntrance } from './jadeEntrance'
 import type { LowPolyModelContext } from '../../themes/shared/lowPolyModelContext'
 
@@ -23,6 +24,8 @@ export class ParkEntranceRenderer {
     this.root.position.set(world.x, groundSurfaceY, world.z)
     if (themeId === 'jade-peak') {
       this.islandContext = buildJadeEntrance(this.root)
+      const landing = jadeLandingPoint()
+      this.root.rotation.y = Math.atan2(landing.x - world.x, landing.y - world.z)
       scene.add(this.root)
       return
     }

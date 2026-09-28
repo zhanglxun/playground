@@ -141,6 +141,21 @@ export class VisitorSystem {
     return true
   }
 
+  /**
+   * 把游客从设施上放下来、重新找去处，不收钱也不加开心值（运行被打断、付不起票）。
+   */
+  releaseRide(visitorId: string): boolean {
+    const visitor = this.pool.getActive(visitorId)
+    if (!visitor || !['riding', 'resting', 'shopping', 'using-facility'].includes(visitor.state))
+      return false
+    visitor.target = null
+    visitor.currentPath = []
+    visitor.pathIndex = 0
+    visitor.pathProgress = 0
+    visitor.state = 'choosing-target'
+    return true
+  }
+
   chargeAndFinishRide(
     visitorId: string,
     ticketPrice: number,
@@ -343,8 +358,12 @@ export class VisitorSystem {
       if (budget < 0) continue
       const candidate = { facility, entrance, pathLength: route.path.length }
       const score =
-        this.scoreFacility(definition, route.path.length, visitor, facility.queueVisitorIds.length) +
-        Math.min(Math.max(this.getFacilityCharmBonus(facility, entrance), 0), 12)
+        this.scoreFacility(
+          definition,
+          route.path.length,
+          visitor,
+          facility.queueVisitorIds.length,
+        ) + Math.min(Math.max(this.getFacilityCharmBonus(facility, entrance), 0), 12)
       const bestScore = best
         ? this.scoreFacility(
             this.definitions[best.facility.definitionId],

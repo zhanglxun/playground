@@ -9,7 +9,7 @@ import {
   paraglidingSoarPose,
   waterRideBoatPose,
 } from '../motionProfiles'
-import { jetSkiSlalomPose, seaplaneCircuitPose, towParasailPose } from '../waterCraftMotion'
+import { jetSkiRidePose, seaplaneCircuitPose, towParasailPose } from '../waterCraftMotion'
 import type { FacilityModelParts, RideAnimation } from './facilityModelTypes'
 
 /**
@@ -166,11 +166,11 @@ export function applyRideAnimation(
       }
       return
     }
-    case 'jet-ski-slalom':
+    case 'jet-ski-ride':
       root.children.forEach((child) => {
-        const phase = child.userData.slalomPhase
-        if (typeof phase !== 'number') return
-        const pose = jetSkiSlalomPose(elapsedSeconds, animation, phase)
+        const ski = child.userData.skiIndex
+        if (typeof ski !== 'number') return
+        const pose = jetSkiRidePose(elapsedSeconds, animation, ski)
         child.position.set(pose.x, pose.y, pose.z)
         child.rotation.set(0, pose.headingRadians, pose.bankRadians, 'YXZ')
       })

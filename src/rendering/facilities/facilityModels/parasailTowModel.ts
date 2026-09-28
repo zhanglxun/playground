@@ -19,7 +19,12 @@ import {
   type ParagliderWingColors,
 } from './paraglidingModel'
 import { addPointedHull, addSeatedRider } from './waterCraftParts'
-import { buildWaterfrontDock, laneLengthFor, resolveDockLayout } from './waterfrontDock'
+import {
+  buildWaterfrontDock,
+  excursionInLane,
+  laneLengthFor,
+  resolveDockLayout,
+} from './waterfrontDock'
 import { addThatchHut } from './waterfrontHut'
 
 /**
@@ -180,6 +185,7 @@ export function createParasailTowModel({
     restY: layout.waterY,
     sailHeight: inGame ? 14 : 3.6,
     towLength: inGame ? 15 : 3.4,
+    excursion: excursionInLane(lane, waterfront),
   }
   parts.animation = animation
   applyRideAnimation(tow, animation, 0)

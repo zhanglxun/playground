@@ -3702,3 +3702,23 @@ button:disabled {
     flex-direction: column;
   }
 }
+
+.object-panel-actions.rotation-actions {
+  flex-direction: row;
+}
+.rotation-actions button {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 6px;
+}
+.continuous-build {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.placement-panel p {
+  margin: 0;
+}
+.placement-feedback {
+  color: #a34232;
+}
