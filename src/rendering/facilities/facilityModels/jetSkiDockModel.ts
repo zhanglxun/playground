@@ -97,6 +97,21 @@ export function createJetSkiDockModel({
   const sideRoom = inGame
     ? Math.min(-definition.waterfront!.lane.minX, definition.waterfront!.lane.maxX)
     : 3.5
+  const excursion = excursionInLane(lane, waterfront)
+  // 远足时，自家的浮标摆到航线上当标杆：码头两侧各两个、略偏里外交错，三台艇到这儿会兜过去。
+  const gates: [number, number][] = []
+  if (excursion) {
+    for (const direction of [1, -1])
+      for (const [along, shift] of [
+        [0.14, -1.2],
+        [0.3, 1.4],
+      ] as const) {
+        const phi = excursion.startAngle + direction * along
+        const r = excursion.radius + shift
+        gates.push([excursion.cx + Math.cos(phi) * r, excursion.cz + Math.sin(phi) * r])
+      }
+    excursion.avoid = [...(excursion.avoid ?? []), ...gates.map(([x, z]) => ({ x, z }))]
+  }
   const animation: RideAnimation = {
     kind: 'jet-ski-ride',
     // 一趟正好是一轮运行：运行开始时出港，运行结束时三台都已靠回泊位。
@@ -107,20 +122,22 @@ export function createJetSkiDockModel({
     halfWidth: Math.max(1.6, sideRoom - 1.2),
     restY,
     seed: hashSeed(facilityId),
-    // 沿海岸横向开出去再回来；开不出去（画廊、四周都是障碍）就在骑行区里兜圈。
-    excursion: excursionInLane(lane, waterfront),
+    // 开出礁环再横向走、绕过浮标回来；开不出去（画廊、四周都是障碍）就在骑行区里兜圈。
+    excursion,
   }
 
-  // 浮标：散在骑行区四周，只圈出一片水，不画固定赛道。
+  // 浮标：远足时是航线上的标杆；没有远足就散在骑行区四周，只圈出一片水。
   const course = createFeatureGroup(parts, 'Jet Ski Course', lane)
   const edge = animation.halfWidth + 1.3
-  const markers: [number, number][] = [
-    [-edge, animation.courseNearZ + 1.5],
-    [edge, animation.courseNearZ + 2.5],
-    [-edge * 0.9, animation.courseFarZ * 0.62],
-    [edge * 0.95, animation.courseFarZ * 0.55],
-    [0.8, animation.courseFarZ + 1.4],
-  ]
+  const markers: [number, number][] = excursion
+    ? gates
+    : [
+        [-edge, animation.courseNearZ + 1.5],
+        [edge, animation.courseNearZ + 2.5],
+        [-edge * 0.9, animation.courseFarZ * 0.62],
+        [edge * 0.95, animation.courseFarZ * 0.55],
+        [0.8, animation.courseFarZ + 1.4],
+      ]
   markers.forEach(([x, z], index) => {
     addMesh(
       parts,

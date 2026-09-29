@@ -50,7 +50,13 @@ function validPlacements(id: string): FacilityInstance[] {
 function build(id: string, instance: FacilityInstance) {
   const definition = definitions[id]!
   const route = resolveWaterfrontRoute(grid, instance, definition)!
-  const waterfront = resolveFacilityWaterfront(grid, instance, definition, WATER_Y - GROUND_Y)!
+  const waterfront = resolveFacilityWaterfront(
+    grid,
+    instance,
+    definition,
+    WATER_Y - GROUND_Y,
+    JADE_PEAK_THEME.world.waterMarkers,
+  )!
   const parts = FACILITY_MODEL_REGISTRY[definition.modelKey]!({
     definition,
     worldWidth: definition.footprint.width * grid.cellSize,
@@ -212,5 +218,31 @@ describe('翡翠孤峰水上设施', () => {
     }
     reaches.sort((a, b) => a - b)
     expect(reaches[reaches.length >> 1]).toBeGreaterThan(expected)
+  })
+
+  it.each(['jet-ski', 'parasail-tow'] as const)('%s 越过礁环开到外海，且绕开潟湖里的浮标', (id) => {
+    const markers = JADE_PEAK_THEME.world.waterMarkers!
+    const farthest: number[] = []
+    let closestMarker = Infinity
+    for (const instance of validPlacements(id).filter((_, i) => i % 9 === 0)) {
+      const { parts } = build(id, instance)
+      const probe = new THREE.Vector3()
+      let far = 0
+      sampleCycle(parts, () => {
+        for (const mover of movers(parts)) {
+          mover.getWorldPosition(probe)
+          far = Math.max(far, Math.hypot(probe.x, probe.z))
+          for (const [x, z] of markers)
+            closestMarker = Math.min(closestMarker, Math.hypot(probe.x - x, probe.z - z))
+        }
+      })
+      farthest.push(far)
+      disposeFacilityModelParts(parts)
+    }
+    farthest.sort((a, b) => a - b)
+    // 礁环外缘约 148：多数位置要开出去。
+    expect(farthest[farthest.length >> 1]).toBeGreaterThan(150)
+    // 浮标半径约 1、艇半宽约 0.5：中心距 3.5 以上就是明显绕开。
+    expect(closestMarker).toBeGreaterThan(3.5)
   })
 })

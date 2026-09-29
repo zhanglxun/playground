@@ -348,6 +348,8 @@ export interface FacilityWaterfront {
    * 两边都开不出去时为 null。见 `WaterfrontRequirement.excursion`。
    */
   excursion?: { radius: number; startAngle: number; sweepPlus: number; sweepMinus: number } | null
+  /** 附近水面上的固定标记物（浮标，设施局部坐标），远足航线要绕开。 */
+  markers?: readonly { x: number; z: number }[]
 }
 
 export type FacilityModelBuilder = (input: FacilityModelBuildInput) => FacilityModelParts

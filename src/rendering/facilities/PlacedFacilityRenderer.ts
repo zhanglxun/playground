@@ -86,6 +86,8 @@ export class PlacedFacilityRenderer {
     /** 水面高度（世界 Y）。只有水上设施用得到；缺省时当作与地面齐平。 */
     private readonly waterLevel: number = groundSurfaceY,
     private readonly previewOnly = false,
+    /** 水面固定标记物（世界 x, z），水上设施的远足航线绕开它们。见 `WorldDefinition.waterMarkers`。 */
+    private readonly waterMarkers: readonly (readonly [number, number])[] = [],
   ) {}
 
   sync(
@@ -268,6 +270,7 @@ export class PlacedFacilityRenderer {
       instance,
       definition,
       this.waterLevel - this.groundSurfaceY,
+      this.waterMarkers,
     )
   }
 

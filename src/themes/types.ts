@@ -104,6 +104,11 @@ export interface WorldDefinition {
   camera: WorldCameraDefinition
   landmarks: readonly LandmarkPlacement[]
   terrain?: WorldTerrainDefinition
+  /**
+   * 水面上的固定标记物（浮标等）的世界 (x, z)。水上设施的远足航线会在它们旁边兜一下，
+   * 而不是从中间穿过去。可选；没有水上设施的主题不用配。
+   */
+  waterMarkers?: readonly (readonly [x: number, z: number])[]
 }
 
 /**

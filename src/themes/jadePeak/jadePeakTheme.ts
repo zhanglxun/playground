@@ -7,6 +7,7 @@ import { JADE_PEAK_LANDMARKS } from './jadePeakLandmarks'
 import { JADE_PALM_GROVES } from './jadePeakPalmGroves'
 import { JADE_LEANING_PALMS } from './jadePeakFlora'
 import { createJadePeakWorld } from './createJadePeakWorld'
+import { JADE_BUOYS } from './jadePeakFloatingLife'
 import {
   JADE_PEAK_FACILITY_CATALOG,
   JADE_PEAK_FACILITY_MODEL_KEYS,
@@ -69,6 +70,8 @@ export const JADE_PEAK_THEME: ThemePack = {
       zoomToCursor: true,
     },
     landmarks: JADE_PEAK_LANDMARKS,
+    // 潟湖里的三个装饰浮标：水上摩托、拖曳伞的远足航线要绕开它们。
+    waterMarkers: JADE_BUOYS,
   },
   scene: {
     landmarks: [

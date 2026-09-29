@@ -330,14 +330,19 @@ export function excursionInLane(
   const center = waterfront?.tourCenter
   if (!ex || !center) return null
   const h = lane.rotation.y
-  const dx = center.x - lane.position.x
-  const dz = center.z - lane.position.z
+  const toLane = (x: number, z: number) => {
+    const px = x - lane.position.x
+    const pz = z - lane.position.z
+    return { x: px * Math.cos(h) - pz * Math.sin(h), z: px * Math.sin(h) + pz * Math.cos(h) }
+  }
+  const origin = toLane(center.x, center.z)
   return {
-    cx: dx * Math.cos(h) - dz * Math.sin(h),
-    cz: dx * Math.sin(h) + dz * Math.cos(h),
+    cx: origin.x,
+    cz: origin.z,
     radius: ex.radius,
     startAngle: ex.startAngle + h,
     sweepPlus: ex.sweepPlus,
     sweepMinus: ex.sweepMinus,
+    avoid: (waterfront?.markers ?? []).map((m) => toLane(m.x, m.z)),
   }
 }

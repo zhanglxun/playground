@@ -29,7 +29,17 @@ export interface WaterfrontRequirement {
    * 能开多远（最多 `maxSweep` 弧度）由渲染器沿弧线逐段检查决定——碰到浮桥、水屋、
    * 沙洲就停。不是放置条件：开不出去的位置退回航道里的小圈。
    */
-  excursion?: { offset: number; bandInner: number; bandOuter: number; maxSweep: number }
+  excursion?: {
+    /**
+     * 弧线离码头端的距离：从 `offsetMax` 往里逐档试，取第一档"出港通道整片是水、弧线上能横向
+     * 开出去"的——多数位置能越过礁环开到外海深处，被沙洲挡住的位置自动退到潟湖里。
+     */
+    offsetMin: number
+    offsetMax: number
+    bandInner: number
+    bandOuter: number
+    maxSweep: number
+  }
 }
 
 export interface WaterfrontRoute {

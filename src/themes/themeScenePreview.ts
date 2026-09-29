@@ -225,6 +225,8 @@ const facilityRenderer = facilityIds.length
       theme.world.environment.groundSurfaceY,
       {},
       theme.world.environment.waterLevel,
+      false,
+      theme.world.waterMarkers,
     )
   : null
 const placedFacilities: FacilityInstance[] = []

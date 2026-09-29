@@ -17,9 +17,9 @@ import { buildFlightTimeline, measureArcLength } from './flightTiming'
 /** 世界单位/秒。水上飞机绕整座岛一圈，比双翼机（6.7）快一点，一圈约两分钟。 */
 export const SEAPLANE_CRUISE_SPEED = 8
 /** 拖伞快艇：伞要被拉得起来，速度不能太低；比水上摩托稳。 */
-export const TOW_BOAT_CRUISE_SPEED = 4.6
+export const TOW_BOAT_CRUISE_SPEED = 5.4
 /** 水上摩托的参考巡航速度：一趟的路线长度按它和一趟时长配平（实际随路线长短浮动）。 */
-export const JET_SKI_CRUISE_SPEED = 5.4
+export const JET_SKI_CRUISE_SPEED = 7
 
 interface PathPoint {
   x: number
@@ -105,6 +105,57 @@ export interface LaneExcursion {
   startAngle: number
   sweepPlus: number
   sweepMinus: number
+  /** 航线要绕开的水面标记物（浮标），航道坐标。 */
+  avoid?: PathPoint[]
+}
+
+/** 绕浮标时离它保持的距离：艇身半宽 + 浮标半径 + 一点余量。 */
+const MARKER_CLEARANCE = 5.5
+
+/**
+ * 在离标记物太近的航段旁插一个绕行点：取航段上离标记物最近的一点，沿"标记物 → 该点"方向
+ * 推到 `MARKER_CLEARANCE` 外。于是艇会在浮标旁兜一下，而不是从浮标中间穿过去。
+ * 反复做两遍，处理一个绕行点又挨着另一个浮标的情况。
+ */
+function detourAround(points: PathPoint[], markers: readonly PathPoint[]): PathPoint[] {
+  // 先推折点：标记物正好落在某个航点附近时，下面按航段中段插点的逻辑会跳过端点。
+  // 首尾两个点是泊位与出港对准点，不动。
+  let result = points.map((p, index) => {
+    if (index < 2 || index >= points.length - 2) return p
+    let moved = p
+    for (const m of markers) {
+      const distance = Math.hypot(moved.x - m.x, moved.z - m.z)
+      if (distance >= MARKER_CLEARANCE || distance < 1e-6) continue
+      const k = MARKER_CLEARANCE / distance
+      moved = { x: m.x + (moved.x - m.x) * k, z: m.z + (moved.z - m.z) * k }
+    }
+    return moved
+  })
+  for (let pass = 0; pass < 2; pass += 1) {
+    const next: PathPoint[] = [result[0]!]
+    for (let i = 1; i < result.length; i += 1) {
+      const a = result[i - 1]!
+      const b = result[i]!
+      for (const m of markers) {
+        const dx = b.x - a.x
+        const dz = b.z - a.z
+        const lengthSq = dx * dx + dz * dz
+        if (lengthSq < 1e-9) continue
+        const t = Math.min(1, Math.max(0, ((m.x - a.x) * dx + (m.z - a.z) * dz) / lengthSq))
+        const px = a.x + dx * t
+        const pz = a.z + dz * t
+        const distance = Math.hypot(px - m.x, pz - m.z)
+        if (distance >= MARKER_CLEARANCE || t <= 0.02 || t >= 0.98) continue
+        // 标记物正压在航线上时，统一往航段左侧让。
+        const nx = distance > 1e-6 ? (px - m.x) / distance : -dz / Math.sqrt(lengthSq)
+        const nz = distance > 1e-6 ? (pz - m.z) / distance : dx / Math.sqrt(lengthSq)
+        next.push({ x: m.x + nx * MARKER_CLEARANCE, z: m.z + nz * MARKER_CLEARANCE })
+      }
+      next.push(b)
+    }
+    result = next
+  }
+  return result
 }
 
 interface ExcursionRoute {
@@ -150,7 +201,7 @@ function excursionPoints(
     points.push(at(phi, inner + sway))
   }
   points.push({ x: end.x, z: end.z + 4.5 }, end)
-  return points
+  return ex.avoid?.length ? detourAround(points, ex.avoid) : points
 }
 
 /** 选远足方向：两侧都够开就随机，否则去空间大的那一侧。 */
@@ -395,7 +446,7 @@ export interface TowParasailParams {
 }
 
 /** 拖曳伞沿岸单程最多开多远（世界单位）：再长伞就一直在高空、看不出起落。 */
-const TOW_EXCURSION_REACH = 90
+const TOW_EXCURSION_REACH = 110
 
 export interface TowParasailPose {
   boat: { x: number; y: number; z: number; headingRadians: number; bankRadians: number }
@@ -513,7 +564,8 @@ export function towParasailPose(
     ? Math.PI + Math.PI * easeInOutCubic(cursor.progress)
     : boatFrame.heading
   const riseStart = plan.accelLength * 0.6
-  const rise = total * 0.26
+  // 升降段至少 48：艇快、航线短时按比例算会升得太急（14 高的伞每秒不超过约 2.4）。
+  const rise = Math.min(total * 0.4, Math.max(total * 0.26, 48))
   const fallEnd = total - plan.decelLength * 0.4
   // smoothstep 的峰值斜率比 smootherstep 低（1.5 对 1.875），升降更匀、更慢。
   const deploy = docked

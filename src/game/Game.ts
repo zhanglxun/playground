@@ -321,6 +321,8 @@ export class Game {
       groundSurfaceY,
       theme.content?.facilitySkins,
       world.environment.waterLevel,
+      false,
+      world.waterMarkers,
     )
     this.placedDecorationRenderer = new PlacedDecorationRenderer(
       this.sceneManager.scene,
