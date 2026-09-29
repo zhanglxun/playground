@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
+import { selectTheme } from './helpers/parkEntry'
+
 interface StoredParkState {
   localRevision: number
   coins: number
@@ -43,6 +45,7 @@ async function readSydneyPark(page: Page): Promise<StoredParkState> {
 test('快速返回档案列表只保存一次，并可立即重新进入退出', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: '先以游客模式体验' }).click()
+  await selectTheme(page, 'sydney')
   const sydneyOverview = page.getByRole('region', { name: '海港小小乐园概览' })
   await sydneyOverview.getByRole('button', { name: '＋ 新建档案' }).first().click()
 
@@ -68,6 +71,7 @@ test('快速返回档案列表只保存一次，并可立即重新进入退出',
 test('冲突档案在解决前不能继续进入', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: '先以游客模式体验' }).click()
+  await selectTheme(page, 'sydney')
   const sydneyOverview = page.getByRole('region', { name: '海港小小乐园概览' })
   await sydneyOverview.getByRole('button', { name: '＋ 新建档案' }).first().click()
   const exit = page.getByRole('button', { name: '← 主题选择' })
@@ -98,6 +102,7 @@ test('冲突档案在解决前不能继续进入', async ({ page }) => {
   })
   await page.reload()
   await page.getByRole('button', { name: '先以游客模式体验' }).click()
+  await selectTheme(page, 'sydney')
 
   await expect(page.getByText('检测到存档冲突：')).toBeVisible()
   await expect(

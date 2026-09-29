@@ -360,6 +360,13 @@ let elapsed = Number(params.get('time') ?? 0)
 renderer.setAnimationLoop(() => {
   elapsed += 1 / 60
   if (theme.id === 'coral-cove') world.root.userData.coveDaylight = daylight
+  // 与 SceneManager 同一条接缝；预览页用 `&fog=` 强制雾天气，方便单独看晨雾。
+  world.root.userData.worldAmbient = {
+    dayFraction,
+    daylight,
+    fog: Number(params.get('fog') ?? 0),
+    rain: 0,
+  }
   world.update(elapsed)
   animalSystem.update(1 / 60)
   animalRenderer.update(elapsed, daylight, animalHabitats)

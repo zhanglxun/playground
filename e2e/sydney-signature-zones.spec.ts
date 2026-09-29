@@ -1,7 +1,7 @@
 import { expect, type Page, test } from '@playwright/test'
 
-import { enterAsGuest, selectTheme } from './helpers/parkEntry'
-import { findOpenBlock } from './helpers/gridPointer'
+import { closeBuildMenu, enterAsGuest, selectTheme } from './helpers/parkEntry'
+import { findOpenBlock, enableContinuousBuild } from './helpers/gridPointer'
 
 async function placeAt(page: Page, point: PreviewPoint): Promise<void> {
   await page.mouse.click(point.screenX, point.screenY)
@@ -30,13 +30,14 @@ test('悉尼海港海洋区：放置装饰、成区铺装与拆除失效', async
   // 屏幕坐标由**运行时实测的基向量**推出来，不再用写死的每格像素数（见 gridPointer.ts）
   const points = await findOpenBlock(page, canvas)
   const first = points[0]!
+  await enableContinuousBuild(page)
   for (const point of points) await placeAt(page, point)
 
   await expect(canvas).toHaveAttribute('data-formed-zones', /harbour-ocean/)
   await expect(canvas).toHaveAttribute('data-decoration-count', String(points.length))
 
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: '收起建造菜单' }).click()
+  await closeBuildMenu(page)
   const demolishButton = page.getByRole('button', { name: '拆除装饰' })
   const offsets = [
     [0, 0],
@@ -78,6 +79,7 @@ test('悉尼澳洲丛林区：放置装饰后与海港区各自独立成区', as
   await page.getByRole('button', { name: /桉树丛/ }).click()
   // 屏幕坐标由**运行时实测的基向量**推出来，不再用写死的每格像素数（见 gridPointer.ts）
   const points = await findOpenBlock(page, canvas)
+  await enableContinuousBuild(page)
   for (const point of points) await placeAt(page, point)
 
   await expect(canvas).toHaveAttribute('data-formed-zones', /australian-bush/)

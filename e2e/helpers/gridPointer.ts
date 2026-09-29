@@ -13,7 +13,7 @@ import type { Locator, Page } from '@playwright/test'
  * 这里改成**运行时实测**：探两个点算出屏幕→网格的 2×2 基，再求逆把网格增量换成屏幕
  * 增量，最后用真实读数迭代修正。镜头怎么变都不用改这个文件。
  *
- * 探针本身是现成的：移动鼠标后 `.placement-status` 会写出「位置可用 · 网格 X, Y」。
+ * 探针本身是现成的：移动鼠标后建造抽屉里的 `span.placement-status` 会写出「位置可用 · 网格 X, Y」。
  */
 
 export interface PreviewPoint {
@@ -26,7 +26,7 @@ export interface PreviewPoint {
 /** 把鼠标移到某个屏幕点，读出它落在哪一格；不可建造时返回 `null`。 */
 export async function readPreview(page: Page, x: number, y: number): Promise<PreviewPoint | null> {
   await page.mouse.move(x, y)
-  const text = await page.locator('.placement-status').textContent()
+  const text = await page.locator('span.placement-status').textContent()
   const match = text?.match(/位置可用 · 网格 (\d+), (\d+)/)
   return match ? { screenX: x, screenY: y, gridX: Number(match[1]), gridY: Number(match[2]) } : null
 }
@@ -182,4 +182,15 @@ export async function findOpenBlock(
     }
   }
   throw new Error(`未找到 ${size}×${size} 的连续可建造区域`)
+}
+
+/**
+ * 勾上放置面板里的「连续建造」。
+ *
+ * 建造预览改造之后（`ba13914`），单次建造完成会自动退出放置并选中新物件——旧 spec
+ * 「选一次装饰、连点四下」的写法因此只有第一下真的放下去。要连放就必须先勾这个选项；
+ * 勾选状态不保证跨选择保留，所以每次重新选中装饰后都调用一次（已勾选时是空操作）。
+ */
+export async function enableContinuousBuild(page: Page): Promise<void> {
+  await page.locator('.continuous-build input').check()
 }

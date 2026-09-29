@@ -2,13 +2,19 @@ import * as THREE from 'three'
 import type { WorldDefinition, WorldRuntime } from '../types'
 import { placeLandmark } from '../shared/landmarkPlacement'
 import { LowPolyModelContext } from '../shared/lowPolyModelContext'
-import { buildJadeFlora, buildJadeLeaningPalms, installJadePalmDetail } from './jadePeakFlora'
+import {
+  buildJadeFlora,
+  buildJadeLeaningPalms,
+  buildJadeMotuPalms,
+  installJadePalmDetail,
+} from './jadePeakFlora'
 import { buildJadeCottage } from './jadePeakCottage'
 import { buildJadeReef } from './jadePeakReef'
 import { buildJadeOverwater } from './jadePeakOverwater'
 import { buildJadeRocks } from './jadePeakRocks'
 import { buildJadeDriftwood } from './jadePeakDriftwood'
 import { buildJadeStrand } from './jadePeakStrand'
+import { jadeStreamTone } from './jadePeakStream'
 import { buildJadeShorePath } from './jadePeakShorePath'
 import { buildJadeFishers } from './jadePeakFishers'
 import {
@@ -18,6 +24,8 @@ import {
   buildJadeMidden,
 } from './jadePeakFishingCamp'
 import { buildJadeFloatingLife } from './jadePeakFloatingLife'
+import { buildJadeFlotsam } from './jadePeakFlotsam'
+import { buildJadeMist } from './jadePeakMist'
 import { buildJadeEcology } from './jadePeakEcology'
 import {
   GROUND_Y,
@@ -55,6 +63,16 @@ function sampleAxis(): number[] {
 
 const COLOURS = {
   rock: new THREE.Color(0x85867b),
+  /** 溪水本体：略深于潟湖浅水，读得出是淡水。 */
+  streamWater: new THREE.Color(0x4fb5a6),
+  /** 山里溪岸的湿土。 */
+  streamBankSoil: new THREE.Color(0x4a4438),
+  /** 沟脊露岩：比主岩色更暖更亮，读成受光的岩脊。 */
+  crestRock: new THREE.Color(0x968f80),
+  /** 沟底积土长苔：比林地更深的绿，沟在暗处读成一道竖向暗纹。 */
+  valleyMoss: new THREE.Color(0x2f523c),
+  /** 峰顶火山玄武岩，与海岸黑岩（`jadePeakRocks` 的 BASALT）同源。 */
+  summitBasalt: new THREE.Color(0x5a5d60),
   moss: new THREE.Color(0x4b735b),
   grassHigh: new THREE.Color(0x3f6950),
   grassLow: new THREE.Color(0x65894d),
@@ -114,7 +132,8 @@ function terrainColour(
 ): THREE.Color {
   if (height > 0.05) {
     // 山体：低处草、高处露岩。岩色阈值给早了会让半山腰就转灰、整座山读成秃顶。
-    const alpine = r < JADE_RADII.peakFoot ? jadeMountainSurface(x, z).rock : 0
+    const surface = r < JADE_RADII.peakFoot ? jadeMountainSurface(x, z) : null
+    const alpine = surface?.rock ?? 0
     // 苔只贴在靠林线的下段露岩，沿斜裂隙断续出现；峰顶保留暖灰岩的受光面。
     const fissure = Math.sin(x * 0.32 + z * 0.23 + height * 0.38)
     const moss =
@@ -126,10 +145,22 @@ function terrainColour(
       .copy(COLOURS.grassLow)
       .lerp(COLOURS.grassHigh, THREE.MathUtils.smoothstep(height, GROUND_Y, GROUND_Y + 10))
       .lerp(rockTone.copy(COLOURS.rock).lerp(COLOURS.moss, moss), alpine)
-    // 统一岩层倾向的大明暗；不把整个山面铺成随机色块。
+    // 岩层明暗：层距**不等**（内层再叠一个慢频），否则读成整齐的条纹蛋糕；只在露岩处。
     if (alpine > 0) {
-      const bedding = Math.sin(height * 0.72 + x * 0.1 - z * 0.05)
-      mountainTone.multiplyScalar(1 + bedding * 0.075 * alpine)
+      const bedding = Math.sin(
+        height * 0.85 + 1.6 * Math.sin(height * 0.21 + x * 0.06) + x * 0.05 - z * 0.03,
+      )
+      mountainTone.multiplyScalar(1 + bedding * 0.09 * alpine)
+    }
+    if (surface) {
+      // 侵蚀沟：沟底压暗成深绿、沟脊提亮露暖岩——明暗节奏顺坡而下，而不是等高线方向。
+      mountainTone.lerp(COLOURS.valleyMoss, surface.valley * 0.6)
+      mountainTone.lerp(
+        COLOURS.crestRock,
+        surface.crest * 0.5 * THREE.MathUtils.smoothstep(height, GROUND_Y + 8, GROUND_Y + 22),
+      )
+      // 峰顶一小截压向玄武岩色，和海岸黑岩呼应。
+      mountainTone.lerp(COLOURS.summitBasalt, THREE.MathUtils.smoothstep(height, 40, 47) * 0.4)
     }
     // 山脚往外过渡到沙：跨 9 个单位，硬边会在山脚切出一圈假等高线；再叠一层犬牙。
     const edge = JADE_RADII.peakFoot + forestEdge(angle)
@@ -154,7 +185,17 @@ function terrainColour(
       )
       .lerp(COLOURS.dampSand, damp)
       .lerp(COLOURS.wetSand, wet)
-    return beachTone.lerp(mountainTone, 1 - coastal)
+    const landTone = beachTone.lerp(mountainTone, 1 - coastal)
+    // 溪：先压一圈湿岸（山里是深褐湿土，沙上是湿沙），再铺溪水本体的浅青。
+    const stream = jadeStreamTone(x, z)
+    if (stream.bank > 0 || stream.water > 0) {
+      landTone.lerp(
+        r < JADE_RADII.peakFoot ? COLOURS.streamBankSoil : COLOURS.wetSand,
+        stream.bank * 0.75,
+      )
+      landTone.lerp(COLOURS.streamWater, stream.water * (0.7 + 0.25 * stream.t))
+    }
+    return landTone
   }
   // 水下：礁环顶也要浅色，所以按深度而不是按半径定色。
   void r
@@ -435,6 +476,7 @@ export function createJadePeakWorld(definition: Readonly<WorldDefinition>): Worl
   floraRoot.name = '椰林 · 山林 · 地被'
   root.add(floraRoot)
   buildJadeFlora(flora, floraRoot, definition)
+  buildJadeMotuPalms(flora, floraRoot)
   buildJadeLeaningPalms(flora, floraRoot, definition)
   // 珊瑚和植被共用同一个上下文：同几何同材质的小件会跨资产聚批，绘制次数不涨。
   const reefRoot = new THREE.Group()
@@ -479,6 +521,8 @@ export function createJadePeakWorld(definition: Readonly<WorldDefinition>): Worl
   buildJadeMidden(flora, cottage)
   buildJadeBuoyString(flora, overwaterRoot)
   const updateFloatingLife = buildJadeFloatingLife(flora, root)
+  const updateFlotsam = buildJadeFlotsam(flora, root)
+  const updateMist = buildJadeMist(flora, root)
   flora.flush()
   const disposePalmDetail = installJadePalmDetail(flora, root)
   // 发光件交给 `StreetlightGlowController`（`SceneManager` 在正式 Game 里构造）：
@@ -493,6 +537,8 @@ export function createJadePeakWorld(definition: Readonly<WorldDefinition>): Worl
   updateShorePath()
   updateFishers(0)
   updateFloatingLife(0)
+  updateFlotsam(0)
+  updateMist(0)
 
   // 峰顶本身是地形网格的一部分，这里只挂一个空组作为相机聚焦与引导的锚点，
   // 让 `sceneLandmarkAlignment` 的"数据说的位置 == 运行时位置"闸门有东西可校验。
@@ -513,6 +559,8 @@ export function createJadePeakWorld(definition: Readonly<WorldDefinition>): Worl
         updateEcology(time)
         updateFishers(time)
         updateFloatingLife(time)
+        updateFlotsam(time)
+        updateMist(time)
       }
     },
     dispose() {

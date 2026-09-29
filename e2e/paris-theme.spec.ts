@@ -2,7 +2,8 @@ import { expect, type Locator, type Page, test } from '@playwright/test'
 
 import { CURRENT_GAME_SAVE_VERSION } from '../src/save/GameSave'
 
-import { enterAsGuest, selectTheme } from './helpers/parkEntry'
+import { enableContinuousBuild } from './helpers/gridPointer'
+import { closeBuildMenu, enterAsGuest, selectTheme } from './helpers/parkEntry'
 
 interface PreviewPoint {
   screenX: number
@@ -13,7 +14,7 @@ interface PreviewPoint {
 
 async function readPreview(page: Page, x: number, y: number): Promise<PreviewPoint | null> {
   await page.mouse.move(x, y)
-  const text = await page.locator('.placement-status').textContent()
+  const text = await page.locator('span.placement-status').textContent()
   const match = text?.match(/位置可用 · 网格 (\d+), (\d+)/)
   return match ? { screenX: x, screenY: y, gridX: Number(match[1]), gridY: Number(match[2]) } : null
 }
@@ -72,13 +73,14 @@ test('巴黎主题完成艺术花园、拆除、铺装与 V4 存档恢复闭环'
     offsetGridPoint(first, 0, 2),
     offsetGridPoint(first, 2, 2),
   ]
+  await enableContinuousBuild(page)
   for (const point of points) await placeAt(page, point)
 
   await expect(canvas).toHaveAttribute('data-formed-zones', /art-garden/)
   await expect(canvas).toHaveAttribute('data-facility-skins', /art-carousel/)
 
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: '收起建造菜单' }).click()
+  await closeBuildMenu(page)
   const fountainCenter = {
     x: first.screenX + 14.4,
     y: first.screenY + 9.2,
@@ -92,8 +94,10 @@ test('巴黎主题完成艺术花园、拆除、铺装与 V4 存档恢复闭环'
   await page.getByRole('tab', { name: '装饰' }).click()
   await page.getByRole('button', { name: '艺术花园' }).click()
   await page.getByRole('button', { name: /艺术喷泉/ }).click()
+  await enableContinuousBuild(page)
   await placeAt(page, first)
   await page.getByRole('button', { name: /法式花坛/ }).click()
+  await enableContinuousBuild(page)
   const flowerbed = offsetGridPoint(first, 4, 0)
   await placeAt(page, flowerbed)
 

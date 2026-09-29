@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
 
+import { selectTheme } from './helpers/parkEntry'
+
 // Task 13 regression check: a save written before the weather feature
 // (version 4, no `weather` field) must load cleanly on this branch and be
 // migrated in-memory by `migrateV4` to the default sunny/calm/spring state,
@@ -99,6 +101,7 @@ test('v4 (pre-weather) autosave migrates cleanly and gains a weather field', asy
 
   await page.reload()
   await page.getByRole('button', { name: '先以游客模式体验' }).click()
+  await selectTheme(page, 'sydney')
   await expect(page.getByRole('button', { name: '继续上次游玩 →' })).toBeVisible()
   await page.getByRole('button', { name: '继续上次游玩 →' }).click()
 

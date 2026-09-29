@@ -15,10 +15,9 @@ test('主题工作台：已解锁与未解锁分区、护照计数、建档后�
   test.setTimeout(60_000)
   await enterAsGuest(page)
 
-  // —— 六个已上线主题都在「已解锁」里
-  // 观赏驾驶入口不属于经营主题/档案数量。
-  await expect(page.locator('.theme-nav-item[class*="home-theme-"]:not(.is-locked)')).toHaveCount(6)
-  await expect(page.getByRole('heading', { name: '海港小小乐园', level: 1 })).toBeVisible()
+  // —— 八个已上线主题（含珊瑚秘湾、翡翠孤峰）都在「已解锁」里
+  // 默认选中的是目录首项，不是悉尼，所以这里不断言默认英雄区标题。
+  await expect(page.locator('.theme-nav-item[class*="home-theme-"]:not(.is-locked)')).toHaveCount(8)
 
   // —— 两张未解锁卡片。**副标题由解锁条件推导**，不是手写文案（见 themeUnlock.ts）：
   // 这两句话必须和 `THEME_CATALOG` 里的条件对得上，否则就回到了"文案撒谎"的老问题。
@@ -29,8 +28,8 @@ test('主题工作台：已解锁与未解锁分区、护照计数、建档后�
   // 一无所有时进度是 0
   await expect(locked.filter({ hasText: '冰川极光乐园' })).toContainText('0 / 20,000')
 
-  // —— 护照分母跟着目录条目数走（6 个可玩 + 2 个规划中），不是写死的数字
-  await expect(page.getByText(/已到访\s*0\s*\/\s*8/)).toBeVisible()
+  // —— 护照分母跟着目录条目数走（8 个可玩 + 2 个未解锁），不是写死的数字
+  await expect(page.getByText(/已到访\s*0\s*\/\s*10/)).toBeVisible()
 
   // —— 建一个悉尼档案并保存
   await createPark(page, 'sydney')
@@ -39,7 +38,7 @@ test('主题工作台：已解锁与未解锁分区、护照计数、建档后�
   await backToThemeSelection(page)
 
   // 护照记上这一次到访
-  await expect(page.getByText(/已到访\s*1\s*\/\s*8/)).toBeVisible()
+  await expect(page.getByText(/已到访\s*1\s*\/\s*10/)).toBeVisible()
 
   // 悉尼有档案了，才出现「继续上次游玩」；广州还没有，只有「＋ 新建档案」
   await selectTheme(page, 'sydney')

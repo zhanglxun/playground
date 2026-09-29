@@ -72,14 +72,13 @@ for (const [themeKey, themeId] of [
       [850, 350],
     ]) {
       await page.mouse.move(x!, y!)
-      if (await page.locator('.placement-status.valid').count()) {
+      if (await page.locator('span.placement-status.valid').count()) {
         await page.mouse.click(x!, y!)
         placed = true
         break
       }
     }
     expect(placed).toBe(true)
-    await page.getByRole('button', { name: '取消', exact: true }).click()
     await page.getByRole('button', { name: '保存游戏' }).click()
     await expect(page.getByText('游戏已保存。', { exact: true })).toBeVisible()
     const saved = await page.evaluate(async (id) => {

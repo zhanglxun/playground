@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test'
 
+import { enableContinuousBuild } from './helpers/gridPointer'
 import { enterNewPark } from './helpers/parkEntry'
 
 interface GridScreenPoint {
@@ -34,7 +35,7 @@ function gridToScreen(gridX: number, gridY: number): GridScreenPoint {
 
 async function placeFence(page: Page, point: GridScreenPoint): Promise<void> {
   await page.mouse.move(point.screenX, point.screenY)
-  await expect(page.locator('.placement-status')).toHaveText(
+  await expect(page.locator('span.placement-status')).toHaveText(
     `位置可用 · 网格 ${point.gridX}, ${point.gridY}`,
   )
   await page.mouse.click(point.screenX, point.screenY)
@@ -54,6 +55,7 @@ test('新西兰：围栏闭合后牛羊入住牧场并登记种群', async ({ pa
   await page.getByRole('tab', { name: '装饰' }).click()
   await page.getByRole('button', { name: '田园牧场区' }).click()
   await page.getByRole('button', { name: /木栅栏/ }).click()
+  await enableContinuousBuild(page)
 
   const ring: GridScreenPoint[] = []
   for (let x = 34; x <= 38; x += 1) ring.push(gridToScreen(x, 162), gridToScreen(x, 166))

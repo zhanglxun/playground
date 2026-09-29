@@ -11,6 +11,8 @@ import {
   jadeMountainSurface,
   shapedRadius,
 } from './jadePeakTerrain'
+import { jadeMotuPalmLayout } from './jadePeakMotu'
+import { jadeStreamNearest } from './jadePeakStream'
 
 /**
  * 翡翠孤峰的植被——「翡翠」二字的来源。
@@ -316,6 +318,50 @@ function litterPileGeometry(
   return mergeParts(ctx, parts, '落椰')
 }
 
+/**
+ * 漂浮物一簇：两颗椰子 + 一片还绿着的棕榈叶（0.6.1 P5-4）。
+ *
+ * 与落椰同一套原语和烘焙材质：**不新增材质**。叶子比沙滩上的枯叶更绿、更舒展，
+ * 因为它泡在水里，没晒干。椰子露出水面的一半靠 y 偏移交代，模型本身不做"半沉"。
+ */
+function flotsamGeometry(
+  ctx: LowPolyModelContext,
+  coconut: THREE.BufferGeometry,
+  frond: THREE.BufferGeometry,
+): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = []
+  const nuts: [number, number, number, number][] = [
+    [0.15, 0.1, 0.3, 0x6b4a2f],
+    [0.72, -0.34, 0.27, 0x7a5636],
+  ]
+  nuts.forEach(([x, z, size, color], i) =>
+    parts.push(
+      colouredPart(
+        coconut,
+        color,
+        compose(
+          new THREE.Vector3(x, size * 0.25, z),
+          new THREE.Vector3(size, size * 1.05, size),
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(i * 0.9, i * 1.7, 0)),
+        ),
+      ),
+    ),
+  )
+  parts.push(
+    colouredPart(
+      frond,
+      0x5d8f4e,
+      compose(
+        new THREE.Vector3(-0.5, 0.05, 0.25),
+        new THREE.Vector3(2.7, 0.5, 1.5),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0.35, 0.03)),
+      ),
+      true,
+    ),
+  )
+  return mergeParts(ctx, parts, '漂浮椰叶')
+}
+
 /** 三处椰树（海岸椰林、小舍椰树、倾斜椰树）共用一套几何和材质：材质预算按主题算。 */
 const palmKits = new WeakMap<LowPolyModelContext, ReturnType<typeof createPalmKit>>()
 function createPalmKit(ctx: LowPolyModelContext) {
@@ -328,6 +374,7 @@ function createPalmKit(ctx: LowPolyModelContext) {
     upright: palmGeometry(ctx, geometries.frond, geometries.trunk),
     leaning: palmGeometry(ctx, geometries.frond, geometries.trunk, true),
     pile: litterPileGeometry(ctx, geometries.coconut, geometries.frond),
+    flotsam: flotsamGeometry(ctx, geometries.coconut, geometries.frond),
     material: ctx.material(
       new THREE.MeshStandardMaterial({
         vertexColors: true,
@@ -340,6 +387,11 @@ function createPalmKit(ctx: LowPolyModelContext) {
 /** 顶点色、双面的烘焙件共用这一份材质（椰树、落椰、潮线碎屑）。 */
 export function jadeBakedMaterial(ctx: LowPolyModelContext): THREE.Material {
   return palmKit(ctx).material
+}
+/** 漂浮椰子+棕榈叶簇的几何与材质（与椰树共用烘焙材质，不新增材质）。 */
+export function jadeFlotsamKit(ctx: LowPolyModelContext) {
+  const { flotsam, material } = palmKit(ctx)
+  return { geometry: flotsam, material }
 }
 function palmKit(ctx: LowPolyModelContext) {
   let kit = palmKits.get(ctx)
@@ -391,6 +443,29 @@ export function buildJadeLeaningPalms(
 }
 
 export const JADE_LEANING_PALMS = ['jade-leaning-palm-1', 'jade-leaning-palm-2'] as const
+
+/**
+ * 礁环沙洲上的椰丛（0.6.1 C7）。
+ *
+ * 用与海岸椰林同一套几何和材质，并进**同一个父节点的批次**：不新增绘制次数。
+ * 沙洲不在任何可移动地标组里，所以是静态的；`onGround` 让它们按实际沙面落位。
+ */
+export function buildJadeMotuPalms(ctx: LowPolyModelContext, root: THREE.Group): void {
+  const { upright, material } = palmKit(ctx)
+  for (const palm of jadeMotuPalmLayout(jadePeakHeight))
+    ctx.onGround(palm.x, palm.z, () =>
+      ctx.add(
+        root,
+        upright,
+        0xffffff,
+        [palm.x, 0, palm.z],
+        [palm.scale, palm.scale, palm.scale],
+        // 斜倒的那棵不换几何（换了就是另一个批次）：直立树绕局部 z 轴倾 15°，再用 yaw 转向海。
+        [0, palm.yaw, palm.leaning ? -0.26 : 0],
+        material,
+      ),
+    )
+}
 
 /** The cottage uses the same full-crowned palm asset as the movable coastal groves. */
 export function buildJadeCottagePalms(ctx: LowPolyModelContext, root: THREE.Group): void {
@@ -597,6 +672,8 @@ export function buildJadeFlora(
         z = cz + Math.sin(a) * d
       const { height, rock, slope } = jadeMountainSurface(x, z)
       if (isBuildableGround(x, z)) continue
+      // 溪里不长树：留出溪身加一圈岸。
+      if (jadeStreamNearest(x, z).distance < 4.5) continue
       if (shapedRadius(x, z) > peakFoot - 3 || height < GROUND_Y + 0.15 || height > 42) continue
       if (rock > 0.5 || slope > 1.55) continue
       const thinning = THREE.MathUtils.smoothstep(height, 23, 42)

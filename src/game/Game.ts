@@ -22,11 +22,7 @@ import {
   type MissionDefinition,
 } from '../domain/missions/TutorialMissionSystem'
 import { generateDailyTasks } from '../domain/missions/DailyTaskGenerator'
-import { ACHIEVEMENT_DEFINITIONS } from '../domain/missions/achievementDefinitions'
-import {
-  generateCollectionTasks,
-  generateExplorationCollectionTasks,
-} from '../domain/missions/collectionTasks'
+import { buildOneTimeTaskDefinitions } from '../domain/missions/oneTimeTasks'
 import { AnimalPopulationSystem } from '../domain/extensions/AnimalPopulationSystem'
 import { detectEnclosedHabitats } from '../domain/extensions/EnclosedHabitatDetector'
 import { EnvironmentalModifierSystem } from '../domain/extensions/EnvironmentalModifierSystem'
@@ -233,11 +229,10 @@ export class Game {
     })
     this.decorationBuildSystem.restore(initialPark.decorations)
     this.cleanliness = initialPark.cleanliness
-    const oneTimeTaskDefinitions = [
-      ...ACHIEVEMENT_DEFINITIONS,
-      ...generateCollectionTasks(theme.content?.zonePacks ?? []),
-      ...generateExplorationCollectionTasks(explorationExtensions),
-    ]
+    const oneTimeTaskDefinitions = buildOneTimeTaskDefinitions(
+      theme.content?.zonePacks ?? [],
+      explorationExtensions,
+    )
     this.oneTimeTaskDefinitions = oneTimeTaskDefinitions
     this.tutorialMissions = new TutorialMissionSystem(
       theme.missions.definitions,

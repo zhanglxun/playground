@@ -50,7 +50,8 @@ test('completes the first playable park loop and restores its save', async ({ pa
   await page.getByRole('button', { name: /欢乐旋转木马/ }).click()
   await page.mouse.move(500, 400)
   await page.mouse.click(500, 400)
-  await page.getByRole('button', { name: '取消' }).click()
+  // 单次建造后建造抽屉已收起，铺路前要重新打开
+  await page.getByRole('button', { name: '🔨 建造' }).click()
   // 道路分三档样式（步行道 / 草径 / 木栈道），这里铺默认那一档
   await page.getByRole('button', { name: /步行道/ }).click()
   await page.mouse.move(370, 500)

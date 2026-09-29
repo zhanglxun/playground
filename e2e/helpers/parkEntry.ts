@@ -32,6 +32,8 @@ export const THEME_TITLES = {
   atollLagoon: '环礁潟湖乐园',
   glacierAurora: '冰川极光乐园',
   redRockCanyon: '红岩峡谷乐园',
+  jadePeak: '翡翠孤峰',
+  coralCove: '珊瑚秘湾',
 } as const
 
 export type ThemeKey = keyof typeof THEME_TITLES
@@ -62,6 +64,17 @@ export async function createPark(page: Page, theme: ThemeKey): Promise<void> {
 export async function enterNewPark(page: Page, theme: ThemeKey = 'sydney'): Promise<void> {
   await enterAsGuest(page)
   await createPark(page, theme)
+}
+
+/**
+ * 收起建造抽屉——**如果它还开着**。
+ *
+ * 建造预览改造之后，选中设施/装饰会自动收起抽屉，Esc 取消放置也不会把它再打开，
+ * 所以旧 spec 里无条件点的「收起建造菜单」按钮多数时候根本不存在。
+ */
+export async function closeBuildMenu(page: Page): Promise<void> {
+  const close = page.getByRole('button', { name: '收起建造菜单' })
+  if (await close.isVisible()) await close.click()
 }
 
 /** 回到主题选择页。 */

@@ -17,9 +17,10 @@ it('switches the same editable palms between distant and close detail without ex
     camera.zoom = 1
     lods.forEach((lod) => lod.update(camera))
     const far = summarizeSceneCost(world.root)
-    expect(lods).toHaveLength(13)
-    // 与 jadePeakTerrain.test 的整岛预算同步（2026-09-28 火山黑岩 +0.7k）。
-    expect(far.triangles).toBeLessThan(356000)
+    // 10 丛可移动椰林 + 小舍庭院等各自一批；0.6.1 C7 礁环沙洲椰丛（静态，挂在椰林根下）多 1 批。
+    expect(lods).toHaveLength(14)
+    // 与 jadePeakTerrain.test 的整岛预算同步（2026-09-29 0.6.1 沙洲椰丛等，见那里的说明）。
+    expect(far.triangles).toBeLessThan(360000)
     camera.zoom = 20
     lods.forEach((lod) => lod.update(camera))
     const close = summarizeSceneCost(world.root)
@@ -27,7 +28,8 @@ it('switches the same editable palms between distant and close detail without ex
     expect(close.materials).toBe(far.materials)
     expect(close.triangles).toBeGreaterThan(far.triangles)
     // Near-only detail allowance; the full-island budget remains unchanged.
-    expect(close.triangles).toBeLessThan(382000)
+    // 0.6.1：沙洲椰丛也装了近景细节，实测 390,725；上限留约 1.3k 余量。
+    expect(close.triangles).toBeLessThan(392000)
     for (const lod of lods) {
       expect(lod.levels.filter(({ object }) => object.visible)).toHaveLength(1)
       const high = lod.levels[0]!.object as THREE.InstancedMesh

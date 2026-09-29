@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
 
+import { selectTheme } from './helpers/parkEntry'
+
 import { CURRENT_GAME_SAVE_VERSION } from '../src/save/GameSave'
 
 test('无损迁移 V2 悉尼存档到主题槽位并继续游玩', async ({ page }) => {
@@ -81,6 +83,7 @@ test('无损迁移 V2 悉尼存档到主题槽位并继续游玩', async ({ page
 
   await page.reload()
   await page.getByRole('button', { name: '先以游客模式体验' }).click()
+  await selectTheme(page, 'sydney')
   await expect(page.getByRole('button', { name: '继续上次游玩 →' })).toBeVisible()
   await page.getByRole('button', { name: '继续上次游玩 →' }).click()
 

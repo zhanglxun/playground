@@ -1,5 +1,7 @@
 import * as THREE from 'three'
 import type { CellTerrain, CellTerrainOverride } from '../../domain/world/MapGrid'
+import { jadeMotuRaise } from './jadePeakMotu'
+import { jadeStreamChannel } from './jadePeakStream'
 
 /**
  * 翡翠孤峰的地形：一个高度场函数，**不是烘死的网格**。
@@ -154,6 +156,46 @@ export const JADE_RIDGE = [
   { x: 34, z: 3, height: 12, width: 20 },
 ] as const
 
+/**
+ * 侵蚀沟（fluting）：沟从峰顶放射下来，V 形沟底、圆钝沟脊。
+ *
+ * 原来的山面只有两个低频正弦叠成的 `gullies`，读成一整块光滑的绿锥。火山岛的山面真正的识别特征是
+ * **从峰顶顺坡而下的竖向沟**：沟底积土长苔、沟脊露岩，光线一斜就有明暗节奏。
+ *
+ * - **沟距不等**：相位里叠了两个不同频率的谐波，沟不是等分的辐条；越往下沟略向一侧偏转（`0.05·rs`）。
+ * - **两档尺度**：主沟 12 条左右 + 细沟，细沟只给主沟壁加碎变化。
+ * - **遮罩**：峰顶附近（`rs<5..15`）为 0，所以峰顶高度不变；离地面不到 4～16 的低处为 0，
+ *   山脚与海岸带不受影响；远端支脊（`rs>34`）渐弱，免得支脊被沟切碎。
+ */
+function fluteField(
+  x: number,
+  z: number,
+  height: number,
+): { mask: number; main: number; fine: number } {
+  const dx = x - JADE_SUMMIT[0]
+  const dz = z - JADE_SUMMIT[2]
+  const rs = Math.hypot(dx, dz)
+  const mask =
+    THREE.MathUtils.smoothstep(height - GROUND_Y, 4, 16) *
+    THREE.MathUtils.smoothstep(rs, 5, 15) *
+    (1 - 0.55 * THREE.MathUtils.smoothstep(rs, 34, 58))
+  if (mask <= 0) return { mask: 0, main: 0, fine: 0 }
+  const theta = Math.atan2(dz, dx)
+  const u =
+    theta * 6 + 2.3 * Math.sin(theta * 3 + 0.8) + 1.1 * Math.sin(theta * 5 - 2.0) + 0.05 * rs
+  const v = theta * 10 + 1.7 * Math.sin(theta * 4 + 0.3) + 0.09 * rs + 2
+  // 细沟间距要 ≥ 网格步长的两倍才采得出来；离峰顶近处周长短，细沟会混叠成噪点，所以只在 rs 大处才出现。
+  const fineMask = THREE.MathUtils.smoothstep(rs, 14, 26)
+  return { mask, main: Math.abs(Math.sin(u)), fine: 0.6 + (Math.abs(Math.sin(v)) - 0.6) * fineMask }
+}
+
+/** 侵蚀沟造成的高度增量（世界单位，沟底为负、沟脊为正）。 */
+export function jadeMountainFlutes(x: number, z: number, height: number): number {
+  const { mask, main, fine } = fluteField(x, z, height)
+  if (mask <= 0) return 0
+  return mask * (5.5 * (Math.pow(main, 0.85) - 0.62) + 1.4 * (fine - 0.6))
+}
+
 /** 山体高度（绝对值，含 `GROUND_Y` 基面）。 */
 function mountainHeight(x: number, z: number): number {
   let top = GROUND_Y
@@ -204,7 +246,10 @@ export function jadeNaturalHeight(x: number, z: number): number {
     // 支脊曾越过 r=56 后被直接切到 y=3，产生 11.26 单位断崖。
     // 在保护的可建环带之前归零，边界两侧高度和一阶变化连续。
     const envelope = 1 - THREE.MathUtils.smoothstep(r, peakFoot - 12, peakFoot)
-    return GROUND_Y + (Math.max(mountainHeight(x, z), apron) - GROUND_Y) * envelope
+    const base = Math.max(mountainHeight(x, z), apron)
+    // 沟只刻在山体上（遮罩保证峰顶与山脚不动），并且不许切穿到基面以下。
+    const carved = Math.max(GROUND_Y, base + jadeMountainFlutes(x, z, base))
+    return GROUND_Y + (carved - GROUND_Y) * envelope
   }
   if (r < coastEdge) return GROUND_Y // 海岸带：平
 
@@ -214,7 +259,13 @@ export function jadeNaturalHeight(x: number, z: number): number {
   if (r < shoreR) {
     // 沙滩：海岸带边缘下到水面。
     const t = (r - coastEdge) / (shoreR - coastEdge)
-    return GROUND_Y * (1 - THREE.MathUtils.smoothstep(t, 0, 1)) - 0.25 * t
+    const slope = GROUND_Y * (1 - THREE.MathUtils.smoothstep(t, 0, 1)) - 0.25 * t
+    // 溪口：只在沙滩坡段冲出一道浅槽。`coastEdge` 处权重为 0，海岸带（平、可建）不受影响；
+    // 到 `shoreR`（沙滩分支的终点，下一段是水下剖面）之前收回 0，否则岸线处会有一道断层。
+    const cut =
+      THREE.MathUtils.smoothstep(r, coastEdge, coastEdge + 4) *
+      (1 - THREE.MathUtils.smoothstep(r, shoreR - 5, shoreR))
+    return slope - 0.34 * cut * jadeStreamChannel(x, z)
   }
   // 一条连续海床剖面：礁斑在内外坡共用同一包络，避免两段抬升系数不同造成断层。
   const crest = Math.max(shoreR + 28, lagoonEdge + angularNoise(angle, 8.9) * 13)
@@ -233,7 +284,12 @@ export function jadeNaturalHeight(x: number, z: number): number {
   }
   const innerFade = THREE.MathUtils.smoothstep(r, basin, crest - 3)
   const outerFade = 1 - THREE.MathUtils.smoothstep(r, crest + 3, crest + 29)
-  return floor + reefPatchDensity(x, z) * 2.9 * innerFade * outerFade * (1 - channel * 0.65)
+  // 沙洲（礁环上的小沙岛）：在礁斑抬升之后再把选定的几处抬到刚出水，见 `jadePeakMotu.ts`。
+  return jadeMotuRaise(
+    x,
+    z,
+    floor + reefPatchDensity(x, z) * 2.9 * innerFade * outerFade * (1 - channel * 0.65),
+  )
 }
 
 /** 小舍外围的连续陆上通道；边缘平滑接回山脚，网格与模型共用同一高度场。 */
@@ -311,19 +367,32 @@ export function jadeTerrainOverrides(): CellTerrainOverride[] {
 /** 峰顶，相机聚焦与引导的目标。 */
 export const JADE_SUMMIT: readonly [number, number, number] = [-4, PEAK_Y, -13]
 
-/** 岩壁、植被与地表配色共用坡度/露岩判断，避免树长进主岩面。 */
+/**
+ * 岩壁、植被与地表配色共用坡度/露岩判断，避免树长进主岩面。
+ *
+ * `valley` / `crest` 是侵蚀沟的明暗因子（0～1）：沟底积土长苔，沟脊露岩。
+ * `rock` 已把它们算进去——沟脊更容易露岩、沟底更容易留住植被，树因此自然长在沟里而不是沟脊上。
+ */
 export function jadeMountainSurface(
   x: number,
   z: number,
-): { height: number; slope: number; rock: number } {
+): { height: number; slope: number; rock: number; valley: number; crest: number } {
   const height = jadePeakHeight(x, z)
   const dx = (jadePeakHeight(x + 0.6, z) - jadePeakHeight(x - 0.6, z)) / 1.2
   const dz = (jadePeakHeight(x, z + 0.6) - jadePeakHeight(x, z - 0.6)) / 1.2
   const slope = Math.hypot(dx, dz)
   const steep =
     THREE.MathUtils.smoothstep(slope, 0.8, 1.65) * THREE.MathUtils.smoothstep(height, 10, 22)
-  const crest = THREE.MathUtils.smoothstep(height, 35, 46)
-  return { height, slope, rock: Math.max(steep, crest) }
+  const summitCrest = THREE.MathUtils.smoothstep(height, 35, 46)
+  const { mask, main } = fluteField(x, z, height)
+  const valley = mask * (1 - THREE.MathUtils.smoothstep(main, 0.05, 0.55))
+  const crest = mask * THREE.MathUtils.smoothstep(main, 0.72, 1)
+  const exposure = THREE.MathUtils.clamp(
+    Math.max(steep, summitCrest) + crest * 0.32 - valley * 0.4,
+    0,
+    1,
+  )
+  return { height, slope, rock: exposure, valley, crest }
 }
 
 /** 可建格数与面积——阶段 B 的填充验证要先看这两个数。 */

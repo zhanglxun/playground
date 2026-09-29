@@ -1,7 +1,7 @@
 import { expect, type Page, test } from '@playwright/test'
 
 import { enterAsGuest, selectTheme } from './helpers/parkEntry'
-import { findOpenBlock } from './helpers/gridPointer'
+import { findOpenBlock, enableContinuousBuild } from './helpers/gridPointer'
 
 async function placeAt(page: Page, point: PreviewPoint): Promise<void> {
   await page.mouse.click(point.screenX, point.screenY)
@@ -28,6 +28,7 @@ test('广州岭南水乡区：放置装饰、成区铺装与设施皮肤自动�
   await page.getByRole('button', { name: /青砖灰瓦花坛/ }).click()
   // 屏幕坐标由**运行时实测的基向量**推出来，不再用写死的每格像素数（见 gridPointer.ts）
   const points = await findOpenBlock(page, canvas)
+  await enableContinuousBuild(page)
   for (const point of points) await placeAt(page, point)
 
   await expect(canvas).toHaveAttribute('data-formed-zones', /lingnan-water-town/)
@@ -53,6 +54,7 @@ test('广州醒狮童趣区：放置装饰后成区并自动接管起始旋转�
   await page.getByRole('button', { name: /剪纸窗花挂饰/ }).click()
   // 屏幕坐标由**运行时实测的基向量**推出来，不再用写死的每格像素数（见 gridPointer.ts）
   const points = await findOpenBlock(page, canvas)
+  await enableContinuousBuild(page)
   for (const point of points) await placeAt(page, point)
 
   await expect(canvas).toHaveAttribute('data-formed-zones', /lion-dance-playground/)

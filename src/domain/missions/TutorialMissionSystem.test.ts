@@ -205,6 +205,78 @@ describe('TutorialMissionSystem', () => {
   })
 })
 
+describe('完成判定的顺序语义', () => {
+  const def = (
+    id: string,
+    metric: string,
+    target: number,
+    category: MissionDefinition['category'],
+  ) =>
+    ({
+      id,
+      category,
+      title: id,
+      rewardLabel: '',
+      reward: { coins: 0, happyStars: 1 },
+      objectives: [{ id: `${id}-o`, label: id, metric, target, progress: 'fraction' }],
+    }) as MissionDefinition
+
+  it('教程按顺序：前一条没达标时，后一条即使目标已满足也不完成', () => {
+    const rewarded: string[] = []
+    const system = new TutorialMissionSystem(
+      [def('t1', 'm:a', 5, 'tutorial'), def('t2', 'm:b', 1, 'tutorial')],
+      [],
+      (m) => rewarded.push(m.id),
+    )
+    system.recordMetric('m:b', 1)
+    expect(rewarded).toEqual([])
+    system.recordMetric('m:a', 5)
+    // 一次判定内连续完成：t1 完成后 t2 已满足，随即完成
+    expect(rewarded).toEqual(['t1', 't2'])
+  })
+
+  it('每日任务并行：前一条没达标时，后一条达标即完成', () => {
+    const rewarded: string[] = []
+    const system = new TutorialMissionSystem(
+      [],
+      [],
+      () => {},
+      (t) => rewarded.push(t.id),
+    )
+    system.startNewDay(1, [def('d1', 'daily:a', 5, 'daily'), def('d2', 'daily:b', 1, 'daily')])
+    system.recordMetric('daily:b', 1)
+    expect(rewarded).toEqual(['d2'])
+  })
+
+  it('成就并行：前一条没达标时，后一条达标即完成', () => {
+    const rewarded: string[] = []
+    const system = new TutorialMissionSystem(
+      [],
+      [],
+      () => {},
+      () => {},
+      () => {},
+      undefined,
+      [def('a1', 'achv:a', 5, 'achievement'), def('a2', 'achv:b', 1, 'achievement')],
+      (t) => rewarded.push(t.id),
+    )
+    system.recordMetric('achv:b', 1)
+    expect(rewarded).toEqual(['a2'])
+  })
+
+  it('教程奖励改动的指标会让同一轮判定里的下一条立刻达标', () => {
+    // 奖励发放会写 park:happy-stars；抽取判定逻辑时若先算出"待完成列表"再统一发奖，会漏掉这一条。
+    const rewarded: string[] = []
+    const system = new TutorialMissionSystem(
+      [def('t1', 'm:a', 1, 'tutorial'), def('t2', MISSION_METRICS.happyStars, 1, 'tutorial')],
+      [],
+      (m) => rewarded.push(m.id),
+    )
+    system.recordMetric('m:a', 1)
+    expect(rewarded).toEqual(['t1', 't2'])
+  })
+})
+
 describe('每日任务', () => {
   const dailyDef = (id: string, metric: string, target: number): MissionDefinition => ({
     id,

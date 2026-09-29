@@ -27,19 +27,18 @@ test('jade-peak: water facilities are in the build menu and only build on the co
   }
   await page.locator('[data-facility-id="jet-ski"]').click()
 
-  const status = page.locator('.placement-status')
+  // 选中设施后抽屉收起，状态由底部的放置面板承载：可放置时写「位置合法」，失败时写具体原因。
+  const status = page.locator('.placement-panel output')
   const box = (await canvas.boundingBox())!
   let sawWaterfrontHint = false
   let placedAt: { x: number; y: number } | null = null
   // 默认镜头下，小舍与浮桥这一段海岸落在画面中下部：只扫这一块，全屏扫在软件渲染下太慢。
-  // 读的是建造抽屉里的状态栏——选中设施后抽屉收起、换成底部放置工具栏，但状态栏的文字仍随
-  // 鼠标更新，且只有它写明失败原因。
   scan: for (let y = box.y + box.height * 0.45; y < box.y + box.height * 0.85; y += 20) {
     for (let x = box.x + box.width * 0.35; x < box.x + box.width * 0.8; x += 20) {
       await page.mouse.move(x, y)
       const text = (await status.textContent()) ?? ''
       if (text.includes('贴着海岸')) sawWaterfrontHint = true
-      if (sawWaterfrontHint && (await status.getAttribute('class')) === 'placement-status valid') {
+      if (sawWaterfrontHint && text.includes('位置合法')) {
         placedAt = { x, y }
         break scan
       }

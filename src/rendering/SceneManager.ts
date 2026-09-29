@@ -151,6 +151,17 @@ export class SceneManager {
     this.snowParticles.setCenter(viewTarget.x, viewTarget.z)
 
     this.world.root.userData.coveDaylight = weatherState.daylight
+    // 世界不认识天气系统；需要按时段/天气变化的主题（翡翠孤峰的晨雾）从这里读。复用同一个对象免得逐帧分配。
+    const ambient = (this.world.root.userData.worldAmbient ??= {
+      dayFraction: 0,
+      daylight: 0,
+      fog: 0,
+      rain: 0,
+    }) as { dayFraction: number; daylight: number; fog: number; rain: number }
+    ambient.dayFraction = weatherState.dayFraction
+    ambient.daylight = weatherState.daylight
+    ambient.fog = computeWeatherIntensity(weatherState, 'fog')
+    ambient.rain = computeWeatherIntensity(weatherState, 'rain')
     this.world.update(elapsedGameSeconds)
     this.environmentRenderer.update(weatherState, resolveFogView(camera, viewTarget))
     this.streetlightGlowController.update(weatherState.daylight)

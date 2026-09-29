@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
 
+import { closeBuildMenu, continuePark } from './helpers/parkEntry'
+
 test('migrates an M2 save and exposes a buildable ferris wheel', async ({ page }) => {
   test.setTimeout(75_000)
   await page.goto('/')
@@ -61,7 +63,7 @@ test('migrates an M2 save and exposes a buildable ferris wheel', async ({ page }
   })
   await page.reload()
   await page.getByRole('button', { name: '先以游客模式体验' }).click()
-  await page.getByRole('button', { name: '继续上次游玩 →' }).click()
+  await continuePark(page, 'sydney')
 
   await expect(page.getByText('点亮海港天际线', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '🔨 建造' }).click()
@@ -71,11 +73,8 @@ test('migrates an M2 save and exposes a buildable ferris wheel', async ({ page }
 
   await ferrisWheel.click()
   await page.mouse.click(720, 360)
-  await expect(
-    page.getByText('建造成功！继续移动鼠标可以连续建造。', { exact: true }),
-  ).toBeVisible()
-  await page.getByRole('button', { name: '取消' }).click()
-  await page.getByRole('button', { name: '收起建造菜单' }).click()
+  await expect(page.getByText('建造成功！', { exact: true })).toBeVisible()
+  await closeBuildMenu(page)
 
   await page.mouse.click(720, 360)
   await expect(page.getByRole('button', { name: '🎥 跟随视角' })).toBeVisible()

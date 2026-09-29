@@ -123,7 +123,8 @@ export class TutorialMissionSystem {
     private readonly achievementDefinitions: readonly MissionDefinition[] = [],
     private readonly onAchievementReward: (task: MissionDefinition) => void = () => {},
   ) {
-    validateMissionDefinitions(missionDefinitions)
+    // 教程与一次性任务（成就/收集）合并校验：id 全局唯一，防止新主题的主题区或探索点撞车。
+    validateMissionDefinitions([...missionDefinitions, ...achievementDefinitions])
     this.unlocked = new Set(initialUnlockedFacilityIds)
   }
 
@@ -324,26 +325,47 @@ export class TutorialMissionSystem {
     }
   }
 
-  private completeReadyMissions(): void {
-    for (const mission of this.missionDefinitions) {
-      if (this.completed.has(mission.id)) continue
-      if (mission.objectives.some(({ metric, target }) => this.metric(metric) < target)) break
-      this.completed.add(mission.id)
-      this.happyStars += mission.reward.happyStars ?? 0
-      this.metrics.set(MISSION_METRICS.happyStars, this.happyStars)
-      mission.reward.unlockFacilityIds?.forEach((definitionId) => this.unlocked.add(definitionId))
-      if (mission.reward.unlockFreeBuild) this.freeBuildUnlocked = true
-      this.onReward(mission)
+  /**
+   * 按顺序扫描定义，把目标已达成、尚未完成的逐条标记完成并回调。
+   *
+   * - `sequential`：遇到第一条未达标就停（教程按序解锁）；否则跳过未达标的继续看后面（每日、成就并行）。
+   * - **必须逐条惰性判断**：教程奖励会改写 `park:happy-stars`，同一轮里后一条可能因此才达标，
+   *   所以不能先算出"待完成列表"再统一发奖。
+   */
+  private completeReady(
+    definitions: readonly MissionDefinition[],
+    completed: Set<TutorialMissionId>,
+    onComplete: (definition: MissionDefinition) => void,
+    sequential: boolean,
+  ): void {
+    for (const definition of definitions) {
+      if (completed.has(definition.id)) continue
+      if (definition.objectives.some(({ metric, target }) => this.metric(metric) < target)) {
+        if (sequential) break
+        continue
+      }
+      completed.add(definition.id)
+      onComplete(definition)
     }
   }
 
+  private completeReadyMissions(): void {
+    this.completeReady(
+      this.missionDefinitions,
+      this.completed,
+      (mission) => {
+        this.happyStars += mission.reward.happyStars ?? 0
+        this.metrics.set(MISSION_METRICS.happyStars, this.happyStars)
+        mission.reward.unlockFacilityIds?.forEach((definitionId) => this.unlocked.add(definitionId))
+        if (mission.reward.unlockFreeBuild) this.freeBuildUnlocked = true
+        this.onReward(mission)
+      },
+      true,
+    )
+  }
+
   private completeReadyDailyTasks(): void {
-    for (const task of this.dailyTasks) {
-      if (this.completedDaily.has(task.id)) continue
-      if (task.objectives.some(({ metric, target }) => this.metric(metric) < target)) continue
-      this.completedDaily.add(task.id)
-      this.onDailyReward(task)
-    }
+    this.completeReady(this.dailyTasks, this.completedDaily, this.onDailyReward, false)
     if (
       !this.dailyAllClearRewarded &&
       this.dailyTasks.length > 0 &&
@@ -355,12 +377,12 @@ export class TutorialMissionSystem {
   }
 
   private completeReadyAchievements(): void {
-    for (const task of this.achievementDefinitions) {
-      if (this.completedAchievements.has(task.id)) continue
-      if (task.objectives.some(({ metric, target }) => this.metric(metric) < target)) continue
-      this.completedAchievements.add(task.id)
-      this.onAchievementReward(task)
-    }
+    this.completeReady(
+      this.achievementDefinitions,
+      this.completedAchievements,
+      this.onAchievementReward,
+      false,
+    )
   }
 
   private objectiveSnapshot(objective: MissionObjectiveDefinition): MissionObjectiveSnapshot {
