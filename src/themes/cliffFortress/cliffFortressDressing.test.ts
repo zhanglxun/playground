@@ -176,3 +176,79 @@ describe('湾头度假区与坡地村落', () => {
     expect(palmSpots().length).toBeGreaterThanOrEqual(2)
   })
 })
+
+describe('要塞、石拱桥、岩柱、灯塔、崖顶岩盘', () => {
+  it('要塞整座落在礁岛上，门正对桥尾', async () => {
+    const { FORT_PLAN, fortToWorld, worldToFort } = await import('./cliffFortressFort')
+    const fortIsland = ISLANDS.find((island) => island.id === 'fort')!
+    const { containsPoint } = await import('../shared/polygonField')
+    // 四角棱堡（外沿再加半个棱堡宽）都在礁岛轮廓以内。
+    for (const [x, z] of [
+      [-FORT_PLAN.halfX, -FORT_PLAN.halfZ],
+      [FORT_PLAN.halfX, -FORT_PLAN.halfZ],
+      [FORT_PLAN.halfX, FORT_PLAN.halfZ],
+      [-FORT_PLAN.halfX, FORT_PLAN.halfZ],
+    ] as const) {
+      const [wx, wz] = fortToWorld(x, z)
+      expect(containsPoint(wx, wz, fortIsland.outline), `${x},${z}`).toBe(true)
+    }
+    // 桥尾落在西墙外侧 1 个单位以内。
+    const end = CLIFF_LAYOUT.bridge.at(-1)!
+    const [lx] = worldToFort(end[0]!, end[1]!)
+    expect(Math.abs(lx + FORT_PLAN.halfX)).toBeLessThan(1)
+  })
+
+  it('桥面与崖顶齐平，岩柱在桥旁而不挡桥', async () => {
+    const { BRIDGE_DECK_Y, BRIDGE_WIDTH, PILLAR, buildBridge } = await import('./cliffFortressFort')
+    expect(BRIDGE_DECK_Y).toBe(8)
+    const bridge = buildBridge()
+    bridge.computeBoundingBox()
+    expect(bridge.boundingBox!.max.y).toBeLessThan(BRIDGE_DECK_Y + 0.7)
+    bridge.dispose()
+    const line = CLIFF_LAYOUT.bridge
+    for (let i = 0; i < line.length - 1; i++) {
+      const [ax, az] = line[i]!,
+        [bx, bz] = line[i + 1]!
+      const dx = bx! - ax!,
+        dz = bz! - az!
+      const t = Math.max(
+        0,
+        Math.min(1, ((PILLAR.x - ax!) * dx + (PILLAR.z - az!) * dz) / (dx * dx + dz * dz)),
+      )
+      const d = Math.hypot(PILLAR.x - ax! - t * dx, PILLAR.z - az! - t * dz)
+      expect(d).toBeGreaterThan(PILLAR.radius + BRIDGE_WIDTH / 2)
+    }
+    expect(PILLAR.top).toBeGreaterThan(BRIDGE_DECK_Y + 2)
+  })
+
+  it('灯塔：塔高约 11～12，夜里才有光束', async () => {
+    const THREE = await import('three')
+    const { buildLighthouse, createCliffLighthouseBeam } = await import('./cliffFortressLighthouse')
+    const geometry = buildLighthouse()
+    geometry.computeBoundingBox()
+    expect(geometry.boundingBox!.max.y).toBeGreaterThan(11)
+    expect(geometry.boundingBox!.max.y).toBeLessThan(12.5)
+    geometry.dispose()
+    const beam = createCliffLighthouseBeam()
+    const world = new THREE.Group()
+    world.userData.worldAmbient = { dayFraction: 0.5, daylight: 1, fog: 0, rain: 0 }
+    beam.update(1, world)
+    expect(beam.root.visible).toBe(false)
+    world.userData.worldAmbient = { dayFraction: 0.95, daylight: 0.05, fog: 0, rain: 0 }
+    beam.update(2, world)
+    expect(beam.root.visible).toBe(true)
+    beam.dispose()
+  })
+
+  it('崖顶岩盘：灯塔岬朝外海一侧成片，都在不可建的台地上', async () => {
+    const { collectShelves } = await import('./cliffFortressShelves')
+    const shelves = collectShelves()
+    expect(shelves.length).toBeGreaterThan(40)
+    const cape = shelves.filter((shelf) => shelf.position[2] > 40)
+    expect(cape.length).toBeGreaterThan(shelves.length * 0.4)
+    for (const shelf of shelves) {
+      expect(islandAt(shelf.position[0], shelf.position[2])).toBeDefined()
+      expect(terrainAt(shelf.position[0], shelf.position[2])).not.toBe('buildable')
+    }
+  })
+})

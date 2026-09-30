@@ -136,7 +136,7 @@ describe('崖岛要塞陆地（0.9.0 R1 地形骨架）', () => {
     expect(face).toBeGreaterThan(wet * 1.8)
   })
 
-  it('世界里：代码地形同步就位，旧网格只剩灯塔/要塞/折桥三组占位，且都落在岛上', async () => {
+  it('世界里：代码地形同步就位，灯塔与要塞都落在岛上', async () => {
     const world = createCliffFortressWorld(theme.world)
     const terrain = world.root.children.find((o) => o.userData.sceneElementId === 'cliff-terrain')!
     // 同步：`ready` 之前地形已经在。

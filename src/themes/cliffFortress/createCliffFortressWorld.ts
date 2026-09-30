@@ -2,12 +2,14 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { WorldDefinition, WorldRuntime } from '../types'
 import { placeLandmark } from '../shared/landmarkPlacement'
-import { loadCliffMeshBatches } from './cliffFortressMeshAsset'
 import { createCliffSea } from './cliffFortressSea'
 import { createCliffMaterial } from './cliffFortressMaterials'
 import { buildPlants, collectPlants } from './cliffFortressFlora'
 import { collectReefs, reefFootprints } from './cliffFortressReefs'
+import { collectShelves } from './cliffFortressShelves'
 import { GROUND_MASK_RECT, createGroundMask } from './cliffFortressGround'
+import { PILLAR, buildBridge, buildFort, pillarCap, pillarChunks } from './cliffFortressFort'
+import { buildLighthouse, createCliffLighthouseBeam } from './cliffFortressLighthouse'
 import {
   BOATS,
   HULLS,
@@ -27,14 +29,11 @@ import { createBiplaneRunwayModel } from '../../rendering/facilities/facilityMod
 import { disposeFacilityModelParts } from '../../rendering/facilities/facilityModels/facilityModelCtx'
 
 /**
- * 0.9.0 起地形由代码生成（`cliffFortressLand.ts`），同步就位。
- *
- * 旧 Blender 网格里只剩灯塔、要塞建筑、折桥三组还在用，当作**占位**，到 R6 / R9 各自重建后
- * 再撤；它们仍是异步挂进来的（见 {@link loadCliffMeshBatches}）。旧网格里的地形和步道两组
- * 不再挂：前者被代码地形取代，后者贴着旧地形的起伏，放到平顶上会悬空或穿地。
+ * 崖岛要塞的世界：0.9.0 起全部由代码生成、同步就位——地形是轮廓函数（`cliffFortressLand.ts`），
+ * 崖壁、礁石、植被、村落、海湾、要塞、桥、灯塔各有自己的模块。旧 Blender 网格
+ * （`public/models/cliff-fortress.glb`）与它的加载链路已经撤掉，归档在 git tag
+ * `archive/cliff-fortress-blender-terrain`。
  */
-const PLACEHOLDER_GROUPS = new Set(['cliff-lighthouse', 'cliff-fort', 'cliff-bridge'])
-
 /** 崖壁石块、礁石、海蚀柱共用一种材质：平直着色，颜色全走顶点色 × 实例色。 */
 function rockWallMaterialFor(
   materials: Map<string, THREE.MeshStandardMaterial>,
@@ -160,9 +159,46 @@ export function createCliffFortressWorld(definition: Readonly<WorldDefinition>):
   runway.add(airfield.group)
   placeLandmark(runway, definition, 'cliff-runway')
   root.add(runway)
+  // 崖顶岩盘：灯塔岬朝外海一侧成片，别处零星。挂在原来的 `cliff-shelves` 地标组（在原点）。
+  for (const mesh of buildRockWall(collectShelves(), rockWallMaterialFor(materials), '崖顶岩盘')) {
+    geometries.push(mesh.geometry)
+    groups.get('cliff-shelves')!.add(mesh)
+  }
+
   // 礁石带：露出水面的礁岩与海蚀柱并进海岸距离场，泡沫绕着它们转。
   const reefs = collectReefs()
-  const water = createCliffSea(reefFootprints(reefs), beachOutline())
+  const water = createCliffSea(
+    [...reefFootprints(reefs), [PILLAR.x, PILLAR.z, PILLAR.radius * 1.05]],
+    beachOutline(),
+  )
+
+  // 礁岛要塞（地标组局部坐标）、石拱桥与岩柱（原点组，世界坐标）。
+  const fortMaterial = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    flatShading: true,
+    roughness: 0.9,
+  })
+  materials.set('cliff-fort-stone', fortMaterial)
+  const fort = new THREE.Mesh(buildFort(), fortMaterial)
+  fort.name = '礁岛要塞'
+  fort.castShadow = true
+  fort.receiveShadow = true
+  geometries.push(fort.geometry)
+  groups.get('cliff-fort')!.add(fort)
+  const bridge = new THREE.Mesh(buildBridge(), fortMaterial)
+  bridge.name = '绕岩柱石拱桥'
+  bridge.castShadow = true
+  bridge.receiveShadow = true
+  geometries.push(bridge.geometry)
+  groups.get('cliff-bridge')!.add(bridge)
+  const pillarTop = new THREE.Mesh(pillarCap(), fortMaterial)
+  pillarTop.name = '岩柱顶草'
+  geometries.push(pillarTop.geometry)
+  groups.get('cliff-bridge')!.add(pillarTop)
+  for (const mesh of buildRockWall(pillarChunks(), rockWallMaterialFor(materials), '桥中岩柱')) {
+    geometries.push(mesh.geometry)
+    groups.get('cliff-bridge')!.add(mesh)
+  }
 
   // 湾头度假区：沙滩、石砌码头、小船、遮阳伞、棕榈（见 `cliffFortressBay.ts`）。
   const bayMaterial = new THREE.MeshStandardMaterial({
@@ -248,44 +284,30 @@ export function createCliffFortressWorld(definition: Readonly<WorldDefinition>):
   }
   root.add(water.root)
 
-  let disposed = false
-  const ready = loadCliffMeshBatches().then((batches) => {
-    // 加载期间世界可能已经被销毁（切主题、编辑器重建），此时不能再往树上挂东西，
-    // 也不能把几何体记进 `geometries`——那份清单已经释放过了。
-    if (disposed) {
-      for (const batch of batches) batch.geometry.dispose()
-      return
-    }
-    for (const batch of batches) {
-      if (!PLACEHOLDER_GROUPS.has(batch.group)) {
-        batch.geometry.dispose()
-        continue
-      }
-      const group = groups.get(batch.group)!
-      let material = materials.get(batch.material)
-      if (!material) {
-        material = createCliffMaterial(batch.material)
-        materials.set(batch.material, material)
-      }
-      geometries.push(batch.geometry)
-      const mesh = new THREE.Mesh(batch.geometry, material)
-      mesh.name = `${batch.group}/${batch.material}`
-      mesh.castShadow = true
-      mesh.receiveShadow = true
-      group.add(mesh)
-    }
-  })
+  // 岬角灯塔与守塔人小屋（地标组局部坐标），夜里有一道扫过海面的光束。
+  const lighthouseGroup = groups.get('cliff-lighthouse')!
+  const lighthouse = new THREE.Mesh(buildLighthouse(), fortMaterial)
+  lighthouse.name = '岬角灯塔'
+  lighthouse.castShadow = true
+  lighthouse.receiveShadow = true
+  geometries.push(lighthouse.geometry)
+  lighthouseGroup.add(lighthouse)
+  const beam = createCliffLighthouseBeam()
+  lighthouseGroup.add(beam.root)
 
+  let disposed = false
   return {
     root,
-    ready,
     update(time) {
-      if (!disposed && Number.isFinite(time)) water.update(time)
+      if (disposed || !Number.isFinite(time)) return
+      water.update(time)
+      beam.update(time, root)
     },
     dispose() {
       if (disposed) return
       disposed = true
       water.dispose()
+      beam.dispose()
       groundMask.dispose()
       disposeFacilityModelParts(airfield)
       geometries.forEach((g) => g.dispose())

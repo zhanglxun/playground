@@ -93,6 +93,11 @@ const GRASS = `
     // 土路：踩实的浅土色。
     vec3 trail = vec3(.80, .67, .46) * (.95 + .08 * grassFine);
     grass = mix(grass, trail, ground.r);
+    // 铺装：机坪的浅灰水泥，夹一点接缝格子。
+    vec2 slab = fract(cliffSurface.xz * .5);
+    float joint = step(.94, max(slab.x, slab.y));
+    vec3 paved = vec3(.70, .69, .64) * (.97 - joint * .12 + .04 * grassFine);
+    grass = mix(grass, paved, ground.b);
   #endif
   diffuseColor.rgb *= grass;
 `

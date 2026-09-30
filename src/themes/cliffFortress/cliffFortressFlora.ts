@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { distanceToPolygon } from '../shared/polygonField'
 import { seedUnit, smoothstep, wobble } from '../shared/proceduralMath'
 import { trailStrength } from './cliffFortressGround'
+import { collectShelves } from './cliffFortressShelves'
 import { villageLayout } from './cliffFortressVillage'
 import { ISLANDS, cliffHeightAt, islandAt } from './cliffFortressLand'
 import { CLIFF_LAYOUT, terrainAt } from './cliffFortressTerrain'
@@ -42,6 +43,7 @@ const TREE_TINTS = [0xffffff, 0xf0f4e8, 0xe6ecd8].map((c) => new THREE.Color(c))
 
 const LIGHTHOUSE = CLIFF_LAYOUT.lighthouse
 const HOUSES = villageLayout()
+const SHELVES = collectShelves()
 const FORT_KEEP = 3.2
 
 function nearestRim(x: number, z: number): number {
@@ -83,10 +85,18 @@ export function collectPlants(): Plant[] {
       // 跑道两侧：跑道本体与机坪之外才长。
       if (Math.abs(px - CLIFF_LAYOUT.runway[0]!) < 7 && Math.abs(pz - CLIFF_LAYOUT.runway[1]!) < 25)
         continue
+      // 岩盘上不长灌木（缝里可以，所以只让开石块中心一圈）。
+      if (
+        SHELVES.some(
+          (shelf) =>
+            Math.hypot(px - shelf.position[0], pz - shelf.position[2]) < shelf.size[0] * 0.4,
+        )
+      )
+        continue
       // 土路上不长灌木。
       if (trailStrength(px, pz) > 0.25) continue
       const rimBoost = 1 - smoothstep(rim, 1.2, 7)
-      const density = (0.2 + 0.7 * rimBoost) * smoothstep(clump(px, pz), 0.22, 0.66)
+      const density = (0.26 + 0.78 * rimBoost) * smoothstep(clump(px, pz), 0.2, 0.62)
       if (seedUnit(seed + 3.1) > density) continue
       const tree = rim > 4 && seedUnit(seed + 4.3) > 0.9
       plants.push({

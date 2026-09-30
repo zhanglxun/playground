@@ -14,6 +14,7 @@ import { CLIFF_LAYOUT } from './cliffFortressTerrain'
  *
  * - **R = 土路**：路中心 1，两侧柔和收边；路宽沿线缓慢变化。
  * - **G = 裸露地**：岩盘周围的土石，草在这里变稀变黄。
+ * - **B = 铺装**：跑道南端的机坪，浅灰水泥色。
  *
  * 草地着色器按世界坐标取样、混色，地面高度一点不变。
  */
@@ -109,6 +110,20 @@ export const BARE_PATCHES: ReadonlyArray<readonly [number, number, number]> = [
   [0, -104, 5],
 ]
 
+/** 跑道南端、朝村落一侧的机坪（世界坐标矩形），概念图里机库与飞机停在这里。 */
+export const APRON = {
+  minX: R[0]! - 5.5,
+  maxX: R[0]! + 5.5,
+  minZ: R[1]! + 17,
+  maxZ: R[1]! + 25,
+}
+
+export function apronStrength(x: number, z: number): number {
+  const inside = (value: number, min: number, max: number) =>
+    smoothstep(value, min - 0.25, min + 0.25) * (1 - smoothstep(value, max - 0.25, max + 0.25))
+  return inside(x, APRON.minX, APRON.maxX) * inside(z, APRON.minZ, APRON.maxZ)
+}
+
 function catmullRom(points: Path, samplesPerSegment = 12): Array<[number, number]> {
   const out: Array<[number, number]> = []
   for (let i = 0; i < points.length - 1; i++) {
@@ -179,7 +194,7 @@ export function createGroundMask(): THREE.DataTexture {
   const width = GROUND_MASK_RECT.width * TEXELS_PER_UNIT
   const height = GROUND_MASK_RECT.height * TEXELS_PER_UNIT
   const data = new Uint8Array(width * height * 4)
-  const write = (x: number, z: number, channel: 0 | 1, value: number) => {
+  const write = (x: number, z: number, channel: 0 | 1 | 2, value: number) => {
     const i = Math.floor((x - GROUND_MASK_RECT.x) * TEXELS_PER_UNIT)
     const j = Math.floor((z - GROUND_MASK_RECT.z) * TEXELS_PER_UNIT)
     if (i < 0 || j < 0 || i >= width || j >= height) return
@@ -190,7 +205,7 @@ export function createGroundMask(): THREE.DataTexture {
     cx: number,
     cz: number,
     reach: number,
-    channel: 0 | 1,
+    channel: 0 | 1 | 2,
     value: (x: number, z: number) => number,
   ) => {
     for (let z = cz - reach; z <= cz + reach; z += 1 / TEXELS_PER_UNIT)
@@ -217,6 +232,13 @@ export function createGroundMask(): THREE.DataTexture {
     }
   }
   for (const [cx, cz, r] of BARE_PATCHES) stamp(cx, cz, r * 1.2, 1, bareStrength)
+  stamp(
+    (APRON.minX + APRON.maxX) / 2,
+    (APRON.minZ + APRON.maxZ) / 2,
+    Math.max(APRON.maxX - APRON.minX, APRON.maxZ - APRON.minZ) / 2 + 0.5,
+    2,
+    apronStrength,
+  )
   const texture = new THREE.DataTexture(data, width, height, THREE.RGBAFormat)
   texture.magFilter = THREE.LinearFilter
   texture.minFilter = THREE.LinearFilter
