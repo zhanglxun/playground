@@ -284,9 +284,10 @@ export function createCliffFortressWorld(definition: Readonly<WorldDefinition>):
     terrain.add(mesh)
   }
   // 迎浪外岸：几道一路推向崖脚的浪脊（概念图右侧外海）。
+  // 直接挂在世界根下、由自己释放：挂进海的子树会被 `coastSea.dispose()` 顺手释放一次，
+  // 所有权就成了两份。
   const swell = createSwell()
-  water.root.add(swell.mesh)
-  root.add(water.root)
+  root.add(water.root, swell.mesh)
 
   // 岬角灯塔与守塔人小屋（地标组局部坐标），夜里有一道扫过海面的光束。
   const lighthouseGroup = groups.get('cliff-lighthouse')!
