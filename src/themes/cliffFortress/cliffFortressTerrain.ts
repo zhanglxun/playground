@@ -1,5 +1,8 @@
 import type { CellTerrain, CellTerrainOverride } from '../../domain/world/MapGrid'
 import layout from './cliffFortressLayout.json'
+import { containsPoint, distanceToPolygon, distanceToSegment } from '../shared/polygonField'
+
+export { containsPoint, distanceToSegment }
 
 export type Point = readonly number[]
 export const CLIFF_LAYOUT = layout
@@ -11,30 +14,10 @@ export const CLIFF_GRID = {
   originWorldZ: -112,
   buildableRadius: 200,
 }
-export function containsPoint(x: number, z: number, points: readonly Point[]): boolean {
-  let inside = false
-  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
-    const [ax, az] = points[i]!,
-      [bx, bz] = points[j]!
-    if (az! > z !== bz! > z && x < ((bx! - ax!) * (z - az!)) / (bz! - az!) + ax!) inside = !inside
-  }
-  return inside
-}
-export function distanceToSegment(x: number, z: number, a: Point, b: Point): number {
-  const dx = b[0]! - a[0]!,
-    dz = b[1]! - a[1]!
-  const t = Math.max(0, Math.min(1, ((x - a[0]!) * dx + (z - a[1]!) * dz) / (dx * dx + dz * dz)))
-  return Math.hypot(x - a[0]! - t * dx, z - a[1]! - t * dz)
-}
 export function shoreDistance(x: number, z: number): number {
   let distance = Infinity
-  for (const polygon of [layout.waterMain, layout.outer, layout.fort]) {
-    for (let i = 0; i < polygon.length; i++)
-      distance = Math.min(
-        distance,
-        distanceToSegment(x, z, polygon[i]!, polygon[(i + 1) % polygon.length]!),
-      )
-  }
+  for (const polygon of [layout.waterMain, layout.outer, layout.fort])
+    distance = Math.min(distance, distanceToPolygon(x, z, polygon))
   return distance
 }
 /** Complete grid cell footprint must be inland, not only the centre. Scenic rim is reserved. */

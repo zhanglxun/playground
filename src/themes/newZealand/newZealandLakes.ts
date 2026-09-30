@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 
 import { CELL_SIZE, ORIGIN_WORLD_X, ORIGIN_WORLD_Z } from './newZealandGrid'
+import { containsPoint } from '../shared/polygonField'
 
 /**
  * South Island lakes as data: a centreline with a width profile, not a rectangle.
@@ -187,14 +188,7 @@ export function lakeOutline(lake: LakeDef): LakeOutline {
 
 export function outlineContains(outline: LakeOutline, x: number, z: number): boolean {
   if (x < outline.minX || x > outline.maxX || z < outline.minZ || z > outline.maxZ) return false
-  let inside = false
-  const { points } = outline
-  for (let index = 0, previous = points.length - 1; index < points.length; previous = index++) {
-    const [xi, zi] = points[index]!
-    const [xj, zj] = points[previous]!
-    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside
-  }
-  return inside
+  return containsPoint(x, z, outline.points)
 }
 
 export function lakeContains(lake: LakeDef, x: number, z: number): boolean {

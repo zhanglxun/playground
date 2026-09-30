@@ -19,7 +19,7 @@ async function buildWorld(definition = theme.world) {
   return world
 }
 
-describe('cliff fortress Blender draft', () => {
+describe('cliff fortress draft', () => {
   it('has a valid isolated theme contract and forbids water, runway, cliff rim and scenic islands', () => {
     expect(() => validateThemePack(theme)).not.toThrow()
     expect(terrainAt(100, 100)).toBe('water')
@@ -73,7 +73,7 @@ describe('cliff fortress Blender draft', () => {
     expect(file.subarray(0, 4).toString('ascii')).toBe('glTF')
   })
 
-  it('restores support under the original mainland, lighthouse and outer island', async () => {
+  it('supports the mainland, the lighthouse cape and the outer island with code terrain', async () => {
     const world = await buildWorld()
     const terrain = world.root.children.find((o) => o.userData.sceneElementId === 'cliff-terrain')!
     for (const [x, z] of [
@@ -121,9 +121,9 @@ describe('cliff fortress Blender draft', () => {
     )
     const cost = summarizeSceneCost(world.root)
     console.info('CLIFF_SCENE_COST', JSON.stringify(cost))
-    // 构成：地形 49,153 + 采样海床 12,482 + 崖顶岩盘约 3,400 + 村落约 690，水面本体只有 2 个三角。
-    // T2-1 之前这里是 104,453 面，其中 51,200 面是那块假装深浅的不透明水面网格。
-    // 绘制次数里村落占 4 批（灰泥/瓦/石/玻璃各一次），阶段 2 后续新增几何仍要守住这条线。
+    // 0.9.0 R1 构成：代码地形 9,263（三块平顶 + 崖面）+ 海 15,658 + 崖顶岩盘 3,399 + 旧网格占位
+    // （灯塔 3,028 / 要塞 592 / 折桥 1,388）+ 村落 662 + 双翼机 834，共约 35k。
+    // 旧 Blender 地形是 49,153 面；R3 石柱崖面会把地形这一项抬上去，最终预算见计划 §3.3。
     expect(cost.drawCalls).toBeLessThanOrEqual(86)
     expect(cost.triangles).toBeLessThanOrEqual(76_000)
     expect(cost.materials).toBeLessThanOrEqual(32)
