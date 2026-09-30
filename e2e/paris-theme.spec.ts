@@ -96,6 +96,11 @@ test('巴黎主题完成艺术花园、拆除、铺装与 V4 存档恢复闭环'
   await page.getByRole('button', { name: /艺术喷泉/ }).click()
   await enableContinuousBuild(page)
   await placeAt(page, first)
+  // 放置面板生效时建造抽屉是收起的，「法式花坛」按钮不在页面上：先取消放置，再重新打开抽屉选它。
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: '🔨 建造' }).click()
+  await page.getByRole('tab', { name: '装饰' }).click()
+  await page.getByRole('button', { name: '艺术花园' }).click()
   await page.getByRole('button', { name: /法式花坛/ }).click()
   await enableContinuousBuild(page)
   const flowerbed = offsetGridPoint(first, 4, 0)
