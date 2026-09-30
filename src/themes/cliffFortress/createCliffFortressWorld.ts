@@ -11,6 +11,7 @@ import { GROUND_MASK_RECT, createGroundMask } from './cliffFortressGround'
 import { PILLAR, buildBridge, buildFort, pillarCap, pillarChunks } from './cliffFortressFort'
 import { buildLighthouse, createCliffLighthouseBeam } from './cliffFortressLighthouse'
 import { createSwell } from './cliffFortressSwell'
+import { readWorldAmbient } from '../shared/softMist'
 import {
   BOATS,
   HULLS,
@@ -306,7 +307,7 @@ export function createCliffFortressWorld(definition: Readonly<WorldDefinition>):
     update(time) {
       if (disposed || !Number.isFinite(time)) return
       water.update(time)
-      swell.update(time)
+      swell.update(time, readWorldAmbient(root).daylight)
       beam.update(time, root)
     },
     dispose() {

@@ -104,17 +104,18 @@ export interface LighthouseBeam {
 
 /** 夜里扫过海面的光束（局部坐标，挂在灯塔地标组下）。 */
 export function createCliffLighthouseBeam(): LighthouseBeam {
+  // 叠加混合：光束读成光，而不是一根半透明的实心管子。
   const material = new THREE.MeshBasicMaterial({
-    color: 0xfff1c4,
+    color: 0xffe7a8,
     transparent: true,
     opacity: 0,
     depthWrite: false,
-    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
   })
   const beam = createLighthouseBeam({
     material,
-    length: 40,
-    farRadius: 3.2,
+    length: 30,
+    farRadius: 2,
     originHeight: 8 + LANTERN_Y,
     groundY: 0,
     tiltRadians: 0.05,
@@ -126,7 +127,7 @@ export function createCliffLighthouseBeam(): LighthouseBeam {
     root: beam,
     update(time, world) {
       const night = 1 - THREE.MathUtils.smoothstep(readWorldAmbient(world).daylight, 0.25, 0.6)
-      material.opacity = night * 0.32
+      material.opacity = night * 0.2
       beam.visible = night > 0.01
       beam.rotation.y = time * 0.6
     },

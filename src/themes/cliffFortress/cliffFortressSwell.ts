@@ -61,7 +61,7 @@ export function windwardCoast(): CoastPoint[][] {
 
 export interface Swell {
   mesh: THREE.Mesh
-  update: (time: number) => void
+  update: (time: number, daylight?: number) => void
   dispose: () => void
 }
 
@@ -102,10 +102,10 @@ export function createSwell(): Swell {
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
-    uniforms: { time: { value: 0 } },
+    uniforms: { time: { value: 0 }, light: { value: 1 } },
     vertexShader: `attribute float swellStrength; varying vec2 vUv; varying float vStrength;
       void main(){ vUv=uv; vStrength=swellStrength; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-    fragmentShader: `uniform float time; varying vec2 vUv; varying float vStrength;
+    fragmentShader: `uniform float time; uniform float light; varying vec2 vUv; varying float vStrength;
       float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
       float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
         return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
@@ -118,7 +118,8 @@ export function createSwell(): Swell {
         float lace=smoothstep(.55,.8,noise(vec2(vUv.x*9.,vUv.y*6.+time*.2)));
         float alpha=(crest*broken*.85+trail*lace*broken)*vStrength;
         if(alpha<.01)discard;
-        gl_FragColor=vec4(vec3(.95,.98,.97),alpha);
+        // 不受光的材质：白沫的亮度随日照压下去，夜里不会是一道道雪白的线。
+        gl_FragColor=vec4(vec3(.95,.98,.97)*light,alpha*(.35+.65*light));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -129,8 +130,9 @@ export function createSwell(): Swell {
   mesh.renderOrder = 5
   mesh.userData.skipShadow = true
 
-  const update = (time: number) => {
+  const update = (time: number, daylight = 1) => {
     material.uniforms.time!.value = time
+    material.uniforms.light!.value = 0.2 + 0.8 * THREE.MathUtils.smoothstep(daylight, 0.1, 0.7)
     let v = 0
     for (let band = 0; band < BANDS; band++) {
       // 这一道浪走到哪里了：0 = 刚在外海出现，1 = 到了崖脚。
