@@ -252,3 +252,33 @@ describe('要塞、石拱桥、岩柱、灯塔、崖顶岩盘', () => {
     }
   })
 })
+
+describe('迎浪外岸的推进浪脊', () => {
+  it('只在开阔外海一侧：主岛湾口以南与要塞礁岛都没有浪脊', async () => {
+    const { windwardCoast } = await import('./cliffFortressSwell')
+    const runs = windwardCoast()
+    expect(runs.length).toBeGreaterThan(0)
+    const points = runs.flat()
+    expect(points.length).toBeGreaterThan(20)
+    for (const point of points) {
+      // 外法线大体朝迎浪方向 (0.8, -0.6)。
+      expect(point.nx * 0.8 - point.nz * 0.6).toBeGreaterThan(0.3)
+      if (islandAt(point.x - point.nx, point.z - point.nz)?.id === 'main')
+        expect(point.z).toBeLessThan(8)
+    }
+  })
+
+  it('浪脊随时间从外海推向崖脚，顶点始终有限', async () => {
+    const { createSwell } = await import('./cliffFortressSwell')
+    const swell = createSwell()
+    const position = swell.mesh.geometry.getAttribute('position')
+    const snapshot = () => Array.from(position.array as Float32Array)
+    swell.update(0)
+    const a = snapshot()
+    swell.update(5)
+    const b = snapshot()
+    expect(a).not.toEqual(b)
+    expect(b.every(Number.isFinite)).toBe(true)
+    swell.dispose()
+  })
+})

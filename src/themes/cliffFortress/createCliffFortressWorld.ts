@@ -10,6 +10,7 @@ import { collectShelves } from './cliffFortressShelves'
 import { GROUND_MASK_RECT, createGroundMask } from './cliffFortressGround'
 import { PILLAR, buildBridge, buildFort, pillarCap, pillarChunks } from './cliffFortressFort'
 import { buildLighthouse, createCliffLighthouseBeam } from './cliffFortressLighthouse'
+import { createSwell } from './cliffFortressSwell'
 import {
   BOATS,
   HULLS,
@@ -282,6 +283,9 @@ export function createCliffFortressWorld(definition: Readonly<WorldDefinition>):
     geometries.push(mesh.geometry)
     terrain.add(mesh)
   }
+  // 迎浪外岸：几道一路推向崖脚的浪脊（概念图右侧外海）。
+  const swell = createSwell()
+  water.root.add(swell.mesh)
   root.add(water.root)
 
   // 岬角灯塔与守塔人小屋（地标组局部坐标），夜里有一道扫过海面的光束。
@@ -301,12 +305,14 @@ export function createCliffFortressWorld(definition: Readonly<WorldDefinition>):
     update(time) {
       if (disposed || !Number.isFinite(time)) return
       water.update(time)
+      swell.update(time)
       beam.update(time, root)
     },
     dispose() {
       if (disposed) return
       disposed = true
       water.dispose()
+      swell.dispose()
       beam.dispose()
       groundMask.dispose()
       disposeFacilityModelParts(airfield)
