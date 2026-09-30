@@ -114,7 +114,9 @@ describe('山体表面层理与坡脚碎石（0.7.0 R2）', () => {
     const { STRATA_STEP } = await import('./newZealandRange')
     expect(STRATA_STEP).toBeGreaterThan(2.5)
     // 库克山山顶高度仍按脊线剖面（层理在山顶线上遮罩为零）。
-    expect(rangeHeightAt(AORAKI_SUMMIT.x, AORAKI_SUMMIT.z)).toBeGreaterThan(AORAKI_SUMMIT.height * 0.85)
+    expect(rangeHeightAt(AORAKI_SUMMIT.x, AORAKI_SUMMIT.z)).toBeGreaterThan(
+      AORAKI_SUMMIT.height * 0.85,
+    )
     // 沿垂直脊线方向由山顶走向山脚：坡度突然变缓的"岩架"处，相邻两步的落差远小于前后。
     let shelves = 0
     for (const dz of [6, 9, 14]) {

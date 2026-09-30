@@ -53,7 +53,7 @@ export function collectBoulders(): Boulder[] {
     )
     if (slope < 0.5) continue
     // Thin out toward the top of the apron so it fades rather than stops.
-    if (hash(seed + 2.9) > 1 - (surface - FOOT_LOW) / (FOOT_HIGH - FOOT_LOW) * 0.85) continue
+    if (hash(seed + 2.9) > 1 - ((surface - FOOT_LOW) / (FOOT_HIGH - FOOT_LOW)) * 0.85) continue
     boulders.push({
       x,
       z,

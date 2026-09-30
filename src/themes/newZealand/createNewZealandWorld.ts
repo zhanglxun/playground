@@ -754,7 +754,10 @@ function cableBetween(
   material: THREE.Material,
 ): THREE.Mesh {
   const direction = to.clone().sub(from)
-  const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, direction.length(), 4), material)
+  const cable = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.07, 0.07, direction.length(), 4),
+    material,
+  )
   cable.position.copy(from).add(to).multiplyScalar(0.5)
   cable.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize())
   cable.userData.skipShadow = true
@@ -833,10 +836,7 @@ function createCookStraitBridge(
       bridge.add(finial)
     }
     for (const beamY of [groundY + 8.6, groundY + pylonHeight - 0.9]) {
-      const crossbeam = new THREE.Mesh(
-        new THREE.BoxGeometry(8.6, 0.6, 0.7),
-        materials.paintedSteel,
-      )
+      const crossbeam = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.6, 0.7), materials.paintedSteel)
       crossbeam.position.set(cx, beamY, towerZ)
       bridge.add(crossbeam)
     }

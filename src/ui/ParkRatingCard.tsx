@@ -2,7 +2,12 @@ import { PARK_RATING_MAX_STAR, PARK_RATING_REWARDS } from '../domain/progression
 import { formatStars } from './parkRatingFormat'
 import type { ParkRatingView } from '../systems/progression/ParkRatingSystem'
 
-const PARTS: readonly { key: keyof ParkRatingView['parts']; icon: string; label: string; hint: string }[] = [
+const PARTS: readonly {
+  key: keyof ParkRatingView['parts']
+  icon: string
+  label: string
+  hint: string
+}[] = [
   { key: 'variety', icon: '🎡', label: '设施种类', hint: '多建几种不同的设施' },
   { key: 'zones', icon: '🧩', label: '主题区', hint: '把主题装饰摆成完整的主题区' },
   { key: 'happiness', icon: '😊', label: '游客心情', hint: '让游客玩得开心，口碑要持续一阵子' },

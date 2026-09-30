@@ -55,7 +55,9 @@ describe('shared soft mist', () => {
     }
     for (let i = 0; i < puffs.length; i++)
       for (let j = i + 1; j < puffs.length; j++)
-        expect(Math.hypot(puffs[i]!.x - puffs[j]!.x, puffs[i]!.z - puffs[j]!.z)).toBeGreaterThanOrEqual(7)
+        expect(
+          Math.hypot(puffs[i]!.x - puffs[j]!.x, puffs[i]!.z - puffs[j]!.z),
+        ).toBeGreaterThanOrEqual(7)
   })
 
   it('builds one hidden instanced batch that follows the ambient and disposes cleanly', () => {

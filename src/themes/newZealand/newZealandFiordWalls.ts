@@ -72,7 +72,9 @@ export function fiordWallHeight(x: number, z: number): number {
   const west = ORIGIN_WORLD_X + MILFORD_FIORD.minX * CELL_SIZE
   const east = ORIGIN_WORLD_X + (MILFORD_FIORD.maxX + 1) * CELL_SIZE
   const inland = smoothstep(x, west, east + 4)
-  return 6.5 + 9 * inland + 2.4 * Math.abs(Math.sin(0.42 * (x + z))) + 1.6 * Math.sin(z * 0.83 + 1.1)
+  return (
+    6.5 + 9 * inland + 2.4 * Math.abs(Math.sin(0.42 * (x + z))) + 1.6 * Math.sin(z * 0.83 + 1.1)
+  )
 }
 
 const PALETTE = {
@@ -85,7 +87,9 @@ const PALETTE = {
 }
 
 /** Cross-section: `[distance out from the water, height as a fraction of the crown]`. */
-const PROFILE: ReadonlyArray<readonly [number, number, 'wet' | 'face' | 'ledge' | 'crown' | 'shoulder']> = [
+const PROFILE: ReadonlyArray<
+  readonly [number, number, 'wet' | 'face' | 'ledge' | 'crown' | 'shoulder']
+> = [
   [-0.4, -0.06, 'wet'],
   [0.15, 0.34, 'face'],
   [0.85, 0.37, 'ledge'],
@@ -111,7 +115,10 @@ export function createFiordWalls(groundY: number): THREE.Mesh {
 
   for (const segment of fiordWallSegments()) {
     // The along-axis ends: heights sampled at the crown line so neighbours match.
-    for (const [a, b] of [[-SEGMENT / 2, 0], [0, SEGMENT / 2]] as const) {
+    for (const [a, b] of [
+      [-SEGMENT / 2, 0],
+      [0, SEGMENT / 2],
+    ] as const) {
       for (let row = 0; row < PROFILE.length - 1; row += 1) {
         const [outA, fracA] = PROFILE[row]!
         const [outB, fracB, kind] = PROFILE[row + 1]!

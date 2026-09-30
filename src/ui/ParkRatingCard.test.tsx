@@ -34,7 +34,9 @@ describe('乐园星级页', () => {
   })
 
   it('满星时不再提示升星', () => {
-    const html = renderToStaticMarkup(<ParkRatingCard rating={{ ...view(5), nextStarScore: null }} />)
+    const html = renderToStaticMarkup(
+      <ParkRatingCard rating={{ ...view(5), nextStarScore: null }} />,
+    )
     expect(html).toContain('★★★★★')
     expect(html).toContain('最高认证')
     expect(html).not.toContain('升到')

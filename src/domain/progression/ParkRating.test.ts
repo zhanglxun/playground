@@ -35,7 +35,9 @@ describe('乐园星级评分', () => {
 
   it('设施多样性看种类而不是数量：种类到目标就满分，再多不加分', () => {
     expect(computeParkRating({ ...base, facilityTypeCount: VARIETY_TARGET }).parts.variety).toBe(1)
-    expect(computeParkRating({ ...base, facilityTypeCount: VARIETY_TARGET * 5 }).parts.variety).toBe(1)
+    expect(
+      computeParkRating({ ...base, facilityTypeCount: VARIETY_TARGET * 5 }).parts.variety,
+    ).toBe(1)
   })
 
   it('三项都满时是 100 分 5 星，nextStarScore 为空', () => {
@@ -64,7 +66,13 @@ describe('乐园星级评分', () => {
 
   it('得分随任一项单调不减', () => {
     const at = (overrides: Partial<Parameters<typeof computeParkRating>[0]>) =>
-      computeParkRating({ ...base, facilityTypeCount: 4, zonesFormed: 1, averageHappiness: 70, ...overrides }).score
+      computeParkRating({
+        ...base,
+        facilityTypeCount: 4,
+        zonesFormed: 1,
+        averageHappiness: 70,
+        ...overrides,
+      }).score
     expect(at({ facilityTypeCount: 5 })).toBeGreaterThanOrEqual(at({}))
     expect(at({ zonesFormed: 2 })).toBeGreaterThanOrEqual(at({}))
     expect(at({ averageHappiness: 80 })).toBeGreaterThanOrEqual(at({}))

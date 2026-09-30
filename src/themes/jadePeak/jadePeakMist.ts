@@ -44,7 +44,6 @@ export const COTTAGE_MIST_CLEARANCE = 14
 const PUFF_COUNT = 34
 const WISP_COUNT = 3
 
-
 /**
  * 确定性布点：山腰（地面之上 7～30）、沟谷里（`valley > 0.35`），朝默认镜头的一侧多放，
  * 背面留 25% 免得画面外全是白做的。

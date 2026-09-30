@@ -73,7 +73,6 @@ export interface MistPuff {
   wisp: boolean
 }
 
-
 export interface ScatterOptions {
   /** 布点范围：以 (x, z) 为中心的矩形，半宽 / 半深。 */
   area: { x: number; z: number; halfX: number; halfZ: number }
@@ -343,9 +342,11 @@ export function buildCloudShadows(root: THREE.Object3D, options: CloudShadowOpti
       shadows.forEach((shadow, i) => {
         const travelled = time * speed
         const x =
-          area.minX + THREE.MathUtils.euclideanModulo(shadow.x - area.minX + wind[0] * travelled, spanX)
+          area.minX +
+          THREE.MathUtils.euclideanModulo(shadow.x - area.minX + wind[0] * travelled, spanX)
         const z =
-          area.minZ + THREE.MathUtils.euclideanModulo(shadow.z - area.minZ + wind[1] * travelled, spanZ)
+          area.minZ +
+          THREE.MathUtils.euclideanModulo(shadow.z - area.minZ + wind[1] * travelled, spanZ)
         position.set(x, options.y, z)
         rotation.setFromAxisAngle(up, heading)
         // 沿风向拉长：先按局部 z（风向）伸展，再由旋转对齐到风向。

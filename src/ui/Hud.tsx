@@ -188,10 +188,7 @@ export function Hud({
       </header>
 
       {parkMoodAlert && (
-        <div
-          className={`park-mood-banner park-mood-banner-${parkMoodAlert.alert}`}
-          role="status"
-        >
+        <div className={`park-mood-banner park-mood-banner-${parkMoodAlert.alert}`} role="status">
           {PARK_MOOD_LABELS[parkMoodAlert.alert]}
         </div>
       )}
@@ -288,7 +285,10 @@ export function Hud({
           {/* 帧率单独一个数没有诊断力——桌面端顶着 vsync 常年 120，对"多了五千个三角
               面"完全不敏感。p95 与峰值才能把偶发长帧暴露出来。 */}
           <span>
-            FPS {fps} <em>p95 {frameMsP95.toFixed(1)}ms · 峰值 {frameMsMax.toFixed(1)}ms</em>
+            FPS {fps}{' '}
+            <em>
+              p95 {frameMsP95.toFixed(1)}ms · 峰值 {frameMsMax.toFixed(1)}ms
+            </em>
           </span>
           {/* CPU 模拟与渲染提交拆开：掉帧时先看这两个数谁大，再决定往哪边查。 */}
           <span>
