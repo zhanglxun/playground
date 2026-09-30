@@ -63,20 +63,68 @@ const STONE = `
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.59, .68, .71), cliffWet * .72);
 `
 
+/**
+ * 崖顶草地：颜色完全由世界坐标噪声给出（顶点色只留作乘数，平顶上是白色）。
+ *
+ * 参照概念图俯视（`concept-v03-rock-02.png`）：明亮的黄绿为底，大块浅绿与赭黄干草斑
+ * 交错，低洼处偏深绿，再叠一层细颗粒。旧版把顶点色往暗褐色拉，全岛读成一块橄榄色平板。
+ * 湾头缓坡的坡脚按高度过渡成被踩实的沙土。
+ */
 const GRASS = `
-  float patches = cliffNoise(cliffSurface.xz * .19) * .7 + cliffNoise(cliffSurface.xz * .8) * .3;
-  diffuseColor.rgb *= .87 + .26 * patches;
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.39, .34, .16), smoothstep(.61, .82, patches) * .42);
+  float grassBroad = cliffNoise(cliffSurface.xz * .045) * .6 + cliffNoise(cliffSurface.xz * .11) * .4;
+  float grassMid = cliffNoise(cliffSurface.xz * .27 + 13.1);
+  float grassFine = cliffHash(floor(cliffSurface.xz * 2.2));
+  vec3 grassBase = vec3(.40, .54, .13);
+  vec3 grassLight = vec3(.54, .63, .19);
+  vec3 grassDry = vec3(.63, .52, .24);
+  vec3 grassDeep = vec3(.25, .40, .10);
+  vec3 grass = mix(grassBase, grassLight, smoothstep(.45, .75, grassBroad));
+  grass = mix(grass, grassDry, smoothstep(.58, .82, grassMid) * .75);
+  grass = mix(grass, grassDeep, (1. - smoothstep(.18, .42, grassBroad)) * .7);
+  grass *= .93 + .1 * grassFine;
+  vec3 packedSand = vec3(.84, .74, .55);
+  grass = mix(packedSand, grass, smoothstep(1.2, 2.6, cliffSurface.y));
+  #ifdef CLIFF_GROUND_MASK
+    vec2 groundUv = (cliffSurface.xz - groundMaskRect.xy) / groundMaskRect.zw;
+    vec4 ground = texture2D(groundMask, groundUv);
+    // 裸露地：草变稀变黄，透出土色。
+    vec3 bareEarth = vec3(.72, .60, .40) * (.92 + .12 * grassFine);
+    grass = mix(grass, mix(grassDry, bareEarth, .6), ground.g * .85);
+    // 土路：踩实的浅土色。
+    vec3 trail = vec3(.80, .67, .46) * (.95 + .08 * grassFine);
+    grass = mix(grass, trail, ground.r);
+  #endif
+  diffuseColor.rgb *= grass;
 `
 
-/** World-scale weathering without bitmap dependencies or new rendering passes. */
-export function createCliffMaterial(kind: string): THREE.MeshStandardMaterial {
+export interface GroundMask {
+  texture: THREE.Texture
+  /** 贴图覆盖的世界矩形。 */
+  rect: { x: number; z: number; width: number; height: number }
+}
+
+/**
+ * World-scale weathering without bitmap dependencies or new rendering passes.
+ * 草地可以另给一张地表遮罩（土路、裸露地，见 `cliffFortressGround.ts`）。
+ */
+export function createCliffMaterial(
+  kind: string,
+  groundMask?: GroundMask,
+): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: kind === 'glass' ? 0.32 : 0.88,
   })
   if (kind !== 'grass' && kind !== 'stone') return material
   material.onBeforeCompile = (shader) => {
+    if (kind === 'grass' && groundMask) {
+      shader.defines = { ...shader.defines, CLIFF_GROUND_MASK: '' }
+      shader.uniforms.groundMask = { value: groundMask.texture }
+      const { x, z, width, height } = groundMask.rect
+      shader.uniforms.groundMaskRect = { value: new THREE.Vector4(x, z, width, height) }
+      shader.fragmentShader =
+        'uniform sampler2D groundMask; uniform vec4 groundMaskRect;\n' + shader.fragmentShader
+    }
     shader.vertexShader = 'varying vec3 cliffSurface;\n' + shader.vertexShader
     shader.vertexShader = shader.vertexShader.replace(
       '#include <begin_vertex>',
@@ -88,6 +136,6 @@ export function createCliffMaterial(kind: string): THREE.MeshStandardMaterial {
       '#include <color_fragment>\n' + (kind === 'grass' ? GRASS : STONE),
     )
   }
-  material.customProgramCacheKey = () => `cliff-weathering-${kind}-v3`
+  material.customProgramCacheKey = () => `cliff-weathering-${kind}-v4${groundMask ? '-masked' : ''}`
   return material
 }

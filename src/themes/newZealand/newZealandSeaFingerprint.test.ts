@@ -138,6 +138,8 @@ describe('新西兰海的逐位指纹', () => {
       seaCentre: [30, 0],
       seaWaveFade: [300, 620],
       seaEdgeFade: [1500, 2300],
+      // 涟漪频率 / 强度倍数：新西兰取中性值，GLSL 算出的结果与原来的字面量一致。
+      seaRipple: [1, 1],
     })
     expect(compiledUniforms(material('岸线行进浪'))).toEqual({
       seaTime: 0,

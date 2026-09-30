@@ -121,12 +121,11 @@ describe('cliff fortress draft', () => {
     )
     const cost = summarizeSceneCost(world.root)
     console.info('CLIFF_SCENE_COST', JSON.stringify(cost))
-    // 0.9.0 R1 构成：代码地形 9,263（三块平顶 + 崖面）+ 海 15,658 + 崖顶岩盘 3,399 + 旧网格占位
-    // （灯塔 3,028 / 要塞 592 / 折桥 1,388）+ 村落 662 + 双翼机 834，共约 35k。
-    // 旧 Blender 地形是 49,153 面；R3 石柱崖面会把地形这一项抬上去，最终预算见计划 §3.3。
-    expect(cost.drawCalls).toBeLessThanOrEqual(86)
-    expect(cost.triangles).toBeLessThanOrEqual(76_000)
-    expect(cost.materials).toBeLessThanOrEqual(32)
+    // 0.9.0 预算见实施计划 §3.3（新西兰 175k/325/61，翡翠孤峰 250～360k）。
+    // 按概念图重做崖壁、礁石带、植被之后约 101k 面 / 91 次绘制 / 26 材质。
+    expect(cost.drawCalls).toBeLessThanOrEqual(220)
+    expect(cost.triangles).toBeLessThanOrEqual(220_000)
+    expect(cost.materials).toBeLessThanOrEqual(60)
     world.update(0)
     world.update(240)
     world.update(NaN)

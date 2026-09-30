@@ -140,11 +140,11 @@ describe('崖岛要塞陆地（0.9.0 R1 地形骨架）', () => {
     const world = createCliffFortressWorld(theme.world)
     const terrain = world.root.children.find((o) => o.userData.sceneElementId === 'cliff-terrain')!
     // 同步：`ready` 之前地形已经在。
-    expect(terrain.children.map((o) => o.name).sort()).toEqual([
-      'cliff-terrain/cliff',
-      'cliff-terrain/columns',
-      'cliff-terrain/top',
-    ])
+    const parts = terrain.children.map((o) => o.name)
+    expect(parts).toContain('cliff-terrain/top')
+    expect(parts).toContain('cliff-terrain/cliff')
+    expect(parts.some((name) => name.startsWith('崖壁石块/'))).toBe(true)
+    expect(parts.some((name) => name.startsWith('礁岩/'))).toBe(true)
     await world.ready
     const names = new Set<string>()
     world.root.traverse((o) => {

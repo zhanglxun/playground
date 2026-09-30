@@ -275,6 +275,15 @@ export interface CoastSeaOptions {
   /** 深海面与海面的边长，缺省 5200。 */
   planeSize?: number
   surf?: readonly CoastSurfBand[]
+  /**
+   * 涟漪的空间频率倍数，缺省 1（新西兰）。小地图要调高：同样的波长放在小岛旁边，
+   * 高光会变成一道道横跨浅台的大笔触。
+   */
+  rippleFrequency?: number
+  /** 涟漪法线扰动与反光的强度倍数，缺省 1。 */
+  rippleStrength?: number
+  /** 海面粗糙度，缺省 0.34。越低高光越集中越亮。 */
+  surfaceRoughness?: number
 }
 
 export interface CoastSea {
@@ -486,7 +495,7 @@ function createSurface(
     transparent: true,
     opacity: 1,
     depthWrite: false,
-    roughness: 0.34,
+    roughness: options.surfaceRoughness ?? 0.34,
     metalness: 0.06,
   })
   // Map-specific numbers go in as uniforms rather than GLSL literals, so one program
@@ -499,13 +508,16 @@ function createSurface(
     shader.uniforms.seaCentre = { value: centre }
     shader.uniforms.seaWaveFade = { value: waveFade }
     shader.uniforms.seaEdgeFade = { value: edgeFade }
+    shader.uniforms.seaRipple = {
+      value: new THREE.Vector2(options.rippleFrequency ?? 1, options.rippleStrength ?? 1),
+    }
     shader.vertexShader = 'varying vec3 seaWorld;\n' + shader.vertexShader
     shader.vertexShader = shader.vertexShader.replace(
       '#include <begin_vertex>',
       '#include <begin_vertex>\nseaWorld=(modelMatrix*vec4(position,1.)).xyz;',
     )
     shader.fragmentShader =
-      'uniform float seaTime; uniform vec2 seaCentre; uniform vec2 seaWaveFade; uniform vec2 seaEdgeFade; varying vec3 seaWorld;\n' +
+      'uniform float seaTime; uniform vec2 seaCentre; uniform vec2 seaWaveFade; uniform vec2 seaEdgeFade; uniform vec2 seaRipple; varying vec3 seaWorld;\n' +
       shader.fragmentShader
     // Ripples and glints fade out away from the map so the far sea reads as calm and
     // the pattern never shows its repeat.
@@ -513,21 +525,23 @@ function createSurface(
       '#include <normal_fragment_maps>',
       `#include <normal_fragment_maps>
       float localWave=1.-smoothstep(seaWaveFade.x,seaWaveFade.y,length(seaWorld.xz-seaCentre));
-      normal=normalize(normal+localWave*vec3(
-        sin(seaWorld.x*.19+seaWorld.z*.13+seaTime*.55)*.065
-          +sin(seaWorld.x*.48-seaWorld.z*.29+seaTime*.31)*.022,
-        cos(seaWorld.z*.21-seaTime*.48)*.048,0.));`,
+      vec2 rippleXZ=seaWorld.xz*seaRipple.x;
+      normal=normalize(normal+localWave*seaRipple.y*vec3(
+        sin(rippleXZ.x*.19+rippleXZ.y*.13+seaTime*.55)*.065
+          +sin(rippleXZ.x*.48-rippleXZ.y*.29+seaTime*.31)*.022,
+        cos(rippleXZ.y*.21-seaTime*.48)*.048,0.));`,
     )
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <color_fragment>',
       `#include <color_fragment>
       float localGlint=1.-smoothstep(seaWaveFade.x,seaWaveFade.y,length(seaWorld.xz-seaCentre));
-      float ripple=sin(seaWorld.x*.24+seaWorld.z*.11+sin(seaWorld.z*.07)*.7+seaTime*.7)
-        *sin(seaWorld.z*.32+sin(seaWorld.x*.09)*.45-seaTime*.43);
+      vec2 glintXZ=seaWorld.xz*seaRipple.x;
+      float ripple=sin(glintXZ.x*.24+glintXZ.y*.11+sin(glintXZ.y*.07)*.7+seaTime*.7)
+        *sin(glintXZ.y*.32+sin(glintXZ.x*.09)*.45-seaTime*.43);
       diffuseColor.rgb*=1.+localGlint*(-.01+.025*ripple);
-      float glint=pow(max(0.,sin(seaWorld.x*.33+seaWorld.z*.42+seaTime*.62)
-        *sin(seaWorld.z*.17-seaTime*.34)),8.);
-      diffuseColor.rgb+=vec3(.07,.11,.1)*glint*localGlint;
+      float glint=pow(max(0.,sin(glintXZ.x*.33+glintXZ.y*.42+seaTime*.62)
+        *sin(glintXZ.y*.17-seaTime*.34)),8.);
+      diffuseColor.rgb+=vec3(.07,.11,.1)*glint*localGlint*seaRipple.y;
       float facing=clamp(abs(normalize(cameraPosition-seaWorld).y),0.,1.);
       float grazing=pow(1.-facing,2.);
       float edge=1.-smoothstep(seaEdgeFade.x,seaEdgeFade.y,max(abs(seaWorld.x-seaCentre.x),abs(seaWorld.z-seaCentre.y)));

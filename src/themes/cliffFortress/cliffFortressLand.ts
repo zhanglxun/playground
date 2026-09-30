@@ -9,7 +9,7 @@ import {
   type Polygon,
 } from '../shared/polygonField'
 import { seedUnit, smoothstep, wobble } from '../shared/proceduralMath'
-import { buildColumns, layoutColumns, type Column } from './cliffFortressColumns'
+import { layoutColumns, type Column } from './cliffFortressColumns'
 // 直接读数据而不经 `cliffFortressTerrain`：那边的格子分类要反过来读这里的缓坡。
 import CLIFF_LAYOUT from './cliffFortressLayout.json'
 
@@ -54,24 +54,26 @@ export const ISLANDS: readonly Island[] = [
 const OUTLINE_SPACING = 1.2
 
 /**
- * 初版断面：`[离崖沿向外的水平距离, 相对崖沿的高度]`。
- * 唇口圆一下，陡壁微微外倾，脚下裙摆外扩后埋进海床——不是竖直挤出的一圈石帽。
+ * 背板断面：`[离崖沿向外的水平距离, 相对崖沿的高度]`。
+ * 崖面的样子由前面的石块堆决定（`cliffFortressColumns.ts`），背板只负责把平顶与水面
+ * 之间封住，所以几乎竖直、收在石块后面——它若像 R1 那样在脚下外扩 3.6，
+ * 会把下半截石块整片盖住，读成一条暗带。
  */
 export const CLIFF_PROFILE: ReadonlyArray<readonly [number, number]> = [
   [0, 0],
-  [0.3, -0.24],
-  [0.5, -1.3],
-  [0.64, -3.4],
-  [0.92, -5.8],
-  [1.45, -7.4],
-  [2.5, -8.7],
-  [3.6, CLIFF_FOOT_Y - GROUND_Y],
+  [0.15, -0.25],
+  [0.25, -1.4],
+  [0.32, -3.6],
+  [0.38, -5.8],
+  [0.45, -7.4],
+  [0.55, -8.7],
+  [0.7, CLIFF_FOOT_Y - GROUND_Y],
 ]
 
 /** 陡壁那几排的外扩抖动，按位置取值，陡壁不会是一张平整的板。 */
 function faceJitter(x: number, z: number, row: number): number {
   if (row < 2 || row > 5) return 0
-  return (wobble(x, z, 0.37) * 0.5 + (seedUnit(x * 3.1 + z * 1.7 + row) - 0.5) * 0.5) * 0.42
+  return (wobble(x, z, 0.37) * 0.5 + (seedUnit(x * 3.1 + z * 1.7 + row) - 0.5) * 0.5) * 0.15
 }
 
 /** 某点属于哪块岛（含湾头缓坡）；都不是则 `undefined`。 */
@@ -136,12 +138,12 @@ export function cliffHeightAt(x: number, z: number): number {
   return CLIFF_FOOT_Y
 }
 
-const GRASS = new THREE.Color(0x8ea651)
-const DRY_GRASS = new THREE.Color(0xa9a35c)
-const ROCK_TOP = new THREE.Color(0xcdb994)
-const ROCK_FACE = new THREE.Color(0xb48f63)
-const ROCK_LOW = new THREE.Color(0x87705b)
+// 背板大多藏在石块后面，露出来的地方是块间的裂缝，所以整体压成阴影里的砂岩色。
+const ROCK_TOP = new THREE.Color(0xa88a68)
+const ROCK_FACE = new THREE.Color(0x8a6c53)
+const ROCK_LOW = new THREE.Color(0x6b5647)
 const ROCK_WET = new THREE.Color(0x46424a)
+const GRASS_LIP = new THREE.Color(0x56702a)
 
 /** 崖面按高度分层上色：顶缘浅灰、崖面暖黄、下部转暗，水线附近近黑的湿岩。 */
 export function cliffFaceColour(
@@ -165,8 +167,6 @@ export interface IslandGeometry {
   /** 湾头缓坡（只有主岛有；其余岛是空几何）。与平顶同材质。 */
   slope: THREE.BufferGeometry
   cliff: THREE.BufferGeometry
-  /** 崖壁石柱（R3），立在背板前面。 */
-  columns: THREE.BufferGeometry
 }
 
 const ISLAND_SALT: Record<IslandId, number> = { main: 11, outer: 5_311, fort: 9_733 }
@@ -190,7 +190,6 @@ function headWeights(island: Island, outline: ReadonlyArray<[number, number]>): 
 }
 
 const SLOPE_ROWS = 10
-const SAND = new THREE.Color(0xd8c197)
 
 /**
  * 缓坡：沿湾头崖沿逐点往内陆扫，每一列从崖沿（`rim`）走到平顶的新边界（`GROUND_Y`）。
@@ -204,7 +203,6 @@ function buildSlope(
   const positions: number[] = []
   const colors: number[] = []
   const indices: number[] = []
-  const tint = new THREE.Color()
   const columns: number[] = []
   outline.forEach(([x, z], i) => {
     const weight = weights[i]!
@@ -217,10 +215,8 @@ function buildSlope(
       const px = x + nx * reach,
         pz = z + nz * reach
       positions.push(px, row === SLOPE_ROWS ? GROUND_Y : rim + (GROUND_Y - rim) * slopeEase(f), pz)
-      // 坡脚是被踩实的沙土，往上渐渐转成草。
-      tint.copy(GRASS).lerp(DRY_GRASS, 0.5 + 0.5 * wobble(px, pz, 0.09))
-      tint.lerp(SAND, (1 - smoothstep(f, 0.05, 0.4)) * weight)
-      colors.push(tint.r, tint.g, tint.b)
+      // 草色与坡脚沙土都由着色器按世界坐标与高度给出，顶点色只是乘数。
+      colors.push(1, 1, 1)
     }
   })
   const count = outline.length
@@ -262,11 +258,10 @@ function buildTop(outline: ReadonlyArray<[number, number]>): THREE.BufferGeometr
   const faces = THREE.ShapeUtils.triangulateShape(contour, [])
   const positions: number[] = []
   const colors: number[] = []
-  const tint = new THREE.Color()
   for (const [x, z] of outline) {
     positions.push(x, GROUND_Y, z)
-    tint.copy(GRASS).lerp(DRY_GRASS, 0.5 + 0.5 * wobble(x, z, 0.09))
-    colors.push(tint.r, tint.g, tint.b)
+    // 草色全由着色器按世界坐标给出，顶点色只是乘数。
+    colors.push(1, 1, 1)
   }
   const indices: number[] = []
   for (const [a, b, c] of faces) {
@@ -313,7 +308,9 @@ function buildCliff(
       const pz = z + nz * reach
       const py = rim + dy * squash
       positions.push(px, py, pz)
-      cliffFaceColour(py, x, z, tint)
+      // 唇口那一排染成草色：草读成一直长到崖边，不再有一条褐色的"马路牙子"。
+      if (row === 0 && rim >= GROUND_Y - 0.01) tint.copy(GRASS_LIP)
+      else cliffFaceColour(py, x, z, tint)
       colors.push(tint.r, tint.g, tint.b)
     }
   })
@@ -365,6 +362,5 @@ export function buildIsland(island: Island): IslandGeometry {
     top: buildTop(plateau),
     slope: buildSlope(outline, inward, weights),
     cliff: buildCliff(outline, normals, rims),
-    columns: buildColumns(layoutColumns(outline, normals, rims, weights, ISLAND_SALT[island.id])),
   }
 }

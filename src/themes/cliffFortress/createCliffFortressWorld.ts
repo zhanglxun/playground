@@ -5,9 +5,12 @@ import { placeLandmark } from '../shared/landmarkPlacement'
 import { loadCliffMeshBatches } from './cliffFortressMeshAsset'
 import { createCliffSea } from './cliffFortressSea'
 import { createCliffMaterial } from './cliffFortressMaterials'
-import { buildRockShelves } from './cliffFortressRockShelves'
+import { buildPlants, collectPlants } from './cliffFortressFlora'
+import { collectReefs, reefFootprints } from './cliffFortressReefs'
+import { GROUND_MASK_RECT, createGroundMask } from './cliffFortressGround'
 import { buildVillage } from './cliffFortressVillage'
-import { ISLANDS, buildIsland, cliffHeightAt } from './cliffFortressLand'
+import { ISLANDS, buildIsland, cliffHeightAt, islandColumns } from './cliffFortressLand'
+import { buildRockWall } from './cliffFortressColumns'
 import { createBiplaneRunwayModel } from '../../rendering/facilities/facilityModels/biplaneRunwayModel'
 import { disposeFacilityModelParts } from '../../rendering/facilities/facilityModels/facilityModelCtx'
 
@@ -19,6 +22,22 @@ import { disposeFacilityModelParts } from '../../rendering/facilities/facilityMo
  * 不再挂：前者被代码地形取代，后者贴着旧地形的起伏，放到平顶上会悬空或穿地。
  */
 const PLACEHOLDER_GROUPS = new Set(['cliff-lighthouse', 'cliff-fort', 'cliff-bridge'])
+
+/** 崖壁石块、礁石、海蚀柱共用一种材质：平直着色，颜色全走顶点色 × 实例色。 */
+function rockWallMaterialFor(
+  materials: Map<string, THREE.MeshStandardMaterial>,
+): THREE.MeshStandardMaterial {
+  let material = materials.get('cliff-rock-wall')
+  if (!material) {
+    material = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      flatShading: true,
+      roughness: 0.92,
+    })
+    materials.set('cliff-rock-wall', material)
+  }
+  return material
+}
 
 export function createCliffFortressWorld(definition: Readonly<WorldDefinition>): WorldRuntime {
   const root = new THREE.Group()
@@ -36,48 +55,47 @@ export function createCliffFortressWorld(definition: Readonly<WorldDefinition>):
     root.add(group)
   }
 
-  // 崖顶岩盘：阶段 1 从网格里剥掉，这里程序化重建，挂回原来的地标组保住编辑粒度。
-  const shelfGeometry = buildRockShelves()
-  const shelfMaterial = createCliffMaterial('stone')
-  materials.set('stone', shelfMaterial)
-  geometries.push(shelfGeometry)
-  const shelves = new THREE.Mesh(shelfGeometry, shelfMaterial)
-  shelves.name = 'cliff-shelves/stone'
-  shelves.castShadow = true
-  shelves.receiveShadow = true
-  groups.get('cliff-shelves')!.add(shelves)
+  // 崖顶植被：挂在原来的 `cliff-planting` 地标组里（组在原点，植被按世界坐标生成）。
+  const plantMaterial = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    flatShading: true,
+    roughness: 0.9,
+  })
+  materials.set('cliff-plants', plantMaterial)
+  for (const mesh of buildPlants(collectPlants(), plantMaterial)) {
+    geometries.push(mesh.geometry)
+    groups.get('cliff-planting')!.add(mesh)
+  }
 
   // 陆地：三块岛各一张平顶 + 一圈崖面，同材质合批（草、石各一次绘制）。
   const terrain = new THREE.Group()
   terrain.name = 'cliff-terrain'
   terrain.userData.sceneElementId = 'cliff-terrain'
-  const grassMaterial = createCliffMaterial('grass')
-  const rockMaterial = createCliffMaterial('stone')
-  rockMaterial.flatShading = true
+  // 草地带一张地表遮罩：土路网与裸露地烘成贴图，按世界坐标取样，不加几何。
+  const groundMask = createGroundMask()
+  const grassMaterial = createCliffMaterial('grass', {
+    texture: groundMask,
+    rect: GROUND_MASK_RECT,
+  })
+  // 背板不再叠旧石材那套横带着色器：它现在只在石块之间的裂缝里露出来。
+  const rockMaterial = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    flatShading: true,
+    roughness: 0.95,
+  })
   materials.set('grass', grassMaterial)
   materials.set('cliff-rock', rockMaterial)
   const islandParts = ISLANDS.map(buildIsland)
-  // 石柱是逐面平直着色、逐面上色的非索引几何，只要顶点色，不叠旧石材那套画横带的着色器——
-  // 层理现在是几何上的真台阶。
-  const columnMaterial = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    flatShading: true,
-    roughness: 0.93,
-  })
-  materials.set('cliff-columns', columnMaterial)
   for (const [kind, material] of [
     ['top', grassMaterial],
     ['cliff', rockMaterial],
-    ['columns', columnMaterial],
   ] as const) {
     // 湾头缓坡与平顶同材质，并进同一批。
     const parts =
       kind === 'top'
         ? islandParts.flatMap((part) => [part.top, part.slope])
-        : islandParts.map((part) => part[kind])
-    const merged = mergeGeometries(
-      parts.filter((part) => (part.getIndex()?.count ?? part.getAttribute('position').count) > 0),
-    )
+        : islandParts.map((part) => part.cliff)
+    const merged = mergeGeometries(parts.filter((part) => part.getIndex()!.count > 0))
     geometries.push(merged)
     const mesh = new THREE.Mesh(merged, material)
     mesh.name = `cliff-terrain/${kind}`
@@ -85,9 +103,18 @@ export function createCliffFortressWorld(definition: Readonly<WorldDefinition>):
     mesh.receiveShadow = true
     terrain.add(mesh)
   }
+  // 崖壁石块：几百块倒角石头，每种形变一个实例化批次；平直着色，颜色走实例色。
+  const rockWallMaterial = rockWallMaterialFor(materials)
+  for (const mesh of buildRockWall(
+    ISLANDS.flatMap((island) => islandColumns(island).flatMap((column) => column.chunks)),
+    rockWallMaterial,
+  )) {
+    geometries.push(mesh.geometry)
+    terrain.add(mesh)
+  }
   // 各岛的零件已经并进三批，原件释放。
   for (const part of islandParts)
-    for (const geometry of [part.top, part.slope, part.cliff, part.columns]) geometry.dispose()
+    for (const geometry of [part.top, part.slope, part.cliff]) geometry.dispose()
   root.add(terrain)
 
   // 湾头村落：按地形函数取高（旧版要等网格到位再做射线，网格一撤就全掉到默认高度）。
@@ -121,7 +148,16 @@ export function createCliffFortressWorld(definition: Readonly<WorldDefinition>):
   runway.add(airfield.group)
   placeLandmark(runway, definition, 'cliff-runway')
   root.add(runway)
-  const water = createCliffSea()
+  // 礁石带：露出水面的礁岩与海蚀柱并进海岸距离场，泡沫绕着它们转。
+  const reefs = collectReefs()
+  const water = createCliffSea(reefFootprints(reefs))
+  for (const mesh of [
+    ...buildRockWall(reefs.rocks, rockWallMaterialFor(materials), '礁岩'),
+    ...buildRockWall(reefs.stacks, rockWallMaterialFor(materials), '海蚀柱'),
+  ]) {
+    geometries.push(mesh.geometry)
+    terrain.add(mesh)
+  }
   root.add(water.root)
 
   let disposed = false
@@ -162,6 +198,7 @@ export function createCliffFortressWorld(definition: Readonly<WorldDefinition>):
       if (disposed) return
       disposed = true
       water.dispose()
+      groundMask.dispose()
       disposeFacilityModelParts(airfield)
       geometries.forEach((g) => g.dispose())
       materials.forEach((m) => {

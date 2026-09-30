@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest'
+
+import { collectPlants } from './cliffFortressFlora'
+import {
+  BARE_PATCHES,
+  TRAIL_NETWORK,
+  bareStrength,
+  createGroundMask,
+  trailStrength,
+} from './cliffFortressGround'
+import { ISLANDS, islandAt } from './cliffFortressLand'
+import { collectReefs, reefFootprints } from './cliffFortressReefs'
+import { createCliffSea } from './cliffFortressSea'
+import { CLIFF_LAYOUT, terrainAt } from './cliffFortressTerrain'
+import { distanceToPolygon } from '../shared/polygonField'
+
+const rimDistance = (x: number, z: number) =>
+  Math.min(...ISLANDS.map((island) => distanceToPolygon(x, z, island.outline)))
+
+describe('崖顶植被', () => {
+  const plants = collectPlants()
+
+  it('数量足以铺出概念图的灌木点，布点确定', () => {
+    expect(collectPlants()).toEqual(plants)
+    expect(plants.length).toBeGreaterThan(400)
+    const trees = plants.filter((plant) => plant.kind === 'tree').length
+    expect(trees).toBeGreaterThan(5)
+    expect(trees / plants.length).toBeLessThan(0.15)
+  })
+
+  it('不上可建格、不上土路，坐在台地上离崖沿至少 0.7', () => {
+    for (const plant of plants) {
+      expect(terrainAt(plant.x, plant.z)).not.toBe('buildable')
+      expect(islandAt(plant.x, plant.z)).toBeDefined()
+      expect(rimDistance(plant.x, plant.z)).toBeGreaterThanOrEqual(0.7)
+      expect(trailStrength(plant.x, plant.z)).toBeLessThanOrEqual(0.25)
+    }
+  })
+
+  it('沿崖沿一圈最密：离崖沿 5 以内的灌木多于 5 以外的', () => {
+    const near = plants.filter((plant) => rimDistance(plant.x, plant.z) < 5).length
+    expect(near).toBeGreaterThan(plants.length - near)
+  })
+
+  it('避开灯塔', () => {
+    const [lx, lz] = CLIFF_LAYOUT.lighthouse as number[]
+    for (const plant of plants) expect(Math.hypot(plant.x - lx!, plant.z - lz!)).toBeGreaterThan(6)
+  })
+})
+
+describe('礁石带', () => {
+  const reefs = collectReefs()
+
+  it('全岛一圈礁岩与几根海蚀柱，都在水里', () => {
+    expect(reefs.rocks.length).toBeGreaterThan(60)
+    expect(reefs.rocks.length).toBeLessThan(600)
+    expect(reefs.stacks.length).toBeGreaterThan(3)
+    for (const rock of [...reefs.rocks, ...reefs.stacks])
+      expect(islandAt(rock.position[0], rock.position[2])).toBeUndefined()
+    // `layout.seaStack` 是其中一根。
+    const [sx, sz] = CLIFF_LAYOUT.seaStack as number[]
+    expect(
+      reefs.stacks.some(
+        (chunk) => Math.hypot(chunk.position[0] - sx!, chunk.position[2] - sz!) < 1.5,
+      ),
+    ).toBe(true)
+  })
+
+  it('不压湾里的停船处与进湾航道', () => {
+    const [bx, bz] = CLIFF_LAYOUT.bay.boatWaterCenter as number[]
+    for (const rock of reefs.rocks)
+      expect(Math.hypot(rock.position[0] - bx!, rock.position[2] - bz!)).toBeGreaterThan(6)
+  })
+
+  it('露头的礁石进了海岸距离场：礁石上距离为 0，泡沫会绕它转', () => {
+    const footprints = reefFootprints(reefs)
+    expect(footprints.length).toBeGreaterThan(40)
+    const sea = createCliffSea(footprints)
+    const bed = sea.root.getObjectByName('岸线行进浪')
+    expect(bed).toBeDefined()
+    sea.dispose()
+  })
+})
+
+describe('地表遮罩：土路与裸露地', () => {
+  it('路网控制点落在台地上，路上强度为 1、远处为 0', () => {
+    for (const path of TRAIL_NETWORK)
+      for (const [x, z] of path) {
+        expect(islandAt(x, z), `${x},${z}`).toBeDefined()
+        expect(trailStrength(x, z)).toBeGreaterThan(0.95)
+      }
+    expect(trailStrength(40, 0)).toBe(0)
+  })
+
+  it('路是细的小径：离路中心 1 个单位就基本没有了', () => {
+    const [x, z] = TRAIL_NETWORK[0]![2]!
+    expect(trailStrength(x + 1.1, z)).toBeLessThan(0.1)
+  })
+
+  it('裸露地围着灯塔等处，遮罩贴图尺寸正确', () => {
+    const [cx, cz] = BARE_PATCHES[0]!
+    expect(bareStrength(cx, cz)).toBe(1)
+    const texture = createGroundMask()
+    expect(texture.image.width).toBeGreaterThan(400)
+    const data = texture.image.data as Uint8Array
+    let red = 0,
+      green = 0
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i]! > 200) red++
+      if (data[i + 1]! > 200) green++
+    }
+    expect(red).toBeGreaterThan(1000)
+    expect(green).toBeGreaterThan(500)
+    texture.dispose()
+  })
+})

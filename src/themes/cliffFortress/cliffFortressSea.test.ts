@@ -79,11 +79,11 @@ describe('崖岛要塞的海（0.9.0 R2）', () => {
     sea.dispose()
   })
 
-  it('世界里：海是 cliff-water，海床围住三块岛，外圈破浪与岸线冲刷都在', async () => {
+  it('世界里：海是 cliff-water，海床围住三块岛，贴着崖脚有一条冲刷带（不要外圈破浪）', async () => {
     const world = createCliffFortressWorld(theme.world)
     const water = world.root.children.find((o) => o.userData.sceneElementId === 'cliff-water')!
     expect(water.getObjectByName('岸线行进浪')).toBeDefined()
-    expect(water.getObjectByName('外圈破浪')).toBeDefined()
+    expect(water.getObjectByName('外圈破浪')).toBeUndefined()
     const bed = water.getObjectByName('海床') as THREE.Mesh
     bed.geometry.computeBoundingBox()
     const box = bed.geometry.boundingBox!

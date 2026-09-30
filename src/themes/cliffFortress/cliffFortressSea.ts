@@ -88,9 +88,31 @@ export const CLIFF_SEA_FIELD = {
   height: 215 + MARGIN * 2,
 }
 
-export function createCliffSea(): CoastSea {
+/**
+ * @param rocks 露出水面的礁石 `[x, z, 半径]`：在距离场里算陆地，泡沫与浅色会绕它们一圈。
+ */
+export function createCliffSea(
+  rocks: ReadonlyArray<readonly [number, number, number]> = [],
+): CoastSea {
+  // 礁石按 4 单位格子分桶，采样时只查所在格与邻格。
+  const buckets = new Map<string, Array<readonly [number, number, number]>>()
+  const key = (x: number, z: number) => `${Math.floor(x / 4)},${Math.floor(z / 4)}`
+  for (const rock of rocks) {
+    const k = key(rock[0], rock[1])
+    if (!buckets.has(k)) buckets.set(k, [])
+    buckets.get(k)!.push(rock)
+  }
+  const onRock = (x: number, z: number) => {
+    const cx = Math.floor(x / 4),
+      cz = Math.floor(z / 4)
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dz = -1; dz <= 1; dz++)
+        for (const [rx, rz, r] of buckets.get(`${cx + dx},${cz + dz}`) ?? [])
+          if (Math.hypot(x - rx, z - rz) < r) return true
+    return false
+  }
   const field = createCoastField({
-    isLand: (x, z) => islandAt(x, z) !== undefined,
+    isLand: (x, z) => islandAt(x, z) !== undefined || onRock(x, z),
     ...CLIFF_SEA_FIELD,
   })
   const sea = createCoastSea({
@@ -108,11 +130,13 @@ export function createCliffSea(): CoastSea {
     abyssColour: CLIFF_ABYSS_COLOUR,
     surfaceColour: 0x3f9ab4,
     planeSize: 3400,
-    // 崖岸没有沙滩，冲刷带贴着崖脚起；外圈破浪离岸 12～26，正好压在浅台外缘。
-    surf: [
-      { near: 0.5, far: 12, strength: 1, patchy: false },
-      { near: 12, far: 26, strength: 0.75, patchy: true },
-    ],
+    // 岛只有两百多单位长：新西兰那套涟漪波长 13～33，在这里是一道道横跨浅台的高光笔触。
+    rippleFrequency: 3.2,
+    rippleStrength: 0.55,
+    surfaceRoughness: 0.5,
+    // 概念图的白沫只紧贴岸线与礁石：一条贴着崖脚的冲刷带，不要外圈破浪
+    // （在这个尺度下它读成满浅台的白色笔触）。
+    surf: [{ near: 0.3, far: 6, strength: 1.25, patchy: false }],
   })
   sea.root.userData.sceneElementId = 'cliff-water'
   sea.root.name = '深海、浅台与湾'
