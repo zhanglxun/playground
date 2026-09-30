@@ -17,7 +17,6 @@ import {
   STRAIT_ROWS,
   cellCenter,
   classifyCell,
-  expandSpans,
   hillHeightAt,
   isCoastalFringe,
   isHillCountry,
@@ -30,6 +29,7 @@ import {
 import { LAKES, buildLakeOutline, lakeOutline, type LakeOutline } from './newZealandLakes'
 import { AORAKI_SUMMIT, rangeHeightAt } from './newZealandRange'
 import { createRangeMesh } from './newZealandRangeMesh'
+import { createSea } from './newZealandSea'
 import type { WorldDefinition, WorldRuntime } from '../types'
 import { placeLandmark } from '../shared/landmarkPlacement'
 import { createLighthouseBeam } from '../shared/lighthouseBeam'
@@ -203,19 +203,6 @@ const materials = {
   pasture: createPastureTexture(),
   fernFloor: createFernFloorTexture(),
   beach: createBeachTexture(),
-  ocean: new THREE.MeshStandardMaterial({
-    color: 0x2f7d99,
-    roughness: 0.24,
-    metalness: 0.1,
-    transparent: true,
-    opacity: 0.92,
-  }),
-  shallows: new THREE.MeshStandardMaterial({
-    color: 0x6fc0cc,
-    roughness: 0.3,
-    transparent: true,
-    opacity: 0.78,
-  }),
   /** Glacial flour is what makes Tekapo that opaque milky blue. */
   glacierLake: new THREE.MeshStandardMaterial({
     color: 0x53b8d4,
@@ -320,12 +307,6 @@ const materials = {
   seabirdWhite: new THREE.MeshStandardMaterial({ color: 0xf0f4f8, roughness: 0.8 }),
   seabirdWingTip: new THREE.MeshStandardMaterial({ color: 0x383e44, roughness: 0.85 }),
   seabirdBeak: new THREE.MeshStandardMaterial({ color: 0xeaa228, roughness: 0.7 }),
-  foamWave: new THREE.MeshStandardMaterial({
-    color: 0xf2faff,
-    transparent: true,
-    opacity: 0.65,
-    roughness: 0.3,
-  }),
   // Both cloud materials skip depth writes: overlapping puffs are the whole
   // technique, and with depth writes on they carve visible arcs out of each
   // other instead of merging.
@@ -481,30 +462,19 @@ function createLandPlate(
 }
 
 /**
- * Land, then sand, then surf.
- *
- * Three copies of the same outline at 0/1/2 cells of expansion. The two-unit
- * staircase the grid forces on the coast ends up buried under the beach and the
- * shallows instead of being the island's silhouette.
+ * The island's land plate. The beach and the shallows that used to be stacked
+ * under it as two wider copies of the same outline are now the seabed in
+ * `newZealandSea.ts`, which is driven by distance to this plate's edge.
  */
 function createIslandShelf(
   spans: readonly RowSpan[],
   groundY: number,
-  waterLevel: number,
   landMaterial: THREE.Material,
 ): THREE.Group {
   const group = new THREE.Group()
-  const shallows = createLandPlate(
-    expandSpans(spans, 2),
-    0.6,
-    materials.shallows,
-    waterLevel + 0.06,
-  )
-  shallows.userData.skipShadow = true
-  const beach = createLandPlate(expandSpans(spans, 1), 1.1, materials.beach, groundY - 0.06)
   const land = createLandPlate(spans, 1.4, landMaterial, groundY)
   land.receiveShadow = true
-  group.add(shallows, beach, land)
+  group.add(land)
   return group
 }
 
@@ -1920,7 +1890,7 @@ function createPastureWildflowers(groundY: number): THREE.Group {
   // green in between for the relief to show through.
   const meadowCount = 44
   const perMeadow = 9
-  const flowerGeo = new THREE.IcosahedronGeometry(0.62, 0)
+  const flowerGeo = new THREE.OctahedronGeometry(0.66, 0)
   const species: ReadonlyArray<readonly [THREE.Material, number]> = [
     [materials.wildflowerWhite, 11],
     [materials.wildflowerYellow, 19],
@@ -1959,6 +1929,9 @@ function createPastureWildflowers(groundY: number): THREE.Group {
         index += 1
       }
     }
+    // Only the flowers actually sown: skipped meadows must not leave zero-matrix
+    // instances at the origin, or count as triangles.
+    mesh.count = index
     mesh.instanceMatrix.needsUpdate = true
     group.add(mesh)
   }
@@ -2185,37 +2158,6 @@ function createAtmosphereClouds(groundY: number): {
     }
   }
 
-  // 3. Shoreline foam rings.
-  //
-  // Anchored to the actual span table rather than to hand-typed coordinates.
-  // Typed positions drifted off the coast as the island profile was tuned, and
-  // a ring of surf breaking in open water a hundred units from any land is
-  // worse than no surf at all.
-  const foamRipples: THREE.Mesh[] = []
-  const foamSpots: Array<readonly [number, number, number]> = []
-  for (const [spans, rows] of [
-    [SOUTH_ISLAND_SPANS, [152, 186, 214, 250, 272]],
-    [NORTH_ISLAND_SPANS, [26, 58, 86, 112]],
-  ] as const) {
-    for (const [index, row] of rows.entries()) {
-      const span = spans.find(({ y }) => y === row)
-      if (!span) continue
-      // Alternate coasts so the surf does not all break down one side.
-      const cell = index % 2 === 0 ? span.maxX + 2 : span.minX - 2
-      const centre = cellCenter(cell, row)
-      foamSpots.push([centre.x, centre.z, 5.5 + (index % 3)])
-    }
-  }
-  for (const [fx, fz, r] of foamSpots) {
-    const foam = new THREE.Mesh(new THREE.RingGeometry(r - 0.8, r, 18), materials.foamWave)
-    foam.rotation.x = -Math.PI / 2
-    foam.position.set(fx, groundY - 0.52, fz)
-    foam.userData.skipShadow = true
-    foam.userData.phase = fx * 0.4 + fz * 0.2
-    foamRipples.push(foam)
-    root.add(foam)
-  }
-
   return {
     root,
     update(elapsed: number) {
@@ -2224,14 +2166,6 @@ function createAtmosphereClouds(groundY: number): {
         puff.mesh.position.z = puff.baseZ + Math.cos(elapsed * 0.17 + puff.phase) * puff.drift * 0.6
         puff.mesh.position.y = puff.baseY + Math.sin(elapsed * 0.4 + puff.phase) * puff.bob
       }
-      // Per-ring scale, one shared opacity. Writing `materials.foamWave.opacity`
-      // inside the ring loop — as the first pass did — meant the last ring's
-      // phase overwrote every other ring's, so the per-ring phases did nothing.
-      for (const foam of foamRipples) {
-        const pulse = 0.95 + Math.sin(elapsed * 1.2 + (foam.userData.phase as number)) * 0.15
-        foam.scale.set(pulse, pulse, 1)
-      }
-      materials.foamWave.opacity = 0.5 + Math.sin(elapsed * 1.2) * 0.14
     },
   }
 }
@@ -2242,31 +2176,23 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
   const groundY = definition.environment.groundSurfaceY
   const waterLevel = definition.environment.waterLevel
 
-  // Open ocean running well past the map on every side: a sea that stops at the
-  // map edge reads as a swimming pool, one that runs to the fog reads as the
-  // Tasman.
+  // The sea: abyss, seabed, translucent surface and surf (`newZealandSea.ts`). It
+  // runs well past the map on every side — a sea that stops at the map edge reads
+  // as a swimming pool, one that runs to the fog reads as the Tasman.
   const ocean = register(new THREE.Group(), 'cook-strait')
   ocean.name = '库克海峡与外海'
-  const mapHalfWidth = (MAP_WIDTH * CELL_SIZE) / 2
-  const mapHalfDepth = (MAP_HEIGHT * CELL_SIZE) / 2
-  const seaMargin = 200
-  const seaHalfExtent = Math.max(mapHalfWidth, mapHalfDepth, definition.camera.boundary) + seaMargin
-  const openSea = new THREE.Mesh(
-    new THREE.BoxGeometry(seaHalfExtent * 2, 0.6, seaHalfExtent * 2),
-    materials.ocean,
-  )
-  openSea.position.set(0, waterLevel, 0)
-  openSea.userData.skipShadow = true
-  openSea.receiveShadow = true
-  ocean.add(openSea)
+  // The old sea was a box whose top sat at −0.25; things placed on the water (the
+  // lighthouse reef, the ferry) were tuned to that, so the surface keeps that height.
+  const sea = createSea({ groundY, waterY: waterLevel + 0.3 })
+  ocean.add(sea.root)
 
   const southIsland = register(
-    createIslandShelf(SOUTH_ISLAND_SPANS, groundY, waterLevel, materials.pasture),
+    createIslandShelf(SOUTH_ISLAND_SPANS, groundY, materials.pasture),
     'south-island-pasture',
   )
   southIsland.name = '南岛牧场草甸'
   const northIsland = register(
-    createIslandShelf(NORTH_ISLAND_SPANS, groundY, waterLevel, materials.fernFloor),
+    createIslandShelf(NORTH_ISLAND_SPANS, groundY, materials.fernFloor),
     'north-island-fern-forest',
   )
   northIsland.name = '北岛银蕨森林'
@@ -2358,8 +2284,7 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
     seasonalMaterials,
     update(elapsedGameSeconds) {
       const swell = Math.sin(elapsedGameSeconds * 0.45) * 0.05
-      materials.ocean.opacity = 0.9 + swell
-      materials.shallows.opacity = 0.76 + swell
+      sea.update(elapsedGameSeconds)
       materials.glacierLake.opacity = 0.88 - swell
       materials.fiordWater.opacity = 0.92 + swell * 0.5
       materials.streamWater.opacity = 0.85 + swell * 0.5
