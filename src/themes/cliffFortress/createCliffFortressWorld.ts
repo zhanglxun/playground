@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { WorldDefinition, WorldRuntime } from '../types'
 import { placeLandmark } from '../shared/landmarkPlacement'
 import { loadCliffMeshBatches } from './cliffFortressMeshAsset'
-import { createCliffWater } from './cliffFortressWater'
+import { createCliffSea } from './cliffFortressSea'
 import { createCliffMaterial } from './cliffFortressMaterials'
 import { buildRockShelves } from './cliffFortressRockShelves'
 import { buildVillage } from './cliffFortressVillage'
@@ -103,7 +103,7 @@ export function createCliffFortressWorld(definition: Readonly<WorldDefinition>):
   runway.add(airfield.group)
   placeLandmark(runway, definition, 'cliff-runway')
   root.add(runway)
-  const water = createCliffWater()
+  const water = createCliffSea()
   root.add(water.root)
 
   let disposed = false
@@ -138,7 +138,7 @@ export function createCliffFortressWorld(definition: Readonly<WorldDefinition>):
     root,
     ready,
     update(time) {
-      if (!disposed) water.update(time)
+      if (!disposed && Number.isFinite(time)) water.update(time)
     },
     dispose() {
       if (disposed) return
