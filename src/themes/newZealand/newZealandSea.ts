@@ -2,6 +2,7 @@ import * as THREE from 'three'
 
 import { CELL_SIZE, MAP_HEIGHT, MAP_WIDTH, ORIGIN_WORLD_X, ORIGIN_WORLD_Z } from './newZealandGrid'
 import { isNorthIslandLand, isSouthIslandLand } from './newZealandTerrain'
+import { smoothstep } from '../shared/proceduralMath'
 
 /**
  * The sea, built the way Jade Peak's is.
@@ -95,6 +96,11 @@ function buildCoastField(): Float32Array {
   // still meets the island plate on the cell edge.
   const scratch = new Float32Array(field.length)
   for (let pass = 0; pass < 2; pass += 1) {
+    // The blur skips the outermost two rings of samples. Without this copy they stay
+    // at the array's zero, which reads as *land*: a beach one sample wide all the way
+    // round the field's edge, seen from the game camera as a straight olive line
+    // across open sea.
+    scratch.set(field)
     for (let j = 2; j < height - 2; j += 1) {
       for (let i = 2; i < width - 2; i += 1) {
         const index = j * width + i
@@ -133,11 +139,6 @@ export function coastDistanceAt(worldX: number, worldZ: number): number {
   const c = coastField[(j + 1) * FIELD_W + i]!
   const d = coastField[(j + 1) * FIELD_W + i + 1]!
   return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz
-}
-
-function smoothstep(value: number, edge0: number, edge1: number): number {
-  const t = Math.max(0, Math.min(1, (value - edge0) / (edge1 - edge0)))
-  return t * t * (3 - 2 * t)
 }
 
 /** Water depth below the surface at a given distance from the coast. Negative on the dry beach. */

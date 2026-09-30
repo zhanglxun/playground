@@ -27,6 +27,18 @@ import { AORAKI_SUMMIT } from './newZealandRange'
 import { createRangeMesh } from './newZealandRangeMesh'
 import { createFlora } from './newZealandFlora'
 import { createSea } from './newZealandSea'
+import { createScree } from './newZealandScree'
+import { createFiordWalls } from './newZealandFiordWalls'
+import { createHayRolls } from './newZealandHayRolls'
+import {
+  CLOUD_SHADOW_AREA,
+  CLOUD_SHADOW_WIND,
+  NEW_ZEALAND_MIST_MAX_OPACITY,
+  newZealandCloudShadows,
+  newZealandMistPuffs,
+} from './newZealandMist'
+import { buildCloudShadows, buildSoftMist } from '../shared/softMist'
+import { FACET_LIGHT, facetShade, hashUnit } from '../shared/proceduralMath'
 import type { WorldDefinition, WorldRuntime } from '../types'
 import { placeLandmark } from '../shared/landmarkPlacement'
 import { createLighthouseBeam } from '../shared/lighthouseBeam'
@@ -337,8 +349,6 @@ const materials = {
  * They share the parent's texture object, so the grass tiles across the join
  * between hill and plain with no visible seam.
  */
-const FACET_LIGHT = new THREE.Vector3(-0.45, 0.72, 0.53).normalize()
-
 function withVertexColors(source: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
   const material = source.clone()
   material.vertexColors = true
@@ -431,12 +441,6 @@ function worldToCell(worldX: number, worldZ: number): { x: number; y: number } {
   }
 }
 
-/** Deterministic per-cell noise; scatter must survive a reload unchanged. */
-function hashUnit(x: number, y: number, salt: number): number {
-  const value = Math.sin(x * 127.1 + y * 311.7 + salt * 74.7) * 43758.5453
-  return value - Math.floor(value)
-}
-
 /**
  * Flat plate matching an island's exact cell outline.
  *
@@ -525,7 +529,7 @@ function cellsOf(rect: { minX: number; maxX: number; minY: number; maxY: number 
 function createSouthernAlps(groundY: number): THREE.Group {
   const range = register(new THREE.Group(), 'southern-alps-ridge')
   range.name = '南阿尔卑斯山脊'
-  range.add(createRangeMesh(groundY).mesh)
+  range.add(createRangeMesh(groundY).mesh, createScree(groundY))
   return range
 }
 
@@ -642,55 +646,19 @@ function createLakes(groundY: number): THREE.Group[] {
 }
 
 /**
- * Milford-style inlet: a slot of dark water between two folded rock walls.
+ * Milford-style inlet: a slot of dark water between sheer rock walls.
  *
- * Built from tilted, tapering slabs rather than boxes. The first pass used
- * three tall cuboids and read unmistakably as a derelict concrete building —
- * at this poly count a cliff needs a sloped face and a broken skyline, or the
- * eye files it as architecture.
+ * The walls are derived from the water cells (`newZealandFiordWalls.ts`): every
+ * water edge that meets land gets a swept cross-section with ledges, a mossy
+ * crown and a shoulder, and the crown rises inland. The first passes stood
+ * cuboids, then leaning cones, on the water — both read as buildings or as a
+ * row of tents, because neither followed the shoreline the cells define.
  */
 function createMilfordFiord(groundY: number): THREE.Group {
   const fiord = register(new THREE.Group(), 'milford-fiord')
   fiord.name = '米尔福德峡湾'
   fiord.add(createInsetWater(cellsOf(MILFORD_FIORD), materials.fiordWater, INLAND_WATER_Y(groundY)))
-  const center = rectCenter(MILFORD_FIORD)
-  // Two ridges flanking the channel, each a run of leaning buttresses whose
-  // heights rise inland — the valley deepens as it cuts into the range.
-  for (const side of [-1, 1] as const) {
-    for (let index = 0; index < 5; index += 1) {
-      const height = 5.5 + index * 1.9
-      const width = 3.6 - index * 0.3
-      const buttress = new THREE.Mesh(
-        new THREE.CylinderGeometry(width * 0.42, width * 0.78, height, 5),
-        materials.rock,
-      )
-      buttress.position.set(
-        center.x - 4 + index * 2.5 + side * 0.6,
-        groundY + height / 2 - 0.6,
-        center.z + side * (4.4 + index * 0.35),
-      )
-      buttress.rotation.set(side * -0.16, index * 0.7, 0)
-      fiord.add(buttress)
-      // Bush clinging to the shoulder, the way Fiordland walls are green to
-      // the waterline.
-      const scrub = new THREE.Mesh(new THREE.IcosahedronGeometry(width * 0.4, 0), materials.fern)
-      scrub.position.set(
-        center.x - 4 + index * 2.5 + side * 0.6,
-        groundY + height - 0.8,
-        center.z + side * (4.4 + index * 0.35),
-      )
-      scrub.scale.y = 0.6
-      fiord.add(scrub)
-    }
-  }
-  // Head of the fiord, closing the inland end against the mountains.
-  const head = new THREE.Mesh(new THREE.ConeGeometry(5.2, 13, 6), materials.rock)
-  head.position.set(center.x + 6.5, groundY + 5.9, center.z)
-  head.rotation.y = 0.4
-  const headCap = new THREE.Mesh(new THREE.ConeGeometry(2.2, 4.2, 6), materials.snow)
-  headCap.position.set(center.x + 6.5, groundY + 10.4, center.z)
-  headCap.rotation.y = 0.4
-  fiord.add(head, headCap)
+  fiord.add(createFiordWalls(groundY))
   return fiord
 }
 
@@ -779,6 +747,20 @@ function createGlowwormGrotto(groundY: number): { root: THREE.Group; glow: THREE
   return { root: grotto, glow }
 }
 
+/** A thin cylinder running exactly from one point to another. */
+function cableBetween(
+  from: THREE.Vector3,
+  to: THREE.Vector3,
+  material: THREE.Material,
+): THREE.Mesh {
+  const direction = to.clone().sub(from)
+  const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, direction.length(), 4), material)
+  cable.position.copy(from).add(to).multiplyScalar(0.5)
+  cable.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize())
+  cable.userData.skipShadow = true
+  return cable
+}
+
 /**
  * The bridge that makes the two islands one park.
  *
@@ -821,30 +803,56 @@ function createCookStraitBridge(
       bridge.add(pier)
     }
   }
-  // Two portal towers with a cable fan — the silhouette that says "bridge".
+  // Side girders under the deck edge: a slab alone reads as a causeway.
+  for (const side of [-1, 1] as const) {
+    const girder = new THREE.Mesh(
+      new THREE.BoxGeometry(0.5, 0.9, deckLength),
+      materials.paintedSteel,
+    )
+    girder.position.set(cx + side * 3.8, groundY - 1.15, cz)
+    bridge.add(girder)
+  }
+  // Two H-shaped pylons, tapering to a finial, with a fan of stay cables that
+  // run from the pylon head to anchor points down the deck edge — the silhouette
+  // that says "cable-stayed bridge". The first pass laid each cable's midpoint on
+  // the pylon leg and rotated it about one axis, so the cables hung in the air
+  // beside the deck instead of meeting it.
+  const pylonHeight = 15
+  const headY = groundY + pylonHeight
   for (const towerZ of [nearTowerZ, farTowerZ]) {
+    const inward = towerZ === nearTowerZ ? -1 : 1
     for (const side of [-1, 1] as const) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.7, 11, 0.7), materials.paintedSteel)
-      leg.position.set(cx + side * 3.9, groundY + 5.2, towerZ)
+      const leg = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.34, 0.6, pylonHeight, 6),
+        materials.paintedSteel,
+      )
+      leg.position.set(cx + side * 3.9, groundY + pylonHeight / 2 - 0.4, towerZ)
       bridge.add(leg)
+      const finial = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.1, 6), materials.paintedSteel)
+      finial.position.set(cx + side * 3.9, headY + 0.5, towerZ)
+      bridge.add(finial)
     }
-    const crossbeam = new THREE.Mesh(new THREE.BoxGeometry(8.5, 0.7, 0.7), materials.paintedSteel)
-    crossbeam.position.set(cx, groundY + 9.6, towerZ)
-    bridge.add(crossbeam)
-    for (let index = 1; index <= 3; index += 1) {
-      for (const side of [-1, 1] as const) {
-        const reach = index * 1.5
-        const cable = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.07, 0.07, Math.hypot(9.2, reach), 4),
-          materials.cable,
-        )
-        cable.position.set(
-          cx + side * 3.9,
-          groundY + 5.2,
-          towerZ + (towerZ === nearTowerZ ? -reach : reach),
-        )
-        cable.rotation.x = Math.atan2(reach, 9.2) * (towerZ === nearTowerZ ? 1 : -1)
-        bridge.add(cable)
+    for (const beamY of [groundY + 8.6, groundY + pylonHeight - 0.9]) {
+      const crossbeam = new THREE.Mesh(
+        new THREE.BoxGeometry(8.6, 0.6, 0.7),
+        materials.paintedSteel,
+      )
+      crossbeam.position.set(cx, beamY, towerZ)
+      bridge.add(crossbeam)
+    }
+    for (let index = 1; index <= 4; index += 1) {
+      // Inward stays reach the span; back stays run out toward the shore.
+      for (const direction of [inward, -inward]) {
+        const reach = index * (direction === inward ? 2.2 : 1.9)
+        for (const side of [-1, 1] as const) {
+          bridge.add(
+            cableBetween(
+              new THREE.Vector3(cx + side * 3.9, headY - 0.4 - (4 - index) * 0.3, towerZ),
+              new THREE.Vector3(cx + side * 3.9, groundY + 0.5, towerZ + direction * reach),
+              materials.cable,
+            ),
+          )
+        }
       }
     }
   }
@@ -1213,7 +1221,7 @@ function createRollingDowns(groundY: number): THREE.Group {
         .normalize()
       // `FACET_LIGHT · up` is 0.72, so flat ground lands on a shade of exactly
       // 1 and only real slope moves the tint off white.
-      const shade = THREE.MathUtils.clamp(1 + (normal.dot(FACET_LIGHT) - 0.72) * 1.5, 0.55, 1.3)
+      const shade = facetShade(normal.dot(FACET_LIGHT), 0.55, 1.3)
       const crest = Math.min(1, height / field.peak)
       const tint = new THREE.Color(1, 1, 1)
         .lerp(new THREE.Color(1.14, 1.06, 0.82), crest * 0.8)
@@ -1978,6 +1986,7 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
   const alps = createSouthernAlps(groundY)
   const aoraki = placeLandmark(createAoraki(groundY), definition, 'aoraki-mount-cook')
 
+  const hayRolls = createHayRolls(groundY, isNearStream)
   const downs = createRollingDowns(groundY)
   const outcrops = createDownsOutcrops(groundY)
   const lighthouse = createCookStraitLighthouse(waterLevel, definition)
@@ -2014,6 +2023,7 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
     ocean,
     southIsland,
     northIsland,
+    hayRolls,
     bridgeCorridorFill,
     islets,
     alps,
@@ -2039,6 +2049,23 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
     atmosphere.root,
   )
   enableShadows(root)
+
+  // Soft-edged mist that follows the terrain (gullies, lakes, the fiord) and cloud
+  // shadows drifting over the plains; both read the ambient the scene manager writes.
+  const mist = buildSoftMist(root, {
+    name: '南岛沟雾与湖面晨雾',
+    puffs: newZealandMistPuffs(groundY),
+    maxOpacity: NEW_ZEALAND_MIST_MAX_OPACITY,
+  })
+  const cloudShadows = buildCloudShadows(root, {
+    name: '云影',
+    area: CLOUD_SHADOW_AREA,
+    y: groundY + 0.14,
+    shadows: newZealandCloudShadows(),
+    wind: CLOUD_SHADOW_WIND,
+    speed: 1.6,
+    maxOpacity: 0.16,
+  })
 
   const seasonalMaterials: readonly THREE.MeshStandardMaterial[] = [
     materials.pasture,
@@ -2074,6 +2101,8 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
 
       // Atmosphere clouds and foam waves animation
       atmosphere.update(elapsedGameSeconds)
+      mist.update(elapsedGameSeconds)
+      cloudShadows.update(elapsedGameSeconds)
 
       // Ferry transit animation
       const span = ferry.span
@@ -2099,6 +2128,8 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
       grotto.glow.scale.setScalar(1 + Math.sin(elapsedGameSeconds * 0.7) * 0.06)
     },
     dispose() {
+      mist.dispose()
+      cloudShadows.dispose()
       root.removeFromParent()
       root.traverse((child) => {
         if (child instanceof THREE.Mesh) {

@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { LowPolyModelContext, type Vec3 } from '../shared/lowPolyModelContext'
 import { colouredPart, jadeBakedMaterial, mergeParts } from './jadePeakFlora'
 import { jadeOverwaterLayout } from './jadePeakOverwater'
+import { seedUnit as hash } from '../shared/proceduralMath'
 
 /**
  * P6-5～P6-9 渔家生活的器物（场景美术，没有设施行为）。
@@ -20,11 +21,6 @@ const WEAVE = 0x9c7a46
 const WEAVE_DARK = 0x7a5c34
 const NET = 0xd9d3c0
 const NET_PATCH = 0x8f9c8a
-
-function hash(seed: number): number {
-  const s = Math.sin(seed * 127.1 + 311.7) * 43758.5453
-  return s - Math.floor(s)
-}
 
 /** 组内局部坐标 (x, z) 处立一件器物：先把局部偏移转到组里，再贴那一点的地面。 */
 function piece(ctx: LowPolyModelContext, x: number, z: number, build: () => void) {

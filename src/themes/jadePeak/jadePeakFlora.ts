@@ -12,6 +12,7 @@ import {
   shapedRadius,
 } from './jadePeakTerrain'
 import { jadeMotuPalmLayout } from './jadePeakMotu'
+import { seedUnit as hash } from '../shared/proceduralMath'
 
 /**
  * 翡翠孤峰的植被——「翡翠」二字的来源。
@@ -73,12 +74,6 @@ function palmFrond(ctx: LowPolyModelContext, segments = 5): THREE.BufferGeometry
   }
   leaf.computeVertexNormals()
   return ctx.geometry(leaf)
-}
-
-/** 位置驱动的确定性随机——同一个岛每次构建长得一样，不需要存种子。 */
-function hash(seed: number): number {
-  const s = Math.sin(seed * 127.1 + 311.7) * 43758.5453
-  return s - Math.floor(s)
 }
 
 /** 棕榈叶：同族五色，靠色差分出叶片层次，不靠贴图。 */

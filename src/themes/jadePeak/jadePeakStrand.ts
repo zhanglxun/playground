@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { LowPolyModelContext, leafGeometry } from '../shared/lowPolyModelContext'
 import { colouredPart, jadeBakedMaterial, mergeParts } from './jadePeakFlora'
 import { jadePeakHeight } from './jadePeakTerrain'
+import { seedUnit as hash } from '../shared/proceduralMath'
 
 /**
  * 潮线（strand line）：大潮最高水位留在沙上的一条弯曲细带——海藻、碎珊瑚、椰壳纤维。
@@ -50,11 +51,6 @@ export function strandPresence(angle: number): number {
 
 function strandWidth(angle: number): number {
   return 1.25 + 0.45 * Math.sin(angle * 7 + 2) + 0.2 * Math.sin(angle * 17 - 0.3)
-}
-
-function hash(seed: number): number {
-  const s = Math.sin(seed * 127.1 + 311.7) * 43758.5453
-  return s - Math.floor(s)
 }
 
 function createStrandBand(ctx: LowPolyModelContext) {

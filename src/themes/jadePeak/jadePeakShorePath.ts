@@ -3,6 +3,7 @@ import type { WorldDefinition } from '../types'
 import { LowPolyModelContext } from '../shared/lowPolyModelContext'
 import { COTTAGE_PATH_START, jadeBoardwalkPoints, jadeStonePathPoints } from './jadePeakFootprints'
 import { jadePeakHeight } from './jadePeakTerrain'
+import { seedUnit as hash } from '../shared/proceduralMath'
 
 /**
  * 小舍—入口—浮桥的步行动线（场景美术；庭院外的贴地石径可被玩家道路覆盖）。
@@ -20,11 +21,6 @@ const DECK = [0xb8844c, 0xc99759, 0xa86f3e, 0xd0a46a]
 const POST = 0x70472e
 const BASALT = [0x4b4845, 0x57524d, 0x3f3d3b, 0x625c55]
 const STONE_CAPACITY = 64
-
-function hash(seed: number): number {
-  const s = Math.sin(seed * 127.1 + 311.7) * 43758.5453
-  return s - Math.floor(s)
-}
 
 function buildBoardwalk(
   ctx: LowPolyModelContext,

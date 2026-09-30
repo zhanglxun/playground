@@ -1,5 +1,13 @@
 import * as THREE from 'three'
 import { LowPolyModelContext } from '../shared/lowPolyModelContext'
+import {
+  buildSoftMist,
+  mistPresence,
+  readWorldAmbient,
+  type MistPuff,
+  type WorldAmbient,
+} from '../shared/softMist'
+import { seedUnit as hash } from '../shared/proceduralMath'
 import { JADE_PEAK_LANDMARKS } from './jadePeakLandmarks'
 import { GROUND_Y, JADE_SUMMIT, jadeMountainSurface } from './jadePeakTerrain'
 
@@ -17,56 +25,18 @@ import { GROUND_Y, JADE_SUMMIT, jadeMountainSurface } from './jadePeakTerrain'
  * - **不遮小舍**：普通雾团离小舍 ≥ 14；小舍背后另放几缕贴地的薄雾，把主题名字兑现。
  */
 
-/** 世界读取的环境快照。缺省（预览、画廊）等价于无雾的正午。 */
-export interface JadeAmbient {
-  /** 0～1，0 与 1 是午夜。 */
-  dayFraction: number
-  /** 0～1，连续昼夜亮度。 */
-  daylight: number
-  /** 0～1，雾天气强度（含切换渐变）。 */
-  fog: number
-  /** 0～1，雨天气强度（含切换渐变）。 */
-  rain: number
-}
+/** 世界读取的环境快照（共用件 `shared/softMist` 的别名，保持翡翠孤峰的旧名可用）。 */
+export type JadeAmbient = WorldAmbient
 
-const NOON: JadeAmbient = { dayFraction: 0.5, daylight: 1, fog: 0, rain: 0 }
-
-export function readJadeAmbient(root: THREE.Object3D): JadeAmbient {
-  const ambient = root.userData.worldAmbient as Partial<JadeAmbient> | undefined
-  if (!ambient) return NOON
-  return {
-    dayFraction: Number.isFinite(ambient.dayFraction) ? ambient.dayFraction! : NOON.dayFraction,
-    daylight: Number.isFinite(ambient.daylight) ? ambient.daylight! : NOON.daylight,
-    fog: Number.isFinite(ambient.fog) ? ambient.fog! : 0,
-    rain: Number.isFinite(ambient.rain) ? ambient.rain! : 0,
-  }
-}
+export const readJadeAmbient = readWorldAmbient
 
 /** 雾的浓度（0～1）：清晨为主，黄昏一缕，雾/雨天气另算，取最大。 */
-export function jadeMistPresence(ambient: JadeAmbient): number {
-  const hour = ambient.dayFraction * 24
-  const morning =
-    THREE.MathUtils.smoothstep(hour, 4.5, 6.5) * (1 - THREE.MathUtils.smoothstep(hour, 8.5, 10.5))
-  const dusk =
-    0.3 *
-    THREE.MathUtils.smoothstep(hour, 16.5, 18) *
-    (1 - THREE.MathUtils.smoothstep(hour, 19, 20.5))
-  return THREE.MathUtils.clamp(Math.max(morning, dusk, ambient.fog * 0.9, ambient.rain * 0.5), 0, 1)
-}
+export const jadeMistPresence = mistPresence
 
 /** 雾团最浓时的不透明度。正交俯视下叠得多，宁淡勿厚：要透出山形和沟谷。 */
 export const JADE_MIST_MAX_OPACITY = 0.46
 
-export interface MistPuff {
-  x: number
-  y: number
-  z: number
-  width: number
-  height: number
-  seed: number
-  /** 小舍背后的薄雾：更小更贴地。 */
-  wisp: boolean
-}
+export type { MistPuff }
 
 const COTTAGE = JADE_PEAK_LANDMARKS.find((p) => p.id === 'jade-mountain-cottage')!.position
 /** 普通雾团离小舍的最小距离；再近就盖住小舍了。 */
@@ -74,10 +44,6 @@ export const COTTAGE_MIST_CLEARANCE = 14
 const PUFF_COUNT = 34
 const WISP_COUNT = 3
 
-function hash(seed: number): number {
-  const s = Math.sin(seed * 127.1 + 311.7) * 43758.5453
-  return s - Math.floor(s)
-}
 
 /**
  * 确定性布点：山腰（地面之上 7～30）、沟谷里（`valley > 0.35`），朝默认镜头的一侧多放，
@@ -134,95 +100,16 @@ export function jadeMistPuffs(): MistPuff[] {
   return puffs
 }
 
-/** 软边圆团的 alpha 贴图：中心实、边缘按 1.8 次方收，叠一点低频起伏免得是标准圆。 */
-function createMistTexture(size = 64): THREE.DataTexture {
-  const data = new Uint8Array(size * size * 4)
-  for (let j = 0; j < size; j++)
-    for (let i = 0; i < size; i++) {
-      const u = (i + 0.5) / size - 0.5
-      const v = (j + 0.5) / size - 0.5
-      const angle = Math.atan2(v, u)
-      const edge =
-        0.5 * (0.86 + 0.09 * Math.sin(angle * 3 + 0.6) + 0.05 * Math.sin(angle * 5 - 1.1))
-      const r = Math.min(1, Math.hypot(u, v) / edge)
-      const alpha = Math.pow(1 - r, 1.8)
-      const k = (j * size + i) * 4
-      data[k] = 255
-      data[k + 1] = 255
-      data[k + 2] = 255
-      data[k + 3] = Math.round(alpha * 255)
-    }
-  const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat)
-  texture.magFilter = THREE.LinearFilter
-  texture.minFilter = THREE.LinearFilter
-  texture.needsUpdate = true
-  return texture
-}
-
-const DAY_TINT = new THREE.Color(0xf1f6f3)
-const NIGHT_TINT = new THREE.Color(0x394a5c)
-
-/** 建雾；返回逐帧更新函数。 */
+/** 建雾；返回逐帧更新函数。贴图、材质、几何登记进 `ctx`，随世界统一释放。 */
 export function buildJadeMist(ctx: LowPolyModelContext, root: THREE.Group): (time: number) => void {
-  const puffs = jadeMistPuffs()
-  const texture = createMistTexture()
-  ctx.textures.add(texture)
-  const material = ctx.material(
-    new THREE.MeshBasicMaterial({
-      map: texture,
-      color: DAY_TINT,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-      fog: false,
-    }),
-  )
-  // 朝向相机的面片：取实例中心变换到视图空间，再在视图平面里按实例缩放展开。
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <project_vertex>',
-      `vec4 mvPosition = modelViewMatrix * vec4(instanceMatrix[3].xyz, 1.0);
-      mvPosition.xy += position.xy * vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));
-      gl_Position = projectionMatrix * mvPosition;`,
-    )
-  }
-  material.customProgramCacheKey = () => 'jade-mist-billboard-v1'
-  const geometry = ctx.geometry(new THREE.PlaneGeometry(1, 1))
-  const mesh = new THREE.InstancedMesh(geometry, material, puffs.length)
-  mesh.name = '山腰晨雾'
-  mesh.frustumCulled = false
-  mesh.renderOrder = 3
-  mesh.visible = false
-  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-  root.add(mesh)
-
-  const matrix = new THREE.Matrix4()
-  const position = new THREE.Vector3()
-  const scale = new THREE.Vector3()
-  const rotation = new THREE.Quaternion()
-  const tint = new THREE.Color()
-
-  return (time: number) => {
-    const ambient = readJadeAmbient(root)
-    const presence = jadeMistPresence(ambient)
-    mesh.visible = presence > 0.01
-    if (!mesh.visible) return
-    // 夜里雾不能是发光的白：无光照材质，只能靠颜色随昼夜压暗。
-    tint.copy(NIGHT_TINT).lerp(DAY_TINT, THREE.MathUtils.smoothstep(ambient.daylight, 0.15, 0.7))
-    material.color.copy(tint)
-    material.opacity = presence * JADE_MIST_MAX_OPACITY
-    puffs.forEach((puff, i) => {
-      // 缓慢漂移与"呼吸"：相位按 seed 错开，整片雾不同步。
-      const drift = time * 0.05 + puff.seed
-      position.set(
-        puff.x + Math.sin(drift) * 2.2,
-        puff.y + Math.sin(drift * 0.7 + 1.3) * 0.5,
-        puff.z + Math.cos(drift * 0.8) * 1.8,
-      )
-      const breathe = 1 + Math.sin(drift * 1.3 + 0.4) * 0.06
-      scale.set(puff.width * breathe, puff.height * breathe, 1)
-      mesh.setMatrixAt(i, matrix.compose(position, rotation, scale))
-    })
-    mesh.instanceMatrix.needsUpdate = true
-  }
+  const mist = buildSoftMist(root, {
+    name: '山腰晨雾',
+    puffs: jadeMistPuffs(),
+    maxOpacity: JADE_MIST_MAX_OPACITY,
+  })
+  const material = mist.mesh.material as THREE.MeshBasicMaterial
+  ctx.geometries.add(mist.mesh.geometry)
+  ctx.materials.add(material)
+  if (material.map) ctx.textures.add(material.map)
+  return mist.update
 }

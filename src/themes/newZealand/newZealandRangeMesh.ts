@@ -1,8 +1,15 @@
 import * as THREE from 'three'
 
 import { CELL_SIZE, ORIGIN_WORLD_X, ORIGIN_WORLD_Z } from './newZealandGrid'
-import { AORAKI_SUMMIT, RANGE_RIDGE, rangeGullyDepth, rangeHeightAt } from './newZealandRange'
+import {
+  AORAKI_SUMMIT,
+  RANGE_RIDGE,
+  STRATA_STEP,
+  rangeGullyDepth,
+  rangeHeightAt,
+} from './newZealandRange'
 import { isSouthIslandLand } from './newZealandTerrain'
+import { FACET_LIGHT, facetShade, smoothstep, wobble } from '../shared/proceduralMath'
 
 /**
  * The Southern Alps as one displaced, flat-shaded, vertex-coloured surface.
@@ -22,8 +29,6 @@ import { isSouthIslandLand } from './newZealandTerrain'
 /** One vertex per world unit: the gullies' ribs are ~5 units apart. */
 const STEP = 1
 
-const FACET_LIGHT = new THREE.Vector3(-0.45, 0.72, 0.53).normalize()
-
 const PALETTE = {
   grass: new THREE.Color(0x86bd6d),
   tussock: new THREE.Color(0xc4ad72),
@@ -33,19 +38,6 @@ const PALETTE = {
   scree: new THREE.Color(0xaaa192),
   snow: new THREE.Color(0xf5f9fc),
   ice: new THREE.Color(0xb9dcec),
-}
-
-function smoothstep(value: number, edge0: number, edge1: number): number {
-  const t = Math.max(0, Math.min(1, (value - edge0) / (edge1 - edge0)))
-  return t * t * (3 - 2 * t)
-}
-
-/** Cheap deterministic smooth noise for the snow line and rock banding. */
-function wobble(x: number, z: number, frequency: number): number {
-  return (
-    Math.sin(x * frequency + Math.cos(z * frequency * 0.7)) *
-    Math.cos(z * frequency * 1.3 - x * 0.2)
-  )
 }
 
 export const SNOW_LINE = 46
@@ -72,6 +64,11 @@ export function rangeFaceColour(
     smoothstep(slope, 0.26, 0.5) * smoothstep(height, 7, 17),
   )
   out.lerp(rock > 0.5 && gully > 0.5 ? PALETTE.darkRock : PALETTE.rock, rock * 0.9)
+  // Bedding bands: alternate light and dark schist every couple of ledges, with a
+  // dark line at each riser where the steep face sits in shadow.
+  const bedding = Math.sin((height / STRATA_STEP) * Math.PI * 2 + wobble(x, z, 0.17) * 1.3)
+  out.lerp(bedding > 0 ? PALETTE.scree : PALETTE.darkRock, rock * Math.abs(bedding) * 0.22)
+  out.lerp(PALETTE.darkRock, rock * smoothstep(slope, 0.4, 0.62) * 0.3)
   // Scree apron where rock meets the foot.
   out.lerp(PALETTE.scree, smoothstep(height, 7, 15) * (1 - smoothstep(height, 15, 25)) * 0.35)
   // Snow: above a ragged line, held by troughs and shed by steep ribs.
@@ -152,7 +149,7 @@ export function createRangeMesh(groundY: number): RangeMesh {
     const height = (rangeHeightAt(ax, az) + rangeHeightAt(bx, bz) + rangeHeightAt(cx, cz)) / 3
     const slope = 1 - Math.abs(normal.y)
     rangeFaceColour(height, slope, rangeGullyDepth(centreX, centreZ), centreX, centreZ, tint)
-    const shade = THREE.MathUtils.clamp(1 + (normal.dot(FACET_LIGHT) - 0.72) * 1.5, 0.58, 1.28)
+    const shade = facetShade(normal.dot(FACET_LIGHT))
     tint.multiplyScalar(shade)
     for (let corner = 0; corner < 3; corner += 1) colors.push(tint.r, tint.g, tint.b)
   }

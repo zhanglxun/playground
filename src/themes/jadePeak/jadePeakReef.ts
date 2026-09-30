@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { LowPolyModelContext } from '../shared/lowPolyModelContext'
 import { JADE_RADII, jadePeakHeight, reefPatchDensity, shapedRadius } from './jadePeakTerrain'
+import { seedUnit as hash } from '../shared/proceduralMath'
 
 /**
  * 潟湖珊瑚群。
@@ -28,11 +29,6 @@ function reefGeometries(ctx: LowPolyModelContext) {
     rim: ctx.geometry(new THREE.TorusGeometry(1, 0.1, 3, 8)),
     base: ctx.geometry(new THREE.SphereGeometry(1, 5, 3)),
   }
-}
-
-function hash(seed: number): number {
-  const s = Math.sin(seed * 127.1 + 311.7) * 43758.5453
-  return s - Math.floor(s)
 }
 
 /**

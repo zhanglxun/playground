@@ -2,6 +2,7 @@ import type { CellTerrainOverride, GridCoordinate } from '../../domain/world/Map
 import type { LandmarkPlacement } from '../types'
 import { ATOLL_LAGOON_LANDMARKS } from './atollLagoonLandmarks'
 import { isletCoastDistance } from './atollIsletShape'
+import { hashUnit } from '../shared/proceduralMath'
 
 /**
  * 热带环礁乐园的地形数据——**逻辑地形与视觉海岸线的唯一来源**。
@@ -137,11 +138,6 @@ export function northSlopeLimitAt(x: number): number {
 }
 
 /** 确定性伪随机：同一坐标永远得到同一个值，不依赖 `Math.random()`。 */
-function hashUnit(a: number, b: number, salt: number): number {
-  const n = Math.sin(a * 127.1 + b * 311.7 + salt * 74.7) * 43758.5453
-  return n - Math.floor(n)
-}
-
 function angleOf(dx: number, dy: number): number {
   return Math.atan2(dy, dx)
 }

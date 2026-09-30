@@ -10,6 +10,7 @@ import {
   shapedRadius,
   shoreDrift,
 } from './jadePeakTerrain'
+import { seedUnit as hash } from '../shared/proceduralMath'
 
 /**
  * 岩石：山脊露岩、沟谷碎石、岸外礁石。
@@ -37,11 +38,6 @@ const ROCK_TONES = [0x85867b, 0x70776f, 0x98998a, 0x626b64, 0xa1a08d]
 const MOSS_ROCK = [0x697d69, 0x647765, 0x788678, 0x586f5d]
 /** 浸在水里的礁石压暗偏绿——长了藻。 */
 const WET_ROCK = [0x5f6a5c, 0x515a50, 0x6b7565]
-
-function hash(seed: number): number {
-  const s = Math.sin(seed * 127.1 + 311.7) * 43758.5453
-  return s - Math.floor(s)
-}
 
 /** 一块岩石。非均匀缩放 + 三轴旋转，同一份几何看不出重复。 */
 function rock(

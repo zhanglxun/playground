@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { LowPolyModelContext } from '../shared/lowPolyModelContext'
 import { placeLandmark } from '../shared/landmarkPlacement'
 import type { WorldDefinition } from '../types'
+import { seedUnit as hash } from '../shared/proceduralMath'
 
 /**
  * 漂白枯木。上一版读成"削了皮的胡萝卜"，原因逐条：
@@ -33,11 +34,6 @@ const UNDERSIDE = new THREE.Color(0x7b7468)
 const GRAIN = new THREE.Color(0x6f685c)
 const FRESH = new THREE.Color(0xe2d3b4)
 const SAND_STAIN = new THREE.Color(0xc9b58e)
-
-function hash(seed: number): number {
-  const s = Math.sin(seed * 127.1 + 311.7) * 43758.5453
-  return s - Math.floor(s)
-}
 
 class WoodBuilder {
   readonly positions: number[] = []

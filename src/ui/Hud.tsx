@@ -11,6 +11,7 @@ import type { GameSpeed } from '../game/GameClock'
 import { GAME_SPEEDS } from '../game/GameClock'
 import { useGameStore } from '../store/gameStore'
 import type { ThemeBranding } from '../themes/types'
+import { formatStars } from './parkRatingFormat'
 import { TaskBoard } from './TaskBoard'
 import { TutorialSpotlight } from './TutorialSpotlight'
 
@@ -115,6 +116,7 @@ export function Hud({
     experience,
     activeEventLabel,
     availableHappyStars,
+    parkRating,
     dayFraction,
     clockDayFraction,
     pinnedTimeOfDay,
@@ -145,6 +147,12 @@ export function Hud({
           <span className="resource-cleanliness">🧹 {Math.round(cleanliness)}%</span>
           <span className="resource-level">
             🏅 Lv.{parkLevel} · XP {experience}
+          </span>
+          <span
+            className="resource-rating"
+            title="乐园星级认证：任务面板的「星级」页能看到详细进度"
+          >
+            {formatStars(parkRating.stars)}
           </span>
           {missions.freeBuildUnlocked && <span className="resource-freebuild">✨ 自由建造</span>}
         </div>

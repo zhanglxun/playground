@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { seedUnit as hash } from '../shared/proceduralMath'
 
 /**
  * 湾头村落：程序化的矮墙大坡顶聚落。
@@ -21,11 +22,6 @@ const BAY_CENTRE = new THREE.Vector2(3, 26)
 
 /** 地面取样器：由调用方在地形网格到位之后提供，逐栋对真实地形投射。 */
 export type GroundSampler = (x: number, z: number) => number
-
-function hash(seed: number): number {
-  const s = Math.sin(seed * 127.1 + 311.7) * 43758.5453
-  return s - Math.floor(s)
-}
 
 interface Building {
   x: number

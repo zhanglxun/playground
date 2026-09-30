@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { CLIFF_ROCK_SHELVES } from './cliffFortressRockShelfAnchors'
+import { seedUnit as hash } from '../shared/proceduralMath'
 
 /** 一块岩盘的占地与配色，从 Blender 原件提取；几何由本文件生成。 */
 export interface RockShelfAnchor {
@@ -16,12 +17,6 @@ export interface RockShelfAnchor {
 
 /** 可建造地面的高度（`groundSurfaceY`）。露出多少决定这块石头配几层。 */
 const GRASS_Y = 8
-
-/** 位置驱动的确定性随机：同一块岩石每次构建都长一样，不需要存种子。 */
-function hash(seed: number): number {
-  const s = Math.sin(seed * 127.1 + 311.7) * 43758.5453
-  return s - Math.floor(s)
-}
 
 /**
  * 崖顶岩盘：程序化的分层岩板。

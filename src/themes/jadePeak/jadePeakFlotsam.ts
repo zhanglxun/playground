@@ -3,6 +3,7 @@ import { LowPolyModelContext } from '../shared/lowPolyModelContext'
 import { jadeFlotsamKit } from './jadePeakFlora'
 import { JADE_MOTU_SITES } from './jadePeakMotu'
 import { jadePeakHeight } from './jadePeakTerrain'
+import { seedUnit as hash } from '../shared/proceduralMath'
 
 /**
  * 潟湖里的漂浮椰子与棕榈叶（0.6.1 P5-4）。
@@ -28,11 +29,6 @@ export interface FlotsamSite {
 const CLUSTERS_PER_MOTU = 2
 /** 漂移中心离水的最浅深度：整圈漂移都要在这个深度之下。 */
 const MIN_WATER_DEPTH = 0.35
-
-function hash(seed: number): number {
-  const s = Math.sin(seed * 127.1 + 311.7) * 43758.5453
-  return s - Math.floor(s)
-}
 
 /** 每个沙洲两簇：从沙洲边缘往外推到实际的水里，整圈漂移都不擦沙。确定性。 */
 export function jadeFlotsamSites(heightAt: (x: number, z: number) => number): FlotsamSite[] {

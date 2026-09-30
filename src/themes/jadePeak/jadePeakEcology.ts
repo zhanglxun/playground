@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { LowPolyModelContext } from '../shared/lowPolyModelContext'
 import { JADE_RADII, jadePeakHeight, shoreDrift } from './jadePeakTerrain'
+import { seedUnit as hash } from '../shared/proceduralMath'
 
 /**
  * 翡翠孤峰的生态：礁鱼群、海龟、海鸟。
@@ -61,11 +62,6 @@ export const JADE_BIRD_PATHS = [
 export const JADE_BIRD_BOB = 7
 
 const FISH_TINTS = [0xc7a65c, 0x70aeb0, 0xd58e70, 0xc6d3cd, 0xb8a36b]
-
-function hash(n: number): number {
-  const v = Math.sin(n * 127.1 + 311.7) * 43758.5453
-  return v - Math.floor(v)
-}
 
 /** 潟湖水深。负值是水面以下的深度。 */
 function depthAt(x: number, z: number): number {

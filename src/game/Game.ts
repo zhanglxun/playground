@@ -64,6 +64,7 @@ import { RoadPathfinder, type PathfindingResult } from '../systems/pathfinding/R
 import { VisitorSystem } from '../systems/visitors/VisitorSystem'
 import { FacilitySystem } from '../systems/facilities/FacilitySystem'
 import { ProgressionSystem } from '../systems/progression/ProgressionSystem'
+import { ParkRatingSystem } from '../systems/progression/ParkRatingSystem'
 import { FacilityMaintenanceSystem } from '../domain/events/FacilityMaintenance'
 import { ParkEventSystem } from '../systems/events/ParkEventSystem'
 import { WeatherSystem } from '../systems/weather/WeatherSystem'
@@ -111,6 +112,7 @@ export class Game {
   private readonly visitorSystem: VisitorSystem
   private readonly facilitySystem: FacilitySystem
   private readonly progressionSystem = new ProgressionSystem()
+  private readonly parkRating: ParkRatingSystem
   private readonly maintenanceSystem: FacilityMaintenanceSystem
   private readonly parkEventSystem: ParkEventSystem
   private readonly weatherSystem: WeatherSystem
@@ -182,6 +184,7 @@ export class Game {
     validateThemePack(theme)
     this.saveRepository = options.saveRepository ?? new IndexedDbGameSaveRepository()
     this.saveSlotId = options.saveSlotId ?? getThemeAutosaveSlot(theme.id)
+    this.parkRating = new ParkRatingSystem(theme.id, this.progressionSystem)
     this.loadExistingSave = options.loadExistingSave ?? true
     this.onEntitySelected = options.onEntitySelected ?? (() => undefined)
     this.onSavePersisted = options.onSavePersisted ?? (() => undefined)
@@ -775,6 +778,10 @@ export class Game {
       }
     }
     this.publishProgression()
+    useGameStore.getState().setParkRating({
+      ...useGameStore.getState().parkRating,
+      stars: this.parkRating.getEarnedStars(),
+    })
     this.maintenanceSystem.restore(save.maintenance)
     this.parkEventSystem.restore(save.events)
     this.weatherSystem.restore(save.weather)
@@ -1310,6 +1317,7 @@ export class Game {
     this.facilitySystem.update(deltaSeconds)
     this.maintenanceSystem.update(deltaSeconds)
     this.parkEventSystem.update(deltaSeconds)
+    this.updateParkRating(deltaSeconds)
     const trashBinCount = this.parkBuildSystem
       .getSnapshot()
       .facilities.filter((facility) => facility.definitionId === 'trash-bin').length
@@ -1840,6 +1848,28 @@ export class Game {
     this.tutorialMissions.updateCleanliness(this.cleanliness)
     useGameStore.getState().setCleanliness(this.cleanliness)
     this.syncMissionState()
+  }
+
+  /**
+   * 乐园星级认证：定时采满意度样本并评分，新达成的星级结算成奖励。
+   * 读取现场数据放在闭包里，评分间隔没到时不会遍历游客。
+   */
+  private updateParkRating(deltaSeconds: number): void {
+    const update = this.parkRating.update(deltaSeconds, () => ({
+      visitorHappiness: this.visitorPool.getActiveVisitors().map((visitor) => visitor.happiness),
+      facilityTypeCount: new Set(
+        this.parkBuildSystem.getSnapshot().facilities.map((facility) => facility.definitionId),
+      ).size,
+      zonesFormed: this.completedZonePackIds.size,
+      zonesTotal: this.theme.content?.zonePacks.length ?? 0,
+    }))
+    if (!update) return
+    useGameStore.getState().setParkRating(update.view)
+    if (update.newlyEarned.length > 0) {
+      this.publishProgression()
+      const stars = update.newlyEarned[update.newlyEarned.length - 1]!
+      this.setActionMessage(`🌟 乐园升到 ${stars} 星！获得 ⭐ 奖励和星级徽章`)
+    }
   }
 
   private publishProgression(): void {

@@ -17,6 +17,30 @@ const groundY = NEW_ZEALAND_THEME.world.environment.groundSurfaceY
 const waterY = NEW_ZEALAND_THEME.world.environment.waterLevel + 0.3
 const dryBeachTop = groundY - 0.06 - waterY
 
+/**
+ * 回归：距离场最外两圈曾在模糊时被留成 0（= 陆地），海床沿场边缘抬成一条一格宽的
+ * 浅滩，画面上就是库克山外海一条笔直的橄榄色线。
+ */
+describe('海岸距离场的边缘', () => {
+  it('远离海岸的外海，包括场的最外圈，距离都大于浅滩范围', () => {
+    const west = ORIGIN_WORLD_X - 60
+    const east = ORIGIN_WORLD_X + 104 * CELL_SIZE + 60
+    const north = ORIGIN_WORLD_Z - 60
+    const south = ORIGIN_WORLD_Z + 300 * CELL_SIZE + 60
+    for (const x of [west + 0.6, west + 1.5, west + 2.5, west + 3.5]) {
+      for (const z of [60, 112, 200]) {
+        expect(coastDistanceAt(x, z), `x=${x} z=${z}`).toBeGreaterThan(SEA_SHELF_END)
+      }
+    }
+    for (const z of [north + 0.6, north + 1.5, south - 2.5, south - 1.5]) {
+      expect(coastDistanceAt(0, z), `z=${z}`).toBeGreaterThan(SEA_SHELF_END)
+    }
+    for (const x of [east - 2.5, east - 1.5]) {
+      expect(coastDistanceAt(x, 100), `x=${x}`).toBeGreaterThan(SEA_SHELF_END)
+    }
+  })
+})
+
 /** 海：海床由离岸距离驱动，水面半透明，岸线与外圈各有一片行进浪。 */
 describe('新西兰的海', () => {
   it('离岸距离：陆地为 0，向海一侧近似等于到岸的直线距离', () => {

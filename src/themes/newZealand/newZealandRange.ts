@@ -1,4 +1,5 @@
 import { CELL_SIZE, ORIGIN_WORLD_X, ORIGIN_WORLD_Z } from './newZealandGrid'
+import { smoothstep } from '../shared/proceduralMath'
 
 /**
  * The Southern Alps: a ridge line, not a scatter of cones.
@@ -66,11 +67,6 @@ export const AORAKI_SUMMIT = (() => {
 
 /** The seaward (west) side is steeper than the inland side. */
 const SEAWARD_SCALE = 0.68
-
-function smoothstep(value: number, edge0: number, edge1: number): number {
-  const t = Math.max(0, Math.min(1, (value - edge0) / (edge1 - edge0)))
-  return t * t * (3 - 2 * t)
-}
 
 interface RidgeSample {
   /** Height before gullies, world units. */
@@ -141,11 +137,34 @@ function gullies(sample: RidgeSample): number {
   return mask * (rib * 7.4 + fine * 1.0)
 }
 
+/** Vertical spacing of the schist ledges, world units. Uneven per point so the bands do not read as a stair. */
+export const STRATA_STEP = 3.4
+
+/**
+ * Bedding planes: on the steep middle flanks the smooth `(1 − d)^1.45` profile is
+ * pulled toward a terraced one — a short riser, then a shelf — so the mountainside
+ * carries the horizontal ledges real schist has. Masked to nothing at the crown,
+ * the foot and the low ground, so the summit height, the protected footprint and
+ * the plain's edge are exactly the ridge profile's.
+ */
+function strata(sample: RidgeSample, x: number, z: number): number {
+  const mask =
+    smoothstep(sample.d, 0.2, 0.42) *
+    (1 - smoothstep(sample.d, 0.72, 0.9)) *
+    smoothstep(sample.base, 12, 22)
+  if (mask <= 0) return 0
+  // The bed spacing drifts slowly with position so neighbouring gullies do not stack.
+  const step = STRATA_STEP * (1 + 0.22 * Math.sin(x * 0.11 + z * 0.07))
+  const level = sample.base / step
+  const shelf = Math.floor(level) + smoothstep(level - Math.floor(level), 0.5, 0.92)
+  return mask * (shelf * step - sample.base) * 0.62
+}
+
 /** Height of the range above `groundSurfaceY` at a world-space point. 0 off the range. */
 export function rangeHeightAt(x: number, z: number): number {
   const sample = sampleRidge(x, z)
   if (sample.base <= 0) return 0
-  return Math.max(0, sample.base + gullies(sample))
+  return Math.max(0, sample.base + gullies(sample) + strata(sample, x, z))
 }
 
 /** Foot slope, for colouring: how far off flat a point on the range is. */

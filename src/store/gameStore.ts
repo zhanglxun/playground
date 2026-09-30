@@ -11,6 +11,8 @@ import type { TutorialMissionSnapshot } from '../domain/missions/TutorialMission
 import type { VisitorInstance } from '../domain/visitors/Visitor'
 import type { DecorationInstance } from '../domain/decorations/Decoration'
 import type { DecorationPreviewSnapshot } from '../input/DecorationPreviewController'
+import { PARK_RATING_THRESHOLDS } from '../domain/progression/ParkRating'
+import type { ParkRatingView } from '../systems/progression/ParkRatingSystem'
 
 interface DebugSnapshot {
   camera: { x: number; y: number; z: number }
@@ -38,6 +40,8 @@ interface DebugSnapshot {
 interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot {
   coins: number
   badges: string[]
+  /** 乐园星级认证快照。`stars` 是已达成的永久星级。 */
+  parkRating: ParkRatingView
   facilities: FacilityInstance[]
   decorations: DecorationInstance[]
   formedZonePackIds: string[]
@@ -118,6 +122,7 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   parade: ParadeSnapshot
   setParade: (parade: ParadeSnapshot) => void
   setBadges: (badges: string[]) => void
+  setParkRating: (parkRating: ParkRatingView) => void
 }
 
 export const useGameStore = create<GameUiState>((set) => ({
@@ -181,6 +186,12 @@ export const useGameStore = create<GameUiState>((set) => ({
   movingFacilityId: null,
   coins: 500,
   badges: [],
+  parkRating: {
+    stars: 0,
+    score: 0,
+    parts: { variety: 0, zones: 0, happiness: 0 },
+    nextStarScore: PARK_RATING_THRESHOLDS[0]!,
+  },
   facilities: [],
   decorations: [],
   formedZonePackIds: [],
@@ -248,4 +259,5 @@ export const useGameStore = create<GameUiState>((set) => ({
   setSpeed: (speed) => set({ speed }),
   setFollowTarget: (followTarget) => set({ followTarget }),
   setBadges: (badges) => set({ badges }),
+  setParkRating: (parkRating) => set({ parkRating }),
 }))

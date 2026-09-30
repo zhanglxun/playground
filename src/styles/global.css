@@ -1729,6 +1729,12 @@ button:disabled {
   border-color: #e5b94f;
 }
 
+.resource-list .resource-rating {
+  border-color: #e0a12f;
+  color: #b9770e;
+  letter-spacing: 1px;
+}
+
 .resource-list .resource-freebuild {
   border-color: #53c5b3;
 }
@@ -2695,6 +2701,66 @@ button:disabled {
 }
 
 .task-progress b {
+  color: #567082;
+}
+
+.park-rating-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 0 6px;
+}
+
+.park-rating-stars {
+  font-size: 1.6rem;
+  line-height: 1;
+  color: #e0a12f;
+  letter-spacing: 3px;
+  text-align: center;
+}
+
+.park-rating-next {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #567082;
+  text-align: center;
+}
+
+.park-rating-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.park-rating-part-label {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #174a66;
+}
+
+.park-rating-bar {
+  display: block;
+  height: 9px;
+  margin: 3px 0;
+  border-radius: 6px;
+  background: rgb(23 74 102 / 12%);
+  overflow: hidden;
+}
+
+.park-rating-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #f0b840, #e0862f);
+  transition: width 0.4s ease;
+}
+
+.park-rating-parts small {
+  font-size: 0.68rem;
   color: #567082;
 }
 

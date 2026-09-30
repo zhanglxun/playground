@@ -14,6 +14,9 @@ import { NEW_ZEALAND_THEME } from './newZealandTheme'
  * 是全场实例化效率最高的场景（平均每批 171 个实例，环礁只有 61）。面数来自地形
  * 起伏——南岛的高度场是这个主题的立身之本，不是可以削掉的装饰。
  *
+ * **2026-09-30（0.7.0 收尾后）**：draw call 325、三角面 174,682、材质 61、实例化批次 21。
+ * 面数上限随 R2 层理/碎石/峡壁、R6 田块从 18 万放到 20 万；翡翠孤峰是 25～36 万。
+ *
  * 真正要盯的是 draw call 371 与材质 54：地形再复杂，提交次数不该跟着涨。
  */
 describe('新西兰场景的性能预算', () => {
@@ -23,7 +26,7 @@ describe('新西兰场景的性能预算', () => {
 
     expect(cost.instancedMeshes).toBeGreaterThanOrEqual(18)
     expect(cost.drawCalls).toBeLessThan(450)
-    expect(cost.triangles).toBeLessThan(180_000)
+    expect(cost.triangles).toBeLessThan(200_000)
     expect(cost.objects).toBeLessThan(480)
     expect(cost.materials).toBeLessThan(90)
 

@@ -13,6 +13,7 @@ import {
   isNorthIslandLand,
 } from './newZealandTerrain'
 import { rangeHeightAt } from './newZealandRange'
+import { hashUnit } from '../shared/proceduralMath'
 
 /**
  * Plants for both islands: five silhouettes with volume, laid out in clusters.
@@ -47,11 +48,6 @@ export interface FloraPlacement {
   rotation: number
   /** 0..1 variation, drives the per-instance tint. */
   tint: number
-}
-
-function hashUnit(x: number, y: number, salt: number): number {
-  const value = Math.sin(x * 127.1 + y * 311.7 + salt * 74.7) * 43758.5453
-  return value - Math.floor(value)
 }
 
 /** Smooth value noise, 0..1, used to make groves rather than an even scatter. */

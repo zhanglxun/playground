@@ -108,3 +108,48 @@ describe('南阿尔卑斯山脊', () => {
     expect(worst, '山脊遮住了预置公园').toBe(Infinity)
   })
 })
+
+describe('山体表面层理与坡脚碎石（0.7.0 R2）', () => {
+  it('山腰有层理：中段高度沿山坡方向出现台阶，山顶与山脚不受影响', async () => {
+    const { STRATA_STEP } = await import('./newZealandRange')
+    expect(STRATA_STEP).toBeGreaterThan(2.5)
+    // 库克山山顶高度仍按脊线剖面（层理在山顶线上遮罩为零）。
+    expect(rangeHeightAt(AORAKI_SUMMIT.x, AORAKI_SUMMIT.z)).toBeGreaterThan(AORAKI_SUMMIT.height * 0.85)
+    // 沿垂直脊线方向由山顶走向山脚：坡度突然变缓的"岩架"处，相邻两步的落差远小于前后。
+    let shelves = 0
+    for (const dz of [6, 9, 14]) {
+      const row: number[] = []
+      for (let step = 0; step <= 40; step += 1) {
+        row.push(rangeHeightAt(AORAKI_SUMMIT.x + 2 + step * 0.6, AORAKI_SUMMIT.z + dz))
+      }
+      for (let index = 1; index < row.length - 1; index += 1) {
+        const before = row[index - 1]! - row[index]!
+        const here = row[index]! - row[index + 1]!
+        const after = row[index + 1]! - (row[index + 2] ?? 0)
+        if (row[index]! > 12 && here < 0.55 * Math.min(before, after)) shelves += 1
+      }
+    }
+    expect(shelves).toBeGreaterThanOrEqual(1)
+  })
+
+  it('层理让山面出现明暗岩带：同一坡度下不同高度的岩石色不同', () => {
+    const a = rangeFaceColour(24, 0.4, 0, 3, 5)
+    const b = rangeFaceColour(24 + 1.7, 0.4, 0, 3, 5)
+    expect(a.equals(b)).toBe(false)
+  })
+})
+
+describe('坡脚碎石堆', () => {
+  it('只落在山面之上、坡脚的坡地上，数量克制', async () => {
+    const { collectBoulders } = await import('./newZealandScree')
+    const boulders = collectBoulders()
+    expect(boulders.length).toBeGreaterThan(120)
+    expect(boulders.length).toBeLessThanOrEqual(320)
+    for (const boulder of boulders) {
+      expect(rangeHeightAt(boulder.x, boulder.z)).toBeCloseTo(boulder.surface, 6)
+      expect(boulder.surface).toBeGreaterThan(0.6)
+      expect(boulder.surface).toBeLessThanOrEqual(13)
+    }
+    expect(collectBoulders()).toEqual(boulders)
+  })
+})
