@@ -56,3 +56,18 @@ describe('平面多边形工具', () => {
     }
   })
 })
+
+describe('折线最近点', () => {
+  it('给出距离与按弧长归一化的位置', async () => {
+    const { nearestOnPolyline } = await import('./polygonField')
+    const line = [
+      [0, 0],
+      [10, 0],
+      [10, 10],
+    ] as const
+    expect(nearestOnPolyline(5, 3, line)).toEqual({ distance: 3, t: 0.25 })
+    const end = nearestOnPolyline(13, 12, line)
+    expect(end.t).toBe(1)
+    expect(end.distance).toBeCloseTo(Math.hypot(3, 2))
+  })
+})

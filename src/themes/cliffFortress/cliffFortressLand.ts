@@ -3,12 +3,14 @@ import * as THREE from 'three'
 import {
   containsPoint,
   distanceToPolygon,
+  nearestOnPolyline,
   outwardNormals,
   resamplePolygon,
   type Polygon,
 } from '../shared/polygonField'
 import { seedUnit, smoothstep, wobble } from '../shared/proceduralMath'
-import { CLIFF_LAYOUT } from './cliffFortressTerrain'
+// 直接读数据而不经 `cliffFortressTerrain`：那边的格子分类要反过来读这里的缓坡。
+import CLIFF_LAYOUT from './cliffFortressLayout.json'
 
 /**
  * 崖岛要塞的陆地：**形体是函数**。
@@ -22,6 +24,11 @@ import { CLIFF_LAYOUT } from './cliffFortressTerrain'
  * 相邻两段在共用端点上天然一致。
  *
  * 这是 R1 的**初版崖面**：断面只有唇口、陡壁、裙摆三段，质感交给 R3（石柱块）去做。
+ *
+ * **湾头缓坡**（R2b）：概念图里村落不是坐在崖顶上，而是顺着一面缓坡从高地一级级落到
+ * 沙滩——湾头没有崖，只有湾两侧是崖。所以主岛轮廓上贴着沙滩内缘的那一段，崖沿从
+ * 地面高度降到略高于水面，再从那里往内陆铺一面缓坡回到平顶。平顶其余部分仍精确等于
+ * `GROUND_Y`（地面契约），缓坡整片在格子分类里是保护区。
  */
 
 export const GROUND_Y = CLIFF_LAYOUT.groundY
@@ -66,17 +73,54 @@ function faceJitter(x: number, z: number, row: number): number {
   return (wobble(x, z, 0.37) * 0.5 + (seedUnit(x * 3.1 + z * 1.7 + row) - 0.5) * 0.5) * 0.42
 }
 
-/** 某点属于哪块岛的平顶；都不是则 `undefined`。 */
+/** 某点属于哪块岛（含湾头缓坡）；都不是则 `undefined`。 */
 export function islandAt(x: number, z: number): Island | undefined {
   return ISLANDS.find((island) => containsPoint(x, z, island.outline))
 }
 
+/** 湾头沙滩的内缘：沙滩与陆地的交界，也是主岛轮廓在湾头的那一段。 */
+const BEACH_EDGE: Polygon = CLIFF_LAYOUT.bay.beachInnerEdge
+/** 湾头崖沿最低降到这么高：沙滩内缘略高于水面。 */
+export const BEACH_TOP_Y = 0.7
+/** 缓坡从沙滩内缘往内陆延伸这么远才回到平顶高度。 */
+export const BAY_SLOPE_RUN = 18
+
 /**
- * 地形高度：平顶上正好是 `GROUND_Y`；崖沿之外按初版断面（不含抖动）下降，
- * 断面走完就是崖脚高度。村落、占位地标、测试都读它，不再对网格做射线取高。
+ * 沿沙滩弧线的"湾头度"：`t` 是沙滩内缘上按弧长归一化的位置（0 = 灯塔岬一侧，1 = 码头
+ * 一侧）。中段为 1；灯塔岬一侧渐变得长（那边是逐渐升高的岬角），码头一侧收得短。
+ * 两端必须回到 0，缓坡的宽度随之收成 0——否则缓坡与平顶之间会留出一块三角形的洞。
+ */
+export function bayHeadWeight(t: number): number {
+  return smoothstep(t, 0.2, 0.48) * (1 - smoothstep(t, 0.86, 1))
+}
+
+/** 缓坡的剖面：靠沙滩和靠平顶两头都放平（海滨步道、坡顶），中间是坡。 */
+function slopeEase(f: number): number {
+  const t = Math.max(0, Math.min(1, f))
+  return t * t * (3 - 2 * t)
+}
+
+/** 某点若在湾头缓坡上，返回它的高度；否则 `undefined`。 */
+export function baySlopeHeight(x: number, z: number): number | undefined {
+  const { distance, t } = nearestOnPolyline(x, z, BEACH_EDGE)
+  const weight = bayHeadWeight(t)
+  const run = BAY_SLOPE_RUN * weight
+  if (weight <= 0 || distance >= run) return undefined
+  const rim = GROUND_Y - (GROUND_Y - BEACH_TOP_Y) * weight
+  return rim + (GROUND_Y - rim) * slopeEase(distance / run)
+}
+
+/**
+ * 地形高度：平顶上正好是 `GROUND_Y`，湾头缓坡上按缓坡剖面；崖沿之外按初版断面
+ * （不含抖动）下降，断面走完就是崖脚高度。村落、占位地标、测试都读它，不再对网格
+ * 做射线取高。
  */
 export function cliffHeightAt(x: number, z: number): number {
-  if (islandAt(x, z)) return GROUND_Y
+  const island = islandAt(x, z)
+  if (island) {
+    const slope = island.id === 'main' ? baySlopeHeight(x, z) : undefined
+    return slope ?? GROUND_Y
+  }
   let distance = Infinity
   for (const island of ISLANDS) distance = Math.min(distance, distanceToPolygon(x, z, island.outline))
   for (let row = 1; row < CLIFF_PROFILE.length; row++) {
@@ -109,8 +153,87 @@ export function cliffFaceColour(y: number, x: number, z: number, out = new THREE
 }
 
 export interface IslandGeometry {
+  /** 平顶，精确在 `GROUND_Y`。 */
   top: THREE.BufferGeometry
+  /** 湾头缓坡（只有主岛有；其余岛是空几何）。与平顶同材质。 */
+  slope: THREE.BufferGeometry
   cliff: THREE.BufferGeometry
+}
+
+/** 轮廓上每个点的湾头度：只有正好落在沙滩内缘上的点才非零。 */
+function headWeights(island: Island, outline: ReadonlyArray<[number, number]>): number[] {
+  if (island.id !== 'main') return outline.map(() => 0)
+  return outline.map(([x, z]) => {
+    const { distance, t } = nearestOnPolyline(x, z, BEACH_EDGE)
+    return distance < 0.35 ? bayHeadWeight(t) : 0
+  })
+}
+
+const SLOPE_ROWS = 10
+const SAND = new THREE.Color(0xd8c197)
+
+/**
+ * 缓坡：沿湾头崖沿逐点往内陆扫，每一列从崖沿（`rim`）走到平顶的新边界（`GROUND_Y`）。
+ * 列数随湾头度收成 0，两端和平顶、崖面都严丝合缝。
+ */
+function buildSlope(
+  outline: ReadonlyArray<[number, number]>,
+  inward: ReadonlyArray<[number, number]>,
+  weights: readonly number[],
+): THREE.BufferGeometry {
+  const positions: number[] = []
+  const colors: number[] = []
+  const indices: number[] = []
+  const tint = new THREE.Color()
+  const columns: number[] = []
+  outline.forEach(([x, z], i) => {
+    const weight = weights[i]!
+    const [nx, nz] = inward[i]!
+    const rim = GROUND_Y - (GROUND_Y - BEACH_TOP_Y) * weight
+    columns.push(positions.length / 3)
+    for (let row = 0; row <= SLOPE_ROWS; row++) {
+      const f = row / SLOPE_ROWS
+      const reach = BAY_SLOPE_RUN * weight * f
+      const px = x + nx * reach,
+        pz = z + nz * reach
+      positions.push(px, row === SLOPE_ROWS ? GROUND_Y : rim + (GROUND_Y - rim) * slopeEase(f), pz)
+      // 坡脚是被踩实的沙土，往上渐渐转成草。
+      tint.copy(GRASS).lerp(DRY_GRASS, 0.5 + 0.5 * wobble(px, pz, 0.09))
+      tint.lerp(SAND, (1 - smoothstep(f, 0.05, 0.4)) * weight)
+      colors.push(tint.r, tint.g, tint.b)
+    }
+  })
+  const count = outline.length
+  for (let i = 0; i < count; i++) {
+    const next = (i + 1) % count
+    if (weights[i]! <= 0 && weights[next]! <= 0) continue
+    for (let row = 0; row < SLOPE_ROWS; row++) {
+      const a = columns[i]! + row,
+        b = columns[next]! + row,
+        c = a + 1,
+        d = b + 1
+      for (const [p, q, r] of [
+        [a, b, d],
+        [a, d, c],
+      ] as const) {
+        // 一侧列宽为 0 时有一半三角形退化，丢掉；另一半按朝上摆正绕向。
+        const ax = positions[p * 3]!,
+          az = positions[p * 3 + 2]!
+        const up =
+          (positions[q * 3 + 2]! - az) * (positions[r * 3]! - ax) -
+          (positions[q * 3]! - ax) * (positions[r * 3 + 2]! - az)
+        if (Math.abs(up) < 1e-6) continue
+        if (up > 0) indices.push(p, q, r)
+        else indices.push(p, r, q)
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
 }
 
 /** 平顶：按轮廓三角化，每个顶点都正好在 `GROUND_Y`。 */
@@ -145,9 +268,15 @@ function buildTop(outline: ReadonlyArray<[number, number]>): THREE.BufferGeometr
   return geometry
 }
 
-/** 崖面：沿轮廓的每个点向外扫一遍断面，逐列连成条带。 */
-function buildCliff(outline: ReadonlyArray<[number, number]>): THREE.BufferGeometry {
-  const normals = outwardNormals(outline)
+/**
+ * 崖面：沿轮廓的每个点向外扫一遍断面，逐列连成条带。
+ * 崖沿不在地面高度时（湾头），整条断面按"崖沿到崖脚"的实际落差等比压扁。
+ */
+function buildCliff(
+  outline: ReadonlyArray<[number, number]>,
+  normals: ReadonlyArray<[number, number]>,
+  rims: readonly number[],
+): THREE.BufferGeometry {
   const rows = CLIFF_PROFILE.length
   const count = outline.length
   const positions: number[] = []
@@ -155,12 +284,14 @@ function buildCliff(outline: ReadonlyArray<[number, number]>): THREE.BufferGeome
   const tint = new THREE.Color()
   outline.forEach(([x, z], i) => {
     const [nx, nz] = normals[i]!
+    const rim = rims[i]!
+    const squash = (rim - CLIFF_FOOT_Y) / (GROUND_Y - CLIFF_FOOT_Y)
     for (let row = 0; row < rows; row++) {
       const [out, dy] = CLIFF_PROFILE[row]!
-      const reach = out + faceJitter(x, z, row)
+      const reach = (out + faceJitter(x, z, row)) * Math.max(squash, 0.5)
       const px = x + nx * reach
       const pz = z + nz * reach
-      const py = GROUND_Y + dy
+      const py = rim + dy * squash
       positions.push(px, py, pz)
       cliffFaceColour(py, x, z, tint)
       colors.push(tint.r, tint.g, tint.b)
@@ -199,5 +330,18 @@ function buildCliff(outline: ReadonlyArray<[number, number]>): THREE.BufferGeome
 
 export function buildIsland(island: Island): IslandGeometry {
   const outline = resamplePolygon(island.outline, OUTLINE_SPACING)
-  return { top: buildTop(outline), cliff: buildCliff(outline) }
+  const normals = outwardNormals(outline)
+  const inward = normals.map(([x, z]) => [-x, -z] as [number, number])
+  const weights = headWeights(island, outline)
+  const rims = weights.map((weight) => GROUND_Y - (GROUND_Y - BEACH_TOP_Y) * weight)
+  // 平顶的边界：湾头那一段退到缓坡顶上，其余就是崖沿。
+  const plateau = outline.map(([x, z], i): [number, number] => {
+    const reach = BAY_SLOPE_RUN * weights[i]!
+    return [x + inward[i]![0] * reach, z + inward[i]![1] * reach]
+  })
+  return {
+    top: buildTop(plateau),
+    slope: buildSlope(outline, inward, weights),
+    cliff: buildCliff(outline, normals, rims),
+  }
 }

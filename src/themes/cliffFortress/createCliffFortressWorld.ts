@@ -61,8 +61,13 @@ export function createCliffFortressWorld(definition: Readonly<WorldDefinition>):
     ['top', grassMaterial],
     ['cliff', rockMaterial],
   ] as const) {
-    const merged = mergeGeometries(islandParts.map((part) => part[kind]))
-    islandParts.forEach((part) => part[kind].dispose())
+    // 湾头缓坡与平顶同材质，并进同一批。
+    const parts =
+      kind === 'top'
+        ? islandParts.flatMap((part) => [part.top, part.slope])
+        : islandParts.map((part) => part.cliff)
+    const merged = mergeGeometries(parts.filter((part) => part.getIndex()!.count > 0))
+    for (const part of islandParts) for (const geometry of [part.top, part.slope, part.cliff]) if (geometry !== merged) geometry.dispose()
     geometries.push(merged)
     const mesh = new THREE.Mesh(merged, material)
     mesh.name = `cliff-terrain/${kind}`

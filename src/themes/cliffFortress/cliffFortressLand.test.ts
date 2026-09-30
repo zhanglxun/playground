@@ -4,15 +4,19 @@ import { describe, expect, it } from 'vitest'
 import { containsPoint, distanceToPolygon, outwardNormals } from '../shared/polygonField'
 import { CLIFF_FORTRESS_THEME as theme } from './cliffFortressTheme'
 import {
+  BAY_SLOPE_RUN,
+  BEACH_TOP_Y,
   CLIFF_FOOT_Y,
   GROUND_Y,
+  baySlopeHeight,
+  bayHeadWeight,
   ISLANDS,
   buildIsland,
   cliffFaceColour,
   cliffHeightAt,
   islandAt,
 } from './cliffFortressLand'
-import { CLIFF_LAYOUT, terrainAt } from './cliffFortressTerrain'
+import { CLIFF_GRID, CLIFF_LAYOUT, terrainAt } from './cliffFortressTerrain'
 import { createCliffFortressWorld } from './createCliffFortressWorld'
 
 const brightness = (colour: THREE.Color) => (colour.r + colour.g + colour.b) / 3
@@ -81,19 +85,33 @@ describe('崖岛要塞陆地（0.9.0 R1 地形骨架）', () => {
     }
   })
 
-  it('崖面顶排正好落在轮廓上（平顶与崖面之间没有缝）', () => {
+  it('平顶、缓坡、崖面之间没有缝：平顶边界点要么是崖沿、要么是缓坡顶', () => {
     const island = ISLANDS[0]!
-    const { top, cliff } = buildIsland(island)
-    const rim = new Set<string>()
+    const { top, slope, cliff } = buildIsland(island)
     const key = (x: number, z: number) => `${x.toFixed(4)},${z.toFixed(4)}`
-    const position = cliff.getAttribute('position')
-    for (let i = 0; i < position.count; i++)
-      if (position.getY(i) === GROUND_Y) rim.add(key(position.getX(i), position.getZ(i)))
+    const at = (geometry: THREE.BufferGeometry, y?: number) => {
+      const set = new Set<string>()
+      const position = geometry.getAttribute('position')
+      for (let i = 0; i < position.count; i++)
+        if (y === undefined || Math.abs(position.getY(i) - y) < 1e-6)
+          set.add(key(position.getX(i), position.getZ(i)))
+      return set
+    }
+    const rimAt8 = at(cliff, GROUND_Y)
+    const slopeTop = at(slope, GROUND_Y)
     const topPosition = top.getAttribute('position')
-    for (let i = 0; i < topPosition.count; i++)
-      expect(rim.has(key(topPosition.getX(i), topPosition.getZ(i)))).toBe(true)
-    top.dispose()
-    cliff.dispose()
+    for (let i = 0; i < topPosition.count; i++) {
+      const k = key(topPosition.getX(i), topPosition.getZ(i))
+      expect(rimAt8.has(k) || slopeTop.has(k), k).toBe(true)
+    }
+    // 缓坡的坡脚那一排就是湾头的崖沿。
+    const cliffAll = at(cliff)
+    const slopePosition = slope.getAttribute('position')
+    let rimMatches = 0
+    for (let i = 0; i < slopePosition.count; i += 11)
+      if (cliffAll.has(key(slopePosition.getX(i), slopePosition.getZ(i)))) rimMatches += 1
+    expect(rimMatches).toBe(slopePosition.count / 11)
+    for (const geometry of [top, slope, cliff]) geometry.dispose()
   })
 
   it('地形函数：岛上是地面高度，离岸越远越低，远海是崖脚高度', () => {
@@ -139,7 +157,7 @@ describe('崖岛要塞陆地（0.9.0 R1 地形骨架）', () => {
     world.dispose()
   })
 
-  it('村落按地形函数落位：每栋取到的地面都是岛上的地面高度', async () => {
+  it('村落坐在湾头缓坡上：从坡顶一路落到接近沙滩，没有一栋掉进水里', async () => {
     const { buildVillage } = await import('./cliffFortressVillage')
     const sampled: number[] = []
     const parts = buildVillage((x, z) => {
@@ -148,7 +166,12 @@ describe('崖岛要塞陆地（0.9.0 R1 地形骨架）', () => {
       return height
     })
     expect(sampled.length).toBeGreaterThan(15)
-    for (const height of sampled) expect(height).toBe(GROUND_Y)
+    for (const height of sampled) {
+      expect(height).toBeGreaterThanOrEqual(BEACH_TOP_Y)
+      expect(height).toBeLessThanOrEqual(GROUND_Y)
+    }
+    // 概念图的"一级级往下落"：最低一栋与最高一栋差出大半个坡。
+    expect(Math.max(...sampled) - Math.min(...sampled)).toBeGreaterThan(4)
     Object.values(parts).forEach((geometry) => geometry.dispose())
   })
 
@@ -165,5 +188,71 @@ describe('崖岛要塞陆地（0.9.0 R1 地形骨架）', () => {
       })
       expect(outside / island.outline.length, island.id).toBeGreaterThan(0.97)
     }
+  })
+
+  describe('湾头缓坡（R2b）', () => {
+    it('湾头崖沿降到接近水面，两端回到地面高度', () => {
+      expect(bayHeadWeight(0)).toBe(0)
+      expect(bayHeadWeight(1)).toBe(0)
+      expect(bayHeadWeight(0.65)).toBe(1)
+      const [hx, hz] = CLIFF_LAYOUT.bay.beachInnerEdge[25]!
+      expect(cliffHeightAt(hx! + 0.01, hz! - 0.3)).toBeLessThan(BEACH_TOP_Y + 0.3)
+      const [ex, ez] = CLIFF_LAYOUT.bay.beachInnerEdge[0]!
+      expect(baySlopeHeight(ex!, ez!)).toBeUndefined()
+    })
+
+    it('从沙滩往内陆单调升高，走完一段缓坡就是平顶', () => {
+      // 湾头中段沿内陆方向（-z）走。
+      let previous = -Infinity
+      for (let z = 8; z >= 8 - BAY_SLOPE_RUN - 2; z -= 0.5) {
+        const height = cliffHeightAt(4.6, z)
+        expect(height).toBeGreaterThanOrEqual(previous - 1e-9)
+        previous = height
+      }
+      expect(cliffHeightAt(4.6, 8 - BAY_SLOPE_RUN - 1)).toBe(GROUND_Y)
+    })
+
+    it('地面契约：每一个可建格的中心和四角都精确落在 groundSurfaceY', () => {
+      let buildable = 0
+      for (let y = 0; y < CLIFF_GRID.height; y++)
+        for (let x = 0; x < CLIFF_GRID.width; x++) {
+          const cx = CLIFF_GRID.originWorldX + (x + 0.5) * CLIFF_GRID.cellSize
+          const cz = CLIFF_GRID.originWorldZ + (y + 0.5) * CLIFF_GRID.cellSize
+          if (terrainAt(cx, cz) !== 'buildable') continue
+          buildable += 1
+          for (const [dx, dz] of [
+            [0, 0],
+            [-1, -1],
+            [1, -1],
+            [-1, 1],
+            [1, 1],
+          ] as const)
+            expect(cliffHeightAt(cx + dx, cz + dz), `cell ${x},${y}`).toBe(GROUND_Y)
+        }
+      expect(buildable).toBeGreaterThan(250)
+    })
+
+    it('湾头逐点射线：地形处处有面，网格与地形函数对得上、不会让房子悬空', () => {
+      const world = createCliffFortressWorld(theme.world)
+      const terrain = world.root.children.find((o) => o.userData.sceneElementId === 'cliff-terrain')!
+      world.root.updateMatrixWorld(true)
+      const raycaster = new THREE.Raycaster()
+      let checked = 0
+      for (let x = -12; x <= 18; x += 1.5)
+        for (let z = -12; z <= 12; z += 1.5) {
+          if (!islandAt(x, z)) continue
+          raycaster.set(new THREE.Vector3(x, 40, z), new THREE.Vector3(0, -1, 0))
+          const hit = raycaster.intersectObject(terrain, true)[0]
+          expect(hit, `hole at ${x},${z}`).toBeDefined()
+          // 缓坡网格沿轮廓法线扫、函数按到沙滩内缘的最近距离算，两端渐隐段会差一点；
+          // 只允许网格**略高**（房子微微埋进坡里），不允许网格更低（房子悬空）。
+          const gap = hit!.point.y - cliffHeightAt(x, z)
+          expect(gap, `${x},${z}`).toBeGreaterThan(-0.15)
+          expect(gap, `${x},${z}`).toBeLessThan(0.8)
+          checked += 1
+        }
+      expect(checked).toBeGreaterThan(150)
+      world.dispose()
+    })
   })
 })

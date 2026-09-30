@@ -101,3 +101,39 @@ export function resamplePolygon(points: Polygon, spacing: number): Array<[number
   }
   return result
 }
+
+/**
+ * 点到**开放**折线的最近点：距离与按弧长归一化的位置 `t`（0 = 起点，1 = 终点）。
+ * 沿一条岸线做"越往中间越怎样"的渐变时用 `t`。
+ */
+export function nearestOnPolyline(
+  x: number,
+  z: number,
+  line: Polygon,
+): { distance: number; t: number } {
+  let total = 0
+  const lengths: number[] = []
+  for (let i = 0; i < line.length - 1; i++) {
+    const length = Math.hypot(line[i + 1]![0]! - line[i]![0]!, line[i + 1]![1]! - line[i]![1]!)
+    lengths.push(length)
+    total += length
+  }
+  let best = { distance: Infinity, t: 0 }
+  let travelled = 0
+  for (let i = 0; i < line.length - 1; i++) {
+    const [ax, az] = line[i]!,
+      [bx, bz] = line[i + 1]!
+    const dx = bx! - ax!,
+      dz = bz! - az!
+    const length = lengths[i]!
+    const u =
+      length === 0
+        ? 0
+        : Math.max(0, Math.min(1, ((x - ax!) * dx + (z - az!) * dz) / (length * length)))
+    const distance = Math.hypot(x - ax! - u * dx, z - az! - u * dz)
+    if (distance < best.distance)
+      best = { distance, t: total === 0 ? 0 : (travelled + u * length) / total }
+    travelled += length
+  }
+  return best
+}
