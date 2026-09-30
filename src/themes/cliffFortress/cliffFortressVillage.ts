@@ -48,7 +48,7 @@ export const VILLAGE_ROWS = [4.3, 7.7, 11.1, 14.5]
  * 不是横平竖直的方阵。每道弧是沙滩内缘往坡上平移一段距离，沿弧按弧长逐栋排，
  * 偶尔空出一格留给花园和棕榈；钟楼在第二道靠码头一侧。
  */
-function layoutVillage(): Building[] {
+function layoutVillage(gardens: Array<{ x: number; z: number }> = []): Building[] {
   const buildings: Building[] = []
   // 沙滩内缘上湾头度够高的那段，才是缓坡，才排房子。
   const head: number[] = []
@@ -91,6 +91,8 @@ function layoutVillage(): Building[] {
       const d = 1.9 + hash(seed + 7.3) * 0.6
       // 约一成半空出来：花园、小巷、棕榈。
       if (hash(seed + 1.1) < 0.15) {
+        const garden = at(s + w * 0.4)
+        gardens.push({ x: garden.x, z: garden.z })
         s += w * 0.8
         continue
       }
@@ -127,6 +129,13 @@ function layoutVillage(): Building[] {
 
 function distanceFromInner(x: number, z: number): number {
   return nearestOnPolyline(x, z, INNER).distance
+}
+
+/** 村落里空出来的花园格（世界坐标），种棕榈与花。 */
+export function villageGardens(): Array<{ x: number; z: number }> {
+  const gardens: Array<{ x: number; z: number }> = []
+  layoutVillage(gardens)
+  return gardens
 }
 
 /** 给测试读：村落布局（世界坐标）。 */

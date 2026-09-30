@@ -6,6 +6,7 @@ import { seedUnit } from '../shared/proceduralMath'
 import { ROCK_VARIANTS, type RockChunk } from './cliffFortressColumns'
 import { GROUND_Y, BEACH_TOP_Y, bayHeadWeight } from './cliffFortressLand'
 import { CLIFF_LAYOUT } from './cliffFortressTerrain'
+import { villageGardens } from './cliffFortressVillage'
 
 /**
  * 湾头度假区：沙滩、石砌码头、小船、遮阳伞与躺椅、棕榈。
@@ -55,9 +56,12 @@ export function buildBeach(): THREE.BufferGeometry {
     const length = Math.hypot(dx, dz) || 1
     dx /= length
     dz /= length
+    // 沙滩内缘最高到 1.2：两端崖沿还有 3～4 高，沙若一直铺上去会顺着崖面爬成一道陡坡，
+    // 读成几级浅色台阶。更高的部分交给崖面石块。
+    const top = Math.min(rim, 1.2)
     const points: Array<[number, number, number, THREE.Color]> = [
-      [ix! - dx * 0.2, rim + 0.03, iz! - dz * 0.2, DRY_SAND],
-      [ix! + (wx! - ix!) * 0.55, (rim + 0.12) / 2 + 0.05, iz! + (wz! - iz!) * 0.55, DRY_SAND],
+      [ix! - dx * 0.2, top + 0.03, iz! - dz * 0.2, DRY_SAND],
+      [ix! + (wx! - ix!) * 0.55, (top + 0.12) / 2 + 0.05, iz! + (wz! - iz!) * 0.55, DRY_SAND],
       [wx!, 0.06, wz!, WET_SAND],
       [wx! + dx * 3, -1.1, wz! + dz * 3, SUNK_SAND],
     ]
@@ -268,9 +272,9 @@ export function palmGeometry(): THREE.BufferGeometry {
   return mergeGeometries(parts)!
 }
 
-/** 棕榈的位置：海滨步道（沙滩内缘往坡上一点）与村落里。 */
+/** 棕榈的位置：海滨步道（沙滩内缘往坡上一点）与村落里空出来的花园格。 */
 export function palmSpots(): Array<[number, number]> {
-  const spots: Array<[number, number]> = []
+  const spots: Array<[number, number]> = villageGardens().map(({ x, z }) => [x, z])
   for (let i = 6; i < Math.min(INNER.length, WET.length); i += 7) {
     const { weight } = beachProfile(i)
     if (weight < 0.9) continue

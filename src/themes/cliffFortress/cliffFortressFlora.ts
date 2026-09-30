@@ -53,6 +53,23 @@ function nearestRim(x: number, z: number): number {
   return distance
 }
 
+/**
+ * 灌木颜色：大多是深浅不一的绿，一部分开花——村落附近多是紫红的三角梅，
+ * 崖顶零星是黄色的金雀花与浅黄绿的花丛（概念图的前景；纯白的花团在这个尺度读成一坨坨雪）。
+ */
+const BLOOMS = { village: [0xc24f8e, 0xd66aa3, 0xe0c04a], cliff: [0xd9b43c, 0xb9c25a] }
+function shrubTint(x: number, z: number, seed: number): THREE.Color {
+  const nearVillage = HOUSES.some((house) => Math.hypot(x - house.x, z - house.z) < 7)
+  const bloom = seedUnit(seed + 9.7)
+  if (nearVillage && bloom < 0.35)
+    return new THREE.Color(
+      BLOOMS.village[Math.floor(seedUnit(seed + 10.1) * BLOOMS.village.length)]!,
+    )
+  if (!nearVillage && bloom < 0.07)
+    return new THREE.Color(BLOOMS.cliff[Math.floor(seedUnit(seed + 10.1) * BLOOMS.cliff.length)]!)
+  return SHRUB_GREENS[Math.floor(seedUnit(seed + 7.3) * SHRUB_GREENS.length)]!.clone()
+}
+
 /** 团块噪声：0～1，灌木成团长在高值处。 */
 function clump(x: number, z: number): number {
   return 0.5 + 0.5 * (wobble(x, z, 0.21) * 0.65 + wobble(x + 40, z - 17, 0.53) * 0.35)
@@ -106,9 +123,9 @@ export function collectPlants(): Plant[] {
         y: cliffHeightAt(px, pz),
         scale: tree ? 0.9 + seedUnit(seed + 5.9) * 0.5 : 0.55 + seedUnit(seed + 5.9) * 0.75,
         yaw: seedUnit(seed + 6.7) * Math.PI * 2,
-        tint: (tree ? TREE_TINTS : SHRUB_GREENS)[
-          Math.floor(seedUnit(seed + 7.3) * (tree ? TREE_TINTS : SHRUB_GREENS).length)
-        ]!.clone(),
+        tint: tree
+          ? TREE_TINTS[Math.floor(seedUnit(seed + 7.3) * TREE_TINTS.length)]!.clone()
+          : shrubTint(px, pz, seed),
       })
     }
   return plants
