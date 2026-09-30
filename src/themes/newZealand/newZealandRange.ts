@@ -37,18 +37,18 @@ interface RidgeNode {
 }
 
 const RIDGE_NODES: readonly RidgeNode[] = [
-  { cellX: 27, cellY: 170, height: 18, width: 17 },
-  { cellX: 27, cellY: 180, height: 33, width: 18 },
-  { cellX: 27, cellY: 190, height: 26, width: 16 },
-  { cellX: 28, cellY: 198, height: 42, width: 17 },
+  { cellX: 27, cellY: 170, height: 26, width: 17 },
+  { cellX: 27, cellY: 180, height: 46, width: 18 },
+  { cellX: 27, cellY: 190, height: 36, width: 16 },
+  { cellX: 28, cellY: 198, height: 60, width: 17 },
   // Aoraki.
-  { cellX: 29, cellY: 206, height: 56, width: 20 },
-  { cellX: 29, cellY: 214, height: 45, width: 18 },
-  { cellX: 30, cellY: 224, height: 34, width: 15 },
-  { cellX: 33, cellY: 232, height: 43, width: 15 },
-  { cellX: 36, cellY: 240, height: 30, width: 14 },
-  { cellX: 37, cellY: 248, height: 34, width: 14 },
-  { cellX: 37, cellY: 256, height: 22, width: 13 },
+  { cellX: 29, cellY: 206, height: 82, width: 20 },
+  { cellX: 29, cellY: 214, height: 64, width: 18 },
+  { cellX: 30, cellY: 224, height: 48, width: 15 },
+  { cellX: 33, cellY: 232, height: 60, width: 15 },
+  { cellX: 36, cellY: 240, height: 42, width: 14 },
+  { cellX: 37, cellY: 248, height: 48, width: 14 },
+  { cellX: 37, cellY: 256, height: 30, width: 13 },
 ]
 
 export const RANGE_RIDGE: readonly { x: number; z: number; height: number; width: number }[] =
@@ -133,12 +133,12 @@ function gullies(sample: RidgeSample): number {
   const mask =
     smoothstep(sample.d, 0.12, 0.4) *
     (1 - smoothstep(sample.d, 0.78, 1)) *
-    smoothstep(sample.base, 3, 12)
+    smoothstep(sample.base, 4, 17)
   if (mask <= 0) return 0
   const phase = sample.arc * 0.52 + Math.sin(sample.arc * 0.19) * 1.7
   const fine = Math.sin(sample.arc * 1.31 + sample.d * 5)
   const rib = Math.pow(Math.abs(Math.sin(phase)), 0.85) - 0.62
-  return mask * (rib * 5.2 + fine * 0.7)
+  return mask * (rib * 7.4 + fine * 1.0)
 }
 
 /** Height of the range above `groundSurfaceY` at a world-space point. 0 off the range. */

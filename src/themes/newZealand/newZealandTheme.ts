@@ -77,7 +77,7 @@ export const NEW_ZEALAND_SCENE_ELEMENT_IDS = [
   'cook-strait-lighthouse',
   'rolling-downs',
   'glacial-meltwater-stream',
-  'pasture-drystone-walls',
+  'pasture-wildflowers',
   'coastal-seabirds-flock',
   'canopy-valley-mist',
 ] as const
@@ -198,7 +198,7 @@ export const NEW_ZEALAND_THEME = withCarnivalFacilities({
       { id: 'glacial-meltwater-stream', name: '冰川融水溪流', kind: 'water' },
       { id: 'milford-fiord', name: '米尔福德峡湾', kind: 'water' },
       { id: 'rotorua-geothermal-pools', name: '罗托鲁瓦地热池', kind: 'water' },
-      { id: 'pasture-drystone-walls', name: '牧场干砌石墙与草甸', kind: 'promenade' },
+      { id: 'pasture-wildflowers', name: '牧场野花草甸', kind: 'vegetation' },
       { id: 'alpine-discovery-trail', name: '高山探索步道', kind: 'promenade' },
       { id: 'nz-coastal-lighting', name: '海岸步道灯', kind: 'lighting' },
       { id: 'coastal-seabirds-flock', name: '海峡飞鸟群', kind: 'traffic' },

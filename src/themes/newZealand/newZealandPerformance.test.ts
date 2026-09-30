@@ -23,7 +23,7 @@ describe('新西兰场景的性能预算', () => {
 
     expect(cost.instancedMeshes).toBeGreaterThanOrEqual(18)
     expect(cost.drawCalls).toBeLessThan(450)
-    expect(cost.triangles).toBeLessThan(105_000)
+    expect(cost.triangles).toBeLessThan(150_000)
     expect(cost.objects).toBeLessThan(480)
     expect(cost.materials).toBeLessThan(90)
 

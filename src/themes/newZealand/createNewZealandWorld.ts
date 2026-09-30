@@ -49,7 +49,7 @@ function createCanvas(w: number, h: number): CanvasRenderingContext2D | null {
  * this canvas as straight strokes, which at `repeat 1/56` came back out as a
  * dark green line every fourteen world units — the whole island read as if it
  * had been ruled into squares. Boundaries are three-dimensional now (see
- * `createPastureDrystoneWalls`); the texture's only job is to keep large flat
+ * `R4 boundary generation`); the texture's only job is to keep large flat
  * areas from looking like painted card, so it carries nothing with an edge.
  */
 function createPastureTexture(): THREE.MeshStandardMaterial {
@@ -292,9 +292,6 @@ const materials = {
   }),
   plaza: new THREE.MeshStandardMaterial({ color: 0xd8cdb4, roughness: 0.92 }),
   trail: new THREE.MeshStandardMaterial({ color: 0xc2b189, roughness: 0.94 }),
-  // Weathered schist, not slate. At 0x6e685f the walls came out as near-black
-  // bars lying on bright pasture and read as fallen logs, not field boundaries.
-  drystone: new THREE.MeshStandardMaterial({ color: 0xa79f90, roughness: 0.95 }),
   wildflowerWhite: new THREE.MeshStandardMaterial({ color: 0xfaf9f5, roughness: 0.9 }),
   wildflowerYellow: new THREE.MeshStandardMaterial({ color: 0xfad02c, roughness: 0.88 }),
   wildflowerPurple: new THREE.MeshStandardMaterial({ color: 0xa892c6, roughness: 0.9 }),
@@ -573,9 +570,9 @@ function createSouthernAlps(groundY: number): THREE.Group {
 function createAoraki(groundY: number): THREE.Group {
   const group = new THREE.Group()
   group.name = '库克山'
-  const spireHeight = 9
+  const spireHeight = 12
   const base = groundY + AORAKI_SUMMIT.height - 1.2
-  const rock = new THREE.Mesh(new THREE.ConeGeometry(4.2, spireHeight, 5), materials.rock)
+  const rock = new THREE.Mesh(new THREE.ConeGeometry(4.6, spireHeight, 5), materials.rock)
   rock.position.y = base + spireHeight / 2
   rock.rotation.y = 0.5
   const cap = new THREE.Mesh(new THREE.ConeGeometry(2.3, spireHeight * 0.55, 5), materials.snow)
@@ -894,10 +891,20 @@ interface Ferry {
   baseY: number
   z: number
   span: number
+  /** Western end of the route. Must stay clear of the bridge deck and piers. */
+  originX: number
 }
 
-/** Interislander-style ferry working the strait, east to west and back. */
-function createFerry(waterLevel: number, straitZ: number, span: number): Ferry {
+/**
+ * Interislander-style ferry working the strait, east of the bridge.
+ *
+ * The bridge crosses the whole strait north–south at ground height, so a ferry
+ * sailing east–west through the channel has to pass straight through the deck and
+ * its piers — which is exactly what it did. There is no way to sail under a bridge
+ * whose deck sits flush with the roads laid on it, so the route now stops short of
+ * it: out to the open sea and back, turning around in the east.
+ */
+function createFerry(waterLevel: number, straitZ: number, span: number, originX: number): Ferry {
   const root = register(new THREE.Group(), 'cook-strait-ferry')
   root.name = '海峡渡轮'
   const hull = new THREE.Mesh(new THREE.BoxGeometry(7.5, 1.5, 2.6), materials.hull)
@@ -916,7 +923,7 @@ function createFerry(waterLevel: number, straitZ: number, span: number): Ferry {
   funnel.position.set(-1.9, 3.6, 0)
   root.add(hull, bow, band, house, bridgeDeck, funnel)
   root.position.y = waterLevel + 0.1
-  return { root, speed: 2.4, phase: 0, baseY: waterLevel + 0.1, z: straitZ, span }
+  return { root, speed: 2.4, phase: 0, baseY: waterLevel + 0.1, z: straitZ, span, originX }
 }
 
 /**
@@ -1258,7 +1265,7 @@ function collectPlantings(): PlantPlacement[] {
       if (isNearStream(center.x, center.z)) continue
       // Trees stand on the ground the mountain leaves them: none on the bare rock
       // and snow, and the height they stand at includes the slope they are on.
-      if (rangeHeightAt(center.x, center.z) > 12) continue
+      if (rangeHeightAt(center.x, center.z) > 16) continue
       const jitterX = (hashUnit(x, y, 11) - 0.5) * 1.4
       const jitterZ = (hashUnit(x, y, 13) - 0.5) * 1.4
       // Scaled up by roughly half. These sizes were carried over from the 50×50
@@ -1885,69 +1892,24 @@ function createGlacialStream(groundY: number): THREE.Group {
 }
 
 /**
- * Drystone walls and wildflower meadows across the pasture.
+ * Wildflower meadows on the scenery ground.
  *
- * The walls are the field boundaries that used to be painted into the pasture
- * texture as straight strokes. As geometry they cast a shadow, follow the
- * ground over the downs, and stop where a real wall stops — which is the whole
- * difference between a boundary and a grid line.
+ * This used to be fourteen hand-placed drystone walls as well. They ran as
+ * axis-aligned straight lines across the pasture and through the preset park,
+ * and were removed outright rather than patched: a field boundary that is not
+ * derived from the ground it stands on is a grid line, whatever it is made of.
+ * Boundaries return in R4, generated along the real edges of the hill country.
  *
  * The flowers grew by a factor of nine in volume. At `IcosahedronGeometry(0.35)`
  * scaled to half height they were three-centimetre specks on a 600-unit map:
- * present in the code, invisible on screen. They are clumps now, and there are
- * three times as many.
+ * present in the code, invisible on screen. They are clumps now.
+ *
+ * Meadows stay off buildable cells — a flower clump there is a permanent prop the
+ * player can neither remove nor build around.
  */
-function createPastureDrystoneWalls(groundY: number): THREE.Group {
-  const group = register(new THREE.Group(), 'pasture-drystone-walls')
-  group.name = '牧场干砌石墙与草甸'
-
-  // Drystone wall segments: [x, z, length, rotY]. Longer runs than the first
-  // pass used — a 6-unit stub in open country reads as debris, not a boundary.
-  const wallDefs: ReadonlyArray<readonly [number, number, number, number]> = [
-    [-6, 88, 17, 0.08],
-    [-6, 96, 14, 1.54],
-    [14, 82, 19, 0.12],
-    [28, 88, 15, -0.06],
-    [8, 115, 21, 0.02],
-    [18, 126, 17, 1.48],
-    [32, 132, 16, -0.12],
-    [6, 150, 18, 0.04],
-    [24, 196, 20, 0.1],
-    [40, 204, 15, 1.52],
-    [-16, 74, 16, 1.5],
-    [46, 118, 18, 0.06],
-    [-2, 216, 17, 1.46],
-    [34, 236, 14, 0.09],
-  ]
-
-  for (const [x, z, len, rot] of wallDefs) {
-    // Built from short courses rather than one long box so the wall steps over
-    // the ground it crosses instead of guillotining through a rise.
-    const courses = Math.max(2, Math.round(len / 3.5))
-    for (let course = 0; course < courses; course += 1) {
-      const offset = (course - (courses - 1) / 2) * (len / courses)
-      const cx = x + Math.cos(rot) * offset
-      const cz = z - Math.sin(rot) * offset
-      // Walls are authored as a centre and a bearing, so a long run near the
-      // coast can put its far courses out past the shoreline.
-      if (!isOnLand(cx, cz) || isNearStream(cx, cz)) continue
-      // A wall on a buildable cell is a permanent obstacle the player can neither
-      // remove nor build around — the hand-placed runs used to cut straight
-      // through the preset park. Field boundaries belong on scenery ground only.
-      const wallCell = worldToCell(cx, cz)
-      if (classifyCell(wallCell.x, wallCell.y) === 'buildable') continue
-      // Courses vary in height so the top of the wall is a broken line. A run
-      // of identical boxes reads as a milled plank lying in the grass.
-      const height = 0.86 + hashUnit(course, len, 7) * 0.32
-      const stone = new THREE.Mesh(
-        new THREE.BoxGeometry(len / courses + 0.12, height, 0.62),
-        materials.drystone,
-      )
-      stone.position.set(cx, groundY + hillHeightAt(cx, cz) + height / 2, cz)
-      stone.rotation.y = rot + (hashUnit(course, len, 3) - 0.5) * 0.05
-      group.add(stone)
-    }
-  }
+function createPastureWildflowers(groundY: number): THREE.Group {
+  const group = register(new THREE.Group(), 'pasture-wildflowers')
+  group.name = '牧场野花草甸'
 
   // Wildflower meadows: 3 species (white clover, yellow gorse, purple gentian).
   //
@@ -1956,7 +1918,7 @@ function createPastureDrystoneWalls(groundY: number): THREE.Group {
   // a flower every few metres everywhere and read as confetti dropped on the
   // map. Meadows are patchy in life, and patchiness is also what leaves clean
   // green in between for the relief to show through.
-  const meadowCount = 22
+  const meadowCount = 44
   const perMeadow = 9
   const flowerGeo = new THREE.IcosahedronGeometry(0.62, 0)
   const species: ReadonlyArray<readonly [THREE.Material, number]> = [
@@ -1972,7 +1934,7 @@ function createPastureDrystoneWalls(groundY: number): THREE.Group {
     const mesh = new THREE.InstancedMesh(flowerGeo, material, meadowCount * perMeadow)
     let index = 0
     for (let meadow = 0; meadow < meadowCount; meadow += 1) {
-      const centreX = -34 + hashUnit(meadow, salt, 2) * 80
+      const centreX = -34 + hashUnit(meadow, salt, 2) * 160
       const centreZ = 30 + hashUnit(meadow, salt, 5) * 240
       // Random points in a rectangle over a long thin island land in the sea
       // about as often as they land on grass.
@@ -1984,6 +1946,8 @@ function createPastureDrystoneWalls(groundY: number): THREE.Group {
         const x = centreX + Math.cos(angle) * radius
         const z = centreZ + Math.sin(angle) * radius
         if (!isOnLand(x, z) || isNearStream(x, z)) continue
+        const flowerCell = worldToCell(x, z)
+        if (classifyCell(flowerCell.x, flowerCell.y) === 'buildable') continue
         const scale = 0.7 + hashUnit(meadow, flower + salt, 7) * 0.7
         rotation.setFromEuler(euler.set(0, hashUnit(meadow, flower, 13) * Math.PI, 0))
         matrix.compose(
@@ -2321,7 +2285,7 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
   const outcrops = createDownsOutcrops(groundY)
   const lighthouse = createCookStraitLighthouse(waterLevel, definition)
   const stream = createGlacialStream(groundY)
-  const drystoneWalls = createPastureDrystoneWalls(groundY)
+  const wildflowers = createPastureWildflowers(groundY)
   const seabirds = createSeabirdsFlock()
   const atmosphere = createAtmosphereClouds(groundY)
 
@@ -2336,7 +2300,8 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
   const skyTower = placeLandmark(createSkyTower(groundY), definition, 'auckland-sky-tower')
 
   const bridge = createCookStraitBridge(groundY, waterLevel, bridgeCenter)
-  const ferry = createFerry(waterLevel, bridgeCenter.z, 150)
+  // Bridge half-width 4.2 plus half the ferry's 7.5 hull, with margin.
+  const ferry = createFerry(waterLevel, bridgeCenter.z, 90, bridgeCenter.x + 14)
   const plants = createPlantField(collectPlantings(), groundY)
   const islets = createOffshoreIslets(waterLevel)
   const entranceAnchor = cellCenter(47, 201)
@@ -2356,7 +2321,7 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
     outcrops,
     lighthouse.root,
     stream,
-    drystoneWalls,
+    wildflowers,
     ...lakes,
     fiord,
     rotorua.root,
@@ -2413,7 +2378,7 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
       const span = ferry.span
       const travel = THREE.MathUtils.euclideanModulo(elapsedGameSeconds * ferry.speed, span * 2)
       const outbound = travel < span
-      ferry.root.position.x = outbound ? travel - span / 2 : span * 1.5 - travel
+      ferry.root.position.x = ferry.originX + (outbound ? travel : span * 2 - travel)
       ferry.root.position.z = ferry.z
       ferry.root.rotation.y = outbound ? 0 : Math.PI
       ferry.root.position.y = ferry.baseY + Math.sin(elapsedGameSeconds * 1.1) * 0.06

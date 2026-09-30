@@ -238,24 +238,56 @@ describe('NEW_ZEALAND_THEME', () => {
     runtime.dispose()
   })
 
-  it('石墙不压在可建造格上，玩家的建造区里没有拆不掉的障碍', () => {
+  it('野花不压在可建造格上，玩家的建造区里没有拆不掉的景物', () => {
     const runtime = NEW_ZEALAND_THEME.createWorld(NEW_ZEALAND_THEME.world)
     runtime.root.updateMatrixWorld(true)
-    let walls: THREE.Object3D | undefined
+    let flowers: THREE.Object3D | undefined
     runtime.root.traverse((object) => {
-      if (object.userData.sceneElementId === 'pasture-drystone-walls') walls = object
+      if (object.userData.sceneElementId === 'pasture-wildflowers') flowers = object
     })
-    let blocks = 0
-    const position = new THREE.Vector3()
-    walls?.traverse((object) => {
-      if (!(object instanceof THREE.Mesh) || !(object.geometry instanceof THREE.BoxGeometry)) return
-      blocks += 1
-      object.getWorldPosition(position)
-      const x = Math.floor((position.x - ORIGIN_WORLD_X) / CELL_SIZE)
-      const y = Math.floor((position.z - ORIGIN_WORLD_Z) / CELL_SIZE)
-      expect(classifyCell(x, y), `石墙块落在可建格 (${x},${y})`).not.toBe('buildable')
+    const matrix = new THREE.Matrix4()
+    const point = new THREE.Vector3()
+    let checked = 0
+    flowers?.traverse((object) => {
+      if (!(object instanceof THREE.InstancedMesh)) return
+      for (let index = 0; index < object.count; index += 1) {
+        object.getMatrixAt(index, matrix)
+        point.setFromMatrixPosition(matrix)
+        const x = Math.floor((point.x - ORIGIN_WORLD_X) / CELL_SIZE)
+        const y = Math.floor((point.z - ORIGIN_WORLD_Z) / CELL_SIZE)
+        checked += 1
+        expect(classifyCell(x, y), `野花落在可建格 (${x},${y})`).not.toBe('buildable')
+      }
     })
-    expect(blocks).toBeGreaterThan(0)
+    expect(checked).toBeGreaterThan(0)
+    runtime.dispose()
+  })
+
+  it('渡轮全程避开跨海大桥：船的包围盒从不与桥面、桥墩、护栏的范围相交', () => {
+    const runtime = NEW_ZEALAND_THEME.createWorld(NEW_ZEALAND_THEME.world)
+    const bridgeBox = new THREE.Box3()
+    const ferryBox = new THREE.Box3()
+    let bridge: THREE.Object3D | undefined
+    let ferry: THREE.Object3D | undefined
+    runtime.root.traverse((object) => {
+      if (object.userData.sceneElementId === 'cook-strait-bridge') bridge = object
+      if (object.userData.sceneElementId === 'cook-strait-ferry') ferry = object
+    })
+    runtime.update(0)
+    runtime.root.updateMatrixWorld(true)
+    bridgeBox.setFromObject(bridge!)
+    // 桥面在水面之上、船体在水面之上，只要平面范围相交就会穿模。
+    let travelled = 0
+    let minClearance = Infinity
+    for (let second = 0; second <= 600; second += 0.5) {
+      runtime.update(second)
+      ferry!.updateMatrixWorld(true)
+      ferryBox.setFromObject(ferry!)
+      const gapX = Math.max(ferryBox.min.x - bridgeBox.max.x, bridgeBox.min.x - ferryBox.max.x)
+      minClearance = Math.min(minClearance, gapX)
+      travelled = Math.max(travelled, ferryBox.max.x - ferryBox.min.x)
+    }
+    expect(minClearance, '渡轮与桥的平面间距').toBeGreaterThan(1)
     runtime.dispose()
   })
 
@@ -317,7 +349,7 @@ describe('NEW_ZEALAND_THEME', () => {
     let lighthouse: THREE.Object3D | undefined
     let downs: THREE.Object3D | undefined
     let stream: THREE.Object3D | undefined
-    let drystone: THREE.Object3D | undefined
+    let wildflowers: THREE.Object3D | undefined
     let seabirds: THREE.Object3D | undefined
     let atmosphere: THREE.Object3D | undefined
 
@@ -325,7 +357,7 @@ describe('NEW_ZEALAND_THEME', () => {
       if (obj.userData.sceneElementId === 'cook-strait-lighthouse') lighthouse = obj
       if (obj.userData.sceneElementId === 'rolling-downs') downs = obj
       if (obj.userData.sceneElementId === 'glacial-meltwater-stream') stream = obj
-      if (obj.userData.sceneElementId === 'pasture-drystone-walls') drystone = obj
+      if (obj.userData.sceneElementId === 'pasture-wildflowers') wildflowers = obj
       if (obj.userData.sceneElementId === 'coastal-seabirds-flock') seabirds = obj
       if (obj.userData.sceneElementId === 'canopy-valley-mist') atmosphere = obj
     })
@@ -333,7 +365,7 @@ describe('NEW_ZEALAND_THEME', () => {
     expect(lighthouse).toBeDefined()
     expect(downs).toBeDefined()
     expect(stream).toBeDefined()
-    expect(drystone).toBeDefined()
+    expect(wildflowers).toBeDefined()
     expect(seabirds).toBeDefined()
     expect(atmosphere).toBeDefined()
 
@@ -348,7 +380,7 @@ describe('NEW_ZEALAND_THEME', () => {
       expect(box.max.y - box.min.y).toBeGreaterThan(2)
     }
     expect(stream?.children.length).toBeGreaterThanOrEqual(6)
-    expect(drystone?.children.length).toBeGreaterThanOrEqual(10)
+    expect(wildflowers?.children.length).toBe(3)
     expect(seabirds?.children.length).toBe(5)
     expect(atmosphere?.children.length).toBeGreaterThanOrEqual(10)
 

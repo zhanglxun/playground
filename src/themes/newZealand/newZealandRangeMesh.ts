@@ -48,7 +48,7 @@ function wobble(x: number, z: number, frequency: number): number {
   )
 }
 
-export const SNOW_LINE = 31
+export const SNOW_LINE = 46
 
 /** Tint for one triangle of the range. Pure, so it can be tested without a renderer. */
 export function rangeFaceColour(
@@ -60,20 +60,20 @@ export function rangeFaceColour(
   out: THREE.Color = new THREE.Color(),
 ): THREE.Color {
   out.copy(PALETTE.grass)
-  out.lerp(PALETTE.tussock, smoothstep(height, 3, 13))
+  out.lerp(PALETTE.tussock, smoothstep(height, 4, 18))
   // Scrub fills gully floors low down, where the ground holds water.
   const scrub =
-    smoothstep(-gully, 0.4, 2.6) * (1 - smoothstep(height, 12, 24)) * smoothstep(height, 1.5, 5)
+    smoothstep(-gully, 0.4, 2.6) * (1 - smoothstep(height, 17, 33)) * smoothstep(height, 2, 7)
   out.lerp(PALETTE.scrub, scrub * 0.85)
   // Bare rock: high ground, or slope steep enough to shed soil.
   const rockBand = 0.5 + 0.5 * wobble(x, z, 0.23)
   const rock = Math.max(
-    smoothstep(height, 12 + rockBand * 5, 25 + rockBand * 5),
-    smoothstep(slope, 0.26, 0.5) * smoothstep(height, 5, 12),
+    smoothstep(height, 17 + rockBand * 7, 35 + rockBand * 7),
+    smoothstep(slope, 0.26, 0.5) * smoothstep(height, 7, 17),
   )
   out.lerp(rock > 0.5 && gully > 0.5 ? PALETTE.darkRock : PALETTE.rock, rock * 0.9)
   // Scree apron where rock meets the foot.
-  out.lerp(PALETTE.scree, smoothstep(height, 5, 11) * (1 - smoothstep(height, 11, 18)) * 0.35)
+  out.lerp(PALETTE.scree, smoothstep(height, 7, 15) * (1 - smoothstep(height, 15, 25)) * 0.35)
   // Snow: above a ragged line, held by troughs and shed by steep ribs.
   const line = SNOW_LINE + wobble(x, z, 0.31) * 3.2 - Math.max(0, -gully) * 0.9
   const snow = smoothstep(height, line, line + 5) * (1 - 0.72 * smoothstep(slope, 0.44, 0.66))
