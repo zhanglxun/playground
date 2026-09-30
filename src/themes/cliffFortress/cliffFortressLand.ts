@@ -9,6 +9,7 @@ import {
   type Polygon,
 } from '../shared/polygonField'
 import { seedUnit, smoothstep, wobble } from '../shared/proceduralMath'
+import { buildColumns, layoutColumns, type Column } from './cliffFortressColumns'
 // 直接读数据而不经 `cliffFortressTerrain`：那边的格子分类要反过来读这里的缓坡。
 import CLIFF_LAYOUT from './cliffFortressLayout.json'
 
@@ -122,7 +123,8 @@ export function cliffHeightAt(x: number, z: number): number {
     return slope ?? GROUND_Y
   }
   let distance = Infinity
-  for (const island of ISLANDS) distance = Math.min(distance, distanceToPolygon(x, z, island.outline))
+  for (const island of ISLANDS)
+    distance = Math.min(distance, distanceToPolygon(x, z, island.outline))
   for (let row = 1; row < CLIFF_PROFILE.length; row++) {
     const [outA, dyA] = CLIFF_PROFILE[row - 1]!
     const [outB, dyB] = CLIFF_PROFILE[row]!
@@ -142,7 +144,12 @@ const ROCK_LOW = new THREE.Color(0x87705b)
 const ROCK_WET = new THREE.Color(0x46424a)
 
 /** 崖面按高度分层上色：顶缘浅灰、崖面暖黄、下部转暗，水线附近近黑的湿岩。 */
-export function cliffFaceColour(y: number, x: number, z: number, out = new THREE.Color()): THREE.Color {
+export function cliffFaceColour(
+  y: number,
+  x: number,
+  z: number,
+  out = new THREE.Color(),
+): THREE.Color {
   out.copy(ROCK_WET)
   out.lerp(ROCK_LOW, smoothstep(y, 0.2, 1.8))
   out.lerp(ROCK_FACE, smoothstep(y, 2.2, 4.6))
@@ -158,6 +165,19 @@ export interface IslandGeometry {
   /** 湾头缓坡（只有主岛有；其余岛是空几何）。与平顶同材质。 */
   slope: THREE.BufferGeometry
   cliff: THREE.BufferGeometry
+  /** 崖壁石柱（R3），立在背板前面。 */
+  columns: THREE.BufferGeometry
+}
+
+const ISLAND_SALT: Record<IslandId, number> = { main: 11, outer: 5_311, fort: 9_733 }
+
+/** 某块岛的石柱布局（给测试与后续区块读）。 */
+export function islandColumns(island: Island): Column[] {
+  const outline = resamplePolygon(island.outline, OUTLINE_SPACING)
+  const normals = outwardNormals(outline)
+  const weights = headWeights(island, outline)
+  const rims = weights.map((weight) => GROUND_Y - (GROUND_Y - BEACH_TOP_Y) * weight)
+  return layoutColumns(outline, normals, rims, weights, ISLAND_SALT[island.id])
 }
 
 /** 轮廓上每个点的湾头度：只有正好落在沙滩内缘上的点才非零。 */
@@ -311,7 +331,9 @@ function buildCliff(
   // 翻不翻由第一块面的法线说了算：必须朝外，否则崖面被背面剔除，只能看到岛的内壁。
   const p = (index: number) => new THREE.Vector3().fromArray(positions, index * 3)
   const [a, b, c] = [indices[0]!, indices[1]!, indices[2]!]
-  const faceNormal = p(b).sub(p(a)).cross(p(c).sub(p(a)))
+  const faceNormal = p(b)
+    .sub(p(a))
+    .cross(p(c).sub(p(a)))
   const [nx, nz] = normals[0]!
   if (faceNormal.x * nx + faceNormal.z * nz < 0) {
     for (let i = 0; i < indices.length; i += 3) {
@@ -343,5 +365,6 @@ export function buildIsland(island: Island): IslandGeometry {
     top: buildTop(plateau),
     slope: buildSlope(outline, inward, weights),
     cliff: buildCliff(outline, normals, rims),
+    columns: buildColumns(layoutColumns(outline, normals, rims, weights, ISLAND_SALT[island.id])),
   }
 }

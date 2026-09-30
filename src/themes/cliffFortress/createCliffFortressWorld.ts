@@ -57,17 +57,27 @@ export function createCliffFortressWorld(definition: Readonly<WorldDefinition>):
   materials.set('grass', grassMaterial)
   materials.set('cliff-rock', rockMaterial)
   const islandParts = ISLANDS.map(buildIsland)
+  // 石柱是逐面平直着色、逐面上色的非索引几何，只要顶点色，不叠旧石材那套画横带的着色器——
+  // 层理现在是几何上的真台阶。
+  const columnMaterial = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    flatShading: true,
+    roughness: 0.93,
+  })
+  materials.set('cliff-columns', columnMaterial)
   for (const [kind, material] of [
     ['top', grassMaterial],
     ['cliff', rockMaterial],
+    ['columns', columnMaterial],
   ] as const) {
     // 湾头缓坡与平顶同材质，并进同一批。
     const parts =
       kind === 'top'
         ? islandParts.flatMap((part) => [part.top, part.slope])
-        : islandParts.map((part) => part.cliff)
-    const merged = mergeGeometries(parts.filter((part) => part.getIndex()!.count > 0))
-    for (const part of islandParts) for (const geometry of [part.top, part.slope, part.cliff]) if (geometry !== merged) geometry.dispose()
+        : islandParts.map((part) => part[kind])
+    const merged = mergeGeometries(
+      parts.filter((part) => (part.getIndex()?.count ?? part.getAttribute('position').count) > 0),
+    )
     geometries.push(merged)
     const mesh = new THREE.Mesh(merged, material)
     mesh.name = `cliff-terrain/${kind}`
@@ -75,6 +85,9 @@ export function createCliffFortressWorld(definition: Readonly<WorldDefinition>):
     mesh.receiveShadow = true
     terrain.add(mesh)
   }
+  // 各岛的零件已经并进三批，原件释放。
+  for (const part of islandParts)
+    for (const geometry of [part.top, part.slope, part.cliff, part.columns]) geometry.dispose()
   root.add(terrain)
 
   // 湾头村落：按地形函数取高（旧版要等网格到位再做射线，网格一撤就全掉到默认高度）。

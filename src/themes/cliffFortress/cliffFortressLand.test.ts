@@ -140,14 +140,20 @@ describe('崖岛要塞陆地（0.9.0 R1 地形骨架）', () => {
     const world = createCliffFortressWorld(theme.world)
     const terrain = world.root.children.find((o) => o.userData.sceneElementId === 'cliff-terrain')!
     // 同步：`ready` 之前地形已经在。
-    expect(terrain.children.length).toBe(2)
+    expect(terrain.children.map((o) => o.name).sort()).toEqual([
+      'cliff-terrain/cliff',
+      'cliff-terrain/columns',
+      'cliff-terrain/top',
+    ])
     await world.ready
     const names = new Set<string>()
     world.root.traverse((o) => {
       if (o instanceof THREE.Mesh) names.add(o.name)
     })
     expect([...names].some((name) => name.startsWith('cliff-paths/'))).toBe(false)
-    expect([...names].some((name) => name.startsWith('cliff-terrain/') && name.includes('stone'))).toBe(false)
+    expect(
+      [...names].some((name) => name.startsWith('cliff-terrain/') && name.includes('stone')),
+    ).toBe(false)
     for (const id of ['cliff-lighthouse', 'cliff-fort']) {
       const placement = theme.world.landmarks.find((p) => p.id === id)!
       expect(cliffHeightAt(placement.position[0], placement.position[2]), id).toBe(GROUND_Y)
@@ -234,7 +240,9 @@ describe('崖岛要塞陆地（0.9.0 R1 地形骨架）', () => {
 
     it('湾头逐点射线：地形处处有面，网格与地形函数对得上、不会让房子悬空', () => {
       const world = createCliffFortressWorld(theme.world)
-      const terrain = world.root.children.find((o) => o.userData.sceneElementId === 'cliff-terrain')!
+      const terrain = world.root.children.find(
+        (o) => o.userData.sceneElementId === 'cliff-terrain',
+      )!
       world.root.updateMatrixWorld(true)
       const raycaster = new THREE.Raycaster()
       let checked = 0

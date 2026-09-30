@@ -318,7 +318,41 @@
   "runway": [-13.519378158389479, -31.00816],
   "village": [3.73171, 11.0],
   "seaStack": [-22.22411111111111, 68.63355555555556],
-  "landmarks": [{"id": "cliff-lighthouse", "name": "岬角灯塔与守塔人小屋", "kind": "architecture", "position": [-14.952664657431708, 8, 49.6611]}, {"id": "cliff-fort", "name": "礁岛海上要塞", "kind": "architecture", "position": [53, 8, 27]}, {"id": "cliff-bridge", "name": "绕岩柱折桥", "kind": "infrastructure", "position": [0, 0, 0]}, {"id": "cliff-village", "name": "白墙红瓦海湾村落", "kind": "architecture", "position": [3.73171, 8, 11.0]}, {"id": "cliff-shelves", "name": "崖顶裂隙岩盘", "kind": "natural", "position": [0, 0, 0]}, {"id": "cliff-planting", "name": "海风灌木与草地层次", "kind": "natural", "position": [0, 0, 0]}, {"id": "cliff-runway", "name": "观光双翼机建模样板", "kind": "infrastructure", "position": [-13.519378158389479, 8, -31.00816]}, {"id": "cliff-paths", "name": "沿海步道与观景配套", "kind": "infrastructure", "position": [0, 0, 0]}],
+  "landmarks": [
+    {
+      "id": "cliff-lighthouse",
+      "name": "岬角灯塔与守塔人小屋",
+      "kind": "architecture",
+      "position": [-14.952664657431708, 8, 49.6611]
+    },
+    { "id": "cliff-fort", "name": "礁岛海上要塞", "kind": "architecture", "position": [53, 8, 27] },
+    { "id": "cliff-bridge", "name": "绕岩柱折桥", "kind": "infrastructure", "position": [0, 0, 0] },
+    {
+      "id": "cliff-village",
+      "name": "白墙红瓦海湾村落",
+      "kind": "architecture",
+      "position": [3.73171, 8, 11.0]
+    },
+    { "id": "cliff-shelves", "name": "崖顶裂隙岩盘", "kind": "natural", "position": [0, 0, 0] },
+    {
+      "id": "cliff-planting",
+      "name": "海风灌木与草地层次",
+      "kind": "natural",
+      "position": [0, 0, 0]
+    },
+    {
+      "id": "cliff-runway",
+      "name": "观光双翼机建模样板",
+      "kind": "infrastructure",
+      "position": [-13.519378158389479, 8, -31.00816]
+    },
+    {
+      "id": "cliff-paths",
+      "name": "沿海步道与观景配套",
+      "kind": "infrastructure",
+      "position": [0, 0, 0]
+    }
+  ],
   "bay": {
     "beachInnerEdge": [
       [-6.65008747132722, 26.82757319746098],
