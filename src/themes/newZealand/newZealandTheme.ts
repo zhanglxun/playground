@@ -104,7 +104,7 @@ export const NEW_ZEALAND_THEME = withCarnivalFacilities({
       // With an irregular coastline authored cell-by-cell already, that
       // fallback should never fire; these numbers just make sure it can't.
       buildableRadius: 320,
-      buildableHalfWidth: 80,
+      buildableHalfWidth: 120,
       buildableHalfDepth: 310,
       terrainOverrides: createTerrainOverrides(),
     },
@@ -177,7 +177,7 @@ export const NEW_ZEALAND_THEME = withCarnivalFacilities({
         id: 'south-island-pasture',
         name: '南岛牧场草甸',
         kind: 'vegetation',
-        interactionAnchor: { x: 33, y: 200 },
+        interactionAnchor: { x: 40, y: 199 },
       },
       { id: 'north-island-fern-forest', name: '北岛银蕨森林', kind: 'vegetation' },
       { id: 'southern-alps-ridge', name: '南阿尔卑斯山脊', kind: 'skyline' },
@@ -381,25 +381,25 @@ export const NEW_ZEALAND_THEME = withCarnivalFacilities({
       {
         id: 'nz-deco-hay-bale-1',
         definitionId: 'hay-bale',
-        gridPosition: { x: 29, y: 198 },
+        gridPosition: { x: 39, y: 197 },
         rotation: 0,
       },
       {
         id: 'nz-deco-paddock-fence-1',
         definitionId: 'paddock-fence',
-        gridPosition: { x: 33, y: 198 },
+        gridPosition: { x: 39, y: 200 },
         rotation: 0,
       },
       {
         id: 'nz-deco-sheepdog-statue-1',
         definitionId: 'sheepdog-statue',
-        gridPosition: { x: 37, y: 198 },
+        gridPosition: { x: 42, y: 198 },
         rotation: 0,
       },
       {
         id: 'nz-deco-milk-churn-cart-1',
         definitionId: 'milk-churn-cart',
-        gridPosition: { x: 41, y: 198 },
+        gridPosition: { x: 42, y: 201 },
         rotation: 0,
       },
       {

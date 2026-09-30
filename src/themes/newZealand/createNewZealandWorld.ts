@@ -1,7 +1,6 @@
 import * as THREE from 'three'
 
 import {
-  AORAKI_RANGE,
   AUCKLAND_HARBOUR,
   BRIDGE_CORRIDOR,
   CELL_SIZE,
@@ -29,6 +28,8 @@ import {
   rectCenter,
   type RowSpan,
 } from './newZealandTerrain'
+import { AORAKI_SUMMIT, rangeHeightAt } from './newZealandRange'
+import { createRangeMesh } from './newZealandRangeMesh'
 import type { WorldDefinition, WorldRuntime } from '../types'
 import { placeLandmark } from '../shared/landmarkPlacement'
 import { createLighthouseBeam } from '../shared/lighthouseBeam'
@@ -406,11 +407,10 @@ function enableShadows(root: THREE.Object3D): void {
  */
 const STREAM_RUNS: ReadonlyArray<ReadonlyArray<readonly [number, number, number]>> = [
   [
-    [-8, 128, 2.6],
-    [-2, 133, 3.2],
-    [4, 137, 3.8],
-    [9, 141, 4.4],
-    [14, 146, 5.0],
+    [7, 132, 2.8],
+    [9, 137, 3.4],
+    [11, 141, 4.2],
+    [13, 145, 5.0],
   ],
   [
     [28, 160, 5.4],
@@ -553,75 +553,35 @@ function cellsOf(rect: { minX: number; maxX: number; minY: number; maxY: number 
 }
 
 /**
- * The Southern Alps, running northeast to southwest as they do in life.
- *
- * Every peak sits on protected cells, so the range frames the park without
- * taking a single buildable cell away from it. Snow caps are separate cones
- * rather than a vertex-coloured band — at this poly count a hard snow line
- * reads better from the game camera than a gradient.
+ * The Southern Alps: one displaced, vertex-coloured surface derived from the
+ * ridge height field in `newZealandRange.ts` — the same function that decides
+ * which cells are protected, where plants may stand and where the banner cloud
+ * anchors, so the mountain and everything around it cannot drift apart.
  */
-function createSouthernAlps(
-  groundY: number,
-  center: { readonly x: number; readonly z: number },
-): THREE.Group {
+function createSouthernAlps(groundY: number): THREE.Group {
   const range = register(new THREE.Group(), 'southern-alps-ridge')
   range.name = '南阿尔卑斯山脊'
-  // Offsets from the range's centre (which tracks `AORAKI_RANGE`, the actual
-  // protected zone), not absolute world coordinates — a hardcoded absolute
-  // list is what let this range and `AORAKI_RANGE` silently drift apart the
-  // first time the map's dimensions changed.
-  const peaks: ReadonlyArray<readonly [dx: number, dz: number, radius: number, height: number]> = [
-    [-14, -14, 4.4, 9],
-    [-10, -10, 5.6, 14],
-    [-6.5, -6.5, 7.4, 22],
-    [-3, -3, 6, 16],
-    [0.5, 0, 5.2, 12.5],
-    [4, 3, 4, 8.5],
-    [-11.5, -3.5, 4.2, 7.5],
-    [-5, 2.5, 4.6, 9.5],
-  ]
-  for (const [dx, dz, radius, height] of peaks) {
-    const x = center.x + dx
-    const z = center.z + dz
-    const rock = new THREE.Mesh(new THREE.ConeGeometry(radius, height, 6), materials.rock)
-    rock.position.set(x, groundY + height / 2 - 0.4, z)
-    rock.rotation.y = (dx + dz) * 0.21
-    range.add(rock)
-    // Snow only where a real range would hold it — the tall ones.
-    if (height < 10) continue
-    const capHeight = height * 0.36
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(radius * 0.42, capHeight, 6), materials.snow)
-    cap.position.set(x, groundY + height - capHeight / 2 - 0.4, z)
-    cap.rotation.y = rock.rotation.y
-    range.add(cap)
-  }
-  // Scree fans spilling off the range onto the tussock flats.
-  for (let index = 0; index < 7; index += 1) {
-    const fan = new THREE.Mesh(new THREE.ConeGeometry(3.4, 1.4, 5), materials.scree)
-    fan.position.set(center.x - 15 - index * 2.4, groundY + 0.3, center.z - 12 + index * 2.2)
-    fan.rotation.y = index
-    fan.scale.set(1, 1, 1.6)
-    range.add(fan)
-  }
+  range.add(createRangeMesh(groundY).mesh)
   return range
 }
 
-/** Aoraki itself: the one peak tall enough to be the island's landmark. */
+/**
+ * Aoraki's summit spire: the one pointed crown on the ridge, seated on the height
+ * field's highest point. The surface below it supplies the mass; this is the
+ * horn that makes it Cloud Piercer rather than a big hill.
+ */
 function createAoraki(groundY: number): THREE.Group {
   const group = new THREE.Group()
   group.name = '库克山'
-  const height = 30
-  const rock = new THREE.Mesh(new THREE.ConeGeometry(9.5, height, 7), materials.rock)
-  rock.position.y = groundY + height / 2 - 0.4
-  const cap = new THREE.Mesh(new THREE.ConeGeometry(4.6, height * 0.42, 7), materials.snow)
-  cap.position.y = groundY + height - height * 0.21 - 0.4
-  // A shoulder ridge keeps the silhouette from reading as a plain cone.
-  const shoulder = new THREE.Mesh(new THREE.ConeGeometry(6, height * 0.62, 6), materials.rock)
-  shoulder.position.set(5.5, groundY + height * 0.31 - 0.4, 3)
-  shoulder.rotation.y = 0.6
-  const shoulderCap = new THREE.Mesh(new THREE.ConeGeometry(2.6, height * 0.2, 6), materials.snow)
-  shoulderCap.position.set(5.5, groundY + height * 0.62 - height * 0.1 - 0.4, 3)
-  group.add(rock, cap, shoulder, shoulderCap)
+  const spireHeight = 9
+  const base = groundY + AORAKI_SUMMIT.height - 1.2
+  const rock = new THREE.Mesh(new THREE.ConeGeometry(4.2, spireHeight, 5), materials.rock)
+  rock.position.y = base + spireHeight / 2
+  rock.rotation.y = 0.5
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(2.3, spireHeight * 0.55, 5), materials.snow)
+  cap.position.y = base + spireHeight * 0.725
+  cap.rotation.y = 0.5
+  group.add(rock, cap)
   return group
 }
 
@@ -1043,7 +1003,7 @@ function createPlantField(plants: readonly PlantPlacement[], groundY: number): T
   group.name = '植被'
   // Plants stand on the terrain, not on the flat plate the terrain rises out
   // of. Anything on a hill field would otherwise sink to its crown.
-  const baseY = (x: number, z: number) => groundY + hillHeightAt(x, z)
+  const baseY = (x: number, z: number) => groundY + hillHeightAt(x, z) + rangeHeightAt(x, z)
   const of = (kind: PlantKind) => plants.filter(([, , , plantKind]) => plantKind === kind)
   const poplars = of('poplar')
   const cabbage = of('cabbage-tree')
@@ -1226,6 +1186,9 @@ function collectPlantings(): PlantPlacement[] {
       const north = isNorthIslandLand(x, y)
       const center = cellCenter(x, y)
       if (isNearStream(center.x, center.z)) continue
+      // Trees stand on the ground the mountain leaves them: none on the bare rock
+      // and snow, and the height they stand at includes the slope they are on.
+      if (rangeHeightAt(center.x, center.z) > 12) continue
       const jitterX = (hashUnit(x, y, 11) - 0.5) * 1.4
       const jitterZ = (hashUnit(x, y, 13) - 0.5) * 1.4
       // Scaled up by roughly half. These sizes were carried over from the 50×50
@@ -1826,7 +1789,7 @@ function createGlacialStream(groundY: number): THREE.Group {
 
   // Rustic timber footbridges over the two crossings.
   const bridgeSpots: ReadonlyArray<readonly [number, number, number]> = [
-    [6.5, 139, -0.72],
+    [9.5, 139, -1.1],
     [32.5, 168, -0.95],
   ]
   for (const [bx, bz, rot] of bridgeSpots) {
@@ -2152,10 +2115,9 @@ function createAtmosphereClouds(groundY: number): {
 
   // 1. Aoraki banner cloud — the plume the wind tears off the summit, so it
   //    starts at the peak and thins downwind rather than floating alongside.
-  const aorakiCenter = rectCenter(AORAKI_RANGE)
-  const summitX = aorakiCenter.x - 2
-  const summitZ = aorakiCenter.z
-  const summitY = groundY + 26
+  const summitX = AORAKI_SUMMIT.x - 2
+  const summitZ = AORAKI_SUMMIT.z
+  const summitY = groundY + AORAKI_SUMMIT.height + 6
   for (let index = 0; index < 9; index += 1) {
     const trail = index / 8
     cloudPuff(
@@ -2282,8 +2244,7 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
   bridgeCorridorFill.position.set(bridgeCenter.x, groundY - 0.7, bridgeCenter.z)
 
   // Aoraki and Southern Alps
-  const aorakiCenter = rectCenter(AORAKI_RANGE)
-  const alps = createSouthernAlps(groundY, aorakiCenter)
+  const alps = createSouthernAlps(groundY)
   const aoraki = placeLandmark(createAoraki(groundY), definition, 'aoraki-mount-cook')
 
   const downs = createRollingDowns(groundY)

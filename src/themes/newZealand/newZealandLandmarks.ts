@@ -9,8 +9,8 @@
 import type { LandmarkPlacement } from '../types'
 
 export const NEW_ZEALAND_LANDMARKS = [
-  { id: 'aoraki-mount-cook', position: [-17, 0, 121] },
+  { id: 'aoraki-mount-cook', position: [-13, 0, 113] },
   { id: 'waitomo-glowworm-grotto', position: [-30, 0, -173] },
-  { id: 'auckland-sky-tower', position: [-17, 0, -205], scale: 0.7 },
+  { id: 'auckland-sky-tower', position: [-17, 0, -193], scale: 0.7 },
   { id: 'cook-strait-lighthouse', position: [40, 0, -46] },
 ] as const satisfies readonly LandmarkPlacement[]

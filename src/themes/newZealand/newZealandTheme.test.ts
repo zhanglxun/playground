@@ -7,9 +7,9 @@ import { MapGrid } from '../../domain/world/MapGrid'
 import { ThemeRegistry } from '../ThemeRegistry'
 import { createInitialParkSnapshot } from '../createInitialParkSnapshot'
 import { validateThemePack } from '../validateThemePack'
+import { AORAKI_SUMMIT } from './newZealandRange'
 import { NEW_ZEALAND_SCENE_ELEMENT_IDS, NEW_ZEALAND_THEME } from './newZealandTheme'
 import {
-  AORAKI_RANGE,
   AUCKLAND_HARBOUR,
   BRIDGE_CORRIDOR,
   CELL_SIZE,
@@ -438,11 +438,10 @@ describe('New Zealand landmark coordinates stay tied to their protected zones', 
     return found
   }
 
-  it('keeps Aoraki on the range centre, offset by the summit -2', () => {
-    const centre = rectCenter(AORAKI_RANGE)
+  it('keeps Aoraki on the range height field’s summit', () => {
     const { position } = placement('aoraki-mount-cook')
-    expect(position[0]).toBeCloseTo(centre.x - 2, 5)
-    expect(position[2]).toBeCloseTo(centre.z, 5)
+    expect(position[0]).toBeCloseTo(AORAKI_SUMMIT.x, 0)
+    expect(position[2]).toBeCloseTo(AORAKI_SUMMIT.z, 0)
   })
 
   it('keeps the glowworm grotto on its protected-zone centre', () => {

@@ -1,4 +1,6 @@
 import type { GridCoordinate } from '../../domain/world/MapGrid'
+import { CELL_SIZE, MAP_HEIGHT, MAP_WIDTH, ORIGIN_WORLD_X, ORIGIN_WORLD_Z } from './newZealandGrid'
+import { RANGE_PROTECTED_HEIGHT, rangeHeightAt } from './newZealandRange'
 
 /**
  * Shared source of truth for the two islands.
@@ -18,11 +20,7 @@ import type { GridCoordinate } from '../../domain/world/MapGrid'
  * than a smooth balloon.
  */
 
-export const MAP_WIDTH = 72
-export const MAP_HEIGHT = 300
-export const CELL_SIZE = 2
-export const ORIGIN_WORLD_X = -72
-export const ORIGIN_WORLD_Z = -300
+export { CELL_SIZE, MAP_HEIGHT, MAP_WIDTH, ORIGIN_WORLD_X, ORIGIN_WORLD_Z }
 
 /** Matches `MapGrid.gridToWorld`; the scene must agree with the grid exactly. */
 export function cellCenter(x: number, y: number): { x: number; z: number } {
@@ -39,26 +37,23 @@ export interface RowSpan {
   maxX: number
 }
 
-/** One control point in an island's width/offset profile. */
+/** One control point in an island's coastline profile: where the west and east
+ * shores sit on this row, in cells. */
 interface ProfilePoint {
   /** Row index. */
   y: number
-  /** Half-width in cells at this row. */
-  halfWidth: number
-  /** Centreline offset in cells from the map's horizontal centre — positive
-   * moves the island east, letting the coastline curve rather than run
-   * perfectly straight north-south. */
-  offsetX: number
+  minX: number
+  maxX: number
 }
 
 function interpolateProfile(
   points: readonly ProfilePoint[],
   y: number,
-): { halfWidth: number; offsetX: number } {
+): { minX: number; maxX: number } {
   const first = points[0]!
   const last = points[points.length - 1]!
-  if (y <= first.y) return { halfWidth: first.halfWidth, offsetX: first.offsetX }
-  if (y >= last.y) return { halfWidth: last.halfWidth, offsetX: last.offsetX }
+  if (y <= first.y) return { minX: first.minX, maxX: first.maxX }
+  if (y >= last.y) return { minX: last.minX, maxX: last.maxX }
   for (let index = 0; index < points.length - 1; index += 1) {
     const a = points[index]!
     const b = points[index + 1]!
@@ -68,11 +63,11 @@ function interpolateProfile(
     // and bays instead of sharp kinks in the coast.
     const s = t * t * (3 - 2 * t)
     return {
-      halfWidth: a.halfWidth + (b.halfWidth - a.halfWidth) * s,
-      offsetX: a.offsetX + (b.offsetX - a.offsetX) * s,
+      minX: a.minX + (b.minX - a.minX) * s,
+      maxX: a.maxX + (b.maxX - a.maxX) * s,
     }
   }
-  return { halfWidth: last.halfWidth, offsetX: last.offsetX }
+  return { minX: last.minX, maxX: last.maxX }
 }
 
 /** Small deterministic per-row wobble so the coast reads as jagged bays and
@@ -82,80 +77,64 @@ function coastWobble(y: number, salt: number): number {
   return Math.sin(y * 0.71 + salt) * 0.7 + Math.sin(y * 0.29 + salt * 2.3) * 1.5
 }
 
-function generateIslandSpans(
-  points: readonly ProfilePoint[],
-  centerX: number,
-  salt: number,
-): RowSpan[] {
+function generateIslandSpans(points: readonly ProfilePoint[], salt: number): RowSpan[] {
   const minY = points[0]!.y
   const maxY = points[points.length - 1]!.y
   const spans: RowSpan[] = []
   for (let y = minY; y <= maxY; y += 1) {
-    const { halfWidth, offsetX } = interpolateProfile(points, y)
-    const hw = Math.max(2, halfWidth + coastWobble(y, salt) * 0.6)
-    const center = centerX + offsetX
-    const minX = Math.max(0, Math.round(center - hw))
-    const maxX = Math.min(MAP_WIDTH - 1, Math.round(center + hw))
-    spans.push({ y, minX, maxX })
+    const { minX: west, maxX: east } = interpolateProfile(points, y)
+    const wobble = coastWobble(y, salt) * 0.6
+    // The two shores wobble independently: a symmetric wobble would keep the
+    // island's centreline dead straight and its width oscillating like a spring.
+    const wobbleEast = coastWobble(y + 41, salt + 3) * 0.6
+    const minX = Math.max(0, Math.round(west - wobble))
+    const maxX = Math.min(MAP_WIDTH - 1, Math.round(east + wobbleEast))
+    spans.push({ y, minX: Math.min(minX, maxX - 2), maxX })
   }
   return spans
 }
 
-const MAP_CENTER_X = MAP_WIDTH / 2
-
 /**
- * North Island profile, tip to tip: a thin Northland peninsula tapering in
- * from the north, widening through the Waikato/Bay of Plenty belly (the
- * island's widest reach), then narrowing again through Hawke's Bay toward a
- * thin Wellington neck at the strait. Deliberately the smaller of the two
- * islands — it is the late-game half the player reaches by bridging the
- * strait, so it should read as "more land waiting over there", not as a
- * second identical park.
+ * North Island, tip to tip. The bulk lies east of the old profile — the west
+ * coast (Auckland, Waitomo, Taranaki) is exactly where it always was — and the
+ * far north bends east toward a Coromandel-style tail, so the country stops being
+ * a vertical tube. Narrows to a Wellington neck at the strait.
  */
 const NORTH_ISLAND_PROFILE: readonly ProfilePoint[] = [
-  { y: 8, halfWidth: 4, offsetX: -4 },
-  { y: 20, halfWidth: 6, offsetX: 2 },
-  { y: 34, halfWidth: 11, offsetX: 5 },
-  { y: 50, halfWidth: 18, offsetX: 0 },
-  { y: 66, halfWidth: 24, offsetX: -3 },
-  { y: 80, halfWidth: 27, offsetX: 3 },
-  { y: 96, halfWidth: 23, offsetX: 5 },
-  { y: 110, halfWidth: 17, offsetX: 0 },
-  { y: 122, halfWidth: 10, offsetX: -4 },
-  { y: 132, halfWidth: 6, offsetX: -2 },
+  { y: 22, minX: 60, maxX: 70 },
+  { y: 30, minX: 54, maxX: 68 },
+  { y: 40, minX: 40, maxX: 66 },
+  { y: 46, minX: 22, maxX: 68 },
+  { y: 50, minX: 19, maxX: 72 },
+  { y: 66, minX: 9, maxX: 78 },
+  { y: 80, minX: 12, maxX: 86 },
+  { y: 96, minX: 18, maxX: 80 },
+  { y: 110, minX: 19, maxX: 70 },
+  { y: 122, minX: 24, maxX: 52 },
+  { y: 132, minX: 28, maxX: 40 },
 ]
 
 /**
- * South Island profile: Marlborough Sounds at the strait, bulging out east
- * for the Canterbury Plains, narrowing through the Southern Alps spine, then
- * a Fiordland taper — indented and pushed east as the west coast is eaten
- * into — down to a narrow southern tip. Carries the entrance and the preset
- * park, so it gets the widest belly of buildable land.
+ * South Island: the west coast (Alps, Fiordland) is unchanged, while the east
+ * opens out into a broad Canterbury-style plain — which is where the park sits and
+ * where the player has room to build. The south tail bends west toward Fiordland.
  */
 const SOUTH_ISLAND_PROFILE: readonly ProfilePoint[] = [
-  { y: 143, halfWidth: 9, offsetX: 4 },
-  { y: 158, halfWidth: 14, offsetX: 2 },
-  { y: 172, halfWidth: 21, offsetX: 6 },
-  { y: 188, halfWidth: 25, offsetX: 8 },
-  { y: 206, halfWidth: 22, offsetX: 6 },
-  { y: 224, halfWidth: 17, offsetX: 4 },
-  { y: 242, halfWidth: 13, offsetX: 5 },
-  { y: 260, halfWidth: 9, offsetX: 3 },
-  { y: 278, halfWidth: 5, offsetX: 2 },
-  { y: 292, halfWidth: 2, offsetX: 1 },
+  { y: 143, minX: 31, maxX: 50 },
+  { y: 158, minX: 24, maxX: 70 },
+  { y: 172, minX: 21, maxX: 86 },
+  { y: 188, minX: 19, maxX: 96 },
+  { y: 206, minX: 20, maxX: 90 },
+  { y: 224, minX: 23, maxX: 76 },
+  { y: 242, minX: 28, maxX: 64 },
+  { y: 260, minX: 28, maxX: 52 },
+  { y: 272, minX: 22, maxX: 42 },
+  { y: 284, minX: 12, maxX: 26 },
 ]
 
-export const NORTH_ISLAND_SPANS: readonly RowSpan[] = generateIslandSpans(
-  NORTH_ISLAND_PROFILE,
-  MAP_CENTER_X,
-  1,
-)
+export const NORTH_ISLAND_SPANS: readonly RowSpan[] = generateIslandSpans(NORTH_ISLAND_PROFILE, 1)
 
-export const SOUTH_ISLAND_SPANS: readonly RowSpan[] = generateIslandSpans(
-  SOUTH_ISLAND_PROFILE,
-  MAP_CENTER_X,
-  7,
-)
+export const SOUTH_ISLAND_SPANS: readonly RowSpan[] = generateIslandSpans(SOUTH_ISLAND_PROFILE, 7)
 
 /**
  * The bridge corridor across Cook Strait.
@@ -181,7 +160,7 @@ export interface CellRect {
 
 /** Aoraki / Mount Cook and the Southern Alps ridge, on the South Island's
  * western spine. */
-export const AORAKI_RANGE: CellRect = { minX: 20, maxX: 36, minY: 202, maxY: 218 }
+export const AORAKI_RANGE: CellRect = { minX: 22, maxX: 36, minY: 198, maxY: 214 }
 /** Rotorua's geothermal terraces — a season-responsive scene element, central
  * North Island. */
 export const ROTORUA_POOLS: CellRect = { minX: 40, maxX: 49, minY: 74, maxY: 82 }
@@ -198,7 +177,7 @@ export const GLOWWORM_GROTTO: CellRect = { minX: 16, maxX: 25, minY: 58, maxY: 6
  * shore so the quay can stand on the water's edge. Deliberately small: the island
  * has no room for a city, only for a city's signature.
  */
-export const AUCKLAND_HARBOUR: CellRect = { minX: 22, maxX: 28, minY: 44, maxY: 50 }
+export const AUCKLAND_HARBOUR: CellRect = { minX: 22, maxX: 28, minY: 50, maxY: 56 }
 /** Lake Tekapo — dark-sky country inland of the Alps, and the South Island
  * exploration site. */
 export const LAKE_TEKAPO: CellRect = { minX: 42, maxX: 51, minY: 222, maxY: 230 }
@@ -282,8 +261,6 @@ export const HILL_FIELDS: readonly HillField[] = [
   { cx: 38, cy: 152, rx: 8, ry: 6, peak: 10.5, grain: 0.3 },
   /** Canterbury foothills east of the park, catching the afternoon sun. */
   { cx: 55, cy: 174, rx: 7, ry: 7, peak: 8.8, grain: 0.32 },
-  /** West coast downs, stepping up toward the Alps. */
-  { cx: 24, cy: 177, rx: 7, ry: 9, peak: 12.0, grain: 0.27 },
   /** Southern uplands between Tekapo and the fiord. */
   { cx: 44, cy: 247, rx: 7, ry: 8, peak: 11.0, grain: 0.29 },
   /** Catlins knolls on the narrow southern tail. */
@@ -291,7 +268,7 @@ export const HILL_FIELDS: readonly HillField[] = [
 
   // — North Island —
   /** Northland ridges on the thin northern peninsula. */
-  { cx: 40, cy: 30, rx: 6, ry: 9, peak: 9.6, grain: 0.33 },
+  { cx: 60, cy: 32, rx: 6, ry: 9, peak: 9.6, grain: 0.33 },
   /** Kaimai range, screening the geothermal basin from the coast. */
   { cx: 51, cy: 57, rx: 8, ry: 9, peak: 8.2, grain: 0.28 },
   /** Waikato downs — the island's wide green belly. */
@@ -388,7 +365,7 @@ const onSouth = (x: number, y: number) => isSouthIslandLand(x, y)
  * claim sea cells and quietly shrink the buildable count the ratio check reads.
  */
 export const NEW_ZEALAND_TERRAIN = {
-  aorakiRange: rectCells(AORAKI_RANGE, onSouth),
+  aorakiRange: rangeCells(),
   rotoruaPools: rectCells(ROTORUA_POOLS, onNorth),
   glowwormGrotto: rectCells(GLOWWORM_GROTTO, onNorth),
   aucklandHarbour: rectCells(AUCKLAND_HARBOUR, onNorth),
@@ -396,8 +373,45 @@ export const NEW_ZEALAND_TERRAIN = {
   milfordFiord: rectCells(MILFORD_FIORD, onSouth),
 } as const
 
+/**
+ * Is this cell under the Southern Alps?
+ *
+ * Derived from the ridge height field rather than from a rectangle, so the
+ * protected ground is exactly the mountain the player can see. Tested at the cell
+ * centre and its four corners: a cell the foot only grazes is still a cell
+ * whose corner the mesh lifts off the plate, and a ride placed there would sink.
+ */
+export function isRangeCell(x: number, y: number): boolean {
+  if (!isSouthIslandLand(x, y)) return false
+  const centre = cellCenter(x, y)
+  const half = CELL_SIZE / 2
+  for (const [dx, dz] of [
+    [0, 0],
+    [-half, -half],
+    [half, -half],
+    [-half, half],
+    [half, half],
+  ] as const) {
+    if (rangeHeightAt(centre.x + dx, centre.z + dz) > RANGE_PROTECTED_HEIGHT) return true
+  }
+  return false
+}
+
+function rangeCells(): GridCoordinate[] {
+  const cells: GridCoordinate[] = []
+  // The range lives on the South Island's west side; scanning the bounding rows
+  // of the ridge is enough and keeps module load cheap.
+  for (let y = 150; y <= 280; y += 1) {
+    for (let x = 0; x <= 60; x += 1) {
+      // The fiord slot cuts through the range's southern end; water outranks it.
+      if (rectContains(MILFORD_FIORD, x, y) || rectContains(LAKE_TEKAPO, x, y)) continue
+      if (isRangeCell(x, y)) cells.push({ x, y })
+    }
+  }
+  return cells
+}
+
 const PROTECTED_LOOKUP: ReadonlyArray<readonly [CellRect, (x: number, y: number) => boolean]> = [
-  [AORAKI_RANGE, onSouth],
   [ROTORUA_POOLS, onNorth],
   [GLOWWORM_GROTTO, onNorth],
   [AUCKLAND_HARBOUR, onNorth],
@@ -471,6 +485,7 @@ export function classifyCell(x: number, y: number): NewZealandTerrainKind {
   for (const [rect, onLand] of PROTECTED_LOOKUP) {
     if (rectContains(rect, x, y) && onLand(x, y)) return 'protected'
   }
+  if (isRangeCell(x, y)) return 'protected'
   if (isNorthIslandLand(x, y) || isSouthIslandLand(x, y)) {
     if (isCoastalFringe(x, y)) return 'background'
     // Hill country is scenery, not a building site: the relief drawn on it only
