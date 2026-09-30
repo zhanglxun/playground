@@ -10,7 +10,16 @@ import { validateThemePack } from '../validateThemePack'
 import { NEW_ZEALAND_SCENE_ELEMENT_IDS, NEW_ZEALAND_THEME } from './newZealandTheme'
 import {
   AORAKI_RANGE,
+  AUCKLAND_HARBOUR,
   BRIDGE_CORRIDOR,
+  CELL_SIZE,
+  LAKE_TEKAPO,
+  MILFORD_FIORD,
+  ORIGIN_WORLD_X,
+  ORIGIN_WORLD_Z,
+  ROTORUA_POOLS,
+  classifyCell,
+  isHillCountry,
   GLOWWORM_GROTTO,
   HILL_FIELDS,
   NEW_ZEALAND_TERRAIN,
@@ -142,7 +151,7 @@ describe('NEW_ZEALAND_THEME', () => {
     expect(() => runtime.dispose()).not.toThrow()
   })
 
-  it('将奥克兰远景合批为低多边形建筑层，并用不透明窗带维持夜间可读性', () => {
+  it('将奥克兰港湾区合批为低多边形建筑层，并用不透明窗带维持夜间可读性', () => {
     const runtime = NEW_ZEALAND_THEME.createWorld(NEW_ZEALAND_THEME.world)
     let skyline: THREE.Object3D | undefined
     runtime.root.traverse((object) => {
@@ -177,9 +186,122 @@ describe('NEW_ZEALAND_THEME', () => {
     )
     expect(
       layers.find(({ userData }) => userData.skylineLayer === 'warm-window-bands')?.count,
-    ).toBeGreaterThan(40)
+    ).toBeGreaterThan(8)
     expect(pointLights).toBe(0)
     expect(transparentMaterials).toBe(0)
+    runtime.dispose()
+  })
+
+  it('奥克兰港湾区落在北岛陆地的保护格上，楼群与天空塔都不越界', () => {
+    for (let y = AUCKLAND_HARBOUR.minY; y <= AUCKLAND_HARBOUR.maxY; y += 1) {
+      for (let x = AUCKLAND_HARBOUR.minX; x <= AUCKLAND_HARBOUR.maxX; x += 1) {
+        expect(isNorthIslandLand(x, y), `(${x},${y}) 不是北岛陆地`).toBe(true)
+        expect(isHillCountry(x, y), `(${x},${y}) 压在丘陵上`).toBe(false)
+        expect(classifyCell(x, y)).toBe('protected')
+      }
+    }
+    const min = {
+      x: ORIGIN_WORLD_X + AUCKLAND_HARBOUR.minX * CELL_SIZE,
+      z: ORIGIN_WORLD_Z + AUCKLAND_HARBOUR.minY * CELL_SIZE,
+    }
+    const max = {
+      x: ORIGIN_WORLD_X + (AUCKLAND_HARBOUR.maxX + 1) * CELL_SIZE,
+      z: ORIGIN_WORLD_Z + (AUCKLAND_HARBOUR.maxY + 1) * CELL_SIZE,
+    }
+    const runtime = NEW_ZEALAND_THEME.createWorld(NEW_ZEALAND_THEME.world)
+    runtime.root.updateMatrixWorld(true)
+    let skyline: THREE.Object3D | undefined
+    let tower: THREE.Object3D | undefined
+    runtime.root.traverse((object) => {
+      if (object.userData.sceneElementId === 'auckland-skyline') skyline = object
+      if (object.userData.sceneElementId === 'auckland-sky-tower') tower = object
+    })
+    // 楼群的实例要按实例矩阵检查——包围盒只反映单位方块。
+    const point = new THREE.Vector3()
+    const matrix = new THREE.Matrix4()
+    skyline?.traverse((object) => {
+      if (!(object instanceof THREE.InstancedMesh)) return
+      for (let index = 0; index < object.count; index += 1) {
+        object.getMatrixAt(index, matrix)
+        point.setFromMatrixPosition(matrix)
+        expect(point.x).toBeGreaterThanOrEqual(min.x - 1)
+        expect(point.x).toBeLessThanOrEqual(max.x)
+        expect(point.z).toBeGreaterThanOrEqual(min.z)
+        expect(point.z).toBeLessThanOrEqual(max.z)
+      }
+    })
+    const towerBox = new THREE.Box3().setFromObject(tower!)
+    expect(towerBox.min.x).toBeGreaterThanOrEqual(min.x)
+    expect(towerBox.max.x).toBeLessThanOrEqual(max.x)
+    expect(towerBox.min.z).toBeGreaterThanOrEqual(min.z)
+    expect(towerBox.max.z).toBeLessThanOrEqual(max.z)
+    runtime.dispose()
+  })
+
+  it('石墙不压在可建造格上，玩家的建造区里没有拆不掉的障碍', () => {
+    const runtime = NEW_ZEALAND_THEME.createWorld(NEW_ZEALAND_THEME.world)
+    runtime.root.updateMatrixWorld(true)
+    let walls: THREE.Object3D | undefined
+    runtime.root.traverse((object) => {
+      if (object.userData.sceneElementId === 'pasture-drystone-walls') walls = object
+    })
+    let blocks = 0
+    const position = new THREE.Vector3()
+    walls?.traverse((object) => {
+      if (!(object instanceof THREE.Mesh) || !(object.geometry instanceof THREE.BoxGeometry)) return
+      blocks += 1
+      object.getWorldPosition(position)
+      const x = Math.floor((position.x - ORIGIN_WORLD_X) / CELL_SIZE)
+      const y = Math.floor((position.z - ORIGIN_WORLD_Z) / CELL_SIZE)
+      expect(classifyCell(x, y), `石墙块落在可建格 (${x},${y})`).not.toBe('buildable')
+    })
+    expect(blocks).toBeGreaterThan(0)
+    runtime.dispose()
+  })
+
+  it('内陆水面顶面高出地板，从正上方往下看第一眼是水而不是草', () => {
+    const runtime = NEW_ZEALAND_THEME.createWorld(NEW_ZEALAND_THEME.world)
+    runtime.root.updateMatrixWorld(true)
+    const raycaster = new THREE.Raycaster()
+    for (const [id, rect] of [
+      ['milford-fiord', MILFORD_FIORD],
+      ['lake-tekapo', LAKE_TEKAPO],
+      ['rotorua-geothermal-pools', ROTORUA_POOLS],
+    ] as const) {
+      const centre = rectCenter(rect)
+      raycaster.set(new THREE.Vector3(centre.x, 100, centre.z), new THREE.Vector3(0, -1, 0))
+      const first = raycaster.intersectObject(runtime.root, true)[0]
+      let owner: THREE.Object3D | null = first?.object ?? null
+      while (owner && owner.userData.sceneElementId !== id) owner = owner.parent
+      expect(owner, `${id} 中心正上方第一眼不是它自己`).not.toBeNull()
+    }
+    runtime.dispose()
+  })
+
+  it('植被不长进地热池', () => {
+    const runtime = NEW_ZEALAND_THEME.createWorld(NEW_ZEALAND_THEME.world)
+    runtime.root.updateMatrixWorld(true)
+    const plants = runtime.root.getObjectByName('植被')
+    const matrix = new THREE.Matrix4()
+    const point = new THREE.Vector3()
+    let checked = 0
+    plants?.traverse((object) => {
+      if (!(object instanceof THREE.InstancedMesh)) return
+      for (let index = 0; index < object.count; index += 1) {
+        object.getMatrixAt(index, matrix)
+        point.setFromMatrixPosition(matrix)
+        const x = Math.floor((point.x - ORIGIN_WORLD_X) / CELL_SIZE)
+        const y = Math.floor((point.z - ORIGIN_WORLD_Z) / CELL_SIZE)
+        checked += 1
+        const inPools =
+          x >= ROTORUA_POOLS.minX &&
+          x <= ROTORUA_POOLS.maxX &&
+          y >= ROTORUA_POOLS.minY &&
+          y <= ROTORUA_POOLS.maxY
+        expect(inPools, `植被落进地热池 (${x},${y})`).toBe(false)
+      }
+    })
+    expect(checked).toBeGreaterThan(500)
     runtime.dispose()
   })
 

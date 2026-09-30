@@ -155,6 +155,7 @@ export const NEW_ZEALAND_THEME = withCarnivalFacilities({
         id: 'auckland-sky-tower',
         name: '奥克兰天空塔',
         kind: 'architecture',
+        protectedZoneId: 'auckland-harbour',
       },
       {
         id: 'cook-strait-lighthouse',
@@ -181,7 +182,7 @@ export const NEW_ZEALAND_THEME = withCarnivalFacilities({
       { id: 'north-island-fern-forest', name: '北岛银蕨森林', kind: 'vegetation' },
       { id: 'southern-alps-ridge', name: '南阿尔卑斯山脊', kind: 'skyline' },
       { id: 'rolling-downs', name: '南北岛丘陵地', kind: 'vegetation' },
-      { id: 'auckland-skyline', name: '奥克兰对岸天际线', kind: 'skyline' },
+      { id: 'auckland-skyline', name: '奥克兰港湾区', kind: 'skyline' },
       {
         id: 'lake-tekapo',
         name: '蒂卡波湖',
@@ -205,6 +206,11 @@ export const NEW_ZEALAND_THEME = withCarnivalFacilities({
         cells: NEW_ZEALAND_TERRAIN.glowwormGrotto,
       },
       { id: 'rotorua-pools', name: '罗托鲁瓦地热保护区', cells: NEW_ZEALAND_TERRAIN.rotoruaPools },
+      {
+        id: 'auckland-harbour',
+        name: '奥克兰港湾区保护区',
+        cells: NEW_ZEALAND_TERRAIN.aucklandHarbour,
+      },
     ],
   },
   createWorld: createNewZealandWorld,

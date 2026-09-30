@@ -157,9 +157,6 @@ export const SOUTH_ISLAND_SPANS: readonly RowSpan[] = generateIslandSpans(
   7,
 )
 
-/** Auckland's far shore: a horizon strip, never buildable, never reachable. */
-export const SKYLINE_ROWS = { minY: 0, maxY: 5 } as const
-
 /**
  * The bridge corridor across Cook Strait.
  *
@@ -191,6 +188,17 @@ export const ROTORUA_POOLS: CellRect = { minX: 40, maxX: 49, minY: 74, maxY: 82 
 /** Waitomo grotto — home of the glowworm colony and the North Island dig
  * site, west-central North Island. */
 export const GLOWWORM_GROTTO: CellRect = { minX: 16, maxX: 25, minY: 58, maxY: 68 }
+/**
+ * Auckland's harbour quarter: a handful of low buildings and the Sky Tower on the
+ * North Island's west coast.
+ *
+ * It used to be a 190-unit strip of towers on a plate floating in the sea north of
+ * the island — a row of houses attached to nothing. It now sits on real land, as
+ * protected cells (scenery, never a building site), a few cells in from the
+ * shore so the quay can stand on the water's edge. Deliberately small: the island
+ * has no room for a city, only for a city's signature.
+ */
+export const AUCKLAND_HARBOUR: CellRect = { minX: 22, maxX: 28, minY: 44, maxY: 50 }
 /** Lake Tekapo — dark-sky country inland of the Alps, and the South Island
  * exploration site. */
 export const LAKE_TEKAPO: CellRect = { minX: 42, maxX: 51, minY: 222, maxY: 230 }
@@ -383,6 +391,7 @@ export const NEW_ZEALAND_TERRAIN = {
   aorakiRange: rectCells(AORAKI_RANGE, onSouth),
   rotoruaPools: rectCells(ROTORUA_POOLS, onNorth),
   glowwormGrotto: rectCells(GLOWWORM_GROTTO, onNorth),
+  aucklandHarbour: rectCells(AUCKLAND_HARBOUR, onNorth),
   lakeTekapo: rectCells(LAKE_TEKAPO, onSouth),
   milfordFiord: rectCells(MILFORD_FIORD, onSouth),
 } as const
@@ -391,6 +400,7 @@ const PROTECTED_LOOKUP: ReadonlyArray<readonly [CellRect, (x: number, y: number)
   [AORAKI_RANGE, onSouth],
   [ROTORUA_POOLS, onNorth],
   [GLOWWORM_GROTTO, onNorth],
+  [AUCKLAND_HARBOUR, onNorth],
 ]
 
 const INLAND_WATER_LOOKUP: ReadonlyArray<readonly [CellRect, (x: number, y: number) => boolean]> = [
@@ -401,7 +411,6 @@ const INLAND_WATER_LOOKUP: ReadonlyArray<readonly [CellRect, (x: number, y: numb
 export type NewZealandTerrainKind = 'buildable' | 'background' | 'water' | 'protected'
 
 function isOpenLand(x: number, y: number): boolean {
-  if (y >= SKYLINE_ROWS.minY && y <= SKYLINE_ROWS.maxY) return false
   if (isBridgeCorridor(x, y)) return true
   for (const [rect, onLand] of INLAND_WATER_LOOKUP) {
     if (rectContains(rect, x, y) && onLand(x, y)) return false
@@ -448,14 +457,13 @@ export function isCoastalFringe(x: number, y: number): boolean {
 /**
  * Single classifier for every cell on the map.
  *
- * Priority runs skyline → inland water → protected → land (shore ring and hill
+ * Priority runs bridge corridor → inland water → protected → land (shore ring and hill
  * country first) → open sea, and the
  * theme pack emits one override per non-buildable cell. Deriving both the
  * overrides and the scene from this one function is what keeps the drawn
  * coastline and the buildable coastline from drifting apart.
  */
 export function classifyCell(x: number, y: number): NewZealandTerrainKind {
-  if (y >= SKYLINE_ROWS.minY && y <= SKYLINE_ROWS.maxY) return 'background'
   if (isBridgeCorridor(x, y)) return 'buildable'
   for (const [rect, onLand] of INLAND_WATER_LOOKUP) {
     if (rectContains(rect, x, y) && onLand(x, y)) return 'water'

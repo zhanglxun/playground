@@ -2,6 +2,7 @@ import * as THREE from 'three'
 
 import {
   AORAKI_RANGE,
+  AUCKLAND_HARBOUR,
   BRIDGE_CORRIDOR,
   CELL_SIZE,
   GLOWWORM_GROTTO,
@@ -448,6 +449,13 @@ function isOnLand(worldX: number, worldZ: number): boolean {
   return isNorthIslandLand(cellX, cellY) || isSouthIslandLand(cellX, cellY)
 }
 
+function worldToCell(worldX: number, worldZ: number): { x: number; y: number } {
+  return {
+    x: Math.floor((worldX - ORIGIN_WORLD_X) / CELL_SIZE),
+    y: Math.floor((worldZ - ORIGIN_WORLD_Z) / CELL_SIZE),
+  }
+}
+
 /** Deterministic per-cell noise; scatter must survive a reload unchanged. */
 function hashUnit(x: number, y: number, salt: number): number {
   const value = Math.sin(x * 127.1 + y * 311.7 + salt * 74.7) * 43758.5453
@@ -502,6 +510,14 @@ function createIslandShelf(
   group.add(shallows, beach, land)
   return group
 }
+
+/**
+ * Centre height for inland water boxes (0.4 tall, so the top sits 0.1 above the
+ * land plate). The island plate is one opaque slab with no holes, so water whose
+ * top sat below `groundSurfaceY` — the fiord was 0.15 under — was simply buried;
+ * 0.02 above, as Tekapo was, is close enough to z-fight when zoomed out.
+ */
+const INLAND_WATER_Y = (groundY: number): number => groundY - 0.1
 
 /** Inset water body (lake, fiord, geothermal field) sunk into a land plate. */
 function createInsetWater(
@@ -613,7 +629,7 @@ function createAoraki(groundY: number): THREE.Group {
 function createLakeTekapo(groundY: number): THREE.Group {
   const lake = register(new THREE.Group(), 'lake-tekapo')
   lake.name = '蒂卡波湖'
-  lake.add(createInsetWater(cellsOf(LAKE_TEKAPO), materials.glacierLake, groundY - 0.18))
+  lake.add(createInsetWater(cellsOf(LAKE_TEKAPO), materials.glacierLake, INLAND_WATER_Y(groundY)))
   const center = rectCenter(LAKE_TEKAPO)
   for (let index = 0; index < 9; index += 1) {
     const boulder = new THREE.Mesh(
@@ -642,7 +658,7 @@ function createLakeTekapo(groundY: number): THREE.Group {
 function createMilfordFiord(groundY: number): THREE.Group {
   const fiord = register(new THREE.Group(), 'milford-fiord')
   fiord.name = '米尔福德峡湾'
-  fiord.add(createInsetWater(cellsOf(MILFORD_FIORD), materials.fiordWater, groundY - 0.35))
+  fiord.add(createInsetWater(cellsOf(MILFORD_FIORD), materials.fiordWater, INLAND_WATER_Y(groundY)))
   const center = rectCenter(MILFORD_FIORD)
   // Two ridges flanking the channel, each a run of leaning buttresses whose
   // heights rise inland — the valley deepens as it cuts into the range.
@@ -691,7 +707,7 @@ function createMilfordFiord(groundY: number): THREE.Group {
 function createRotoruaPools(groundY: number): { root: THREE.Group; steam: THREE.Mesh[] } {
   const pools = register(new THREE.Group(), 'rotorua-geothermal-pools')
   pools.name = '罗托鲁瓦地热池'
-  pools.add(createInsetWater(cellsOf(ROTORUA_POOLS), materials.geothermal, groundY - 0.12))
+  pools.add(createInsetWater(cellsOf(ROTORUA_POOLS), materials.geothermal, INLAND_WATER_Y(groundY)))
   const center = rectCenter(ROTORUA_POOLS)
   // Sinter terraces stepping down toward the middle of the field.
   for (let index = 0; index < 4; index += 1) {
@@ -874,29 +890,34 @@ function createFerry(waterLevel: number, straitZ: number, span: number): Ferry {
 }
 
 /**
- * Auckland across the water.
+ * Auckland's harbour quarter, on the North Island's west coast.
  *
- * A horizon band on the far background rows: close enough to name the city,
- * far enough that it never competes with the park for attention.
+ * A quay, two cranes and eleven low blocks in three ranks stepping back from the
+ * water, with the Sky Tower behind them. Everything stays inside the
+ * `AUCKLAND_HARBOUR` protected cells: an earlier version was a 190-unit strip of
+ * sixty-eight towers on a plate floating in the sea, which read as a row of
+ * houses attached to nothing.
  */
-function createAucklandSkyline(groundY: number, bandZ: number): THREE.Group {
+function createAucklandSkyline(groundY: number): THREE.Group {
   const skyline = register(new THREE.Group(), 'auckland-skyline')
-  skyline.name = '奥克兰对岸天际线'
-  // Green headland rather than a bare slab — the first pass used the building
-  // material here and the far shore read as a concrete apron the city was
-  // parked on. Widened to span the whole (now much wider) map, not just the
-  // old small island's footprint.
-  const shore = new THREE.Mesh(new THREE.BoxGeometry(190, 1.2, 16), materials.fernFloor)
-  shore.position.set(0, groundY - 0.6, bandZ)
-  shore.userData.skipShadow = true
-  const quay = new THREE.Mesh(new THREE.BoxGeometry(190, 0.9, 2.4), materials.deck)
-  quay.position.set(0, groundY - 0.5, bandZ + 7.6)
-  quay.userData.skipShadow = true
-  skyline.add(shore, quay)
+  skyline.name = '奥克兰港湾区'
+  const centre = rectCenter(AUCKLAND_HARBOUR)
+  // Rank offsets from the rect centre (x runs inland from the quay, which stands at about −6.3), the block
+  // count per rank, and the height range. Harbour glass at the front, taller
+  // office blocks behind.
+  const ranks: ReadonlyArray<
+    readonly [layer: string, dx: number, count: number, minHeight: number, range: number]
+  > = [
+    ['harbour-buildings', -4, 4, 2.6, 1.8],
+    ['mid-buildings', -1.6, 4, 4, 3.6],
+    ['far-buildings', 0.8, 3, 5.4, 3.6],
+  ]
 
-  // The city is deliberately only a handful of shared low-poly forms. Three
-  // depth bands, darker roofs and sparse warm bands are enough to make it read
-  // as Auckland across the water without competing with buildable scenery.
+  const quay = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.5, 12), materials.deck)
+  quay.position.set(centre.x - 6.3, groundY + 0.02, centre.z)
+  quay.userData.skipShadow = true
+  skyline.add(quay)
+
   const blockGeometry = new THREE.BoxGeometry(1, 1, 1)
   const roofGeometry = new THREE.ConeGeometry(1, 1, 4)
   const windowGeometry = new THREE.BoxGeometry(1, 0.14, 0.08)
@@ -905,93 +926,80 @@ function createAucklandSkyline(groundY: number, bandZ: number): THREE.Group {
   const scale = new THREE.Vector3()
   const position = new THREE.Vector3()
 
-  const farBuildings = new THREE.InstancedMesh(blockGeometry, materials.cityShadowWall, 22)
-  const midBuildings = new THREE.InstancedMesh(blockGeometry, materials.cityWall, 28)
-  const harbourBuildings = new THREE.InstancedMesh(blockGeometry, materials.cityGlass, 18)
-  const roofAccents = new THREE.InstancedMesh(roofGeometry, materials.cityRoof, 17)
-  const warmWindowBands = new THREE.InstancedMesh(windowGeometry, materials.cityWindow, 102)
-  for (const layer of [
-    farBuildings,
-    midBuildings,
-    harbourBuildings,
-    roofAccents,
-    warmWindowBands,
-  ]) {
-    layer.userData.skipShadow = true
+  const layerMaterial: Record<string, THREE.Material> = {
+    'harbour-buildings': materials.cityGlass,
+    'mid-buildings': materials.cityWall,
+    'far-buildings': materials.cityShadowWall,
   }
-  farBuildings.userData.skylineLayer = 'far-buildings'
-  midBuildings.userData.skylineLayer = 'mid-buildings'
-  harbourBuildings.userData.skylineLayer = 'harbour-buildings'
+  const total = ranks.reduce((sum, [, , count]) => sum + count, 0)
+  const layers = new Map<string, THREE.InstancedMesh>()
+  const layerFill = new Map<string, number>()
+  for (const [layer, , count] of ranks) {
+    const mesh = new THREE.InstancedMesh(blockGeometry, layerMaterial[layer]!, count)
+    mesh.userData.skylineLayer = layer
+    mesh.userData.skipShadow = true
+    layers.set(layer, mesh)
+    layerFill.set(layer, 0)
+  }
+  const roofAccents = new THREE.InstancedMesh(roofGeometry, materials.cityRoof, total)
+  const warmWindowBands = new THREE.InstancedMesh(windowGeometry, materials.cityWindow, total * 3)
   roofAccents.userData.skylineLayer = 'roof-accents'
   warmWindowBands.userData.skylineLayer = 'warm-window-bands'
-
-  type SkylineBuilding = {
-    readonly x: number
-    readonly height: number
-    readonly width: number
-    readonly depth: number
-    readonly z: number
-  }
-  const buildings: SkylineBuilding[] = []
-  const populateBand = (
-    target: THREE.InstancedMesh,
-    count: number,
-    zOffset: number,
-    minHeight: number,
-    heightRange: number,
-    seed: number,
-  ) => {
-    for (let index = 0; index < count; index += 1) {
-      const x = -88 + index * (176 / (count - 1)) + (hashUnit(index, seed, 1) - 0.5) * 2.6
-      const height = minHeight + hashUnit(index, seed, 2) * heightRange
-      const width = 2.8 + hashUnit(index, seed, 3) * 3.1
-      const depth = width * (0.72 + hashUnit(index, seed, 4) * 0.28)
-      const z = bandZ + zOffset + hashUnit(index, seed, 5) * 1.6
-      position.set(x, groundY + height / 2 - 0.2, z)
-      scale.set(width, height, depth)
-      matrix.compose(position, rotation, scale)
-      target.setMatrixAt(index, matrix)
-      buildings.push({ x, height, width, depth, z })
-    }
-    target.instanceMatrix.needsUpdate = true
-  }
-  populateBand(farBuildings, 22, -2.4, 3.8, 7.2, 31)
-  populateBand(midBuildings, 28, 1.1, 5.2, 12.6, 47)
-  populateBand(harbourBuildings, 18, 4.4, 3.4, 8.4, 61)
+  roofAccents.userData.skipShadow = true
+  warmWindowBands.userData.skipShadow = true
 
   let roofIndex = 0
   let windowIndex = 0
-  for (let index = 0; index < buildings.length; index += 1) {
-    const building = buildings[index]!
-    if (index % 4 === 0) {
-      position.set(building.x, groundY + building.height + 0.25, building.z)
-      scale.set(building.width * 0.62, 0.9 + (index % 3) * 0.18, building.depth * 0.62)
+  let serial = 0
+  for (const [layer, dx, count, minHeight, range] of ranks) {
+    const mesh = layers.get(layer)!
+    for (let index = 0; index < count; index += 1) {
+      serial += 1
+      // Spread each rank along the quay; a jitter keeps the rank from reading as
+      // a picket fence.
+      const z =
+        centre.z + ((index + 0.5) / count - 0.5) * 10.4 + (hashUnit(serial, 3, 1) - 0.5) * 0.5
+      const x = centre.x + dx + (hashUnit(serial, 5, 2) - 0.5) * 0.4
+      const height = minHeight + hashUnit(serial, 7, 3) * range
+      const width = 1.9 + hashUnit(serial, 11, 4) * 0.4
+      const depth = 1.9 + hashUnit(serial, 13, 5) * 0.3
+      position.set(x, groundY + height / 2 - 0.05, z)
+      scale.set(width, height, depth)
       matrix.compose(position, rotation, scale)
-      roofAccents.setMatrixAt(roofIndex, matrix)
-      roofIndex += 1
+      mesh.setMatrixAt(layerFill.get(layer)!, matrix)
+      layerFill.set(layer, layerFill.get(layer)! + 1)
+      if (serial % 3 === 0) {
+        position.set(x, groundY + height + 0.2, z)
+        scale.set(width * 0.6, 0.8, depth * 0.6)
+        matrix.compose(position, rotation, scale)
+        roofAccents.setMatrixAt(roofIndex, matrix)
+        roofIndex += 1
+      }
+      // Warm bands on the taller blocks only, on the face the camera sees.
+      if (layer === 'harbour-buildings') continue
+      for (let row = 1; row <= 2 && row * 2.2 < height; row += 1) {
+        position.set(x, groundY + row * 2.2, z + depth / 2 + 0.06)
+        scale.set(width * 0.68, 1, 1)
+        matrix.compose(position, rotation, scale)
+        warmWindowBands.setMatrixAt(windowIndex, matrix)
+        windowIndex += 1
+      }
     }
-    // A few broad bands are more stable at camera distance than a literal
-    // window grid, and remain opaque for the static background budget.
-    if (index % 2 !== 0 || building.height < 7) continue
-    for (let row = 1; row <= 3 && row * 2.4 < building.height; row += 1) {
-      position.set(building.x, groundY + row * 2.4, building.z + building.depth / 2 + 0.06)
-      scale.set(building.width * 0.68, 1, 1)
-      matrix.compose(position, rotation, scale)
-      warmWindowBands.setMatrixAt(windowIndex, matrix)
-      windowIndex += 1
-    }
+    mesh.instanceMatrix.needsUpdate = true
+    skyline.add(mesh)
   }
   roofAccents.count = roofIndex
   roofAccents.instanceMatrix.needsUpdate = true
   warmWindowBands.count = windowIndex
   warmWindowBands.instanceMatrix.needsUpdate = true
-  skyline.add(farBuildings, midBuildings, harbourBuildings, roofAccents, warmWindowBands)
-  // Harbour cranes: Auckland's waterfront reads wrong without them.
-  for (const craneX of [-40, -6, 34, 62]) {
-    const mast = new THREE.Mesh(new THREE.BoxGeometry(0.5, 9, 0.5), materials.paintedSteel)
-    mast.position.set(craneX, groundY + 4.5, bandZ + 7.5)
-    const jib = new THREE.Mesh(new THREE.BoxGeometry(9, 0.4, 0.4), materials.paintedSteel)
-    jib.position.set(craneX + 3, groundY + 8.8, bandZ + 7.5)
+  skyline.add(roofAccents, warmWindowBands)
+
+  // Harbour cranes on the quay: Auckland's waterfront reads wrong without them.
+  for (const craneZ of [-3.4, 3.4]) {
+    const mast = new THREE.Mesh(new THREE.BoxGeometry(0.4, 6, 0.4), materials.paintedSteel)
+    mast.position.set(centre.x - 6.3, groundY + 3, centre.z + craneZ)
+    const jib = new THREE.Mesh(new THREE.BoxGeometry(5, 0.3, 0.3), materials.paintedSteel)
+    jib.position.set(centre.x - 4.8, groundY + 5.8, centre.z + craneZ)
     skyline.add(mast, jib)
   }
   return skyline
@@ -1179,6 +1187,14 @@ function createPlantField(plants: readonly PlantPlacement[], groundY: number): T
  * the strait is a visible change of country, not just a change of ground
  * colour.
  */
+function cellInRect(
+  rect: { minX: number; maxX: number; minY: number; maxY: number },
+  x: number,
+  y: number,
+): boolean {
+  return x >= rect.minX && x <= rect.maxX && y >= rect.minY && y <= rect.maxY
+}
+
 function collectPlantings(): PlantPlacement[] {
   const plants: PlantPlacement[] = []
   for (let y = 0; y < MAP_HEIGHT; y += 1) {
@@ -1191,6 +1207,13 @@ function collectPlantings(): PlantPlacement[] {
       // Thinning the shore ring keeps the coast an edge rather than a wall.
       if (fringe && roll > 0.5) continue
       if (terrain === 'protected' && roll > 0.62) continue
+      // Protected cells include the geothermal pools themselves, and the harbour
+      // quarter is a town: neither is somewhere a tree can stand.
+      if (
+        terrain === 'protected' &&
+        (cellInRect(ROTORUA_POOLS, x, y) || cellInRect(AUCKLAND_HARBOUR, x, y))
+      )
+        continue
       // The downs carry more than the shore ring but stay well short of closed
       // canopy: hill country in New Zealand is grass with stands of trees in the
       // gullies, and burying the relief under foliage wastes it.
@@ -1875,6 +1898,11 @@ function createPastureDrystoneWalls(groundY: number): THREE.Group {
       // Walls are authored as a centre and a bearing, so a long run near the
       // coast can put its far courses out past the shoreline.
       if (!isOnLand(cx, cz) || isNearStream(cx, cz)) continue
+      // A wall on a buildable cell is a permanent obstacle the player can neither
+      // remove nor build around — the hand-placed runs used to cut straight
+      // through the preset park. Field boundaries belong on scenery ground only.
+      const wallCell = worldToCell(cx, cz)
+      if (classifyCell(wallCell.x, wallCell.y) === 'buildable') continue
       // Courses vary in height so the top of the wall is a broken line. A run
       // of identical boxes reads as a milled plank lying in the grass.
       const height = 0.86 + hashUnit(course, len, 7) * 0.32
@@ -2273,8 +2301,7 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
   const grotto = createGlowwormGrotto(groundY)
   placeLandmark(grotto.root, definition, 'waitomo-glowworm-grotto')
 
-  const skylineBandZ = -297
-  const skyline = createAucklandSkyline(groundY, skylineBandZ)
+  const skyline = createAucklandSkyline(groundY)
   const skyTower = placeLandmark(createSkyTower(groundY), definition, 'auckland-sky-tower')
 
   const bridge = createCookStraitBridge(groundY, waterLevel, bridgeCenter)
