@@ -318,6 +318,7 @@ export class Game {
       world.environment.waterLevel,
       false,
       world.waterMarkers,
+      world.terrainHeightAt,
     )
     this.placedDecorationRenderer = new PlacedDecorationRenderer(
       this.sceneManager.scene,

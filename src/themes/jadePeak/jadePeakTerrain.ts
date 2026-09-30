@@ -1,7 +1,5 @@
 import * as THREE from 'three'
 import type { CellTerrain, CellTerrainOverride } from '../../domain/world/MapGrid'
-import { jadeMotuRaise } from './jadePeakMotu'
-import { jadeStreamChannel } from './jadePeakStream'
 
 /**
  * 翡翠孤峰的地形：一个高度场函数，**不是烘死的网格**。
@@ -259,13 +257,7 @@ export function jadeNaturalHeight(x: number, z: number): number {
   if (r < shoreR) {
     // 沙滩：海岸带边缘下到水面。
     const t = (r - coastEdge) / (shoreR - coastEdge)
-    const slope = GROUND_Y * (1 - THREE.MathUtils.smoothstep(t, 0, 1)) - 0.25 * t
-    // 溪口：只在沙滩坡段冲出一道浅槽。`coastEdge` 处权重为 0，海岸带（平、可建）不受影响；
-    // 到 `shoreR`（沙滩分支的终点，下一段是水下剖面）之前收回 0，否则岸线处会有一道断层。
-    const cut =
-      THREE.MathUtils.smoothstep(r, coastEdge, coastEdge + 4) *
-      (1 - THREE.MathUtils.smoothstep(r, shoreR - 5, shoreR))
-    return slope - 0.34 * cut * jadeStreamChannel(x, z)
+    return GROUND_Y * (1 - THREE.MathUtils.smoothstep(t, 0, 1)) - 0.25 * t
   }
   // 一条连续海床剖面：礁斑在内外坡共用同一包络，避免两段抬升系数不同造成断层。
   const crest = Math.max(shoreR + 28, lagoonEdge + angularNoise(angle, 8.9) * 13)
@@ -284,12 +276,7 @@ export function jadeNaturalHeight(x: number, z: number): number {
   }
   const innerFade = THREE.MathUtils.smoothstep(r, basin, crest - 3)
   const outerFade = 1 - THREE.MathUtils.smoothstep(r, crest + 3, crest + 29)
-  // 沙洲（礁环上的小沙岛）：在礁斑抬升之后再把选定的几处抬到刚出水，见 `jadePeakMotu.ts`。
-  return jadeMotuRaise(
-    x,
-    z,
-    floor + reefPatchDensity(x, z) * 2.9 * innerFade * outerFade * (1 - channel * 0.65),
-  )
+  return floor + reefPatchDensity(x, z) * 2.9 * innerFade * outerFade * (1 - channel * 0.65)
 }
 
 /** 小舍外围的连续陆上通道；边缘平滑接回山脚，网格与模型共用同一高度场。 */

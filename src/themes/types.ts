@@ -109,6 +109,12 @@ export interface WorldDefinition {
    * 而不是从中间穿过去。可选；没有水上设施的主题不用配。
    */
   waterMarkers?: readonly (readonly [x: number, z: number])[]
+  /**
+   * 地形高度采样器（世界 x, z → 世界 y）。**可选，只有地形明显高过设施飞行高度的主题才配**
+   * （翡翠孤峰：山高 48，直升机的巡航高度是相对停机坪定的）。配了以后，直升机、飞机这类
+   * 带停机坪的飞行设施会在飞行中保持离地间隙，不再钻进山里；没配的主题行为完全不变。
+   */
+  terrainHeightAt?: (x: number, z: number) => number
 }
 
 /**

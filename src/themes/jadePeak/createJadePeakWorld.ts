@@ -14,7 +14,6 @@ import { buildJadeOverwater } from './jadePeakOverwater'
 import { buildJadeRocks } from './jadePeakRocks'
 import { buildJadeDriftwood } from './jadePeakDriftwood'
 import { buildJadeStrand } from './jadePeakStrand'
-import { jadeStreamTone } from './jadePeakStream'
 import { buildJadeShorePath } from './jadePeakShorePath'
 import { buildJadeFishers } from './jadePeakFishers'
 import {
@@ -63,10 +62,6 @@ function sampleAxis(): number[] {
 
 const COLOURS = {
   rock: new THREE.Color(0x85867b),
-  /** 溪水本体：略深于潟湖浅水，读得出是淡水。 */
-  streamWater: new THREE.Color(0x4fb5a6),
-  /** 山里溪岸的湿土。 */
-  streamBankSoil: new THREE.Color(0x4a4438),
   /** 沟脊露岩：比主岩色更暖更亮，读成受光的岩脊。 */
   crestRock: new THREE.Color(0x968f80),
   /** 沟底积土长苔：比林地更深的绿，沟在暗处读成一道竖向暗纹。 */
@@ -185,17 +180,7 @@ function terrainColour(
       )
       .lerp(COLOURS.dampSand, damp)
       .lerp(COLOURS.wetSand, wet)
-    const landTone = beachTone.lerp(mountainTone, 1 - coastal)
-    // 溪：先压一圈湿岸（山里是深褐湿土，沙上是湿沙），再铺溪水本体的浅青。
-    const stream = jadeStreamTone(x, z)
-    if (stream.bank > 0 || stream.water > 0) {
-      landTone.lerp(
-        r < JADE_RADII.peakFoot ? COLOURS.streamBankSoil : COLOURS.wetSand,
-        stream.bank * 0.75,
-      )
-      landTone.lerp(COLOURS.streamWater, stream.water * (0.7 + 0.25 * stream.t))
-    }
-    return landTone
+    return beachTone.lerp(mountainTone, 1 - coastal)
   }
   // 水下：礁环顶也要浅色，所以按深度而不是按半径定色。
   void r

@@ -1,6 +1,6 @@
 import type { ThemePack } from '../types'
 import { ATOLL_LAGOON_THEME } from '../atollLagoon/atollLagoonTheme'
-import { GROUND_Y, JADE_GRID } from './jadePeakTerrain'
+import { GROUND_Y, JADE_GRID, jadePeakHeight } from './jadePeakTerrain'
 import { jadeLivingFootprints, jadeTerrainOverridesWith } from './jadePeakFootprints'
 import { jadeSaveMigrations } from './jadePeakSaveMigrations'
 import { JADE_PEAK_LANDMARKS } from './jadePeakLandmarks'
@@ -72,6 +72,7 @@ export const JADE_PEAK_THEME: ThemePack = {
     landmarks: JADE_PEAK_LANDMARKS,
     // 潟湖里的三个装饰浮标：水上摩托、拖曳伞的远足航线要绕开它们。
     waterMarkers: JADE_BUOYS,
+    terrainHeightAt: jadePeakHeight,
   },
   scene: {
     landmarks: [

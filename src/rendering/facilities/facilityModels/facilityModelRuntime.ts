@@ -232,7 +232,7 @@ export function tickFacilityModel(
   nightFactor: number,
   pulse: number,
   dayFraction = 0.5,
-): void {
+): boolean {
   applyClockDials(parts, dayFraction)
   for (const accent of parts.emissiveAccents ?? []) {
     accent.material.emissive.setHex(accent.color)
@@ -299,4 +299,6 @@ export function tickFacilityModel(
       glow.lanternMaterial.emissiveIntensity = glow.lanternIntensity * gate
     }
   }
+  // 这一帧有没有推进/应用飞行动画——调用方据此决定要不要叠加离地间隙（停机时不叠）。
+  return animating
 }

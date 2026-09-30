@@ -12,7 +12,6 @@ import {
   shapedRadius,
 } from './jadePeakTerrain'
 import { jadeMotuPalmLayout } from './jadePeakMotu'
-import { jadeStreamNearest } from './jadePeakStream'
 
 /**
  * 翡翠孤峰的植被——「翡翠」二字的来源。
@@ -148,6 +147,47 @@ export function mergeParts(ctx: LowPolyModelContext, parts: THREE.BufferGeometry
   return ctx.geometry(merged)
 }
 
+/**
+ * 倒伏椰树的弯曲形态。离竖直的偏角 `tilt` 从 `startTilt` 渐变到 `endTilt`，渐变发生在树干
+ * 长度的 `[riseFrom, riseTo]` 段里：`riseFrom` 之前保持 `startTilt`（贴着地横着长），之后才
+ * 向上翘起。默认（未给）是线性渐变，与原来的斜倒椰树完全一致。
+ */
+interface PalmBend {
+  length: number
+  startTilt: number
+  endTilt: number
+  riseFrom: number
+  riseTo: number
+  /** 树干横向蛇行的幅度与频率（周数）。 */
+  wobble: number
+  wobbleCycles: number
+  baseRadius: number
+}
+
+/** 伏卧弯：几乎贴地横着爬出去一大段，最后一截才翘起来（沙洲上的"倒伏椰"）。 */
+const PRONE_BEND: PalmBend = {
+  length: 8.6,
+  startTilt: 1.5,
+  endTilt: 0.12,
+  riseFrom: 0.32,
+  riseTo: 0.96,
+  wobble: 0.35,
+  wobbleCycles: 0.65,
+  baseRadius: 0.4,
+}
+
+/** 横斜蛇行：长而低的 S 形，先横着长、中段扭一下，再斜着往上。 */
+const SPRAWL_BEND: PalmBend = {
+  length: 10.4,
+  startTilt: 1.4,
+  endTilt: 0.5,
+  riseFrom: 0.12,
+  riseTo: 0.8,
+  wobble: 1.15,
+  wobbleCycles: 1,
+  baseRadius: 0.36,
+}
+
 /** One coloured tree mesh, instanced once per grove so editable groups cost one draw each. */
 function palmGeometry(
   ctx: LowPolyModelContext,
@@ -155,6 +195,7 @@ function palmGeometry(
   trunk: THREE.BufferGeometry,
   leaning = false,
   detailed = false,
+  bend?: PalmBend,
 ): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = []
   const add = (source: THREE.BufferGeometry, color: number, matrix: THREE.Matrix4, leaf = false) =>
@@ -191,22 +232,29 @@ function palmGeometry(
   } else {
     // 被风压斜、朝海伸出去的椰树：根部几乎贴着沙倒出去，越往上越朝光回弯——
     // 热带海滩上最有辨识度的那道"香蕉弧"。角度从 64° 渐收到 16°（离竖直的偏角）。
-    const length = 10.2,
+    const length = bend?.length ?? 10.2,
       segments = detailed ? 19 : 10
     const point = new THREE.Vector3(0, 0.2, 0)
     for (let j = 0; j < segments; j++) {
       const a = j / segments
-      const tilt = THREE.MathUtils.lerp(1.12, 0.28, a)
+      const blend = bend ? THREE.MathUtils.smoothstep(a, bend.riseFrom, bend.riseTo) : a
+      const tilt = THREE.MathUtils.lerp(bend?.startTilt ?? 1.12, bend?.endTilt ?? 0.28, blend)
+      const sway = bend
+        ? (Math.sin((a + 1 / segments) * Math.PI * 2 * bend.wobbleCycles) -
+            Math.sin(a * Math.PI * 2 * bend.wobbleCycles)) *
+          bend.wobble
+        : Math.sin(a * 2.4) * 0.12
       const next = point
         .clone()
         .add(
           new THREE.Vector3(
             Math.sin(tilt) * (length / segments),
             Math.cos(tilt) * (length / segments),
-            Math.sin(a * 2.4) * 0.12,
+            sway,
           ),
         )
-      segment(point, next, 0.34 - a * 0.16, j % 3 ? TRUNK : TRUNK_LIGHT)
+      const base = bend?.baseRadius ?? 0.34
+      segment(point, next, base - a * (base * 0.47), j % 3 ? TRUNK : TRUNK_LIGHT)
       point.copy(next)
     }
     crown = point.clone()
@@ -373,6 +421,8 @@ function createPalmKit(ctx: LowPolyModelContext) {
     detailedLeaning: palmGeometry(ctx, detailedFrond, geometries.trunk, true, true),
     upright: palmGeometry(ctx, geometries.frond, geometries.trunk),
     leaning: palmGeometry(ctx, geometries.frond, geometries.trunk, true),
+    prone: palmGeometry(ctx, geometries.frond, geometries.trunk, true, false, PRONE_BEND),
+    sprawl: palmGeometry(ctx, geometries.frond, geometries.trunk, true, false, SPRAWL_BEND),
     pile: litterPileGeometry(ctx, geometries.coconut, geometries.frond),
     flotsam: flotsamGeometry(ctx, geometries.coconut, geometries.frond),
     material: ctx.material(
@@ -445,26 +495,32 @@ export function buildJadeLeaningPalms(
 export const JADE_LEANING_PALMS = ['jade-leaning-palm-1', 'jade-leaning-palm-2'] as const
 
 /**
- * 礁环沙洲上的椰丛（0.6.1 C7）。
+ * 礁环沙洲上的倒伏椰树（0.6.1 C7，第二版）。
  *
- * 用与海岸椰林同一套几何和材质，并进**同一个父节点的批次**：不新增绘制次数。
- * 沙洲不在任何可移动地标组里，所以是静态的；`onGround` 让它们按实际沙面落位。
+ * 第一版一个沙洲种 4～5 棵形状一样的直立树，太多也太规矩。现在**只有天然沙洲上两棵**，
+ * 而且都是倒伏的：树干贴着沙横着爬出去一大段，最后才翘起来——沙洲上的椰树被风和浪压了很多年，
+ * 本来就不会长得笔直。两棵**形态各异**：一棵伏卧弯，一棵横斜蛇行。
+ *
+ * **两棵合并成一个几何、一个批次**：它们是静态的、固定在沙洲上，不需要各自的实例变换。
+ * 顶点直接烘成世界坐标（含地面高度），所以不走 `onGround`。材质仍是椰树的烘焙材质。
  */
 export function buildJadeMotuPalms(ctx: LowPolyModelContext, root: THREE.Group): void {
-  const { upright, material } = palmKit(ctx)
-  for (const palm of jadeMotuPalmLayout(jadePeakHeight))
-    ctx.onGround(palm.x, palm.z, () =>
-      ctx.add(
-        root,
-        upright,
-        0xffffff,
-        [palm.x, 0, palm.z],
-        [palm.scale, palm.scale, palm.scale],
-        // 斜倒的那棵不换几何（换了就是另一个批次）：直立树绕局部 z 轴倾 15°，再用 yaw 转向海。
-        [0, palm.yaw, palm.leaning ? -0.26 : 0],
-        material,
+  const { prone, sprawl, material } = palmKit(ctx)
+  const parts = jadeMotuPalmLayout(jadePeakHeight).map((palm) => {
+    const part = (palm.kind === 'prone' ? prone : sprawl).clone()
+    part.applyMatrix4(
+      compose(
+        new THREE.Vector3(palm.x, jadePeakHeight(palm.x, palm.z), palm.z),
+        new THREE.Vector3(palm.scale, palm.scale, palm.scale),
+        // 局部 +x 是倒伏方向；yaw 转向它，绕 x 再滚一点，让两棵翘起的方向也不一样。
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(palm.roll, palm.yaw, 0)),
       ),
     )
+    return part
+  })
+  if (parts.length === 0) return
+  const pair = mergeParts(ctx, parts, '沙洲倒伏椰树')
+  ctx.add(root, pair, 0xffffff, [0, 0, 0], [1, 1, 1], [0, 0, 0], material)
 }
 
 /** The cottage uses the same full-crowned palm asset as the movable coastal groves. */
@@ -672,8 +728,6 @@ export function buildJadeFlora(
         z = cz + Math.sin(a) * d
       const { height, rock, slope } = jadeMountainSurface(x, z)
       if (isBuildableGround(x, z)) continue
-      // 溪里不长树：留出溪身加一圈岸。
-      if (jadeStreamNearest(x, z).distance < 4.5) continue
       if (shapedRadius(x, z) > peakFoot - 3 || height < GROUND_Y + 0.15 || height > 42) continue
       if (rock > 0.5 || slope > 1.55) continue
       const thinning = THREE.MathUtils.smoothstep(height, 23, 42)

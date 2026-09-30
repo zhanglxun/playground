@@ -67,7 +67,37 @@ interface RenderedFacility {
   parts: FacilityModelParts
   entranceMaterial: THREE.MeshStandardMaterial
   largeRideModel: LargeRideModel | null
+  /** 飞行设施当前叠加的离地抬升（世界单位，平滑）。 */
+  airLift: number
+  /** 上一帧的世界水平位置，用来估速度做前瞻；null 表示还没有。 */
+  airPrevious: { x: number; z: number } | null
 }
+
+/**
+ * 飞行设施的离地间隙：机身中心至少比"周围最高地面"高这么多（世界单位）。
+ *
+ * 直升机/飞机的巡航高度是**相对自己的停机坪**定的，环线又能扫到 2 倍半径之外。地形平的主题
+ * 没有问题；翡翠孤峰的山高 48，环线一扫过山腰机身就在岩壁里了（2026-09-30 用户截图）。
+ */
+const AIRBORNE_TERRAIN_CLEARANCE = 5
+/** 取机身周围这个半径内的最高地面，而不是脚下一点：旋翼和机身有水平范围，沟谷起伏也不该让机身上下抖。 */
+const AIRBORNE_SAMPLE_RADIUS = 6
+/** 抬升的响应：地面升高时要快（不然先钻进去再抬），降下来时慢（不然随沟谷上下抖）。 */
+const AIRBORNE_LIFT_RISE_SECONDS = 0.3
+const AIRBORNE_LIFT_FALL_SECONDS = 1.6
+/** 前瞻：除了当前位置，也看"按当前水平速度再飞这么久之后"的地面。飞机比直升机快得多，光看脚下来不及爬坡。 */
+const AIRBORNE_LOOKAHEAD_SECONDS = 0.7
+
+/** 飞行动画里"高度相对起点、路线又可能扫过山"的几类：直升机、飞机、滑翔伞、热气球。 */
+const AIRBORNE_KINDS: ReadonlySet<string> = new Set([
+  'heli-tour',
+  'runway-flight',
+  'glide-soar',
+  'balloon-drift',
+])
+
+const airbornePosition = new THREE.Vector3()
+const airborneScale = new THREE.Vector3()
 
 export class PlacedFacilityRenderer {
   private readonly rendered = new Map<string, RenderedFacility>()
@@ -88,6 +118,8 @@ export class PlacedFacilityRenderer {
     private readonly previewOnly = false,
     /** 水面固定标记物（世界 x, z），水上设施的远足航线绕开它们。见 `WorldDefinition.waterMarkers`。 */
     private readonly waterMarkers: readonly (readonly [number, number])[] = [],
+    /** 世界地形高度采样器。只配了的主题（翡翠孤峰）的飞行设施才做离地间隙，见 `WorldDefinition.terrainHeightAt`。 */
+    private readonly terrainHeightAt?: (x: number, z: number) => number,
   ) {}
 
   sync(
@@ -222,13 +254,77 @@ export class PlacedFacilityRenderer {
       const running =
         rendered.parts.animatedRoot?.userData.running === true ||
         rendered.largeRideModel?.group.userData.running === true
-      tickFacilityModel(rendered.parts, deltaSeconds, running, nightFactor, pulse, dayFraction)
+      const animating = tickFacilityModel(
+        rendered.parts,
+        deltaSeconds,
+        running,
+        nightFactor,
+        pulse,
+        dayFraction,
+      )
+      if (this.terrainHeightAt) this.keepAboveTerrain(rendered, animating, deltaSeconds)
       rendered.largeRideModel?.update(deltaSeconds, running)
       if (rendered.wakes) {
         rendered.parts.group.updateMatrixWorld(true)
         rendered.wakes.update(this.clockSeconds, deltaSeconds)
       }
     }
+  }
+
+  /**
+   * 让飞行设施（直升机、飞机、滑翔伞、热气球）在飞行中不钻进地形。
+   *
+   * 只在**地面比停机坪高**的地方起作用（`rise`）：平地上、起降段、停机时抬升为 0，所以不会
+   * 影响停机坪一带的起飞与降落。抬升叠加在这一帧刚写好的动画位置上（停机帧不写位置，
+   * 所以停机时把抬升清零，免得下次起飞带着残值）。
+   */
+  private keepAboveTerrain(rendered: RenderedFacility, animating: boolean, deltaSeconds: number) {
+    const { animatedRoot, animation, group } = rendered.parts
+    const terrainHeightAt = this.terrainHeightAt
+    if (!terrainHeightAt || !animatedRoot || !animation) return
+    if (!AIRBORNE_KINDS.has(animation.kind)) return
+    if (!animating) {
+      rendered.airLift = 0
+      rendered.airPrevious = null
+      return
+    }
+    // 动画根不一定是设施组的直接子节点（双翼飞机中间还隔着一层带自己变换的节点），
+    // 不能拿局部坐标直接 `group.localToWorld`。`getWorldPosition` 会沿父链重算。
+    animatedRoot.getWorldPosition(airbornePosition)
+    const { x, y, z } = airbornePosition
+    // 水平速度（世界单位/秒），由相邻两帧位置估出；第一帧没有就当 0。
+    const previous = rendered.airPrevious
+    const vx = previous && deltaSeconds > 0 ? (x - previous.x) / deltaSeconds : 0
+    const vz = previous && deltaSeconds > 0 ? (z - previous.z) / deltaSeconds : 0
+    rendered.airPrevious = { x, z }
+    // 当前位置与前瞻位置，各取周围一圈的最高地面。
+    let ground = -Infinity
+    for (const [cx, cz] of [
+      [x, z],
+      [x + vx * AIRBORNE_LOOKAHEAD_SECONDS, z + vz * AIRBORNE_LOOKAHEAD_SECONDS],
+    ] as const) {
+      ground = Math.max(ground, terrainHeightAt(cx, cz))
+      for (let i = 0; i < 8; i++) {
+        const angle = (i / 8) * Math.PI * 2
+        ground = Math.max(
+          ground,
+          terrainHeightAt(
+            cx + Math.cos(angle) * AIRBORNE_SAMPLE_RADIUS,
+            cz + Math.sin(angle) * AIRBORNE_SAMPLE_RADIUS,
+          ),
+        )
+      }
+    }
+    const padGround = terrainHeightAt(group.position.x, group.position.z)
+    const rise = Math.max(0, ground - padGround)
+    const gate = THREE.MathUtils.smoothstep(rise, 0.5, 3)
+    const target = gate * Math.max(0, rise + AIRBORNE_TERRAIN_CLEARANCE - (y - padGround))
+    const seconds =
+      target > rendered.airLift ? AIRBORNE_LIFT_RISE_SECONDS : AIRBORNE_LIFT_FALL_SECONDS
+    rendered.airLift += (target - rendered.airLift) * (1 - Math.exp(-deltaSeconds / seconds))
+    // 抬升是世界单位；动画根的父节点若有缩放，要换算回局部单位。
+    const parentScale = animatedRoot.parent ? animatedRoot.parent.getWorldScale(airborneScale).y : 1
+    animatedRoot.position.y += rendered.airLift / (parentScale || 1)
   }
 
   dispose(): void {
@@ -306,6 +402,8 @@ export class PlacedFacilityRenderer {
       parts,
       entranceMaterial,
       largeRideModel: null,
+      airLift: 0,
+      airPrevious: null,
       wakes:
         !this.previewOnly && parts.wakeSources?.length
           ? new FacilityWakes(this.scene, this.grid, this.waterLevel, parts.wakeSources)
