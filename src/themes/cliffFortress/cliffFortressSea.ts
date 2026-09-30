@@ -70,11 +70,15 @@ export function cliffSeaBedColour(
   out.lerp(COLOURS.shelf, smoothstep(depth, 2.2, 3.4))
   out.lerp(COLOURS.cobalt, smoothstep(depth, 3.6, 6.5))
   out.lerp(COLOURS.deep, smoothstep(depth, 7.5, 10.2))
-  // 浅台上的暗礁斑：柔和、不成规律，只在浅台上（R5 的礁石会让它更密）。
-  const patch =
+  // 浅台上的暗礁斑：概念图的青绿浅台里满是深色礁斑（湾口一带最多）。两个频率叠加，
+  // 大块成片、小块成点；只在浅台上，深水里不画。
+  const broad =
     0.5 + 0.5 * Math.sin(x * 0.19 + Math.sin(z * 0.13) * 1.7) * Math.sin(z * 0.21 - x * 0.08)
-  const shelfBand = smoothstep(depth, 1.3, 1.8) * (1 - smoothstep(depth, 2.8, 4))
-  out.lerp(COLOURS.reef, Math.max(0, patch - 0.58) * 1.6 * shelfBand)
+  const fine =
+    0.5 + 0.5 * Math.sin(x * 0.61 + Math.sin(z * 0.47) * 1.3) * Math.sin(z * 0.57 - x * 0.21)
+  const patch = Math.max(broad - 0.5, fine - 0.62) * 2.2
+  const shelfBand = smoothstep(depth, 1.2, 1.7) * (1 - smoothstep(depth, 3.4, 5))
+  out.lerp(COLOURS.reef, Math.min(0.8, Math.max(0, patch)) * shelfBand)
   // 湾里的玉绿压过上面所有层：湾是全岛最浅最亮的水。
   out.lerp(COLOURS.jade, bayWeight(x, z) * 0.85 * (1 - smoothstep(depth, 6, 9)))
   return out
@@ -143,7 +147,7 @@ export function createCliffSea(
     surfaceRoughness: 0.5,
     // 概念图的白沫只紧贴岸线与礁石：一条贴着崖脚的冲刷带，不要外圈破浪
     // （在这个尺度下它读成满浅台的白色笔触）。
-    surf: [{ near: 0.3, far: 6, strength: 1.25, patchy: false }],
+    surf: [{ near: 0.3, far: 7.5, strength: 1.7, patchy: false }],
   })
   sea.root.userData.sceneElementId = 'cliff-water'
   sea.root.name = '深海、浅台与湾'

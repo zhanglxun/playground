@@ -82,6 +82,11 @@ const GRASS = `
   grass = mix(grass, grassDry, smoothstep(.58, .82, grassMid) * .75);
   grass = mix(grass, grassDeep, (1. - smoothstep(.18, .42, grassBroad)) * .7);
   grass *= .93 + .1 * grassFine;
+  // 低矮灌丛：画在草色里的深绿斑点，不是实体——可建格上不能放挡路的东西，
+  // 但概念图的草地到处是这种贴地的暗色小灌丛。
+  float scrubCell = cliffNoise(cliffSurface.xz * .9 + 7.3) * .7 + cliffNoise(cliffSurface.xz * 2.3) * .3;
+  float scrubField = smoothstep(.35, .7, cliffNoise(cliffSurface.xz * .07 + 3.1));
+  grass = mix(grass, grassDeep * .82, smoothstep(.66, .74, scrubCell) * (.35 + .65 * scrubField) * .85);
   vec3 packedSand = vec3(.84, .74, .55);
   grass = mix(packedSand, grass, smoothstep(1.2, 2.6, cliffSurface.y));
   #ifdef CLIFF_GROUND_MASK
@@ -141,6 +146,6 @@ export function createCliffMaterial(
       '#include <color_fragment>\n' + (kind === 'grass' ? GRASS : STONE),
     )
   }
-  material.customProgramCacheKey = () => `cliff-weathering-${kind}-v4${groundMask ? '-masked' : ''}`
+  material.customProgramCacheKey = () => `cliff-weathering-${kind}-v5${groundMask ? '-masked' : ''}`
   return material
 }
