@@ -6,8 +6,6 @@ import {
   CELL_SIZE,
   GLOWWORM_GROTTO,
   HILL_FIELDS,
-  MAP_HEIGHT,
-  MAP_WIDTH,
   MILFORD_FIORD,
   NORTH_ISLAND_SPANS,
   ORIGIN_WORLD_X,
@@ -18,8 +16,6 @@ import {
   cellCenter,
   classifyCell,
   hillHeightAt,
-  isCoastalFringe,
-  isHillCountry,
   isNorthIslandLand,
   isSouthIslandLand,
   islandOutline,
@@ -27,8 +23,9 @@ import {
   type RowSpan,
 } from './newZealandTerrain'
 import { LAKES, buildLakeOutline, lakeOutline, type LakeOutline } from './newZealandLakes'
-import { AORAKI_SUMMIT, rangeHeightAt } from './newZealandRange'
+import { AORAKI_SUMMIT } from './newZealandRange'
 import { createRangeMesh } from './newZealandRangeMesh'
+import { createFlora } from './newZealandFlora'
 import { createSea } from './newZealandSea'
 import type { WorldDefinition, WorldRuntime } from '../types'
 import { placeLandmark } from '../shared/landmarkPlacement'
@@ -1032,232 +1029,6 @@ function createSkyTower(groundY: number): THREE.Group {
   return tower
 }
 
-type PlantKind = 'poplar' | 'cabbage-tree' | 'tree-fern' | 'flax' | 'tussock'
-
-type PlantPlacement = readonly [x: number, z: number, scale: number, kind: PlantKind]
-
-/**
- * Every background plant on both islands, as five instanced meshes.
- *
- * The shore ring alone is 228 cells; planted as individual groups that would
- * have been the most expensive thing in the scene. Five forms — windbreak
- * poplar, cabbage tree, tree fern, flax and tussock — cover the checklist's
- * three-silhouette requirement with room to spare, and the scale spread is what
- * gives the coast a layered edge instead of a hedge of clones.
- */
-function createPlantField(plants: readonly PlantPlacement[], groundY: number): THREE.Group {
-  const group = new THREE.Group()
-  group.name = '植被'
-  // Plants stand on the terrain, not on the flat plate the terrain rises out
-  // of. Anything on a hill field would otherwise sink to its crown.
-  const baseY = (x: number, z: number) => groundY + hillHeightAt(x, z) + rangeHeightAt(x, z)
-  const of = (kind: PlantKind) => plants.filter(([, , , plantKind]) => plantKind === kind)
-  const poplars = of('poplar')
-  const cabbage = of('cabbage-tree')
-  const ferns = of('tree-fern')
-  const flaxes = of('flax')
-  const tussocks = of('tussock')
-
-  const matrix = new THREE.Matrix4()
-  const rotation = new THREE.Quaternion()
-  const euler = new THREE.Euler()
-
-  // Lombardy poplars: the tall thin windbreaks that line New Zealand paddocks.
-  const poplarTrunks = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.16, 0.26, 1.6, 5),
-    materials.trunk,
-    Math.max(poplars.length, 1),
-  )
-  const poplarCrowns = new THREE.InstancedMesh(
-    new THREE.ConeGeometry(0.95, 5.4, 6),
-    materials.poplar,
-    Math.max(poplars.length, 1),
-  )
-  poplars.forEach(([x, z, scale], index) => {
-    const uniform = new THREE.Vector3(scale, scale, scale)
-    rotation.identity()
-    matrix.compose(new THREE.Vector3(x, baseY(x, z) + 0.8 * scale, z), rotation, uniform)
-    poplarTrunks.setMatrixAt(index, matrix)
-    matrix.compose(new THREE.Vector3(x, baseY(x, z) + 4.1 * scale, z), rotation, uniform)
-    poplarCrowns.setMatrixAt(index, matrix)
-  })
-
-  // Cabbage trees: bare trunk, spiky head — unmistakably a NZ silhouette.
-  const cabbageTrunks = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.18, 0.3, 3.4, 5),
-    materials.trunk,
-    Math.max(cabbage.length, 1),
-  )
-  const cabbageHeads = new THREE.InstancedMesh(
-    new THREE.IcosahedronGeometry(1.05, 0),
-    materials.flax,
-    Math.max(cabbage.length, 1),
-  )
-  cabbage.forEach(([x, z, scale], index) => {
-    const uniform = new THREE.Vector3(scale, scale, scale)
-    rotation.identity()
-    matrix.compose(new THREE.Vector3(x, baseY(x, z) + 1.7 * scale, z), rotation, uniform)
-    cabbageTrunks.setMatrixAt(index, matrix)
-    matrix.compose(
-      new THREE.Vector3(x, baseY(x, z) + 3.8 * scale, z),
-      rotation,
-      new THREE.Vector3(scale, scale * 0.75, scale),
-    )
-    cabbageHeads.setMatrixAt(index, matrix)
-  })
-
-  // Tree ferns: short trunk, wide radiating fronds, pale underside.
-  const frondsPerFern = 6
-  const fernTrunks = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.22, 0.32, 2.6, 6),
-    materials.trunk,
-    Math.max(ferns.length, 1),
-  )
-  const fernFronds = new THREE.InstancedMesh(
-    new THREE.ConeGeometry(0.42, 2.6, 4),
-    materials.silverFern,
-    Math.max(ferns.length * frondsPerFern, 1),
-  )
-  ferns.forEach(([x, z, scale], index) => {
-    const uniform = new THREE.Vector3(scale, scale, scale)
-    rotation.identity()
-    matrix.compose(new THREE.Vector3(x, baseY(x, z) + 1.3 * scale, z), rotation, uniform)
-    fernTrunks.setMatrixAt(index, matrix)
-    for (let frond = 0; frond < frondsPerFern; frond += 1) {
-      const angle = (frond / frondsPerFern) * Math.PI * 2 + x * 0.1
-      rotation.setFromEuler(euler.set(0, -angle, Math.PI / 2.4))
-      matrix.compose(
-        new THREE.Vector3(
-          x + Math.cos(angle) * 0.85 * scale,
-          baseY(x, z) + 2.7 * scale,
-          z + Math.sin(angle) * 0.85 * scale,
-        ),
-        rotation,
-        uniform,
-      )
-      fernFronds.setMatrixAt(index * frondsPerFern + frond, matrix)
-    }
-  })
-
-  const flaxBlades = new THREE.InstancedMesh(
-    new THREE.ConeGeometry(0.5, 2.2, 4),
-    materials.flax,
-    Math.max(flaxes.length, 1),
-  )
-  flaxes.forEach(([x, z, scale], index) => {
-    rotation.setFromEuler(euler.set(0, x * 0.3, 0))
-    matrix.compose(
-      new THREE.Vector3(x, baseY(x, z) + 1.1 * scale, z),
-      rotation,
-      new THREE.Vector3(scale, scale, scale),
-    )
-    flaxBlades.setMatrixAt(index, matrix)
-  })
-
-  const tussockClumps = new THREE.InstancedMesh(
-    new THREE.IcosahedronGeometry(0.62, 0),
-    materials.tussock,
-    Math.max(tussocks.length, 1),
-  )
-  tussocks.forEach(([x, z, scale], index) => {
-    rotation.identity()
-    matrix.compose(
-      new THREE.Vector3(x, baseY(x, z) + 0.4 * scale, z),
-      rotation,
-      new THREE.Vector3(scale, scale * 0.7, scale),
-    )
-    tussockClumps.setMatrixAt(index, matrix)
-  })
-
-  for (const mesh of [
-    poplarTrunks,
-    poplarCrowns,
-    cabbageTrunks,
-    cabbageHeads,
-    fernTrunks,
-    fernFronds,
-    flaxBlades,
-    tussockClumps,
-  ]) {
-    mesh.instanceMatrix.needsUpdate = true
-    group.add(mesh)
-  }
-  group.userData.isSwayGroup = true
-  return group
-}
-
-/**
- * Scatters the shore ring and the protected zones with plants.
- *
- * Species are chosen by which island the cell is on — poplars and tussock for
- * the pastoral south, tree ferns and flax for the northern bush — so crossing
- * the strait is a visible change of country, not just a change of ground
- * colour.
- */
-function cellInRect(
-  rect: { minX: number; maxX: number; minY: number; maxY: number },
-  x: number,
-  y: number,
-): boolean {
-  return x >= rect.minX && x <= rect.maxX && y >= rect.minY && y <= rect.maxY
-}
-
-function collectPlantings(): PlantPlacement[] {
-  const plants: PlantPlacement[] = []
-  for (let y = 0; y < MAP_HEIGHT; y += 1) {
-    for (let x = 0; x < MAP_WIDTH; x += 1) {
-      const terrain = classifyCell(x, y)
-      const fringe = isCoastalFringe(x, y)
-      const hill = isHillCountry(x, y)
-      if (!fringe && !hill && terrain !== 'protected') continue
-      const roll = hashUnit(x, y, 5)
-      // Thinning the shore ring keeps the coast an edge rather than a wall.
-      if (fringe && roll > 0.5) continue
-      if (terrain === 'protected' && roll > 0.62) continue
-      // Protected cells include the geothermal pools themselves, and the harbour
-      // quarter is a town: neither is somewhere a tree can stand.
-      if (
-        terrain === 'protected' &&
-        (cellInRect(ROTORUA_POOLS, x, y) || cellInRect(AUCKLAND_HARBOUR, x, y))
-      )
-        continue
-      // The downs carry more than the shore ring but stay well short of closed
-      // canopy: hill country in New Zealand is grass with stands of trees in the
-      // gullies, and burying the relief under foliage wastes it.
-      if (hill && !fringe && roll > 0.34) continue
-      // Which island the cell is on, as the comment above has always claimed.
-      // This read `y < 24` before, so everything below the Northland peninsula —
-      // four fifths of the North Island's shore — was planted with South Island
-      // poplars and tussock, and the two halves failed to read as different
-      // countries at all.
-      const north = isNorthIslandLand(x, y)
-      const center = cellCenter(x, y)
-      if (isNearStream(center.x, center.z)) continue
-      // Trees stand on the ground the mountain leaves them: none on the bare rock
-      // and snow, and the height they stand at includes the slope they are on.
-      if (rangeHeightAt(center.x, center.z) > 16) continue
-      const jitterX = (hashUnit(x, y, 11) - 0.5) * 1.4
-      const jitterZ = (hashUnit(x, y, 13) - 0.5) * 1.4
-      // Scaled up by roughly half. These sizes were carried over from the 50×50
-      // city maps; on a 72×300 grid viewed from a camera that has to frame a
-      // whole island, the old 0.68–1.4 range put every tree under a pixel.
-      const scale = 0.98 + hashUnit(x, y, 17) * 1.0
-      const pick = hashUnit(x, y, 19)
-      let kind: PlantKind
-      // Fewer tree ferns than the shore ring wanted. Once the species split was
-      // fixed the whole North Island was planted at the old fringe ratio, and a
-      // pale radial frond crown repeated that densely reads as a field of
-      // asterisks from above rather than as bush.
-      if (north) kind = pick < 0.2 ? 'tree-fern' : pick < 0.62 ? 'flax' : 'cabbage-tree'
-      else
-        kind =
-          pick < 0.32 ? 'poplar' : pick < 0.58 ? 'cabbage-tree' : pick < 0.82 ? 'tussock' : 'flax'
-      plants.push([center.x + jitterX, center.z + jitterZ, scale, kind])
-    }
-  }
-  return plants
-}
-
 /** Small rock islets in the open sea; New Zealand's coast is littered with them. */
 function createOffshoreIslets(waterLevel: number): THREE.Group {
   const islets = new THREE.Group()
@@ -2228,7 +1999,11 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
   const bridge = createCookStraitBridge(groundY, waterLevel, bridgeCenter)
   // Bridge half-width 4.2 plus half the ferry's 7.5 hull, with margin.
   const ferry = createFerry(waterLevel, bridgeCenter.z, 90, bridgeCenter.x + 14)
-  const plants = createPlantField(collectPlantings(), groundY)
+  const flora = createFlora(groundY, {
+    exclude: (x, z) => isNearStream(x, z),
+    onLand: isOnLand,
+  })
+  const plants = flora.root
   const islets = createOffshoreIslets(waterLevel)
   const entranceAnchor = cellCenter(47, 201)
   const entrance = createEntrancePlaza(groundY)
@@ -2277,6 +2052,7 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
     materials.wildflowerWhite,
     materials.wildflowerYellow,
     materials.wildflowerPurple,
+    flora.material,
   ]
 
   return {

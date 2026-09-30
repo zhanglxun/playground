@@ -259,21 +259,33 @@ export interface HillField {
 export const HILL_FIELDS: readonly HillField[] = [
   // — South Island —
   /** Marlborough downs, first thing seen looking north from the park. */
-  { cx: 38, cy: 152, rx: 8, ry: 6, peak: 10.5, grain: 0.3 },
+  { cx: 38, cy: 152, rx: 8, ry: 6, peak: 14.2, grain: 0.3 },
+  /** Kaikōura foothills on the north-east shoulder. */
+  { cx: 62, cy: 150, rx: 6, ry: 5, peak: 14.5, grain: 0.32 },
   /** Canterbury foothills east of the park, catching the afternoon sun. */
-  { cx: 55, cy: 174, rx: 7, ry: 7, peak: 8.8, grain: 0.32 },
-  /** Catlins knolls on the narrow southern tail. */
-  { cx: 38, cy: 272, rx: 6, ry: 7, peak: 11.5, grain: 0.34 },
+  { cx: 55, cy: 174, rx: 7, ry: 7, peak: 12, grain: 0.32 },
+  /** Downs on the eastern plain, giving the flat country a horizon. */
+  { cx: 78, cy: 166, rx: 8, ry: 7, peak: 17, grain: 0.3 },
+  /** Banks Peninsula: the one big hump on the east coast. */
+  { cx: 86, cy: 208, rx: 7, ry: 8, peak: 21, grain: 0.28 },
+  /** Catlins knolls on the narrow south-western tail. */
+  { cx: 20, cy: 281, rx: 5, ry: 4, peak: 13.5, grain: 0.34 },
 
   // — North Island —
-  /** Northland ridges on the thin northern peninsula. */
-  { cx: 60, cy: 32, rx: 6, ry: 9, peak: 9.6, grain: 0.33 },
+  /** Coromandel-style ridges on the north-eastern tail. */
+  { cx: 60, cy: 32, rx: 6, ry: 9, peak: 13, grain: 0.33 },
   /** Kaimai range, screening the geothermal basin from the coast. */
-  { cx: 51, cy: 57, rx: 8, ry: 9, peak: 8.2, grain: 0.28 },
+  { cx: 51, cy: 57, rx: 8, ry: 9, peak: 11, grain: 0.28 },
+  /** Bay of Plenty ranges on the east coast. */
+  { cx: 72, cy: 66, rx: 6, ry: 8, peak: 15, grain: 0.3 },
   /** Waikato downs — the island's wide green belly. */
-  { cx: 27, cy: 93, rx: 9, ry: 11, peak: 10.2, grain: 0.26 },
+  { cx: 27, cy: 93, rx: 9, ry: 11, peak: 13.8, grain: 0.26 },
+  /** East Cape hills, the North Island's wild eastern edge. */
+  { cx: 75, cy: 95, rx: 7, ry: 8, peak: 17, grain: 0.28 },
   /** Taranaki shoulder on the south-west shore. */
-  { cx: 22, cy: 112, rx: 6, ry: 7, peak: 9.0, grain: 0.31 },
+  { cx: 22, cy: 112, rx: 6, ry: 7, peak: 12.2, grain: 0.31 },
+  /** Hawke's Bay hills, closing the island toward the strait. */
+  { cx: 58, cy: 114, rx: 5, ry: 5, peak: 12, grain: 0.32 },
 ]
 
 /** Normalised elliptical distance from a field's centre, in cell space. */
