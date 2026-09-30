@@ -8,6 +8,18 @@ import { createCliffMaterial } from './cliffFortressMaterials'
 import { buildPlants, collectPlants } from './cliffFortressFlora'
 import { collectReefs, reefFootprints } from './cliffFortressReefs'
 import { GROUND_MASK_RECT, createGroundMask } from './cliffFortressGround'
+import {
+  BOATS,
+  HULLS,
+  beachOutline,
+  boatGeometry,
+  buildBeach,
+  palmGeometry,
+  palmSpots,
+  pierChunks,
+  umbrellaGeometry,
+  umbrellaSpots,
+} from './cliffFortressBay'
 import { buildVillage } from './cliffFortressVillage'
 import { ISLANDS, buildIsland, cliffHeightAt, islandColumns } from './cliffFortressLand'
 import { buildRockWall } from './cliffFortressColumns'
@@ -150,7 +162,83 @@ export function createCliffFortressWorld(definition: Readonly<WorldDefinition>):
   root.add(runway)
   // 礁石带：露出水面的礁岩与海蚀柱并进海岸距离场，泡沫绕着它们转。
   const reefs = collectReefs()
-  const water = createCliffSea(reefFootprints(reefs))
+  const water = createCliffSea(reefFootprints(reefs), beachOutline())
+
+  // 湾头度假区：沙滩、石砌码头、小船、遮阳伞、棕榈（见 `cliffFortressBay.ts`）。
+  const bayMaterial = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    flatShading: true,
+    roughness: 0.9,
+  })
+  materials.set('cliff-bay', bayMaterial)
+  const beach = new THREE.Mesh(buildBeach(), bayMaterial)
+  beach.name = '湾头沙滩'
+  beach.receiveShadow = true
+  geometries.push(beach.geometry)
+  terrain.add(beach)
+  // 码头、小船、遮阳伞、棕榈挂在「沿海步道与观景配套」地标组下（组在原点，按世界坐标摆）。
+  const amenities = groups.get('cliff-paths')!
+  for (const mesh of buildRockWall(pierChunks(), rockWallMaterialFor(materials), '石砌码头')) {
+    geometries.push(mesh.geometry)
+    amenities.add(mesh)
+  }
+  const place = (
+    geometry: THREE.BufferGeometry,
+    spots: ReadonlyArray<{ x: number; y: number; z: number; yaw: number; scale?: number }>,
+    name: string,
+  ) => {
+    const mesh = new THREE.InstancedMesh(geometry, bayMaterial, Math.max(1, spots.length))
+    mesh.count = spots.length
+    mesh.name = name
+    const matrix = new THREE.Matrix4()
+    spots.forEach((spot, i) =>
+      mesh.setMatrixAt(
+        i,
+        matrix.compose(
+          new THREE.Vector3(spot.x, spot.y, spot.z),
+          new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), spot.yaw),
+          new THREE.Vector3().setScalar(spot.scale ?? 1),
+        ),
+      ),
+    )
+    mesh.instanceMatrix.needsUpdate = true
+    mesh.castShadow = true
+    mesh.receiveShadow = true
+    geometries.push(geometry)
+    amenities.add(mesh)
+  }
+  HULLS.forEach((colour, hull) =>
+    place(
+      boatGeometry(colour),
+      BOATS.filter((boat) => boat.hull === hull).map((boat) => ({ ...boat, y: -0.12 })),
+      `小船/${hull}`,
+    ),
+  )
+  const umbrellas = umbrellaSpots()
+  for (const colour of new Set(umbrellas.map((spot) => spot.colour)))
+    place(
+      umbrellaGeometry(new THREE.Color(colour)),
+      umbrellas
+        .filter((spot) => spot.colour === colour)
+        .map((spot) => ({
+          x: spot.x,
+          y: cliffHeightAt(spot.x, spot.z) + 0.2,
+          z: spot.z,
+          yaw: spot.x,
+        })),
+      `遮阳伞/${colour.toString(16)}`,
+    )
+  place(
+    palmGeometry(),
+    palmSpots().map(([x, z], i) => ({
+      x,
+      y: cliffHeightAt(x, z),
+      z,
+      yaw: i * 1.7,
+      scale: 1.1 + (i % 3) * 0.12,
+    })),
+    '棕榈',
+  )
   for (const mesh of [
     ...buildRockWall(reefs.rocks, rockWallMaterialFor(materials), '礁岩'),
     ...buildRockWall(reefs.stacks, rockWallMaterialFor(materials), '海蚀柱'),

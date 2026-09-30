@@ -50,7 +50,8 @@ export interface Column {
 }
 
 export const COLUMN_FOOT_Y = -1.6
-export const COLUMN_HEAD_LIMIT = 0.45
+/** 湾头度超过这个就不堆石块。与沙滩（湾头度 ≥ 0.5）两端重叠，读成沙滩两头的礁石。 */
+export const COLUMN_HEAD_LIMIT = 0.7
 export const ROCK_VARIANTS = 5
 
 const WINDWARD = new THREE.Vector2(0.8, -0.6).normalize()

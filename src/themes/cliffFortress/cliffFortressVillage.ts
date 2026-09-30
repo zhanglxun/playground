@@ -1,5 +1,8 @@
 import * as THREE from 'three'
+import { nearestOnPolyline } from '../shared/polygonField'
 import { seedUnit as hash } from '../shared/proceduralMath'
+import { bayHeadWeight } from './cliffFortressLand'
+import { CLIFF_LAYOUT } from './cliffFortressTerrain'
 
 /**
  * 湾头村落：程序化的矮墙大坡顶聚落。
@@ -16,9 +19,6 @@ import { seedUnit as hash } from '../shared/proceduralMath'
  * 所以这一轮**不照抄原件的占地**（这是用户点名要改的地方），只沿用村落所在的区域。
  * 同材质合并成一份几何，一种材质一次绘制。
  */
-
-/** 湾内水面中心——各栋朝着它开门。 */
-const BAY_CENTRE = new THREE.Vector2(3, 26)
 
 /** 地面取样器：由调用方在地形网格到位之后提供，逐栋对真实地形投射。 */
 export type GroundSampler = (x: number, z: number) => number
@@ -37,67 +37,101 @@ interface Building {
   tower: boolean
 }
 
+const INNER: readonly (readonly number[])[] = CLIFF_LAYOUT.bay.beachInnerEdge
+const WET: readonly (readonly number[])[] = CLIFF_LAYOUT.bay.beachWetEdge
+
+/** 村落各排离沙滩内缘的距离：四道弧形等高线，沿缓坡一层层往上。 */
+export const VILLAGE_ROWS = [4.3, 7.7, 11.1, 14.5]
+
 /**
- * 沿湾口弧线聚成一团。原件是 5 单位的规则网格，这里改成三道带子、逐栋抖动，
- * 并且越靠水边越密——概念图里码头一侧是挤在一起的，内陆一侧松散。
+ * 沿缓坡等高线排成几道弧：概念图的村落是一层层落到沙滩的"阶梯剧场"，面朝海湾，
+ * 不是横平竖直的方阵。每道弧是沙滩内缘往坡上平移一段距离，沿弧按弧长逐栋排，
+ * 偶尔空出一格留给花园和棕榈；钟楼在第二道靠码头一侧。
  */
 function layoutVillage(): Building[] {
   const buildings: Building[] = []
-  // 三道带子的进深位置（z），从内陆到水边；每道给不同的栋数和密度。
-  const rows = [
-    { z: -5.6, count: 7, spread: 13.5, centre: 0.5 },
-    { z: -1.8, count: 8, spread: 14.5, centre: 1.2 },
-    { z: 1.9, count: 8, spread: 13.5, centre: 2.4 },
-    { z: 5.4, count: 6, spread: 11.0, centre: 3.4 },
-  ]
-  rows.forEach((row, r) => {
-    for (let i = 0; i < row.count; i++) {
-      const seed = r * 31.7 + i * 9.13
-      const t = row.count === 1 ? 0 : i / (row.count - 1) - 0.5
-      const x = row.centre + t * row.spread * 2 + (hash(seed) - 0.5) * 2.2
-      const z = row.z + (hash(seed + 3.1) - 0.5) * 2.4
-      // 屋脊沿局部 X 走，所以 w 必须是长边。但长宽比要压在 1.4 以内：
-      // 4.8×2.3 那种细长条会把屋面拉成一块又长又薄的板，整栋读不出体量，
-      // 只剩"一块白板斜靠着一块红板"。
-      const d = 2.5 + hash(seed + 7.3) * 0.7
-      const w = d * (1.05 + hash(seed + 5.7) * 0.35)
-      // 朝向按**整排**算，不逐栋算：逐栋朝湾心会让相邻两栋的屋脊斜着交叉，
-      // 允许轻微交叠时屋面就会互相穿插，露出一片细长切片。同排趋同、只抖 ±7°，
-      // 屋脊基本平行，交叠处也只是并排而已——这也正是连排房屋该有的样子。
-      const facing =
-        Math.atan2(BAY_CENTRE.x - row.centre, BAY_CENTRE.y - row.z) +
-        (hash(seed + 17.1) - 0.5) * 0.24
-      // 抖动会让相邻两栋叠在一起，墙直接从别人屋顶里穿出来，所以要剔重。
-      // 但半径必须用**内切**而不是外接：外接半径对 4.8×2.6 的房子是 2.7，
-      // 两栋就要隔开 5.5，比行距还大——整整三排会被判为重叠全部丢掉（只剩 10 栋）。
-      // 内切半径下允许轻微交叠，那正是概念图里连排房屋的样子。
-      const radius = Math.min(w, d) / 2
-      const clash = buildings.some(
-        (other) =>
-          Math.hypot(other.x - x, other.z - z) < radius + Math.min(other.w, other.d) / 2 + 0.45,
-      )
-      if (clash) continue
+  // 沙滩内缘上湾头度够高的那段，才是缓坡，才排房子。
+  const head: number[] = []
+  for (let i = 0; i < Math.min(INNER.length, WET.length); i++) {
+    const [x, z] = INNER[i]!
+    if (bayHeadWeight(nearestOnPolyline(x!, z!, INNER).t) > 0.9) head.push(i)
+  }
+  VILLAGE_ROWS.forEach((reach, r) => {
+    // 这一道弧的折线：内缘点沿"水线 → 内缘"方向往坡上推 reach。
+    const line = head.map((i) => {
+      const [ix, iz] = INNER[i]!,
+        [wx, wz] = WET[i]!
+      const dx = ix! - wx!,
+        dz = iz! - wz!
+      const l = Math.hypot(dx, dz) || 1
+      return { x: ix! + (dx / l) * reach, z: iz! + (dz / l) * reach, sx: -dx / l, sz: -dz / l }
+    })
+    let s = 0.6 + hash(r * 3.7) * 1.2
+    const lengths = line.slice(1).map((p, k) => Math.hypot(p.x - line[k]!.x, p.z - line[k]!.z))
+    const total = lengths.reduce((a, b) => a + b, 0)
+    const at = (arc: number) => {
+      let k = 0
+      while (k < lengths.length - 1 && arc > lengths[k]!) arc -= lengths[k++]!
+      const t = Math.min(1, arc / (lengths[k] || 1))
+      const p = line[k]!,
+        q = line[k + 1]!
+      return {
+        x: p.x + (q.x - p.x) * t,
+        z: p.z + (q.z - p.z) * t,
+        sx: p.sx + (q.sx - p.sx) * t,
+        sz: p.sz + (q.sz - p.sz) * t,
+      }
+    }
+    let n = 0
+    while (s < total - 1.2) {
+      const seed = r * 31.7 + n * 9.13
+      n++
+      // 屋脊沿局部 X（沿弧）走；面宽 2.2～3.2，进深压在两道弧的间距以内。
+      const w = 2.2 + hash(seed + 5.7) * 1.0
+      const d = 1.9 + hash(seed + 7.3) * 0.6
+      // 约一成半空出来：花园、小巷、棕榈。
+      if (hash(seed + 1.1) < 0.15) {
+        s += w * 0.8
+        continue
+      }
+      const p = at(s + w / 2)
+      const facing = Math.atan2(-p.sx, p.sz) + (hash(seed + 17.1) - 0.5) * 0.16
+      const twoFloors = hash(seed + 13.3) > (r === 0 ? 0.7 : 0.5)
       buildings.push({
-        x,
-        z,
+        x: p.x + (hash(seed + 3.1) - 0.5) * 0.5 * p.sx,
+        z: p.z + (hash(seed + 3.1) - 0.5) * 0.5 * p.sz,
         w,
         d,
-        // 墙高给**绝对尺度**，不跟占地长边走：跟着长边走的话，长边 4.8 的房子墙就有 3.4，
-        // 而屋脊只有 1.0，坡顶会被压成一条线——原件"太高"也正是这个毛病。
-        // 概念图里一层约 1.4、两层约 2.1，屋顶再占掉差不多同样的高度。
-        wall:
-          hash(seed + 13.3) > 0.55
-            ? 1.72 + hash(seed + 11.9) * 0.3
-            : 1.15 + hash(seed + 11.9) * 0.28,
-        floors: hash(seed + 13.3) > 0.55 ? 2 : 1,
+        wall: twoFloors ? 1.85 + hash(seed + 11.9) * 0.25 : 1.2 + hash(seed + 11.9) * 0.2,
+        floors: twoFloors ? 2 : 1,
         yaw: facing,
         tower: false,
       })
+      s += w + 0.3 + hash(seed + 19.3) * 0.7
     }
   })
-  // 钟楼：全村唯一的竖向重音，放在靠码头那一侧，和概念图一致。
-  buildings.push({ x: 11.4, z: 0.6, w: 3.4, d: 3.0, wall: 2.4, floors: 2, yaw: -0.45, tower: true })
+  // 钟楼：第二道弧靠码头一侧，全村唯一的竖向重音。
+  const second = buildings.filter((b) => Math.abs(b.wall) > 0 && b.floors >= 1)
+  const anchor = second
+    .filter((b) => Math.abs(distanceFromInner(b.x, b.z) - VILLAGE_ROWS[1]!) < 1.5)
+    .sort((p, q) => q.x - p.x)[1]
+  if (anchor) {
+    anchor.tower = true
+    anchor.w = 2.6
+    anchor.d = 2.4
+    anchor.wall = 2.2
+    anchor.floors = 2
+  }
   return buildings
+}
+
+function distanceFromInner(x: number, z: number): number {
+  return nearestOnPolyline(x, z, INNER).distance
+}
+
+/** 给测试读：村落布局（世界坐标）。 */
+export function villageLayout(): ReadonlyArray<Readonly<Building>> {
+  return layoutVillage()
 }
 
 interface Bucket {
@@ -204,9 +238,10 @@ export function buildVillage(groundAt: GroundSampler): VillageParts {
     }
 
     // 双坡屋顶：屋脊沿宽度方向，出檐 0.26——大坡顶是这批房子的主体量。
-    const eave = 0.12
+    const eave = 0.16
     // 坡顶和墙体量相当：按**进深**定高，屋面坡度才稳定（约 40～50°）。
-    const ridgeHeight = b.d * (0.5 + hash(seed + 6) * 0.14)
+    // 地中海的瓦顶坡度缓（约 20～25°）：陡坡顶会把房子读成北欧木屋。
+    const ridgeHeight = b.d * (0.3 + hash(seed + 6) * 0.08)
     const eaveLow = corners(b, halfW + eave, halfD + eave, wallTop - 0.06)
     const cos = Math.cos(b.yaw),
       sin = Math.sin(b.yaw)

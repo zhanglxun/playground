@@ -114,3 +114,65 @@ describe('地表遮罩：土路与裸露地', () => {
     texture.dispose()
   })
 })
+
+describe('湾头度假区与坡地村落', () => {
+  it('沙滩朝上，从坡脚铺到水线再没入水下', async () => {
+    const { buildBeach } = await import('./cliffFortressBay')
+    const geometry = buildBeach()
+    const index = geometry.getIndex()!
+    expect(index.count / 3).toBeGreaterThan(40)
+    const normal = geometry.getAttribute('normal')
+    let up = 0
+    for (const i of new Set(index.array)) if (normal.getY(i) > 0.5) up++
+    expect(up / new Set(index.array).size).toBeGreaterThan(0.95)
+    const position = geometry.getAttribute('position')
+    const ys = [...new Set(index.array)].map((i) => position.getY(i))
+    expect(Math.min(...ys)).toBeLessThan(-0.5)
+    expect(Math.max(...ys)).toBeLessThan(4.5)
+    geometry.dispose()
+  })
+
+  it('码头块顶齐平、略高于水面；小船避开停船处与航道', async () => {
+    const { BOATS, PIER_TOP_Y, pierChunks } = await import('./cliffFortressBay')
+    const chunks = pierChunks()
+    expect(chunks.length).toBeGreaterThan(5)
+    for (const chunk of chunks)
+      expect(chunk.position[1] + chunk.size[1] / 2).toBeCloseTo(PIER_TOP_Y, 5)
+    const [bx, bz] = CLIFF_LAYOUT.bay.boatWaterCenter as number[]
+    for (const boat of BOATS) {
+      expect(Math.hypot(boat.x - bx!, boat.z - bz!)).toBeGreaterThan(2.5)
+      expect(islandAt(boat.x, boat.z)).toBeUndefined()
+    }
+  })
+
+  it('村落沿缓坡排成几道弧：房子面朝海湾、互不重叠、有一座钟楼', async () => {
+    const { villageLayout } = await import('./cliffFortressVillage')
+    const { cliffHeightAt } = await import('./cliffFortressLand')
+    const houses = villageLayout()
+    expect(houses.length).toBeGreaterThan(18)
+    expect(houses.filter((house) => house.tower)).toHaveLength(1)
+    const [bx, bz] = CLIFF_LAYOUT.bay.boatWaterCenter as number[]
+    let facing = 0
+    for (const house of houses) {
+      // 正面（局部 +v）方向 (-sin, cos) 指向湾心那一侧。
+      const fx = -Math.sin(house.yaw),
+        fz = Math.cos(house.yaw)
+      if (fx * (bx! - house.x) + fz * (bz! - house.z) > 0) facing++
+      // 坐在缓坡上：低于平顶。
+      expect(cliffHeightAt(house.x, house.z)).toBeLessThan(8)
+    }
+    expect(facing / houses.length).toBeGreaterThan(0.9)
+    for (let i = 0; i < houses.length; i++)
+      for (let j = i + 1; j < houses.length; j++) {
+        const a = houses[i]!,
+          b = houses[j]!
+        expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(Math.min(a.d, b.d) * 0.7)
+      }
+  })
+
+  it('沙滩上有遮阳伞，海滨有棕榈', async () => {
+    const { palmSpots, umbrellaSpots } = await import('./cliffFortressBay')
+    expect(umbrellaSpots().length).toBeGreaterThanOrEqual(2)
+    expect(palmSpots().length).toBeGreaterThanOrEqual(2)
+  })
+})

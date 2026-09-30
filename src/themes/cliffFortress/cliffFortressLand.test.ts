@@ -250,7 +250,11 @@ describe('崖岛要塞陆地（0.9.0 R1 地形骨架）', () => {
         for (let z = -12; z <= 12; z += 1.5) {
           if (!islandAt(x, z)) continue
           raycaster.set(new THREE.Vector3(x, 40, z), new THREE.Vector3(0, -1, 0))
-          const hit = raycaster.intersectObject(terrain, true)[0]
+          // 只对平顶 + 缓坡那一批：崖壁石块与沙滩两端的礁石本来就会高出地形函数。
+          const hit = raycaster.intersectObject(
+            terrain.getObjectByName('cliff-terrain/top')!,
+            false,
+          )[0]
           expect(hit, `hole at ${x},${z}`).toBeDefined()
           // 缓坡网格沿轮廓法线扫、函数按到沙滩内缘的最近距离算，两端渐隐段会差一点；
           // 只允许网格**略高**（房子微微埋进坡里），不允许网格更低（房子悬空）。

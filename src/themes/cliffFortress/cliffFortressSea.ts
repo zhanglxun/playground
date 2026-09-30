@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 
 import { createCoastField, createCoastSea, type CoastSea } from '../shared/coastSea'
+import { containsPoint } from '../shared/polygonField'
 import { smoothstep } from '../shared/proceduralMath'
 import { GROUND_Y, islandAt } from './cliffFortressLand'
 import { CLIFF_LAYOUT } from './cliffFortressTerrain'
@@ -90,9 +91,11 @@ export const CLIFF_SEA_FIELD = {
 
 /**
  * @param rocks 露出水面的礁石 `[x, z, 半径]`：在距离场里算陆地，泡沫与浅色会绕它们一圈。
+ * @param beach 湾头沙滩的平面轮廓：也算陆地，冲刷带从水线起。
  */
 export function createCliffSea(
   rocks: ReadonlyArray<readonly [number, number, number]> = [],
+  beach: ReadonlyArray<readonly [number, number]> = [],
 ): CoastSea {
   // 礁石按 4 单位格子分桶，采样时只查所在格与邻格。
   const buckets = new Map<string, Array<readonly [number, number, number]>>()
@@ -112,7 +115,11 @@ export function createCliffSea(
     return false
   }
   const field = createCoastField({
-    isLand: (x, z) => islandAt(x, z) !== undefined || onRock(x, z),
+    // 沙滩也算陆地：冲刷带从水线起，而不是从坡脚起。
+    isLand: (x, z) =>
+      islandAt(x, z) !== undefined ||
+      onRock(x, z) ||
+      (beach.length > 2 && containsPoint(x, z, beach)),
     ...CLIFF_SEA_FIELD,
   })
   const sea = createCoastSea({

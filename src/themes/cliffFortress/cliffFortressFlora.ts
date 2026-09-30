@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { distanceToPolygon } from '../shared/polygonField'
 import { seedUnit, smoothstep, wobble } from '../shared/proceduralMath'
 import { trailStrength } from './cliffFortressGround'
+import { villageLayout } from './cliffFortressVillage'
 import { ISLANDS, cliffHeightAt, islandAt } from './cliffFortressLand'
 import { CLIFF_LAYOUT, terrainAt } from './cliffFortressTerrain'
 
@@ -40,7 +41,7 @@ const SHRUB_GREENS = [0x3f6a27, 0x4b7a2e, 0x365c24, 0x5a8034, 0x6b7a2f].map(
 const TREE_TINTS = [0xffffff, 0xf0f4e8, 0xe6ecd8].map((c) => new THREE.Color(c))
 
 const LIGHTHOUSE = CLIFF_LAYOUT.lighthouse
-const VILLAGE_BOX = { minX: -15, maxX: 19, minZ: -9, maxZ: 10 }
+const HOUSES = villageLayout()
 const FORT_KEEP = 3.2
 
 function nearestRim(x: number, z: number): number {
@@ -69,11 +70,12 @@ export function collectPlants(): Plant[] {
       if (rim < 0.7) continue
       if (terrainAt(px, pz) === 'buildable') continue
       if (Math.hypot(px - LIGHTHOUSE[0]!, pz - LIGHTHOUSE[1]!) < 6.5) continue
+      // 村落：只让开每栋房子周围，房子之间的空地与村边的坡照样长灌木。
       if (
-        px > VILLAGE_BOX.minX &&
-        px < VILLAGE_BOX.maxX &&
-        pz > VILLAGE_BOX.minZ &&
-        pz < VILLAGE_BOX.maxZ
+        HOUSES.some(
+          (house) =>
+            Math.hypot(px - house.x, pz - house.z) < Math.max(house.w, house.d) * 0.75 + 0.6,
+        )
       )
         continue
       // 要塞礁岛：内院是要塞，只在礁岛边缘一圈长灌木。
