@@ -4,7 +4,7 @@ import { outwardNormals, resamplePolygon } from '../shared/polygonField'
 import { seedUnit, smoothstep } from '../shared/proceduralMath'
 import { ROCK_VARIANTS, type RockChunk } from './cliffFortressColumns'
 import { trailStrength } from './cliffFortressGround'
-import { GROUND_Y, ISLANDS, islandAt } from './cliffFortressLand'
+import { GROUND_Y, ISLANDS, baySlopeHeight, islandAt } from './cliffFortressLand'
 import { terrainAt } from './cliffFortressTerrain'
 
 /**
@@ -42,6 +42,8 @@ export function collectShelves(): RockChunk[] {
         const pz = z - nz * inward + nx * side
         if (!islandAt(px, pz) || terrainAt(px, pz) === 'buildable') continue
         if (trailStrength(px, pz) > 0.3) continue
+        // 湾头缓坡是村落，岩盘夹在房子中间很突兀。
+        if (baySlopeHeight(px, pz) !== undefined) continue
         const lift = 0.15 + seedUnit(s + 4.7) * 0.4
         const thick = 0.9 + seedUnit(s + 5.3) * 0.5
         const q = new THREE.Quaternion().setFromEuler(

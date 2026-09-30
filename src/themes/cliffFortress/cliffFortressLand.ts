@@ -143,7 +143,8 @@ const ROCK_TOP = new THREE.Color(0xa88a68)
 const ROCK_FACE = new THREE.Color(0x8a6c53)
 const ROCK_LOW = new THREE.Color(0x6b5647)
 const ROCK_WET = new THREE.Color(0x46424a)
-const GRASS_LIP = new THREE.Color(0x56702a)
+// 接近着色器里草地的中间调（受光后），不然崖沿会描出一圈深绿边。
+const GRASS_LIP = new THREE.Color(0x7a9433)
 
 /** 崖面按高度分层上色：顶缘浅灰、崖面暖黄、下部转暗，水线附近近黑的湿岩。 */
 export function cliffFaceColour(

@@ -313,10 +313,10 @@ export function pillarChunks(): RockChunk[] {
   for (let k = 0; k < layers; k++) {
     const t = k / (layers - 1)
     const seed = 777 + k * 13.1
-    const radius = PILLAR.radius * (1.1 - t * 0.28)
+    // 底块不比柱身宽：宽出来的一圈平台会整片落在岩柱与桥面的阴影里，读成一个黑块。
+    const radius = PILLAR.radius * (k === 0 ? 0.95 : 1.05 - t * 0.22)
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, seedUnit(seed) * Math.PI, 0))
     const tint = tints[k % tints.length]!.clone()
-    if (k === 0) tint.multiplyScalar(0.8)
     chunks.push({
       position: [
         PILLAR.x + (seedUnit(seed + 1) - 0.5) * 0.5,
