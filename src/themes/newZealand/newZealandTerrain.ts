@@ -1,5 +1,6 @@
 import type { GridCoordinate } from '../../domain/world/MapGrid'
 import { CELL_SIZE, MAP_HEIGHT, MAP_WIDTH, ORIGIN_WORLD_X, ORIGIN_WORLD_Z } from './newZealandGrid'
+import { LAKES, lakeAtCell } from './newZealandLakes'
 import { RANGE_PROTECTED_HEIGHT, rangeHeightAt } from './newZealandRange'
 
 /**
@@ -180,7 +181,7 @@ export const GLOWWORM_GROTTO: CellRect = { minX: 16, maxX: 25, minY: 58, maxY: 6
 export const AUCKLAND_HARBOUR: CellRect = { minX: 22, maxX: 28, minY: 50, maxY: 56 }
 /** Lake Tekapo — dark-sky country inland of the Alps, and the South Island
  * exploration site. */
-export const LAKE_TEKAPO: CellRect = { minX: 42, maxX: 51, minY: 222, maxY: 230 }
+export const LAKE_TEKAPO: CellRect = { minX: 46, maxX: 69, minY: 224, maxY: 233 }
 /**
  * A Milford-style fiord biting into the west coast below the Alps.
  *
@@ -261,8 +262,6 @@ export const HILL_FIELDS: readonly HillField[] = [
   { cx: 38, cy: 152, rx: 8, ry: 6, peak: 10.5, grain: 0.3 },
   /** Canterbury foothills east of the park, catching the afternoon sun. */
   { cx: 55, cy: 174, rx: 7, ry: 7, peak: 8.8, grain: 0.32 },
-  /** Southern uplands between Tekapo and the fiord. */
-  { cx: 44, cy: 247, rx: 7, ry: 8, peak: 11.0, grain: 0.29 },
   /** Catlins knolls on the narrow southern tail. */
   { cx: 38, cy: 272, rx: 6, ry: 7, peak: 11.5, grain: 0.34 },
 
@@ -369,7 +368,10 @@ export const NEW_ZEALAND_TERRAIN = {
   rotoruaPools: rectCells(ROTORUA_POOLS, onNorth),
   glowwormGrotto: rectCells(GLOWWORM_GROTTO, onNorth),
   aucklandHarbour: rectCells(AUCKLAND_HARBOUR, onNorth),
-  lakeTekapo: rectCells(LAKE_TEKAPO, onSouth),
+  lakeTekapo: lakeCells('lake-tekapo'),
+  lakePukaki: lakeCells('lake-pukaki'),
+  lakeWanaka: lakeCells('lake-wanaka'),
+  lakeWakatipu: lakeCells('lake-wakatipu'),
   milfordFiord: rectCells(MILFORD_FIORD, onSouth),
 } as const
 
@@ -404,7 +406,7 @@ function rangeCells(): GridCoordinate[] {
   for (let y = 150; y <= 280; y += 1) {
     for (let x = 0; x <= 60; x += 1) {
       // The fiord slot cuts through the range's southern end; water outranks it.
-      if (rectContains(MILFORD_FIORD, x, y) || rectContains(LAKE_TEKAPO, x, y)) continue
+      if (isInlandWater(x, y)) continue
       if (isRangeCell(x, y)) cells.push({ x, y })
     }
   }
@@ -417,18 +419,29 @@ const PROTECTED_LOOKUP: ReadonlyArray<readonly [CellRect, (x: number, y: number)
   [AUCKLAND_HARBOUR, onNorth],
 ]
 
-const INLAND_WATER_LOOKUP: ReadonlyArray<readonly [CellRect, (x: number, y: number) => boolean]> = [
-  [LAKE_TEKAPO, onSouth],
-  [MILFORD_FIORD, onSouth],
-]
+/** Lake outlines and the fiord slot: every inland water body on the South Island. */
+export function isInlandWater(x: number, y: number): boolean {
+  if (rectContains(MILFORD_FIORD, x, y) && onSouth(x, y)) return true
+  return isSouthIslandLand(x, y) && lakeAtCell(x, y) !== undefined
+}
+
+function lakeCells(id: string): GridCoordinate[] {
+  const cells: GridCoordinate[] = []
+  const lake = LAKES.find((entry) => entry.id === id)
+  if (!lake) return cells
+  for (let y = 150; y <= 290; y += 1) {
+    for (let x = 0; x < MAP_WIDTH; x += 1) {
+      if (isSouthIslandLand(x, y) && lakeAtCell(x, y)?.id === id) cells.push({ x, y })
+    }
+  }
+  return cells
+}
 
 export type NewZealandTerrainKind = 'buildable' | 'background' | 'water' | 'protected'
 
 function isOpenLand(x: number, y: number): boolean {
   if (isBridgeCorridor(x, y)) return true
-  for (const [rect, onLand] of INLAND_WATER_LOOKUP) {
-    if (rectContains(rect, x, y) && onLand(x, y)) return false
-  }
+  if (isInlandWater(x, y)) return false
   return isNorthIslandLand(x, y) || isSouthIslandLand(x, y)
 }
 
@@ -479,9 +492,7 @@ export function isCoastalFringe(x: number, y: number): boolean {
  */
 export function classifyCell(x: number, y: number): NewZealandTerrainKind {
   if (isBridgeCorridor(x, y)) return 'buildable'
-  for (const [rect, onLand] of INLAND_WATER_LOOKUP) {
-    if (rectContains(rect, x, y) && onLand(x, y)) return 'water'
-  }
+  if (isInlandWater(x, y)) return 'water'
   for (const [rect, onLand] of PROTECTED_LOOKUP) {
     if (rectContains(rect, x, y) && onLand(x, y)) return 'protected'
   }

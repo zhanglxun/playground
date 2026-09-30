@@ -117,7 +117,8 @@ describe('新西兰地形', () => {
         }
       }
     }
-    expect(sampled).toBeGreaterThan(1200)
+    // Two fields gave way to the Alps and Lake Wanaka; the count is what is left.
+    expect(sampled).toBeGreaterThan(1000)
   })
 
   it('丘陵地让开预置园区、桥梁走廊与已有保护区', () => {

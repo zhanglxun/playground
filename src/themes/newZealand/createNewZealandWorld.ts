@@ -6,7 +6,6 @@ import {
   CELL_SIZE,
   GLOWWORM_GROTTO,
   HILL_FIELDS,
-  LAKE_TEKAPO,
   MAP_HEIGHT,
   MAP_WIDTH,
   MILFORD_FIORD,
@@ -28,6 +27,7 @@ import {
   rectCenter,
   type RowSpan,
 } from './newZealandTerrain'
+import { LAKES, buildLakeOutline, lakeOutline, type LakeOutline } from './newZealandLakes'
 import { AORAKI_SUMMIT, rangeHeightAt } from './newZealandRange'
 import { createRangeMesh } from './newZealandRangeMesh'
 import type { WorldDefinition, WorldRuntime } from '../types'
@@ -406,18 +406,18 @@ function enableShadows(root: THREE.Object3D): void {
  * when the camera frames the whole South Island.
  */
 const STREAM_RUNS: ReadonlyArray<ReadonlyArray<readonly [number, number, number]>> = [
+  // Pukaki's outflow down to Tekapo's western tip.
   [
-    [7, 132, 2.8],
-    [9, 137, 3.4],
-    [11, 141, 4.2],
-    [13, 145, 5.0],
+    [19, 146, 3.0],
+    [18.5, 150, 3.4],
+    [19, 154, 3.8],
   ],
+  // Tekapo's outflow braiding east to the Canterbury bight.
   [
-    [28, 160, 5.4],
-    [31, 166, 6.0],
-    [34, 170, 6.8],
-    [37, 175, 7.6],
-    [40, 180, 8.6],
+    [61, 160, 4.6],
+    [65, 162, 5.4],
+    [69, 164, 6.4],
+    [73, 166, 7.4],
   ],
 ]
 
@@ -585,26 +585,96 @@ function createAoraki(groundY: number): THREE.Group {
   return group
 }
 
-/** Glacial lake plus the moraine shelf that dams it. */
-function createLakeTekapo(groundY: number): THREE.Group {
-  const lake = register(new THREE.Group(), 'lake-tekapo')
-  lake.name = '蒂卡波湖'
-  lake.add(createInsetWater(cellsOf(LAKE_TEKAPO), materials.glacierLake, INLAND_WATER_Y(groundY)))
-  const center = rectCenter(LAKE_TEKAPO)
-  for (let index = 0; index < 9; index += 1) {
-    const boulder = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(0.5 + (index % 3) * 0.28, 0),
-      materials.scree,
-    )
-    const angle = (index / 9) * Math.PI * 2
-    boulder.position.set(
-      center.x + Math.cos(angle) * 9.5,
-      groundY + 0.2,
-      center.z + Math.sin(angle) * 7,
-    )
-    lake.add(boulder)
+/** Materials for the inland lakes: a gravel shore ring, and shallow and deep water per lake. */
+const lakeMaterials = {
+  shore: new THREE.MeshStandardMaterial({ color: 0xcfc6ae, roughness: 0.95 }),
+  glacialDeep: new THREE.MeshStandardMaterial({
+    color: 0x3aa3c6,
+    roughness: 0.2,
+    transparent: true,
+    opacity: 0.92,
+  }),
+  wanakaShallow: new THREE.MeshStandardMaterial({
+    color: 0x6cb9d6,
+    roughness: 0.22,
+    transparent: true,
+    opacity: 0.9,
+  }),
+  wanakaDeep: new THREE.MeshStandardMaterial({
+    color: 0x2f82ae,
+    roughness: 0.18,
+    transparent: true,
+    opacity: 0.94,
+  }),
+  wakatipuShallow: new THREE.MeshStandardMaterial({
+    color: 0x5aa7cd,
+    roughness: 0.22,
+    transparent: true,
+    opacity: 0.9,
+  }),
+  wakatipuDeep: new THREE.MeshStandardMaterial({
+    color: 0x276a92,
+    roughness: 0.18,
+    transparent: true,
+    opacity: 0.94,
+  }),
+}
+
+/** Flat mesh in the shape of a lake outline, lifted `lift` above the land plate. */
+function createLakeSurface(
+  outline: LakeOutline,
+  material: THREE.Material,
+  y: number,
+  receiveShadow = true,
+): THREE.Mesh {
+  // Same convention as the island plate: shape in (x, −z), then laid flat.
+  const shape = new THREE.Shape(outline.points.map(([x, z]) => new THREE.Vector2(x, -z)))
+  const geometry = new THREE.ShapeGeometry(shape)
+  geometry.rotateX(-Math.PI / 2)
+  const mesh = new THREE.Mesh(geometry, material)
+  mesh.position.y = y
+  mesh.userData.skipShadow = true
+  mesh.receiveShadow = receiveShadow
+  return mesh
+}
+
+/**
+ * The South Island's four lakes, each a smooth outline (see `newZealandLakes.ts`):
+ * a pale gravel ring, a shallow shelf, and a darker deep core inset from it.
+ *
+ * Heights step by 0.06 above the land plate — well clear of the depth precision a
+ * 0.02 lift lost to, and the reason the old Tekapo could flicker when zoomed out.
+ */
+function createLakes(groundY: number): THREE.Group[] {
+  const looks: Record<string, { shallow: THREE.Material; deep: THREE.Material }> = {
+    'lake-pukaki': { shallow: materials.glacierLake, deep: lakeMaterials.glacialDeep },
+    'lake-tekapo': { shallow: materials.glacierLake, deep: lakeMaterials.glacialDeep },
+    'lake-wanaka': { shallow: lakeMaterials.wanakaShallow, deep: lakeMaterials.wanakaDeep },
+    'lake-wakatipu': { shallow: lakeMaterials.wakatipuShallow, deep: lakeMaterials.wakatipuDeep },
   }
-  return lake
+  return LAKES.map((lake) => {
+    const group = register(new THREE.Group(), lake.id)
+    group.name = lake.name
+    const look = looks[lake.id]!
+    group.add(
+      createLakeSurface(buildLakeOutline(lake, 1, 1.7), lakeMaterials.shore, groundY + 0.04, false),
+      createLakeSurface(lakeOutline(lake), look.shallow, groundY + 0.1),
+      createLakeSurface(buildLakeOutline(lake, 0.55), look.deep, groundY + 0.16),
+    )
+    // A scatter of shore boulders, on the ring rather than in the water.
+    const ring = buildLakeOutline(lake, 1, 1.2)
+    for (let index = 0; index < 8; index += 1) {
+      const point = ring.points[Math.floor((index / 8) * ring.points.length)]!
+      const boulder = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.45 + (index % 3) * 0.24, 0),
+        materials.scree,
+      )
+      boulder.position.set(point[0], groundY + 0.25, point[1])
+      boulder.rotation.set(index, index * 2, 0)
+      group.add(boulder)
+    }
+    return group
+  })
 }
 
 /**
@@ -1789,8 +1859,8 @@ function createGlacialStream(groundY: number): THREE.Group {
 
   // Rustic timber footbridges over the two crossings.
   const bridgeSpots: ReadonlyArray<readonly [number, number, number]> = [
-    [9.5, 139, -1.1],
-    [32.5, 168, -0.95],
+    [19, 150, 0],
+    [66, 162, 1.3],
   ]
   for (const [bx, bz, rot] of bridgeSpots) {
     const bridge = new THREE.Group()
@@ -2255,7 +2325,7 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
   const seabirds = createSeabirdsFlock()
   const atmosphere = createAtmosphereClouds(groundY)
 
-  const lake = createLakeTekapo(groundY)
+  const lakes = createLakes(groundY)
   const fiord = createMilfordFiord(groundY)
   const rotorua = createRotoruaPools(groundY)
 
@@ -2287,7 +2357,7 @@ export function createNewZealandWorld(definition: Readonly<WorldDefinition>): Wo
     lighthouse.root,
     stream,
     drystoneWalls,
-    lake,
+    ...lakes,
     fiord,
     rotorua.root,
     grotto.root,

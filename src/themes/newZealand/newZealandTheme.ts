@@ -52,7 +52,7 @@ function joinRoads(...runs: Array<ReadonlyArray<{ x: number; y: number }>>) {
   return cells
 }
 
-const tekapoGridCenter = { x: LAKE_TEKAPO.minX - 2, y: 226 }
+const tekapoGridCenter = { x: LAKE_TEKAPO.minX - 2, y: 229 }
 
 export const NEW_ZEALAND_SCENE_ELEMENT_IDS = [
   'aoraki-mount-cook',
@@ -67,6 +67,9 @@ export const NEW_ZEALAND_SCENE_ELEMENT_IDS = [
   'southern-alps-ridge',
   'auckland-skyline',
   'lake-tekapo',
+  'lake-pukaki',
+  'lake-wanaka',
+  'lake-wakatipu',
   'milford-fiord',
   'rotorua-geothermal-pools',
   'alpine-discovery-trail',
@@ -189,6 +192,9 @@ export const NEW_ZEALAND_THEME = withCarnivalFacilities({
         kind: 'water',
         interactionAnchor: tekapoGridCenter,
       },
+      { id: 'lake-pukaki', name: '普卡基湖', kind: 'water' },
+      { id: 'lake-wanaka', name: '瓦纳卡湖', kind: 'water' },
+      { id: 'lake-wakatipu', name: '瓦卡蒂普湖', kind: 'water' },
       { id: 'glacial-meltwater-stream', name: '冰川融水溪流', kind: 'water' },
       { id: 'milford-fiord', name: '米尔福德峡湾', kind: 'water' },
       { id: 'rotorua-geothermal-pools', name: '罗托鲁瓦地热池', kind: 'water' },
