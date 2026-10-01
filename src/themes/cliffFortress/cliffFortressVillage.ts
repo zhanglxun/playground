@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { nearestOnPolyline } from '../shared/polygonField'
 import { seedUnit as hash } from '../shared/proceduralMath'
-import { bayHeadWeight } from './cliffFortressLand'
+import { bayHeadWeight, nearBridge } from './cliffFortressLand'
 import { CLIFF_LAYOUT } from './cliffFortressTerrain'
 
 /**
@@ -40,8 +40,14 @@ interface Building {
 const INNER: readonly (readonly number[])[] = CLIFF_LAYOUT.bay.beachInnerEdge
 const WET: readonly (readonly number[])[] = CLIFF_LAYOUT.bay.beachWetEdge
 
-/** 村落各排离沙滩内缘的距离：四道弧形等高线，沿缓坡一层层往上。 */
-export const VILLAGE_ROWS = [4.3, 7.7, 11.1, 14.5]
+/**
+ * 村落各排离沙滩内缘的距离：三道弧形等高线，沿缓坡一层层往上。
+ * 第一版四道排到 14.5，房子大、间距松，村子摊满整面坡；概念图的村子紧凑得多，
+ * 坡的上半截是橄榄与柏树（用户 2026-10-01 看图后指出）。
+ */
+export const VILLAGE_ROWS = [3.5, 6.2, 8.9]
+/** 每道弧两头各收掉的比例：村子比沙滩略窄，聚成一团。 */
+const ARC_TRIM = 0.08
 
 /**
  * 沿缓坡等高线排成几道弧：概念图的村落是一层层落到沙滩的"阶梯剧场"，面朝海湾，
@@ -66,7 +72,7 @@ function layoutVillage(gardens: Array<{ x: number; z: number }> = []): Building[
       const l = Math.hypot(dx, dz) || 1
       return { x: ix! + (dx / l) * reach, z: iz! + (dz / l) * reach, sx: -dx / l, sz: -dz / l }
     })
-    let s = 0.6 + hash(r * 3.7) * 1.2
+    let s = 0.4 + hash(r * 3.7) * 0.8
     const lengths = line.slice(1).map((p, k) => Math.hypot(p.x - line[k]!.x, p.z - line[k]!.z))
     const total = lengths.reduce((a, b) => a + b, 0)
     const at = (arc: number) => {
@@ -82,21 +88,27 @@ function layoutVillage(gardens: Array<{ x: number; z: number }> = []): Building[
         sz: p.sz + (q.sz - p.sz) * t,
       }
     }
+    s += total * ARC_TRIM
     let n = 0
-    while (s < total - 1.2) {
+    while (s < total * (1 - ARC_TRIM) - 1) {
       const seed = r * 31.7 + n * 9.13
       n++
       // 屋脊沿局部 X（沿弧）走；面宽 2.2～3.2，进深压在两道弧的间距以内。
-      const w = 2.2 + hash(seed + 5.7) * 1.0
-      const d = 1.9 + hash(seed + 7.3) * 0.6
-      // 约一成半空出来：花园、小巷、棕榈。
-      if (hash(seed + 1.1) < 0.15) {
+      const w = 1.9 + hash(seed + 5.7) * 0.7
+      const d = 1.6 + hash(seed + 7.3) * 0.4
+      // 约一成空出来：花园、小巷、棕榈。
+      if (hash(seed + 1.1) < 0.12) {
         const garden = at(s + w * 0.4)
         gardens.push({ x: garden.x, z: garden.z })
         s += w * 0.8
         continue
       }
       const p = at(s + w / 2)
+      // 让开石拱桥的桥头与引桥。
+      if (nearBridge(p.x, p.z, 3.4)) {
+        s += w
+        continue
+      }
       const facing = Math.atan2(-p.sx, p.sz) + (hash(seed + 17.1) - 0.5) * 0.16
       const twoFloors = hash(seed + 13.3) > (r === 0 ? 0.7 : 0.5)
       buildings.push({
@@ -109,7 +121,7 @@ function layoutVillage(gardens: Array<{ x: number; z: number }> = []): Building[
         yaw: facing,
         tower: false,
       })
-      s += w + 0.3 + hash(seed + 19.3) * 0.7
+      s += w + 0.12 + hash(seed + 19.3) * 0.35
     }
   })
   // 钟楼：第二道弧靠码头一侧，全村唯一的竖向重音。
@@ -119,8 +131,8 @@ function layoutVillage(gardens: Array<{ x: number; z: number }> = []): Building[
     .sort((p, q) => q.x - p.x)[1]
   if (anchor) {
     anchor.tower = true
-    anchor.w = 2.6
-    anchor.d = 2.4
+    anchor.w = 2.3
+    anchor.d = 2.1
     anchor.wall = 2.2
     anchor.floors = 2
   }

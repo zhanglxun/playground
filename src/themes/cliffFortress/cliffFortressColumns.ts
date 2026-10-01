@@ -74,7 +74,7 @@ export function columnWidth(seed: number): number {
 const UP = new THREE.Vector3(0, 1, 0)
 
 /** 一个槽位上的石块堆。 */
-export function layoutColumn(site: ColumnSite, width: number): Column {
+export function layoutColumn(site: ColumnSite, width: number, maxTop = Infinity): Column {
   const mx = (site.a[0] + site.b[0]) / 2,
     mz = (site.a[1] + site.b[1]) / 2
   const seed = mx * 1.37 + mz * 2.91
@@ -90,7 +90,10 @@ export function layoutColumn(site: ColumnSite, width: number): Column {
   // 两成高出崖沿 0.2～0.6，成为崖边偶尔露出的一块岩板。若每块都齐着崖沿，
   // 浅色的块顶会沿岸连成一圈"马路牙子"，把草地框起来。
   const lift = seedUnit(seed + 2.3)
-  const top = site.rim + (lift > 0.8 ? 0.2 + (lift - 0.8) * 2 : -0.2 - lift * 1.1) * relief
+  const top = Math.min(
+    maxTop,
+    site.rim + (lift > 0.8 ? 0.2 + (lift - 0.8) * 2 : -0.2 - lift * 1.1) * relief,
+  )
   const span = top - COLUMN_FOOT_Y
   const count = Math.max(1, Math.round(span / (2.4 + seedUnit(seed + 3.7) * 1.4)))
   const weights: number[] = []
@@ -151,6 +154,8 @@ export function layoutColumns(
   rims: readonly number[],
   heads: readonly number[],
   salt: number,
+  /** 某处石块堆顶的上限（桥面下方要压低，否则石块会顶穿桥面）。 */
+  maxTopAt: (x: number, z: number) => number = () => Infinity,
 ): Column[] {
   const count = outline.length
   const cumulative = [0]
@@ -205,6 +210,7 @@ export function layoutColumns(
           head: mid.head,
         },
         width,
+        maxTopAt(mid.point[0], mid.point[1]),
       ),
     )
   }

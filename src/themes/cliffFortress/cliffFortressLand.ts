@@ -178,7 +178,25 @@ export function islandColumns(island: Island): Column[] {
   const normals = outwardNormals(outline)
   const weights = headWeights(island, outline)
   const rims = weights.map((weight) => GROUND_Y - (GROUND_Y - BEACH_TOP_Y) * weight)
-  return layoutColumns(outline, normals, rims, weights, ISLAND_SALT[island.id])
+  return layoutColumns(outline, normals, rims, weights, ISLAND_SALT[island.id], (x, z) =>
+    // 桥跨过崖沿的那一段：石块堆顶压到桥面底下，不然会从桥面里顶出来。
+    nearBridge(x, z, 3.2) ? GROUND_Y - 1 : Infinity,
+  )
+}
+
+const BRIDGE_LINE: readonly (readonly number[])[] = CLIFF_LAYOUT.bridge
+
+/** 点离石拱桥中心线是否在 `radius` 以内（植被、岩盘、石块堆都要让开桥）。 */
+export function nearBridge(x: number, z: number, radius: number): boolean {
+  for (let i = 0; i < BRIDGE_LINE.length - 1; i++) {
+    const [ax, az] = BRIDGE_LINE[i]!,
+      [bx, bz] = BRIDGE_LINE[i + 1]!
+    const dx = bx! - ax!,
+      dz = bz! - az!
+    const t = Math.max(0, Math.min(1, ((x - ax!) * dx + (z - az!) * dz) / (dx * dx + dz * dz)))
+    if (Math.hypot(x - ax! - t * dx, z - az! - t * dz) < radius) return true
+  }
+  return false
 }
 
 /** 轮廓上每个点的湾头度：只有正好落在沙滩内缘上的点才非零。 */

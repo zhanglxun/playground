@@ -176,8 +176,8 @@ describe('崖岛要塞陆地（0.9.0 R1 地形骨架）', () => {
       expect(height).toBeGreaterThanOrEqual(BEACH_TOP_Y)
       expect(height).toBeLessThanOrEqual(GROUND_Y)
     }
-    // 概念图的"一级级往下落"：最低一栋与最高一栋差出大半个坡。
-    expect(Math.max(...sampled) - Math.min(...sampled)).toBeGreaterThan(4)
+    // 概念图的"一级级往下落"：最低一栋与最高一栋差出好几级（村子收紧后约 3）。
+    expect(Math.max(...sampled) - Math.min(...sampled)).toBeGreaterThan(2.5)
     Object.values(parts).forEach((geometry) => geometry.dispose())
   })
 

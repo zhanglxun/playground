@@ -6,7 +6,6 @@ import { seedUnit } from '../shared/proceduralMath'
 import { ROCK_VARIANTS, type RockChunk } from './cliffFortressColumns'
 import { GROUND_Y, BEACH_TOP_Y, bayHeadWeight } from './cliffFortressLand'
 import { CLIFF_LAYOUT } from './cliffFortressTerrain'
-import { villageGardens } from './cliffFortressVillage'
 
 /**
  * 湾头度假区：沙滩、石砌码头、小船、遮阳伞与躺椅、棕榈。
@@ -235,7 +234,39 @@ export function umbrellaGeometry(canopy: THREE.Color): THREE.BufferGeometry {
   ])!
 }
 
-/** 棕榈：一根微弯的树干，顶上七片下垂的叶。村落与海滨步道旁零星几棵。 */
+/**
+ * 一片棕榈叶：沿长度拱起再下垂的宽叶，横截面是一道浅 V（中脉略高），平直着色下
+ * 两半受光不同，读成一片有体积的叶子。第一版用细长的三棱锥，整棵树又尖又细像一把刺。
+ */
+function palmFrond(length: number, width: number): THREE.BufferGeometry {
+  const positions: number[] = []
+  const segments = 6
+  const row = (t: number) => {
+    const half = width * Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.05)), 0.7) * (1 - 0.35 * t)
+    const x = length * t
+    const y = 0.32 * length * t - 0.95 * length * t * t
+    return [
+      [x, y - 0.02, -half],
+      [x, y + 0.07, 0],
+      [x, y - 0.02, half],
+    ] as const
+  }
+  for (let k = 0; k < segments; k++) {
+    const a = row(k / segments),
+      b = row((k + 1) / segments)
+    for (const [p, q, r, u] of [
+      [a[0], b[0], b[1], a[1]],
+      [a[1], b[1], b[2], a[2]],
+    ] as const) {
+      positions.push(...p, ...q, ...r, ...p, ...r, ...u)
+    }
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  return geometry
+}
+
+/** 棕榈：一根微弯的树干，顶上九片拱起下垂的宽叶，叶心一簇深色果。 */
 export function palmGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = []
   const trunkColour = new THREE.Color(0x8a6a48)
@@ -245,7 +276,7 @@ export function palmGeometry(): THREE.BufferGeometry {
     const colors = new Float32Array(n.getAttribute('position').count * 3)
     for (let i = 0; i < colors.length; i += 3) colors.set([c.r, c.g, c.b], i)
     n.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-    n.deleteAttribute('uv')
+    if (n.getAttribute('uv')) n.deleteAttribute('uv')
     n.computeVertexNormals()
     return n
   }
@@ -253,28 +284,33 @@ export function palmGeometry(): THREE.BufferGeometry {
   let x = 0,
     y = 0
   for (let k = 0; k < 3; k++) {
-    const segment = new THREE.CylinderGeometry(0.11 - k * 0.015, 0.14 - k * 0.015, 1.05, 5)
+    const segment = new THREE.CylinderGeometry(0.12 - k * 0.015, 0.15 - k * 0.015, 1.05, 6)
     segment.rotateZ(-0.08 * (k + 1))
     segment.translate(x + 0.05, y + 0.52, 0)
     parts.push(paint(segment, trunkColour))
     x += 0.09 * (k + 1)
     y += 1.02
   }
-  for (let k = 0; k < 7; k++) {
-    const frond = new THREE.ConeGeometry(0.2, 1.5, 3)
-    frond.scale(1, 1, 0.25)
-    frond.rotateZ(-Math.PI / 2 + 0.55)
-    frond.translate(0.62, -0.25, 0)
-    frond.rotateY((k / 7) * Math.PI * 2)
+  const nuts = new THREE.IcosahedronGeometry(0.22, 0)
+  nuts.translate(x, y - 0.12, 0)
+  parts.push(paint(nuts, new THREE.Color(0x5a4a2a)))
+  for (let k = 0; k < 9; k++) {
+    const frond = palmFrond(1.55 + (k % 3) * 0.18, 0.36)
+    // 内圈几片朝上翘，外圈下垂：冠是一把撑开的伞，不是一圈平摆的叶。
+    frond.rotateZ(k % 2 === 0 ? 0.25 : -0.05)
+    frond.rotateY((k / 9) * Math.PI * 2 + (k % 2) * 0.2)
     frond.translate(x, y, 0)
-    parts.push(paint(frond, leafColour.clone().multiplyScalar(0.85 + (k % 3) * 0.1)))
+    parts.push(paint(frond, leafColour.clone().multiplyScalar(0.82 + (k % 3) * 0.1)))
   }
   return mergeGeometries(parts)!
 }
 
-/** 棕榈的位置：海滨步道（沙滩内缘往坡上一点）与村落里空出来的花园格。 */
+/**
+ * 棕榈只种在海滨步道（沙滩内缘往坡上一点），零星几棵。村里的花园格改种橄榄与柏树
+ * （见 `cliffFortressFlora.ts`）——这是地中海的岛，满村棕榈读成了热带。
+ */
 export function palmSpots(): Array<[number, number]> {
-  const spots: Array<[number, number]> = villageGardens().map(({ x, z }) => [x, z])
+  const spots: Array<[number, number]> = []
   for (let i = 6; i < Math.min(INNER.length, WET.length); i += 7) {
     const { weight } = beachProfile(i)
     if (weight < 0.9) continue

@@ -222,7 +222,11 @@ export function buildFort(): THREE.BufferGeometry {
 
 /** 桥面宽度与桥面顶高。 */
 export const BRIDGE_WIDTH = 2.8
-export const BRIDGE_DECK_Y = GROUND_Y
+/**
+ * 桥面略高出崖顶 0.05：桥头一段压在平顶上，正好齐平就是两张共面的大平面，会闪；
+ * 0.05 的台阶在这个镜头下看不出来，道路照样接得上。
+ */
+export const BRIDGE_DECK_Y = GROUND_Y + 0.05
 
 /**
  * 石拱桥：沿 `layout.bridge` 的每一段，桥身是一块挖了拱洞的墙板（Shape 带洞挤出），
@@ -277,6 +281,23 @@ export function buildBridge(): THREE.BufferGeometry {
       const ox = Math.cos(yaw) * side * (BRIDGE_WIDTH / 2 - 0.15)
       const oz = -Math.sin(yaw) * side * (BRIDGE_WIDTH / 2 - 0.15)
       box(parts, STONE, [0.3, 0.55, length + 0.4], [mx + ox, BRIDGE_DECK_Y + 0.27, mz + oz], yaw)
+    }
+    // 桥头：崖顶上的一块石砌落脚台，比桥面宽一圈，桥从平地上自然起步。
+    if (i === 0) {
+      box(
+        parts,
+        STONE_DARK,
+        [BRIDGE_WIDTH + 1.6, 0.5, BRIDGE_WIDTH + 1.6],
+        [ax!, BRIDGE_DECK_Y - 0.25, az!],
+        yaw,
+      )
+      box(
+        parts,
+        STONE_CAP,
+        [BRIDGE_WIDTH + 1.2, 0.12, BRIDGE_WIDTH + 1.2],
+        [ax!, BRIDGE_DECK_Y + 0.02, az!],
+        yaw,
+      )
     }
     // 转折处的方墩：把两段桥接起来，不露缝。
     if (i > 0) {

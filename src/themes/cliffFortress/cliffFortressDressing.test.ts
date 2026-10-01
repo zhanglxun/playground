@@ -200,7 +200,9 @@ describe('要塞、石拱桥、岩柱、灯塔、崖顶岩盘', () => {
 
   it('桥面与崖顶齐平，岩柱在桥旁而不挡桥', async () => {
     const { BRIDGE_DECK_Y, BRIDGE_WIDTH, PILLAR, buildBridge } = await import('./cliffFortressFort')
-    expect(BRIDGE_DECK_Y).toBe(8)
+    // 比崖顶高 0.05：桥头一段压在平顶上，正好齐平会共面闪烁。
+    expect(BRIDGE_DECK_Y - 8).toBeGreaterThan(0)
+    expect(BRIDGE_DECK_Y - 8).toBeLessThan(0.1)
     const bridge = buildBridge()
     bridge.computeBoundingBox()
     expect(bridge.boundingBox!.max.y).toBeLessThan(BRIDGE_DECK_Y + 0.7)
@@ -280,5 +282,53 @@ describe('迎浪外岸的推进浪脊', () => {
     expect(a).not.toEqual(b)
     expect(b.every(Number.isFinite)).toBe(true)
     swell.dispose()
+  })
+})
+
+describe('看图后的修正（2026-10-01）：桥头、村落、植被', () => {
+  it('桥头落在崖顶平地上，土路接到桥头，房子都让开了桥', async () => {
+    const { cliffHeightAt, nearBridge } = await import('./cliffFortressLand')
+    const { villageLayout } = await import('./cliffFortressVillage')
+    const [sx, sz] = CLIFF_LAYOUT.bridge[0]!
+    expect(cliffHeightAt(sx!, sz!)).toBe(8)
+    expect(islandAt(sx!, sz!)?.id).toBe('main')
+    expect(trailStrength(sx!, sz!)).toBeGreaterThan(0.9)
+    for (const house of villageLayout()) expect(nearBridge(house.x, house.z, 3)).toBe(false)
+  })
+
+  it('桥跨过崖沿那一段，石块堆顶压在桥面以下', async () => {
+    const { islandColumns, nearBridge } = await import('./cliffFortressLand')
+    const main = ISLANDS.find((island) => island.id === 'main')!
+    const under = islandColumns(main).filter((column) =>
+      nearBridge(
+        (column.site.a[0] + column.site.b[0]) / 2,
+        (column.site.a[1] + column.site.b[1]) / 2,
+        3,
+      ),
+    )
+    expect(under.length).toBeGreaterThan(0)
+    for (const column of under) {
+      const top = column.chunks.at(-1)!
+      expect(top.position[1] + top.size[1] / 2).toBeLessThan(7.6)
+    }
+  })
+
+  it('村子紧凑：三道弧都在离沙滩 10 以内', async () => {
+    const { villageLayout } = await import('./cliffFortressVillage')
+    const { nearestOnPolyline } = await import('../shared/polygonField')
+    const houses = villageLayout()
+    expect(houses.length).toBeGreaterThan(15)
+    for (const house of houses)
+      expect(
+        nearestOnPolyline(house.x, house.z, CLIFF_LAYOUT.bay.beachInnerEdge).distance,
+      ).toBeLessThan(10)
+  })
+
+  it('地中海植被：坡上有橄榄与柏树，棕榈只在海滨步道零星几棵', async () => {
+    const { palmSpots } = await import('./cliffFortressBay')
+    const plants = collectPlants()
+    expect(plants.filter((plant) => plant.kind === 'olive').length).toBeGreaterThan(10)
+    expect(plants.filter((plant) => plant.kind === 'cypress').length).toBeGreaterThan(5)
+    expect(palmSpots().length).toBeLessThanOrEqual(6)
   })
 })
