@@ -2,7 +2,7 @@
 
 > **2026-10-01 起，崖岛要塞整座岛由代码生成**（`src/themes/cliffFortress/`，见 [0.9.0 实施计划](../../docs/planning/0.9.0-崖岛要塞重构-实施计划.md) §8「按概念图重做」）。
 > 运行时不再读取任何 Blender 产物：`public/models/cliff-fortress.glb`、加载器与 `scripts/build-cliff-fortress-glb.mjs` 已撤，旧实现归档在 git tag `archive/cliff-fortress-blender-terrain`。
-> 本目录现在只是**参考资料**：概念图（`previews/concept-v03-*`，尤其 `concept-v03-rock-02.png` 俯视与 `concept-v03-rock-03.png` 三联是最终目标）与用户提供的参考照片。下文保留为历史记录；`blender/`、`source-mesh/` 等是否清理待用户决定。
+> 本目录现在只是**参考资料**：概念图（`previews/concept-v03-*`，尤其 `concept-v03-rock-02.png` 俯视与 `concept-v03-rock-03.png` 三联是最终目标）、构图基线 `outline-01-reference-*`、用户提供的参考照片（`references/`）与外岛设计稿。2026-10-01 用户确认后，`blender/`、`source-mesh/`、`exports/` 与旧实机截图已删除；下文保留为历史记录，其中指向它们的路径已失效。
 
 # 崖岛要塞：场景资源说明
 

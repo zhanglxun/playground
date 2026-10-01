@@ -1,5 +1,7 @@
 # 外岛浅礁体验区：Three.js 场景设计稿 v1
 
+> **2026-10-01 清理**：用户确认旧资产可清理——`art/cliff-fortress/` 下的 Blender 文件（`blender/`）、源网格（`source-mesh/`）、导出报告（`exports/`）与旧实机截图（`runtime-refinement-*`、`stage1-glb-*`、`stage2-*`）已删除，本文里指向它们的链接失效，仅作历史记录。崖岛要塞现由代码生成，见 [0.9.0 实施计划](../../../planning/0.9.0-崖岛要塞重构-实施计划.md)。
+
 状态：概念与实施任务书，尚未建模或接入交互。当前地形真值为 `src/themes/cliffFortress/cliffFortressLayout.json` 和 Blender 工作文件 `art/cliff-fortress/blender/cliff-fortress-refinement.blend`。概念图只规定构图、色彩与模块关系；不能从透视图直接量取坐标。
 
 ## 参考判断与选择
