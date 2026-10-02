@@ -1,5 +1,5 @@
 /* global console */
-// 崖岛要塞的固定机位截图（开发服务器 5173 运行时）：node scripts/capture-cliff-fortress.mjs <轮次名>
+// 崖岛要塞的固定机位截图（开发服务器运行时，缺省 5173，可用 PORT 指定）：node scripts/capture-cliff-fortress.mjs <轮次名>
 // 只开这一个场景、几张静态图，截完即关浏览器；图落在 art/cliff-fortress/previews/。
 import { chromium } from 'playwright'
 import process from 'node:process'
@@ -22,7 +22,7 @@ for (const [name, query, [width, height]] of views) {
   const page = await browser.newPage({ viewport: { width, height } })
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goto(
-    `http://127.0.0.1:5173/theme-scene-preview.html?theme=cliff-fortress&hour=${hour}&time=3&${query}`,
+    `http://127.0.0.1:${process.env.PORT ?? 5173}/theme-scene-preview.html?theme=cliff-fortress&hour=${hour}&time=3&${query}`,
     { waitUntil: 'networkidle' },
   )
   await page.waitForTimeout(700)

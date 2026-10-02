@@ -2,6 +2,10 @@ import * as THREE from 'three'
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js'
 
 import { seedUnit, smoothstep } from '../shared/proceduralMath'
+// 直接读数据：地形模块引用本模块，反过来引用会成环。
+import CLIFF_LAYOUT from './cliffFortressLayout.json'
+
+const GROUND_Y = CLIFF_LAYOUT.groundY
 
 /**
  * 崖壁：沿岸线堆起来的倒角石块。
@@ -39,6 +43,10 @@ export interface RockChunk {
   quaternion: readonly [number, number, number, number]
   variant: number
   tint: THREE.Color
+  /** 卡在崖面或岩架上的零碎小石（不参与"堆顶"的计算）。 */
+  debris?: boolean
+  /** 石块堆里的第几层（从下往上，0 起）。 */
+  level?: number
 }
 
 export interface Column {
@@ -52,7 +60,7 @@ export interface Column {
 export const COLUMN_FOOT_Y = -1.6
 /** 湾头度超过这个就不堆石块。与沙滩（湾头度 ≥ 0.5）两端重叠，读成沙滩两头的礁石。 */
 export const COLUMN_HEAD_LIMIT = 0.7
-export const ROCK_VARIANTS = 5
+export const ROCK_VARIANTS = 8
 
 const WINDWARD = new THREE.Vector2(0.8, -0.6).normalize()
 
@@ -82,7 +90,7 @@ export function layoutColumn(site: ColumnSite, width: number, maxTop = Infinity)
   const normal = new THREE.Vector3(site.na[0] + site.nb[0], 0, site.na[1] + site.nb[1])
   normal.addScaledVector(along, -normal.dot(along)).normalize()
   const exposure = smoothstep(normal.x * WINDWARD.x + normal.z * WINDWARD.y, 0.05, 0.75)
-  const relief = Math.max(0, (site.rim - COLUMN_FOOT_Y) / (8 - COLUMN_FOOT_Y))
+  const relief = Math.max(0, (site.rim - COLUMN_FOOT_Y) / (GROUND_Y - COLUMN_FOOT_Y))
 
   // 整堆的外凸厚度：迎浪侧更厚。
   const thickness = (1.5 + 1.1 * seedUnit(seed + 1.1) + 0.8 * exposure) * Math.max(0.55, relief)
@@ -104,46 +112,95 @@ export function layoutColumn(site: ColumnSite, width: number, maxTop = Infinity)
   const chunks: RockChunk[] = []
   const basis = new THREE.Matrix4()
   const x = new THREE.Vector3()
-  const quaternion = new THREE.Quaternion()
-  const wobble = new THREE.Quaternion()
+  x.crossVectors(UP, normal)
+  basis.makeBasis(x, UP, normal)
+  const facing = new THREE.Quaternion().setFromRotationMatrix(basis)
+  const orient = (s: number, pitch: number, yaw: number, roll: number) => {
+    const q = facing.clone()
+    q.multiply(
+      new THREE.Quaternion().setFromEuler(
+        new THREE.Euler(
+          (seedUnit(s) - 0.5) * pitch,
+          (seedUnit(s + 0.37) - 0.5) * yaw,
+          (seedUnit(s + 0.71) - 0.5) * roll,
+        ),
+      ),
+    )
+    return [q.x, q.y, q.z, q.w] as const
+  }
   let bottom = COLUMN_FOOT_Y
   let recede = 0
   for (let k = 0; k < count; k++) {
     const h = (span * weights[k]!) / total
     const s = seed + 11 + k * 4.3
     if (k > 0) recede += seedUnit(s) < 0.2 ? -0.15 : 0.12 + seedUnit(s + 0.7) * 0.3
-    const depth = Math.max(0.9, thickness - recede)
-    // 石块内侧压进岛里 0.7，与背板、平顶边缘重叠，永远不露缝。
-    const out = depth / 2 - 0.7 - recede * 0.3
-    const slide = (seedUnit(s + 1.9) - 0.5) * 0.5
-    const centre = new THREE.Vector3(mx, bottom + h / 2, mz)
-      .addScaledVector(normal, out)
-      .addScaledVector(along, slide)
-    x.crossVectors(UP, normal)
-    basis.makeBasis(x, UP, normal)
-    quaternion.setFromRotationMatrix(basis)
-    wobble.setFromEuler(
-      new THREE.Euler(
-        (seedUnit(s + 2.9) - 0.5) * 0.12,
-        (seedUnit(s + 3.3) - 0.5) * 0.3,
-        (seedUnit(s + 4.1) - 0.5) * 0.1,
-      ),
-    )
-    quaternion.multiply(wobble)
-    const tint = base.clone()
-    tint.multiplyScalar(0.9 + seedUnit(s + 5.7) * 0.16)
-    if (seedUnit(s + 6.1) > 0.82) tint.lerp(LICHEN, 0.4)
-    // 只有最底一块压暗：水线附近常年湿。
-    if (k === 0) tint.multiplyScalar(0.62 + 0.25 * smoothstep(bottom + h, 1.5, 4))
+    // 一层拆成 1～3 块宽窄不一的石头：接缝不再整齐地落在槽位边上。
+    const pieces = 1 + (seedUnit(s + 9.1) < 0.5 ? 1 : 0) + (seedUnit(s + 9.7) < 0.18 ? 1 : 0)
+    const shares: number[] = []
+    for (let p = 0; p < pieces; p++) shares.push(0.6 + seedUnit(s + 10.3 + p) * 0.8)
+    const shareTotal = shares.reduce((sum, value) => sum + value, 0)
+    let cursor = -width / 2
+    for (let p = 0; p < pieces; p++) {
+      const ps = s + p * 17.9
+      const pieceWidth = (width * shares[p]!) / shareTotal
+      const centreAlong = cursor + pieceWidth / 2 + (seedUnit(ps + 1.9) - 0.5) * 0.5
+      cursor += pieceWidth
+      // 每块自己的高矮、进出与歪斜：参差不齐靠的是这些各不相同。
+      const pieceHeight = h * (0.88 + seedUnit(ps + 2.3) * 0.42)
+      const depth = Math.max(0.8, thickness - recede + (seedUnit(ps + 2.9) - 0.5) * 1.1)
+      // 石块内侧压进岛里 0.7，与背板、平顶边缘重叠，永远不露缝。
+      const out = depth / 2 - 0.7 - recede * 0.3 + (seedUnit(ps + 3.3) - 0.5) * 0.35
+      // 有封顶（桥下）时，单块也不许冒过封顶：拆块后各块高矮不一，只压堆顶压不住。
+      const cappedHeight = Math.max(0.4, Math.min(pieceHeight, (maxTop - bottom + 0.5) / 1.12))
+      // 最底一层一律从柱脚起：上下错位只给上面几层，水线附近不能露出空当。
+      let centreY =
+        k === 0
+          ? COLUMN_FOOT_Y - 0.1 + (cappedHeight * 1.12) / 2
+          : bottom + h / 2 + (seedUnit(ps + 3.9) - 0.5) * 0.3 * h
+      centreY = Math.min(centreY, maxTop - (cappedHeight * 1.12) / 2)
+      const centre = new THREE.Vector3(mx, centreY, mz)
+        .addScaledVector(normal, out)
+        .addScaledVector(along, centreAlong)
+      const tint = base.clone()
+      tint.multiplyScalar(0.86 + seedUnit(ps + 5.7) * 0.22)
+      if (seedUnit(ps + 6.1) > 0.8) tint.lerp(LICHEN, 0.4)
+      // 只有最底一层压暗：水线附近常年湿。
+      if (k === 0) tint.multiplyScalar(0.62 + 0.25 * smoothstep(bottom + h, 1.5, 4))
+      chunks.push({
+        position: [centre.x, centre.y, centre.z],
+        // 沿岸比所占份额宽（与相邻咬合），竖直多压一截（上下咬合）。
+        size: [pieceWidth * (1.2 + seedUnit(ps + 7.3) * 0.3), cappedHeight * 1.12, depth],
+        quaternion: orient(ps + 4.1, 0.34, 0.6, 0.3),
+        variant: Math.floor(seedUnit(ps + 8.9) * ROCK_VARIANTS),
+        tint,
+        level: k,
+      })
+    }
+    bottom += h
+  }
+  // 零碎小石：卡在崖面上、停在岩架上，打破成排的块面。
+  const debris = Math.floor(seedUnit(seed + 21.7) * 2.6)
+  for (let d = 0; d < debris; d++) {
+    const ds = seed + 23 + d * 7.7
+    const size = 0.45 + seedUnit(ds) * 0.75
+    const y = COLUMN_FOOT_Y + 0.6 + seedUnit(ds + 1.1) * (span - 1.2)
+    const centre = new THREE.Vector3(mx, y, mz)
+      .addScaledVector(normal, thickness * (0.45 + seedUnit(ds + 1.7) * 0.4) - 0.5)
+      .addScaledVector(along, (seedUnit(ds + 2.3) - 0.5) * width)
+    const tint = base.clone().multiplyScalar(0.8 + seedUnit(ds + 2.9) * 0.25)
+    if (y < 1.5) tint.multiplyScalar(0.7)
     chunks.push({
       position: [centre.x, centre.y, centre.z],
-      // 沿岸比槽位宽（相邻咬合），竖直多压 12%（上下咬合）。
-      size: [width * (1.15 + seedUnit(s + 7.3) * 0.25), h * 1.12, depth],
-      quaternion: [quaternion.x, quaternion.y, quaternion.z, quaternion.w],
-      variant: Math.floor(seedUnit(s + 8.9) * ROCK_VARIANTS),
+      size: [
+        size * (0.8 + seedUnit(ds + 3.3) * 0.6),
+        size * (0.6 + seedUnit(ds + 3.7) * 0.5),
+        size * (0.8 + seedUnit(ds + 4.1) * 0.5),
+      ],
+      quaternion: orient(ds + 4.7, 1.2, 3.1, 1.2),
+      variant: Math.floor(seedUnit(ds + 5.3) * ROCK_VARIANTS),
       tint,
+      debris: true,
     })
-    bottom += h
   }
   return { site, width, exposure, chunks }
 }
@@ -218,25 +275,45 @@ export function layoutColumns(
 }
 
 /**
- * 石块模板：单位方块八个角各削成三个点（倒角），再按种子把点推拉一点，
+ * 石块模板：单位方块八个角各削成三个点（深浅不一的倒角，部分角整个塌进去），
+ * 面上再鼓出几个点，
  * 做出不规整的块。顶面略亮、底面暗，靠顶点色给一点体积感；实例色再乘上去。
  */
 export function rockChunkGeometry(variant: number): THREE.BufferGeometry {
-  const bevel = 0.16
   const points: THREE.Vector3[] = []
+  const r = (k: number) => seedUnit(variant * 31.7 + k * 5.3)
   let n = 0
   for (const sx of [-1, 1])
     for (const sy of [-1, 1])
       for (const sz of [-1, 1]) {
-        const j = (axis: number) => 1 + (seedUnit(variant * 31.7 + n * 5.3 + axis) - 0.5) * 0.18
-        const corner = new THREE.Vector3(sx * 0.5 * j(1), sy * 0.5 * j(2), sz * 0.5 * j(3))
+        // 每个角削得深浅不一，约两成的角整个塌进去（像断掉一块）。
+        const broken = r(n * 7 + 1) < 0.22
+        const pull = broken ? 0.62 + r(n * 7 + 2) * 0.15 : 0.9 + r(n * 7 + 2) * 0.18
+        const corner = new THREE.Vector3(
+          sx * 0.5 * pull * (0.9 + r(n * 7 + 3) * 0.2),
+          sy * 0.5 * pull * (0.9 + r(n * 7 + 4) * 0.2),
+          sz * 0.5 * pull * (0.9 + r(n * 7 + 5) * 0.2),
+        )
+        const cut = 0.06 + r(n * 7 + 6) * 0.26
         points.push(
-          corner.clone().setX(corner.x - sx * bevel),
-          corner.clone().setY(corner.y - sy * bevel),
-          corner.clone().setZ(corner.z - sz * bevel),
+          corner.clone().setX(corner.x - sx * cut),
+          corner.clone().setY(corner.y - sy * cut * (0.6 + r(n * 7 + 7) * 0.8)),
+          corner.clone().setZ(corner.z - sz * cut),
         )
         n++
       }
+  // 面上再鼓出几个点：大平面被打碎成几块朝向不同的小面。
+  for (let k = 0; k < 6; k++) {
+    const axis = k % 3
+    const sign = k < 3 ? 1 : -1
+    const bulge = new THREE.Vector3(
+      (r(100 + k * 3) - 0.5) * 0.5,
+      (r(101 + k * 3) - 0.5) * 0.5,
+      (r(102 + k * 3) - 0.5) * 0.5,
+    )
+    bulge.setComponent(axis, sign * (0.47 + r(120 + k) * 0.08))
+    points.push(bulge)
+  }
   const geometry = new ConvexGeometry(points)
   const position = geometry.getAttribute('position')
   const normal = geometry.getAttribute('normal')

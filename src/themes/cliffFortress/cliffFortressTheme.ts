@@ -20,7 +20,7 @@ export const CLIFF_FORTRESS_THEME: ThemePack = {
     mapGrid: { ...CLIFF_GRID, terrainOverrides: cliffTerrainOverrides() },
     entrance,
     environment: {
-      groundSurfaceY: 8,
+      groundSurfaceY: 12,
       waterLevel: 0,
       backgroundColor: 0x125c88,
       fogNear: 160,
@@ -32,7 +32,7 @@ export const CLIFF_FORTRESS_THEME: ThemePack = {
     camera: {
       boundary: 125,
       initialPosition: [130, 135, 165],
-      initialTarget: [8, 3, -18],
+      initialTarget: [8, 5, -18],
       viewHeight: 145,
       minPolarAngleDegrees: 24,
       maxPolarAngleDegrees: 75,

@@ -254,7 +254,8 @@ export function buildBridge(): THREE.BufferGeometry {
       const left = s * span + pier / 2,
         right = (s + 1) * span - pier / 2
       const radius = (right - left) / 2
-      const springing = Math.min(deckBottom - radius - 0.6, 3.2)
+      // 拱脚随桥面高度走：桥面抬到 12 之后，拱若还停在 3 高，拱上会压一大片实墙。
+      const springing = Math.min(deckBottom - radius - 0.8, deckBottom * 0.48)
       const arch = new THREE.Path()
       arch.moveTo(left, COLUMN_FOOT_Y + 0.01)
       arch.lineTo(right, COLUMN_FOOT_Y + 0.01)

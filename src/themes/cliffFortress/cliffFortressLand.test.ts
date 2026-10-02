@@ -5,6 +5,7 @@ import { containsPoint, distanceToPolygon, outwardNormals } from '../shared/poly
 import { CLIFF_FORTRESS_THEME as theme } from './cliffFortressTheme'
 import {
   BAY_SLOPE_RUN,
+  SLOPE_ROWS,
   BEACH_TOP_Y,
   CLIFF_FOOT_Y,
   GROUND_Y,
@@ -108,9 +109,9 @@ describe('崖岛要塞陆地（0.9.0 R1 地形骨架）', () => {
     const cliffAll = at(cliff)
     const slopePosition = slope.getAttribute('position')
     let rimMatches = 0
-    for (let i = 0; i < slopePosition.count; i += 11)
+    for (let i = 0; i < slopePosition.count; i += SLOPE_ROWS + 1)
       if (cliffAll.has(key(slopePosition.getX(i), slopePosition.getZ(i)))) rimMatches += 1
-    expect(rimMatches).toBe(slopePosition.count / 11)
+    expect(rimMatches).toBe(slopePosition.count / (SLOPE_ROWS + 1))
     for (const geometry of [top, slope, cliff]) geometry.dispose()
   })
 
@@ -235,7 +236,7 @@ describe('崖岛要塞陆地（0.9.0 R1 地形骨架）', () => {
           ] as const)
             expect(cliffHeightAt(cx + dx, cz + dz), `cell ${x},${y}`).toBe(GROUND_Y)
         }
-      expect(buildable).toBeGreaterThan(250)
+      expect(buildable).toBeGreaterThan(230)
     })
 
     it('湾头逐点射线：地形处处有面，网格与地形函数对得上、不会让房子悬空', () => {
@@ -259,7 +260,9 @@ describe('崖岛要塞陆地（0.9.0 R1 地形骨架）', () => {
           // 缓坡网格沿轮廓法线扫、函数按到沙滩内缘的最近距离算，两端渐隐段会差一点；
           // 只允许网格**略高**（房子微微埋进坡里），不允许网格更低（房子悬空）。
           const gap = hit!.point.y - cliffHeightAt(x, z)
-          expect(gap, `${x},${z}`).toBeGreaterThan(-0.15)
+          // 崖高 12 之后坡更陡，西端渐隐段网格最多比函数低约 0.2：房子的石基座往下扎 2.4，
+          // 只会多露出 0.2 的基座，不会悬空。
+          expect(gap, `${x},${z}`).toBeGreaterThan(-0.3)
           expect(gap, `${x},${z}`).toBeLessThan(0.8)
           checked += 1
         }

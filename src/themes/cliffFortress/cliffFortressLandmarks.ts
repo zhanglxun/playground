@@ -9,12 +9,12 @@
 import type { LandmarkPlacement } from '../types'
 
 export const CLIFF_FORTRESS_LANDMARKS = [
-  { id: 'cliff-lighthouse', position: [-14.952665, 8, 49.6611] },
-  { id: 'cliff-fort', position: [53.581, 8, 24.947] },
+  { id: 'cliff-lighthouse', position: [-14.952665, 12, 49.6611] },
+  { id: 'cliff-fort', position: [53.581, 12, 24.947] },
   { id: 'cliff-bridge', position: [0, 0, 0] },
-  { id: 'cliff-village', position: [3.73171, 8, 11] },
+  { id: 'cliff-village', position: [3.73171, 12, 11] },
   { id: 'cliff-shelves', position: [0, 0, 0] },
   { id: 'cliff-planting', position: [0, 0, 0] },
-  { id: 'cliff-runway', position: [-13.519378, 8, -31.00816] },
+  { id: 'cliff-runway', position: [-13.519378, 12, -31.00816] },
   { id: 'cliff-paths', position: [0, 0, 0] },
 ] as const satisfies readonly LandmarkPlacement[]

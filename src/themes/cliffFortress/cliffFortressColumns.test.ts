@@ -21,10 +21,12 @@ const std = (values: readonly number[]) => {
 }
 const brightness = (c: THREE.Color) => (c.r + c.g + c.b) / 3
 /** 一堆石块的顶：最上一块的中心 + 半高（竖直方向多压的 12% 扣掉）。 */
-const stackTop = (column: (typeof columns)[number]) => {
-  const top = column.chunks.at(-1)!
-  return top.position[1] + top.size[1] / 2 / 1.12
-}
+const stackTop = (column: (typeof columns)[number]) =>
+  Math.max(
+    ...column.chunks
+      .filter((chunk) => !chunk.debris)
+      .map((chunk) => chunk.position[1] + chunk.size[1] / 2 / 1.12),
+  )
 
 describe('崖壁石块堆（0.9.0 R3，按概念图重做）', () => {
   it('布局确定，全岛都有石块', () => {
@@ -34,17 +36,32 @@ describe('崖壁石块堆（0.9.0 R3，按概念图重做）', () => {
       expect(islandColumns(island).length, island.id).toBeGreaterThan(15)
   })
 
-  it('槽位不等宽，石块沿岸比槽位宽（与相邻咬合，不留漏光的缝）', () => {
+  it('槽位不等宽；每层拆成宽窄不一的石块，合起来比槽位宽（与相邻咬合，不留漏光的缝）', () => {
     expect(std(columns.map((column) => column.width))).toBeGreaterThan(0.3)
-    for (const column of columns)
-      for (const chunk of column.chunks) expect(chunk.size[0]).toBeGreaterThan(column.width * 1.1)
+    let split = 0,
+      levels = 0
+    for (const column of columns) {
+      const byLevel = new Map<number, number[]>()
+      for (const chunk of column.chunks)
+        if (!chunk.debris)
+          byLevel.set(chunk.level!, [...(byLevel.get(chunk.level!) ?? []), chunk.size[0]])
+      for (const widths of byLevel.values()) {
+        levels++
+        if (widths.length > 1) split++
+        expect(widths.reduce((a, b) => a + b, 0)).toBeGreaterThan(column.width * 1.15)
+      }
+    }
+    // 参差不齐：相当一部分层是由两三块石头拼成的。
+    expect(split / levels).toBeGreaterThan(0.3)
   })
 
-  it('上下咬合：每一块都从柱脚开始往上接，竖直方向比分段高', () => {
-    for (const column of columns) {
-      const first = column.chunks[0]!
-      expect(first.position[1] - first.size[1] / 2).toBeLessThan(COLUMN_FOOT_Y + 0.2)
-    }
+  it('上下咬合：最底一层都从柱脚开始；还夹着零碎小石', () => {
+    for (const column of columns)
+      for (const chunk of column.chunks.filter((c) => c.level === 0))
+        expect(chunk.position[1] - chunk.size[1] / 2).toBeLessThan(COLUMN_FOOT_Y + 0.2)
+    expect(
+      columns.flatMap((column) => column.chunks).filter((chunk) => chunk.debris).length,
+    ).toBeGreaterThan(columns.length * 0.5)
   })
 
   it('崖沿：大多数石块堆藏在崖沿下（草长到崖边），约一两成探出崖沿成岩板', () => {
@@ -75,10 +92,12 @@ describe('崖壁石块堆（0.9.0 R3，按概念图重做）', () => {
   })
 
   it('颜色：水线那一块比上面的暗；块与块之间有色差', () => {
-    const bottoms = columns.map((column) => brightness(column.chunks[0]!.tint))
+    const bottoms = columns.map((column) =>
+      brightness(column.chunks.find((c) => c.level === 0)!.tint),
+    )
     const tops = columns
       .filter((column) => column.chunks.length > 1)
-      .map((column) => brightness(column.chunks.at(-1)!.tint))
+      .map((column) => brightness(column.chunks.filter((c) => !c.debris).at(-1)!.tint))
     expect(mean(bottoms)).toBeLessThan(mean(tops) * 0.85)
     expect(std(tops)).toBeGreaterThan(0.02)
   })

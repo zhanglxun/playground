@@ -59,14 +59,17 @@ const OUTLINE_SPACING = 1.2
  * 之间封住，所以几乎竖直、收在石块后面——它若像 R1 那样在脚下外扩 3.6，
  * 会把下半截石块整片盖住，读成一条暗带。
  */
+/** 断面原按 8 高设计，按实际落差（崖沿到崖脚）等比拉伸。 */
+const PROFILE_SCALE = (GROUND_Y - CLIFF_FOOT_Y) / 11
+
 export const CLIFF_PROFILE: ReadonlyArray<readonly [number, number]> = [
   [0, 0],
   [0.15, -0.25],
-  [0.25, -1.4],
-  [0.32, -3.6],
-  [0.38, -5.8],
-  [0.45, -7.4],
-  [0.55, -8.7],
+  [0.25, -1.4 * PROFILE_SCALE],
+  [0.32, -3.6 * PROFILE_SCALE],
+  [0.38, -5.8 * PROFILE_SCALE],
+  [0.45, -7.4 * PROFILE_SCALE],
+  [0.55, -8.7 * PROFILE_SCALE],
   [0.7, CLIFF_FOOT_Y - GROUND_Y],
 ]
 
@@ -86,7 +89,7 @@ const BEACH_EDGE: Polygon = CLIFF_LAYOUT.bay.beachInnerEdge
 /** 湾头崖沿最低降到这么高：沙滩内缘略高于水面。 */
 export const BEACH_TOP_Y = 0.7
 /** 缓坡从沙滩内缘往内陆延伸这么远才回到平顶高度。 */
-export const BAY_SLOPE_RUN = 18
+export const BAY_SLOPE_RUN = 21
 
 /**
  * 沿沙滩弧线的"湾头度"：`t` 是沙滩内缘上按弧长归一化的位置（0 = 灯塔岬一侧，1 = 码头
@@ -103,14 +106,93 @@ function slopeEase(f: number): number {
   return t * t * (3 - 2 * t)
 }
 
-/** 某点若在湾头缓坡上，返回它的高度；否则 `undefined`。 */
+/** 一组三角形（xyz 平铺），按 2 单位格子分桶，用于按 xz 查高度。 */
+interface TriangleIndex {
+  triangles: Float32Array
+  buckets: Map<string, number[]>
+}
+
+/** 缓坡与平顶各一份；首次查询时才建（见 {@link baySlopeHeight}）。 */
+let slopeIndex: { slope: TriangleIndex; top: TriangleIndex } | undefined
+
+function indexTriangles(geometry: THREE.BufferGeometry): TriangleIndex {
+  const position = geometry.getAttribute('position')
+  const index = geometry.getIndex()!
+  const triangles = new Float32Array(index.count * 3)
+  const buckets = new Map<string, number[]>()
+  for (let i = 0; i < index.count; i += 3) {
+    let minX = Infinity,
+      maxX = -Infinity,
+      minZ = Infinity,
+      maxZ = -Infinity
+    for (let k = 0; k < 3; k++) {
+      const v = index.getX(i + k)
+      const x = position.getX(v),
+        y = position.getY(v),
+        z = position.getZ(v)
+      triangles.set([x, y, z], (i + k) * 3)
+      minX = Math.min(minX, x)
+      maxX = Math.max(maxX, x)
+      minZ = Math.min(minZ, z)
+      maxZ = Math.max(maxZ, z)
+    }
+    for (let bx = Math.floor(minX / 2); bx <= Math.floor(maxX / 2); bx++)
+      for (let bz = Math.floor(minZ / 2); bz <= Math.floor(maxZ / 2); bz++) {
+        const key = `${bx},${bz}`
+        if (!buckets.has(key)) buckets.set(key, [])
+        buckets.get(key)!.push(i / 3)
+      }
+  }
+  return { triangles, buckets }
+}
+
+/** 点落在某个三角形（xz 投影）里时返回插值高度；否则 `undefined`。 */
+function heightOn(index: TriangleIndex, x: number, z: number): number | undefined {
+  const { triangles, buckets } = index
+  for (const t of buckets.get(`${Math.floor(x / 2)},${Math.floor(z / 2)}`) ?? []) {
+    const o = t * 9
+    const ax = triangles[o]!,
+      ay = triangles[o + 1]!,
+      az = triangles[o + 2]!
+    const bx = triangles[o + 3]!,
+      by = triangles[o + 4]!,
+      bz = triangles[o + 5]!
+    const cx = triangles[o + 6]!,
+      cy = triangles[o + 7]!,
+      cz = triangles[o + 8]!
+    const det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz)
+    if (Math.abs(det) < 1e-9) continue
+    const u = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det
+    const v = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det
+    if (u < -1e-6 || v < -1e-6 || 1 - u - v < -1e-6) continue
+    return u * ay + v * by + (1 - u - v) * cy
+  }
+  return undefined
+}
+
+function buildSlopeIndex(): NonNullable<typeof slopeIndex> {
+  const main = ISLANDS.find((island) => island.id === 'main')!
+  const { top, slope, cliff } = buildIsland(main)
+  const index = { slope: indexTriangles(slope), top: indexTriangles(top) }
+  for (const geometry of [top, slope, cliff]) geometry.dispose()
+  return index
+}
+
+/**
+ * 某点若在湾头缓坡上，返回它的高度；否则 `undefined`。
+ *
+ * **直接查缓坡与平顶网格本身的三角形**，而不是另算一条剖面：网格是沿轮廓法线往内扫出来的，
+ * 按"到沙滩内缘的最近距离"另算的剖面在缓坡两端渐隐段会和网格对不上——崖高 12 之后
+ * 偏差到 2.5，函数说是坡、网格却是平顶，灌木按函数落位就被埋进平顶里。查网格本身，
+ * 地形函数、可见地面、格子分类三者永远一致。
+ */
 export function baySlopeHeight(x: number, z: number): number | undefined {
-  const { distance, t } = nearestOnPolyline(x, z, BEACH_EDGE)
-  const weight = bayHeadWeight(t)
-  const run = BAY_SLOPE_RUN * weight
-  if (weight <= 0 || distance >= run) return undefined
-  const rim = GROUND_Y - (GROUND_Y - BEACH_TOP_Y) * weight
-  return rim + (GROUND_Y - rim) * slopeEase(distance / run)
+  slopeIndex ??= buildSlopeIndex()
+  const height = heightOn(slopeIndex.slope, x, z)
+  if (height === undefined || height >= GROUND_Y - 1e-6) return undefined
+  // 缓坡两端扇形展开时，平顶的三角形会盖住条带的一角；画面上看到的是平顶，以平顶为准。
+  if (heightOn(slopeIndex.top, x, z) !== undefined) return undefined
+  return height
 }
 
 /**
@@ -208,7 +290,7 @@ function headWeights(island: Island, outline: ReadonlyArray<[number, number]>): 
   })
 }
 
-const SLOPE_ROWS = 10
+export const SLOPE_ROWS = 14
 
 /**
  * 缓坡：沿湾头崖沿逐点往内陆扫，每一列从崖沿（`rim`）走到平顶的新边界（`GROUND_Y`）。

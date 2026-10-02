@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 import { createLighthouseBeam } from '../shared/lighthouseBeam'
 import { readWorldAmbient } from '../shared/softMist'
+import { GROUND_Y } from './cliffFortressLand'
 
 /**
  * 岬角灯塔与守塔人小屋（地标组局部坐标，地面 y = 0）。
@@ -116,7 +117,7 @@ export function createCliffLighthouseBeam(): LighthouseBeam {
     material,
     length: 30,
     farRadius: 2,
-    originHeight: 8 + LANTERN_Y,
+    originHeight: GROUND_Y + LANTERN_Y,
     groundY: 0,
     tiltRadians: 0.05,
     doubleSided: true,

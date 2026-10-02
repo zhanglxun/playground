@@ -8,7 +8,7 @@ import {
   createGroundMask,
   trailStrength,
 } from './cliffFortressGround'
-import { ISLANDS, islandAt } from './cliffFortressLand'
+import { GROUND_Y, ISLANDS, islandAt } from './cliffFortressLand'
 import { collectReefs, reefFootprints } from './cliffFortressReefs'
 import { createCliffSea } from './cliffFortressSea'
 import { CLIFF_LAYOUT, terrainAt } from './cliffFortressTerrain'
@@ -159,7 +159,7 @@ describe('湾头度假区与坡地村落', () => {
         fz = Math.cos(house.yaw)
       if (fx * (bx! - house.x) + fz * (bz! - house.z) > 0) facing++
       // 坐在缓坡上：低于平顶。
-      expect(cliffHeightAt(house.x, house.z)).toBeLessThan(8)
+      expect(cliffHeightAt(house.x, house.z)).toBeLessThan(GROUND_Y)
     }
     expect(facing / houses.length).toBeGreaterThan(0.9)
     for (let i = 0; i < houses.length; i++)
@@ -201,8 +201,8 @@ describe('要塞、石拱桥、岩柱、灯塔、崖顶岩盘', () => {
   it('桥面与崖顶齐平，岩柱在桥旁而不挡桥', async () => {
     const { BRIDGE_DECK_Y, BRIDGE_WIDTH, PILLAR, buildBridge } = await import('./cliffFortressFort')
     // 比崖顶高 0.05：桥头一段压在平顶上，正好齐平会共面闪烁。
-    expect(BRIDGE_DECK_Y - 8).toBeGreaterThan(0)
-    expect(BRIDGE_DECK_Y - 8).toBeLessThan(0.1)
+    expect(BRIDGE_DECK_Y - GROUND_Y).toBeGreaterThan(0)
+    expect(BRIDGE_DECK_Y - GROUND_Y).toBeLessThan(0.1)
     const bridge = buildBridge()
     bridge.computeBoundingBox()
     expect(bridge.boundingBox!.max.y).toBeLessThan(BRIDGE_DECK_Y + 0.7)
@@ -290,7 +290,7 @@ describe('看图后的修正（2026-10-01）：桥头、村落、植被', () => 
     const { cliffHeightAt, nearBridge } = await import('./cliffFortressLand')
     const { villageLayout } = await import('./cliffFortressVillage')
     const [sx, sz] = CLIFF_LAYOUT.bridge[0]!
-    expect(cliffHeightAt(sx!, sz!)).toBe(8)
+    expect(cliffHeightAt(sx!, sz!)).toBe(GROUND_Y)
     expect(islandAt(sx!, sz!)?.id).toBe('main')
     expect(trailStrength(sx!, sz!)).toBeGreaterThan(0.9)
     for (const house of villageLayout()) expect(nearBridge(house.x, house.z, 3)).toBe(false)
@@ -308,8 +308,8 @@ describe('看图后的修正（2026-10-01）：桥头、村落、植被', () => 
     )
     expect(under.length).toBeGreaterThan(0)
     for (const column of under) {
-      const top = column.chunks.at(-1)!
-      expect(top.position[1] + top.size[1] / 2).toBeLessThan(7.6)
+      for (const chunk of column.chunks.filter((c) => !c.debris))
+        expect(chunk.position[1] + chunk.size[1] / 2, 'under the deck').toBeLessThan(GROUND_Y - 0.4)
     }
   })
 
