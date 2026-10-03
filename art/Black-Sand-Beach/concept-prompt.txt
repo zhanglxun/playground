@@ -1,0 +1,45 @@
+黑沙火山岸 · 概念图提示词（2026-10-03）
+用法：每张图都把下面两张参考一起贴给出图工具——
+  图 1 风格参考：docs/design/reviews/jade-peak-aesthetic-review/jade-overview.png（本游戏实机：正交斜俯视、低多边形、可建平地）
+  图 2 地貌参考：art/Black-Sand-Beach/46435518920aaa16c2b774e7d6de160e0b331d9c-4632x3086 (1).avif（石柱崖 / 黑沙 / 白浪 / 海蚀柱）
+熔岩相关的图再加：art/Black-Sand-Beach/iStock-500281637.jpg
+出图后放回本目录，命名 concept-01-overview-day.png 等，我来读图核对偏差。
+
+========================================
+① 全景 · 白天（最重要，先出这张）
+========================================
+Stylized medium-poly 3D theme-park management game concept art, same camera and visual language as image 1: orthographic three-quarter aerial view, about 55 degrees down, whole island visible with open sea around it. Clean sculpted low-poly shapes, soft daylight, no photographic micro-texture.
+
+A cool North-Atlantic volcanic island (Iceland-like, NOT tropical). NO trees anywhere, NO palm trees.
+
+Composition, front to back:
+- FOREGROUND (bottom of frame): one wide gently curving BLACK SAND beach facing the viewer. Big white surf spreads far up the black sand as broad lacy foam sheets with scalloped edges; behind the retreating foam the black sand is wet and glossy. Two or three parallel breaker lines roll in from the sea. The black/white contrast is the hero of the image.
+- LEFT END of the beach: a stepped headland of BASALT COLUMNS as in image 2 - many polygonal 4-7 sided columns of varied thickness, low at the beach and rising like a staircase toward the cliff, so the column tops read as an irregular honeycomb from above. Light grey weathered tops, darker sides, moss on the highest tops, a few broken column pieces lying on the sand.
+- Offshore left: two black SEA STACKS - one broad with several peaks, one thin and tall - each ringed by white foam.
+- MIDDLE: a large flat mossy green tundra plain, the main buildable land, occupying most of the island. A few small colourful amusement rides, a dirt road loop from an entrance near the beach, one small white church with a red roof, low tussock grass clumps and small clusters of purple lupine flowers along the edges only. Most of the plain is open and empty for building.
+- BACKGROUND (top): one LOW, BROAD shield volcano (gentle slopes, not a sharp spire): mossy green lower slopes turning to black and rust-red scoria near the top, a shallow crater with a thin wisp of white steam.
+- RIGHT SIDE (east coast): ONE SMALL lava ocean entry - a patch of rough black new lava rock ending in a low black sea cliff, two or three thin glowing orange lava rivulets trickling down into the sea, a modest white steam plume where they touch the water. Small in the frame, a detail, not the main subject.
+- West coast: low rough black lava rock shore with a few tide pools, broken white surf.
+
+Sea: cool teal near shore fading to steel blue offshore. Palette: black sand, white foam, moss green, basalt grey, small accents of orange lava and purple lupine.
+No text, no labels, no UI, no watermark.
+
+========================================
+② 全景 · 黄昏（同一构图，看熔岩夜景）
+========================================
+Same island, same camera and composition as the daytime image. Late dusk: deep blue-violet sky light, the island mostly in cool shadow. The small lava ocean entry on the right is now the brightest thing in the image: the orange rivulets glow strongly, the steam plume is lit orange from below, and the sea surface next to it carries a soft orange reflection. Warm small window lights in the church and rides. White surf on the black beach still faintly readable. No text, no UI.
+
+========================================
+③ 特写 · 黑沙白浪
+========================================
+Same game style, closer orthographic aerial view of the black sand beach only. Wide white foam sheet sliding up the black sand with lacy scalloped front edge (like the reference photo of white foam on black sand), wet glossy band behind the retreating water, a thin wavy strand line of pumice and kelp higher up, dry charcoal sand with fine grain above. Offshore breaker lines. A boardwalk path and a viewing bench at the top of the beach. No text.
+
+========================================
+④ 特写 · 石柱岬角
+========================================
+Same game style, closer aerial view of the basalt column headland and the two sea stacks. Polygonal columns of varied diameter stepping up from the sand like a staircase into a cliff wall of tall organ-pipe columns; tops mostly flat, some tilted, a few hollowed into bowls; moss on the upper tops; fallen column segments and round pebbles on the black sand at the foot; foam rings around the sea stacks. No text.
+
+========================================
+⑤ 特写 · 熔岩入海（夜）
+========================================
+Same game style, closer aerial view of the small lava ocean entry at night. Rough black ropy lava field with glowing orange cracks, two or three thin bright lava rivulets running to a low black sea cliff and dripping into the sea, dense white steam rising and drifting, orange glow reflected on the dark waves. A small fenced wooden viewing platform at a safe distance on the left with a few tiny visitors. Calm and wondrous, not dangerous: no explosions, no flying lava bombs. No text.
