@@ -8,6 +8,7 @@ import {
   blackSandHeight,
   coastEdgeAt,
   headlandAt,
+  lavaAt,
   shapedRadius,
   shoreAt,
   volcanoRelief,
@@ -37,7 +38,7 @@ const isBuildableGround = (x: number, z: number) =>
 /** 是不是长草的不可建绿地。 */
 function greenWild(x: number, z: number): boolean {
   const h = blackSandHeight(x, z)
-  if (h < 1.2 || isBuildableGround(x, z)) return false
+  if (h < 1.2 || isBuildableGround(x, z) || lavaAt(x, z) > 0.02) return false
   const angle = Math.atan2(z, x)
   const r = shapedRadius(x, z)
   const edge = coastEdgeAt(angle)

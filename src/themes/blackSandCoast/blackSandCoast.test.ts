@@ -14,12 +14,14 @@ import {
   blackSandSurfaceHeight,
   blackSandTerrainAt,
   coastEdgeAt,
+  lavaAt,
   lobe,
   shoreAt,
 } from './blackSandTerrain'
 import { createBlackSandWorld } from './createBlackSandWorld'
 import { SEA_STACKS, headlandColumns, seaStackCentre, seaStackColumns } from './blackSandBasalt'
 import { blackSandPlantSpots } from './blackSandFlora'
+import { lavaCliffColumns, rivuletPaths } from './blackSandLavaFx'
 import { HEADLAND, HEADLAND_STEP } from './blackSandHeadland'
 
 const SOUTH = Math.PI / 2
@@ -183,5 +185,40 @@ describe('黑沙火山岸 · 石柱岬角与海蚀柱（S2）', () => {
       const [x, , z] = spot.position
       expect(Math.abs(blackSandHeight(x, z) - GROUND_Y) < 0.01).toBe(false)
     }
+  })
+})
+
+describe('黑沙火山岸 · 熔岩入海（S3）', () => {
+  it('熔岩三角洲在东侧、比苔原低、不可建，外缘落进海里', () => {
+    const [vx, vz] = [110, 13]
+    expect(lavaAt(vx, vz)).toBeGreaterThan(0.9)
+    expect(blackSandHeight(vx, vz)).toBeLessThan(GROUND_Y - 0.1)
+    expect(blackSandHeight(vx, vz)).toBeGreaterThan(1)
+    expect(blackSandTerrainAt(vx, vz)).toBe('background')
+  })
+
+  it('三条细流都从三角洲上流过、在正面崖边入海', () => {
+    const paths = rivuletPaths()
+    expect(paths).toHaveLength(3)
+    for (const path of paths) {
+      expect(path.points.length).toBeGreaterThan(30)
+      expect(blackSandHeight(...path.mouth)).toBeLessThan(0)
+      expect(lavaAt(...path.mouth)).toBeGreaterThan(0.5)
+      for (const [x, , z] of path.points) expect(lavaAt(x, z)).toBeGreaterThan(0.5)
+    }
+    // 低崖有柱子，细流经过处留空。
+    expect(lavaCliffColumns(paths).length).toBeGreaterThan(15)
+  })
+
+  it('一套实现：亮度跟着光照系统的日照走，白天暗、夜里亮', () => {
+    const world = createBlackSandWorld(BLACK_SAND_COAST_THEME.world)
+    const glowMesh = world.root.getObjectByName('海面橙光')!
+    world.root.userData.worldAmbient = { dayFraction: 0.5, daylight: 1, fog: 0, rain: 0 }
+    world.update(5)
+    expect(glowMesh.visible).toBe(false)
+    world.root.userData.worldAmbient = { dayFraction: 0.9, daylight: 0.05, fog: 0, rain: 0 }
+    world.update(5)
+    expect(glowMesh.visible).toBe(true)
+    world.dispose()
   })
 })

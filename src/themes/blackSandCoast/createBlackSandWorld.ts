@@ -4,6 +4,9 @@ import type { WorldDefinition, WorldRuntime } from '../types'
 import { placeLandmark } from '../shared/landmarkPlacement'
 import { createBlackSandBasalt } from './blackSandBasalt'
 import { createBlackSandFlora } from './blackSandFlora'
+import { createBlackSandLava } from './blackSandLavaFx'
+import { readWorldAmbient } from '../shared/softMist'
+import { LAVA_VENT } from './blackSandLava'
 import { createBlackSandRocks } from './blackSandRocks'
 import { createSurf } from './blackSandSurf'
 import {
@@ -11,6 +14,7 @@ import {
   beachWeight,
   blackSandHeight,
   coastEdgeAt,
+  lavaAt,
   shapedRadius,
   volcanoRelief,
   volcanoSurface,
@@ -44,6 +48,8 @@ const COLOURS = {
   rim: new THREE.Color(0xa65a34),
   crater: new THREE.Color(0x2a2220),
   flow: new THREE.Color(0x232325),
+  /** 新熔岩：比玄武岩更黑、略带暖。 */
+  lava: new THREE.Color(0x1f1c1c),
   basalt: new THREE.Color(0x323336),
   drySand: new THREE.Color(0x3d3c3b),
   wetSand: new THREE.Color(0x222224),
@@ -97,14 +103,17 @@ function terrainColour(target: THREE.Color, x: number, z: number, h: number, sur
       .lerp(COLOURS.wetSand, 1 - THREE.MathUtils.smoothstep(h, 0.5, 1.6))
     const coast = sand.lerp(COLOURS.basalt, 1 - beach)
     target.copy(coast).lerp(tone, inland)
+    const lava = lavaAt(x, z)
+    target.lerp(COLOURS.lava, lava)
     surface.push(
-      inland * (1 - rock),
-      (1 - inland) * beach,
-      Math.max(inland * rock, (1 - inland) * (1 - beach)),
+      inland * (1 - rock) * (1 - lava),
+      (1 - inland) * beach * (1 - lava),
+      Math.max(inland * rock, (1 - inland) * (1 - beach)) * (1 - lava),
+      lava,
     )
     return target
   }
-  surface.push(0, 0, 0)
+  surface.push(0, 0, 0, lavaAt(x, z))
   const depth = -h
   return target
     .copy(COLOURS.wetSand)
@@ -115,7 +124,7 @@ function terrainColour(target: THREE.Color, x: number, z: number, h: number, sur
 
 const TERRAIN_GLSL = /* glsl */ `
 varying vec3 bsWorld;
-varying vec3 bsSurface;
+varying vec4 bsSurface;
 float bsHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float bsNoise(vec2 p){
   vec2 i = floor(p), f = fract(p);
@@ -128,7 +137,7 @@ float bsTussock(vec2 p){
 }
 `
 
-function createTerrain() {
+function createTerrain(lavaGlow: { value: number }) {
   const axis = sampleAxis()
   const positions: number[] = [],
     colors: number[] = [],
@@ -155,7 +164,7 @@ function createTerrain() {
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
-  geometry.setAttribute('surface', new THREE.Float32BufferAttribute(surface, 3))
+  geometry.setAttribute('surface', new THREE.Float32BufferAttribute(surface, 4))
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
   // 外圈裙边是巨型四边形，插值法线会拉出斜向亮带；那片是平的深海。
@@ -167,13 +176,15 @@ function createTerrain() {
 
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 })
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.bsLavaGlow = lavaGlow
     shader.vertexShader =
-      'attribute vec3 surface; varying vec3 bsWorld; varying vec3 bsSurface;\n' +
+      'attribute vec4 surface; varying vec3 bsWorld; varying vec4 bsSurface;\n' +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
         '#include <begin_vertex>\nbsWorld = (modelMatrix * vec4(position, 1.0)).xyz;\nbsSurface = surface;',
       )
     shader.fragmentShader =
+      'uniform float bsLavaGlow;\n' +
       TERRAIN_GLSL +
       shader.fragmentShader
         .replace(
@@ -205,7 +216,22 @@ function createTerrain() {
         diffuseColor.rgb = mix(diffuseColor.rgb, sand, bsSurface.y);
         // —— 火山渣与岩面 ——
         float cinders = bsNoise(p * 2.2) * 0.55 + bsHash(floor(p * 5.0)) * 0.45;
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * (0.78 + 0.36 * cinders), bsSurface.z);`,
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * (0.78 + 0.36 * cinders), bsSurface.z);
+        // —— 新熔岩 ——
+        // 绳状旋纹：以熔岩来处为心的一圈圈弧（往下游凸），再用噪声扭一扭。
+        float ropes = sin(length(p - vec2(${LAVA_VENT[0].toFixed(1)}, ${LAVA_VENT[1].toFixed(1)})) * 3.1 + bsNoise(p * 0.45) * 5.0);
+        float folds = 0.82 + 0.22 * smoothstep(-0.4, 0.9, ropes) + 0.1 * bsNoise(p * 3.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * folds, bsSurface.w);`,
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          /* glsl */ `#include <emissivemap_fragment>
+        // 熔岩地的裂缝：细细的亮橙线，白天几乎看不见，夜里透出来。
+        {
+          float crackField = abs(bsNoise(bsWorld.xz * 0.8) - 0.5) + abs(bsNoise(bsWorld.xz * 2.1 + 7.0) - 0.5) * 0.5;
+          float crack = 1.0 - smoothstep(0.015, 0.05, crackField);
+          totalEmissiveRadiance += vec3(1.0, 0.36, 0.06) * crack * bsSurface.w * (0.06 + 1.2 * bsLavaGlow);
+        }`,
         )
         .replace(
           '#include <normal_fragment_maps>',
@@ -223,7 +249,7 @@ function createTerrain() {
         }`,
         )
   }
-  material.customProgramCacheKey = () => 'black-sand-terrain-v2'
+  material.customProgramCacheKey = () => 'black-sand-terrain-v3'
   const mesh = new THREE.Mesh(geometry, material)
   mesh.receiveShadow = true
   mesh.castShadow = true
@@ -288,7 +314,8 @@ export function createBlackSandWorld(definition: Readonly<WorldDefinition>): Wor
   const geometries: THREE.BufferGeometry[] = []
   const materials: THREE.Material[] = []
   const surf = createSurf(clock)
-  for (const part of [createTerrain(), createSea(clock), surf]) {
+  const lava = createBlackSandLava(clock)
+  for (const part of [createTerrain(lava.glow), createSea(clock), surf]) {
     root.add(part.mesh)
     geometries.push(part.geometry)
     materials.push(part.material)
@@ -299,6 +326,7 @@ export function createBlackSandWorld(definition: Readonly<WorldDefinition>): Wor
   root.add(flora.group)
   const rocks = createBlackSandRocks()
   root.add(rocks.group)
+  root.add(lava.group)
   const summit = new THREE.Group()
   summit.name = '火山口'
   placeLandmark(summit, definition, 'black-sand-volcano')
@@ -308,7 +336,11 @@ export function createBlackSandWorld(definition: Readonly<WorldDefinition>): Wor
   return {
     root,
     update(time) {
-      if (!disposed && Number.isFinite(time)) clock.value = time
+      if (disposed || !Number.isFinite(time)) return
+      clock.value = time
+      // 夜色：日照一弱熔岩就亮起来（黄昏已经看得见），全黑时最亮。
+      const night = 1 - THREE.MathUtils.smoothstep(readWorldAmbient(root).daylight, 0.3, 0.8)
+      lava.update(time, night)
     },
     dispose() {
       if (disposed) return
@@ -318,6 +350,7 @@ export function createBlackSandWorld(definition: Readonly<WorldDefinition>): Wor
       rocks.dispose()
       basalt.dispose()
       flora.dispose()
+      lava.dispose()
       root.removeFromParent()
       root.clear()
     },

@@ -6,6 +6,7 @@ import {
   blackSandHeight,
   coastEdgeAt,
   headlandAt,
+  lavaAt,
   lobe,
   shoreAt,
 } from './blackSandTerrain'
@@ -39,7 +40,7 @@ export function blackSandRockSpots(): RockSpot[] {
       z = Math.sin(angle) * shapedR * scale
     // 埋进地里三成：石头是从地里长出来的，不是摆在上面。
     // 石柱岬角上不摆圆石。
-    if (headlandAt(x, z) > 0.02) return
+    if (headlandAt(x, z) > 0.02 || lavaAt(x, z) > 0.02) return
     const y = blackSandHeight(x, z) - size * 0.3
     spots.push({
       position: [x, y, z],
@@ -72,6 +73,21 @@ export function blackSandRockSpots(): RockSpot[] {
     const across = seedUnit(salt * 4.1)
     add(angle, THREE.MathUtils.lerp(edge + 1, shore + 4, across), 1.4 + roll * 3, salt)
   }
+  // 熔岩地与苔原的交界：一圈碎黑石把边收硬（不然只是一圈颜色糊开）。
+  for (let z = -15; z <= 40; z += 1.4)
+    for (let x = 78; x <= 135; x += 1.4) {
+      salt++
+      const lava = lavaAt(x, z)
+      if (lava < 0.12 || lava > 0.6 || seedUnit(salt * 3.3) > 0.55) continue
+      const size = 0.5 + seedUnit(salt * 6.1) * 1.1
+      spots.push({
+        position: [x, blackSandHeight(x, z) - size * 0.3, z],
+        size,
+        yaw: seedUnit(salt * 3.1) * Math.PI * 2,
+        variant: Math.floor(seedUnit(salt * 5.7) * VARIANTS),
+        tint: 0.5,
+      })
+    }
   return spots
 }
 

@@ -105,6 +105,8 @@ export interface Column {
   tilt: [number, number]
   /** 顶面长苔的程度 0～1。 */
   moss: number
+  /** 整体明度系数（新熔岩的低崖比玄武岩柱黑得多），缺省 1。 */
+  tone?: number
 }
 
 /** 用中垂线裁剪凸多边形（Sutherland–Hodgman 的半平面版）。保留离 `site` 更近的一侧。 */
@@ -233,7 +235,7 @@ export function columnGeometry(columns: readonly Column[]): THREE.BufferGeometry
     return new THREE.Color()
       .copy(COLOURS.wet)
       .lerp(COLOURS.side, smoothstep(y, -0.4, 1.4))
-      .multiplyScalar(0.92 + 0.16 * t)
+      .multiplyScalar((0.92 + 0.16 * t) * (column.tone ?? 1))
   }
   for (const column of columns) {
     const n = column.outline.length
@@ -277,6 +279,7 @@ export function columnGeometry(columns: readonly Column[]): THREE.BufferGeometry
       .lerp(COLOURS.topWarm, seedUnit(seed))
       .multiplyScalar(0.88 + 0.22 * seedUnit(seed + 3.3))
       .lerp(COLOURS.moss, column.moss)
+      .multiplyScalar(column.tone ?? 1)
     const hollow = rim.clone().multiplyScalar(column.cap === 2 ? 0.62 : 1)
     const centreY = topY(cx, cz) - (column.cap === 2 ? 0.32 : 0)
     for (let i = 0; i < n; i++) {

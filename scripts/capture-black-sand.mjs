@@ -19,6 +19,8 @@ const views = [
   ['beach-wide', 'pos=40,150,240&target=0,0,80&zoom=2.6', [1536, 1024]],
   // 与 concept-04 同构图：石柱岬角与两根海蚀柱。
   ['headland', 'pos=-50,120,215&target=-88,4,82&zoom=3.4', [1536, 1024]],
+  // 与 concept-05 同构图：东侧熔岩入海。
+  ['lava', 'pos=135,110,150&target=108,2,16&zoom=4', [1536, 1024]],
   // 火山近景。
   ['volcano', 'pos=30,140,140&target=-2,10,-38&zoom=3', [1536, 1024]],
 ].filter(([name]) => !only || only.includes(name))

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { CellTerrain, CellTerrainOverride } from '../../domain/world/MapGrid'
 import { headlandFactor, headlandProfile } from './blackSandHeadland'
+import { lavaFactor, lavaProfile } from './blackSandLava'
 
 /**
  * 黑沙火山岸的地形：一个高度场函数（翡翠孤峰同一套路，见 `jadePeakTerrain.ts`）。
@@ -160,10 +161,14 @@ export function blackSandSurfaceHeight(x: number, z: number): number {
   const edge = coastEdgeAt(angle)
   const base = baseHeight(x, z, angle, r, edge)
   const frame = { edge, shore: shoreAt(angle) }
+  let h = base
   const factor = headlandFactor(angle, r, frame)
-  if (factor <= 0) return base
   // 岬角只抬高、不压低：朝沙滩那一侧的剖面低于沙滩时，压下去的沙滩会被海水漫过。
-  return base + (Math.max(base, headlandProfile(angle, r, frame, GROUND_Y)) - base) * factor
+  if (factor > 0) h += (Math.max(base, headlandProfile(angle, r, frame, GROUND_Y)) - base) * factor
+  // 熔岩三角洲：比苔原低一截、伸进海里，外缘一道低崖。
+  const lava = lavaFactor(angle, r, frame)
+  if (lava > 0) h += (lavaProfile(angle, r, frame, x, z) - h) * lava
+  return h
 }
 
 /** 没有岬角时的地面高度（浪带沿它铺：岬角上的那段浪被石柱挡住，不能被抬到柱头上）。 */
@@ -177,6 +182,13 @@ export function headlandAt(x: number, z: number): number {
   const angle = Math.atan2(z, x)
   const r = shapedRadius(x, z)
   return headlandFactor(angle, r, { edge: coastEdgeAt(angle), shore: shoreAt(angle) })
+}
+
+/** 某点的熔岩地权重（0～1）。 */
+export function lavaAt(x: number, z: number): number {
+  const angle = Math.atan2(z, x)
+  const r = shapedRadius(x, z)
+  return lavaFactor(angle, r, { edge: coastEdgeAt(angle), shore: shoreAt(angle) })
 }
 
 /** 石柱带下面把地面压低 0.6：柱缝里不能冒出地面来。 */
