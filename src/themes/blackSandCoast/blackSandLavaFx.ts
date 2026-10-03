@@ -23,12 +23,26 @@ import {
  * 白汽的下半截按夜色染橙（被熔岩从下面照亮）。
  */
 
-/** 三条细流在三角洲上的方位（相对中心）与起点深度。 */
+/**
+ * 细流的源头（相对三角洲中心的方位、从苔原外缘往内的深度比例）与粗细。
+ * 第二条在半路分一个叉。
+ */
 const RIVULETS = [
-  { offset: -0.045, start: 0.85, width: 0.5, wander: 0.016, freq: 5.5 },
-  { offset: 0.0, start: 1.0, width: 0.7, wander: 0.014, freq: 8 },
-  { offset: 0.042, start: 0.65, width: 0.45, wander: 0.015, freq: 4 },
+  { offset: -0.07, start: 0.8, width: 0.5, seed: 3.1 },
+  { offset: 0.0, start: 1.0, width: 0.72, seed: 7.7, branchAt: 0.5 },
+  { offset: 0.055, start: 0.6, width: 0.42, seed: 12.4 },
 ] as const
+
+/** 一维值噪声（-1..1）。细流的转向、粗细都用它——正弦蜿蜒太规整，读成几条并排的波浪线。 */
+function noise1(s: number, seed: number): number {
+  const i = Math.floor(s),
+    f = s - i
+  const u = f * f * (3 - 2 * f)
+  return (
+    (seedUnit(i * 12.9898 + seed) * 2 - 1) * (1 - u) +
+    (seedUnit((i + 1) * 12.9898 + seed) * 2 - 1) * u
+  )
+}
 
 function toWorld(angle: number, shapedR: number): [number, number] {
   const r = shapedR * lobe(angle)
@@ -37,42 +51,76 @@ function toWorld(angle: number, shapedR: number): [number, number] {
 
 export interface RivuletPath {
   points: Array<[number, number, number]>
-  width: number
+  /** 每个点的半宽。 */
+  widths: number[]
   /** 入海点（世界 x, z）。 */
   mouth: [number, number]
 }
 
-/** 细流的路径：从内陆蜿蜒到低崖边，顺着崖面挂下去，止于水面。 */
-export function rivuletPaths(): RivuletPath[] {
-  return RIVULETS.map((rivulet, index) => {
-    const points: Array<[number, number, number]> = []
-    const steps = 70
-    let mouth: [number, number] = [0, 0]
-    for (let k = 0; k <= steps; k++) {
-      const t = k / steps
-      const angle =
-        LAVA.angle +
-        rivulet.offset +
-        rivulet.wander * Math.sin(t * rivulet.freq + index * 2.1) +
-        0.01 * Math.sin(t * 17 + index * 3)
-      const frame = { edge: coastEdgeAt(angle), shore: shoreAt(angle) }
-      const outer = lavaOuter(angle, frame)
-      const begin = frame.edge - LAVA.inland * 0.6 * rivulet.start
-      const r = THREE.MathUtils.lerp(begin, outer + 0.4, t)
-      const [x, z] = toWorld(angle, r)
-      const h = blackSandHeight(x, z)
-      if (h < -0.15) {
-        mouth = [x, z]
-        break
-      }
-      points.push([x, Math.max(h, 0) + 0.07, z])
-      mouth = [x, z]
-    }
-    return { points, width: rivulet.width, mouth }
-  })
+/**
+ * 顺着往外的大方向"走"出一条细流：每一步按两档一维噪声左右偏转（不是正弦），离三角洲中线
+ * 太远就往回拉；宽窄沿线按噪声变化，偶尔摊成一小汪。走到水面以下就是入海点。
+ */
+function walkRivulet(
+  start: [number, number],
+  heading: number,
+  width: number,
+  seed: number,
+  maxSteps = 260,
+): RivuletPath {
+  const step = 0.45
+  const points: Array<[number, number, number]> = []
+  const widths: number[] = []
+  let [x, z] = start
+  let dir = heading
+  let mouth: [number, number] = [x, z]
+  for (let k = 0; k < maxSteps; k++) {
+    const s = k * step
+    const outward = Math.atan2(z, x)
+    let lateral = outward - LAVA.angle
+    lateral = Math.atan2(Math.sin(lateral), Math.cos(lateral))
+    const turn = 1.1 * noise1(s * 0.09, seed) + 0.5 * noise1(s * 0.31, seed + 7)
+    const pull = -THREE.MathUtils.clamp(lateral / (LAVA.halfSpan * 0.6), -1, 1) * 0.9
+    const target = outward + turn + pull
+    dir += Math.atan2(Math.sin(target - dir), Math.cos(target - dir)) * 0.22
+    x += Math.cos(dir) * step
+    z += Math.sin(dir) * step
+    const h = blackSandHeight(x, z)
+    mouth = [x, z]
+    if (h < -0.15) break
+    points.push([x, Math.max(h, 0) + 0.07, z])
+    const pool = THREE.MathUtils.smoothstep(noise1(s * 0.06, seed + 11), 0.45, 0.8)
+    widths.push(width * (0.65 + 0.35 * (noise1(s * 0.14, seed + 3) + 1)) * (1 + 0.8 * pool))
+  }
+  return { points, widths, mouth }
 }
 
-function ribbonGeometry(path: RivuletPath): THREE.BufferGeometry {
+/** 细流的路径：从内陆走到低崖边，顺着崖面挂下去，止于水面。第二条半路分叉。 */
+export function rivuletPaths(): RivuletPath[] {
+  const paths: RivuletPath[] = []
+  for (const rivulet of RIVULETS) {
+    const angle = LAVA.angle + rivulet.offset
+    const start = toWorld(angle, coastEdgeAt(angle) - LAVA.inland * 0.6 * rivulet.start)
+    const path = walkRivulet(start, angle, rivulet.width, rivulet.seed)
+    paths.push(path)
+    if ('branchAt' in rivulet) {
+      const at = Math.floor(path.points.length * rivulet.branchAt)
+      const [bx, , bz] = path.points[at]!
+      const [px, , pz] = path.points[at - 1]!
+      paths.push(
+        walkRivulet(
+          [bx, bz],
+          Math.atan2(bz - pz, bx - px) - 0.6,
+          rivulet.width * 0.6,
+          rivulet.seed + 20,
+        ),
+      )
+    }
+  }
+  return paths
+}
+
+function ribbonGeometry(path: RivuletPath, widthScale = 1): THREE.BufferGeometry {
   const positions: number[] = [],
     uvs: number[] = [],
     indices: number[] = []
@@ -88,9 +136,9 @@ function ribbonGeometry(path: RivuletPath): THREE.BufferGeometry {
     const len = Math.hypot(dx, dz) || 1
     dx /= len
     dz /= len
-    // 越到崖边越宽（挂下崖面时摊开），宽度沿线还有起伏。
-    const t = i / (n - 1)
-    const w = path.width * (0.7 + 0.5 * t) * (0.85 + 0.15 * Math.sin(along * 0.9))
+    // 两头收尖：源头从地缝里渗出来，不是一刀切开的。
+    const taper = THREE.MathUtils.smoothstep(i, 0, 6)
+    const w = path.widths[i]! * widthScale * taper
     positions.push(p[0] - dz * w, p[1], p[2] + dx * w, p[0] + dz * w, p[1], p[2] - dx * w)
     uvs.push(along, 0, along, 1)
     if (i < n - 1) {
@@ -147,14 +195,54 @@ function rivuletMaterial(
         float crust = smoothstep(0.5, 0.72, lvNoise(vec2(flow * 0.7, lvUv.y * 2.5)) * 0.7 + lvNoise(vec2(flow * 2.1, lvUv.y * 5.0)) * 0.3);
         float heat = core * (1.0 - crust * 0.85);
         vec3 hot = mix(vec3(0.42, 0.06, 0.02), vec3(1.0, 0.42, 0.06), smoothstep(0.1, 0.6, heat));
-        hot = mix(hot, vec3(1.0, 0.86, 0.38), smoothstep(0.7, 1.0, heat) * lvGlow * 0.8);
-        // 白天：暗红带黑壳（太阳底下熔岩不显亮）；夜里：亮橙到黄。
-        // 白天黑壳更多、颜色压暗（太阳底下熔岩是暗红的，不是一条亮橙胶带）。
-        diffuseColor.rgb = mix(hot * mix(1.0, 0.25, crust), hot, lvGlow) * mix(0.38, 1.5, lvGlow);
+        hot = mix(hot, vec3(1.0, 0.86, 0.38), smoothstep(0.7, 1.0, heat) * 0.8);
+        // 白天：太阳底下熔岩是一条暗灰黑的壳，只在缝里透出细细的橙——不是一条亮橙胶带。
+        float seam = smoothstep(0.78, 0.98, heat) * (0.6 + 0.4 * lvNoise(vec2(flow * 3.0, lvUv.y * 6.0)));
+        // 着色器里是线性色：0.012 ≈ sRGB 的 #1c1b1b，和熔岩地一样黑。写成 0.05 会在输出时被提亮成灰。
+        vec3 day = mix(vec3(0.012, 0.011, 0.011), vec3(0.72, 0.2, 0.03), seam * 0.85);
+        diffuseColor.rgb = mix(day, hot * 1.5, lvGlow);
         diffuseColor.a = smoothstep(0.0, 0.35, 1.0 - across);`,
       )
   }
-  material.customProgramCacheKey = () => 'black-sand-lava-rivulet-v1'
+  material.customProgramCacheKey = () => 'black-sand-lava-rivulet-v4'
+  return material
+}
+
+/**
+ * 细流的光晕：同一条路径、三倍宽的一条加法混合带，横向高斯衰减，夜里才亮。
+ * 游戏没有辉光后处理，这一层就是"发光柔边"——没有它，夜里的细流是几条硬边的亮线。
+ */
+function haloMaterial(clock: { value: number }, glow: { value: number }): THREE.MeshBasicMaterial {
+  const material = new THREE.MeshBasicMaterial({
+    color: 0xff6a1a,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  })
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.lvTime = clock
+    shader.uniforms.lvGlow = glow
+    shader.vertexShader =
+      'varying vec2 lvUv;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nlvUv = uv;')
+    shader.fragmentShader =
+      'uniform float lvTime; uniform float lvGlow; varying vec2 lvUv;\n' +
+      GLSL_NOISE +
+      shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        /* glsl */ `#include <color_fragment>
+        float across = (lvUv.y - 0.5) * 2.0;
+        float falloff = exp(-across * across * 4.5);
+        float flicker = 0.8 + 0.2 * lvNoise(vec2(lvUv.x * 0.4 - lvTime * 0.8, 3.0));
+        diffuseColor.a = falloff * flicker * lvGlow * 0.42;`,
+      )
+  }
+  material.customProgramCacheKey = () => 'black-sand-lava-halo-v1'
   return material
 }
 
@@ -262,8 +350,8 @@ function createSteam(sources: readonly SteamSource[], glow: { value: number }) {
         mesh.setMatrixAt(index, matrix)
         const alpha =
           THREE.MathUtils.smoothstep(phase, 0, 0.12) *
-          (1 - THREE.MathUtils.smoothstep(phase, 0.55, 1)) *
-          0.6
+          (1 - THREE.MathUtils.smoothstep(phase, 0.45, 1)) *
+          0.34
         puff.setXY(index, alpha, source.lit ? Math.max(0, 1 - phase * 1.6) : 0)
         index++
       }
@@ -369,6 +457,14 @@ export function createBlackSandLava(clock: { value: number }) {
     mesh.renderOrder = 4
     group.add(mesh)
   }
+  const halo = haloMaterial(clock, glow)
+  const halos = paths.map((path) => ribbonGeometry(path, 3.4))
+  for (const geometry of halos) {
+    const mesh = new THREE.Mesh(geometry, halo)
+    mesh.name = '熔岩细流光晕'
+    mesh.renderOrder = 5
+    group.add(mesh)
+  }
   const cliffGeometry = columnGeometry(lavaCliffColumns(paths))
   const cliffMaterial = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -422,6 +518,8 @@ export function createBlackSandLava(clock: { value: number }) {
     },
     dispose() {
       ribbons.forEach((g) => g.dispose())
+      halos.forEach((g) => g.dispose())
+      halo.dispose()
       cliffGeometry.dispose()
       cliffMaterial.dispose()
       material.dispose()

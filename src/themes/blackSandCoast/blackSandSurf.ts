@@ -178,7 +178,10 @@ export function buildFoamRing(
 export function swashFront(time: number, weight: number, wave = Math.floor(time / SURF_PERIOD)) {
   const cycle = (time / SURF_PERIOD) % 1
   const big = wave % BIG_WAVE_EVERY === BIG_WAVE_EVERY - 1 ? 1 : 0
-  const runup = THREE.MathUtils.lerp(ROCK_RUNUP, BEACH_RUNUP, weight) * (1 + 0.45 * big)
+  // 与着色器同一个式子：每道浪大小不一，大浪组固定冲 1.45 倍。
+  const s = Math.sin(wave * 12.9898) * 43758.5453
+  const variety = 0.8 + 0.32 * (s - Math.floor(s))
+  const runup = THREE.MathUtils.lerp(ROCK_RUNUP, BEACH_RUNUP, weight) * (big ? 1.45 : variety)
   return -runup * swashReach(cycle)
 }
 
@@ -288,11 +291,13 @@ export function createSurfMaterial({ clock }: SurfMaterialOptions): THREE.MeshSt
       float wave = floor(t);
       float big = step(${(BIG_WAVE_EVERY - 1).toFixed(1)} - 0.5, mod(wave, ${BIG_WAVE_EVERY.toFixed(1)}));
       float reachNow = swashReachGl(cycle);
-      float maxRun = runup * (1.0 + 0.45 * big) * (0.88 + 0.12 * sin(along * 0.13));
-      // 前缘的"手指"：沿岸的扇贝形，冲得越远越明显。
-      float scallop = pow(abs(sin(along * 0.42 + sin(along * 0.11) * 1.7 + surfNoise(vec2(along * 0.2, 0.0)) * 2.0)), 0.6)
-        * (0.6 + 0.4 * surfNoise(vec2(along * 0.07, 5.0)));
-      float front = -maxRun * reachNow + scallop * maxRun * 0.16 * reachNow;
+      // 每道浪大小不一（真实的浪从来不是一个模子），大浪组另算。与 swashFront() 同一个式子。
+      float variety = 0.8 + 0.32 * fract(sin(wave * 12.9898) * 43758.5453);
+      float maxRun = runup * mix(variety, 1.45, big) * (0.86 + 0.14 * surfNoise(vec2(along * 0.05, wave * 3.1)));
+      // 前缘的"舌头"：每道浪各不相同（噪声的第二维随浪号变），有的舌头长、有的短，中间夹着缺口。
+      float tongue = surfNoise(vec2(along * 0.16, wave * 7.3)) * 0.65 + surfNoise(vec2(along * 0.45, wave * 2.9)) * 0.35;
+      float scallop = smoothstep(0.25, 0.85, tongue);
+      float front = -maxRun * reachNow * (0.72 + 0.4 * scallop);
       float backwash = smoothstep(0.35, 0.6, cycle);
 
       // 1) 冲刷泡沫：前缘到水线之间。退浪时孔变大、整体变淡。
@@ -308,18 +313,27 @@ export function createSurfMaterial({ clock }: SurfMaterialOptions): THREE.MeshSt
       float bores = 0.0;
       for (int k = 0; k < 3; k++) {
         float phase = fract((t + float(k)) / 3.0);
-        float p = breakZone * (1.0 - phase) + sin(along * 0.07 + float(k) * 2.1) * 1.4
+        float waveK = floor((t + float(k)) / 3.0);
+        // 浪线不平行：沿岸起伏随浪号变；分段断开，断口位置每道浪不同。
+        float p = breakZone * (1.0 - phase) + (surfNoise(vec2(along * 0.04, waveK * 5.1 + float(k))) - 0.5) * 4.0
           + sin(along * 0.19 + float(k)) * 0.5;
+        float segment = smoothstep(0.28, 0.5, surfNoise(vec2(along * 0.06 + float(k) * 13.0, waveK * 2.3)));
         float shoal = 1.0 - smoothstep(breakZone * 0.62, breakZone, p);
         // 浪脊是一道有厚度、疙疙瘩瘩的白卷，不是一根细线；身后拖一片开孔的白水。
         float lump = 0.7 + 0.3 * surfNoise(vec2(along * 0.35, float(k) * 9.0 + surfTime * 0.2));
         float crest = exp(-pow((dRef - p) / (0.5 + 0.35 * lump), 2.0)) * lump
           * mix(0.55, 1.0, surfLace(surfWorld * 1.6 + float(k) * 5.0, vec2(along, d), 0.35));
         float trail = smoothstep(p, p + 0.8, dRef) * (1.0 - smoothstep(p + 1.0, p + 6.0, dRef));
-        bores += shoal * (crest + trail * surfLace(surfWorld + float(k) * 17.0, vec2(along + float(k) * 31.0, dRef - p), 0.6) * 0.85);
+        bores += shoal * segment * (crest + trail * surfLace(surfWorld + float(k) * 17.0, vec2(along + float(k) * 31.0, dRef - p), 0.6) * 0.85);
       }
       // 岩岸段不起碎浪线：那里的浪是拍在岸石上碎掉的，以后跟着岸石走。
       bores *= smoothstep(-0.5, 1.5, d) * surfRefData.y;
+      // 残余泡沫：碎浪过后浅水里漂着的一条条顺岸的白沫（拉长的噪声），慢慢往岸上漂。
+      float drift = surfNoise(vec2(along * 0.12, dRef * 0.9 - surfTime * 0.25)) * 0.7
+        + surfNoise(vec2(along * 0.4, dRef * 2.2 + 3.0)) * 0.3;
+      float residue = smoothstep(0.62, 0.8, drift) * smoothstep(0.5, 3.0, d)
+        * (1.0 - smoothstep(breakZone * 0.55, breakZone * 0.85, dRef)) * surfRefData.y * 0.45;
+      bores += residue;
 
       // 3) 退浪痕：上一道浪推到最远处留下的一条细蕾丝线。
       float mark = exp(-pow((d + maxRun * 0.97) / 0.35, 2.0)) * backwash * (1.0 - cycle) * 0.8
@@ -358,7 +372,7 @@ export function createSurfMaterial({ clock }: SurfMaterialOptions): THREE.MeshSt
       if (diffuseColor.a < 0.01) discard;`,
       )
   }
-  material.customProgramCacheKey = () => 'black-sand-surf-v10'
+  material.customProgramCacheKey = () => 'black-sand-surf-v11'
   return material
 }
 

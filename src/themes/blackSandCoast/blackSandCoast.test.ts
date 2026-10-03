@@ -90,7 +90,15 @@ describe('黑沙火山岸 · 白浪（S1）', () => {
     expect(swashReach(0)).toBeCloseTo(0, 5)
     expect(swashReach(0.35)).toBeCloseTo(1, 5)
     expect(swashReach(0.99)).toBeLessThan(0.01)
-    expect(swashFront(0.35 * SURF_PERIOD, 1, 0)).toBeCloseTo(-BEACH_RUNUP, 5)
+    // 每道浪大小不一：普通浪在 0.8～1.12 倍冲程之间，且确实各不相同。
+    const reaches = [0, 1, 2, 3, 5, 6].map(
+      (wave) => -swashFront((wave + 0.35) * SURF_PERIOD, 1, wave),
+    )
+    for (const reach of reaches) {
+      expect(reach).toBeGreaterThan(BEACH_RUNUP * 0.79)
+      expect(reach).toBeLessThan(BEACH_RUNUP * 1.13)
+    }
+    expect(Math.max(...reaches) - Math.min(...reaches)).toBeGreaterThan(BEACH_RUNUP * 0.08)
     // 每 5 道浪里有一道大浪，冲得更远。
     const big = swashFront(4.35 * SURF_PERIOD, 1)
     expect(big).toBeLessThan(-BEACH_RUNUP * 1.4)
@@ -170,7 +178,7 @@ describe('黑沙火山岸 · 石柱岬角与海蚀柱（S2）', () => {
       const [cx, cz] = seaStackCentre(stack)
       expect(blackSandHeight(cx, cz)).toBeLessThan(-3)
       const columns = seaStackColumns(stack)
-      expect(Math.max(...columns.map((c) => c.top))).toBeGreaterThan(stack.height * 0.7)
+      expect(Math.max(...columns.map((c) => c.top))).toBeGreaterThan(stack.height * 0.6)
     }
     const [broad, spire] = SEA_STACKS
     expect(broad.size).toBeGreaterThan(spire.size * 1.5)
@@ -197,9 +205,9 @@ describe('黑沙火山岸 · 熔岩入海（S3）', () => {
     expect(blackSandTerrainAt(vx, vz)).toBe('background')
   })
 
-  it('三条细流都从三角洲上流过、在正面崖边入海', () => {
+  it('三条细流（一条半路分叉）都从三角洲上流过、在崖边入海', () => {
     const paths = rivuletPaths()
-    expect(paths).toHaveLength(3)
+    expect(paths).toHaveLength(4)
     for (const path of paths) {
       expect(path.points.length).toBeGreaterThan(30)
       expect(blackSandHeight(...path.mouth)).toBeLessThan(0)

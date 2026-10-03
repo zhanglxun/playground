@@ -31,7 +31,7 @@ const SOUTH = Math.PI / 2 + 0.02
 /** 两根海蚀柱：一粗多峰、一细高尖。离岸在岬角西南外。 */
 export const SEA_STACKS = [
   { id: 'broad', angle: SOUTH + 0.84, radius: 166, size: 11, height: 24, peaks: 3 },
-  { id: 'spire', angle: SOUTH + 1.02, radius: 160, size: 5.5, height: 30, peaks: 1 },
+  { id: 'spire', angle: SOUTH + 1.02, radius: 160, size: 5, height: 30, peaks: 2 },
 ] as const
 
 export function seaStackCentre(stack: (typeof SEA_STACKS)[number]): [number, number] {
@@ -65,7 +65,13 @@ export function headlandColumns(): Column[] {
     const surface = blackSandSurfaceHeight(site[0], site[1])
     // 没在水里的柱子不立（水下那段由海床承担）。
     if (surface < -0.5) continue
-    const top = Math.round(surface / HEADLAND_STEP) * HEADLAND_STEP + (seedUnit(seed) - 0.5) * 0.3
+    // 崖面上约 9% 的柱子断掉一截（矮一到三档），崖面才有缺口（顶面不断，否则读成草地上的坑）；其余在台阶上错落 ±0.15。
+    const broken =
+      seedUnit(seed + 6.6) < 0.09 && surface > 2 && surface < GROUND_Y + HEADLAND.rise - 1
+        ? (1 + Math.floor(seedUnit(seed + 7.7) * 3)) * HEADLAND_STEP
+        : 0
+    const top =
+      Math.round(surface / HEADLAND_STEP) * HEADLAND_STEP + (seedUnit(seed) - 0.5) * 0.3 - broken
     const roll = seedUnit(seed + 4.4)
     const cap: Column['cap'] = roll < 0.1 && top > 1.5 ? 2 : roll < 0.3 ? 1 : 0
     const tiltAngle = seedUnit(seed + 8.8) * Math.PI * 2
@@ -170,16 +176,25 @@ export function seaStackColumns(stack: (typeof SEA_STACKS)[number]): Column[] {
     { minX: cx - stack.size, maxX: cx + stack.size, minZ: cz - stack.size, maxZ: cz + stack.size },
     spacing,
     stack.radius,
-    (x, z) => Math.hypot(x - cx, z - cz) < stack.size,
+    // 岩脚不是一个圆盘：按方位起伏，被浪啃出几个凹口。
+    (x, z) => {
+      const theta = Math.atan2(z - cz, x - cx)
+      const edge =
+        0.82 + 0.16 * Math.sin(theta * 3 + stack.radius) + 0.08 * Math.sin(theta * 7 - stack.radius)
+      return Math.hypot(x - cx, z - cz) < stack.size * edge
+    },
   )
   return cells.map(({ site, outline, seed }) => {
     let height = 0
     for (const peak of peaks) {
       const d = Math.hypot(site[0] - peak.x, site[1] - peak.z) / stack.size
       // 尖塔剖面：中间高、四周陡落，外圈留一圈矮柱当岩脚。
-      height = Math.max(height, peak.h * Math.max(0, 1 - d * 1.1) ** 2.3, 1.2 * (1 - d))
+      height = Math.max(height, peak.h * Math.max(0, 1 - d * 1.15) ** 2.6, 1.2 * (1 - d))
     }
-    const top = Math.max(0.6, Math.round(height / 0.9) * 0.9 + (seedUnit(seed) - 0.5) * 0.5)
+    // 海蚀柱被浪啃得参差：每根柱 ±15% 的高差，约一成断成矮桩。
+    const jag =
+      height * (0.8 + 0.2 * seedUnit(seed + 4.2)) * (seedUnit(seed + 5.3) < 0.1 ? 0.45 : 1)
+    const top = Math.max(0.6, Math.round(jag / 0.9) * 0.9 + (seedUnit(seed) - 0.5) * 0.5)
     return {
       outline,
       centre: site,
