@@ -1,7 +1,14 @@
 import * as THREE from 'three'
 
 import { seedUnit } from '../shared/proceduralMath'
-import { beachWeight, blackSandHeight, coastEdgeAt, lobe, shoreAt } from './blackSandTerrain'
+import {
+  beachWeight,
+  blackSandHeight,
+  coastEdgeAt,
+  headlandAt,
+  lobe,
+  shoreAt,
+} from './blackSandTerrain'
 
 /**
  * 岸石：黑色圆钝的玄武岩块。
@@ -31,6 +38,8 @@ export function blackSandRockSpots(): RockSpot[] {
     const x = Math.cos(angle) * shapedR * scale,
       z = Math.sin(angle) * shapedR * scale
     // 埋进地里三成：石头是从地里长出来的，不是摆在上面。
+    // 石柱岬角上不摆圆石。
+    if (headlandAt(x, z) > 0.02) return
     const y = blackSandHeight(x, z) - size * 0.3
     spots.push({
       position: [x, y, z],

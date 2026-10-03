@@ -17,12 +17,20 @@ const views = [
   // 与 concept-03 同构图：黑沙滩近景。
   ['beach', 'pos=30,120,215&target=-6,0,86&zoom=5.2', [1536, 1024]],
   ['beach-wide', 'pos=40,150,240&target=0,0,80&zoom=2.6', [1536, 1024]],
+  // 与 concept-04 同构图：石柱岬角与两根海蚀柱。
+  ['headland', 'pos=-50,120,215&target=-88,4,82&zoom=3.4', [1536, 1024]],
+  // 火山近景。
+  ['volcano', 'pos=30,140,140&target=-2,10,-38&zoom=3', [1536, 1024]],
 ].filter(([name]) => !only || only.includes(name))
 const browser = await chromium.launch({ headless: true })
 const errors = []
 for (const [name, query, [width, height]] of views) {
   const page = await browser.newPage({ viewport: { width, height } })
   page.on('pageerror', (e) => errors.push(e.message))
+  // 着色器编译失败不会抛 pageerror，只在控制台报错——漏看的话整块网格静默消失。
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text().slice(0, 300))
+  })
   await page.goto(
     `http://127.0.0.1:${process.env.PORT ?? 5173}/theme-scene-preview.html?theme=black-sand-coast&hour=${hour}&time=${time}&${query}`,
     { waitUntil: 'networkidle' },

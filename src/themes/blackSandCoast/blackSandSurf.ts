@@ -2,10 +2,12 @@ import * as THREE from 'three'
 
 import {
   beachWeight,
+  blackSandBaseHeight,
   blackSandHeight,
   breakerLineAt,
   breakerWeight,
   coastEdgeAt,
+  headlandAt,
   lobe,
   shoreAt,
 } from './blackSandTerrain'
@@ -91,9 +93,13 @@ export function buildSurfStrip(segments = 720, rows = 28): SurfStrip {
       const x = cx * r,
         z = cz * r
       const h = blackSandHeight(x, z)
-      positions.push(x, Math.max(0, h) + 0.05, z)
+      // 岬角上的顶点压回水面附近：被柱头抬高的话，相邻三角会斜拉成一片半透明的斜面。
+      const lifted = Math.max(0, headlandAt(x, z) > 0.005 ? blackSandBaseHeight(x, z) : h)
+      positions.push(x, lifted + 0.05, z)
       surf.push(arc, offset, weight)
-      reference.push(r - breakerLine, breakers)
+      // 岬角露出水面的地方不画浪：浪带会贴着柱头铺上去。
+      const mask = 1 - THREE.MathUtils.smoothstep(h - blackSandBaseHeight(x, z), 0.1, 0.5)
+      reference.push(r - breakerLine, breakers, mask)
       if (i < segments && j < rows) {
         const n = i * (rows + 1) + j
         // 绕序朝上（逆时针从上看）：反了会被背面剔除，整条浪带从上面看不见。
@@ -104,13 +110,65 @@ export function buildSurfStrip(segments = 720, rows = 28): SurfStrip {
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
   geometry.setAttribute('surf', new THREE.Float32BufferAttribute(surf, 3))
-  geometry.setAttribute('surfRef', new THREE.Float32BufferAttribute(reference, 2))
+  geometry.setAttribute('surfRef', new THREE.Float32BufferAttribute(reference, 3))
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
   // 浪贴着地，法线一律朝上：滩坡的斜法线会让同一片泡沫一半亮一半暗。
   const normal = geometry.getAttribute('normal')
   for (let i = 0; i < normal.count; i++) normal.setXYZ(i, 0, 1, 0)
   return { geometry, length: arc }
+}
+
+/**
+ * 绕一块离岸礁岩的一圈浪花（海蚀柱脚下）。共用浪的材质：没有碎浪线，冲刷前缘拍进岩脚里，
+ * 露在外面的是一圈开孔的白网。`radiusAt(θ)` 是岩脚在该方位上的半径。
+ */
+export function buildFoamRing(
+  cx: number,
+  cz: number,
+  radiusAt: (angle: number) => number,
+  width = 6,
+  segments = 96,
+  rows = 8,
+): THREE.BufferGeometry {
+  const positions: number[] = [],
+    surf: number[] = [],
+    reference: number[] = [],
+    indices: number[] = []
+  let arc = 0
+  let previous: [number, number] | null = null
+  for (let i = 0; i <= segments; i++) {
+    const angle = (i / segments) * Math.PI * 2
+    const r0 = radiusAt(angle)
+    const here: [number, number] = [cx + Math.cos(angle) * r0, cz + Math.sin(angle) * r0]
+    if (previous) arc += Math.hypot(here[0] - previous[0], here[1] - previous[1])
+    previous = here
+    for (let j = 0; j <= rows; j++) {
+      const offset = (j / rows) * width - 0.6
+      const r = r0 + offset
+      positions.push(cx + Math.cos(angle) * r, 0.05, cz + Math.sin(angle) * r)
+      // 岩岸式的浪：权重 0.6，冲程短、不起碎浪线；参考距离给一个远值关掉碎浪线。
+      surf.push(arc + cx * 3.1, offset, 0.6)
+      reference.push(-1000, 0, 1)
+      if (i < segments && j < rows) {
+        const n = i * (rows + 1) + j
+        indices.push(n, n + rows + 1, n + 1, n + 1, n + rows + 1, n + rows + 2)
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('surf', new THREE.Float32BufferAttribute(surf, 3))
+  geometry.setAttribute('surfRef', new THREE.Float32BufferAttribute(reference, 3))
+  geometry.setAttribute(
+    'normal',
+    new THREE.Float32BufferAttribute(
+      positions.map((_, k) => (k % 3 === 1 ? 1 : 0)),
+      3,
+    ),
+  )
+  geometry.setIndex(indices)
+  return geometry
 }
 
 /**
@@ -133,7 +191,7 @@ export function swashReach(cycle: number): number {
 const SURF_GLSL = /* glsl */ `
 uniform float surfTime;
 varying vec3 surfData;
-varying vec2 surfRefData;
+varying vec3 surfRefData;
 varying vec2 surfWorld;
 
 float surfHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -204,8 +262,8 @@ export function createSurfMaterial({ clock }: SurfMaterialOptions): THREE.MeshSt
   material.onBeforeCompile = (shader) => {
     shader.uniforms.surfTime = clock
     shader.vertexShader =
-      'attribute vec3 surf; attribute vec2 surfRef;\n' +
-      'varying vec3 surfData; varying vec2 surfRefData; varying vec2 surfWorld;\n' +
+      'attribute vec3 surf; attribute vec3 surfRef;\n' +
+      'varying vec3 surfData; varying vec3 surfRefData; varying vec2 surfWorld;\n' +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
         '#include <begin_vertex>\nsurfData = surf;\nsurfRefData = surfRef;\nsurfWorld = (modelMatrix * vec4(position, 1.0)).xz;',
@@ -275,15 +333,18 @@ export function createSurfMaterial({ clock }: SurfMaterialOptions): THREE.MeshSt
       // 水膜（浪在滩上时孔里透出的薄水）与湿光（浪退后）。
       float film = onSheet * (1.0 - backwash) * step(d, 0.5) * 0.4;
       // 刚退下去的那一片（最远冲程到当前前缘之间）最亮，慢慢干；水线附近常年是湿的。
+      // 湿光在周期末尾必须淡到 0：沿岸相位差让某处恰好跨周期，两边一边是上一道浪的末尾、
+      // 一边是下一道浪的开头，湿光不归零就会在那里切出一道横穿沙滩的直边。
       float justLeft = smoothstep(-maxRun * 1.08, -maxRun * 0.7, d)
-        * (1.0 - smoothstep(front - 0.2, front + 0.4, d)) * backwash * (1.0 - cycle * 0.55);
-      float alwaysWet = smoothstep(-runup * 0.75, -runup * 0.15, d) * 0.22;
+        * (1.0 - smoothstep(front - 0.2, front + 0.4, d)) * backwash * (1.0 - smoothstep(0.7, 1.0, cycle));
+      float alwaysWet = smoothstep(-runup * 0.6, -runup * 0.1, d) * 0.1;
       float wet = (justLeft + alwaysWet) * step(d, 0.2);
-      float under = max(film, wet * 0.55);
+      // 水膜与湿光跟泡沫一样按"断续"打散：泡沫被去掉的地方只剩一层水膜，会读成一块浅灰的斜片。
+      float under = max(film, wet * 0.55) * broken;
       vec3 underColour = mix(vec3(0.53, 0.62, 0.67), vec3(0.24, 0.47, 0.52), film / max(under, 1e-3));
       float alpha = foam + under * (1.0 - foam);
       diffuseColor.rgb = (diffuseColor.rgb * foam + underColour * under * (1.0 - foam)) / max(alpha, 1e-3);
-      diffuseColor.a *= alpha;
+      diffuseColor.a *= alpha * surfRefData.z;
       // 潮线：大浪推到最远处留下的一条海带与浮石，在冲程之外，不随浪动。
       float strandAt = -runup * 1.5 + sin(along * 0.09) * 1.2 + sin(along * 0.31) * 0.4;
       float strand = exp(-pow((d - strandAt) / 0.28, 2.0)) * beach
@@ -291,13 +352,13 @@ export function createSurfMaterial({ clock }: SurfMaterialOptions): THREE.MeshSt
         * (0.55 + 0.45 * surfNoise(surfWorld * 2.3));
       float pumice = step(0.93, surfHash(floor(surfWorld * 3.0))) * exp(-pow((d - strandAt) / 0.9, 2.0)) * beach;
       vec3 strandColour = mix(vec3(0.17, 0.1, 0.06), vec3(0.62, 0.6, 0.56), pumice);
-      float strandA = clamp(strand * 0.85 + pumice * 0.8, 0.0, 1.0) * (1.0 - diffuseColor.a);
+      float strandA = clamp(strand * 0.85 + pumice * 0.8, 0.0, 1.0) * (1.0 - diffuseColor.a) * surfRefData.z;
       diffuseColor.rgb = mix(diffuseColor.rgb, strandColour, strandA / max(diffuseColor.a + strandA, 1e-3));
       diffuseColor.a += strandA;
       if (diffuseColor.a < 0.01) discard;`,
       )
   }
-  material.customProgramCacheKey = () => 'black-sand-surf-v7'
+  material.customProgramCacheKey = () => 'black-sand-surf-v10'
   return material
 }
 

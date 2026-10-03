@@ -8,14 +8,19 @@ import {
   GROUND_Y,
   VOLCANO,
   beachWeight,
+  blackSandBaseHeight,
   blackSandBuildableStats,
   blackSandHeight,
+  blackSandSurfaceHeight,
   blackSandTerrainAt,
   coastEdgeAt,
   lobe,
   shoreAt,
 } from './blackSandTerrain'
 import { createBlackSandWorld } from './createBlackSandWorld'
+import { SEA_STACKS, headlandColumns, seaStackCentre, seaStackColumns } from './blackSandBasalt'
+import { blackSandPlantSpots } from './blackSandFlora'
+import { HEADLAND, HEADLAND_STEP } from './blackSandHeadland'
 
 const SOUTH = Math.PI / 2
 const at = (angle: number, shapedR: number): [number, number] => {
@@ -56,11 +61,11 @@ describe('黑沙火山岸 · 地形（S1）', () => {
     expect(blackSandHeight(...at(SOUTH, shore + 15))).toBeLessThan(-0.5)
   })
 
-  it('火山矮而宽、留在苔原里，有火山口', () => {
+  it('火山宽、高出地面二十多、留在苔原里，有火山口', () => {
     const rim = blackSandHeight(VOLCANO.x + VOLCANO.rim, VOLCANO.z)
     const floor = blackSandHeight(VOLCANO.x, VOLCANO.z)
-    expect(rim).toBeGreaterThan(GROUND_Y + 13)
-    expect(rim).toBeLessThan(GROUND_Y + 20)
+    expect(rim).toBeGreaterThan(GROUND_Y + 20)
+    expect(rim).toBeLessThan(GROUND_Y + 28)
     expect(floor).toBeLessThan(rim - 4)
     expect(blackSandTerrainAt(VOLCANO.x, VOLCANO.z)).toBe('background')
   })
@@ -123,5 +128,60 @@ describe('黑沙火山岸 · 白浪（S1）', () => {
     expect(shader.uniforms.surfTime).toBeDefined()
     world.update(12.5)
     world.dispose()
+  })
+})
+
+describe('黑沙火山岸 · 石柱岬角与海蚀柱（S2）', () => {
+  it('岬角：几百根 Voronoi 柱，柱头按台阶量化；截面是 4～7 边的凸多边形', () => {
+    const columns = headlandColumns()
+    expect(columns.length).toBeGreaterThan(200)
+    for (const column of columns) {
+      expect(column.outline.length).toBeGreaterThanOrEqual(3)
+      expect(column.outline.length).toBeLessThanOrEqual(9)
+      // 量化 + ±0.15 的错落：离最近一档不超过 0.16。
+      const off = Math.abs(column.top / HEADLAND_STEP - Math.round(column.top / HEADLAND_STEP))
+      expect(off * HEADLAND_STEP).toBeLessThan(0.16)
+    }
+    const sides = columns.map((c) => c.outline.length)
+    expect(new Set(sides).size).toBeGreaterThanOrEqual(3)
+    // 顶上那一圈高出可建地面约 10，外缘落进海里。
+    const tops = columns.map((c) => c.top)
+    expect(Math.max(...tops)).toBeGreaterThan(GROUND_Y + 8.5)
+    expect(Math.min(...tops)).toBeLessThan(0.5)
+  })
+
+  it('岬角不可建；只抬高、不压低沙滩', () => {
+    const angle = SOUTH + (HEADLAND.east + HEADLAND.west) / 2
+    const [x, z] = at(angle, coastEdgeAt(angle) - 4)
+    expect(blackSandTerrainAt(x, z)).toBe('background')
+    for (let a = HEADLAND.east - 0.05; a < HEADLAND.east + 0.1; a += 0.01)
+      for (let r = coastEdgeAt(SOUTH + a); r < shoreAt(SOUTH + a); r += 1) {
+        const [px, pz] = at(SOUTH + a, r)
+        expect(blackSandSurfaceHeight(px, pz)).toBeGreaterThanOrEqual(
+          blackSandBaseHeight(px, pz) - 1e-9,
+        )
+      }
+  })
+
+  it('两根海蚀柱离岸立在深水里，一粗一尖', () => {
+    for (const stack of SEA_STACKS) {
+      const [cx, cz] = seaStackCentre(stack)
+      expect(blackSandHeight(cx, cz)).toBeLessThan(-3)
+      const columns = seaStackColumns(stack)
+      expect(Math.max(...columns.map((c) => c.top))).toBeGreaterThan(stack.height * 0.7)
+    }
+    const [broad, spire] = SEA_STACKS
+    expect(broad.size).toBeGreaterThan(spire.size * 1.5)
+    expect(spire.height).toBeGreaterThan(broad.height)
+  })
+
+  it('植被只长在不可建的绿地上', () => {
+    const spots = blackSandPlantSpots()
+    expect(spots.length).toBeGreaterThan(300)
+    expect(spots.some((s) => s.kind === 'lupine')).toBe(true)
+    for (const spot of spots) {
+      const [x, , z] = spot.position
+      expect(Math.abs(blackSandHeight(x, z) - GROUND_Y) < 0.01).toBe(false)
+    }
   })
 })

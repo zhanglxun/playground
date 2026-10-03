@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { CellTerrain, CellTerrainOverride } from '../../domain/world/MapGrid'
+import { headlandFactor, headlandProfile } from './blackSandHeadland'
 
 /**
  * 黑沙火山岸的地形：一个高度场函数（翡翠孤峰同一套路，见 `jadePeakTerrain.ts`）。
@@ -26,14 +27,14 @@ export const GROUND_Y = 3
 const ABYSS_Y = -13
 
 /** 苔原外缘的基准半径（形状半径，乘上 `lobe` 才是世界半径）。 */
-const COAST_EDGE = 90
+const COAST_EDGE = 104
 const BEACH_WIDTH = 30
 const ROCKY_WIDTH = 7
 /** 南岸往里收的深度：沙滩是一道浅弯，不是平直的一条。 */
 const BAY_PULL = 9
 
 /** 火山：中心、火山口边缘半径、山脚半径、相对地面的高度、火山口深度。 */
-export const VOLCANO = { x: -2, z: -48, rim: 13, foot: 42, height: 17, crater: 6.5 } as const
+export const VOLCANO = { x: -2, z: -43, rim: 12, foot: 46, height: 24, crater: 8 } as const
 
 /** 岛形：几个低频谐波，不加噪声。 */
 export function lobe(angle: number): number {
@@ -94,34 +95,109 @@ export function worldScaleAt(angle: number): number {
   return lobe(angle)
 }
 
-/** 火山高出地面的部分（≥ 0）。浅火山口、平缓外坡，外坡上几道放射浅沟。 */
+/**
+ * 火山外坡上的放射沟（-1 沟底 … +1 沟脊）与旧熔岩舌（0～1）。
+ *
+ * 沟距不等（相位里叠了两个谐波），两档尺度；熔岩舌是三条朝南（朝默认镜头）的窄带，
+ * 从口沿下来，越过山脚一点再收成圆头。配色与高度都读这两个数，沟与色带对得上。
+ */
+export function volcanoSurface(x: number, z: number): { flute: number; flow: number; u: number } {
+  const dx = x - VOLCANO.x,
+    dz = z - VOLCANO.z
+  const d = Math.hypot(dx, dz)
+  const u = (d - VOLCANO.rim) / (VOLCANO.foot - VOLCANO.rim)
+  if (u <= 0 || u >= 1.12) return { flute: 0, flow: 0, u }
+  const theta = Math.atan2(dz, dx)
+  const main = Math.sin(
+    theta * 11 + 2.2 * Math.sin(theta * 3 + 0.6) + 0.9 * Math.sin(theta * 5 - 1.1) + u * 1.2,
+  )
+  const fine = Math.sin(theta * 27 + 1.4 * Math.sin(theta * 4) + u * 3)
+  const flute =
+    (Math.sign(main) * Math.abs(main) ** 0.7 * 0.8 + fine * 0.2) *
+    THREE.MathUtils.smoothstep(u, 0.04, 0.22)
+  let flow = 0
+  for (const [centre, width, length] of [
+    [Math.PI / 2 - 0.35, 0.09, 1.08],
+    [Math.PI / 2 + 0.22, 0.07, 0.95],
+    [Math.PI / 2 + 0.75, 0.1, 1.1],
+  ] as const) {
+    let a = theta - centre
+    a = Math.atan2(Math.sin(a), Math.cos(a))
+    // 越往下越宽一点，末端是圆头。
+    const w = width * (0.7 + 0.6 * u)
+    flow = Math.max(
+      flow,
+      (1 - THREE.MathUtils.smoothstep(Math.abs(a), w * 0.6, w)) *
+        (1 - THREE.MathUtils.smoothstep(u, length - 0.1, length)),
+    )
+  }
+  return { flute, flow, u }
+}
+
+/** 火山高出地面的部分（≥ 0）。浅火山口、盾形外坡、放射沟、旧熔岩舌。 */
 export function volcanoRelief(x: number, z: number): number {
   const dx = x - VOLCANO.x,
     dz = z - VOLCANO.z
   const d = Math.hypot(dx, dz)
-  if (d >= VOLCANO.foot) return 0
-  const theta = Math.atan2(dz, dx)
   if (d < VOLCANO.rim) {
-    // 火山口：碗底比口沿低 `crater`，口沿处正好接上外坡顶。
+    // 火山口：碗底比口沿低 `crater`，口沿处正好接上外坡顶。口沿内侧陡。
     const u = d / VOLCANO.rim
-    return VOLCANO.height - VOLCANO.crater * (1 - u * u) ** 1.4
+    return VOLCANO.height - VOLCANO.crater * (1 - u ** 3)
   }
-  const u = (d - VOLCANO.rim) / (VOLCANO.foot - VOLCANO.rim)
+  const { flute, flow, u } = volcanoSurface(x, z)
+  if (u >= 1.12) return 0
   // 盾形：口沿附近较陡，往下越来越缓。
-  const profile = (1 - u) ** 1.7
-  const gullies =
-    (Math.abs(Math.sin(theta * 7 + 1.3 * Math.sin(theta * 3))) - 0.6) *
-    1.3 *
-    THREE.MathUtils.smoothstep(u, 0.08, 0.3) *
-    (1 - u)
-  return Math.max(0, VOLCANO.height * profile + gullies)
+  const profile = Math.max(0, 1 - u) ** 1.55
+  const relief =
+    VOLCANO.height * profile + flute * 1.9 * profile ** 0.5 + flow * 0.9 * (1 - u * 0.5)
+  return Math.max(0, relief)
 }
 
-/** 任意点的地面高度，水面在 0。 */
-export function blackSandHeight(x: number, z: number): number {
+/** 地面高度，不含石柱带下的压低（石柱的柱头高度按它取）。 */
+export function blackSandSurfaceHeight(x: number, z: number): number {
   const angle = Math.atan2(z, x)
   const r = shapedRadius(x, z)
   const edge = coastEdgeAt(angle)
+  const base = baseHeight(x, z, angle, r, edge)
+  const frame = { edge, shore: shoreAt(angle) }
+  const factor = headlandFactor(angle, r, frame)
+  if (factor <= 0) return base
+  // 岬角只抬高、不压低：朝沙滩那一侧的剖面低于沙滩时，压下去的沙滩会被海水漫过。
+  return base + (Math.max(base, headlandProfile(angle, r, frame, GROUND_Y)) - base) * factor
+}
+
+/** 没有岬角时的地面高度（浪带沿它铺：岬角上的那段浪被石柱挡住，不能被抬到柱头上）。 */
+export function blackSandBaseHeight(x: number, z: number): number {
+  const angle = Math.atan2(z, x)
+  return baseHeight(x, z, angle, shapedRadius(x, z), coastEdgeAt(angle))
+}
+
+/** 某点的岬角抬升系数（0～1）。 */
+export function headlandAt(x: number, z: number): number {
+  const angle = Math.atan2(z, x)
+  const r = shapedRadius(x, z)
+  return headlandFactor(angle, r, { edge: coastEdgeAt(angle), shore: shoreAt(angle) })
+}
+
+/** 石柱带下面把地面压低 0.6：柱缝里不能冒出地面来。 */
+export function columnSink(x: number, z: number): number {
+  const angle = Math.atan2(z, x)
+  const r = shapedRadius(x, z)
+  const edge = coastEdgeAt(angle)
+  const factor = headlandFactor(angle, r, { edge, shore: shoreAt(angle) })
+  return (
+    0.6 *
+    THREE.MathUtils.smoothstep(factor, 0.02, 0.05) *
+    THREE.MathUtils.smoothstep(r, edge - 10, edge - 9)
+  )
+}
+
+/** 任意点的地面高度，水面在 0。含石柱岬角（柱带下压低 0.6）。 */
+export function blackSandHeight(x: number, z: number): number {
+  return blackSandSurfaceHeight(x, z) - columnSink(x, z)
+}
+
+function baseHeight(x: number, z: number, angle: number, r: number, edge: number): number {
   const shore = shoreAt(angle)
   const w = beachWeight(angle)
   // 火山只长在苔原上：靠近海岸带之前收掉，免得山脚伸进海里成一圈台子。
