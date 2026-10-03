@@ -10,7 +10,7 @@ import { CLIFF_FORTRESS_THEME } from './cliffFortress/cliffFortressTheme'
  *
  * 珊瑚秘湾和翡翠孤峰已转入正式主题，使用通用经营与存档入口。
  */
-// 崖岛要塞停止投入，完整存档在 `0.5.1` 分支；留在这里只为水体与崖壁着色器的参考价值。
+// 崖岛要塞 2026-10-03 搁置（见 0.9.0 实施计划 §9）；留在这里供场景预览与编辑器查看。
 export const DRAFT_THEMES: readonly ThemePack[] = [CLIFF_FORTRESS_THEME]
 
 /** 正式 + 草稿，按 id 去重——开发工具用这个列表，生产代码一律用 `themeRegistry`。 */
