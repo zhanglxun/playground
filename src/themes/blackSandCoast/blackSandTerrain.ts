@@ -1,0 +1,214 @@
+import * as THREE from 'three'
+import type { CellTerrain, CellTerrainOverride } from '../../domain/world/MapGrid'
+
+/**
+ * 黑沙火山岸的地形：一个高度场函数（翡翠孤峰同一套路，见 `jadePeakTerrain.ts`）。
+ *
+ * 岛是**以原点为心的星形**：岸线是方位角的函数。这样浪带、湿沙、潮线都能按"方位 × 离水线
+ * 距离"参数化，和翡翠孤峰的岸浪同构。坐标约定：`+z` 是南（默认镜头从南边看过来），
+ * `+x` 是东。方位角 `θ = atan2(z, x)`，南 = π/2。
+ *
+ * 剖面（按方位不同，自岛心向外）：
+ * ```
+ *   火山          北端一座矮而宽的盾形火山，浅火山口
+ *   r < edge      苔原平地，GROUND_Y（可建）
+ *   edge～shore   南岸：30 单位宽的黑沙缓坡；其余：7 单位的低矮岩岸
+ *   shore 之外    南岸：浅而宽的沙质陆架，外侧一道沙坝（碎浪线在它上面起）
+ *                 其余：较快降到深水
+ * ```
+ *
+ * 设计与概念图见 `docs/design/specs/黑沙火山岸-场景设计.md`。
+ */
+
+/** 可建地面高度。和翡翠孤峰一样压到 3：陆地只比水面高一点，沙滩才缓。 */
+export const GROUND_Y = 3
+
+const ABYSS_Y = -13
+
+/** 苔原外缘的基准半径（形状半径，乘上 `lobe` 才是世界半径）。 */
+const COAST_EDGE = 90
+const BEACH_WIDTH = 30
+const ROCKY_WIDTH = 7
+/** 南岸往里收的深度：沙滩是一道浅弯，不是平直的一条。 */
+const BAY_PULL = 9
+
+/** 火山：中心、火山口边缘半径、山脚半径、相对地面的高度、火山口深度。 */
+export const VOLCANO = { x: -2, z: -48, rim: 13, foot: 42, height: 17, crater: 6.5 } as const
+
+/** 岛形：几个低频谐波，不加噪声。 */
+export function lobe(angle: number): number {
+  return (
+    1 +
+    0.09 * Math.sin(angle * 2 + 2.3) +
+    0.06 * Math.sin(angle * 3 - 0.4) +
+    0.04 * Math.sin(angle * 5 + 1.9)
+  )
+}
+
+/**
+ * 黑沙滩的方位权重（0～1）：南岸一段，西端止于石柱岬角，东端在东南。
+ * 两端 0.18 弧度的过渡，岩岸与沙滩之间没有硬接缝。
+ */
+export function beachWeight(angle: number): number {
+  // 把角度挪到以南（π/2）为中心的 (-π, π]。
+  let a = angle - (Math.PI / 2 + 0.02)
+  a = Math.atan2(Math.sin(a), Math.cos(a))
+  return 1 - THREE.MathUtils.smoothstep(Math.abs(a), 0.5, 0.68)
+}
+
+/** 苔原外缘（形状半径）。沙滩段往里收成浅弯。 */
+export function coastEdgeAt(angle: number): number {
+  const w = beachWeight(angle)
+  return COAST_EDGE - BAY_PULL * w * (0.6 + 0.4 * Math.cos((angle - Math.PI / 2) * 2.4))
+}
+
+/**
+ * 碎浪线的参考岸线（形状半径）：按"整条岸都是沙滩"算的水线。
+ *
+ * 碎浪线如果按真实水线等距画，沙滩两头水线往里一收，浪线就跟着拐直角、把沙滩框起来。
+ * 外海的浪不认识岸线的拐角：它们沿这条平滑参考线排开，在沙滩两头延伸出去、淡掉。
+ */
+export function breakerLineAt(angle: number): number {
+  return COAST_EDGE - BAY_PULL * (0.6 + 0.4 * Math.cos((angle - Math.PI / 2) * 2.4)) + BEACH_WIDTH
+}
+
+/** 碎浪线的方位权重：比沙滩略宽，浪线在沙滩两头之外再淡出一段。 */
+export function breakerWeight(angle: number): number {
+  let a = angle - (Math.PI / 2 + 0.02)
+  a = Math.atan2(Math.sin(a), Math.cos(a))
+  return 1 - THREE.MathUtils.smoothstep(Math.abs(a), 0.42, 0.95)
+}
+
+/** 水线（形状半径）。 */
+export function shoreAt(angle: number): number {
+  const w = beachWeight(angle)
+  return coastEdgeAt(angle) + THREE.MathUtils.lerp(ROCKY_WIDTH, BEACH_WIDTH, w)
+}
+
+export function shapedRadius(x: number, z: number): number {
+  return Math.hypot(x, z) / lobe(Math.atan2(z, x))
+}
+
+/** 某方位上形状半径 → 世界半径的换算系数。 */
+export function worldScaleAt(angle: number): number {
+  return lobe(angle)
+}
+
+/** 火山高出地面的部分（≥ 0）。浅火山口、平缓外坡，外坡上几道放射浅沟。 */
+export function volcanoRelief(x: number, z: number): number {
+  const dx = x - VOLCANO.x,
+    dz = z - VOLCANO.z
+  const d = Math.hypot(dx, dz)
+  if (d >= VOLCANO.foot) return 0
+  const theta = Math.atan2(dz, dx)
+  if (d < VOLCANO.rim) {
+    // 火山口：碗底比口沿低 `crater`，口沿处正好接上外坡顶。
+    const u = d / VOLCANO.rim
+    return VOLCANO.height - VOLCANO.crater * (1 - u * u) ** 1.4
+  }
+  const u = (d - VOLCANO.rim) / (VOLCANO.foot - VOLCANO.rim)
+  // 盾形：口沿附近较陡，往下越来越缓。
+  const profile = (1 - u) ** 1.7
+  const gullies =
+    (Math.abs(Math.sin(theta * 7 + 1.3 * Math.sin(theta * 3))) - 0.6) *
+    1.3 *
+    THREE.MathUtils.smoothstep(u, 0.08, 0.3) *
+    (1 - u)
+  return Math.max(0, VOLCANO.height * profile + gullies)
+}
+
+/** 任意点的地面高度，水面在 0。 */
+export function blackSandHeight(x: number, z: number): number {
+  const angle = Math.atan2(z, x)
+  const r = shapedRadius(x, z)
+  const edge = coastEdgeAt(angle)
+  const shore = shoreAt(angle)
+  const w = beachWeight(angle)
+  // 火山只长在苔原上：靠近海岸带之前收掉，免得山脚伸进海里成一圈台子。
+  const volcano = volcanoRelief(x, z) * (1 - THREE.MathUtils.smoothstep(r, edge - 10, edge - 1))
+
+  if (r < edge) return GROUND_Y + volcano
+  if (r < shore) {
+    const t = (r - edge) / (shore - edge)
+    // 沙滩：smoothstep 剖面，靠水线一端越来越平，浪才铺得开。岩岸：上缘一折就下去。
+    const sand = GROUND_Y * (1 - THREE.MathUtils.smoothstep(t, 0, 1)) - 0.25 * t
+    const rock = GROUND_Y * (1 - Math.pow(t, 0.7)) - 0.4 * t
+    return THREE.MathUtils.lerp(rock, sand, w)
+  }
+  const out = r - shore
+  // 沙质陆架：宽、浅，在 15 单位外有一道沙坝（碎浪线从它上面起）。
+  const shelf =
+    THREE.MathUtils.lerp(-0.25, -2.8, THREE.MathUtils.smoothstep(out, 0, 26)) +
+    1.1 * Math.exp(-(((out - 15) / 4) ** 2))
+  const sandFloor = THREE.MathUtils.lerp(shelf, ABYSS_Y, THREE.MathUtils.smoothstep(out, 30, 70))
+  const rockFloor = THREE.MathUtils.lerp(
+    THREE.MathUtils.lerp(-0.4, -4.5, THREE.MathUtils.smoothstep(out, 0, 10)),
+    ABYSS_Y,
+    THREE.MathUtils.smoothstep(out, 10, 45),
+  )
+  // 海床的方位过渡比沙滩本身宽得多：按沙滩权重硬切，陆架两侧会是两条笔直的径向边，
+  // 全景里读成一块方形浅水。
+  return THREE.MathUtils.lerp(rockFloor, sandFloor, seabedWeight(angle))
+}
+
+/** 沙质陆架的方位权重：比 {@link beachWeight} 宽而软。 */
+export function seabedWeight(angle: number): number {
+  let a = angle - (Math.PI / 2 + 0.02)
+  a = Math.atan2(Math.sin(a), Math.cos(a))
+  return 1 - THREE.MathUtils.smoothstep(Math.abs(a), 0.3, 1.25)
+}
+
+export const BLACK_SAND_GRID = {
+  width: 176,
+  height: 176,
+  cellSize: 2,
+  originWorldX: -176,
+  originWorldZ: -176,
+  buildableRadius: 300,
+}
+
+export function cellCentre(x: number, y: number): [number, number] {
+  return [
+    BLACK_SAND_GRID.originWorldX + (x + 0.5) * BLACK_SAND_GRID.cellSize,
+    BLACK_SAND_GRID.originWorldZ + (y + 0.5) * BLACK_SAND_GRID.cellSize,
+  ]
+}
+
+/** 地形分类由高度场推导：整格四角都在 `GROUND_Y` 上才可建。 */
+export function blackSandTerrainAt(worldX: number, worldZ: number): CellTerrain {
+  const half = BLACK_SAND_GRID.cellSize / 2
+  let lowest = Infinity,
+    highest = -Infinity
+  for (const dx of [-half, half])
+    for (const dz of [-half, half]) {
+      const h = blackSandHeight(worldX + dx, worldZ + dz)
+      lowest = Math.min(lowest, h)
+      highest = Math.max(highest, h)
+    }
+  if (highest <= -0.15) return 'water'
+  if (lowest < GROUND_Y - 0.01 || highest > GROUND_Y + 0.01) return 'background'
+  return 'buildable'
+}
+
+export function blackSandTerrainOverrides(): CellTerrainOverride[] {
+  const result: CellTerrainOverride[] = []
+  for (let y = 0; y < BLACK_SAND_GRID.height; y++)
+    for (let x = 0; x < BLACK_SAND_GRID.width; x++) {
+      const terrain = blackSandTerrainAt(...cellCentre(x, y))
+      if (terrain !== 'buildable') result.push({ coordinate: { x, y }, terrain })
+    }
+  return result
+}
+
+/** 可建格、陆地格（高于水面）与两者之比。 */
+export function blackSandBuildableStats(): { buildable: number; land: number; ratio: number } {
+  let buildable = 0,
+    land = 0
+  for (let y = 0; y < BLACK_SAND_GRID.height; y++)
+    for (let x = 0; x < BLACK_SAND_GRID.width; x++) {
+      const [wx, wz] = cellCentre(x, y)
+      if (blackSandHeight(wx, wz) > 0) land++
+      if (blackSandTerrainAt(wx, wz) === 'buildable') buildable++
+    }
+  return { buildable, land, ratio: buildable / land }
+}

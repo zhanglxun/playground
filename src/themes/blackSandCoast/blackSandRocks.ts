@@ -1,0 +1,146 @@
+import * as THREE from 'three'
+
+import { seedUnit } from '../shared/proceduralMath'
+import { beachWeight, blackSandHeight, coastEdgeAt, lobe, shoreAt } from './blackSandTerrain'
+
+/**
+ * 岸石：黑色圆钝的玄武岩块。
+ *
+ * 概念图里两处：沙滩上缘一排（黑沙和苔原的交界，挡住两者的硬接缝），以及南滩以外的
+ * 整圈低矮岩岸——石头散在水线上下，浪在石缝里碎开。**宁少勿多**：岩岸段按沿岸噪声
+ * 成簇、簇间留空，避免读成一圈均匀的石头项链。
+ *
+ * 三种形变，各一个实例化批次。
+ */
+
+const VARIANTS = 3
+
+export interface RockSpot {
+  position: [number, number, number]
+  size: number
+  yaw: number
+  variant: number
+  tint: number
+}
+
+/** 沿岸一周的岸石摆位（确定性）。 */
+export function blackSandRockSpots(): RockSpot[] {
+  const spots: RockSpot[] = []
+  const add = (angle: number, shapedR: number, size: number, salt: number) => {
+    const scale = lobe(angle)
+    const x = Math.cos(angle) * shapedR * scale,
+      z = Math.sin(angle) * shapedR * scale
+    // 埋进地里三成：石头是从地里长出来的，不是摆在上面。
+    const y = blackSandHeight(x, z) - size * 0.3
+    spots.push({
+      position: [x, y, z],
+      size,
+      yaw: seedUnit(salt * 3.1) * Math.PI * 2,
+      variant: Math.floor(seedUnit(salt * 5.7) * VARIANTS),
+      tint: seedUnit(salt * 9.3),
+    })
+  }
+  let salt = 1
+  const steps = 1400
+  for (let i = 0; i < steps; i++) {
+    const angle = (i / steps) * Math.PI * 2
+    const beach = beachWeight(angle)
+    const edge = coastEdgeAt(angle),
+      shore = shoreAt(angle)
+    salt++
+    const roll = seedUnit(salt * 1.37)
+    if (beach > 0.6) {
+      // 滩顶一排：每 ~1.7 单位一块，偶尔断开；后排小一些。
+      if (i % 3 !== 0 || roll < 0.18) continue
+      add(angle, edge + 0.9 + seedUnit(salt * 2.3) * 1.6, 1.1 + roll * 1.2, salt)
+      if (roll > 0.55) add(angle + 0.004, edge - 0.1, 0.7 + roll * 0.6, salt + 0.5)
+      continue
+    }
+    // 岩岸：成簇。簇的位置由沿岸的两个低频正弦决定，簇里石头大小不一、有的半没在水里。
+    const cluster =
+      0.5 + 0.35 * Math.sin(angle * 23 + 1.1) + 0.25 * Math.sin(angle * 41 - 0.7) - beach
+    if (roll > cluster * 0.55) continue
+    const across = seedUnit(salt * 4.1)
+    add(angle, THREE.MathUtils.lerp(edge + 1, shore + 4, across), 1.4 + roll * 3, salt)
+  }
+  return spots
+}
+
+function rockGeometry(variant: number): THREE.BufferGeometry {
+  const base = new THREE.IcosahedronGeometry(1, 1)
+  const position = base.getAttribute('position')
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i),
+      y = position.getY(i),
+      z = position.getZ(i)
+    // 按方向（而不是顶点序号）取扰动：共享位置的顶点扰动一致，网格不会裂开。
+    const k = seedUnit(
+      Math.round(x * 97) * 0.31 +
+        Math.round(y * 89) * 0.57 +
+        Math.round(z * 83) * 0.73 +
+        variant * 11,
+    )
+    const r = 0.82 + 0.3 * k
+    // 底平、顶圆钝：压扁一点，底部再收平。
+    position.setXYZ(i, x * r * 1.15, Math.max(-0.45, y * r * 0.72), z * r)
+  }
+  const geometry = base.toNonIndexed()
+  base.dispose()
+  geometry.computeVertexNormals()
+  const normal = geometry.getAttribute('normal')
+  const colors = new Float32Array(normal.count * 3)
+  for (let i = 0; i < normal.count; i++) {
+    // 顶面风化发灰、侧面深、底面最暗。
+    const up = normal.getY(i)
+    const shade = up > 0.55 ? 1.25 : up < -0.3 ? 0.6 : 0.92
+    colors.set([shade, shade, shade], i * 3)
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+  return geometry
+}
+
+export function createBlackSandRocks() {
+  const spots = blackSandRockSpots()
+  const material = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    flatShading: true,
+    roughness: 0.92,
+  })
+  const group = new THREE.Group()
+  group.name = '岸石 · 滩顶一排与岩岸碎石'
+  const geometries: THREE.BufferGeometry[] = []
+  const matrix = new THREE.Matrix4(),
+    quaternion = new THREE.Quaternion(),
+    colour = new THREE.Color()
+  for (let variant = 0; variant < VARIANTS; variant++) {
+    const mine = spots.filter((spot) => spot.variant === variant)
+    if (!mine.length) continue
+    const geometry = rockGeometry(variant)
+    geometries.push(geometry)
+    const mesh = new THREE.InstancedMesh(geometry, material, mine.length)
+    mine.forEach((spot, index) => {
+      quaternion.setFromEuler(new THREE.Euler(0, spot.yaw, 0))
+      matrix.compose(
+        new THREE.Vector3(...spot.position),
+        quaternion,
+        new THREE.Vector3(spot.size, spot.size, spot.size),
+      )
+      mesh.setMatrixAt(index, matrix)
+      // 黑里带一点冷灰与暖褐。
+      colour
+        .setHex(0x2f3033)
+        .lerp(new THREE.Color(spot.tint > 0.5 ? 0x4a4744 : 0x3a332d), Math.abs(spot.tint - 0.5))
+      mesh.setColorAt(index, colour)
+    })
+    mesh.castShadow = true
+    mesh.receiveShadow = true
+    group.add(mesh)
+  }
+  return {
+    group,
+    dispose() {
+      geometries.forEach((g) => g.dispose())
+      material.dispose()
+    },
+  }
+}

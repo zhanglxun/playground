@@ -27,6 +27,7 @@ export const LANDMARK_MODULE_PATHS: Readonly<Record<string, string>> = {
   'coral-cove': 'src/themes/coralCove/coralCoveLandmarks.ts',
   'cliff-fortress': 'src/themes/cliffFortress/cliffFortressLandmarks.ts',
   'jade-peak': 'src/themes/jadePeak/jadePeakLandmarks.ts',
+  'black-sand-coast': 'src/themes/blackSandCoast/blackSandCoastLandmarks.ts',
 }
 
 /**
