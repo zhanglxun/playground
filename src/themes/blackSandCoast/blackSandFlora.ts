@@ -4,8 +4,10 @@ import { seedUnit, wobble } from '../shared/proceduralMath'
 import { inColumnBand } from './blackSandHeadland'
 import {
   GROUND_Y,
+  tundraOutcropRelief,
   VOLCANO,
   blackSandHeight,
+  blackSandTerrainAt,
   coastEdgeAt,
   headlandAt,
   lavaAt,
@@ -39,6 +41,8 @@ const isBuildableGround = (x: number, z: number) =>
 function greenWild(x: number, z: number): boolean {
   const h = blackSandHeight(x, z)
   if (h < 1.2 || isBuildableGround(x, z) || lavaAt(x, z) > 0.02) return false
+  const knoll = tundraOutcropRelief(x, z)
+  if (knoll > 0.01 && knoll < 0.15) return true
   const angle = Math.atan2(z, x)
   const r = shapedRadius(x, z)
   const edge = coastEdgeAt(angle)
@@ -53,7 +57,7 @@ function greenWild(x: number, z: number): boolean {
 
 export function blackSandPlantSpots(): PlantSpot[] {
   const spots: PlantSpot[] = []
-  const step = 1.5
+  const step = 1.05
   let salt = 0
   for (let z = -150; z <= 150; z += step)
     for (let x = -150; x <= 150; x += step) {
@@ -61,15 +65,26 @@ export function blackSandPlantSpots(): PlantSpot[] {
       const jx = x + (seedUnit(salt * 1.3) - 0.5) * step,
         jz = z + (seedUnit(salt * 2.9) - 0.5) * step
       if (!greenWild(jx, jz)) continue
-      const patch = 0.5 + 0.5 * wobble(jx, jz, 0.09)
+      const patch = 0.5 + 0.5 * wobble(jx, jz, 0.22)
+      if (patch < 0.62) continue
       const roll = seedUnit(salt * 5.1)
       const lupineField = 0.5 + 0.5 * wobble(jx + 300, jz, 0.05)
-      const kind = lupineField > 0.82 && roll < 0.45 ? 'lupine' : 'tussock'
-      if (kind === 'tussock' && roll > 0.25 + 0.6 * patch) continue
+      const kind = lupineField > 0.7 && roll < 0.45 ? 'lupine' : 'tussock'
+      if (kind === 'tussock' && roll > 0.2 + 0.7 * patch) continue
+      const scale = kind === 'lupine' ? 0.8 + roll * 0.6 : 0.7 + seedUnit(salt * 7.7) * 0.7
+      const margin = scale * 0.95
+      if (
+        [-1, 1].some((dx) =>
+          [-1, 1].some(
+            (dz) => blackSandTerrainAt(jx + dx * margin, jz + dz * margin) === 'buildable',
+          ),
+        )
+      )
+        continue
       spots.push({
         kind,
         position: [jx, blackSandHeight(jx, jz) - 0.05, jz],
-        scale: kind === 'lupine' ? 0.8 + roll * 0.6 : 0.7 + seedUnit(salt * 7.7) * 0.7,
+        scale,
         yaw: seedUnit(salt * 3.7) * Math.PI * 2,
         tint: seedUnit(salt * 8.3),
       })
@@ -77,27 +92,48 @@ export function blackSandPlantSpots(): PlantSpot[] {
   return spots
 }
 
-function blade(width: number, height: number, lean: number, yaw: number): number[] {
-  // 一片叶：底宽顶尖的三角，向外倾斜。
-  const cx = Math.cos(yaw),
-    cz = Math.sin(yaw)
-  const px = -cz * width,
-    pz = cx * width
-  return [px, 0, pz, -px, 0, -pz, cx * lean, height, cz * lean]
+type Point = [number, number, number]
+
+/** Curved strips with a raised midrib, matching the shared coastal foliage's volume. */
+function curvedBlade(
+  width: number,
+  height: number,
+  lean: number,
+  yaw: number,
+  origin: Point = [0, 0, 0],
+): number[] {
+  const points: Point[][] = []
+  const segments = 3
+  const dx = Math.cos(yaw),
+    dz = Math.sin(yaw)
+  for (let j = 0; j <= segments; j++) {
+    const t = j / segments
+    const w = width * (0.18 + 0.82 * Math.sin(Math.PI * t)) * (1 - t)
+    const x = origin[0] + dx * lean * t * t,
+      z = origin[2] + dz * lean * t * t
+    const y = origin[1] + height * Math.sin(t * 1.85)
+    points.push([
+      [x - dz * w, y, z + dx * w],
+      [x, y + Math.sin(Math.PI * t) * width * 0.3, z],
+      [x + dz * w, y, z - dx * w],
+    ])
+  }
+  const positions: number[] = []
+  for (let j = 0; j < segments; j++) {
+    const row = points[j]!,
+      next = points[j + 1]!
+    for (const [a, b] of [
+      [0, 1],
+      [1, 2],
+    ] as const) {
+      positions.push(...row[a]!, ...next[a]!, ...row[b]!)
+      if (j < segments - 1) positions.push(...row[b]!, ...next[a]!, ...next[b]!)
+    }
+  }
+  return positions
 }
 
-/** 草丛：七八片外倾的细叶，底深顶黄（枯梢）。 */
-function tussockGeometry(): THREE.BufferGeometry {
-  const positions: number[] = [],
-    colors: number[] = []
-  const base = new THREE.Color(0x4d6a35),
-    tip = new THREE.Color(0xb7ad6a)
-  for (let k = 0; k < 8; k++) {
-    const yaw = (k / 8) * Math.PI * 2 + seedUnit(k) * 0.6
-    const h = 0.55 + seedUnit(k * 3.1) * 0.35
-    positions.push(...blade(0.09, h, 0.28 + seedUnit(k * 1.7) * 0.2, yaw))
-    for (const c of [base, base, tip]) colors.push(c.r, c.g, c.b)
-  }
+function foliageGeometry(positions: number[], colors: number[]): THREE.BufferGeometry {
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
@@ -105,42 +141,76 @@ function tussockGeometry(): THREE.BufferGeometry {
   return geometry
 }
 
-/** 羽扇豆：一根紫色花穗（细锥）加底部几片绿叶。 */
+/** Two height layers spread from a compact rooted clump; broad bases taper to bent tips. */
+function tussockGeometry(): THREE.BufferGeometry {
+  const positions: number[] = [],
+    colors: number[] = []
+  const base = new THREE.Color(0x4d683a),
+    tip = new THREE.Color(0x81954f)
+  for (let k = 0; k < 9; k++) {
+    const inner = k > 5
+    const h = (inner ? 0.62 : 0.36) + seedUnit(k * 3.1) * 0.25
+    const leaf = curvedBlade(
+      inner ? 0.075 : 0.11,
+      h,
+      inner ? 0.48 : 0.88,
+      k * 2.4 + seedUnit(k) * 0.4,
+    )
+    positions.push(...leaf)
+    for (let i = 0; i < leaf.length; i += 3) {
+      const c = base.clone().lerp(tip, THREE.MathUtils.clamp(leaf[i + 1]! / h, 0, 1) * 0.8)
+      colors.push(c.r, c.g, c.b)
+    }
+  }
+  return foliageGeometry(positions, colors)
+}
+
+/** Two staggered flower spikes: visible stems, individual florets and palmate basal leaves. */
 function lupineGeometry(): THREE.BufferGeometry {
-  const spike = new THREE.ConeGeometry(0.11, 0.75, 6).toNonIndexed()
-  spike.translate(0, 0.62, 0)
-  const purple = new THREE.Color(0x7a5bb4),
-    pale = new THREE.Color(0xb59ad8)
-  const spikeColors: number[] = []
-  const sp = spike.getAttribute('position')
-  for (let i = 0; i < sp.count; i++) {
-    // 花穗下深上浅。
-    const c = purple.clone().lerp(pale, THREE.MathUtils.clamp((sp.getY(i) - 0.25) / 0.75, 0, 1))
-    spikeColors.push(c.r, c.g, c.b)
+  const positions: number[] = [],
+    colors: number[] = []
+  const green = new THREE.Color(0x526c3e),
+    purple = new THREE.Color(0x8061a7),
+    pale = new THREE.Color(0xb1a0cf)
+  const append = (vertices: number[], colour: THREE.Color) => {
+    positions.push(...vertices)
+    for (let i = 0; i < vertices.length; i += 3) colors.push(colour.r, colour.g, colour.b)
   }
-  spike.setAttribute('color', new THREE.Float32BufferAttribute(spikeColors, 3))
-  spike.deleteAttribute('uv')
-  const leaves = new THREE.BufferGeometry()
-  const leafPositions: number[] = [],
-    leafColors: number[] = []
-  const green = new THREE.Color(0x56763c)
-  for (let k = 0; k < 5; k++) {
-    leafPositions.push(...blade(0.07, 0.3, 0.35, (k / 5) * Math.PI * 2))
-    for (let v = 0; v < 3; v++) leafColors.push(green.r, green.g, green.b)
+  for (const [sx, sz, h] of [
+    [-0.15, 0.02, 1.8],
+    [0.23, 0.16, 1.3],
+  ]) {
+    const stemSource = new THREE.CylinderGeometry(0.014, 0.024, h!, 5)
+    const stem = stemSource.toNonIndexed()
+    stemSource.dispose()
+    stem.translate(sx!, h! / 2, sz!)
+    append(Array.from(stem.getAttribute('position').array), green)
+    stem.dispose()
+    for (let tier = 0; tier < 8; tier++) {
+      const t = tier / 8,
+        y = h! * (0.43 + 0.55 * t)
+      const radius = 0.13 * (1 - t * 0.7)
+      const colour = purple.clone().lerp(pale, t * 0.8)
+      for (let k = 0; k < 5; k++) {
+        const a = (k * Math.PI * 2) / 5 + tier * 0.55,
+          dx = Math.cos(a),
+          dz = Math.sin(a)
+        const w = radius * 0.6
+        const root: Point = [sx!, y - 0.045, sz!]
+        const left: Point = [sx! + dx * radius - dz * w, y + 0.025, sz! + dz * radius + dx * w]
+        const right: Point = [sx! + dx * radius + dz * w, y + 0.025, sz! + dz * radius - dx * w]
+        const peak: Point = [sx! + dx * radius * 1.2, y + 0.1, sz! + dz * radius * 1.2]
+        append([...root, ...left, ...peak, ...root, ...peak, ...right], colour)
+      }
+    }
   }
-  leaves.setAttribute('position', new THREE.Float32BufferAttribute(leafPositions, 3))
-  leaves.setAttribute('color', new THREE.Float32BufferAttribute(leafColors, 3))
-  leaves.computeVertexNormals()
-  spike.computeVertexNormals()
-  const merged = new THREE.BufferGeometry()
-  const pos = [...(spike.getAttribute('position').array as Float32Array), ...leafPositions]
-  const col = [...spikeColors, ...leafColors]
-  merged.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-  merged.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
-  merged.computeVertexNormals()
-  spike.dispose()
-  leaves.dispose()
-  return merged
+  for (let palm = 0; palm < 3; palm++) {
+    const a = palm * 2.4,
+      origin: Point = [Math.cos(a) * 0.22, 0.18 + palm * 0.07, Math.sin(a) * 0.22]
+    for (let k = 0; k < 5; k++)
+      append(curvedBlade(0.09, 0.24, 0.48, a - 0.9 + k * 0.45, origin), green)
+  }
+  return foliageGeometry(positions, colors)
 }
 
 export function createBlackSandFlora() {
@@ -179,7 +249,7 @@ export function createBlackSandFlora() {
       else colour.setHex(spot.tint > 0.85 ? 0xf2d6e6 : 0xffffff)
       mesh.setColorAt(index, colour)
     })
-    mesh.castShadow = false
+    mesh.castShadow = kind === 'lupine'
     mesh.receiveShadow = true
     group.add(mesh)
   }

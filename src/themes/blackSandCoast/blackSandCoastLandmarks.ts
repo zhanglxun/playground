@@ -9,5 +9,7 @@
 import type { LandmarkPlacement } from '../types'
 
 export const BLACK_SAND_COAST_LANDMARKS = [
-  { id: 'black-sand-volcano', position: [-2, 20, -48] },
+  { id: 'black-sand-volcano', position: [-2, 17, -57] },
+  { id: 'black-sand-chapel', position: [-37, 0, 90] },
+  { id: 'black-sand-lookout', position: [105, 0, 34] },
 ] as const satisfies readonly LandmarkPlacement[]

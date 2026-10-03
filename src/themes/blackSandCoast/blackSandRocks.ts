@@ -3,7 +3,11 @@ import * as THREE from 'three'
 import { seedUnit } from '../shared/proceduralMath'
 import {
   beachWeight,
+  TUNDRA_OUTCROPS,
+  VOLCANO,
   blackSandHeight,
+  blackSandTerrainAt,
+  volcanoRelief,
   coastEdgeAt,
   headlandAt,
   lavaAt,
@@ -29,12 +33,13 @@ export interface RockSpot {
   yaw: number
   variant: number
   tint: number
+  heightScale?: number
 }
 
 /** 沿岸一周的岸石摆位（确定性）。 */
 export function blackSandRockSpots(): RockSpot[] {
   const spots: RockSpot[] = []
-  const add = (angle: number, shapedR: number, size: number, salt: number) => {
+  const add = (angle: number, shapedR: number, size: number, salt: number, heightScale = 1) => {
     const scale = lobe(angle)
     const x = Math.cos(angle) * shapedR * scale,
       z = Math.sin(angle) * shapedR * scale
@@ -48,6 +53,7 @@ export function blackSandRockSpots(): RockSpot[] {
       yaw: seedUnit(salt * 3.1) * Math.PI * 2,
       variant: Math.floor(seedUnit(salt * 5.7) * VARIANTS),
       tint: seedUnit(salt * 9.3),
+      heightScale,
     })
   }
   let salt = 1
@@ -61,17 +67,41 @@ export function blackSandRockSpots(): RockSpot[] {
     const roll = seedUnit(salt * 1.37)
     if (beach > 0.6) {
       // 滩顶一排：每 ~1.7 单位一块，偶尔断开；后排小一些。
-      if (i % 3 !== 0 || roll < 0.18) continue
+      const cluster = Math.sin(angle * 19 + 0.7) + 0.45 * Math.sin(angle * 43)
+      if (i % 3 !== 0 || roll < 0.18 || cluster < -0.1) continue
       add(angle, edge + 0.9 + seedUnit(salt * 2.3) * 1.6, 1.1 + roll * 1.2, salt)
       if (roll > 0.55) add(angle + 0.004, edge - 0.1, 0.7 + roll * 0.6, salt + 0.5)
       continue
     }
     // 岩岸：成簇。簇的位置由沿岸的两个低频正弦决定，簇里石头大小不一、有的半没在水里。
     const cluster =
-      0.5 + 0.35 * Math.sin(angle * 23 + 1.1) + 0.25 * Math.sin(angle * 41 - 0.7) - beach
-    if (roll > cluster * 0.55) continue
+      0.5 + 0.35 * Math.sin(angle * 9 + 1.1) + 0.25 * Math.sin(angle * 17 - 0.7) - beach
+    if (cluster < 0.3 || roll > cluster * 0.5) continue
     const across = seedUnit(salt * 4.1)
-    add(angle, THREE.MathUtils.lerp(edge + 1, shore + 4, across), 1.4 + roll * 3, salt)
+    add(angle, THREE.MathUtils.lerp(edge + 1, shore + 4, across), 1.3 + roll * 4.8, salt)
+  }
+  // Widely spaced outcrops provide the large shapes; the smaller stones above are talus.
+  // Their complete footprint stays outside construction cells, including overhanging tips.
+  for (let i = 0; i < 64; i++) {
+    const angle = (i / 64) * Math.PI * 2 + 0.025 * Math.sin(i * 4.7)
+    if (beachWeight(angle) > 0.15) continue
+    const cluster = Math.sin(angle * 9 + 1.1) + 0.6 * Math.sin(angle * 17 - 0.7)
+    if (cluster < 0.15) continue
+    const outcropSeed = 4000 + i
+    const size = 3.4 + seedUnit(outcropSeed * 2.7) * 2.2
+    const radius = shoreAt(angle) - 0.4
+    const x = Math.cos(angle) * radius * lobe(angle)
+    const z = Math.sin(angle) * radius * lobe(angle)
+    if (
+      [-1, 0, 1].some((dx) =>
+        [-1, 0, 1].some(
+          (dz) => blackSandTerrainAt(x + dx * size * 1.3, z + dz * size * 1.3) === 'buildable',
+        ),
+      )
+    )
+      continue
+    add(angle, radius, size, outcropSeed, 1.65)
+    add(angle + 0.024, radius + 2.5, size * 0.48, outcropSeed + 0.3, 1.25)
   }
   // 熔岩地与苔原的交界：一圈碎黑石把边收硬（不然只是一圈颜色糊开）。
   for (let z = -15; z <= 40; z += 1.4)
@@ -88,6 +118,70 @@ export function blackSandRockSpots(): RockSpot[] {
         tint: 0.5,
       })
     }
+  // A few rock groups on protected lower slopes break the flower-ring silhouette.
+  // Check the full footprint against the terrain classification, not only its centre.
+  for (let z = -104; z < -15; z += 5) {
+    for (let x = -56; x < 53; x += 5) {
+      salt++
+      const relief = volcanoRelief(x, z)
+      if (relief < 0.8 || relief > 6 || seedUnit(salt * 4.7) > 0.14) continue
+      const size = 1.1 + seedUnit(salt * 6.2) * 1.5
+      if (
+        [-1, 1].some((dx) =>
+          [-1, 1].some(
+            (dz) => blackSandTerrainAt(x + dx * size * 1.3, z + dz * size * 1.3) !== 'background',
+          ),
+        )
+      )
+        continue
+      spots.push({
+        position: [x, blackSandHeight(x, z) - size * 0.25, z],
+        size,
+        yaw: salt,
+        variant: salt % VARIANTS,
+        tint: seedUnit(salt),
+      })
+    }
+  }
+  for (const [cx, cz] of TUNDRA_OUTCROPS) {
+    for (const [dx, dz, size] of [
+      [-0.2, 0, 2.6],
+      [1.4, 0.4, 1.1],
+      [-0.85, 1.3, 0.8],
+    ]) {
+      salt++
+      const x = cx + dx!,
+        z = cz + dz!
+      spots.push({
+        position: [x, blackSandHeight(x, z) - size! * 0.3, z],
+        size: size!,
+        yaw: salt * 1.3,
+        variant: salt % VARIANTS,
+        tint: 0.8,
+      })
+    }
+  }
+  // Collapse debris sits inside the crater, leaving the central steam vent clear.
+  // Reuse the same faceted rock batches and sample the actual interior height.
+  for (let i = 0; i < 18; i++) {
+    const a = i * 2.39996
+    const centre = [
+      [-6, -2],
+      [4, 4.5],
+      [3, -6],
+    ][Math.floor(i / 6)]!
+    const radius = i % 6 === 0 ? 0 : 1.2 + seedUnit(i + 6100) * 1.2
+    const x = VOLCANO.x + centre[0]! + Math.cos(a) * radius
+    const z = VOLCANO.z + centre[1]! + Math.sin(a) * radius * 0.75
+    const size = i % 6 === 0 ? 2.3 : 0.45 + seedUnit(i + 6200) * 0.8
+    spots.push({
+      position: [x, blackSandHeight(x, z) - size * 0.35, z],
+      size,
+      yaw: a + 0.4,
+      variant: i % VARIANTS,
+      tint: 0.25 + seedUnit(i + 6300) * 0.35,
+    })
+  }
   return spots
 }
 
@@ -148,13 +242,14 @@ export function createBlackSandRocks() {
       matrix.compose(
         new THREE.Vector3(...spot.position),
         quaternion,
-        new THREE.Vector3(spot.size, spot.size, spot.size),
+        new THREE.Vector3(spot.size, spot.size * (spot.heightScale ?? 1), spot.size),
       )
       mesh.setMatrixAt(index, matrix)
       // 黑里带一点冷灰与暖褐。
       colour
-        .setHex(0x2f3033)
-        .lerp(new THREE.Color(spot.tint > 0.5 ? 0x4a4744 : 0x3a332d), Math.abs(spot.tint - 0.5))
+        .setHex(0x47494e)
+        .lerp(new THREE.Color(spot.tint > 0.5 ? 0x63625c : 0x41464a), Math.abs(spot.tint - 0.5))
+      if (spot.position[1] < 1.2) colour.multiplyScalar(0.7)
       mesh.setColorAt(index, colour)
     })
     mesh.castShadow = true

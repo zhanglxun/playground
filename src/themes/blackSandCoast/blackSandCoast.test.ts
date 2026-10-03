@@ -6,6 +6,7 @@ import { BLACK_SAND_COAST_THEME } from './blackSandCoastTheme'
 import { BEACH_RUNUP, buildSurfStrip, swashFront, swashReach, SURF_PERIOD } from './blackSandSurf'
 import {
   GROUND_Y,
+  TUNDRA_OUTCROPS,
   VOLCANO,
   beachWeight,
   blackSandBaseHeight,
@@ -19,10 +20,11 @@ import {
   shoreAt,
 } from './blackSandTerrain'
 import { createBlackSandWorld } from './createBlackSandWorld'
-import { SEA_STACKS, headlandColumns, seaStackCentre, seaStackColumns } from './blackSandBasalt'
+import { SEA_STACKS, headlandColumns, seaStackCentre, seaStackGeometry } from './blackSandBasalt'
+import { blackSandRockSpots } from './blackSandRocks'
 import { blackSandPlantSpots } from './blackSandFlora'
 import { lavaCliffColumns, rivuletPaths } from './blackSandLavaFx'
-import { HEADLAND, HEADLAND_STEP } from './blackSandHeadland'
+import { HEADLAND } from './blackSandHeadland'
 
 const SOUTH = Math.PI / 2
 const at = (angle: number, shapedR: number): [number, number] => {
@@ -63,12 +65,12 @@ describe('黑沙火山岸 · 地形（S1）', () => {
     expect(blackSandHeight(...at(SOUTH, shore + 15))).toBeLessThan(-0.5)
   })
 
-  it('火山宽、高出地面二十多、留在苔原里，有火山口', () => {
+  it('盾形火山低宽、浅火山口且不可建', () => {
     const rim = blackSandHeight(VOLCANO.x + VOLCANO.rim, VOLCANO.z)
     const floor = blackSandHeight(VOLCANO.x, VOLCANO.z)
-    expect(rim).toBeGreaterThan(GROUND_Y + 20)
-    expect(rim).toBeLessThan(GROUND_Y + 28)
-    expect(floor).toBeLessThan(rim - 4)
+    expect(rim).toBeGreaterThan(GROUND_Y + 15)
+    expect(rim).toBeLessThan(GROUND_Y + 22)
+    expect(floor).toBeLessThan(rim - 3)
     expect(blackSandTerrainAt(VOLCANO.x, VOLCANO.z)).toBe('background')
   })
 
@@ -142,15 +144,16 @@ describe('黑沙火山岸 · 白浪（S1）', () => {
 })
 
 describe('黑沙火山岸 · 石柱岬角与海蚀柱（S2）', () => {
-  it('岬角：几百根 Voronoi 柱，柱头按台阶量化；截面是 4～7 边的凸多边形', () => {
+  it('岬角：几百根 Voronoi 柱，柱头随地形错落；截面是 4～7 边的凸多边形', () => {
     const columns = headlandColumns()
     expect(columns.length).toBeGreaterThan(200)
     for (const column of columns) {
       expect(column.outline.length).toBeGreaterThanOrEqual(3)
       expect(column.outline.length).toBeLessThanOrEqual(9)
-      // 量化 + ±0.15 的错落：离最近一档不超过 0.16。
-      const off = Math.abs(column.top / HEADLAND_STEP - Math.round(column.top / HEADLAND_STEP))
-      expect(off * HEADLAND_STEP).toBeLessThan(0.16)
+      // Natural cap variation and broken columns stay close to their supporting terrain.
+      const surface = blackSandSurfaceHeight(...column.centre)
+      expect(column.top).toBeLessThan(surface + 0.85)
+      expect(column.top).toBeGreaterThan(surface - 2.1)
     }
     const sides = columns.map((c) => c.outline.length)
     expect(new Set(sides).size).toBeGreaterThanOrEqual(3)
@@ -177,8 +180,16 @@ describe('黑沙火山岸 · 石柱岬角与海蚀柱（S2）', () => {
     for (const stack of SEA_STACKS) {
       const [cx, cz] = seaStackCentre(stack)
       expect(blackSandHeight(cx, cz)).toBeLessThan(-3)
-      const columns = seaStackColumns(stack)
-      expect(Math.max(...columns.map((c) => c.top))).toBeGreaterThan(stack.height * 0.6)
+      const geometry = seaStackGeometry(stack)
+      geometry.computeBoundingBox()
+      expect(geometry.boundingBox!.max.y).toBeCloseTo(stack.height)
+      const positions = geometry.getAttribute('position')
+      for (let i = 0; i < positions.count; i++) {
+        expect(Number.isFinite(positions.getX(i) + positions.getY(i) + positions.getZ(i))).toBe(
+          true,
+        )
+      }
+      geometry.dispose()
     }
     const [broad, spire] = SEA_STACKS
     expect(broad.size).toBeGreaterThan(spire.size * 1.5)
@@ -192,6 +203,12 @@ describe('黑沙火山岸 · 石柱岬角与海蚀柱（S2）', () => {
     for (const spot of spots) {
       const [x, , z] = spot.position
       expect(Math.abs(blackSandHeight(x, z) - GROUND_Y) < 0.01).toBe(false)
+      for (const dx of [-1, 1])
+        for (const dz of [-1, 1]) {
+          expect(
+            blackSandTerrainAt(x + dx * spot.scale * 0.95, z + dz * spot.scale * 0.95),
+          ).not.toBe('buildable')
+        }
     }
   })
 })
@@ -228,5 +245,139 @@ describe('黑沙火山岸 · 熔岩入海（S3）', () => {
     world.update(5)
     expect(glowMesh.visible).toBe(true)
     world.dispose()
+  })
+})
+
+describe('黑沙火山岸 · 海岸建筑', () => {
+  it('教堂步道和观景台占地均在不可建陆地，远离熔岩', () => {
+    for (const [cx, cz, width, depth] of [
+      [-37, 90, 3.25, 4.5],
+      [-37, 95.8, 11.25, 1.5],
+      [-30, 94, 1.2, 0.5],
+      [-41.5, 90.8, 1.3, 1.3],
+      [-32.5, 91.2, 1.3, 1.3],
+      [-32.2, 93.2, 1.3, 1.3],
+      [105, 34, 2, 3],
+      [102.6, 34, 1, 0.85],
+    ]) {
+      for (let x = cx! - width!; x <= cx! + width!; x += 1) {
+        for (let z = cz! - depth!; z <= cz! + depth!; z += 1) {
+          expect(blackSandTerrainAt(x, z)).toBe('background')
+          expect(blackSandHeight(x, z)).toBeGreaterThan(0)
+          expect(lavaAt(x, z)).toBeLessThan(0.1)
+        }
+      }
+    }
+  })
+})
+
+describe('黑沙火山岸 · 草稿地标重建', () => {
+  it('建筑变换序列化后重建仍采用同一位置、旋转与缩放', () => {
+    // Draft themes are not covered by themeRegistry's formal-theme alignment suite.
+    const definition = JSON.parse(JSON.stringify(BLACK_SAND_COAST_THEME.world))
+    for (const placement of definition.landmarks) {
+      if (placement.id === 'black-sand-chapel' || placement.id === 'black-sand-lookout') {
+        placement.position[0] -= 1
+        placement.rotationY = 0.3
+        placement.scale = 0.9
+      }
+    }
+    const world = createBlackSandWorld(definition)
+    world.update(3)
+    world.root.updateMatrixWorld(true)
+    for (const placement of definition.landmarks) {
+      const matches: THREE.Object3D[] = []
+      world.root.traverse((object) => {
+        if (object.userData.sceneElementId === placement.id) matches.push(object)
+      })
+      expect(matches).toHaveLength(1)
+      expect(matches[0]!.getWorldPosition(new THREE.Vector3()).toArray()).toEqual(
+        placement.position,
+      )
+      expect(matches[0]!.rotation.y).toBeCloseTo(placement.rotationY ?? 0)
+      expect(matches[0]!.scale.x).toBeCloseTo(placement.scale ?? 1)
+    }
+    world.dispose()
+  })
+})
+
+describe('黑沙火山岸 · 水深与资源', () => {
+  it('火山材质数据与地形顶点对齐，遮罩不会覆盖平地或水下', () => {
+    const world = createBlackSandWorld(BLACK_SAND_COAST_THEME.world)
+    const terrain = world.root.getObjectByName(
+      '黑沙火山岸 · 苔原、火山、黑沙滩与海床',
+    ) as THREE.Mesh
+    const position = terrain.geometry.getAttribute('position')
+    const volcanic = terrain.geometry.getAttribute('volcanic')
+    expect(volcanic.count).toBe(position.count)
+    expect(Array.from(volcanic.array).every(Number.isFinite)).toBe(true)
+    let covered = 0
+    for (let i = 0; i < position.count; i++) {
+      const weight = volcanic.getW(i)
+      if (weight > 0) {
+        covered++
+        expect(position.getY(i)).toBeGreaterThan(GROUND_Y)
+        expect(weight).toBeLessThanOrEqual(1)
+      }
+    }
+    expect(covered).toBeGreaterThan(100)
+    world.dispose()
+  })
+
+  it('水深采样区分陆地和外海，并随世界一起释放且只释放一次', () => {
+    const world = createBlackSandWorld(BLACK_SAND_COAST_THEME.world)
+    const sea = world.root.getObjectByName('半透明海面') as THREE.Mesh
+    const shader = {
+      uniforms: {} as Record<string, { value: unknown }>,
+      vertexShader: '',
+      fragmentShader: '',
+    }
+    ;(sea.material as THREE.MeshStandardMaterial).onBeforeCompile(
+      shader as never,
+      undefined as never,
+    )
+    const texture = shader.uniforms.seaDepth!.value as THREE.DataTexture
+    const data = texture.image.data as Uint8Array
+    const width = texture.image.width
+    expect(data[(128 * width + 128) * 4]).toBe(0)
+    expect(data[0]).toBeGreaterThan(180)
+    let disposed = 0
+    texture.addEventListener('dispose', () => disposed++)
+    world.dispose()
+    world.dispose()
+    expect(disposed).toBe(1)
+  })
+})
+
+describe('黑沙火山岸 · 苔原岩组', () => {
+  it('新增高岸岩组不覆盖可建格，且使用地形高度接地', () => {
+    const spots = blackSandRockSpots().filter((spot) => (spot.heightScale ?? 1) > 1)
+    expect(spots.length).toBeGreaterThan(10)
+    for (const spot of spots) {
+      const [x, y, z] = spot.position
+      expect(y).toBeCloseTo(blackSandHeight(x, z) - spot.size * 0.3, 6)
+      for (let dx = -spot.size * 1.3; dx <= spot.size * 1.3; dx += 1)
+        for (let dz = -spot.size * 1.3; dz <= spot.size * 1.3; dz += 1)
+          expect(blackSandTerrainAt(x + dx, z + dz)).not.toBe('buildable')
+    }
+  })
+
+  it('少量内陆岩组占地全部受保护，剩余可建面积仍不少于六成', () => {
+    const spots = blackSandRockSpots().filter((s) =>
+      TUNDRA_OUTCROPS.some(([x, z]) => Math.hypot(s.position[0] - x, s.position[2] - z) < 2),
+    )
+    expect(spots).toHaveLength(TUNDRA_OUTCROPS.length * 3)
+    for (const spot of spots) {
+      for (const dx of [-1, 0, 1])
+        for (const dz of [-1, 0, 1]) {
+          expect(
+            blackSandTerrainAt(
+              spot.position[0] + dx * spot.size * 1.3,
+              spot.position[2] + dz * spot.size * 1.3,
+            ),
+          ).toBe('background')
+        }
+    }
+    expect(blackSandBuildableStats().ratio).toBeGreaterThanOrEqual(0.6)
   })
 })

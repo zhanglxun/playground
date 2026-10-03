@@ -57,7 +57,11 @@ export const BLACK_SAND_COAST_THEME: ThemePack = {
     terrainHeightAt: blackSandHeight,
   },
   scene: {
-    landmarks: [{ id: 'black-sand-volcano', name: '火山口', kind: 'natural' }],
+    landmarks: [
+      { id: 'black-sand-volcano', name: '火山口', kind: 'natural' },
+      { id: 'black-sand-chapel', name: '海岸小教堂', kind: 'architecture' },
+      { id: 'black-sand-lookout', name: '熔岩观景台', kind: 'architecture' },
+    ],
     ambientElements: [
       { id: 'black-sand-terrain', name: '苔原、火山与黑沙滩', kind: 'promenade' },
       { id: 'black-sand-water', name: '北大西洋与碎浪', kind: 'water' },
@@ -102,6 +106,7 @@ export const BLACK_SAND_COAST_THEME: ThemePack = {
         day: { sun: 0xfff0dc, hemisphereSky: 0xd2e1f5, hemisphereGround: 0x7d8a78 },
         dawn: { sun: 0xffd2a8, hemisphereSky: 0xc2c8e6, hemisphereGround: 0x7a7286 },
         dusk: { sun: 0xffb98e, hemisphereSky: 0xa9b2de, hemisphereGround: 0x6f6688 },
+        night: { sun: 0x91addb, hemisphereSky: 0xa2b4d2, hemisphereGround: 0x525d78 },
       },
     },
   },

@@ -139,11 +139,17 @@ function ribbonGeometry(path: RivuletPath, widthScale = 1): THREE.BufferGeometry
     // 两头收尖：源头从地缝里渗出来，不是一刀切开的。
     const taper = THREE.MathUtils.smoothstep(i, 0, 6)
     const w = path.widths[i]! * widthScale * taper
-    positions.push(p[0] - dz * w, p[1], p[2] + dx * w, p[0] + dz * w, p[1], p[2] - dx * w)
-    uvs.push(along, 0, along, 1)
+    for (const across of [-1, 0, 1]) {
+      const x = p[0] + dz * w * across,
+        z = p[2] - dx * w * across
+      const y =
+        Math.max(0, blackSandHeight(x, z)) + 0.085 + (across === 0 && widthScale === 1 ? 0.12 : 0)
+      positions.push(x, y, z)
+      uvs.push(along, (across + 1) / 2)
+    }
     if (i < n - 1) {
-      const a = i * 2
-      indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3)
+      const a = i * 3
+      indices.push(a, a + 3, a + 1, a + 1, a + 3, a + 4, a + 1, a + 4, a + 2, a + 2, a + 4, a + 5)
     }
   }
   const geometry = new THREE.BufferGeometry()
@@ -192,7 +198,7 @@ function rivuletMaterial(
         float across = abs(lvUv.y - 0.5) * 2.0;
         float core = 1.0 - smoothstep(0.15, 1.0, across);
         // 黑壳：顺流漂的暗色碎片，把亮色打碎（概念图里细流不是一根匀亮的橙线）。
-        float crust = smoothstep(0.5, 0.72, lvNoise(vec2(flow * 0.7, lvUv.y * 2.5)) * 0.7 + lvNoise(vec2(flow * 2.1, lvUv.y * 5.0)) * 0.3);
+        float crust = smoothstep(0.38, 0.65, lvNoise(vec2(flow * 0.7, lvUv.y * 2.5)) * 0.7 + lvNoise(vec2(flow * 2.1, lvUv.y * 5.0)) * 0.3);
         float heat = core * (1.0 - crust * 0.85);
         vec3 hot = mix(vec3(0.42, 0.06, 0.02), vec3(1.0, 0.42, 0.06), smoothstep(0.1, 0.6, heat));
         hot = mix(hot, vec3(1.0, 0.86, 0.38), smoothstep(0.7, 1.0, heat) * 0.8);
@@ -200,11 +206,11 @@ function rivuletMaterial(
         float seam = smoothstep(0.78, 0.98, heat) * (0.6 + 0.4 * lvNoise(vec2(flow * 3.0, lvUv.y * 6.0)));
         // 着色器里是线性色：0.012 ≈ sRGB 的 #1c1b1b，和熔岩地一样黑。写成 0.05 会在输出时被提亮成灰。
         vec3 day = mix(vec3(0.012, 0.011, 0.011), vec3(0.72, 0.2, 0.03), seam * 0.85);
-        diffuseColor.rgb = mix(day, hot * 1.5, lvGlow);
+        diffuseColor.rgb = mix(day, hot * 0.92, lvGlow);
         diffuseColor.a = smoothstep(0.0, 0.35, 1.0 - across);`,
       )
   }
-  material.customProgramCacheKey = () => 'black-sand-lava-rivulet-v4'
+  material.customProgramCacheKey = () => 'black-sand-lava-rivulet-v5'
   return material
 }
 
@@ -239,7 +245,7 @@ function haloMaterial(clock: { value: number }, glow: { value: number }): THREE.
         float across = (lvUv.y - 0.5) * 2.0;
         float falloff = exp(-across * across * 4.5);
         float flicker = 0.8 + 0.2 * lvNoise(vec2(lvUv.x * 0.4 - lvTime * 0.8, 3.0));
-        diffuseColor.a = falloff * flicker * lvGlow * 0.42;`,
+        diffuseColor.a = falloff * flicker * lvGlow * 0.18;`,
       )
   }
   material.customProgramCacheKey = () => 'black-sand-lava-halo-v1'
@@ -370,7 +376,11 @@ function createSteam(sources: readonly SteamSource[], glow: { value: number }) {
 }
 
 /** 海面橙光：入海点外一片加法混合的光晕，随浪轻轻闪。夜里才显。 */
-function createWaterGlow(mouths: ReadonlyArray<[number, number]>, glow: { value: number }) {
+function createWaterGlow(
+  mouths: ReadonlyArray<[number, number]>,
+  glow: { value: number },
+  clock: { value: number },
+) {
   const texture = softBlobTexture(64, false)
   const material = new THREE.MeshBasicMaterial({
     map: texture,
@@ -381,6 +391,29 @@ function createWaterGlow(mouths: ReadonlyArray<[number, number]>, glow: { value:
     blending: THREE.AdditiveBlending,
     toneMapped: false,
   })
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.lvTime = clock
+    shader.vertexShader =
+      'varying vec2 reflectionUv;\n' +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nreflectionUv = uv;',
+      )
+    shader.fragmentShader =
+      'uniform float lvTime; varying vec2 reflectionUv;\n' +
+      GLSL_NOISE +
+      shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+      vec2 q = reflectionUv;
+      float waviness = lvNoise(vec2(q.y * 18.0, q.x * 11.0 - lvTime * 0.17));
+      float facets = lvNoise(vec2(q.x * 140.0 - lvTime * 0.35, q.y * 12.0 + waviness * 0.5));
+      float streak = smoothstep(0.54, 0.8, facets);
+      float broken = smoothstep(0.3, 0.65, lvNoise(q * vec2(19.0, 7.0) + vec2(-lvTime * 0.07, 0.0)));
+      diffuseColor.a *= (0.008 + streak * broken) * 1.1;`,
+      )
+  }
+  material.customProgramCacheKey = () => 'black-sand-water-reflection-v3'
   const geometry = new THREE.PlaneGeometry(1, 1)
   geometry.rotateX(-Math.PI / 2)
   const group = new THREE.Group()
@@ -391,7 +424,7 @@ function createWaterGlow(mouths: ReadonlyArray<[number, number]>, glow: { value:
     // 光晕中心往海里挪一点，拉长成顺着离岸方向的椭圆。
     mesh.position.set(x + (x / out) * 3, 0.06, z + (z / out) * 3)
     mesh.rotation.y = -Math.atan2(z, x)
-    mesh.scale.set(22, 1, 15)
+    mesh.scale.set(28, 1, 11)
     mesh.renderOrder = 5
     group.add(mesh)
   }
@@ -399,7 +432,7 @@ function createWaterGlow(mouths: ReadonlyArray<[number, number]>, glow: { value:
     group,
     update(time: number) {
       material.opacity =
-        glow.value * (0.42 + 0.07 * Math.sin(time * 2.3) + 0.04 * Math.sin(time * 5.1))
+        glow.value * (0.65 + 0.07 * Math.sin(time * 2.3) + 0.04 * Math.sin(time * 5.1))
       group.visible = material.opacity > 0.01
     },
     dispose() {
@@ -458,7 +491,7 @@ export function createBlackSandLava(clock: { value: number }) {
     group.add(mesh)
   }
   const halo = haloMaterial(clock, glow)
-  const halos = paths.map((path) => ribbonGeometry(path, 3.4))
+  const halos = paths.map((path) => ribbonGeometry(path, 2.2))
   for (const geometry of halos) {
     const mesh = new THREE.Mesh(geometry, halo)
     mesh.name = '熔岩细流光晕'
@@ -483,8 +516,8 @@ export function createBlackSandLava(clock: { value: number }) {
         x,
         z,
         base: 0.3,
-        rise: 17,
-        spread: 9,
+        rise: 13,
+        spread: 6.5,
         life: 7,
         count: 12,
         lit: true,
@@ -504,8 +537,14 @@ export function createBlackSandLava(clock: { value: number }) {
     glow,
   )
   group.add(steam.mesh)
-  const water = createWaterGlow(mouths, glow)
+  const water = createWaterGlow(mouths, glow, clock)
   group.add(water.group)
+  const lights = [mouths[0]!, mouths[mouths.length - 1]!].map(([x, z]) => {
+    const light = new THREE.PointLight(0xff762e, 0, 22, 2)
+    light.position.set(x - 2, 4, z)
+    group.add(light)
+    return light
+  })
   return {
     group,
     /** 熔岩地裂缝发光共用这个强度（地表着色器读它）。 */
@@ -513,6 +552,7 @@ export function createBlackSandLava(clock: { value: number }) {
     /** `night` 0～1，由世界读 `worldAmbient.daylight` 换算。 */
     update(time: number, night: number) {
       glow.value = night
+      for (const light of lights) light.intensity = night * 120
       steam.update(time)
       water.update(time)
     },

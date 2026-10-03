@@ -358,8 +358,17 @@ function solveFog(): void {
 solveFog()
 
 let elapsed = Number(params.get('time') ?? 0)
+const frozen = params.get('freeze') === '1'
+// Deterministic art-review sequences, available only in the explicit freeze mode.
+const seekPreview = (event: Event) => {
+  if (!frozen || !(event instanceof CustomEvent)) return
+  if (typeof event.detail === 'number' && Number.isFinite(event.detail) && event.detail >= 0)
+    elapsed = event.detail
+}
+window.addEventListener('theme-preview-seek', seekPreview)
 renderer.setAnimationLoop(() => {
-  elapsed += 1 / 60
+  const delta = frozen ? 0 : 1 / 60
+  elapsed += delta
   if (theme.id === 'coral-cove') world.root.userData.coveDaylight = daylight
   // 与 SceneManager 同一条接缝；预览页用 `&fog=` 强制雾天气，方便单独看晨雾。
   world.root.userData.worldAmbient = {
@@ -369,12 +378,13 @@ renderer.setAnimationLoop(() => {
     rain: 0,
   }
   world.update(elapsed)
-  animalSystem.update(1 / 60)
+  animalSystem.update(delta)
   animalRenderer.update(elapsed, daylight, animalHabitats)
-  facilityRenderer?.update(1 / 60, daylight, dayFraction)
+  facilityRenderer?.update(delta, daylight, dayFraction)
   controls.update()
   solveFog()
   renderer.render(scene, camera)
+  if (frozen) renderer.domElement.dataset.previewTime = String(elapsed)
 })
 
 window.addEventListener('resize', () => {
@@ -388,6 +398,7 @@ window.addEventListener('resize', () => {
 window.addEventListener(
   'pagehide',
   () => {
+    window.removeEventListener('theme-preview-seek', seekPreview)
     environment.dispose()
     backdrop.dispose()
   },

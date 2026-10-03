@@ -65,8 +65,8 @@ export function headlandFactor(angle: number, r: number, frame: HeadlandFrame): 
 }
 
 /**
- * 岬角的目标地面高度（绝对值）：顶面平；出了苔原外缘 4 单位，先是一道 3 单位宽的高墙
- * （管风琴墙）落到 3.2，再一级级低台阶降进海里。东缘朝沙滩那一侧同样是一道墙。
+ * 岬角的目标地面高度（绝对值）：从内陆到海面分成不等宽的多级台阶，保留局部管风琴墙，
+ * 台阶边线沿岸错开。东缘朝沙滩那一侧同样是一道墙。
  */
 export function headlandProfile(
   angle: number,
@@ -77,13 +77,15 @@ export function headlandProfile(
   const a = headlandAngle(angle)
   const top = ground + HEADLAND.rise
   const outer = outerEdge(a, frame)
-  const s = r - (frame.edge + 4)
+  // Several staggered shelves replace the single flat table and sheer rim.
+  const shift = Math.sin(a * 31) * 1.4 + Math.sin(a * 67 + 2) * 0.6
+  const s = r - frame.edge + shift
   const radial =
-    s <= 0
-      ? top
-      : s < 3
-        ? THREE.MathUtils.lerp(top, 3.2, smoothstep(s, 0, 3))
-        : THREE.MathUtils.lerp(3.2, -0.8, smoothstep(r, frame.edge + 7, outer))
+    top -
+    3.3 * smoothstep(s, -4.2, -3.2) -
+    3.2 * smoothstep(s, 1.5, 2.5) -
+    3.4 * smoothstep(s, 7, 8) -
+    (top - 9.9 + 0.8) * smoothstep(r, frame.edge + 10 - shift, outer)
   // 朝沙滩一侧：东缘内 0.07 弧度是墙，墙脚接沙滩高度。
   const east = smoothstep(a, HEADLAND.east + 0.03, HEADLAND.east + 0.1)
   return THREE.MathUtils.lerp(Math.min(radial, 2.6), radial, east)
@@ -184,8 +186,8 @@ export function voronoiColumns(
 }
 
 const COLOURS = {
-  top: new THREE.Color(0x8a8e93),
-  topWarm: new THREE.Color(0x9a958c),
+  top: new THREE.Color(0x777e83),
+  topWarm: new THREE.Color(0x858379),
   side: new THREE.Color(0x55585e),
   wet: new THREE.Color(0x222327),
   moss: new THREE.Color(0x6b8642),
@@ -197,7 +199,10 @@ const COLOURS = {
  * 每个三角形按"期望朝向"（侧面朝外、柱头朝上）自动定绕序，不依赖截面是顺时针还是逆时针——
  * 绕序反了会被背面剔除，S1 的浪带就栽在这上面。
  */
-export function columnGeometry(columns: readonly Column[]): THREE.BufferGeometry {
+export function columnGeometry(
+  columns: readonly Column[],
+  weathered = false,
+): THREE.BufferGeometry {
   const positions: number[] = [],
     colors: number[] = []
   const tri = (
@@ -244,12 +249,14 @@ export function columnGeometry(columns: readonly Column[]): THREE.BufferGeometry
       column.cap === 1
         ? column.top + (x - cx) * column.tilt[0] + (z - cz) * column.tilt[1]
         : column.top
+    const inset = weathered ? 0.94 + seedUnit(cx * 7.1 + cz) * 0.03 : 1
+    const bevel = weathered ? Math.min(0.12, (column.top - column.base) * 0.06) : 0
     const low = sideTone(column.base, column)
     for (let i = 0; i < n; i++) {
       const [ax, az] = column.outline[i]!,
         [bx, bz] = column.outline[(i + 1) % n]!
-      const at = topY(ax, az),
-        bt = topY(bx, bz)
+      const at = topY(ax, az) - bevel,
+        bt = topY(bx, bz) - bevel
       const out: [number, number, number] = [(ax + bx) / 2 - cx, 0, (az + bz) / 2 - cz]
       const ta = sideTone(at, column),
         tb = sideTone(bt, column)
@@ -272,6 +279,28 @@ export function columnGeometry(columns: readonly Column[]): THREE.BufferGeometry
         out,
       )
     }
+    if (weathered) {
+      for (let i = 0; i < n; i++) {
+        const [ax, az] = column.outline[i]!,
+          [bx, bz] = column.outline[(i + 1) % n]!
+        const ia: [number, number, number] = [
+          cx + (ax - cx) * inset,
+          topY(ax, az),
+          cz + (az - cz) * inset,
+        ]
+        const ib: [number, number, number] = [
+          cx + (bx - cx) * inset,
+          topY(bx, bz),
+          cz + (bz - cz) * inset,
+        ]
+        const oa: [number, number, number] = [ax, topY(ax, az) - bevel, az]
+        const ob: [number, number, number] = [bx, topY(bx, bz) - bevel, bz]
+        const shade = sideTone(column.top, column).multiplyScalar(1.1)
+        const want: [number, number, number] = [(ax + bx) / 2 - cx, 1, (az + bz) / 2 - cz]
+        tri([oa, ob, ib], [shade, shade, shade], want)
+        tri([oa, ib, ia], [shade, shade, shade], want)
+      }
+    }
     // 柱头：扇形。碗状柱头的中心点压低。
     const seed = cx * 13.1 + cz * 7.7
     const rim = new THREE.Color()
@@ -288,8 +317,8 @@ export function columnGeometry(columns: readonly Column[]): THREE.BufferGeometry
       tri(
         [
           [cx, centreY, cz],
-          [ax, topY(ax, az), az],
-          [bx, topY(bx, bz), bz],
+          [cx + (ax - cx) * inset, topY(ax, az), cz + (az - cz) * inset],
+          [cx + (bx - cx) * inset, topY(bx, bz), cz + (bz - cz) * inset],
         ],
         [hollow, rim, rim],
         [0, 1, 0],

@@ -30,8 +30,8 @@ const SOUTH = Math.PI / 2 + 0.02
 
 /** 两根海蚀柱：一粗多峰、一细高尖。离岸在岬角西南外。 */
 export const SEA_STACKS = [
-  { id: 'broad', angle: SOUTH + 0.84, radius: 166, size: 11, height: 24, peaks: 3 },
-  { id: 'spire', angle: SOUTH + 1.02, radius: 160, size: 5, height: 30, peaks: 2 },
+  { id: 'broad', angle: SOUTH + 0.84, radius: 166, size: 11, height: 22, peaks: 3 },
+  { id: 'spire', angle: SOUTH + 1.02, radius: 160, size: 6, height: 26, peaks: 2 },
 ] as const
 
 export function seaStackCentre(stack: (typeof SEA_STACKS)[number]): [number, number] {
@@ -71,9 +71,9 @@ export function headlandColumns(): Column[] {
         ? (1 + Math.floor(seedUnit(seed + 7.7) * 3)) * HEADLAND_STEP
         : 0
     const top =
-      Math.round(surface / HEADLAND_STEP) * HEADLAND_STEP + (seedUnit(seed) - 0.5) * 0.3 - broken
+      Math.round(surface / HEADLAND_STEP) * HEADLAND_STEP + (seedUnit(seed) - 0.3) * 0.8 - broken
     const roll = seedUnit(seed + 4.4)
-    const cap: Column['cap'] = roll < 0.1 && top > 1.5 ? 2 : roll < 0.3 ? 1 : 0
+    const cap: Column['cap'] = roll < 0.1 && top > 1.5 ? 2 : roll < 0.78 ? 1 : 0
     const tiltAngle = seedUnit(seed + 8.8) * Math.PI * 2
     columns.push({
       outline,
@@ -81,7 +81,7 @@ export function headlandColumns(): Column[] {
       top,
       base: -4,
       cap,
-      tilt: [Math.cos(tiltAngle) * 0.12, Math.sin(tiltAngle) * 0.12],
+      tilt: [Math.cos(tiltAngle) * 0.23, Math.sin(tiltAngle) * 0.23],
       moss: smoothstep(top, GROUND_Y + 5, GROUND_Y + 8) * (0.45 + 0.4 * seedUnit(seed + 2.2)),
     })
   }
@@ -159,52 +159,124 @@ function fallen(): THREE.BufferGeometry[] {
   return parts
 }
 
-/** 海蚀柱的柱子：一个圆盘里的 Voronoi 柱，柱高按尖峰剖面。 */
-export function seaStackColumns(stack: (typeof SEA_STACKS)[number]): Column[] {
+/** A shared rocky foot and tapering, weathered spires; not an extrusion histogram. */
+export function seaStackGeometry(stack: (typeof SEA_STACKS)[number]): THREE.BufferGeometry {
   const [cx, cz] = seaStackCentre(stack)
-  const spacing = stack.size > 8 ? 2 : 1.5
-  const peaks = Array.from({ length: stack.peaks }, (_, k) => {
-    const t = (k / stack.peaks) * Math.PI * 2 + 0.7
-    const offset = stack.peaks > 1 ? stack.size * 0.38 : 0
-    return {
-      x: cx + Math.cos(t) * offset,
-      z: cz + Math.sin(t) * offset,
-      h: stack.height * (k === 0 ? 1 : 0.72 - k * 0.08),
+  const positions: number[] = [],
+    colors: number[] = []
+  const fractions = [-0.14, 0, 0.09, 0.19, 0.31, 0.45, 0.57, 0.69, 0.8, 0.9, 0.97, 1]
+  const radii = [1.03, 1, 0.87, 0.92, 0.76, 0.8, 0.61, 0.59, 0.38, 0.34, 0.14, 0.025]
+  const peaks = stack.id === 'broad' ? 3 : 1
+  for (let peak = 0; peak < peaks; peak++) {
+    const yaw = peak * 2.4 + 0.3
+    const offset = peaks > 1 ? stack.size * 0.43 : 0
+    const x0 = cx + Math.cos(yaw) * offset,
+      z0 = cz + Math.sin(yaw) * offset
+    const height = stack.height * (peak === 0 ? 1 : peak === 1 ? 0.88 : 0.69)
+    const radius = stack.size * (peaks > 1 ? 0.57 : 0.91)
+    const sides = 14
+    const rings = fractions.map((f, j) =>
+      Array.from({ length: sides }, (_, k) => {
+        const a = (k / sides) * Math.PI * 2 + 0.07 * Math.sin(j * 1.6 + peak)
+        const jag = 0.83 + 0.3 * seedUnit(k * 13.7 + peak * 9.3)
+        const r = radius * radii[j]! * jag * (0.92 + 0.16 * seedUnit(k * 17.1 + j * 8.4 + peak))
+        return new THREE.Vector3(
+          x0 + Math.cos(a) * r + Math.sin(f * 4.6 + peak) * radius * f * 0.3,
+          (f +
+            (j > 1 && j < fractions.length - 1 ? (seedUnit(k * 13 + j * 3.1) - 0.5) * 0.035 : 0)) *
+            height,
+          z0 + Math.sin(a) * r + Math.sin(f * 3.4 + peak) * radius * f * 0.18,
+        )
+      }),
+    )
+    for (let j = 0; j < rings.length - 1; j++) {
+      for (let k = 0; k < sides; k++) {
+        const next = (k + 1) % sides
+        const a = rings[j]![k]!,
+          b = rings[j]![next]!,
+          c = rings[j + 1]![k]!,
+          d = rings[j + 1]![next]!
+        const shade = new THREE.Color(0x57595b).multiplyScalar(
+          0.78 + 0.28 * seedUnit(k * 3.1 + peak) + 0.08 * seedUnit(j * 13.2 + k),
+        )
+        for (const v of [a, c, b, b, c, d]) {
+          positions.push(v.x, v.y, v.z)
+          const colour = shade.clone().multiplyScalar(v.y < 0.3 ? 0.65 : 1)
+          if (v.y > height * 0.7 && seedUnit(k * 9.8 + peak) > 0.64)
+            colour.lerp(new THREE.Color(0x64704b), 0.6)
+          colors.push(colour.r, colour.g, colour.b)
+        }
+      }
     }
-  })
-  const cells = voronoiColumns(
-    { minX: cx - stack.size, maxX: cx + stack.size, minZ: cz - stack.size, maxZ: cz + stack.size },
-    spacing,
-    stack.radius,
-    // 岩脚不是一个圆盘：按方位起伏，被浪啃出几个凹口。
-    (x, z) => {
-      const theta = Math.atan2(z - cz, x - cx)
-      const edge =
-        0.82 + 0.16 * Math.sin(theta * 3 + stack.radius) + 0.08 * Math.sin(theta * 7 - stack.radius)
-      return Math.hypot(x - cx, z - cz) < stack.size * edge
-    },
-  )
-  return cells.map(({ site, outline, seed }) => {
-    let height = 0
-    for (const peak of peaks) {
-      const d = Math.hypot(site[0] - peak.x, site[1] - peak.z) / stack.size
-      // 尖塔剖面：中间高、四周陡落，外圈留一圈矮柱当岩脚。
-      height = Math.max(height, peak.h * Math.max(0, 1 - d * 1.15) ** 2.6, 1.2 * (1 - d))
+  }
+  // Low irregular fragments anchor the tall silhouettes instead of a clean conical foot.
+  const fragment = new THREE.IcosahedronGeometry(1, 0)
+  const fp = fragment.getAttribute('position')
+  for (let k = 0; k < 9; k++) {
+    const a = k * 2.4 + stack.radius
+    const size = 0.8 + seedUnit(k * 7.3 + stack.radius) * 1.7
+    const r = stack.size * (0.72 + seedUnit(k * 3.8) * 0.35)
+    const shade = new THREE.Color(0x44494c).multiplyScalar(0.8 + seedUnit(k * 2.1) * 0.3)
+    for (let i = 0; i < fp.count; i++) {
+      positions.push(
+        cx + Math.cos(a) * r + fp.getX(i) * size,
+        0.1 + fp.getY(i) * size * 0.85,
+        cz + Math.sin(a) * r + fp.getZ(i) * size,
+      )
+      colors.push(shade.r, shade.g, shade.b)
     }
-    // 海蚀柱被浪啃得参差：每根柱 ±15% 的高差，约一成断成矮桩。
-    const jag =
-      height * (0.8 + 0.2 * seedUnit(seed + 4.2)) * (seedUnit(seed + 5.3) < 0.1 ? 0.45 : 1)
-    const top = Math.max(0.6, Math.round(jag / 0.9) * 0.9 + (seedUnit(seed) - 0.5) * 0.5)
-    return {
-      outline,
-      centre: site,
-      top,
-      base: -13,
-      cap: seedUnit(seed + 1) < 0.35 ? 1 : 0,
-      tilt: [0.2 * (seedUnit(seed + 2) - 0.5), 0.2 * (seedUnit(seed + 3) - 0.5)],
-      moss: smoothstep(top / stack.height, 0.8, 0.96) * 0.75,
-    } satisfies Column
-  })
+  }
+  fragment.dispose()
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+/** Sparse bent grass tufts sit on actual column caps, not the lowered terrain underneath. */
+function capTufts(columns: readonly Column[]): THREE.BufferGeometry {
+  const positions: number[] = [],
+    colors: number[] = []
+  const base = new THREE.Color(0x596b39),
+    tip = new THREE.Color(0x9ba466)
+  for (const column of columns) {
+    const [x, z] = column.centre
+    const seed = seedUnit(x * 3.7 + z * 9.1)
+    if (column.moss < 0.35 || seed < 0.68) continue
+    const y = column.top - (column.cap === 2 ? 0.3 : 0) + 0.015
+    for (let k = 0; k < 6; k++) {
+      const a = k * 2.4 + seed * 4
+      const dx = Math.cos(a),
+        dz = Math.sin(a),
+        w = 0.06
+      const h = 0.65 + seedUnit(k * 8.1 + x) * 0.4
+      const p = [
+        [x - dz * w, y, z + dx * w],
+        [x + dz * w, y, z - dx * w],
+        [x + dx * 0.2 - dz * w, y + h * 0.7, z + dz * 0.2 + dx * w],
+        [x + dx * 0.2 + dz * w, y + h * 0.7, z + dz * 0.2 - dx * w],
+        [x + dx * 0.55, y + h, z + dz * 0.55],
+      ]
+      for (const order of [
+        [0, 1, 2],
+        [1, 3, 2],
+        [2, 3, 4],
+      ]) {
+        for (const face of [order, [...order].reverse()])
+          for (const n of face) {
+            positions.push(...p[n]!)
+            const c = n === 4 ? tip : base
+            colors.push(c.r, c.g, c.b)
+          }
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  geometry.computeVertexNormals()
+  return geometry
 }
 
 export function createBlackSandBasalt(surfMaterial: THREE.Material) {
@@ -215,10 +287,12 @@ export function createBlackSandBasalt(surfMaterial: THREE.Material) {
     flatShading: true,
     roughness: 0.88,
   })
+  const headland = headlandColumns()
   const columns = mergeGeometries([
-    columnGeometry([...headlandColumns(), ...stumps()]),
+    columnGeometry([...headland, ...stumps()], true),
+    capTufts(headland),
     ...fallen(),
-    ...SEA_STACKS.map((stack) => columnGeometry(seaStackColumns(stack))),
+    ...SEA_STACKS.map(seaStackGeometry),
   ])!
   const mesh = new THREE.Mesh(columns, material)
   mesh.name = '石柱 · 岬角、断柱与海蚀柱'

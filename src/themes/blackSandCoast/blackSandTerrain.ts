@@ -35,7 +35,26 @@ const ROCKY_WIDTH = 7
 const BAY_PULL = 9
 
 /** 火山：中心、火山口边缘半径、山脚半径、相对地面的高度、火山口深度。 */
-export const VOLCANO = { x: -2, z: -43, rim: 12, foot: 46, height: 24, crater: 8 } as const
+export const VOLCANO = { x: -2, z: -57, rim: 13, foot: 46, height: 18, crater: 4 } as const
+
+/** Small protected rock knolls break the empty lawn without filling the construction area. */
+export const TUNDRA_OUTCROPS: readonly (readonly [number, number])[] = [
+  [-43, -16],
+  [32, -6],
+  [-10, 34],
+  [48, 46],
+  [-59, 34],
+  [14, -28],
+]
+export function tundraOutcropRelief(x: number, z: number): number {
+  let relief = 0
+  for (const [cx, cz] of TUNDRA_OUTCROPS) {
+    if (Math.abs(x - cx) > 4.1 || Math.abs(z - cz) > 4.1) continue
+    const d = Math.hypot(x - cx, z - cz)
+    if (d < 4.1) relief = Math.max(relief, 0.7 * (1 - THREE.MathUtils.smoothstep(d, 0.6, 4.1)))
+  }
+  return relief
+}
 
 /** 岛形：几个低频谐波，不加噪声。 */
 export function lobe(angle: number): number {
@@ -43,7 +62,14 @@ export function lobe(angle: number): number {
     1 +
     0.09 * Math.sin(angle * 2 + 2.3) +
     0.06 * Math.sin(angle * 3 - 0.4) +
-    0.04 * Math.sin(angle * 5 + 1.9)
+    0.04 * Math.sin(angle * 5 + 1.9) +
+    (1 - beachWeight(angle)) *
+      THREE.MathUtils.smoothstep(
+        Math.abs(Math.atan2(Math.sin(angle - 0.12), Math.cos(angle - 0.12))),
+        0.45,
+        0.65,
+      ) *
+      (0.018 * Math.sin(angle * 9 + 0.6) + 0.009 * Math.sin(angle * 17 - 1.1))
   )
 }
 
@@ -96,6 +122,15 @@ export function worldScaleAt(angle: number): number {
   return lobe(angle)
 }
 
+/** Shared warped polar coordinates keep crater colour, gullies and relief aligned. */
+export function volcanoCoordinates(x: number, z: number): { d: number; theta: number } {
+  const dx = (x - VOLCANO.x) / 1.1
+  const dz = (z - VOLCANO.z) / 0.85
+  const theta = Math.atan2(dz, dx)
+  const shoulder = 1 + 0.065 * Math.sin(theta * 3 + 0.4) + 0.035 * Math.sin(theta * 7 - 0.8)
+  return { d: Math.hypot(dx, dz) / shoulder, theta }
+}
+
 /**
  * 火山外坡上的放射沟（-1 沟底 … +1 沟脊）与旧熔岩舌（0～1）。
  *
@@ -103,12 +138,9 @@ export function worldScaleAt(angle: number): number {
  * 从口沿下来，越过山脚一点再收成圆头。配色与高度都读这两个数，沟与色带对得上。
  */
 export function volcanoSurface(x: number, z: number): { flute: number; flow: number; u: number } {
-  const dx = x - VOLCANO.x,
-    dz = z - VOLCANO.z
-  const d = Math.hypot(dx, dz)
+  const { d, theta } = volcanoCoordinates(x, z)
   const u = (d - VOLCANO.rim) / (VOLCANO.foot - VOLCANO.rim)
   if (u <= 0 || u >= 1.12) return { flute: 0, flow: 0, u }
-  const theta = Math.atan2(dz, dx)
   const main = Math.sin(
     theta * 11 + 2.2 * Math.sin(theta * 3 + 0.6) + 0.9 * Math.sin(theta * 5 - 1.1) + u * 1.2,
   )
@@ -137,20 +169,42 @@ export function volcanoSurface(x: number, z: number): { flute: number; flow: num
 
 /** 火山高出地面的部分（≥ 0）。浅火山口、盾形外坡、放射沟、旧熔岩舌。 */
 export function volcanoRelief(x: number, z: number): number {
-  const dx = x - VOLCANO.x,
-    dz = z - VOLCANO.z
-  const d = Math.hypot(dx, dz)
+  const { d, theta } = volcanoCoordinates(x, z)
   if (d < VOLCANO.rim) {
     // 火山口：碗底比口沿低 `crater`，口沿处正好接上外坡顶。口沿内侧陡。
     const u = d / VOLCANO.rim
-    return VOLCANO.height - VOLCANO.crater * (1 - u ** 3)
+    const innerU = u + 0.04 * Math.sin(theta * 7 + 1.3) * Math.sin(Math.PI * u)
+    const innerProfile =
+      innerU < 0.4
+        ? 0.02 * (innerU / 0.4) ** 2
+        : innerU < 0.64
+          ? THREE.MathUtils.lerp(0.02, 0.22, (innerU - 0.4) / 0.24)
+          : innerU < 0.76
+            ? THREE.MathUtils.lerp(0.22, 0.26, (innerU - 0.64) / 0.12)
+            : THREE.MathUtils.lerp(0.26, 1, (innerU - 0.76) / 0.24)
+    return (
+      VOLCANO.height -
+      VOLCANO.crater * (1 - innerProfile) +
+      (0.65 * Math.sin(theta * 3) + 0.3 * Math.sin(theta * 7)) * u ** 3
+    )
   }
   const { flute, flow, u } = volcanoSurface(x, z)
   if (u >= 1.12) return 0
-  // 盾形：口沿附近较陡，往下越来越缓。
-  const profile = Math.max(0, 1 - u) ** 1.55
+  // Broken slope planes: steep upper scoria, a shoulder and a shallow apron.
+  // Angularly varying break positions prevent concentric terrace rings.
+  const slopeU = u + 0.035 * Math.sin(theta * 7 + 0.8) * Math.sin(Math.PI * Math.min(u, 1))
+  const profile =
+    slopeU < 0.2
+      ? THREE.MathUtils.lerp(1, 0.63, slopeU / 0.2)
+      : slopeU < 0.52
+        ? THREE.MathUtils.lerp(0.63, 0.24, (slopeU - 0.2) / 0.32)
+        : slopeU < 0.82
+          ? THREE.MathUtils.lerp(0.24, 0.04, (slopeU - 0.52) / 0.3)
+          : Math.max(0, THREE.MathUtils.lerp(0.04, 0, (slopeU - 0.82) / 0.18))
   const relief =
-    VOLCANO.height * profile + flute * 1.9 * profile ** 0.5 + flow * 0.9 * (1 - u * 0.5)
+    (VOLCANO.height + 0.65 * Math.sin(theta * 3) + 0.3 * Math.sin(theta * 7)) * profile +
+    flute * 1.8 * profile ** 0.5 +
+    flow * 0.9 * (1 - u * 0.5)
   return Math.max(0, relief)
 }
 
@@ -191,20 +245,20 @@ export function lavaAt(x: number, z: number): number {
   return lavaFactor(angle, r, { edge: coastEdgeAt(angle), shore: shoreAt(angle) })
 }
 
-/** 石柱带下面把地面压低 0.6：柱缝里不能冒出地面来。 */
+/** 石柱带下面把地面压低 2.4：柱缝里不能冒出地面来。 */
 export function columnSink(x: number, z: number): number {
   const angle = Math.atan2(z, x)
   const r = shapedRadius(x, z)
   const edge = coastEdgeAt(angle)
   const factor = headlandFactor(angle, r, { edge, shore: shoreAt(angle) })
   return (
-    0.6 *
+    2.4 *
     THREE.MathUtils.smoothstep(factor, 0.02, 0.05) *
     THREE.MathUtils.smoothstep(r, edge - 10, edge - 9)
   )
 }
 
-/** 任意点的地面高度，水面在 0。含石柱岬角（柱带下压低 0.6）。 */
+/** 任意点的地面高度，水面在 0。含石柱岬角（柱带下压低 2.4）。 */
 export function blackSandHeight(x: number, z: number): number {
   return blackSandSurfaceHeight(x, z) - columnSink(x, z)
 }
@@ -215,7 +269,7 @@ function baseHeight(x: number, z: number, angle: number, r: number, edge: number
   // 火山只长在苔原上：靠近海岸带之前收掉，免得山脚伸进海里成一圈台子。
   const volcano = volcanoRelief(x, z) * (1 - THREE.MathUtils.smoothstep(r, edge - 10, edge - 1))
 
-  if (r < edge) return GROUND_Y + volcano
+  if (r < edge) return GROUND_Y + volcano + tundraOutcropRelief(x, z)
   if (r < shore) {
     const t = (r - edge) / (shore - edge)
     // 沙滩：smoothstep 剖面，靠水线一端越来越平，浪才铺得开。岩岸：上缘一折就下去。
@@ -295,7 +349,8 @@ export function blackSandBuildableStats(): { buildable: number; land: number; ra
   for (let y = 0; y < BLACK_SAND_GRID.height; y++)
     for (let x = 0; x < BLACK_SAND_GRID.width; x++) {
       const [wx, wz] = cellCentre(x, y)
-      if (blackSandHeight(wx, wz) > 0) land++
+      // Count the visible cliff footprint, not its hidden substrate lowered beneath columns.
+      if (blackSandSurfaceHeight(wx, wz) > 0) land++
       if (blackSandTerrainAt(wx, wz) === 'buildable') buildable++
     }
   return { buildable, land, ratio: buildable / land }
