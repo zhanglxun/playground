@@ -28,23 +28,34 @@ export const GROUND_Y = 3
 const ABYSS_Y = -13
 
 /** 苔原外缘的基准半径（形状半径，乘上 `lobe` 才是世界半径）。 */
-const COAST_EDGE = 104
+const COAST_EDGE = 108
 const BEACH_WIDTH = 30
 const ROCKY_WIDTH = 7
 /** 南岸往里收的深度：沙滩是一道浅弯，不是平直的一条。 */
 const BAY_PULL = 9
 
 /** 火山：中心、火山口边缘半径、山脚半径、相对地面的高度、火山口深度。 */
-export const VOLCANO = { x: -2, z: -57, rim: 13, foot: 46, height: 18, crater: 4 } as const
+/**
+ * 火山：中心、火山口边缘半径、山脚半径、相对地面的高度、火山口深度。
+ *
+ * 2026-10-03 对标概念图重排：火山要**又大又宽、压在岛的北缘**，北坡直接落进海里；
+ * 放在岛内当一个独立圆锥（之前 z=-57、高 18）会读成"草地上摆了个物件"。
+ */
+export const VOLCANO = { x: -4, z: -72, rim: 15, foot: 50, height: 23, crater: 5 } as const
 
-/** Small protected rock knolls break the empty lawn without filling the construction area. */
+/**
+ * 苔原上的岩组（受保护的小土丘 + 一簇石头）。
+ *
+ * 概念图里内陆的石头是**成簇、靠岸**的；上一版六块大石均匀撒在平地中间，读成草地上的波点。
+ * 这里沿岸内侧 14～20 单位放六簇（避开沙滩、岬角、熔岩、火山），再在平地上留两簇。
+ */
 export const TUNDRA_OUTCROPS: readonly (readonly [number, number])[] = [
-  [-43, -16],
-  [32, -6],
-  [-10, 34],
-  [48, 46],
-  [-59, 34],
-  [14, -28],
+  ...[-2.75, -2.2, -0.95, -0.42, 0.5, 2.88].map((angle, i) => {
+    const r = (coastEdgeAt(angle) - 15 - (i % 2) * 4) * lobe(angle)
+    return [Math.round(Math.cos(angle) * r), Math.round(Math.sin(angle) * r)] as const
+  }),
+  [-38, 18],
+  [40, -14],
 ]
 export function tundraOutcropRelief(x: number, z: number): number {
   let relief = 0
@@ -150,9 +161,9 @@ export function volcanoSurface(x: number, z: number): { flute: number; flow: num
     THREE.MathUtils.smoothstep(u, 0.04, 0.22)
   let flow = 0
   for (const [centre, width, length] of [
-    [Math.PI / 2 - 0.35, 0.09, 1.08],
-    [Math.PI / 2 + 0.22, 0.07, 0.95],
-    [Math.PI / 2 + 0.75, 0.1, 1.1],
+    [Math.PI / 2 - 0.35, 0.09, 0.8],
+    [Math.PI / 2 + 0.22, 0.07, 0.7],
+    [Math.PI / 2 + 0.75, 0.1, 0.85],
   ] as const) {
     let a = theta - centre
     a = Math.atan2(Math.sin(a), Math.cos(a))
@@ -266,15 +277,15 @@ export function blackSandHeight(x: number, z: number): number {
 function baseHeight(x: number, z: number, angle: number, r: number, edge: number): number {
   const shore = shoreAt(angle)
   const w = beachWeight(angle)
-  // 火山只长在苔原上：靠近海岸带之前收掉，免得山脚伸进海里成一圈台子。
-  const volcano = volcanoRelief(x, z) * (1 - THREE.MathUtils.smoothstep(r, edge - 10, edge - 1))
+  // 火山的北坡一直延伸到岩岸、落进海里（概念图里火山压在岛缘），所以只在水线附近收掉。
+  const volcano = volcanoRelief(x, z) * (1 - THREE.MathUtils.smoothstep(r, edge - 1, shore))
 
   if (r < edge) return GROUND_Y + volcano + tundraOutcropRelief(x, z)
   if (r < shore) {
     const t = (r - edge) / (shore - edge)
     // 沙滩：smoothstep 剖面，靠水线一端越来越平，浪才铺得开。岩岸：上缘一折就下去。
     const sand = GROUND_Y * (1 - THREE.MathUtils.smoothstep(t, 0, 1)) - 0.25 * t
-    const rock = GROUND_Y * (1 - Math.pow(t, 0.7)) - 0.4 * t
+    const rock = (GROUND_Y + volcano) * (1 - Math.pow(t, 0.7)) - 0.4 * t
     return THREE.MathUtils.lerp(rock, sand, w)
   }
   const out = r - shore
@@ -283,10 +294,16 @@ function baseHeight(x: number, z: number, angle: number, r: number, edge: number
     THREE.MathUtils.lerp(-0.25, -2.8, THREE.MathUtils.smoothstep(out, 0, 26)) +
     1.1 * Math.exp(-(((out - 15) / 4) ** 2))
   const sandFloor = THREE.MathUtils.lerp(shelf, ABYSS_Y, THREE.MathUtils.smoothstep(out, 30, 70))
+  // 岩岸外一圈浅礁台：12～16 单位宽、1～2 深，透过海面是一圈绿松石色的浅水——
+  // 概念图（以及翡翠孤峰）最抓眼的就是这圈浅水光环。礁台上有深浅斑块（水下岩块）。
+  const reefPatch =
+    0.5 * Math.sin(x * 0.21 + Math.sin(z * 0.17) * 2) * Math.sin(z * 0.19 - x * 0.07)
+  const shelfWidth = 13 + 3 * Math.sin(angle * 5 + 1.2)
   const rockFloor = THREE.MathUtils.lerp(
-    THREE.MathUtils.lerp(-0.4, -4.5, THREE.MathUtils.smoothstep(out, 0, 10)),
+    THREE.MathUtils.lerp(-0.4, -1.7, THREE.MathUtils.smoothstep(out, 0, shelfWidth)) +
+      reefPatch * 0.5,
     ABYSS_Y,
-    THREE.MathUtils.smoothstep(out, 10, 45),
+    THREE.MathUtils.smoothstep(out, shelfWidth, shelfWidth + 30),
   )
   // 海床的方位过渡比沙滩本身宽得多：按沙滩权重硬切，陆架两侧会是两条笔直的径向边，
   // 全景里读成一块方形浅水。

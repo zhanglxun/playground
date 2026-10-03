@@ -270,14 +270,19 @@ float surfNetwork(vec2 p, float width){
   return 1.0 - smoothstep(width - aa, width + aa, edge);
 }
 float surfLace(vec2 p, vec2 shore, float openness){
-  vec2 q = vec2(shore.x, shore.y * 1.15 + sin(surfTime * 0.7) * 0.45);
-  q += vec2(surfNoise(p * 0.16 + 7.0), surfNoise(p * 0.18 - 9.0)) * 4.0;
-  q += vec2(sin(q.y * 3.1 + sin(q.x * 1.7)), cos(q.x * 2.8 + sin(q.y * 2.1))) * 0.045;
-  float panel = surfNoise(q * vec2(0.12, 0.17) + 3.7);
-  float main = surfNetwork(q * 0.78, mix(0.72, 0.12, openness) * (0.8 + 0.4 * surfNoise(q * 1.5)));
-  float fine = surfNetwork(q * 2.4 + 13.1, 0.065) * smoothstep(0.38, 0.72, panel);
-  float whiteWater = (1.0 - smoothstep(0.4, 0.55, panel)) * (1.0 - openness * 0.8);
-  return max(max(main, fine * 0.35), whiteWater);
+  // 坐标跟着水走（调用方传入的 shore.y 是"离浪头多远"），蕾丝随浪推上来、随退浪拉开。
+  vec2 q = vec2(shore.x, shore.y * 1.15);
+  q += vec2(surfNoise(p * 0.12 + 7.0), surfNoise(p * 0.14 - 9.0)) * 3.0;
+  float panel = surfNoise(q * vec2(0.09, 0.13) + 3.7);
+  // 主网格约 3 个单位一个孔：全景下孔是看得见的黑洞，不是一层灰纱（上一版 1.3 单位一孔，
+  // 全景里每孔只有三四个像素，整片读成一张均匀的渔网）。白筋粗细随片区变化。
+  float main = surfNetwork(q * 0.34, mix(0.85, 0.16, openness) * (0.75 + 0.5 * surfNoise(q * 0.7)));
+  // 细网只在拉近时出现：屏幕上太密的话按导数淡掉。
+  float closeUp = 1.0 - smoothstep(0.08, 0.25, fwidth(q.x));
+  float fine = surfNetwork(q * 1.1 + 13.1, 0.08) * smoothstep(0.35, 0.7, panel) * closeUp;
+  // 实心白水：片区里低频的那一部分整片是白的（浪刚碎开的厚泡沫）。
+  float whiteWater = (1.0 - smoothstep(0.32, 0.5, panel)) * (1.0 - openness * 0.85);
+  return max(max(main, fine * 0.4), whiteWater);
 }
 `
 
@@ -322,53 +327,57 @@ export function createSurfMaterial({ clock }: SurfMaterialOptions): THREE.MeshSt
 
       vec4 state = swashState(surfTime, along, beach);
       float front = state.x, maxRun = state.y, cycle = state.z, t = state.w;
-      float backwash = smoothstep(0.35, 0.75, cycle);
+      float backwash = smoothstep(0.33, 0.6, cycle);
 
-      // 1) 冲刷泡沫：前缘到水线之间。退浪时孔变大、整体变淡。
-      float onSheet = smoothstep(front - 0.35, front + 0.25, d) * (1.0 - smoothstep(2.5, 6.0, d));
-      float edgeRoll = exp(-pow((d - front - 0.5) / 0.7, 2.0)) * (1.0 - backwash * 0.7);
-      float openness = mix(0.12, 0.93, smoothstep(1.0, 8.0, d - front));
-      openness = mix(openness, 0.97, backwash * 0.5);
-      // 前缘一圈是实心的白（浪头卷起的那道边），往里才开孔。
-      float rim = 1.0 - smoothstep(0.4, 2.2, d - front);
-      float sheet = onSheet * max(surfLace(surfWorld, vec2(along, d), openness), rim * (1.0 - backwash) * 0.32) * (1.0 - 0.5 * backwash);
+      // 离浪头多远（向海为正）。泡沫图案用它而不是固定的地面坐标采样：上一版图案钉在地上、
+      // 只有遮罩在滑，眼睛读到的是"一张静止的网在出现和消失"，所以看着不动。
+      float rel = d - front;
+      // 1) 浪头：冲上滩时一道厚而亮、边缘疙疙瘩瘩的白边；退浪时化掉。
+      float lipWidth = 1.3 + 1.4 * surfNoise(vec2(along * 0.28, t * 2.0));
+      float lip = smoothstep(-0.3, 0.1, rel) * (1.0 - smoothstep(lipWidth * 0.45, lipWidth, rel));
+      lip *= (0.8 + 0.2 * surfNoise(vec2(along * 1.3, rel * 2.0))) * mix(1.0, 0.15, backwash);
+      // 2) 浪头后面的泡沫：紧跟浪头处是实心白水，越往后孔越大；退浪时整体被拉开、变稀。
+      float sheetZone = smoothstep(-0.1, 0.5, rel) * (1.0 - smoothstep(5.0, 10.0, d));
+      float age = smoothstep(0.5, 10.0, rel) * 0.75 + backwash * 0.5;
+      float sheet = sheetZone * surfLace(surfWorld, vec2(along, rel), clamp(0.1 + age, 0.0, 0.96))
+        * (1.0 - 0.5 * backwash);
+      // 3) 残沫：浪退后湿沙上留下的一片片白沫，慢慢消失。
+      // 不是色斑而是被拉散的蕾丝残片：同一张网、开口度拉满，再按低频片区留一部分。
+      float leftBehind = smoothstep(-maxRun * 0.95, -maxRun * 0.6, d) * smoothstep(0.1, 0.8, rel);
+      float keep = smoothstep(0.45, 0.65, surfNoise(vec2(along * 0.18, d * 0.25 + t * 1.3)));
+      float residue = surfLace(surfWorld, vec2(along, d * 0.6), 0.93) * keep * leftBehind * backwash
+        * (1.0 - smoothstep(0.75, 1.0, cycle)) * 0.8;
 
-      // 2) 碎浪：3 道浪脊从沙坝向岸推进，到岸时恰好接上这一道冲刷。
+      // 4) 碎浪：3 道浪脊从沙坝向岸推进，到岸时恰好接上这一道冲刷。
       float dRef = surfRefData.x;
       float bores = 0.0;
       for (int k = 0; k < 3; k++) {
         float phase = fract((t + float(k)) / 3.0);
         float waveK = floor((t + float(k)) / 3.0);
-        // 浪线不平行：沿岸起伏随浪号变；分段断开，断口位置每道浪不同。
         float p = breakZone * (1.0 - phase) + (surfNoise(vec2(along * 0.04, waveK * 5.1 + float(k))) - 0.5) * 4.0
           + sin(along * 0.19 + float(k)) * 0.5;
-        float segment = 0.45 + 0.55 * smoothstep(0.28, 0.5, surfNoise(vec2(along * 0.06 + float(k) * 13.0, waveK * 2.3)));
-        float shoal = 1.0 - smoothstep(breakZone * 0.62, breakZone, p);
-        // 浪脊是一道有厚度、疙疙瘩瘩的白卷，不是一根细线；身后拖一片开孔的白水。
-        float lump = 0.7 + 0.3 * surfNoise(vec2(along * 0.35, float(k) * 9.0 + surfTime * 0.2));
-        float crest = exp(-pow((dRef - p) / (0.5 + 0.35 * lump), 2.0)) * lump
-          * mix(0.55, 1.0, surfLace(surfWorld * 1.6 + float(k) * 5.0, vec2(along, d), 0.8));
-        float trail = smoothstep(p, p + 0.8, dRef) * (1.0 - smoothstep(p + 1.0, p + 6.0, dRef));
-        bores += shoal * segment * (crest + trail * surfLace(surfWorld + float(k) * 17.0, vec2(along + float(k) * 31.0, dRef - p), 0.93) * 0.85);
+        float segment = 0.35 + 0.65 * smoothstep(0.28, 0.5, surfNoise(vec2(along * 0.06 + float(k) * 13.0, waveK * 2.3)));
+        float shoal = 1.0 - smoothstep(breakZone * 0.66, breakZone, p);
+        // 浪脊：一道 2～3 单位厚、疙疙瘩瘩的白卷（上一版不到 1 单位，全景里是一根细线）；
+        // 身后拖一片随浪推进的开孔白水。
+        float lump = 0.65 + 0.35 * surfNoise(vec2(along * 0.3, float(k) * 9.0 + surfTime * 0.25));
+        float crest = (1.0 - smoothstep(0.0, 1.0 + 1.3 * lump, abs(dRef - p - 0.4))) * lump;
+        crest *= 0.75 + 0.25 * surfNoise(vec2(along * 1.1, (dRef - p) * 1.5));
+        float trail = smoothstep(p, p + 0.8, dRef) * (1.0 - smoothstep(p + 2.0, p + 8.0, dRef));
+        bores += shoal * segment * max(crest, trail * surfLace(surfWorld + float(k) * 17.0,
+          vec2(along + float(k) * 31.0, dRef - p), 0.55 + 0.35 * smoothstep(p + 1.0, p + 7.0, dRef)) * 0.9);
       }
-      // 岩岸段不起碎浪线：那里的浪是拍在岸石上碎掉的，以后跟着岸石走。
       bores *= smoothstep(-0.5, 1.5, d) * surfRefData.y;
-      // 残余泡沫：碎浪过后浅水里漂着的一条条顺岸的白沫（拉长的噪声），慢慢往岸上漂。
-      float drift = surfNoise(vec2(along * 0.12, dRef * 0.9 - surfTime * 0.25)) * 0.7
-        + surfNoise(vec2(along * 0.4, dRef * 2.2 + 3.0)) * 0.3;
-      float residue = smoothstep(0.62, 0.8, drift) * smoothstep(0.5, 3.0, d)
-        * (1.0 - smoothstep(breakZone * 0.55, breakZone * 0.85, dRef)) * surfRefData.y * 0.45;
-      bores += residue;
 
-      // 3) 退浪痕：上一道浪推到最远处留下的一条细蕾丝线。
-      float mark = exp(-pow((d + maxRun * 0.97) / 0.35, 2.0)) * backwash * (1.0 - cycle) * 0.8
+      // 5) 退浪痕：上一道浪推到最远处留下的一条细蕾丝线。
+      float mark = exp(-pow((d + maxRun * 0.97) / 0.35, 2.0)) * backwash * (1.0 - cycle) * 0.7
         * surfLace(surfWorld * 1.4, vec2(along, d), 0.8);
 
       // 岩岸段：浪是断续的，一段有一段没有——均匀的一圈白边正是要避免的。
       float broken = mix(smoothstep(0.45, 0.8, surfNoise(vec2(along * 0.045, 2.0)) * 0.55
         + surfNoise(vec2(along * 0.17, 8.0)) * 0.3 + surfNoise(surfWorld * 0.4) * 0.15),
         1.0, smoothstep(0.3, 0.8, beach));
-      float foam = clamp(sheet + edgeRoll * 0.18 + bores + mark, 0.0, 1.0) * broken;
+      float foam = clamp(max(lip, sheet) + bores + mark + residue, 0.0, 1.0) * broken;
       // Rock impact foam is aerated clumps and torn streaks, not the beach's cell lace.
       // World-space turbulence also avoids stretching identical holes along the shore strip.
       vec2 rockQ = surfWorld * 0.65;
@@ -407,7 +416,7 @@ export function createSurfMaterial({ clock }: SurfMaterialOptions): THREE.MeshSt
       if (diffuseColor.a < 0.01) discard;`,
       )
   }
-  material.customProgramCacheKey = () => 'black-sand-surf-v14'
+  material.customProgramCacheKey = () => 'black-sand-surf-v16'
   return material
 }
 

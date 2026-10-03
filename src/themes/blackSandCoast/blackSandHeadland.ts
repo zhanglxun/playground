@@ -23,7 +23,7 @@ export const HEADLAND = {
   east: 0.5,
   west: 1.02,
   /** 顶面比可建地面高多少。 */
-  rise: 10,
+  rise: 15,
   /** 伸出岩岸水线外多远（形状半径）。 */
   reach: 12,
 } as const
@@ -80,12 +80,14 @@ export function headlandProfile(
   // Several staggered shelves replace the single flat table and sheer rim.
   const shift = Math.sin(a * 31) * 1.4 + Math.sin(a * 67 + 2) * 0.6
   const s = r - frame.edge + shift
+  // 概念图是一座**管风琴石柱塔**：顶上一小级，然后一道 7 单位高的主墙直落，墙脚往海里
+  // 才是几级低台阶。上一版把它切成三级等高的台阶，读成一片浅灰的铺路石。
   const radial =
     top -
-    3.3 * smoothstep(s, -4.2, -3.2) -
-    3.2 * smoothstep(s, 1.5, 2.5) -
-    3.4 * smoothstep(s, 7, 8) -
-    (top - 9.9 + 0.8) * smoothstep(r, frame.edge + 10 - shift, outer)
+    1.6 * smoothstep(s, -4.2, -3.4) -
+    7.2 * smoothstep(s, 1.6, 2.6) -
+    1.8 * smoothstep(s, 6.5, 7.3) -
+    Math.max(0, top - 10.6 - 2.0) * smoothstep(r, frame.edge + 9 - shift, outer)
   // 朝沙滩一侧：东缘内 0.07 弧度是墙，墙脚接沙滩高度。
   const east = smoothstep(a, HEADLAND.east + 0.03, HEADLAND.east + 0.1)
   return THREE.MathUtils.lerp(Math.min(radial, 2.6), radial, east)
@@ -186,10 +188,10 @@ export function voronoiColumns(
 }
 
 const COLOURS = {
-  top: new THREE.Color(0x777e83),
-  topWarm: new THREE.Color(0x858379),
-  side: new THREE.Color(0x55585e),
-  wet: new THREE.Color(0x222327),
+  top: new THREE.Color(0x5e6368),
+  topWarm: new THREE.Color(0x67645c),
+  side: new THREE.Color(0x3d4045),
+  wet: new THREE.Color(0x1b1c1f),
   moss: new THREE.Color(0x6b8642),
 }
 

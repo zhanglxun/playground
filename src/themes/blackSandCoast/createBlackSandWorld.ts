@@ -12,10 +12,10 @@ import { createBlackSandDetails } from './blackSandCoastDetails'
 import { createSurf, shoreCoordinates, SWASH_GLSL } from './blackSandSurf'
 import {
   VOLCANO,
-  GROUND_Y,
   beachWeight,
   blackSandHeight,
   coastEdgeAt,
+  columnSink,
   lavaAt,
   shapedRadius,
   volcanoRelief,
@@ -39,26 +39,33 @@ function sampleAxis(): number[] {
   return [-860, -380, ...outer.map((v) => -v).reverse(), ...fine, ...outer, 380, 860]
 }
 
+/**
+ * 色板（2026-10-03 按概念图取色重定）。
+ *
+ * 上一版把草调成了偏灰的橄榄（0x788552）、浅海调成了灰蓝（0x305b70）、火山压成暗红褐——
+ * 绿、蓝、红三种颜色一起往中灰靠，色相对比被抹平，画面就"不亮"。这里的原则：
+ * **草是鲜的春绿，浅海是绿松石，火山口沿是亮锈红，黑沙与岸石是真黑**——让颜色之间互相拉开。
+ */
 const COLOURS = {
-  moss: new THREE.Color(0x788552),
-  /** 苔原的另一档：偏黄的鼠尾草绿，斑驳用。 */
-  sage: new THREE.Color(0x7d8f55),
-  scoria: new THREE.Color(0x3c4145),
+  moss: new THREE.Color(0x84a060),
+  /** 苔原里偏黄的一档（枯草斑）。 */
+  sage: new THREE.Color(0x98a85a),
+  scoria: new THREE.Color(0x353333),
   /** 火山渣里偏红褐的一档：中坡色斑。 */
-  cinder: new THREE.Color(0x50443e),
-  rust: new THREE.Color(0x89513d),
+  cinder: new THREE.Color(0x433a3a),
+  rust: new THREE.Color(0x7a3e30),
   /** 口沿受光的亮锈红。 */
-  rim: new THREE.Color(0x9c5d42),
-  crater: new THREE.Color(0x3b3734),
-  flow: new THREE.Color(0x232325),
+  rim: new THREE.Color(0xb4523a),
+  crater: new THREE.Color(0x2b2422),
+  flow: new THREE.Color(0x1f1d1e),
   /** 新熔岩：比玄武岩更黑、略带暖。 */
   lava: new THREE.Color(0x1f1c1c),
-  basalt: new THREE.Color(0x323336),
-  drySand: new THREE.Color(0x3d3c3b),
-  wetSand: new THREE.Color(0x222224),
-  shallow: new THREE.Color(0x2e6a70),
-  mid: new THREE.Color(0x305b70),
-  deep: new THREE.Color(0x173f63),
+  basalt: new THREE.Color(0x2a2b2e),
+  drySand: new THREE.Color(0x353434),
+  wetSand: new THREE.Color(0x1c1c1e),
+  shallow: new THREE.Color(0x46b9ad),
+  mid: new THREE.Color(0x2a8fb0),
+  deep: new THREE.Color(0x165089),
 }
 
 const tone = new THREE.Color()
@@ -93,35 +100,33 @@ function terrainColour(
     if (relief > 0.15) {
       const { flute, flow } = volcanoSurface(x, z)
       const k = relief / VOLCANO.height
-      // 苔线：沿沟往上爬（沟里积土长苔），沟脊先秃；再叠一层噪声，交界犬牙交错。
-      // 苔线不跟沟走太多（跟得太紧，山脚会被切成一圈星形花瓣），主要靠低频噪声打散。
+      // 苔线：概念图里苔是**顺着沟一条条往上爬的指状条纹**，沟脊先秃。上一版改成逐像素噪声斑，
+      // 读成墨迹 / 烧焦的黑斑。这里沟底（flute < 0）苔线最高能爬到六成山高，沟脊压在两成多；
+      // 旧熔岩舌整条是黑的。只加一点低频扰动打散，不要碎斑。
       const mossLine =
-        0.35 +
-        0.035 * flute +
-        0.11 * wobble(x, z, 0.11) +
-        0.11 * wobble(x + 9, z, 0.35) +
-        0.05 * wobble(x - 8, z, 0.8)
-      const bare = THREE.MathUtils.smoothstep(k, mossLine - 0.035, mossLine + 0.035)
+        0.19 +
+        0.24 * Math.max(0, -flute) ** 1.3 -
+        0.02 * Math.max(0, flute) -
+        0.08 * flow +
+        0.04 * wobble(x, z, 0.09)
+      // 正值 = 露岩、负值 = 苔，交给着色器在像素里切出干净的边。
+      const signed = THREE.MathUtils.clamp((k - mossLine) * 7, -1, 1)
+      rock = THREE.MathUtils.smoothstep(signed, -0.3, 0.3)
       const mid = new THREE.Color()
         .copy(COLOURS.scoria)
-        .lerp(COLOURS.cinder, 0.3 + 0.3 * wobble(x + 40, z, 0.12))
-      mid.lerp(COLOURS.rust, THREE.MathUtils.smoothstep(k, 0.7, 0.98) * 0.75)
-      mid.lerp(COLOURS.rim, THREE.MathUtils.smoothstep(k, 0.9, 1) * 0.7)
-      // 沟底暗、沟脊亮：明暗顺坡而下。
-      mid.multiplyScalar(1 + 0.2 * flute)
+        .lerp(COLOURS.cinder, 0.35 + 0.3 * wobble(x + 40, z, 0.12))
+      // 下半截是黑褐的火山渣，只有上坡到口沿才转锈红：沟脊更红（受光、氧化），沟底更暗。
+      // 整座山都是橙色会读成一个陶土堆。
+      mid.lerp(COLOURS.rust, THREE.MathUtils.smoothstep(k, 0.6, 0.92) * (0.45 + 0.35 * flute))
+      mid.lerp(COLOURS.rim, THREE.MathUtils.smoothstep(k, 0.94, 1) * 0.9)
+      mid.multiplyScalar(1 + 0.18 * flute)
       mid.lerp(COLOURS.flow, flow * 0.85)
-      tone.lerp(mid, bare)
-      tone.lerp(COLOURS.crater, 1 - THREE.MathUtils.smoothstep(dv, VOLCANO.rim * 0.75, VOLCANO.rim))
-      rock = bare
-      volcanic.push(
-        mid.r,
-        mid.g,
-        mid.b,
-        THREE.MathUtils.smoothstep(dv, VOLCANO.rim + 1, VOLCANO.rim + 4) *
-          THREE.MathUtils.smoothstep(relief, 0.15, 0.5) *
-          THREE.MathUtils.smoothstep(h, GROUND_Y + 0.15, GROUND_Y + 0.5),
-      )
-    } else volcanic.push(0, 0, 0, 0)
+      mid.lerp(COLOURS.crater, 1 - THREE.MathUtils.smoothstep(dv, VOLCANO.rim * 0.7, VOLCANO.rim))
+      // 口沿里面一律是岩。
+      const inCrater = 1 - THREE.MathUtils.smoothstep(dv, VOLCANO.rim - 0.5, VOLCANO.rim + 1)
+      volcanic.push(mid.r, mid.g, mid.b, Math.max(signed, inCrater * 2 - 1))
+      rock = Math.max(rock, inCrater)
+    } else volcanic.push(0, 0, 0, -1)
     // 海岸带：沙滩段黑沙（越低越湿越黑），岩岸段玄武岩。
     const sand = new THREE.Color()
       .copy(COLOURS.drySand)
@@ -131,6 +136,12 @@ function terrainColour(
     target.copy(coast).lerp(tone, inland)
     const lava = lavaAt(x, z)
     target.lerp(COLOURS.lava, lava)
+    // 石柱带底下的地面涂成柱缝的暗色：柱子之间留着缝，透过缝看到草绿会读成墙上一块块亮绿三角。
+    if (columnSink(x, z) > 0.01) {
+      target.copy(COLOURS.basalt).multiplyScalar(0.6)
+      surface.push(0, 0, 1, 0)
+      return target
+    }
     surface.push(
       inland * (1 - rock) * (1 - lava),
       (1 - inland) * beach * (1 - lava),
@@ -139,7 +150,7 @@ function terrainColour(
     )
     return target
   }
-  volcanic.push(0, 0, 0, 0)
+  volcanic.push(0, 0, 0, -1)
   surface.push(0, 0, 0, lavaAt(x, z))
   const depth = -h
   return target
@@ -226,28 +237,40 @@ function createTerrain(lavaGlow: { value: number }, clock: { value: number }) {
           /* glsl */ `#include <color_fragment>
         vec2 p = bsWorld.xz;
         vec4 materialSurface = bsSurface;
-        // Evaluate the scoria/turf boundary per pixel; coarse vertex colours made triangular spots.
-        float rockHeight = max(0.0, (bsWorld.y - 3.0) / 18.0);
-        float patchField = bsNoise(p * 0.35 + bsNoise(p * 0.07) * 3.0) * 0.5
-          + bsNoise(p * 0.9 + 13.0) * 0.3 + bsNoise(p * 2.1 + 4.0) * 0.2;
-        float bareRock = smoothstep(0.29, 0.40, rockHeight + (patchField - 0.5) * 0.65);
-        float volcanicMask = bsVolcanic.a;
-        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(${COLOURS.moss.r.toFixed(5)}, ${COLOURS.moss.g.toFixed(5)}, ${COLOURS.moss.b.toFixed(5)}), bsVolcanic.rgb, bareRock), volcanicMask);
-        materialSurface.x = mix(materialSurface.x, 1.0 - bareRock, volcanicMask);
-        materialSurface.z = mix(materialSurface.z, bareRock, volcanicMask);
+        // —— 火山露岩 ——
+        // 顶点里存的是"离苔线多远"的有符号值（线性插值是连续的），像素里加一点噪声再窄窄地切，
+        // 苔与岩的边界是干净的指状条纹，不再是三角形斑或墨迹斑。
+        float volcanicEdge = bsVolcanic.a + (bsNoise(p * 0.55) - 0.5) * 0.45 + (bsNoise(p * 2.2) - 0.5) * 0.18;
+        float bareRock = smoothstep(-0.08, 0.08, volcanicEdge) * step(-0.99, bsVolcanic.a);
+        diffuseColor.rgb = mix(diffuseColor.rgb, bsVolcanic.rgb, bareRock);
+        materialSurface.x *= 1.0 - bareRock;
+        materialSurface.z = max(materialSurface.z, bareRock);
         // —— 苔原 ——
-        // 四档尺度：大块明暗（全景）、枯草与湿苔色斑、草丛起伏（拉近）、草叶颗粒。
+        // 上一版把大块明暗加到 ±26%（读成云影 / 脏污），又把草丛、草叶、花全拿掉——大块糊、
+        // 小块平，"苔"就没了。反过来：大块只留 ±8% 的冷暖起伏，细节放回来。
         vec2 turfDomain = p + vec2(bsNoise(p * 0.04), bsNoise(p * 0.035 + 13.0)) * 12.0;
-        float patches = bsNoise(turfDomain * 0.18 + 7.0) * 0.65 + bsNoise(turfDomain * 0.55) * 0.35;
+        float patches = bsNoise(turfDomain * 0.05 + 7.0) * 0.6 + bsNoise(turfDomain * 0.16) * 0.4;
         float tussock = bsTussock(p);
-        vec3 moss = diffuseColor.rgb * (0.74 + 0.52 * patches) * mix(0.97, 1.03, tussock);
-        float straw = smoothstep(0.58, 0.82, bsNoise(p * 0.06 + 11.0));
-        moss = mix(moss, moss * vec3(1.28, 1.16, 0.72), straw * 0.22);
-        float damp = smoothstep(0.6, 0.85, bsNoise(p * 0.05 - 4.0));
-        moss = mix(moss, moss * vec3(0.72, 0.86, 0.78), damp * 0.25);
-        float blade = bsHash(floor(p * 4.5));
-        moss *= 0.99 + 0.02 * blade;
-        // Flower silhouettes come from edge instances, not square hash pixels on buildable ground.
+        vec3 moss = diffuseColor.rgb * (0.92 + 0.16 * patches) * mix(0.86, 1.1, tussock);
+        // 枯草偏黄、湿洼偏蓝绿，各占小片。
+        float straw = smoothstep(0.62, 0.85, bsNoise(p * 0.07 + 11.0));
+        moss = mix(moss, moss * vec3(1.22, 1.1, 0.72), straw * 0.35);
+        float damp = smoothstep(0.64, 0.88, bsNoise(p * 0.06 - 4.0));
+        moss = mix(moss, moss * vec3(0.78, 0.92, 0.86), damp * 0.35);
+        // 苔垫：半个单位大小的圆形深绿 / 亮绿小垫子，拉近读成一簇簇苔，全景读成细腻的颗粒。
+        vec2 cushionCell = floor(p * 1.6);
+        vec2 cushionOffset = vec2(bsHash(cushionCell), bsHash(cushionCell + 7.7));
+        float cushion = 1.0 - smoothstep(0.18, 0.34, length(fract(p * 1.6) - 0.2 - 0.6 * cushionOffset));
+        float cushionTone = bsHash(cushionCell + 3.1);
+        moss *= 1.0 + cushion * (cushionTone < 0.5 ? -0.16 : 0.1);
+        // 花：羽扇豆紫、毛茛黄都是**圆点**（上一版是方块像素才被删掉），只在几片区域出现。
+        vec2 flowerCell = floor(p * 2.3);
+        vec2 flowerOffset = vec2(bsHash(flowerCell + 1.3), bsHash(flowerCell + 9.1));
+        float flowerDot = 1.0 - smoothstep(0.09, 0.17, length(fract(p * 2.3) - 0.2 - 0.6 * flowerOffset));
+        float lupineField = smoothstep(0.7, 0.82, bsNoise(p * 0.03 + 20.0));
+        float flowerRoll = bsHash(flowerCell + 5.5);
+        moss = mix(moss, vec3(0.30, 0.17, 0.62), flowerDot * lupineField * step(0.55, flowerRoll));
+        moss = mix(moss, vec3(0.85, 0.7, 0.12), flowerDot * step(0.985, flowerRoll));
         diffuseColor.rgb = mix(diffuseColor.rgb, moss, materialSurface.x);
         // —— 黑沙 ——
         float grain = bsHash(floor(p * 7.0)) * 0.6 + bsNoise(p * 1.3) * 0.4;
@@ -294,7 +317,7 @@ function createTerrain(lavaGlow: { value: number }, clock: { value: number }) {
           // Exposed rock uses its triangle plane, as on Jade Peak; turf stays smooth.
           vec3 facetNormal = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
           normal = normalize(mix(normal, facetNormal, materialSurface.z * 0.85));
-          vec3 world = bump * 0.035 * materialSurface.x + rockBump * 0.012 * materialSurface.z;
+          vec3 world = bump * 0.12 * materialSurface.x + rockBump * 0.03 * materialSurface.z;
           float rope = cos(length(q - vec2(${LAVA_VENT[0].toFixed(1)}, ${LAVA_VENT[1].toFixed(1)})) * 3.1 + bsNoise(q * 0.45) * 5.0);
           vec2 direction = normalize(q - vec2(${LAVA_VENT[0].toFixed(1)}, ${LAVA_VENT[1].toFixed(1)}) + 0.001);
           world += vec3(direction.x, 0.0, direction.y) * rope * materialSurface.w * 0.32;
@@ -302,7 +325,7 @@ function createTerrain(lavaGlow: { value: number }, clock: { value: number }) {
         }`,
         )
   }
-  material.customProgramCacheKey = () => 'black-sand-terrain-v7'
+  material.customProgramCacheKey = () => 'black-sand-terrain-v8'
   const mesh = new THREE.Mesh(geometry, material)
   mesh.receiveShadow = true
   mesh.castShadow = true
@@ -373,11 +396,15 @@ function createSea(clock: { value: number }) {
           float absorption = 1.0 - exp(-depth * 0.22);
           float seaPatch = surfNoise(seaWorld.xz * vec2(0.035, 0.06) + vec2(seaTime * 0.009, 0.0));
           float ripples = surfNoise(seaWorld.xz * vec2(0.22, 0.85) + vec2(seaTime * 0.035, -seaTime * 0.05));
-          diffuseColor.rgb *= 0.89 + 0.15 * seaPatch + 0.09 * ripples;
-          diffuseColor.a = mix(0.25, 0.94, max(absorption, grazing * 0.8)) * edge;`,
+          // 水色随水深：浅礁上是透亮的绿松石，陆架外落到深蓝。整片一个蓝（上一版）就没有光环。
+          vec3 shallowTint = vec3(0.09, 0.46, 0.45);
+          vec3 deepTint = vec3(0.012, 0.09, 0.24);
+          diffuseColor.rgb = mix(shallowTint, deepTint, smoothstep(0.08, 0.85, absorption));
+          diffuseColor.rgb *= 0.92 + 0.1 * seaPatch + 0.07 * ripples;
+          diffuseColor.a = mix(0.3, 0.95, max(absorption, grazing * 0.8)) * edge;`,
         )
   }
-  material.customProgramCacheKey = () => 'black-sand-sea-v2'
+  material.customProgramCacheKey = () => 'black-sand-sea-v3'
   const mesh = new THREE.Mesh(geometry, material)
   mesh.position.y = -0.02
   mesh.renderOrder = 3
@@ -404,7 +431,7 @@ export function createBlackSandWorld(definition: Readonly<WorldDefinition>): Wor
   root.add(basalt.group)
   const flora = createBlackSandFlora()
   root.add(flora.group)
-  const rocks = createBlackSandRocks()
+  const rocks = createBlackSandRocks(clock)
   root.add(rocks.group)
   root.add(lava.group)
   const details = createBlackSandDetails(definition)

@@ -25,7 +25,7 @@ const views = [
   ['lava', 'pos=135,110,150&target=108,2,16&zoom=4', [1536, 1024]],
   ['flora', 'pos=70,30,-20&target=40,4,-60&zoom=16', [1536, 1024]],
   // 火山近景。
-  ['volcano', 'pos=30,140,140&target=-2,10,-38&zoom=3', [1536, 1024]],
+  ['volcano', 'pos=30,140,110&target=-4,12,-68&zoom=3', [1536, 1024]],
 ].filter(([name]) => !only || only.includes(name))
 const browser = await chromium.launch({ headless: true })
 const errors = []

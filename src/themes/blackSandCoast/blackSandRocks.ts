@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 
 import { seedUnit } from '../shared/proceduralMath'
+import { createRockFoam } from './blackSandRockFoam'
 import {
   beachWeight,
   TUNDRA_OUTCROPS,
@@ -46,6 +47,10 @@ export function blackSandRockSpots(): RockSpot[] {
     // 埋进地里三成：石头是从地里长出来的，不是摆在上面。
     // 石柱岬角上不摆圆石。
     if (headlandAt(x, z) > 0.02 || lavaAt(x, z) > 0.02) return
+    // 占地（水平半径约 1.3 倍尺寸）不许压到可建格：设施会和石头穿模。
+    for (let dx = -size * 1.3; dx <= size * 1.3; dx += 1)
+      for (let dz = -size * 1.3; dz <= size * 1.3; dz += 1)
+        if (blackSandTerrainAt(x + dx, z + dz) === 'buildable') return
     const y = blackSandHeight(x, z) - size * 0.3
     spots.push({
       position: [x, y, z],
@@ -57,7 +62,7 @@ export function blackSandRockSpots(): RockSpot[] {
     })
   }
   let salt = 1
-  const steps = 1400
+  const steps = 2200
   for (let i = 0; i < steps; i++) {
     const angle = (i / steps) * Math.PI * 2
     const beach = beachWeight(angle)
@@ -73,35 +78,48 @@ export function blackSandRockSpots(): RockSpot[] {
       if (roll > 0.55) add(angle + 0.004, edge - 0.1, 0.7 + roll * 0.6, salt + 0.5)
       continue
     }
-    // 岩岸：成簇。簇的位置由沿岸的两个低频正弦决定，簇里石头大小不一、有的半没在水里。
-    const cluster =
-      0.5 + 0.35 * Math.sin(angle * 9 + 1.1) + 0.25 * Math.sin(angle * 17 - 0.7) - beach
-    if (cluster < 0.3 || roll > cluster * 0.5) continue
-    const across = seedUnit(salt * 4.1)
-    add(angle, THREE.MathUtils.lerp(edge + 1, shore + 4, across), 1.3 + roll * 4.8, salt)
-  }
-  // Widely spaced outcrops provide the large shapes; the smaller stones above are talus.
-  // Their complete footprint stays outside construction cells, including overhanging tips.
-  for (let i = 0; i < 64; i++) {
-    const angle = (i / 64) * Math.PI * 2 + 0.025 * Math.sin(i * 4.7)
-    if (beachWeight(angle) > 0.15) continue
-    const cluster = Math.sin(angle * 9 + 1.1) + 0.6 * Math.sin(angle * 17 - 0.7)
-    if (cluster < 0.15) continue
-    const outcropSeed = 4000 + i
-    const size = 3.4 + seedUnit(outcropSeed * 2.7) * 2.2
-    const radius = shoreAt(angle) - 0.4
-    const x = Math.cos(angle) * radius * lobe(angle)
-    const z = Math.sin(angle) * radius * lobe(angle)
-    if (
-      [-1, 0, 1].some((dx) =>
-        [-1, 0, 1].some(
-          (dz) => blackSandTerrainAt(x + dx * size * 1.3, z + dz * size * 1.3) === 'buildable',
-        ),
-      )
-    )
+    // 岩岸：概念图里整圈是**一条厚厚的大黑岩带**——大块岩石骑在水线上，中等的散在岸坡，
+    // 小的泡在浅礁里，每块外面绕一圈白沫。全景的黑白蓝对比几乎都集中在这一圈，
+    // 上一版只有一条细黑线加零星石头，对比全被中间那片草地抢走了。
+    // 带子按沿岸噪声有疏有密（不是均匀项链），偶尔断开露出草坡伸到水边。
+    if (beach > 0.3) continue
+    const band =
+      0.55 +
+      0.32 * Math.sin(angle * 7 + 1.1) +
+      0.24 * Math.sin(angle * 13 - 0.7) +
+      0.14 * Math.sin(angle * 29)
+    // 缺口处没有大岩，只留零星小石：草坡一直伸到水边，岸线才有节奏。
+    if (band < 0.42) {
+      if (seedUnit(salt * 8.8) < 0.08)
+        add(angle, shore + seedUnit(salt * 6.6) * 4, 0.6 + seedUnit(salt * 3.9) * 0.7, salt + 0.6)
       continue
-    add(angle, radius, size, outcropSeed, 1.65)
-    add(angle + 0.024, radius + 2.5, size * 0.48, outcropSeed + 0.3, 1.25)
+    }
+    const roll2 = seedUnit(salt * 2.71)
+    // 大岩：骑在水线上，一半在水里。
+    if (roll < 0.34 * band)
+      add(
+        angle,
+        shore - 1.5 + seedUnit(salt * 4.1) * 4,
+        1.8 + roll2 * roll2 * 4.2,
+        salt,
+        1.15 + seedUnit(salt * 7.3) * 0.5,
+      )
+    // 中岩：岸坡上与水线外。
+    if (roll2 < 0.5 * band)
+      add(
+        angle + 0.003,
+        THREE.MathUtils.lerp(edge + 1.5, shore + 5, seedUnit(salt * 5.9)),
+        1.1 + roll * 1.6,
+        salt + 0.3,
+      )
+    // 小石：泡在浅礁里。
+    if (seedUnit(salt * 8.8) < 0.3 * band)
+      add(
+        angle - 0.003,
+        shore + 3 + seedUnit(salt * 6.6) * 7,
+        0.6 + seedUnit(salt * 3.9) * 0.9,
+        salt + 0.6,
+      )
   }
   // 熔岩地与苔原的交界：一圈碎黑石把边收硬（不然只是一圈颜色糊开）。
   for (let z = -15; z <= 40; z += 1.4)
@@ -144,10 +162,13 @@ export function blackSandRockSpots(): RockSpot[] {
     }
   }
   for (const [cx, cz] of TUNDRA_OUTCROPS) {
+    // 一簇：一块主岩带四块伴生石，大小拉开（大中小三档才有节奏）。
     for (const [dx, dz, size] of [
-      [-0.2, 0, 2.6],
-      [1.4, 0.4, 1.1],
-      [-0.85, 1.3, 0.8],
+      [-0.2, 0, 2.4],
+      [1.6, 0.5, 1.4],
+      [-1.4, 1.2, 1.0],
+      [0.8, -1.6, 0.8],
+      [-2.2, -0.9, 0.55],
     ]) {
       salt++
       const x = cx + dx!,
@@ -158,6 +179,7 @@ export function blackSandRockSpots(): RockSpot[] {
         yaw: salt * 1.3,
         variant: salt % VARIANTS,
         tint: 0.8,
+        heightScale: size! > 2 ? 1.35 : 1,
       })
     }
   }
@@ -218,7 +240,7 @@ function rockGeometry(variant: number): THREE.BufferGeometry {
   return geometry
 }
 
-export function createBlackSandRocks() {
+export function createBlackSandRocks(clock: { value: number }) {
   const spots = blackSandRockSpots()
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -256,11 +278,14 @@ export function createBlackSandRocks() {
     mesh.receiveShadow = true
     group.add(mesh)
   }
+  const foam = createRockFoam(spots, clock)
+  group.add(foam.mesh)
   return {
     group,
     dispose() {
       geometries.forEach((g) => g.dispose())
       material.dispose()
+      foam.dispose()
     },
   }
 }

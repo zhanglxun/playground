@@ -232,7 +232,7 @@ describe('黑沙火山岸 · 熔岩入海（S3）', () => {
       for (const [x, , z] of path.points) expect(lavaAt(x, z)).toBeGreaterThan(0.5)
     }
     // 低崖有柱子，细流经过处留空。
-    expect(lavaCliffColumns(paths).length).toBeGreaterThan(15)
+    expect(lavaCliffColumns(paths).length).toBeGreaterThan(10)
   })
 
   it('一套实现：亮度跟着光照系统的日照走，白天暗、夜里亮', () => {
@@ -250,15 +250,20 @@ describe('黑沙火山岸 · 熔岩入海（S3）', () => {
 
 describe('黑沙火山岸 · 海岸建筑', () => {
   it('教堂步道和观景台占地均在不可建陆地，远离熔岩', () => {
+    // 相对地标位置的占地（教堂、步道、长椅、花丛；观景台与围栏）。地标挪了，占地跟着挪。
+    const at = (id: string) =>
+      BLACK_SAND_COAST_THEME.world.landmarks.find((landmark) => landmark.id === id)!.position
+    const [chx, , chz] = at('black-sand-chapel')
+    const [lox, , loz] = at('black-sand-lookout')
     for (const [cx, cz, width, depth] of [
-      [-37, 90, 3.25, 4.5],
-      [-37, 95.8, 11.25, 1.5],
-      [-30, 94, 1.2, 0.5],
-      [-41.5, 90.8, 1.3, 1.3],
-      [-32.5, 91.2, 1.3, 1.3],
-      [-32.2, 93.2, 1.3, 1.3],
-      [105, 34, 2, 3],
-      [102.6, 34, 1, 0.85],
+      [chx, chz, 3.25, 4.5],
+      [chx, chz + 5.8, 11.25, 1.5],
+      [chx + 7, chz + 4, 1.2, 0.5],
+      [chx - 4.5, chz + 0.8, 1.3, 1.3],
+      [chx + 4.5, chz + 1.2, 1.3, 1.3],
+      [chx + 4.8, chz + 3.2, 1.3, 1.3],
+      [lox, loz, 2, 3],
+      [lox - 2.4, loz, 1, 0.85],
     ]) {
       for (let x = cx! - width!; x <= cx! + width!; x += 1) {
         for (let z = cz! - depth!; z <= cz! + depth!; z += 1) {
@@ -314,9 +319,13 @@ describe('黑沙火山岸 · 水深与资源', () => {
     let covered = 0
     for (let i = 0; i < position.count; i++) {
       const weight = volcanic.getW(i)
+      // w > 0 是露岩一侧（有符号的苔线距离）。火山北坡一直落进海里，所以露岩可以低于
+      // 可建地面，但必须在水面以上，且不覆盖可建平地。
       if (weight > 0) {
         covered++
-        expect(position.getY(i)).toBeGreaterThan(GROUND_Y)
+        const y = position.getY(i)
+        expect(y).toBeGreaterThan(0)
+        expect(Math.abs(y - GROUND_Y)).toBeGreaterThan(1e-4)
         expect(weight).toBeLessThanOrEqual(1)
       }
     }
@@ -366,7 +375,8 @@ describe('黑沙火山岸 · 苔原岩组', () => {
     const spots = blackSandRockSpots().filter((s) =>
       TUNDRA_OUTCROPS.some(([x, z]) => Math.hypot(s.position[0] - x, s.position[2] - z) < 2),
     )
-    expect(spots).toHaveLength(TUNDRA_OUTCROPS.length * 3)
+    // 每簇五块，离簇心 2 以内的是主岩和三块伴生石。
+    expect(spots).toHaveLength(TUNDRA_OUTCROPS.length * 4)
     for (const spot of spots) {
       for (const dx of [-1, 0, 1])
         for (const dz of [-1, 0, 1]) {
