@@ -1,0 +1,68 @@
+黑沙火山岸 D0 概念图生成记录
+日期：2026-10-03
+工具：内置 image_gen（非 CLI）
+来源：concept-prompt.txt 与 docs/design/specs/黑沙火山岸-场景设计.md
+五张图均为 1536 × 1024；概念目标图，不代表实机或可建面积已通过测量。
+白天全景经历造型简化与北方配色修订；黄昏以最终白天图保持构图。
+特写是局部造型目标，非全景精确裁切。熔岩特写的中间细流仍稍宽，实现时宜收窄。石柱少数凹顶不突出，可在模型样板阶段补齐。
+
+参考图：
+/Users/jarvis/project/game/playground/docs/design/reviews/jade-peak-aesthetic-review/jade-overview.png
+/Users/jarvis/.codex/generated_images/black-sand-references/coast-reference.png
+/Users/jarvis/project/game/playground/art/Black-Sand-Beach/iStock-500281637.jpg
+/Users/jarvis/project/game/playground/art/Black-Sand-Beach/4866143966_7072836132_b.webp
+
+实际提示词（按生成顺序，包含修订）：
+
+concept-01-overview-day.png
+Use case: stylized-concept. Asset: concept-01-overview-day, a landscape 3:2 game environment concept, single image.
+Reference 1 is ONLY the game's orthographic aerial camera and simple stylized 3D visual language. Reference 2 is ONLY geology. Reference 3 is ONLY lava morphology. Reference 4 is ONLY broad white foam on black sand. Do NOT copy tropical vegetation or photorealism.
+Create a cool North-Atlantic volcanic island for a theme-park management game. Orthographic three-quarter aerial view about 55 degrees down, entire island in frame with open sea margin all around, no horizon. Clean sculpted low/medium-poly geometry, soft daylight, restrained textures, readable game-scale forms. NO trees, palms, snow, glaciers, UI, text, labels, watermark.
+Foreground south: wide gently curving BLACK SAND beach. Hero is high-contrast white foam spreading FAR up black sand as broad lacy sheets with broken scalloped edges and dark gaps, wet glossy black sand left behind; 2-3 parallel offshore breaker lines. Do not reduce surf to a thin outline.
+Left beach end: modest stepped basalt column headland, irregular 4-7-sided columns varied diameter, low at beach rising into organ-pipe wall, clearly visible honeycomb tops, light grey tops/dark sides, moss on highest tops, fallen segments on sand. Two sea stacks offshore left: one broad multi-peak, one thin tall, both foam-ringed.
+Middle: continuous LARGE FLAT moss-green tundra plain occupying at least 60% of land, mostly EMPTY for building. Sparse low tussock grass and small purple lupine clusters at edges, no trees or tall shrubs. Small dirt path loop from southwest beach-side entrance, just a few tiny colourful amusement rides near edge, one small white red-roof church at edge; structures remain tiny and no sprawling park.
+Back: LOW BROAD shield volcano with gently sloping moss-green base, black/rust-red scoria upper part, shallow crater, one thin white steam wisp. Volcano occupies a small northern strip, must not eat the plain; broad low dome not a steep conical peak.
+Right coast: exactly ONE SMALL lava entry occupying less than 5% of island: low rough black lava delta, 2-3 very thin orange rivulets down low sea cliff, modest white steam on contact with sea. Subtle in daylight. No lava lake or large lava river.
+West shore low broken black lava rocks, few tide pools and broken foam. Cool teal nearshore fades to steel blue. Black, white, moss green, basalt grey dominate; orange/purple tiny accents. Natural radial island outline with shallow south beach, not a floating vertical-sided diorama.
+
+========================================
+
+concept-01-overview-day.png / style refinement
+Edit reference 1, the generated daytime volcanic island concept. Reference 2 is game style guide only. Keep EXACT island layout, camera, large empty flat center, broad foreground black beach and lacy white foam, two left sea stacks, tiny rides and red-roof church, low wide back volcano, tiny right lava entry. Change only rendering complexity/material language and unwanted east coast columns: simplify all terrain, sea and rocks into clean stylized medium-poly game art much closer to reference 2. Broad smooth moss colour shading with sparse simple grass tufts, no photographic gritty microtexture, no highly detailed ocean noise, softly faceted geometry, softly lit approachable management game. Keep the lace foam expressive and clearly readable. Basalt organ-pipe columns must occur ONLY in the LEFT FRONT headland; replace ALL right-coast column-like stacks with low irregular chunky solid black lava rocks and low sloping shore, keeping tiny lava entry. No trees, no text, no grid, no UI. Preserve entire island and open water margins. Landscape 3:2.
+
+========================================
+
+concept-01-overview-day.png / northern palette
+Precisely edit this daytime game island concept. Preserve EXACT geometry, camera, framing, layout and clean medium-poly game rendering. Change ONLY palette and small edge vegetation: cool North Atlantic daylight, desaturate current vivid tropical cyan water into muted cool teal nearshore transitioning to steel blue offshore; change vivid lime grass into natural muted moss and sage green, keeping softly mottled shading and sunny legibility. Add very small sparse purple lupine flower clusters beside the church path and tundra perimeter only, a few low tussock grass clumps. No trees or shrubs. Keep central plain open. Preserve black beach, white lace surf, grey stepped basalt on left only, two stacks, small rust-black volcano and tiny right lava entry. No other changes, no text or UI.
+
+========================================
+
+concept-02-overview-dusk.png
+Use case: lighting-weather. Asset: concept-02-overview-dusk. Edit reference 1 (the FINAL daytime island) into LATE DUSK. Keep EXACT camera, island outline, every landform, beach, basalt headland, two sea stacks, path, rides and church location, same framing and medium-poly game style. References 2 and 3 are supporting geology and lava morphology only; do not adopt photo style. Change ONLY time of day and lighting. Deep blue-violet ambient light, cool shadow across island but land still readable. The single SMALL lava entry on right now becomes brightest focal point: existing 2-3 thin orange rivulets strongly glow, modest white steam lit orange underneath, soft orange reflection on adjacent rippled sea. Tiny warm window lights in church and understated warm lights in existing rides. Foreground white lace surf remains clearly readable on black sand in dim blue light, don't erase foam. Volcano crater remains dark with thin white steam, NO glowing crater, no eruption. No new structures, no trees, no text, no UI, no horizon. Landscape 3:2.
+
+========================================
+
+concept-03-black-sand-surf.png
+Use case: stylized-concept. Asset: concept-03-black-sand-surf.png, single landscape 3:2 close-up game concept.
+Reference 1 final island is AUTHORITATIVE game style and palette; reference 2 original game camera/style guide; reference 3 geology only; reference 4 foam morphology only. Create closer orthographic aerial view about 55 degrees down of ONLY this island's foreground black beach. No horizon. Clean softly faceted medium-poly 3D game rendering, restrained textures, NO photographic microtexture.
+Beach runs diagonally across image, upper portion dry charcoal sand meets small strip of muted moss-green tundra with sparse grass and tiny purple lupines. A simple narrow wooden boardwalk follows upper beach edge and one wooden viewing bench faces the sea. Thin wavy strand line of sparse pumice and kelp between dry and wet sand, visibly separated materials: dry charcoal sand, near-black wet glossy sand reflecting cool sky, translucent retreating water, broad white lace foam.
+Hero occupying central/lower image: a WIDE sheet of white surf spreading far onto black sand, irregular scalloped finger-like leading edge, lace of varied large/small dark gaps, broken trailing foam, broad wet reflective exposed band behind retreating water. Two or three parallel offshore breaker lines in muted cool teal sea fading steel blue. Match island's existing surf geometry and approachable game-scale visual language. No giant waves, no tropical colours, no trees, no new buildings, no people required, no text, labels, UI or watermark.
+
+========================================
+
+concept-04-basalt-headland.png
+Use case: stylized-concept. Asset: concept-04-basalt-headland.png, single landscape 3:2 game environment detail.
+Reference 1 authoritative final island style/palette and geology locations. Reference 2 original game camera/style. Reference 3 real geology morphology only, NOT photorealism.
+Closer orthographic aerial view 55 degrees down of SAME southwest BASALT COLUMN headland and its two offshore sea stacks. Camera reframed to fit headland on left and both sea stacks in sea at right; all three fully visible, no horizon. Clean stylized medium-poly 3D forms, soft northern daylight, muted moss-green, charcoal black, basalt grey, steel blue and cool teal. Make geological construction legible for game modeling.
+Headland irregular 4-7 sided polygon columns varied diameter and height. Step up from very low beach columns into tall organ-pipe wall inland, a natural uneven honeycomb of clearly visible column tops. Avoid perfect hexagonal regular boardgame tiles. Roughly 70% tops flat, 20% subtly tilted, 10% shallow bowl-like indentations. Tops lighter weathered grey, sides distinctly darker, sparse moss on highest tiers. A few short fallen polygonal column segments lying sideways on black sand at foot and some round pebbles. Sparse grass/purple lupines on upper inland fringe, no trees.
+Exactly TWO separate offshore sea stacks: one broad multi-peak mass and one thin tall tapering spire, angular weathered basalt forms, each ringed with broken white foam. Include adjacent black sand beach and a broad white lace surf sheet at lower foreground, but basalt honeycomb is main focus. No extra islands or stacks. No buildings, no text, no labels, no UI, no watermark. Preserve visual consistency with reference 1.
+
+========================================
+
+concept-05-lava-entry-night.png
+Use case: stylized-concept. Asset: concept-05-lava-entry-night.png, single landscape 3:2 game detail concept.
+Reference 1 is authoritative island game style; reference 2 is same island dusk lighting reference. Reference 3 original game style/camera; reference 4 geology only; reference 5 lava form only, do NOT copy its photographic look or high cliff.
+Closer orthographic aerial view about 55 degrees down of ONLY the island's small eastern lava ocean entry at NIGHT. Clean stylized medium-poly 3D game rendering, readable simple geometry, muted navy blue/blue-violet ambient light, orange emissive lava, no photo microtexture. No horizon.
+A SMALL low flat black lava delta occupying upper-center/right meets dark cool ocean in lower half. Low black sea cliff only a few metres, not tall rock wall. Rough folded ROPY basalt surface with dark cooled crust and a few orange cracks. Exactly THREE NARROW irregular molten orange rivulets meander over low lava ground and run down low cliff into water; dark crust fragments break up glow, hot cores yellow-orange. NO lava lake, no broad river, no fire, no eruption or lava bombs. Dense soft WHITE steam rises from water contact, underside lit orange, upper parts cool white, drifts a little, does not hide all streams. Soft streaked warm orange reflections on nearby dark rippling water and restrained white foam.
+Left edge inland: muted moss-green tundra fringe, sparse low grass. A small fenced wooden viewing platform with 3-4 tiny stylized visitors, at a clearly safe separation from molten field on the left, connected by a narrow boardwalk. No bridges over lava or visitors on the lava field. Calm wondrous family game mood, orange lights local rather than apocalyptic. Keep compact delta and low terrain consistent with overview. No trees, no text, no UI, no labels, no watermark.
+
