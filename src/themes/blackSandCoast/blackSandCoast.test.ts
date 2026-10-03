@@ -372,11 +372,15 @@ describe('黑沙火山岸 · 苔原岩组', () => {
   })
 
   it('少量内陆岩组占地全部受保护，剩余可建面积仍不少于六成', () => {
-    const spots = blackSandRockSpots().filter((s) =>
-      TUNDRA_OUTCROPS.some(([x, z]) => Math.hypot(s.position[0] - x, s.position[2] - z) < 2),
-    )
-    // 每簇五块，离簇心 2 以内的是主岩和三块伴生石。
-    expect(spots).toHaveLength(TUNDRA_OUTCROPS.length * 4)
+    // 每簇五块（内陆风化石，颜色更浅），都在簇心 3.6 以内。
+    const spots = blackSandRockSpots().filter((s) => s.pale)
+    expect(spots).toHaveLength(TUNDRA_OUTCROPS.length * 5)
+    for (const spot of spots)
+      expect(
+        TUNDRA_OUTCROPS.some(
+          ([x, z]) => Math.hypot(spot.position[0] - x, spot.position[2] - z) < 3.6,
+        ),
+      ).toBe(true)
     for (const spot of spots) {
       for (const dx of [-1, 0, 1])
         for (const dz of [-1, 0, 1]) {

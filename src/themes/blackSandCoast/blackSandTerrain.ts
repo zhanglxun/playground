@@ -54,15 +54,20 @@ export const TUNDRA_OUTCROPS: readonly (readonly [number, number])[] = [
     const r = (coastEdgeAt(angle) - 15 - (i % 2) * 4) * lobe(angle)
     return [Math.round(Math.cos(angle) * r), Math.round(Math.sin(angle) * r)] as const
   }),
+  // 平地上的几簇：分散在整片苔原上，彼此隔开，给大片留空的草地一点节奏。
   [-38, 18],
   [40, -14],
+  [-64, -8],
+  [64, 20],
+  [8, 44],
+  [-34, 44],
 ]
 export function tundraOutcropRelief(x: number, z: number): number {
   let relief = 0
   for (const [cx, cz] of TUNDRA_OUTCROPS) {
-    if (Math.abs(x - cx) > 4.1 || Math.abs(z - cz) > 4.1) continue
+    if (Math.abs(x - cx) > 4.6 || Math.abs(z - cz) > 4.6) continue
     const d = Math.hypot(x - cx, z - cz)
-    if (d < 4.1) relief = Math.max(relief, 0.7 * (1 - THREE.MathUtils.smoothstep(d, 0.6, 4.1)))
+    if (d < 4.6) relief = Math.max(relief, 0.7 * (1 - THREE.MathUtils.smoothstep(d, 0.6, 4.6)))
   }
   return relief
 }

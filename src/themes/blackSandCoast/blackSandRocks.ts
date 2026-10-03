@@ -35,6 +35,8 @@ export interface RockSpot {
   variant: number
   tint: number
   heightScale?: number
+  /** 内陆风化石：颜色更浅。 */
+  pale?: boolean
 }
 
 /** 沿岸一周的岸石摆位（确定性）。 */
@@ -161,28 +163,35 @@ export function blackSandRockSpots(): RockSpot[] {
       })
     }
   }
-  for (const [cx, cz] of TUNDRA_OUTCROPS) {
-    // 一簇：一块主岩带四块伴生石，大小拉开（大中小三档才有节奏）。
-    for (const [dx, dz, size] of [
-      [-0.2, 0, 2.4],
-      [1.6, 0.5, 1.4],
-      [-1.4, 1.2, 1.0],
-      [0.8, -1.6, 0.8],
-      [-2.2, -0.9, 0.55],
-    ]) {
+  // 岩组：主岩带四块伴生石，大小拉开。每簇随机转个角度、缩放一点，免得八簇一个模样。
+  // 颜色比岸石浅（风化的灰，概念图里内陆石头是中灰带亮顶），草地上读成石头，不是黑洞。
+  TUNDRA_OUTCROPS.forEach(([cx, cz], index) => {
+    const turn = seedUnit(index * 7.3 + 1) * Math.PI * 2
+    const spread = 0.85 + seedUnit(index * 3.1 + 2) * 0.4
+    for (const [ox, oz, size] of [
+      // 伴生石要落在主岩**外面**（主岩水平半径约 1.15 × 尺寸），否则全埋进主岩里只看得见一块。
+      [0, 0, 1.9],
+      [2.7, 0.6, 1.0],
+      [-2.4, 1.3, 0.85],
+      [0.6, -2.7, 0.7],
+      [-1.6, -2.1, 0.5],
+    ] as const) {
       salt++
-      const x = cx + dx!,
-        z = cz + dz!
+      const dx = (ox * Math.cos(turn) - oz * Math.sin(turn)) * spread
+      const dz = (ox * Math.sin(turn) + oz * Math.cos(turn)) * spread
+      const x = cx + dx,
+        z = cz + dz
       spots.push({
-        position: [x, blackSandHeight(x, z) - size! * 0.3, z],
-        size: size!,
+        position: [x, blackSandHeight(x, z) - size * 0.3, z],
+        size,
         yaw: salt * 1.3,
         variant: salt % VARIANTS,
         tint: 0.8,
-        heightScale: size! > 2 ? 1.35 : 1,
+        heightScale: size > 2 ? 1.35 : 1,
+        pale: true,
       })
     }
-  }
+  })
   // Collapse debris sits inside the crater, leaving the central steam vent clear.
   // Reuse the same faceted rock batches and sample the actual interior height.
   for (let i = 0; i < 18; i++) {
@@ -272,6 +281,7 @@ export function createBlackSandRocks(clock: { value: number }) {
         .setHex(0x47494e)
         .lerp(new THREE.Color(spot.tint > 0.5 ? 0x63625c : 0x41464a), Math.abs(spot.tint - 0.5))
       if (spot.position[1] < 1.2) colour.multiplyScalar(0.7)
+      if (spot.pale) colour.multiplyScalar(1.45)
       mesh.setColorAt(index, colour)
     })
     mesh.castShadow = true

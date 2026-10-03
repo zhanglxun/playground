@@ -58,6 +58,8 @@ const COLOURS = {
   rim: new THREE.Color(0xb4523a),
   crater: new THREE.Color(0x2b2422),
   flow: new THREE.Color(0x1f1d1e),
+  /** 下坡风化的火山渣：灰褐、比上坡亮，和草的明度接近，山脚就不是一圈焦黑的爪子。 */
+  weathered: new THREE.Color(0x6a625a),
   /** 新熔岩：比玄武岩更黑、略带暖。 */
   lava: new THREE.Color(0x1f1c1c),
   basalt: new THREE.Color(0x2a2b2e),
@@ -94,7 +96,7 @@ function terrainColour(
     const turfReach = (1 - beach) * (2.1 + 1.5 * wobble(x, z, 0.16) + 0.7 * wobble(x + 17, z, 0.53))
     const inland = 1 - THREE.MathUtils.smoothstep(r, edge - 0.6 + turfReach, edge + 1.2 + turfReach)
     const relief = volcanoRelief(x, z)
-    const { d: dv } = volcanoCoordinates(x, z)
+    const { d: dv, theta } = volcanoCoordinates(x, z)
     tone.copy(COLOURS.moss)
     let rock = 0
     if (relief > 0.15) {
@@ -105,16 +107,21 @@ function terrainColour(
       // 旧熔岩舌整条是黑的。只加一点低频扰动打散，不要碎斑。
       const mossLine =
         0.19 +
-        0.24 * Math.max(0, -flute) ** 1.3 -
-        0.02 * Math.max(0, flute) -
+        // 每条沟苔爬得高低不一（按方位的两档低频起伏），整圈指状条纹才不会读成一颗规整的星。
+        (0.24 + 0.1 * Math.sin(theta * 5 + 1.3) + 0.07 * Math.sin(theta * 13 - 0.4)) *
+          Math.max(0, -flute) ** 1.3 -
+        0.02 * Math.max(0, flute) +
+        0.05 * Math.sin(theta * 3 + 2.1) -
         0.08 * flow +
         0.04 * wobble(x, z, 0.09)
       // 正值 = 露岩、负值 = 苔，交给着色器在像素里切出干净的边。
-      const signed = THREE.MathUtils.clamp((k - mossLine) * 7, -1, 1)
+      const signed = THREE.MathUtils.clamp((k - mossLine) * 5, -1, 1)
       rock = THREE.MathUtils.smoothstep(signed, -0.3, 0.3)
       const mid = new THREE.Color()
         .copy(COLOURS.scoria)
         .lerp(COLOURS.cinder, 0.35 + 0.3 * wobble(x + 40, z, 0.12))
+      // 由下往上：风化灰褐 → 炭灰 → 锈红。
+      mid.lerp(COLOURS.weathered, (1 - THREE.MathUtils.smoothstep(k, 0.15, 0.5)) * 0.85)
       // 下半截是黑褐的火山渣，只有上坡到口沿才转锈红：沟脊更红（受光、氧化），沟底更暗。
       // 整座山都是橙色会读成一个陶土堆。
       mid.lerp(COLOURS.rust, THREE.MathUtils.smoothstep(k, 0.6, 0.92) * (0.45 + 0.35 * flute))
@@ -240,8 +247,16 @@ function createTerrain(lavaGlow: { value: number }, clock: { value: number }) {
         // —— 火山露岩 ——
         // 顶点里存的是"离苔线多远"的有符号值（线性插值是连续的），像素里加一点噪声再窄窄地切，
         // 苔与岩的边界是干净的指状条纹，不再是三角形斑或墨迹斑。
-        float volcanicEdge = bsVolcanic.a + (bsNoise(p * 0.55) - 0.5) * 0.45 + (bsNoise(p * 2.2) - 0.5) * 0.18;
-        float bareRock = smoothstep(-0.08, 0.08, volcanicEdge) * step(-0.99, bsVolcanic.a);
+        // 三档噪声：最低一档把交界推出几个单位的大犬牙（全景看得见），高两档打碎边缘。
+        float volcanicEdge = bsVolcanic.a + (bsNoise(p * 0.22) - 0.5) * 0.7
+          + (bsNoise(p * 0.9 + 3.0) - 0.5) * 0.35 + (bsNoise(p * 3.0) - 0.5) * 0.12;
+        float isVolcano = step(-0.99, bsVolcanic.a);
+        float bareRock = smoothstep(-0.05, 0.05, volcanicEdge) * isVolcano;
+        // 交界内侧一段碎石稀草：草被压暗、发灰，夹着火山渣色斑——苔是一点点爬上去的，
+        // 不是一刀切开的。
+        float scree = smoothstep(-0.65, -0.02, volcanicEdge) * (1.0 - bareRock) * isVolcano;
+        float grit = smoothstep(0.45, 0.7, bsNoise(p * 1.6 + 9.0));
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * vec3(0.78, 0.8, 0.72), bsVolcanic.rgb, grit * 0.7), scree);
         diffuseColor.rgb = mix(diffuseColor.rgb, bsVolcanic.rgb, bareRock);
         materialSurface.x *= 1.0 - bareRock;
         materialSurface.z = max(materialSurface.z, bareRock);
@@ -262,7 +277,7 @@ function createTerrain(lavaGlow: { value: number }, clock: { value: number }) {
         vec2 cushionOffset = vec2(bsHash(cushionCell), bsHash(cushionCell + 7.7));
         float cushion = 1.0 - smoothstep(0.18, 0.34, length(fract(p * 1.6) - 0.2 - 0.6 * cushionOffset));
         float cushionTone = bsHash(cushionCell + 3.1);
-        moss *= 1.0 + cushion * (cushionTone < 0.5 ? -0.16 : 0.1);
+        moss *= 1.0 + cushion * (cushionTone < 0.5 ? -0.11 : 0.07);
         // 花：羽扇豆紫、毛茛黄都是**圆点**（上一版是方块像素才被删掉），只在几片区域出现。
         vec2 flowerCell = floor(p * 2.3);
         vec2 flowerOffset = vec2(bsHash(flowerCell + 1.3), bsHash(flowerCell + 9.1));
@@ -317,7 +332,7 @@ function createTerrain(lavaGlow: { value: number }, clock: { value: number }) {
           // Exposed rock uses its triangle plane, as on Jade Peak; turf stays smooth.
           vec3 facetNormal = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
           normal = normalize(mix(normal, facetNormal, materialSurface.z * 0.85));
-          vec3 world = bump * 0.12 * materialSurface.x + rockBump * 0.03 * materialSurface.z;
+          vec3 world = bump * 0.075 * materialSurface.x + rockBump * 0.03 * materialSurface.z;
           float rope = cos(length(q - vec2(${LAVA_VENT[0].toFixed(1)}, ${LAVA_VENT[1].toFixed(1)})) * 3.1 + bsNoise(q * 0.45) * 5.0);
           vec2 direction = normalize(q - vec2(${LAVA_VENT[0].toFixed(1)}, ${LAVA_VENT[1].toFixed(1)}) + 0.001);
           world += vec3(direction.x, 0.0, direction.y) * rope * materialSurface.w * 0.32;
@@ -325,7 +340,7 @@ function createTerrain(lavaGlow: { value: number }, clock: { value: number }) {
         }`,
         )
   }
-  material.customProgramCacheKey = () => 'black-sand-terrain-v8'
+  material.customProgramCacheKey = () => 'black-sand-terrain-v11'
   const mesh = new THREE.Mesh(geometry, material)
   mesh.receiveShadow = true
   mesh.castShadow = true

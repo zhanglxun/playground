@@ -66,7 +66,9 @@ export function blackSandPlantSpots(): PlantSpot[] {
         jz = z + (seedUnit(salt * 2.9) - 0.5) * step
       if (!greenWild(jx, jz)) continue
       const patch = 0.5 + 0.5 * wobble(jx, jz, 0.22)
-      if (patch < 0.62) continue
+      // 岩组四周的一圈草丛不按片区稀疏：石头脚下长草，石头才扎在地里。
+      const onKnoll = tundraOutcropRelief(jx, jz) > 0.01
+      if (!onKnoll && patch < 0.62) continue
       const roll = seedUnit(salt * 5.1)
       const lupineField = 0.5 + 0.5 * wobble(jx + 300, jz, 0.05)
       const kind = lupineField > 0.7 && roll < 0.45 ? 'lupine' : 'tussock'

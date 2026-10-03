@@ -27,8 +27,10 @@ export function createRockFoam(spots: readonly RockSpot[], clock: { value: numbe
     (spot, i) => (phase[i] = seedUnit(spot.position[0] * 3.1 + spot.position[2] * 1.7) * 6.28),
   )
   geometry.setAttribute('ringPhase', new THREE.InstancedBufferAttribute(phase, 1))
-  const material = new THREE.MeshBasicMaterial({
+  // 受光材质：不受光的话夜里每块石头都镶着一圈纯白，比月光下的海亮得多。
+  const material = new THREE.MeshStandardMaterial({
     color: 0xf6fbfb,
+    roughness: 0.9,
     transparent: true,
     depthWrite: false,
     polygonOffset: true,
@@ -76,7 +78,7 @@ export function createRockFoam(spots: readonly RockSpot[], clock: { value: numbe
         if (diffuseColor.a < 0.02) discard;`,
       )
   }
-  material.customProgramCacheKey = () => 'black-sand-rock-foam-v1'
+  material.customProgramCacheKey = () => 'black-sand-rock-foam-v2'
   const mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, rings.length))
   mesh.name = '绕岩白沫'
   mesh.renderOrder = 4

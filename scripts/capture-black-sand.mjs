@@ -24,6 +24,8 @@ const views = [
   // 与 concept-05 同构图：东侧熔岩入海。
   ['lava', 'pos=135,110,150&target=108,2,16&zoom=4', [1536, 1024]],
   ['flora', 'pos=70,30,-20&target=40,4,-60&zoom=16', [1536, 1024]],
+  // 平地岩组近景。
+  ['outcrop', 'pos=30,60,60&target=8,3,44&zoom=7', [1536, 1024]],
   // 火山近景。
   ['volcano', 'pos=30,140,110&target=-4,12,-68&zoom=3', [1536, 1024]],
 ].filter(([name]) => !only || only.includes(name))
