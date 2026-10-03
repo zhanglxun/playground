@@ -387,6 +387,42 @@ renderer.setAnimationLoop(() => {
   if (frozen) renderer.domElement.dataset.previewTime = String(elapsed)
 })
 
+// `&bench=N`：在当前画面上连续渲染 N 帧、每帧读回一个像素逼 GPU 画完（Metal 上
+// `gl.finish()` 不阻塞），平均耗时与
+// `renderer.info` 写到 canvas 的 dataset 上，给性能脚本读。只是开发工具，正式游戏不走这里。
+// `&hide=浪,草丛`：按名字片段隐藏世界里的物体，性能排查时逐项关掉看谁贵。
+for (const fragment of params.get('hide')?.split(',').filter(Boolean) ?? [])
+  world.root.traverse((object) => {
+    if (object.name.includes(fragment)) object.visible = false
+  })
+
+if (params.has('bench')) {
+  const frames = Math.max(1, Number(params.get('bench')) || 60)
+  const gl = renderer.getContext()
+  const pixel = new Uint8Array(4)
+  const sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+  window.setTimeout(() => {
+    renderer.setAnimationLoop(null)
+    world.update(elapsed)
+    for (let i = 0; i < 5; i++) renderer.render(scene, camera)
+    sync()
+    const start = performance.now()
+    for (let i = 0; i < frames; i++) {
+      world.update(elapsed + i / 60)
+      renderer.render(scene, camera)
+      sync()
+    }
+    const ms = (performance.now() - start) / frames
+    const debug = gl.getExtension('WEBGL_debug_renderer_info')
+    Object.assign(renderer.domElement.dataset, {
+      benchMs: ms.toFixed(3),
+      benchCalls: String(renderer.info.render.calls),
+      benchTriangles: String(renderer.info.render.triangles),
+      benchGpu: debug ? String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)) : 'unknown',
+    })
+  }, 1500)
+}
+
 window.addEventListener('resize', () => {
   const nextAspect = window.innerWidth / window.innerHeight
   camera.left = -halfHeight * nextAspect

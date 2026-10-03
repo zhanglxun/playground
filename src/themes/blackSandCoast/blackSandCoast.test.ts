@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
+import { summarizeSceneCost } from '../../rendering/sceneCost'
 import { validateThemePack } from '../validateThemePack'
 import { BLACK_SAND_COAST_THEME } from './blackSandCoastTheme'
 import { BEACH_RUNUP, buildSurfStrip, swashFront, swashReach, SURF_PERIOD } from './blackSandSurf'
@@ -393,5 +394,19 @@ describe('黑沙火山岸 · 苔原岩组', () => {
         }
     }
     expect(blackSandBuildableStats().ratio).toBeGreaterThanOrEqual(0.6)
+  })
+})
+
+describe('黑沙火山岸 · 渲染预算', () => {
+  // 2026-10-03 实测（M5 Pro / ANGLE Metal / 1536×1024，scripts/bench-black-sand.mjs）：
+  // 着色器分支优化后每帧 2.4～3.2 ms，与翡翠孤峰同档；静态成本 34 绘制 / 41 万面 / 15 材质。
+  // 这里守静态上界，防止某次改动把绘制次数或面数翻倍；帧耗时看基准脚本。
+  it('绘制次数、面数、材质数不超预算', () => {
+    const world = createBlackSandWorld(BLACK_SAND_COAST_THEME.world)
+    const cost = summarizeSceneCost(world.root)
+    expect(cost.drawCalls).toBeLessThanOrEqual(40)
+    expect(cost.triangles).toBeLessThanOrEqual(450_000)
+    expect(cost.materials).toBeLessThanOrEqual(16)
+    world.dispose()
   })
 })

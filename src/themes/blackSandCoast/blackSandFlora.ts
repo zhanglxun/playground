@@ -188,16 +188,17 @@ function lupineGeometry(): THREE.BufferGeometry {
     stem.translate(sx!, h! / 2, sz!)
     append(Array.from(stem.getAttribute('position').array), green)
     stem.dispose()
-    for (let tier = 0; tier < 8; tier++) {
-      const t = tier / 8,
+    // 6 层 × 4 朵：游戏镜头下单朵小花不到一个像素，8 × 5 只是多出来的面。
+    for (let tier = 0; tier < 6; tier++) {
+      const t = tier / 6,
         y = h! * (0.43 + 0.55 * t)
       const radius = 0.13 * (1 - t * 0.7)
       const colour = purple.clone().lerp(pale, t * 0.8)
-      for (let k = 0; k < 5; k++) {
-        const a = (k * Math.PI * 2) / 5 + tier * 0.55,
+      for (let k = 0; k < 4; k++) {
+        const a = (k * Math.PI * 2) / 4 + tier * 0.7,
           dx = Math.cos(a),
           dz = Math.sin(a)
-        const w = radius * 0.6
+        const w = radius * 0.75
         const root: Point = [sx!, y - 0.045, sz!]
         const left: Point = [sx! + dx * radius - dz * w, y + 0.025, sz! + dz * radius + dx * w]
         const right: Point = [sx! + dx * radius + dz * w, y + 0.025, sz! + dz * radius - dx * w]

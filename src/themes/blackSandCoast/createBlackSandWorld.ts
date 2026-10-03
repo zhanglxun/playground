@@ -93,7 +93,10 @@ function terrainColour(
     const edge = coastEdgeAt(angle)
     // Rocky shores have grassy shelves and exposed pockets, not a uniform black border.
     // Keep the beach's dry-sand boundary; on rock, vegetation can descend the upper bank.
-    const turfReach = (1 - beach) * (2.1 + 1.5 * wobble(x, z, 0.16) + 0.7 * wobble(x + 17, z, 0.53))
+    const turfReach =
+      (1 - beach) * (2.1 + 1.5 * wobble(x, z, 0.16) + 0.7 * wobble(x + 17, z, 0.53)) +
+      // 沙滩上缘：草舌一条条伸下沙坡、沙也一小块一小块咬进草地——一条光滑的直线读成"贴上去的"。
+      beach * Math.max(-0.6, 0.7 + 1.5 * wobble(x, z, 0.33) + 0.8 * wobble(x + 5, z - 3, 0.85))
     const inland = 1 - THREE.MathUtils.smoothstep(r, edge - 0.6 + turfReach, edge + 1.2 + turfReach)
     const relief = volcanoRelief(x, z)
     const { d: dv, theta } = volcanoCoordinates(x, z)
@@ -244,10 +247,13 @@ function createTerrain(lavaGlow: { value: number }, clock: { value: number }) {
           /* glsl */ `#include <color_fragment>
         vec2 p = bsWorld.xz;
         vec4 materialSurface = bsSurface;
+        // 性能：每一类地表的细节噪声只在该类地表上算（海床占了大半屏，四个权重全是 0）。
+        float wetSand = 0.0;
         // —— 火山露岩 ——
         // 顶点里存的是"离苔线多远"的有符号值（线性插值是连续的），像素里加一点噪声再窄窄地切，
         // 苔与岩的边界是干净的指状条纹，不再是三角形斑或墨迹斑。
         // 三档噪声：最低一档把交界推出几个单位的大犬牙（全景看得见），高两档打碎边缘。
+        if (bsVolcanic.a > -0.99) {
         float volcanicEdge = bsVolcanic.a + (bsNoise(p * 0.22) - 0.5) * 0.7
           + (bsNoise(p * 0.9 + 3.0) - 0.5) * 0.35 + (bsNoise(p * 3.0) - 0.5) * 0.12;
         float isVolcano = step(-0.99, bsVolcanic.a);
@@ -260,7 +266,9 @@ function createTerrain(lavaGlow: { value: number }, clock: { value: number }) {
         diffuseColor.rgb = mix(diffuseColor.rgb, bsVolcanic.rgb, bareRock);
         materialSurface.x *= 1.0 - bareRock;
         materialSurface.z = max(materialSurface.z, bareRock);
+        }
         // —— 苔原 ——
+        if (materialSurface.x > 0.001) {
         // 上一版把大块明暗加到 ±26%（读成云影 / 脏污），又把草丛、草叶、花全拿掉——大块糊、
         // 小块平，"苔"就没了。反过来：大块只留 ±8% 的冷暖起伏，细节放回来。
         vec2 turfDomain = p + vec2(bsNoise(p * 0.04), bsNoise(p * 0.035 + 13.0)) * 12.0;
@@ -287,31 +295,39 @@ function createTerrain(lavaGlow: { value: number }, clock: { value: number }) {
         moss = mix(moss, vec3(0.30, 0.17, 0.62), flowerDot * lupineField * step(0.55, flowerRoll));
         moss = mix(moss, vec3(0.85, 0.7, 0.12), flowerDot * step(0.985, flowerRoll));
         diffuseColor.rgb = mix(diffuseColor.rgb, moss, materialSurface.x);
+        }
         // —— 黑沙 ——
+        if (materialSurface.y > 0.001) {
         float grain = bsHash(floor(p * 7.0)) * 0.6 + bsNoise(p * 1.3) * 0.4;
         float ripple = sin(bsWorld.x * 0.9 + sin(bsWorld.z * 0.35) * 2.0) * 0.5 + 0.5;
         vec3 sand = diffuseColor.rgb * (0.93 + 0.1 * grain + 0.025 * ripple);
-        sand *= mix(1.0, 0.68, swashWet(bsShore, bsTime));
+        wetSand = swashWet(bsShore, bsTime);
+        sand *= mix(1.0, 0.68, wetSand);
         diffuseColor.rgb = mix(diffuseColor.rgb, sand, materialSurface.y);
+        }
         // —— 火山渣与岩面 ——
+        if (materialSurface.z > 0.001) {
         float cinders = bsNoise(p * 2.2) * 0.55 + bsHash(floor(p * 5.0)) * 0.45;
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * (0.93 + 0.14 * cinders), materialSurface.z);
+        }
         // —— 新熔岩 ——
+        if (materialSurface.w > 0.001) {
         // 绳状旋纹：以熔岩来处为心的一圈圈弧（往下游凸），再用噪声扭一扭。
         float ropes = sin(length(p - vec2(${LAVA_VENT[0].toFixed(1)}, ${LAVA_VENT[1].toFixed(1)})) * 3.1 + bsNoise(p * 0.45) * 5.0);
         float folds = 0.95 + 0.38 * smoothstep(-0.4, 0.9, ropes) + 0.1 * bsNoise(p * 3.0);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * folds, materialSurface.w);`,
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * folds, materialSurface.w);
+        }`,
         )
         .replace(
           '#include <roughnessmap_fragment>',
           `#include <roughnessmap_fragment>
-          roughnessFactor = mix(roughnessFactor, 0.28, swashWet(bsShore, bsTime) * materialSurface.y);`,
+          roughnessFactor = mix(roughnessFactor, 0.28, wetSand * materialSurface.y);`,
         )
         .replace(
           '#include <emissivemap_fragment>',
           /* glsl */ `#include <emissivemap_fragment>
         // 熔岩地的裂缝：细细的亮橙线，白天几乎看不见，夜里透出来。
-        {
+        if (materialSurface.w > 0.001) {
           float crackField = abs(bsNoise(bsWorld.xz * 0.8) - 0.5) + abs(bsNoise(bsWorld.xz * 2.1 + 7.0) - 0.5) * 0.5;
           float crack = 1.0 - smoothstep(0.015, 0.05, crackField);
           totalEmissiveRadiance += vec3(0.014, 0.021, 0.033) * materialSurface.w * bsLavaGlow * (0.7 + 0.3 * bsNoise(bsWorld.xz * 0.5));
@@ -325,22 +341,31 @@ function createTerrain(lavaGlow: { value: number }, clock: { value: number }) {
         {
           vec2 q = bsWorld.xz;
           float e = 0.18;
-          float c0 = bsTussock(q);
-          vec3 bump = vec3(-(bsTussock(q + vec2(e, 0.0)) - c0) / e, 0.0, -(bsTussock(q + vec2(0.0, e)) - c0) / e);
-          float cinderBump = bsNoise(q * 2.2);
-          vec3 rockBump = vec3(-(bsNoise((q + vec2(e, 0.0)) * 2.2) - cinderBump) / e, 0.0, -(bsNoise((q + vec2(0.0, e)) * 2.2) - cinderBump) / e);
-          // Exposed rock uses its triangle plane, as on Jade Peak; turf stays smooth.
+          vec3 world = vec3(0.0);
+          if (materialSurface.x > 0.001) {
+            float c0 = bsTussock(q);
+            vec3 bump = vec3(-(bsTussock(q + vec2(e, 0.0)) - c0) / e, 0.0, -(bsTussock(q + vec2(0.0, e)) - c0) / e);
+            world += bump * 0.075 * materialSurface.x;
+          }
+          // 面法线用的屏幕导数必须在分支外取（导数在分支里未定义）。
           vec3 facetNormal = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
-          normal = normalize(mix(normal, facetNormal, materialSurface.z * 0.85));
-          vec3 world = bump * 0.075 * materialSurface.x + rockBump * 0.03 * materialSurface.z;
-          float rope = cos(length(q - vec2(${LAVA_VENT[0].toFixed(1)}, ${LAVA_VENT[1].toFixed(1)})) * 3.1 + bsNoise(q * 0.45) * 5.0);
-          vec2 direction = normalize(q - vec2(${LAVA_VENT[0].toFixed(1)}, ${LAVA_VENT[1].toFixed(1)}) + 0.001);
-          world += vec3(direction.x, 0.0, direction.y) * rope * materialSurface.w * 0.32;
+          if (materialSurface.z > 0.001) {
+            float cinderBump = bsNoise(q * 2.2);
+            vec3 rockBump = vec3(-(bsNoise((q + vec2(e, 0.0)) * 2.2) - cinderBump) / e, 0.0, -(bsNoise((q + vec2(0.0, e)) * 2.2) - cinderBump) / e);
+            // Exposed rock uses its triangle plane, as on Jade Peak; turf stays smooth.
+            normal = normalize(mix(normal, facetNormal, materialSurface.z * 0.85));
+            world += rockBump * 0.03 * materialSurface.z;
+          }
+          if (materialSurface.w > 0.001) {
+            float rope = cos(length(q - vec2(${LAVA_VENT[0].toFixed(1)}, ${LAVA_VENT[1].toFixed(1)})) * 3.1 + bsNoise(q * 0.45) * 5.0);
+            vec2 direction = normalize(q - vec2(${LAVA_VENT[0].toFixed(1)}, ${LAVA_VENT[1].toFixed(1)}) + 0.001);
+            world += vec3(direction.x, 0.0, direction.y) * rope * materialSurface.w * 0.32;
+          }
           normal = normalize(normal + (viewMatrix * vec4(world, 0.0)).xyz);
         }`,
         )
   }
-  material.customProgramCacheKey = () => 'black-sand-terrain-v11'
+  material.customProgramCacheKey = () => 'black-sand-terrain-v12'
   const mesh = new THREE.Mesh(geometry, material)
   mesh.receiveShadow = true
   mesh.castShadow = true
