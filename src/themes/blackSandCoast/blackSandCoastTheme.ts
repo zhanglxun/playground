@@ -1,6 +1,8 @@
 import type { ThemePack } from '../types'
 import { ATOLL_LAGOON_THEME } from '../atollLagoon/atollLagoonTheme'
+import { WATER_FACILITY_DEFINITIONS, WATER_FACILITY_IDS } from '../../data/waterFacilities'
 import { MISSION_METRICS } from '../../domain/missions/TutorialMissionSystem'
+import { withWaterFacilities } from '../withWaterFacilities'
 import { BLACK_SAND_COAST_LANDMARKS } from './blackSandCoastLandmarks'
 import {
   BLACK_SAND_GRID,
@@ -13,10 +15,14 @@ import { createBlackSandWorld } from './createBlackSandWorld'
 /** 入口格：沙滩西段后面的苔原上，世界 (-20, 48)。 */
 const entrance = { x: 78, y: 112 }
 
+/** 共用前面主题的全部设施：环礁目录（含嘉年华共享件）+ 三种水上设施，和翡翠孤峰同一套。 */
+const facilities = withWaterFacilities(ATOLL_LAGOON_THEME.facilities)
+
 /**
- * 黑沙火山岸——**草稿**（样板阶段，只给开发工具用，不进主题选择页、不进存档）。
+ * 黑沙火山岸：北方苔原海岸、黑沙滩与白色碎浪、玄武岩柱岬角、东侧一小片熔岩入海。
  *
- * 设施目录暂借环礁潟湖，毕业时按用户拍板换成"共用前面全部主题的设施"。
+ * 第十一个入口主题（2026-10-06 接入，排在选择页最末、带解锁条件）。场景仍在打磨，
+ * 不设专属机制，设施、事件与内容包全部沿用环礁潟湖。
  * 见 `docs/design/specs/黑沙火山岸-场景设计.md`。
  */
 export const BLACK_SAND_COAST_THEME: ThemePack = {
@@ -24,9 +30,9 @@ export const BLACK_SAND_COAST_THEME: ThemePack = {
   version: 1,
   branding: {
     cityName: '黑沙火山岸',
-    gameTitle: '黑沙火山岸 · 样板预览',
+    gameTitle: '黑沙火山岸',
     sceneAriaLabel: '黑沙滩、白色碎浪、苔原平地与远处的矮火山',
-    tutorialCompleteMessage: '黑沙火山岸仍在样板阶段。',
+    tutorialCompleteMessage: '继续在苔原上建设你的黑沙火山岸乐园。',
   },
   world: {
     mapGrid: { ...BLACK_SAND_GRID, terrainOverrides: blackSandTerrainOverrides() },
@@ -69,9 +75,16 @@ export const BLACK_SAND_COAST_THEME: ThemePack = {
     protectedZones: [],
   },
   createWorld: createBlackSandWorld,
-  facilities: ATOLL_LAGOON_THEME.facilities,
-  models: ATOLL_LAGOON_THEME.models,
+  facilities,
+  models: {
+    ...ATOLL_LAGOON_THEME.models,
+    facilityModelKeys: [
+      ...ATOLL_LAGOON_THEME.models.facilityModelKeys,
+      ...WATER_FACILITY_IDS.map((id) => WATER_FACILITY_DEFINITIONS[id].modelKey),
+    ],
+  },
   missions: {
+    // 和翡翠孤峰一样全开放、正常收费：开局 500 金币只够水上摩托，后面的靠门票攒。
     definitions: [
       {
         id: 'black-sand-look-around',
@@ -87,12 +100,53 @@ export const BLACK_SAND_COAST_THEME: ThemePack = {
           },
         ],
       },
+      {
+        id: 'black-sand-first-wake',
+        title: '冷海上的第一道白浪',
+        rewardLabel: '奖励：150 金币',
+        reward: { coins: 150 },
+        objectives: [
+          {
+            id: 'build-jet-ski',
+            label: '在沙滩后的苔原边建一座水上摩托',
+            metric: MISSION_METRICS.facilityBuilt('jet-ski'),
+            target: 1,
+          },
+          {
+            id: 'connect-jet-ski',
+            label: '修路把它连到入口',
+            metric: MISSION_METRICS.facilityConnected('jet-ski'),
+            target: 1,
+          },
+        ],
+      },
+      {
+        id: 'black-sand-lava-flight',
+        title: '从空中看熔岩入海',
+        rewardLabel: '奖励：300 金币、1 颗快乐星星',
+        reward: { coins: 300, happyStars: 1 },
+        objectives: [
+          {
+            id: 'build-seaplane',
+            label: '建一座水上飞机，带游客飞过东岸的熔岩',
+            metric: MISSION_METRICS.facilityBuilt('seaplane'),
+            target: 1,
+          },
+        ],
+      },
     ],
-    initialUnlockedFacilityIds: Object.keys(ATOLL_LAGOON_THEME.facilities.definitions),
-    referencedFacilityIds: [],
+    initialUnlockedFacilityIds: Object.keys(facilities.definitions),
+    referencedFacilityIds: ['jet-ski', 'seaplane'],
   },
   events: ATOLL_LAGOON_THEME.events,
   extensions: [],
+  content: {
+    ...ATOLL_LAGOON_THEME.content!,
+    zonePacks: ATOLL_LAGOON_THEME.content!.zonePacks.map((zone) => ({
+      ...zone,
+      scope: 'black-sand-coast',
+    })),
+  },
   weatherPalette: {
     ...ATOLL_LAGOON_THEME.weatherPalette,
     sky: {

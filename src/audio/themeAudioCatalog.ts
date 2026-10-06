@@ -19,6 +19,11 @@ export const THEME_AUDIO_SCENES: Readonly<Record<string, ThemeAudioScene>> = {
   'jade-peak': scene('jade-peak', '翡翠孤峰 · 山岚碧潮'),
   'red-rock-canyon': scene('red-rock-canyon', '红岩峡谷 · 日落回声'),
   'glacier-aurora': scene('glacier-aurora', '冰川极光 · 寒光'),
+  // 还没有专属编曲：先借冰川极光那首冷色调的，标题照实写出处。
+  'black-sand-coast': {
+    themeId: 'black-sand-coast',
+    music: { title: '冰川极光 · 寒光（暂借）', day: '/audio/themes/glacier-aurora/day.mp3' },
+  },
 }
 
 export const AUDIO_EFFECTS = {

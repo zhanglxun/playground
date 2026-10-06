@@ -9,6 +9,7 @@ import { NEW_ZEALAND_THEME } from './newZealand/newZealandTheme'
 import { GLACIER_AURORA_THEME } from './glacierAurora/glacierAuroraTheme'
 import { RED_ROCK_CANYON_THEME } from './redRockCanyon/redRockCanyonTheme'
 import { JADE_PEAK_THEME } from './jadePeak/jadePeakTheme'
+import { BLACK_SAND_COAST_THEME } from './blackSandCoast/blackSandCoastTheme'
 
 export const themeRegistry = new ThemeRegistry([
   SYDNEY_THEME,
@@ -21,9 +22,11 @@ export const themeRegistry = new ThemeRegistry([
   RED_ROCK_CANYON_THEME,
   CORAL_COVE_THEME,
   JADE_PEAK_THEME,
+  BLACK_SAND_COAST_THEME,
 ])
 export {
   ATOLL_LAGOON_THEME,
+  BLACK_SAND_COAST_THEME,
   GLACIER_AURORA_THEME,
   EGYPT_THEME,
   GUANGZHOU_THEME,

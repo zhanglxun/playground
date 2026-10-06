@@ -1,6 +1,9 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
+import { createFacilityInstance, type FacilityRotation } from '../../domain/facilities/Facility'
+import { MapGrid } from '../../domain/world/MapGrid'
+import { MapOccupancy } from '../../domain/world/MapOccupancy'
 import { summarizeSceneCost } from '../../rendering/sceneCost'
 import { validateThemePack } from '../validateThemePack'
 import { BLACK_SAND_COAST_THEME } from './blackSandCoastTheme'
@@ -408,5 +411,21 @@ describe('黑沙火山岸 · 渲染预算', () => {
     expect(cost.triangles).toBeLessThanOrEqual(450_000)
     expect(cost.materials).toBeLessThanOrEqual(16)
     world.dispose()
+  })
+
+  it('任务要的水上设施在岛上有合法位置：码头能跨过沙滩伸进开阔水面', () => {
+    const grid = new MapGrid(BLACK_SAND_COAST_THEME.world.mapGrid)
+    const occupancy = new MapOccupancy(grid)
+    for (const id of ['jet-ski', 'parasail-tow', 'seaplane']) {
+      const definition = BLACK_SAND_COAST_THEME.facilities.definitions[id]!
+      let valid = 0
+      for (let y = 0; y < grid.height; y += 2)
+        for (let x = 0; x < grid.width; x += 2)
+          for (const rotation of [0, 90] as FacilityRotation[]) {
+            const instance = createFacilityInstance('t', definition, { x, y }, rotation)
+            if (occupancy.checkFacilityPlacement(instance, definition).valid) valid++
+          }
+      expect(valid, id).toBeGreaterThan(5)
+    }
   })
 })

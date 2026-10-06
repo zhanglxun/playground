@@ -232,6 +232,9 @@ button.theme-nav-item.is-selected:hover {
 .home-theme-atoll-lagoon .theme-thumbnail {
   background: linear-gradient(145deg, #cdf1ea, #4fb8c4);
 }
+.home-theme-black-sand-coast .theme-thumbnail {
+  background: linear-gradient(145deg, #c9d6b4, #3e4a44);
+}
 
 .theme-nav-copy {
   display: grid;
@@ -313,6 +316,10 @@ button.theme-nav-item.is-selected:hover {
 /* 环礁：深海 → 礁湖青 → 白沙，照岛的真实色序从外往里排 */
 .theme-hero.home-theme-atoll-lagoon {
   background: linear-gradient(115deg, #0f3d5c 0%, #2f9fae 54%, #f0e0b8 130%);
+}
+/* 黑沙火山岸：黑沙 → 冷海青 → 苔原绿 */
+.theme-hero.home-theme-black-sand-coast {
+  background: linear-gradient(115deg, #1c1d20 0%, #2a6f78 52%, #9fb67a 130%);
 }
 
 .theme-hero-artwork {

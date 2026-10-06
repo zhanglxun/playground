@@ -115,4 +115,15 @@ export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
     // 锁只管新的。卡片上那句「经营过 3 个主题后开放」由这个条件推导，不是手写文案。
     unlock: { kind: 'themes-visited', count: 3 },
   },
+  {
+    id: 'black-sand-coast',
+    cityName: '黑沙火山岸',
+    title: '黑沙火山岸',
+    description: '在北方苔原上经营乐园，脚下是黑沙滩与白色碎浪，远处矮火山，东岸熔岩流进冷海。',
+    icon: '🌋',
+    // 第十一个可玩主题（2026-10-06）。场景仍在打磨：排在选择页最末，
+    // 并像红岩峡谷一样带解锁条件，不让新玩家一进来就从这里开始。
+    availability: 'playable',
+    unlock: { kind: 'themes-visited', count: 3 },
+  },
 ]
