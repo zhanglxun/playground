@@ -5,6 +5,8 @@ import { inColumnBand } from './blackSandHeadland'
 import {
   GROUND_Y,
   tundraOutcropRelief,
+  TARN,
+  tarnDepression,
   VOLCANO,
   blackSandHeight,
   blackSandTerrainAt,
@@ -43,6 +45,9 @@ function greenWild(x: number, z: number): boolean {
   if (h < 1.2 || isBuildableGround(x, z) || lavaAt(x, z) > 0.02) return false
   const knoll = tundraOutcropRelief(x, z)
   if (knoll > 0.01 && knoll < 0.15) return true
+  // 湖岸一圈：水面以上、可建面以下的那道缓坡长莎草，不进水里。
+  const tarn = tarnDepression(x, z)
+  if (tarn > 0) return h > TARN.water + 0.12
   const angle = Math.atan2(z, x)
   const r = shapedRadius(x, z)
   const edge = coastEdgeAt(angle)
@@ -67,7 +72,7 @@ export function blackSandPlantSpots(): PlantSpot[] {
       if (!greenWild(jx, jz)) continue
       const patch = 0.5 + 0.5 * wobble(jx, jz, 0.22)
       // 岩组四周的一圈草丛不按片区稀疏：石头脚下长草，石头才扎在地里。
-      const onKnoll = tundraOutcropRelief(jx, jz) > 0.01
+      const onKnoll = tundraOutcropRelief(jx, jz) > 0.01 || tarnDepression(jx, jz) > 0
       if (!onKnoll && patch < 0.62) continue
       const roll = seedUnit(salt * 5.1)
       const lupineField = 0.5 + 0.5 * wobble(jx + 300, jz, 0.05)

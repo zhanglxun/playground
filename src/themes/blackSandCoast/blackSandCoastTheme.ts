@@ -1,9 +1,15 @@
-import type { ThemePack } from '../types'
+import type { CellTerrainOverride } from '../../domain/world/MapGrid'
+import type { ProtectedZone, ThemePack } from '../types'
 import { ATOLL_LAGOON_THEME } from '../atollLagoon/atollLagoonTheme'
-import { WATER_FACILITY_DEFINITIONS, WATER_FACILITY_IDS } from '../../data/waterFacilities'
-import { MISSION_METRICS } from '../../domain/missions/TutorialMissionSystem'
-import { withWaterFacilities } from '../withWaterFacilities'
+import { withCarnivalFacilities } from '../withCarnivalFacilities'
 import { BLACK_SAND_COAST_LANDMARKS } from './blackSandCoastLandmarks'
+import {
+  BLACK_SAND_EVENT_DEFINITIONS,
+  BLACK_SAND_FACILITY_CATALOG,
+  BLACK_SAND_FACILITY_MODEL_KEYS,
+  BLACK_SAND_MISSIONS,
+  LAVA_TOWER_ID,
+} from './blackSandFacilities'
 import {
   BLACK_SAND_GRID,
   GROUND_Y,
@@ -15,17 +21,34 @@ import { createBlackSandWorld } from './createBlackSandWorld'
 /** 入口格：沙滩西段后面的苔原上，世界 (-20, 48)。 */
 const entrance = { x: 78, y: 112 }
 
-/** 共用前面主题的全部设施：环礁目录（含嘉年华共享件）+ 三种水上设施，和翡翠孤峰同一套。 */
-const facilities = withWaterFacilities(ATOLL_LAGOON_THEME.facilities)
+/**
+ * 入园门的石柱簇和石堆落在入口格左右各三格（见 `blackSandEntrance.ts`），这六格设为
+ * 保护格：不然玩家能把设施贴着入口摆，门柱直接插进设施里。
+ */
+const gateZone: ProtectedZone = {
+  id: 'black-sand-entrance-gate',
+  name: '入园石柱门',
+  cells: [-3, -2, -1, 1, 2, 3].map((dx) => ({ x: entrance.x + dx, y: entrance.y })),
+}
+
+function terrainOverrides(): CellTerrainOverride[] {
+  const byCell = new Map<string, CellTerrainOverride>()
+  for (const override of blackSandTerrainOverrides())
+    byCell.set(`${override.coordinate.x}:${override.coordinate.y}`, override)
+  for (const coordinate of gateZone.cells)
+    byCell.set(`${coordinate.x}:${coordinate.y}`, { coordinate, terrain: 'protected' })
+  return [...byCell.values()]
+}
 
 /**
  * 黑沙火山岸：北方苔原海岸、黑沙滩与白色碎浪、玄武岩柱岬角、东侧一小片熔岩入海。
  *
- * 第十一个入口主题（2026-10-06 接入，排在选择页最末、带解锁条件）。场景仍在打磨，
- * 不设专属机制，设施、事件与内容包全部沿用环礁潟湖。
+ * 第十一个入口主题（2026-10-06 接入，排在选择页最末、带解锁条件）。不设专属机制；
+ * 设施是共享设施 + 水上三件 + 嘉年华，展示文案按本岛重写（`blackSandFacilities.ts`）。
+ * 熔岩靠预置的熔岩观景塔和第二条任务接进经营。
  * 见 `docs/design/specs/黑沙火山岸-场景设计.md`。
  */
-export const BLACK_SAND_COAST_THEME: ThemePack = {
+export const BLACK_SAND_COAST_THEME: ThemePack = withCarnivalFacilities({
   id: 'black-sand-coast',
   version: 1,
   branding: {
@@ -35,7 +58,7 @@ export const BLACK_SAND_COAST_THEME: ThemePack = {
     tutorialCompleteMessage: '继续在苔原上建设你的黑沙火山岸乐园。',
   },
   world: {
-    mapGrid: { ...BLACK_SAND_GRID, terrainOverrides: blackSandTerrainOverrides() },
+    mapGrid: { ...BLACK_SAND_GRID, terrainOverrides: terrainOverrides() },
     entrance,
     environment: {
       groundSurfaceY: GROUND_Y,
@@ -48,14 +71,17 @@ export const BLACK_SAND_COAST_THEME: ThemePack = {
     },
     camera: {
       boundary: 150,
-      // 从南边看过来：黑沙滩在前景，火山压在画面上沿，熔岩入海在右缘。
-      initialPosition: [40, 210, 250],
-      initialTarget: [0, 0, 15],
-      initialZoom: 1.5,
+      // 从南边看过来，开场就是入口一带的近景：入园门、三条步道、小湖、火山脚下的农舍。
+      //原先 1.5 倍（可见高度 200）一屏装下整岛，设施和路小得看不清；
+      // 2.4 倍（可见高度 125）与翡翠孤峰开场的 133 相近；焦点压在入口北边，农舍和沙滩都在框里。整岛远景靠滚轮拉远。
+      initialPosition: [30, 210, 258],
+      initialTarget: [-6, 0, 18],
+      initialZoom: 2.4,
       viewHeight: 300,
       minPolarAngleDegrees: 14,
       maxPolarAngleDegrees: 76,
-      minZoom: 0.8,
+      // 300 / 1 = 300：整岛加一圈海正好一屏。再远只剩海和地形裙边。
+      minZoom: 1,
       maxZoom: 20,
       zoomToCursor: true,
     },
@@ -67,86 +93,28 @@ export const BLACK_SAND_COAST_THEME: ThemePack = {
       { id: 'black-sand-volcano', name: '火山口', kind: 'natural' },
       { id: 'black-sand-chapel', name: '海岸小教堂', kind: 'architecture' },
       { id: 'black-sand-lookout', name: '熔岩观景台', kind: 'architecture' },
+      { id: 'black-sand-farmstead', name: '火山脚下的草皮农舍', kind: 'architecture' },
     ],
     ambientElements: [
       { id: 'black-sand-terrain', name: '苔原、火山与黑沙滩', kind: 'promenade' },
       { id: 'black-sand-water', name: '北大西洋与碎浪', kind: 'water' },
+      { id: 'black-sand-trails', name: '苔原步道与石堆路标', kind: 'promenade' },
     ],
-    protectedZones: [],
+    protectedZones: [gateZone],
   },
   createWorld: createBlackSandWorld,
-  facilities,
-  models: {
-    ...ATOLL_LAGOON_THEME.models,
-    facilityModelKeys: [
-      ...ATOLL_LAGOON_THEME.models.facilityModelKeys,
-      ...WATER_FACILITY_IDS.map((id) => WATER_FACILITY_DEFINITIONS[id].modelKey),
-    ],
-  },
+  facilities: BLACK_SAND_FACILITY_CATALOG,
+  models: { ...ATOLL_LAGOON_THEME.models, facilityModelKeys: BLACK_SAND_FACILITY_MODEL_KEYS },
   missions: {
-    // 和翡翠孤峰一样全开放、正常收费：开局 500 金币只够水上摩托，后面的靠门票攒。
-    definitions: [
-      {
-        id: 'black-sand-look-around',
-        title: '认识黑沙海岸',
-        rewardLabel: '看一看黑沙滩上的浪',
-        reward: { coins: 0 },
-        objectives: [
-          {
-            id: 'black-sand-camera',
-            label: '缩放镜头，看浪推上黑沙滩',
-            metric: MISSION_METRICS.cameraZoomed,
-            target: 1,
-          },
-        ],
-      },
-      {
-        id: 'black-sand-first-wake',
-        title: '冷海上的第一道白浪',
-        rewardLabel: '奖励：150 金币',
-        reward: { coins: 150 },
-        objectives: [
-          {
-            id: 'build-jet-ski',
-            label: '在沙滩后的苔原边建一座水上摩托',
-            metric: MISSION_METRICS.facilityBuilt('jet-ski'),
-            target: 1,
-          },
-          {
-            id: 'connect-jet-ski',
-            label: '修路把它连到入口',
-            metric: MISSION_METRICS.facilityConnected('jet-ski'),
-            target: 1,
-          },
-        ],
-      },
-      {
-        id: 'black-sand-lava-flight',
-        title: '从空中看熔岩入海',
-        rewardLabel: '奖励：300 金币、1 颗快乐星星',
-        reward: { coins: 300, happyStars: 1 },
-        objectives: [
-          {
-            id: 'build-seaplane',
-            label: '建一座水上飞机，带游客飞过东岸的熔岩',
-            metric: MISSION_METRICS.facilityBuilt('seaplane'),
-            target: 1,
-          },
-        ],
-      },
-    ],
-    initialUnlockedFacilityIds: Object.keys(facilities.definitions),
-    referencedFacilityIds: ['jet-ski', 'seaplane'],
+    definitions: BLACK_SAND_MISSIONS,
+    initialUnlockedFacilityIds: Object.keys(BLACK_SAND_FACILITY_CATALOG.definitions),
+    referencedFacilityIds: ['observation-tower', 'jet-ski', 'seaplane'],
   },
-  events: ATOLL_LAGOON_THEME.events,
+  events: BLACK_SAND_EVENT_DEFINITIONS,
   extensions: [],
-  content: {
-    ...ATOLL_LAGOON_THEME.content!,
-    zonePacks: ATOLL_LAGOON_THEME.content!.zonePacks.map((zone) => ({
-      ...zone,
-      scope: 'black-sand-coast',
-    })),
-  },
+  // 不借环礁的主题区：珊瑚探秘区、海湾度假区和椰林躺椅放在苔原上不对。
+  // 嘉年华街景由外层 `withCarnivalFacilities` 注入。
+  content: { zonePacks: [], decorations: {}, facilitySkins: {} },
   weatherPalette: {
     ...ATOLL_LAGOON_THEME.weatherPalette,
     sky: {
@@ -169,9 +137,19 @@ export const BLACK_SAND_COAST_THEME: ThemePack = {
     coins: 500,
     cleanliness: 90,
     roads: [entrance],
-    facilities: [],
+    facilities: [
+      {
+        // 东岸苔原边，正对熔岩三角洲：第二条任务要玩家把路修过来、让游客登塔看熔岩。
+        id: LAVA_TOWER_ID,
+        definitionId: 'observation-tower',
+        gridPosition: { x: 125, y: 88 },
+        rotation: 0,
+        movable: false,
+        demolishable: false,
+      },
+    ],
     cameraFocusTargetId: 'black-sand-volcano',
     guide: { targetId: 'black-sand-volcano', approachRoad: entrance },
     minimumBuildableRatio: 0.6,
   },
-}
+})

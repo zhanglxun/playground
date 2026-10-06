@@ -29,6 +29,8 @@ import { blackSandRockSpots } from './blackSandRocks'
 import { blackSandPlantSpots } from './blackSandFlora'
 import { lavaCliffColumns, rivuletPaths } from './blackSandLavaFx'
 import { HEADLAND } from './blackSandHeadland'
+import { blackSandTrailRoutes, cairnSpots } from './blackSandTrails'
+import { LAVA_TOWER_ID } from './blackSandFacilities'
 
 const SOUTH = Math.PI / 2
 const at = (angle: number, shapedR: number): [number, number] => {
@@ -407,9 +409,11 @@ describe('黑沙火山岸 · 渲染预算', () => {
   it('绘制次数、面数、材质数不超预算', () => {
     const world = createBlackSandWorld(BLACK_SAND_COAST_THEME.world)
     const cost = summarizeSceneCost(world.root)
-    expect(cost.drawCalls).toBeLessThanOrEqual(40)
+    // 40 → 48（2026-10-06）：农舍（每种几何一批）和步道各加几次；帧耗时瓶颈在像素着色，
+    // 不在绘制次数（设计文档 §15）。
+    expect(cost.drawCalls).toBeLessThanOrEqual(48)
     expect(cost.triangles).toBeLessThanOrEqual(450_000)
-    expect(cost.materials).toBeLessThanOrEqual(16)
+    expect(cost.materials).toBeLessThanOrEqual(18)
     world.dispose()
   })
 
@@ -427,5 +431,53 @@ describe('黑沙火山岸 · 渲染预算', () => {
           }
       expect(valid, id).toBeGreaterThan(5)
     }
+  })
+
+  it('步道不踩进熔岩、不下海；石堆只立在不可建地上', () => {
+    const world = BLACK_SAND_COAST_THEME.world
+    for (const route of blackSandTrailRoutes(world))
+      for (let i = 1; i < route.length; i++) {
+        const [ax, az] = route[i - 1]!,
+          [bx, bz] = route[i]!
+        for (let t = 0; t <= 1; t += 0.1) {
+          const x = ax + (bx - ax) * t,
+            z = az + (bz - az) * t
+          expect(lavaAt(x, z), `${x},${z}`).toBeLessThan(0.02)
+          expect(blackSandHeight(x, z), `${x},${z}`).toBeGreaterThan(0.3)
+        }
+      }
+    const cairns = cairnSpots(world)
+    expect(cairns.length).toBeGreaterThan(5)
+    for (const [x, z] of cairns) expect(blackSandTerrainAt(x, z)).toBe('background')
+  })
+
+  it('草皮农舍坐在火山南麓的不可建坡上，不占苔原', () => {
+    const farm = BLACK_SAND_COAST_THEME.world.landmarks!.find(
+      ({ id }) => id === 'black-sand-farmstead',
+    )!
+    const [fx, , fz] = farm.position
+    for (let x = fx - 7.5; x <= fx + 5.5; x += 1)
+      for (let z = fz - 3.6; z <= fz + 3.6; z += 1)
+        expect(blackSandTerrainAt(x, z), `${x},${z}`).toBe('background')
+  })
+
+  it('入园门两侧六格是保护格；熔岩观景塔预置在东岸、不可移动不可拆', () => {
+    const grid = new MapGrid(BLACK_SAND_COAST_THEME.world.mapGrid)
+    const { entrance } = BLACK_SAND_COAST_THEME.world
+    for (const dx of [-3, -2, -1, 1, 2, 3])
+      expect(grid.getTerrain({ x: entrance.x + dx, y: entrance.y })).toBe('protected')
+    const tower = BLACK_SAND_COAST_THEME.initialState.facilities.find(
+      ({ id }) => id === LAVA_TOWER_ID,
+    )!
+    expect(tower).toMatchObject({ movable: false, demolishable: false })
+    expect(grid.gridToWorld(tower.gridPosition).x).toBeGreaterThan(70)
+  })
+
+  it('设施文案没有遗留环礁、潟湖、孤峰', () => {
+    const { presentations } = BLACK_SAND_COAST_THEME.facilities
+    for (const [id, presentation] of Object.entries(presentations))
+      expect(`${presentation.name}${presentation.description}`, id).not.toMatch(
+        /潟湖|环礁|礁湖|孤峰|椰|珊瑚|悉尼|港湾|考拉/,
+      )
   })
 })

@@ -72,6 +72,25 @@ export function tundraOutcropRelief(x: number, z: number): number {
   return relief
 }
 
+/**
+ * 苔原中间的一汪小湖（tjörn）：开场镜头正中原本是一整片空草地。不规则的浅碗，
+ * 湖面在 `TARN.water`，湖岸一圈低于可建面所以不可建，草丛会自己长上去（见 flora）。
+ */
+export const TARN = { x: 4, z: 20, radius: 5.2, depth: 1.5, water: GROUND_Y - 0.32 } as const
+
+/** 湖岸半径随方位起伏，不是正圆。 */
+export function tarnRadiusAt(angle: number): number {
+  return TARN.radius * (1 + 0.16 * Math.sin(angle * 3 + 1.1) + 0.08 * Math.sin(angle * 5 - 0.7))
+}
+
+export function tarnDepression(x: number, z: number): number {
+  const dx = x - TARN.x,
+    dz = z - TARN.z
+  if (Math.abs(dx) > TARN.radius * 1.3 || Math.abs(dz) > TARN.radius * 1.3) return 0
+  const d = Math.hypot(dx, dz) / tarnRadiusAt(Math.atan2(dz, dx))
+  return d >= 1 ? 0 : TARN.depth * (1 - THREE.MathUtils.smoothstep(d, 0.25, 1))
+}
+
 /** 岛形：几个低频谐波，不加噪声。 */
 export function lobe(angle: number): number {
   return (
@@ -285,7 +304,7 @@ function baseHeight(x: number, z: number, angle: number, r: number, edge: number
   // 火山的北坡一直延伸到岩岸、落进海里（概念图里火山压在岛缘），所以只在水线附近收掉。
   const volcano = volcanoRelief(x, z) * (1 - THREE.MathUtils.smoothstep(r, edge - 1, shore))
 
-  if (r < edge) return GROUND_Y + volcano + tundraOutcropRelief(x, z)
+  if (r < edge) return GROUND_Y + volcano + tundraOutcropRelief(x, z) - tarnDepression(x, z)
   if (r < shore) {
     const t = (r - edge) / (shore - edge)
     // 沙滩：smoothstep 剖面，靠水线一端越来越平，浪才铺得开。岩岸：上缘一折就下去。

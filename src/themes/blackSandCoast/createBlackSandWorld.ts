@@ -9,8 +9,10 @@ import { readWorldAmbient } from '../shared/softMist'
 import { LAVA_VENT } from './blackSandLava'
 import { createBlackSandRocks } from './blackSandRocks'
 import { createBlackSandDetails } from './blackSandCoastDetails'
+import { createBlackSandTrails } from './blackSandTrails'
 import { createSurf, shoreCoordinates, SWASH_GLSL } from './blackSandSurf'
 import {
+  TARN,
   VOLCANO,
   beachWeight,
   blackSandHeight,
@@ -18,6 +20,7 @@ import {
   columnSink,
   lavaAt,
   shapedRadius,
+  tarnRadiusAt,
   volcanoRelief,
   volcanoCoordinates,
   volcanoSurface,
@@ -294,6 +297,18 @@ function createTerrain(lavaGlow: { value: number }, clock: { value: number }) {
         float flowerRoll = bsHash(flowerCell + 5.5);
         moss = mix(moss, vec3(0.30, 0.17, 0.62), flowerDot * lupineField * step(0.55, flowerRoll));
         moss = mix(moss, vec3(0.85, 0.7, 0.12), flowerDot * step(0.985, flowerRoll));
+        // 石南斑块（2026-10-06）：开场镜头拉近后，中间一大片苔原读成一块平绿布。北方苔原
+        // 本来是拼布——岩高兰的深橄榄一片、枯草与百里香的黄绿带粉紫碎花一片。只上色，
+        // 不动高度，可建面不受影响。第一版斑块太大、太灰、边缘太软，读成贴上去的污渍；
+        // 现在块小一半、色差压到两成以内，边缘跟着草丛起伏走，是一丛一丛长出来的边。
+        vec2 heathDomain = p + vec2(bsNoise(p * 0.12 + 3.0), bsNoise(p * 0.11 - 6.0)) * 6.0;
+        float ragged = 0.16 * (tussock - 0.5);
+        float crowberry = smoothstep(0.64, 0.69, bsNoise(heathDomain * 0.09 + 31.0) + ragged);
+        float thyme = smoothstep(0.66, 0.71, bsNoise(heathDomain * 0.11 - 17.0) + ragged) * (1.0 - crowberry);
+        moss = mix(moss, moss * vec3(0.8, 0.8, 0.62), crowberry * 0.75);
+        vec3 dry = moss * vec3(1.1, 1.05, 0.8);
+        dry = mix(dry, vec3(0.66, 0.36, 0.58), flowerDot * step(0.4, flowerRoll) * 0.85);
+        moss = mix(moss, dry, thyme * 0.7);
         diffuseColor.rgb = mix(diffuseColor.rgb, moss, materialSurface.x);
         }
         // —— 黑沙 ——
@@ -365,7 +380,7 @@ function createTerrain(lavaGlow: { value: number }, clock: { value: number }) {
         }`,
         )
   }
-  material.customProgramCacheKey = () => 'black-sand-terrain-v12'
+  material.customProgramCacheKey = () => 'black-sand-terrain-v13'
   const mesh = new THREE.Mesh(geometry, material)
   mesh.receiveShadow = true
   mesh.castShadow = true
@@ -453,6 +468,41 @@ function createSea(clock: { value: number }) {
   return { mesh, geometry, material, depthTexture }
 }
 
+/**
+ * 小湖的水面：一片不规则圆盘，略大于水线，边缘埋进湖岸的土里，所以不用精确裁边。
+ * 中心深、边上浅一档；高光很低，北方的静水是暗的、映着天。
+ */
+function createTarn() {
+  const segments = 40
+  const positions = [TARN.x, TARN.water, TARN.z],
+    colors: number[] = []
+  const deep = new THREE.Color(0x1d4450),
+    shallow = new THREE.Color(0x3f7378)
+  colors.push(deep.r, deep.g, deep.b)
+  const indices: number[] = []
+  for (let i = 0; i < segments; i++) {
+    const angle = (i / segments) * Math.PI * 2
+    const radius = tarnRadiusAt(angle)
+    positions.push(TARN.x + Math.cos(angle) * radius, TARN.water, TARN.z + Math.sin(angle) * radius)
+    colors.push(shallow.r, shallow.g, shallow.b)
+    indices.push(0, 1 + ((i + 1) % segments), 1 + i)
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  const material = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.18,
+    metalness: 0.15,
+  })
+  const mesh = new THREE.Mesh(geometry, material)
+  mesh.name = '苔原小湖'
+  mesh.receiveShadow = true
+  return { mesh, geometry, material }
+}
+
 export function createBlackSandWorld(definition: Readonly<WorldDefinition>): WorldRuntime {
   const root = new THREE.Group()
   root.name = '黑沙火山岸'
@@ -462,7 +512,7 @@ export function createBlackSandWorld(definition: Readonly<WorldDefinition>): Wor
   const sea = createSea(clock)
   const surf = createSurf(clock)
   const lava = createBlackSandLava(clock)
-  for (const part of [createTerrain(lava.glow, clock), sea, surf]) {
+  for (const part of [createTerrain(lava.glow, clock), sea, surf, createTarn()]) {
     root.add(part.mesh)
     geometries.push(part.geometry)
     materials.push(part.material)
@@ -476,6 +526,9 @@ export function createBlackSandWorld(definition: Readonly<WorldDefinition>): Wor
   root.add(lava.group)
   const details = createBlackSandDetails(definition)
   root.add(...details.roots)
+  const trails = createBlackSandTrails(definition)
+  trails.group.userData.sceneElementId = 'black-sand-trails'
+  root.add(trails.group)
   const summit = new THREE.Group()
   summit.name = '火山口'
   placeLandmark(summit, definition, 'black-sand-volcano')
@@ -503,6 +556,7 @@ export function createBlackSandWorld(definition: Readonly<WorldDefinition>): Wor
       flora.dispose()
       lava.dispose()
       details.dispose()
+      trails.dispose()
       root.removeFromParent()
       root.clear()
     },

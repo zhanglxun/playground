@@ -12,4 +12,5 @@ export const BLACK_SAND_COAST_LANDMARKS = [
   { id: 'black-sand-volcano', position: [-4, 26, -72] },
   { id: 'black-sand-chapel', position: [-38.5, 0, 93.6] },
   { id: 'black-sand-lookout', position: [109.2, 0, 35.4] },
+  { id: 'black-sand-farmstead', position: [-18, 0, -35.5] },
 ] as const satisfies readonly LandmarkPlacement[]

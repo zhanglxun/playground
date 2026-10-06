@@ -4,6 +4,7 @@ import type { GridCoordinate } from '../../domain/world/MapGrid'
 import { MapGrid } from '../../domain/world/MapGrid'
 import { jadeLandingPoint } from '../../themes/jadePeak/jadePeakFootprints'
 import { buildJadeEntrance } from './jadeEntrance'
+import { buildBlackSandEntrance } from './blackSandEntrance'
 import type { LowPolyModelContext } from '../../themes/shared/lowPolyModelContext'
 
 export class ParkEntranceRenderer {
@@ -22,6 +23,11 @@ export class ParkEntranceRenderer {
     const world = grid.gridToWorld(coordinate)
     this.root.name = 'Park Visitor Entrance'
     this.root.position.set(world.x, groundSurfaceY, world.z)
+    if (themeId === 'black-sand-coast') {
+      this.islandContext = buildBlackSandEntrance(this.root)
+      scene.add(this.root)
+      return
+    }
     if (themeId === 'jade-peak') {
       this.islandContext = buildJadeEntrance(this.root)
       const landing = jadeLandingPoint()
