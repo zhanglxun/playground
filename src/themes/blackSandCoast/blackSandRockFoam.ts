@@ -65,11 +65,13 @@ export function createRockFoam(spots: readonly RockSpot[], clock: { value: numbe
         float theta = atan(vRingUv.y, vRingUv.x);
         // 岩脚不是正圆：按方位起伏。
         float foot = 0.47 + 0.05 * sin(theta * 3.0 + vPhase) + 0.04 * sin(theta * 5.0 - vPhase);
-        // 一涌一退：前 30% 快速外推，之后慢慢收回、变淡。
+        // 一涌一退：前 40% 外推（缓起缓停），之后慢慢收回、变淡。上一版前 30% 用 sin 起步，
+        // 起点斜率最大，一圈白沫是"啪"地冒出来的。
         float cycle = fract(ringTime / 6.5 + vPhase / 6.2831853);
-        float surge = cycle < 0.3 ? sin(cycle / 0.3 * 1.5707963) : 1.0 - smoothstep(0.3, 1.0, cycle);
+        float surge = smoothstep(0.0, 0.4, cycle) * (1.0 - smoothstep(0.4, 1.0, cycle));
         float outer = foot + 0.12 + 0.36 * surge + 0.05 * sin(theta * 7.0 + vPhase * 2.0);
-        float band = smoothstep(foot - 0.04, foot + 0.02, d) * (1.0 - smoothstep(outer - 0.1, outer, d));
+        // 外缘软：0.3 宽的过渡，不是一道画出来的圆。
+        float band = smoothstep(foot - 0.04, foot + 0.02, d) * (1.0 - smoothstep(outer - 0.3, outer + 0.04, d));
         // 贴着岩脚的一圈最白（浪拍上去碎成白水），往外碎成蕾丝。
         float lace = rfNoise(vRingWorld * 1.6 + ringTime * 0.15) * 0.65 + rfNoise(vRingWorld * 4.0) * 0.35;
         float hug = 1.0 - smoothstep(foot, foot + 0.12, d);
@@ -78,7 +80,7 @@ export function createRockFoam(spots: readonly RockSpot[], clock: { value: numbe
         if (diffuseColor.a < 0.02) discard;`,
       )
   }
-  material.customProgramCacheKey = () => 'black-sand-rock-foam-v2'
+  material.customProgramCacheKey = () => 'black-sand-rock-foam-v3'
   const mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, rings.length))
   mesh.name = '绕岩白沫'
   mesh.renderOrder = 4
