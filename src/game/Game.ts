@@ -1368,6 +1368,7 @@ export class Game {
     this.publishParadeState()
     this.coveDriving?.update()
     this.cameraController.update(realDeltaSeconds)
+    this.sceneManager.advanceRealtimeEffects(realDeltaSeconds)
     this.sceneManager.render(this.cameraController.camera)
     this.updateDebugState(realDeltaSeconds, performance.now() - startedAt)
   }

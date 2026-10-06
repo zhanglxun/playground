@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { PLACEMENT_FAILURE_MESSAGES as FAILURE_MESSAGES } from './placementMessages'
 
 import { ROAD_STYLES, type RoadStyleId } from '../domain/world/RoadStyle'
@@ -55,6 +55,35 @@ export function BuildMenu({
   } = useGameStore()
   const [activeCategory, setActiveCategory] = useState('all')
   const [activeZone, setActiveZone] = useState('all')
+  const drawerRef = useRef<HTMLElement>(null)
+  const onCloseRef = useRef(onClose)
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
+
+  /**
+   * 点抽屉以外的地方收起抽屉。
+   *
+   * 两处例外：建造开关按钮自己负责开合（这里再关一次会和它的 onClick 打架，变成关了又开）；
+   * 铺路模式下抽屉是有意保持打开的——它在显示铺设费用与校验状态，而铺路本身就是在地图上
+   * 按住拖动，按这里的规则会一落笔就把抽屉收掉。
+   */
+  useEffect(() => {
+    if (!open || roadModeActive) return
+    const handlePointerDown = (event: PointerEvent): void => {
+      const target = event.target
+      if (!(target instanceof Node)) return
+      if (drawerRef.current?.contains(target)) return
+      if (
+        target instanceof Element &&
+        target.closest('[data-tutorial-target="build-drawer-toggle"]')
+      )
+        return
+      onCloseRef.current()
+    }
+    document.addEventListener('pointerdown', handlePointerDown, true)
+    return () => document.removeEventListener('pointerdown', handlePointerDown, true)
+  }, [open, roadModeActive])
 
   const activeCategoryDefinition = catalog.categories.find(({ id }) => id === activeCategory)
   const decorationCategory = activeCategory === 'decoration'
@@ -90,7 +119,11 @@ export function BuildMenu({
 
   return (
     <>
-      <section className={open ? 'build-drawer open' : 'build-drawer'} aria-label="建造菜单">
+      <section
+        ref={drawerRef}
+        className={open ? 'build-drawer open' : 'build-drawer'}
+        aria-label="建造菜单"
+      >
         <div className="build-drawer-inner" inert={!open}>
           <div className="build-drawer-header">
             <div>

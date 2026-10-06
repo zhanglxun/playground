@@ -127,7 +127,7 @@ export class SceneManager {
     this.snowParticles = new SnowParticles(this.scene, environment.groundSurfaceY)
     this.windSwayController = new WindSwayController(this.scene)
     this.rainbowEffect = new RainbowEffect(this.scene, environment.groundSurfaceY)
-    this.fireworksBurst = new FireworksBurst(this.scene, environment.groundSurfaceY)
+    this.fireworksBurst = new FireworksBurst(this.scene)
     this.seasonTintController = new SeasonTintController(
       this.world.seasonalMaterials ?? [],
       weatherPalette,
@@ -178,8 +178,16 @@ export class SceneManager {
     this.windSwayController.update(deltaSeconds, weatherState.windLevel)
     this.rainbowEffect.update(weatherState.rainbowActive, weatherState.rainbowRemainingSeconds, 40)
     const dayIndex = Math.floor(elapsedGameSeconds / dayLengthSeconds)
-    this.fireworksBurst.update(deltaSeconds, weatherState.daylight, dayIndex)
+    this.fireworksBurst.observe(weatherState.daylight, dayIndex, viewTarget, camera)
     this.seasonTintController.update(weatherState.season)
+  }
+
+  /**
+   * 按显示帧、墙钟时间推进的纯观感效果（目前只有烟花）。
+   * 不放进 `update`：那里跟 20Hz 固定步长走，暂停时不跑、倍速时连跑多次。
+   */
+  advanceRealtimeEffects(realDeltaSeconds: number): void {
+    this.fireworksBurst.advance(realDeltaSeconds)
   }
 
   render(camera: THREE.Camera): void {

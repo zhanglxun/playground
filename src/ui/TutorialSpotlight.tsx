@@ -3,7 +3,9 @@ import { useGameStore } from '../store/gameStore'
 
 /** 把当前教程目标的 metric 映射到应该高亮的真实 UI 元素，按优先级尝试多个候选。 */
 function resolveSpotlightSelectors(metric: string): string[] | null {
-  if (metric === 'camera:reset') return ['[data-tutorial-target="reset-camera"]']
+  // 左侧卡片被收起时「回到公园中心」不在屏幕上，改为指向展开把手。
+  if (metric === 'camera:reset')
+    return ['[data-tutorial-target="reset-camera"]', '[data-tutorial-target="mission-card-expand"]']
   if (metric === 'camera:moved' || metric === 'camera:zoomed') return ['.game-canvas']
   const built = /^(?:facility|decoration):built:(.+)$/.exec(metric)
   if (built) {

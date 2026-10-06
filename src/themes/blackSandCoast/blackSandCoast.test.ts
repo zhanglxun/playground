@@ -142,7 +142,7 @@ describe('黑沙火山岸 · 白浪（S1）', () => {
       fragmentShader: '#include <color_fragment>',
     }
     material.onBeforeCompile(shader as never, undefined as never)
-    expect(shader.fragmentShader).toContain('surfLace')
+    expect(shader.fragmentShader).toContain('surfFoamField')
     expect(shader.uniforms.surfTime).toBeDefined()
     world.update(12.5)
     world.dispose()

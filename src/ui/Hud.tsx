@@ -15,6 +15,25 @@ import { formatStars } from './parkRatingFormat'
 import { TaskBoard } from './TaskBoard'
 import { TutorialSpotlight } from './TutorialSpotlight'
 
+/** 左侧教程/任务卡片的收起状态只是个人界面偏好，存在本机即可；读写失败就按展开处理。 */
+const MISSION_CARD_COLLAPSED_KEY = 'hud.missionCardCollapsed'
+
+function readMissionCardCollapsed(): boolean {
+  try {
+    return localStorage.getItem(MISSION_CARD_COLLAPSED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function writeMissionCardCollapsed(collapsed: boolean): void {
+  try {
+    localStorage.setItem(MISSION_CARD_COLLAPSED_KEY, collapsed ? '1' : '0')
+  } catch {
+    // 隐私模式等场景下存不了，只影响下次进园时是否记得收起。
+  }
+}
+
 const WEATHER_LABELS: Record<BaseWeather, string> = {
   sunny: '晴',
   cloudy: '多云',
@@ -123,6 +142,11 @@ export function Hud({
   } = useGameStore()
   const [leftPanelTab, setLeftPanelTab] = useState<'tutorial' | 'tasks'>('tutorial')
   const [confirmingSkip, setConfirmingSkip] = useState(false)
+  const [missionCardCollapsed, setMissionCardCollapsedState] = useState(readMissionCardCollapsed)
+  const setMissionCardCollapsed = (collapsed: boolean): void => {
+    setMissionCardCollapsedState(collapsed)
+    writeMissionCardCollapsed(collapsed)
+  }
   const parkMoodAlert = useMemo(() => summarizeParkMood(visitors), [visitors])
 
   return (
@@ -193,28 +217,54 @@ export function Hud({
         </div>
       )}
 
-      <div className="hud-left">
-        <aside className="mission-card">
-          <div className="mission-card-tabs" role="tablist" aria-label="教程与任务">
+      <div className={missionCardCollapsed ? 'hud-left is-collapsed' : 'hud-left'}>
+        {/* 收起后只在屏幕左缘留一枚把手，想看全屏时卡片不再挡画面。 */}
+        <button
+          className="mission-card-expand"
+          type="button"
+          aria-label="展开教程与任务"
+          aria-expanded={!missionCardCollapsed}
+          data-tutorial-target="mission-card-expand"
+          tabIndex={missionCardCollapsed ? 0 : -1}
+          onClick={() => setMissionCardCollapsed(false)}
+        >
+          <span aria-hidden="true">📋</span>
+          <span className="mission-card-expand-label">任务</span>
+          <span aria-hidden="true">›</span>
+        </button>
+        <aside className="mission-card" inert={missionCardCollapsed}>
+          <div className="mission-card-head">
+            <div className="mission-card-tabs" role="tablist" aria-label="教程与任务">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={leftPanelTab === 'tutorial'}
+                className={
+                  leftPanelTab === 'tutorial' ? 'mission-card-tab active' : 'mission-card-tab'
+                }
+                onClick={() => setLeftPanelTab('tutorial')}
+              >
+                {missions.currentMission ? '📖 教程任务' : '📖 教程完成'}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={leftPanelTab === 'tasks'}
+                className={
+                  leftPanelTab === 'tasks' ? 'mission-card-tab active' : 'mission-card-tab'
+                }
+                onClick={() => setLeftPanelTab('tasks')}
+              >
+                📋 任务
+              </button>
+            </div>
             <button
+              className="mission-card-collapse"
               type="button"
-              role="tab"
-              aria-selected={leftPanelTab === 'tutorial'}
-              className={
-                leftPanelTab === 'tutorial' ? 'mission-card-tab active' : 'mission-card-tab'
-              }
-              onClick={() => setLeftPanelTab('tutorial')}
+              aria-label="收起教程与任务"
+              onClick={() => setMissionCardCollapsed(true)}
             >
-              {missions.currentMission ? '📖 教程任务' : '📖 教程完成'}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={leftPanelTab === 'tasks'}
-              className={leftPanelTab === 'tasks' ? 'mission-card-tab active' : 'mission-card-tab'}
-              onClick={() => setLeftPanelTab('tasks')}
-            >
-              📋 任务
+              ‹
             </button>
           </div>
 

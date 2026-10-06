@@ -931,16 +931,16 @@ export function App() {
             </button>
           </section>
         )}
-        {!buildDrawerOpen && (
-          <button
-            className="build-drawer-toggle"
-            type="button"
-            data-tutorial-target="build-drawer-toggle"
-            onClick={openBuildDrawer}
-          >
-            🔨 建造
-          </button>
-        )}
+        {/* 抽屉打开时按钮也常驻：它是抽屉的开关，再点一次收起。 */}
+        <button
+          className={buildDrawerOpen ? 'build-drawer-toggle is-open' : 'build-drawer-toggle'}
+          type="button"
+          aria-expanded={buildDrawerOpen}
+          data-tutorial-target="build-drawer-toggle"
+          onClick={() => (buildDrawerOpen ? setBuildDrawerOpen(false) : openBuildDrawer())}
+        >
+          🔨 建造
+        </button>
       </div>
       <PlacementPanel
         definitions={activeTheme.facilities.definitions}

@@ -1332,10 +1332,11 @@ button:disabled {
   pointer-events: auto;
 }
 
+/* 与 .build-drawer-toggle 共用底边（16px）与高度（48px），两颗按钮才排在同一条线上。 */
 .audio-controls {
   position: absolute;
   right: 148px;
-  bottom: 18px;
+  bottom: 16px;
   z-index: 18;
   display: flex;
   align-items: flex-end;
@@ -1860,14 +1861,102 @@ button:disabled {
   box-shadow: 0 12px 28px rgb(23 50 77 / 15%);
   pointer-events: auto;
   overflow: hidden;
+  transition:
+    transform 0.22s ease,
+    opacity 0.18s ease,
+    visibility 0s linear 0s;
+}
+
+/* 收起：卡片整体滑出左缘，只留 .mission-card-expand 把手。 */
+.hud-left.is-collapsed .mission-card {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateX(calc(-100% - 24px));
+  transition:
+    transform 0.22s ease,
+    opacity 0.18s ease,
+    visibility 0s linear 0.22s;
+}
+
+/* 贴着屏幕左缘的把手：left 取 .hud-left 左偏移的负值，正好顶到视口边。 */
+.mission-card-expand {
+  position: absolute;
+  top: 0;
+  left: -16px;
+  z-index: 1;
+  display: flex;
+  min-width: 40px;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 6px 10px 4px;
+  border: 2px solid rgb(255 255 255 / 78%);
+  border-left: 0;
+  border-radius: 0 14px 14px 0;
+  background: rgb(255 255 255 / 92%);
+  color: #218452;
+  font-size: 0.78rem;
+  font-weight: 800;
+  box-shadow: 0 10px 22px rgb(23 50 77 / 15%);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(-100%);
+  transition:
+    transform 0.2s ease,
+    opacity 0.16s ease,
+    visibility 0s linear 0.2s;
+}
+
+.hud-left.is-collapsed .mission-card-expand {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0.12s, 0.12s, 0s;
+}
+
+.mission-card-expand:hover {
+  background: #e7f3ef;
+}
+
+.mission-card-expand-label {
+  letter-spacing: 2px;
+  writing-mode: vertical-rl;
 }
 
 /* 教程 / 任务两个 Tab 的切换按钮：不随 Tab 内容滚动，始终固定在卡片顶部。 */
-.mission-card-tabs {
+.mission-card-head {
   display: flex;
   flex-shrink: 0;
   gap: 6px;
   margin-bottom: 12px;
+  /* 卡片右内边距为滚动条让过位，标题行补回来，收起按钮才和正文右缘对齐。 */
+  padding-right: 8px;
+}
+
+.mission-card-tabs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 6px;
+}
+
+.mission-card-collapse {
+  flex: 0 0 auto;
+  min-width: 36px;
+  padding: 0;
+  border: 2px solid #d9e7e3;
+  border-radius: 12px;
+  background: #fff;
+  color: #7c8b96;
+  font-size: 1.25rem;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.mission-card-collapse:hover {
+  border-color: #4da976;
+  color: #218452;
 }
 
 .mission-card-tab {
@@ -2199,6 +2288,8 @@ button:disabled {
   right: 16px;
   bottom: 16px;
   z-index: 4;
+  /* 不写高度就落回全局 button 的 44px，比旁边 48px 的声音按钮矮一截、中线偏低。 */
+  min-height: 48px;
   padding: 0 22px;
   border: 3px solid #fff;
   border-radius: 999px;
@@ -2208,6 +2299,12 @@ button:disabled {
   font-weight: 900;
   box-shadow: 0 10px 26px rgb(240 108 97 / 38%);
   pointer-events: auto;
+}
+
+/* 抽屉打开时按钮仍在，压暗一档表示「按下」，再点收起。 */
+.build-drawer-toggle.is-open {
+  background: #c9493f;
+  box-shadow: inset 0 3px 8px rgb(60 20 15 / 28%);
 }
 
 .build-drawer {
@@ -2602,6 +2699,10 @@ button:disabled {
     top: 142px;
     left: 8px;
     width: 250px;
+  }
+
+  .mission-card-expand {
+    left: -8px;
   }
 
   .debug-panel {
