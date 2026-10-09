@@ -413,7 +413,8 @@ describe('黑沙火山岸 · 渲染预算', () => {
     // 不在绘制次数（设计文档 §15）。
     expect(cost.drawCalls).toBeLessThanOrEqual(48)
     expect(cost.triangles).toBeLessThanOrEqual(450_000)
-    expect(cost.materials).toBeLessThanOrEqual(18)
+    // 18 → 19（2026-10-09）：熔岩入海口的炽热光斑是一个独立的加法混合材质。
+    expect(cost.materials).toBeLessThanOrEqual(19)
     world.dispose()
   })
 

@@ -2,6 +2,7 @@ import * as THREE from 'three'
 
 import { seedUnit } from '../shared/proceduralMath'
 import { createRockFoam } from './blackSandRockFoam'
+import { rivuletPaths } from './blackSandLavaFx'
 import {
   beachWeight,
   TUNDRA_OUTCROPS,
@@ -37,6 +38,8 @@ export interface RockSpot {
   heightScale?: number
   /** 内陆风化石：颜色更浅。 */
   pale?: boolean
+  /** 熔岩地结壳板块：压扁的黑岩，顶面略亮才读得出隆起。 */
+  crust?: boolean
 }
 
 /** 沿岸一周的岸石摆位（确定性）。 */
@@ -136,6 +139,35 @@ export function blackSandRockSpots(): RockSpot[] {
         yaw: seedUnit(salt * 3.1) * Math.PI * 2,
         variant: Math.floor(seedUnit(salt * 5.7) * VARIANTS),
         tint: 0.5,
+      })
+    }
+  // 熔岩地上的结壳板块：低矮压扁的黑岩，疏密成片、避开细流。没有它三角洲只是一块平的黑色贴纸，
+  // 白天看不出是一片凝固的熔岩；有了它，表面有隆起、断面和阴影，细流从板块缝里穿过。
+  const rivulets = rivuletPaths()
+  for (let z = -15; z <= 40; z += 1.25)
+    for (let x = 80; x <= 140; x += 1.25) {
+      salt++
+      const lava = lavaAt(x, z)
+      if (lava < 0.75) continue
+      const patch = Math.sin(x * 0.21 + 1.3) * Math.sin(z * 0.27 - 0.4) + 0.5 * Math.sin(x * 0.53 + z * 0.41)
+      if (patch < -0.15 || seedUnit(salt * 3.3) > 0.34) continue
+      const jx = x + (seedUnit(salt * 1.9) - 0.5) * 1.1,
+        jz = z + (seedUnit(salt * 2.9) - 0.5) * 1.1
+      const size = 1.2 + seedUnit(salt * 6.1) * 1.6
+      if (
+        rivulets.some((path) =>
+          path.points.some(([px, , pz]) => Math.hypot(px - jx, pz - jz) < size * 0.95 + 0.7),
+        )
+      )
+        continue
+      spots.push({
+        position: [jx, blackSandHeight(jx, jz) - size * 0.12, jz],
+        size,
+        yaw: seedUnit(salt * 3.1) * Math.PI * 2,
+        variant: Math.floor(seedUnit(salt * 5.7) * VARIANTS),
+        tint: 0.3 + seedUnit(salt * 9.1) * 0.3,
+        heightScale: 0.45 + seedUnit(salt * 4.4) * 0.3,
+        crust: true,
       })
     }
   // A few rock groups on protected lower slopes break the flower-ring silhouette.
@@ -282,6 +314,7 @@ export function createBlackSandRocks(clock: { value: number }) {
         .lerp(new THREE.Color(spot.tint > 0.5 ? 0x63625c : 0x41464a), Math.abs(spot.tint - 0.5))
       if (spot.position[1] < 1.2) colour.multiplyScalar(0.7)
       if (spot.pale) colour.multiplyScalar(1.45)
+      if (spot.crust) colour.multiplyScalar(1.35)
       mesh.setColorAt(index, colour)
     })
     mesh.castShadow = true

@@ -357,7 +357,7 @@ function createSteam(sources: readonly SteamSource[], glow: { value: number }) {
         const alpha =
           THREE.MathUtils.smoothstep(phase, 0, 0.12) *
           (1 - THREE.MathUtils.smoothstep(phase, 0.45, 1)) *
-          0.34
+          0.46
         puff.setXY(index, alpha, source.lit ? Math.max(0, 1 - phase * 1.6) : 0)
         index++
       }
@@ -406,14 +406,18 @@ function createWaterGlow(
         '#include <color_fragment>',
         `#include <color_fragment>
       vec2 q = reflectionUv;
-      float waviness = lvNoise(vec2(q.y * 18.0, q.x * 11.0 - lvTime * 0.17));
-      float facets = lvNoise(vec2(q.x * 140.0 - lvTime * 0.35, q.y * 12.0 + waviness * 0.5));
-      float streak = smoothstep(0.54, 0.8, facets);
-      float broken = smoothstep(0.3, 0.65, lvNoise(q * vec2(19.0, 7.0) + vec2(-lvTime * 0.07, 0.0)));
-      diffuseColor.a *= (0.008 + streak * broken) * 1.1;`,
+      // 倒影是顺着离岸方向拉长的一道道亮纹（水面波纹把光拉长），不是碎点：
+      // u 沿离岸方向（低频），v 横向（高频），整体向外渐弱、向两侧渐弱。
+      float waviness = lvNoise(vec2(q.x * 7.0 - lvTime * 0.12, q.y * 6.0));
+      float streaks = lvNoise(vec2(q.x * 9.0 - lvTime * 0.3, q.y * 34.0 + waviness * 2.2));
+      float streak = smoothstep(0.42, 0.78, streaks);
+      float along = exp(-pow((q.x - 0.22) / 0.42, 2.0));
+      float across = exp(-pow((q.y - 0.5) / 0.3, 2.0));
+      float shimmer = 0.55 + 0.45 * lvNoise(vec2(q.x * 21.0 - lvTime * 0.5, q.y * 9.0));
+      diffuseColor.a *= (0.05 * along + streak * shimmer * 0.95) * along * across * 1.15;`,
       )
   }
-  material.customProgramCacheKey = () => 'black-sand-water-reflection-v3'
+  material.customProgramCacheKey = () => 'black-sand-water-reflection-v4'
   const geometry = new THREE.PlaneGeometry(1, 1)
   geometry.rotateX(-Math.PI / 2)
   const group = new THREE.Group()
@@ -424,7 +428,7 @@ function createWaterGlow(
     // 光晕中心往海里挪一点，拉长成顺着离岸方向的椭圆。
     mesh.position.set(x + (x / out) * 3, 0.06, z + (z / out) * 3)
     mesh.rotation.y = -Math.atan2(z, x)
-    mesh.scale.set(28, 1, 11)
+    mesh.scale.set(34, 1, 15)
     mesh.renderOrder = 5
     group.add(mesh)
   }
@@ -516,10 +520,10 @@ export function createBlackSandLava(clock: { value: number }) {
         x,
         z,
         base: 0.3,
-        rise: 13,
-        spread: 6.5,
-        life: 7,
-        count: 12,
+        rise: 17,
+        spread: 8.5,
+        life: 8,
+        count: 16,
         lit: true,
       })),
       // 火山口一缕：细、慢、高，白天也看得见。
@@ -539,6 +543,29 @@ export function createBlackSandLava(clock: { value: number }) {
   group.add(steam.mesh)
   const water = createWaterGlow(mouths, glow, clock)
   group.add(water.group)
+  // 入海口的炽热光斑：熔岩撞上海水的那一点最亮，向四周衰减（夜里才显）。
+  const hotTexture = softBlobTexture(64, false)
+  const hotMaterial = new THREE.MeshBasicMaterial({
+    map: hotTexture,
+    color: 0xff7a22,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
+  })
+  const hotGeometry = new THREE.PlaneGeometry(1, 1)
+  hotGeometry.rotateX(-Math.PI / 2)
+  const hotSpots = new THREE.Group()
+  hotSpots.name = '入海口光斑'
+  for (const [x, z] of mouths) {
+    const spot = new THREE.Mesh(hotGeometry, hotMaterial)
+    spot.position.set(x, 0.5, z)
+    spot.scale.set(8, 1, 8)
+    spot.renderOrder = 6
+    hotSpots.add(spot)
+  }
+  group.add(hotSpots)
   const lights = [mouths[0]!, mouths[mouths.length - 1]!].map(([x, z]) => {
     const light = new THREE.PointLight(0xff762e, 0, 22, 2)
     light.position.set(x - 2, 4, z)
@@ -555,6 +582,8 @@ export function createBlackSandLava(clock: { value: number }) {
       for (const light of lights) light.intensity = night * 120
       steam.update(time)
       water.update(time)
+      hotMaterial.opacity = night * (0.42 + 0.08 * Math.sin(time * 3.1) + 0.06 * Math.sin(time * 7.3))
+      hotSpots.visible = hotMaterial.opacity > 0.01
     },
     dispose() {
       ribbons.forEach((g) => g.dispose())
@@ -565,6 +594,9 @@ export function createBlackSandLava(clock: { value: number }) {
       material.dispose()
       steam.dispose()
       water.dispose()
+      hotGeometry.dispose()
+      hotMaterial.dispose()
+      hotTexture.dispose()
     },
   }
 }

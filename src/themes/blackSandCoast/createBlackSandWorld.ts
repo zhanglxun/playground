@@ -277,7 +277,10 @@ function createTerrain(lavaGlow: { value: number }, clock: { value: number }) {
         vec2 turfDomain = p + vec2(bsNoise(p * 0.04), bsNoise(p * 0.035 + 13.0)) * 12.0;
         float patches = bsNoise(turfDomain * 0.05 + 7.0) * 0.6 + bsNoise(turfDomain * 0.16) * 0.4;
         float tussock = bsTussock(p);
-        vec3 moss = diffuseColor.rgb * (0.92 + 0.16 * patches) * mix(0.86, 1.1, tussock);
+        vec3 moss = diffuseColor.rgb * (0.88 + 0.24 * patches) * mix(0.78, 1.14, tussock);
+        // 冷暖大色块：苔原不是一种绿，鼠尾草灰绿与偏黄的苔交错成大片，全景才有“拼布”的层次。
+        float mosaic = bsNoise(turfDomain * 0.028 + 41.0);
+        moss *= mix(vec3(0.9, 1.0, 0.96), vec3(1.1, 1.04, 0.84), smoothstep(0.35, 0.7, mosaic));
         // 枯草偏黄、湿洼偏蓝绿，各占小片。
         float straw = smoothstep(0.62, 0.85, bsNoise(p * 0.07 + 11.0));
         moss = mix(moss, moss * vec3(1.22, 1.1, 0.72), straw * 0.35);
@@ -292,10 +295,14 @@ function createTerrain(lavaGlow: { value: number }, clock: { value: number }) {
         // 花：羽扇豆紫、毛茛黄都是**圆点**（上一版是方块像素才被删掉），只在几片区域出现。
         vec2 flowerCell = floor(p * 2.3);
         vec2 flowerOffset = vec2(bsHash(flowerCell + 1.3), bsHash(flowerCell + 9.1));
-        float flowerDot = 1.0 - smoothstep(0.09, 0.17, length(fract(p * 2.3) - 0.2 - 0.6 * flowerOffset));
-        float lupineField = smoothstep(0.7, 0.82, bsNoise(p * 0.03 + 20.0));
+        float flowerDot = 1.0 - smoothstep(0.11, 0.2, length(fract(p * 2.3) - 0.2 - 0.6 * flowerOffset));
+        float lupineDrift = bsNoise(p * 0.022 + 20.0) * 0.7 + bsNoise(p * 0.07 + 5.0) * 0.3;
+        float lupineField = smoothstep(0.56, 0.7, lupineDrift);
         float flowerRoll = bsHash(flowerCell + 5.5);
-        moss = mix(moss, vec3(0.30, 0.17, 0.62), flowerDot * lupineField * step(0.55, flowerRoll));
+        // 花带整体带一层淡紫晕（远景读成一片羽扇豆田），近景再由圆点分出一朵朵。
+        moss = mix(moss, moss * vec3(1.05, 0.92, 1.14), lupineField * 0.55);
+        moss = mix(moss, vec3(0.30, 0.17, 0.62), flowerDot * lupineField * step(0.4, flowerRoll));
+        moss = mix(moss, vec3(0.86, 0.78, 0.92), flowerDot * lupineField * step(0.93, flowerRoll));
         moss = mix(moss, vec3(0.85, 0.7, 0.12), flowerDot * step(0.985, flowerRoll));
         // 石南斑块（2026-10-06）：开场镜头拉近后，中间一大片苔原读成一块平绿布。北方苔原
         // 本来是拼布——岩高兰的深橄榄一片、枯草与百里香的黄绿带粉紫碎花一片。只上色，
@@ -343,8 +350,8 @@ function createTerrain(lavaGlow: { value: number }, clock: { value: number }) {
           /* glsl */ `#include <emissivemap_fragment>
         // 熔岩地的裂缝：细细的亮橙线，白天几乎看不见，夜里透出来。
         if (materialSurface.w > 0.001) {
-          float crackField = abs(bsNoise(bsWorld.xz * 0.8) - 0.5) + abs(bsNoise(bsWorld.xz * 2.1 + 7.0) - 0.5) * 0.5;
-          float crack = 1.0 - smoothstep(0.015, 0.05, crackField);
+          float crackField = abs(bsNoise(bsWorld.xz * 0.34) - 0.5) + abs(bsNoise(bsWorld.xz * 0.9 + 7.0) - 0.5) * 0.45;
+          float crack = 1.0 - smoothstep(0.012, 0.045, crackField);
           totalEmissiveRadiance += vec3(0.014, 0.021, 0.033) * materialSurface.w * bsLavaGlow * (0.7 + 0.3 * bsNoise(bsWorld.xz * 0.5));
           totalEmissiveRadiance += vec3(1.0, 0.36, 0.06) * crack * materialSurface.w * (0.06 + 1.2 * bsLavaGlow);
         }`,
