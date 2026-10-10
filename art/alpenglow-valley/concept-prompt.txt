@@ -1,0 +1,36 @@
+双峰金谷 · 概念图提示词（2026-10-10，备用）
+本轮用户决定不出概念图；北极星是 G0 灰模截图（见 docs/design/specs/双峰金谷-场景设计.md §7）。
+昼夜效果由游戏光照系统决定，所以只写一张全景 + 三张特写，不分白天/黄昏版本。
+将来要出图时：每张都附上风格参考 docs/design/reviews/jade-peak-aesthetic-review/jade-overview.png
+（本游戏实机：正交斜俯视、低多边形、可建平地），出图放回本目录，命名 concept-01-overview.png 等。
+
+========================================
+① 全景（最重要）
+========================================
+Stylized medium-poly 3D theme-park management game concept art, same camera and visual language as the reference image: orthographic three-quarter aerial view, about 40 degrees down, looking north into an alpine valley. Clean sculpted low-poly shapes with large flat facets, soft late-afternoon light, no photographic micro-texture.
+
+A high mountain valley enclosed at the back by TWO main peaks standing side by side, both facing the viewer:
+- BACK LEFT (the big peak): a huge sheer pale-grey GRANITE WALL like El Capitan in Yosemite - one continuous monolith made of a few large smooth planes, nearly vertical, with long vertical dark water-stain streaks and two or three thin horizontal ledges with a few small pines. Rounded dome-like top. A thin, long white WATERFALL ribbon hangs down the wall's right part and dissolves into mist at a small pool at its foot. A grey talus slope at the base fading into dark conifer forest.
+- BACK RIGHT (the smaller peak): a sharp four-sided pyramid HORN like the Matterhorn, crisp ridges, tip slightly bent, snow on the gentler faces and gullies, dark rock on steep faces. A small cable-car station on a shoulder about two thirds up.
+- BETWEEN THE PEAKS: a narrow GORGE opening toward the viewer with a small river. Across the gorge mouth, a tall narrow multi-arch STONE VIADUCT (like the Landwasser Viaduct) curving left straight into a TUNNEL PORTAL in the base of the granite wall; a short bright RED train (locomotive + 2 cars) on the viaduct.
+- CABLE CAR: red gondolas from the village up to the horn's shoulder station, then one long span with a big red cabin crossing high over the gorge to the top of the granite wall, no towers on that span.
+- MIDDLE: a calm teal-green LAKE fed by the river, faintly mirroring the peaks. On its right shore a small SWISS VILLAGE: 8-12 chalets with white stone bases, dark wooden upper floors, wide gable roofs, red geranium balconies, one white church with a pointed spire, and a small railway station.
+- FOREGROUND (bottom): a flat bright-green alpine MEADOW, the main buildable land, mostly open and empty: a dirt road loop from an entrance at the bottom edge, a few small colourful amusement rides, tiny wildflower specks. Low conifer forest only along the left and right edges, kept low so it does not hide the meadow.
+
+Upper parts of the granite wall and the horn's snow catch warm golden-pink light while the valley floor sits in cool blue shade - alpenglow. Palette: pale granite grey, snow white, golden-pink light, meadow green, dark conifer green, teal lake, red train and cable cars.
+No text, no labels, no UI, no watermark.
+
+========================================
+② 特写 · 花岗岩巨墙与瀑布
+========================================
+Same game style, closer orthographic aerial view of the granite wall only: a few large smooth facets, long vertical dark water streaks running down from the ledges, a few lighter exfoliation patches with sharp edges, small pines on the ledges, a thin white waterfall ribbon that widens and turns to mist near the bottom, a small pool with a white foam ring, grey talus slope and conifers at the base. Upper wall lit golden, the waterfall's upper half glowing orange (Yosemite "firefall"), lower wall in cool shade. No text.
+
+========================================
+③ 特写 · 峡谷口拱桥与隧道
+========================================
+Same game style, closer aerial view of the gorge mouth: a tall narrow stone viaduct with 5-7 semicircular arches facing the viewer, gently curving into an arched tunnel portal with dressed stone facing cut into the base of the granite cliff; a short red train crossing; the river running under the arches toward the lake; a red cable-car cabin passing high above. No text.
+
+========================================
+④ 特写 · 湖边小镇
+========================================
+Same game style, closer aerial view of the lakeside village: chalets in two rows along the shore built from one repeated module with variations (white stone base, dark timber upper floor, wide gable roof, red geranium flower boxes), a white church with a pointed spire as the landmark, a small station building shared by the train and the cable car, a short wooden pier on the lake, warm window lights starting to glow. No text.
