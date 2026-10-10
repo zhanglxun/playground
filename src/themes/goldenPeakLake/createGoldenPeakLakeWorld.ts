@@ -11,6 +11,7 @@ import {
   updateAlpenglowUniforms,
 } from './goldenPeakAlpenglow'
 import { createGraniteWall } from './goldenPeakWall'
+import { createBannerCloud, createHornMesh } from './goldenPeakHorn'
 import { wobble } from '../shared/proceduralMath'
 import { placeLandmark } from '../shared/landmarkPlacement'
 import {
@@ -48,8 +49,7 @@ const COLOURS = {
   terraceWall: new THREE.Color(0xb1ab94),
   paving: new THREE.Color(0xc5bda5),
   talus: new THREE.Color(0x8f8b84),
-  hornRock: new THREE.Color(0x777f85),
-  snow: new THREE.Color(0xf4f6f8),
+  hornRock: new THREE.Color(0x5e5954),
   shore: new THREE.Color(0x9b8f74),
   bed: new THREE.Color(0x4f5a4c),
 }
@@ -80,12 +80,8 @@ function terrainColour(target: THREE.Color, x: number, z: number, h: number): TH
   if (top < 0.25) return target.copy(COLOURS.meadow).multiplyScalar(1 + 0.025 * wobble(x, z, 0.11))
   const slope = slopeAt(x, z)
   if (top === horn) {
-    // 尖峰：缓的棱面、凹槽积雪，陡面露岩；雪线以下是林坡。
-    const groove = 0.5 + 0.5 * Math.sin(Math.atan2(z + 114, x - 84) * 4 + 0.4)
-    const snowy = THREE.MathUtils.smoothstep(horn,30,55) * THREE.MathUtils.smoothstep(groove + wobble(x,z,.13)*.22,.25,.7)
-    const rocky = THREE.MathUtils.smoothstep(horn, 14, 24)
-    target.copy(COLOURS.forest).lerp(COLOURS.hornRock, rocky)
-    return target.lerp(COLOURS.snow, snowy)
+    // 尖峰：岩面与雪由独立网格出（`goldenPeakHorn.ts`），地形这里只管被盖住的底色与山脚林坡。
+    return target.copy(COLOURS.forest).lerp(COLOURS.hornRock, THREE.MathUtils.smoothstep(horn, 14, 24))
   }
   if (top === massif) {
     // 巨墙：墙面由独立墙体盖住；穹顶是森林里露出几块花岗岩，背坡往下越来越绿。
@@ -227,7 +223,7 @@ function createLake() {
       vec4 uv=vReflection;uv.x+=sin(waterP.y*1.8+uTime*.8)*.00065*uv.w;uv.y+=sin(waterP.x*.8+waterP.y*.5+uTime*.6)*.0004*uv.w;
       vec3 reflection=texture2DProj(tDiffuse,uv).rgb;
       // 湖色打底，倒影只淡淡叠一层：权重 0.48 时湖读成一摊灰泥水。
-      gl_FragColor=vec4(mix(color*(.25+.75*uDay),reflection,.2),.92);
+      gl_FragColor=vec4(mix(color*(.12+.88*uDay),reflection,.2),.92);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
       }`,
@@ -252,12 +248,14 @@ export function createGoldenPeakLakeWorld(definition: Readonly<WorldDefinition>)
   const glow = createAlpenglowUniforms()
   const lake = createLake()
   const wall = createGraniteWall(glow)
-  for (const part of [createTerrain(glow), lake, wall]) {
+  const horn = createHornMesh(glow)
+  for (const part of [createTerrain(glow), lake, wall, horn]) {
     root.add(part.mesh)
     geometries.push(part.geometry)
     materials.push(part.material)
   }
   const scenery = createGoldenPeakScenery(glow)
+  const banner = createBannerCloud(root)
   root.add(scenery.root)
   for (const id of ['golden-peak-wall', 'golden-peak-horn']) {
     const anchor = new THREE.Group()
@@ -270,7 +268,9 @@ export function createGoldenPeakLakeWorld(definition: Readonly<WorldDefinition>)
   return {
     root,
     update(elapsed) {
-      updateAlpenglowUniforms(glow, readWorldAmbient(root))
+      const ambient = readWorldAmbient(root)
+      updateAlpenglowUniforms(glow, ambient)
+      banner.update(elapsed, ambient)
       scenery.update(elapsed)
       lake.material.uniforms.uTime!.value = elapsed
       lake.material.uniforms.uDay!.value = readWorldAmbient(root).daylight
@@ -281,6 +281,7 @@ export function createGoldenPeakLakeWorld(definition: Readonly<WorldDefinition>)
       geometries.forEach((g) => g.dispose())
       materials.filter((m) => m !== lake.material).forEach((m) => m.dispose())
       lake.mesh.dispose()
+      banner.dispose()
       scenery.dispose()
       root.removeFromParent()
       root.clear()

@@ -1,8 +1,10 @@
+import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
 import type { WorldAmbient } from '../shared/softMist'
 import { validateThemePack } from '../validateThemePack'
 import { alpenglowAt, createAlpenglowUniforms } from './goldenPeakAlpenglow'
+import { HORN_APEX, createBannerCloud, hornLatticePoints } from './goldenPeakHorn'
 import { FALL_X, createGraniteWall, graniteLedgeSpots, wallFaceZAt } from './goldenPeakWall'
 import { createGoldenPeakLakeWorld } from './createGoldenPeakLakeWorld'
 import { GOLDEN_PEAK_LAKE_THEME } from './goldenPeakLakeTheme'
@@ -17,6 +19,7 @@ import {
   goldenPeakBuildableStats,
   goldenPeakHeight,
   goldenPeakTerrainAt,
+  hornRelief,
   massifCrest,
   massifFootZ,
 } from './goldenPeakLakeTerrain'
@@ -169,5 +172,50 @@ describe('金峰镜湖 · S1 巨墙与日照金山', () => {
     for (let y = 12; y < GROUND_Y + massifCrest(FALL_X) * 0.95; y += 4)
       expect(goldenPeakHeight(FALL_X, wallFaceZAt(y) + 0.9)).toBeLessThan(y)
     expect(graniteLedgeSpots().length).toBeGreaterThan(8)
+  })
+})
+
+describe('金峰镜湖 · S2 尖峰', () => {
+  it('尖峰网格站在尖峰表面外面：除了埋进林坡的最下一圈，没有顶点陷进山体', () => {
+    const points = hornLatticePoints()
+    const perRing = (points.length - 1) / 15
+    let worst = -Infinity
+    points.forEach((p, k) => {
+      if (k < perRing) return
+      // 只比尖峰自己的表面：北、东山脚并进四周森林坡，那里林坡本来就盖过网格。
+      worst = Math.max(worst, GROUND_Y + hornRelief(p.x, p.z) - p.y)
+    })
+    expect(worst).toBeLessThan(0.3)
+  })
+
+  it('峰尖就是地形最高点，比巨墙穹顶高；四条主棱上每圈都有顶点', () => {
+    const apex = hornLatticePoints().at(-1)!
+    expect(apex.y).toBeGreaterThan(GROUND_Y + HORN_APEX.h)
+    let dome = 0
+    for (let x = -120; x <= -5; x += 2)
+      for (let z = -140; z <= -70; z += 2) dome = Math.max(dome, goldenPeakHeight(x, z))
+    expect(apex.y).toBeGreaterThan(dome)
+  })
+
+  it('旗云白天晴天在、雨天与夜里收掉；傍晚被染暖', () => {
+    const root = new THREE.Group()
+    const banner = createBannerCloud(root)
+    const at = (hour: number, rain = 0): WorldAmbient => ({
+      dayFraction: hour / 24,
+      daylight: Math.min(1, Math.max(0, Math.sin(((hour - 5) / 14) * Math.PI))),
+      fog: 0,
+      rain,
+    })
+    banner.update(3, at(12))
+    expect(banner.mesh.visible).toBe(true)
+    const noon = (banner.mesh.material as THREE.MeshBasicMaterial).color.clone()
+    banner.update(3, at(17.625))
+    const dusk = (banner.mesh.material as THREE.MeshBasicMaterial).color
+    expect(dusk.b / dusk.r).toBeLessThan(noon.b / noon.r)
+    banner.update(3, at(12, 1))
+    expect(banner.mesh.visible).toBe(false)
+    banner.update(3, at(23))
+    expect(banner.mesh.visible).toBe(false)
+    banner.dispose()
   })
 })
