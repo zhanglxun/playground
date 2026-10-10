@@ -1,0 +1,117 @@
+import { describe, expect, it } from 'vitest'
+
+import { validateThemePack } from '../validateThemePack'
+import { createGoldenPeakLakeWorld } from './createGoldenPeakLakeWorld'
+import { GOLDEN_PEAK_LAKE_THEME } from './goldenPeakLakeTheme'
+import {
+  GOLDEN_PEAK_GRID,
+  GROUND_Y,
+  HORN,
+  LAKE,
+  MASSIF,
+  TOWN,
+  cellCentre,
+  goldenPeakBuildableStats,
+  goldenPeakHeight,
+  goldenPeakTerrainAt,
+  massifFootZ,
+} from './goldenPeakLakeTerrain'
+
+describe('金峰镜湖 · 地形（G0 灰模）', () => {
+  it('主题包通过校验', () => {
+    expect(() => validateThemePack(GOLDEN_PEAK_LAKE_THEME)).not.toThrow()
+  })
+
+  it('巨墙：东段墙顶高出谷底 55 以上，墙面在 7 个单位进深里拔起 40 以上', () => {
+    const x = -25
+    const foot = massifFootZ(x)
+    const crest = goldenPeakHeight(x, foot - MASSIF.faceDepth - 2) - GROUND_Y
+    expect(crest).toBeGreaterThan(55)
+    const rise =
+      goldenPeakHeight(x, foot - MASSIF.faceDepth * 0.9) - goldenPeakHeight(x, foot + 0.5)
+    expect(rise).toBeGreaterThan(40)
+  })
+
+  it('尖峰比墙顶高，是天际线上的一竖', () => {
+    let tip = 0
+    for (let dx = -6; dx <= 6; dx += 0.5) tip = Math.max(tip, goldenPeakHeight(HORN.x + dx, HORN.z))
+    expect(tip - GROUND_Y).toBeGreaterThan(62)
+    expect(tip).toBeGreaterThan(goldenPeakHeight(-25, massifFootZ(-25) - MASSIF.faceDepth - 2))
+  })
+
+  it('两峰之间是峡谷：谷底远低于两侧', () => {
+    const z = -100
+    const gorge = goldenPeakHeight(9, z)
+    expect(gorge).toBeLessThan(GROUND_Y + 6)
+    expect(goldenPeakHeight(-20, z)).toBeGreaterThan(gorge + 40)
+    expect(goldenPeakHeight(70, z)).toBeGreaterThan(gorge + 20)
+  })
+
+  it('湖心是水，两峰、小镇不可建', () => {
+    expect(goldenPeakTerrainAt(LAKE.x, LAKE.z)).toBe('water')
+    expect(goldenPeakTerrainAt(-60, -100)).toBe('background')
+    expect(goldenPeakTerrainAt(HORN.x, HORN.z)).toBe('background')
+    expect(goldenPeakTerrainAt((TOWN.minX + TOWN.maxX) / 2, (TOWN.minZ + TOWN.maxZ) / 2)).toBe(
+      'background',
+    )
+  })
+
+  it('可建：陆地的三成以上（用户拍板 ≥ 30%），入口在可建草甸上', () => {
+    const { ratio } = goldenPeakBuildableStats()
+    expect(ratio).toBeGreaterThan(0.3)
+    const { x, y } = GOLDEN_PEAK_LAKE_THEME.world.entrance
+    expect(goldenPeakTerrainAt(...cellCentre(x, y))).toBe('buildable')
+  })
+
+  it('可建区几乎全部从入口连通（湖与河切出的碎块不超过 3%）', () => {
+    const { width, height } = GOLDEN_PEAK_GRID
+    const buildable = new Uint8Array(width * height)
+    let total = 0
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++)
+        if (goldenPeakTerrainAt(...cellCentre(x, y)) === 'buildable') {
+          buildable[y * width + x] = 1
+          total++
+        }
+    const { x: ex, y: ey } = GOLDEN_PEAK_LAKE_THEME.world.entrance
+    const seen = new Uint8Array(width * height)
+    const queue = [ey * width + ex]
+    seen[queue[0]!] = 1
+    let reached = 0
+    while (queue.length) {
+      const i = queue.pop()!
+      reached++
+      const x = i % width,
+        y = (i - x) / width
+      for (const [nx, ny] of [
+        [x + 1, y],
+        [x - 1, y],
+        [x, y + 1],
+        [x, y - 1],
+      ] as const) {
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue
+        const j = ny * width + nx
+        if (buildable[j] && !seen[j]) {
+          seen[j] = 1
+          queue.push(j)
+        }
+      }
+    }
+    expect(reached / total).toBeGreaterThan(0.97)
+  })
+
+  it('世界能建、能释放；地标锚点就位', () => {
+    const world = createGoldenPeakLakeWorld(GOLDEN_PEAK_LAKE_THEME.world)
+    world.update(3)
+    expect(world.root.getObjectByName('金峰镜湖 · 谷底、巨墙、尖峰与森林坡')).toBeDefined()
+    expect(world.root.getObjectByName('湖面')).toBeDefined()
+    const ids = new Set<string>()
+    world.root.traverse((o) => {
+      if (typeof o.userData.sceneElementId === 'string') ids.add(o.userData.sceneElementId)
+    })
+    expect(ids).toEqual(
+      new Set(['golden-peak-terrain', 'golden-peak-water', 'golden-peak-wall', 'golden-peak-horn']),
+    )
+    world.dispose()
+  })
+})

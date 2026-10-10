@@ -1,0 +1,123 @@
+import type { ThemePack } from '../types'
+import { ATOLL_LAGOON_THEME } from '../atollLagoon/atollLagoonTheme'
+import { MISSION_METRICS } from '../../domain/missions/TutorialMissionSystem'
+import { GOLDEN_PEAK_LAKE_LANDMARKS } from './goldenPeakLakeLandmarks'
+import {
+  GOLDEN_PEAK_GRID,
+  GROUND_Y,
+  LAKE_Y,
+  goldenPeakHeight,
+  goldenPeakTerrainOverrides,
+} from './goldenPeakLakeTerrain'
+import { createGoldenPeakLakeWorld } from './createGoldenPeakLakeWorld'
+
+/** 入口格：湖南边的谷底草甸，世界 (1, 31)。 */
+const entrance = { x: 88, y: 103 }
+
+/**
+ * 金峰镜湖——**草稿**（G0 灰模阶段，只给开发工具用，不进主题选择页、不进存档）。
+ *
+ * 设施目录暂借环礁潟湖，经营接入（B1）时按用户拍板换成"共用前面主题的设施、文案重写、
+ * 不放水上设施"。见 `docs/design/specs/金峰镜湖-场景设计.md`。
+ */
+export const GOLDEN_PEAK_LAKE_THEME: ThemePack = {
+  id: 'golden-peak-lake',
+  version: 1,
+  branding: {
+    cityName: '金峰镜湖',
+    gameTitle: '金峰镜湖 · 灰模预览',
+    sceneAriaLabel: '花岗岩巨墙与雪顶尖峰围住的山谷，谷底一面湖与草甸',
+    tutorialCompleteMessage: '金峰镜湖仍在灰模阶段。',
+  },
+  world: {
+    mapGrid: { ...GOLDEN_PEAK_GRID, terrainOverrides: goldenPeakTerrainOverrides() },
+    entrance,
+    environment: {
+      groundSurfaceY: GROUND_Y,
+      waterLevel: LAKE_Y,
+      backgroundColor: 0x9cc6e6,
+      fogNear: 520,
+      fogFar: 880,
+      shadowRadius: 3,
+      // 不设 `horizon`：地形本身铺到 ±860，四周是森林坡。
+    },
+    camera: {
+      boundary: 160,
+      // 从南边看过来（傍晚的太阳在镜头背后，正好打在朝南的墙面上）。开场一屏从入口
+      // 一直装到尖峰顶：焦点压在墙脚，镜头偏移同黑沙岸（仰角约 41°）。
+      initialPosition: [46, 210, 150],
+      initialTarget: [12, 0, -90],
+      initialZoom: 1.75,
+      viewHeight: 300,
+      minPolarAngleDegrees: 14,
+      maxPolarAngleDegrees: 76,
+      minZoom: 0.9,
+      maxZoom: 20,
+      zoomToCursor: true,
+    },
+    landmarks: GOLDEN_PEAK_LAKE_LANDMARKS,
+    terrainHeightAt: goldenPeakHeight,
+  },
+  scene: {
+    landmarks: [
+      { id: 'golden-peak-wall', name: '花岗岩巨墙', kind: 'natural' },
+      { id: 'golden-peak-horn', name: '尖峰', kind: 'natural' },
+    ],
+    ambientElements: [
+      { id: 'golden-peak-terrain', name: '谷底草甸、巨墙、尖峰与森林坡', kind: 'promenade' },
+      { id: 'golden-peak-water', name: '湖与河', kind: 'water' },
+    ],
+    protectedZones: [],
+  },
+  createWorld: createGoldenPeakLakeWorld,
+  facilities: ATOLL_LAGOON_THEME.facilities,
+  models: ATOLL_LAGOON_THEME.models,
+  missions: {
+    definitions: [
+      {
+        id: 'golden-peak-look-around',
+        title: '认识山谷',
+        rewardLabel: '看一看两座主峰',
+        reward: { coins: 0 },
+        objectives: [
+          {
+            id: 'golden-peak-camera',
+            label: '缩放镜头，看巨墙和尖峰',
+            metric: MISSION_METRICS.cameraZoomed,
+            target: 1,
+          },
+        ],
+      },
+    ],
+    initialUnlockedFacilityIds: Object.keys(ATOLL_LAGOON_THEME.facilities.definitions),
+    referencedFacilityIds: [],
+  },
+  events: ATOLL_LAGOON_THEME.events,
+  extensions: [],
+  weatherPalette: {
+    ...ATOLL_LAGOON_THEME.weatherPalette,
+    sky: {
+      sunny: { day: 0x9cc6e6, night: 0x0f2340 },
+      cloudy: { day: 0xa6b4c0, night: 0x15253a },
+      rain: { day: 0x7c8d9c, night: 0x17263a },
+      fog: { day: 0xbcc8d0, night: 0x2f4150 },
+    },
+    lighting: {
+      phases: {
+        day: { sun: 0xfff3e2, hemisphereSky: 0xd4e4f6, hemisphereGround: 0x7d8a6e },
+        dawn: { sun: 0xffd0a6, hemisphereSky: 0xc4c8e6, hemisphereGround: 0x7a7286 },
+        dusk: { sun: 0xffb27e, hemisphereSky: 0xa8b0de, hemisphereGround: 0x6e6688 },
+      },
+    },
+  },
+  initialState: {
+    layoutVersion: 1,
+    coins: 500,
+    cleanliness: 90,
+    roads: [entrance],
+    facilities: [],
+    cameraFocusTargetId: 'golden-peak-wall',
+    guide: { targetId: 'golden-peak-wall', approachRoad: entrance },
+    minimumBuildableRatio: 0.3,
+  },
+}

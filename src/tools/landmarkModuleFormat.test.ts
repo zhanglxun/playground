@@ -7,6 +7,7 @@ import atollLagoonSource from '../themes/atollLagoon/atollLagoonLandmarks.ts?raw
 import coralCoveSource from '../themes/coralCove/coralCoveLandmarks.ts?raw'
 import blackSandCoastSource from '../themes/blackSandCoast/blackSandCoastLandmarks.ts?raw'
 import cliffFortressSource from '../themes/cliffFortress/cliffFortressLandmarks.ts?raw'
+import goldenPeakLakeSource from '../themes/goldenPeakLake/goldenPeakLakeLandmarks.ts?raw'
 import jadePeakSource from '../themes/jadePeak/jadePeakLandmarks.ts?raw'
 import egyptSource from '../themes/egypt/egyptLandmarks.ts?raw'
 import guangzhouSource from '../themes/guangzhou/guangzhouLandmarks.ts?raw'
@@ -36,6 +37,7 @@ const SOURCES: Readonly<Record<string, string>> = {
   'cliff-fortress': cliffFortressSource,
   'jade-peak': jadePeakSource,
   'black-sand-coast': blackSandCoastSource,
+  'golden-peak-lake': goldenPeakLakeSource,
 }
 
 /**
