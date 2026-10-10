@@ -4,8 +4,12 @@ import { LowPolyModelContext, type Vec3 } from '../shared/lowPolyModelContext'
 import { seedUnit, wobble } from '../shared/proceduralMath'
 import { readWorldAmbient } from '../shared/softMist'
 import { gablePrism } from '../blackSandCoast/blackSandGeometry'
+import { type AlpenglowUniforms, patchAlpenglow } from './goldenPeakAlpenglow'
+import { FALL_X, TUNNEL, graniteLedgeSpots, tunnelFaceX, wallFaceZAt } from './goldenPeakWall'
 import {
   GROUND_Y,
+  RAIL_Y,
+  STATION_TERRACE,
   HORN_SHOULDER,
   LAKE_Y,
   MASSIF,
@@ -17,7 +21,7 @@ import {
   riverDistance,
 } from './goldenPeakLakeTerrain'
 
-export const RAIL_Y = 13.8
+export { RAIL_Y }
 export const RAIL_POINTS: Vec3[] = [
   [-16, RAIL_Y, -92],
   [-2, RAIL_Y, -92],
@@ -28,7 +32,7 @@ export const RAIL_POINTS: Vec3[] = [
 ]
 
 /** Visual scenery only; passenger facilities are integrated through ThemePack in B1. */
-export function createGoldenPeakScenery() {
+export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
   const root = new THREE.Group()
   root.name = '高山聚落、拱桥与针叶林'
   const ctx = new LowPolyModelContext(goldenPeakHeight)
@@ -111,9 +115,9 @@ export function createGoldenPeakScenery() {
         box(root, stone, [p.x, (h + RAIL_Y - 1) / 2, p.z], [1.5, RAIL_Y - 1 - h, 2])
     }
   }
-  // Portal on the east face; matching terrain material cuts out its opening.
+  // Portal on the east face, flush with the granite wall mesh (which cuts out the opening).
   const portal = new THREE.Group()
-  portal.position.set(-2.9, RAIL_Y, -92)
+  portal.position.set(tunnelFaceX(RAIL_Y + 2.5) - 0.45, RAIL_Y, TUNNEL.z)
   portal.rotation.y = Math.PI / 2
   root.add(portal)
   const archRing = new THREE.Shape()
@@ -130,11 +134,14 @@ export function createGoldenPeakScenery() {
     new THREE.ExtrudeGeometry(archRing, { depth: 0.8, bevelEnabled: false, curveSegments: 14 }),
   )
   ctx.add(portal, portalGeo, 0xc3bda8, [0, 0, 0])
-  // A dark interior/end cap gives depth behind the cut-out wall.
+  // A dark interior/end cap gives depth behind the cut-out wall; it stops just inside the wall face.
+  const faceX = tunnelFaceX(RAIL_Y + 2) - 0.3,
+    innerLength = faceX + 15,
+    innerX = (faceX - 15) / 2
   box(root, 0x151b1d, [-15, RAIL_Y + 2, -92], [0.3, 4.5, 3.4])
-  box(root, 0x42423c, [-8, RAIL_Y - 0.2, -92], [14, 0.3, 3.3])
-  for (const z of [-93.7, -90.3]) box(root, 0x45453d, [-8, RAIL_Y + 1.5, z], [14, 3, 0.15])
-  box(root, 0x353b39, [-8, RAIL_Y + 4.3, -92], [14, 0.2, 3.5])
+  box(root, 0x42423c, [innerX, RAIL_Y - 0.2, -92], [innerLength, 0.3, 3.3])
+  for (const z of [-93.7, -90.3]) box(root, 0x45453d, [innerX, RAIL_Y + 1.5, z], [innerLength, 3, 0.15])
+  box(root, 0x353b39, [innerX, RAIL_Y + 4.3, -92], [innerLength, 0.2, 3.5])
 
   function chalet(x: number, z: number, scale = 1, rotation = 0, station = false) {
     const group = new THREE.Group()
@@ -177,20 +184,27 @@ export function createGoldenPeakScenery() {
     [59, -42, 0],
   ])
     chalet(x!, z!, 0.85, r!)
-  // Raised station terrace and a real stair access instead of the steep rail ramp.
-  for (let level = 0; level < 3; level++) {
-    const y = GROUND_Y + level * 3.93
-    box(
-      root,
-      level % 2 ? 0xa39d85 : stone,
-      [48, y + 1.965, -69],
-      [19 - level * 2, 3.93, 13 - level * 2],
-    )
-    box(root, 0xc5bda5, [48, y + 3.9, -69], [19.3 - level * 2, 0.25, 13.3 - level * 2])
-  }
+  // 车站台地是地形本身（`stationTerraceRelief`）；朝小镇一面砌挡土墙，一道石阶下到镇上。
+  const terrace = STATION_TERRACE
+  const wallZ = terrace.maxZ + 0.55,
+    wallX = (terrace.minX + terrace.maxX) / 2,
+    wallW = terrace.maxX - terrace.minX + 0.6
+  box(root, 0xaaa38c, [wallX, (GROUND_Y + RAIL_Y) / 2 - 0.3, wallZ], [wallW, RAIL_Y - GROUND_Y + 0.6, 1.5])
+  box(root, 0xc9c1a8, [wallX, RAIL_Y + 0.35, wallZ], [wallW + 0.3, 0.5, 1.8])
+  for (let k = 0; k < 9; k++)
+    box(root, 0x968f7a, [terrace.minX + 1 + k * 2.15, GROUND_Y + 1.6 + (k % 3) * 3.4, wallZ + 0.78], [1.7, 0.12, 0.08])
   chalet(48, -70, 1.15, 0, true)
+  const stairX = 45.5
   for (let i = 0; i < 24; i++)
-    box(root, 0xbfb69c, [48, GROUND_Y + (24 - i) * 0.49, -63 + i * 0.5], [3, 0.5, 0.53])
+    box(root, 0xbfb69c, [stairX, RAIL_Y - (i + 0.5) * 0.49, wallZ + 0.9 + i * 0.5], [2.4, 0.49, 0.55])
+  for (const side of [-1, 1])
+    ctx.beam(
+      root,
+      [stairX + side * 1.3, RAIL_Y + 0.9, wallZ + 0.9],
+      [stairX + side * 1.3, GROUND_Y + 1.1, wallZ + 0.9 + 24 * 0.5],
+      0.1,
+      0x6b5d50,
+    )
   const church = new THREE.Group()
   church.position.set(69, goldenPeakHeight(69, -37), -37)
   root.add(church)
@@ -267,6 +281,24 @@ export function createGoldenPeakScenery() {
       ctx.add(root, ctx.rock, 0x90907a, [x + radius * 0.7, h + 0.2, z], [1.1, 0.8, 0.9], [0, i, 0])
   }
   root.userData.treeSpots = treeSpots
+  // 花岗岩墙的岩台上：一两棵小松，墙面因此有了尺度（概念图 02）。
+  graniteLedgeSpots().forEach((p, k) => {
+    for (let n = 0; n < 1 + (k % 2); n++) {
+      const height = 3 + seedUnit(k * 5 + n) * 2.5,
+        r = 0.9 + seedUnit(k * 5 + n + 2) * 0.5
+      const x = p.x + (n ? 1.6 : 0) * (seedUnit(k + 77) - 0.5) * 2,
+        z = p.z
+      for (let tier = 0; tier < 3; tier++)
+        ctx.add(
+          root,
+          cone,
+          tier === 2 ? 0x67884a : 0x3c6947,
+          [x, p.y + height * (0.32 + tier * 0.2), z],
+          [r * (1 - tier * 0.23), height * 0.6, r * (1 - tier * 0.23)],
+          [0, seedUnit(k + n) * 6.28, 0],
+        )
+    }
+  })
   // Irregular shore/talus rocks sample the same terrain and avoid construction ground.
   for (let i = 0; i < 850; i++) {
     const x = -145 + seedUnit(i * 3 + 2000) * 245,
@@ -390,16 +422,24 @@ export function createGoldenPeakScenery() {
         '#include <color_fragment>\nfloat flow=.5+.5*sin(flowP.x*13.+sin(flowP.y*.15+uFlowTime*2.)*.4); diffuseColor.rgb*=.92+.08*flow; diffuseColor.a*=.86+.14*flow;',
       )
   }
-  fallMat.customProgramCacheKey = () => 'golden-fall-v2'
+  // 火瀑：瀑布上半截落在日照线以上时被染橙（与墙同一条日照线）。
+  const flowCompile = fallMat.onBeforeCompile.bind(fallMat)
+  fallMat.onBeforeCompile = (shader, renderer) => {
+    flowCompile(shader, renderer)
+    patchAlpenglow(shader, glow, 'flowP.y')
+  }
+  fallMat.customProgramCacheKey = () => 'golden-fall-v3'
   const positions: number[] = [],
     indices: number[] = []
-  const fallX = -30,
-    foot = massifFootZ(fallX),
-    crest = GROUND_Y + massifCrest(fallX) * 0.93
+  // 瀑布是一条直落的带子，整条站在墙面最突出处之前（贴着墙面逐段走会在岩台处折出一个弯）。
+  const fallX = FALL_X,
+    crest = GROUND_Y + massifCrest(fallX) * 0.97
+  let fallZ = -Infinity
+  for (let y = 9.5; y <= crest; y += 1) fallZ = Math.max(fallZ, wallFaceZAt(y) + 0.9)
   for (let i = 0; i <= 24; i++) {
     const t = i / 24,
       y = THREE.MathUtils.lerp(crest, 9.5, t),
-      z = foot - MASSIF.faceDepth * 0.8 * (1 - t) + 1.05,
+      z = fallZ + t * 0.8,
       width = 1.1 + t * 1.5
     positions.push(fallX - width, y, z, fallX + width, y, z)
     if (i < 24) {
@@ -416,7 +456,7 @@ export function createGoldenPeakScenery() {
   fall.renderOrder = 4
   root.add(fall)
   const streamParts: THREE.BufferGeometry[] = []
-  for (const river of RIVERS)
+  RIVERS.forEach((river, riverIndex) => {
     for (let j = 0; j < river.length - 1; j++) {
       const a = river[j]!,
         b = river[j + 1]!,
@@ -428,6 +468,8 @@ export function createGoldenPeakScenery() {
           nz = a[1] + ((b[1] - a[1]) * (i + 1)) / n
         const y = Math.max(LAKE_Y, goldenPeakHeight(x, z) + 0.25),
           ny = Math.max(LAKE_Y, goldenPeakHeight(nx, nz) + 0.25)
+        // 峡谷溪只画出谷口以下那段：再往上是陡的谷底，水带竖起来像第二条瀑布。
+        if (riverIndex === 1 && (Math.max(y, ny) > GROUND_Y + 4 || Math.min(z, nz) < -98)) continue
         const geo = new THREE.BufferGeometry()
         geo.setAttribute(
           'position',
@@ -441,6 +483,7 @@ export function createGoldenPeakScenery() {
         streamParts.push(geo)
       }
     }
+  })
   const streams = ctx.geometry(mergeGeometries(streamParts)!)
   streamParts.forEach((g) => g.dispose())
   const riverMat = ctx.material(

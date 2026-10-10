@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
+import type { WorldAmbient } from '../shared/softMist'
 import { validateThemePack } from '../validateThemePack'
+import { alpenglowAt, createAlpenglowUniforms } from './goldenPeakAlpenglow'
+import { FALL_X, createGraniteWall, graniteLedgeSpots, wallFaceZAt } from './goldenPeakWall'
 import { createGoldenPeakLakeWorld } from './createGoldenPeakLakeWorld'
 import { GOLDEN_PEAK_LAKE_THEME } from './goldenPeakLakeTheme'
 import {
@@ -14,6 +17,7 @@ import {
   goldenPeakBuildableStats,
   goldenPeakHeight,
   goldenPeakTerrainAt,
+  massifCrest,
   massifFootZ,
 } from './goldenPeakLakeTerrain'
 
@@ -113,5 +117,57 @@ describe('金峰镜湖 · 地形（G0 灰模）', () => {
       new Set(['golden-peak-terrain', 'golden-peak-water', 'golden-peak-wall', 'golden-peak-horn']),
     )
     world.dispose()
+  })
+})
+
+describe('金峰镜湖 · S1 巨墙与日照金山', () => {
+  const ambient = (hour: number, extra: Partial<WorldAmbient> = {}): WorldAmbient => ({
+    dayFraction: hour / 24,
+    daylight: Math.min(1, Math.max(0, Math.sin(((hour - 5) / 14) * Math.PI))),
+    fog: 0,
+    rain: 0,
+    ...extra,
+  })
+
+  it('日照线只在傍晚出现：正午与夜里为 0，雾天收掉', () => {
+    expect(alpenglowAt(ambient(12)).strength).toBe(0)
+    expect(alpenglowAt(ambient(22)).strength).toBe(0)
+    expect(alpenglowAt(ambient(17.625)).strength).toBeGreaterThan(0.8)
+    expect(alpenglowAt(ambient(17.625, { fog: 1 })).strength).toBe(0)
+  })
+
+  it('"黄昏"日照线在墙半腰，"暮色"只剩尖峰顶', () => {
+    const dusk = alpenglowAt(ambient(17.625)).line
+    expect(dusk).toBeGreaterThan(GROUND_Y + 25)
+    expect(dusk).toBeLessThan(GROUND_Y + 60)
+    const gloaming = alpenglowAt(ambient(18.875))
+    expect(gloaming.strength).toBeGreaterThan(0.2)
+    let tip = 0
+    for (let dx = -8; dx <= 8; dx += 0.5) tip = Math.max(tip, goldenPeakHeight(HORN.x + dx, HORN.z))
+    expect(gloaming.line).toBeLessThan(tip)
+    expect(gloaming.line).toBeGreaterThan(massifCrest(-20) + GROUND_Y)
+  })
+
+  it('墙体网格站在地形墙面前面：任何一个顶点都没有被地形顶穿', () => {
+    const { mesh } = createGraniteWall(createAlpenglowUniforms())
+    const position = mesh.geometry.getAttribute('position')
+    let worst = -Infinity
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i),
+        y = position.getY(i),
+        z = position.getZ(i)
+      // 底行埋在碎石坡里、收口行埋在穹顶里，是刻意的。
+      if (y < GROUND_Y + 12) continue
+      if (i % 13 === 12) continue
+      worst = Math.max(worst, goldenPeakHeight(x, z) - y)
+    }
+    expect(worst).toBeLessThan(1)
+    mesh.geometry.dispose()
+  })
+
+  it('瀑布整条在墙面之前；岩台上有可种树的位置', () => {
+    for (let y = 12; y < GROUND_Y + massifCrest(FALL_X) * 0.95; y += 4)
+      expect(goldenPeakHeight(FALL_X, wallFaceZAt(y) + 0.9)).toBeLessThan(y)
+    expect(graniteLedgeSpots().length).toBeGreaterThan(8)
   })
 })

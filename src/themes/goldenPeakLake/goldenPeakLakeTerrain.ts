@@ -60,6 +60,15 @@ export const HORN = {
 /** 峡谷东壁：从尖峰脚伸到峡谷口的一道低矮森林支脊，拱桥东桥头架在它上面。 */
 export const SPUR = { x: 26, zTop: -112, zMouth: -72, height: 12, halfWidth: 14 } as const
 
+/** 轨面高度：拱桥、隧道口、车站台地共用。 */
+export const RAIL_Y = 13.8
+
+/**
+ * 车站台地：峡谷口东侧、小镇北边抬起的一块平台，顶面就是轨面。朝小镇（南）一侧是一道
+ * 挡土墙，其余三面是缓坡并进支脊。代替 Codex 第一轮那座三层台阶的"金字塔"底座。
+ */
+export const STATION_TERRACE = { minX: 39, maxX: 57, minZ: -77, maxZ: -62 } as const
+
 /** 谷底草甸的外缘：一个带起伏的椭圆，外面是森林坡。 */
 export const VALLEY = { x: 0, z: 30, rx: 135, rz: 130 } as const
 
@@ -194,6 +203,17 @@ export function spurRelief(x: number, z: number): number {
   return crestH * (1 - across * across) * fadeMouth
 }
 
+/** 车站台地（相对谷底）：顶面平、南侧挡土墙陡落、其余三面 16 单位缓坡。 */
+export function stationTerraceRelief(x: number, z: number): number {
+  const t = STATION_TERRACE
+  const dx = Math.max(t.minX - x, 0, x - t.maxX)
+  const north = Math.max(t.minZ - z, 0)
+  const south = Math.max(z - t.maxZ, 0)
+  const gentle = 1 - smooth(Math.hypot(dx, north), 0, 16)
+  const wall = 1 - smooth(south, 0, 1.2)
+  return (RAIL_Y - GROUND_Y) * gentle * wall
+}
+
 /** 峡谷走廊（0～1）：沿峡谷溪的一条窄带，森林坡在这里让开；到峡谷尽头收口。 */
 function gorgeCorridor(x: number, z: number): number {
   if (z > -70) return 0
@@ -257,6 +277,7 @@ export function reliefAt(x: number, z: number): number {
     talusRelief(x, z),
     hornRelief(x, z),
     spurRelief(x, z),
+    stationTerraceRelief(x, z),
     rimRelief(x, z),
   )
 }

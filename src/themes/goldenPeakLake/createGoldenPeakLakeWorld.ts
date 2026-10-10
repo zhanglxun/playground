@@ -4,6 +4,13 @@ import { readWorldAmbient } from '../shared/softMist'
 
 import type { WorldDefinition, WorldRuntime } from '../types'
 import { createGoldenPeakScenery } from './goldenPeakScenery'
+import {
+  type AlpenglowUniforms,
+  createAlpenglowUniforms,
+  patchAlpenglow,
+  updateAlpenglowUniforms,
+} from './goldenPeakAlpenglow'
+import { createGraniteWall } from './goldenPeakWall'
 import { wobble } from '../shared/proceduralMath'
 import { placeLandmark } from '../shared/landmarkPlacement'
 import {
@@ -16,10 +23,14 @@ import {
   massifRelief,
   rimRelief,
   spurRelief,
+  stationTerraceRelief,
   talusRelief,
 } from './goldenPeakLakeTerrain'
 
-/** Shared terrain sampling plus contour-aligned wall topology and batched alpine scenery. */
+/**
+ * 金峰镜湖的世界：一份采样地形 + 独立的花岗岩墙体（S1）+ 平面反射湖面 + 拱桥、小镇、
+ * 索道、针叶林等布景。墙、尖峰、瀑布共用一份日照金山 uniform（`goldenPeakAlpenglow.ts`）。
+ */
 
 function sampleAxis(): number[] {
   const fine: number[] = []
@@ -32,8 +43,10 @@ function sampleAxis(): number[] {
 const COLOURS = {
   meadow: new THREE.Color(0x86b552),
   forest: new THREE.Color(0x688050),
-  granite: new THREE.Color(0xc8bd9f),
-  graniteTop: new THREE.Color(0xb1ad94),
+  granite: new THREE.Color(0xc9c4b8),
+  graniteTop: new THREE.Color(0xa9a99a),
+  terraceWall: new THREE.Color(0xb1ab94),
+  paving: new THREE.Color(0xc5bda5),
   talus: new THREE.Color(0x8f8b84),
   hornRock: new THREE.Color(0x777f85),
   snow: new THREE.Color(0xf4f6f8),
@@ -61,8 +74,9 @@ function terrainColour(target: THREE.Color, x: number, z: number, h: number): TH
     talus = talusRelief(x, z),
     horn = hornRelief(x, z),
     spur = spurRelief(x, z),
+    terrace = stationTerraceRelief(x, z),
     rim = rimRelief(x, z)
-  const top = Math.max(massif, talus, horn, spur, rim)
+  const top = Math.max(massif, talus, horn, spur, terrace, rim)
   if (top < 0.25) return target.copy(COLOURS.meadow).multiplyScalar(1 + 0.025 * wobble(x, z, 0.11))
   const slope = slopeAt(x, z)
   if (top === horn) {
@@ -74,12 +88,20 @@ function terrainColour(target: THREE.Color, x: number, z: number, h: number): TH
     return target.lerp(COLOURS.snow, snowy)
   }
   if (top === massif) {
-    // 巨墙：墙面花岗岩；穹顶是花岗岩上的稀疏松林，背坡往下越来越绿。
+    // 巨墙：墙面由独立墙体盖住；穹顶是森林里露出几块花岗岩，背坡往下越来越绿。
+    // （Codex 第一轮把这里调成 0.9 的米黄，整座山从北面看像沙丘。）
     const steep = THREE.MathUtils.smoothstep(slope, 0.9, 2.2)
+    const bald = THREE.MathUtils.smoothstep(wobble(x, z, 0.045), 0.15, 0.45)
     target
       .copy(COLOURS.forest)
-      .lerp(COLOURS.graniteTop, 0.9 * THREE.MathUtils.smoothstep(massif, 24, 52))
+      .lerp(COLOURS.graniteTop, (0.15 + 0.5 * bald) * THREE.MathUtils.smoothstep(massif, 34, 60))
     return target.lerp(COLOURS.granite, steep)
+  }
+  if (top === terrace) {
+    // 车站台地：顶面铺石，朝小镇的一面是挡土墙，其余缓坡是草。
+    if (terrace > 11.6) return target.copy(COLOURS.paving)
+    if (slope > 1.4) return target.copy(COLOURS.terraceWall)
+    return target.copy(COLOURS.meadow).lerp(COLOURS.forest, 0.35)
   }
   if (top === talus) {
     // 碎石坡：上半截灰碎石，下半截被森林吃掉。
@@ -91,7 +113,7 @@ function terrainColour(target: THREE.Color, x: number, z: number, h: number): TH
   return target.copy(COLOURS.meadow).lerp(COLOURS.forest, THREE.MathUtils.smoothstep(top, 0.3, 2.5))
 }
 
-function createTerrain() {
+function createTerrain(glow: AlpenglowUniforms) {
   const axis = sampleAxis()
   const positions: number[] = [],
     colors: number[] = [],
@@ -161,14 +183,11 @@ function createTerrain() {
       // The tunnel is a bounded volume, matching the visible portal and inner lining.
       float tunnelRoof=16.3+sqrt(max(0.,2.7225-pow(alpineP.z+92.,2.)));
       if(alpineP.x>-15. && alpineP.x<0. && abs(alpineP.z+92.)<1.65 && alpineP.y>13.55 && alpineP.y<tunnelRoof) discard;
-      float face=smoothstep(.5,.85,1.-abs(normalize(cross(dFdx(alpineP),dFdy(alpineP))).y));
-      float streak=pow(.5+.5*sin(alpineP.x*.64+sin(alpineP.x*.23)*2.),6.);
-      float wallMask=(1.-step(-1.,alpineP.x))*smoothstep(14.,30.,alpineP.y);
-      diffuseColor.rgb*=1.-.13*streak*wallMask*face;
     `,
       )
+    patchAlpenglow(shader, glow, 'alpineP.y')
   }
-  material.customProgramCacheKey = () => 'golden-terrain-v2'
+  material.customProgramCacheKey = () => 'golden-terrain-v3'
   const mesh = new THREE.Mesh(geometry, material)
   mesh.receiveShadow = true
   mesh.castShadow = true
@@ -185,9 +204,12 @@ function createLake() {
     textureHeight: 512,
     multisample: 0,
     clipBias: 0.002,
+    // Reflector 构造时会用这个选项覆盖 shader 里的 color uniform（缺省 0x7f7f7f 灰）——
+    // Codex 第一轮的湖读成"灰泥水"就是因为没传它。
+    color: 0x2b8f98,
     shader: {
       uniforms: {
-        color: { value: new THREE.Color(0x447f84) },
+        color: { value: new THREE.Color(0x2b8f98) },
         tDiffuse: { value: null },
         textureMatrix: { value: new THREE.Matrix4() },
         uTime: { value: 0 },
@@ -204,7 +226,8 @@ function createLake() {
       #include <logdepthbuf_fragment>
       vec4 uv=vReflection;uv.x+=sin(waterP.y*1.8+uTime*.8)*.00065*uv.w;uv.y+=sin(waterP.x*.8+waterP.y*.5+uTime*.6)*.0004*uv.w;
       vec3 reflection=texture2DProj(tDiffuse,uv).rgb;
-      gl_FragColor=vec4(mix(color*(.25+.75*uDay),reflection,.48),.91);
+      // 湖色打底，倒影只淡淡叠一层：权重 0.48 时湖读成一摊灰泥水。
+      gl_FragColor=vec4(mix(color*(.25+.75*uDay),reflection,.2),.92);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
       }`,
@@ -226,13 +249,15 @@ export function createGoldenPeakLakeWorld(definition: Readonly<WorldDefinition>)
   root.name = '金峰镜湖'
   const geometries: THREE.BufferGeometry[] = []
   const materials: THREE.Material[] = []
+  const glow = createAlpenglowUniforms()
   const lake = createLake()
-  for (const part of [createTerrain(), lake]) {
+  const wall = createGraniteWall(glow)
+  for (const part of [createTerrain(glow), lake, wall]) {
     root.add(part.mesh)
     geometries.push(part.geometry)
     materials.push(part.material)
   }
-  const scenery = createGoldenPeakScenery()
+  const scenery = createGoldenPeakScenery(glow)
   root.add(scenery.root)
   for (const id of ['golden-peak-wall', 'golden-peak-horn']) {
     const anchor = new THREE.Group()
@@ -245,6 +270,7 @@ export function createGoldenPeakLakeWorld(definition: Readonly<WorldDefinition>)
   return {
     root,
     update(elapsed) {
+      updateAlpenglowUniforms(glow, readWorldAmbient(root))
       scenery.update(elapsed)
       lake.material.uniforms.uTime!.value = elapsed
       lake.material.uniforms.uDay!.value = readWorldAmbient(root).daylight
