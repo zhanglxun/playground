@@ -24,24 +24,29 @@ export const RAIL_Y = 13.8
 export const ALPINE_GRID = { originWorldX: -176, originWorldZ: -176, cellSize: 2 } as const
 
 /**
- * 小火车线路露在外面一段的控制点（世界坐标，西 → 东）：从巨墙东壁隧道里出来，过拱桥、
- * 爬上车站台地停靠，再往东钻进尖峰西南脚的隧道。两头在山里由一段看不见的暗线接上，
- * 所以列车一直往一个方向开，不走回头路。
+ * 小火车线路露在外面一段的控制点（世界坐标，西 → 东），2026-10-10 按概念图重排：
+ * 从圆顶山第二级岩面墙脚的隧道出来（第一级台面正好是轨面），贴着瀑布前方横过湖北端的
+ * 拱桥，沿小镇后排的挡土墙上到车站台停靠，再穿过路堑钻进尖峰山裙的隧道。两头在山里由
+ * 一段看不见的暗线接上，列车一直往一个方向开。
  */
 const RAIL_CONTROL: readonly Point3[] = [
-  [-16, RAIL_Y, -92],
-  [-3, RAIL_Y, -92],
-  [10, RAIL_Y, -92],
-  [24, RAIL_Y, -92],
-  [33, RAIL_Y, -88],
-  [39, RAIL_Y, -81],
-  [44, RAIL_Y, -76.5],
-  [50, RAIL_Y, -75],
-  [57, RAIL_Y, -76.5],
-  [63.5, RAIL_Y, -81],
-  [69, RAIL_Y, -86.5],
-  [71, RAIL_Y, -93.5],
-  [71.5, RAIL_Y, -101],
+  [-37.97, RAIL_Y, -84.4],
+  [-37.06, RAIL_Y, -71.4],
+  [-36.4, RAIL_Y, -66],
+  [-32, RAIL_Y, -61.5],
+  [-20, RAIL_Y, -59],
+  [-4, RAIL_Y, -58.5],
+  [10, RAIL_Y, -59.5],
+  [24, RAIL_Y, -61],
+  [34, RAIL_Y, -65.5],
+  [44, RAIL_Y, -70],
+  [49, RAIL_Y, -72.3],
+  [54, RAIL_Y, -74],
+  [62, RAIL_Y, -77],
+  [70, RAIL_Y, -82.5],
+  [76, RAIL_Y, -89],
+  [79.5, RAIL_Y, -96],
+  [81.5, RAIL_Y, -103],
 ]
 
 /** 切角平滑（Chaikin，首尾不动）：轨道和列车走同一条又密又顺的折线。 */
@@ -76,38 +81,43 @@ function nearestIndex(point: Point3): number {
 
 /** 西隧道口、东隧道口、月台中心（列车停靠时车头的位置）在 `RAIL_ROUTE` 里的下标。 */
 export const WEST_PORTAL_INDEX = nearestIndex(RAIL_CONTROL[1]!)
-export const EAST_PORTAL_INDEX = nearestIndex(RAIL_CONTROL[11]!)
-export const STATION_INDEX = nearestIndex(RAIL_CONTROL[7]!)
-/** 拱桥东头（路堤从这里起，往西是峡谷、不填）在 `RAIL_ROUTE` 里的下标。 */
-export const BRIDGE_EAST_INDEX = nearestIndex(RAIL_CONTROL[3]!)
+export const EAST_PORTAL_INDEX = nearestIndex(RAIL_CONTROL[15]!)
+export const STATION_INDEX = nearestIndex(RAIL_CONTROL[11]!)
+/** 拱桥东头（路堤从这里起，往西是湖、不填）在 `RAIL_ROUTE` 里的下标。 */
+export const BRIDGE_EAST_INDEX = nearestIndex(RAIL_CONTROL[7]!)
 /** 山里那段暗线的长度：车厢在里面看不见，只决定列车在山里待多久。 */
-export const RAIL_HIDDEN_LENGTH = 42
+export const RAIL_HIDDEN_LENGTH = 60
 
 /** 车站楼（火车站兼索道谷底站）：在月台南侧，朝小镇。 */
-export const STATION_BUILDING = { x: 48, z: -67 } as const
+export const STATION_BUILDING = { x: 56, z: -68.5 } as const
 
-/** 两个隧道：洞口位置与"往山里"的水平方向。 */
+/**
+ * 两个隧道：洞口位置与"往山里"的水平方向。西口在圆顶山第二级岩面墙脚（`PORTAL_BEARING`），
+ * 东口在尖峰山裙的南坡；两口都朝南，正对默认镜头。坐标与地形的一致性由单测守着。
+ */
 export const TUNNELS = [
-  { id: 'west', portal: [-3, -92] as const, inward: [-1, 0] as const, depth: 13 },
-  // 东口朝南（略偏西），正对默认镜头：列车钻进去的那一下要看得见。
-  { id: 'east', portal: [71, -93.5] as const, inward: [0.0665, -0.9978] as const, depth: 13 },
+  { id: 'west', portal: [-37.06, -71.4] as const, inward: [-0.07, -0.998] as const, depth: 13 },
+  { id: 'east', portal: [79.5, -96] as const, inward: [0.275, -0.962] as const, depth: 13 },
 ] as const
 
-/** 索道两段的端点：谷底站（车站楼顶）→ 尖峰肩部中间站 → 巨墙顶山顶站。 */
+/**
+ * 索道两段的端点：车站楼顶 → 尖峰西棱岩肩中间站 → 圆顶山山顶站。第二段在两座山的高处
+ * 之间几乎水平地拉过峡谷（概念图）。坐标与地形的一致性由单测守着。
+ */
 export const ROPEWAY = {
-  valley: [48, RAIL_Y + 7.5, -67] as Point3,
-  shoulder: [60.5, 39.4, -112] as Point3,
-  summit: [-22, 74.5, -91.5] as Point3,
-  /** 第一段（循环吊厢）的垂度，第二段（往返大厢）的垂度。 */
-  gondolaSag: 1.5,
-  tramSag: 7,
+  valley: [56, RAIL_Y + 7, -68.5] as Point3,
+  shoulder: [59, 71.1, -126] as Point3,
+  summit: [-67, 79.3, -107] as Point3,
+  /** 第一段（循环吊厢）的垂度，第二段的垂度。 */
+  gondolaSag: 2,
+  tramSag: 6,
   /** 两根钢缆与中心线的间距。 */
   side: 0.45,
 } as const
 
-/** 两个售票亭的预置格位（草甸上、小镇南缘）。 */
-export const RAILWAY_BOOTH = { x: 111, y: 75 } as const
-export const ROPEWAY_BOOTH = { x: 117, y: 75 } as const
+/** 两个售票亭的预置格位（湖东南岸的草甸上、小镇南边）。 */
+export const RAILWAY_BOOTH = { x: 108, y: 79 } as const
+export const ROPEWAY_BOOTH = { x: 114, y: 79 } as const
 
 export const ALPINE_TRANSIT_DEFINITIONS = {
   'alpine-railway': {

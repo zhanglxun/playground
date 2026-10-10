@@ -10,7 +10,7 @@ import {
   patchAlpenglow,
   updateAlpenglowUniforms,
 } from './goldenPeakAlpenglow'
-import { createGraniteWall } from './goldenPeakWall'
+import { createMassifRock } from './goldenPeakMassif'
 import { createBannerCloud, createHornMesh } from './goldenPeakHorn'
 import { tunnelCutGlsl } from './goldenPeakTunnels'
 import { wobble } from '../shared/proceduralMath'
@@ -18,29 +18,27 @@ import { placeLandmark } from '../shared/landmarkPlacement'
 import {
   GROUND_Y,
   LAKE_Y,
-  MASSIF,
+  RAIL_Y,
+  domeInset,
   goldenPeakHeight,
-  hornRelief,
-  massifFootZ,
-  railbedRelief,
-  massifRelief,
-  rimRelief,
-  spurRelief,
-  stationTerraceRelief,
-  talusRelief,
+  reliefParts,
+  terraceWeight,
 } from './goldenPeakLakeTerrain'
+import { STATION_BUILDING } from '../../data/alpineTransit'
 
 /**
- * 金峰镜湖的世界：一份采样地形 + 独立的花岗岩墙体（S1）+ 平面反射湖面 + 拱桥、小镇、
- * 索道、针叶林等布景。墙、尖峰、瀑布共用一份日照金山 uniform（`goldenPeakAlpenglow.ts`）。
+ * 金峰镜湖的世界：一份采样地形 + 退台圆顶山的岩块带 + 尖峰群 + 平面反射湖面 + 拱桥、
+ * 小镇、索道、针叶林等布景。岩块、尖峰、瀑布共用一份日照金山 uniform（`goldenPeakAlpenglow.ts`）。
  */
 
 function sampleAxis(): number[] {
   const fine: number[] = []
   for (let v = -180; v <= 180; v += 3) fine.push(v)
   // 东隧道口前的路堑只有 5 个单位宽：这一带加密到 1，否则槽壁是锯齿。
-  for (let v = 58; v <= 84; v += 1) fine.push(v)
-  for (let v = -106; v <= -80; v += 1) fine.push(v)
+  for (let v = 66; v <= 90; v += 1) fine.push(v)
+  for (let v = -108; v <= -82; v += 1) fine.push(v)
+  // 圆顶山正面的退台台面只有 3～5 单位宽、小镇台地 11 单位一级：这两带加密到 1.5。
+  for (let v = -130; v <= 90; v += 1.5) fine.push(v)
   fine.sort((a, b) => a - b)
   for (let i = fine.length - 1; i > 0; i--) if (fine[i]! - fine[i - 1]! < 0.5) fine.splice(i, 1)
   const outer: number[] = []
@@ -50,6 +48,10 @@ function sampleAxis(): number[] {
 
 const COLOURS = {
   meadow: new THREE.Color(0x86b552),
+  ledge: new THREE.Color(0x7fa548),
+  alpine: new THREE.Color(0x8ab35a),
+  rockTan: new THREE.Color(0xb39a76),
+  villageGrass: new THREE.Color(0x92b95e),
   forest: new THREE.Color(0x688050),
   granite: new THREE.Color(0xc9c4b8),
   graniteTop: new THREE.Color(0xa9a99a),
@@ -78,48 +80,44 @@ function terrainColour(target: THREE.Color, x: number, z: number, h: number): TH
       .copy(COLOURS.shore)
       .lerp(COLOURS.bed, THREE.MathUtils.smoothstep(LAKE_Y - h, 0, 1.5))
   }
-  const massif = massifRelief(x, z),
-    talus = talusRelief(x, z),
-    horn = hornRelief(x, z),
-    spur = spurRelief(x, z),
-    terrace = stationTerraceRelief(x, z),
-    railbed = railbedRelief(x, z),
-    rim = rimRelief(x, z)
-  const top = Math.max(massif, talus, horn, spur, terrace, railbed, rim)
+  const p = reliefParts(x, z)
+  const top = Math.max(p.massif, p.horn, p.apron, p.village, p.railbed, p.rim)
   if (top < 0.25) return target.copy(COLOURS.meadow).multiplyScalar(1 + 0.025 * wobble(x, z, 0.11))
   const slope = slopeAt(x, z)
-  if (top === horn) {
-    // 尖峰：岩面与雪由独立网格出（`goldenPeakHorn.ts`），地形这里只管被盖住的底色与山脚林坡。
-    return target.copy(COLOURS.forest).lerp(COLOURS.hornRock, THREE.MathUtils.smoothstep(horn, 14, 24))
+  if (top === p.massif) {
+    // 圆顶山：岩面由岩块带盖住（这里只是被盖住的底色）；台面是亮绿的草，山顶与背坡是林。
+    // 只有退台那一面的陡坡是岩（会被岩块带盖住）；退台与背坡之间的过渡带是林坡。
+    if (slope > 1.4 && terraceWeight(domeInset(x, z).theta) > 0.6) return target.copy(COLOURS.rockTan)
+    const cap = THREE.MathUtils.smoothstep(p.massif, 60, 70)
+    return target.copy(COLOURS.ledge).lerp(COLOURS.forest, 0.25 + 0.5 * cap).multiplyScalar(1 + 0.05 * wobble(x, z, 0.2))
   }
-  if (top === massif) {
-    // 巨墙：墙面由独立墙体盖住；穹顶是森林里露出几块花岗岩，背坡往下越来越绿。
-    // （Codex 第一轮把这里调成 0.9 的米黄，整座山从北面看像沙丘。）
-    const steep = THREE.MathUtils.smoothstep(slope, 0.9, 2.2)
-    const bald = THREE.MathUtils.smoothstep(wobble(x, z, 0.045), 0.15, 0.45)
-    target
-      .copy(COLOURS.forest)
-      .lerp(COLOURS.graniteTop, (0.15 + 0.5 * bald) * THREE.MathUtils.smoothstep(massif, 34, 60))
-    return target.lerp(COLOURS.granite, steep)
+  if (top === p.horn) {
+    // 尖峰：岩面与雪由独立网格出（`goldenPeakHorn.ts`），地形这里只管被盖住的底色。
+    return target.copy(COLOURS.alpine).lerp(COLOURS.hornRock, THREE.MathUtils.smoothstep(p.horn, 22, 32))
   }
-  if (top === railbed && top > 0.3) {
-    // 路堤：顶上一条碎石道床，两侧草坡。
-    if (railbed > 11.4) return target.copy(COLOURS.ballast)
+  if (top === p.railbed && top > 0.3) {
+    // 路堤：顶上一条碎石道床，小镇里两侧是石砌挡墙，镇外是草坡。
+    if (p.railbed > RAIL_Y - GROUND_Y - 0.4) return target.copy(COLOURS.ballast)
+    if (p.village > 0.2 && slope > 1.2) return target.copy(COLOURS.terraceWall)
     return target.copy(COLOURS.meadow).lerp(COLOURS.forest, 0.4)
   }
-  if (top === terrace) {
-    // 车站台地：顶面铺石，朝小镇的一面是挡土墙，其余缓坡是草。
-    if (terrace > 11.6) return target.copy(COLOURS.paving)
-    if (slope > 1.4) return target.copy(COLOURS.terraceWall)
-    return target.copy(COLOURS.meadow).lerp(COLOURS.forest, 0.35)
+  if (top === p.village) {
+    // 台地小镇：台面是草，台与台之间是石砌挡土墙；最上一级车站台铺石。
+    if (slope > 1.2) return target.copy(COLOURS.terraceWall)
+    // 车站台只在站楼与月台一带铺石，其余是草。
+    if (
+      p.village > RAIL_Y - GROUND_Y - 0.4 &&
+      Math.hypot(x - STATION_BUILDING.x, z - STATION_BUILDING.z) < 11
+    )
+      return target.copy(COLOURS.paving)
+    return target.copy(COLOURS.villageGrass)
   }
-  if (top === talus) {
-    // 碎石坡：上半截灰碎石，下半截被森林吃掉。
-    return target
-      .copy(COLOURS.forest)
-      .lerp(COLOURS.talus, THREE.MathUtils.smoothstep(talus, 3, 6.5))
+  if (top === p.apron) {
+    // 尖峰山裙：高山草坡，林子成片（林色斑块），越往上越草。
+    const patch = THREE.MathUtils.smoothstep(wobble(x, z, 0.06), -0.05, 0.25)
+    return target.copy(COLOURS.alpine).lerp(COLOURS.forest, 0.55 * patch * (1 - THREE.MathUtils.smoothstep(p.apron, 18, 30)))
   }
-  // 支脊与四周的森林坡；坡脚一圈过渡回草甸。
+  // 四周的森林坡；坡脚一圈过渡回草甸。
   return target.copy(COLOURS.meadow).lerp(COLOURS.forest, THREE.MathUtils.smoothstep(top, 0.3, 2.5))
 }
 
@@ -131,28 +129,7 @@ function createTerrain(glow: AlpenglowUniforms) {
   const colour = new THREE.Color()
   for (const gridZ of axis)
     for (const x of axis) {
-      // Align rows with the steep wall instead of intersecting it with a Cartesian staircase.
-      const foot = massifFootZ(x)
-      let z = gridZ
-      if (x >= MASSIF.west - 45 && x <= MASSIF.east + 3 && gridZ >= -120 && gridZ <= -48) {
-        const knots = [
-          [-120, -120],
-          [-90, foot - 7],
-          [-87, foot - 5.6],
-          [-84, foot - 3.8],
-          [-81, foot - 1.7],
-          [-78, foot],
-          [-48, -48],
-        ]
-        for (let k = 0; k < knots.length - 1; k++) {
-          const a = knots[k]!,
-            b = knots[k + 1]!
-          if (gridZ >= a[0]! && gridZ <= b[0]!) {
-            z = THREE.MathUtils.lerp(a[1]!, b[1]!, (gridZ - a[0]!) / (b[0]! - a[0]!))
-            break
-          }
-        }
-      }
+      const z = gridZ
       const h = goldenPeakHeight(x, z)
       positions.push(x, h, z)
       terrainColour(colour, x, z, h)
@@ -260,7 +237,7 @@ export function createGoldenPeakLakeWorld(definition: Readonly<WorldDefinition>)
   const materials: THREE.Material[] = []
   const glow = createAlpenglowUniforms()
   const lake = createLake()
-  const wall = createGraniteWall(glow)
+  const wall = createMassifRock(glow)
   const horn = createHornMesh(glow)
   for (const part of [createTerrain(glow), lake, wall, horn]) {
     root.add(part.mesh)

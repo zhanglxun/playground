@@ -3,7 +3,14 @@ import * as THREE from 'three'
 import { seedUnit } from '../shared/proceduralMath'
 import { createMistTexture, type WorldAmbient } from '../shared/softMist'
 import { type AlpenglowUniforms, alpenglowAt, patchAlpenglow } from './goldenPeakAlpenglow'
-import { GROUND_Y, HORN, hornRelief } from './goldenPeakLakeTerrain'
+import {
+  GROUND_Y,
+  HORN,
+  HORN_SHOULDER,
+  PEAKS,
+  type PeakSpec,
+  peakPyramid,
+} from './goldenPeakLakeTerrain'
 import { tunnelCutGlsl } from './goldenPeakTunnels'
 import { RAIL_Y, TUNNELS } from '../../data/alpineTransit'
 import { CUTTING_HALF_WIDTH, CUTTING_LENGTH } from './goldenPeakLakeTerrain'
@@ -27,84 +34,104 @@ const EAST = TUNNELS.find((t) => t.id === 'east')!
  * 林坡盖住它们，交线就是林线。设计见 `docs/design/specs/金峰镜湖-场景设计.md` §4.4。
  */
 
-/** 从下往上的圈（相对谷底的高度）。下密上疏会让峰尖显得秃，所以上面反而加密。 */
+/** 从下往上的圈（主峰相对谷底的高度；副峰按峰高等比缩）。上面加密，峰尖才不秃。 */
 const RINGS = [16, 22, 28, 34, 40, 46, 51, 56, 61, 65.5, 69.5, 73, 76, 78.6, 80.8] as const
 /** 每两条主棱之间的点数（含起点那条棱）。 */
 const PER_FACE = 6
 
-/** 峰尖：地形高度场的最高点（峰尖向东偏过，不在 `HORN.x/z` 上）。 */
-export const HORN_APEX = (() => {
-  let best: { x: number; z: number; h: number } = { x: HORN.x, z: HORN.z, h: 0 }
+/** 一座峰自己的表面（主峰带西棱岩肩平台）。射线从峰尖出发只穿过它自己，等高线才单调。 */
+function peakSurface(peak: PeakSpec): (x: number, z: number) => number {
+  if (peak.id !== 'main') return (x, z) => peakPyramid(peak, x, z)
+  return (x, z) => {
+    const d = Math.hypot(x - HORN_SHOULDER.x, z - HORN_SHOULDER.z)
+    const bench = d < 8 ? HORN_SHOULDER.height * (1 - THREE.MathUtils.smoothstep(d, 4.5, 8)) : 0
+    return Math.max(peakPyramid(peak, x, z), bench)
+  }
+}
+
+function apexOf(peak: PeakSpec) {
+  const surface = peakSurface(peak)
+  let best: { x: number; z: number; h: number } = { x: peak.x, z: peak.z, h: 0 }
   for (let dx = -8; dx <= 8; dx += 0.25)
     for (let dz = -8; dz <= 8; dz += 0.25) {
-      const h = hornRelief(HORN.x + dx, HORN.z + dz)
-      if (h > best.h) best = { x: HORN.x + dx, z: HORN.z + dz, h }
+      const h = surface(peak.x + dx, peak.z + dz)
+      if (h > best.h) best = { x: peak.x + dx, z: peak.z + dz, h }
     }
   return best
-})()
-
-/** 从峰尖沿水平方向 (dx, dz) 往外，尖峰降到相对高度 h 的距离（二分）。 */
-function contourRadius(dx: number, dz: number, h: number): number {
-  let lo = 0,
-    hi = 130
-  for (let k = 0; k < 28; k++) {
-    const mid = (lo + hi) / 2
-    if (hornRelief(HORN_APEX.x + dx * mid, HORN_APEX.z + dz * mid) > h) lo = mid
-    else hi = mid
-  }
-  return (lo + hi) / 2
 }
 
-/** 圈上各点的方位：四条主棱（局部 u、v 轴的正负方向）+ 棱间等分，棱间的点方位抖一点。 */
-function bearings(): { angle: number; ridge: boolean }[] {
-  const result: { angle: number; ridge: boolean }[] = []
-  // 局部 u 轴在世界里的方位：dx = u·cos r，dz = −u·sin r。
-  const base = Math.atan2(-Math.sin(HORN.rotation), Math.cos(HORN.rotation))
-  for (let q = 0; q < 4; q++)
-    for (let k = 0; k < PER_FACE; k++) {
-      const ridge = k === 0
-      const jitter = ridge ? 0 : (seedUnit(q * 31 + k * 7 + 400) - 0.5) * 0.45
-      result.push({ angle: base + ((q + (k + jitter) / PER_FACE) * Math.PI) / 2, ridge })
-    }
-  return result
-}
+/** 主峰峰尖：地形最高点（峰尖向东偏过，不在 `HORN.x/z` 上）。 */
+export const HORN_APEX = apexOf(HORN)
 
 interface HornLattice {
+  peak: PeakSpec
   rings: THREE.Vector3[][]
   apex: THREE.Vector3
 }
 
-let cached: HornLattice | null = null
-
-function lattice(): HornLattice {
-  if (cached) return cached
-  const dirs = bearings()
-  const rings = RINGS.map((h, j) =>
+function lattice(peak: PeakSpec): HornLattice {
+  const surface = peakSurface(peak)
+  const top = apexOf(peak)
+  const scale = peak.tip / HORN.tip
+  const contourRadius = (dx: number, dz: number, h: number) => {
+    let lo = 0,
+      hi = peak.radius * 1.4
+    for (let k = 0; k < 28; k++) {
+      const mid = (lo + hi) / 2
+      if (surface(top.x + dx * mid, top.z + dz * mid) > h) lo = mid
+      else hi = mid
+    }
+    return (lo + hi) / 2
+  }
+  // 局部 u 轴在世界里的方位：dx = u·cos r，dz = −u·sin r。四条主棱各占一个方位。
+  const base = Math.atan2(-Math.sin(peak.rotation), Math.cos(peak.rotation))
+  const dirs: { angle: number; ridge: boolean }[] = []
+  for (let q = 0; q < 4; q++)
+    for (let k = 0; k < PER_FACE; k++) {
+      const ridge = k === 0
+      const jitter = ridge ? 0 : (seedUnit(q * 31 + k * 7 + 400 + peak.tip) - 0.5) * 0.45
+      dirs.push({ angle: base + ((q + (k + jitter) / PER_FACE) * Math.PI) / 2, ridge })
+    }
+  const rings = RINGS.map((h0, j) =>
     dirs.map(({ angle, ridge }, i) => {
+      const h = h0 * scale
       const dx = Math.cos(angle),
         dz = Math.sin(angle)
-      const seed = j * 131 + i * 17
+      const seed = j * 131 + i * 17 + peak.tip * 7
       const bottom = j === 0
       // 主棱上的点只往外站一点、几乎不抖，棱线才尖；棱间的点往外站得多一些、抖得大。
       const out = bottom ? -1.2 : ridge ? 0.4 + 0.3 * seedUnit(seed) : 0.6 + 1.0 * seedUnit(seed)
-      const lift = bottom || ridge ? 0 : (seedUnit(seed + 3) - 0.5) * 1.8
+      const lift = bottom || ridge ? 0 : (seedUnit(seed + 3) - 0.5) * 1.8 * scale
       const r = contourRadius(dx, dz, h) + out
-      return new THREE.Vector3(
-        HORN_APEX.x + dx * r,
-        GROUND_Y + h + lift - (bottom ? 1.5 : 0),
-        HORN_APEX.z + dz * r,
-      )
+      return new THREE.Vector3(top.x + dx * r, GROUND_Y + h + lift - (bottom ? 1.5 : 0), top.z + dz * r)
     }),
   )
-  const apex = new THREE.Vector3(HORN_APEX.x, GROUND_Y + HORN_APEX.h + 0.4, HORN_APEX.z)
-  cached = { rings, apex }
-  return cached
+  const apex = new THREE.Vector3(top.x, GROUND_Y + top.h + 0.4, top.z)
+  return { peak, rings, apex }
 }
 
-/** 尖峰网格的全部顶点（测试用：逐个检查没有被地形顶穿）。 */
+let cached: HornLattice[] | null = null
+function lattices(): HornLattice[] {
+  return (cached ??= PEAKS.map(lattice))
+}
+
+/** 主峰网格的全部顶点（测试用：逐个检查没有陷进山体）；最后一个是峰尖。 */
 export function hornLatticePoints(): THREE.Vector3[] {
-  const { rings, apex } = lattice()
+  const { rings, apex } = lattices()[0]!
   return [...rings.flat(), apex]
+}
+
+/** 各峰网格的全部顶点与该峰自己的表面（测试用）。 */
+export function peakLatticeChecks(): { peak: PeakSpec; points: THREE.Vector3[]; perRing: number }[] {
+  return lattices().map(({ peak, rings, apex }) => ({
+    peak,
+    points: [...rings.flat(), apex],
+    perRing: rings[0]!.length,
+  }))
+}
+
+export function peakSurfaceAt(peak: PeakSpec, x: number, z: number): number {
+  return peakSurface(peak)(x, z)
 }
 
 const ROCK = new THREE.Color(0x5e5954)
@@ -122,38 +149,41 @@ float gpHornNoise(vec2 p) {
 `
 
 export function createHornMesh(glow: AlpenglowUniforms) {
-  const { rings, apex } = lattice()
-  const perRing = rings[0]!.length
   const positions: number[] = [],
     colors: number[] = [],
     indices: number[] = []
   const colour = new THREE.Color()
-  rings.forEach((ring, j) =>
-    ring.forEach((p, i) => {
-      positions.push(p.x, p.y, p.z)
-      colour
-        .copy(ROCK)
-        .lerp(ROCK_LIGHT, 0.5 * seedUnit(j * 53 + i * 11))
-        // 最下面两圈并进林坡的颜色，不在山脚画出一道岩石裙边。
-        .lerp(FOREST, 1 - THREE.MathUtils.smoothstep(j, 0.5, 2.2))
-      colors.push(colour.r, colour.g, colour.b)
-    }),
-  )
-  positions.push(apex.x, apex.y, apex.z)
-  colors.push(ROCK.r, ROCK.g, ROCK.b)
-  const apexIndex = rings.length * perRing
-  for (let j = 0; j < rings.length - 1; j++)
-    for (let i = 0; i < perRing; i++) {
-      const a = j * perRing + i,
-        b = j * perRing + ((i + 1) % perRing),
-        c = a + perRing,
-        d = b + perRing
-      // 方位角逆时针递增、圈往上：(a, c, b) 的法线朝外。
-      if ((i + j) % 2) indices.push(a, c, b, b, c, d)
-      else indices.push(a, c, d, a, d, b)
-    }
-  const top = (rings.length - 1) * perRing
-  for (let i = 0; i < perRing; i++) indices.push(top + i, apexIndex, top + ((i + 1) % perRing))
+  for (const { rings, apex, peak } of lattices()) {
+    const base = positions.length / 3
+    const perRing = rings[0]!.length
+    rings.forEach((ring, j) =>
+      ring.forEach((p, i) => {
+        positions.push(p.x, p.y, p.z)
+        colour
+          .copy(ROCK)
+          .lerp(ROCK_LIGHT, 0.5 * seedUnit(j * 53 + i * 11 + peak.tip))
+          // 最下面两圈并进山裙的林色，不在山脚画出一道岩石裙边。
+          .lerp(FOREST, 1 - THREE.MathUtils.smoothstep(j, 0.5, 2.2))
+        colors.push(colour.r, colour.g, colour.b)
+      }),
+    )
+    positions.push(apex.x, apex.y, apex.z)
+    colors.push(ROCK.r, ROCK.g, ROCK.b)
+    const apexIndex = base + rings.length * perRing
+    for (let j = 0; j < rings.length - 1; j++)
+      for (let i = 0; i < perRing; i++) {
+        const a = base + j * perRing + i,
+          b = base + j * perRing + ((i + 1) % perRing),
+          c = a + perRing,
+          d = b + perRing
+        // 方位角逆时针递增、圈往上：(a, c, b) 的法线朝外。
+        if ((i + j) % 2) indices.push(a, c, b, b, c, d)
+        else indices.push(a, c, d, a, d, b)
+      }
+    const top = base + (rings.length - 1) * perRing
+    for (let i = 0; i < perRing; i++)
+      indices.push(top + i, apexIndex, top + ((i + 1) % perRing))
+  }
 
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
@@ -197,7 +227,9 @@ export function createHornMesh(glow: AlpenglowUniforms) {
         float bearing = atan(fromApex.y, fromApex.x);
         float couloir = smoothstep(0.66, 0.78, gpHornNoise(vec2(bearing * 6.0, gpHorn.y * 0.03)));
         couloir *= smoothstep(0.35, 0.6, gpHornNoise(vec2(bearing * 3.0 + 5.0, gpHorn.y * 0.09)));
-        float snow = high * max(gentle, couloir);
+        // 东坡大雪坡（概念图：主峰右侧斜挂一大片雪）：朝东、不太陡的面整片挂雪。
+        float eastField = smoothstep(0.05, 0.3, faceN.x) * smoothstep(0.22, 0.4, faceN.y);
+        float snow = high * max(max(gentle, couloir), eastField);
         // 雪面带一点冷蓝与明暗，免得一片死白；岩面上细碎的浅色岩层。
         vec3 snowColour = vec3(0.86, 0.9, 0.96) * (0.92 + 0.1 * gpHornNoise(gpHorn.xz * 0.4));
         float strata = smoothstep(0.62, 0.7, gpHornNoise(vec2(gpHorn.y * 0.55, (gpHorn.x + gpHorn.z) * 0.08)));

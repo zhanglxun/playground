@@ -53,9 +53,9 @@ export const GOLDEN_PEAK_LAKE_THEME: ThemePack = {
       // 从南边看过来（傍晚的太阳在镜头背后，正好打在朝南的墙面上）。开场一屏从入口
       // 一直装到尖峰顶：焦点压在墙脚，镜头偏移同黑沙岸（仰角约 41°）。
       // （Codex 第一轮拉远到 1.35，一半画面是空草甸、两座峰变小，已改回。）
-      initialPosition: [46, 210, 150],
-      initialTarget: [12, 0, -90],
-      initialZoom: 1.75,
+      initialPosition: [24, 210, 155],
+      initialTarget: [-10, 0, -85],
+      initialZoom: 1.6,
       viewHeight: 300,
       minPolarAngleDegrees: 14,
       maxPolarAngleDegrees: 76,
