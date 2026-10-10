@@ -5,33 +5,36 @@ import { seedUnit, wobble } from '../shared/proceduralMath'
 import { readWorldAmbient } from '../shared/softMist'
 import { gablePrism } from '../blackSandCoast/blackSandGeometry'
 import { type AlpenglowUniforms, patchAlpenglow } from './goldenPeakAlpenglow'
-import { FALL_X, TUNNEL, graniteLedgeSpots, tunnelFaceX, wallFaceZAt } from './goldenPeakWall'
+import { FALL_X, graniteLedgeSpots, tunnelFaceX, wallFaceZAt } from './goldenPeakWall'
+import {
+  EAST_PORTAL_INDEX,
+  RAIL_ROUTE,
+  ROPEWAY,
+  STATION_BUILDING,
+  STATION_INDEX,
+  TUNNELS,
+  WEST_PORTAL_INDEX,
+} from '../../data/alpineTransit'
+import { TUNNEL_BOTTOM, TUNNEL_HALF_WIDTH, TUNNEL_WALL_HEIGHT } from './goldenPeakTunnels'
 import {
   GROUND_Y,
   RAIL_Y,
   STATION_TERRACE,
-  HORN_SHOULDER,
   LAKE_Y,
-  MASSIF,
   RIVERS,
   goldenPeakHeight,
   goldenPeakTerrainAt,
-  massifFootZ,
   massifCrest,
   riverDistance,
 } from './goldenPeakLakeTerrain'
 
 export { RAIL_Y }
-export const RAIL_POINTS: Vec3[] = [
-  [-16, RAIL_Y, -92],
-  [-2, RAIL_Y, -92],
-  [24, RAIL_Y, -92],
-  [35, RAIL_Y, -86],
-  [43, RAIL_Y, -74],
-  [50, RAIL_Y, -68],
-]
 
-/** Visual scenery only; passenger facilities are integrated through ThemePack in B1. */
+/**
+ * 布景：拱桥、轨道、隧道口、车站、索道钢缆与塔、小镇、针叶林、瀑布与河。
+ * 会动的列车与索道车厢不在这里——它们是预置设施（`data/alpineTransit.ts` +
+ * `alpineTransitModels.ts`），点了能选中、能跟随；这里只画它们走的那条线。
+ */
 export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
   const root = new THREE.Group()
   root.name = '高山聚落、拱桥与针叶林'
@@ -68,80 +71,75 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
     if (ground < 9) box(root, stone, [x, (ground + 8.9) / 2, -92], [1.1, 8.9 - ground, 3.4])
     box(root, 0xc3bca5, [x, 9, -92], [1.35, 0.25, 3.6])
   }
-  const rail = new THREE.CatmullRomCurve3(
-    RAIL_POINTS.map((p) => new THREE.Vector3(...p)),
-    false,
-    'centripetal',
-  )
-  const railLength = rail.getLength()
-  // The station is on the same raised contour as the bridge, connected by stairs to town.
-  for (let i = 0; i < 76; i++) {
-    const t = i / 75,
-      p = rail.getPointAt(t),
-      d = rail.getTangentAt(t),
-      a = Math.atan2(d.x, d.z)
-    if (p.x < -2) continue
-    box(root, 0xa6a18c, [p.x, RAIL_Y - 0.7, p.z], [3.2, 0.9, railLength / 75 + 0.15], [0, a, 0])
-    box(root, 0x675548, [p.x, RAIL_Y - 0.12, p.z], [2.3, 0.15, 0.22], [0, a, 0])
-    for (const side of [-1, 1]) {
-      const nx = d.z * side,
-        nz = -d.x * side
-      box(
-        root,
-        0x535456,
-        [p.x + nx * 0.7, RAIL_Y + 0.02, p.z + nz * 0.7],
-        [0.09, 0.14, railLength / 75 + 0.12],
-        [0, a, 0],
-      )
-      if (i % 3 === 0)
-        ctx.beam(
-          root,
-          [p.x + nx * 1.5, RAIL_Y, p.z + nz * 1.5],
-          [p.x + nx * 1.5, RAIL_Y + 1, p.z + nz * 1.5],
-          0.045,
-          0x5f625b,
-        )
-      box(
-        root,
-        0x65685e,
-        [p.x + nx * 1.5, RAIL_Y + 0.9, p.z + nz * 1.5],
-        [0.07, 0.08, railLength / 75 + 0.2],
-        [0, a, 0],
-      )
+  // 轨道：沿共享线路 `RAIL_ROUTE`（列车也走这一条），只画两个隧道口之间露在外面的一段。
+  const railStart = WEST_PORTAL_INDEX,
+    railEnd = EAST_PORTAL_INDEX
+  let sleeper = 0
+  for (let i = railStart; i < railEnd; i++) {
+    const a = RAIL_ROUTE[i]!,
+      b = RAIL_ROUTE[i + 1]!
+    const dx = b[0] - a[0],
+      dz = b[2] - a[2],
+      length = Math.hypot(dx, dz)
+    const heading = Math.atan2(dx, dz),
+      nx = dz / length,
+      nz = -dx / length
+    const mx = (a[0] + b[0]) / 2,
+      mz = (a[2] + b[2]) / 2
+    // 道床与两根钢轨按段铺，枕木按固定间距铺（段长不一，不按段数铺）。
+    box(root, 0xa6a18c, [mx, RAIL_Y - 0.55, mz], [3.2, 0.7, length + 0.15], [0, heading, 0])
+    for (const side of [-1, 1])
+      box(root, 0x535456, [mx + nx * 0.7 * side, RAIL_Y + 0.02, mz + nz * 0.7 * side], [0.09, 0.14, length + 0.1], [0, heading, 0])
+    for (let t = (sleeper % 1.1) / Math.max(length, 0.001); t < 1; t += 1.1 / length) {
+      box(root, 0x675548, [a[0] + dx * t, RAIL_Y - 0.12, a[2] + dz * t], [2.3, 0.15, 0.22], [0, heading, 0])
     }
-    if (p.x > 25 && i % 6 === 0) {
-      const h = goldenPeakHeight(p.x, p.z)
-      if (h < RAIL_Y - 1)
-        box(root, stone, [p.x, (h + RAIL_Y - 1) / 2, p.z], [1.5, RAIL_Y - 1 - h, 2])
-    }
+    sleeper += length
+    // 拱桥上两侧护栏。
+    if (a[0] < 25)
+      for (const side of [-1, 1])
+        box(root, 0x65685e, [mx + nx * 1.5 * side, RAIL_Y + 0.9, mz + nz * 1.5 * side], [0.07, 0.08, length + 0.12], [0, heading, 0])
   }
-  // Portal on the east face, flush with the granite wall mesh (which cuts out the opening).
-  const portal = new THREE.Group()
-  portal.position.set(tunnelFaceX(RAIL_Y + 2.5) - 0.45, RAIL_Y, TUNNEL.z)
-  portal.rotation.y = Math.PI / 2
-  root.add(portal)
+  // 月台：车站楼北侧、轨道南边一条抬高的石板，候车棚两根柱一片顶。
+  const st = RAIL_ROUTE[STATION_INDEX]!
+  box(root, 0xc9c1a8, [st[0], RAIL_Y + 0.25, st[2] + 2.6], [16, 0.5, 2.6])
+  box(root, 0x8f8771, [st[0], RAIL_Y + 0.02, st[2] + 1.3], [16, 0.04, 0.15])
+  for (const dx of [-5, 5]) box(root, wood, [st[0] + dx, RAIL_Y + 1.9, st[2] + 3.4], [0.25, 3.2, 0.25])
+  box(root, roof, [st[0], RAIL_Y + 3.6, st[2] + 2.9], [12.5, 0.2, 2.6])
+
+  // 两个隧道口：拱形门脸贴着山面，后面一截深色衬砌，止于门脸内侧。
   const archRing = new THREE.Shape()
-  archRing.moveTo(-2.25, 0)
-  archRing.lineTo(-2.25, 2.5)
-  archRing.absarc(0, 2.5, 2.25, Math.PI, 0, true)
-  archRing.lineTo(2.25, 0)
-  archRing.lineTo(1.65, 0)
-  archRing.lineTo(1.65, 2.5)
-  archRing.absarc(0, 2.5, 1.65, 0, Math.PI, false)
-  archRing.lineTo(-1.65, 0)
+  const outer = TUNNEL_HALF_WIDTH + 0.6
+  archRing.moveTo(-outer, 0)
+  archRing.lineTo(-outer, TUNNEL_WALL_HEIGHT)
+  archRing.absarc(0, TUNNEL_WALL_HEIGHT, outer, Math.PI, 0, true)
+  archRing.lineTo(outer, 0)
+  archRing.lineTo(TUNNEL_HALF_WIDTH, 0)
+  archRing.lineTo(TUNNEL_HALF_WIDTH, TUNNEL_WALL_HEIGHT)
+  archRing.absarc(0, TUNNEL_WALL_HEIGHT, TUNNEL_HALF_WIDTH, 0, Math.PI, false)
+  archRing.lineTo(-TUNNEL_HALF_WIDTH, 0)
   archRing.closePath()
   const portalGeo = ctx.geometry(
     new THREE.ExtrudeGeometry(archRing, { depth: 0.8, bevelEnabled: false, curveSegments: 14 }),
   )
-  ctx.add(portal, portalGeo, 0xc3bda8, [0, 0, 0])
-  // A dark interior/end cap gives depth behind the cut-out wall; it stops just inside the wall face.
-  const faceX = tunnelFaceX(RAIL_Y + 2) - 0.3,
-    innerLength = faceX + 15,
-    innerX = (faceX - 15) / 2
-  box(root, 0x151b1d, [-15, RAIL_Y + 2, -92], [0.3, 4.5, 3.4])
-  box(root, 0x42423c, [innerX, RAIL_Y - 0.2, -92], [innerLength, 0.3, 3.3])
-  for (const z of [-93.7, -90.3]) box(root, 0x45453d, [innerX, RAIL_Y + 1.5, z], [innerLength, 3, 0.15])
-  box(root, 0x353b39, [innerX, RAIL_Y + 4.3, -92], [innerLength, 0.2, 3.5])
+  for (const tunnel of TUNNELS) {
+    const [ix, iz] = tunnel.inward
+    // 西口贴着巨墙墙体网格；东口在尖峰西南脚，贴着洞口点。
+    const faceBack = tunnel.id === 'west' ? -3 - (tunnelFaceX(RAIL_Y + 2.5) - 0.45) : 0
+    const px = tunnel.portal[0] - ix * faceBack,
+      pz = tunnel.portal[1] - iz * faceBack
+    const outward = Math.atan2(-ix, -iz)
+    const portal = new THREE.Group()
+    portal.position.set(px, TUNNEL_BOTTOM, pz)
+    portal.rotation.y = outward
+    root.add(portal)
+    ctx.add(portal, portalGeo, 0xc3bda8, [0, 0, -0.4])
+    // 衬砌：在洞口局部坐标里，往 -Z（山里）延伸。
+    const depth = tunnel.depth
+    box(portal, 0x151b1d, [0, 2.2, -depth], [3.4, 4.5, 0.3])
+    box(portal, 0x42423c, [0, -0.05, -depth / 2], [3.3, 0.3, depth])
+    for (const side of [-1, 1]) box(portal, 0x45453d, [side * 1.7, 1.75, -depth / 2], [0.15, 3, depth])
+    box(portal, 0x353b39, [0, 4.55, -depth / 2], [3.5, 0.2, depth])
+  }
 
   function chalet(x: number, z: number, scale = 1, rotation = 0, station = false) {
     const group = new THREE.Group()
@@ -193,7 +191,7 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
   box(root, 0xc9c1a8, [wallX, RAIL_Y + 0.35, wallZ], [wallW + 0.3, 0.5, 1.8])
   for (let k = 0; k < 9; k++)
     box(root, 0x968f7a, [terrace.minX + 1 + k * 2.15, GROUND_Y + 1.6 + (k % 3) * 3.4, wallZ + 0.78], [1.7, 0.12, 0.08])
-  chalet(48, -70, 1.15, 0, true)
+  chalet(STATION_BUILDING.x, STATION_BUILDING.z, 1.15, 0, true)
   const stairX = 45.5
   for (let i = 0; i < 24; i++)
     box(root, 0xbfb69c, [stairX, RAIL_Y - (i + 0.5) * 0.49, wallZ + 0.9 + i * 0.5], [2.4, 0.49, 0.55])
@@ -322,16 +320,10 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
     )
   }
 
-  // Both cable routes use the same curve for wire geometry and cabin positions.
-  const valley = new THREE.Vector3(51, RAIL_Y + 7, -70)
-  const shoulder = new THREE.Vector3(
-    HORN_SHOULDER.x,
-    GROUND_Y + HORN_SHOULDER.height + 4,
-    HORN_SHOULDER.z,
-  )
-  const sx = -22,
-    sz = massifFootZ(sx) - MASSIF.faceDepth - 6
-  const summit = new THREE.Vector3(sx, goldenPeakHeight(sx, sz) + 4, sz)
+  // 索道钢缆与塔（车厢是预置设施 `alpine-ropeway`，走同一组端点）。
+  const valley = new THREE.Vector3(...ROPEWAY.valley)
+  const shoulder = new THREE.Vector3(...ROPEWAY.shoulder)
+  const summit = new THREE.Vector3(...ROPEWAY.summit)
   const cableAt = (a: THREE.Vector3, b: THREE.Vector3, t: number, sag: number) =>
     a
       .clone()
@@ -344,57 +336,29 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
     ctx.add(root, gable, roof, [p.x, p.y, p.z], [7, 1.4, 5])
   }
   for (const t of [0.34, 0.67]) {
-    const p = cableAt(valley, shoulder, t, 1.5),
+    const p = cableAt(valley, shoulder, t, ROPEWAY.gondolaSag),
       h = goldenPeakHeight(p.x, p.z)
     ctx.beam(root, [p.x - 0.8, h, p.z], [p.x - 0.4, p.y, p.z], 0.16, 0x727a75)
     ctx.beam(root, [p.x + 0.8, h, p.z], [p.x + 0.4, p.y, p.z], 0.16, 0x727a75)
     box(root, 0x616e67, [p.x, p.y, p.z], [3, 0.2, 0.4])
   }
-  const cabinGroups: { group: THREE.Group; upper: boolean; phase: number }[] = []
   for (const [a, b, sag] of [
-    [valley, shoulder, 1.5],
-    [shoulder, summit, 7],
-  ] as const)
+    [valley, shoulder, ROPEWAY.gondolaSag],
+    [shoulder, summit, ROPEWAY.tramSag],
+  ] as const) {
+    const dx = b.x - a.x,
+      dz = b.z - a.z,
+      span = Math.hypot(dx, dz)
     for (const side of [-1, 1]) {
+      const off = new THREE.Vector3((-dz / span) * side * ROPEWAY.side, 0, (dx / span) * side * ROPEWAY.side)
       for (let i = 0; i < 32; i++) {
-        const p = cableAt(a, b, i / 32, sag),
-          q = cableAt(a, b, (i + 1) / 32, sag)
-        p.z += side * 0.45
-        q.z += side * 0.45
+        const p = cableAt(a, b, i / 32, sag).add(off),
+          q = cableAt(a, b, (i + 1) / 32, sag).add(off)
         ctx.beam(root, p.toArray(), q.toArray(), 0.055, 0x353e41, trunk)
       }
     }
-  function cabin(upper: boolean, phase: number) {
-    const g = new THREE.Group()
-    root.add(g)
-    const size = upper ? 1.45 : 1
-    box(g, 0xb83431, [0, -1.75, 0], [1.65 * size, 1.8 * size, 1.55 * size])
-    box(g, 0x8fb4bc, [0, -1.35, 0], [1.68 * size, 0.8 * size, 1.58 * size])
-    box(g, 0x484b47, [0, -0.68, 0], [1.85 * size, 0.18, 1.7 * size])
-    ctx.beam(g, [0, 0, 0], [0, -0.7, 0], 0.06, 0x333b3c)
-    cabinGroups.push({ group: g, upper, phase })
   }
-  for (let i = 0; i < 6; i++) cabin(false, i / 6)
-  cabin(true, 0)
-  cabin(true, 0.5)
 
-  const train: THREE.Group[] = []
-  for (let i = 0; i < 3; i++) {
-    const g = new THREE.Group()
-    g.name = i ? '红色客车' : '红色机车'
-    root.add(g)
-    train.push(g)
-    box(g, 0xb72d2b, [0, 1.1, 0], [2, 1.9, 4.5])
-    box(g, 0xc9c5b6, [0, 2.13, 0], [2.1, 0.25, 4.7])
-    box(g, 0x444a49, [0, 0.15, 0], [1.9, 0.35, 4.3])
-    for (const side of [-1, 1])
-      for (const z of [-1.3, -0.45, 0.45, 1.3])
-        box(g, 0x91b4be, [side * 1.02, 1.55, z], [0.07, 0.7, 0.62])
-    box(g, 0x95b7bf, [0, 1.5, 2.27], [1.5, 0.8, 0.05])
-    for (const x of [-1, 1])
-      for (const z of [-1.5, 1.5])
-        ctx.add(g, trunk, 0x333937, [x, 0.08, z], [0.25, 0.18, 0.25], [0, 0, Math.PI / 2])
-  }
   // Segmented waterfall and stream surfaces with shared moving streaks.
   const fallMat = ctx.material(
     new THREE.MeshStandardMaterial({
@@ -502,33 +466,9 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
   ctx.flush()
   return {
     root,
-    rail,
-    railLength,
     update(elapsed: number) {
       clock.value = elapsed
       ctx.glow.emissiveIntensity = 0.12 + 1.1 * (1 - readWorldAmbient(root.parent ?? root).daylight)
-      const phase = ((elapsed + 12) % 44) / 44,
-        progress = (1 - Math.cos(phase * Math.PI * 2)) * 0.5
-      for (let i = 0; i < train.length; i++) {
-        const t = THREE.MathUtils.clamp(progress - (i * 4.9) / railLength, 0, 1),
-          p = rail.getPointAt(t),
-          d = rail.getTangentAt(t)
-        train[i]!.position.copy(p)
-        train[i]!.rotation.y = Math.atan2(d.x, d.z)
-        train[i]!.visible = p.x > -13 + i * 0.05
-      }
-      for (const { group, upper, phase: offset } of cabinGroups) {
-        const cycle = (elapsed / (upper ? 36 : 28) + offset) % 1,
-          t = upper
-            ? (1 - Math.cos(cycle * Math.PI * 2)) * 0.5
-            : cycle < 0.5
-              ? cycle * 2
-              : 2 - cycle * 2
-        group.position.copy(
-          cableAt(upper ? shoulder : valley, upper ? summit : shoulder, t, upper ? 7 : 1.5),
-        )
-        group.position.z += cycle < 0.5 ? 0.45 : -0.45
-      }
     },
     dispose() {
       ctx.dispose()

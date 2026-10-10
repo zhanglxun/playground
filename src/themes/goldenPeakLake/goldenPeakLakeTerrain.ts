@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { CellTerrain, CellTerrainOverride } from '../../domain/world/MapGrid'
+import { BRIDGE_EAST_INDEX, EAST_PORTAL_INDEX, RAIL_ROUTE, RAIL_Y, TUNNELS } from '../../data/alpineTransit'
 
 /**
  * 金峰镜湖的地形（G0 灰模）：一个高度场函数，各地貌件取 `max` 叠在谷底上，湖和河再往下挖。
@@ -60,8 +61,7 @@ export const HORN = {
 /** 峡谷东壁：从尖峰脚伸到峡谷口的一道低矮森林支脊，拱桥东桥头架在它上面。 */
 export const SPUR = { x: 26, zTop: -112, zMouth: -72, height: 12, halfWidth: 14 } as const
 
-/** 轨面高度：拱桥、隧道口、车站台地共用。 */
-export const RAIL_Y = 13.8
+export { RAIL_Y }
 
 /**
  * 车站台地：峡谷口东侧、小镇北边抬起的一块平台，顶面就是轨面。朝小镇（南）一侧是一道
@@ -214,6 +214,41 @@ export function stationTerraceRelief(x: number, z: number): number {
   return (RAIL_Y - GROUND_Y) * gentle * wall
 }
 
+/**
+ * 铁路路堤（相对谷底）：从拱桥东头起，经车站台地、到尖峰隧道口，顶宽 ±2.4 与轨面齐平，
+ * 两侧 7.6 单位缓坡并进地面。代替 Codex 第一轮那几根孤零零的石墩。
+ */
+export function railbedRelief(x: number, z: number): number {
+  if (x < 14 || x > 92 || z > -60 || z < -112) return 0
+  let best = Infinity
+  for (let i = BRIDGE_EAST_INDEX; i < Math.min(EAST_PORTAL_INDEX + 2, RAIL_ROUTE.length - 1); i++) {
+    const a = RAIL_ROUTE[i]!,
+      b = RAIL_ROUTE[i + 1]!
+    best = Math.min(best, distanceToSegment(x, z, [a[0], a[2]], [b[0], b[2]]))
+  }
+  return (RAIL_Y - GROUND_Y) * (1 - smooth(best, 2.4, 10))
+}
+
+/** 东隧道口前的路堑：沿隧道轴线往外 `CUTTING_LENGTH`，底宽 ±2.4 与轨面齐平，两壁按 1:0.55 外张。 */
+export const CUTTING_LENGTH = 14
+export const CUTTING_HALF_WIDTH = 2.4
+const EAST_TUNNEL = TUNNELS.find((t) => t.id === 'east')!
+
+/**
+ * 路堑处地面的上限（没在路堑里返回 Infinity）。尖峰西南脚在隧道口前几个单位就已经
+ * 高过车顶，不挖这一道，列车还没到洞口就先钻进山坡里。
+ */
+export function cuttingCeiling(x: number, z: number): number {
+  const rx = x - EAST_TUNNEL.portal[0],
+    rz = z - EAST_TUNNEL.portal[1]
+  const along = rx * EAST_TUNNEL.inward[0] + rz * EAST_TUNNEL.inward[1]
+  if (along > 0.5 || along < -CUTTING_LENGTH) return Infinity
+  const across = Math.abs(-rx * EAST_TUNNEL.inward[1] + rz * EAST_TUNNEL.inward[0])
+  // 出口端往外渐渐收掉：路堑是坡面上的一道槽，不是一刀切到底。
+  const fade = smooth(-along, CUTTING_LENGTH - 4, CUTTING_LENGTH)
+  return RAIL_Y - 0.15 + Math.max(0, across - CUTTING_HALF_WIDTH) / 0.55 + fade * 40
+}
+
 /** 峡谷走廊（0～1）：沿峡谷溪的一条窄带，森林坡在这里让开；到峡谷尽头收口。 */
 function gorgeCorridor(x: number, z: number): number {
   if (z > -70) return 0
@@ -278,6 +313,7 @@ export function reliefAt(x: number, z: number): number {
     hornRelief(x, z),
     spurRelief(x, z),
     stationTerraceRelief(x, z),
+    railbedRelief(x, z),
     rimRelief(x, z),
   )
 }
@@ -285,7 +321,7 @@ export function reliefAt(x: number, z: number): number {
 /** 任意点的地面高度。 */
 export function goldenPeakHeight(x: number, z: number): number {
   const relief = reliefAt(x, z)
-  let h = GROUND_Y + relief
+  let h = Math.min(GROUND_Y + relief, cuttingCeiling(x, z))
   // 湖：q < 1 是湖面，岸边 q 1.0～1.12 一圈缓坡下到水边。
   const q = lakeQ(x, z)
   if (q < 1.14) {

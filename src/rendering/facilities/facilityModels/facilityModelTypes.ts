@@ -150,6 +150,43 @@ export type RideAnimation =
       excursion?: LaneExcursion | null
     }
 
+  | {
+      /**
+       * 金峰小火车：单向环线。`points` 是露在外面那段（设施局部坐标，西 → 东），两头在山里
+       * 由长 `hiddenLength` 的暗线接上；列车在 `station` 那个折点停 `dwellSeconds`，再往东
+       * 开一整圈回到月台。每节车厢是动画根的直接子节点，按 `userData.carIndex` 摆放。
+       * 见 `railLoopCarPose`。
+       */
+      kind: 'rail-loop'
+      points: readonly (readonly [number, number, number])[]
+      westPortal: number
+      eastPortal: number
+      station: number
+      hiddenLength: number
+      carCount: number
+      carSpacing: number
+      dwellSeconds: number
+      cycleSeconds: number
+    }
+  | {
+      /**
+       * 双峰索道：第一段 `valley → shoulder` 循环吊厢（`gondolaCount` 个，绕一圈一个周期），
+       * 第二段 `shoulder → summit` 两节往返大厢（各半个周期，两头停靠 `tramDwellSeconds`）。
+       * 车厢是动画根的直接子节点，按 `userData.ropewayLine`（`gondola` / `tram`）与
+       * `userData.ropewayIndex` 摆放。坐标是设施局部坐标。见 `ropewayCabinPose`。
+       */
+      kind: 'aerial-ropeway'
+      valley: readonly [number, number, number]
+      shoulder: readonly [number, number, number]
+      summit: readonly [number, number, number]
+      gondolaSag: number
+      tramSag: number
+      side: number
+      gondolaCount: number
+      tramDwellSeconds: number
+      cycleSeconds: number
+    }
+
 /**
  * A material that should brighten only while its facility is running — the
  * drop tower's gondola beacon, the tower's crown light — instead of glowing
@@ -285,6 +322,11 @@ export interface FacilityModelParts {
    * See docs/design/specs/相机跟随视角规范.md.
    */
   followTarget: THREE.Object3D | null
+  /**
+   * 按时刻表运行、不等客满：动画一直走（小火车、索道这类观光交通）。缺省 false——
+   * 其它游乐设施只在"运行中"那一段动，停客时开完这一圈就停。
+   */
+  scheduledService?: boolean
 }
 
 export interface FacilityModelBuildInput {

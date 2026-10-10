@@ -10,6 +10,7 @@ import {
   waterRideBoatPose,
 } from '../motionProfiles'
 import { jetSkiRidePose, seaplaneCircuitPose, towParasailPose } from '../waterCraftMotion'
+import { railLoopCarPose, ropewayCabinPose } from '../transitMotion'
 import type { FacilityModelParts, RideAnimation } from './facilityModelTypes'
 
 /**
@@ -184,6 +185,26 @@ export function applyRideAnimation(
       root.rotation.set(0, pose.headingRadians, pose.bankRadians, 'YZX')
       return
     }
+    case 'rail-loop':
+      root.children.forEach((child) => {
+        const car = child.userData.carIndex
+        if (typeof car !== 'number') return
+        const pose = railLoopCarPose(animation, elapsedSeconds, car)
+        child.position.set(pose.x, pose.y, pose.z)
+        child.rotation.y = pose.heading
+        child.visible = pose.visible
+      })
+      return
+    case 'aerial-ropeway':
+      root.children.forEach((child) => {
+        const line = child.userData.ropewayLine
+        const index = child.userData.ropewayIndex
+        if ((line !== 'gondola' && line !== 'tram') || typeof index !== 'number') return
+        const pose = ropewayCabinPose(animation, elapsedSeconds, line, index)
+        child.position.set(pose.x, pose.y, pose.z)
+        child.rotation.y = pose.heading
+      })
+      return
     case 'carousel-gallop':
       root.rotation.y = elapsedSeconds * animation.spinSpeed
       root.children.forEach((child) => {
@@ -253,9 +274,11 @@ export function tickFacilityModel(
   const cycleSeconds = parts.animation ? rideAnimationCycleSeconds(parts.animation) : null
   const phase = cycleSeconds === null ? 0 : parts.animationTime % cycleSeconds
   const flyingHome = cycleSeconds !== null && phase > PARKED_EPSILON_SECONDS
-  const animating = running || flyingHome
+  // 按时刻表运行的交通（小火车、索道）不等客满，一直走。
+  const live = running || parts.scheduledService === true
+  const animating = live || flyingHome
 
-  if (running) {
+  if (live) {
     // Requires `running` alone, not also an animation to drive: otherwise a
     // facility with spinning parts but no ride animation (a windmill, a radar
     // dish) would never turn.

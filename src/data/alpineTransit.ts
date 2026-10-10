@@ -1,0 +1,170 @@
+import type { FacilityDefinition } from '../domain/facilities/Facility'
+
+/**
+ * 金峰镜湖的两条交通线：小火车与双峰索道（S3）。
+ *
+ * 放在 `data/` 而不是主题目录，是因为它被两层共用：主题的布景（轨道、拱桥、隧道、钢缆）
+ * 和渲染层的设施模型（会动的列车与车厢）必须走**同一份**线路坐标，渲染层又不该反过来
+ * 依赖某个主题。坐标都是世界坐标；设施模型按自己预置格位的中心换算成局部坐标。
+ *
+ * 两者都是**预置、不可移动不可拆**的设施：占地只是草甸上的一间售票亭，车厢走在
+ * 占地以外的固定线路上（同水上设施"岸上基座 + 远处动作"的模式）。点车厢或售票亭都能
+ * 选中设施、在右侧面板里打开"跟随视角"。设计见 `docs/design/specs/金峰镜湖-场景设计.md` §14。
+ */
+
+export type Point3 = readonly [x: number, y: number, z: number]
+
+/** 轨面高度：拱桥、两个隧道口、车站台地共用。 */
+export const RAIL_Y = 13.8
+
+/**
+ * 主题网格的原点与格距（与 `GOLDEN_PEAK_GRID` 一致，单测守着）：设施模型据此把预置格位
+ * 换算成世界坐标。
+ */
+export const ALPINE_GRID = { originWorldX: -176, originWorldZ: -176, cellSize: 2 } as const
+
+/**
+ * 小火车线路露在外面一段的控制点（世界坐标，西 → 东）：从巨墙东壁隧道里出来，过拱桥、
+ * 爬上车站台地停靠，再往东钻进尖峰西南脚的隧道。两头在山里由一段看不见的暗线接上，
+ * 所以列车一直往一个方向开，不走回头路。
+ */
+const RAIL_CONTROL: readonly Point3[] = [
+  [-16, RAIL_Y, -92],
+  [-3, RAIL_Y, -92],
+  [10, RAIL_Y, -92],
+  [24, RAIL_Y, -92],
+  [33, RAIL_Y, -88],
+  [39, RAIL_Y, -81],
+  [44, RAIL_Y, -76.5],
+  [50, RAIL_Y, -75],
+  [57, RAIL_Y, -76.5],
+  [63.5, RAIL_Y, -81],
+  [69, RAIL_Y, -86.5],
+  [71, RAIL_Y, -93.5],
+  [71.5, RAIL_Y, -101],
+]
+
+/** 切角平滑（Chaikin，首尾不动）：轨道和列车走同一条又密又顺的折线。 */
+function chaikin(points: readonly Point3[], iterations: number): Point3[] {
+  let current = [...points]
+  for (let k = 0; k < iterations; k++) {
+    const next: Point3[] = [current[0]!]
+    for (let i = 0; i < current.length - 1; i++) {
+      const a = current[i]!,
+        b = current[i + 1]!
+      next.push([a[0] * 0.75 + b[0] * 0.25, a[1], a[2] * 0.75 + b[2] * 0.25])
+      next.push([a[0] * 0.25 + b[0] * 0.75, a[1], a[2] * 0.25 + b[2] * 0.75])
+    }
+    next.push(current.at(-1)!)
+    current = next
+  }
+  return current
+}
+
+/** 小火车线路露在外面的一段：平滑后的折线（世界坐标，西 → 东）。 */
+export const RAIL_ROUTE: readonly Point3[] = chaikin(RAIL_CONTROL, 3)
+
+function nearestIndex(point: Point3): number {
+  let best = 0
+  RAIL_ROUTE.forEach((p, i) => {
+    const d = Math.hypot(p[0] - point[0], p[2] - point[2])
+    const b = RAIL_ROUTE[best]!
+    if (d < Math.hypot(b[0] - point[0], b[2] - point[2])) best = i
+  })
+  return best
+}
+
+/** 西隧道口、东隧道口、月台中心（列车停靠时车头的位置）在 `RAIL_ROUTE` 里的下标。 */
+export const WEST_PORTAL_INDEX = nearestIndex(RAIL_CONTROL[1]!)
+export const EAST_PORTAL_INDEX = nearestIndex(RAIL_CONTROL[11]!)
+export const STATION_INDEX = nearestIndex(RAIL_CONTROL[7]!)
+/** 拱桥东头（路堤从这里起，往西是峡谷、不填）在 `RAIL_ROUTE` 里的下标。 */
+export const BRIDGE_EAST_INDEX = nearestIndex(RAIL_CONTROL[3]!)
+/** 山里那段暗线的长度：车厢在里面看不见，只决定列车在山里待多久。 */
+export const RAIL_HIDDEN_LENGTH = 42
+
+/** 车站楼（火车站兼索道谷底站）：在月台南侧，朝小镇。 */
+export const STATION_BUILDING = { x: 48, z: -67 } as const
+
+/** 两个隧道：洞口位置与"往山里"的水平方向。 */
+export const TUNNELS = [
+  { id: 'west', portal: [-3, -92] as const, inward: [-1, 0] as const, depth: 13 },
+  // 东口朝南（略偏西），正对默认镜头：列车钻进去的那一下要看得见。
+  { id: 'east', portal: [71, -93.5] as const, inward: [0.0665, -0.9978] as const, depth: 13 },
+] as const
+
+/** 索道两段的端点：谷底站（车站楼顶）→ 尖峰肩部中间站 → 巨墙顶山顶站。 */
+export const ROPEWAY = {
+  valley: [48, RAIL_Y + 7.5, -67] as Point3,
+  shoulder: [60.5, 39.4, -112] as Point3,
+  summit: [-22, 74.5, -91.5] as Point3,
+  /** 第一段（循环吊厢）的垂度，第二段（往返大厢）的垂度。 */
+  gondolaSag: 1.5,
+  tramSag: 7,
+  /** 两根钢缆与中心线的间距。 */
+  side: 0.45,
+} as const
+
+/** 两个售票亭的预置格位（草甸上、小镇南缘）。 */
+export const RAILWAY_BOOTH = { x: 111, y: 75 } as const
+export const ROPEWAY_BOOTH = { x: 117, y: 75 } as const
+
+export const ALPINE_TRANSIT_DEFINITIONS = {
+  'alpine-railway': {
+    id: 'alpine-railway',
+    type: 'alpine-railway',
+    category: 'ride',
+    name: '金峰小火车',
+    description: '红色小火车从巨墙脚下的隧道钻出来，过石拱桥、在湖边车站停靠，再开进尖峰山脚的隧道。',
+    buildCost: 0,
+    refundRate: 0,
+    footprint: { width: 3, height: 2 },
+    entranceOffset: { x: 1, y: 2 },
+    capacity: 12,
+    cycleDurationSeconds: 56,
+    ticketPrice: 16,
+    excitement: 38,
+    scenery: 90,
+    familyFriendly: 92,
+    unlockLevel: 1,
+    modelKey: 'alpine-railway-low-poly',
+  },
+  'alpine-ropeway': {
+    id: 'alpine-ropeway',
+    type: 'alpine-ropeway',
+    category: 'ride',
+    name: '双峰索道',
+    description: '吊厢从湖边车站一路升到尖峰肩部，再换乘大红车厢横跨峡谷，到巨墙顶看日照金山。',
+    buildCost: 0,
+    refundRate: 0,
+    footprint: { width: 3, height: 2 },
+    entranceOffset: { x: 1, y: 2 },
+    capacity: 8,
+    cycleDurationSeconds: 64,
+    ticketPrice: 22,
+    excitement: 55,
+    scenery: 98,
+    familyFriendly: 80,
+    unlockLevel: 1,
+    modelKey: 'alpine-ropeway-low-poly',
+  },
+} as const satisfies Record<string, FacilityDefinition>
+
+export type AlpineTransitId = keyof typeof ALPINE_TRANSIT_DEFINITIONS
+export const ALPINE_TRANSIT_IDS = Object.keys(ALPINE_TRANSIT_DEFINITIONS) as AlpineTransitId[]
+
+/** 预置格位 → 设施局部原点的世界坐标（占地中心，y 为谷底高度 `groundY`）。 */
+export function boothOrigin(
+  booth: { x: number; y: number },
+  footprint: { width: number; height: number },
+  groundY: number,
+): Point3 {
+  return [
+    ALPINE_GRID.originWorldX + (booth.x + footprint.width / 2) * ALPINE_GRID.cellSize,
+    groundY,
+    ALPINE_GRID.originWorldZ + (booth.y + footprint.height / 2) * ALPINE_GRID.cellSize,
+  ]
+}
+
+/** 谷底高度（与主题 `GROUND_Y` 一致，单测守着）。 */
+export const ALPINE_GROUND_Y = 2

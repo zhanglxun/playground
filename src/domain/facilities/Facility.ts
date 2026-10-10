@@ -32,6 +32,8 @@ export type FacilityType =
   | 'jet-ski'
   | 'parasail-tow'
   | 'seaplane'
+  | 'alpine-railway'
+  | 'alpine-ropeway'
 
 export type FacilityCategory = 'ride' | 'shop' | 'public-facility'
 

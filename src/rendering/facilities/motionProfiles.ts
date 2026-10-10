@@ -913,6 +913,9 @@ export function rideAnimationCycleSeconds(animation: RideAnimation): number | nu
       return towParasailCycleSeconds(animation)
     case 'jet-ski-ride':
       return jetSkiRideCycleSeconds(animation)
+    case 'rail-loop':
+    case 'aerial-ropeway':
+      return animation.cycleSeconds
     default:
       return null
   }

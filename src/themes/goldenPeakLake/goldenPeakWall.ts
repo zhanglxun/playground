@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { seedUnit } from '../shared/proceduralMath'
 import { type AlpenglowUniforms, patchAlpenglow } from './goldenPeakAlpenglow'
 import { GROUND_Y, PROW, goldenPeakHeight, massifFootZ } from './goldenPeakLakeTerrain'
+import { tunnelCutGlsl } from './goldenPeakTunnels'
 
 /**
  * 花岗岩巨墙（S1）：一张**独立的墙体网格**，沿墙脚线扫掠，在东端拐过墙角包住朝峡谷的东壁。
@@ -329,8 +330,7 @@ export function createGraniteWall(glow: AlpenglowUniforms) {
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
         // 隧道口：墙面在洞口处开孔，拱桥的轨道从这里钻进去。
-        float roof = ${(TUNNEL.bottom + 2.75).toFixed(2)} + sqrt(max(0.0, ${(TUNNEL.halfWidth ** 2).toFixed(4)} - pow(gpWall.z - (${TUNNEL.z.toFixed(1)}), 2.0)));
-        if (gpWall.x > -15.0 && gpWall.x < 2.0 && abs(gpWall.z - (${TUNNEL.z.toFixed(1)})) < ${TUNNEL.halfWidth.toFixed(2)} && gpWall.y > ${TUNNEL.bottom.toFixed(2)} && gpWall.y < roof) discard;
+        ${tunnelCutGlsl('gpWall', ['west'])}
         vec3 faceN = normalize(cross(dFdx(gpWall), dFdy(gpWall)));
         // 沿墙方向：南面用 x，东壁用 z。
         float along = mix(gpWall.x, -gpWall.z, step(0.7, abs(faceN.x)));

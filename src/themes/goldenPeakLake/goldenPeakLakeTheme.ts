@@ -10,6 +10,13 @@ import {
   goldenPeakTerrainOverrides,
 } from './goldenPeakLakeTerrain'
 import { createGoldenPeakLakeWorld } from './createGoldenPeakLakeWorld'
+import {
+  ALPINE_TRANSIT_MODEL_KEYS,
+  GOLDEN_PEAK_PRESET_FACILITIES,
+  withAlpineTransit,
+} from './goldenPeakFacilities'
+
+const FACILITIES = withAlpineTransit(ATOLL_LAGOON_THEME.facilities)
 
 /** 入口格：湖南边的谷底草甸，世界 (1, 31)。 */
 const entrance = { x: 88, y: 103 }
@@ -71,8 +78,11 @@ export const GOLDEN_PEAK_LAKE_THEME: ThemePack = {
     protectedZones: [],
   },
   createWorld: createGoldenPeakLakeWorld,
-  facilities: ATOLL_LAGOON_THEME.facilities,
-  models: ATOLL_LAGOON_THEME.models,
+  facilities: FACILITIES,
+  models: {
+    ...ATOLL_LAGOON_THEME.models,
+    facilityModelKeys: [...ATOLL_LAGOON_THEME.models.facilityModelKeys, ...ALPINE_TRANSIT_MODEL_KEYS],
+  },
   missions: {
     definitions: [
       {
@@ -90,7 +100,7 @@ export const GOLDEN_PEAK_LAKE_THEME: ThemePack = {
         ],
       },
     ],
-    initialUnlockedFacilityIds: Object.keys(ATOLL_LAGOON_THEME.facilities.definitions),
+    initialUnlockedFacilityIds: Object.keys(FACILITIES.definitions),
     referencedFacilityIds: [],
   },
   events: ATOLL_LAGOON_THEME.events,
@@ -116,7 +126,8 @@ export const GOLDEN_PEAK_LAKE_THEME: ThemePack = {
     coins: 500,
     cleanliness: 90,
     roads: [entrance],
-    facilities: [],
+    // 小火车与双峰索道：预置、不可移动不可拆，售票亭在小镇南缘。
+    facilities: GOLDEN_PEAK_PRESET_FACILITIES,
     cameraFocusTargetId: 'golden-peak-wall',
     guide: { targetId: 'golden-peak-wall', approachRoad: entrance },
     minimumBuildableRatio: 0.3,

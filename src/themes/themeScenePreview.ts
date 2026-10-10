@@ -217,7 +217,9 @@ const animalRenderer = new AnimalPopulationRenderer(
 
 /** `&facilities=`：在合法位置放下设施并保持运行，渲染走游戏同一个 `PlacedFacilityRenderer`。 */
 const facilityIds = (params.get('facilities') ?? '').split(',').filter(Boolean)
-const facilityRenderer = facilityIds.length
+// `&preset=1`：把主题 `initialState` 里的预置设施按原位放进来、保持运行（金峰镜湖的小火车与索道）。
+const presetFacilities = params.has('preset') ? theme.initialState.facilities : []
+const facilityRenderer = facilityIds.length || presetFacilities.length
   ? new PlacedFacilityRenderer(
       scene,
       animalGrid,
@@ -245,6 +247,13 @@ if (facilityRenderer) {
       anchors.push({ x, y, distance: Math.hypot(world.x - near.x, world.z - near.z) })
     }
   anchors.sort((a, b) => a.distance - b.distance)
+  for (const preset of presetFacilities) {
+    const definition = theme.facilities.definitions[preset.definitionId]
+    if (!definition) continue
+    const instance = createFacilityInstance(preset.id, definition, preset.gridPosition, preset.rotation)
+    occupancy.occupyFacility(instance, definition)
+    placedFacilities.push({ ...instance, status: 'running', entranceNodeId: 'preview' })
+  }
   for (const [index, id] of facilityIds.entries()) {
     const definition = theme.facilities.definitions[id]
     if (!definition) continue

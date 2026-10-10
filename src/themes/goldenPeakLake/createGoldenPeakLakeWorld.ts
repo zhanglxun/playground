@@ -12,6 +12,7 @@ import {
 } from './goldenPeakAlpenglow'
 import { createGraniteWall } from './goldenPeakWall'
 import { createBannerCloud, createHornMesh } from './goldenPeakHorn'
+import { tunnelCutGlsl } from './goldenPeakTunnels'
 import { wobble } from '../shared/proceduralMath'
 import { placeLandmark } from '../shared/landmarkPlacement'
 import {
@@ -21,6 +22,7 @@ import {
   goldenPeakHeight,
   hornRelief,
   massifFootZ,
+  railbedRelief,
   massifRelief,
   rimRelief,
   spurRelief,
@@ -36,6 +38,11 @@ import {
 function sampleAxis(): number[] {
   const fine: number[] = []
   for (let v = -180; v <= 180; v += 3) fine.push(v)
+  // 东隧道口前的路堑只有 5 个单位宽：这一带加密到 1，否则槽壁是锯齿。
+  for (let v = 58; v <= 84; v += 1) fine.push(v)
+  for (let v = -106; v <= -80; v += 1) fine.push(v)
+  fine.sort((a, b) => a - b)
+  for (let i = fine.length - 1; i > 0; i--) if (fine[i]! - fine[i - 1]! < 0.5) fine.splice(i, 1)
   const outer: number[] = []
   for (let v = 186; v <= 300; v += 6) outer.push(v)
   return [-860, -560, -420, ...outer.map((v) => -v).reverse(), ...fine, ...outer, 420, 560, 860]
@@ -48,6 +55,7 @@ const COLOURS = {
   graniteTop: new THREE.Color(0xa9a99a),
   terraceWall: new THREE.Color(0xb1ab94),
   paving: new THREE.Color(0xc5bda5),
+  ballast: new THREE.Color(0x8a8478),
   talus: new THREE.Color(0x8f8b84),
   hornRock: new THREE.Color(0x5e5954),
   shore: new THREE.Color(0x9b8f74),
@@ -75,8 +83,9 @@ function terrainColour(target: THREE.Color, x: number, z: number, h: number): TH
     horn = hornRelief(x, z),
     spur = spurRelief(x, z),
     terrace = stationTerraceRelief(x, z),
+    railbed = railbedRelief(x, z),
     rim = rimRelief(x, z)
-  const top = Math.max(massif, talus, horn, spur, terrace, rim)
+  const top = Math.max(massif, talus, horn, spur, terrace, railbed, rim)
   if (top < 0.25) return target.copy(COLOURS.meadow).multiplyScalar(1 + 0.025 * wobble(x, z, 0.11))
   const slope = slopeAt(x, z)
   if (top === horn) {
@@ -92,6 +101,11 @@ function terrainColour(target: THREE.Color, x: number, z: number, h: number): TH
       .copy(COLOURS.forest)
       .lerp(COLOURS.graniteTop, (0.15 + 0.5 * bald) * THREE.MathUtils.smoothstep(massif, 34, 60))
     return target.lerp(COLOURS.granite, steep)
+  }
+  if (top === railbed && top > 0.3) {
+    // 路堤：顶上一条碎石道床，两侧草坡。
+    if (railbed > 11.4) return target.copy(COLOURS.ballast)
+    return target.copy(COLOURS.meadow).lerp(COLOURS.forest, 0.4)
   }
   if (top === terrace) {
     // 车站台地：顶面铺石，朝小镇的一面是挡土墙，其余缓坡是草。
@@ -177,8 +191,7 @@ function createTerrain(glow: AlpenglowUniforms) {
         '#include <color_fragment>',
         `#include <color_fragment>
       // The tunnel is a bounded volume, matching the visible portal and inner lining.
-      float tunnelRoof=16.3+sqrt(max(0.,2.7225-pow(alpineP.z+92.,2.)));
-      if(alpineP.x>-15. && alpineP.x<0. && abs(alpineP.z+92.)<1.65 && alpineP.y>13.55 && alpineP.y<tunnelRoof) discard;
+      ${tunnelCutGlsl('alpineP', ['west', 'east'])}
     `,
       )
     patchAlpenglow(shader, glow, 'alpineP.y')

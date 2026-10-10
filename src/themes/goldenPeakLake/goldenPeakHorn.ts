@@ -4,6 +4,11 @@ import { seedUnit } from '../shared/proceduralMath'
 import { createMistTexture, type WorldAmbient } from '../shared/softMist'
 import { type AlpenglowUniforms, alpenglowAt, patchAlpenglow } from './goldenPeakAlpenglow'
 import { GROUND_Y, HORN, hornRelief } from './goldenPeakLakeTerrain'
+import { tunnelCutGlsl } from './goldenPeakTunnels'
+import { RAIL_Y, TUNNELS } from '../../data/alpineTransit'
+import { CUTTING_HALF_WIDTH, CUTTING_LENGTH } from './goldenPeakLakeTerrain'
+
+const EAST = TUNNELS.find((t) => t.id === 'east')!
 
 /**
  * 马特洪式尖峰（S2）：一张**独立的山体网格**，盖在地形高度场的尖峰上面。
@@ -172,6 +177,16 @@ export function createHornMesh(glow: AlpenglowUniforms) {
       shader.fragmentShader.replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
+        // 小火车往东钻进尖峰西南脚的隧道；洞口前是一道路堑，山体网格在这里让开一个槽，
+        // 露出地形里挖好的槽壁（见 \`cuttingCeiling\`）。
+        ${tunnelCutGlsl('gpHorn', ['east'])}
+        {
+          vec2 rel = gpHorn.xz - vec2(${EAST.portal[0].toFixed(3)}, ${EAST.portal[1].toFixed(3)});
+          float along = dot(rel, vec2(${EAST.inward[0].toFixed(4)}, ${EAST.inward[1].toFixed(4)}));
+          float across = abs(dot(rel, vec2(${(-EAST.inward[1]).toFixed(4)}, ${EAST.inward[0].toFixed(4)})));
+          float wall = ${CUTTING_HALF_WIDTH.toFixed(2)} + max(0.0, gpHorn.y - ${RAIL_Y.toFixed(2)}) * 0.55 + 0.8;
+          if (along < 0.0 && along > ${(-CUTTING_LENGTH).toFixed(1)} && across < wall) discard;
+        }
         vec3 faceN = normalize(cross(dFdx(gpHorn), dFdy(gpHorn)));
         // 雪线起伏 ±5；雪线以上，缓一点的岩面挂雪、陡面露岩。
         float snowline = ${GROUND_Y + 36}.0 + 10.0 * (gpHornNoise(gpHorn.xz * 0.05) - 0.5);

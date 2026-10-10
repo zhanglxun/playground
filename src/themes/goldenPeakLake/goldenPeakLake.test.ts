@@ -3,6 +3,23 @@ import { describe, expect, it } from 'vitest'
 
 import type { WorldAmbient } from '../shared/softMist'
 import { validateThemePack } from '../validateThemePack'
+import {
+  ALPINE_GRID,
+  ALPINE_GROUND_Y,
+  ALPINE_TRANSIT_DEFINITIONS,
+  EAST_PORTAL_INDEX,
+  RAILWAY_BOOTH,
+  RAIL_ROUTE,
+  RAIL_Y,
+  ROPEWAY,
+  STATION_INDEX,
+  TUNNELS,
+  WEST_PORTAL_INDEX,
+  boothOrigin,
+} from '../../data/alpineTransit'
+import { ALPINE_TRANSIT_FACILITY_MODELS } from '../../rendering/facilities/facilityModels/alpineTransitModels'
+import { tickFacilityModel } from '../../rendering/facilities/facilityModels/facilityModelRuntime'
+import { railLoopCarPose, ropewayCabinPose } from '../../rendering/facilities/transitMotion'
 import { alpenglowAt, createAlpenglowUniforms } from './goldenPeakAlpenglow'
 import { HORN_APEX, createBannerCloud, hornLatticePoints } from './goldenPeakHorn'
 import { FALL_X, createGraniteWall, graniteLedgeSpots, wallFaceZAt } from './goldenPeakWall'
@@ -217,5 +234,116 @@ describe('金峰镜湖 · S2 尖峰', () => {
     banner.update(3, at(23))
     expect(banner.mesh.visible).toBe(false)
     banner.dispose()
+  })
+})
+
+describe('金峰镜湖 · S3 小火车与双峰索道', () => {
+  const railway = ALPINE_TRANSIT_FACILITY_MODELS['alpine-railway-low-poly']!
+  const ropeway = ALPINE_TRANSIT_FACILITY_MODELS['alpine-ropeway-low-poly']!
+  const buildInput = (id: 'alpine-railway' | 'alpine-ropeway') => {
+    const definition = ALPINE_TRANSIT_DEFINITIONS[id]
+    return {
+      definition,
+      worldWidth: definition.footprint.width * 2,
+      worldDepth: definition.footprint.height * 2,
+      facilityId: id,
+      flightRange: 0,
+    }
+  }
+
+  it('线路数据与主题网格、谷底高度一致', () => {
+    expect(ALPINE_GRID.originWorldX).toBe(GOLDEN_PEAK_GRID.originWorldX)
+    expect(ALPINE_GRID.originWorldZ).toBe(GOLDEN_PEAK_GRID.originWorldZ)
+    expect(ALPINE_GRID.cellSize).toBe(GOLDEN_PEAK_GRID.cellSize)
+    expect(ALPINE_GROUND_Y).toBe(GROUND_Y)
+  })
+
+  it('两个隧道口之间的轨道没被地形埋住；两个隧道顶上都压着山', () => {
+    for (let i = WEST_PORTAL_INDEX + 1; i < EAST_PORTAL_INDEX; i++) {
+      const [x, , z] = RAIL_ROUTE[i]!
+      expect(goldenPeakHeight(x, z), `轨道点 ${i}`).toBeLessThan(RAIL_Y + 0.3)
+    }
+    for (const tunnel of TUNNELS) {
+      const x = tunnel.portal[0] + tunnel.inward[0] * 5,
+        z = tunnel.portal[1] + tunnel.inward[1] * 5
+      expect(goldenPeakHeight(x, z), tunnel.id).toBeGreaterThan(RAIL_Y + 6)
+    }
+  })
+
+  it('索道三个站落在山上：肩部站贴着尖峰平台，山顶站在巨墙穹顶上', () => {
+    const [sx, sy, sz] = ROPEWAY.shoulder
+    expect(sy - goldenPeakHeight(sx, sz)).toBeGreaterThan(2)
+    expect(sy - goldenPeakHeight(sx, sz)).toBeLessThan(6)
+    const [tx, ty, tz] = ROPEWAY.summit
+    expect(ty - goldenPeakHeight(tx, tz)).toBeGreaterThan(2)
+    expect(ty - goldenPeakHeight(tx, tz)).toBeLessThan(6)
+    expect(ROPEWAY.valley[1]).toBeGreaterThan(RAIL_Y + 4)
+  })
+
+  it('小火车：停站时车头在月台，开出后先往东，一整圈单向、没有跳变', () => {
+    const parts = railway(buildInput('alpine-railway'))
+    const loop = parts.animation as Extract<typeof parts.animation, { kind: 'rail-loop' }>
+    expect(loop.kind).toBe('rail-loop')
+    const origin = boothOrigin(RAILWAY_BOOTH, ALPINE_TRANSIT_DEFINITIONS['alpine-railway'].footprint, GROUND_Y)
+    const station = RAIL_ROUTE[STATION_INDEX]!
+    const atStation = railLoopCarPose(loop, 3, 0)
+    expect(atStation.x + origin[0]).toBeCloseTo(station[0], 1)
+    expect(atStation.z + origin[2]).toBeCloseTo(station[2], 1)
+    const departed = railLoopCarPose(loop, loop.dwellSeconds + 4, 0)
+    expect(departed.x).toBeGreaterThan(atStation.x)
+    let previous = railLoopCarPose(loop, 0, 0)
+    let hidden = 0
+    for (let t = 0.05; t <= loop.cycleSeconds; t += 0.05) {
+      const pose = railLoopCarPose(loop, t, 0)
+      expect(Math.hypot(pose.x - previous.x, pose.z - previous.z)).toBeLessThan(0.6)
+      if (!pose.visible) hidden++
+      previous = pose
+    }
+    // 一圈里有一段在山里看不见，但大部分时间在外面。
+    expect(hidden).toBeGreaterThan(20)
+    expect(hidden).toBeLessThan(loop.cycleSeconds / 0.05 / 2)
+    const end = railLoopCarPose(loop, loop.cycleSeconds - 0.01, 0)
+    expect(Math.hypot(end.x - atStation.x, end.z - atStation.z)).toBeLessThan(0.3)
+  })
+
+  it('两个设施：预置、不可动不可拆、可跟随、不进建造菜单；跟随目标是机车与往返大厢', () => {
+    const presets = GOLDEN_PEAK_LAKE_THEME.initialState.facilities
+    expect(presets.map((f) => f.definitionId).sort()).toEqual(['alpine-railway', 'alpine-ropeway'])
+    for (const f of presets) {
+      expect(f.movable).toBe(false)
+      expect(f.demolishable).toBe(false)
+      expect(GOLDEN_PEAK_LAKE_THEME.facilities.presentations[f.definitionId]?.followable).toBe(true)
+      expect(
+        GOLDEN_PEAK_LAKE_THEME.facilities.menuItems.some((m) => m.definitionId === f.definitionId),
+      ).toBe(false)
+    }
+    const train = railway(buildInput('alpine-railway'))
+    expect(train.followTarget?.name).toBe('Locomotive')
+    const cable = ropeway(buildInput('alpine-ropeway'))
+    expect(cable.followTarget?.name).toBe('Tram cabin 0')
+  })
+
+  it('按时刻表运行：没有游客（不在"运行中"）也照样开', () => {
+    const parts = railway(buildInput('alpine-railway'))
+    expect(parts.scheduledService).toBe(true)
+    tickFacilityModel(parts, 3, false, 0, 0)
+    const parked = parts.followTarget!.position.clone()
+    tickFacilityModel(parts, 15, false, 0, 0)
+    expect(parts.followTarget!.position.distanceTo(parked)).toBeGreaterThan(5)
+  })
+
+  it('索道：两节大厢一上一下交错；吊厢一直在两站之间', () => {
+    const parts = ropeway(buildInput('alpine-ropeway'))
+    const way = parts.animation as Extract<typeof parts.animation, { kind: 'aerial-ropeway' }>
+    const a = ropewayCabinPose(way, 1, 'tram', 0),
+      b = ropewayCabinPose(way, 1, 'tram', 1)
+    expect(Math.hypot(a.x - way.shoulder[0], a.z - way.shoulder[2])).toBeLessThan(1)
+    expect(Math.hypot(b.x - way.summit[0], b.z - way.summit[2])).toBeLessThan(1)
+    for (let t = 0; t < way.cycleSeconds; t += 2)
+      for (let i = 0; i < way.gondolaCount; i++) {
+        const g = ropewayCabinPose(way, t, 'gondola', i)
+        expect(g.y).toBeGreaterThan(Math.min(way.valley[1], way.shoulder[1]) - way.gondolaSag - 1)
+        expect(g.y).toBeLessThan(Math.max(way.valley[1], way.shoulder[1]) + 1)
+      }
   })
 })

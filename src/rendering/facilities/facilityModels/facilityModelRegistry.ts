@@ -18,6 +18,7 @@ import { COTTAGE_CLUSTER_FACILITY_MODELS } from './cottageClusterModel'
 import { JET_SKI_DOCK_FACILITY_MODELS } from './jetSkiDockModel'
 import { PARASAIL_TOW_FACILITY_MODELS } from './parasailTowModel'
 import { SEAPLANE_DOCK_FACILITY_MODELS } from './seaplaneDockModel'
+import { ALPINE_TRANSIT_FACILITY_MODELS } from './alpineTransitModels'
 import type { FacilityModelBuilder } from './facilityModelTypes'
 
 /**
@@ -73,4 +74,6 @@ export const FACILITY_MODEL_REGISTRY: Record<string, FacilityModelBuilder> = {
   ...JET_SKI_DOCK_FACILITY_MODELS,
   ...PARASAIL_TOW_FACILITY_MODELS,
   ...SEAPLANE_DOCK_FACILITY_MODELS,
+  // 金峰镜湖 S3：小火车与双峰索道（预置、按时刻表运行的观光交通）。
+  ...ALPINE_TRANSIT_FACILITY_MODELS,
 }

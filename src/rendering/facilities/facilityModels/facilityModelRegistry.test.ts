@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { FACILITY_DEFINITIONS } from '../../../data/facilities'
 import { M3_FACILITY_DEFINITIONS } from '../../../data/m3Facilities'
 import { WATER_FACILITY_DEFINITIONS } from '../../../data/waterFacilities'
+import { ALPINE_TRANSIT_DEFINITIONS } from '../../../data/alpineTransit'
 import type { FacilityDefinition } from '../../../domain/facilities/Facility'
 import { disposeFacilityModelParts } from './facilityModelCtx'
 import { FACILITY_MODEL_REGISTRY } from './facilityModelRegistry'
@@ -23,6 +24,7 @@ const ALL_DEFINITIONS: Record<string, FacilityDefinition> = {
   ...CARNIVAL_FACILITY_DEFINITIONS,
   ...M3_FACILITY_DEFINITIONS,
   ...WATER_FACILITY_DEFINITIONS,
+  ...ALPINE_TRANSIT_DEFINITIONS,
 }
 
 /** The two rides deliberately resolved outside the registry — see
@@ -40,7 +42,7 @@ const KNOWN_MODEL_KEYS = new Set(
 )
 
 /** 动画根只是容器、运动全在子节点上的动画种类。 */
-const CONTAINER_KINDS = new Set(['tow-parasail', 'jet-ski-ride'])
+const CONTAINER_KINDS = new Set(['tow-parasail', 'jet-ski-ride', 'rail-loop', 'aerial-ropeway'])
 
 describe('FACILITY_MODEL_REGISTRY', () => {
   it('has no orphan keys — every registered modelKey belongs to a real facility', () => {
