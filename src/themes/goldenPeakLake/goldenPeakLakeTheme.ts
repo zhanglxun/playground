@@ -25,7 +25,7 @@ export const GOLDEN_PEAK_LAKE_THEME: ThemePack = {
   version: 1,
   branding: {
     cityName: '金峰镜湖',
-    gameTitle: '金峰镜湖 · 灰模预览',
+    gameTitle: '金峰镜湖 · 场景改造预览',
     sceneAriaLabel: '花岗岩巨墙与雪顶尖峰围住的山谷，谷底一面湖与草甸',
     tutorialCompleteMessage: '金峰镜湖仍在灰模阶段。',
   },
@@ -45,9 +45,9 @@ export const GOLDEN_PEAK_LAKE_THEME: ThemePack = {
       boundary: 160,
       // 从南边看过来（傍晚的太阳在镜头背后，正好打在朝南的墙面上）。开场一屏从入口
       // 一直装到尖峰顶：焦点压在墙脚，镜头偏移同黑沙岸（仰角约 41°）。
-      initialPosition: [46, 210, 150],
-      initialTarget: [12, 0, -90],
-      initialZoom: 1.75,
+      initialPosition: [34, 226, 182],
+      initialTarget: [0, 16, -58],
+      initialZoom: 1.35,
       viewHeight: 300,
       minPolarAngleDegrees: 14,
       maxPolarAngleDegrees: 76,

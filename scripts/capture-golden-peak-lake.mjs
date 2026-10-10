@@ -15,7 +15,10 @@ const time = process.env.TIME ?? '3'
 const only = process.env.VIEWS?.split(',')
 const views = [
   // 开场镜头：主题配置的机位与缩放，从入口一直装到尖峰顶。
-  ['default', 'zoom=1.75', [1536, 1024]],
+  ['default', '', [1536, 1024]],
+  ['legacy-default', 'pos=46,210,150&target=12,0,-90&zoom=1.75', [1536, 1024]],
+  ['village', 'pos=105,65,35&target=48,3,-45&zoom=6', [1536, 1024]],
+  ['train-side', 'pos=38,38,-47&target=6,13,-92&zoom=7', [1536, 1024]],
   // 全景：整个山谷加四周森林坡。
   ['overview', 'zoom=1', [1536, 1024]],
   // 环绕一周：看峰的背面、侧面与地图边缘（镜头不限制旋转）。

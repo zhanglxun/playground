@@ -1,0 +1,204 @@
+{
+  "schemaVersion": 1,
+  "themeId": "golden-peak-lake",
+  "intent": "S1 巨墙与瀑布代表性样板规划；本轮仅文档和图片，不执行建模",
+  "scope": {
+    "host": "editor-preview",
+    "pipeline": "procedural-threejs",
+    "allowedPaths": [
+      "src/themes/goldenPeakLake/",
+      "scripts/capture-golden-peak-lake.mjs",
+      "art/golden-peak-lake/"
+    ],
+    "preserve": [
+      "双峰、湖、聚落布局",
+      "可建陆地格至少30%、自由旋转、标准昼夜",
+      "用户未提交的其他主题修改"
+    ],
+    "excluded": [
+      "不注册正式主题或改存档",
+      "不新增水上设施及外部模型管线"
+    ]
+  },
+  "references": [
+    {
+      "source": "art/golden-peak-lake/previews/g0-default.png",
+      "observed": [
+        "两峰、湖和村落已有占位；墙面锯齿和纯色林坡仍需替换"
+      ],
+      "unproven": [
+        "灰模不证明最终视觉及性能通过"
+      ]
+    },
+    {
+      "source": "art/golden-peak-lake/concept-01-overview-v2.png",
+      "observed": [
+        "宽巨墙与尖峰对照，湖前留出建设草甸"
+      ],
+      "unproven": [
+        "生成图不是精确地形、数量或可达性证据"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "granite-wall-sample",
+      "kind": "terrain",
+      "rootId": "golden-peak-wall",
+      "editUnit": "not-editable",
+      "seed": 1010,
+      "grounding": "terrain",
+      "silhouette": "宽体量、船首、穹顶及闭合背坡",
+      "layers": [
+        "大平面与断续岩台",
+        "碎石坡",
+        "下缘林簇"
+      ],
+      "motion": {
+        "mode": "static",
+        "capacity": 0,
+        "timeSource": "none",
+        "space": "local"
+      },
+      "acceptance": [
+        "默认和背面无裂缝",
+        "不是等距条纹或碎石墙",
+        "采样和保护区共用参数"
+      ]
+    },
+    {
+      "id": "waterfall-sample",
+      "kind": "water-effect",
+      "rootId": "golden-peak-water",
+      "editUnit": "not-editable",
+      "seed": 1011,
+      "grounding": "fixed-local",
+      "silhouette": "单条上窄下散的白瀑接向水潭",
+      "layers": [
+        "主水带",
+        "局部雾片",
+        "潭面白沫"
+      ],
+      "motion": {
+        "mode": "periodic",
+        "capacity": 24,
+        "timeSource": "world-elapsed",
+        "space": "local"
+      },
+      "acceptance": [
+        "源头贴岩不穿岩",
+        "潭与湖之间水流连续",
+        "夜间不自发光如熔岩"
+      ]
+    }
+  ],
+  "budget": {
+    "scope": "world-subtree",
+    "drawCallsMax": 120,
+    "trianglesMax": 400000,
+    "materialsMax": 32,
+    "targetFps": 60,
+    "device": "真实桌面GPU待明确，不以软件截图认证",
+    "rationale": "主题规划暂定上限，双山、聚落、交通合计；S1/S4实测后修订，反射阴影通道单列"
+  },
+  "verification": {
+    "commands": [
+      "npx vitest run src/themes/goldenPeakLake/goldenPeakLake.test.ts",
+      "npm run typecheck",
+      "npm run build",
+      "node scripts/capture-golden-peak-lake.mjs s1"
+    ],
+    "captures": [
+      {
+        "id": "default",
+        "host": "editor-preview",
+        "viewport": [
+          1536,
+          1024
+        ],
+        "dpr": 1,
+        "camera": {
+          "position": [
+            46,
+            210,
+            150
+          ],
+          "target": [
+            12,
+            0,
+            -90
+          ],
+          "zoom": 1.75
+        },
+        "weather": "sunny",
+        "hour": 15,
+        "elapsedSeconds": 3,
+        "medium": "image"
+      },
+      {
+        "id": "wall",
+        "host": "editor-preview",
+        "viewport": [
+          1536,
+          1024
+        ],
+        "dpr": 1,
+        "camera": {
+          "position": [
+            10,
+            150,
+            120
+          ],
+          "target": [
+            -40,
+            20,
+            -80
+          ],
+          "zoom": 2.8
+        },
+        "weather": "sunny",
+        "hour": 17,
+        "elapsedSeconds": 3,
+        "medium": "image"
+      },
+      {
+        "id": "waterfall-cycle",
+        "host": "editor-preview",
+        "viewport": [
+          1536,
+          1024
+        ],
+        "dpr": 1,
+        "camera": {
+          "position": [
+            10,
+            150,
+            120
+          ],
+          "target": [
+            -40,
+            20,
+            -80
+          ],
+          "zoom": 2.8
+        },
+        "weather": "sunny",
+        "hour": 17,
+        "elapsedSeconds": 0,
+        "medium": "video"
+      }
+    ],
+    "status": {
+      "implementation": "planned",
+      "automated": "pending",
+      "visual": "pending"
+    },
+    "evidence": [],
+    "limitations": [
+      "以上为计划而非本轮实机验证",
+      "水雾容量24是待实施上限，不是已测数字",
+      "生成图不作像素级一致性验收",
+      "waterfall-cycle 视频为后续新增采集计划，现有截图脚本仅采静帧"
+    ]
+  }
+}

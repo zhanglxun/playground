@@ -1,36 +1,35 @@
-金峰镜湖 · 概念图提示词（2026-10-10，备用）
-本轮用户决定不出概念图；北极星是 G0 灰模截图（见 docs/design/specs/金峰镜湖-场景设计.md §7）。
-昼夜效果由游戏光照系统决定，所以只写一张全景 + 三张特写，不分白天/黄昏版本。
-将来要出图时：每张都附上风格参考 docs/design/reviews/jade-peak-aesthetic-review/jade-overview.png
-（本游戏实机：正交斜俯视、低多边形、可建平地），出图放回本目录，命名 concept-01-overview.png 等。
+金峰镜湖 · 多视角概念图提示词（2026-10-10）
+本次用户要求出图，取代此前备用/不出图说明。
+生成方式：内置 image_gen。图为概念方向，不是实机截图或精确多视图。
+生成顺序：全景初稿 → 风格修正 → 以修正全景为参考生成三张局部视角。
+现有 G0 默认截图与 jade-overview.png 已阅读；后者实际为海岛俯视图，只提取清晰体块/建设留白原则。
 
-========================================
-① 全景（最重要）
-========================================
-Stylized medium-poly 3D theme-park management game concept art, same camera and visual language as the reference image: orthographic three-quarter aerial view, about 40 degrees down, looking north into an alpine valley. Clean sculpted low-poly shapes with large flat facets, soft late-afternoon light, no photographic micro-texture.
+[每张图共用的场景定义]
+Use case: stylized-concept. Create one landscape 1536x1024 visual concept for Golden Peak Mirror Lake, a buildable alpine theme park management game. Sculpted medium-low-poly 3D game art, broad intentional rock facets, restrained surface detail, crisp modular buildings and clustered conifers, soft shadows, no photorealism, no text, UI, watermark or collage. Fixed world: NORTHWEST a broad massive pale warm-grey granite mountain with near-vertical SOUTH-facing wall, asymmetrical rounded dome and forested rear slopes, one projecting prow, a thin waterfall on its eastern/right face; NORTHEAST a slightly taller but much narrower four-ridged dark horn with asymmetrical snow patches in gullies, shoulder cable station on west flank. A narrow gorge between them feeds a small teal lake south of gorge. A gently curved FIVE-ARCH narrow stone railway viaduct spans gorge east-west, western end ENTERS a real recessed tunnel in granite wall, eastern approach follows a long gentle hillside contour to village station. Red locomotive plus two cars. EAST lake shore nine Swiss chalets in two short staggered rows, white bases/dark wood/gabled roofs/red flower boxes, one modest white spired church, shared station precinct. Two separate cable routes: village up horn shoulder with two towers/small gondolas, then sagging unsupported span across gorge to granite summit with two larger red cabins. Broad flat green buildable meadow SOUTH of lake, entrance path at south, very few small park rides as scale hints only; all major forests on nonbuildable margins, not in middle of meadow. Lake must remain modest (about half granite wall width), subdued partial reflections, NOT enormous perfect mirror. Granite volume dominates, snow horn slightly higher. Warm upper rock light with cooler but readable valley, same scene and time in every view.
 
-A high mountain valley enclosed at the back by TWO main peaks standing side by side, both facing the viewer:
-- BACK LEFT (the big peak): a huge sheer pale-grey GRANITE WALL like El Capitan in Yosemite - one continuous monolith made of a few large smooth planes, nearly vertical, with long vertical dark water-stain streaks and two or three thin horizontal ledges with a few small pines. Rounded dome-like top. A thin, long white WATERFALL ribbon hangs down the wall's right part and dissolves into mist at a small pool at its foot. A grey talus slope at the base fading into dark conifer forest.
-- BACK RIGHT (the smaller peak): a sharp four-sided pyramid HORN like the Matterhorn, crisp ridges, tip slightly bent, snow on the gentler faces and gullies, dark rock on steep faces. A small cable-car station on a shoulder about two thirds up.
-- BETWEEN THE PEAKS: a narrow GORGE opening toward the viewer with a small river. Across the gorge mouth, a tall narrow multi-arch STONE VIADUCT (like the Landwasser Viaduct) curving left straight into a TUNNEL PORTAL in the base of the granite wall; a short bright RED train (locomotive + 2 cars) on the viaduct.
-- CABLE CAR: red gondolas from the village up to the horn's shoulder station, then one long span with a big red cabin crossing high over the gorge to the top of the granite wall, no towers on that span.
-- MIDDLE: a calm teal-green LAKE fed by the river, faintly mirroring the peaks. On its right shore a small SWISS VILLAGE: 8-12 chalets with white stone bases, dark wooden upper floors, wide gable roofs, red geranium balconies, one white church with a pointed spire, and a small railway station.
-- FOREGROUND (bottom): a flat bright-green alpine MEADOW, the main buildable land, mostly open and empty: a dirt road loop from an entrance at the bottom edge, a few small colourful amusement rides, tiny wildflower specks. Low conifer forest only along the left and right edges, kept low so it does not hide the meadow.
+[1]
+VIEW 01: master overview from SOUTH looking NORTH, orthographic three-quarter aerial about 40 degrees downward, fit entire mountain silhouettes with margin and foreground entrance; mountains occupy upper half, lake and village middle, generous empty buildable meadow lower third. No giant background mountain ranges competing with two peaks.
 
-Upper parts of the granite wall and the horn's snow catch warm golden-pink light while the valley floor sits in cool blue shade - alpenglow. Palette: pale granite grey, snow white, golden-pink light, meadow green, dark conifer green, teal lake, red train and cable cars.
-No text, no labels, no UI, no watermark.
+[2]
+VIEW 02: close three-quarter oblique view from SOUTHWEST looking toward granite wall's EASTERN waterfall and projecting prow. Show full waterfall from lip to plunge pool, broad continuous granite planes with sparse long dark runoff streaks, two discontinuous ledges, large rounded dome above and irregular talus to grouped conifers below. Gorge/viaduct glimpse on far right for spatial context; strong geometry, NOT a block wall or stacked boulders.
 
-========================================
-② 特写 · 花岗岩巨墙与瀑布
-========================================
-Same game style, closer orthographic aerial view of the granite wall only: a few large smooth facets, long vertical dark water streaks running down from the ledges, a few lighter exfoliation patches with sharp edges, small pines on the ledges, a thin white waterfall ribbon that widens and turns to mist near the bottom, a small pool with a white foam ring, grey talus slope and conifers at the base. Upper wall lit golden, the waterfall's upper half glowing orange (Yosemite "firefall"), lower wall in cool shade. No text.
+[3]
+VIEW 03: closer view from SOUTH-SOUTHEAST into gorge, looking slightly down at railway viaduct from FRONT so all five open arches are legible. Western left bridge end curves directly INTO shaded arched tunnel cut deep into granite cliff, river passes under open arch to foreground lake edge. Red locomotive and TWO distinct cars on rails, gentle continuous eastern hillside rail approach. Red cable cabin much higher across gorge; rock mass and trees establish scale. No trestle, no steep rollercoaster ramp, no bridge dead end.
 
-========================================
-③ 特写 · 峡谷口拱桥与隧道
-========================================
-Same game style, closer aerial view of the gorge mouth: a tall narrow stone viaduct with 5-7 semicircular arches facing the viewer, gently curving into an arched tunnel portal with dressed stone facing cut into the base of the granite cliff; a short red train crossing; the river running under the arches toward the lake; a red cable-car cabin passing high above. No text.
+[4]
+VIEW 04: medium close elevated view from SOUTHEAST over east-shore Swiss village looking NORTHWEST across small lake toward broad granite wall. Foreground nine modest chalets in two staggered rows, one white church, red geraniums, shore footpath, short timber pier WITHOUT boats, trees grouped behind buildings not hiding entrances. Station precinct behind town connects rail and uphill cable route. Lake at left with restrained broken rock/sky reflections, waterfall and broad wall behind; foreground edge of flat meadow with path junction. Town remains small relative to massive mountain; no modern resort or packed city.
 
-========================================
-④ 特写 · 湖边小镇
-========================================
-Same game style, closer aerial view of the lakeside village: chalets in two rows along the shore built from one repeated module with variations (white stone base, dark timber upper floor, wide gable roof, red geranium flower boxes), a white church with a pointed spire as the landmark, a small station building shared by the train and the cable car, a short wooden pier on the lake, warm window lights starting to glow. No text.
+[全景风格修正原文]
+Transform this concept into a visibly stylized low-poly real-time THREE.JS management game render, NOT a realistic miniature photograph. Keep composition and all object placements. Very broad flat-shaded polygon planes, simplified geometric conifer layered crowns, minimal rock texture, simple 3D chalet modules. Remove photographic stone grain and tiny needles. Simplify RIGHT peak into ONE single bent four-ridged horn, not multiple jagged summits. Remove secondary cascading waterfall in central gorge; retain one thin waterfall on granite wall and a modest gorge river. Trees only on protected edge clusters, not scattered through middle buildable lawn. Keep lake subdued partial reflection, no mirror perfection. Preserve bridge tunnel and two distinct cable routes. Increase camera downward angle to approx40deg with orthographic framing, retain both summits with top margin.
+
+[局部图参考指令，放在共用定义与镜头提示之前]
+Reference image is the STYLE AND WORLD reference, not a crop target. Render a NEW CAMERA VIEW of this same environment. Match its visibly flat shaded polygonal game geometry, simple conifers, modular chalets, colors and warm light; do not drift toward photography. No text. Spatial definition and requested camera override incidental reference errors. Use large controlled rock planes, not random tessellation noise. Never reproduce checkerboard grass coloration; use mostly continuous green.
+
+[2026-10-10 参考集收口：01 V2]
+Input: concept-01-overview.png
+Edit this Golden Peak Mirror Lake low-poly game concept with SMALL targeted corrections. Preserve EXACT camera, world layout, sizes, two cable routes, broad granite wall and waterfall, village, bridge, entrance, buildable foreground. Remove checkerboard lawn patchwork: continuous green meadow with subtle small tonal variation, no squares. Calm the lake: sparse irregular tiny ripples, subdued broad partial reflections, no repeated vertical zigzag bands. Right snow peak must read as ONE dominant asymmetric four-ridged horn; lower its secondary peak into a subordinate shoulder without moving cable station. Preserve sculpted polygonal 3D game style, not photorealism. Keep all other composition and objects unchanged. No text or labels. Landscape.
+
+[05 桥侧出洞]
+Input1: references/user-train-tunnel-angle.png (camera/composition)
+Input2: concept-01-overview.png (world/style)
+Use case stylized-concept. Generate a NEW close oblique bridge-side view for Golden Peak Mirror Lake. Image1 is CAMERA/COMPOSITION reference ONLY: train emerges from tunnel at upper left, bridge cuts diagonally toward lower right, visible open stone arches and tall grounded piers, camera slightly above rails looking across bridge, NOT a wide aerial. Image2 is our WORLD/LOW-POLY STYLE reference: copy its simple faceted rock, modular buildings, geometric conifers, warm sunlight, palette; no photographic texture. One red locomotive plus TWO short passenger cars, unbranded no text, exiting a real dark recessed arched tunnel embedded in massive pale granite at left; continuous near-level rails enter tunnel and curve very gently out across five narrow arches. Most of frame is bridge/train/cliff, preserve visible pier height and dry rocky gorge ground; a narrow creek below flows toward a MODEST teal lake visible beyond bridge on right, little east-shore Swiss village with white church farther right and flat green meadow beyond. IMPORTANT spatial adaptation: this view looks outward from gorge toward southern lake, therefore do NOT put the north snow peak across the lake or add an enormous distant snow range. Distant low forest hills only; major peaks may be outside frame, cable routes need not be visible. No sea, no enormous lake, no checkerboard grass, no repetitive mirror ripples. Preserve visual language of Image2, camera composition of Image1. Landscape1536x1024.
