@@ -4,6 +4,9 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { computeSunDirection } from '../domain/weather/dayCycle'
 import { EnvironmentRenderer, resolveFogView } from '../rendering/environment/EnvironmentRenderer'
 import { HorizonBackdrop } from '../rendering/environment/HorizonBackdrop'
+import { PlacedFacilityRenderer } from '../rendering/facilities/PlacedFacilityRenderer'
+import { createFacilityInstance } from '../domain/facilities/Facility'
+import { MapGrid } from '../domain/world/MapGrid'
 import { themeRegistry } from '../themes'
 import { listThemesForTools } from '../themes/drafts'
 import { formatLandmarkModule } from './landmarkModuleFormat'
@@ -134,6 +137,44 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
   let environment: EnvironmentRenderer | undefined
   let backdrop: HorizonBackdrop | undefined
   let world: { root: THREE.Group; update(seconds: number): void; dispose(): void } | undefined
+  /**
+   * 主题的预置设施（金峰镜湖的小火车与索道、黑沙岸的熔岩观景塔）。它们是设施、不在
+   * `createWorld()` 的世界里，不画的话编辑器里只剩空轨道和空钢缆。按原位放进来、保持运行。
+   */
+  let presetFacilities: PlacedFacilityRenderer | undefined
+  function disposePresetFacilities(): void {
+    presetFacilities?.dispose()
+    presetFacilities = undefined
+  }
+  function buildPresetFacilities(): void {
+    const presets = theme.initialState.facilities
+    if (presets.length === 0) return
+    const { environment: env } = theme.world
+    presetFacilities = new PlacedFacilityRenderer(
+      scene,
+      new MapGrid(theme.world.mapGrid),
+      theme.facilities.definitions,
+      env.groundSurfaceY,
+      {},
+      env.waterLevel,
+      false,
+      theme.world.waterMarkers,
+      theme.world.terrainHeightAt,
+    )
+    presetFacilities.sync(
+      presets.flatMap((preset) => {
+        const definition = theme.facilities.definitions[preset.definitionId]
+        if (!definition) return []
+        const instance = createFacilityInstance(
+          preset.id,
+          definition,
+          preset.gridPosition,
+          preset.rotation,
+        )
+        return [{ ...instance, status: 'running' as const, entranceNodeId: 'editor' }]
+      }),
+    )
+  }
   let gridHelper: THREE.LineSegments | undefined
   let entries: EditorLandmark[] = []
   let selectedId: string | null = null
@@ -208,6 +249,7 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
       world.dispose()
       world = undefined
     }
+    disposePresetFacilities()
     disposeGrid()
     environment?.dispose()
     backdrop?.dispose()
@@ -227,6 +269,7 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
 
     world = theme.createWorld(theme.world)
     scene.add(world.root)
+    buildPresetFacilities()
     world.root.updateMatrixWorld(true)
     for (const entry of entries) {
       world.root.traverse((object) => {
@@ -797,8 +840,10 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
   let frame = 0
   function tick(): void {
     frame = requestAnimationFrame(tick)
-    elapsed += clock.getDelta()
+    const delta = clock.getDelta()
+    elapsed += delta
     world?.update(elapsed)
+    presetFacilities?.update(delta)
     controls.update()
     applyLighting()
     if (selectionBox.visible) selectionBox.update()
@@ -830,6 +875,7 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
       backdrop?.dispose()
       controls.dispose()
       disposeGrid()
+      disposePresetFacilities()
       if (world) {
         scene.remove(world.root)
         world.dispose()
