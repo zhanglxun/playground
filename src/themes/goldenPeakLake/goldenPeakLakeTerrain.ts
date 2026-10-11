@@ -52,7 +52,7 @@ export const DOME = { x: -62, z: -112, rx: 70, rz: 52 } as const
  * 每一级退台的高度（自下而上）。第一级正好升到轨面：隧道口就开在第二级的墙脚，
  * 列车从第一级台面出洞上桥。
  */
-export const TIER_RISERS = [RAIL_Y - GROUND_Y, 11, 11, 10, 10, 9] as const
+export const TIER_RISERS = [RAIL_Y - GROUND_Y, 15, 14, 13, 11] as const
 /** 每一级岩面的水平进深（近乎直立）。 */
 export const RISER_WIDTH = 2.2
 /** 最上一级之后的圆顶。 */
@@ -84,7 +84,7 @@ export function frontness(theta: number): number {
  */
 export function ledgeWidth(theta: number, k = 0): number {
   const f = frontness(theta)
-  let w = lerp(9.5, 2.8, f ** 1.5)
+  let w = lerp(11, 4.6, f ** 1.5)
   w *= 1 - 0.82 * bump(Math.abs(angleDiff(theta, FALL_BEARING)), 0.13)
   w *= 1 + 0.22 * Math.sin(theta * 7 + 1.3) + 0.4 * Math.sin(theta * (5 + k * 1.6) + k * 2.1)
   return Math.max(w, 0.6)
@@ -175,8 +175,8 @@ export const PEAKS: readonly PeakSpec[] = [
     id: 'main',
     x: 64,
     z: -126,
-    tip: 84,
-    radius: 54,
+    tip: 92,
+    radius: 56,
     rotation: -0.12,
     bend: 4,
     faces: { east: 1.0, west: 0.9, south: 1.08, north: 0.95 },
@@ -392,6 +392,47 @@ export function rimRelief(x: number, z: number): number {
   return lerp(rim, Math.min(rim, gorgeBed), gorgeCorridor(x, z))
 }
 
+/**
+ * 远山：北面与东西两侧外圈一道蓝灰色的山脊，不长树（概念图里两座主峰后面那一层远山）。
+ * 正交镜头没有透视，远山不会自己变小变淡——靠颜色（偏蓝、偏灰）读成远处。南面（镜头这边）
+ * 没有，免得挡住前景。
+ */
+export const RIDGE = { cx: 0, cz: -30, squash: 0.9, rise: [150, 192] as const, crest: 236, fall: 300 } as const
+
+function ridgeCoords(x: number, z: number) {
+  const dx = x * RIDGE.squash,
+    dz = z - RIDGE.cz
+  const d = Math.hypot(dx, dz)
+  return { d, theta: Math.atan2(dz, dx), north: d > 0 ? -dz / d : 0 }
+}
+
+/** 远山（相对谷底）。 */
+export function ridgeRelief(x: number, z: number): number {
+  const { d, theta, north } = ridgeCoords(x, z)
+  if (d < RIDGE.rise[0]) return 0
+  const weight = smooth(north, -0.55, -0.05)
+  if (weight <= 0) return 0
+  // 一串山峰：几档频率的三角波叠出尖峰与鞍部（|sin| 叠出来的是圆包，读成云）。
+  const tri = (v: number) => 1 - 2 * Math.abs(v - Math.floor(v) - 0.5)
+  const peaks =
+    20 +
+    26 * Math.pow(tri(theta * 1.6 + 0.13), 1.6) +
+    16 * Math.pow(tri(theta * 3.3 + 0.41), 2) +
+    7 * tri(theta * 7.1 + 0.2)
+  const rise = smooth(d, RIDGE.rise[0], RIDGE.rise[1])
+  return peaks * rise * weight
+}
+
+/**
+ * 远山外面整片落下去：全景与环绕镜头越过山脊看到的是天空，不是一张铺到天边的林毯。
+ * 返回地面高度的上限（谷里返回 Infinity）。
+ */
+export function horizonCeiling(x: number, z: number): number {
+  const { d } = ridgeCoords(x, z)
+  if (d < RIDGE.crest) return Infinity
+  return lerp(GROUND_Y + 60, -900, smooth(d, RIDGE.crest, RIDGE.fall + 120))
+}
+
 // ─── 合成 ───────────────────────────────────────────────────────────────────────
 
 function lakeQ(x: number, z: number): number {
@@ -432,19 +473,28 @@ export function reliefParts(x: number, z: number) {
     village: villageRelief(x, z),
     railbed: railbedRelief(x, z),
     rim: rimRelief(x, z) * (1 - village),
+    ridge: ridgeRelief(x, z),
   }
 }
 
 export function reliefAt(x: number, z: number): number {
   const p = reliefParts(x, z)
-  return Math.max(p.massif, p.horn, p.apron, p.village, p.railbed, p.rim)
+  return Math.max(p.massif, p.horn, p.apron, p.village, p.railbed, p.rim, p.ridge)
 }
 
 /** 任意点的地面高度。 */
 export function goldenPeakHeight(x: number, z: number): number {
   const parts = reliefParts(x, z)
-  const relief = Math.max(parts.massif, parts.horn, parts.apron, parts.village, parts.railbed, parts.rim)
-  let h = Math.min(GROUND_Y + relief, cuttingCeiling(x, z))
+  const relief = Math.max(
+    parts.massif,
+    parts.horn,
+    parts.apron,
+    parts.village,
+    parts.railbed,
+    parts.rim,
+    parts.ridge,
+  )
+  let h = Math.min(GROUND_Y + relief, cuttingCeiling(x, z), horizonCeiling(x, z))
   // 湖：圆顶山、小镇台地优先——湖湾挖到山脚为止，不挖进岩面与台地。
   const q = lakeQ(x, z)
   const keep = Math.max(smooth(parts.massif, 0.3, 2), smooth(parts.village, 0.3, 2), smooth(parts.railbed, 0.5, 3))

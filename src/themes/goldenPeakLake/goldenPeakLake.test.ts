@@ -84,7 +84,7 @@ describe('金峰镜湖 · 地形（按概念图重排）', () => {
   it('两侧台面宽（种得下一排排树），正面窄（几级连成一面高墙）', () => {
     expect(ledgeWidth(0.15)).toBeGreaterThan(6)
     expect(ledgeWidth(Math.PI - 0.15)).toBeGreaterThan(6)
-    expect(ledgeWidth(Math.PI / 2)).toBeLessThan(4.5)
+    expect(ledgeWidth(Math.PI / 2)).toBeLessThan(ledgeWidth(0.15) * 0.75)
   })
 
   it('西隧道口开在第二级岩面墙脚，第一级台面正好是轨面', () => {

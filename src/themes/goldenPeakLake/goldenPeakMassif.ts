@@ -41,9 +41,9 @@ import { tunnelCutGlsl } from './goldenPeakTunnels'
  */
 
 /** 每条岩块带的行（自下而上的高度占比）。 */
-const ROWS = [0, 0.32, 0.66, 0.92, 1] as const
+const ROWS = [0, 0.33, 0.66, 0.94, 1] as const
 /** 列沿墙脚线的弧长间距。 */
-const COLUMN_SPACING = 3.4
+const COLUMN_SPACING = 1.6
 /** 岩块带的方位范围：退台程度过半的地方才做（背面是森林缓坡）。 */
 const SECTOR_MIN = 0.68
 
@@ -56,8 +56,13 @@ interface BandColumn {
   /** 这一级岩面底、顶的高度。 */
   bottom: number
   top: number
-  /** 块鼓出量、块顶高出量、色调、是否块缝。 */
+  /**
+   * 岩板：每块是一面竖直的平面（概念图里一根根高大的竖向岩板），中间一道竖棱把它
+   * 折成两个平面、一明一暗。`bulge` 是这一列在岩板平面上的外鼓量（沿墙线性、沿高度
+   * 线性 → 平面），`lean` 是岩板随高度往里收的斜率，`lift` 是板顶高出台面多少。
+   */
   bulge: number
+  lean: number
   lift: number
   tone: number
   groove: boolean
@@ -99,20 +104,29 @@ function bandColumns(k: number): BandColumn[] {
   let blockEnd = 0,
     blockStart = 0,
     blockIndex = 0,
-    blockAmp = 0,
+    blockBase = 0,
+    blockRidge = 0,
+    blockApex = 0.5,
+    blockLean = 0,
     blockLift = 0,
     blockTone = 0
   while (theta <= hi) {
     const [x, z] = footPoint(k, theta)
     if (arc >= blockEnd) {
       blockIndex++
+      const seed = k * 311 + blockIndex * 7
       blockStart = arc
-      blockEnd = arc + 8 + 6 * seedUnit(k * 311 + blockIndex * 7)
-      blockAmp = 1.6 + 2 * seedUnit(k * 311 + blockIndex * 7 + 1)
-      blockLift = 0.4 + 1.8 * seedUnit(k * 311 + blockIndex * 7 + 2)
-      blockTone = seedUnit(k * 311 + blockIndex * 7 + 3)
+      blockEnd = arc + 4.5 + 4.5 * seedUnit(seed)
+      blockBase = 0.6 + 1.6 * seedUnit(seed + 1)
+      blockRidge = 1 + 1.6 * seedUnit(seed + 4)
+      blockApex = 0.3 + 0.4 * seedUnit(seed + 5)
+      blockLean = (seedUnit(seed + 6) - 0.35) * 0.12
+      blockLift = 0.3 + 2.4 * seedUnit(seed + 2)
+      blockTone = seedUnit(seed + 3)
     }
     const t = (arc - blockStart) / (blockEnd - blockStart)
+    // 竖棱：板面在 `blockApex` 处折成两个平面（帐篷形，两边都是直线 → 平面）。
+    const tent = 1 - Math.abs(t - blockApex) / Math.max(blockApex, 1 - blockApex)
     const [nx, nz] = outwardNormal(x, z)
     // 瀑布豁口：岩面平直、不鼓块，瀑布贴着它落。
     const cleft = 1 - THREE.MathUtils.smoothstep(Math.abs(theta - FALL_BEARING), 0.05, 0.14)
@@ -122,7 +136,7 @@ function bandColumns(k: number): BandColumn[] {
         ? 1 - THREE.MathUtils.smoothstep(Math.hypot(x - WEST_PORTAL.portal[0], z - WEST_PORTAL.portal[1]), 3, 7)
         : 0
     const calm = Math.max(cleft, portalNear)
-    const groove = t < 0.08 || t > 0.92
+    const groove = t < 0.12 || t > 0.9
     // 岩面只做露在外面的那一截：底边抬到墙脚外 3 单位处的地面高度。
     const baseBottom = k === 0 ? GROUND_Y - 2.2 : tierTopY(k - 1, theta) - 0.6
     const outside = goldenPeakHeight(x + nx * 3, z + nz * 3) - 0.8
@@ -137,7 +151,8 @@ function bandColumns(k: number): BandColumn[] {
       bottom,
       top,
       hidden: top - bottom < 2.5,
-      bulge: (groove ? -0.6 : blockAmp * Math.pow(Math.sin(Math.PI * t), 0.6)) * (1 - calm),
+      bulge: (groove ? -0.4 : blockBase + blockRidge * tent) * (1 - calm),
+      lean: blockLean * (1 - calm),
       lift: groove ? 0 : blockLift * (1 - calm),
       tone: blockTone,
       groove,
@@ -174,14 +189,15 @@ function bands(): Band[] {
       const rows: THREE.Vector3[] = []
       ROWS.forEach((f, j) => {
         const top = j === ROWS.length - 1
-        const y0 = THREE.MathUtils.lerp(col.bottom, col.top, f) + (top ? col.lift : 0)
+        const y = THREE.MathUtils.lerp(col.bottom, col.top, f) + (top ? col.lift : 0)
         const seed = k * 7919 + i * 97 + j * 13
-        const jitter = j === 0 ? 0.3 : 1
-        const y = y0 + (top || j === 0 ? 0 : (seedUnit(seed + 9) - 0.5) * 2.4 * jitter)
         const lean = terrainDepth(col, Math.min(y, col.top - 0.2), RISER_WIDTH + 2)
-        const out =
-          (top ? 0.4 : 1.1) + col.bulge * (top ? 0.5 : 1) + (seedUnit(seed) - 0.3) * 1.3 * jitter
-        const along = (seedUnit(seed + 5) - 0.5) * 1.4 * jitter
+        // 板面是平面：外鼓量只随高度线性变（往上略收），不逐点抖——抖了就是一堆小碎面。
+        const height = y - col.bottom
+        const out = top
+          ? 0.3 + col.bulge * 0.35
+          : 0.8 + col.bulge - col.lean * height + (seedUnit(seed) - 0.5) * 0.15
+        const along = 0
         const point = new THREE.Vector3(
           col.x + col.nx * (out - lean) + tx * along,
           y,
@@ -215,12 +231,13 @@ export function massifBandPoints(): THREE.Vector3[] {
 }
 
 /** 概念图里的花岗岩是偏亮的沙米色，迎光面接近奶白。 */
+/** 概念图的岩板是灰米色，一块块深浅不一（亮的奶白、暗的灰褐），块缝更深。 */
 const PALETTE = {
-  light: new THREE.Color(0xeadbbb),
-  mid: new THREE.Color(0xd8c39c),
-  dark: new THREE.Color(0xbfa680),
-  groove: new THREE.Color(0x917e62),
-  moss: new THREE.Color(0x9aa26c),
+  light: new THREE.Color(0xe6dcc7),
+  mid: new THREE.Color(0xcbbda3),
+  dark: new THREE.Color(0xa59580),
+  groove: new THREE.Color(0x7a6d5d),
+  moss: new THREE.Color(0x98a46a),
 }
 
 const MASSIF_GLSL = /* glsl */ `
@@ -241,10 +258,12 @@ export function createMassifRock(glow: AlpenglowUniforms) {
       const col = band.columns[i]!
       rows.forEach((p, j) => {
         positions.push(p.x, p.y, p.z)
+        // 每块一个色调（三档之间），板顶略亮；块缝压暗。
+        const tone = col.tone
         colour
           .copy(PALETTE.dark)
-          .lerp(PALETTE.mid, col.tone)
-          .lerp(PALETTE.light, 0.55 * seedUnit(i * 41 + j * 17 + 3) * (j / rowCount))
+          .lerp(PALETTE.mid, THREE.MathUtils.smoothstep(tone, 0, 0.5))
+          .lerp(PALETTE.light, THREE.MathUtils.smoothstep(tone, 0.5, 1) * (0.6 + 0.4 * (j / rowCount)))
         if (col.groove) colour.lerp(PALETTE.groove, 0.6)
         if (j >= ROWS.length - 1) colour.lerp(PALETTE.moss, 0.35)
         colors.push(colour.r, colour.g, colour.b)
@@ -316,10 +335,10 @@ export function massifLedgeSpots(): { x: number; y: number; z: number; scale: nu
     while (theta <= hi - 0.02) {
       const w = ledgeWidth(theta, k)
       const r0 = domeOutline(theta) - tierFootInset(k + 1, theta) + w
-      const rows = w > 6.5 ? [0.3, 0.72] : w > 2.6 ? [0.5] : []
+      const rows = w > 7.5 ? [0.25, 0.55, 0.82] : w > 4.2 ? [0.32, 0.72] : w > 2.2 ? [0.5] : []
       for (const f of rows) {
         n++
-        if (seedUnit(k * 997 + n * 13) < 0.22) continue
+        if (seedUnit(k * 997 + n * 13) < 0.12) continue
         const r = r0 - w * f
         const x = DOME.x + Math.cos(theta) * r,
           z = DOME.z + Math.sin(theta) * r
@@ -329,7 +348,7 @@ export function massifLedgeSpots(): { x: number; y: number; z: number; scale: nu
         if (Math.abs(y - tierTopY(k, theta)) > 0.6) continue
         spots.push({ x, y, z, scale: (1.05 - k * 0.06) * (0.8 + 0.4 * seedUnit(k * 31 + n)) })
       }
-      theta += (2.4 + 1.2 * seedUnit(k * 53 + n)) / Math.max(r0, 8)
+      theta += (1.7 + 1.0 * seedUnit(k * 53 + n)) / Math.max(r0, 8)
     }
   }
   return spots

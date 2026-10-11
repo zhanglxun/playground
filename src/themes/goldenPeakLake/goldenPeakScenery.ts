@@ -22,12 +22,15 @@ import {
   LAKE_Y,
   RAIL_Y,
   RIVERS,
+  VALLEY,
   VILLAGE,
   goldenPeakHeight,
   goldenPeakTerrainAt,
   inTown,
   massifRelief,
   railbedRelief,
+  ridgeRelief,
+  rimRelief,
   riverDistance,
   terraceWeight,
   domeInset,
@@ -57,7 +60,7 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
     roof = 0x484b50
 
   // ─── 拱桥：沿线路，从西隧道口外到桥东头，桥墩落进湖里 ─────────────────────────
-  const SPAN = 5.4
+  const SPAN = 7.2
   const archShape = new THREE.Shape()
   archShape.moveTo(-SPAN / 2, 0)
   archShape.lineTo(-SPAN / 2, 4.6)
@@ -235,7 +238,7 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
       [-3, -3],
     ] as const)
       if (Math.abs(goldenPeakHeight(x + dx, z + dz) - target) > 0.15) return false
-    return !placed.some(([px, pz]) => Math.hypot(px - x, pz - z) < 7.4)
+    return !placed.some(([px, pz]) => Math.hypot(px - x, pz - z) < 8.8)
   }
   const houses: { x: number; z: number; y: number }[] = []
   let churchPlaced = false
@@ -270,7 +273,7 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
         continue
       }
       houses.push({ x, z, y })
-      chalet(x, z, y, 0.85, facingLake + (seedUnit(level * 7 + v) - 0.5) * 0.25)
+      chalet(x, z, y, 1.05, facingLake + (seedUnit(level * 7 + v) - 0.5) * 0.25)
     }
   }
   root.userData.villageHouses = houses.length
@@ -353,9 +356,11 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
       h = goldenPeakHeight(x, z)
     if (h < GROUND_Y + 0.3 || h > 72 || riverDistance(x, z) < 4.5 || inTown(x, z)) continue
     if (railbedRelief(x, z) > 0.3) continue
+    // 远山不长树（蓝灰色，读成远处）。
+    if (ridgeRelief(x, z) > rimRelief(x, z) + 0.5) continue
     // 圆顶山的退台面交给上面那几排；这里只种山顶和背坡。
     const { theta } = domeInset(x, z)
-    if (massifRelief(x, z) > 0.3 && terraceWeight(theta) > 0.3 && h < 70) continue
+    if (massifRelief(x, z) > 0.3 && terraceWeight(theta) > 0.3 && h < 64) continue
     const radius = 1.5 + seedUnit(i + 53) * 1.4
     if (
       [
@@ -376,12 +381,31 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
       ctx.add(root, ctx.rock, 0x9b9479, [x + radius * 0.7, h + 0.2, z], [1.1, 0.8, 0.9], [0, i, 0])
   }
   root.userData.treeSpots = treeSpots
+  // 草甸外缘一圈大块灰色圆石，三五成堆，堆边几棵树（概念图里林带与草甸的交界）。
+  for (let i = 0; i < 260; i++) {
+    const a = seedUnit(i * 5 + 7000) * Math.PI * 2
+    const edge = 1.02 + 0.08 * seedUnit(i * 5 + 7001)
+    const wob = 1 + 0.1 * Math.sin(a * 3 + 1) + 0.06 * Math.sin(a * 5 - 0.7) + 0.04 * Math.sin(a * 7 + 2)
+    const x = VALLEY.x + Math.cos(a) * VALLEY.rx * edge * wob,
+      z = VALLEY.z + Math.sin(a) * VALLEY.rz * edge * wob
+    if (goldenPeakTerrainAt(x, z) !== 'background' || inTown(x, z)) continue
+    const h = goldenPeakHeight(x, z)
+    if (h > GROUND_Y + 4 || h < GROUND_Y - 0.5) continue
+    const n = 2 + Math.floor(seedUnit(i + 7100) * 3)
+    for (let k = 0; k < n; k++) {
+      const s = 1.2 + seedUnit(i * 7 + k + 7200) * 2.4
+      const ox = (seedUnit(i * 7 + k + 7300) - 0.5) * 5,
+        oz = (seedUnit(i * 7 + k + 7400) - 0.5) * 5
+      if (goldenPeakTerrainAt(x + ox, z + oz) !== 'background') continue
+      ctx.add(root, ctx.rock, k % 2 ? 0xa9a597 : 0x908d82, [x + ox, goldenPeakHeight(x + ox, z + oz) + s * 0.25, z + oz], [s, s * 0.75, s * 0.9], [0, i + k, 0])
+    }
+  }
   // 湖岸与圆顶山脚的石块。
-  for (let i = 0; i < 900; i++) {
+  for (let i = 0; i < 1600; i++) {
     const x = -140 + seedUnit(i * 3 + 2000) * 240,
       z = -100 + seedUnit(i * 3 + 2001) * 85
     const h = goldenPeakHeight(x, z),
-      s = 0.6 + seedUnit(i + 2400) * 1.8
+      s = 0.9 + seedUnit(i + 2400) * 2.2
     if (h < LAKE_Y - 0.6 || h > GROUND_Y + 1.5 || inTown(x, z) || railbedRelief(x, z) > 0.3) continue
     if (goldenPeakTerrainAt(x, z) !== 'background') continue
     ctx.add(root, ctx.rock, i % 3 ? 0xb3a687 : 0x8a8774, [x, h + s * 0.12, z], [s, s * 0.65, s * 0.8], [0, i * 0.8, 0])
@@ -439,9 +463,10 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
   // ─── 瀑布与河 ───────────────────────────────────────────────────────────────
   const fallMat = ctx.material(
     new THREE.MeshStandardMaterial({
-      color: 0xd7ebec,
+      color: 0xf4fbfc,
+      emissive: 0x6d8890,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.96,
       roughness: 0.36,
       side: THREE.DoubleSide,
       depthWrite: false,
@@ -469,7 +494,7 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
       indices: number[] = []
     path.forEach((p, i) => {
       const t = i / (path.length - 1)
-      const width = 1.3 + t * 1.9
+      const width = 2.2 + t * 2.4
       // 横向沿岩面切线（垂直于山心方向）。
       const dx = p.x - (-62),
         dz = p.z - (-112)

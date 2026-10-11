@@ -43,8 +43,9 @@ export const GOLDEN_PEAK_LAKE_THEME: ThemePack = {
       groundSurfaceY: GROUND_Y,
       waterLevel: LAKE_Y,
       backgroundColor: 0x9cc6e6,
-      fogNear: 520,
-      fogFar: 880,
+      // 雾推到远山以外：远山的"远"靠偏蓝灰的颜色表达，雾一沾上就漂白成一团云。
+      fogNear: 1100,
+      fogFar: 1800,
       shadowRadius: 3,
       // 不设 `horizon`：地形本身铺到 ±860，四周是森林坡。
     },
@@ -53,9 +54,10 @@ export const GOLDEN_PEAK_LAKE_THEME: ThemePack = {
       // 从南边看过来（傍晚的太阳在镜头背后，正好打在朝南的墙面上）。开场一屏从入口
       // 一直装到尖峰顶：焦点压在墙脚，镜头偏移同黑沙岸（仰角约 41°）。
       // （Codex 第一轮拉远到 1.35，一半画面是空草甸、两座峰变小，已改回。）
-      initialPosition: [24, 210, 155],
-      initialTarget: [-10, 0, -85],
-      initialZoom: 1.6,
+      // 仰角压到约 32°（翡翠孤峰 34°）：概念图是偏平的斜视，竖着的岩面占画面大半。
+      initialPosition: [19, 218, 199],
+      initialTarget: [-5, 30, -100],
+      initialZoom: 2,
       viewHeight: 300,
       minPolarAngleDegrees: 14,
       maxPolarAngleDegrees: 76,
@@ -108,7 +110,7 @@ export const GOLDEN_PEAK_LAKE_THEME: ThemePack = {
   weatherPalette: {
     ...ATOLL_LAGOON_THEME.weatherPalette,
     sky: {
-      sunny: { day: 0x9cc6e6, night: 0x0f2340 },
+      sunny: { day: 0x8cc0ea, night: 0x0f2340 },
       cloudy: { day: 0xa6b4c0, night: 0x15253a },
       rain: { day: 0x7c8d9c, night: 0x17263a },
       fog: { day: 0xbcc8d0, night: 0x2f4150 },

@@ -42,7 +42,7 @@ function sampleAxis(): number[] {
   fine.sort((a, b) => a - b)
   for (let i = fine.length - 1; i > 0; i--) if (fine[i]! - fine[i - 1]! < 0.5) fine.splice(i, 1)
   const outer: number[] = []
-  for (let v = 186; v <= 300; v += 6) outer.push(v)
+  for (let v = 186; v <= 360; v += 6) outer.push(v)
   return [-860, -560, -420, ...outer.map((v) => -v).reverse(), ...fine, ...outer, 420, 560, 860]
 }
 
@@ -50,8 +50,11 @@ const COLOURS = {
   meadow: new THREE.Color(0x86b552),
   ledge: new THREE.Color(0x7fa548),
   alpine: new THREE.Color(0x8ab35a),
-  rockTan: new THREE.Color(0xb39a76),
+  rockTan: new THREE.Color(0xb7aa95),
   villageGrass: new THREE.Color(0x92b95e),
+  haze: new THREE.Color(0x5f7a90),
+  hazeHigh: new THREE.Color(0x8099ae),
+  hazeSnow: new THREE.Color(0xdde6ee),
   forest: new THREE.Color(0x688050),
   granite: new THREE.Color(0xc9c4b8),
   graniteTop: new THREE.Color(0xa9a99a),
@@ -81,6 +84,13 @@ function terrainColour(target: THREE.Color, x: number, z: number, h: number): TH
       .lerp(COLOURS.bed, THREE.MathUtils.smoothstep(LAKE_Y - h, 0, 1.5))
   }
   const p = reliefParts(x, z)
+  // 远山：越高越浅越蓝，峰顶一点残雪；山脚并进林色。
+  if (p.ridge > p.rim + 1 || h < GROUND_Y - 2) {
+    const k = THREE.MathUtils.smoothstep(p.ridge - p.rim, 1, 12)
+    target.copy(COLOURS.haze).lerp(COLOURS.hazeHigh, THREE.MathUtils.smoothstep(h, 24, 48))
+    target.lerp(COLOURS.hazeSnow, THREE.MathUtils.smoothstep(h, 56, 64))
+    return target.lerp(COLOURS.forest, 1 - k)
+  }
   const top = Math.max(p.massif, p.horn, p.apron, p.village, p.railbed, p.rim)
   if (top < 0.25) return target.copy(COLOURS.meadow).multiplyScalar(1 + 0.025 * wobble(x, z, 0.11))
   const slope = slopeAt(x, z)
@@ -88,8 +98,9 @@ function terrainColour(target: THREE.Color, x: number, z: number, h: number): TH
     // 圆顶山：岩面由岩块带盖住（这里只是被盖住的底色）；台面是亮绿的草，山顶与背坡是林。
     // 只有退台那一面的陡坡是岩（会被岩块带盖住）；退台与背坡之间的过渡带是林坡。
     if (slope > 1.4 && terraceWeight(domeInset(x, z).theta) > 0.6) return target.copy(COLOURS.rockTan)
-    const cap = THREE.MathUtils.smoothstep(p.massif, 60, 70)
-    return target.copy(COLOURS.ledge).lerp(COLOURS.forest, 0.25 + 0.5 * cap).multiplyScalar(1 + 0.05 * wobble(x, z, 0.2))
+    // 台面是亮绿草；山顶穹顶是林（概念图：山顶整片针叶林，没有裸土）。
+    const cap = THREE.MathUtils.smoothstep(p.massif, 58, 66)
+    return target.copy(COLOURS.ledge).lerp(COLOURS.forest, 0.2 + 0.6 * cap).multiplyScalar(1 + 0.05 * wobble(x, z, 0.2))
   }
   if (top === p.horn) {
     // 尖峰：岩面与雪由独立网格出（`goldenPeakHorn.ts`），地形这里只管被盖住的底色。
@@ -192,10 +203,10 @@ function createLake() {
     clipBias: 0.002,
     // Reflector 构造时会用这个选项覆盖 shader 里的 color uniform（缺省 0x7f7f7f 灰）——
     // Codex 第一轮的湖读成"灰泥水"就是因为没传它。
-    color: 0x2b8f98,
+    color: 0x2a7fb2,
     shader: {
       uniforms: {
-        color: { value: new THREE.Color(0x2b8f98) },
+        color: { value: new THREE.Color(0x2a7fb2) },
         tDiffuse: { value: null },
         textureMatrix: { value: new THREE.Matrix4() },
         uTime: { value: 0 },
@@ -213,7 +224,7 @@ function createLake() {
       vec4 uv=vReflection;uv.x+=sin(waterP.y*1.8+uTime*.8)*.00065*uv.w;uv.y+=sin(waterP.x*.8+waterP.y*.5+uTime*.6)*.0004*uv.w;
       vec3 reflection=texture2DProj(tDiffuse,uv).rgb;
       // 湖色打底，倒影只淡淡叠一层：权重 0.48 时湖读成一摊灰泥水。
-      gl_FragColor=vec4(mix(color*(.12+.88*uDay),reflection,.2),.92);
+      gl_FragColor=vec4(mix(color*(.12+.88*uDay),reflection,.3),.94);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
       }`,

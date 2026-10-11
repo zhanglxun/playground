@@ -100,8 +100,9 @@ function lattice(peak: PeakSpec): HornLattice {
       const seed = j * 131 + i * 17 + peak.tip * 7
       const bottom = j === 0
       // 主棱上的点只往外站一点、几乎不抖，棱线才尖；棱间的点往外站得多一些、抖得大。
-      const out = bottom ? -1.2 : ridge ? 0.4 + 0.3 * seedUnit(seed) : 0.6 + 1.0 * seedUnit(seed)
-      const lift = bottom || ridge ? 0 : (seedUnit(seed + 3) - 0.5) * 1.8 * scale
+      // 抖动收小：棱面要是几块大平面，雪才连成一整片（抖大了每个三角形各朝一边，雪是碎的）。
+      const out = bottom ? -1.2 : ridge ? 0.4 + 0.2 * seedUnit(seed) : 0.5 + 0.45 * seedUnit(seed)
+      const lift = bottom || ridge ? 0 : (seedUnit(seed + 3) - 0.5) * 0.8 * scale
       const r = contourRadius(dx, dz, h) + out
       return new THREE.Vector3(top.x + dx * r, GROUND_Y + h + lift - (bottom ? 1.5 : 0), top.z + dz * r)
     }),
@@ -134,8 +135,9 @@ export function peakSurfaceAt(peak: PeakSpec, x: number, z: number): number {
   return peakSurface(peak)(x, z)
 }
 
-const ROCK = new THREE.Color(0x5e5954)
-const ROCK_LIGHT = new THREE.Color(0x857d74)
+/** 概念图的尖峰是浅灰的大棱面。 */
+const ROCK = new THREE.Color(0x6f6b66)
+const ROCK_LIGHT = new THREE.Color(0x8d8780)
 const FOREST = new THREE.Color(0x46603f)
 
 const HORN_GLSL = /* glsl */ `
@@ -231,7 +233,7 @@ export function createHornMesh(glow: AlpenglowUniforms) {
         float eastField = smoothstep(0.05, 0.3, faceN.x) * smoothstep(0.22, 0.4, faceN.y);
         float snow = high * max(max(gentle, couloir), eastField);
         // 雪面带一点冷蓝与明暗，免得一片死白；岩面上细碎的浅色岩层。
-        vec3 snowColour = vec3(0.86, 0.9, 0.96) * (0.92 + 0.1 * gpHornNoise(gpHorn.xz * 0.4));
+        vec3 snowColour = vec3(0.95, 0.97, 1.0) * (0.96 + 0.05 * gpHornNoise(gpHorn.xz * 0.4));
         float strata = smoothstep(0.62, 0.7, gpHornNoise(vec2(gpHorn.y * 0.55, (gpHorn.x + gpHorn.z) * 0.08)));
         diffuseColor.rgb *= 1.0 + 0.18 * strata * (1.0 - snow);
         diffuseColor.rgb = mix(diffuseColor.rgb, snowColour, snow);`,

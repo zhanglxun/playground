@@ -106,8 +106,8 @@ export const TUNNELS = [
  */
 export const ROPEWAY = {
   valley: [56, RAIL_Y + 7, -68.5] as Point3,
-  shoulder: [59, 71.1, -126] as Point3,
-  summit: [-67, 79.3, -107] as Point3,
+  shoulder: [59, 77.4, -126] as Point3,
+  summit: [-66, 81.9, -107] as Point3,
   /** 第一段（循环吊厢）的垂度，第二段的垂度。 */
   gondolaSag: 2,
   tramSag: 6,
