@@ -79,8 +79,10 @@ uniform float uGlowStrength;
 uniform float uGlowLine;
 uniform float uGlowHue;
 uniform float uGlowEmissive;
-float gpGlowAbove(float y) { return smoothstep(uGlowLine - 3.0, uGlowLine + 3.0, y); }
-vec3 gpGlowColour() { return mix(vec3(1.0, 0.56, 0.2), vec3(0.98, 0.42, 0.5), uGlowHue); }
+float gpGlowAbove(float y) { return smoothstep(uGlowLine - 7.0, uGlowLine + 7.0, y); }
+// 日照线刚扫过的那一截最亮（低角度阳光正打在这里）："金边"。
+float gpGlowRim(float y) { return smoothstep(uGlowLine - 2.0, uGlowLine + 6.0, y) * (1.0 - smoothstep(uGlowLine + 6.0, uGlowLine + 26.0, y)); }
+vec3 gpGlowColour() { return mix(vec3(1.0, 0.62, 0.26), vec3(1.0, 0.48, 0.52), uGlowHue); }
 `
 
 /**
@@ -100,9 +102,13 @@ export function patchAlpenglow(
     /* glsl */ `#include <emissivemap_fragment>
     {
       float above = gpGlowAbove(${worldY});
+      float rim = gpGlowRim(${worldY});
       vec3 warm = gpGlowColour();
-      totalEmissiveRadiance += diffuseColor.rgb * warm * above * uGlowStrength * uGlowEmissive;
-      diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.84, 0.88, 1.0), warm * 1.25, above), uGlowStrength);
+      // 亮的东西（雪、浅色岩）被染得最透：自发光按底色亮度的平方加，雪顶是全画面最亮的金色。
+      float lum = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15));
+      totalEmissiveRadiance += diffuseColor.rgb * warm * above * uGlowStrength * uGlowEmissive * (0.7 + 0.9 * lum * lum + 0.5 * rim);
+      // 日照线以下：通透的冷蓝阴影（不是压暗发浑）。
+      diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.8, 0.9, 1.12), warm * 1.3, above), uGlowStrength);
     }`,
   )
 }

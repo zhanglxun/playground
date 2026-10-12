@@ -189,6 +189,11 @@ export function buildHouse(
     for (const s of [-1, 1]) windowAt(kit, group, [s * (w / 2), 1.5, d * 0.15], [0.8, 1], 'x', s, shutter)
     ctx.add(group, ctx.box, 0x4a3628, [w / 2 + 0.05, 1.1, -d * 0.22], [0.1, 1.9, 1])
     ctx.add(group, ctx.box, 0x77706a, [w * 0.22, eave + rise * 0.75, -d * 0.2], [0.55, 1.6, 0.55])
+    // 背面：两层各两扇窗（从任何方向看都是住人的房子）。
+    for (const cx of [-w / 4.4, w / 4.4]) {
+      windowAt(kit, group, [cx, 1.5, -d / 2], [0.8, 1], 'z', -1, shutter)
+      windowAt(kit, group, [cx, 3.65, -d / 2], [0.75, 0.9], 'z', -1, null)
+    }
     return group
   }
 
@@ -211,6 +216,8 @@ export function buildHouse(
     if (hashUnit(seed, 8, 1) < 0.6) flowerBox(kit, group, w / 4.2, 3.1, d / 2 + 0.25, 1.1, seed)
     for (const s of [-1, 1])
       for (let f = 1; f < 3; f++) windowAt(kit, group, [s * (w / 2), 1.4 + f * 2.3, 0], [0.7, 1], 'x', s, shutter)
+    for (let f = 0; f < 3; f++)
+      for (const cx of [-w / 4.2, w / 4.2]) windowAt(kit, group, [cx, 1.4 + f * 2.3, -d / 2], [0.7, 1.05], 'z', -1, shutter)
     return group
   }
 

@@ -44,6 +44,9 @@ import {
   goldenPeakHeight,
   goldenPeakTerrainAt,
   inTown,
+  lakeshoreMask,
+  LAKE,
+  meadowPathDistance,
   railbedRelief,
   villageCoords,
   villageMask,
@@ -224,6 +227,7 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
     platform.position.set(st[0] + nx * 2.9, RAIL_Y, st[2] + nz * 2.9)
     platform.rotation.y = facing
     root.add(platform)
+    platform.userData.consolidate = true
     buildPlatformCanopy(kit, platform, 16)
     buildSwissStation(
       kit,
@@ -294,11 +298,12 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
   }
   const placed: { x: number; z: number; r: number }[] = []
   const housePlot = (x: number, z: number, radius: number) => {
-    if (villageMask(x, z) < 0.85) return false
+    if (villageMask(x, z) < 0.85 && lakeshoreMask(x, z) < 0.85) return false
     if (railbedRelief(x, z) > 0.3) return false
     if (Math.hypot(x - STATION_BUILDING.x, z - STATION_BUILDING.z) < 9.5 + radius) return false
     // 整栋房子（不只是中心点）离轨道中线至少 3.5：不压轨道、不贴着车跑。
     if (railDistance(x, z) < radius + 3.5) return false
+    if (meadowPathDistance(x, z) < radius + 1) return false
     const target = goldenPeakHeight(x, z)
     if (target < GROUND_Y - 0.05) return false
     const k = radius * 0.6
@@ -341,6 +346,7 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
     church.position.set(x, y, z)
     church.rotation.y = facingLake
     root.add(church)
+    church.userData.consolidate = true
     box(church, 0xeeeadc, [0, 3, 0], [5, 6, 8])
     ctx.add(church, gable, roof, [0, 6, 0], [5.8, 2.2, 9], [0, Math.PI / 2, 0])
     box(church, 0xeeeadc, [0, 6, 3.4], [2.8, 12, 2.8])
@@ -354,6 +360,30 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
     break
   }
   let hotels = 0
+  // 湖岸房带：沿湖东岸、南岸一字排开，正脸朝湖。
+  for (let i = 0; i < 1400; i++) {
+    const a = seedUnit(i * 5 + 1601) * Math.PI * 2
+    const q = 1.3 + seedUnit(i * 5 + 1602) * 0.4
+    const c = Math.cos(LAKE.rotation),
+      sn = Math.sin(LAKE.rotation)
+    const lu = Math.cos(a) * q * LAKE.rx,
+      lv = Math.sin(a) * q * LAKE.rz
+    const x = LAKE.x + lu * c - lv * sn,
+      z = LAKE.z + lu * sn + lv * c
+    if (lakeshoreMask(x, z) < 0.85) continue
+    const roll = seedUnit(i * 5 + 1603)
+    const kind: HouseKind = roll < 0.5 ? 'townhouse' : roll < 0.9 ? 'chalet' : 'hut'
+    const seed = i * 11 + 5003
+    const { w, d } = houseFootprint(kind, seed)
+    const radius = Math.hypot(w, d) / 2
+    if (!housePlot(x, z, radius)) continue
+    placed.push({ x, z, r: radius })
+    // 正脸背向湖心（朝镜头与草甸），各自偏转；湖那一面也开窗（见 buildHouse）。
+    const facing = Math.atan2(x - LAKE.x, z - LAKE.z) + (seedUnit(i + 1607) - 0.5) * 0.6
+    const y = goldenPeakHeight(x, z)
+    buildHouse(kit, root, kind, x, y, z, facing, seed).userData.consolidate = true
+    houses.push({ x, z, y, kind })
+  }
   // 房子：在台面上随机取点、能放就放。大小、样式、朝向各不相同——
   // 湖边一两座大旅馆，其余是木屋与彩色石墙小楼混着，镇边散几座原木仓房，五分之一是花园。
   for (let i = 0; i < 2400; i++) {
@@ -387,7 +417,7 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
     const turn =
       (seedUnit(i + 917) - 0.5) * 0.55 + (kind !== 'hotel' && seedUnit(i + 919) < 0.2 ? Math.PI / 2 : 0)
     const y = goldenPeakHeight(x, z)
-    buildHouse(kit, root, kind, x, y, z, facingLake + turn, seed)
+    buildHouse(kit, root, kind, x, y, z, facingLake + turn, seed).userData.consolidate = true
     houses.push({ x, z, y, kind })
   }
   root.userData.villageHouses = houses.length
@@ -689,6 +719,7 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
     group.position.set(station.x, level, station.z)
     group.rotation.y = Math.atan2(from.x - station.x, from.z - station.z)
     root.add(group)
+    group.userData.consolidate = true
     const L = 9.5,
       W = 7.4,
       cable = station.y - level,
@@ -968,6 +999,7 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
     root.add(riverMesh)
   }
   ctx.flush()
+  consolidateGroups(root)
   return {
     root,
     update(elapsed: number) {
@@ -978,6 +1010,56 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
       ctx.dispose()
       root.clear()
     },
+  }
+}
+
+/**
+ * 把标了 `consolidate` 的建筑组里的实例化批次并回 `root`：同几何、同材质的实例按世界矩阵
+ * 合成一个批次。共享实例化上下文是按父节点分批的，二十多栋房子各自一组时每栋要多出四五次
+ * 绘制；合并后绘制次数不随房子数量增长。
+ */
+function consolidateGroups(root: THREE.Object3D) {
+  root.updateMatrixWorld(true)
+  const inverseRoot = root.matrixWorld.clone().invert()
+  const buckets = new Map<
+    string,
+    { mesh: THREE.InstancedMesh; matrices: THREE.Matrix4[]; colors: THREE.Color[] }
+  >()
+  const groups = root.children.filter((child) => child.userData.consolidate)
+  const instance = new THREE.Matrix4(),
+    color = new THREE.Color()
+  for (const group of groups) {
+    group.traverse((object) => {
+      const mesh = object as THREE.InstancedMesh
+      if (!mesh.isInstancedMesh) return
+      const key = `${mesh.geometry.uuid}:${(mesh.material as THREE.Material).uuid}`
+      let bucket = buckets.get(key)
+      if (!bucket) {
+        bucket = { mesh, matrices: [], colors: [] }
+        buckets.set(key, bucket)
+      }
+      const toRoot = inverseRoot.clone().multiply(mesh.matrixWorld)
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, instance)
+        bucket.matrices.push(toRoot.clone().multiply(instance))
+        if (mesh.instanceColor) mesh.getColorAt(i, color)
+        else color.setRGB(1, 1, 1)
+        bucket.colors.push(color.clone())
+      }
+    })
+    group.traverse((object) => {
+      if ((object as THREE.InstancedMesh).isInstancedMesh) (object as THREE.InstancedMesh).dispose()
+    })
+    group.removeFromParent()
+  }
+  for (const { mesh: sample, matrices, colors } of buckets.values()) {
+    const merged = new THREE.InstancedMesh(sample.geometry, sample.material, matrices.length)
+    matrices.forEach((m, i) => merged.setMatrixAt(i, m))
+    colors.forEach((c, i) => merged.setColorAt(i, c))
+    merged.castShadow = true
+    merged.receiveShadow = true
+    merged.computeBoundingSphere()
+    root.add(merged)
   }
 }
 

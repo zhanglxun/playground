@@ -235,6 +235,9 @@ button.theme-nav-item.is-selected:hover {
 .home-theme-black-sand-coast .theme-thumbnail {
   background: linear-gradient(145deg, #c9d6b4, #3e4a44);
 }
+.home-theme-golden-peak-lake .theme-thumbnail {
+  background: linear-gradient(145deg, #f6d6a2, #4f86a8);
+}
 
 .theme-nav-copy {
   display: grid;
@@ -320,6 +323,10 @@ button.theme-nav-item.is-selected:hover {
 /* 黑沙火山岸：黑沙 → 冷海青 → 苔原绿 */
 .theme-hero.home-theme-black-sand-coast {
   background: linear-gradient(115deg, #1c1d20 0%, #2a6f78 52%, #9fb67a 130%);
+}
+/* 金峰镜湖：暮色蓝 → 镜湖青 → 日照金顶 */
+.theme-hero.home-theme-golden-peak-lake {
+  background: linear-gradient(115deg, #2a3560 0%, #3f87a3 52%, #f2b874 130%);
 }
 
 .theme-hero-artwork {

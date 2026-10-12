@@ -117,8 +117,8 @@ export const ROPEWAY = {
 } as const
 
 /** 两个售票亭的预置格位（湖东南岸的草甸上、小镇南边）。 */
-export const RAILWAY_BOOTH = { x: 108, y: 79 } as const
-export const ROPEWAY_BOOTH = { x: 114, y: 79 } as const
+export const RAILWAY_BOOTH = { x: 108, y: 88 } as const
+export const ROPEWAY_BOOTH = { x: 114, y: 88 } as const
 
 export const ALPINE_TRANSIT_DEFINITIONS = {
   'alpine-railway': {

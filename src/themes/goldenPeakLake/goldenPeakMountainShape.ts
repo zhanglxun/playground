@@ -330,7 +330,7 @@ const HORN_RIDGES: readonly (readonly RidgeNode[])[] = [
   // 东脊：高鞍部 → 副峰 → 东坡。
   [
     { x: 68, z: -142, h: 93, w: 34 },
-    { x: 82, z: -142, h: 70, w: 30 },
+    { x: 82, z: -142, h: 64, w: 26 },
     { x: 96, z: -146, h: 77, w: 28 },
     { x: 112, z: -141, h: 52, w: 30 },
     { x: 131, z: -131, h: 16, w: 32 },
@@ -386,6 +386,42 @@ export function hornCouloir(x: number, z: number, h: number): { mask: number; gr
   return { mask, groove: 1 - Math.pow(Math.abs(Math.sin(u)), 0.7) }
 }
 
+/**
+ * 角峰的四个面：每个面是一张从峰尖往外倾的斜面（方向、坡度各不相同——南面朝镜头较缓，
+ * 西面朝峡谷最陡，东面是铺雪原的缓面，北面背阴）。四张斜面取平滑最小值：面与面相交处收成
+ * 一道圆棱，读成"金字塔的四条棱"，而不是五道脊叠出来的圆馒头。
+ */
+const HORN_FACES = [
+  { dir: 1.62, slope: 1.45 }, // 南偏西（朝镜头）
+  { dir: 0.28, slope: 1.6 }, // 东（雪原）
+  { dir: -1.45, slope: 1.6 }, // 北
+  { dir: 2.95, slope: 1.75 }, // 西（峡谷一侧，最陡）
+] as const
+
+/** 角峰面：返回高度、"离棱多近"（0 在面中、1 在棱上）与所在的面。 */
+export function hornPyramid(x: number, z: number): { h: number; edge: number; face: number } {
+  const dx = x - HORN_TIP.x,
+    dz = z - HORN_TIP.z
+  // 每张面的下降量；所在的面是下降量最大的那张（金字塔 = 各张斜面的最小值）。
+  let first = -Infinity,
+    second = -Infinity,
+    face = 0
+  HORN_FACES.forEach((f, i) => {
+    const drop = (dx * Math.cos(f.dir) + dz * Math.sin(f.dir)) * f.slope
+    if (drop > first) {
+      second = first
+      first = drop
+      face = i
+    } else if (drop > second) second = drop
+  })
+  const edge = 1 - smooth(first - second, 0, 7)
+  // 棱收圆：两面下降量接近处用平滑最大值，棱线往下圆 ~1.75。
+  const k = 7
+  const hh = Math.max(k - (first - second), 0) / k
+  const drop = first + hh * hh * k * 0.25
+  return { h: HORN_TIP.h + 1.75 - drop, edge, face }
+}
+
 function hornRaw(x: number, z: number): number {
   const dx = x - HORN_APRON.x,
     dz = z - HORN_APRON.z
@@ -393,6 +429,10 @@ function hornRaw(x: number, z: number): number {
   const rho = Math.hypot(dx, dz) / periodicSpline(HORN_APRON.foot, angle)
   let h = HORN_APRON.h * Math.pow(Math.max(0, 1 - rho), 1.7)
   for (const ridge of HORN_RIDGES) h = smax(h, ridgeHeight(ridge, x, z), 6)
+  // 角峰的块面压在山脊之上（只在高处起作用）。
+  // 只在离峰尖 28 以内起作用、往外平滑淡出，低处仍由山脊和山裙决定。
+  const reach = 1 - smooth(Math.hypot(x - HORN_TIP.x, z - HORN_TIP.z), 10, 28)
+  if (reach > 0) h = lerp(h, smax(h, hornPyramid(x, z).h, 5), reach)
   // 峰尖收成一个圆润的尖，而不是一根针。
   const top = HORN_TIP.h - 12
   if (h > top) h = top + 12 * Math.tanh((h - top) / 12)

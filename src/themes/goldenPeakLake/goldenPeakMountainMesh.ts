@@ -4,6 +4,7 @@ import { GROUND_Y, goldenPeakHeight } from './goldenPeakLakeTerrain'
 import {
   HORN_APEX_POINT,
   HORN_PAD,
+  hornPyramid,
   MASSIF_CENTRE,
   type MountainSurface,
   hornCouloir,
@@ -181,7 +182,7 @@ export function createMountainMesh(
       shader.fragmentShader
     patchAlpenglow(shader, glow, 'mountainP.y')
   }
-  material.customProgramCacheKey = () => `golden-${kind}-heightfield-v3`
+  material.customProgramCacheKey = () => `golden-${kind}-heightfield-v4`
   const mesh = new THREE.Mesh(geometry, material)
   mesh.castShadow = true
   mesh.receiveShadow = true
@@ -191,12 +192,13 @@ export function createMountainMesh(
 
 const SHAPE_LIGHT = new THREE.Vector3(0.45, 0.62, 0.64).normalize()
 const SHAPE_NORMAL = new THREE.Vector3()
+const SHAPE_TINT = new THREE.Color()
 
 /** 按坡度 / 高度 / 侵蚀沟给一个顶点上色，返回积雪量（0～1，0.5 是雪线）与露岩程度。 */
 function surfaceColour(
   target: THREE.Color,
   kind: 'massif' | 'horn',
-  surface: MountainSurface,
+  _surface: MountainSurface,
   palette: (typeof PALETTE)['massif'],
   x: number,
   z: number,
@@ -208,7 +210,9 @@ function surfaceColour(
   // 造型光：按岩面法线对一个固定的东南偏上光向烘一层明暗。实时日光高、从镜头背后来，
   // 正对镜头的崖面与台面几乎一样亮，一级级岩带会读成一整面斜坡；岩柱的亮面暗面也出不来。
   const n = SHAPE_NORMAL.set(-dx, 1, -dz).normalize()
-  const shape = 0.8 + 0.34 * THREE.MathUtils.smoothstep(n.dot(SHAPE_LIGHT), -0.15, 0.85)
+  const lit = THREE.MathUtils.smoothstep(n.dot(SHAPE_LIGHT), -0.15, 0.85)
+  // 受光面偏暖、背光面偏冷（天光是蓝的）：岩面有冷暖，不是一整片土黄。
+  const shape = SHAPE_TINT.setRGB(0.76 + 0.4 * lit, 0.79 + 0.33 * lit, 0.86 + 0.22 * lit)
   // 林下暗绿、草地亮绿：和种树用同一份密度，树底下就是林下的颜色。
   const vegetation = target
     .copy(palette.grass)
@@ -234,7 +238,7 @@ function surfaceColour(
       .multiply(new THREE.Color(1 + 0.06 * warmth, 1, 1 - 0.08 * warmth))
     // 山脚碎石裙偏苔绿，台面高处偏暖草色。
     vegetation.lerp(palette.moss, THREE.MathUtils.smoothstep(h, 12, 2) * 0.5)
-    target.copy(vegetation).lerp(stone.multiplyScalar(shape), rock)
+    target.copy(vegetation).lerp(stone.multiply(shape), rock)
     return [0, rock]
   }
   // 尖峰：低处绿山裙，高处灰岩；沟里积雪，沟脊露岩。
@@ -256,27 +260,21 @@ function surfaceColour(
     .copy(palette.rock)
     .lerp(palette.rockShade, THREE.MathUtils.clamp(0.3 + 0.4 * groove * mask + 0.18 * strata, 0, 1))
   target.copy(vegetation).lerp(palette.moss, THREE.MathUtils.smoothstep(h, 20, 40) * 0.6)
-  target.lerp(stone.multiplyScalar(shape), rock)
-  // 雪：高处整片、沟槽里往下拖；东面（背阳的冷侧）留得更多；太陡挂不住。
-  // 两道山脊之间的凹面积雪（真实的雪槽就在这里），脊上露岩。
-  const e = 3
-  const hollow =
-    (surface.height(x + e, z) + surface.height(x - e, z) + surface.height(x, z + e) + surface.height(x, z - e)) / 4 - h
-  // 雪：峰顶整片，东坡（背阳的冷侧）一大片雪原往下铺；其余几道沟只在高处积雪，不一路
-  // 拖下山——五道雪沟同长，从上往下看就是一颗放射的"海星"。
-  const east = THREE.MathUtils.smoothstep(x - HORN_APEX_POINT.x + (z - HORN_APEX_POINT.z) * 0.35, -4, 14)
-  const cold = THREE.MathUtils.clamp(0.5 - dx * 0.25, 0, 1) * east
-  // 高处较缓的面与沟里积雪；陡面、脊线露灰岩（整片盖满就成了一只白色的大拇指）。
-  const high = THREE.MathUtils.smoothstep(h, 62, 82)
-  const gully =
-    Math.max(mask * groove, THREE.MathUtils.smoothstep(hollow, 0.3, 1.6)) *
-    THREE.MathUtils.smoothstep(h, 56 - 12 * east, 70 - 12 * east)
-  const hold = 1 - THREE.MathUtils.smoothstep(slope, 2.1, 3.3)
-  const ridge = THREE.MathUtils.smoothstep(-hollow, 0.4, 1.6)
+  target.lerp(stone.multiply(shape), rock)
+  // 雪：角峰的面上整片积雪，雪线随面朝向变——东面（背阳的冷侧）雪原一直铺到 46，南面到 62，
+  // 西面最陡只留高处一点；四条棱与陡于 2.6 的地方露灰岩，读成"雪峰的骨架"。
+  // 不再按凹凸逐点判断（那样雪是一块块破洞）。
+  const pyr = hornPyramid(x, z)
+  const near = 1 - THREE.MathUtils.smoothstep(Math.hypot(x - HORN_APEX_POINT.x, z - HORN_APEX_POINT.z), 26, 36)
+  const faceLine = [62, 46, 58, 72][pyr.face]!
+  const subLine = 60 + 4 * Math.sin(x * 0.21 + z * 0.13)
+  const line = near > 0.5 ? faceLine : subLine
+  const above = THREE.MathUtils.smoothstep(h, line - 4, line + 3)
+  const hold = 1 - THREE.MathUtils.smoothstep(slope, 2.2, 3)
+  const edgeRock = near * THREE.MathUtils.smoothstep(pyr.edge, 0.55, 0.95) * THREE.MathUtils.smoothstep(h, 60, 70) * 0.7
+  const gully = mask * groove * THREE.MathUtils.smoothstep(h, line - 12, line - 2) * 0.8
   const snow = THREE.MathUtils.clamp(
-    (high * 0.8 * (1 - 0.45 * ridge) + gully * 0.7 + cold * THREE.MathUtils.smoothstep(h, 46, 64) * 0.6) *
-      (0.25 + 0.75 * hold) *
-      (1 - meadow),
+    (Math.max(above, gully) * hold - edgeRock) * (1 - meadow) + 0.5 * THREE.MathUtils.smoothstep(h, 84, 90),
     0,
     1,
   )

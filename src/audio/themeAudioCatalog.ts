@@ -24,6 +24,11 @@ export const THEME_AUDIO_SCENES: Readonly<Record<string, ThemeAudioScene>> = {
     themeId: 'black-sand-coast',
     music: { title: '冰川极光 · 寒光（暂借）', day: '/audio/themes/glacier-aurora/day.mp3' },
   },
+  // 还没有专属编曲：先借翡翠孤峰那首山岚曲，标题照实写出处。
+  'golden-peak-lake': {
+    themeId: 'golden-peak-lake',
+    music: { title: '翡翠孤峰 · 山岚碧潮（暂借）', day: '/audio/themes/jade-peak/day.mp3' },
+  },
 }
 
 export const AUDIO_EFFECTS = {

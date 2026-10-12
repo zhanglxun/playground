@@ -126,4 +126,15 @@ export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
     availability: 'playable',
     unlock: { kind: 'themes-visited', count: 3 },
   },
+  {
+    id: 'golden-peak-lake',
+    cityName: '金峰镜湖',
+    title: '金峰镜湖',
+    description: '在阿尔卑斯山谷里经营乐园：花岗岩巨墙上瀑布落进镜湖，小火车过拱桥，傍晚雪峰染成金顶。',
+    icon: '🏔️',
+    // 第十二个可玩主题（2026-10-12）。场景仍在打磨：排在选择页最末，
+    // 和黑沙岸一样带解锁条件。
+    availability: 'playable',
+    unlock: { kind: 'themes-visited', count: 3 },
+  },
 ]

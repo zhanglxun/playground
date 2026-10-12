@@ -39,14 +39,26 @@ export function createDistantClouds(root: THREE.Object3D) {
     fog: false,
   })
   material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <project_vertex>',
-      `vec4 mvPosition = modelViewMatrix * vec4(instanceMatrix[3].xyz, 1.0);
+    // 只有落在场景远侧（相对镜头）的云团可见：转到背面时，北边那几团在镜头前面，收掉。
+    shader.vertexShader =
+      'varying float vFarSide;\n' +
+      shader.vertexShader.replace(
+        '#include <project_vertex>',
+        `vec4 mvPosition = modelViewMatrix * vec4(instanceMatrix[3].xyz, 1.0);
       mvPosition.xy += position.xy * vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));
-      gl_Position = projectionMatrix * mvPosition;`,
-    )
+      gl_Position = projectionMatrix * mvPosition;
+      vec2 fromCentre = normalize(instanceMatrix[3].xz - vec2(${RIDGE.cx.toFixed(1)}, ${RIDGE.cz.toFixed(1)}));
+      vec2 viewDir = normalize(vec2(${RIDGE.cx.toFixed(1)}, ${RIDGE.cz.toFixed(1)}) - cameraPosition.xz);
+      vFarSide = smoothstep(0.15, 0.55, dot(fromCentre, viewDir));`,
+      )
+    shader.fragmentShader =
+      'varying float vFarSide;\n' +
+      shader.fragmentShader.replace(
+        '#include <alphamap_fragment>',
+        '#include <alphamap_fragment>\ndiffuseColor.a *= vFarSide;',
+      )
   }
-  material.customProgramCacheKey = () => 'golden-distant-cloud-v1'
+  material.customProgramCacheKey = () => 'golden-distant-cloud-v2'
   const geometry = new THREE.PlaneGeometry(1, 1)
   const count = CLOUDS.length * PUFFS.length
   const mesh = new THREE.InstancedMesh(geometry, material, count)

@@ -406,7 +406,22 @@ export function cellCentre(x: number, y: number): [number, number] {
 
 /** 小镇（含车站台）不可建。 */
 export function inTown(x: number, z: number): boolean {
-  return villageMask(x, z) > 0.02
+  return villageMask(x, z) > 0.02 || lakeshoreMask(x, z) > 0.02
+}
+
+/**
+ * 湖岸房带（0～1）：湖东岸与南岸沙滩外面一圈 12～20 宽的平地，房子沿湖一字排开（哈尔施塔特、
+ * 因特拉肯那样贴着水）。只在湖的东半边（x > -8），西边是巨墙与瀑布。不可建。
+ */
+export function lakeshoreMask(x: number, z: number): number {
+  if (x < -14 || z < -66 || z > 8) return 0
+  const q = lakeQ(x, z)
+  return (
+    smooth(q, 1.15, 1.2) *
+    (1 - smooth(q, 1.72, 1.8)) *
+    smooth(x, -12, -6) *
+    smooth(z, -64, -58)
+  )
 }
 
 /** 地形分类由高度场推导：整格四角都在谷底高度上、且不在小镇里才可建。 */
@@ -451,3 +466,30 @@ export function goldenPeakBuildableStats(): { buildable: number; land: number; r
 
 /** 车站月台中心（列车停靠点）。 */
 export const STATION_POINT = RAIL_ROUTE[STATION_INDEX]!
+
+/**
+ * 草甸上的土路（世界 xz 折线）：入口 → 湖南岸 → 小镇、入口 → 湖西南岸，外加一条沿湖东岸、
+ * 南岸的湖滨步道（在房带靠水的一侧）。只是地面颜色，不占建造格；房子避开它。
+ */
+const MEADOW_PATHS: [number, number][][] = [
+  [[1, 31], [3, 18], [9, 4], [16, -8], [21, -16]],
+  [[3, 18], [-8, 8], [-22, 0], [-36, -8]],
+  Array.from({ length: 14 }, (_, i) => {
+    const a = -0.45 + i * 0.15
+    const lu = Math.cos(a) * 1.17 * LAKE.rx,
+      lv = Math.sin(a) * 1.17 * LAKE.rz
+    const c = Math.cos(LAKE.rotation),
+      sn = Math.sin(LAKE.rotation)
+    return [LAKE.x + lu * c - lv * sn, LAKE.z + lu * sn + lv * c] as [number, number]
+  }),
+]
+export const MEADOW_PATH_SEGMENTS: [[number, number], [number, number]][] = MEADOW_PATHS.flatMap(
+  (line) => line.slice(0, -1).map((a, i) => [a, line[i + 1]!] as [[number, number], [number, number]]),
+)
+
+/** 到最近一条土路的距离。 */
+export function meadowPathDistance(x: number, z: number): number {
+  let best = Infinity
+  for (const [a, b] of MEADOW_PATH_SEGMENTS) best = Math.min(best, distanceToSegment(x, z, a, b))
+  return best
+}

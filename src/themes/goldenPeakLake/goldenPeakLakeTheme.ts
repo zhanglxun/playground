@@ -22,19 +22,21 @@ const FACILITIES = withAlpineTransit(ATOLL_LAGOON_THEME.facilities)
 const entrance = { x: 88, y: 103 }
 
 /**
- * 金峰镜湖——**草稿**（G0 灰模阶段，只给开发工具用，不进主题选择页、不进存档）。
+ * 金峰镜湖：花岗岩退台巨墙与雪峰并立，瀑布落进镜湖，十一孔拱桥上跑小火车，两段索道
+ * 连起两座山顶；湖东岸是阿尔卑斯小镇。傍晚日照线沿墙往上爬，最后只剩雪峰金顶（日照金山）。
  *
- * 设施目录暂借环礁潟湖，经营接入（B1）时按用户拍板换成"共用前面主题的设施、文案重写、
- * 不放水上设施"。见 `docs/design/specs/金峰镜湖-场景设计.md`。
+ * 第十二个入口主题（2026-10-12 接入，排在选择页最末、带解锁条件）。共用环礁潟湖的设施、
+ * 事件与内容包，按拍板不放水上设施；小火车与索道是预置、可跟随的设施。
+ * 见 `docs/design/specs/金峰镜湖-场景设计.md`。
  */
 export const GOLDEN_PEAK_LAKE_THEME: ThemePack = {
   id: 'golden-peak-lake',
   version: 1,
   branding: {
     cityName: '金峰镜湖',
-    gameTitle: '金峰镜湖 · 场景改造预览',
-    sceneAriaLabel: '花岗岩巨墙与雪顶尖峰围住的山谷，谷底一面湖与草甸',
-    tutorialCompleteMessage: '金峰镜湖仍在灰模阶段。',
+    gameTitle: '金峰镜湖',
+    sceneAriaLabel: '花岗岩巨墙与雪峰围住的山谷，瀑布落进湖里，湖东岸是阿尔卑斯小镇',
+    tutorialCompleteMessage: '继续在湖畔草甸上建设你的金峰镜湖乐园。',
   },
   world: {
     mapGrid: { ...GOLDEN_PEAK_GRID, terrainOverrides: goldenPeakTerrainOverrides() },
@@ -87,31 +89,61 @@ export const GOLDEN_PEAK_LAKE_THEME: ThemePack = {
     ],
   },
   missions: {
+    // 和黑沙岸一样全开放、正常收费；任务带玩家先认识两条观光交通，再在湖畔草甸上起步。
     definitions: [
       {
         id: 'golden-peak-look-around',
         title: '认识山谷',
-        rewardLabel: '看一看两座主峰',
-        reward: { coins: 0 },
+        rewardLabel: '奖励：100 金币',
+        reward: { coins: 100 },
         objectives: [
           {
             id: 'golden-peak-camera',
-            label: '缩放镜头，看巨墙和尖峰',
+            label: '缩放镜头，看巨墙、瀑布和雪峰',
             metric: MISSION_METRICS.cameraZoomed,
+            target: 1,
+          },
+        ],
+      },
+      {
+        id: 'golden-peak-first-ride',
+        title: '湖畔的第一座游乐设施',
+        rewardLabel: '奖励：150 金币',
+        reward: { coins: 150 },
+        objectives: [
+          {
+            id: 'golden-peak-build-ride',
+            label: '在湖南岸的草甸上建一座旋转木马',
+            metric: MISSION_METRICS.facilityBuilt('carousel'),
+            target: 1,
+          },
+          {
+            id: 'golden-peak-connect-ride',
+            label: '修路把它连到入口',
+            metric: MISSION_METRICS.facilityConnected('carousel'),
             target: 1,
           },
         ],
       },
     ],
     initialUnlockedFacilityIds: Object.keys(FACILITIES.definitions),
-    referencedFacilityIds: [],
+    referencedFacilityIds: ['carousel'],
   },
   events: ATOLL_LAGOON_THEME.events,
   extensions: [],
+  content: {
+    ...ATOLL_LAGOON_THEME.content!,
+    zonePacks: ATOLL_LAGOON_THEME.content!.zonePacks.map((zone) => ({
+      ...zone,
+      scope: 'golden-peak-lake',
+    })),
+  },
   weatherPalette: {
     ...ATOLL_LAGOON_THEME.weatherPalette,
     // 天顶清亮的浅蓝，往地平线泛成薄雾白：远山的蓝灰剪影衬在亮处，才有"山外有山"的空气感。
-    skyGradient: { day: 0xe4eef0, night: 0x1b2742, dawn: 0xf3cdb6, dusk: 0xf4bfa0 },
+    skyGradient: { day: 0xe4eef0, night: 0x1b2742, dawn: 0xf3cdb6, dusk: 0xffb486 },
+    // 黄昏天顶：偏蓝紫的暖粉，地平线一层橘色（日照金山背后的天）。
+    twilightSky: { dawn: 0xd9c4cc, dusk: 0xb59ad0 },
     sky: {
       sunny: { day: 0x9fcdf1, night: 0x0f2340 },
       cloudy: { day: 0xa6b4c0, night: 0x15253a },
@@ -119,11 +151,13 @@ export const GOLDEN_PEAK_LAKE_THEME: ThemePack = {
       fog: { day: 0xbcc8d0, night: 0x2f4150 },
     },
     lighting: {
+      twilightAmbientLift: 0.55,
       phases: {
         // 天光压低、太阳偏暖：岩面有亮面暗面、草甸有阳光感（天光太强时整张画面是平的）。
         day: { sun: 0xffe4bc, hemisphereSky: 0x97abc0, hemisphereGround: 0x56614b },
         dawn: { sun: 0xffd0a6, hemisphereSky: 0xc4c8e6, hemisphereGround: 0x7a7286 },
-        dusk: { sun: 0xffb27e, hemisphereSky: 0xa8b0de, hemisphereGround: 0x6e6688 },
+        // 黄昏：谷里是通透的蓝紫阴影（天光偏蓝、稍亮），太阳只打在高处。
+        dusk: { sun: 0xffa86a, hemisphereSky: 0x9aaee6, hemisphereGround: 0x5e6f76 },
       },
     },
   },

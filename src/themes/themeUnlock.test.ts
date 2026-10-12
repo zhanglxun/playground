@@ -94,7 +94,7 @@ describe('主题目录与解锁条件的一致性', () => {
     expect(THEME_CATALOG.find((entry) => entry.id === 'coral-cove')!.unlock.kind).toBe('always')
   })
   it('翡翠孤峰作为第十个主题直接开放，目录与正式注册表一致', () => {
-    expect(themeRegistry.list()).toHaveLength(11)
+    expect(themeRegistry.list()).toHaveLength(12)
     expect(themeRegistry.get('jade-peak').id).toBe('jade-peak')
     expect(THEME_CATALOG.find((entry) => entry.id === 'jade-peak')).toMatchObject({
       availability: 'playable',
@@ -104,10 +104,18 @@ describe('主题目录与解锁条件的一致性', () => {
       new Set(themeRegistry.list().map(({ id }) => id)),
     )
   })
-  it('黑沙火山岸排在选择页最末，带条件开放，不会成为新玩家的默认主题', () => {
+  it('黑沙火山岸带条件开放，不会成为新玩家的默认主题', () => {
     expect(themeRegistry.get('black-sand-coast').id).toBe('black-sand-coast')
-    expect(THEME_CATALOG.at(-1)).toMatchObject({
+    expect(THEME_CATALOG.find((entry) => entry.id === 'black-sand-coast')).toMatchObject({
       id: 'black-sand-coast',
+      availability: 'playable',
+      unlock: { kind: 'themes-visited', count: 3 },
+    })
+  })
+  it('金峰镜湖排在选择页最末，带条件开放', () => {
+    expect(themeRegistry.get('golden-peak-lake').id).toBe('golden-peak-lake')
+    expect(THEME_CATALOG.at(-1)).toMatchObject({
+      id: 'golden-peak-lake',
       availability: 'playable',
       unlock: { kind: 'themes-visited', count: 3 },
     })

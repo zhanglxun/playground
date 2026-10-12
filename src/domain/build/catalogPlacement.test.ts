@@ -52,6 +52,8 @@ describe('effective catalog placement transactions', () => {
           expect(system.move(result.value.id, { x: -100, y: -100 }, rotation).success).toBe(false)
           expect(system.getSnapshot()).toEqual(snapshot)
         }
+        // 免费的预置设施（金峰镜湖的小火车、索道）没有"钱不够"这回事。
+        if (definition.buildCost <= 0) return
         const poor = new ParkBuildSystem(
           new MapOccupancy(grid),
           { [definition.id]: definition },
