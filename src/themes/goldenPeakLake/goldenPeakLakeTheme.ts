@@ -51,13 +51,11 @@ export const GOLDEN_PEAK_LAKE_THEME: ThemePack = {
     },
     camera: {
       boundary: 160,
-      // 从南边看过来（傍晚的太阳在镜头背后，正好打在朝南的墙面上）。开场一屏从入口
-      // 一直装到尖峰顶：焦点压在墙脚，镜头偏移同黑沙岸（仰角约 41°）。
-      // （Codex 第一轮拉远到 1.35，一半画面是空草甸、两座峰变小，已改回。）
-      // 仰角压到约 32°（翡翠孤峰 34°）：概念图是偏平的斜视，竖着的岩面占画面大半。
-      initialPosition: [19, 218, 199],
-      initialTarget: [-5, 30, -100],
-      initialZoom: 2,
+      // 开局一屏：两座峰完整入画（尖峰顶不裁），湖居中，草甸只占下方三成左右（概念图 01）。
+      // 仰角约 32°：竖着的岩面占画面大半。
+      initialPosition: [16, 223, 212],
+      initialTarget: [-8, 34, -94],
+      initialZoom: 1.56,
       viewHeight: 300,
       minPolarAngleDegrees: 14,
       maxPolarAngleDegrees: 76,
@@ -83,7 +81,10 @@ export const GOLDEN_PEAK_LAKE_THEME: ThemePack = {
   facilities: FACILITIES,
   models: {
     ...ATOLL_LAGOON_THEME.models,
-    facilityModelKeys: [...ATOLL_LAGOON_THEME.models.facilityModelKeys, ...ALPINE_TRANSIT_MODEL_KEYS],
+    facilityModelKeys: [
+      ...ATOLL_LAGOON_THEME.models.facilityModelKeys,
+      ...ALPINE_TRANSIT_MODEL_KEYS,
+    ],
   },
   missions: {
     definitions: [
@@ -109,15 +110,18 @@ export const GOLDEN_PEAK_LAKE_THEME: ThemePack = {
   extensions: [],
   weatherPalette: {
     ...ATOLL_LAGOON_THEME.weatherPalette,
+    // 天顶清亮的浅蓝，往地平线泛成薄雾白：远山的蓝灰剪影衬在亮处，才有"山外有山"的空气感。
+    skyGradient: { day: 0xe4eef0, night: 0x1b2742, dawn: 0xf3cdb6, dusk: 0xf4bfa0 },
     sky: {
-      sunny: { day: 0x8cc0ea, night: 0x0f2340 },
+      sunny: { day: 0x9fcdf1, night: 0x0f2340 },
       cloudy: { day: 0xa6b4c0, night: 0x15253a },
       rain: { day: 0x7c8d9c, night: 0x17263a },
       fog: { day: 0xbcc8d0, night: 0x2f4150 },
     },
     lighting: {
       phases: {
-        day: { sun: 0xfff3e2, hemisphereSky: 0xd4e4f6, hemisphereGround: 0x7d8a6e },
+        // 天光压低、太阳偏暖：岩面有亮面暗面、草甸有阳光感（天光太强时整张画面是平的）。
+        day: { sun: 0xffe4bc, hemisphereSky: 0x97abc0, hemisphereGround: 0x56614b },
         dawn: { sun: 0xffd0a6, hemisphereSky: 0xc4c8e6, hemisphereGround: 0x7a7286 },
         dusk: { sun: 0xffb27e, hemisphereSky: 0xa8b0de, hemisphereGround: 0x6e6688 },
       },

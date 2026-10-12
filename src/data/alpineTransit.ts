@@ -30,13 +30,14 @@ export const ALPINE_GRID = { originWorldX: -176, originWorldZ: -176, cellSize: 2
  * 一段看不见的暗线接上，列车一直往一个方向开。
  */
 const RAIL_CONTROL: readonly Point3[] = [
-  [-37.97, RAIL_Y, -84.4],
+  [-41.22, RAIL_Y, -78.23],
   [-37.06, RAIL_Y, -71.4],
-  [-36.4, RAIL_Y, -66],
-  [-32, RAIL_Y, -61.5],
-  [-20, RAIL_Y, -59],
-  [-4, RAIL_Y, -58.5],
-  [10, RAIL_Y, -59.5],
+  // 出洞方向垂直于墙面（朝东南），再用一段长缓弯并到湖北岸——不是出洞就急转 85°。
+  [-34.4, RAIL_Y, -67],
+  [-29.8, RAIL_Y, -62.4],
+  [-22, RAIL_Y, -59.2],
+  [-10, RAIL_Y, -57.8],
+  [7, RAIL_Y, -58.8],
   [24, RAIL_Y, -61],
   [34, RAIL_Y, -65.5],
   [44, RAIL_Y, -70],
@@ -89,14 +90,14 @@ export const BRIDGE_EAST_INDEX = nearestIndex(RAIL_CONTROL[7]!)
 export const RAIL_HIDDEN_LENGTH = 60
 
 /** 车站楼（火车站兼索道谷底站）：在月台南侧，朝小镇。 */
-export const STATION_BUILDING = { x: 56, z: -68.5 } as const
+export const STATION_BUILDING = { x: 54.7, z: -64.9 } as const
 
 /**
  * 两个隧道：洞口位置与"往山里"的水平方向。西口在圆顶山第二级岩面墙脚（`PORTAL_BEARING`），
  * 东口在尖峰山裙的南坡；两口都朝南，正对默认镜头。坐标与地形的一致性由单测守着。
  */
 export const TUNNELS = [
-  { id: 'west', portal: [-37.06, -71.4] as const, inward: [-0.07, -0.998] as const, depth: 13 },
+  { id: 'west', portal: [-37.06, -71.4] as const, inward: [-0.52, -0.854] as const, depth: 13 },
   { id: 'east', portal: [79.5, -96] as const, inward: [0.275, -0.962] as const, depth: 13 },
 ] as const
 
@@ -105,12 +106,12 @@ export const TUNNELS = [
  * 之间几乎水平地拉过峡谷（概念图）。坐标与地形的一致性由单测守着。
  */
 export const ROPEWAY = {
-  valley: [56, RAIL_Y + 7, -68.5] as Point3,
-  shoulder: [59, 77.4, -126] as Point3,
-  summit: [-66, 81.9, -107] as Point3,
+  valley: [54.7, RAIL_Y + 7, -64.9] as Point3,
+  shoulder: [57, 83.3, -123] as Point3,
+  summit: [-59.5, 83.4, -111] as Point3,
   /** 第一段（循环吊厢）的垂度，第二段的垂度。 */
-  gondolaSag: 2,
-  tramSag: 6,
+  gondolaSag: 0.6,
+  tramSag: 3,
   /** 两根钢缆与中心线的间距。 */
   side: 0.45,
 } as const
@@ -125,7 +126,8 @@ export const ALPINE_TRANSIT_DEFINITIONS = {
     type: 'alpine-railway',
     category: 'ride',
     name: '金峰小火车',
-    description: '红色小火车从巨墙脚下的隧道钻出来，过石拱桥、在湖边车站停靠，再开进尖峰山脚的隧道。',
+    description:
+      '红色小火车从巨墙脚下的隧道钻出来，过石拱桥、在湖边车站停靠，再开进尖峰山脚的隧道。',
     buildCost: 0,
     refundRate: 0,
     footprint: { width: 3, height: 2 },

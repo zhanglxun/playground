@@ -1,0 +1,264 @@
+{
+  "schemaVersion": 1,
+  "themeId": "golden-peak-lake",
+  "intent": "R4 实施：重建双山控制曲面、共享地表查询及接地适配，交付同机位实机验证；用户视觉待验收",
+  "scope": {
+    "host": "editor-preview",
+    "pipeline": "procedural-threejs",
+    "allowedPaths": [
+      "src/themes/goldenPeakLake/",
+      "src/data/alpineTransit.ts",
+      "src/themes/themeScenePreview.ts",
+      "scripts/capture-golden-peak-form-review.mjs",
+      "art/golden-peak-lake/",
+      "docs/design/reviews/golden-peak-3d-form-review/",
+      "docs/design/specs/金峰镜湖-场景设计.md",
+      "docs/planning/金峰镜湖-概念深化与实施规划.md"
+    ],
+    "preserve": [
+      "双峰、湖、聚落布局",
+      "可建陆地格至少30%、自由旋转、标准昼夜",
+      "用户未提交的其他主题修改"
+    ],
+    "excluded": [
+      "不注册正式主题或改存档",
+      "不新增水上设施及外部模型管线"
+    ]
+  },
+  "references": [
+    {
+      "source": "art/golden-peak-lake/concept-01-overview-v2.png",
+      "observed": [
+        "贯通巨墙和局部岩台；主副峰、岩肩和雪沟构成连贯体积"
+      ],
+      "unproven": [
+        "单张生成图不能标定背面和精确相机"
+      ]
+    },
+    {
+      "source": "art/golden-peak-lake/previews/form-review-20261011/front-60.png",
+      "observed": [
+        "旧版俯视退台和重复尖峰轮廓"
+      ],
+      "unproven": [
+        "静帧不认证正式游戏性能"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "granite-wall-control-surface",
+      "kind": "terrain",
+      "rootId": "golden-peak-wall",
+      "editUnit": "not-editable",
+      "seed": 1010,
+      "grounding": "terrain",
+      "silhouette": "连续主岩壁、西侧局部退台、独立连续后坡",
+      "layers": [
+        "大平面与断续岩台",
+        "碎石坡",
+        "下缘林簇"
+      ],
+      "motion": {
+        "mode": "static",
+        "capacity": 0,
+        "timeSource": "none",
+        "space": "local"
+      },
+      "acceptance": [
+        "可见网格与地形查询同源",
+        "前后截图记录32、45、60度及背面",
+        "山站接地、瀑布在岩壁外侧"
+      ]
+    },
+    {
+      "id": "horn-control-surface",
+      "kind": "terrain",
+      "rootId": "golden-peak-horn",
+      "editUnit": "not-editable",
+      "seed": 1012,
+      "grounding": "terrain",
+      "silhouette": "偏移主峰、宽岩肩、连接鞍部与副峰",
+      "layers": [
+        "主岩体",
+        "连贯雪沟",
+        "山脚林簇"
+      ],
+      "motion": {
+        "mode": "static",
+        "capacity": 0,
+        "timeSource": "none",
+        "space": "local"
+      },
+      "acceptance": [
+        "可见网格与地形查询同源",
+        "前后截图记录32、45、60度及背面",
+        "山站接地、瀑布在岩壁外侧"
+      ]
+    },
+    {
+      "id": "waterfall-and-reflection-adaptation",
+      "kind": "water-effect",
+      "rootId": "golden-peak-water",
+      "editUnit": "not-editable",
+      "seed": 1011,
+      "grounding": "fixed-local",
+      "silhouette": "单条上窄下散的白瀑接向水潭",
+      "layers": [
+        "32段主水带",
+        "9个静态白沫实例",
+        "既有湖面反射"
+      ],
+      "motion": {
+        "mode": "periodic",
+        "capacity": 1,
+        "timeSource": "world-elapsed",
+        "space": "local"
+      },
+      "acceptance": [
+        "瀑布源头贴新岩壁、落点连接湖面",
+        "保留既有流动着色器并录制运行视频",
+        "湖面波纹幅度降低"
+      ]
+    }
+  ],
+  "budget": {
+    "scope": "world-subtree",
+    "drawCallsMax": 120,
+    "trianglesMax": 400000,
+    "materialsMax": 32,
+    "targetFps": 60,
+    "device": "真实桌面GPU待明确，不以软件截图认证",
+    "rationale": "沿用规划40万面目标；本轮静态464516面超出64516面，预算未通过，未提高阈值。正式Game与目标硬件FPS未测。"
+  },
+  "verification": {
+    "commands": [
+      "npx vitest run src/themes/goldenPeakLake/goldenPeakLake.test.ts src/themes/sceneLandmarkAlignment.test.ts src/rendering/environment/EnvironmentRenderer.test.ts",
+      "npm run build",
+      "node scripts/capture-golden-peak-form-review.mjs r4-final"
+    ],
+    "captures": [
+      {
+        "id": "front-32",
+        "host": "editor-preview",
+        "viewport": [
+          1536,
+          1024
+        ],
+        "dpr": 1,
+        "camera": {
+          "position": [
+            19,
+            217.4368507170948,
+            199
+          ],
+          "target": [
+            -5,
+            30,
+            -100
+          ],
+          "zoom": 1.6
+        },
+        "weather": "sunny",
+        "hour": 15,
+        "elapsedSeconds": 3,
+        "medium": "image"
+      },
+      {
+        "id": "front-45",
+        "host": "editor-preview",
+        "viewport": [
+          1536,
+          1024
+        ],
+        "dpr": 1,
+        "camera": {
+          "position": [
+            19,
+            329.9616642172796,
+            199
+          ],
+          "target": [
+            -5,
+            30,
+            -100
+          ],
+          "zoom": 1.6
+        },
+        "weather": "sunny",
+        "hour": 15,
+        "elapsedSeconds": 3,
+        "medium": "image"
+      },
+      {
+        "id": "front-60",
+        "host": "editor-preview",
+        "viewport": [
+          1536,
+          1024
+        ],
+        "dpr": 1,
+        "camera": {
+          "position": [
+            19,
+            549.5488427472434,
+            199
+          ],
+          "target": [
+            -5,
+            30,
+            -100
+          ],
+          "zoom": 1.6
+        },
+        "weather": "sunny",
+        "hour": 15,
+        "elapsedSeconds": 3,
+        "medium": "image"
+      },
+      {
+        "id": "runtime-motion",
+        "host": "editor-preview",
+        "viewport": [
+          1536,
+          1024
+        ],
+        "dpr": 1,
+        "camera": {
+          "position": [
+            19,
+            218,
+            224
+          ],
+          "target": [
+            -5,
+            30,
+            -75
+          ],
+          "zoom": 1.45
+        },
+        "weather": "sunny",
+        "hour": 15,
+        "elapsedSeconds": 12,
+        "medium": "video"
+      }
+    ],
+    "status": {
+      "implementation": "done",
+      "automated": "failed",
+      "visual": "pending"
+    },
+    "evidence": [
+      "docs/design/reviews/golden-peak-3d-form-review/R4-implementation.md",
+      "art/golden-peak-lake/previews/r4-final/metadata.json",
+      "art/golden-peak-lake/previews/r4-final/motion-metadata.json"
+    ],
+    "limitations": [
+      "105项功能测试、构建与定向lint通过，但综合自动验收因静态三角面预算未达标保留failed",
+      "截图不等于用户美术认可",
+      "没有正式Game保存/交互与持续FPS认证",
+      "控制曲面为单值高度场，不表达悬挑",
+      "媒体已保存本地，部分受Git忽略规则影响"
+    ]
+  }
+}

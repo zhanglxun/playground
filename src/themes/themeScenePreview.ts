@@ -172,7 +172,10 @@ sun.shadow.camera.top = 90
 sun.shadow.camera.bottom = -90
 sun.shadow.camera.near = 1
 sun.shadow.camera.far = 220
-scene.add(hemisphere, sun)
+scene.add(hemisphere, sun, sun.target)
+// Match SceneManager: centre the shadow volume on the live view target.
+// A world-origin light left northern mountain scenes outside the shadow map.
+const previewSunOffset = sun.position.clone()
 
 // Theme atmosphere uses the same production renderer, including optional gradient sky.
 const environment = new EnvironmentRenderer(scene, renderer, hemisphere, sun, palette)
@@ -391,6 +394,8 @@ renderer.setAnimationLoop(() => {
   animalRenderer.update(elapsed, daylight, animalHabitats)
   facilityRenderer?.update(delta, daylight, dayFraction)
   controls.update()
+  sun.target.position.copy(controls.target)
+  sun.position.copy(controls.target).add(previewSunOffset)
   solveFog()
   renderer.render(scene, camera)
   if (frozen) renderer.domElement.dataset.previewTime = String(elapsed)

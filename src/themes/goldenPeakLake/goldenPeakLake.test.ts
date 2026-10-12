@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
+import { summarizeSceneCost } from '../../rendering/sceneCost'
 import type { WorldAmbient } from '../shared/softMist'
 import { validateThemePack } from '../validateThemePack'
 import {
@@ -21,41 +22,32 @@ import { ALPINE_TRANSIT_FACILITY_MODELS } from '../../rendering/facilities/facil
 import { tickFacilityModel } from '../../rendering/facilities/facilityModels/facilityModelRuntime'
 import { railLoopCarPose, ropewayCabinPose } from '../../rendering/facilities/transitMotion'
 import { alpenglowAt, createAlpenglowUniforms } from './goldenPeakAlpenglow'
+import { HORN_APEX, createBannerCloud } from './goldenPeakHorn'
+import { createMassifRock, waterfallPath } from './goldenPeakMassif'
+import { forestSpots } from './goldenPeakForest'
 import {
-  HORN_APEX,
-  createBannerCloud,
-  hornLatticePoints,
-  peakLatticeChecks,
-  peakSurfaceAt,
-} from './goldenPeakHorn'
-import {
-  createMassifRock,
-  massifBandPoints,
-  massifLedgeSpots,
-  waterfallPath,
-} from './goldenPeakMassif'
+  HORN_PAD,
+  HORN_SURFACE,
+  MASSIF_PAD,
+  MASSIF_SURFACE,
+  massifBackness,
+} from './goldenPeakMountainShape'
 import { createGoldenPeakLakeWorld } from './createGoldenPeakLakeWorld'
 import { GOLDEN_PEAK_LAKE_THEME } from './goldenPeakLakeTheme'
 import {
   DOME,
   DOME_SUMMIT,
+  FALL_BEARING,
   GOLDEN_PEAK_GRID,
   GROUND_Y,
   HORN,
   HORN_SHOULDER,
   LAKE,
-  PORTAL_BEARING,
-  TIER_RISERS,
   VILLAGE,
   cellCentre,
-  domeInset,
-  domeOutline,
   goldenPeakBuildableStats,
   goldenPeakHeight,
   goldenPeakTerrainAt,
-  ledgeWidth,
-  tierFootInset,
-  tierTopY,
   villageMask,
 } from './goldenPeakLakeTerrain'
 
@@ -66,39 +58,67 @@ describe('金峰镜湖 · 地形（按概念图重排）', () => {
     expect(() => validateThemePack(GOLDEN_PEAK_LAKE_THEME)).not.toThrow()
   })
 
-  it('圆顶山：正面是 6 级退台，每级岩面近乎直立、台面平；山顶在中央', () => {
-    const theta = Math.PI / 2 + 0.3
-    for (let k = 0; k < TIER_RISERS.length; k++) {
-      const inset = tierFootInset(k, theta)
-      const r = domeOutline(theta) - inset
-      const at = (d: number) =>
-        goldenPeakHeight(DOME.x + Math.cos(theta) * (r - d), DOME.z + Math.sin(theta) * (r - d))
-      // 岩面：2.2 单位里升起一整级；台面：平。
-      expect(at(2.4) - at(-0.2), `第 ${k} 级岩面`).toBeGreaterThan(TIER_RISERS[k]! * 0.75)
-      if (ledgeWidth(theta, k) > 3) expect(Math.abs(at(2.6) - at(2.6 + ledgeWidth(theta, k) * 0.6))).toBeLessThan(0.3)
+  it('山体剖面处处圆滑：崖沿是圆肩、脊是圆脊，没有刀砍的折角（站台除外）', () => {
+    // 沿每个方位往外取剖面，相邻两段（0.25 单位）的坡度变化不超过 3。R3 的竖向岩板与
+    // 等高线棱锥在折线处会跳几十；用户要的是翡翠孤峰那种"温和、服帖"的山。
+    const pads: [number, number][] = [
+      [MASSIF_PAD.x, MASSIF_PAD.z],
+      [HORN_PAD.x, HORN_PAD.z],
+    ]
+    for (const [surface, cx, cz] of [
+      [MASSIF_SURFACE, DOME.x, DOME.z],
+      [HORN_SURFACE, HORN.x, HORN.z],
+    ] as const) {
+      let worst = 0
+      for (let k = 0; k < 24; k++) {
+        const a = (k / 24) * Math.PI * 2
+        let previous: number | null = null
+        for (let r = 0; r < 95; r += 0.25) {
+          const x = cx + Math.cos(a) * r,
+            z = cz + Math.sin(a) * r
+          if (pads.some(([px, pz]) => Math.hypot(x - px, z - pz) < 16)) {
+            previous = null
+            continue
+          }
+          const slope =
+            (surface.height(x + Math.cos(a) * 0.25, z + Math.sin(a) * 0.25) -
+              surface.height(x, z)) /
+            0.25
+          if (previous !== null) worst = Math.max(worst, Math.abs(slope - previous))
+          previous = slope
+        }
+      }
+      expect(worst).toBeLessThan(3)
     }
-    expect(DOME_SUMMIT.h + GROUND_Y).toBeGreaterThan(70)
-    expect(Math.hypot(DOME_SUMMIT.x - DOME.x, DOME_SUMMIT.z - DOME.z)).toBeLessThan(25)
   })
 
-  it('两侧台面宽（种得下一排排树），正面窄（几级连成一面高墙）', () => {
-    expect(ledgeWidth(0.15)).toBeGreaterThan(6)
-    expect(ledgeWidth(Math.PI - 0.15)).toBeGreaterThan(6)
-    expect(ledgeWidth(Math.PI / 2)).toBeLessThan(ledgeWidth(0.15) * 0.75)
-  })
-
-  it('西隧道口开在第二级岩面墙脚，第一级台面正好是轨面', () => {
-    const west = TUNNELS.find((t) => t.id === 'west')!
-    const { theta } = domeInset(west.portal[0], west.portal[1])
-    expect(Math.abs(theta - PORTAL_BEARING)).toBeLessThan(0.02)
-    expect(tierTopY(0, theta)).toBeCloseTo(RAIL_Y, 5)
-    expect(goldenPeakHeight(west.portal[0], west.portal[1])).toBeCloseTo(RAIL_Y, 0)
+  it('主岩壁跨越中段高度；局部岩肩有缓坡，主副雪峰之间存在高鞍部', () => {
+    // 瀑布方位上有一段连续陡壁（坡度 > 2），落差超过 35：几级岩带在这里并成一面大墙。
+    let run = 0,
+      best = 0,
+      top = 0
+    for (let r = 15; r < 75; r += 0.25) {
+      const x = DOME.x + Math.cos(FALL_BEARING) * r,
+        z = DOME.z + Math.sin(FALL_BEARING) * r
+      const s = MASSIF_SURFACE.sample(x, z)
+      if (s.slope > 2) {
+        if (run === 0) top = s.height
+        run++
+        best = Math.max(best, top - s.height)
+      } else run = 0
+    }
+    expect(best).toBeGreaterThan(35)
+    expect(MASSIF_SURFACE.sample(-66, -107).slope).toBeLessThan(0.3)
+    expect(HORN_SURFACE.height(82, -140)).toBeGreaterThan(55)
+    expect(HORN_SURFACE.height(82, -140)).toBeLessThan(HORN_APEX.h - 20)
+    expect(DOME_SUMMIT.h).toBeGreaterThan(70)
   })
 
   it('尖峰比圆顶山高，是天际线上的一竖', () => {
     let tip = 0
     for (let dx = -8; dx <= 8; dx += 0.5)
-      for (let dz = -8; dz <= 8; dz += 0.5) tip = Math.max(tip, goldenPeakHeight(HORN.x + dx, HORN.z + dz))
+      for (let dz = -8; dz <= 8; dz += 0.5)
+        tip = Math.max(tip, goldenPeakHeight(HORN.x + dx, HORN.z + dz))
     expect(tip - GROUND_Y).toBeGreaterThan(80)
     expect(tip).toBeGreaterThan(GROUND_Y + DOME_SUMMIT.h + 8)
   })
@@ -116,18 +136,35 @@ describe('金峰镜湖 · 地形（按概念图重排）', () => {
     expect(goldenPeakTerrainAt(HORN.x, HORN.z)).toBe('background')
   })
 
-  it('小镇台地：一级级朝东北抬起，最上一级就是车站台（轨面高）', () => {
-    const at = (u: number) => {
-      const x = VILLAGE.origin[0] + u * VILLAGE.up[0] + 4 * -VILLAGE.up[1],
-        z = VILLAGE.origin[1] + u * VILLAGE.up[1] + 4 * VILLAGE.up[0]
+  it('小镇：贴着湖面的几级低台地往北抬，后面一段缓坡上到车站台（轨面高）', () => {
+    const at = (u: number, v = 4) => {
+      const x = VILLAGE.origin[0] + u * VILLAGE.up[0] + v * -VILLAGE.up[1],
+        z = VILLAGE.origin[1] + u * VILLAGE.up[1] + v * VILLAGE.up[0]
       return goldenPeakHeight(x, z)
     }
-    expect(at(18)).toBeGreaterThan(at(8) + 2)
-    expect(at(29)).toBeGreaterThan(at(18) + 2)
-    expect(at(40)).toBeGreaterThan(at(29) + 2)
+    expect(at(17)).toBeGreaterThan(at(6) + 1)
+    expect(at(28)).toBeGreaterThan(at(17) + 1)
+    // 住宅区只比谷底高一点（不是一块方墩）。
+    expect(at(28) - GROUND_Y).toBeLessThan(5)
     const station = RAIL_ROUTE[STATION_INDEX]!
     expect(goldenPeakHeight(station[0], station[2] + 3)).toBeCloseTo(RAIL_Y, 0)
     expect(villageMask(station[0], station[2] + 3)).toBeGreaterThan(0.9)
+  })
+
+  it('小镇外缘是缓坡，不是直壁：东面与南面落回草甸的坡度都不陡', () => {
+    let steepest = 0
+    for (let z = -88; z <= -24; z += 2)
+      for (let x = VILLAGE.maxX - 2; x <= VILLAGE.maxX + 24; x += 0.5) {
+        const slope = Math.abs(goldenPeakHeight(x + 0.5, z) - goldenPeakHeight(x - 0.5, z))
+        steepest = Math.max(steepest, slope)
+      }
+    for (let x = VILLAGE.minX + 6; x <= VILLAGE.maxX; x += 2)
+      for (let z = VILLAGE.maxZ - 2; z <= VILLAGE.maxZ + 12; z += 0.5)
+        steepest = Math.max(
+          steepest,
+          Math.abs(goldenPeakHeight(x, z + 0.5) - goldenPeakHeight(x, z - 0.5)),
+        )
+    expect(steepest).toBeLessThan(1.3)
   })
 
   it('可建：陆地的三成以上（用户拍板 ≥ 30%），入口在可建草甸上', () => {
@@ -177,6 +214,10 @@ describe('金峰镜湖 · 地形（按概念图重排）', () => {
   it('世界能建、能释放；地标锚点就位', () => {
     const world = createGoldenPeakLakeWorld(GOLDEN_PEAK_LAKE_THEME.world)
     world.update(3)
+    const cost = summarizeSceneCost(world.root)
+    expect(cost.triangles).toBeLessThanOrEqual(400000)
+    expect(cost.drawCalls).toBeLessThanOrEqual(120)
+    expect(cost.materials).toBeLessThanOrEqual(32)
     expect(world.root.getObjectByName('金峰镜湖 · 谷底、巨墙、尖峰与森林坡')).toBeDefined()
     expect(world.root.getObjectByName('湖面')).toBeDefined()
     const ids = new Set<string>()
@@ -218,22 +259,63 @@ describe('金峰镜湖 · S1 巨墙与日照金山', () => {
     expect(gloaming.line).toBeGreaterThan(DOME_SUMMIT.h + GROUND_Y)
   })
 
-  it('岩块带站在地形岩面外面：没有一个顶点被高度场顶穿', () => {
-    let worst = -Infinity
-    for (const p of massifBandPoints()) worst = Math.max(worst, goldenPeakHeight(p.x, p.z) - p.y)
-    expect(worst).toBeLessThan(0.6)
-    const { mesh } = createMassifRock(createAlpenglowUniforms())
-    expect(mesh.geometry.getAttribute('position').count).toBeGreaterThan(1500)
-    mesh.geometry.dispose()
+  it('独立山体所有可见顶点与同一控制面一致，法线有限，资源可释放', () => {
+    const part = createMassifRock(createAlpenglowUniforms())
+    const position = part.geometry.getAttribute('position')
+    const normal = part.geometry.getAttribute('normal')
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i),
+        z = position.getZ(i),
+        h = MASSIF_SURFACE.height(x, z)
+      // 山脚低处（< 3）跟着湖底下沉，其余都在控制面上。
+      const expected = h < 3 ? Math.min(GROUND_Y + h, goldenPeakHeight(x, z)) : GROUND_Y + h
+      expect(position.getY(i) - expected).toBeCloseTo(0.035, 3)
+      expect(Number.isFinite(normal.getX(i) + normal.getY(i) + normal.getZ(i))).toBe(true)
+    }
+    part.geometry.dispose()
+    part.material.dispose()
   })
 
-  it('每一级台面上都有一排树（层次感：岩块 / 树 / 岩块 / 树）', () => {
-    const spots = massifLedgeSpots()
-    expect(spots.length).toBeGreaterThan(200)
-    for (let k = 0; k < TIER_RISERS.length; k++) {
-      const onTier = spots.filter((p) => Math.abs(p.y - tierTopY(k, domeInset(p.x, p.z).theta)) < 0.7)
-      expect(onTier.length, `第 ${k} 级台面`).toBeGreaterThan(10)
+  it('林子成片长在可承载的坡上：落地、不上正面陡崖、不压可建格、避开山站与隧道口', () => {
+    const spots = forestSpots()
+    expect(spots.length).toBeGreaterThan(2500)
+    let onMassifFront = 0
+    for (const p of spots) {
+      expect(p.y).toBeCloseTo(goldenPeakHeight(p.x, p.z), 5)
+      expect(goldenPeakTerrainAt(p.x, p.z)).toBe('background')
+      for (const station of [ROPEWAY.summit, ROPEWAY.shoulder])
+        expect(Math.hypot(p.x - station[0], p.z - station[2])).toBeGreaterThanOrEqual(8.5)
+      for (const tunnel of TUNNELS)
+        expect(Math.hypot(p.x - tunnel.portal[0], p.z - tunnel.portal[1])).toBeGreaterThanOrEqual(7)
+      if (MASSIF_SURFACE.height(p.x, p.z) > 8 && massifBackness(p.x, p.z) < 0.05) {
+        onMassifFront++
+        expect(MASSIF_SURFACE.sample(p.x, p.z).slope).toBeLessThanOrEqual(1.15)
+      }
     }
+    // 左山正面有足够的成片树林，但刻意留出林间草坡，不能再沿每级台地描成连续腰带。
+    expect(onMassifFront).toBeGreaterThan(120)
+  })
+
+  it('房子与教堂整栋离轨道中线至少 3.5，不压轨道', () => {
+    const world = createGoldenPeakLakeWorld(GOLDEN_PEAK_LAKE_THEME.world)
+    let plots: { x: number; z: number; r: number }[] = []
+    world.root.traverse((o) => {
+      if (Array.isArray(o.userData.housePlots)) plots = o.userData.housePlots
+    })
+    expect(plots.length).toBeGreaterThan(8)
+    for (const p of plots) {
+      let best = Infinity
+      for (let i = 0; i < RAIL_ROUTE.length - 1; i++) {
+        const a = RAIL_ROUTE[i]!,
+          b = RAIL_ROUTE[i + 1]!
+        const ex = b[0] - a[0],
+          ez = b[2] - a[2]
+        const t = THREE.MathUtils.clamp(((p.x - a[0]) * ex + (p.z - a[2]) * ez) / (ex * ex + ez * ez || 1), 0, 1)
+        best = Math.min(best, Math.hypot(p.x - a[0] - ex * t, p.z - a[2] - ez * t))
+      }
+      expect(best).toBeGreaterThanOrEqual(p.r + 3.5 - 1e-6)
+    }
+    world.dispose()
   })
 
   it('瀑布从高处落进湖，整条在岩面之前', () => {
@@ -244,22 +326,12 @@ describe('金峰镜湖 · S1 巨墙与日照金山', () => {
 })
 
 describe('金峰镜湖 · S2 尖峰', () => {
-  it('每座峰的网格站在它自己的表面外面：除了埋进山裙的最下一圈，没有顶点陷进山体', () => {
-    for (const { peak, points, perRing } of peakLatticeChecks()) {
-      let worst = -Infinity
-      points.forEach((p, k) => {
-        if (k < perRing) return
-        worst = Math.max(worst, GROUND_Y + peakSurfaceAt(peak, p.x, p.z) - p.y)
-      })
-      expect(worst, peak.id).toBeLessThan(0.3)
-    }
-  })
-
-  it('峰尖就是地形最高点，比圆顶山高；中间站岩肩在主峰七成高处', () => {
-    const apex = hornLatticePoints().at(-1)!
-    expect(apex.y).toBeGreaterThan(GROUND_Y + HORN_APEX.h)
-    expect(apex.y).toBeGreaterThan(GROUND_Y + DOME_SUMMIT.h)
-    expect(HORN_SHOULDER.height / HORN.tip).toBeGreaterThan(0.75)
+  it('峰尖比圆顶山高，主峰肩站由同一曲面承托', () => {
+    expect(GROUND_Y + HORN_APEX.h).toBeGreaterThan(GROUND_Y + DOME_SUMMIT.h + 12)
+    expect(HORN_SHOULDER.height).toBeCloseTo(
+      HORN_SURFACE.height(HORN_SHOULDER.x, HORN_SHOULDER.z),
+      5,
+    )
   })
 
   it('旗云白天晴天在、雨天与夜里收掉；傍晚被染暖', () => {
@@ -321,19 +393,69 @@ describe('金峰镜湖 · S3 小火车与双峰索道', () => {
   it('索道三个站落在山上：肩部站贴着尖峰岩肩，山顶站在圆顶山顶；第二段几乎水平', () => {
     const [sx, sy, sz] = ROPEWAY.shoulder
     expect(sy - goldenPeakHeight(sx, sz)).toBeGreaterThan(2)
-    expect(sy - goldenPeakHeight(sx, sz)).toBeLessThan(6)
+    expect(sy - goldenPeakHeight(sx, sz)).toBeLessThan(10)
     const [tx, ty, tz] = ROPEWAY.summit
     expect(ty - goldenPeakHeight(tx, tz)).toBeGreaterThan(2)
-    expect(ty - goldenPeakHeight(tx, tz)).toBeLessThan(6)
+    expect(ty - goldenPeakHeight(tx, tz)).toBeLessThan(10)
     expect(ROPEWAY.valley[1]).toBeGreaterThan(RAIL_Y + 4)
     expect(Math.abs(ROPEWAY.summit[1] - ROPEWAY.shoulder[1])).toBeLessThan(12)
+  })
+
+  it('山站基础落在岩肩，两条缆线的吊厢底面沿全线高于山体', () => {
+    // 站台台面平整；站房坐在台面朝来缆一侧的边沿上（前半截探出去，下面是顺坡的石基础）。
+    for (const [pad, station] of [
+      [HORN_PAD, ROPEWAY.shoulder],
+      [MASSIF_PAD, ROPEWAY.summit],
+    ] as const) {
+      const h = goldenPeakHeight(pad.x, pad.z)
+      for (const dx of [-4.4, 0, 4.4])
+        for (const dz of [-3.6, 0, 3.6])
+          expect(Math.abs(goldenPeakHeight(pad.x + dx, pad.z + dz) - h)).toBeLessThan(0.35)
+      expect(Math.abs(station[0] - pad.x)).toBeLessThanOrEqual(6)
+      expect(Math.abs(station[2] - pad.z)).toBeLessThanOrEqual(5)
+    }
+    for (const [a, b, sag, bottom] of [
+      [ROPEWAY.valley, ROPEWAY.shoulder, ROPEWAY.gondolaSag, 2.775],
+      [ROPEWAY.shoulder, ROPEWAY.summit, ROPEWAY.tramSag, 4.44],
+    ] as const) {
+      let minimum = Infinity,
+        worstT = 0
+      const dx = b[0] - a[0],
+        dz = b[2] - a[2],
+        span = Math.hypot(dx, dz)
+      const scale = bottom / 2.775
+      for (let i = 0; i <= 100; i++) {
+        const t = i / 100
+        const x = a[0] + (b[0] - a[0]) * t,
+          z = a[2] + (b[2] - a[2]) * t
+        const y = a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t)
+        for (const side of [-1, 1])
+          for (const u of [-0.825, 0, 0.825])
+            for (const v of [-0.775, 0, 0.775]) {
+              const across = side * ROPEWAY.side + u * scale
+              const along = v * scale
+              const px = x - (dz / span) * across + (dx / span) * along
+              const pz = z + (dx / span) * across + (dz / span) * along
+              const clearance = y - bottom - goldenPeakHeight(px, pz)
+              if (clearance < minimum) {
+                minimum = clearance
+                worstT = t
+              }
+            }
+      }
+      expect(minimum, `cabin bottom=${bottom} t=${worstT}`).toBeGreaterThan(0.1)
+    }
   })
 
   it('小火车：停站时车头在月台，开出后先往东，一整圈单向、没有跳变', () => {
     const parts = railway(buildInput('alpine-railway'))
     const loop = parts.animation as Extract<typeof parts.animation, { kind: 'rail-loop' }>
     expect(loop.kind).toBe('rail-loop')
-    const origin = boothOrigin(RAILWAY_BOOTH, ALPINE_TRANSIT_DEFINITIONS['alpine-railway'].footprint, GROUND_Y)
+    const origin = boothOrigin(
+      RAILWAY_BOOTH,
+      ALPINE_TRANSIT_DEFINITIONS['alpine-railway'].footprint,
+      GROUND_Y,
+    )
     const station = RAIL_ROUTE[STATION_INDEX]!
     const atStation = railLoopCarPose(loop, 3, 0)
     expect(atStation.x + origin[0]).toBeCloseTo(station[0], 1)

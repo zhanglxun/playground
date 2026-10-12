@@ -1,11 +1,27 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { LowPolyModelContext, type Vec3 } from '../shared/lowPolyModelContext'
-import { seedUnit, wobble } from '../shared/proceduralMath'
+import { hashUnit, seedUnit } from '../shared/proceduralMath'
 import { readWorldAmbient } from '../shared/softMist'
 import { gablePrism } from '../blackSandCoast/blackSandGeometry'
 import { type AlpenglowUniforms, patchAlpenglow } from './goldenPeakAlpenglow'
-import { massifLedgeSpots, waterfallPath, westPortalFace } from './goldenPeakMassif'
+import {
+  alpineCrownGeometry,
+  alpineBoulderGeometry,
+  broadleafGeometry,
+} from './goldenPeakNatureGeometry'
+import { HORN_PAD, HORN_SURFACE, MASSIF_PAD, MASSIF_SURFACE } from './goldenPeakMountainShape'
+import { fallLip, waterfallPath, westPortalFace } from './goldenPeakMassif'
+import { forestDensity, forestSpots } from './goldenPeakForest'
+import {
+  type BuildingKit,
+  type HouseKind,
+  buildHouse,
+  buildPlatformCanopy,
+  buildSwissStation,
+  fieldStone,
+  houseFootprint,
+} from './goldenPeakBuildings'
 import {
   BRIDGE_EAST_INDEX,
   EAST_PORTAL_INDEX,
@@ -18,6 +34,7 @@ import {
 } from '../../data/alpineTransit'
 import { TUNNEL_BOTTOM, TUNNEL_HALF_WIDTH, TUNNEL_WALL_HEIGHT } from './goldenPeakTunnels'
 import {
+  FALL_BEARING,
   GROUND_Y,
   LAKE_Y,
   RAIL_Y,
@@ -27,13 +44,7 @@ import {
   goldenPeakHeight,
   goldenPeakTerrainAt,
   inTown,
-  massifRelief,
   railbedRelief,
-  ridgeRelief,
-  rimRelief,
-  riverDistance,
-  terraceWeight,
-  domeInset,
   villageCoords,
   villageMask,
   villageTerraceEdge,
@@ -50,14 +61,32 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
   const root = new THREE.Group()
   root.name = '高山聚落、拱桥与针叶林'
   const ctx = new LowPolyModelContext(goldenPeakHeight)
+  const crown = ctx.geometry(alpineCrownGeometry())
+  const boulder = ctx.geometry(alpineBoulderGeometry())
+  const broadleaf = ctx.geometry(broadleafGeometry())
+  const foliage = ctx.material(
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96 }),
+  )
+  const nature = ctx.material(new THREE.MeshStandardMaterial({ roughness: 0.96 }))
+  const shrub = (x: number, y: number, z: number, r: number, seed: number) => {
+    ctx.add(
+      root,
+      boulder,
+      seedUnit(seed) > 0.5 ? 0x7b9455 : 0x647f4e,
+      [x, y + r * 0.26, z],
+      [r, r * 0.6, r * 0.83],
+      [0, seed, 0],
+      nature,
+    )
+  }
   const gable = ctx.geometry(gablePrism())
   const cone = ctx.geometry(new THREE.ConeGeometry(1, 1, 7))
-  const trunk = ctx.geometry(new THREE.CylinderGeometry(0.6, 1, 1, 5))
+  const trunk = ctx.geometry(new THREE.CylinderGeometry(0.6, 1, 1, 5, 1, true))
   const box = (p: THREE.Object3D, c: number, pos: Vec3, size: Vec3, rot: Vec3 = [0, 0, 0]) =>
     ctx.add(p, ctx.box, c, pos, size, rot)
-  const stone = 0xb1ab94,
-    wood = 0x674737,
-    roof = 0x484b50
+  const stone = 0xb8b09a,
+    wood = 0x6f4530,
+    roof = 0x3e4a50
 
   // ─── 拱桥：沿线路，从西隧道口外到桥东头，桥墩落进湖里 ─────────────────────────
   const SPAN = 7.2
@@ -85,7 +114,11 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
     const a = RAIL_ROUTE[i - 1]!,
       b = RAIL_ROUTE[i]!
     const t = (s - cumulative[i - 1]!) / (cumulative[i]! - cumulative[i - 1]! || 1)
-    return { x: a[0] + (b[0] - a[0]) * t, z: a[2] + (b[2] - a[2]) * t, heading: Math.atan2(b[0] - a[0], b[2] - a[2]) }
+    return {
+      x: a[0] + (b[0] - a[0]) * t,
+      z: a[2] + (b[2] - a[2]) * t,
+      heading: Math.atan2(b[0] - a[0], b[2] - a[2]),
+    }
   }
   const springY = RAIL_Y - 1.15 - 4.6
   const bridgeFrom = cumulative[WEST_PORTAL_INDEX]! + 4,
@@ -101,12 +134,26 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
     for (const side of [-1, 1]) {
       const nx = Math.cos(mid.heading) * side,
         nz = -Math.sin(mid.heading) * side
-      box(root, 0x65685e, [mid.x + nx * 1.6, RAIL_Y + 0.9, mid.z + nz * 1.6], [0.07, 0.08, SPAN], [0, mid.heading, 0])
+      box(
+        root,
+        0x65685e,
+        [mid.x + nx * 1.6, RAIL_Y + 0.9, mid.z + nz * 1.6],
+        [0.07, 0.08, SPAN],
+        [0, mid.heading, 0],
+      )
       for (const f of [-0.5, 0])
         ctx.beam(
           root,
-          [mid.x + nx * 1.6 + Math.sin(mid.heading) * SPAN * f, RAIL_Y - 0.7, mid.z + nz * 1.6 + Math.cos(mid.heading) * SPAN * f],
-          [mid.x + nx * 1.6 + Math.sin(mid.heading) * SPAN * f, RAIL_Y + 0.95, mid.z + nz * 1.6 + Math.cos(mid.heading) * SPAN * f],
+          [
+            mid.x + nx * 1.6 + Math.sin(mid.heading) * SPAN * f,
+            RAIL_Y - 0.7,
+            mid.z + nz * 1.6 + Math.cos(mid.heading) * SPAN * f,
+          ],
+          [
+            mid.x + nx * 1.6 + Math.sin(mid.heading) * SPAN * f,
+            RAIL_Y + 0.95,
+            mid.z + nz * 1.6 + Math.cos(mid.heading) * SPAN * f,
+          ],
           0.05,
           0x5f625b,
         )
@@ -114,7 +161,13 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
     // 桥墩：落到湖底或地面，下粗上细。
     const pier = along(s - SPAN / 2)
     const base = Math.min(goldenPeakHeight(pier.x, pier.z), LAKE_Y - 0.5)
-    box(root, stone, [pier.x, (base + springY) / 2, pier.z], [1.25, springY - base, 3.4], [0, pier.heading, 0])
+    box(
+      root,
+      stone,
+      [pier.x, (base + springY) / 2, pier.z],
+      [1.25, springY - base, 3.4],
+      [0, pier.heading, 0],
+    )
     box(root, 0xa39d86, [pier.x, base + 1.2, pier.z], [1.9, 2.4, 3.9], [0, pier.heading, 0])
   }
 
@@ -133,26 +186,54 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
       mz = (a[2] + b[2]) / 2
     box(root, 0xa6a18c, [mx, RAIL_Y - 0.55, mz], [3.2, 0.7, length + 0.15], [0, heading, 0])
     for (const side of [-1, 1])
-      box(root, 0x535456, [mx + nx * 0.7 * side, RAIL_Y + 0.02, mz + nz * 0.7 * side], [0.09, 0.14, length + 0.1], [0, heading, 0])
+      box(
+        root,
+        0x535456,
+        [mx + nx * 0.7 * side, RAIL_Y + 0.02, mz + nz * 0.7 * side],
+        [0.09, 0.14, length + 0.1],
+        [0, heading, 0],
+      )
     for (let t = (sleeper % 1.1) / Math.max(length, 0.001); t < 1; t += 1.1 / length)
-      box(root, 0x675548, [a[0] + dx * t, RAIL_Y - 0.12, a[2] + dz * t], [2.3, 0.15, 0.22], [0, heading, 0])
+      box(
+        root,
+        0x675548,
+        [a[0] + dx * t, RAIL_Y - 0.12, a[2] + dz * t],
+        [2.3, 0.15, 0.22],
+        [0, heading, 0],
+      )
     sleeper += length
   }
 
   // ─── 车站：月台在轨道南侧，站楼（火车站兼索道谷底站）在月台后 ────────────────
+  const kit: BuildingKit = { ctx, gable, cone, boulder }
   {
     const st = RAIL_ROUTE[STATION_INDEX]!
     const next = RAIL_ROUTE[STATION_INDEX + 1]!
-    const heading = Math.atan2(next[0] - st[0], next[2] - st[2])
-    const sx = Math.cos(heading),
-      sz = -Math.sin(heading)
-    const south = sz > 0 ? 1 : -1
-    const px = st[0] + sx * 2.7 * south,
-      pz = st[2] + sz * 2.7 * south
-    box(root, 0xc9c1a8, [px, RAIL_Y + 0.25, pz], [2.4, 0.5, 16], [0, heading, 0])
-    for (const f of [-5, 5])
-      box(root, wood, [px + Math.sin(heading) * f + sx * 0.6 * south, RAIL_Y + 1.9, pz + Math.cos(heading) * f + sz * 0.6 * south], [0.25, 3.2, 0.25])
-    box(root, roof, [px + sx * 0.3 * south, RAIL_Y + 3.6, pz + sz * 0.3 * south], [2.8, 0.2, 12.5], [0, heading, 0])
+    const tx = next[0] - st[0],
+      tz = next[2] - st[2],
+      tl = Math.hypot(tx, tz)
+    // 垂直于轨道、朝镇子（+z）的一侧。
+    let nx = -tz / tl,
+      nz = tx / tl
+    if (nz < 0) {
+      nx = -nx
+      nz = -nz
+    }
+    const facing = Math.atan2(nx, nz)
+    const platform = new THREE.Group()
+    platform.position.set(st[0] + nx * 2.9, RAIL_Y, st[2] + nz * 2.9)
+    platform.rotation.y = facing
+    root.add(platform)
+    buildPlatformCanopy(kit, platform, 16)
+    buildSwissStation(
+      kit,
+      root,
+      STATION_BUILDING.x,
+      RAIL_Y,
+      STATION_BUILDING.z,
+      facing,
+      ROPEWAY.valley[1] - RAIL_Y,
+    )
   }
 
   // ─── 隧道口：拱形门脸贴着山面，后面一截深色衬砌 ─────────────────────────────
@@ -181,7 +262,8 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
     const depth = tunnel.depth
     box(portal, 0x151b1d, [0, 2.2, -depth], [3.4, 4.5, 0.3])
     box(portal, 0x42423c, [0, -0.05, -depth / 2], [3.3, 0.3, depth])
-    for (const side of [-1, 1]) box(portal, 0x45453d, [side * 1.7, 1.75, -depth / 2], [0.15, 3, depth])
+    for (const side of [-1, 1])
+      box(portal, 0x45453d, [side * 1.7, 1.75, -depth / 2], [0.15, 3, depth])
     box(portal, 0x353b39, [0, 4.55, -depth / 2], [3.5, 0.2, depth])
   }
 
@@ -194,113 +276,175 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
   /** 房子正面朝下坡（朝湖）。 */
   const facingLake = Math.atan2(-VILLAGE.up[0], -VILLAGE.up[1])
 
-  function chalet(x: number, z: number, y: number, scale = 1, rotation = facingLake) {
-    const group = new THREE.Group()
-    root.add(group)
-    group.position.set(x, y, z)
-    group.rotation.y = rotation
-    group.scale.setScalar(scale)
-    box(group, 0xc4bc9d, [0, 0.18, 0], [7, 0.36, 6.4])
-    box(group, 0xe6dfc7, [0, 1.25, 0], [6, 2.2, 5])
-    box(group, wood, [0, 3.4, 0], [6, 2.1, 5])
-    ctx.add(group, gable, wood, [0, 4.45, 0], [6, 1.7, 5])
-    ctx.add(group, gable, roof, [0, 4.45, 0], [7.4, 1.9, 6.5])
-    box(group, 0x756955, [2, 5.5, -0.7], [0.65, 2, 0.7])
-    for (const sx of [-2, 0, 2])
-      for (const wy of [1.35, 3.55]) {
-        box(group, 0x443c32, [sx, wy, 2.52], [1.05, 1.2, 0.14])
-        ctx.add(group, ctx.box, 0xffffff, [sx, wy, 2.61], [0.73, 0.88, 0.05], [0, 0, 0], ctx.glow)
-        box(group, wood, [sx, wy, 2.66], [0.07, 0.95, 0.08])
-      }
-    box(group, 0x392f28, [0, 1, 2.68], [1, 1.9, 0.12])
-    box(group, 0x906c47, [0, 2.6, 3], [6.6, 0.2, 1.3])
-    for (const sx of [-3, -2, -1, 0, 1, 2, 3]) box(group, wood, [sx, 3, 3.55], [0.12, 0.9, 0.12])
-    box(group, wood, [0, 3.4, 3.55], [6.2, 0.12, 0.12])
-    for (const sx of [-2, 2]) {
-      box(group, 0x846346, [sx, 2.95, 3.65], [1.6, 0.32, 0.42])
-      for (let f = 0; f < 5; f++)
-        ctx.add(group, ctx.sphere, 0xbe4655, [sx - 0.6 + f * 0.3, 3.17, 3.65], [0.23, 0.2, 0.23])
+  /**
+   * 这块地能不能放一栋占地 `radius` 的房子：在小镇里、台面平、不压路堤与湖、离车站够远、
+   * 和已放的房子留出各自半径之和再多一点的距离（挨得近一些才像山里的老镇）。
+   */
+  const railDistance = (x: number, z: number) => {
+    let best = Infinity
+    for (let i = 0; i < RAIL_ROUTE.length - 1; i++) {
+      const a = RAIL_ROUTE[i]!,
+        b = RAIL_ROUTE[i + 1]!
+      const ex = b[0] - a[0],
+        ez = b[2] - a[2]
+      const t = THREE.MathUtils.clamp(((x - a[0]) * ex + (z - a[2]) * ez) / (ex * ex + ez * ez || 1), 0, 1)
+      best = Math.min(best, Math.hypot(x - a[0] - ex * t, z - a[2] - ez * t))
     }
-    box(group, stone, [0, 0.15, 3.1], [1.6, 0.3, 0.8])
+    return best
   }
-
-  /** 这个点能不能放一栋房子：在小镇里、台面平、不压路堤、不压湖、和已放的不挤。 */
-  const placed: [number, number][] = []
-  const housePlot = (x: number, z: number) => {
+  const placed: { x: number; z: number; r: number }[] = []
+  const housePlot = (x: number, z: number, radius: number) => {
     if (villageMask(x, z) < 0.85) return false
     if (railbedRelief(x, z) > 0.3) return false
+    if (Math.hypot(x - STATION_BUILDING.x, z - STATION_BUILDING.z) < 9.5 + radius) return false
+    // 整栋房子（不只是中心点）离轨道中线至少 3.5：不压轨道、不贴着车跑。
+    if (railDistance(x, z) < radius + 3.5) return false
     const target = goldenPeakHeight(x, z)
     if (target < GROUND_Y - 0.05) return false
+    const k = radius * 0.6
     for (const [dx, dz] of [
-      [3, 3],
-      [-3, 3],
-      [3, -3],
-      [-3, -3],
+      [k, k],
+      [-k, k],
+      [k, -k],
+      [-k, -k],
+      [k, 0],
+      [-k, 0],
+      [0, k],
+      [0, -k],
     ] as const)
-      if (Math.abs(goldenPeakHeight(x + dx, z + dz) - target) > 0.15) return false
-    return !placed.some(([px, pz]) => Math.hypot(px - x, pz - z) < 8.8)
+      if (Math.abs(goldenPeakHeight(x + dx, z + dz) - target) > 0.55) return false
+    return !placed.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + radius + 0.2)
   }
-  const houses: { x: number; z: number; y: number }[] = []
-  let churchPlaced = false
-  for (let level = 0; level < VILLAGE.levels.length; level++) {
-    const lowU = level === 0 ? 0 : VILLAGE.levels[level - 1]!.u
-    const highU = VILLAGE.levels[level]!.u
-    for (let v = -44; v <= 44; v += 4) {
-      const vj = v + (seedUnit(level * 29 + v) - 0.5) * 1.6
-      const from = level === 0 ? 4 : villageTerraceEdge(level - 1, vj) + 1
-      const to = villageTerraceEdge(level, vj)
-      const u = (from + to) / 2 + (seedUnit(level * 31 + v + 7) - 0.5) * 1.2
-      if (to - from < 7 || u < lowU || u > highU + 2) continue
-      const [x, z] = villagePoint(u, vj)
-      if (!housePlot(x, z)) continue
-      const y = goldenPeakHeight(x, z)
-      placed.push([x, z])
-      // 教堂：第二级台地上离湖最近的那一块，作小镇的锚点。
-      if (!churchPlaced && level === 1) {
-        churchPlaced = true
-        const church = new THREE.Group()
-        church.position.set(x, y, z)
-        church.rotation.y = facingLake
-        root.add(church)
-        box(church, 0xe9e5d6, [0, 3, 0], [5, 6, 8])
-        ctx.add(church, gable, roof, [0, 6, 0], [5.8, 2, 9], [0, Math.PI / 2, 0])
-        box(church, 0xe9e5d6, [0, 5, 3.4], [2.8, 10, 2.8])
-        ctx.add(church, cone, roof, [0, 12, 3.4], [2.2, 5, 2.2], [0, Math.PI / 4, 0])
-        for (const sx of [-2.55, 2.55]) for (const sz of [-2, 1]) box(church, 0x526975, [sx, 3, sz], [0.12, 1.8, 0.8])
-        box(church, 0x453b30, [0, 1.2, 4.85], [1.1, 2.4, 0.12])
-        box(church, 0x524c42, [0, 14.9, 3.4], [0.12, 1, 0.12])
-        box(church, 0x524c42, [0, 15, 3.4], [0.65, 0.12, 0.12])
-        continue
-      }
-      houses.push({ x, z, y })
-      chalet(x, z, y, 1.05, facingLake + (seedUnit(level * 7 + v) - 0.5) * 0.25)
+  const houses: { x: number; z: number; y: number; kind: HouseKind }[] = []
+  /** 镇里的花园树：房子之间留一块空地种一两棵圆冠树，镇子不是一张房子的方阵。 */
+  const gardenTree = (x: number, z: number, seed: number) => {
+    const y = goldenPeakHeight(x, z)
+    const size = 0.85 + 0.3 * seedUnit(seed + 5)
+    ctx.add(
+      root,
+      broadleaf,
+      [0x86a855, 0x799d4d, 0x97b35d][Math.floor(seedUnit(seed + 9) * 3)]!,
+      [x, y - 0.15, z],
+      [3 * size, 5.4 * size, 3 * size],
+      [0, seed, 0],
+      foliage,
+    )
+  }
+  // 教堂：第二级台地上离湖最近、够大的一块，作小镇的锚点。
+  for (let v = -6; v <= 30; v += 2) {
+    const u = (villageTerraceEdge(0, v) + VILLAGE.levels[0]!.bank + villageTerraceEdge(1, v)) / 2
+    const [x, z] = villagePoint(u, v)
+    if (!housePlot(x, z, 5)) continue
+    const y = goldenPeakHeight(x, z)
+    placed.push({ x, z, r: 5 })
+    const church = new THREE.Group()
+    church.position.set(x, y, z)
+    church.rotation.y = facingLake
+    root.add(church)
+    box(church, 0xeeeadc, [0, 3, 0], [5, 6, 8])
+    ctx.add(church, gable, roof, [0, 6, 0], [5.8, 2.2, 9], [0, Math.PI / 2, 0])
+    box(church, 0xeeeadc, [0, 6, 3.4], [2.8, 12, 2.8])
+    box(church, 0x3d352d, [0, 10.3, 4.82], [0.9, 1.2, 0.06])
+    ctx.add(church, cone, 0x3f444b, [0, 14.8, 3.4], [2.1, 5.6, 2.1], [0, Math.PI / 4, 0])
+    for (const sx of [-2.55, 2.55])
+      for (const sz of [-2, 1]) box(church, 0x526975, [sx, 3, sz], [0.12, 1.8, 0.8])
+    box(church, 0x453b30, [0, 1.2, 4.85], [1.1, 2.4, 0.12])
+    box(church, 0x524c42, [0, 18, 3.4], [0.12, 1, 0.12])
+    box(church, 0x524c42, [0, 18.1, 3.4], [0.65, 0.12, 0.12])
+    break
+  }
+  let hotels = 0
+  // 房子：在台面上随机取点、能放就放。大小、样式、朝向各不相同——
+  // 湖边一两座大旅馆，其余是木屋与彩色石墙小楼混着，镇边散几座原木仓房，五分之一是花园。
+  for (let i = 0; i < 2400; i++) {
+    // 湖边三级台地，加上车站台上站房两侧——车站周围本来就是镇子最热闹的地方。
+    const u = 4 + seedUnit(i * 3 + 801) * 44
+    const v = -44 + seedUnit(i * 3 + 802) * 88
+    const level = u < villageTerraceEdge(0, v) ? 0 : u < villageTerraceEdge(1, v) ? 1 : 2
+    const roll = seedUnit(i * 3 + 803)
+    const edgeOfTown = Math.abs(v) > 32 && roll < 0.5
+    const kind: HouseKind =
+      level === 0 && hotels < 2 && roll < 0.08
+        ? 'hotel'
+        : edgeOfTown && roll < 0.16
+          ? 'hut'
+          : roll < 0.52
+            ? 'chalet'
+            : 'townhouse'
+    const seed = i * 7 + 13
+    const { w, d } = houseFootprint(kind, seed)
+    const radius = Math.hypot(w, d) / 2
+    const [x, z] = villagePoint(u, v)
+    if (!housePlot(x, z, radius)) continue
+    placed.push({ x, z, r: radius })
+    if (kind !== 'hotel' && seedUnit(i + 911) < 0.12) {
+      gardenTree(x - 0.8, z + 0.6, i)
+      if (seedUnit(i + 913) < 0.6) gardenTree(x + 1.6, z - 1.2, i + 1)
+      continue
     }
+    if (kind === 'hotel') hotels++
+    // 多数正脸朝湖，带一点各自的偏转；约五分之一侧身（山墙朝邻居）。
+    const turn =
+      (seedUnit(i + 917) - 0.5) * 0.55 + (kind !== 'hotel' && seedUnit(i + 919) < 0.2 ? Math.PI / 2 : 0)
+    const y = goldenPeakHeight(x, z)
+    buildHouse(kit, root, kind, x, y, z, facingLake + turn, seed)
+    houses.push({ x, z, y, kind })
   }
   root.userData.villageHouses = houses.length
-  // 台与台之间的石砌挡土墙（高度场里那 1 单位宽的坡按 1.5 采样画不直，用一排石块立起来）。
-  for (let level = 0; level < VILLAGE.levels.length; level++) {
-    const low = GROUND_Y + (level === 0 ? 0 : VILLAGE.levels[level - 1]!.h)
-    const high = GROUND_Y + VILLAGE.levels[level]!.h
-    for (let v = -46; v <= 46; v += 2) {
-      const u = villageTerraceEdge(level, v) + 0.5
-      const [x, z] = villagePoint(u, v)
-      if (villageMask(x, z) < 0.9 || railbedRelief(x, z) > 0.5) continue
-      const tone = seedUnit(level * 61 + v) < 0.5 ? 0xb3aa91 : 0xa59c83
-      box(root, tone, [x, (low + high) / 2 - 0.2, z], [2.1, high - low + 0.5, 1.1], [0, facingLake, 0])
-      box(root, 0xcfc6ad, [x, high + 0.12, z], [2.15, 0.25, 1.3], [0, facingLake, 0])
+  root.userData.housePlots = placed
+  // 车站台下的长草坡：几丛圆冠树与灌木，坡上不是一块空草皮。
+  {
+    const bank = VILLAGE.levels[3]!
+    for (let v = -40; v <= 40; v += 3.1) {
+      if (seedUnit(v * 7 + 3) < 0.45) continue
+      const u = villageTerraceEdge(3, v) + bank.bank * (0.2 + 0.6 * seedUnit(v * 5 + 1))
+      const [x, z] = villagePoint(u, v + (seedUnit(v + 11) - 0.5) * 2)
+      if (villageMask(x, z) < 0.6 || railbedRelief(x, z) > 0.1) continue
+      if (Math.hypot(x - STATION_BUILDING.x, z - STATION_BUILDING.z) < 9) continue
+      if (seedUnit(v * 3 + 17) < 0.6) gardenTree(x, z, v * 13)
+      else shrub(x, goldenPeakHeight(x, z) - 0.1, z, 0.9 + 0.4 * seedUnit(v), v)
     }
   }
-  // 台与台之间的石阶：每级两道，从下一级台面爬上来。
+  // 台坎脚下一道就地取材的干砌石墙：两层错缝的扁石，长短不一，偶尔断开让草坡露出来。
+  for (let level = 0; level < VILLAGE.levels.length - 1; level++) {
+    const low = GROUND_Y + (level === 0 ? 0 : VILLAGE.levels[level - 1]!.h)
+    let v = -46
+    while (v <= 46) {
+      const seed = level * 997 + Math.round(v * 10)
+      const size = 0.62 + seedUnit(seed + 3) * 0.22
+      const length = size * (1.1 + 0.6 * seedUnit(seed + 7))
+      v += length * 0.95
+      if (seedUnit(Math.floor(v / 9) * 31 + level) < 0.15) continue
+      const u = villageTerraceEdge(level, v) + 0.2
+      const [x, z] = villagePoint(u, v)
+      if (villageMask(x, z) < 0.9 || railbedRelief(x, z) > 0.5) continue
+      // 墙顺着台坎走向：取台坎线的切线方向。
+      const [ax, az] = villagePoint(villageTerraceEdge(level, v - 0.5), v - 0.5)
+      const [bx, bz] = villagePoint(villageTerraceEdge(level, v + 0.5), v + 0.5)
+      const along = Math.atan2(bx - ax, bz - az) - Math.PI / 2
+      fieldStone(kit, root, x, low + size * 0.25, z, size, along, seed)
+      if (seedUnit(seed + 4) < 0.8) {
+        const [x2, z2] = villagePoint(u + 0.08, v + length * 0.45)
+        fieldStone(kit, root, x2, low + size * 0.72, z2, size * 0.9, along, seed + 9)
+      }
+    }
+  }
+  // 台与台之间的石阶：每级两道，顺着草坡爬上去。
   for (let level = 0; level < VILLAGE.levels.length - 1; level++)
     for (const v of [-14 + level * 3, 12 - level * 4]) {
       const edge = villageTerraceEdge(level, v)
-      const low = GROUND_Y + (level === 0 ? 0 : VILLAGE.levels[level - 1]!.h)
-      const high = GROUND_Y + VILLAGE.levels[level]!.h
+      const bank = VILLAGE.levels[level]!.bank
       const steps = 6
       for (let k = 0; k < steps; k++) {
-        const [x, z] = villagePoint(edge - 1.6 + (k / steps) * 2.6, v)
+        const [x, z] = villagePoint(edge + ((k + 0.5) / steps) * bank, v)
         if (villageMask(x, z) < 0.9) break
-        box(root, 0xbfb69c, [x, low + ((k + 0.5) / steps) * (high - low) - 0.1, z], [2, (high - low) / steps + 0.2, 0.5], [0, facingLake, 0])
+        box(
+          root,
+          0xc4bba1,
+          [x, goldenPeakHeight(x, z) - 0.05, z],
+          [2, 0.3, bank / steps + 0.15],
+          [0, facingLake, 0],
+        )
       }
     }
   // 湖岸步道与码头、路灯。
@@ -310,7 +454,15 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
     box(root, 0xc5b48b, [x, GROUND_Y + 0.07, z], [1.4, 0.12, 2.2], [0, facingLake, 0])
     if (Math.round(v / 1.2) % 7 === 0) {
       ctx.beam(root, [x, GROUND_Y, z], [x, GROUND_Y + 2.6, z], 0.08, 0x3f3a33)
-      ctx.add(root, ctx.box, 0xffffff, [x, GROUND_Y + 2.75, z], [0.35, 0.4, 0.35], [0, 0, 0], ctx.glow)
+      ctx.add(
+        root,
+        ctx.box,
+        0xffffff,
+        [x, GROUND_Y + 2.75, z],
+        [0.35, 0.4, 0.35],
+        [0, 0, 0],
+        ctx.glow,
+      )
     }
   }
   for (const v of [-8, 10]) {
@@ -323,92 +475,192 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
       box(root, 0xa28259, [x, LAKE_Y + 0.9, z], [2.4, 0.18, 0.5], [0, facingLake, 0])
       if (k % 4 === 0)
         for (const side of [-1, 1])
-          box(root, wood, [x + dirZ * side * 1.1, LAKE_Y - 0.6, z - dirX * side * 1.1], [0.2, 3.2, 0.2])
+          box(
+            root,
+            wood,
+            [x + dirZ * side * 1.1, LAKE_Y - 0.6, z - dirX * side * 1.1],
+            [0.2, 3.2, 0.2],
+          )
     }
   }
 
-  // 站楼：比民居大一号，坐在最上一级的车站台上，正对月台。
-  chalet(STATION_BUILDING.x, STATION_BUILDING.z, RAIL_Y, 1.05, facingLake)
 
-  // ─── 针叶树 ─────────────────────────────────────────────────────────────────
-  const tree = (x: number, y: number, z: number, height: number, radius: number, seed: number) => {
-    ctx.add(root, trunk, 0x65523c, [x, y + height * 0.24, z], [0.22, height * 0.55, 0.22])
-    for (let tier = 0; tier < 3; tier++)
+  // ─── 林子：一份密度场种满台面、林沟、山裙与谷边林坡 ─────────────────────────
+  const spruceTones = [0x315f47, 0x386849, 0x416f4b, 0x49784f, 0x557f51]
+  const broadTones = [0x789955, 0x6f914f, 0x86a35a, 0x64864c]
+  const spots = forestSpots()
+  for (const t of spots) {
+    const turn = hashUnit(t.x, t.z, 9) * Math.PI * 2
+    // 山后与谷缘使用更冷、更暗的绿；低处湖村附近稍暖。树林由片区组织，不再像随机色糖果。
+    const depth = 1 - THREE.MathUtils.smoothstep(t.z, -150, -20)
+    const toneSeed = Math.min(0.999, hashUnit(t.x, t.z, 7) * 0.62 + depth * 0.22)
+    if (t.kind === 'spruce')
       ctx.add(
         root,
-        cone,
-        tier === 2 ? 0x5e8247 : tier === 1 ? 0x3f6c46 : 0x335c3d,
-        [x + 0.1 * tier, y + height * (0.4 + tier * 0.19), z],
-        [radius * (1 - tier * 0.23), height * 0.63, radius * (1 - tier * 0.23)],
-        [0, seedUnit(seed + 31) * 6.28, 0],
+        crown,
+        spruceTones[Math.floor(toneSeed * spruceTones.length)]!,
+        [t.x, t.y - 0.35, t.z],
+        [t.radius, t.height, t.radius * (0.92 + 0.16 * hashUnit(t.x, t.z, 8))],
+        [0, turn, 0],
+        foliage,
+      )
+    else
+      ctx.add(
+        root,
+        broadleaf,
+        broadTones[Math.floor(toneSeed * broadTones.length)]!,
+        [t.x, t.y - 0.2, t.z],
+        [t.radius * 1.15, t.height, t.radius * 1.15],
+        [0, turn, 0],
+        foliage,
       )
   }
-  // 圆顶山每一级台面上的一排排树：层次感的关键（岩块 / 树 / 岩块 / 树……）。
-  massifLedgeSpots().forEach((p, k) => {
-    const height = (4.2 + seedUnit(k * 5) * 2.8) * p.scale,
-      radius = (1.25 + seedUnit(k * 5 + 2) * 0.5) * p.scale
-    tree(p.x, p.y, p.z, height, radius, k)
-  })
-  const treeSpots: { x: number; z: number; radius: number }[] = []
-  for (let i = 0; i < 16000; i++) {
-    const x = -205 + seedUnit(i * 7 + 12) * 410,
-      z = -245 + seedUnit(i * 7 + 13) * 445,
-      h = goldenPeakHeight(x, z)
-    if (h < GROUND_Y + 0.3 || h > 72 || riverDistance(x, z) < 4.5 || inTown(x, z)) continue
-    if (railbedRelief(x, z) > 0.3) continue
-    // 远山不长树（蓝灰色，读成远处）。
-    if (ridgeRelief(x, z) > rimRelief(x, z) + 0.5) continue
-    // 圆顶山的退台面交给上面那几排；这里只种山顶和背坡。
-    const { theta } = domeInset(x, z)
-    if (massifRelief(x, z) > 0.3 && terraceWeight(theta) > 0.3 && h < 64) continue
-    const radius = 1.5 + seedUnit(i + 53) * 1.4
-    if (
-      [
-        [-radius, 0],
-        [radius, 0],
-        [0, -radius],
-        [0, radius],
-        [0, 0],
-      ].some(([dx, dz]) => goldenPeakTerrainAt(x + dx!, z + dz!) !== 'background')
-    )
-      continue
-    const slope = Math.max(Math.abs(goldenPeakHeight(x + 1, z) - h), Math.abs(goldenPeakHeight(x, z + 1) - h))
-    if (slope > 0.95 || wobble(x, z, 0.065) < -0.25 || seedUnit(i + 500) < 0.25) continue
-    const height = 4 + seedUnit(i + 92) * 5.5
-    treeSpots.push({ x, z, radius })
-    tree(x, h, z, height, radius, i)
-    if (i % 4 === 0)
-      ctx.add(root, ctx.rock, 0x9b9479, [x + radius * 0.7, h + 0.2, z], [1.1, 0.8, 0.9], [0, i, 0])
-  }
-  root.userData.treeSpots = treeSpots
-  // 草甸外缘一圈大块灰色圆石，三五成堆，堆边几棵树（概念图里林带与草甸的交界）。
-  for (let i = 0; i < 260; i++) {
+  root.userData.forestSpots = spots.length
+
+  // 草甸外缘：林子与草甸之间零星几堆半埋的圆石，三两块一堆，不连成一圈。
+  for (let i = 0; i < 46; i++) {
     const a = seedUnit(i * 5 + 7000) * Math.PI * 2
-    const edge = 1.02 + 0.08 * seedUnit(i * 5 + 7001)
-    const wob = 1 + 0.1 * Math.sin(a * 3 + 1) + 0.06 * Math.sin(a * 5 - 0.7) + 0.04 * Math.sin(a * 7 + 2)
+    const edge = 1.03 + 0.1 * seedUnit(i * 5 + 7001)
+    const wob =
+      1 + 0.1 * Math.sin(a * 3 + 1) + 0.06 * Math.sin(a * 5 - 0.7) + 0.04 * Math.sin(a * 7 + 2)
     const x = VALLEY.x + Math.cos(a) * VALLEY.rx * edge * wob,
       z = VALLEY.z + Math.sin(a) * VALLEY.rz * edge * wob
     if (goldenPeakTerrainAt(x, z) !== 'background' || inTown(x, z)) continue
     const h = goldenPeakHeight(x, z)
     if (h > GROUND_Y + 4 || h < GROUND_Y - 0.5) continue
-    const n = 2 + Math.floor(seedUnit(i + 7100) * 3)
+    const n = 2 + Math.floor(seedUnit(i + 7100) * 2)
     for (let k = 0; k < n; k++) {
-      const s = 1.2 + seedUnit(i * 7 + k + 7200) * 2.4
-      const ox = (seedUnit(i * 7 + k + 7300) - 0.5) * 5,
-        oz = (seedUnit(i * 7 + k + 7400) - 0.5) * 5
+      const s = 0.9 + seedUnit(i * 7 + k + 7200) * 1.3 * (k === 0 ? 1 : 0.6)
+      const ox = (seedUnit(i * 7 + k + 7300) - 0.5) * 3.4,
+        oz = (seedUnit(i * 7 + k + 7400) - 0.5) * 3.4
       if (goldenPeakTerrainAt(x + ox, z + oz) !== 'background') continue
-      ctx.add(root, ctx.rock, k % 2 ? 0xa9a597 : 0x908d82, [x + ox, goldenPeakHeight(x + ox, z + oz) + s * 0.25, z + oz], [s, s * 0.75, s * 0.9], [0, i + k, 0])
+      ctx.add(
+        root,
+        boulder,
+        k % 2 ? 0xaaa596 : 0x96938a,
+        [x + ox, goldenPeakHeight(x + ox, z + oz) - s * 0.18, z + oz],
+        [s, s * 0.5, s * 0.85],
+        [0, i + k, 0],
+      )
     }
   }
-  // 湖岸与圆顶山脚的石块。
-  for (let i = 0; i < 1600; i++) {
-    const x = -140 + seedUnit(i * 3 + 2000) * 240,
-      z = -100 + seedUnit(i * 3 + 2001) * 85
+  // 湖岸卵石：沿水线一圈小而扁的，半截没在水里。
+  for (let i = 0; i < 420; i++) {
+    const x = -70 + seedUnit(i * 3 + 2000) * 120,
+      z = -90 + seedUnit(i * 3 + 2001) * 72
     const h = goldenPeakHeight(x, z),
-      s = 0.9 + seedUnit(i + 2400) * 2.2
-    if (h < LAKE_Y - 0.6 || h > GROUND_Y + 1.5 || inTown(x, z) || railbedRelief(x, z) > 0.3) continue
+      s = 0.55 + seedUnit(i + 2400) * 0.9
+    if (h < LAKE_Y - 0.5 || h > GROUND_Y + 0.4 || inTown(x, z) || railbedRelief(x, z) > 0.3)
+      continue
     if (goldenPeakTerrainAt(x, z) !== 'background') continue
-    ctx.add(root, ctx.rock, i % 3 ? 0xb3a687 : 0x8a8774, [x, h + s * 0.12, z], [s, s * 0.65, s * 0.8], [0, i * 0.8, 0])
+    ctx.add(
+      root,
+      boulder,
+      i % 3 ? 0xb4aa90 : 0x8f8c7c,
+      [x, h - s * 0.12, z],
+      [s, s * 0.42, s * 0.8],
+      [0, i * 0.8, 0],
+    )
+  }
+  // 山脚碎石裙上的落石：崖脚一带少量，半埋、扁，顺着坡。
+  for (let i = 0; i < 260; i++) {
+    const x = -140 + seedUnit(i * 13 + 710) * 270,
+      z = -190 + seedUnit(i * 13 + 711) * 130
+    const surface = x < 0 ? MASSIF_SURFACE : HORN_SURFACE,
+      sample = surface.sample(x, z),
+      h = goldenPeakHeight(x, z)
+    if (sample.height < 1 || sample.height > 14 || sample.slope < 0.25 || sample.slope > 0.9)
+      continue
+    if (inTown(x, z) || railbedRelief(x, z) > 0.1 || seedUnit(i + 621) > 0.55) continue
+    if (Math.abs(h - GROUND_Y - sample.height) > 0.2) continue
+    const size = 1 + seedUnit(i + 624) * 1.4
+    ctx.add(
+      root,
+      boulder,
+      x < 0 ? 0xbcae94 : 0xa3a197,
+      [x, h - size * 0.3, z],
+      [size * 1.1, size * 0.55, size * 1.3],
+      [0.1, Math.atan2(-sample.dx, -sample.dz), 0.05],
+      nature,
+    )
+  }
+  // 台坎草坡上：一溜花灌木，把矮墙上沿软化掉。
+  for (let level = 0; level < 3; level++)
+    for (let v = -30; v <= 26; v += 3.6) {
+      const bank = VILLAGE.levels[level]!.bank
+      const [x, z] = villagePoint(
+        villageTerraceEdge(level, v) + bank * 0.55,
+        v + seedUnit(v * 3 + level),
+      )
+      if (villageMask(x, z) < 0.85 || railbedRelief(x, z) > 0.1) continue
+      shrub(x, goldenPeakHeight(x, z) - 0.1, z, 0.65 + seedUnit(v + level) * 0.35, v + level)
+    }
+  // 林缘灌丛与野花：只在林子边上（密度不高不低处），林子与草甸之间有一道软边。
+  for (let i = 0; i < 1400; i++) {
+    const x = -160 + seedUnit(i * 11 + 501) * 320,
+      z = -170 + seedUnit(i * 11 + 502) * 330
+    const h = goldenPeakHeight(x, z)
+    if (h < GROUND_Y + 0.1 || h > GROUND_Y + 40) continue
+    const density = forestDensity(x, z)
+    if (density < 0.08 || density > 0.55 || seedUnit(i + 77) > 0.6) continue
+    if (goldenPeakTerrainAt(x, z) !== 'background') continue
+    const radius = 0.6 + seedUnit(i + 3) * 0.6
+    shrub(x, h - 0.12, z, radius, i)
+    if (i % 3 === 0)
+      for (let k = 0; k < 4; k++) {
+        const a = k * 2.4 + i,
+          px = x + Math.cos(a) * radius * 1.1,
+          pz = z + Math.sin(a) * radius * 0.9
+        ctx.add(
+          root,
+          boulder,
+          [0xf1e6b8, 0xe6b8c4, 0xc9b6e2, 0xf5f2ea][k]!,
+          [px, goldenPeakHeight(px, pz) + 0.25, pz],
+          [0.2, 0.13, 0.2],
+          [0, a, 0],
+          nature,
+        )
+      }
+  }
+
+  // 谷底花甸：花只沿两侧林缘与湖岸形成几片宽窄不一的色带，中间的可建草甸保持安静。
+  // 远看先读成奶白、金黄、淡紫三种暖色节奏，靠近后才看见是一簇簇小花。
+  const meadowFlowerTones = [0xf3e6ad, 0xf6f0da, 0xd9bdd8, 0xe9b67f]
+  for (let i = 0; i < 1500; i++) {
+    const x = -132 + seedUnit(i * 17 + 8101) * 264
+    const z = -94 + seedUnit(i * 17 + 8102) * 244
+    const h = goldenPeakHeight(x, z)
+    if (Math.abs(h - GROUND_Y) > 0.32 || inTown(x, z) || railbedRelief(x, z) > 0.05) continue
+    const lakeQ = Math.hypot((x + 6) / 48, (z + 48) / 27)
+    const sideBand = THREE.MathUtils.smoothstep(Math.abs(x), 42, 112)
+    const shoreBand = 1 - THREE.MathUtils.smoothstep(Math.abs(lakeQ - 1), 0.06, 0.3)
+    const patch = 0.5 + 0.5 * Math.sin(x * 0.075 + Math.sin(z * 0.045) * 2.2)
+    const density = Math.max(sideBand * 0.68, shoreBand * 0.82) * patch
+    if (seedUnit(i * 17 + 8103) > density * 0.62) continue
+    const tone = meadowFlowerTones[Math.floor(seedUnit(i + 8110) * meadowFlowerTones.length)]!
+    const size = 0.22 + seedUnit(i + 8120) * 0.2
+    ctx.add(
+      root,
+      boulder,
+      tone,
+      [x, h + 0.22 + size * 0.25, z],
+      [size * 1.25, size * 0.5, size],
+      [0, i * 0.73, 0],
+      nature,
+    )
+  }
+
+  // 水边芦草是湖与草甸之间的中间层；只在远离村落的岸段出现，避免岸线像卵石描边。
+  for (let i = 0; i < 280; i++) {
+    const a = seedUnit(i * 19 + 8301) * Math.PI * 2
+    if (Math.cos(a) > 0.35) continue
+    const radius = 0.94 + seedUnit(i * 19 + 8302) * 0.13
+    const x = -6 + Math.cos(a) * 45 * radius
+    const z = -48 + Math.sin(a) * 24 * radius
+    const h = goldenPeakHeight(x, z)
+    if (h < LAKE_Y - 0.15 || h > GROUND_Y + 0.25) continue
+    const r = 0.38 + seedUnit(i + 8303) * 0.35
+    shrub(x, h - 0.18, z, r, i + 8300)
   }
 
   // ─── 索道：钢缆、两座钢架塔、中间站与山顶站 ──────────────────────────────────
@@ -420,12 +672,70 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
       .clone()
       .lerp(b, t)
       .add(new THREE.Vector3(0, -sag * 4 * t * (1 - t), 0))
-  for (const p of [shoulder, summit]) {
-    const h = goldenPeakHeight(p.x, p.z)
-    box(root, stone, [p.x, h + 0.3, p.z], [9, 0.8, 7.5])
-    box(root, 0xd3c5a5, [p.x, (h + p.y) / 2, p.z], [7, p.y - h, 5])
-    ctx.add(root, gable, roof, [p.x, p.y + 0.6, p.z], [8, 1.6, 6])
+  /**
+   * 山站：石砌基础 + 白墙底层 + 木构上层 + 大坡屋顶，屋脊顺着来缆方向，缆线从山墙上的深色
+   * 洞口进站。站房坐在台面朝来缆一侧的边沿上，前半截探出去，下面是一段顺坡往下的石基础
+   * ——高山缆车站本来就是这样"扒"在山肩上的，不是一个立在平台中间的高箱子。
+   */
+  const mountainStation = (
+    station: THREE.Vector3,
+    padCentre: { x: number; z: number },
+    cables: THREE.Vector3[],
+    seed: number,
+  ) => {
+    const level = goldenPeakHeight(padCentre.x, padCentre.z)
+    const from = cables[0]!
+    const group = new THREE.Group()
+    group.position.set(station.x, level, station.z)
+    group.rotation.y = Math.atan2(from.x - station.x, from.z - station.z)
+    root.add(group)
+    const L = 9.5,
+      W = 7.4,
+      cable = station.y - level,
+      eave = cable + 1.1
+    // 基础：往下一直砌进坡里，探出台面的那半截读成一段石墙。
+    // 矮石基：只露出一截勒脚，其余埋进山肩；探出台面的那一小截读成一段石墙。
+    box(group, 0x9d968a, [0, -1.2, 0], [W + 1.2, 3.8, L + 1.2])
+    box(group, 0xb4ad9c, [0, 0.55, 0], [W + 1.4, 0.3, L + 1.4])
+    // 白墙底层、木构上层、出檐很深的坡屋顶。
+    box(group, 0xe6e0d0, [0, 0.7 + 1.35, 0], [W, 2.7, L])
+    box(group, 0x7c5a3d, [0, 3.4 + (eave - 3.4) / 2, 0], [W + 0.1, eave - 3.4, L + 0.1])
+    ctx.add(group, gable, roof, [0, eave, 0], [L + 2, 2.8, W + 2.2], [0, Math.PI / 2, 0])
+    box(group, 0x6f6a62, [W / 2 - 1.4, eave + 2.2, -1.5], [0.8, 1.6, 0.8])
+    // 两侧窗，夜里亮。
+    for (const side of [-1, 1])
+      for (const k of [-2.6, 0, 2.6]) {
+        box(group, 0x3a3631, [side * (W / 2 + 0.03), 2.1, k], [0.1, 1.2, 1.1])
+        ctx.add(group, ctx.box, 0xffffff, [side * (W / 2 + 0.06), 2.1, k], [0.06, 0.9, 0.8], [0, 0, 0], ctx.glow)
+      }
+    // 缆线进出的洞口：按每条缆的方向落在对应的那面墙上。
+    const inverse = new THREE.Matrix4().makeRotationY(-group.rotation.y)
+    for (const end of cables) {
+      const d = end.clone().sub(station).setY(0).applyMatrix4(inverse)
+      const y = cable - 1.4
+      if (Math.abs(d.z) >= Math.abs(d.x))
+        box(group, 0x22272a, [0, y, Math.sign(d.z) * (L / 2 + 0.06)], [3, 2.8, 0.12])
+      else box(group, 0x22272a, [Math.sign(d.x) * (W / 2 + 0.06), y, 0], [0.12, 2.8, 3])
+    }
+    // 基础脚下几块落石，把石墙接进山坡。
+    for (let k = 0; k < 4; k++) {
+      const a = group.rotation.y + (k - 1.5) * 0.7
+      const r = L / 2 + 1.5
+      const bx = station.x + Math.sin(a) * r,
+        bz = station.z + Math.cos(a) * r
+      const size = 1.2 + seedUnit(seed + k) * 1.1
+      ctx.add(
+        root,
+        boulder,
+        0x9a958b,
+        [bx, goldenPeakHeight(bx, bz) - size * 0.3, bz],
+        [size * 1.2, size * 0.7, size],
+        [0, seed + k, 0],
+      )
+    }
   }
+  mountainStation(shoulder, HORN_PAD, [valley, summit], 11)
+  mountainStation(summit, MASSIF_PAD, [shoulder], 23)
   {
     const dx = shoulder.x - valley.x,
       dz = shoulder.z - valley.z,
@@ -437,10 +747,28 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
         h = goldenPeakHeight(p.x, p.z)
       // A 字钢架：两条腿往两侧叉开，顶上一根横梁托两根缆。
       for (const side of [-1, 1]) {
-        ctx.beam(root, [p.x + sideX * side * 2.6, h, p.z + sideZ * side * 2.6], [p.x + sideX * side * 0.7, p.y + 0.3, p.z + sideZ * side * 0.7], 0.22, 0x5d6662)
-        ctx.beam(root, [p.x + sideX * side * 1.9, h + (p.y - h) * 0.3, p.z + sideZ * side * 1.9], [p.x - sideX * side * 1.2, h + (p.y - h) * 0.62, p.z - sideZ * side * 1.2], 0.1, 0x5d6662)
+        ctx.beam(
+          root,
+          [p.x + sideX * side * 2.6, h, p.z + sideZ * side * 2.6],
+          [p.x + sideX * side * 0.7, p.y + 0.3, p.z + sideZ * side * 0.7],
+          0.22,
+          0x5d6662,
+        )
+        ctx.beam(
+          root,
+          [p.x + sideX * side * 1.9, h + (p.y - h) * 0.3, p.z + sideZ * side * 1.9],
+          [p.x - sideX * side * 1.2, h + (p.y - h) * 0.62, p.z - sideZ * side * 1.2],
+          0.1,
+          0x5d6662,
+        )
       }
-      box(root, 0x4f5854, [p.x, p.y + 0.35, p.z], [0.35, 0.35, 3.2], [0, Math.atan2(sideX, sideZ), 0])
+      box(
+        root,
+        0x4f5854,
+        [p.x, p.y + 0.35, p.z],
+        [0.35, 0.35, 3.2],
+        [0, Math.atan2(sideX, sideZ), 0],
+      )
     }
   }
   for (const [a, b, sag] of [
@@ -451,7 +779,11 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
       dz = b.z - a.z,
       span = Math.hypot(dx, dz)
     for (const side of [-1, 1]) {
-      const off = new THREE.Vector3((-dz / span) * side * ROPEWAY.side, 0, (dx / span) * side * ROPEWAY.side)
+      const off = new THREE.Vector3(
+        (-dz / span) * side * ROPEWAY.side,
+        0,
+        (dx / span) * side * ROPEWAY.side,
+      )
       for (let i = 0; i < 40; i++) {
         const p = cableAt(a, b, i / 40, sag).add(off),
           q = cableAt(a, b, (i + 1) / 40, sag).add(off)
@@ -463,11 +795,11 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
   // ─── 瀑布与河 ───────────────────────────────────────────────────────────────
   const fallMat = ctx.material(
     new THREE.MeshStandardMaterial({
-      color: 0xf4fbfc,
-      emissive: 0x6d8890,
+      color: 0xcce8e8,
+      emissive: 0x426b72,
       transparent: true,
-      opacity: 0.96,
-      roughness: 0.36,
+      opacity: 0.84,
+      roughness: 0.28,
       side: THREE.DoubleSide,
       depthWrite: false,
     }),
@@ -477,33 +809,68 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
     shader.uniforms.uFlowTime = clock
     shader.vertexShader =
       'varying vec3 flowP;\n' +
-      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nflowP=position;')
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nflowP=position;',
+      )
     shader.fragmentShader =
       'uniform float uFlowTime; varying vec3 flowP;\n' +
       shader.fragmentShader.replace(
         '#include <color_fragment>',
-        '#include <color_fragment>\nfloat flow=.5+.5*sin((flowP.x+flowP.z)*9.+sin(flowP.y*.15+uFlowTime*2.)*.4); diffuseColor.rgb*=.92+.08*flow; diffuseColor.a*=.86+.14*flow;',
+        '#include <color_fragment>\nfloat streak=.5+.5*sin((flowP.x*.8+flowP.z*.6)*7.+sin(flowP.y*.3)*.8);float fallBand=.5+.5*sin(flowP.y*1.1+uFlowTime*7.+streak*2.);float flow=mix(streak,fallBand,.45); diffuseColor.rgb*=.86+.2*flow; diffuseColor.a*=.78+.22*flow;',
       )
     // 火瀑：瀑布上半截落在日照线以上时被染橙（与岩面同一条日照线）。
     patchAlpenglow(shader, glow, 'flowP.y')
   }
-  fallMat.customProgramCacheKey = () => 'golden-fall-v4'
+  fallMat.customProgramCacheKey = () => 'golden-fall-v6'
   {
     const path = waterfallPath()
+    const { stream } = fallLip()
     const positions: number[] = [],
       indices: number[] = []
+    const ox = Math.cos(FALL_BEARING),
+      oz = Math.sin(FALL_BEARING)
+    // 横向：沿岩面（垂直于出水方向）。
+    const tx = -oz,
+      tz = ox
+    /**
+     * 水柱：每个路径点一圈扁椭圆截面（宽 w、厚 0.42w），连成一根有体积的水柱——
+     * 从侧面看也是一股水，不是一张纸片。上窄下宽，边缘慢慢摆动。
+     */
+    const RING = 10
     path.forEach((p, i) => {
       const t = i / (path.length - 1)
-      const width = 2.2 + t * 2.4
-      // 横向沿岩面切线（垂直于山心方向）。
-      const dx = p.x - (-62),
-        dz = p.z - (-112)
-      const length = Math.hypot(dx, dz)
-      const tx = -dz / length,
-        tz = dx / length
-      positions.push(p.x - tx * width, p.y, p.z - tz * width, p.x + tx * width, p.y, p.z + tz * width)
-      if (i < path.length - 1) {
-        const j = i * 2
+      const w = (0.95 + t * 1.25) * (0.92 + 0.08 * Math.sin(t * Math.PI * 5 + 0.4))
+      const th = w * 0.42
+      for (let k = 0; k < RING; k++) {
+        const a = (k / RING) * Math.PI * 2
+        const across = Math.cos(a) * w,
+          depth = Math.sin(a) * th
+        positions.push(p.x + tx * across + ox * depth, p.y, p.z + tz * across + oz * depth)
+      }
+      if (i < path.length - 1)
+        for (let k = 0; k < RING; k++) {
+          const a = i * RING + k,
+            b = i * RING + ((k + 1) % RING),
+            c = a + RING,
+            d = b + RING
+          indices.push(a, c, b, b, c, d)
+        }
+    })
+    // 山顶溪：贴着溪槽的一条水面，接到瀑布顶上——水有来处。
+    const base = positions.length / 3
+    const streamPoints = [...stream, path[0]!]
+    streamPoints.forEach((p, i) => {
+      const next = streamPoints[Math.min(i + 1, streamPoints.length - 1)]!,
+        prev = streamPoints[Math.max(i - 1, 0)]!
+      const dx = next.x - prev.x,
+        dz = next.z - prev.z,
+        l = Math.hypot(dx, dz) || 1
+      const w = 0.7 + 0.3 * (i / streamPoints.length)
+      const y = i === streamPoints.length - 1 ? p.y : goldenPeakHeight(p.x, p.z) + 0.18
+      positions.push(p.x - (dz / l) * w, y, p.z + (dx / l) * w, p.x + (dz / l) * w, y, p.z - (dx / l) * w)
+      if (i < streamPoints.length - 1) {
+        const j = base + i * 2
         indices.push(j, j + 2, j + 1, j + 1, j + 2, j + 3)
       }
     })
@@ -515,11 +882,44 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
     fall.name = '岩壁瀑布'
     fall.renderOrder = 4
     root.add(fall)
-    // 落水处一圈白沫。
+    // 落水处白沫与三段薄雾，把竖向水带接回湖面，也弱化山脚的硬切线。
     const foot = path.at(-1)!
     for (let k = 0; k < 9; k++) {
       const a = (k / 9) * Math.PI * 2
-      ctx.add(root, ctx.sphere, 0xf2f6f6, [foot.x + Math.cos(a) * 2.2, LAKE_Y + 0.15, foot.z + Math.sin(a) * 1.6], [1.4, 0.35, 1.2])
+      ctx.add(
+        root,
+        ctx.sphere,
+        0xf2f6f6,
+        [foot.x + Math.cos(a) * 2.2, LAKE_Y + 0.15, foot.z + Math.sin(a) * 1.6],
+        [1.4, 0.35, 1.2],
+      )
+    }
+    const mist = ctx.material(
+      new THREE.MeshStandardMaterial({
+        color: 0xe4f2ef,
+        emissive: 0x6f8c8b,
+        transparent: true,
+        opacity: 0.34,
+        roughness: 1,
+        depthWrite: false,
+      }),
+    )
+    for (let k = 0; k < 16; k++) {
+      const a = seedUnit(k + 8500) * Math.PI * 2
+      const r = 1.2 + seedUnit(k + 8510) * 4
+      ctx.add(
+        root,
+        boulder,
+        0xe7f3ef,
+        [
+          foot.x + Math.cos(a) * r,
+          LAKE_Y + 0.45 + seedUnit(k + 8520) * 1.7,
+          foot.z + Math.sin(a) * r * 0.55,
+        ],
+        [1.1 + seedUnit(k) * 1.8, 0.42 + seedUnit(k + 2) * 0.55, 0.8 + seedUnit(k + 4)],
+        [0, a, 0],
+        mist,
+      )
     }
   }
   const streamParts: THREE.BufferGeometry[] = []
@@ -540,7 +940,10 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
         const geo = new THREE.BufferGeometry()
         geo.setAttribute(
           'position',
-          new THREE.Float32BufferAttribute([x - 1.3, y, z, x + 1.3, y, z, nx - 1.3, ny, nz, nx + 1.3, ny, nz], 3),
+          new THREE.Float32BufferAttribute(
+            [x - 1.3, y, z, x + 1.3, y, z, nx - 1.3, ny, nz, nx + 1.3, ny, nz],
+            3,
+          ),
         )
         geo.setIndex([0, 2, 1, 1, 2, 3])
         geo.computeVertexNormals()
