@@ -12,6 +12,7 @@ import {
 } from './goldenPeakNatureGeometry'
 import { HORN_PAD, HORN_SURFACE, MASSIF_PAD, MASSIF_SURFACE } from './goldenPeakMountainShape'
 import { fallLip, waterfallPath, westPortalFace } from './goldenPeakMassif'
+import { createWaterfallSpray } from './goldenPeakWaterfallSpray'
 import { forestDensity, forestSpots } from './goldenPeakForest'
 import {
   type BuildingKit,
@@ -34,6 +35,7 @@ import {
 } from '../../data/alpineTransit'
 import { TUNNEL_BOTTOM, TUNNEL_HALF_WIDTH, TUNNEL_WALL_HEIGHT } from './goldenPeakTunnels'
 import {
+  CUTTING_LENGTH,
   FALL_BEARING,
   GROUND_Y,
   LAKE_Y,
@@ -46,6 +48,7 @@ import {
   inTown,
   lakeshoreMask,
   LAKE,
+  HAMLETS,
   meadowPathDistance,
   railbedRelief,
   villageCoords,
@@ -255,6 +258,104 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
   const portalGeo = ctx.geometry(
     new THREE.ExtrudeGeometry(archRing, { depth: 0.8, bevelEnabled: false, curveSegments: 14 }),
   )
+  /**
+   * 东隧道口的路堑：尖峰网格在路堑里是整块挖掉的（着色器 discard），两侧本该是切开的山体，
+   * 却什么也没画，露出下面的草地——读成"山上凹进去一块、里面搭了个门"。这里按山区铁路的
+   * 做法补上：两侧倾斜的干砌石护墙（斜度与挖切面一致，墙背正好贴着山面），洞门外一道带
+   * 压顶的石端墙，墙头与路堑口几块落石。
+   */
+  function eastCutting(portal: THREE.Group, px: number, pz: number, ix: number, iz: number) {
+    const batter = 0.55
+    const lean = Math.atan(batter)
+    // 局部 +x 在世界里的方向（portal 绕 y 转了 atan2(-ix, -iz)）。
+    const ax = -iz,
+      az = ix
+    const surfaceAt = (along: number, across: number) =>
+      GROUND_Y + HORN_SURFACE.height(px - ix * along + ax * across, pz - iz * along + az * across)
+    for (let along = 0.6; along < CUTTING_LENGTH - 0.5; along += 0.9)
+      for (const side of [-1, 1]) {
+        // 墙顶 = 挖切面与山面的交线：沿切面往外走，直到山面低过切面。
+        let top = RAIL_Y
+        for (let y = RAIL_Y + 0.5; y < RAIL_Y + 30; y += 0.5) {
+          const across = 2.7 + batter * (y - RAIL_Y)
+          if (surfaceAt(along, side * across) < y) break
+          top = y
+        }
+        const hh = top - RAIL_Y
+        if (hh < 0.6) continue
+        const mid = RAIL_Y + hh / 2
+        const across = 2.7 + 0.45 + batter * (mid - RAIL_Y)
+        const tone = seedUnit(along * 7 + side) < 0.5 ? 0xa9a291 : 0x9c9585
+        box(
+          portal,
+          tone,
+          [side * across, mid - TUNNEL_BOTTOM, along],
+          [0.9, hh / Math.cos(lean) + 0.3, 1.0],
+          [0, 0, -side * lean],
+        )
+        // 压顶石。
+        box(
+          portal,
+          0xc0b9a6,
+          [side * (2.7 + 0.45 + batter * hh), top - TUNNEL_BOTTOM + 0.15, along],
+          [1.3, 0.3, 1.05],
+        )
+        if (seedUnit(along * 13 + side * 3) < 0.45) {
+          const bx = px - ix * along + ax * side * (3.6 + batter * hh),
+            bz = pz - iz * along + az * side * (3.6 + batter * hh)
+          const size = 0.9 + seedUnit(along + side * 5) * 1.2
+          ctx.add(root, boulder, 0x9a958b, [bx, goldenPeakHeight(bx, bz) + size * 0.1, bz], [size * 1.3, size * 0.7, size], [0, along, 0])
+        }
+      }
+    // 端墙：洞门外一道石墙（拱门处开口），宽到挖切面、高 7，墙顶压一道檐石。
+    // 端墙砌到山面：取墙线上中间与两侧挖切面处的山面高度，最低 7.2。
+    let headH = 7.2
+    for (const across of [0, 2, -2, 3.5, -3.5])
+      headH = Math.max(headH, surfaceAt(-0.45, across) - TUNNEL_BOTTOM + 0.6)
+    headH = Math.min(headH, 11)
+    const headW = 2 * (2.7 + batter * headH) + 1.2
+    const archTop = TUNNEL_WALL_HEIGHT + TUNNEL_HALF_WIDTH + 0.7
+    const opening = TUNNEL_HALF_WIDTH + 0.65
+    for (const side of [-1, 1]) {
+      const w = headW / 2 - opening
+      box(portal, 0xb0a998, [side * (opening + w / 2), headH / 2 - 0.2, 0.45], [w, headH, 0.9])
+    }
+    box(portal, 0xb0a998, [0, (archTop + headH) / 2 - 0.2, 0.45], [opening * 2 + 0.1, headH - archTop, 0.9])
+    box(portal, 0xc6bfac, [0, headH - 0.1, 0.6], [headW + 0.4, 0.45, 1.2])
+    // 墙面石缝：一道道错落的横缝，读成一层层砌起来的石头，不是一块浇出来的板。
+    for (let y = 1.1; y < headH - 0.4; y += 1.05) {
+      const half = headW / 2 - 0.2
+      for (let x = -half; x < half; x += 1.6 + seedUnit(y * 7 + x) * 1.4) {
+        const len = 0.9 + seedUnit(y * 13 + x) * 1.6
+        if (Math.abs(x + len / 2) < opening + 0.2 && y < archTop + 0.2) continue
+        box(portal, 0x8f897b, [x + len / 2, y, 0.92], [len, 0.07, 0.04])
+      }
+    }
+    // 两侧壁柱。
+    for (const side of [-1, 1])
+      box(portal, 0xa7a08f, [side * (headW / 2 - 0.5), headH / 2 - 0.2, 1.0], [1.0, headH, 0.5])
+    // 墙顶一排落石与灌木，把墙接进山坡。
+    for (let k = 0; k < 7; k++) {
+      const across = -headW / 2 + (k + 0.5) * (headW / 7)
+      const bx = px - ix * -0.2 + ax * across,
+        bz = pz - iz * -0.2 + az * across
+      const size = 1 + seedUnit(k + 4200) * 1.1
+      if (k % 2)
+        shrub(bx, TUNNEL_BOTTOM + headH + 0.1, bz, size * 0.9, k + 4200)
+      else
+        ctx.add(root, boulder, 0x8f8a80, [bx, TUNNEL_BOTTOM + headH + size * 0.25, bz], [size * 1.3, size * 0.75, size], [0.1, k, 0])
+    }
+    // 洞门两侧的扶壁。
+    for (const side of [-1, 1]) box(portal, 0xa39c8b, [side * (2.75 + 0.2), 1.6, 1.0], [0.8, 3.4, 0.9])
+    // 洞口上方的山面上几块凸出的岩石，把端墙接进山体。
+    for (let k = 0; k < 6; k++) {
+      const across = (seedUnit(k + 4100) - 0.5) * headW * 1.1
+      const bx = px + ix * 1.5 + ax * across,
+        bz = pz + iz * 1.5 + az * across
+      const size = 1.4 + seedUnit(k + 4110) * 1.6
+      ctx.add(root, boulder, 0x8f8a80, [bx, Math.max(TUNNEL_BOTTOM + headH, goldenPeakHeight(bx, bz)) - size * 0.2, bz], [size * 1.4, size * 0.8, size], [0.2, k, 0.1])
+    }
+  }
   for (const tunnel of TUNNELS) {
     const [ix, iz] = tunnel.inward
     const [px, pz] = tunnel.id === 'west' ? westPortalFace() : [tunnel.portal[0], tunnel.portal[1]]
@@ -269,6 +370,7 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
     for (const side of [-1, 1])
       box(portal, 0x45453d, [side * 1.7, 1.75, -depth / 2], [0.15, 3, depth])
     box(portal, 0x353b39, [0, 4.55, -depth / 2], [3.5, 0.2, depth])
+    if (tunnel.id === 'east') eastCutting(portal, px, pz, ix, iz)
   }
 
   // ─── 台地小镇 ─────────────────────────────────────────────────────────────────
@@ -361,7 +463,7 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
   }
   let hotels = 0
   // 湖岸房带：沿湖东岸、南岸一字排开，正脸朝湖。
-  for (let i = 0; i < 1400; i++) {
+  for (let i = 0; i < 600; i++) {
     const a = seedUnit(i * 5 + 1601) * Math.PI * 2
     const q = 1.3 + seedUnit(i * 5 + 1602) * 0.4
     const c = Math.cos(LAKE.rotation),
@@ -384,6 +486,41 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
     buildHouse(kit, root, kind, x, y, z, facing, seed).userData.consolidate = true
     houses.push({ x, z, y, kind })
   }
+  // 山谷四周的小村落：林缘与山坡上的林间空地里两三栋木屋或仓房，正脸朝山谷。
+  // 坡地上的房子坐在高石基上（取占地四角最高处当地坪，石基砌到最低处以下）。
+  HAMLETS.forEach((hamlet, hi) => {
+    let built = 0
+    for (let i = 0; i < 260 && built < hamlet.houses; i++) {
+      const a = seedUnit(hi * 1000 + i * 3 + 1) * Math.PI * 2
+      const r = Math.sqrt(seedUnit(hi * 1000 + i * 3 + 2)) * hamlet.r * 0.8
+      const x = hamlet.x + Math.cos(a) * r,
+        z = hamlet.z + Math.sin(a) * r
+      const kind: HouseKind = seedUnit(hi * 1000 + i * 3 + 3) < 0.6 ? 'chalet' : 'hut'
+      const seed = hi * 977 + i * 13 + 7
+      const { w, d } = houseFootprint(kind, seed)
+      const radius = Math.hypot(w, d) / 2
+      if (goldenPeakTerrainAt(x, z) !== 'background') continue
+      if (railDistance(x, z) < radius + 4 || meadowPathDistance(x, z) < radius + 1) continue
+      if (placed.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + radius + 1.5)) continue
+      const k = radius * 0.7
+      const heights = [
+        [k, k],
+        [-k, k],
+        [k, -k],
+        [-k, -k],
+        [0, 0],
+      ].map(([dx, dz]) => goldenPeakHeight(x + dx!, z + dz!))
+      const top = Math.max(...heights),
+        low = Math.min(...heights)
+      if (low < LAKE_Y + 0.3 || top - low > 2.6) continue
+      placed.push({ x, z, r: radius })
+      const facing =
+        Math.atan2(0 - x, 20 - z) + (seedUnit(hi * 1000 + i + 9) - 0.5) * 0.7
+      buildHouse(kit, root, kind, x, top, z, facing, seed, top - low + 1.3).userData.consolidate = true
+      houses.push({ x, z, y: top, kind })
+      built++
+    }
+  })
   // 房子：在台面上随机取点、能放就放。大小、样式、朝向各不相同——
   // 湖边一两座大旅馆，其余是木屋与彩色石墙小楼混着，镇边散几座原木仓房，五分之一是花园。
   for (let i = 0; i < 2400; i++) {
@@ -836,6 +973,7 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
     }),
   )
   const clock = { value: 0 }
+  let spray: ReturnType<typeof createWaterfallSpray> | undefined
   fallMat.onBeforeCompile = (shader) => {
     shader.uniforms.uFlowTime = clock
     shader.vertexShader =
@@ -846,14 +984,28 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
       )
     shader.fragmentShader =
       'uniform float uFlowTime; varying vec3 flowP;\n' +
+      'float flowHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}\n' +
+      'float flowNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(flowHash(i),flowHash(i+vec2(1,0)),f.x),mix(flowHash(i+vec2(0,1)),flowHash(i+vec2(1,1)),f.x),f.y);}\n' +
       shader.fragmentShader.replace(
         '#include <color_fragment>',
-        '#include <color_fragment>\nfloat streak=.5+.5*sin((flowP.x*.8+flowP.z*.6)*7.+sin(flowP.y*.3)*.8);float fallBand=.5+.5*sin(flowP.y*1.1+uFlowTime*7.+streak*2.);float flow=mix(streak,fallBand,.45); diffuseColor.rgb*=.86+.2*flow; diffuseColor.a*=.78+.22*flow;',
+        /* glsl */ `#include <color_fragment>
+        {
+          // 往下冲的白水：横向（沿岩面）一条条细水束，纵向随时间往下走；两档尺度叠加，
+          // 白的是翻起的水花，透的是水束之间的空隙。水平的山顶溪也用同一套，只是走得慢。
+          float across = dot(flowP.xz, vec2(${(-Math.sin(FALL_BEARING)).toFixed(4)}, ${Math.cos(FALL_BEARING).toFixed(4)}));
+          float falling = smoothstep(${(LAKE_Y + 2).toFixed(1)}, ${(LAKE_Y + 6).toFixed(1)}, flowP.y) * step(flowP.y, ${(GROUND_Y + 60).toFixed(1)});
+          float drop = flowP.y * 0.22 + uFlowTime * mix(0.6, 3.4, falling);
+          float n1 = flowNoise(vec2(across * 2.6, drop));
+          float n2 = flowNoise(vec2(across * 6.1 + 7.0, drop * 2.3));
+          float foam = smoothstep(0.35, 0.8, n1 * 0.6 + n2 * 0.4);
+          diffuseColor.rgb = mix(vec3(0.58, 0.78, 0.85), vec3(0.98, 1.0, 1.0), 0.35 + 0.65 * foam);
+          diffuseColor.a = 0.62 + 0.36 * foam;
+        }`,
       )
     // 火瀑：瀑布上半截落在日照线以上时被染橙（与岩面同一条日照线）。
     patchAlpenglow(shader, glow, 'flowP.y')
   }
-  fallMat.customProgramCacheKey = () => 'golden-fall-v6'
+  fallMat.customProgramCacheKey = () => 'golden-fall-v7'
   {
     const path = waterfallPath()
     const { stream } = fallLip()
@@ -913,45 +1065,8 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
     fall.name = '岩壁瀑布'
     fall.renderOrder = 4
     root.add(fall)
-    // 落水处白沫与三段薄雾，把竖向水带接回湖面，也弱化山脚的硬切线。
-    const foot = path.at(-1)!
-    for (let k = 0; k < 9; k++) {
-      const a = (k / 9) * Math.PI * 2
-      ctx.add(
-        root,
-        ctx.sphere,
-        0xf2f6f6,
-        [foot.x + Math.cos(a) * 2.2, LAKE_Y + 0.15, foot.z + Math.sin(a) * 1.6],
-        [1.4, 0.35, 1.2],
-      )
-    }
-    const mist = ctx.material(
-      new THREE.MeshStandardMaterial({
-        color: 0xe4f2ef,
-        emissive: 0x6f8c8b,
-        transparent: true,
-        opacity: 0.34,
-        roughness: 1,
-        depthWrite: false,
-      }),
-    )
-    for (let k = 0; k < 16; k++) {
-      const a = seedUnit(k + 8500) * Math.PI * 2
-      const r = 1.2 + seedUnit(k + 8510) * 4
-      ctx.add(
-        root,
-        boulder,
-        0xe7f3ef,
-        [
-          foot.x + Math.cos(a) * r,
-          LAKE_Y + 0.45 + seedUnit(k + 8520) * 1.7,
-          foot.z + Math.sin(a) * r * 0.55,
-        ],
-        [1.1 + seedUnit(k) * 1.8, 0.42 + seedUnit(k + 2) * 0.55, 0.8 + seedUnit(k + 4)],
-        [0, a, 0],
-        mist,
-      )
-    }
+    // 落水处的水花：水雾、水珠、水沫环（会动，见 goldenPeakWaterfallSpray）。
+    spray = createWaterfallSpray(root, path.at(-1)!, LAKE_Y, 2.2)
   }
   const streamParts: THREE.BufferGeometry[] = []
   for (const river of RIVERS)
@@ -1004,9 +1119,12 @@ export function createGoldenPeakScenery(glow: AlpenglowUniforms) {
     root,
     update(elapsed: number) {
       clock.value = elapsed
-      ctx.glow.emissiveIntensity = 0.12 + 1.1 * (1 - readWorldAmbient(root.parent ?? root).daylight)
+      const daylight = readWorldAmbient(root.parent ?? root).daylight
+      ctx.glow.emissiveIntensity = 0.12 + 1.1 * (1 - daylight)
+      spray?.update(elapsed, daylight)
     },
     dispose() {
+      spray?.dispose()
       ctx.dispose()
       root.clear()
     },

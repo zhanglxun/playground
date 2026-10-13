@@ -26,6 +26,7 @@ import { HORN_APEX, createBannerCloud } from './goldenPeakHorn'
 import { createMassifRock, waterfallPath } from './goldenPeakMassif'
 import { forestSpots } from './goldenPeakForest'
 import {
+  EAST_PORTAL,
   HORN_PAD,
   HORN_SURFACE,
   MASSIF_PAD,
@@ -34,6 +35,7 @@ import {
 } from './goldenPeakMountainShape'
 import { createGoldenPeakLakeWorld } from './createGoldenPeakLakeWorld'
 import { GOLDEN_PEAK_LAKE_THEME } from './goldenPeakLakeTheme'
+import { GOLDEN_PEAK_V1_ENTRANCE } from './goldenPeakSaveMigrations'
 import {
   DOME,
   DOME_SUMMIT,
@@ -172,6 +174,20 @@ describe('金峰镜湖 · 地形（按概念图重排）', () => {
     expect(ratio).toBeGreaterThan(0.3)
     const { x, y } = GOLDEN_PEAK_LAKE_THEME.world.entrance
     expect(goldenPeakTerrainAt(...cellCentre(x, y))).toBe('buildable')
+  })
+
+  it('入口在山谷最南端；v1 存档迁移后在新入口补一格路、旧路不动、游客清空', () => {
+    const { x, y } = GOLDEN_PEAK_LAKE_THEME.world.entrance
+    expect(cellCentre(x, y)[1]).toBeGreaterThan(140)
+    const migration = GOLDEN_PEAK_LAKE_THEME.saveMigrations![0]!
+    expect(migration).toMatchObject({ fromVersion: 1, toVersion: 2 })
+    const old = {
+      roads: [{ coordinate: { ...GOLDEN_PEAK_V1_ENTRANCE }, visitorCount: 0 }],
+      visitors: [{ id: 'v' }],
+    } as unknown as Parameters<typeof migration.migrate>[0]
+    const migrated = migration.migrate(old)
+    expect(migrated.roads.map((r) => r.coordinate)).toEqual([GOLDEN_PEAK_V1_ENTRANCE, { x, y }])
+    expect(migrated.visitors).toEqual([])
   })
 
   it('可建区几乎全部从入口连通（湖与河切出的碎块不超过 3%）', () => {
@@ -376,6 +392,12 @@ describe('金峰镜湖 · S3 小火车与双峰索道', () => {
     expect(ALPINE_GRID.originWorldZ).toBe(GOLDEN_PEAK_GRID.originWorldZ)
     expect(ALPINE_GRID.cellSize).toBe(GOLDEN_PEAK_GRID.cellSize)
     expect(ALPINE_GROUND_Y).toBe(GROUND_Y)
+  })
+
+  it('东隧道口岩壁的位置与线路数据一致', () => {
+    const east = TUNNELS.find((t) => t.id === 'east')!
+    expect([EAST_PORTAL.x, EAST_PORTAL.z]).toEqual([...east.portal])
+    expect([EAST_PORTAL.ix, EAST_PORTAL.iz]).toEqual([...east.inward])
   })
 
   it('两个隧道口之间的轨道没被地形埋住；两个隧道顶上都压着山', () => {

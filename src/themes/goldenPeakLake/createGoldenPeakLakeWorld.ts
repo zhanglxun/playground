@@ -272,7 +272,7 @@ function createTerrain(glow: AlpenglowUniforms) {
 }
 
 /** 湖面平面的范围（世界坐标）：湖与北端湖湾的外包框，四周各留几个单位。 */
-const LAKE_PLANE = { x: -15, z: -52, width: 122, depth: 72 } as const
+const LAKE_PLANE = { x: -14, z: -44, width: 166, depth: 90 } as const
 
 /** Half-resolution planar reflection; terrain depth clips the surface to the basin. */
 function createLake() {

@@ -6,7 +6,6 @@ import { rivuletPaths } from './blackSandLavaFx'
 import {
   beachWeight,
   TUNDRA_OUTCROPS,
-  VOLCANO,
   blackSandHeight,
   blackSandTerrainAt,
   volcanoRelief,
@@ -224,27 +223,7 @@ export function blackSandRockSpots(): RockSpot[] {
       })
     }
   })
-  // Collapse debris sits inside the crater, leaving the central steam vent clear.
-  // Reuse the same faceted rock batches and sample the actual interior height.
-  for (let i = 0; i < 18; i++) {
-    const a = i * 2.39996
-    const centre = [
-      [-6, -2],
-      [4, 4.5],
-      [3, -6],
-    ][Math.floor(i / 6)]!
-    const radius = i % 6 === 0 ? 0 : 1.2 + seedUnit(i + 6100) * 1.2
-    const x = VOLCANO.x + centre[0]! + Math.cos(a) * radius
-    const z = VOLCANO.z + centre[1]! + Math.sin(a) * radius * 0.75
-    const size = i % 6 === 0 ? 2.3 : 0.45 + seedUnit(i + 6200) * 0.8
-    spots.push({
-      position: [x, blackSandHeight(x, z) - size * 0.35, z],
-      size,
-      yaw: a + 0.4,
-      variant: i % VARIANTS,
-      tint: 0.25 + seedUnit(i + 6300) * 0.35,
-    })
-  }
+  // 火山口里不放塌落石：碗底是熔岩湖（`blackSandCraterLava`），冷却壳块就是浮着的碎块。
   return spots
 }
 

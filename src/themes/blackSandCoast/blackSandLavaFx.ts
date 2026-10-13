@@ -526,16 +526,16 @@ export function createBlackSandLava(clock: { value: number }) {
         count: 16,
         lit: true,
       })),
-      // 火山口一缕：细、慢、高，白天也看得见。
+      // 火山口烟柱：熔岩湖上翻起来的一大柱，粗、高、慢；下半截被熔岩映成橙色。
       {
         x: VOLCANO.x,
         z: VOLCANO.z,
-        base: 3 + VOLCANO.height - VOLCANO.crater * 0.6,
-        rise: 18,
-        spread: 8,
-        life: 11,
-        count: 12,
-        lit: false,
+        base: 3 + VOLCANO.height - VOLCANO.crater * 0.4,
+        rise: 34,
+        spread: 15,
+        life: 13,
+        count: 22,
+        lit: true,
       },
     ],
     glow,

@@ -52,8 +52,8 @@ export function apronRelief(): number {
  * 湖：画面的主角。从巨墙脚下一直铺到小镇的临水台地（概念图 01/04），北端湖湾伸到瀑布脚下、
  * 拱桥下——墙脚直接落进水里，小镇的第一级台地就是湖岸。
  */
-export const LAKE = { x: -16, z: -47, rx: 55, rz: 25, rotation: 0.1, depth: 3.6 } as const
-export const LAKE_LOBE = { x: -24, z: -66, radius: 16 } as const
+export const LAKE = { x: -14, z: -42, rx: 64, rz: 30, rotation: 0.08, depth: 3.8 } as const
+export const LAKE_LOBE = { x: -26, z: -64, radius: 17 } as const
 
 /** 峡谷溪：从两山之间流出，进湖北端。瀑布直落进湖，不另画河。 */
 export const RIVERS: readonly (readonly [number, number][])[] = [
@@ -301,6 +301,9 @@ export function horizonCeiling(x: number, z: number): number {
 
 // ─── 合成 ───────────────────────────────────────────────────────────────────────
 
+/**
+ * 湖岸线：几档不同频率的起伏叠出湖湾与岬角（不是一个椭圆），南岸一道浅湾、西南一个小岬。
+ */
 function lakeQ(x: number, z: number): number {
   const dx = x - LAKE.x,
     dz = z - LAKE.z
@@ -308,8 +311,13 @@ function lakeQ(x: number, z: number): number {
     s = Math.sin(LAKE.rotation)
   const u = (dx * c + dz * s) / LAKE.rx,
     v = (-dx * s + dz * c) / LAKE.rz
+  const a = Math.atan2(v, u)
   const wobble =
-    1 + 0.06 * Math.sin(Math.atan2(v, u) * 3 + 0.7) + 0.035 * Math.sin(Math.atan2(v, u) * 5)
+    1 +
+    0.08 * Math.sin(a * 2 + 0.4) +
+    0.06 * Math.sin(a * 3 + 0.7) +
+    0.04 * Math.sin(a * 5 - 1.1) +
+    0.02 * Math.sin(a * 9 + 0.3)
   const main = Math.hypot(u, v) / wobble
   const lobe = Math.hypot(x - LAKE_LOBE.x, z - LAKE_LOBE.z) / LAKE_LOBE.radius
   return Math.min(main, lobe)
@@ -410,16 +418,39 @@ export function inTown(x: number, z: number): boolean {
 }
 
 /**
+ * 散在山谷四周的小村落（Maiensäss）：林缘与山坡上的林间空地，各有两三栋木屋或仓房。
+ * 草甸中间留给玩家；房子不再全挤在湖东岸。村落都在不可建的坡地上。
+ */
+export const HAMLETS = [
+  { x: -128, z: 10, r: 16, houses: 3 },
+  { x: -125, z: -55, r: 16, houses: 3 },
+  { x: -140, z: -100, r: 14, houses: 2 },
+  { x: 128, z: -10, r: 16, houses: 3 },
+  { x: 120, z: -70, r: 15, houses: 3 },
+  { x: 108, z: -98, r: 12, houses: 2 },
+  { x: 62, z: 140, r: 16, houses: 3 },
+  { x: -70, z: 136, r: 16, houses: 2 },
+] as const
+
+/** 村落空地（0～1）：林子在这里让开，地面是草甸色。 */
+export function hamletClearing(x: number, z: number): number {
+  let best = 0
+  for (const h of HAMLETS) best = Math.max(best, 1 - smooth(Math.hypot(x - h.x, z - h.z), h.r * 0.75, h.r * 1.15))
+  return best
+}
+
+/**
  * 湖岸房带（0～1）：湖东岸与南岸沙滩外面一圈 12～20 宽的平地，房子沿湖一字排开（哈尔施塔特、
  * 因特拉肯那样贴着水）。只在湖的东半边（x > -8），西边是巨墙与瀑布。不可建。
  */
 export function lakeshoreMask(x: number, z: number): number {
-  if (x < -14 || z < -66 || z > 8) return 0
+  // 只在湖东南角（小镇脚下）留一小段，房子不再沿整条湖岸排满。
+  if (x < 18 || z < -66 || z > 0) return 0
   const q = lakeQ(x, z)
   return (
-    smooth(q, 1.15, 1.2) *
-    (1 - smooth(q, 1.72, 1.8)) *
-    smooth(x, -12, -6) *
+    smooth(q, 1.12, 1.17) *
+    (1 - smooth(q, 1.45, 1.52)) *
+    smooth(x, 20, 26) *
     smooth(z, -64, -58)
   )
 }
@@ -472,16 +503,9 @@ export const STATION_POINT = RAIL_ROUTE[STATION_INDEX]!
  * 南岸的湖滨步道（在房带靠水的一侧）。只是地面颜色，不占建造格；房子避开它。
  */
 const MEADOW_PATHS: [number, number][][] = [
-  [[1, 31], [3, 18], [9, 4], [16, -8], [21, -16]],
-  [[3, 18], [-8, 8], [-22, 0], [-36, -8]],
-  Array.from({ length: 14 }, (_, i) => {
-    const a = -0.45 + i * 0.15
-    const lu = Math.cos(a) * 1.17 * LAKE.rx,
-      lv = Math.sin(a) * 1.17 * LAKE.rz
-    const c = Math.cos(LAKE.rotation),
-      sn = Math.sin(LAKE.rotation)
-    return [LAKE.x + lu * c - lv * sn, LAKE.z + lu * sn + lv * c] as [number, number]
-  }),
+  // 南端入口一路往北，在湖南岸分岔：东去小镇，西去湖西南岸。
+  [[1, 151], [-4, 120], [2, 90], [-2, 60], [4, 32], [10, 14], [20, -2], [28, -14]],
+  [[4, 32], [-12, 22], [-30, 14], [-48, 2]],
 ]
 export const MEADOW_PATH_SEGMENTS: [[number, number], [number, number]][] = MEADOW_PATHS.flatMap(
   (line) => line.slice(0, -1).map((a, i) => [a, line[i + 1]!] as [[number, number], [number, number]]),

@@ -5,6 +5,7 @@ import { placeLandmark } from '../shared/landmarkPlacement'
 import { createBlackSandBasalt } from './blackSandBasalt'
 import { createBlackSandFlora } from './blackSandFlora'
 import { createBlackSandLava } from './blackSandLavaFx'
+import { createCraterLava } from './blackSandCraterLava'
 import { readWorldAmbient } from '../shared/softMist'
 import { LAVA_VENT } from './blackSandLava'
 import { createBlackSandRocks } from './blackSandRocks'
@@ -531,6 +532,8 @@ export function createBlackSandWorld(definition: Readonly<WorldDefinition>): Wor
   const rocks = createBlackSandRocks(clock)
   root.add(rocks.group)
   root.add(lava.group)
+  const crater = createCraterLava()
+  root.add(crater.group)
   const details = createBlackSandDetails(definition)
   root.add(...details.roots)
   const trails = createBlackSandTrails(definition)
@@ -550,6 +553,7 @@ export function createBlackSandWorld(definition: Readonly<WorldDefinition>): Wor
       // 夜色：日照一弱熔岩就亮起来（黄昏已经看得见），全黑时最亮。
       const night = 1 - THREE.MathUtils.smoothstep(readWorldAmbient(root).daylight, 0.3, 0.8)
       lava.update(time, night)
+      crater.update(time, night)
       details.update(night)
     },
     dispose() {
@@ -562,6 +566,7 @@ export function createBlackSandWorld(definition: Readonly<WorldDefinition>): Wor
       basalt.dispose()
       flora.dispose()
       lava.dispose()
+      crater.dispose()
       details.dispose()
       trails.dispose()
       root.removeFromParent()

@@ -5,6 +5,7 @@ import {
   GROUND_Y,
   goldenPeakHeight,
   goldenPeakTerrainAt,
+  hamletClearing,
   inTown,
   railbedRelief,
   reliefParts,
@@ -49,12 +50,19 @@ function slopeAt(x: number, z: number): number {
  * 中间留林间空地；可建草甸、小镇、湖、河、铁路与远山上是 0。
  */
 export function forestDensity(x: number, z: number, slope = slopeAt(x, z)): number {
+  return forestDensityRaw(x, z, slope) * (1 - hamletClearing(x, z))
+}
+
+function forestDensityRaw(x: number, z: number, slope: number): number {
   const h = goldenPeakHeight(x, z) - GROUND_Y
   if (h < 0.15) return 0
   const parts = reliefParts(x, z)
   // 远山是蓝灰色的剪影，不长树。
   if (parts.ridge > parts.rim + 0.5 && parts.ridge > Math.max(parts.massif, parts.horn)) return 0
   if (inTown(x, z) || railbedRelief(x, z) > 0.2 || riverDistance(x, z) < 4) return 0
+  // 村落是林间空地。
+  const clearing = hamletClearing(x, z)
+  if (clearing > 0.98) return 0
   // 山顶溪两岸留一道草岸，溪水看得见。
   if (massifStreamDistance(x, z) < 3.2) return 0
   const patch = clumps(x, z)

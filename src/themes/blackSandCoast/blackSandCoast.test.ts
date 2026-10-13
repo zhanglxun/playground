@@ -411,10 +411,12 @@ describe('黑沙火山岸 · 渲染预算', () => {
     const cost = summarizeSceneCost(world.root)
     // 40 → 48（2026-10-06）：农舍（每种几何一批）和步道各加几次；帧耗时瓶颈在像素着色，
     // 不在绘制次数（设计文档 §15）。
-    expect(cost.drawCalls).toBeLessThanOrEqual(48)
+    // 48 → 50（2026-10-13）：火山口熔岩湖（湖面一次 + 飞溅/火星/热光合并成一个粒子网格一次）。
+    expect(cost.drawCalls).toBeLessThanOrEqual(50)
     expect(cost.triangles).toBeLessThanOrEqual(450_000)
     // 18 → 19（2026-10-09）：熔岩入海口的炽热光斑是一个独立的加法混合材质。
-    expect(cost.materials).toBeLessThanOrEqual(19)
+    // 19 → 21（2026-10-13）：熔岩湖面与熔岩粒子各一个专用着色器。
+    expect(cost.materials).toBeLessThanOrEqual(21)
     world.dispose()
   })
 
@@ -447,8 +449,12 @@ describe('黑沙火山岸 · 渲染预算', () => {
           expect(blackSandHeight(x, z), `${x},${z}`).toBeGreaterThan(0.3)
         }
       }
+    // 步道到山脚就收住，不爬上火山（路画在陡坡上读成贴在山体上的折线）。
+    for (const route of blackSandTrailRoutes(world))
+      for (const [x, z] of route) expect(blackSandHeight(x, z), `${x},${z}`).toBeLessThan(GROUND_Y + 3)
+    // 石堆路标原来大都立在上山那段路边；路收到山脚后只剩苔原外缘几座。
     const cairns = cairnSpots(world)
-    expect(cairns.length).toBeGreaterThan(5)
+    expect(cairns.length).toBeGreaterThanOrEqual(2)
     for (const [x, z] of cairns) expect(blackSandTerrainAt(x, z)).toBe('background')
   })
 

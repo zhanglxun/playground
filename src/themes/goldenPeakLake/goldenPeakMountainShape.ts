@@ -429,6 +429,20 @@ function hornRaw(x: number, z: number): number {
   const rho = Math.hypot(dx, dz) / periodicSpline(HORN_APRON.foot, angle)
   let h = HORN_APRON.h * Math.pow(Math.max(0, 1 - rho), 1.7)
   for (const ridge of HORN_RIDGES) h = smax(h, ridgeHeight(ridge, x, z), 6)
+  // 东隧道口的岩壁：洞口处山体陡起一面 26 高的崖，洞门直接嵌进崖面（同西洞口）——
+  // 不然洞口落在缓坡上，路堑要挖成一道很深的 V 形缺口。
+  {
+    const rx = x - EAST_PORTAL.x,
+      rz = z - EAST_PORTAL.z
+    const along = rx * EAST_PORTAL.ix + rz * EAST_PORTAL.iz
+    const across = Math.abs(-rx * EAST_PORTAL.iz + rz * EAST_PORTAL.ix)
+    const cliff =
+      26 *
+      smooth(along, -1.2, 2.5) *
+      (1 - smooth(across, 8 + 0.3 * along, 15 + 0.4 * along)) *
+      (1 - smooth(along, 16, 30))
+    if (cliff > 0) h = smax(h, cliff, 3)
+  }
   // 角峰的块面压在山脊之上（只在高处起作用）。
   // 只在离峰尖 28 以内起作用、往外平滑淡出，低处仍由山脊和山裙决定。
   const reach = 1 - smooth(Math.hypot(x - HORN_TIP.x, z - HORN_TIP.z), 10, 28)
@@ -442,6 +456,9 @@ function hornRaw(x: number, z: number): number {
   h -= mask * (4 * groove * groove + 0.8 * (1 - Math.abs(fine)))
   return Math.max(0, h)
 }
+
+/** 东隧道口（与 `TUNNELS` 一致，单测守着）。 */
+export const EAST_PORTAL = { x: 79.5, z: -96, ix: 0.275, iz: -0.962 } as const
 
 /** 尖峰西南脊岩肩上的索道中间站底座。 */
 export const HORN_PAD = { x: 56.5, z: -125 } as const

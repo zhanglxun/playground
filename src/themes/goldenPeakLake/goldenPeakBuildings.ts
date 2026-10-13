@@ -151,6 +151,8 @@ export function buildHouse(
   z: number,
   rotation: number,
   seed: number,
+  /** 石基往下砌多深：坡地上的房子（山里的木屋）坐在一层高石基上，低的一侧露出石墙。 */
+  plinth = 1.3,
 ) {
   const group = new THREE.Group()
   group.position.set(x, y, z)
@@ -160,8 +162,7 @@ export function buildHouse(
   const { ctx } = kit
   const roof = pick(ROOF, seed, 1)
   const shutter = pick(SHUTTER, seed, 2)
-  // 石勒脚：往下埋一截，房子坐在略有起伏的台面上也不悬空。
-  ctx.add(group, ctx.box, STONE, [0, -0.6, 0], [w + 0.5, 1.4, d + 0.5])
+  ctx.add(group, ctx.box, STONE, [0, 0.1 - (plinth + 0.2) / 2, 0], [w + 0.5, plinth + 0.2, d + 0.5])
 
   if (kind === 'chalet') {
     const wood = pick(WOOD, seed, 4)

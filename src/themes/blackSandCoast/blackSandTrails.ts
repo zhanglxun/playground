@@ -14,7 +14,8 @@ import {
 /**
  * 苔原步道：入口出发的三条踩出来的土路，加上山路上的石堆路标（varða）。
  *
- * - **上山**：入口 → 火山脚下的草皮农舍 → 之字形爬上南坡 → 火山口边。
+ * - **到山脚**：入口 → 火山脚下的草皮农舍 → 农舍东侧收住。不爬上火山——路画在陡坡上
+ *   是一道道贴在山体上的土黄折线，不像路。
  * - **去小教堂**：入口 → 西南 → 沙滩顶上的小教堂。
  * - **去熔岩**：入口 → 一路向东穿过苔原 → 熔岩观景塔前 → 绕过熔岩北缘到观景台。
  *
@@ -51,10 +52,8 @@ export function blackSandTrailRoutes(definition: Readonly<WorldDefinition>): Poi
   const [fx, fz] = landmarkAt(definition, 'black-sand-farmstead')
   const [cx, cz] = landmarkAt(definition, 'black-sand-chapel')
   const [lx, lz] = landmarkAt(definition, 'black-sand-lookout')
-  const [vx, vz] = landmarkAt(definition, 'black-sand-volcano')
-  const rimZ = vz + 15.5
   return [
-    // 上山：门北 → 农舍正面 → 绕到农舍东侧 → 南坡之字形 → 火山口边。
+    // 到山脚：门北 → 农舍正面 → 绕到农舍东侧，在山脚收住。
     [
       [ex, ez - 3],
       [ex + 5, ez - 17],
@@ -63,12 +62,7 @@ export function blackSandTrailRoutes(definition: Readonly<WorldDefinition>): Poi
       [fx - 3, fz + 14],
       [fx + 1, fz + 5],
       [fx + 7.5, fz + 1],
-      [fx + 9, fz - 4],
-      [vx - 6, rimZ + 13],
-      [vx + 6, rimZ + 9],
-      [vx - 5, rimZ + 5],
-      [vx + 3, rimZ + 1.5],
-      [vx - 1, rimZ - 0.5],
+      [fx + 10, fz - 1.5],
     ],
     // 去小教堂：门南 → 西南下到沙滩顶 → 教堂北墙外。
     [

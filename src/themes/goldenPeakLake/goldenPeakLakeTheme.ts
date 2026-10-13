@@ -10,6 +10,7 @@ import {
   goldenPeakTerrainOverrides,
 } from './goldenPeakLakeTerrain'
 import { createGoldenPeakLakeWorld } from './createGoldenPeakLakeWorld'
+import { goldenPeakSaveMigrations } from './goldenPeakSaveMigrations'
 import {
   ALPINE_TRANSIT_MODEL_KEYS,
   GOLDEN_PEAK_PRESET_FACILITIES,
@@ -18,8 +19,11 @@ import {
 
 const FACILITIES = withAlpineTransit(ATOLL_LAGOON_THEME.facilities)
 
-/** 入口格：湖南边的谷底草甸，世界 (1, 31)。 */
-const entrance = { x: 88, y: 103 }
+/**
+ * 入口格：山谷最南端的草甸，世界 (1, 151)——游客从谷口进来，整片草甸都留给玩家建。
+ * v1 的入口在湖南岸 (1, 31)，正在草甸中间，见 `goldenPeakSaveMigrations`。
+ */
+const entrance = { x: 88, y: 163 }
 
 /**
  * 金峰镜湖：花岗岩退台巨墙与雪峰并立，瀑布落进镜湖，十一孔拱桥上跑小火车，两段索道
@@ -31,7 +35,7 @@ const entrance = { x: 88, y: 103 }
  */
 export const GOLDEN_PEAK_LAKE_THEME: ThemePack = {
   id: 'golden-peak-lake',
-  version: 1,
+  version: 2,
   branding: {
     cityName: '金峰镜湖',
     gameTitle: '金峰镜湖',
@@ -79,6 +83,7 @@ export const GOLDEN_PEAK_LAKE_THEME: ThemePack = {
     ],
     protectedZones: [],
   },
+  saveMigrations: goldenPeakSaveMigrations(entrance),
   createWorld: createGoldenPeakLakeWorld,
   facilities: FACILITIES,
   models: {
@@ -162,7 +167,7 @@ export const GOLDEN_PEAK_LAKE_THEME: ThemePack = {
     },
   },
   initialState: {
-    layoutVersion: 1,
+    layoutVersion: 2,
     coins: 500,
     cleanliness: 90,
     roads: [entrance],
