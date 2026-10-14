@@ -30,6 +30,7 @@ import { blackSandPlantSpots } from './blackSandFlora'
 import { lavaCliffColumns, rivuletPaths } from './blackSandLavaFx'
 import { HEADLAND } from './blackSandHeadland'
 import { blackSandTrailRoutes, cairnSpots } from './blackSandTrails'
+import { BURST_PERIOD, burstPower } from './blackSandCraterLava'
 import { LAVA_TOWER_ID } from './blackSandFacilities'
 
 const SOUTH = Math.PI / 2
@@ -399,6 +400,18 @@ describe('黑沙火山岸 · 苔原岩组', () => {
         }
     }
     expect(blackSandBuildableStats().ratio).toBeGreaterThanOrEqual(0.6)
+  })
+})
+
+describe('黑沙火山岸 · 火山口熔岩湖', () => {
+  it('大喷发每 10 秒一阵，强度高低错落：有低的、有中等的、偶尔很高', () => {
+    expect(BURST_PERIOD).toBe(10)
+    const powers = Array.from({ length: 60 }, (_, i) => burstPower(i))
+    expect(powers.filter((p) => p < 0.5).length).toBeGreaterThan(4)
+    expect(powers.filter((p) => p > 1.2).length).toBeGreaterThan(3)
+    expect(powers.filter((p) => p >= 0.5 && p <= 1.2).length).toBeGreaterThan(25)
+    // 相邻两阵不总是一样高。
+    expect(new Set(powers.slice(0, 10).map((p) => p.toFixed(2))).size).toBeGreaterThan(7)
   })
 })
 

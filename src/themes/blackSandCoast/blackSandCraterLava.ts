@@ -1,16 +1,32 @@
 import * as THREE from 'three'
 
+import { seedUnit } from '../shared/proceduralMath'
 import { GROUND_Y, VOLCANO } from './blackSandTerrain'
 
 /**
  * 火山口里的熔岩湖：像烧开的水那样翻滚——湖面整体起伏，熔岩泡一个个鼓起、胀大、破掉，
- * 表面漂着黑色冷却壳块、壳块之间是亮橙黄的裂缝；不时有熔岩飞溅抛起，每隔几秒一次大喷溅；
+ * 表面漂着黑色冷却壳块、壳块之间是亮橙黄的裂缝；不时有熔岩飞溅抛起，每 10 秒一次大喷溅（高低随机）；
  * 夜里火星往上飘，火山口上空一团橙色热光，内壁被熔岩从下往上照亮。
  *
  * 熔岩不受光照（自己发光），白天也亮；夜里更炽烈。全部动画在着色器里按时间算，
  * CPU 每帧只写几个 uniform。湖面贴合火山口的椭圆变形（同 `volcanoCoordinates`），
  * 超出的边缘埋进内壁，由深度测试裁掉。
  */
+
+/** 大喷发的周期（秒）。 */
+export const BURST_PERIOD = 10
+
+/**
+ * 第 `cycle` 阵喷发的强度（高度倍数）：多数是中等（0.55～0.95），约两成很低（0.3～0.45），
+ * 约一成半很高（1.25～1.6）。按周期序号取确定性随机，几阵连着看高低错落、没有规律。
+ */
+export function burstPower(cycle: number): number {
+  const r = seedUnit(cycle * 3.17 + 0.5),
+    k = seedUnit(cycle * 7.91 + 2.3)
+  if (r < 0.2) return 0.3 + 0.15 * k
+  if (r < 0.85) return 0.55 + 0.4 * k
+  return 1.25 + 0.35 * k
+}
 
 /** 熔岩湖面高度：碗底以上 1.3（碗底在口沿下 `crater`）。 */
 export const CRATER_LAVA_Y = GROUND_Y + VOLCANO.height - VOLCANO.crater + 1.3
@@ -50,11 +66,11 @@ function poolMaterial(uniforms: Record<string, THREE.IUniform>) {
           for (int j = -1; j <= 1; j++) {
             vec2 c = cell + vec2(float(i), float(j));
             vec2 r = lvHash2(c);
-            if (r.x < 0.35) continue;
+            if (r.x < 0.62) continue;
             float life = 1.6 + 1.8 * r.y;
             float t = fract(uTime / life + r.x * 7.13);
             vec2 centre = (c + 0.2 + 0.6 * lvHash2(c + 3.7)) * 3.2;
-            float radius = 0.6 + 1.6 * t;
+            float radius = 0.5 + 1.15 * t;
             float dist = length(p - centre) / radius;
             // 鼓起慢、破得快：前 85% 慢慢胀，最后一下塌掉。
             float grow = smoothstep(0.0, 0.85, t) * (1.0 - smoothstep(0.85, 0.95, t));
@@ -69,13 +85,13 @@ function poolMaterial(uniforms: Record<string, THREE.IUniform>) {
         float edge = uv.x; // 0 湖心 … 1 湖边
         vEdge = edge;
         // 整体翻涌：几道慢波叠出"开水一样上下滚"。
-        float heave = 0.28 * sin(world.x * 0.33 + uTime * 1.4) * sin(world.z * 0.41 - uTime * 1.1)
+        float heave = 0.2 * sin(world.x * 0.33 + uTime * 1.4) * sin(world.z * 0.41 - uTime * 1.1)
           + 0.18 * sin(world.x * 0.71 - world.z * 0.53 + uTime * 2.3)
           + 0.12 * sin(length(world.xz - vec2(${VOLCANO.x.toFixed(1)}, ${VOLCANO.z.toFixed(1)})) * 0.9 - uTime * 2.8);
         float heat;
         float dome = bubbles(world.xz, heat);
         float keep = 1.0 - smoothstep(0.78, 1.0, edge);
-        world.y += (heave + dome * 1.5) * keep;
+        world.y += (heave + dome * 1.05) * keep;
         vBubble = heat * keep;
         vWorld = world.xyz;
         gl_Position = projectionMatrix * viewMatrix * world;
@@ -112,8 +128,8 @@ function poolMaterial(uniforms: Record<string, THREE.IUniform>) {
         // 黑红冷却壳为主；亮的只是壳块之间的窄缝、湖边被内壁撕开的一圈、正在鼓起的泡。
         float hot = 1.0 - smoothstep(0.015, 0.09, gap);
         hot = max(hot, (1.0 - smoothstep(0.01, 0.045, gapFine)) * 0.4);
-        hot = max(hot, smoothstep(0.8, 0.98, vEdge) * 0.75);
-        hot = clamp(hot + vBubble * 1.1, 0.0, 1.0);
+        hot = max(hot, smoothstep(0.86, 0.99, vEdge) * 0.55);
+        hot = clamp(hot + vBubble * 0.75, 0.0, 1.0);
         float pulse = 0.88 + 0.12 * sin(uTime * 3.7 + rel.x * 0.3) * sin(uTime * 2.3 - rel.y * 0.4);
         // 壳面：越靠缝越热（暗红），块心最冷（近黑）。
         float warmCrust = 1.0 - smoothstep(0.06, 0.3, gap);
@@ -189,7 +205,7 @@ export function createCraterLava() {
 
   const centre = `vec3(${VOLCANO.x.toFixed(2)}, ${CRATER_LAVA_Y.toFixed(2)}, ${VOLCANO.z.toFixed(2)})`
   // ─── 一个粒子网格装四种东西（一次绘制）：小飞溅、大喷溅、火星、上空热光 ───
-  const KINDS = [90, 130, 60, 1] as const
+  const KINDS = [55, 130, 60, 1] as const
   const total = KINDS.reduce((a, b) => a + b, 0)
   const kinds = new Float32Array(total)
   let offset = 0
@@ -199,7 +215,7 @@ export function createCraterLava() {
   })
   const particles = quads(total)
   particles.setAttribute('aKind', new THREE.InstancedBufferAttribute(kinds, 1))
-  const particleUniforms = { ...uniforms, uGlow: { value: 0.3 } }
+  const particleUniforms = { ...uniforms, uGlow: { value: 0.3 }, uBurstPower: { value: 1 } }
   const particleMaterial = new THREE.ShaderMaterial({
     uniforms: particleUniforms,
     transparent: true,
@@ -213,6 +229,7 @@ export function createCraterLava() {
       uniform float uTime;
       uniform float uNight;
       uniform float uGlow;
+      uniform float uBurstPower;
       varying vec2 vUv;
       varying float vAlpha;
       varying float vHeat;
@@ -235,19 +252,21 @@ export function createCraterLava() {
           alpha = smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(0.75, 1.0, t));
           heat = 1.0 - t;
         } else if (aKind < 1.5) {
-          // 大喷溅：每 7 秒一阵，同一个喷口，熔岩柱往上冲、四散落回。
-          float cycle = floor(uTime / 7.0);
-          float t = (uTime - cycle * 7.0) / 2.4;
+          // 大喷溅：每 ${BURST_PERIOD} 秒一阵，同一个喷口，熔岩柱往上冲、四散落回。
+          // 每阵的强度 uBurstPower 各不相同（见 burstPower）：高度按它缩放，重力也一起缩放，
+          // 所以低的一阵不会慢吞吞地飘、高的一阵也照样在 2.4 秒里落回。
+          float cycle = floor(uTime / ${BURST_PERIOD.toFixed(1)});
+          float t = (uTime - cycle * ${BURST_PERIOD.toFixed(1)}) / 2.4;
           vec2 vent = (lvHash2(vec2(cycle, 1.7)) - 0.5) * 7.0 * vec2(1.1, 0.85);
           float ang = aSeed.y * 6.2831;
           vec2 dir = vec2(cos(ang), sin(ang)) * (0.6 + 3.0 * aSeed.z);
           float s = t * 2.4 * (0.75 + 0.25 * aSeed.w);
           // 一半是往上冲的熔岩柱（窄、高），一半是向四周甩开的熔块（宽、低）。
           float column = step(0.5, aSeed.z);
-          dir *= mix(1.6, 0.35, column);
+          dir *= mix(1.6, 0.35, column) * sqrt(uBurstPower);
           p = ${centre} + vec3(vent.x + dir.x * s, 0.0, vent.y + dir.y * s);
-          p.y += mix(8.0 + 7.0 * aSeed.x, 15.0 + 10.0 * aSeed.x, column) * s - 8.0 * s * s;
-          size = 1.4 * (1.0 - 0.45 * t) * (0.6 + 0.8 * aSeed.w);
+          p.y += uBurstPower * (mix(8.0 + 7.0 * aSeed.x, 15.0 + 10.0 * aSeed.x, column) * s - 8.0 * s * s);
+          size = 1.4 * (0.7 + 0.3 * uBurstPower) * (1.0 - 0.45 * t) * (0.6 + 0.8 * aSeed.w);
           alpha = step(t, 1.0) * smoothstep(0.0, 0.04, t) * (1.0 - smoothstep(0.7, 1.0, t));
           heat = 1.0 - 0.8 * t;
         } else if (aKind < 2.5) {
@@ -308,9 +327,11 @@ export function createCraterLava() {
       uniforms.uNight.value = night
       const pulse = 0.85 + 0.1 * Math.sin(time * 2.1) + 0.05 * Math.sin(time * 5.3)
       // 大喷溅那一下更亮。
-      const burst = Math.max(0, 1 - ((time % 7) / 7) * 4)
-      light.intensity = (90 + 320 * night) * pulse * (1 + 1.4 * burst)
-      particleUniforms.uGlow.value = (0.2 + 0.4 * night) * pulse * (1 + 1.2 * burst)
+      const power = burstPower(Math.floor(time / BURST_PERIOD))
+      particleUniforms.uBurstPower.value = power
+      const burst = Math.max(0, 1 - ((time % BURST_PERIOD) / BURST_PERIOD) * 5) * power
+      light.intensity = (80 + 280 * night) * pulse * (1 + 1.2 * burst)
+      particleUniforms.uGlow.value = (0.18 + 0.34 * night) * pulse * (1 + 1.0 * burst)
     },
     dispose() {
       disposables.forEach((d) => d.dispose())
