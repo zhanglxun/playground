@@ -386,6 +386,7 @@ export function createSurfMaterial({ clock }: SurfMaterialOptions): THREE.MeshSt
 
       // 2. 碎浪：两道错开半个周期的浪脊从碎浪带推到岸边，实心白脊 + 身后稀疏的蕾丝。
       float boreA = 0.0;
+      float face = 0.0;
       for (int k = 0; k < 2; k++) {
         float tk = t * 0.4 + float(k) * 0.5 + sin(along * 0.05 + float(k)) * 0.04;
         float progress = fract(tk);
@@ -404,10 +405,17 @@ export function createSurfMaterial({ clock }: SurfMaterialOptions): THREE.MeshSt
         float envelope = smoothstep(0.0, 0.1, progress) * (1.0 - smoothstep(0.78, 1.0, progress));
         float gap = 0.15 + 0.85 * smoothstep(-0.6, 0.7, sin(along * 0.17 + float(k) * 2.0 + waveK)
           + sin(along * 0.31 + surfTime * 0.4) * 0.45);
-        boreA = max(boreA, max(crest, laceK) * envelope * gap * surfRefData.y);
+        // 深水里浪还没碎：只是一道鼓起的涌（略亮、偏青的浪面），推到浅处才翻成白沫。
+        // 上一版从碎浪带最外沿起就是一道纯白的线，在深蓝水面上读成画上去的描边。
+        // 碎的时刻每段各不相同（沿岸噪声），白沫是一段段先后翻起来的。
+        float breakAt = 0.28 + 0.22 * surfNoise(vec2(along * 0.07, waveK * 1.9 + float(k)));
+        float broken_k = smoothstep(breakAt, breakAt + 0.18, progress);
+        float swellBand = exp(-pow((dd + bulge) / (crestW * 1.8), 2.0)) * envelope * (1.0 - broken_k);
+        face = max(face, swellBand * surfRefData.y);
+        boreA = max(boreA, max(crest, laceK) * envelope * gap * broken_k * surfRefData.y);
       }
       float solid = clamp(max(swashA, boreA), 0.0, 1.0);
-      float thick = 1.0, face = 0.0, curl = 0.0, boreRoll = 0.0, rim = 0.0;
+      float thick = 1.0, curl = 0.0, boreRoll = 0.0, rim = 0.0;
       vec3 foamColour = vec3(0.94, 0.97, 0.98);
       float foamAmount = solid;
 
@@ -437,7 +445,7 @@ export function createSurfMaterial({ clock }: SurfMaterialOptions): THREE.MeshSt
 
       // ── 5. 水本身：浪面、卷下暗影、冲刷水膜、前缘湿线。都是半透明的色层，泡沫盖在最上面。
       vec4 layer = vec4(0.0);
-      layer = surfOver(layer, vec3(0.16, 0.62, 0.6), face * 0.38);
+      layer = surfOver(layer, vec3(0.2, 0.66, 0.66), face * 0.3);
       layer = surfOver(layer, vec3(0.0, 0.06, 0.1), curl * 0.42);
       float film = sheetIn * beach * (1.0 - smoothstep(0.55, 0.95, cycle)) * smoothstep(-0.5, 0.5, -d + 2.0);
       layer = surfOver(layer, vec3(0.04, 0.2, 0.22), film * 0.22);
@@ -498,7 +506,7 @@ export function createSurfMaterial({ clock }: SurfMaterialOptions): THREE.MeshSt
       if (diffuseColor.a < 0.01) discard;`,
         )
   }
-  material.customProgramCacheKey = () => 'black-sand-surf-v21'
+  material.customProgramCacheKey = () => 'black-sand-surf-v22'
   return material
 }
 

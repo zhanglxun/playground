@@ -85,7 +85,7 @@ function poolMaterial(uniforms: Record<string, THREE.IUniform>) {
         float edge = uv.x; // 0 湖心 … 1 湖边
         vEdge = edge;
         // 整体翻涌：几道慢波叠出"开水一样上下滚"。
-        float heave = 0.2 * sin(world.x * 0.33 + uTime * 1.4) * sin(world.z * 0.41 - uTime * 1.1)
+        float heave = 0.28 * sin(world.x * 0.33 + uTime * 1.4) * sin(world.z * 0.41 - uTime * 1.1)
           + 0.18 * sin(world.x * 0.71 - world.z * 0.53 + uTime * 2.3)
           + 0.12 * sin(length(world.xz - vec2(${VOLCANO.x.toFixed(1)}, ${VOLCANO.z.toFixed(1)})) * 0.9 - uTime * 2.8);
         float heat;
@@ -128,7 +128,7 @@ function poolMaterial(uniforms: Record<string, THREE.IUniform>) {
         // 黑红冷却壳为主；亮的只是壳块之间的窄缝、湖边被内壁撕开的一圈、正在鼓起的泡。
         float hot = 1.0 - smoothstep(0.015, 0.09, gap);
         hot = max(hot, (1.0 - smoothstep(0.01, 0.045, gapFine)) * 0.4);
-        hot = max(hot, smoothstep(0.86, 0.99, vEdge) * 0.55);
+        hot = max(hot, smoothstep(0.8, 0.98, vEdge) * 0.75);
         hot = clamp(hot + vBubble * 0.75, 0.0, 1.0);
         float pulse = 0.88 + 0.12 * sin(uTime * 3.7 + rel.x * 0.3) * sin(uTime * 2.3 - rel.y * 0.4);
         // 壳面：越靠缝越热（暗红），块心最冷（近黑）。
@@ -205,7 +205,7 @@ export function createCraterLava() {
 
   const centre = `vec3(${VOLCANO.x.toFixed(2)}, ${CRATER_LAVA_Y.toFixed(2)}, ${VOLCANO.z.toFixed(2)})`
   // ─── 一个粒子网格装四种东西（一次绘制）：小飞溅、大喷溅、火星、上空热光 ───
-  const KINDS = [55, 130, 60, 1] as const
+  const KINDS = [90, 130, 60, 1] as const
   const total = KINDS.reduce((a, b) => a + b, 0)
   const kinds = new Float32Array(total)
   let offset = 0

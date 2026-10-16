@@ -424,7 +424,8 @@ function createSea(clock: { value: number }) {
     color: 0x397294,
     transparent: true,
     depthWrite: false,
-    roughness: 0.32,
+    // 0.32 时太阳高光是一条条锐利的亮线；0.55 是一片柔和的日光反射。
+    roughness: 0.55,
     metalness: 0.06,
   })
   material.onBeforeCompile = (shader) => {
@@ -443,11 +444,26 @@ function createSea(clock: { value: number }) {
         .replace(
           '#include <normal_fragment_maps>',
           `#include <normal_fragment_maps>
+          // 海面起伏：两层方向、尺度各不相同的噪声，缓慢漂移，求梯度得法线。
+          // 上一版是三道固定方向的正弦波（主波长约 26 单位）：镜头朝着太阳时，高光沿着每道
+          // 波峰排成一行行规则的白条纹，铺满整片外海。噪声没有周期，就不会排成格子。
           float near = 1.0 - smoothstep(260.0, 500.0, length(seaWorld.xz));
-          float swellX = sin(seaWorld.x * 0.21 + seaWorld.z * 0.13 + seaTime * 0.6) * 0.13
-              + sin(seaWorld.x * 0.5 - seaWorld.z * 0.31 + seaTime * 0.34) * 0.025;
-          float swellZ = cos(seaWorld.z * 0.23 - seaTime * 0.5) * 0.05;
-          normal = normalize(normal + mat3(viewMatrix) * vec3(swellX, 0.0, swellZ) * near);`,
+          // 一个像素覆盖的海面越大（镜头拉远），起伏越弱：细波纹在一个像素里平均掉，
+          // 留着就是闪烁和摩尔纹。
+          float footprint = max(fwidth(seaWorld.x), fwidth(seaWorld.z));
+          float detail = 1.0 - smoothstep(0.6, 2.4, footprint);
+          vec2 pA = mat2(0.83, -0.56, 0.56, 0.83) * seaWorld.xz * 0.075 + vec2(seaTime * 0.05, seaTime * 0.02);
+          vec2 pB = mat2(0.42, 0.91, -0.91, 0.42) * seaWorld.xz * 0.19 - vec2(seaTime * 0.04, -seaTime * 0.07);
+          float e = 0.35;
+          float hA = surfNoise(pA), hB = surfNoise(pB);
+          vec2 gA = vec2(surfNoise(pA + vec2(e, 0.0)) - hA, surfNoise(pA + vec2(0.0, e)) - hA) / e;
+          vec2 gB = vec2(surfNoise(pB + vec2(e, 0.0)) - hB, surfNoise(pB + vec2(0.0, e)) - hB) / e;
+          // 链式法则把噪声空间的梯度转回世界（旋转的转置 × 缩放）。
+          vec2 grad = transpose(mat2(0.83, -0.56, 0.56, 0.83)) * gA * 0.075 * 0.9
+            + transpose(mat2(0.42, 0.91, -0.91, 0.42)) * gB * 0.19 * 0.25 * detail;
+          // 离岛越远越平静：远海只剩极轻的起伏，日光反射是一片柔光，不是满海的碎亮纹。
+          float calm = 1.0 - 0.75 * smoothstep(120.0, 320.0, length(seaWorld.xz));
+          normal = normalize(normal + mat3(viewMatrix) * vec3(-grad.x, 0.0, -grad.y) * 0.75 * calm * near);`,
         )
         .replace(
           '#include <color_fragment>',
@@ -467,7 +483,7 @@ function createSea(clock: { value: number }) {
           diffuseColor.a = mix(0.3, 0.95, max(absorption, grazing * 0.8)) * edge;`,
         )
   }
-  material.customProgramCacheKey = () => 'black-sand-sea-v3'
+  material.customProgramCacheKey = () => 'black-sand-sea-v5'
   const mesh = new THREE.Mesh(geometry, material)
   mesh.position.y = -0.02
   mesh.renderOrder = 3

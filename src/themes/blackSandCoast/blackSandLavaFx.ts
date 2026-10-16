@@ -28,9 +28,9 @@ import {
  * 第二条在半路分一个叉。
  */
 const RIVULETS = [
-  { offset: -0.07, start: 0.8, width: 0.5, seed: 3.1 },
-  { offset: 0.0, start: 1.0, width: 0.72, seed: 7.7, branchAt: 0.5 },
-  { offset: 0.055, start: 0.6, width: 0.42, seed: 12.4 },
+  { offset: -0.07, start: 0.8, width: 0.78, seed: 3.1 },
+  { offset: 0.0, start: 1.0, width: 1.1, seed: 7.7, branchAt: 0.5 },
+  { offset: 0.055, start: 0.6, width: 0.66, seed: 12.4 },
 ] as const
 
 /** 一维值噪声（-1..1）。细流的转向、粗细都用它——正弦蜿蜒太规整，读成几条并排的波浪线。 */
@@ -198,19 +198,21 @@ function rivuletMaterial(
         float across = abs(lvUv.y - 0.5) * 2.0;
         float core = 1.0 - smoothstep(0.15, 1.0, across);
         // 黑壳：顺流漂的暗色碎片，把亮色打碎（概念图里细流不是一根匀亮的橙线）。
-        float crust = smoothstep(0.38, 0.65, lvNoise(vec2(flow * 0.7, lvUv.y * 2.5)) * 0.7 + lvNoise(vec2(flow * 2.1, lvUv.y * 5.0)) * 0.3);
+        float crust = smoothstep(0.5, 0.72, lvNoise(vec2(flow * 0.7, lvUv.y * 2.5)) * 0.7 + lvNoise(vec2(flow * 2.1, lvUv.y * 5.0)) * 0.3);
         float heat = core * (1.0 - crust * 0.85);
         vec3 hot = mix(vec3(0.42, 0.06, 0.02), vec3(1.0, 0.42, 0.06), smoothstep(0.1, 0.6, heat));
         hot = mix(hot, vec3(1.0, 0.86, 0.38), smoothstep(0.7, 1.0, heat) * 0.8);
-        // 白天：太阳底下熔岩是一条暗灰黑的壳，只在缝里透出细细的橙——不是一条亮橙胶带。
-        float seam = smoothstep(0.78, 0.98, heat) * (0.6 + 0.4 * lvNoise(vec2(flow * 3.0, lvUv.y * 6.0)));
-        // 着色器里是线性色：0.012 ≈ sRGB 的 #1c1b1b，和熔岩地一样黑。写成 0.05 会在输出时被提亮成灰。
-        vec3 day = mix(vec3(0.012, 0.011, 0.011), vec3(0.72, 0.2, 0.03), seam * 0.85);
-        diffuseColor.rgb = mix(day, hot * 0.92, lvGlow);
+        // 白天：一股浓稠的亮橙熔岩，表面漂着顺流的黑壳碎片，两侧边缘冷成黑红——
+        // 用户要"明显的岩浆流入大海、粗一些"，不是黑带里透一条细缝（2026-10-15）。
+        // 着色器里是线性色：0.012 ≈ sRGB 的 #1c1b1b，和熔岩地一样黑。
+        float molten = smoothstep(0.25, 0.65, heat);
+        vec3 day = mix(vec3(0.012, 0.011, 0.011), vec3(0.28, 0.04, 0.015), smoothstep(0.0, 0.25, heat));
+        day = mix(day, hot * 1.05, molten);
+        diffuseColor.rgb = mix(day, hot * 1.5, lvGlow);
         diffuseColor.a = smoothstep(0.0, 0.35, 1.0 - across);`,
       )
   }
-  material.customProgramCacheKey = () => 'black-sand-lava-rivulet-v5'
+  material.customProgramCacheKey = () => 'black-sand-lava-rivulet-v7'
   return material
 }
 
@@ -245,7 +247,7 @@ function haloMaterial(clock: { value: number }, glow: { value: number }): THREE.
         float across = (lvUv.y - 0.5) * 2.0;
         float falloff = exp(-across * across * 4.5);
         float flicker = 0.8 + 0.2 * lvNoise(vec2(lvUv.x * 0.4 - lvTime * 0.8, 3.0));
-        diffuseColor.a = falloff * flicker * lvGlow * 0.18;`,
+        diffuseColor.a = falloff * flicker * lvGlow * 0.42;`,
       )
   }
   material.customProgramCacheKey = () => 'black-sand-lava-halo-v1'
@@ -495,7 +497,7 @@ export function createBlackSandLava(clock: { value: number }) {
     group.add(mesh)
   }
   const halo = haloMaterial(clock, glow)
-  const halos = paths.map((path) => ribbonGeometry(path, 2.2))
+  const halos = paths.map((path) => ribbonGeometry(path, 3.4))
   for (const geometry of halos) {
     const mesh = new THREE.Mesh(geometry, halo)
     mesh.name = '熔岩细流光晕'
