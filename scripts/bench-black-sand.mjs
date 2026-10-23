@@ -6,18 +6,26 @@ import { chromium } from 'playwright'
 import process from 'node:process'
 
 const frames = process.env.BENCH ?? '60'
-const views = [
-  ['overview', 'zoom=1.3'],
-  ['beach', 'pos=30,120,215&target=-6,0,86&zoom=5.2'],
-  ['headland', 'pos=-50,120,215&target=-88,4,82&zoom=3.4'],
-]
+const golden = process.env.THEME === 'golden-peak-lake'
+const views = golden
+  ? [
+      ['default', ''],
+      ['overview', 'zoom=1'],
+      ['village', 'pos=110,90,30&target=48,8,-55&zoom=3.4'],
+      ['horn', 'pos=150,150,20&target=72,45,-118&zoom=2.6'],
+    ]
+  : [
+      ['overview', 'zoom=1.3'],
+      ['beach', 'pos=30,120,215&target=-6,0,86&zoom=5.2'],
+      ['headland', 'pos=-50,120,215&target=-88,4,82&zoom=3.4'],
+    ]
 const args =
   process.env.GPU === '1' ? ['--use-angle=metal', '--ignore-gpu-blocklist', '--enable-gpu'] : []
 const browser = await chromium.launch({ headless: true, args })
 for (const [name, query] of views) {
   const page = await browser.newPage({ viewport: { width: 1536, height: 1024 } })
   await page.goto(
-    `http://127.0.0.1:${process.env.PORT ?? 5173}/theme-scene-preview.html?theme=${process.env.THEME ?? 'black-sand-coast'}&hour=15&time=3&bench=${frames}&hide=${encodeURIComponent(process.env.HIDE ?? '')}&${query}`,
+    `http://127.0.0.1:${process.env.PORT ?? 5173}/theme-scene-preview.html?theme=${process.env.THEME ?? 'black-sand-coast'}&hour=15&time=3&bench=${frames}&preset=${process.env.PRESET ?? '1'}&hide=${encodeURIComponent(process.env.HIDE ?? '')}&${query}`,
     { waitUntil: 'networkidle' },
   )
   await page.waitForFunction(() => document.querySelector('canvas')?.dataset.benchMs, null, {
