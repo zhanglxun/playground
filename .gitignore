@@ -57,6 +57,8 @@ nginx/
 # Jade Peak art pipeline preview renders/reports: regenerated locally for visual QA, not tracked.
 /art/jade-peak/previews/
 
+/demo/海岛**.mp4
+
 /art/Black-Sand-Beach/**.jpg
 /art/Black-Sand-Beach/**.jpeg
 /art/Black-Sand-Beach/**.png
