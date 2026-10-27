@@ -119,7 +119,8 @@ describe('珊瑚群岛灰模', () => {
   it('builds a world with a few draw calls and disposes cleanly', () => {
     const world = theme.createWorld(theme.world)
     const cost = summarizeSceneCost(world.root)
-    expect(cost.drawCalls).toBeLessThanOrEqual(4)
+    // 地形 + 水 + 岸浪 + 小艇与尾迹；整片群岛的预算是 ≤120（规划 §8）。
+    expect(cost.drawCalls).toBeLessThanOrEqual(12)
     for (const placement of theme.world.landmarks) {
       const group = world.root.children.find((o) => o.userData.sceneElementId === placement.id)
       expect(group?.position.toArray()).toEqual([...placement.position])

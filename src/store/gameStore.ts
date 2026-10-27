@@ -14,6 +14,15 @@ import type { DecorationPreviewSnapshot } from '../input/DecorationPreviewContro
 import { PARK_RATING_THRESHOLDS } from '../domain/progression/ParkRating'
 import type { ParkRatingView } from '../systems/progression/ParkRatingSystem'
 
+/** 小艇浮层：「回到小艇」按钮，以及靠近/停靠泊位时的提示。 */
+export interface BoatHudState {
+  following: boolean
+  /** 慢速驶近的泊位名：显示「Enter · 停靠」。 */
+  dockPrompt: string | null
+  /** 正停靠在哪个泊位。 */
+  dockedAt: string | null
+}
+
 interface DebugSnapshot {
   camera: { x: number; y: number; z: number }
   fps: number
@@ -83,6 +92,8 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   missions: TutorialMissionSnapshot
   incomeFeedback: { id: number; amount: number; visitorCount: number } | null
   followTarget: { type: 'facility' | 'visitor'; id: string } | null
+  /** 可驾驶小艇的浮层状态；只有开了镜头跟船的主题（珊瑚群岛）才非空。 */
+  boatHud: BoatHudState | null
   dayFraction: number
   /** 真实时钟进度，不受钉选影响 —— 顶部只读时间读数走它。 */
   clockDayFraction: number
@@ -119,6 +130,7 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   showIncomeFeedback: (amount: number, visitorCount: number) => void
   setSpeed: (speed: GameSpeed) => void
   setFollowTarget: (target: { type: 'facility' | 'visitor'; id: string } | null) => void
+  setBoatHud: (boatHud: BoatHudState | null) => void
   parade: ParadeSnapshot
   setParade: (parade: ParadeSnapshot) => void
   setBadges: (badges: string[]) => void
@@ -177,6 +189,7 @@ export const useGameStore = create<GameUiState>((set) => ({
   },
   incomeFeedback: null,
   followTarget: null,
+  boatHud: null,
   activeDefinitionId: null,
   anchor: null,
   hoveredCell: null,
@@ -258,6 +271,7 @@ export const useGameStore = create<GameUiState>((set) => ({
     })),
   setSpeed: (speed) => set({ speed }),
   setFollowTarget: (followTarget) => set({ followTarget }),
+  setBoatHud: (boatHud) => set({ boatHud }),
   setBadges: (badges) => set({ badges }),
   setParkRating: (parkRating) => set({ parkRating }),
 }))

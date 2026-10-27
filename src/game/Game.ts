@@ -123,7 +123,11 @@ export class Game {
   private readonly loadExistingSave: boolean
   private readonly sceneManager: SceneManager
   private readonly cameraController: ParkCameraController
-  private readonly coveDriving?: ReturnType<typeof bindCoveDriving>
+  private readonly boatDriving?: BoatDrivingBinding
+  private readonly boatNavigation?: BoatNavigation
+  /** 镜头此刻是否由小艇驱动（与玩家主动跟随游客/设施互斥）。 */
+  private boatFollowing = false
+  private boatHudKey = ''
   private readonly buildPreviewController: BuildPreviewController
   private readonly decorationPreviewController: DecorationPreviewController
   private readonly placedFacilityRenderer: PlacedFacilityRenderer
@@ -295,12 +299,13 @@ export class Game {
       },
       onFollowLost: () => useGameStore.getState().setFollowTarget(null),
     })
-    const coveNavigation = this.sceneManager.scene.children.map(getCoveNavigation).find(Boolean)
-    if (coveNavigation) {
-      this.coveDriving = bindCoveDriving(
+    const boatNavigation = this.sceneManager.scene.children.map(getBoatNavigation).find(Boolean)
+    if (boatNavigation) {
+      this.boatNavigation = boatNavigation
+      this.boatDriving = bindBoatDriving(
         canvas,
         this.cameraController.camera,
-        coveNavigation,
+        boatNavigation,
         () =>
           !this.clock.getSnapshot().isPaused &&
           !this.buildPreviewController.getSnapshot().activeDefinitionId &&
@@ -642,6 +647,8 @@ export class Game {
   }
 
   resetCamera(): void {
+    this.boatDriving?.detach()
+    this.boatFollowing = false
     this.cameraController.reset()
     useGameStore.getState().setFollowTarget(null)
     this.tutorialMissions.recordCameraReset()
@@ -674,6 +681,50 @@ export class Game {
       this.visitorRenderer.getFollowWorldPosition(visitorId),
     )
     if (started) useGameStore.getState().setFollowTarget({ type: 'visitor', id: visitorId })
+  }
+
+  /**
+   * 「回到小艇」：镜头重新跟上小艇并拉近到驾驶档。只有开了镜头跟船的主题才有这个按钮。
+   * 驾驶档 2.0：画幅 75 下 1.5 倍船身也只有四十来个像素；钓鱼要看清浮标和钓点圈，
+   * 2.0（可见高度约 37）比珊瑚秘湾默认镜头（60）还近一些。
+   */
+  recallBoat(): void {
+    const navigation = this.boatNavigation
+    if (!navigation?.followCamera || !this.boatDriving) return
+    useGameStore.getState().setFollowTarget(null)
+    this.boatDriving.recall()
+    this.boatFollowing = this.cameraController.startFollow(() => boatFollowPosition(navigation))
+    const camera = this.cameraController.camera
+    if (camera.zoom < BOAT_FOLLOW_ZOOM) {
+      camera.zoom = BOAT_FOLLOW_ZOOM
+      camera.updateProjectionMatrix()
+    }
+    this.updateBoatCamera()
+  }
+
+  /** 开船时镜头跟上、拖走镜头或回到巡游时放开，并把浮层状态发给界面。 */
+  private updateBoatCamera(): void {
+    const navigation = this.boatNavigation
+    const driving = this.boatDriving
+    if (!navigation?.followCamera || !driving) return
+    // 玩家主动跟随了游客或设施：那条跟随优先，小艇不抢镜头。
+    const userFollow = useGameStore.getState().followTarget !== null
+    const wanted = driving.wantsCameraFollow() && !userFollow
+    if (wanted && !this.boatFollowing)
+      this.boatFollowing = this.cameraController.startFollow(() => boatFollowPosition(navigation))
+    else if (!wanted && this.boatFollowing) {
+      if (!userFollow) this.cameraController.stopFollow()
+      this.boatFollowing = false
+    }
+    const hud = {
+      following: this.boatFollowing,
+      dockPrompt: navigation.nearbyBerth?.name ?? null,
+      dockedAt: navigation.dockedBerth?.name ?? null,
+    }
+    const key = `${hud.following}|${hud.dockPrompt}|${hud.dockedAt}`
+    if (key === this.boatHudKey) return
+    this.boatHudKey = key
+    useGameStore.getState().setBoatHud(hud)
   }
 
   stopFollowing(): void {
@@ -1224,7 +1275,8 @@ export class Game {
 
     this.loop.stop()
     this.cancelBuilding()
-    this.coveDriving?.dispose()
+    this.boatDriving?.dispose()
+    useGameStore.getState().setBoatHud(null)
     this.resizeObserver.disconnect()
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown)
     this.canvas.removeEventListener('click', this.handleCanvasClick)
@@ -1366,7 +1418,8 @@ export class Game {
     this.settleCompletedParades()
     this.visitorRenderer.updateParadeAudience(this.paradeRenderer.getAudienceContext())
     this.publishParadeState()
-    this.coveDriving?.update()
+    this.boatDriving?.update()
+    this.updateBoatCamera()
     this.cameraController.update(realDeltaSeconds)
     this.sceneManager.advanceRealtimeEffects(realDeltaSeconds)
     this.sceneManager.render(this.cameraController.camera)
@@ -1960,5 +2013,11 @@ export class Game {
     this.frameCountSinceDebugUpdate = 0
   }
 }
-import { bindCoveDriving } from '../themes/coralCove/bindCoveDriving'
-import { getCoveNavigation } from '../themes/coralCove/coveNavigation'
+import { bindBoatDriving, type BoatDrivingBinding } from '../themes/shared/bindBoatDriving'
+import { getBoatNavigation, type BoatNavigation } from '../themes/shared/boatNavigation'
+import { Vector3 } from 'three'
+
+const BOAT_FOLLOW_ZOOM = 2
+function boatFollowPosition(navigation: BoatNavigation): Vector3 {
+  return new Vector3(navigation.pose.x, 0, navigation.pose.z)
+}

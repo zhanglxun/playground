@@ -8,6 +8,7 @@ import { MISSION_METRICS } from '../../domain/missions/TutorialMissionSystem'
 import {
   ARCHIPELAGO_LAYOUT,
   GROUND_Y,
+  archipelagoHeight,
   findIsland,
   islandSurfaceHeight,
   type ArchipelagoLayout,
@@ -17,20 +18,37 @@ import { CORAL_ARCHIPELAGO_LANDMARKS } from './coralArchipelagoLandmarks'
 
 const facilities = withWaterFacilities(ATOLL_LAGOON_THEME.facilities)
 
-/** 建造格只覆盖建造岛；别的岛与海面是格网外的场景层（同珊瑚秘湾副岛）。 */
-const GRID_SIZE = 84
+/**
+ * 格网以建造岛为中心，但要把**每座岛的陆地**都包进来。
+ *
+ * 两条约束来自水上设施的远足航线（`rendering/facilities/facilityWaterfront.ts`）：
+ * - 它把**格网外一律当水**。灰模第一版格网只盖建造岛（84×84），快艇会把椰冠岛、
+ *   漂流沙洲当海面直接开过去；
+ * - 绕行弧线的圆心取**格网中心**。格网若按整片群岛居中，快艇绕的是群岛中间的一片海，
+ *   而不是沿建造岛的海岸。
+ *
+ * 所以格网中心 = 建造岛中心，往外扩到最远的鸟岛、礁石滩也在格内：建造岛陆地可建，
+ * 别的岛陆地记为背景（不可建、也不是水），其余是水。224×270 格（cellSize 1，与珊瑚
+ * 秘湾同一设施尺度），绝大部分是水，只在放置与解析航线时查表。
+ */
+const GRID_WIDTH = 224
+const GRID_HEIGHT = 270
 
-/** 建造岛的格网：低于 0.3 的格子（沙滩坡下沿与水面）一律不可建。 */
+/** 建造岛低于 0.3 的格子（沙滩坡下沿）不可建，与珊瑚秘湾一致。 */
 export function archipelagoBuildGrid(layout: ArchipelagoLayout) {
   const build = findIsland(layout, 'build')
-  const originWorldX = Math.round(build.center[0]) - GRID_SIZE / 2
-  const originWorldZ = Math.round(build.center[1]) - GRID_SIZE / 2
-  const isLand = (x: number, y: number) =>
-    islandSurfaceHeight(build, originWorldX + x + 0.5, originWorldZ + y + 0.5) >= 0.3
+  const originWorldX = Math.round(build.center[0]) - GRID_WIDTH / 2
+  const originWorldZ = Math.round(build.center[1]) - GRID_HEIGHT / 2
+  const worldX = (x: number) => originWorldX + x + 0.5
+  const worldZ = (y: number) => originWorldZ + y + 0.5
+  const isLand = (x: number, y: number) => islandSurfaceHeight(build, worldX(x), worldZ(y)) >= 0.3
   const terrainOverrides: CellTerrainOverride[] = []
-  for (let y = 0; y < GRID_SIZE; y++)
-    for (let x = 0; x < GRID_SIZE; x++)
-      if (!isLand(x, y)) terrainOverrides.push({ coordinate: { x, y }, terrain: 'water' })
+  for (let y = 0; y < GRID_HEIGHT; y++)
+    for (let x = 0; x < GRID_WIDTH; x++) {
+      if (isLand(x, y)) continue
+      const dry = archipelagoHeight(layout, worldX(x), worldZ(y)) > 0
+      terrainOverrides.push({ coordinate: { x, y }, terrain: dry ? 'background' : 'water' })
+    }
 
   // 入口在朝向默认镜头（+x, +z）的岸边：取离那一侧岸外一点最近的陆地格，
   // 不手写坐标——翡翠孤峰手写的入口曾落在沙滩坡上被判为不可建。
@@ -40,15 +58,12 @@ export function archipelagoBuildGrid(layout: ArchipelagoLayout) {
     build.center[0] + towardCamera[0] * reach,
     build.center[1] + towardCamera[1] * reach,
   ]
-  let entrance: GridCoordinate = { x: GRID_SIZE / 2, y: GRID_SIZE / 2 }
+  let entrance: GridCoordinate = { x: 0, y: 0 }
   let best = Infinity
-  for (let y = 0; y < GRID_SIZE; y++) {
-    for (let x = 0; x < GRID_SIZE; x++) {
+  for (let y = 0; y < GRID_HEIGHT; y++) {
+    for (let x = 0; x < GRID_WIDTH; x++) {
       if (!isLand(x, y)) continue
-      const distance = Math.hypot(
-        originWorldX + x + 0.5 - goal[0]!,
-        originWorldZ + y + 0.5 - goal[1]!,
-      )
+      const distance = Math.hypot(worldX(x) - goal[0]!, worldZ(y) - goal[1]!)
       if (distance < best) {
         best = distance
         entrance = { x, y }
@@ -77,12 +92,12 @@ function createArchipelagoTheme(
     },
     world: {
       mapGrid: {
-        width: GRID_SIZE,
-        height: GRID_SIZE,
+        width: GRID_WIDTH,
+        height: GRID_HEIGHT,
         cellSize: 1,
         originWorldX: grid.originWorldX,
         originWorldZ: grid.originWorldZ,
-        buildableRadius: GRID_SIZE,
+        buildableRadius: GRID_WIDTH,
         terrainOverrides: grid.terrainOverrides,
       },
       entrance: grid.entrance,
@@ -118,6 +133,7 @@ function createArchipelagoTheme(
         { id: 'archipelago-lookout', name: '瞭望岛', kind: 'natural' },
         { id: 'archipelago-reef-rocks', name: '礁石滩', kind: 'natural' },
         { id: 'archipelago-sandbar', name: '漂流沙洲', kind: 'natural' },
+        { id: 'archipelago-boat', name: '小艇与巡游航线', kind: 'infrastructure' },
       ],
       ambientElements: [
         { id: 'archipelago-seabed', name: '沙晕浅滩、礁坪与断崖', kind: 'promenade' },
@@ -147,6 +163,24 @@ function createArchipelagoTheme(
               id: 'archipelago-look-closer',
               label: '滚轮缩放；左键平移，按住 Shift 拖动旋转',
               metric: MISSION_METRICS.cameraZoomed,
+              target: 1,
+            },
+            {
+              id: 'archipelago-drive',
+              label: '按住右键驶向鼠标；或 W 前进、S 减速/倒车、A/D 转向',
+              metric: 'archipelago:driven',
+              target: 1,
+            },
+            {
+              id: 'archipelago-stop',
+              label: 'Space 刹停；镜头会跟着小艇，左键拖动就放开，点「回到小艇」再跟上',
+              metric: 'archipelago:stopped',
+              target: 1,
+            },
+            {
+              id: 'archipelago-dock',
+              label: '慢慢靠近任意一座岛，按 Enter 停靠',
+              metric: 'archipelago:docked',
               target: 1,
             },
           ],

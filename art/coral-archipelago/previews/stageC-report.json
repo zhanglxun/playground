@@ -1,0 +1,60 @@
+{
+  "errors": [],
+  "cost": {
+    "objects": 18,
+    "meshes": 4,
+    "instancedMeshes": 5,
+    "instances": 117,
+    "drawCalls": 9,
+    "triangles": 96274,
+    "materials": 7,
+    "geometries": 9
+  },
+  "shots": [
+    [
+      "archipelago-default",
+      "coral-archipelago",
+      "pos=72.5,111,177.5&target=-22,0,39&zoom=1"
+    ],
+    [
+      "archipelago-overview",
+      "coral-archipelago",
+      "pos=99.5,111,124.5&target=5,0,-14&zoom=0.45"
+    ],
+    [
+      "archipelago-low",
+      "coral-archipelago",
+      "pos=110,85,140&target=5,0,-14&zoom=0.6"
+    ],
+    [
+      "archipelago-satellites",
+      "coral-archipelago",
+      "pos=134.5,111,78.5&target=40,0,-60&zoom=0.64"
+    ],
+    [
+      "archipelago-park",
+      "coral-archipelago",
+      "pos=72.5,111,177.5&target=-22,0,39&zoom=0.85&time=24&facilities=roller-coaster,ferris-wheel,water-ride,carousel,drop-tower,harbour-cafe,jet-ski,parasail-tow,seaplane"
+    ],
+    [
+      "archipelago-park-wide",
+      "coral-archipelago",
+      "pos=72.5,111,177.5&target=-22,0,19&zoom=0.5&time=24&facilities=roller-coaster,ferris-wheel,water-ride,carousel,drop-tower,harbour-cafe,jet-ski,parasail-tow,seaplane"
+    ],
+    [
+      "ref-coral-cove",
+      "coral-cove",
+      "pos=41,68,72.5&target=-17,0,-12.5&zoom=0.8"
+    ],
+    [
+      "ref-atoll-lagoon",
+      "atoll-lagoon",
+      ""
+    ],
+    [
+      "archipelago-boat",
+      "coral-archipelago",
+      "pos=195.56461272636597,111,146.10068303125533&target=101.06461272636595,0,7.600683031255326&zoom=2&time=60&freeze=1"
+    ]
+  ]
+}

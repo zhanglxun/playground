@@ -9,6 +9,14 @@ import {
   shorePoint,
   type ArchipelagoLayout,
 } from './archipelagoGeometry'
+import { attachBoatNavigation } from '../shared/boatNavigation'
+import { buildBoat } from '../coralCove/coveAssets'
+import { createCoveWaterEffects } from '../coralCove/coveWaterEffects'
+import {
+  ARCHIPELAGO_CRUISE,
+  CRUISE_SPEED,
+  createArchipelagoNavigation,
+} from './archipelagoNavigation'
 
 /** 海床网格覆盖范围（±），外面接一圈平坦裙边到地平线。 */
 const EXTENT = 144
@@ -349,8 +357,12 @@ function createFoam(
 }
 
 /**
- * 阶段 A 灰模：只有地形、水与岸浪，每座岛一个空的地标组（位置即岛心）。
+ * 地形、水与岸浪，加一艘可驾驶的小艇；每座岛一个地标组（位置即岛心）。
  * 布景资产在阶段 E 按岛填进这些组，全部取自珊瑚秘湾（规划方案 §3 风格底线）。
+ *
+ * 小艇与尾迹是珊瑚秘湾原件（`buildBoat` / `createCoveWaterEffects`）。玩家没接管时
+ * （编辑器、预览、`Game` 绑定之前）沿巡游环线按确定性时间行驶；`Game` 绑定后由共用
+ * 航行模型驱动。
  */
 export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
   return (definition: Readonly<WorldDefinition>): WorldRuntime => {
@@ -359,6 +371,12 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
       time = { value: 0 }
     root.name = `Coral Archipelago · ${layout.id}`
     root.add(createSeabed(ctx, layout, time), createWater(ctx, time), createFoam(ctx, layout, time))
+    const navigation = createArchipelagoNavigation(layout)
+    attachBoatNavigation(root, navigation)
+    const effects = createCoveWaterEffects(ctx, root, {
+      heightAt: (x, z) => archipelagoHeight(layout, x, z),
+    })
+    const updates: ((t: number) => void)[] = []
     for (const placement of definition.landmarks) {
       const group = new THREE.Group()
       group.name = placement.id
@@ -367,18 +385,50 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
       group.rotation.y = placement.rotationY ?? 0
       group.scale.setScalar(placement.scale ?? 1)
       root.add(group)
+      if (placement.id !== 'archipelago-boat') continue
+      const boat = new THREE.Group()
+      boat.name = 'Motorboat'
+      group.add(boat)
+      const updateFlag = buildBoat(ctx, boat)
+      const local = new THREE.Vector3()
+      updates.push((t) => {
+        const pose = navigation.active
+          ? navigation.pose
+          : ARCHIPELAGO_CRUISE.poseAt(t, CRUISE_SPEED)
+        updateFlag(t, pose.speed, pose.heading)
+        // 航行坐标是世界坐标；地标组可能被编辑器挪动，换回组内局部坐标。
+        group.updateMatrixWorld(true)
+        boat.position.copy(
+          group.worldToLocal(local.set(pose.x, 0.045 + Math.sin(t * 1.7) * 0.025, pose.z)),
+        )
+        boat.rotation.set(
+          Math.sin(t) * 0.02,
+          pose.heading - group.rotation.y,
+          Math.sin(t * 0.8) * 0.025,
+        )
+        effects.update(t, pose)
+      })
     }
     ctx.flush()
-    let disposed = false
+    let disposed = false,
+      lastTime = 0
     const runtime: WorldRuntime = {
       root,
       update(elapsed: number) {
         if (disposed || !Number.isFinite(elapsed)) return
         time.value = Math.max(0, elapsed)
+        navigation.update(Math.max(0, time.value - lastTime))
+        lastTime = time.value
+        updates.forEach((update) => update(time.value))
       },
       dispose() {
         if (disposed) return
         disposed = true
+        navigation.clearInput()
+        navigation.active = false
+        root.traverse((object) => {
+          if (object instanceof THREE.InstancedMesh) object.dispose()
+        })
         ctx.dispose()
         root.removeFromParent()
         root.clear()

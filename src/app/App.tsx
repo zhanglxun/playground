@@ -52,6 +52,7 @@ import { ObjectPanel } from '../ui/ObjectPanel'
 import { ThemeSelectionScreen } from '../ui/ThemeSelectionScreen'
 import { evaluateThemeUnlock, type ThemeUnlockStats } from '../themes/themeUnlock'
 import { VisitorPanel } from '../ui/VisitorPanel'
+import { BoatHud } from '../ui/BoatHud'
 import { AudioControls } from '../ui/AudioControls'
 import { useGameStore } from '../store/gameStore'
 
@@ -882,6 +883,7 @@ export function App() {
           weatherMagicUnlimited={import.meta.env.DEV}
         />
         <AudioControls themeId={activeTheme.id} cityName={activeTheme.branding.cityName} />
+        <BoatHud onRecall={() => gameRef.current?.recallBoat()} />
         <button
           className="theme-exit-button"
           type="button"
