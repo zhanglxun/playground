@@ -113,3 +113,21 @@ it('never asks for the camera on a theme that did not opt in (Coral Cove)', () =
   expect(binding.wantsCameraFollow()).toBe(false)
   binding.dispose()
 })
+
+it('turns to the boat’s own left on A and its own right on D', () => {
+  // 船头朝 -z（离开默认镜头、往画面上方开）：船的左手边是 -x，右手边是 +x。
+  const steer = (code: 'KeyA' | 'KeyD') => {
+    const { nav, binding, tick, pointer, key } = harness({
+      initial: { x: 0, z: 0, heading: Math.PI, speed: 0 },
+      berths: [],
+    })
+    pointer(0)
+    key('KeyW', 'keydown')
+    key(code, 'keydown')
+    tick(120)
+    binding.dispose()
+    return nav.pose.x
+  }
+  expect(steer('KeyA')).toBeLessThan(-0.5)
+  expect(steer('KeyD')).toBeGreaterThan(0.5)
+})

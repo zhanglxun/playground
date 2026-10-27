@@ -111,11 +111,19 @@ export const FISHING_TUNING = {
   strikePerfectSeconds: 0.45,
   strikeHeadStart: 0.12,
   strikeStruggleDelay: 0.8,
-  /** 收线：按住时进度/秒；挣扎时打折。 */
-  reelRate: 0.15,
+  /**
+   * 收线：按住时进度/秒（一条鱼约 4.8 秒收满）；挣扎时打折。
+   * 2026-10-27 第二轮试玩「试了几次都没成功」：原来 0.15，而且光按住不松手 6.2 秒就断线、
+   * 收满却要 6.7 秒——不松手必断。改成只有鱼冲的时候张力才会涨。
+   */
+  reelRate: 0.21,
   struggleReelPenalty: 0.55,
-  /** 张力：按住时基础上涨、挣扎额外上涨（乘鱼的力度）；松手回落。 */
-  tensionRise: 0.16,
+  /**
+   * 张力：鱼不挣扎时按住收线，张力停在 `tensionHold` 这一档（绷着但安全），以 `tensionSettle`
+   * 的速度靠过去——光按住 F 永远不会断线。鱼冲时额外上涨（乘鱼的力度）；松手回落。
+   */
+  tensionHold: 0.3,
+  tensionSettle: 1.5,
   struggleTensionRise: 0.8,
   tensionFall: 0.55,
   /** 松手且鱼在挣扎时，进度被拉回多少/秒（乘鱼的力度）。 */

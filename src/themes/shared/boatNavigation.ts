@@ -196,7 +196,9 @@ export function createBoatNavigation(options: BoatNavigationOptions): BoatNaviga
         }
         if (keyboard) {
           targetSpeed = input.forward ? 3.4 : input.reverse ? -1.25 : 0
-          turn = Number(Boolean(input.right)) - Number(Boolean(input.left))
+          // 航向角从 +z 往 +x 增大，俯视下是船头往**左**转（船朝 +z 时，它的右手边是 -x）。
+          // 所以 A（左）让航向角变大，D（右）让它变小。
+          turn = Number(Boolean(input.left)) - Number(Boolean(input.right))
         } else if (
           (input.mouseHeld || mode === 'cruise') &&
           target &&

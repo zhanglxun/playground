@@ -340,6 +340,37 @@ export function boobyFlight(
   return { stage: 'rise', cycle, diveAt }
 }
 
+/**
+ * 小燕鸥：一小群贴着鸟岛和瞭望岛之间的沙脊低飞，走 8 字，一只跟一只。
+ *
+ * 8 字沿两岛连线的幅度只能到 ±7：沙脊上只有中间约 ±8 是水面，再往外就是两座岛的沙滩
+ * 和缓丘（地面最高 2.2）。第一版幅度 ±16，燕鸥贴水的高度只有 0.9～1.4，飞到两头一串
+ * 钻进地里，看着像「落地就消失」。高度再按地面兜底：任何地方都比地面高至少 1。
+ */
+export const TERN_COUNT = 7
+const TERN_CENTRE = [42, -73] as const
+const TERN_AXIS = Math.atan2(-68 + 77.9, 62 - 22.3)
+const TERN_REACH = 7
+const TERN_CLEARANCE = 1
+
+export function ternFlight(
+  index: number,
+  t: number,
+  heightAt: (x: number, z: number) => number,
+  out: number[] = [0, 0, 0],
+): number[] {
+  const u = (t - index * 0.22) * 0.33
+  const along = Math.sin(u) * TERN_REACH,
+    across = Math.sin(u * 2) * 5 + Math.sin(u * 3 + index) * 0.6
+  const c = Math.cos(TERN_AXIS),
+    s = Math.sin(TERN_AXIS)
+  out[0] = TERN_CENTRE[0] + c * along - s * across
+  out[2] = TERN_CENTRE[1] + s * along + c * across
+  const skim = 0.9 + Math.sin(t * 1.3 + index) * 0.25 + index * 0.05
+  out[1] = Math.max(skim, heightAt(out[0], out[2]) + TERN_CLEARANCE)
+  return out
+}
+
 // ---------------------------------------------------------------------------------------------
 // 鱼群：整群一个状态，受惊时整群逃。
 
@@ -776,9 +807,6 @@ export function createArchipelagoEcology(
 
   const frigates = [0, 1, 2].map((i) => ({ seed: random(i * 19 + 2), phase: i * 2.1 }))
 
-  const ternCentre: [number, number] = [42, -73]
-  const ternAxis = Math.atan2(-68 + 77.9, 62 - 22.3)
-
   const schools: FishSchool[] = schoolHomes(layout).map(([x, z], i) => ({
     homeX: x,
     homeZ: z,
@@ -989,18 +1017,9 @@ export function createArchipelagoEcology(
     })
 
     // --- 小燕鸥：一小群贴着两岛之间的沙脊低飞，走 8 字 ---------------------------------------
-    for (let i = 0; i < 7; i++) {
-      const at = (time: number, out: number[]) => {
-        const u = (time - i * 0.22) * 0.33
-        const along = Math.sin(u) * 16,
-          across = Math.sin(u * 2) * 6 + Math.sin(u * 3 + i) * 0.6
-        out[0] = ternCentre[0] + Math.cos(ternAxis) * along - Math.sin(ternAxis) * across
-        out[1] = 0.9 + Math.sin(time * 1.3 + i) * 0.25 + i * 0.05
-        out[2] = ternCentre[1] + Math.sin(ternAxis) * along + Math.cos(ternAxis) * across
-        return out
-      }
-      at(t, scratch)
-      at(t + 0.05, ahead)
+    for (let i = 0; i < TERN_COUNT; i++) {
+      ternFlight(i, t, heightAt, scratch)
+      ternFlight(i, t + 0.05, heightAt, ahead)
       const { yaw, pitch } = headingOf(scratch, ahead)
       bird(
         SEABIRD_LOOKS.tern,

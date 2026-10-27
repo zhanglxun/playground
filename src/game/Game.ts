@@ -132,6 +132,8 @@ export class Game {
   private readonly boatFishingInput?: BoatFishingBinding
   private lastFishingPhase: string | null = null
   private readonly fishingViewRight = new Vector3()
+  /** 钓上鱼时的镜头推近；`set` 是上一帧设的缩放，用来发现玩家自己动了镜头。 */
+  private catchZoom: { from: number; peak: number; elapsed: number; set: number } | null = null
   private readonly buildPreviewController: BuildPreviewController
   private readonly decorationPreviewController: DecorationPreviewController
   private readonly placedFacilityRenderer: PlacedFacilityRenderer
@@ -752,10 +754,44 @@ export class Game {
       : null
     if (phase !== this.lastFishingPhase) {
       if (phase === 'waiting') this.recordBoatMetric('cast')
-      if (phase === 'result:caught') this.recordBoatMetric('caught')
+      if (phase === 'result:caught') {
+        this.recordBoatMetric('caught')
+        // 镜头正跟着小艇时，推近看钓鱼人把鱼举起来。
+        if (this.boatFollowing) {
+          const zoom = this.cameraController.camera.zoom
+          this.catchZoom = { from: zoom, peak: Math.max(zoom, CATCH_ZOOM), elapsed: 0, set: zoom }
+        }
+      }
       this.lastFishingPhase = phase
     }
+    this.updateCatchZoom(realSeconds)
     useGameStore.getState().setFishing(snapshot)
+  }
+
+  /**
+   * 钓上鱼的镜头推近：0.6 秒推到 `CATCH_ZOOM`，停到钓鱼人举完鱼，再用 1 秒退回原来的缩放。
+   * 玩家中途自己缩放了（镜头缩放不再是上一帧设的值）就立刻放手，不和玩家抢。
+   */
+  private updateCatchZoom(realSeconds: number): void {
+    const push = this.catchZoom
+    if (!push) return
+    const camera = this.cameraController.camera
+    if (Math.abs(camera.zoom - push.set) > 0.001 || !this.boatFollowing) {
+      this.catchZoom = null
+      return
+    }
+    push.elapsed += realSeconds
+    const t = push.elapsed
+    const envelope =
+      t < 0.6
+        ? smoothstep01(t / 0.6)
+        : t < CATCH_HOLD_SECONDS
+          ? 1
+          : 1 - smoothstep01(Math.min(1, (t - CATCH_HOLD_SECONDS) / 1))
+    push.set = push.from + (push.peak - push.from) * envelope
+    camera.zoom = push.set
+    camera.updateProjectionMatrix()
+    if (t >= CATCH_HOLD_SECONDS + 1) this.catchZoom = null
   }
 
   private recordBoatMetric(name: string): void {
@@ -2086,6 +2122,13 @@ import { bindBoatFishing, type BoatFishingBinding } from '../themes/shared/bindB
 import { Vector3 } from 'three'
 
 const BOAT_FOLLOW_ZOOM = 2
+/** 钓上鱼时推近到这一档，停留到钓鱼人举完鱼（与 `fishingVisuals.ts` 的跃出 + 举鱼时长一致）。 */
+const CATCH_ZOOM = 3.4
+const CATCH_HOLD_SECONDS = 4.2
+/** 0～1 的 smoothstep。 */
+function smoothstep01(x: number): number {
+  return x * x * (3 - 2 * x)
+}
 function boatFollowPosition(navigation: BoatNavigation): Vector3 {
   return new Vector3(navigation.pose.x, 0, navigation.pose.z)
 }

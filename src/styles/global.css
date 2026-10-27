@@ -1369,54 +1369,30 @@ button:disabled {
   }
 }
 
-/* 收线时鱼往左/右冲：中间是鱼的方向，两边是拉竿按钮，需要按的那边亮起。 */
+/* 收线时鱼往左/右冲：只在冲的那一两秒出现，一整条写明往哪边拉、按哪个键；顶住时变绿。 */
 .fishing-run {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: 8px;
-}
-
-.fishing-run-fish {
-  min-width: 52px;
-  color: #8aa2ae;
-  font-weight: 850;
-  text-align: center;
-  transition: transform 0.15s ease-out;
-}
-
-.fishing-run-fish.left,
-.fishing-run-fish.right {
-  color: #d9673c;
-}
-
-.fishing-run-fish.left {
-  transform: translateX(-6px);
-}
-
-.fishing-run-fish.right {
-  transform: translateX(6px);
-}
-
-.fishing-steer {
-  min-height: 34px;
-  border-radius: 10px;
-  background: #e9f2f4;
-  color: #36586b;
-  font-size: 0.85rem;
-  font-weight: 750;
-  touch-action: none;
-  user-select: none;
-}
-
-.fishing-steer.wanted {
+  min-height: 38px;
+  border-radius: 12px;
   background: #f6dfa3;
   color: #7a4a12;
+  font-weight: 850;
+  touch-action: none;
+  user-select: none;
+  animation: fishing-urgent 0.42s ease-in-out infinite alternate;
 }
 
-.fishing-steer.holding {
+.fishing-run kbd {
+  background: rgb(122 74 18 / 14%);
+}
+
+.fishing-run.holding {
   background: #2f8f6f;
   color: #fff;
+  animation: none;
+}
+
+.fishing-run.holding kbd {
+  background: rgb(255 255 255 / 22%);
 }
 
 .fishing-bar,

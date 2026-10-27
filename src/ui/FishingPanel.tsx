@@ -20,7 +20,7 @@ const OUTCOME_TITLES: Record<FishingOutcome, string> = {
 }
 
 const OUTCOME_HINTS: Record<Exclude<FishingOutcome, 'caught'>, string> = {
-  snapped: '张力条到红色就松手，等它回落再收。',
+  snapped: '鱼冲的时候按提示的方向键顶住，或者先松开 F。',
   'too-early': '浮标轻轻点一下是试探，整个沉下去才是咬钩。',
   missed: '浮标沉下去之后要马上提竿。',
   'gave-up': '这个钓点还有鱼，可以再试一次。',
@@ -115,18 +115,17 @@ function Body({
             className={fishing.tension > 0.8 ? 'tension danger' : 'tension'}
             zones
           />
-          <RunCue run={fishing.run} countering={fishing.countering} onSteer={onSteer} />
-          <p className="fishing-hint">
-            {fishing.tension > 0.8
-              ? '要断了！快松手！'
-              : fishing.countering
-                ? '顶住了！趁现在收线。'
-                : fishing.run !== 0
-                  ? `鱼往${fishing.run < 0 ? '左' : '右'}冲，按住 ${fishing.run < 0 ? 'D / →' : 'A / ←'} 往反方向拉。`
-                  : fishing.strike === 'perfect' && fishing.progress < 0.3
-                    ? '完美提竿！先拿下一截。'
-                    : '按住收线，松手放线。'}
-          </p>
+          {fishing.run !== 0 ? (
+            <RunCue run={fishing.run} countering={fishing.countering} onSteer={onSteer} />
+          ) : (
+            <p className="fishing-hint">
+              {fishing.tension > 0.8
+                ? '张力太高，先松开 F 让它落下来。'
+                : fishing.strike === 'perfect' && fishing.progress < 0.3
+                  ? '完美提竿！一直按住 F 收线就行。'
+                  : '一直按住 F 收线。鱼冲的时候会提示你往哪边拉。'}
+            </p>
+          )}
           <button
             type="button"
             className="fishing-action"
@@ -166,44 +165,36 @@ function Body({
 }
 
 /**
- * 鱼冲的方向和两个拉竿按钮：鱼往哪边冲，那一侧的箭头亮起；往反方向的按钮按住就是顶住。
- * 键盘 A/← 与 D/→ 等价。
+ * 鱼冲的提示：只在鱼冲的那一两秒出现。一整条按钮写明「往哪边拉、按哪个键」，按住它
+ * （或键盘 A/←、D/→）就是顶住；顶住时变绿。平时不显示，面板上只剩两根条和收线按钮。
  */
 function RunCue({
   run,
   countering,
   onSteer,
 }: {
-  run: -1 | 0 | 1
+  run: -1 | 1
   countering: boolean
   onSteer: FishingPanelProps['onSteer']
 }) {
-  const button = (direction: -1 | 1, label: string, key: string) => (
+  const pull = -run as -1 | 1
+  return (
     <button
       type="button"
-      className={[
-        'fishing-steer',
-        run === -direction ? 'wanted' : '',
-        countering && run === -direction ? 'holding' : '',
-      ]
-        .filter(Boolean)
-        .join(' ')}
-      aria-label={`往${label}拉竿`}
-      onPointerDown={() => onSteer(direction, true)}
-      onPointerUp={() => onSteer(direction, false)}
-      onPointerLeave={() => onSteer(direction, false)}
+      className={countering ? 'fishing-run holding' : 'fishing-run'}
+      onPointerDown={() => onSteer(pull, true)}
+      onPointerUp={() => onSteer(pull, false)}
+      onPointerLeave={() => onSteer(pull, false)}
     >
-      {direction < 0 ? '←' : ''} 往{label}拉 <kbd>{key}</kbd> {direction > 0 ? '→' : ''}
+      {countering ? (
+        '顶住了！继续收线'
+      ) : (
+        <>
+          鱼往{run < 0 ? '左' : '右'}冲！按住 <kbd>{pull < 0 ? 'A ←' : 'D →'}</kbd> 往
+          {pull < 0 ? '左' : '右'}拉
+        </>
+      )}
     </button>
-  )
-  return (
-    <div className="fishing-run" aria-label="拉竿方向">
-      {button(-1, '左', 'A')}
-      <span className={`fishing-run-fish ${run < 0 ? 'left' : run > 0 ? 'right' : ''}`}>
-        {run < 0 ? '◀ 鱼' : run > 0 ? '鱼 ▶' : '鱼'}
-      </span>
-      {button(1, '右', 'D')}
-    </div>
   )
 }
 

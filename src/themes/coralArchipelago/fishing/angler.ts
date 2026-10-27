@@ -173,6 +173,8 @@ export interface Angler {
   update(t: number, dt: number, cue: AnglerCue, facing: number, fishColor?: string): void
   /** 竿梢的世界坐标。 */
   rodTip(target: THREE.Vector3): THREE.Vector3
+  /** 双手的世界坐标（钓上来的鱼落到这里）。 */
+  hands(target: THREE.Vector3): THREE.Vector3
 }
 
 export function createAngler(ctx: LowPolyModelContext, boat: THREE.Object3D): Angler {
@@ -310,6 +312,10 @@ export function createAngler(ctx: LowPolyModelContext, boat: THREE.Object3D): An
     rodTip(target) {
       rod.updateWorldMatrix(true, false)
       return target.copy(tip).applyMatrix4(rod.matrixWorld)
+    },
+    hands(target) {
+      arms.updateWorldMatrix(true, false)
+      return target.set(...HANDS).applyMatrix4(arms.matrixWorld)
     },
   }
 }

@@ -309,7 +309,9 @@ export class FishingSession implements BoatFishing {
     const penalty = phase.countering ? T.counterReelPenalty : T.struggleReelPenalty
     if (input.action) {
       phase.progress += T.reelRate * (1 - penalty * struggle) * dt
-      phase.tension += (T.tensionRise + T.struggleTensionRise * strength * struggle * pull) * dt
+      if (struggle) phase.tension += T.struggleTensionRise * strength * pull * dt
+      // 鱼不冲：张力回到「绷着但安全」那一档（从高处也会慢慢落回来）。
+      else phase.tension += (T.tensionHold - phase.tension) * (1 - Math.exp(-T.tensionSettle * dt))
     } else {
       phase.tension -= T.tensionFall * dt
       if (!phase.countering) phase.progress -= T.slackLoss * strength * struggle * dt

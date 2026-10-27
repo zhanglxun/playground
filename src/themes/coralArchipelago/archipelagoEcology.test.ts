@@ -16,6 +16,8 @@ import {
   createArchipelagoEcology,
   schoolHomes,
   stepSchool,
+  TERN_COUNT,
+  ternFlight,
   type FishSchool,
 } from './archipelagoEcology'
 
@@ -43,6 +45,30 @@ function expectSmooth(
 }
 
 describe('珊瑚群岛生态（阶段 F）', () => {
+  it('never sinks a colony bird into the island while taking off, circling or landing', () => {
+    birdPerches(layout).forEach((perch, i) => {
+      const at: Vec3 = [perch.x, perch.y + 0.2, perch.z]
+      const seed = (i * 0.37) % 1
+      for (let s = 0; s <= colonyFlightDuration(seed); s += 0.05) {
+        const [x, y, z] = colonyFlight(at, centre, seed, s)!
+        expect(y! - Math.max(0, heightAt(x!, z!)), `${perch.species} ${i} @${s}`).toBeGreaterThan(
+          0.1,
+        )
+      }
+    })
+  })
+
+  it('keeps the tern flock skimming over water, never flying into either island', () => {
+    for (let i = 0; i < TERN_COUNT; i++)
+      for (let t = 0; t < 60; t += 0.1) {
+        const [x, y, z] = ternFlight(i, t, heightAt)
+        // 大部分时间在水面上贴水飞；任何时候都比地面（或水面）高出一截。
+        expect(y! - Math.max(0, heightAt(x!, z!))).toBeGreaterThan(0.6)
+        expect(heightAt(x!, z!)).toBeLessThan(0)
+      }
+    expectSmooth((t) => ternFlight(0, t, heightAt), 0, 30)
+  })
+
   const centre = findIsland(layout, 'bird').center
 
   it('flies a startled bird on one continuous path: take off, circle the island, land back', () => {

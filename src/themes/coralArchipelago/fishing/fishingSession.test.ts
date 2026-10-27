@@ -91,14 +91,26 @@ describe('珊瑚群岛钓鱼（阶段 D）', () => {
     expect(h.session.engaged).toBe(false)
   })
 
-  it('snaps the line when the player never lets go', () => {
-    const h = atSpot(3)
-    perfectCast(h)
-    h.until((snap) => snap?.phase === 'waiting' && snap.biting)
-    h.step({ actionPressed: true })
-    let snap: FishingSnapshot | null = null
-    for (let t = 0; t < 60 && snap?.phase !== 'result'; t += FRAME) snap = h.step({ action: true })
-    expect(snap).toMatchObject({ phase: 'result', outcome: 'snapped' })
+  it('never snaps while the fish is calm, only when a strong run goes unanswered', () => {
+    const outcomes = new Set<string>()
+    for (let seed = 1; seed <= 30; seed++) {
+      const h = atSpot(seed)
+      perfectCast(h)
+      h.until((snap) => snap?.phase === 'waiting' && snap.biting)
+      h.step({ actionPressed: true })
+      let snap: FishingSnapshot | null = null
+      let calmFor = 0
+      // 一直按住 F、从不左右拉：鱼不冲的时候张力最终停在「绷着但安全」那一档。
+      for (let t = 0; t < 60; t += FRAME) {
+        snap = h.step({ action: true })
+        if (snap?.phase !== 'reeling') break
+        calmFor = snap.run === 0 ? calmFor + FRAME : 0
+        if (calmFor > 2) expect(snap.tension).toBeLessThan(T.tensionHold + 0.05)
+      }
+      outcomes.add((snap as Extract<FishingSnapshot, { phase: 'result' }>).outcome)
+    }
+    // 小鱼光按住就能收上来；大鱼冲起来不顶也不松手，会断线。
+    expect(outcomes).toEqual(new Set(['caught', 'snapped']))
   })
 
   it('punishes striking on a nibble and loses the fish when the bite window passes', () => {
@@ -132,7 +144,7 @@ describe('珊瑚群岛钓鱼（阶段 D）', () => {
     expect(h.step({ actionPressed: true })).toMatchObject({ phase: 'waiting', perfect: false })
   })
 
-  it('takes a typical catch in 15–30 seconds of real time, as planned', () => {
+  it('takes a typical catch in well under half a minute of real time', () => {
     const durations: number[] = []
     for (const seed of [2, 4, 6, 8, 10, 12]) {
       const h = atSpot(seed)
@@ -164,7 +176,9 @@ describe('珊瑚群岛钓鱼（阶段 D）', () => {
       durations.push(elapsed)
     }
     const average = durations.reduce((a, b) => a + b, 0) / durations.length
-    expect(average).toBeGreaterThan(12)
+    // 2026-10-27 第二轮试玩后收线放简单、变快：这个「会玩的」脚本平均约 10 秒一条；
+    // 真人找钓点、瞄力度、等咬钩会慢一些，仍落在计划的 15～30 秒附近。
+    expect(average).toBeGreaterThan(8)
     expect(average).toBeLessThan(32)
   })
 

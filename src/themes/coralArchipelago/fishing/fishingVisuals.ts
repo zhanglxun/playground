@@ -27,8 +27,28 @@ const RING_SPOT = 0,
 const CAST_FLIGHT = 0.5
 /** 鱼冲的时候浮标被拖开多远。 */
 const RUN_DRAG = 1.6
-/** 钓到以后举鱼多久。 */
+/**
+ * 钓上来那一下：鱼从浮标处跃出水面（一圈白水花），沿弧线落进钓鱼人手里（`LEAP_SECONDS`），
+ * 再举过头顶 `HOLD_SECONDS`。两段加起来 4.2 秒，与 `Game` 钓上鱼时镜头推近停留的时长一致。
+ */
+const LEAP_SECONDS = 0.7
 const HOLD_SECONDS = 3.5
+
+/** 跃出水面的那条鱼：和钓鱼人手里举的同一个造型，颜色按鱼种换。 */
+function createLeapFish(ctx: LowPolyModelContext) {
+  const material = ctx.material(new THREE.MeshStandardMaterial({ roughness: 0.6 }))
+  const fish = new THREE.Group()
+  fish.name = 'Leaping catch'
+  fish.visible = false
+  const body = new THREE.Mesh(ctx.round, material)
+  body.scale.set(0.08, 0.15, 0.36)
+  const tail = new THREE.Mesh(ctx.box, material)
+  tail.scale.set(0.03, 0.2, 0.16)
+  tail.position.set(0, 0, -0.41)
+  tail.rotation.x = Math.PI / 4
+  fish.add(body, tail)
+  return { fish, material }
+}
 
 function createRings(ctx: LowPolyModelContext, time: { value: number }) {
   const geometry = ctx.geometry(new THREE.PlaneGeometry(2, 2))
@@ -121,10 +141,15 @@ export function createFishingVisuals(
 ) {
   const rings = createRings(ctx, time)
   const tackle = createTackle(ctx)
-  root.add(rings.mesh, tackle.group)
+  const leap = createLeapFish(ctx)
+  root.add(rings.mesh, tackle.group, leap.fish)
   const matrix = new THREE.Matrix4()
   const tip = new THREE.Vector3()
   const float = new THREE.Vector3()
+  /** 浮标最后在水面上的位置：鱼从这里跃出来。 */
+  const lastFloat = new THREE.Vector3()
+  const hands = new THREE.Vector3()
+  const previousLeap = new THREE.Vector3()
   const drag = { x: 0, z: 0 }
   let lastTime = 0,
     flight = Infinity,
@@ -217,6 +242,7 @@ export function createFishingVisuals(
         }
         tackle.bobber.visible = true
         tackle.bobber.position.copy(float)
+        lastFloat.set(float.x, 0, float.z)
         // 假咬一圈白水花，真咬一圈橙红水花。
         if (bobber.motion === 'nibble' || bobber.motion === 'bite') {
           matrix.makeScale(1.4, 1, 1.4)
@@ -247,6 +273,30 @@ export function createFishingVisuals(
       }
       tackle.line.geometry.getAttribute('position').needsUpdate = true
 
+      // 钓上来：鱼从浮标处跃出水面，沿弧线落进钓鱼人手里，接着由钓鱼人举过头顶。
+      leap.fish.visible = Boolean(angler) && holding < LEAP_SECONDS
+      if (leap.fish.visible && angler) {
+        if (snapshot?.phase === 'result' && snapshot.catch)
+          leap.material.color.set(snapshot.catch.color)
+        angler.hands(hands)
+        const s = holding / LEAP_SECONDS
+        previousLeap.copy(leap.fish.position)
+        leap.fish.position.set(
+          THREE.MathUtils.lerp(lastFloat.x, hands.x, s),
+          THREE.MathUtils.lerp(0, hands.y, s) + Math.sin(Math.PI * s) * 1.6,
+          THREE.MathUtils.lerp(lastFloat.z, hands.z, s),
+        )
+        // 头朝飞行方向，身子一路扑腾。
+        if (s > 0) leap.fish.lookAt(leap.fish.position.clone().multiplyScalar(2).sub(previousLeap))
+        leap.fish.rotateZ(Math.sin(t * 18) * 0.4)
+        matrix.makeScale(2, 1, 2)
+        matrix.setPosition(lastFloat.x, 0.07, lastFloat.z)
+        rings.mesh.setMatrixAt(count, matrix)
+        rings.phase[count] = 0
+        rings.glow[count] = RING_NIBBLE
+        count++
+      }
+
       rings.mesh.count = count
       rings.mesh.instanceMatrix.needsUpdate = true
       rings.mesh.geometry.getAttribute('aPhase').needsUpdate = true
@@ -275,7 +325,16 @@ export function anglerCue(
         ? { kind: 'run', run: snapshot.run, countering: snapshot.countering }
         : { kind: 'reel' }
     case 'result':
-      if (snapshot.outcome === 'caught') return { kind: holding < HOLD_SECONDS ? 'hold' : 'ready' }
+      if (snapshot.outcome === 'caught')
+        // 鱼还在空中时人仍是收线的姿势；落到手里就举起来。
+        return {
+          kind:
+            holding < LEAP_SECONDS
+              ? 'reel'
+              : holding < LEAP_SECONDS + HOLD_SECONDS
+                ? 'hold'
+                : 'ready',
+        }
       return { kind: snapshot.outcome === 'gave-up' ? 'ready' : 'slump' }
   }
 }
