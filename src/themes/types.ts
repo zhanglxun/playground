@@ -1,3 +1,4 @@
+import type { FerryLink } from '../domain/world/RoadNetwork'
 import type * as THREE from 'three'
 
 import type { FacilityRotation } from '../domain/facilities/Facility'
@@ -104,6 +105,11 @@ export interface WorldDefinition {
   camera: WorldCameraDefinition
   landmarks: readonly LandmarkPlacement[]
   terrain?: WorldTerrainDefinition
+  /**
+   * 渡轮航线：把隔着海的可建岛和入口所在的岛连起来（见 `RoadNetwork.setFerryLinks`）。
+   * 两头的码头格应当是不可建的地形，由主题保证。可选；只有一块陆地的主题不用配。
+   */
+  ferryLinks?: readonly FerryLink[]
   /**
    * 水面上的固定标记物（浮标等）的世界 (x, z)。水上设施的远足航线会在它们旁边兜一下，
    * 而不是从中间穿过去。可选；没有水上设施的主题不用配。

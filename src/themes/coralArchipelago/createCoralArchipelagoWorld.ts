@@ -15,6 +15,8 @@ import { createCoveWaterEffects } from '../coralCove/coveWaterEffects'
 import { attachBoatFishing } from '../shared/boatFishing'
 import { createAngler, type Angler } from './fishing/angler'
 import { createArchipelagoEcology } from './archipelagoEcology'
+import { createReefLife } from './fishing/reefLife'
+import { archipelagoFerries, ferryPose } from './archipelagoFerry'
 import { FishingSession } from './fishing/fishingSession'
 import { fishingSpotCandidates, seededRandom } from './fishing/fishingSpots'
 import { createFishingVisuals } from './fishing/fishingVisuals'
@@ -411,6 +413,7 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
     attachBoatFishing(root, fishing)
     const fishingVisuals = createFishingVisuals(ctx, root, fishing, time)
     const ecology = createArchipelagoEcology(ctx, root, layout)
+    const reefLife = createReefLife(ctx, root, layout)
     let boatPose = ARCHIPELAGO_CRUISE.poseAt(0, CRUISE_SPEED)
     const effects = createCoveWaterEffects(ctx, root, {
       heightAt: (x, z) => archipelagoHeight(layout, x, z),
@@ -452,6 +455,34 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
         boatPose = pose
       })
     }
+    // 渡轮：珊瑚秘湾小艇放大 1.8 倍，加四根深木柱撑一个橙瓦遮阳棚（小屋屋瓦的两种橙），
+    // 在建造岛码头和礁石滩、瞭望岛码头之间往返（游客坐它过海，见 `archipelagoFerry.ts`）。
+    for (const ferry of archipelagoFerries(layout)) {
+      const vessel = new THREE.Group()
+      vessel.name = `Ferry · ${ferry.island}`
+      root.add(vessel)
+      const hull = new THREE.Group()
+      hull.scale.setScalar(1.8)
+      vessel.add(hull)
+      const updatePennant = buildBoat(ctx, hull)
+      for (const x of [-0.42, 0.42])
+        for (const z of [-0.55, 0.55])
+          ctx.add(hull, ctx.box, 0x785039, [x, 0.72, z], [0.06, 0.66, 0.06])
+      for (let i = 0; i < 5; i++)
+        ctx.add(
+          hull,
+          ctx.box,
+          i % 2 ? 0xd7974b : 0xc17b36,
+          [0, 1.08, -0.68 + i * 0.34],
+          [1.08, 0.07, 0.36],
+        )
+      updates.push((t) => {
+        const pose = ferryPose(ferry, t)
+        vessel.position.set(pose.x, 0.045 + Math.sin(t * 1.5 + ferry.length) * 0.03, pose.z)
+        vessel.rotation.set(Math.sin(t * 0.9) * 0.015, pose.heading, Math.sin(t * 0.7) * 0.02)
+        updatePennant(t, pose.docked ? 0 : 2, pose.heading)
+      })
+    }
     const floating = createCoveFloatingProps(ctx, { origins: floatingPropOrigins(layout) })
     root.add(floating.root)
     updates.push(floating.update)
@@ -475,8 +506,13 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
         navigation.update(Math.max(0, time.value - lastTime))
         lastTime = time.value
         updates.forEach((update) => update(time.value))
+        // 昼夜和天气（`SceneManager` 写的 `worldAmbient`）：夜间鱼、雨天鱼只在那时候咬钩、出现。
+        const ambient = root.userData.worldAmbient as { daylight: number; rain: number } | undefined
+        fishing.conditions.night = (ambient?.daylight ?? 1) < 0.35
+        fishing.conditions.rain = (ambient?.rain ?? 0) > 0.3
         fishingVisuals.update(time.value, boatPose, angler)
         ecology.update(time.value, boatPose, navigation.active, fishing.spots.active)
+        reefLife.update(time.value, navigation.active ? boatPose : null, fishing.conditions)
       },
       dispose() {
         if (disposed) return

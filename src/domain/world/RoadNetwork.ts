@@ -20,6 +20,25 @@ export interface RoadCell {
   style?: RoadStyleId
 }
 
+/**
+ * 渡轮航线：两头是「码头格」，主题给定、不进存档、不能拆，永远算作道路。玩家只要把路修到
+ * 码头格旁边，游客就能在这里上船，过海到另一头的码头格下船（珊瑚群岛把礁石滩、瞭望岛和
+ * 建造岛连起来）。寻路把一条航线当成码头格之间的一条边，见 `stepCost`。
+ */
+export interface FerryLink {
+  id: string
+  from: GridCoordinate
+  to: GridCoordinate
+  /** 坐一趟船花的游戏秒数（不随游客步速加成变化）。 */
+  seconds: number
+}
+
+/**
+ * 寻路时一秒船程折算成几格步行：与游客默认步速（`VisitorSystem` 每秒 1.6 格）一致，
+ * 坐船和绕路按真实耗时比较。
+ */
+export const FERRY_CELLS_PER_SECOND = 1.6
+
 export type RoadPlacementResult =
   | { success: true; added: RoadCell[]; cost: number }
   | { success: false; reason: PlacementFailureReason; coordinate: GridCoordinate }
@@ -46,6 +65,8 @@ export function createOrthogonalRoadPath(
 
 export class RoadNetwork {
   private readonly cells = new Map<string, RoadCell>()
+  private readonly piers = new Map<string, GridCoordinate>()
+  private readonly ferries = new Map<string, { to: GridCoordinate; link: FerryLink }[]>()
   private version = 0
 
   constructor(
@@ -117,7 +138,44 @@ export class RoadNetwork {
   }
 
   hasRoad(coordinate: GridCoordinate): boolean {
-    return this.cells.has(keyOf(coordinate))
+    const key = keyOf(coordinate)
+    return this.cells.has(key) || this.piers.has(key)
+  }
+
+  /** 换上主题的渡轮航线（整份替换）。码头格不进 `getSnapshot`，存档里没有它们。 */
+  setFerryLinks(links: readonly FerryLink[]): void {
+    this.piers.clear()
+    this.ferries.clear()
+    for (const link of links) {
+      if (!(link.seconds > 0)) throw new RangeError(`渡轮航线 ${link.id} 的船程必须是正数`)
+      for (const [from, to] of [
+        [link.from, link.to],
+        [link.to, link.from],
+      ] as const) {
+        const key = keyOf(from)
+        this.piers.set(key, { ...from })
+        const routes = this.ferries.get(key) ?? []
+        routes.push({ to: { ...to }, link })
+        this.ferries.set(key, routes)
+      }
+    }
+    this.version += 1
+  }
+
+  isPier(coordinate: GridCoordinate): boolean {
+    return this.piers.has(keyOf(coordinate))
+  }
+
+  /** `a` 到 `b` 是不是坐一趟渡轮（不是相邻两格的一步路）。 */
+  ferryBetween(a: GridCoordinate, b: GridCoordinate): FerryLink | undefined {
+    return this.ferries.get(keyOf(a))?.find((route) => route.to.x === b.x && route.to.y === b.y)
+      ?.link
+  }
+
+  /** 寻路的边权：相邻两格 1，渡轮按船程折算成步行格数。 */
+  stepCost(a: GridCoordinate, b: GridCoordinate): number {
+    const ferry = this.ferryBetween(a, b)
+    return ferry ? ferry.seconds * FERRY_CELLS_PER_SECOND : 1
   }
 
   /**
@@ -176,7 +234,9 @@ export class RoadNetwork {
       { x: coordinate.x - 1, y: coordinate.y },
       { x: coordinate.x, y: coordinate.y + 1 },
       { x: coordinate.x, y: coordinate.y - 1 },
-    ].filter((candidate) => this.grid.isInBounds(candidate) && this.hasRoad(candidate))
+    ]
+      .filter((candidate) => this.grid.isInBounds(candidate) && this.hasRoad(candidate))
+      .concat((this.ferries.get(keyOf(coordinate)) ?? []).map((route) => ({ ...route.to })))
   }
 
   getSnapshot(): { cells: RoadCell[]; version: number } {

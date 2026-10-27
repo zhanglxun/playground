@@ -6,7 +6,6 @@ import { ARCHIPELAGO_LAYOUT as layout, archipelagoHeight, findIsland } from './a
 import {
   BOOBY_CYCLE,
   COMMUTE_PERIOD,
-  SCHOOL_TUNING,
   birdPerches,
   boobyFlight,
   colonyCircle,
@@ -14,11 +13,8 @@ import {
   colonyFlightDuration,
   commuterFlight,
   createArchipelagoEcology,
-  schoolHomes,
-  stepSchool,
   TERN_COUNT,
   ternFlight,
-  type FishSchool,
 } from './archipelagoEcology'
 
 const FRAME = 1 / 60
@@ -140,36 +136,6 @@ describe('珊瑚群岛生态（阶段 F）', () => {
       }
     }
     expect(reachedWater).toBe(true)
-  })
-
-  it('scatters a whole fish school away from the boat in an arc, then regroups at home', () => {
-    for (const [hx, hz] of schoolHomes(layout)) {
-      expect(heightAt(hx, hz)).toBeLessThan(-1.5)
-      const school: FishSchool = {
-        homeX: hx,
-        homeZ: hz,
-        x: hx,
-        z: hz,
-        vx: 0,
-        vz: 0,
-        heading: 0,
-        flee: 0,
-        turn: 0,
-        seed: 0.4,
-      }
-      const boat = { x: hx + 3, z: hz, heading: -Math.PI / 2 }
-      let t = 0
-      stepSchool(school, FRAME, t, boat, heightAt)
-      expect(school.flee).toBeGreaterThan(0)
-      for (; t < SCHOOL_TUNING.fleeSeconds; t += FRAME) {
-        stepSchool(school, FRAME, t, null, heightAt)
-        expect(heightAt(school.x, school.z)).toBeLessThan(-1)
-      }
-      // 背后是岛的时候逃不远（沿等深线转开），但一定比受惊时离船更远。
-      expect(Math.hypot(school.x - boat.x, school.z - boat.z)).toBeGreaterThan(4)
-      for (; t < 60; t += FRAME) stepSchool(school, FRAME, t, null, heightAt)
-      expect(Math.hypot(school.x - hx, school.z - hz)).toBeLessThan(SCHOOL_TUNING.wander + 2.5)
-    }
   })
 
   it('lifts the bird-island colony into the air when the boat sails up', () => {

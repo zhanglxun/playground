@@ -187,16 +187,37 @@ describe('珊瑚群岛钓鱼（阶段 D）', () => {
     expect(fishingZoneAt(-2.5)).toBe('reef')
     expect(fishingZoneAt(-5)).toBe('drop')
     expect(fishingZoneAt(-7)).toBe('open')
-    // 浅滩钓不到石斑；断崖边常见的不是雀鲷。
+    // 浅滩钓不到蝠鲼。
     for (let r = 0; r < 1; r += 0.01)
-      expect(pickSpecies('shallow', true, r).id).not.toBe('coral-grouper')
+      expect(pickSpecies('shallow', true, r).id).not.toBe('manta-ray')
     const count = (perfect: boolean) => {
       let rares = 0
       for (let r = 0; r < 1; r += 0.001)
-        if (pickSpecies('drop', perfect, r).rarity === 'rare') rares++
+        if (pickSpecies('open', perfect, r).rarity === 'rare') rares++
       return rares
     }
     expect(count(true)).toBeGreaterThan(count(false))
+  })
+
+  it('lists ten species, five common, three uncommon, two rare, each zone with several', () => {
+    expect(FISH_SPECIES).toHaveLength(10)
+    const by = (rarity: string) => FISH_SPECIES.filter((s) => s.rarity === rarity).length
+    expect([by('common'), by('uncommon'), by('rare')]).toEqual([5, 3, 2])
+    for (const zone of ['shallow', 'reef', 'drop', 'open'] as const)
+      expect(FISH_SPECIES.filter((s) => s.zones[zone] > 0).length).toBeGreaterThanOrEqual(3)
+    expect(new Set(FISH_SPECIES.map((s) => s.id)).size).toBe(10)
+  })
+
+  it('only hooks the lionfish at night and the sunfish in the rain', () => {
+    const caught = (zone: 'reef' | 'open', conditions: { night: boolean; rain: boolean }) => {
+      const ids = new Set<string>()
+      for (let r = 0; r < 1; r += 0.002) ids.add(pickSpecies(zone, false, r, conditions).id)
+      return ids
+    }
+    expect(caught('reef', { night: false, rain: false }).has('lionfish')).toBe(false)
+    expect(caught('reef', { night: true, rain: false }).has('lionfish')).toBe(true)
+    expect(caught('open', { night: false, rain: false }).has('ocean-sunfish')).toBe(false)
+    expect(caught('open', { night: false, rain: true }).has('ocean-sunfish')).toBe(true)
   })
 
   it('slows the power bar enough that the green band stays lit for almost half a second', () => {

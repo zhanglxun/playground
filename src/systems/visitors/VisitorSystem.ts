@@ -406,9 +406,22 @@ export class VisitorSystem {
 
   private advanceWalking(visitor: VisitorInstance, deltaSeconds: number): void {
     if (visitor.currentPath.length === 0) return
-    visitor.pathProgress += deltaSeconds * this.walkingCellsPerSecond * this.walkingSpeedMultiplier
-    while (visitor.pathProgress >= 1 && visitor.pathIndex < visitor.currentPath.length - 1) {
-      visitor.pathProgress -= 1
+    // `pathProgress` 是这一步走了几成（0～1）。普通一步按步速；坐渡轮的那一步按船程秒数，
+    // 不吃步速加成。剩余时间逐步往后结转，一帧里跨过几步也算得对。
+    let remaining = deltaSeconds
+    while (remaining > 0 && visitor.pathIndex < visitor.currentPath.length - 1) {
+      const ferry = this.pathfinder.ferrySeconds(
+        visitor.currentPath[visitor.pathIndex]!,
+        visitor.currentPath[visitor.pathIndex + 1]!,
+      )
+      const stepSeconds = ferry ?? 1 / (this.walkingCellsPerSecond * this.walkingSpeedMultiplier)
+      const needed = (1 - visitor.pathProgress) * stepSeconds
+      if (remaining < needed) {
+        visitor.pathProgress += remaining / stepSeconds
+        return
+      }
+      remaining -= needed
+      visitor.pathProgress = 0
       visitor.pathIndex += 1
       visitor.currentGridPosition = { ...visitor.currentPath[visitor.pathIndex]! }
     }

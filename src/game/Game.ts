@@ -235,6 +235,7 @@ export class Game {
       this.parkBuildSystem,
     )
     this.roadNetwork = new RoadNetwork(this.mapGrid, this.mapOccupancy)
+    this.roadNetwork.setFerryLinks(theme.world.ferryLinks ?? [])
     this.roadPathfinder = new RoadPathfinder(this.roadNetwork)
     this.parkBuildSystem.restore({
       coins: initialPark.coins,

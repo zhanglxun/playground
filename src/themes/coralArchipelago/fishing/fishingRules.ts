@@ -1,4 +1,4 @@
-import type { FishingRarity } from '../../shared/boatFishing'
+import type { FishLook, FishingRarity } from '../../shared/boatFishing'
 
 /**
  * 珊瑚群岛钓鱼的全部数据：水域、鱼种、手感参数。
@@ -25,51 +25,217 @@ export const ZONE_LABELS: Record<FishingZone, string> = {
   open: '外海',
 }
 
+/** 只在某种条件下才咬钩（也只在那时候出现在水里）。 */
+export type FishCondition = 'night' | 'rain'
+
+/** 此刻的昼夜和天气，由世界每帧从 `SceneManager` 写的环境里读出来交给钓鱼会话。 */
+export interface FishingConditions {
+  night: boolean
+  rain: boolean
+}
+
 export interface FishSpecies {
   id: string
   name: string
   rarity: FishingRarity
-  color: string
   sizeCm: readonly [number, number]
   /** 挣扎力度：越大张力涨得越快、挣扎越久。 */
   strength: number
   /** 各水域里的出现权重；不出现的水域写 0。 */
   zones: Readonly<Record<FishingZone, number>>
+  condition?: FishCondition
+  look: FishLook
+  /** 出没提示（图鉴里未钓到时显示）。 */
+  hint: string
 }
 
 /**
- * 阶段 D 的三种鱼：先把一竿的手感做对，用户认可后阶段 G 扩到 10 种。
- * 普通 / 少见 / 稀有各一，水域从浅到深错开，玩家换个地方钓就能钓到别的鱼。
+ * 首版 10 种（2026-10-27 用户定）：按辨识度排，前两种是招牌——蝠鲼、翻车鲀。
+ * 普通 5、少见 3、稀有 2；每个水域 3～5 种；狮子鱼只在夜里、翻车鲀只在雨天。
+ * 原来阶段 D 的金鲳、珊瑚石斑辨识度一般，换掉（没进过存档）。
  */
 export const FISH_SPECIES: readonly FishSpecies[] = [
+  {
+    id: 'manta-ray',
+    name: '蝠鲼',
+    rarity: 'rare',
+    sizeCm: [180, 420],
+    strength: 1.35,
+    zones: { shallow: 0, reef: 0, drop: 0.3, open: 1.2 },
+    look: {
+      shape: 'ray',
+      proportions: [1, 1, 1],
+      color: '#2b3440',
+      accent: '#eeeae0',
+      pattern: 'back',
+    },
+    hint: '外海的大影子，扇着翼滑过去。',
+  },
+  {
+    id: 'ocean-sunfish',
+    name: '翻车鲀',
+    rarity: 'rare',
+    sizeCm: [90, 220],
+    strength: 1.25,
+    zones: { shallow: 0, reef: 0, drop: 1, open: 1.4 },
+    condition: 'rain',
+    look: {
+      shape: 'disc',
+      proportions: [1, 1, 1],
+      color: '#9fb0bb',
+      accent: '#dfe6ea',
+      pattern: 'back',
+    },
+    hint: '下雨天浮到断崖外的水面上。',
+  },
+  {
+    id: 'clownfish',
+    name: '小丑鱼',
+    rarity: 'common',
+    sizeCm: [6, 11],
+    strength: 0.45,
+    zones: { shallow: 9, reef: 3, drop: 0, open: 0 },
+    look: {
+      shape: 'fish',
+      proportions: [0.75, 1.1, 1.1],
+      color: '#f07a2a',
+      accent: '#ffffff',
+      pattern: 'bands',
+      patternCount: 3,
+    },
+    hint: '浅滩的珊瑚丛边上。',
+  },
+  {
+    id: 'porcupine-puffer',
+    name: '刺鲀',
+    rarity: 'uncommon',
+    sizeCm: [18, 40],
+    strength: 0.8,
+    zones: { shallow: 3, reef: 4, drop: 0, open: 0 },
+    look: {
+      shape: 'fish',
+      proportions: [0.85, 1.3, 1.3],
+      color: '#d2bd84',
+      accent: '#5a4630',
+      pattern: 'spots',
+      patternCount: 5,
+      inflates: true,
+    },
+    hint: '慢吞吞地在浅水里转悠。',
+  },
+  {
+    id: 'lionfish',
+    name: '狮子鱼',
+    rarity: 'uncommon',
+    sizeCm: [20, 38],
+    strength: 0.9,
+    zones: { shallow: 0, reef: 4, drop: 3, open: 0 },
+    condition: 'night',
+    look: {
+      shape: 'fish',
+      proportions: [0.95, 1.15, 1],
+      color: '#f1e6da',
+      accent: '#b8402f',
+      pattern: 'bands',
+      patternCount: 7,
+      fins: 'fan',
+    },
+    hint: '天黑以后才从礁石缝里出来。',
+  },
+  {
+    id: 'moorish-idol',
+    name: '镰鱼',
+    rarity: 'common',
+    sizeCm: [12, 22],
+    strength: 0.55,
+    zones: { shallow: 1, reef: 6, drop: 0, open: 0 },
+    look: {
+      shape: 'fish',
+      proportions: [0.7, 1.9, 0.7],
+      color: '#f4f0e2',
+      accent: '#1c1c1c',
+      tail: '#f2c94c',
+      pattern: 'bands',
+      patternCount: 2,
+      fins: 'filament',
+    },
+    hint: '礁坪上成对游，背鳍拖一根长丝。',
+  },
+  {
+    id: 'blue-tang',
+    name: '蓝倒吊',
+    rarity: 'common',
+    sizeCm: [12, 28],
+    strength: 0.6,
+    zones: { shallow: 2, reef: 7, drop: 0, open: 0 },
+    look: {
+      shape: 'fish',
+      proportions: [0.9, 1.45, 0.8],
+      color: '#2f6fd6',
+      accent: '#16233f',
+      tail: '#f2c94c',
+      pattern: 'back',
+    },
+    hint: '礁坪上一小群宝蓝色。',
+  },
+  {
+    id: 'mahi-mahi',
+    name: '鬼头刀',
+    rarity: 'uncommon',
+    sizeCm: [60, 140],
+    strength: 1.05,
+    zones: { shallow: 0, reef: 0, drop: 3, open: 4 },
+    look: {
+      shape: 'fish',
+      proportions: [1.45, 1, 0.8],
+      color: '#7cc04a',
+      accent: '#2f8fd6',
+      tail: '#e8c547',
+      pattern: 'spots',
+      patternCount: 6,
+    },
+    hint: '断崖外追着沙丁鱼群。',
+  },
+  {
+    id: 'silver-sardine',
+    name: '银带沙丁鱼',
+    rarity: 'common',
+    sizeCm: [10, 20],
+    strength: 0.4,
+    zones: { shallow: 0, reef: 0, drop: 6, open: 6 },
+    look: {
+      shape: 'fish',
+      proportions: [1.15, 0.7, 0.8],
+      color: '#c9d6dc',
+      accent: '#3a78a8',
+      pattern: 'back',
+    },
+    hint: '深水里一大群银光。',
+  },
   {
     id: 'blue-stripe-damsel',
     name: '蓝纹雀鲷',
     rarity: 'common',
-    color: '#4aa8e0',
-    sizeCm: [9, 18],
-    strength: 0.6,
-    zones: { shallow: 10, reef: 6, drop: 1, open: 0 },
-  },
-  {
-    id: 'golden-pompano',
-    name: '金鲳',
-    rarity: 'uncommon',
-    color: '#f2c14e',
-    sizeCm: [24, 46],
-    strength: 0.85,
-    zones: { shallow: 1, reef: 4, drop: 5, open: 3 },
-  },
-  {
-    id: 'coral-grouper',
-    name: '珊瑚石斑',
-    rarity: 'rare',
-    color: '#e2574c',
-    sizeCm: [38, 78],
-    strength: 1.15,
-    zones: { shallow: 0, reef: 0.6, drop: 2.2, open: 1.6 },
+    sizeCm: [6, 12],
+    strength: 0.45,
+    zones: { shallow: 8, reef: 6, drop: 0, open: 0 },
+    look: {
+      shape: 'fish',
+      proportions: [0.7, 1.05, 0.9],
+      color: '#3f9fe3',
+      accent: '#1d5fa8',
+      pattern: 'back',
+    },
+    hint: '浅水里到处都是的小蓝鱼。',
   },
 ]
+
+/** 这种鱼此刻能不能出现（条件鱼只在夜里/雨天）。 */
+export function speciesActive(species: FishSpecies, conditions: FishingConditions): boolean {
+  if (species.condition === 'night') return conditions.night
+  if (species.condition === 'rain') return conditions.rain
+  return true
+}
 
 export const RARITY_LABELS: Record<FishingRarity, string> = {
   common: '普通',
@@ -143,12 +309,23 @@ export const FISHING_TUNING = {
   resultSeconds: 8,
 } as const
 
-/** 按水域（和是否完美抛竿）挑一种鱼；`roll` 是 [0, 1) 的随机数。 */
-export function pickSpecies(zone: FishingZone, perfect: boolean, roll: number): FishSpecies {
-  const weights = FISH_SPECIES.map(
-    (species) =>
-      species.zones[zone] *
-      (perfect && species.rarity === 'rare' ? FISHING_TUNING.perfectRareBoost : 1),
+const DAYTIME: FishingConditions = { night: false, rain: false }
+
+/**
+ * 按水域、是否完美抛竿和此刻的昼夜天气挑一种鱼；`roll` 是 [0, 1) 的随机数。
+ * 条件鱼（狮子鱼、翻车鲀）不在它的条件下时权重为 0。
+ */
+export function pickSpecies(
+  zone: FishingZone,
+  perfect: boolean,
+  roll: number,
+  conditions: FishingConditions = DAYTIME,
+): FishSpecies {
+  const weights = FISH_SPECIES.map((species) =>
+    speciesActive(species, conditions)
+      ? species.zones[zone] *
+        (perfect && species.rarity === 'rare' ? FISHING_TUNING.perfectRareBoost : 1)
+      : 0,
   )
   const total = weights.reduce((sum, weight) => sum + weight, 0)
   let threshold = roll * total

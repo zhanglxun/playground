@@ -94,6 +94,11 @@ export class RoadPathfinder {
     return this.roads.hasRoad(coordinate)
   }
 
+  /** 路径上这一步是不是坐渡轮；是的话返回船程秒数。 */
+  ferrySeconds(a: GridCoordinate, b: GridCoordinate): number | undefined {
+    return this.roads.ferryBetween(a, b)?.seconds
+  }
+
   /** 见 `RoadNetwork.findPathToNearestRoad`：把脱离路网的游客送回路上。 */
   findPathToNearestRoad(from: GridCoordinate, maxSteps?: number): GridCoordinate[] | null {
     return this.roads.findPathToNearestRoad(from, maxSteps)
@@ -140,7 +145,9 @@ export class RoadPathfinder {
       for (const neighbor of this.roads.getNeighbors(current.coordinate)) {
         const neighborKey = keyOf(neighbor)
         if (closed.has(neighborKey)) continue
-        const tentativeG = (gScore.get(currentKey) ?? Number.POSITIVE_INFINITY) + 1
+        const tentativeG =
+          (gScore.get(currentKey) ?? Number.POSITIVE_INFINITY) +
+          this.roads.stepCost(current.coordinate, neighbor)
         if (tentativeG >= (gScore.get(neighborKey) ?? Number.POSITIVE_INFINITY)) continue
         cameFrom.set(neighborKey, currentKey)
         coordinates.set(neighborKey, { ...neighbor })

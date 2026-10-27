@@ -7,7 +7,13 @@ import type {
   FishingView,
 } from '../../shared/boatFishing'
 import type { BoatPose } from '../../shared/boatNavigation'
-import { FISHING_TUNING as T, ZONE_LABELS, pickSpecies, type FishSpecies } from './fishingRules'
+import {
+  FISHING_TUNING as T,
+  ZONE_LABELS,
+  pickSpecies,
+  type FishSpecies,
+  type FishingConditions,
+} from './fishingRules'
 import { FishingSpots, type FishingSpot, type FishingSpotCandidate } from './fishingSpots'
 
 /**
@@ -78,6 +84,8 @@ export class FishingSession implements BoatFishing {
   private phase: Phase = { kind: 'idle' }
   private readySpot: FishingSpot | null = null
   private pose: BoatPose = { x: 0, z: 0, heading: 0, speed: 0 }
+  /** 此刻的昼夜和天气：决定夜间鱼、雨天鱼咬不咬钩。世界每帧更新。 */
+  conditions: FishingConditions = { night: false, rain: false }
   /** 画面右方；没给时按默认镜头（从 +x、-z 方向看）估一个。 */
   private view: FishingView = { rightX: Math.SQRT1_2, rightZ: Math.SQRT1_2 }
 
@@ -260,7 +268,7 @@ export class FishingSession implements BoatFishing {
     const biting = phase.elapsed >= phase.biteAt && phase.elapsed < phase.biteAt + phase.window
     if (input.actionPressed) {
       if (biting) {
-        const species = pickSpecies(phase.spot.zone, phase.perfect, this.random())
+        const species = pickSpecies(phase.spot.zone, phase.perfect, this.random(), this.conditions)
         const sharp = phase.elapsed - phase.biteAt < T.strikePerfectSeconds
         this.phase = {
           kind: 'reeling',
@@ -332,7 +340,8 @@ export class FishingSession implements BoatFishing {
         name: phase.species.name,
         rarity: phase.species.rarity,
         sizeCm,
-        color: phase.species.color,
+        color: phase.species.look.color,
+        look: phase.species.look,
       })
     }
   }

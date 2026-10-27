@@ -4,6 +4,7 @@ import type { FishingSnapshot } from '../../shared/boatFishing'
 import type { BoatPose } from '../../shared/boatNavigation'
 import { FISHING_TUNING } from './fishingRules'
 import type { Angler, AnglerCue } from './angler'
+import { createCatchFish } from './fishModels'
 import type { FishingSession } from './fishingSession'
 
 /**
@@ -33,22 +34,6 @@ const RUN_DRAG = 1.6
  */
 const LEAP_SECONDS = 0.7
 const HOLD_SECONDS = 3.5
-
-/** 跃出水面的那条鱼：和钓鱼人手里举的同一个造型，颜色按鱼种换。 */
-function createLeapFish(ctx: LowPolyModelContext) {
-  const material = ctx.material(new THREE.MeshStandardMaterial({ roughness: 0.6 }))
-  const fish = new THREE.Group()
-  fish.name = 'Leaping catch'
-  fish.visible = false
-  const body = new THREE.Mesh(ctx.round, material)
-  body.scale.set(0.08, 0.15, 0.36)
-  const tail = new THREE.Mesh(ctx.box, material)
-  tail.scale.set(0.03, 0.2, 0.16)
-  tail.position.set(0, 0, -0.41)
-  tail.rotation.x = Math.PI / 4
-  fish.add(body, tail)
-  return { fish, material }
-}
 
 function createRings(ctx: LowPolyModelContext, time: { value: number }) {
   const geometry = ctx.geometry(new THREE.PlaneGeometry(2, 2))
@@ -141,8 +126,9 @@ export function createFishingVisuals(
 ) {
   const rings = createRings(ctx, time)
   const tackle = createTackle(ctx)
-  const leap = createLeapFish(ctx)
-  root.add(rings.mesh, tackle.group, leap.fish)
+  // 跃出水面的那条鱼：和钓鱼人手里举的是同一套按鱼种的模型（`fishModels.ts`）。
+  const leap = createCatchFish(ctx, 'Leaping catch')
+  root.add(rings.mesh, tackle.group, leap.group)
   const matrix = new THREE.Matrix4()
   const tip = new THREE.Vector3()
   const float = new THREE.Vector3()
@@ -201,7 +187,7 @@ export function createFishingVisuals(
           dt,
           anglerCue(snapshot, flight, holding),
           facing,
-          snapshot?.phase === 'result' ? snapshot.catch?.color : undefined,
+          snapshot?.phase === 'result' ? snapshot.catch?.look : undefined,
         )
         angler.rodTip(tip)
       }
@@ -274,21 +260,22 @@ export function createFishingVisuals(
       tackle.line.geometry.getAttribute('position').needsUpdate = true
 
       // 钓上来：鱼从浮标处跃出水面，沿弧线落进钓鱼人手里，接着由钓鱼人举过头顶。
-      leap.fish.visible = Boolean(angler) && holding < LEAP_SECONDS
-      if (leap.fish.visible && angler) {
-        if (snapshot?.phase === 'result' && snapshot.catch)
-          leap.material.color.set(snapshot.catch.color)
+      const leaping =
+        angler && holding < LEAP_SECONDS && snapshot?.phase === 'result' ? snapshot.catch : null
+      leap.show(leaping?.look ?? null)
+      if (leaping && angler) {
         angler.hands(hands)
         const s = holding / LEAP_SECONDS
-        previousLeap.copy(leap.fish.position)
-        leap.fish.position.set(
+        previousLeap.copy(leap.group.position)
+        leap.group.position.set(
           THREE.MathUtils.lerp(lastFloat.x, hands.x, s),
           THREE.MathUtils.lerp(0, hands.y, s) + Math.sin(Math.PI * s) * 1.6,
           THREE.MathUtils.lerp(lastFloat.z, hands.z, s),
         )
         // 头朝飞行方向，身子一路扑腾。
-        if (s > 0) leap.fish.lookAt(leap.fish.position.clone().multiplyScalar(2).sub(previousLeap))
-        leap.fish.rotateZ(Math.sin(t * 18) * 0.4)
+        if (s > 0)
+          leap.group.lookAt(leap.group.position.clone().multiplyScalar(2).sub(previousLeap))
+        leap.animate(t * 16, 1.4)
         matrix.makeScale(2, 1, 2)
         matrix.setPosition(lastFloat.x, 0.07, lastFloat.z)
         rings.mesh.setMatrixAt(count, matrix)

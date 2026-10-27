@@ -132,7 +132,11 @@ export function homesteadCentre(layout: ArchipelagoLayout): [number, number] {
   return inlandPoint(findIsland(layout, 'build'), HOMESTEAD_DIRECTION, HOMESTEAD_INSET)
 }
 
-/** 建造岛上被布景压住、不能再建的范围（世界坐标的圆）。 */
+/**
+ * 可建岛（建造岛、瞭望岛、礁石滩）上被布景压住、不能再建的范围（世界坐标的圆）。
+ * 半径按珊瑚秘湾原件的占地估：小屋连台基约 3.2（按缩放），瞭望台 3.4，铁锚礁 2.6，
+ * 花丛 1.6，树干和旗杆只圈杆子。
+ */
 export function archipelagoBuildFootprints(
   layout: ArchipelagoLayout,
 ): readonly { x: number; z: number; radius: number }[] {
@@ -149,6 +153,23 @@ export function archipelagoBuildFootprints(
       z: jetty.z + Math.cos(jetty.rotationY) * along,
       radius: 1.3,
     })
+  const lookout = lookoutPlan(layout)
+  const [cx, cz] = lookout.cottage
+  footprints.push(
+    { x: lookout.tower[0], z: lookout.tower[1], radius: 3.4 },
+    { x: cx, z: cz, radius: 3.2 * 0.72 + 0.6 },
+    { x: cx - 2.4, z: cz + 1.4, radius: 1.6 },
+    { x: lookout.anchor[0], z: lookout.anchor[1], radius: 2.6 },
+    { x: lookout.flag[0], z: lookout.flag[1], radius: 0.6 },
+    ...lookout.palms.map((palm) => ({ x: palm.x, z: palm.z, radius: 0.7 })),
+  )
+  const reef = reefRocksPlan(layout)
+  const [rx, rz] = reef.hut
+  footprints.push(
+    { x: rx, z: rz, radius: 3.2 * 0.7 + 0.6 },
+    { x: rx + 2.6, z: rz + 1.2, radius: 1.6 },
+    ...reef.palms.map((palm) => ({ x: palm.x, z: palm.z, radius: 0.7 })),
+  )
   return footprints
 }
 
@@ -450,12 +471,56 @@ const COTTAGE_FACING = -0.12
  * 镜头从 (+x, +z) 看过来：瞭望台和椰树站在后排，小屋在右前、铁锚礁在左前，
  * 谁也不挡谁（第一版小屋放在椰树后面，近景里整个被树冠盖住）。
  */
-const buildLookoutIsland: Builder = (ctx, group, layout) => {
+/**
+ * 瞭望岛、礁石滩布景的位置：摆放（下面的 builder）和扣掉可建格
+ * （`archipelagoBuildFootprints`）读同一份，两岛开放建造后不会一边挪了另一边没跟上。
+ */
+function lookoutPlan(layout: ArchipelagoLayout) {
   const island = findIsland(layout, 'lookout')
-  const [tx, tz] = toward(island, [-0.3, -1], 4)
+  const tower = toward(island, [-0.3, -1], 4)
+  return {
+    island,
+    tower,
+    cottage: toward(island, [1, 0.15], 5),
+    anchor: toward(island, [-1, 0.4], 2),
+    flag: [tower[0] + 2.3, tower[1] + 0.4] as [number, number],
+    palms: (
+      [
+        [[0.8, -0.6], 3, 6.8],
+        [[-0.85, -0.5], 3.2, 5.8],
+        [[-1, 0.05], 2.6, 4.8],
+      ] as const
+    ).map(([direction, inset, height]) => {
+      const [x, z] = toward(island, direction, inset)
+      return { x, z, height, direction: outward(island, x, z), bend: 1.25 }
+    }),
+  }
+}
+
+function reefRocksPlan(layout: ArchipelagoLayout) {
+  const island = findIsland(layout, 'reef-rocks')
+  return {
+    island,
+    hut: toward(island, [0.55, 0.83], 5.5),
+    palms: (
+      [
+        [[-0.2, -1], 6.4],
+        [[0.8, -0.6], 5.2],
+      ] as const
+    ).map(([direction, height]) => {
+      const [x, z] = toward(island, direction, 2.6)
+      return { x, z, height, direction: outward(island, x, z), bend: 1.25 }
+    }),
+  }
+}
+
+const buildLookoutIsland: Builder = (ctx, group, layout) => {
+  const plan = lookoutPlan(layout)
+  const island = plan.island
+  const [tx, tz] = plan.tower
   // 珊瑚秘湾瞭望塔的朝向（`cove-lookout` 的 rotationY）：楼梯朝镜头。
   buildCoveLookout(ctx, child(group, 'Lookout', tx, 0, tz, 0.028))
-  const [cx, cz] = toward(island, [1, 0.15], 5)
+  const [cx, cz] = plan.cottage
   // 小屋不接地：坐在脚下四角里最低的那一点上，台基埋一点进土里，而不是悬空。
   const scale = 0.72
   let base = Infinity
@@ -469,25 +534,16 @@ const buildLookoutIsland: Builder = (ctx, group, layout) => {
   buildCottage(ctx, child(group, 'Cottage', cx, base, cz, COTTAGE_FACING, scale))
   buildGardenPlants(ctx, child(group, 'Cottage plants', cx - 2.4, 0, cz + 1.4), 'bench')
   // 铁锚礁：`buildAnchorRocks` 画在自己局部的 (3.7, -5.2)。
-  const [ax, az] = toward(island, [-1, 0.4], 2)
+  const [ax, az] = plan.anchor
   buildAnchorRocks(ctx, child(group, 'Anchor rocks', ax - 3.7, 0, az + 5.2))
   // 旗杆：深色木杆 + 小艇船旗同色的一面旗，立在瞭望台旁边。
-  const [fx, fz] = toLocal(group, tx + 2.3, tz + 0.4)
+  const [fx, fz] = toLocal(group, ...plan.flag)
   ctx.onGround(fx, fz, () => {
     ctx.beam(group, [fx, 0, fz], [fx, 4.6, fz], 0.06, 0x785039)
     ctx.add(group, ctx.round, 0xd4a866, [fx, 4.65, fz], [0.09, 0.09, 0.09])
     ctx.add(group, ctx.box, 0xe85d46, [fx + 0.45, 4.25, fz], [0.85, 0.48, 0.03])
   })
-  for (const [i, [direction, inset, height]] of (
-    [
-      [[0.8, -0.6], 3, 6.8],
-      [[-0.85, -0.5], 3.2, 5.8],
-      [[-1, 0.05], 2.6, 4.8],
-    ] as const
-  ).entries()) {
-    const [x, z] = toward(island, direction, inset)
-    palm(ctx, group, { x, z, height, direction: outward(island, x, z), bend: 1.25 }, i + 60)
-  }
+  plan.palms.forEach((plan, i) => palm(ctx, group, plan, i + 60))
   jetty(ctx, group, layout)
   coralGarland(ctx, group, island, [1, 0.3], 16, 48)
 }
@@ -497,7 +553,8 @@ const buildLookoutIsland: Builder = (ctx, group, layout) => {
  * 礁石只成三堆、离岸远近错开——第一版 13 堆按同一离岸距离绕满一圈，读成一道围墙。
  */
 const buildReefRocks: Builder = (ctx, group, layout) => {
-  const island = findIsland(layout, 'reef-rocks')
+  const plan = reefRocksPlan(layout)
+  const island = plan.island
   const piles: readonly (readonly [number, number])[] = [
     [-0.6, -0.8],
     [1, -0.1],
@@ -535,18 +592,10 @@ const buildReefRocks: Builder = (ctx, group, layout) => {
         }
       })
     }
-  const [hx, hz] = toward(island, [0.55, 0.83], 5.5)
+  const [hx, hz] = plan.hut
   buildCottage(ctx, child(group, 'Fisher hut', hx, GROUND_Y, hz, COTTAGE_FACING, 0.7))
   buildGardenPlants(ctx, child(group, 'Hut plants', hx + 2.6, 0, hz + 1.2), 'board')
-  for (const [k, [direction, height]] of (
-    [
-      [[-0.2, -1], 6.4],
-      [[0.8, -0.6], 5.2],
-    ] as const
-  ).entries()) {
-    const [x, z] = toward(island, direction, 2.6)
-    palm(ctx, group, { x, z, height, direction: outward(island, x, z), bend: 1.25 }, k + 70)
-  }
+  plan.palms.forEach((plan, k) => palm(ctx, group, plan, k + 70))
   jetty(ctx, group, layout)
   coralGarland(ctx, group, island, [0.5, 0.9], 22, 60)
   coralGarland(ctx, group, island, [1, -0.3], 22, 62)

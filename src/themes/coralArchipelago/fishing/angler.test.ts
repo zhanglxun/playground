@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { LowPolyModelContext } from '../../shared/lowPolyModelContext'
 import { ANGLER_POSES, anglerPose, createAngler } from './angler'
 import { anglerCue } from './fishingVisuals'
+import { FISH_SPECIES } from './fishingRules'
 
 describe('船上的钓鱼人', () => {
   it('winds the rod back over the shoulder in step with the power bar', () => {
@@ -60,10 +61,13 @@ describe('船上的钓鱼人', () => {
     }
     expect(rigid.filter(visible)).toHaveLength(3)
 
-    for (let i = 0; i < 120; i++) angler.update(i / 60, 1 / 60, { kind: 'hold' }, 0, '#e2574c')
+    for (let i = 0; i < 120; i++)
+      angler.update(i / 60, 1 / 60, { kind: 'hold' }, 0, FISH_SPECIES[0]!.look)
     boat.updateMatrixWorld(true)
-    const fish = meshes.find((m) => !m.geometry.getAttribute('color'))!
-    expect(visible(fish)).toBe(true)
+    // 举的是蝠鲼：三种形状的鱼里只显示魟那一个。
+    const shown = meshes.filter((m) => !m.geometry.getAttribute('color') && visible(m))
+    expect(shown).toHaveLength(1)
+    const fish = shown[0]!
     expect(fish.getWorldPosition(new THREE.Vector3()).y).toBeGreaterThan(1)
     ctx.dispose()
   })

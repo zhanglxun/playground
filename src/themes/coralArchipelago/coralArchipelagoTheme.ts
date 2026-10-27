@@ -11,11 +11,15 @@ import {
   archipelagoHeight,
   findIsland,
   islandSurfaceHeight,
+  shoreDistance,
   type ArchipelagoLayout,
 } from './archipelagoGeometry'
 import { createCoralArchipelagoWorld } from './createCoralArchipelagoWorld'
 import { CORAL_ARCHIPELAGO_LANDMARKS } from './coralArchipelagoLandmarks'
 import { archipelagoBuildFootprints } from './archipelagoScenery'
+import { archipelagoFerries, FERRY_ISLANDS } from './archipelagoFerry'
+import { jettyFor } from './archipelagoJetties'
+import type { FerryLink } from '../../domain/world/RoadNetwork'
 
 const facilities = withWaterFacilities(ATOLL_LAGOON_THEME.facilities)
 
@@ -36,11 +40,23 @@ const GRID_WIDTH = 224
 const GRID_HEIGHT = 270
 
 /**
- * 建造岛低于 0.3 的格子（沙滩坡下沿）不可建，与珊瑚秘湾一致；布景压住的格子
- * （小屋花园一组、岸边椰树树干、码头落地段，见 `archipelagoBuildFootprints`）记为背景。
+ * 礁石滩、瞭望岛的可建区：只在岛的平顶里面，离岸线至少这么远（沙滩坡宽 3，再往里 0.5）。
+ * 2026-10-27 用户要求开放这两座岛建造，「稍微小一些，只限制在岛里面」。
+ */
+const SATELLITE_INSET = 3.5
+
+/**
+ * 建造岛低于 0.3 的格子（沙滩坡下沿）不可建，与珊瑚秘湾一致；礁石滩、瞭望岛只开放
+ * 平顶里离岸 `SATELLITE_INSET` 以内的部分。布景压住的格子（`archipelagoBuildFootprints`）
+ * 记为背景。
+ *
+ * 渡轮码头格：每座有渡轮的岛（含建造岛）离码头根部最近的一格可建陆地。它记为背景
+ * （不能盖东西），但在路网里永远算道路（`RoadNetwork.setFerryLinks`）——玩家把路修到
+ * 它旁边，游客就能在这里上下渡轮。
  */
 export function archipelagoBuildGrid(layout: ArchipelagoLayout) {
   const build = findIsland(layout, 'build')
+  const satellites = FERRY_ISLANDS.map((id) => findIsland(layout, id))
   const originWorldX = Math.round(build.center[0]) - GRID_WIDTH / 2
   const originWorldZ = Math.round(build.center[1]) - GRID_HEIGHT / 2
   const worldX = (x: number) => originWorldX + x + 0.5
@@ -51,8 +67,40 @@ export function archipelagoBuildGrid(layout: ArchipelagoLayout) {
       (footprint) =>
         Math.hypot(worldX(x) - footprint.x, worldZ(y) - footprint.z) < footprint.radius,
     )
-  const isLand = (x: number, y: number) =>
-    islandSurfaceHeight(build, worldX(x), worldZ(y)) >= 0.3 && !isScenery(x, y)
+  const isOpenLand = (x: number, y: number) =>
+    !isScenery(x, y) &&
+    (islandSurfaceHeight(build, worldX(x), worldZ(y)) >= 0.3 ||
+      satellites.some((island) => shoreDistance(island, worldX(x), worldZ(y)) < -SATELLITE_INSET))
+  // 码头格：离每个渡轮码头根部最近的可建格。
+  const pierFor = (id: 'build' | (typeof FERRY_ISLANDS)[number]): GridCoordinate => {
+    const jetty = jettyFor(layout, id)!
+    const island = findIsland(layout, id)
+    let pier: GridCoordinate = { x: 0, y: 0 },
+      nearest = Infinity
+    const cx = Math.round(jetty.x - originWorldX),
+      cy = Math.round(jetty.z - originWorldZ)
+    for (let y = cy - 12; y <= cy + 12; y++)
+      for (let x = cx - 12; x <= cx + 12; x++) {
+        if (!isOpenLand(x, y) || shoreDistance(island, worldX(x), worldZ(y)) > 0) continue
+        const distance = Math.hypot(worldX(x) - jetty.x, worldZ(y) - jetty.z)
+        if (distance < nearest) {
+          nearest = distance
+          pier = { x, y }
+        }
+      }
+    return pier
+  }
+  const homePier = pierFor('build')
+  const ferryLinks: FerryLink[] = archipelagoFerries(layout).map((ferry) => ({
+    id: ferry.id,
+    from: homePier,
+    to: pierFor(ferry.island),
+    seconds: ferry.seconds + FERRY_BOARDING_SECONDS,
+  }))
+  const piers = new Set(
+    ferryLinks.flatMap((link) => [link.from, link.to]).map((cell) => `${cell.x}:${cell.y}`),
+  )
+  const isLand = (x: number, y: number) => isOpenLand(x, y) && !piers.has(`${x}:${y}`)
   const terrainOverrides: CellTerrainOverride[] = []
   for (let y = 0; y < GRID_HEIGHT; y++)
     for (let x = 0; x < GRID_WIDTH; x++) {
@@ -73,7 +121,7 @@ export function archipelagoBuildGrid(layout: ArchipelagoLayout) {
   let best = Infinity
   for (let y = 0; y < GRID_HEIGHT; y++) {
     for (let x = 0; x < GRID_WIDTH; x++) {
-      if (!isLand(x, y)) continue
+      if (!isLand(x, y) || !(islandSurfaceHeight(build, worldX(x), worldZ(y)) >= 0.3)) continue
       const distance = Math.hypot(worldX(x) - goal[0]!, worldZ(y) - goal[1]!)
       if (distance < best) {
         best = distance
@@ -81,8 +129,11 @@ export function archipelagoBuildGrid(layout: ArchipelagoLayout) {
       }
     }
   }
-  return { originWorldX, originWorldZ, terrainOverrides, entrance }
+  return { originWorldX, originWorldZ, terrainOverrides, entrance, ferryLinks }
 }
+
+/** 游客坐一趟渡轮，船程之外再加上等船、上下船的时间（秒）。 */
+const FERRY_BOARDING_SECONDS = 4
 
 function createArchipelagoTheme(
   id: string,
@@ -112,6 +163,7 @@ function createArchipelagoTheme(
         terrainOverrides: grid.terrainOverrides,
       },
       entrance: grid.entrance,
+      ferryLinks: grid.ferryLinks,
       environment: {
         groundSurfaceY: GROUND_Y,
         waterLevel: 0,

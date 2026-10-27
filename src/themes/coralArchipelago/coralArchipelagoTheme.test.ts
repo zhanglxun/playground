@@ -58,13 +58,24 @@ describe('珊瑚群岛灰模', () => {
     const build = findIsland(layout, 'build')
     expect(build.crown).toBe(0)
     const grid = new MapGrid(theme.world.mapGrid)
+    const satellites = (['reef-rocks', 'lookout'] as const).map((id) => findIsland(layout, id))
     let buildable = 0
+    const satelliteCells = [0, 0]
     for (let y = 0; y < grid.height; y++) {
       for (let x = 0; x < grid.width; x++) {
         if (!grid.isBuildable({ x, y })) continue
-        buildable++
         const worldX = theme.world.mapGrid.originWorldX + x + 0.5,
           worldZ = theme.world.mapGrid.originWorldZ + y + 0.5
+        const satellite = satellites.findIndex(
+          (island) => shoreDistance(island, worldX, worldZ) < 0,
+        )
+        if (satellite >= 0) {
+          // 礁石滩、瞭望岛（2026-10-27 开放）：只开平顶里面，必须正好是 GROUND_Y。
+          satelliteCells[satellite]!++
+          expect(archipelagoHeight(layout, worldX, worldZ)).toBe(GROUND_Y)
+          continue
+        }
+        buildable++
         // 可建格允许落在沙滩坡的最上沿（≥0.3），但岛体主体必须是精确平顶。
         expect(islandSurfaceHeight(build, worldX, worldZ)).toBeGreaterThanOrEqual(0.3)
       }
@@ -73,6 +84,11 @@ describe('珊瑚群岛灰模', () => {
     // 落地段（阶段 E 布景）再占掉约 250 格。
     expect(buildable).toBeGreaterThan(2200)
     expect(buildable).toBeLessThan(3300)
+    // 两座小岛「稍微小一些」：各几十到两百来格，够摆几样设施。
+    for (const cells of satelliteCells) {
+      expect(cells).toBeGreaterThan(40)
+      expect(cells).toBeLessThan(250)
+    }
     expect(archipelagoHeight(layout, ...build.center)).toBe(GROUND_Y)
   })
 
@@ -123,7 +139,8 @@ describe('珊瑚群岛灰模', () => {
     const cost = summarizeSceneCost(world.root)
     // 整片群岛的预算（规划 §8）：≤120 次绘制、≤35 万面、≤28 种材质。阶段 E 布景后
     // 实测 89 次 / 34.1 万面：子组的零件并进岛组（`absorb`），一座岛一套批次。
-    expect(cost.drawCalls).toBeLessThanOrEqual(100)
+    // 生态与钓鱼人后 96 次；两条渡轮（小艇放大 + 遮阳棚，各自一套批次）再加约 8 次。
+    expect(cost.drawCalls).toBeLessThanOrEqual(112)
     expect(cost.triangles).toBeLessThanOrEqual(350_000)
     expect(cost.materials).toBeLessThanOrEqual(28)
     for (const placement of theme.world.landmarks) {

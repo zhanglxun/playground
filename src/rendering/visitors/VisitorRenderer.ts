@@ -83,6 +83,13 @@ export class VisitorRenderer {
       }
       const current = this.grid.gridToWorld(visitor.currentGridPosition)
       const nextCell = visitor.currentPath[visitor.pathIndex + 1]
+      // 下一步不是相邻格 = 正坐在渡轮上过海（`RoadNetwork.setFerryLinks`）：人不画，
+      // 海上的渡轮由主题自己画。否则会看到游客在水面上平移过去。
+      model.root.visible =
+        !nextCell ||
+        Math.abs(nextCell.x - visitor.currentGridPosition.x) +
+          Math.abs(nextCell.y - visitor.currentGridPosition.y) <=
+          1
       const next = nextCell ? this.grid.gridToWorld(nextCell) : current
       // Figures face local +Z. Keep the last heading while stopped.
       const dx = next.x - current.x

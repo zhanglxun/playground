@@ -1,0 +1,408 @@
+import * as THREE from 'three'
+import type { BoatPose } from '../../shared/boatNavigation'
+import type { LowPolyModelContext } from '../../shared/lowPolyModelContext'
+import type { ArchipelagoLayout } from '../archipelagoGeometry'
+import { archipelagoHeight } from '../archipelagoGeometry'
+import { createFishBatch, type FishBatch, type FishShape } from './fishModels'
+import {
+  FISH_SPECIES,
+  speciesActive,
+  type FishSpecies,
+  type FishingConditions,
+} from './fishingRules'
+import { fishingSpotCandidates, seededRandom } from './fishingSpots'
+
+/**
+ * 水里游的鱼：就是能钓到的那 10 种，按各自的水域出没（规划 §4.5「鱼群」那一行）。
+ *
+ * 对标参考视频 探索8/9：鱼是 3～6 条一小撮、彼此隔开一两个身长，方向大体一致但各有偏差，
+ * 游一段、滑一段，间距一直在变；珊瑚间也有落单的。所以这里**每条鱼自己转向**：
+ *
+ * - 跟着本群的锚点（锚点沿一条慢慢变形的圈绕家游，不是固定点）；
+ * - 离同伴太近就散开、方向向同伴看齐一点；
+ * - 自己有一个缓慢漂移的「想往哪偏」，和一个时快时慢的游速节奏；
+ * - 船近了各自朝背离船的方向冲出去，冲完减速、慢慢聚回来；
+ * - 前面水浅了沿等深线转开。
+ *
+ * 只用真实秒数推进，时间倒退或跳过一秒以上（截图、切回页面）就整体复位。
+ */
+
+interface Population {
+  species: string
+  groups: number
+  /** 每群几条（含两端）。 */
+  size: readonly [number, number]
+  /** 体长（世界单位）；魟是半翼展。 */
+  scale: number
+  /** 离水面多深。 */
+  depth: number
+  /** 平常游速（世界单位/秒）。 */
+  speed: number
+  /** 群锚点绕家游的半径。 */
+  roam: number
+}
+
+/**
+ * 参考视频里一条鱼约是小艇的六分之一长（小艇 2.75）。蝠鲼是真的大：翼展比小艇还宽。
+ * 落单的（刺鲀、狮子鱼、翻车鲀）一群一条。
+ */
+const POPULATION: readonly Population[] = [
+  {
+    species: 'clownfish',
+    groups: 3,
+    size: [2, 4],
+    scale: 0.36,
+    depth: 0.35,
+    speed: 0.55,
+    roam: 2.5,
+  },
+  {
+    species: 'blue-stripe-damsel',
+    groups: 3,
+    size: [4, 6],
+    scale: 0.34,
+    depth: 0.35,
+    speed: 0.8,
+    roam: 3.5,
+  },
+  { species: 'blue-tang', groups: 2, size: [3, 5], scale: 0.5, depth: 0.45, speed: 0.9, roam: 4 },
+  {
+    species: 'moorish-idol',
+    groups: 2,
+    size: [2, 2],
+    scale: 0.48,
+    depth: 0.4,
+    speed: 0.7,
+    roam: 3,
+  },
+  {
+    species: 'porcupine-puffer',
+    groups: 3,
+    size: [1, 1],
+    scale: 0.55,
+    depth: 0.5,
+    speed: 0.35,
+    roam: 2.5,
+  },
+  { species: 'lionfish', groups: 2, size: [1, 1], scale: 0.6, depth: 0.6, speed: 0.3, roam: 2 },
+  {
+    species: 'silver-sardine',
+    groups: 2,
+    size: [9, 11],
+    scale: 0.4,
+    depth: 0.6,
+    speed: 1.6,
+    roam: 8,
+  },
+  { species: 'mahi-mahi', groups: 2, size: [2, 2], scale: 1.15, depth: 0.7, speed: 2.2, roam: 10 },
+  { species: 'manta-ray', groups: 2, size: [1, 1], scale: 1.8, depth: 1, speed: 1.1, roam: 14 },
+  {
+    species: 'ocean-sunfish',
+    groups: 1,
+    size: [1, 1],
+    scale: 1.8,
+    depth: 0.15,
+    speed: 0.35,
+    roam: 5,
+  },
+]
+
+export const REEF_LIFE_TUNING = {
+  /** 船离一条鱼多近（再加体长）就受惊。 */
+  fearRadius: 5.5,
+  /** 受惊冲出去的速度倍数、持续秒数。 */
+  fleeBoost: 3.2,
+  fleeSeconds: 1.6,
+} as const
+
+interface Fish {
+  group: number
+  species: FishSpecies
+  shape: FishShape
+  scale: number
+  depth: number
+  speed: number
+  x: number
+  z: number
+  vx: number
+  vz: number
+  heading: number
+  /** 自己想往哪边偏（弧度，缓慢漂移）。 */
+  wander: number
+  phase: number
+  /** 时快时慢的节奏相位。 */
+  pulse: number
+  flee: number
+  seed: number
+}
+
+interface Group {
+  homeX: number
+  homeZ: number
+  roam: number
+  phase: number
+  speed: number
+}
+
+/** 鱼要待的最浅海床（比这浅就转开）：鱼的深度再往下留一截，大鱼留得多。 */
+function floorFor(depth: number, scale: number): number {
+  return -(depth + 0.45 + scale * 0.2)
+}
+
+export function createReefLife(
+  ctx: LowPolyModelContext,
+  root: THREE.Object3D,
+  layout: ArchipelagoLayout,
+) {
+  const random = seededRandom(20261027)
+  const candidates = fishingSpotCandidates(layout)
+  const groups: Group[] = []
+  const deep = (x: number, z: number, population: Population) =>
+    archipelagoHeight(layout, x, z) < floorFor(population.depth * 1.3, population.scale) - 0.2
+  /** 家在钓点候选上偏一点；偏到浅处就退回候选点本身（候选都在开阔水面上）。 */
+  const deepEnough = (
+    x: number,
+    z: number,
+    dx: number,
+    dz: number,
+    population: Population,
+  ): { homeX: number; homeZ: number } =>
+    deep(x + dx, z + dz, population) ? { homeX: x + dx, homeZ: z + dz } : { homeX: x, homeZ: z }
+  const spawnAt = (home: Group, angle: number, population: Population) => {
+    const x = home.homeX + Math.cos(angle) * population.scale * 2,
+      z = home.homeZ + Math.sin(angle) * population.scale * 2
+    return deep(x, z, population) ? { x, z } : { x: home.homeX, z: home.homeZ }
+  }
+  const fish: Fish[] = []
+  const counts: Record<FishShape, number> = { fish: 0, ray: 0, disc: 0 }
+  for (const population of POPULATION) {
+    const species = FISH_SPECIES.find((candidate) => candidate.id === population.species)!
+    const best = Math.max(...Object.values(species.zones))
+    // 家选在这种鱼最常出没的水域（权重至少是最高的一半）的钓点候选附近。
+    const preferred = candidates.filter((candidate) => species.zones[candidate.zone] >= best * 0.5)
+    // 钓点候选都在岛附近；外海那么远的候选可能一个也没有，退到这种鱼出没的任何水域。
+    const homes = preferred.length
+      ? preferred
+      : candidates.filter((candidate) => species.zones[candidate.zone] > 0)
+    for (let g = 0; g < population.groups; g++) {
+      const home = homes[Math.floor(random() * homes.length)]!
+      const group = groups.length
+      groups.push({
+        ...deepEnough(home.x, home.z, (random() - 0.5) * 6, (random() - 0.5) * 6, population),
+        roam: population.roam * (0.7 + random() * 0.6),
+        phase: random() * Math.PI * 2,
+        speed: (population.speed / Math.max(population.roam, 1)) * (0.5 + random() * 0.3),
+      })
+      const [min, max] = population.size
+      const size = min + Math.floor(random() * (max - min + 1))
+      for (let k = 0; k < size; k++) {
+        const shape = species.look.shape
+        counts[shape]++
+        const angle = random() * Math.PI * 2
+        fish.push({
+          group,
+          species,
+          shape,
+          scale: population.scale * (0.85 + random() * 0.3),
+          depth: population.depth * (0.8 + random() * 0.5),
+          speed: population.speed * (0.85 + random() * 0.3),
+          ...spawnAt(groups[group]!, angle, population),
+          vx: 0,
+          vz: 0,
+          heading: angle,
+          wander: 0,
+          phase: random() * 10,
+          pulse: random() * 10,
+          flee: 0,
+          seed: random(),
+        })
+      }
+    }
+  }
+  const batches: Record<FishShape, FishBatch> = {
+    fish: createFishBatch(ctx, 'fish', Math.max(1, counts.fish), { name: 'Reef fish' }),
+    ray: createFishBatch(ctx, 'ray', Math.max(1, counts.ray), { name: 'Manta rays' }),
+    disc: createFishBatch(ctx, 'disc', Math.max(1, counts.disc), { name: 'Ocean sunfish' }),
+  }
+  /** 每个实例下标上此刻画的是哪种鱼：条件鱼不出现时后面的鱼往前挪，长相要跟着换。 */
+  const drawn: Record<FishShape, (string | undefined)[]> = { fish: [], ray: [], disc: [] }
+  const group = new THREE.Group()
+  group.name = 'archipelago-reef-life'
+  group.add(batches.fish.mesh, batches.ray.mesh, batches.disc.mesh)
+  root.add(group)
+  const initial = fish.map((one) => ({ x: one.x, z: one.z, heading: one.heading }))
+
+  const heightAt = (x: number, z: number) => archipelagoHeight(layout, x, z)
+  const matrix = new THREE.Matrix4(),
+    position = new THREE.Vector3(),
+    quaternion = new THREE.Quaternion(),
+    euler = new THREE.Euler(0, 0, 0, 'YXZ'),
+    scale = new THREE.Vector3()
+  const order: Record<FishShape, number> = { fish: 0, ray: 0, disc: 0 }
+  let previousTime = -1
+
+  function anchorOf(g: Group, t: number): [number, number] {
+    const a = t * g.speed + g.phase
+    // 半径慢慢一胀一缩，圈不是正圆：锚点不会每圈都走同一条线。
+    const r = g.roam * (0.75 + 0.25 * Math.sin(a * 0.37 + g.phase))
+    return [g.homeX + Math.cos(a) * r, g.homeZ + Math.sin(a * 1.13) * r * 0.8]
+  }
+
+  function step(one: Fish, dt: number, t: number, boat: BoatPose | null) {
+    const T = REEF_LIFE_TUNING
+    const [ax, az] = anchorOf(groups[one.group]!, t)
+    let fx = 0,
+      fz = 0
+    // 1. 跟着群锚点：离得近就松，离远了才往回拉。
+    const toX = ax - one.x,
+      toZ = az - one.z
+    const distance = Math.hypot(toX, toZ)
+    const leash = one.scale * 4
+    const pull = distance > leash ? 0.9 : 0.25
+    fx += (toX / Math.max(distance, 0.01)) * pull * one.speed
+    fz += (toZ / Math.max(distance, 0.01)) * pull * one.speed
+    // 2. 同群：太近散开，方向看齐一点。
+    let mates = 0,
+      avx = 0,
+      avz = 0
+    for (const other of fish) {
+      if (other === one || other.group !== one.group) continue
+      const dx = one.x - other.x,
+        dz = one.z - other.z
+      const d = Math.hypot(dx, dz)
+      const personal = (one.scale + other.scale) * 0.9
+      if (d < personal && d > 1e-4) {
+        fx += (dx / d) * (personal - d) * 2.5
+        fz += (dz / d) * (personal - d) * 2.5
+      }
+      if (d < one.scale * 6) {
+        avx += other.vx
+        avz += other.vz
+        mates++
+      }
+    }
+    if (mates) {
+      fx += (avx / mates - one.vx) * 0.6
+      fz += (avz / mates - one.vz) * 0.6
+    }
+    // 3. 自己想往哪偏：随机漫步，慢慢漂。
+    one.wander += (Math.sin(t * (0.7 + one.seed) + one.seed * 40) * 1.4 - one.wander * 0.3) * dt
+    const desired = one.heading + one.wander * 0.6
+    fx += Math.sin(desired) * one.speed * 0.6
+    fz += Math.cos(desired) * one.speed * 0.6
+    // 4. 船近了：朝背离船的方向猛冲。
+    if (boat) {
+      const dx = one.x - boat.x,
+        dz = one.z - boat.z
+      const d = Math.hypot(dx, dz)
+      if (d < T.fearRadius + one.scale && one.flee <= 0) {
+        one.flee = T.fleeSeconds * (0.8 + one.seed * 0.4)
+        // 各自的逃逸方向偏一点：整群不是平移出去，而是散开。
+        const away = Math.atan2(dx, dz) + (one.seed - 0.5) * 1.2
+        one.vx = Math.sin(away) * one.speed * T.fleeBoost
+        one.vz = Math.cos(away) * one.speed * T.fleeBoost
+      }
+    }
+    // 积分：时快时慢（滑一段、甩一下尾），受惊时更快、慢慢衰减回来。
+    one.pulse += dt * (1.1 + one.seed * 0.8)
+    const rhythm = 0.75 + 0.35 * Math.max(0, Math.sin(one.pulse))
+    if (one.flee > 0) one.flee -= dt
+    else {
+      one.vx += fx * dt * 1.6
+      one.vz += fz * dt * 1.6
+    }
+    const speed = Math.hypot(one.vx, one.vz)
+    const limit = one.flee > 0 ? one.speed * T.fleeBoost : one.speed * rhythm * 1.3
+    if (speed > limit) {
+      const k = one.flee > 0 ? 1 : Math.max(limit / speed, 1 - dt * 2.5)
+      one.vx *= k
+      one.vz *= k
+    }
+    let nx = one.x + one.vx * dt,
+      nz = one.z + one.vz * dt
+    // 5. 前面水浅：顺着海床往深处的方向拐，实在不行就停在原地。
+    const floor = floorFor(one.depth, one.scale)
+    if (heightAt(nx, nz) > floor) {
+      const e = Math.max(0.6, one.scale)
+      const gx = heightAt(one.x + e, one.z) - heightAt(one.x - e, one.z),
+        gz = heightAt(one.x, one.z + e) - heightAt(one.x, one.z - e)
+      const g = Math.hypot(gx, gz) || 1
+      const speedNow = Math.hypot(one.vx, one.vz)
+      // 速度去掉朝浅处的分量，再加一点朝深处的。
+      const into = (one.vx * gx + one.vz * gz) / g
+      if (into > 0) {
+        one.vx -= (gx / g) * into * 1.2
+        one.vz -= (gz / g) * into * 1.2
+      }
+      one.vx -= (gx / g) * speedNow * 0.3
+      one.vz -= (gz / g) * speedNow * 0.3
+      nx = one.x + one.vx * dt
+      nz = one.z + one.vz * dt
+      if (heightAt(nx, nz) > floor) {
+        nx = one.x
+        nz = one.z
+      }
+    }
+    one.x = nx
+    one.z = nz
+    const moving = Math.hypot(one.vx, one.vz)
+    if (moving > 0.02) {
+      const target = Math.atan2(one.vx, one.vz)
+      const delta = Math.atan2(Math.sin(target - one.heading), Math.cos(target - one.heading))
+      one.heading += delta * (1 - Math.exp(-dt * (one.flee > 0 ? 9 : 3.5)))
+    }
+    // 摆尾频率跟着相对游速走：小鱼甩得快，蝠鲼、翻车鲀慢慢扇。
+    const relative = moving / Math.max(one.speed, 0.01)
+    const beat = one.shape === 'fish' ? 5 + relative * 5 : 1.4 + relative * 0.8
+    one.phase += dt * beat
+  }
+
+  /**
+   * @param boat 小艇位姿；`null` 表示没在开船（预览巡游），鱼不受惊。
+   */
+  function update(elapsed: number, boat: BoatPose | null, conditions: FishingConditions) {
+    const t = Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0
+    const jumped = t < previousTime || t - previousTime > 1
+    const dt = jumped ? 0 : Math.min(0.1, t - previousTime)
+    previousTime = t
+    if (jumped)
+      fish.forEach((one, i) => {
+        Object.assign(one, initial[i], { vx: 0, vz: 0, flee: 0, wander: 0 })
+      })
+    order.fish = order.ray = order.disc = 0
+    for (const one of fish) {
+      if (dt > 0) step(one, dt, t, boat)
+      // 条件鱼只在它的条件下出现（狮子鱼夜里、翻车鲀雨天）。
+      if (!speciesActive(one.species, conditions)) continue
+      const batch = batches[one.shape]
+      const index = order[one.shape]++
+      if (drawn[one.shape][index] !== one.species.id) {
+        batch.setLook(index, one.species.look)
+        drawn[one.shape][index] = one.species.id
+      }
+      const [length, height, width] = one.species.look.proportions
+      const turn = one.shape === 'ray' ? Math.sin(t * 0.3 + one.seed * 9) * 0.12 : 0
+      euler.set(0, one.heading, turn)
+      quaternion.setFromEuler(euler)
+      position.set(one.x, -one.depth, one.z)
+      scale.set(one.scale * width, one.scale * height, one.scale * length)
+      matrix.compose(position, quaternion, scale)
+      batch.mesh.setMatrixAt(index, matrix)
+      const amplitude =
+        one.shape === 'fish'
+          ? Math.min(1.4, 0.5 + (Math.hypot(one.vx, one.vz) / one.speed) * 0.5)
+          : 0.9
+      batch.setSwim(index, one.phase, amplitude)
+    }
+    batches.fish.commit(order.fish)
+    batches.ray.commit(order.ray)
+    batches.disc.commit(order.disc)
+  }
+
+  update(0, null, { night: false, rain: false })
+  return {
+    group,
+    fish: fish as readonly Readonly<Fish>[],
+    update,
+  }
+}

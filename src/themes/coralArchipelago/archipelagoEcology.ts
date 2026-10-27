@@ -13,7 +13,7 @@ import {
 import { jettyFor } from './archipelagoJetties'
 
 /**
- * 珊瑚群岛的生态（规划 §4.4 / §4.5，阶段 F）：鸟岛的五种海鸟、受惊的鱼群、海龟、钓点旁的跃鱼。
+ * 珊瑚群岛的生态（规划 §4.4 / §4.5，阶段 F）：鸟岛的五种海鸟、海龟、钓点旁的跃鱼。
  *
  * 做法沿用珊瑚秘湾 `coveEcology.ts`：所有动物都是低面球、三角翼拼出来的零件，画进同一组
  * 实例化网格（身体 / 翼与尾 / 水花圈 / 水花点，四次绘制），每帧不分配对象。
@@ -22,7 +22,7 @@ import { jettyFor } from './archipelagoJetties'
  * - 海鸟是**航线驱动**的连续飞行：起飞、爬升、绕岛盘旋、滑翔落回原位，位置和速度在每段的
  *   接缝处都连续（三次贝塞尔的切线对齐圆周速度），不是原地往上跳一下。船靠近鸟岛时整群
  *   错开相位起飞。
- * - 鱼群按**群体**运动：受惊时整群朝背离小艇的方向加速、划一道弧，速度衰减后慢慢聚拢回家。
+ * - 水里游的鱼（就是能钓到的那 10 种）在 `fishing/reefLife.ts`，每条鱼自己转向、成小群。
  * - 海龟船近了就下潜、变暗、往旁边让，船走了再浮上来。
  * - 跃鱼的位置和时机跟着活跃钓点走，是钓点的提示；鲣鸟也爱往钓点上扎。
  *
@@ -372,116 +372,6 @@ export function ternFlight(
 }
 
 // ---------------------------------------------------------------------------------------------
-// 鱼群：整群一个状态，受惊时整群逃。
-
-export interface FishSchool {
-  homeX: number
-  homeZ: number
-  x: number
-  z: number
-  vx: number
-  vz: number
-  heading: number
-  /** 逃逸剩余秒数；> 0 时整群在逃。 */
-  flee: number
-  /** 逃逸时弧线的转向（弧度/秒）。 */
-  turn: number
-  seed: number
-}
-
-export const SCHOOL_TUNING = {
-  /** 船离鱼群中心多近就受惊。 */
-  fearRadius: 7,
-  fleeSpeed: 7.5,
-  fleeSeconds: 2.6,
-  /** 逃逸速度每秒衰减到 e^-k。 */
-  fleeDecay: 0.9,
-  /** 平时绕家游动的半径与回家的弹簧强度。 */
-  wander: 3.5,
-  spring: 0.5,
-  damping: 1.4,
-} as const
-
-const DEEP_ENOUGH = -1.1
-
-/** 推进一个鱼群 `dt` 秒（就地修改）。只在水够深的地方游：要撞上浅滩就沿等深线转开。 */
-export function stepSchool(
-  school: FishSchool,
-  dt: number,
-  t: number,
-  boat: Pick<BoatPose, 'x' | 'z' | 'heading'> | null,
-  depthAt: (x: number, z: number) => number,
-): void {
-  const T = SCHOOL_TUNING
-  if (boat) {
-    const dx = school.x - boat.x,
-      dz = school.z - boat.z
-    const distance = Math.hypot(dx, dz)
-    if (distance < T.fearRadius && school.flee <= 0) {
-      // 背离小艇，再往船头的反侧偏一点：不往船要去的方向逃。
-      const away = Math.atan2(dx, dz)
-      const bow = boat.heading
-      const side = Math.sin(away - bow) >= 0 ? 1 : -1
-      const direction = away + side * 0.35
-      school.vx = Math.sin(direction) * T.fleeSpeed
-      school.vz = Math.cos(direction) * T.fleeSpeed
-      school.flee = T.fleeSeconds
-      school.turn = side * (0.6 + school.seed * 0.5)
-    }
-  }
-  if (school.flee > 0) {
-    school.flee -= dt
-    // 弧线：速度向量匀速转向，同时衰减。
-    const c = Math.cos(school.turn * dt),
-      s = Math.sin(school.turn * dt)
-    const vx = school.vx * c + school.vz * s,
-      vz = -school.vx * s + school.vz * c
-    const decay = Math.exp(-T.fleeDecay * dt)
-    school.vx = vx * decay
-    school.vz = vz * decay
-  } else {
-    const a = t * 0.11 + school.seed * 40
-    const tx = school.homeX + Math.sin(a) * T.wander,
-      tz = school.homeZ + Math.cos(a * 1.3) * T.wander * 0.7
-    school.vx += ((tx - school.x) * T.spring - school.vx * T.damping) * dt
-    school.vz += ((tz - school.z) * T.spring - school.vz * T.damping) * dt
-  }
-  let nx = school.x + school.vx * dt,
-    nz = school.z + school.vz * dt
-  if (depthAt(nx, nz) > DEEP_ENOUGH) {
-    // 前面浅了：依次试着往左右转开，找一个够深的方向；都不行就停下。
-    const speed = Math.hypot(school.vx, school.vz)
-    const base = Math.atan2(school.vx, school.vz)
-    let moved = false
-    for (const turn of [0.6, -0.6, 1.2, -1.2, 1.9, -1.9]) {
-      const vx = Math.sin(base + turn) * speed,
-        vz = Math.cos(base + turn) * speed
-      if (depthAt(school.x + vx * dt, school.z + vz * dt) <= DEEP_ENOUGH) {
-        school.vx = vx
-        school.vz = vz
-        nx = school.x + vx * dt
-        nz = school.z + vz * dt
-        moved = true
-        break
-      }
-    }
-    if (!moved) {
-      school.vx = school.vz = 0
-      nx = school.x
-      nz = school.z
-    }
-  }
-  school.x = nx
-  school.z = nz
-  const speed = Math.hypot(school.vx, school.vz)
-  if (speed > 0.05) {
-    const target = Math.atan2(school.vx, school.vz)
-    const delta = Math.atan2(Math.sin(target - school.heading), Math.cos(target - school.heading))
-    school.heading += delta * (1 - Math.exp(-dt * (school.flee > 0 ? 10 : 3)))
-  }
-}
-
-// ---------------------------------------------------------------------------------------------
 // 布置：从地形推导，不手写坐标。
 
 /** 沿世界方向从岛心往外，找到海床深度落在 [min, max] 的第一点。 */
@@ -524,21 +414,6 @@ export function birdPerches(layout: ArchipelagoLayout) {
   return perches
 }
 
-/** 鱼群的家：每座岛外的礁坪上一两群（漂流沙洲太小，不放）。 */
-export function schoolHomes(layout: ArchipelagoLayout): [number, number][] {
-  return (
-    [
-      ['build', 2.2],
-      ['build', -2.6],
-      ['palm-crown', 3.6],
-      ['bird', 1.2],
-      ['lookout', -0.5],
-      ['reef-rocks', 0.4],
-      ['reef-rocks', 2.4],
-    ] as const
-  ).map(([id, direction]) => waterAt(layout, id, direction, 1.8, 3.2))
-}
-
 /** 鲣鸟的三块渔场（盘旋圈心）：断崖外深一点的水面上。 */
 export function huntingGrounds(layout: ArchipelagoLayout): [number, number][] {
   return [
@@ -561,8 +436,6 @@ const MAX_BODIES = 300,
   MAX_WINGS = 170,
   MAX_RINGS = 12,
   MAX_SPRAY = 48
-const FISH_PER_SCHOOL = 9
-const SCHOOL_COLORS = [0x245c66, 0x2c6470, 0x1f505c] as const
 const DEEP_WATER = new THREE.Color(0x1d5f6c)
 
 export function createArchipelagoEcology(
@@ -578,7 +451,6 @@ export function createArchipelagoEcology(
     'frigatebird',
     'tern',
     'pelican',
-    'reef-fish-school',
     'sea-turtle',
     'leaping-fish',
   ]
@@ -807,25 +679,6 @@ export function createArchipelagoEcology(
 
   const frigates = [0, 1, 2].map((i) => ({ seed: random(i * 19 + 2), phase: i * 2.1 }))
 
-  const schools: FishSchool[] = schoolHomes(layout).map(([x, z], i) => ({
-    homeX: x,
-    homeZ: z,
-    x,
-    z,
-    vx: 0,
-    vz: 0,
-    heading: random(i * 3) * 6.28,
-    flee: 0,
-    turn: 0,
-    seed: random(i * 23 + 7),
-  }))
-  const formation = Array.from({ length: FISH_PER_SCHOOL }, (_, i) => ({
-    lateral: (random(i * 5 + 1) - 0.5) * 1.8,
-    along: (random(i * 9 + 2) - 0.5) * 2.4,
-    depth: random(i * 13 + 3) * 0.35,
-    seed: random(i * 29 + 4),
-  }))
-
   const turtles = TURTLE_LOOPS.map(([id, halo, omega], i) => ({
     island: findIsland(layout, id),
     halo,
@@ -870,11 +723,6 @@ export function createArchipelagoEcology(
     if (jumped) {
       colonyStart.fill(-Infinity)
       colonyStartedAt = -Infinity
-      for (const school of schools) {
-        school.x = school.homeX
-        school.z = school.homeZ
-        school.vx = school.vz = school.flee = 0
-      }
       for (const turtle of turtles) turtle.dive = turtle.awayX = turtle.awayZ = 0
     }
     for (const mesh of meshes) mesh.instanceMatrix.array.fill(0)
@@ -1032,36 +880,6 @@ export function createArchipelagoEcology(
       )
     }
 
-    // --- 鱼群：深色小剪影，整群受惊、整群逃，慢慢聚拢回家 --------------------------------------
-    schools.forEach((school, k) => {
-      if (dt > 0) stepSchool(school, Math.min(dt, 0.1), t, interactive ? boat : null, heightAt)
-      const fleeing =
-        school.flee > 0 ? Math.min(1, school.flee / SCHOOL_TUNING.fleeSeconds + 0.3) : 0
-      const c = Math.cos(school.heading),
-        s = Math.sin(school.heading)
-      const tint = SCHOOL_COLORS[k % SCHOOL_COLORS.length]!
-      formation.forEach((member) => {
-        // 逃的时候队形拉长、变窄；平时每条鱼在自己的位置附近慢慢晃。
-        const along =
-          member.along * (1 + fleeing * 0.9) + Math.sin(t * 0.9 + member.seed * 20) * 0.25
-        const lateral =
-          member.lateral * (1 - fleeing * 0.35) + Math.cos(t * 0.7 + member.seed * 30) * 0.2
-        const x = school.x + s * along + c * lateral,
-          z = school.z + c * along - s * lateral
-        if (heightAt(x, z) > -0.75) return
-        const wag = Math.sin(t * (6 + fleeing * 14) + member.seed * 40) * 0.5
-        fish(
-          x,
-          -0.38 - member.depth,
-          z,
-          school.heading + Math.sin(t * 0.8 + member.seed * 9) * 0.15,
-          0,
-          tint,
-          wag,
-        )
-      })
-    })
-
     // --- 海龟：慢慢绕岛巡游，偶尔浮上来换气；船近了下潜、变暗、往旁边让 ------------------------
     turtles.forEach((turtle, i) => {
       const loop = (angle: number) => shorePoint(turtle.island, angle, turtle.halo)
@@ -1208,7 +1026,6 @@ export function createArchipelagoEcology(
   let disposed = false
   return {
     group,
-    schools,
     update,
     dispose() {
       if (disposed) return

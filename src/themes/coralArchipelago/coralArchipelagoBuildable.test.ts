@@ -33,23 +33,35 @@ const excursionDefinitions = waterDefinitions.filter(
 )
 const ROTATIONS: FacilityRotation[] = [0, 90, 180, 270]
 
+/**
+ * 从入口出发走可建格；码头格（不可建、但永远算路）也能走，并且能坐渡轮跳到对岸的码头格。
+ * 礁石滩、瞭望岛的可建区只能这样到达。
+ */
 function reachableFromEntrance(): Set<string> {
+  const links = theme.world.ferryLinks ?? []
+  const key = (cell: { x: number; y: number }) => `${cell.x}:${cell.y}`
+  const piers = new Map<string, { x: number; y: number }[]>()
+  for (const link of links) {
+    piers.set(key(link.from), [...(piers.get(key(link.from)) ?? []), link.to])
+    piers.set(key(link.to), [...(piers.get(key(link.to)) ?? []), link.from])
+  }
   const start = theme.world.entrance
-  const seen = new Set([`${start.x}:${start.y}`])
+  const seen = new Set([key(start)])
   const queue = [start]
   while (queue.length) {
-    const { x, y } = queue.shift()!
-    for (const [dx, dy] of [
-      [1, 0],
-      [-1, 0],
-      [0, 1],
-      [0, -1],
-    ] as const) {
-      const next = { x: x + dx, y: y + dy }
-      const key = `${next.x}:${next.y}`
-      if (seen.has(key) || !grid.isBuildable(next)) continue
-      seen.add(key)
-      queue.push(next)
+    const cell = queue.shift()!
+    const next = [
+      { x: cell.x + 1, y: cell.y },
+      { x: cell.x - 1, y: cell.y },
+      { x: cell.x, y: cell.y + 1 },
+      { x: cell.x, y: cell.y - 1 },
+      ...(piers.get(key(cell)) ?? []),
+    ]
+    for (const candidate of next) {
+      if (seen.has(key(candidate))) continue
+      if (!grid.isBuildable(candidate) && !piers.has(key(candidate))) continue
+      seen.add(key(candidate))
+      queue.push(candidate)
     }
   }
   return seen
@@ -72,8 +84,14 @@ describe('珊瑚群岛建造岛（阶段 B）', () => {
   for (let y = 0; y < grid.height; y++)
     for (let x = 0; x < grid.width; x++) if (grid.isBuildable({ x, y })) buildable++
 
-  it('is one connected piece reachable from the entrance', () => {
-    expect(reachable.size).toBe(buildable)
+  it('reaches every buildable cell from the entrance, the two small islands by ferry', () => {
+    const piers = new Set(
+      (theme.world.ferryLinks ?? []).flatMap((link) =>
+        [link.from, link.to].map((c) => `${c.x}:${c.y}`),
+      ),
+    )
+    expect(piers.size).toBe(3)
+    expect(reachable.size).toBe(buildable + piers.size)
   })
 
   it('has room for every land facility in the catalogue', () => {

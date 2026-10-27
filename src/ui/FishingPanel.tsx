@@ -1,4 +1,5 @@
 import { useGameStore } from '../store/gameStore'
+import { FishIcon } from './FishIcon'
 import type { FishingOutcome, FishingSnapshot } from '../themes/shared/boatFishing'
 
 interface FishingPanelProps {
@@ -143,7 +144,7 @@ function Body({
           <Heading title={OUTCOME_TITLES[fishing.outcome]} />
           {fishing.catch ? (
             <div className="fishing-catch">
-              <FishIcon color={fishing.catch.color} />
+              <FishIcon look={fishing.catch.look} />
               <strong>{fishing.catch.name}</strong>
               <span className={`fishing-rarity ${fishing.catch.rarity}`}>
                 {RARITY_LABELS[fishing.catch.rarity]}
@@ -246,22 +247,5 @@ function Meter({
         <span className="fishing-meter-fill" style={{ width: `${Math.min(1, value) * 100}%` }} />
       </div>
     </div>
-  )
-}
-
-function FishIcon({ color }: { color: string }) {
-  return (
-    <svg className="fishing-fish" viewBox="0 0 64 32" aria-hidden="true">
-      <path d="M6 16 C14 3 38 2 50 16 C38 30 14 29 6 16 Z" fill={color} />
-      <path d="M48 16 L62 6 L59 16 L62 26 Z" fill={color} opacity="0.85" />
-      <circle cx="16" cy="13.5" r="2.4" fill="#1d2a35" />
-      <path
-        d="M24 10 C27 14 27 18 24 22"
-        stroke="#fff"
-        strokeWidth="1.6"
-        fill="none"
-        opacity="0.5"
-      />
-    </svg>
   )
 }

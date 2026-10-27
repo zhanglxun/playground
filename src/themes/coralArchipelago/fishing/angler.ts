@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { LowPolyModelContext, Vec3 } from '../../shared/lowPolyModelContext'
+import type { FishLook } from '../../shared/boatFishing'
+import { createCatchFish } from './fishModels'
 
 /**
  * 船上的钓鱼人（对标参考视频 探索9）：宽檐草帽系深棕帽带、棕发、白衬衫、蓝背带裤、
@@ -170,7 +172,7 @@ function segment(
 export interface Angler {
   readonly root: THREE.Group
   /** 船体局部坐标里朝 `facing`（0 = 船头）转身，并朝 `cue` 的姿势平滑靠拢。 */
-  update(t: number, dt: number, cue: AnglerCue, facing: number, fishColor?: string): void
+  update(t: number, dt: number, cue: AnglerCue, facing: number, fishLook?: FishLook): void
   /** 竿梢的世界坐标。 */
   rodTip(target: THREE.Vector3): THREE.Vector3
   /** 双手的世界坐标（钓上来的鱼落到这里）。 */
@@ -265,19 +267,12 @@ export function createAngler(ctx: LowPolyModelContext, boat: THREE.Object3D): An
     ),
   )
 
-  // 举起来的鱼：一条横着的鱼，颜色按鱼种换。
-  const fishMaterial = ctx.material(new THREE.MeshStandardMaterial({ roughness: 0.6 }))
-  const fish = new THREE.Group()
-  fish.position.set(0, HANDS[1] + 0.06, HANDS[2] + 0.1)
-  fish.visible = false
-  arms.add(fish)
-  const fishBody = new THREE.Mesh(ctx.round, fishMaterial)
-  fishBody.scale.set(0.36, 0.15, 0.08)
-  const fishTail = new THREE.Mesh(ctx.box, fishMaterial)
-  fishTail.scale.set(0.16, 0.2, 0.03)
-  fishTail.position.set(0.41, 0, 0)
-  fishTail.rotation.z = Math.PI / 4
-  fish.add(fishBody, fishTail)
+  // 举起来的鱼：按鱼种的模型（`fishModels.ts`），横在双手上、头朝人的左手边。
+  const fish = createCatchFish(ctx, 'Held catch')
+  fish.group.position.set(0, HANDS[1] + 0.06, HANDS[2] + 0.1)
+  arms.add(fish.group)
+  let held: FishLook | null = null,
+    heldFor = 0
 
   const current: AnglerPose = { ...ANGLER_POSES.rest }
   const tip = new THREE.Vector3(0, ROD_LENGTH, 0)
@@ -285,7 +280,7 @@ export function createAngler(ctx: LowPolyModelContext, boat: THREE.Object3D): An
 
   return {
     root,
-    update(t, dt, cue, targetFacing, fishColor) {
+    update(t, dt, cue, targetFacing, fishLook) {
       const target = anglerPose(cue)
       // 指数平滑：任何帧率下同样的追赶速度，没有阶梯。
       const k = 1 - Math.exp(-dt * 9)
@@ -302,11 +297,17 @@ export function createAngler(ctx: LowPolyModelContext, boat: THREE.Object3D): An
       arms.rotation.set(current.arms + crank * 0.08, 0, crank * 0.04)
       rod.rotation.set(current.rod + shake, 0, shake * 0.4)
       rod.visible = current.rodVisible
-      fish.visible = current.holdingFish
-      if (fish.visible) {
-        if (fishColor) fishMaterial.color.set(fishColor)
-        // 刚出水的鱼还在扑腾。
-        fish.rotation.set(0, 0, Math.sin(t * 13) * 0.25)
+      const holding = current.holdingFish && fishLook ? fishLook : null
+      if (holding !== held) {
+        fish.show(holding)
+        held = holding
+        heldFor = 0
+      }
+      if (held) {
+        heldFor += dt
+        // 刚出水的鱼还在扑腾；刺鲀举起来以后鼓成球。
+        fish.group.rotation.set(Math.sin(t * 13) * 0.2, Math.PI / 2, 0)
+        fish.animate(t * 14, 1.2, held.inflates ? Math.min(1, heldFor / 0.6) : 0)
       }
     },
     rodTip(target) {

@@ -28,6 +28,29 @@ export interface FishingView {
 
 export type FishingRarity = 'common' | 'uncommon' | 'rare'
 
+/**
+ * 一种鱼长什么样：水里游的模型、钓鱼人手里举的、卡片和图鉴上的图标都读这一份。
+ *
+ * - `shape`：普通鱼（纺锤身 + 分叉尾）、魟（菱形大翼，蝠鲼）、盘（圆盘身、高背鳍高臀鳍，翻车鲀）。
+ * - `proportions`：[体长, 体高, 体宽] 相对普通鱼的倍数——拉长是沙丁鱼，压高是镰鱼。
+ * - `pattern`：花纹沿体长方向排，`patternCount` 道；`accent` 是花纹色。
+ */
+export interface FishLook {
+  shape: 'fish' | 'ray' | 'disc'
+  proportions: readonly [number, number, number]
+  color: string
+  accent: string
+  /** 尾鳍颜色（蓝倒吊的黄尾）；没写就和身体同色。 */
+  tail?: string
+  /** 竖带（小丑鱼、狮子鱼、镰鱼）、斑点（刺鲀、鬼头刀）、深色的背（沙丁鱼、雀鲷）。 */
+  pattern: 'none' | 'bands' | 'spots' | 'back'
+  patternCount?: number
+  /** 背鳍拖一根长丝（镰鱼）、扇形长鳍条（狮子鱼）。 */
+  fins?: 'filament' | 'fan'
+  /** 钓上来会鼓成圆球（刺鲀）。 */
+  inflates?: boolean
+}
+
 export interface FishingCatch {
   speciesId: string
   name: string
@@ -35,6 +58,7 @@ export interface FishingCatch {
   sizeCm: number
   /** 卡片上鱼的主色。 */
   color: string
+  look: FishLook
 }
 
 export type FishingOutcome = 'caught' | 'snapped' | 'too-early' | 'missed' | 'gave-up'
