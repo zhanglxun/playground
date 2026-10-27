@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { isLocalOnlyTheme } from '../save/localOnlyThemes'
 
 import { THEME_CATALOG } from './themeCatalog'
 import { themeRegistry } from './index'
@@ -94,7 +95,8 @@ describe('主题目录与解锁条件的一致性', () => {
     expect(THEME_CATALOG.find((entry) => entry.id === 'coral-cove')!.unlock.kind).toBe('always')
   })
   it('翡翠孤峰作为第十个主题直接开放，目录与正式注册表一致', () => {
-    expect(themeRegistry.list()).toHaveLength(12)
+    // 开发环境额外注册的在建主题（只存本机、线上构建里不存在）不算在正式数量里。
+    expect(themeRegistry.list().filter(({ id }) => !isLocalOnlyTheme(id))).toHaveLength(12)
     expect(themeRegistry.get('jade-peak').id).toBe('jade-peak')
     expect(THEME_CATALOG.find((entry) => entry.id === 'jade-peak')).toMatchObject({
       availability: 'playable',
@@ -125,6 +127,7 @@ describe('主题目录与解锁条件的一致性', () => {
       (entry) =>
         entry.id !== 'coral-cove' &&
         entry.id !== 'jade-peak' &&
+        !isLocalOnlyTheme(entry.id) &&
         !(GRANDFATHERED_THEME_IDS as readonly string[]).includes(entry.id),
     )
     expect(newer.length).toBeGreaterThan(0)

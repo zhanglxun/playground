@@ -53,6 +53,7 @@ import { ThemeSelectionScreen } from '../ui/ThemeSelectionScreen'
 import { evaluateThemeUnlock, type ThemeUnlockStats } from '../themes/themeUnlock'
 import { VisitorPanel } from '../ui/VisitorPanel'
 import { BoatHud } from '../ui/BoatHud'
+import { FishingPanel } from '../ui/FishingPanel'
 import { AudioControls } from '../ui/AudioControls'
 import { useGameStore } from '../store/gameStore'
 
@@ -884,6 +885,12 @@ export function App() {
         />
         <AudioControls themeId={activeTheme.id} cityName={activeTheme.branding.cityName} />
         <BoatHud onRecall={() => gameRef.current?.recallBoat()} />
+        <FishingPanel
+          onPress={() => gameRef.current?.pressFishingAction()}
+          onRelease={() => gameRef.current?.releaseFishingAction()}
+          onCancel={() => gameRef.current?.cancelFishing()}
+          onSteer={(direction, active) => gameRef.current?.steerFishing(direction, active)}
+        />
         <button
           className="theme-exit-button"
           type="button"

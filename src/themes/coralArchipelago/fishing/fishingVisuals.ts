@@ -1,0 +1,281 @@
+import * as THREE from 'three'
+import type { LowPolyModelContext } from '../../shared/lowPolyModelContext'
+import type { FishingSnapshot } from '../../shared/boatFishing'
+import type { BoatPose } from '../../shared/boatNavigation'
+import { FISHING_TUNING } from './fishingRules'
+import type { Angler, AnglerCue } from './angler'
+import type { FishingSession } from './fishingSession'
+
+/**
+ * 钓鱼的画面：钓点涟漪圈、鱼线、浮标，以及驱动船上钓鱼人（`angler.ts`）的动作。
+ *
+ * 涟漪圈对标参考视频 探索8/9：白色细圈从圈心慢慢往外扩、越扩越淡，三道错开。
+ * 所有钓点共用一个实例化网格，一次绘制；浮标的假咬水花（白）和真咬水花（橙红，
+ * 视频里咬钩时的红圈）是同一个网格里多出来的一个实例。
+ *
+ * 抛竿那一下浮标从竿梢沿弧线飞到落点；收线时鱼往画面左右冲，浮标被拖向那一侧。
+ */
+
+const MAX_SPOTS = 8
+const RING_SCALE = FISHING_TUNING.spotRadius * 1.25
+/** 涟漪实例的种类（着色器里的 `aGlow`）：钓点、正在钓的钓点、假咬水花、真咬水花。 */
+const RING_SPOT = 0,
+  RING_FOCUS = 1,
+  RING_NIBBLE = 2,
+  RING_BITE = 3
+/** 浮标从竿梢飞到落点的秒数；钓鱼人甩竿的姿势也持续这么久。 */
+const CAST_FLIGHT = 0.5
+/** 鱼冲的时候浮标被拖开多远。 */
+const RUN_DRAG = 1.6
+/** 钓到以后举鱼多久。 */
+const HOLD_SECONDS = 3.5
+
+function createRings(ctx: LowPolyModelContext, time: { value: number }) {
+  const geometry = ctx.geometry(new THREE.PlaneGeometry(2, 2))
+  geometry.rotateX(-Math.PI / 2)
+  const phase = new Float32Array(MAX_SPOTS + 1)
+  const glow = new Float32Array(MAX_SPOTS + 1)
+  geometry.setAttribute('aPhase', new THREE.InstancedBufferAttribute(phase, 1))
+  geometry.setAttribute('aGlow', new THREE.InstancedBufferAttribute(glow, 1))
+  const material = ctx.material(
+    new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: { uTime: time },
+      vertexShader: `
+        attribute float aPhase;
+        attribute float aGlow;
+        varying vec2 vUv;
+        varying float vPhase;
+        varying float vGlow;
+        void main() {
+          vUv = uv * 2.0 - 1.0;
+          vPhase = aPhase;
+          vGlow = aGlow;
+          gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: `
+        uniform float uTime;
+        varying vec2 vUv;
+        varying float vPhase;
+        varying float vGlow;
+        void main() {
+          float r = length(vUv);
+          if (r > 1.0) discard;
+          float splash = step(1.5, vGlow);
+          float alpha = 0.0;
+          for (int k = 0; k < 3; k++) {
+            // 水花圈比钓点圈快五倍、线更粗：一下一下往外炸开。
+            float p = fract(uTime * mix(0.22, 1.1, splash) + float(k) / 3.0 + vPhase);
+            float width = mix(0.022, 0.06, splash) + p * 0.02;
+            alpha += smoothstep(width, 0.0, abs(r - p)) * (1.0 - p) * smoothstep(0.0, 0.12, p);
+          }
+          // 圈心一点淡淡的亮：水下有鱼群的那种若隐若现。
+          alpha += (1.0 - smoothstep(0.0, 0.35, r)) * 0.08 * (1.0 - splash);
+          vec3 tint = mix(vec3(1.0), vec3(0.96, 0.42, 0.3), step(2.5, vGlow));
+          gl_FragColor = vec4(tint, alpha * mix(mix(0.55, 0.95, min(vGlow, 1.0)), 1.0, splash));
+        }`,
+    }),
+  )
+  const mesh = new THREE.InstancedMesh(geometry, material, MAX_SPOTS + 1)
+  mesh.name = 'Fishing spot ripples'
+  mesh.renderOrder = 5
+  mesh.frustumCulled = false
+  mesh.count = 0
+  return { mesh, phase, glow }
+}
+
+function createTackle(ctx: LowPolyModelContext) {
+  const group = new THREE.Group()
+  group.name = 'Fishing tackle'
+  group.visible = false
+  const bobber = new THREE.Group()
+  const top = new THREE.Mesh(
+    ctx.geometry(new THREE.SphereGeometry(0.16, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2)),
+    ctx.material(new THREE.MeshStandardMaterial({ color: 0xe5483b, roughness: 0.5 })),
+  )
+  const bottom = new THREE.Mesh(
+    ctx.geometry(new THREE.SphereGeometry(0.16, 8, 4, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2)),
+    ctx.material(new THREE.MeshStandardMaterial({ color: 0xf6f3ea, roughness: 0.5 })),
+  )
+  bobber.add(top, bottom)
+  const linePoints = new Float32Array(16 * 3)
+  const lineGeometry = ctx.geometry(new THREE.BufferGeometry())
+  lineGeometry.setAttribute('position', new THREE.BufferAttribute(linePoints, 3))
+  const line = new THREE.Line(
+    lineGeometry,
+    ctx.material(
+      new THREE.LineBasicMaterial({ color: 0xf4f1e6, transparent: true, opacity: 0.85 }),
+    ),
+  )
+  line.frustumCulled = false
+  group.add(bobber, line)
+  return { group, bobber, line, linePoints }
+}
+
+export function createFishingVisuals(
+  ctx: LowPolyModelContext,
+  root: THREE.Object3D,
+  session: FishingSession,
+  time: { value: number },
+) {
+  const rings = createRings(ctx, time)
+  const tackle = createTackle(ctx)
+  root.add(rings.mesh, tackle.group)
+  const matrix = new THREE.Matrix4()
+  const tip = new THREE.Vector3()
+  const float = new THREE.Vector3()
+  const drag = { x: 0, z: 0 }
+  let lastTime = 0,
+    flight = Infinity,
+    holding = Infinity,
+    hadBobber = false,
+    lastPhase = '',
+    facing = 0
+  return {
+    /**
+     * `angler` 是船上的钓鱼人（挂在船体里）；没有的话只画钓点圈和浮标。
+     * 先推钓鱼人的动作，再从它的竿梢拉鱼线。
+     */
+    update(t: number, boat: BoatPose, angler?: Angler) {
+      const dt = Math.min(0.1, Math.max(0, t - lastTime))
+      lastTime = t
+      const spots = session.spots.active.slice(0, MAX_SPOTS)
+      const focus = session.activeSpot
+      spots.forEach((spot, i) => {
+        // 新钓点在一秒半里淡入地长出来，不是凭空出现。
+        const grow = Math.min(1, spot.age / 1.5)
+        matrix.makeScale(RING_SCALE * (0.6 + 0.4 * grow), 1, RING_SCALE * (0.6 + 0.4 * grow))
+        matrix.setPosition(spot.x, 0.06, spot.z)
+        rings.mesh.setMatrixAt(i, matrix)
+        rings.phase[i] = (spot.id * 0.37) % 1
+        rings.glow[i] = spot === focus ? RING_FOCUS : RING_SPOT
+      })
+      let count = spots.length
+
+      const bobber = session.bobber
+      const snapshot = session.snapshot()
+      // 浮标刚出现 = 刚抛出去：开始飞行；刚钓到 = 开始举鱼。
+      if (bobber && !hadBobber) flight = 0
+      hadBobber = Boolean(bobber)
+      flight += dt
+      const phase =
+        snapshot?.phase === 'result' ? `result:${snapshot.outcome}` : (snapshot?.phase ?? '')
+      if (phase === 'result:caught' && lastPhase !== phase) holding = 0
+      lastPhase = phase
+      holding += dt
+
+      // 钓鱼人朝浮标（没抛出去时朝钓点）转身；开船时朝船头。
+      const target = bobber ?? focus
+      if (target && (session.engaged || snapshot?.phase === 'ready'))
+        facing = Math.atan2(target.x - boat.x, target.z - boat.z) - boat.heading
+      else if (!snapshot || snapshot.phase !== 'result') facing = 0
+      if (angler) {
+        angler.update(
+          t,
+          dt,
+          anglerCue(snapshot, flight, holding),
+          facing,
+          snapshot?.phase === 'result' ? snapshot.catch?.color : undefined,
+        )
+        angler.rodTip(tip)
+      }
+
+      tackle.group.visible = session.engaged
+      if (session.engaged && bobber) {
+        const reel = bobber.progress
+        // 鱼冲的时候浮标被拖向那一侧，冲完慢慢回来。
+        const k = 1 - Math.exp(-dt * (bobber.runX || bobber.runZ ? 2.5 : 1.2))
+        drag.x += (bobber.runX * RUN_DRAG - drag.x) * k
+        drag.z += (bobber.runZ * RUN_DRAG - drag.z) * k
+        const jitter = bobber.struggling ? 0.25 : 0.04
+        const toward = Math.atan2(bobber.x - boat.x, bobber.z - boat.z)
+        float.set(
+          THREE.MathUtils.lerp(bobber.x + drag.x, boat.x + Math.sin(toward) * 1.1, reel) +
+            Math.sin(t * 9.1) * jitter,
+          0,
+          THREE.MathUtils.lerp(bobber.z + drag.z, boat.z + Math.cos(toward) * 1.1, reel) +
+            Math.cos(t * 7.3) * jitter,
+        )
+        const dip =
+          bobber.motion === 'bite'
+            ? -0.22
+            : bobber.motion === 'nibble'
+              ? -0.08 * Math.abs(Math.sin(t * 22))
+              : bobber.motion === 'reeling'
+                ? -0.12
+                : 0
+        float.y = 0.06 + Math.sin(t * 2.3) * 0.03 + dip
+        if (flight < CAST_FLIGHT && angler) {
+          // 从竿梢沿抛物线飞出去。
+          const s = flight / CAST_FLIGHT
+          float.set(
+            THREE.MathUtils.lerp(tip.x, float.x, s),
+            THREE.MathUtils.lerp(tip.y, float.y, s) + Math.sin(Math.PI * s) * 1.2,
+            THREE.MathUtils.lerp(tip.z, float.z, s),
+          )
+        }
+        tackle.bobber.visible = true
+        tackle.bobber.position.copy(float)
+        // 假咬一圈白水花，真咬一圈橙红水花。
+        if (bobber.motion === 'nibble' || bobber.motion === 'bite') {
+          matrix.makeScale(1.4, 1, 1.4)
+          matrix.setPosition(float.x, 0.07, float.z)
+          rings.mesh.setMatrixAt(count, matrix)
+          rings.phase[count] = 0
+          rings.glow[count] = bobber.motion === 'bite' ? RING_BITE : RING_NIBBLE
+          count++
+        }
+        // 鱼线：竿梢到浮标，收线时绷直、漂着时有一点下垂、飞行中拉直。
+        const sag = flight < CAST_FLIGHT || bobber.motion === 'reeling' ? 0.05 : 0.35
+        for (let i = 0; i < 16; i++) {
+          const s = i / 15
+          tackle.linePoints.set(
+            [
+              THREE.MathUtils.lerp(tip.x, float.x, s),
+              THREE.MathUtils.lerp(tip.y, float.y + 0.12, s) - Math.sin(Math.PI * s) * sag,
+              THREE.MathUtils.lerp(tip.z, float.z, s),
+            ],
+            i * 3,
+          )
+        }
+      } else {
+        tackle.bobber.visible = false
+        drag.x = drag.z = 0
+        for (let i = 0; i < 16; i++)
+          tackle.linePoints.set([tip.x, tip.y - (i / 15) * 0.8, tip.z], i * 3)
+      }
+      tackle.line.geometry.getAttribute('position').needsUpdate = true
+
+      rings.mesh.count = count
+      rings.mesh.instanceMatrix.needsUpdate = true
+      rings.mesh.geometry.getAttribute('aPhase').needsUpdate = true
+      rings.mesh.geometry.getAttribute('aGlow').needsUpdate = true
+    },
+  }
+}
+
+/** 钓鱼状态 → 钓鱼人的动作。`flight` 是抛竿后的秒数，`holding` 是钓到后的秒数。 */
+export function anglerCue(
+  snapshot: FishingSnapshot | null,
+  flight: number,
+  holding: number,
+): AnglerCue {
+  if (!snapshot) return { kind: 'rest' }
+  switch (snapshot.phase) {
+    case 'ready':
+      return { kind: 'ready' }
+    case 'casting':
+      return { kind: 'windup', power: snapshot.power }
+    case 'waiting':
+      if (flight < CAST_FLIGHT) return { kind: 'cast' }
+      return { kind: snapshot.biting ? 'bite' : snapshot.nibble ? 'nibble' : 'wait' }
+    case 'reeling':
+      return snapshot.run !== 0
+        ? { kind: 'run', run: snapshot.run, countering: snapshot.countering }
+        : { kind: 'reel' }
+    case 'result':
+      if (snapshot.outcome === 'caught') return { kind: holding < HOLD_SECONDS ? 'hold' : 'ready' }
+      return { kind: snapshot.outcome === 'gave-up' ? 'ready' : 'slump' }
+  }
+}

@@ -14,6 +14,7 @@ import { CORAL_ARCHIPELAGO_THEME, archipelagoBuildGrid } from './coralArchipelag
 import { validateThemePack } from '../validateThemePack'
 import { MapGrid } from '../../domain/world/MapGrid'
 import { summarizeSceneCost } from '../../rendering/sceneCost'
+import { getBoatFishing } from '../shared/boatFishing'
 
 const layout = ARCHIPELAGO_LAYOUT
 const theme = CORAL_ARCHIPELAGO_THEME
@@ -68,8 +69,9 @@ describe('珊瑚群岛灰模', () => {
         expect(islandSurfaceHeight(build, worldX, worldZ)).toBeGreaterThanOrEqual(0.3)
       }
     }
-    // 规划：建造岛约 2,500～3,000 单位²（cellSize 1）。
-    expect(buildable).toBeGreaterThan(2300)
+    // 规划：建造岛约 2,500～3,000 单位²（cellSize 1）；小屋花园一组、岸边椰树和码头
+    // 落地段（阶段 E 布景）再占掉约 250 格。
+    expect(buildable).toBeGreaterThan(2200)
     expect(buildable).toBeLessThan(3300)
     expect(archipelagoHeight(layout, ...build.center)).toBe(GROUND_Y)
   })
@@ -119,13 +121,21 @@ describe('珊瑚群岛灰模', () => {
   it('builds a world with a few draw calls and disposes cleanly', () => {
     const world = theme.createWorld(theme.world)
     const cost = summarizeSceneCost(world.root)
-    // 地形 + 水 + 岸浪 + 小艇与尾迹；整片群岛的预算是 ≤120（规划 §8）。
-    expect(cost.drawCalls).toBeLessThanOrEqual(12)
+    // 整片群岛的预算（规划 §8）：≤120 次绘制、≤35 万面、≤28 种材质。阶段 E 布景后
+    // 实测 89 次 / 34.1 万面：子组的零件并进岛组（`absorb`），一座岛一套批次。
+    expect(cost.drawCalls).toBeLessThanOrEqual(100)
+    expect(cost.triangles).toBeLessThanOrEqual(350_000)
+    expect(cost.materials).toBeLessThanOrEqual(28)
     for (const placement of theme.world.landmarks) {
       const group = world.root.children.find((o) => o.userData.sceneElementId === placement.id)
       expect(group?.position.toArray()).toEqual([...placement.position])
     }
+    // 钓鱼会话挂在世界上，`Game` 靠它接线；涟漪圈已经长出来。
+    const fishing = getBoatFishing(world.root)
+    expect(fishing?.engaged).toBe(false)
     world.update(3)
+    const ripples = world.root.getObjectByName('Fishing spot ripples') as THREE.InstancedMesh
+    expect(ripples.count).toBeGreaterThan(0)
     world.dispose()
     expect(world.root.children).toHaveLength(0)
   })

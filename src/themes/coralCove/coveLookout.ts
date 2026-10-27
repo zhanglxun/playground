@@ -1,10 +1,11 @@
 import * as THREE from 'three'
-import { CoveModelContext, type Vec3 } from './coveGeometry'
+import type { Vec3 } from './coveGeometry'
+import type { LowPolyModelContext } from '../shared/lowPolyModelContext'
 
 export const LOOKOUT_LAMP: Vec3 = [1.28, 4.6, -0.7]
 
 /** Slender timber lookout; local geometry stays inside its editable landmark. */
-export function buildCoveLookout(ctx: CoveModelContext, root: THREE.Group) {
+export function buildCoveLookout(ctx: LowPolyModelContext, root: THREE.Group) {
   const wood = 0xb77b40,
     trim = 0xe0af69,
     dark = 0x624632

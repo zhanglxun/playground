@@ -1,0 +1,80 @@
+import type * as THREE from 'three'
+import type { BoatPose } from './boatNavigation'
+
+/**
+ * 小艇钓鱼的接线约定：`Game` 只认这一份，不认主题。
+ *
+ * 规则（鱼种、钓点、手感参数、状态机）全部在拥有它的主题目录里——钓鱼是珊瑚群岛的
+ * 专属玩法（规划 D15），其他地图不开。主题的世界把会话挂到 `root.userData` 上，
+ * `Game` 用真实时间推进它（不随游戏倍速变快，暂停时停），并把快照交给界面。
+ */
+
+export interface FishingInput {
+  /** F 是否按住（收线）。 */
+  action: boolean
+  /** 这一帧刚按下 F（抛竿、提竿、再钓一次）。 */
+  actionPressed: boolean
+  /** 这一帧刚按下 Q（放弃）。 */
+  cancelPressed: boolean
+  /** A/← 按住为 -1，D/→ 按住为 1（画面左右）：鱼冲的时候往反方向拉竿。 */
+  steer?: -1 | 0 | 1
+}
+
+/** 画面「右」在水平面上的世界方向：鱼往左/右冲由它换算成浮标的实际偏移。 */
+export interface FishingView {
+  rightX: number
+  rightZ: number
+}
+
+export type FishingRarity = 'common' | 'uncommon' | 'rare'
+
+export interface FishingCatch {
+  speciesId: string
+  name: string
+  rarity: FishingRarity
+  sizeCm: number
+  /** 卡片上鱼的主色。 */
+  color: string
+}
+
+export type FishingOutcome = 'caught' | 'snapped' | 'too-early' | 'missed' | 'gave-up'
+
+export type FishingSnapshot =
+  /** 停在钓点里，可以按 F 抛竿。 */
+  | { phase: 'ready'; spotLabel: string }
+  /** 力度条在近、远之间往返；`ideal*` 是落进圈心的那一段。 */
+  | { phase: 'casting'; power: number; idealMin: number; idealMax: number }
+  /** 等鱼：`nibble` 是假咬（浮标轻点），`biting` 是真咬（窗口期内按 F 提竿）。 */
+  | { phase: 'waiting'; perfect: boolean; nibble: boolean; biting: boolean }
+  /**
+   * 收线：`run` 是鱼正往画面哪边冲（挣扎时 ±1，否则 0），`countering` 是玩家正往
+   * 反方向拉竿顶住；`strike` 是提竿那一下的成色。
+   */
+  | {
+      phase: 'reeling'
+      progress: number
+      tension: number
+      struggling: boolean
+      run: -1 | 0 | 1
+      countering: boolean
+      strike: 'perfect' | 'normal'
+    }
+  | { phase: 'result'; outcome: FishingOutcome; catch: FishingCatch | null }
+
+export interface BoatFishing {
+  /** 抛竿到出结果之前为 true：这段时间小艇刹停、右键与 WASD 不驾驶。 */
+  readonly engaged: boolean
+  /** 用真实秒数推进；`pose` 是小艇此刻的位姿，`view` 是此刻的画面朝向。 */
+  update(realSeconds: number, pose: BoatPose, input: FishingInput, view?: FishingView): void
+  snapshot(): FishingSnapshot | null
+  /** 离开游戏、失焦等场合：中止当前这一竿，不算失败。 */
+  cancel(): void
+}
+
+const KEY = 'boatFishing'
+export function attachBoatFishing(root: THREE.Object3D, fishing: BoatFishing): void {
+  root.userData[KEY] = fishing
+}
+export function getBoatFishing(root: THREE.Object3D): BoatFishing | undefined {
+  return root.userData[KEY] as BoatFishing | undefined
+}

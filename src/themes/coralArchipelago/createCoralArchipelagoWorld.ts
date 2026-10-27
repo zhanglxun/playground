@@ -12,6 +12,16 @@ import {
 import { attachBoatNavigation } from '../shared/boatNavigation'
 import { buildBoat } from '../coralCove/coveAssets'
 import { createCoveWaterEffects } from '../coralCove/coveWaterEffects'
+import { attachBoatFishing } from '../shared/boatFishing'
+import { createAngler, type Angler } from './fishing/angler'
+import { createArchipelagoEcology } from './archipelagoEcology'
+import { FishingSession } from './fishing/fishingSession'
+import { fishingSpotCandidates, seededRandom } from './fishing/fishingSpots'
+import { createFishingVisuals } from './fishing/fishingVisuals'
+import { buildIslandScenery, floatingPropOrigins } from './archipelagoScenery'
+import { createCoveFloatingProps } from '../coralCove/coveFloatingProps'
+
+const FISHING_SEED = 20261027
 import {
   ARCHIPELAGO_CRUISE,
   CRUISE_SPEED,
@@ -23,6 +33,9 @@ const EXTENT = 144
 /** 深海粗格边长；浅滩与岛所在的格子再细分 `REFINE` 倍。 */
 const COARSE = 2.4
 const REFINE = 3
+/** 比这浅的海床一律细分；更深处只在粗格偏离超过 `CURVE_TOLERANCE` 时细分。 */
+const SHALLOW_DETAIL = 2.2
+const CURVE_TOLERANCE = 0.1
 const SKIRT = 1500
 
 /** 海床配色：沙岸 → 亮青沙晕 → 绿松石礁坪 → 断崖 → nowsome 深青。 */
@@ -37,12 +50,15 @@ const UP = new THREE.Vector3(0, 1, 0)
 export function seabedColor(y: number, target = new THREE.Color()): THREE.Color {
   if (y > 0) return target.copy(WET_SAND).lerp(DRY_SAND, THREE.MathUtils.smoothstep(y, 0.12, 0.75))
   const depth = -y
-  return target
-    .copy(WET_SAND)
-    .lerp(HALO, THREE.MathUtils.smoothstep(depth, 0, 1.1))
-    .lerp(REEF_FLAT, THREE.MathUtils.smoothstep(depth, 1.2, 3))
-    .lerp(DROP, THREE.MathUtils.smoothstep(depth, 3.2, 4.6))
-    .lerp(DEEP, THREE.MathUtils.smoothstep(depth, 4.6, 6.5))
+  return (
+    target
+      .copy(WET_SAND)
+      .lerp(HALO, THREE.MathUtils.smoothstep(depth, 0, 1.3))
+      .lerp(REEF_FLAT, THREE.MathUtils.smoothstep(depth, 1, 3.4))
+      // 柔和外沿（同珊瑚秘湾 0.7～5.8 的长渐变）：三段颜色互相叠开，坡上没有一条色线。
+      .lerp(DROP, THREE.MathUtils.smoothstep(depth, 2.6, 5.4))
+      .lerp(DEEP, THREE.MathUtils.smoothstep(depth, 4.4, 6.9))
+  )
 }
 
 /**
@@ -58,15 +74,31 @@ export function buildSeabedMesh(height: (x: number, z: number) => number) {
   const refined = new Uint8Array(cells * cells)
   for (let cz = 0; cz < cells; cz++) {
     for (let cx = 0; cx < cells; cx++) {
-      let flat = true
-      for (let sz = 0; sz <= 2 && flat; sz++) {
-        for (let sx = 0; sx <= 2 && flat; sx++) {
-          const x = -EXTENT + (cx + sx / 2) * COARSE,
-            z = -EXTENT + (cz + sz / 2) * COARSE
-          if (height(x, z) > DEEP_FLOOR + 0.05) flat = false
+      // 只有粗格跟不住的地方才细分：浅水（岸线、焦散、礁斑要细），或者格子中部
+      // 明显偏离四角双线性插值的地方。柔和外沿那道缓坡几乎是平面，粗格就够。
+      const x0 = -EXTENT + cx * COARSE,
+        z0 = -EXTENT + cz * COARSE
+      const corners = [
+        height(x0, z0),
+        height(x0 + COARSE, z0),
+        height(x0, z0 + COARSE),
+        height(x0 + COARSE, z0 + COARSE),
+      ]
+      let detailed = false
+      for (let sz = 0; sz <= 2 && !detailed; sz++) {
+        for (let sx = 0; sx <= 2 && !detailed; sx++) {
+          const u = sx / 2,
+            v = sz / 2
+          const y = height(x0 + u * COARSE, z0 + v * COARSE)
+          const bilinear =
+            corners[0]! * (1 - u) * (1 - v) +
+            corners[1]! * u * (1 - v) +
+            corners[2]! * (1 - u) * v +
+            corners[3]! * u * v
+          if (y > -SHALLOW_DETAIL || Math.abs(y - bilinear) > CURVE_TOLERANCE) detailed = true
         }
       }
-      refined[cz * cells + cx] = flat ? 0 : 1
+      refined[cz * cells + cx] = detailed ? 1 : 0
     }
   }
   const isRefined = (cx: number, cz: number) =>
@@ -357,8 +389,8 @@ function createFoam(
 }
 
 /**
- * 地形、水与岸浪，加一艘可驾驶的小艇；每座岛一个地标组（位置即岛心）。
- * 布景资产在阶段 E 按岛填进这些组，全部取自珊瑚秘湾（规划方案 §3 风格底线）。
+ * 地形、水与岸浪，加一艘可驾驶的小艇；每座岛一个地标组（位置即岛心），布景装在组里，
+ * 全部取自珊瑚秘湾（规划方案 §3 风格底线，见 `archipelagoScenery.ts`）。
  *
  * 小艇与尾迹是珊瑚秘湾原件（`buildBoat` / `createCoveWaterEffects`）。玩家没接管时
  * （编辑器、预览、`Game` 绑定之前）沿巡游环线按确定性时间行驶；`Game` 绑定后由共用
@@ -373,10 +405,18 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
     root.add(createSeabed(ctx, layout, time), createWater(ctx, time), createFoam(ctx, layout, time))
     const navigation = createArchipelagoNavigation(layout)
     attachBoatNavigation(root, navigation)
+    // 钓鱼会话：`Game` 用真实时间推进它；画面每帧读它的钓点与浮标。
+    // 固定种子：预览与截图每次一样，开局的四个钓点位置也稳定。
+    const fishing = new FishingSession(fishingSpotCandidates(layout), seededRandom(FISHING_SEED))
+    attachBoatFishing(root, fishing)
+    const fishingVisuals = createFishingVisuals(ctx, root, fishing, time)
+    const ecology = createArchipelagoEcology(ctx, root, layout)
+    let boatPose = ARCHIPELAGO_CRUISE.poseAt(0, CRUISE_SPEED)
     const effects = createCoveWaterEffects(ctx, root, {
       heightAt: (x, z) => archipelagoHeight(layout, x, z),
     })
     const updates: ((t: number) => void)[] = []
+    let angler: Angler | undefined
     for (const placement of definition.landmarks) {
       const group = new THREE.Group()
       group.name = placement.id
@@ -385,11 +425,13 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
       group.rotation.y = placement.rotationY ?? 0
       group.scale.setScalar(placement.scale ?? 1)
       root.add(group)
+      if (buildIslandScenery(ctx, group, layout)) continue
       if (placement.id !== 'archipelago-boat') continue
       const boat = new THREE.Group()
       boat.name = 'Motorboat'
       group.add(boat)
       const updateFlag = buildBoat(ctx, boat)
+      angler = createAngler(ctx, boat)
       const local = new THREE.Vector3()
       updates.push((t) => {
         const pose = navigation.active
@@ -407,8 +449,18 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
           Math.sin(t * 0.8) * 0.025,
         )
         effects.update(t, pose)
+        boatPose = pose
       })
     }
+    const floating = createCoveFloatingProps(ctx, { origins: floatingPropOrigins(layout) })
+    root.add(floating.root)
+    updates.push(floating.update)
+    // 灯笼和瞭望台挂灯：天色暗下来就亮（同珊瑚秘湾，`SceneManager` 写入 daylight）。
+    updates.push(() => {
+      const daylight =
+        typeof root.userData.coveDaylight === 'number' ? root.userData.coveDaylight : 1
+      ctx.glow.emissiveIntensity = 0.5 + (1 - daylight) * 2
+    })
     ctx.flush()
     let disposed = false,
       lastTime = 0
@@ -417,15 +469,22 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
       update(elapsed: number) {
         if (disposed || !Number.isFinite(elapsed)) return
         time.value = Math.max(0, elapsed)
+        // 地标组被编辑器挪动后，接地的布景重新贴到新位置的地面上。
+        root.updateMatrixWorld(true)
+        ctx.updateGrounding()
         navigation.update(Math.max(0, time.value - lastTime))
         lastTime = time.value
         updates.forEach((update) => update(time.value))
+        fishingVisuals.update(time.value, boatPose, angler)
+        ecology.update(time.value, boatPose, navigation.active, fishing.spots.active)
       },
       dispose() {
         if (disposed) return
         disposed = true
         navigation.clearInput()
         navigation.active = false
+        fishing.cancel()
+        ecology.dispose()
         root.traverse((object) => {
           if (object instanceof THREE.InstancedMesh) object.dispose()
         })

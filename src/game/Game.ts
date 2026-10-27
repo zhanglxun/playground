@@ -128,6 +128,10 @@ export class Game {
   /** 镜头此刻是否由小艇驱动（与玩家主动跟随游客/设施互斥）。 */
   private boatFollowing = false
   private boatHudKey = ''
+  private readonly boatFishing?: BoatFishing
+  private readonly boatFishingInput?: BoatFishingBinding
+  private lastFishingPhase: string | null = null
+  private readonly fishingViewRight = new Vector3()
   private readonly buildPreviewController: BuildPreviewController
   private readonly decorationPreviewController: DecorationPreviewController
   private readonly placedFacilityRenderer: PlacedFacilityRenderer
@@ -302,15 +306,19 @@ export class Game {
     const boatNavigation = this.sceneManager.scene.children.map(getBoatNavigation).find(Boolean)
     if (boatNavigation) {
       this.boatNavigation = boatNavigation
+      const free = () =>
+        !this.clock.getSnapshot().isPaused &&
+        !this.buildPreviewController.getSnapshot().activeDefinitionId &&
+        !this.roadDrawController.isActive() &&
+        !this.decorationPreviewController.getSnapshot().activeDecorationDefinitionId
+      this.boatFishing = this.sceneManager.scene.children.map(getBoatFishing).find(Boolean)
+      if (this.boatFishing) this.boatFishingInput = bindBoatFishing(canvas, free)
       this.boatDriving = bindBoatDriving(
         canvas,
         this.cameraController.camera,
         boatNavigation,
-        () =>
-          !this.clock.getSnapshot().isPaused &&
-          !this.buildPreviewController.getSnapshot().activeDefinitionId &&
-          !this.roadDrawController.isActive() &&
-          !this.decorationPreviewController.getSnapshot().activeDecorationDefinitionId,
+        // 抛竿到出结果之间小艇刹停，右键与 WASD 不驾驶。
+        () => free() && !this.boatFishing?.engaged,
         (metric) => {
           this.tutorialMissions.recordMetric(metric, 1)
           this.syncMissionState()
@@ -700,6 +708,60 @@ export class Game {
       camera.updateProjectionMatrix()
     }
     this.updateBoatCamera()
+  }
+
+  /** 面板按钮：按下 F（抛竿、提竿、开始收线）、松开 F、按 Q。 */
+  pressFishingAction(): void {
+    this.boatFishingInput?.press()
+  }
+  releaseFishingAction(): void {
+    this.boatFishingInput?.release()
+  }
+  steerFishing(direction: -1 | 1, active: boolean): void {
+    this.boatFishingInput?.steer(direction, active)
+  }
+  cancelFishing(): void {
+    this.boatFishingInput?.cancel()
+  }
+
+  /**
+   * 钓鱼用**真实时间**推进：力度条、咬钩窗口、张力不随游戏倍速变快；暂停时停。
+   * 第一次抛竿、第一条鱼记成任务指标（前缀与开船相同）。
+   */
+  private updateBoatFishing(realSeconds: number): void {
+    const fishing = this.boatFishing
+    const navigation = this.boatNavigation
+    if (!fishing || !navigation || !this.boatFishingInput) return
+    const input = this.boatFishingInput.consume()
+    // 画面右方投到水平面：鱼「往左冲」的左右是玩家看到的左右，镜头转了也对。
+    const right = this.fishingViewRight.setFromMatrixColumn(
+      this.cameraController.camera.matrixWorld,
+      0,
+    )
+    const length = Math.hypot(right.x, right.z) || 1
+    if (realSeconds > 0)
+      fishing.update(realSeconds, navigation.pose, input, {
+        rightX: right.x / length,
+        rightZ: right.z / length,
+      })
+    const snapshot = fishing.snapshot()
+    const phase = snapshot
+      ? snapshot.phase === 'result'
+        ? `result:${snapshot.outcome}`
+        : snapshot.phase
+      : null
+    if (phase !== this.lastFishingPhase) {
+      if (phase === 'waiting') this.recordBoatMetric('cast')
+      if (phase === 'result:caught') this.recordBoatMetric('caught')
+      this.lastFishingPhase = phase
+    }
+    useGameStore.getState().setFishing(snapshot)
+  }
+
+  private recordBoatMetric(name: string): void {
+    if (!this.boatNavigation) return
+    this.tutorialMissions.recordMetric(`${this.boatNavigation.metricPrefix}:${name}`, 1)
+    this.syncMissionState()
   }
 
   /** 开船时镜头跟上、拖走镜头或回到巡游时放开，并把浮层状态发给界面。 */
@@ -1276,7 +1338,10 @@ export class Game {
     this.loop.stop()
     this.cancelBuilding()
     this.boatDriving?.dispose()
+    this.boatFishingInput?.dispose()
+    this.boatFishing?.cancel()
     useGameStore.getState().setBoatHud(null)
+    useGameStore.getState().setFishing(null)
     this.resizeObserver.disconnect()
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown)
     this.canvas.removeEventListener('click', this.handleCanvasClick)
@@ -1419,6 +1484,7 @@ export class Game {
     this.visitorRenderer.updateParadeAudience(this.paradeRenderer.getAudienceContext())
     this.publishParadeState()
     this.boatDriving?.update()
+    this.updateBoatFishing(isPaused ? 0 : realDeltaSeconds)
     this.updateBoatCamera()
     this.cameraController.update(realDeltaSeconds)
     this.sceneManager.advanceRealtimeEffects(realDeltaSeconds)
@@ -2015,6 +2081,8 @@ export class Game {
 }
 import { bindBoatDriving, type BoatDrivingBinding } from '../themes/shared/bindBoatDriving'
 import { getBoatNavigation, type BoatNavigation } from '../themes/shared/boatNavigation'
+import { getBoatFishing, type BoatFishing } from '../themes/shared/boatFishing'
+import { bindBoatFishing, type BoatFishingBinding } from '../themes/shared/bindBoatFishing'
 import { Vector3 } from 'three'
 
 const BOAT_FOLLOW_ZOOM = 2

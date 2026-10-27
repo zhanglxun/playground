@@ -1,11 +1,13 @@
-/* global console */
+/* global console, document */
 // 珊瑚群岛阶段截图：`node scripts/capture-coral-archipelago.mjs A`（需先 `npm run dev`）。
+// 第二个参数只拍名字里含这段字的镜头，例如 `… E isle-`。
 // 默认 / 全景 / 低角度 / 布景岛近景；另出珊瑚秘湾与环礁潟湖的同类机位作对照。
 import { chromium } from 'playwright'
 import fs from 'node:fs'
 import process from 'node:process'
 const output = 'art/coral-archipelago/previews'
 const stage = process.argv[2] ?? 'A'
+const only = process.argv[3] ?? ''
 fs.mkdirSync(output, { recursive: true })
 const browser = await chromium.launch({ headless: true })
 const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } })
@@ -50,6 +52,23 @@ for (const [name, theme, build, centre] of candidates) {
   ]
   for (const [view, query] of views) shots.push([`${name}-${view}`, theme, query])
 }
+// 阶段 E：逐岛近景，和珊瑚秘湾主岛、副岛同一画幅（可见高度 41 世界单位）并排比风格。
+const ISLES = [
+  ['build', -22, 39, 0.95],
+  ['palm-crown', -17.3, -22.1, 1.8],
+  ['bird', 22.3, -77.9, 1.8],
+  ['lookout', 62, -68, 1.8],
+  ['reef-rocks', 72.5, 9, 1.8],
+  ['sandbar', -78.6, 41, 1.8],
+]
+for (const [id, x, z, zoom] of ISLES)
+  shots.push([
+    `isle-${id}`,
+    'coral-archipelago',
+    `pos=${x + 94.5},111,${z + 138.5}&target=${x},0,${z}&zoom=${zoom}`,
+  ])
+shots.push(['isle-ref-cove-main', 'coral-cove', 'pos=58,85,85&target=0,0,0&zoom=1.46'])
+shots.push(['isle-ref-cove-secondary', 'coral-cove', 'pos=26,85,59&target=-32,0,-26&zoom=1.46'])
 // 对照：珊瑚秘湾（风格基准）与环礁潟湖（要避开的「一主三副」）。
 shots.push(['ref-coral-cove', 'coral-cove', 'pos=41,68,72.5&target=-17,0,-12.5&zoom=0.8'])
 shots.push(['ref-atoll-lagoon', 'atoll-lagoon', ''])
@@ -65,12 +84,56 @@ shots.push([
   'coral-archipelago',
   `pos=${boat.x + 94.5},111,${boat.z + 138.5}&target=${boat.x},0,${boat.z}&zoom=2&time=60&freeze=1`,
 ])
+// 阶段 D：小艇停在第一个钓点旁，脚本抛竿（等鱼 / 收线），驾驶档对准看钓竿、鱼线、浮标与涟漪圈。
+const spot = await page.evaluate(async () => {
+  const { CORAL_ARCHIPELAGO_THEME: theme } =
+    await import('/src/themes/coralArchipelago/coralArchipelagoTheme.ts')
+  const { getBoatFishing } = await import('/src/themes/shared/boatFishing.ts')
+  const world = theme.createWorld(theme.world)
+  const first = getBoatFishing(world.root).spots.active[0]
+  const result = { x: first.x, z: first.z }
+  world.dispose()
+  return result
+})
+// 阶段 F：船上钓鱼人的近景（对准小艇，看人物剪影、动作、举鱼）。
+for (const script of ['windup', 'wait', 'reel', 'catch'])
+  shots.push([
+    `angler-${script}`,
+    'coral-archipelago',
+    `pos=${spot.x + 4 + 94.5},111,${spot.z + 138.5}&target=${spot.x + 2.5},0,${spot.z}&zoom=9&fishing=${script}&boat=${spot.x + 4},${spot.z}`,
+  ])
+for (const script of ['windup', 'wait', 'reel', 'catch'])
+  shots.push([
+    `archipelago-fishing-${script}`,
+    'coral-archipelago',
+    `pos=${spot.x + 94.5},111,${spot.z + 138.5}&target=${spot.x + 1.5},0,${spot.z}&zoom=2.4&fishing=${script}&boat=${spot.x + 4},${spot.z}`,
+  ])
 for (const [name, theme, query] of shots) {
+  if (!name.includes(only)) continue
   await page.goto(
     `http://127.0.0.1:5173/theme-scene-preview.html?theme=${theme}&hour=13&${query}`,
     { waitUntil: 'networkidle' },
   )
-  await page.waitForTimeout(1200)
+  // 钓鱼镜头要等脚本走完抛竿、等鱼（无头浏览器的动画帧比真机慢）。
+  await page.waitForTimeout(
+    /-reel$/.test(name)
+      ? 14000
+      : /-catch$/.test(name)
+        ? 0
+        : /-wait$/.test(name)
+          ? 10000
+          : /-windup$/.test(name)
+            ? 5000
+            : 1200,
+  )
+  if (/-catch$/.test(name)) {
+    // 一直钓到上鱼（失手了脚本会再抛一竿），举鱼的动作停 3.5 秒，进来后半秒就拍。
+    await page.waitForFunction(() => document.body.dataset.fishing === 'result:caught', null, {
+      timeout: 180000,
+      polling: 50,
+    })
+    await page.waitForTimeout(600)
+  }
   await page.screenshot({ path: `${output}/stage${stage}-${name}.png` })
 }
 const cost = await page.evaluate(async () => {

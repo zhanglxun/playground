@@ -69,3 +69,12 @@ nginx/
 /art/golden-peak-lake/**.png
 /art/golden-peak-lake/**.jpg
 /art/golden-peak-lake/**.webp
+
+# Generated archipelago QA captures, capture reports, and recording frames/sheets.
+/art/coral-archipelago/previews/
+/art/coral-archipelago/clips/
+
+# Local Sydney Opera model review and in-game screenshots.
+/art/sydney-opera/review-*.png
+/art/sydney-opera/*-preview.png
+/art/sydney-opera/editor-*.png

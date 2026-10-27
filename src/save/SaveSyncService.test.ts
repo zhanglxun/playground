@@ -13,6 +13,35 @@ const USER_ID = 'd6429bb1-d0ca-4d75-b0af-f1a6c3b2163d'
 const OWNER_SCOPE = `user:${USER_ID}`
 
 describe('SaveSyncService', () => {
+  it('keeps a local-only (in-development) theme park off the cloud entirely', async () => {
+    const fixture = await createFixture()
+    const slot = createSaveSlot({
+      ownerScope: OWNER_SCOPE,
+      themeId: 'coral-archipelago',
+      name: '在建主题乐园',
+      id: 'local-only-slot',
+    })
+    await fixture.slots.save(slot)
+    await fixture.saves.save(getSaveSlotStorageKey(OWNER_SCOPE, slot.id), makeSaveForSyncTest())
+    let listed = 0
+    const list = fixture.cloud.list.bind(fixture.cloud)
+    fixture.cloud.list = async (themeId) => {
+      listed++
+      return list(themeId)
+    }
+
+    const result = await fixture.service.syncSlot(OWNER_SCOPE, USER_ID, slot.id)
+    await fixture.service.refreshThemeMetadata(OWNER_SCOPE, USER_ID, 'coral-archipelago')
+    await fixture.service.syncAll(OWNER_SCOPE, USER_ID, ['coral-archipelago'])
+
+    expect(result.status).toBe('skipped')
+    expect(fixture.cloud.rows.has(slot.id)).toBe(false)
+    expect(listed).toBe(0)
+    // 本机存档原样保留，仍等着同步——毕业后从名单里移除即可正常上云。
+    expect(await fixture.slots.get(OWNER_SCOPE, slot.id)).toMatchObject({ dirty: true })
+    expect(await fixture.saves.load(getSaveSlotStorageKey(OWNER_SCOPE, slot.id))).not.toBeNull()
+  })
+
   it('uploads a new local park and records the cloud revision', async () => {
     const fixture = await createFixture()
     const result = await fixture.service.syncSlot(OWNER_SCOPE, USER_ID, fixture.slot.id)

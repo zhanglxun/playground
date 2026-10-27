@@ -13,6 +13,7 @@ import type { DecorationInstance } from '../domain/decorations/Decoration'
 import type { DecorationPreviewSnapshot } from '../input/DecorationPreviewController'
 import { PARK_RATING_THRESHOLDS } from '../domain/progression/ParkRating'
 import type { ParkRatingView } from '../systems/progression/ParkRatingSystem'
+import type { FishingSnapshot } from '../themes/shared/boatFishing'
 
 /** 小艇浮层：「回到小艇」按钮，以及靠近/停靠泊位时的提示。 */
 export interface BoatHudState {
@@ -94,6 +95,8 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   followTarget: { type: 'facility' | 'visitor'; id: string } | null
   /** 可驾驶小艇的浮层状态；只有开了镜头跟船的主题（珊瑚群岛）才非空。 */
   boatHud: BoatHudState | null
+  /** 钓鱼面板；只有带钓鱼玩法的主题（珊瑚群岛）在钓点附近时才非空。 */
+  fishing: FishingSnapshot | null
   dayFraction: number
   /** 真实时钟进度，不受钉选影响 —— 顶部只读时间读数走它。 */
   clockDayFraction: number
@@ -131,6 +134,7 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   setSpeed: (speed: GameSpeed) => void
   setFollowTarget: (target: { type: 'facility' | 'visitor'; id: string } | null) => void
   setBoatHud: (boatHud: BoatHudState | null) => void
+  setFishing: (fishing: FishingSnapshot | null) => void
   parade: ParadeSnapshot
   setParade: (parade: ParadeSnapshot) => void
   setBadges: (badges: string[]) => void
@@ -190,6 +194,7 @@ export const useGameStore = create<GameUiState>((set) => ({
   incomeFeedback: null,
   followTarget: null,
   boatHud: null,
+  fishing: null,
   activeDefinitionId: null,
   anchor: null,
   hoveredCell: null,
@@ -272,6 +277,9 @@ export const useGameStore = create<GameUiState>((set) => ({
   setSpeed: (speed) => set({ speed }),
   setFollowTarget: (followTarget) => set({ followTarget }),
   setBoatHud: (boatHud) => set({ boatHud }),
+  // 抛竿与收线时快照每帧都在变；空闲时是 null，不触发重渲染。
+  setFishing: (fishing) =>
+    set((state) => (state.fishing === null && fishing === null ? state : { fishing })),
   setBadges: (badges) => set({ badges }),
   setParkRating: (parkRating) => set({ parkRating }),
 }))

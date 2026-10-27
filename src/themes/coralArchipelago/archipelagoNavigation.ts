@@ -4,12 +4,8 @@ import {
   type BoatBerth,
   type BoatNavigation,
 } from '../shared/boatNavigation'
-import {
-  archipelagoHeight,
-  findIsland,
-  type ArchipelagoIslandId,
-  type ArchipelagoLayout,
-} from './archipelagoGeometry'
+import { archipelagoHeight, findIsland, type ArchipelagoLayout } from './archipelagoGeometry'
+import { BERTH_SIDES, jettyFor, nearJetty } from './archipelagoJetties'
 
 /**
  * 珊瑚群岛的航行配置：水域、巡游环线、六个泊位、外圈柔性边界。
@@ -21,7 +17,10 @@ export const SEA_CENTRE = { x: 0, z: -9 } as const
 export const SOFT_BOUNDARY_RADIUS = 130
 export const HARD_BOUNDARY_RADIUS = 150
 
-/** 船体净空：船心周围 8 个点都要有至少 0.12 的水深（同珊瑚秘湾）。 */
+/**
+ * 船体净空：船心周围 8 个点都要有至少 0.12 的水深（同珊瑚秘湾），船心离码头甲板
+ * 也要隔开同样的 1.05（珊瑚秘湾的码头避障同一个余量）。
+ */
 export function isArchipelagoNavigable(layout: ArchipelagoLayout, x: number, z: number): boolean {
   if (!Number.isFinite(x + z)) return false
   if (Math.hypot(x - SEA_CENTRE.x, z - SEA_CENTRE.z) > HARD_BOUNDARY_RADIUS) return false
@@ -30,7 +29,7 @@ export function isArchipelagoNavigable(layout: ArchipelagoLayout, x: number, z: 
     if (archipelagoHeight(layout, x + Math.cos(a) * 1.05, z + Math.sin(a) * 1.05) > -0.12)
       return false
   }
-  return true
+  return !nearJetty(layout, x, z, 1.05)
 }
 
 /**
@@ -55,22 +54,13 @@ export const ARCHIPELAGO_CRUISE = createLoopRoute(CRUISE_WAYPOINTS, 1)
 /** 自动巡游航速（与珊瑚秘湾巡游上限 2.1 一致）。 */
 export const CRUISE_SPEED = 2.1
 
-/** 每座岛的泊位朝向（世界坐标方向）与名字：朝着航道或默认镜头那一侧。 */
-const BERTH_SIDES: readonly [ArchipelagoIslandId, string, readonly [number, number]][] = [
-  ['build', '建造岛码头', [0.57, 0.82]],
-  ['palm-crown', '椰冠岛', [1, 0.25]],
-  ['bird', '鸟岛', [-0.35, 1]],
-  ['lookout', '瞭望岛', [0.65, 0.75]],
-  ['reef-rocks', '礁石滩', [-1, 0.1]],
-  ['sandbar', '漂流沙洲', [0.8, 0.6]],
-]
-
 /** 泊位水深：岸外这么深的地方停船，船身不压沙滩。 */
 const BERTH_DEPTH = 0.9
 
 /**
  * 泊位从高度场推导：自岛心沿给定方向往外走，第一次到达泊位水深处即是。
- * 船头顺着海岸线（方向的切向），靠岸时侧舷对岸。
+ * 船头顺着海岸线（方向的切向），靠岸时侧舷对岸；有码头的岛（码头架在这条射线旁边，
+ * 见 `archipelagoJetties.ts`）船头顺着码头朝外，侧舷靠码头。
  */
 export function archipelagoBerths(layout: ArchipelagoLayout): BoatBerth[] {
   return BERTH_SIDES.map(([id, name, direction]) => {
@@ -88,7 +78,7 @@ export function archipelagoBerths(layout: ArchipelagoLayout): BoatBerth[] {
       name,
       x: island.center[0] + dx * r,
       z: island.center[1] + dz * r,
-      heading: Math.atan2(-dz, dx),
+      heading: jettyFor(layout, id)?.rotationY ?? Math.atan2(-dz, dx),
     }
   })
 }

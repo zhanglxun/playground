@@ -1,3 +1,4 @@
+import { isLocalOnlyTheme } from './localOnlyThemes'
 import type { GameSaveRepository } from './GameSaveRepository'
 import { hashGameSave, hashGameSaveContent } from './GameSaveHash'
 import {
@@ -83,6 +84,7 @@ export class SaveSyncService {
    * park back to the theme list).
    */
   async downloadNewRemoteSlots(ownerScope: string, themeId: string): Promise<void> {
+    if (isLocalOnlyTheme(themeId)) return
     const remoteSlots = await this.cloud.list(themeId)
     await this.downloadRemoteOnly(ownerScope, remoteSlots)
   }
@@ -94,6 +96,7 @@ export class SaveSyncService {
    */
   async refreshThemeMetadata(ownerScope: string, userId: string, themeId: string): Promise<void> {
     this.assertOwner(ownerScope, userId)
+    if (isLocalOnlyTheme(themeId)) return
     const remoteSlots = await this.cloud.list(themeId)
     await this.downloadRemoteOnly(ownerScope, remoteSlots)
     for (const remote of remoteSlots) {
@@ -129,6 +132,9 @@ export class SaveSyncService {
     slotId: string,
   ): Promise<SaveSyncResult> {
     this.assertOwner(ownerScope, userId)
+    // 仅本地的在建主题：不上传、不拉取，存档原样留在本机（见 `localOnlyThemes.ts`）。
+    const local = await this.localSlots.get(ownerScope, slotId)
+    if (local && isLocalOnlyTheme(local.themeId)) return { status: 'skipped', slot: local }
     const slot = await this.localSlots.update(ownerScope, slotId, (current) => ({
       ...current,
       syncState: 'syncing',
@@ -542,38 +548,38 @@ export class SaveSyncService {
       throw new RemoteApplyDeferredError('另一个标签页正在使用此乐园，已延后应用云端更新')
     }
     try {
-    const storageKey = getSaveSlotStorageKey(slot.ownerScope, slot.id)
-    if (this.localPersistence) {
-      const accepted = await this.localPersistence.applyRemoteContent({
-        ownerScope: slot.ownerScope,
-        slotId: slot.id,
-        storageKey,
-        expectedLocalRevision,
-        remote,
-        remoteContentHash,
-      })
-      if (!accepted) throw new LocalSaveChangedDuringSyncError('同步期间出现了更新的本机存档')
-      return accepted
-    }
-    const current = await this.requireSlot(slot.ownerScope, slot.id)
-    if (current.localRevision !== expectedLocalRevision) {
-      throw new LocalSaveChangedDuringSyncError('同步期间出现了更新的本机存档')
-    }
-    if (remote.deletedAt) {
-      await this.localSaves.delete(storageKey)
-    } else if (remote.payload) {
-      const hash = await hashGameSave(remote.payload)
-      if (!remote.payloadWasMigrated && hash !== remote.payloadHash) {
-        throw new Error('云端存档内容校验失败')
+      const storageKey = getSaveSlotStorageKey(slot.ownerScope, slot.id)
+      if (this.localPersistence) {
+        const accepted = await this.localPersistence.applyRemoteContent({
+          ownerScope: slot.ownerScope,
+          slotId: slot.id,
+          storageKey,
+          expectedLocalRevision,
+          remote,
+          remoteContentHash,
+        })
+        if (!accepted) throw new LocalSaveChangedDuringSyncError('同步期间出现了更新的本机存档')
+        return accepted
       }
-      await this.localSaves.save(storageKey, remote.payload)
-    }
-    return await this.acceptRemoteMetadata(
-      { ...slot, name: remote.slotName, deletedAt: remote.deletedAt ?? undefined },
-      remote,
-      expectedLocalRevision,
-      remoteContentHash,
-    )
+      const current = await this.requireSlot(slot.ownerScope, slot.id)
+      if (current.localRevision !== expectedLocalRevision) {
+        throw new LocalSaveChangedDuringSyncError('同步期间出现了更新的本机存档')
+      }
+      if (remote.deletedAt) {
+        await this.localSaves.delete(storageKey)
+      } else if (remote.payload) {
+        const hash = await hashGameSave(remote.payload)
+        if (!remote.payloadWasMigrated && hash !== remote.payloadHash) {
+          throw new Error('云端存档内容校验失败')
+        }
+        await this.localSaves.save(storageKey, remote.payload)
+      }
+      return await this.acceptRemoteMetadata(
+        { ...slot, name: remote.slotName, deletedAt: remote.deletedAt ?? undefined },
+        remote,
+        expectedLocalRevision,
+        remoteContentHash,
+      )
     } finally {
       lock?.release()
     }

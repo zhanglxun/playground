@@ -15,6 +15,7 @@ import {
 } from './archipelagoGeometry'
 import { createCoralArchipelagoWorld } from './createCoralArchipelagoWorld'
 import { CORAL_ARCHIPELAGO_LANDMARKS } from './coralArchipelagoLandmarks'
+import { archipelagoBuildFootprints } from './archipelagoScenery'
 
 const facilities = withWaterFacilities(ATOLL_LAGOON_THEME.facilities)
 
@@ -34,19 +35,29 @@ const facilities = withWaterFacilities(ATOLL_LAGOON_THEME.facilities)
 const GRID_WIDTH = 224
 const GRID_HEIGHT = 270
 
-/** 建造岛低于 0.3 的格子（沙滩坡下沿）不可建，与珊瑚秘湾一致。 */
+/**
+ * 建造岛低于 0.3 的格子（沙滩坡下沿）不可建，与珊瑚秘湾一致；布景压住的格子
+ * （小屋花园一组、岸边椰树树干、码头落地段，见 `archipelagoBuildFootprints`）记为背景。
+ */
 export function archipelagoBuildGrid(layout: ArchipelagoLayout) {
   const build = findIsland(layout, 'build')
   const originWorldX = Math.round(build.center[0]) - GRID_WIDTH / 2
   const originWorldZ = Math.round(build.center[1]) - GRID_HEIGHT / 2
   const worldX = (x: number) => originWorldX + x + 0.5
   const worldZ = (y: number) => originWorldZ + y + 0.5
-  const isLand = (x: number, y: number) => islandSurfaceHeight(build, worldX(x), worldZ(y)) >= 0.3
+  const footprints = archipelagoBuildFootprints(layout)
+  const isScenery = (x: number, y: number) =>
+    footprints.some(
+      (footprint) =>
+        Math.hypot(worldX(x) - footprint.x, worldZ(y) - footprint.z) < footprint.radius,
+    )
+  const isLand = (x: number, y: number) =>
+    islandSurfaceHeight(build, worldX(x), worldZ(y)) >= 0.3 && !isScenery(x, y)
   const terrainOverrides: CellTerrainOverride[] = []
   for (let y = 0; y < GRID_HEIGHT; y++)
     for (let x = 0; x < GRID_WIDTH; x++) {
       if (isLand(x, y)) continue
-      const dry = archipelagoHeight(layout, worldX(x), worldZ(y)) > 0
+      const dry = archipelagoHeight(layout, worldX(x), worldZ(y)) > 0 || isScenery(x, y)
       terrainOverrides.push({ coordinate: { x, y }, terrain: dry ? 'background' : 'water' })
     }
 
@@ -127,12 +138,12 @@ function createArchipelagoTheme(
     },
     scene: {
       landmarks: [
-        { id: 'archipelago-build', name: '建造岛', kind: 'natural' },
-        { id: 'archipelago-palm-crown', name: '椰冠岛', kind: 'natural' },
-        { id: 'archipelago-bird', name: '鸟岛', kind: 'natural' },
-        { id: 'archipelago-lookout', name: '瞭望岛', kind: 'natural' },
-        { id: 'archipelago-reef-rocks', name: '礁石滩', kind: 'natural' },
-        { id: 'archipelago-sandbar', name: '漂流沙洲', kind: 'natural' },
+        { id: 'archipelago-build', name: '建造岛：木码头、橙瓦小屋与花园', kind: 'natural' },
+        { id: 'archipelago-palm-crown', name: '椰冠岛：椰林穹顶', kind: 'natural' },
+        { id: 'archipelago-bird', name: '鸟岛：草丘、裸岩与浮木', kind: 'natural' },
+        { id: 'archipelago-lookout', name: '瞭望岛：瞭望台与小屋', kind: 'natural' },
+        { id: 'archipelago-reef-rocks', name: '礁石滩：淡紫礁石与渔屋', kind: 'natural' },
+        { id: 'archipelago-sandbar', name: '漂流沙洲：两棵倒伏椰树', kind: 'natural' },
         { id: 'archipelago-boat', name: '小艇与巡游航线', kind: 'infrastructure' },
       ],
       ambientElements: [
@@ -181,6 +192,18 @@ function createArchipelagoTheme(
               id: 'archipelago-dock',
               label: '慢慢靠近任意一座岛，按 Enter 停靠',
               metric: 'archipelago:docked',
+              target: 1,
+            },
+            {
+              id: 'archipelago-cast',
+              label: '在白色涟漪圈旁停船，按 F 抛竿（力度条走到绿色那段最准）',
+              metric: 'archipelago:cast',
+              target: 1,
+            },
+            {
+              id: 'archipelago-catch',
+              label: '浮标沉下去就按 F 提竿；按住 F 收线，张力到红色就松手',
+              metric: 'archipelago:caught',
               target: 1,
             },
           ],

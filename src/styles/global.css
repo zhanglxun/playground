@@ -1271,6 +1271,265 @@ button:disabled {
   font-size: 0.85em;
 }
 
+/* 钓鱼面板：底部居中的白卡片，与物件面板同一套语言；叠在操作提示条（.interaction-hint）上方。 */
+.fishing-ready,
+.fishing-panel {
+  position: absolute;
+  left: 50%;
+  bottom: 64px;
+  z-index: 8;
+  transform: translateX(-50%);
+  border: 2px solid rgb(255 255 255 / 78%);
+  box-shadow: 0 12px 28px rgb(23 50 77 / 18%);
+}
+
+.fishing-ready {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 14px;
+  background: rgb(23 74 102 / 88%);
+  color: #fff;
+  font-weight: 850;
+}
+
+.fishing-panel {
+  display: flex;
+  width: min(340px, calc(100% - 32px));
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 16px;
+  border-radius: 18px;
+  background: rgb(255 255 255 / 94%);
+  color: #174a66;
+  backdrop-filter: blur(12px);
+}
+
+.fishing-ready kbd,
+.fishing-panel kbd {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgb(23 74 102 / 14%);
+  font: inherit;
+  font-size: 0.82em;
+}
+
+.fishing-ready kbd {
+  background: rgb(255 255 255 / 22%);
+}
+
+.fishing-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 1.05rem;
+}
+
+.fishing-cancel {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 10px;
+  background: #e9f2f4;
+  color: #36586b;
+  font-weight: 750;
+}
+
+.fishing-hint {
+  margin: 0;
+  color: #4d6b7c;
+  font-size: 0.9rem;
+}
+
+.fishing-action {
+  min-height: 42px;
+  border-radius: 12px;
+  background: #1f6b6b;
+  color: #fff;
+  font-weight: 850;
+  touch-action: none;
+  user-select: none;
+}
+
+.fishing-action kbd {
+  background: rgb(255 255 255 / 22%);
+}
+
+.fishing-action.urgent {
+  background: #d9673c;
+  animation: fishing-urgent 0.42s ease-in-out infinite alternate;
+}
+
+@keyframes fishing-urgent {
+  to {
+    transform: scale(1.04);
+    box-shadow: 0 0 0 6px rgb(217 103 60 / 22%);
+  }
+}
+
+/* 收线时鱼往左/右冲：中间是鱼的方向，两边是拉竿按钮，需要按的那边亮起。 */
+.fishing-run {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.fishing-run-fish {
+  min-width: 52px;
+  color: #8aa2ae;
+  font-weight: 850;
+  text-align: center;
+  transition: transform 0.15s ease-out;
+}
+
+.fishing-run-fish.left,
+.fishing-run-fish.right {
+  color: #d9673c;
+}
+
+.fishing-run-fish.left {
+  transform: translateX(-6px);
+}
+
+.fishing-run-fish.right {
+  transform: translateX(6px);
+}
+
+.fishing-steer {
+  min-height: 34px;
+  border-radius: 10px;
+  background: #e9f2f4;
+  color: #36586b;
+  font-size: 0.85rem;
+  font-weight: 750;
+  touch-action: none;
+  user-select: none;
+}
+
+.fishing-steer.wanted {
+  background: #f6dfa3;
+  color: #7a4a12;
+}
+
+.fishing-steer.holding {
+  background: #2f8f6f;
+  color: #fff;
+}
+
+.fishing-bar,
+.fishing-meter-track {
+  position: relative;
+  height: 12px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e3ecee;
+}
+
+.fishing-bar-ideal {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: #8fd3b6;
+}
+
+.fishing-bar-marker {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: #174a66;
+}
+
+.fishing-bar-scale,
+.fishing-meter-label {
+  display: flex;
+  justify-content: space-between;
+  color: #4d6b7c;
+  font-size: 0.78rem;
+}
+
+.fishing-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fishing-meter-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 999px;
+  background: #1f6b6b;
+}
+
+.fishing-meter.tension .fishing-meter-fill {
+  background: #2f8f6f;
+}
+
+.fishing-meter.tension.danger .fishing-meter-fill {
+  background: #d9483b;
+}
+
+.fishing-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.fishing-zone.warning {
+  left: 65%;
+  width: 20%;
+  background: #f4e1b0;
+}
+
+.fishing-zone.break {
+  left: 85%;
+  right: 0;
+  background: #f2b8ae;
+}
+
+.fishing-catch {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.fishing-fish {
+  grid-row: span 2;
+  width: 72px;
+  height: 36px;
+}
+
+.fishing-rarity {
+  justify-self: start;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #e3ecee;
+  font-size: 0.78rem;
+  font-weight: 750;
+}
+
+.fishing-rarity.uncommon {
+  background: #f6e3a8;
+}
+
+.fishing-rarity.rare {
+  background: #f4c0b8;
+}
+
+.fishing-catch b {
+  grid-row: 1 / span 2;
+  grid-column: 3;
+  font-size: 1.25rem;
+}
+
 @media (max-width: 960px) {
   .theme-selection-heading {
     padding-right: 260px;

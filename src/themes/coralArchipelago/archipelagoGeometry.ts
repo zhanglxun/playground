@@ -22,12 +22,16 @@ export const REEF_FLAT_DEPTH = 3
  *
  * 不能太深：正交俯视下崖壁是整面受光的，-14 那一版崖高 10 个单位，浅滩被读成浮在
  * 海上的平顶台地、沙脊读成堤坝。参考视频里的分界是**颜色**的突变而不是一堵墙——
- * 崖只留约 4 个单位，颜色在崖面上一口气压到深青（见 `seabedColor`）。
- * 珊瑚秘湾的海床最深 -5.8。
+ * 崖只留约 4 个单位高。珊瑚秘湾的海床最深 -5.8。
  */
 export const DEEP_FLOOR = -7
-/** 断崖的水平宽度：越小越陡。 */
-const DROP_WIDTH = 4
+/**
+ * 断崖的水平宽度：越小越陡。
+ *
+ * 2026-10-27 用户定「像珊瑚秘湾那样柔和过渡」（规划 §12 第 1 条）：从 4 放宽到 10，
+ * 浅滩外沿是一道缓坡，颜色在坡上慢慢沉到深青（见 `seabedColor`），不再是一条硬线。
+ */
+const DROP_WIDTH = 10
 
 export type ArchipelagoIslandId =
   'build' | 'palm-crown' | 'bird' | 'lookout' | 'reef-rocks' | 'sandbar'

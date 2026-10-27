@@ -239,6 +239,40 @@ export class LowPolyModelContext {
       [e.x, e.y, e.z],
     )
   }
+  /**
+   * 把 `from` 里还没 `flush()` 的零件并进祖先 `into` 的批次：位置、朝向、接地锚点都换算到
+   * `into` 的局部坐标。子组照样可以用来摆东西（码头要转个角度、小屋要缩小），但不再
+   * 各自多出一套绘制——珊瑚群岛一座岛摆了七八个子组，不并的话光布景就吃满 120 次绘制。
+   *
+   * 接地零件要求 `from` 只绕 y 轴转、不在 y 方向平移（接地高度按 `into` 重新采样）。
+   * 不是实例化批次的子对象（比如门牌的画布贴图）留在 `from` 里不动。
+   */
+  absorb(from: THREE.Object3D, into: THREE.Object3D): void {
+    const source = this.batches.get(from)
+    if (!source || from === into) return
+    from.updateWorldMatrix(true, false)
+    into.updateWorldMatrix(true, false)
+    const relative = into.matrixWorld.clone().invert().multiply(from.matrixWorld)
+    const point = new THREE.Vector3()
+    let target = this.batches.get(into)
+    if (!target) {
+      target = new Map()
+      this.batches.set(into, target)
+    }
+    for (const [key, batch] of source) {
+      for (const entry of batch.entries) {
+        entry.matrix.premultiply(relative)
+        if (entry.anchor) {
+          point.set(entry.anchor[0], 0, entry.anchor[1]).applyMatrix4(relative)
+          entry.anchor = [point.x, point.z, entry.anchor[2]]
+        }
+      }
+      const existing = target.get(key)
+      if (existing) existing.entries.push(...batch.entries)
+      else target.set(key, batch)
+    }
+    this.batches.delete(from)
+  }
   flush(): void {
     for (const [parent, batches] of this.batches)
       for (const batch of batches.values()) {

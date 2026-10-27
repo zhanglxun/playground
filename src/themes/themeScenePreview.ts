@@ -25,6 +25,8 @@ import {
 import { EnvironmentRenderer, resolveFogView } from '../rendering/environment/EnvironmentRenderer'
 import { HorizonBackdrop } from '../rendering/environment/HorizonBackdrop'
 import { themeRegistry } from './index'
+import { getBoatFishing } from './shared/boatFishing'
+import { getBoatNavigation } from './shared/boatNavigation'
 import { listThemesForTools } from './drafts'
 import type { ThemePack } from './types'
 
@@ -185,6 +187,69 @@ const world = theme.createWorld(theme.world)
 scene.add(world.root)
 
 /**
+ * `&fishing=windup|wait|reel|catch`：带钓鱼玩法的主题（`attachBoatFishing`），把小艇停到
+ * 离它最近的钓点旁，按脚本模拟玩家抛竿——`windup` 停在蓄力（力度条往返），`wait` 停在
+ * 等鱼，`reel` 等到咬钩后一直半收半放，`catch` 像会玩的玩家那样看张力收线、鱼冲时
+ * 往反方向拉，钓上来后停在举鱼。只为截图审画面（钓鱼人、鱼线、浮标）；手感要在游戏里试。
+ */
+const fishingScript = params.get('fishing')
+const previewFishing = fishingScript ? getBoatFishing(world.root) : undefined
+const previewBoat = fishingScript ? getBoatNavigation(world.root) : undefined
+let fishingFrame = 0,
+  previewReelHeld = false
+// `&boat=x,z` 把小艇停在这里（截图脚本按钓点位置算出来）。
+const boatParam = params.get('boat')?.split(',').map(Number)
+if (previewBoat && boatParam?.length === 2 && boatParam.every(Number.isFinite)) {
+  Object.assign(previewBoat.pose, { x: boatParam[0], z: boatParam[1], speed: 0 })
+}
+/**
+ * `&sail=x1,z1,x2,z2,t0,t1`：开船的主题里，小艇在 t0～t1 秒之间从 (x1,z1) 匀速开到 (x2,z2)，
+ * 按「玩家在开船」处理——鸟群、鱼群、海龟会被它惊动。位置只由时间决定，
+ * 配合 `&freeze=1` 和 seek 事件能逐帧录出可复现的生态短片。
+ */
+const sail = params.get('sail')?.split(',').map(Number)
+const sailBoat =
+  sail?.length === 6 && sail.every(Number.isFinite) ? getBoatNavigation(world.root) : undefined
+const driveSail = (time: number) => {
+  if (!sailBoat || !sail) return
+  const [x1, z1, x2, z2, t0, t1] = sail as [number, number, number, number, number, number]
+  const u = THREE.MathUtils.clamp((time - t0) / Math.max(0.01, t1 - t0), 0, 1)
+  sailBoat.active = true
+  sailBoat.setInput({ stop: true })
+  Object.assign(sailBoat.pose, {
+    x: THREE.MathUtils.lerp(x1, x2, u),
+    z: THREE.MathUtils.lerp(z1, z2, u),
+    heading: Math.atan2(x2 - x1, z2 - z1),
+    speed: 0,
+  })
+}
+const driveFishing = () => {
+  if (!previewFishing || !previewBoat) return
+  previewBoat.active = true
+  previewBoat.setInput({ stop: true })
+  const snap = previewFishing.snapshot()
+  // 截图脚本据此等到「钓上来了」再拍。
+  document.body.dataset.fishing =
+    snap?.phase === 'result' ? `result:${snap.outcome}` : (snap?.phase ?? '')
+  fishingFrame++
+  const press = (snap === null || snap.phase === 'ready') && fishingFrame > 2
+  const cast = snap?.phase === 'casting' && fishingScript !== 'windup' && fishingFrame % 50 === 0
+  const fighting = fishingScript === 'reel' || fishingScript === 'catch'
+  const strike = fighting && snap?.phase === 'waiting' && snap.biting
+  if (snap?.phase === 'reeling' && fishingScript === 'catch') {
+    if (snap.tension > 0.7) previewReelHeld = false
+    if (snap.tension < 0.3) previewReelHeld = true
+  } else previewReelHeld = snap?.phase === 'reeling' && fishingFrame % 40 < 18
+  previewFishing.update(1 / 60, previewBoat.pose, {
+    action: previewReelHeld,
+    // 钓上来以后不再抛：停在举鱼。
+    actionPressed: (press && snap?.phase !== 'result') || cast || strike,
+    cancelPressed: false,
+    steer: fishingScript === 'catch' && snap?.phase === 'reeling' ? (-snap.run as -1 | 0 | 1) : 0,
+  })
+}
+
+/**
  * 动物群也要能在这个页面里审核。
  *
  * 没有这一段的话，`animal-population` 扩展里的物种（羊、奶牛、萤火虫、寄居蟹、海鸟）
@@ -222,19 +287,20 @@ const animalRenderer = new AnimalPopulationRenderer(
 const facilityIds = (params.get('facilities') ?? '').split(',').filter(Boolean)
 // `&preset=1`：把主题 `initialState` 里的预置设施按原位放进来、保持运行（金峰镜湖的小火车与索道）。
 const presetFacilities = params.has('preset') ? theme.initialState.facilities : []
-const facilityRenderer = facilityIds.length || presetFacilities.length
-  ? new PlacedFacilityRenderer(
-      scene,
-      animalGrid,
-      theme.facilities.definitions,
-      theme.world.environment.groundSurfaceY,
-      {},
-      theme.world.environment.waterLevel,
-      false,
-      theme.world.waterMarkers,
-      theme.world.terrainHeightAt,
-    )
-  : null
+const facilityRenderer =
+  facilityIds.length || presetFacilities.length
+    ? new PlacedFacilityRenderer(
+        scene,
+        animalGrid,
+        theme.facilities.definitions,
+        theme.world.environment.groundSurfaceY,
+        {},
+        theme.world.environment.waterLevel,
+        false,
+        theme.world.waterMarkers,
+        theme.world.terrainHeightAt,
+      )
+    : null
 const placedFacilities: FacilityInstance[] = []
 if (facilityRenderer) {
   const occupancy = new MapOccupancy(animalGrid)
@@ -253,7 +319,12 @@ if (facilityRenderer) {
   for (const preset of presetFacilities) {
     const definition = theme.facilities.definitions[preset.definitionId]
     if (!definition) continue
-    const instance = createFacilityInstance(preset.id, definition, preset.gridPosition, preset.rotation)
+    const instance = createFacilityInstance(
+      preset.id,
+      definition,
+      preset.gridPosition,
+      preset.rotation,
+    )
     occupancy.occupyFacility(instance, definition)
     placedFacilities.push({ ...instance, status: 'running', entranceNodeId: 'preview' })
   }
@@ -389,6 +460,8 @@ renderer.setAnimationLoop(() => {
     fog: Number(params.get('fog') ?? 0),
     rain: 0,
   }
+  driveFishing()
+  driveSail(elapsed)
   world.update(elapsed)
   animalSystem.update(delta)
   animalRenderer.update(elapsed, daylight, animalHabitats)
