@@ -13,13 +13,6 @@ import { BLACK_SAND_COAST_THEME } from './blackSandCoast/blackSandCoastTheme'
 import { GOLDEN_PEAK_LAKE_THEME } from './goldenPeakLake/goldenPeakLakeTheme'
 import { CORAL_ARCHIPELAGO_THEME } from './coralArchipelago/coralArchipelagoTheme'
 
-/**
- * 只在本地开发环境可玩的在建主题：开船、钓鱼的手感要亲手试，草稿进不了游戏。
- * 线上构建里 `import.meta.env.DEV` 为 false，这段整个被裁掉；开发环境下它们的存档
- * 只留在本机、永不上云（`save/localOnlyThemes.ts`）。毕业时移到上面的正式列表。
- */
-const DEV_PLAYABLE_THEMES = import.meta.env.DEV ? [CORAL_ARCHIPELAGO_THEME] : []
-
 export const themeRegistry = new ThemeRegistry([
   SYDNEY_THEME,
   GUANGZHOU_THEME,
@@ -33,7 +26,8 @@ export const themeRegistry = new ThemeRegistry([
   JADE_PEAK_THEME,
   BLACK_SAND_COAST_THEME,
   GOLDEN_PEAK_LAKE_THEME,
-  ...DEV_PLAYABLE_THEMES,
+  // 2026-10-27 正式接入（原先只在本地开发环境注册、存档只存本机）。
+  CORAL_ARCHIPELAGO_THEME,
 ])
 export {
   ATOLL_LAGOON_THEME,

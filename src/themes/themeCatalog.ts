@@ -17,24 +17,7 @@ export interface ThemeCatalogEntry {
   unlock: ThemeUnlockCondition
 }
 
-/** 只在本地开发环境出现的在建主题卡片，与 `themes/index.ts` 的 `DEV_PLAYABLE_THEMES` 对应。 */
-const DEV_PLAYABLE_CATALOG: readonly ThemeCatalogEntry[] = import.meta.env.DEV
-  ? [
-      {
-        id: 'coral-archipelago',
-        cityName: '珊瑚群岛',
-        title: '珊瑚群岛（开发中）',
-        description:
-          '珊瑚秘湾的升级版：一片海上散落着六座小岛，开船、靠岸、钓鱼。只存本机，不上云。',
-        icon: '⛵',
-        availability: 'playable',
-        unlock: { kind: 'always' },
-      },
-    ]
-  : []
-
 export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
-  ...DEV_PLAYABLE_CATALOG,
   {
     id: 'coral-cove',
     cityName: '珊瑚秘湾',
@@ -43,6 +26,16 @@ export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
     icon: '🏝️',
     availability: 'playable',
     unlock: { kind: 'always' },
+  },
+  // 珊瑚秘湾的升级版，排在它后面。2026-10-27 正式接入，按新主题的标准带条件开放。
+  {
+    id: 'coral-archipelago',
+    cityName: '珊瑚群岛',
+    title: '珊瑚群岛',
+    description: '珊瑚秘湾的升级版：一片海上散落着六座小岛，开船、靠岸、钓鱼，坐渡轮去小岛上建设。',
+    icon: '⛵',
+    availability: 'playable',
+    unlock: { kind: 'themes-visited', count: 3 },
   },
   {
     id: 'jade-peak',

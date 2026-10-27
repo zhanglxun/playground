@@ -96,7 +96,8 @@ describe('主题目录与解锁条件的一致性', () => {
   })
   it('翡翠孤峰作为第十个主题直接开放，目录与正式注册表一致', () => {
     // 开发环境额外注册的在建主题（只存本机、线上构建里不存在）不算在正式数量里。
-    expect(themeRegistry.list().filter(({ id }) => !isLocalOnlyTheme(id))).toHaveLength(12)
+    // 珊瑚群岛 2026-10-27 正式接入，第 13 个。
+    expect(themeRegistry.list().filter(({ id }) => !isLocalOnlyTheme(id))).toHaveLength(13)
     expect(themeRegistry.get('jade-peak').id).toBe('jade-peak')
     expect(THEME_CATALOG.find((entry) => entry.id === 'jade-peak')).toMatchObject({
       availability: 'playable',
@@ -110,6 +111,17 @@ describe('主题目录与解锁条件的一致性', () => {
     expect(themeRegistry.get('black-sand-coast').id).toBe('black-sand-coast')
     expect(THEME_CATALOG.find((entry) => entry.id === 'black-sand-coast')).toMatchObject({
       id: 'black-sand-coast',
+      availability: 'playable',
+      unlock: { kind: 'themes-visited', count: 3 },
+    })
+  })
+  it('珊瑚群岛正式接入：排在珊瑚秘湾后面、带条件开放、存档照常上云', () => {
+    expect(themeRegistry.get('coral-archipelago').id).toBe('coral-archipelago')
+    expect(isLocalOnlyTheme('coral-archipelago')).toBe(false)
+    const ids = THEME_CATALOG.map(({ id }) => id)
+    expect(ids.indexOf('coral-archipelago')).toBe(ids.indexOf('coral-cove') + 1)
+    expect(THEME_CATALOG.find((entry) => entry.id === 'coral-archipelago')).toMatchObject({
+      title: '珊瑚群岛',
       availability: 'playable',
       unlock: { kind: 'themes-visited', count: 3 },
     })

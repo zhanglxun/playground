@@ -9,7 +9,9 @@
  *
  * 主题毕业（正式上线）时从这里移除。
  */
-export const LOCAL_ONLY_THEME_IDS: ReadonlySet<string> = new Set(['coral-archipelago'])
+export const LOCAL_ONLY_THEME_IDS: ReadonlySet<string> = new Set<string>([
+  // 珊瑚群岛 2026-10-27 正式接入，已移出。
+])
 
 export function isLocalOnlyTheme(themeId: string): boolean {
   return LOCAL_ONLY_THEME_IDS.has(themeId)

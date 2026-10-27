@@ -19,21 +19,41 @@ async function setup() {
   let loseResponse = false
   const counts = { loads: 0, inserts: 0, updates: 0 }
   const record = (write: CloudSaveWrite, revision: number): CloudSaveRecord => ({
-    id: slot.id, userId: 'acceptance', themeId: 'sydney', slotName: write.slot.name,
-    payload: structuredClone(write.payload), payloadHash: write.payloadHash,
-    saveVersion: write.payload?.version ?? null, summary: null, revision,
-    savedAt: write.payload?.savedAt ?? null, deletedAt: write.slot.deletedAt ?? null,
-    createdAt: slot.createdAt, updatedAt: slot.updatedAt,
+    id: slot.id,
+    userId: 'acceptance',
+    themeId: 'sydney',
+    slotName: write.slot.name,
+    payload: structuredClone(write.payload),
+    payloadHash: write.payloadHash,
+    saveVersion: write.payload?.version ?? null,
+    summary: null,
+    revision,
+    savedAt: write.payload?.savedAt ?? null,
+    deletedAt: write.slot.deletedAt ?? null,
+    createdAt: slot.createdAt,
+    updatedAt: slot.updatedAt,
   })
   const cloud: CloudGameSavePort = {
-    async list() { return row ? [structuredClone(row)] : [] },
-    async load() { counts.loads++; return structuredClone(row) },
-    async insert(write) { counts.inserts++; row = record(write, 1); return structuredClone(row) },
+    async list() {
+      return row ? [structuredClone(row)] : []
+    },
+    async load() {
+      counts.loads++
+      return structuredClone(row)
+    },
+    async insert(write) {
+      counts.inserts++
+      row = record(write, 1)
+      return structuredClone(row)
+    },
     async conditionalUpdate(write, revision) {
       counts.updates++
       if (!row || row.revision !== revision) return null
       row = record(write, revision + 1)
-      if (loseResponse) { loseResponse = false; throw new Error('response lost after commit') }
+      if (loseResponse) {
+        loseResponse = false
+        throw new Error('response lost after commit')
+      }
       return structuredClone(row)
     },
     async conditionalRename(_id, name, revision) {
@@ -47,11 +67,28 @@ async function setup() {
   await sync()
   const edit = async (coins: number) => {
     await saves.save(key, makeSaveForSyncTest(coins))
-    await slots.update(owner, slot.id, (current) => ({ ...current, dirty: true, localRevision: current.localRevision + 1 }))
+    await slots.update(owner, slot.id, (current) => ({
+      ...current,
+      dirty: true,
+      localRevision: current.localRevision + 1,
+    }))
   }
-  return { saves, slots, slot, owner, key, counts, sync, edit,
-    getRow: () => row, removeRemote: () => { row = null },
-    dropResponse: () => { loseResponse = true },
+  return {
+    saves,
+    slots,
+    slot,
+    owner,
+    key,
+    counts,
+    sync,
+    edit,
+    getRow: () => row,
+    removeRemote: () => {
+      row = null
+    },
+    dropResponse: () => {
+      loseResponse = true
+    },
   }
 }
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { CloudSaveRecord, CloudSaveSummary, CloudSaveWrite } from './CloudGameSaveGateway'
 import { MemoryGameSaveRepository } from './GameSaveRepository'
@@ -9,6 +9,11 @@ import { MemorySaveSlotRepository } from './SaveSlotRepository'
 import { SaveSyncService, type CloudGameSavePort } from './SaveSyncService'
 import { makeSaveForSyncTest } from './SaveSyncTestFixture'
 
+// 「只存本机」的名单此刻是空的（珊瑚群岛已毕业）：用一个虚构的在建主题守住这套机制。
+vi.mock('./localOnlyThemes', () => ({
+  isLocalOnlyTheme: (themeId: string) => themeId === 'in-development-theme',
+}))
+
 const USER_ID = 'd6429bb1-d0ca-4d75-b0af-f1a6c3b2163d'
 const OWNER_SCOPE = `user:${USER_ID}`
 
@@ -17,7 +22,7 @@ describe('SaveSyncService', () => {
     const fixture = await createFixture()
     const slot = createSaveSlot({
       ownerScope: OWNER_SCOPE,
-      themeId: 'coral-archipelago',
+      themeId: 'in-development-theme',
       name: '在建主题乐园',
       id: 'local-only-slot',
     })
@@ -31,8 +36,8 @@ describe('SaveSyncService', () => {
     }
 
     const result = await fixture.service.syncSlot(OWNER_SCOPE, USER_ID, slot.id)
-    await fixture.service.refreshThemeMetadata(OWNER_SCOPE, USER_ID, 'coral-archipelago')
-    await fixture.service.syncAll(OWNER_SCOPE, USER_ID, ['coral-archipelago'])
+    await fixture.service.refreshThemeMetadata(OWNER_SCOPE, USER_ID, 'in-development-theme')
+    await fixture.service.syncAll(OWNER_SCOPE, USER_ID, ['in-development-theme'])
 
     expect(result.status).toBe('skipped')
     expect(fixture.cloud.rows.has(slot.id)).toBe(false)
