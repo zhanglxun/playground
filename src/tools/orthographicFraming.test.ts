@@ -73,9 +73,7 @@ describe('frameOrthographicView', () => {
     const { camera, controls } = createRig()
     const boxes = [boxAt(-30, 0, -20), boxAt(40, 12, 25), boxAt(5, 3, 60)]
 
-    expect(
-      frameOrthographicView({ camera, controls, boxes, canvasWidth: CANVAS_WIDTH }),
-    ).toBe(true)
+    expect(frameOrthographicView({ camera, controls, boxes, canvasWidth: CANVAS_WIDTH })).toBe(true)
 
     const bounds = projectedBounds(camera, boxes)
     expect((bounds.minX + bounds.maxX) / 2).toBeCloseTo(CANVAS_WIDTH / 2, 3)

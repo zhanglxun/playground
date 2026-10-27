@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 // 已经声明了 `*?raw`。
 import atollLagoonSource from '../themes/atollLagoon/atollLagoonLandmarks.ts?raw'
 import coralCoveSource from '../themes/coralCove/coralCoveLandmarks.ts?raw'
+import coralArchipelagoSource from '../themes/coralArchipelago/coralArchipelagoLandmarks.ts?raw'
 import blackSandCoastSource from '../themes/blackSandCoast/blackSandCoastLandmarks.ts?raw'
 import cliffFortressSource from '../themes/cliffFortress/cliffFortressLandmarks.ts?raw'
 import goldenPeakLakeSource from '../themes/goldenPeakLake/goldenPeakLakeLandmarks.ts?raw'
@@ -38,6 +39,7 @@ const SOURCES: Readonly<Record<string, string>> = {
   'jade-peak': jadePeakSource,
   'black-sand-coast': blackSandCoastSource,
   'golden-peak-lake': goldenPeakLakeSource,
+  'coral-archipelago': coralArchipelagoSource,
 }
 
 /**

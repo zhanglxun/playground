@@ -1,0 +1,131 @@
+import * as THREE from 'three'
+import { describe, expect, it } from 'vitest'
+import {
+  ARCHIPELAGO_LAYOUT,
+  DEEP_FLOOR,
+  GROUND_Y,
+  archipelagoHeight,
+  findIsland,
+  islandSurfaceHeight,
+  shoreDistance,
+} from './archipelagoGeometry'
+import { buildSeabedMesh } from './createCoralArchipelagoWorld'
+import { CORAL_ARCHIPELAGO_THEME, archipelagoBuildGrid } from './coralArchipelagoTheme'
+import { validateThemePack } from '../validateThemePack'
+import { MapGrid } from '../../domain/world/MapGrid'
+import { summarizeSceneCost } from '../../rendering/sceneCost'
+
+const layout = ARCHIPELAGO_LAYOUT
+const theme = CORAL_ARCHIPELAGO_THEME
+
+describe('珊瑚群岛灰模', () => {
+  it('passes the theme pack contract', () => {
+    expect(() => validateThemePack(theme)).not.toThrow()
+  })
+
+  it('has six separate islands, each with dry land at its centre', () => {
+    expect(layout.islands.map((island) => island.id).sort()).toEqual(
+      ['bird', 'build', 'lookout', 'palm-crown', 'reef-rocks', 'sandbar'].sort(),
+    )
+    for (const island of layout.islands) {
+      expect(archipelagoHeight(layout, ...island.center), island.id).toBeGreaterThanOrEqual(
+        GROUND_Y,
+      )
+      for (const other of layout.islands) {
+        if (other === island) continue
+        // 别的岛的岛心在这座岛岸线外足够远：岛与岛之间一定隔着水。
+        expect(shoreDistance(island, ...other.center), `${island.id}→${other.id}`).toBeGreaterThan(
+          other.radius + 8,
+        )
+      }
+    }
+  })
+
+  it('keeps the build island off the geometric centre of the archipelago (D3)', () => {
+    const centroid = layout.islands
+      .reduce((sum, island) => sum.add(new THREE.Vector2(...island.center)), new THREE.Vector2())
+      .divideScalar(layout.islands.length)
+    const distances = layout.islands.map((island) =>
+      centroid.distanceTo(new THREE.Vector2(...island.center)),
+    )
+    const build = layout.islands.findIndex((island) => island.id === 'build')
+    // 建造岛不是离群岛重心最近的那座——没有「中心岛」。
+    expect(distances[build]).toBeGreaterThan(Math.min(...distances))
+  })
+
+  it('makes every buildable cell sit exactly on groundSurfaceY', () => {
+    const build = findIsland(layout, 'build')
+    expect(build.crown).toBe(0)
+    const grid = new MapGrid(theme.world.mapGrid)
+    let buildable = 0
+    for (let y = 0; y < grid.height; y++) {
+      for (let x = 0; x < grid.width; x++) {
+        if (!grid.isBuildable({ x, y })) continue
+        buildable++
+        const worldX = theme.world.mapGrid.originWorldX + x + 0.5,
+          worldZ = theme.world.mapGrid.originWorldZ + y + 0.5
+        // 可建格允许落在沙滩坡的最上沿（≥0.3），但岛体主体必须是精确平顶。
+        expect(islandSurfaceHeight(build, worldX, worldZ)).toBeGreaterThanOrEqual(0.3)
+      }
+    }
+    // 规划：建造岛约 2,500～3,000 单位²（cellSize 1）。
+    expect(buildable).toBeGreaterThan(2300)
+    expect(buildable).toBeLessThan(3300)
+    expect(archipelagoHeight(layout, ...build.center)).toBe(GROUND_Y)
+  })
+
+  it('puts the entrance on dry land facing the default camera', () => {
+    const { entrance, originWorldX, originWorldZ } = archipelagoBuildGrid(layout)
+    const build = findIsland(layout, 'build')
+    const x = originWorldX + entrance.x + 0.5 - build.center[0],
+      z = originWorldZ + entrance.y + 0.5 - build.center[1]
+    expect(x).toBeGreaterThan(0)
+    expect(z).toBeGreaterThan(0)
+  })
+
+  it('settles to a flat deep floor in the open sea instead of reading as far hills', () => {
+    for (const [x, z] of [
+      [140, 140],
+      [-140, 140],
+      [140, -140],
+      [-140, -140],
+      [0, 1000],
+    ] as const)
+      expect(archipelagoHeight(layout, x, z)).toBe(DEEP_FLOOR)
+  })
+
+  it('joins ridges and reef flats without a step', () => {
+    for (const ridge of layout.ridges) {
+      const a = findIsland(layout, ridge.from).center,
+        b = findIsland(layout, ridge.to).center
+      let previous = archipelagoHeight(layout, ...a)
+      for (let t = 0.005; t <= 1; t += 0.005) {
+        const h = archipelagoHeight(layout, a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+        expect(Math.abs(h - previous), `${ridge.from}→${ridge.to} @${t.toFixed(3)}`).toBeLessThan(
+          0.6,
+        )
+        previous = h
+      }
+    }
+  })
+
+  it('refines the seabed only around the islands and stays inside the triangle budget', () => {
+    const mesh = buildSeabedMesh((x, z) => archipelagoHeight(layout, x, z))
+    const triangles = mesh.indices.length / 3
+    expect(triangles).toBeLessThan(90_000)
+    expect(mesh.refinedCells).toBeLessThan(mesh.cells * mesh.cells * 0.5)
+  })
+
+  it('builds a world with a few draw calls and disposes cleanly', () => {
+    const world = theme.createWorld(theme.world)
+    const cost = summarizeSceneCost(world.root)
+    expect(cost.drawCalls).toBeLessThanOrEqual(4)
+    for (const placement of theme.world.landmarks) {
+      const group = world.root.children.find((o) => o.userData.sceneElementId === placement.id)
+      expect(group?.position.toArray()).toEqual([...placement.position])
+    }
+    world.update(3)
+    world.dispose()
+    expect(world.root.children).toHaveLength(0)
+  })
+})

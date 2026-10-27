@@ -1,0 +1,390 @@
+import * as THREE from 'three'
+import type { WorldDefinition, WorldRuntime } from '../types'
+import { LowPolyModelContext } from '../shared/lowPolyModelContext'
+import { random } from '../coralCove/coveGeometry'
+import {
+  DEEP_FLOOR,
+  archipelagoHeight,
+  shorePerimeter,
+  shorePoint,
+  type ArchipelagoLayout,
+} from './archipelagoGeometry'
+
+/** 海床网格覆盖范围（±），外面接一圈平坦裙边到地平线。 */
+const EXTENT = 144
+/** 深海粗格边长；浅滩与岛所在的格子再细分 `REFINE` 倍。 */
+const COARSE = 2.4
+const REFINE = 3
+const SKIRT = 1500
+
+/** 海床配色：沙岸 → 亮青沙晕 → 绿松石礁坪 → 断崖 → nowsome 深青。 */
+const DRY_SAND = new THREE.Color(0xf1d89d)
+const WET_SAND = new THREE.Color(0xb5a477)
+const HALO = new THREE.Color(0x6fd8c6)
+const REEF_FLAT = new THREE.Color(0x2b9ea6)
+const DROP = new THREE.Color(0x10718a)
+const DEEP = new THREE.Color(0x0a5f7c)
+const UP = new THREE.Vector3(0, 1, 0)
+
+export function seabedColor(y: number, target = new THREE.Color()): THREE.Color {
+  if (y > 0) return target.copy(WET_SAND).lerp(DRY_SAND, THREE.MathUtils.smoothstep(y, 0.12, 0.75))
+  const depth = -y
+  return target
+    .copy(WET_SAND)
+    .lerp(HALO, THREE.MathUtils.smoothstep(depth, 0, 1.1))
+    .lerp(REEF_FLAT, THREE.MathUtils.smoothstep(depth, 1.2, 3))
+    .lerp(DROP, THREE.MathUtils.smoothstep(depth, 3.2, 4.6))
+    .lerp(DEEP, THREE.MathUtils.smoothstep(depth, 4.6, 6.5))
+}
+
+/**
+ * 自适应海床网格的拓扑与高度——纯数据，便于单测检查缝隙。
+ *
+ * 粗格里只要有一点不是平坦深海就细分；细格与粗格交界边上的细分顶点按两端
+ * 角点线性插值，与相邻粗格的那条边完全重合，不会留 T 形裂缝。
+ */
+export function buildSeabedMesh(height: (x: number, z: number) => number) {
+  const cells = Math.round((EXTENT * 2) / COARSE)
+  const fine = COARSE / REFINE
+  const lattice = cells * REFINE
+  const refined = new Uint8Array(cells * cells)
+  for (let cz = 0; cz < cells; cz++) {
+    for (let cx = 0; cx < cells; cx++) {
+      let flat = true
+      for (let sz = 0; sz <= 2 && flat; sz++) {
+        for (let sx = 0; sx <= 2 && flat; sx++) {
+          const x = -EXTENT + (cx + sx / 2) * COARSE,
+            z = -EXTENT + (cz + sz / 2) * COARSE
+          if (height(x, z) > DEEP_FLOOR + 0.05) flat = false
+        }
+      }
+      refined[cz * cells + cx] = flat ? 0 : 1
+    }
+  }
+  const isRefined = (cx: number, cz: number) =>
+    cx >= 0 && cz >= 0 && cx < cells && cz < cells && refined[cz * cells + cx] === 1
+
+  const positions: number[] = []
+  const indices: number[] = []
+  const vertexIndex = new Map<number, number>()
+  const latticeHeight = (ix: number, iz: number): number => {
+    const x = -EXTENT + ix * fine,
+      z = -EXTENT + iz * fine
+    const onX = ix % REFINE === 0,
+      onZ = iz % REFINE === 0
+    if (onX && onZ) return height(x, z)
+    // 落在粗格边上的细分点：只要边的任一侧是粗格，就贴着粗格那条直边。
+    if (onZ) {
+      const cx = Math.floor(ix / REFINE),
+        cz = iz / REFINE
+      if (!isRefined(cx, cz - 1) || !isRefined(cx, cz)) {
+        const t = (ix % REFINE) / REFINE
+        return THREE.MathUtils.lerp(
+          height(-EXTENT + cx * COARSE, z),
+          height(-EXTENT + (cx + 1) * COARSE, z),
+          t,
+        )
+      }
+    }
+    if (onX) {
+      const cx = ix / REFINE,
+        cz = Math.floor(iz / REFINE)
+      if (!isRefined(cx - 1, cz) || !isRefined(cx, cz)) {
+        const t = (iz % REFINE) / REFINE
+        return THREE.MathUtils.lerp(
+          height(x, -EXTENT + cz * COARSE),
+          height(x, -EXTENT + (cz + 1) * COARSE),
+          t,
+        )
+      }
+    }
+    return height(x, z)
+  }
+  const vertex = (ix: number, iz: number): number => {
+    const key = iz * (lattice + 1) + ix
+    let index = vertexIndex.get(key)
+    if (index === undefined) {
+      index = positions.length / 3
+      positions.push(-EXTENT + ix * fine, latticeHeight(ix, iz), -EXTENT + iz * fine)
+      vertexIndex.set(key, index)
+    }
+    return index
+  }
+  const quad = (x0: number, z0: number, x1: number, z1: number, parity: number) => {
+    const a = vertex(x0, z0),
+      b = vertex(x1, z0),
+      c = vertex(x0, z1),
+      d = vertex(x1, z1)
+    // 交替对角线，避免一眼可见的同向斜纹（与珊瑚秘湾一致）。
+    if (parity % 2) indices.push(a, c, d, a, d, b)
+    else indices.push(a, c, b, b, c, d)
+  }
+  for (let cz = 0; cz < cells; cz++) {
+    for (let cx = 0; cx < cells; cx++) {
+      const ox = cx * REFINE,
+        oz = cz * REFINE
+      if (!isRefined(cx, cz)) {
+        quad(ox, oz, ox + REFINE, oz + REFINE, cx + cz)
+        continue
+      }
+      for (let j = 0; j < REFINE; j++)
+        for (let i = 0; i < REFINE; i++)
+          quad(ox + i, oz + j, ox + i + 1, oz + j + 1, ox + i + oz + j)
+    }
+  }
+  // 平坦裙边：网格外缘全在 DEEP_FLOOR 上，四块大三角带直接拼到地平线。
+  const ring = [
+    [-EXTENT, -EXTENT],
+    [EXTENT, -EXTENT],
+    [EXTENT, EXTENT],
+    [-EXTENT, EXTENT],
+  ]
+  const outer = ring.map(([x, z]) => [Math.sign(x!) * SKIRT, Math.sign(z!) * SKIRT])
+  const base = positions.length / 3
+  for (const [x, z] of [...ring, ...outer]) positions.push(x!, DEEP_FLOOR, z!)
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4
+    // 逆时针朝上：反过来会被背面剔除，露出背景色，画面上出现一个方框。
+    indices.push(base + i, base + j, base + 4 + i, base + j, base + 4 + j, base + 4 + i)
+  }
+  return { positions, indices, refinedCells: refined.reduce((n, v) => n + v, 0), cells }
+}
+
+function createSeabed(
+  ctx: LowPolyModelContext,
+  layout: ArchipelagoLayout,
+  time: { value: number },
+): THREE.Mesh {
+  const { positions, indices } = buildSeabedMesh((x, z) => archipelagoHeight(layout, x, z))
+  const geometry = ctx.geometry(new THREE.BufferGeometry())
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setIndex(indices)
+  const colors: number[] = []
+  const color = new THREE.Color()
+  for (let i = 0; i < positions.length / 3; i++) {
+    seabedColor(positions[i * 3 + 1]!, color).multiplyScalar(0.98 + random(i) * 0.04)
+    colors.push(color.r, color.g, color.b)
+  }
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  geometry.computeVertexNormals()
+  // 水下深处一律朝上的法线：正交俯视里受光的崖壁和崖下的暗边会把浅滩读成一块
+  // 抬起来的台子。参考视频里的深浅分界只有颜色，没有厚度——深度只靠顶点色表达。
+  const normals = geometry.attributes.normal!
+  for (let i = 0; i < normals.count; i++) {
+    const y = positions[i * 3 + 1]!
+    const flatten = THREE.MathUtils.smoothstep(-y, 1.6, 2.8)
+    if (flatten <= 0) continue
+    const n = new THREE.Vector3().fromBufferAttribute(normals, i).lerp(UP, flatten).normalize()
+    normals.setXYZ(i, n.x, n.y, n.z)
+  }
+  const material = ctx.material(
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }),
+  )
+  // 着色器沿用珊瑚秘湾海床（焦散 / 沙粒 / 湿沙带），焦散强一档：参考视频 8/9
+  // 的浅滩是清楚的网格光纹，而不是珊瑚秘湾那种若有若无的温和焦散。
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.coveTime = time
+    shader.vertexShader = 'varying vec3 coveWorld;\n' + shader.vertexShader
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\ncoveWorld=(modelMatrix*vec4(position,1.0)).xyz;',
+    )
+    shader.fragmentShader =
+      'uniform float coveTime; varying vec3 coveWorld;\n' + shader.fragmentShader
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+      vec2 q=coveWorld.xz*1.6;
+      q += vec2(sin(q.y*.67+coveTime*.4),cos(q.x*.6-coveTime*.3))*.65;
+      float cells=abs(sin(q.x+sin(q.y*.7))+sin(q.y+cos(q.x*.6)));
+      float caustic=pow(1.0-smoothstep(.02,.2,cells),2.0);
+      float underwater=(1.0-smoothstep(-.08,.08,coveWorld.y))*(1.0-smoothstep(2.4,4.2,-coveWorld.y));
+      diffuseColor.rgb += vec3(.07,.1,.085)*caustic*underwater;
+      float sandGrain=fract(sin(dot(coveWorld.xz,vec2(127.1,311.7)))*43758.5453);
+      float sandMask=smoothstep(-.15,.15,coveWorld.y);
+      diffuseColor.rgb *= 1.0+(sandGrain-.5)*.045*sandMask;
+      float wetBand=smoothstep(-.06,.06,coveWorld.y)*(1.0-smoothstep(.15,.55,coveWorld.y));
+      float wash=.5+.5*sin(coveTime*1.14+coveWorld.x*.15+coveWorld.z*.12);
+      diffuseColor.rgb *= 1.0-wetBand*wash*.075;
+    `,
+    )
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <roughnessmap_fragment>',
+      `#include <roughnessmap_fragment>
+      roughnessFactor=mix(.48,1.0,smoothstep(.05,.65,abs(coveWorld.y)));`,
+    )
+  }
+  material.customProgramCacheKey = () => 'coral-archipelago-seabed-v1'
+  const mesh = new THREE.Mesh(geometry, material)
+  mesh.receiveShadow = true
+  mesh.userData.sceneElementId = 'archipelago-seabed'
+  mesh.name = 'Archipelago seabed: sand halos, reef flats, drop-off, deep teal'
+  return mesh
+}
+
+/** 单层透明水面，参数与珊瑚秘湾一致——海色由海床决定，水面只负责微光与法线扰动。 */
+function createWater(ctx: LowPolyModelContext, time: { value: number }): THREE.Mesh {
+  const geometry = ctx.geometry(new THREE.PlaneGeometry(SKIRT * 2, SKIRT * 2))
+  geometry.rotateX(-Math.PI / 2)
+  const material = ctx.material(
+    new THREE.MeshStandardMaterial({
+      color: 0x399eae,
+      transparent: true,
+      opacity: 0.12,
+      depthWrite: false,
+      roughness: 0.45,
+      metalness: 0.06,
+    }),
+  )
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.coveTime = time
+    shader.vertexShader = 'varying vec3 coveWorld;\n' + shader.vertexShader
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\ncoveWorld=(modelMatrix*vec4(position,1.0)).xyz;',
+    )
+    shader.fragmentShader =
+      'uniform float coveTime; varying vec3 coveWorld;\n' + shader.fragmentShader
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <normal_fragment_maps>',
+      `#include <normal_fragment_maps>
+      normal = normalize(normal + vec3(sin(coveWorld.x*.72+coveWorld.z*.5+coveTime*.7)*.055,
+        cos(coveWorld.z*.65-coveTime*.6)*.045,0.0));`,
+    )
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+      float glint=pow(max(0.0,sin(coveWorld.x*2.0+coveWorld.z*3.0+coveTime)*sin(coveWorld.z*.9-coveTime*.5)),16.0);
+      diffuseColor.rgb += glint*.06;`,
+    )
+  }
+  material.customProgramCacheKey = () => 'coral-archipelago-water-v1'
+  const mesh = new THREE.Mesh(geometry, material)
+  mesh.position.y = 0.02
+  mesh.renderOrder = 3
+  mesh.userData.sceneElementId = 'archipelago-water'
+  mesh.name = 'Single transparent sea surface'
+  return mesh
+}
+
+/** 珊瑚秘湾岸浪带：每座岛一圈；纹理沿岸按珊瑚秘湾主岛的周长重复，浪的疏密一致。 */
+const COVE_PERIMETER = 66
+function createFoam(
+  ctx: LowPolyModelContext,
+  layout: ArchipelagoLayout,
+  time: { value: number },
+): THREE.Mesh {
+  const p: number[] = [],
+    uv: number[] = [],
+    index: number[] = []
+  const across = 4
+  for (const island of layout.islands) {
+    const perimeter = shorePerimeter(island)
+    const repeats = Math.max(1, Math.round(perimeter / COVE_PERIMETER))
+    const segments = Math.max(160, Math.round(perimeter * 5))
+    const start = p.length / 3
+    for (let i = 0; i <= segments; i++) {
+      const a = (i / segments) * Math.PI * 2
+      for (let edge = 0; edge <= across; edge++) {
+        const point = shorePoint(island, a, -0.9 + (edge / across) * 3.5)
+        p.push(
+          point[0],
+          Math.max(0, archipelagoHeight(layout, point[0], point[1])) + 0.045,
+          point[1],
+        )
+        uv.push((i / segments) * repeats, edge / across)
+      }
+      if (i < segments) {
+        for (let edge = 0; edge < across; edge++) {
+          const j = start + i * (across + 1) + edge,
+            k = j + across + 1
+          index.push(j, j + 1, k, j + 1, k + 1, k)
+        }
+      }
+    }
+  }
+  const g = ctx.geometry(new THREE.BufferGeometry())
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3))
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  g.setIndex(index)
+  g.computeVertexNormals()
+  const m = ctx.material(
+    new THREE.MeshStandardMaterial({
+      color: 0xf8fcf8,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  )
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.coveTime = time
+    shader.vertexShader = 'varying vec2 foamUv;\n' + shader.vertexShader
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\nfoamUv=uv;',
+    )
+    shader.fragmentShader = 'uniform float coveTime; varying vec2 foamUv;\n' + shader.fragmentShader
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+      float shore=foamUv.x*6.2831853;
+      float progress=fract(coveTime/5.5+sin(shore*3.0)*.075);
+      float front=.94-progress*.96+sin(shore*21.0+coveTime*.35)*.018;
+      float distanceToFront=foamUv.y-front;
+      float crest=exp(-pow(distanceToFront/.034,2.0));
+      float lace=exp(-pow((distanceToFront-.045)/.07,2.0));
+      float grain=fract(sin(dot(floor(vec2(foamUv.x*1800.0,foamUv.y*130.0)),vec2(127.1,311.7)))*43758.5453);
+      float broken=smoothstep(-.6,.5,sin(shore*19.0)+sin(shore*37.0+coveTime*.25));
+      float envelope=smoothstep(0.0,.12,progress)*(1.0-smoothstep(.7,1.0,progress));
+      float second=exp(-pow((foamUv.y-fract(front+.43))/.012,2.0))*.22;
+      diffuseColor.a *= envelope*(crest+.7*lace*grain+second)*(.4+.6*broken);`,
+    )
+  }
+  m.customProgramCacheKey = () => 'coral-archipelago-foam-v1'
+  const mesh = new THREE.Mesh(g, m)
+  mesh.renderOrder = 4
+  mesh.userData.sceneElementId = 'archipelago-foam'
+  return mesh
+}
+
+/**
+ * 阶段 A 灰模：只有地形、水与岸浪，每座岛一个空的地标组（位置即岛心）。
+ * 布景资产在阶段 E 按岛填进这些组，全部取自珊瑚秘湾（规划方案 §3 风格底线）。
+ */
+export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
+  return (definition: Readonly<WorldDefinition>): WorldRuntime => {
+    const ctx = new LowPolyModelContext((x, z) => archipelagoHeight(layout, x, z)),
+      root = new THREE.Group(),
+      time = { value: 0 }
+    root.name = `Coral Archipelago · ${layout.id}`
+    root.add(createSeabed(ctx, layout, time), createWater(ctx, time), createFoam(ctx, layout, time))
+    for (const placement of definition.landmarks) {
+      const group = new THREE.Group()
+      group.name = placement.id
+      group.userData.sceneElementId = placement.id
+      group.position.set(...placement.position)
+      group.rotation.y = placement.rotationY ?? 0
+      group.scale.setScalar(placement.scale ?? 1)
+      root.add(group)
+    }
+    ctx.flush()
+    let disposed = false
+    const runtime: WorldRuntime = {
+      root,
+      update(elapsed: number) {
+        if (disposed || !Number.isFinite(elapsed)) return
+        time.value = Math.max(0, elapsed)
+      },
+      dispose() {
+        if (disposed) return
+        disposed = true
+        ctx.dispose()
+        root.removeFromParent()
+        root.clear()
+      },
+    }
+    runtime.update(0)
+    return runtime
+  }
+}
