@@ -1,4 +1,4 @@
-import { useGameStore } from '../store/gameStore'
+import { useGameStore, type CatchNote } from '../store/gameStore'
 import { FishIcon } from './FishIcon'
 import type { FishingOutcome, FishingSnapshot } from '../themes/shared/boatFishing'
 
@@ -33,6 +33,7 @@ const OUTCOME_HINTS: Record<Exclude<FishingOutcome, 'caught'>, string> = {
  */
 export function FishingPanel({ onPress, onRelease, onCancel, onSteer }: FishingPanelProps) {
   const fishing = useGameStore((state) => state.fishing)
+  const catchNote = useGameStore((state) => state.catchNote)
   if (!fishing) return null
   if (fishing.phase === 'ready')
     return (
@@ -44,6 +45,7 @@ export function FishingPanel({ onPress, onRelease, onCancel, onSteer }: FishingP
     <section className="fishing-panel" aria-label="钓鱼" aria-live="polite">
       <Body
         fishing={fishing}
+        catchNote={catchNote}
         onPress={onPress}
         onRelease={onRelease}
         onCancel={onCancel}
@@ -55,11 +57,15 @@ export function FishingPanel({ onPress, onRelease, onCancel, onSteer }: FishingP
 
 function Body({
   fishing,
+  catchNote,
   onPress,
   onRelease,
   onCancel,
   onSteer,
-}: FishingPanelProps & { fishing: Exclude<FishingSnapshot, { phase: 'ready' }> }) {
+}: FishingPanelProps & {
+  fishing: Exclude<FishingSnapshot, { phase: 'ready' }>
+  catchNote: CatchNote | null
+}) {
   switch (fishing.phase) {
     case 'casting':
       return (
@@ -150,6 +156,14 @@ function Body({
                 {RARITY_LABELS[fishing.catch.rarity]}
               </span>
               <b>{fishing.catch.sizeCm} cm</b>
+              {catchNote && <CatchBadge note={catchNote} />}
+              <button
+                type="button"
+                className="fishing-cancel fishing-book-link"
+                onClick={() => useGameStore.getState().setFishBookOpen(true)}
+              >
+                📖 打开图鉴
+              </button>
             </div>
           ) : (
             <p className="fishing-hint">
@@ -163,6 +177,13 @@ function Body({
         </>
       )
   }
+}
+
+/** 图鉴记下这条之后的标记：第一次钓到、破了尺寸纪录，或者第几条。 */
+function CatchBadge({ note }: { note: CatchNote }) {
+  if (note.isNew) return <em className="fishing-badge new">新物种 · 已收入图鉴</em>
+  if (note.isRecord) return <em className="fishing-badge record">尺寸纪录！</em>
+  return <em className="fishing-badge">图鉴第 {note.catchCount} 条</em>
 }
 
 /**

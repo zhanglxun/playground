@@ -167,6 +167,7 @@ export class Game {
   private lastPersistedContentHash: string | null = null
   private readonly onEntitySelected: () => void
   private readonly onSavePersisted: (save: GameSave) => void | Promise<void>
+  private readonly onFishCaught: (fish: FishingCatch) => void
   private readonly persistSave: (save: GameSave) => Promise<void>
   private saveAgainRequested = false
   private disposed = false
@@ -189,6 +190,8 @@ export class Game {
       onEntitySelected?: () => void
       onSavePersisted?: (save: GameSave) => void | Promise<void>
       persistSave?: (save: GameSave) => Promise<void>
+      /** 钓上一条鱼（记进图鉴由外面做：图鉴按乐园存档槽归属，`Game` 不知道槽）。 */
+      onFishCaught?: (fish: FishingCatch) => void
     } = {},
   ) {
     validateThemePack(theme)
@@ -198,6 +201,7 @@ export class Game {
     this.loadExistingSave = options.loadExistingSave ?? true
     this.onEntitySelected = options.onEntitySelected ?? (() => undefined)
     this.onSavePersisted = options.onSavePersisted ?? (() => undefined)
+    this.onFishCaught = options.onFishCaught ?? (() => undefined)
     this.persistSave =
       options.persistSave ?? ((save) => this.saveRepository.save(this.saveSlotId, save))
     const { world, initialState } = theme
@@ -315,7 +319,10 @@ export class Game {
         !this.roadDrawController.isActive() &&
         !this.decorationPreviewController.getSnapshot().activeDecorationDefinitionId
       this.boatFishing = this.sceneManager.scene.children.map(getBoatFishing).find(Boolean)
-      if (this.boatFishing) this.boatFishingInput = bindBoatFishing(canvas, free)
+      if (this.boatFishing) {
+        this.boatFishingInput = bindBoatFishing(canvas, free)
+        useGameStore.getState().setFishCatalog(this.boatFishing.catalog)
+      }
       this.boatDriving = bindBoatDriving(
         canvas,
         this.cameraController.camera,
@@ -757,6 +764,8 @@ export class Game {
       if (phase === 'waiting') this.recordBoatMetric('cast')
       if (phase === 'result:caught') {
         this.recordBoatMetric('caught')
+        useGameStore.getState().setCatchNote(null)
+        if (snapshot?.phase === 'result' && snapshot.catch) this.onFishCaught(snapshot.catch)
         // 镜头正跟着小艇时，推近看钓鱼人把鱼举起来。
         if (this.boatFollowing) {
           const zoom = this.cameraController.camera.zoom
@@ -1379,6 +1388,7 @@ export class Game {
     this.boatFishing?.cancel()
     useGameStore.getState().setBoatHud(null)
     useGameStore.getState().setFishing(null)
+    useGameStore.getState().setFishCatalog(null)
     this.resizeObserver.disconnect()
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown)
     this.canvas.removeEventListener('click', this.handleCanvasClick)
@@ -2118,7 +2128,7 @@ export class Game {
 }
 import { bindBoatDriving, type BoatDrivingBinding } from '../themes/shared/bindBoatDriving'
 import { getBoatNavigation, type BoatNavigation } from '../themes/shared/boatNavigation'
-import { getBoatFishing, type BoatFishing } from '../themes/shared/boatFishing'
+import { getBoatFishing, type BoatFishing, type FishingCatch } from '../themes/shared/boatFishing'
 import { bindBoatFishing, type BoatFishingBinding } from '../themes/shared/bindBoatFishing'
 import { Vector3 } from 'three'
 

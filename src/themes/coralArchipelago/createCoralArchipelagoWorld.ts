@@ -400,6 +400,12 @@ function createFoam(
  * （编辑器、预览、`Game` 绑定之前）沿巡游环线按确定性时间行驶；`Game` 绑定后由共用
  * 航行模型驱动。
  */
+/**
+ * 小艇和渡轮共用的放大倍数：珊瑚秘湾原件在群岛的画幅里太小；钓鱼小艇（连同船上的
+ * 钓鱼人）和渡轮一样大（2026-10-28 用户：「钓鱼船明显比渡轮小」）。
+ */
+const BOAT_SCALE = 1.8
+
 export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
   return (definition: Readonly<WorldDefinition>): WorldRuntime => {
     const ctx = new LowPolyModelContext((x, z) => archipelagoHeight(layout, x, z)),
@@ -419,6 +425,7 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
     let boatPose = ARCHIPELAGO_CRUISE.poseAt(0, CRUISE_SPEED)
     const effects = createCoveWaterEffects(ctx, root, {
       heightAt: (x, z) => archipelagoHeight(layout, x, z),
+      scale: BOAT_SCALE,
     })
     const updates: ((t: number) => void)[] = []
     let angler: Angler | undefined
@@ -434,6 +441,7 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
       if (placement.id !== 'archipelago-boat') continue
       const boat = new THREE.Group()
       boat.name = 'Motorboat'
+      boat.scale.setScalar(BOAT_SCALE)
       group.add(boat)
       const updateFlag = buildBoat(ctx, boat)
       angler = createAngler(ctx, boat)
@@ -464,7 +472,7 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
       vessel.name = `Ferry · ${ferry.island}`
       root.add(vessel)
       const hull = new THREE.Group()
-      hull.scale.setScalar(1.8)
+      hull.scale.setScalar(BOAT_SCALE)
       vessel.add(hull)
       const updatePennant = buildBoat(ctx, hull)
       for (const x of [-0.42, 0.42])
@@ -481,7 +489,7 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
       // 尾浪和船头浪：和小艇同一套（`createCoveWaterEffects`），按船身放大 1.8 倍。
       const wake = createCoveWaterEffects(ctx, root, {
         heightAt: (x, z) => archipelagoHeight(layout, x, z),
-        scale: 1.8,
+        scale: BOAT_SCALE,
       })
       let heading = ferryPose(ferry, 0).heading,
         lastT = 0

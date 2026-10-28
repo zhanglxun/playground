@@ -13,7 +13,14 @@ import type { DecorationInstance } from '../domain/decorations/Decoration'
 import type { DecorationPreviewSnapshot } from '../input/DecorationPreviewController'
 import { PARK_RATING_THRESHOLDS } from '../domain/progression/ParkRating'
 import type { ParkRatingView } from '../systems/progression/ParkRatingSystem'
-import type { FishingSnapshot } from '../themes/shared/boatFishing'
+import type { FishCatalog, FishingSnapshot } from '../themes/shared/boatFishing'
+
+export interface CatchNote {
+  isNew: boolean
+  isRecord: boolean
+  /** 这种鱼累计钓到几条（含这一条）。 */
+  catchCount: number
+}
 
 /** 小艇浮层：「回到小艇」按钮，以及靠近/停靠泊位时的提示。 */
 export interface BoatHudState {
@@ -97,6 +104,11 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   boatHud: BoatHudState | null
   /** 钓鱼面板；只有带钓鱼玩法的主题（珊瑚群岛）在钓点附近时才非空。 */
   fishing: FishingSnapshot | null
+  /** 刚钓到的这条记进图鉴的结果：渔获卡片据此标「新物种」「尺寸纪录」。 */
+  catchNote: CatchNote | null
+  /** 图鉴目录；只有带钓鱼玩法的主题才非空（图鉴入口也只在那时出现）。 */
+  fishCatalog: FishCatalog | null
+  fishBookOpen: boolean
   dayFraction: number
   /** 真实时钟进度，不受钉选影响 —— 顶部只读时间读数走它。 */
   clockDayFraction: number
@@ -135,6 +147,9 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   setFollowTarget: (target: { type: 'facility' | 'visitor'; id: string } | null) => void
   setBoatHud: (boatHud: BoatHudState | null) => void
   setFishing: (fishing: FishingSnapshot | null) => void
+  setCatchNote: (catchNote: CatchNote | null) => void
+  setFishCatalog: (fishCatalog: FishCatalog | null) => void
+  setFishBookOpen: (fishBookOpen: boolean) => void
   parade: ParadeSnapshot
   setParade: (parade: ParadeSnapshot) => void
   setBadges: (badges: string[]) => void
@@ -195,6 +210,9 @@ export const useGameStore = create<GameUiState>((set) => ({
   followTarget: null,
   boatHud: null,
   fishing: null,
+  catchNote: null,
+  fishCatalog: null,
+  fishBookOpen: false,
   activeDefinitionId: null,
   anchor: null,
   hoveredCell: null,
@@ -280,6 +298,10 @@ export const useGameStore = create<GameUiState>((set) => ({
   // 抛竿与收线时快照每帧都在变；空闲时是 null，不触发重渲染。
   setFishing: (fishing) =>
     set((state) => (state.fishing === null && fishing === null ? state : { fishing })),
+  setCatchNote: (catchNote) => set({ catchNote }),
+  setFishCatalog: (fishCatalog) =>
+    set(fishCatalog ? { fishCatalog } : { fishCatalog: null, fishBookOpen: false }),
+  setFishBookOpen: (fishBookOpen) => set({ fishBookOpen }),
   setBadges: (badges) => set({ badges }),
   setParkRating: (parkRating) => set({ parkRating }),
 }))

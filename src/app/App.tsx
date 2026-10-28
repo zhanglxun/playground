@@ -20,9 +20,12 @@ import {
   createCopiedSaveSlotName,
   createDefaultSaveSlotName,
   createParkWriteLockCoordinator,
+  CloudCollectionGateway,
   CloudGameSaveGateway,
+  CollectionService,
   getGuestOwnerScope,
   getSaveSlotStorageKey,
+  IndexedDbCollectionEntryRepository,
   IndexedDbGameSaveRepository,
   IndexedDbLocalSavePersistence,
   IndexedDbRecoveryCandidateRepository,
@@ -53,6 +56,7 @@ import { ThemeSelectionScreen } from '../ui/ThemeSelectionScreen'
 import { evaluateThemeUnlock, type ThemeUnlockStats } from '../themes/themeUnlock'
 import { VisitorPanel } from '../ui/VisitorPanel'
 import { BoatHud } from '../ui/BoatHud'
+import { FishBook } from '../ui/FishBook'
 import { FishingPanel } from '../ui/FishingPanel'
 import { AudioControls } from '../ui/AudioControls'
 import { useGameStore } from '../store/gameStore'
@@ -102,6 +106,14 @@ export function App() {
     localSavePersistence,
     writeLockCoordinator,
   ])
+  // 图鉴：每个乐园一本，本机先写，登录后按条目和云端合并（`collection_entries`）。
+  const [collectionService] = useState(() => {
+    const client = getSupabaseClient()
+    return new CollectionService(
+      new IndexedDbCollectionEntryRepository(),
+      client ? new CloudCollectionGateway(client) : null,
+    )
+  })
   const [guestOwnerScope] = useState(() => {
     const scope = getGuestOwnerScope()
     migrateLegacyPlayerProfile(localStorage, scope)
@@ -124,6 +136,12 @@ export function App() {
   const [selectionLoading, setSelectionLoading] = useState(true)
   const [selectionError, setSelectionError] = useState<string | null>(null)
   const [activePark, setActivePark] = useState<ActivePark | null>(null)
+  // 图鉴读当前乐园那一本；进乐园前没有可读的。
+  const activeSlotId = activePark?.slotId
+  const loadFishBook = useCallback(
+    async () => (activeSlotId ? collectionService.list(ownerScope, activeSlotId) : []),
+    [activeSlotId, collectionService, ownerScope],
+  )
   const [startupError, setStartupError] = useState<string | null>(null)
   const [buildDrawerOpen, setBuildDrawerOpen] = useState(false)
   const [gameReady, setGameReady] = useState(false)
@@ -276,9 +294,17 @@ export function App() {
     let cancelled = false
     let writeLock: { release: () => void } | null = null
     let game: Game | null = null
+    // 只有登录账号的乐园上云；乐园还没上云时推送会被拒，条目留着下次再推。
+    const syncCollection = () => {
+      if (!ownerScope.startsWith('user:')) return
+      void collectionService.sync(ownerScope, activePark.slotId).then((result) => {
+        if (result.status === 'error') console.warn('图鉴同步失败，下次再试', result.error)
+      })
+    }
 
     void (async () => {
       writeLock = await writeLockCoordinator.acquire(`${ownerScope}:${activePark.slotId}`)
+      syncCollection()
       if (cancelled) {
         writeLock?.release()
         return
@@ -302,6 +328,27 @@ export function App() {
           },
           onEntitySelected: () => setBuildDrawerOpen(false),
           onSavePersisted: () => undefined,
+          onFishCaught: (fish) => {
+            void collectionService
+              .record({
+                ownerScope,
+                slotId: activePark.slotId,
+                collectionId: 'fish',
+                entryId: fish.speciesId,
+                sizeCm: fish.sizeCm,
+                at: new Date().toISOString(),
+              })
+              .then((result) => {
+                if (cancelled) return
+                useGameStore.getState().setCatchNote({
+                  isNew: result.isNew,
+                  isRecord: result.isRecord,
+                  catchCount: result.entry.catchCount,
+                })
+                syncCollection()
+              })
+              .catch((error: unknown) => console.warn('图鉴记录失败', error))
+          },
         })
         gameRef.current = game
         setActiveGame(game)
@@ -317,6 +364,7 @@ export function App() {
       cancelled = true
       setGameReady(false)
       game?.dispose()
+      useGameStore.getState().setCatchNote(null)
       syncService?.deactivateSlot(ownerScope, activePark.slotId)
       if (gameRef.current === game) {
         gameRef.current = null
@@ -327,6 +375,7 @@ export function App() {
   }, [
     activePark,
     ownerScope,
+    collectionService,
     saveRepository,
     localSavePersistence,
     syncService,
@@ -456,6 +505,7 @@ export function App() {
 
       await slotRepository.save(copy)
       await saveRepository.save(getSaveSlotStorageKey(copy.ownerScope, copy.id), copiedSave)
+      await collectionService.copy(slot.ownerScope, slot.id, copy.ownerScope, copy.id)
       if (auth.session && syncService) {
         const result = await syncService.syncSlot(ownerScope, auth.session.user.id, copy.id)
         if (result.status === 'error')
@@ -495,6 +545,8 @@ export function App() {
       const slot = await getSlot(themeId, slotId)
       if (!window.confirm(`确定删除“${slot.name}”吗？本机进度将被删除。`)) return
       await saveRepository.delete(getSaveSlotStorageKey(slot.ownerScope, slot.id))
+      // 图鉴跟着乐园走：本机这一本清掉；云端那本由 deleted_at 触发器删。
+      await collectionService.clear(slot.ownerScope, slot.id)
       if (auth.session && slot.ownerScope === ownerScope) {
         await slotRepository.update(ownerScope, slot.id, (current) => ({
           ...current,
@@ -538,6 +590,12 @@ export function App() {
               getSaveSlotStorageKey(guestSlot.ownerScope, guestSlot.id),
             )
             await slotRepository.save(accountSlot)
+            await collectionService.copy(
+              guestSlot.ownerScope,
+              guestSlot.id,
+              accountSlot.ownerScope,
+              accountSlot.id,
+            )
             if (guestSave) {
               await saveRepository.save(
                 getSaveSlotStorageKey(accountSlot.ownerScope, accountSlot.id),
@@ -568,6 +626,7 @@ export function App() {
     },
     [
       auth.session,
+      collectionService,
       guestImportAvailable,
       guestOwnerScope,
       ownerScope,
@@ -885,6 +944,7 @@ export function App() {
         />
         <AudioControls themeId={activeTheme.id} cityName={activeTheme.branding.cityName} />
         <BoatHud onRecall={() => gameRef.current?.recallBoat()} />
+        <FishBook loadEntries={loadFishBook} />
         <FishingPanel
           onPress={() => gameRef.current?.pressFishingAction()}
           onRelease={() => gameRef.current?.releaseFishingAction()}

@@ -85,9 +85,29 @@ export type FishingSnapshot =
     }
   | { phase: 'result'; outcome: FishingOutcome; catch: FishingCatch | null }
 
+/** 图鉴里的一种鱼：没钓到时显示剪影和 `hint`。 */
+export interface FishCatalogEntry {
+  id: string
+  name: string
+  rarity: FishingRarity
+  look: FishLook
+  hint: string
+  /** 能钓到它的水域（按出现多少排）。 */
+  habitats: readonly string[]
+  /** 只在夜里 / 雨天出现。 */
+  conditionLabel?: string
+}
+
+/** 图鉴按水域分页：每种鱼放在它最常出现的那片水域。 */
+export interface FishCatalog {
+  pages: readonly { label: string; entries: readonly FishCatalogEntry[] }[]
+}
+
 export interface BoatFishing {
   /** 抛竿到出结果之前为 true：这段时间小艇刹停、右键与 WASD 不驾驶。 */
   readonly engaged: boolean
+  /** 这片海能钓到的全部鱼种（图鉴的目录）。 */
+  readonly catalog: FishCatalog
   /** 用真实秒数推进；`pose` 是小艇此刻的位姿，`view` 是此刻的画面朝向。 */
   update(realSeconds: number, pose: BoatPose, input: FishingInput, view?: FishingView): void
   snapshot(): FishingSnapshot | null

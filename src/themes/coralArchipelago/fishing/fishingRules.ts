@@ -1,4 +1,4 @@
-import type { FishLook, FishingRarity } from '../../shared/boatFishing'
+import type { FishCatalog, FishLook, FishingRarity } from '../../shared/boatFishing'
 
 /**
  * 珊瑚群岛钓鱼的全部数据：水域、鱼种、手感参数。
@@ -334,4 +334,31 @@ export function pickSpecies(
     if (threshold < 0 && weights[i]! > 0) return FISH_SPECIES[i]!
   }
   return FISH_SPECIES[weights.findIndex((weight) => weight > 0)]!
+}
+
+const ZONE_ORDER: readonly FishingZone[] = ['shallow', 'reef', 'drop', 'open']
+const CONDITION_LABELS: Record<FishCondition, string> = { night: '只在夜里', rain: '只在雨天' }
+
+/** 图鉴目录：从浅到深按水域分页，每种鱼放在出现权重最大的那片水域。 */
+export const FISH_CATALOG: FishCatalog = {
+  pages: ZONE_ORDER.map((zone) => ({
+    label: ZONE_LABELS[zone],
+    entries: FISH_SPECIES.filter((species) => primaryZone(species) === zone).map((species) => ({
+      id: species.id,
+      name: species.name,
+      rarity: species.rarity,
+      look: species.look,
+      hint: species.hint,
+      habitats: ZONE_ORDER.filter((candidate) => species.zones[candidate] > 0)
+        .sort((a, b) => species.zones[b] - species.zones[a])
+        .map((candidate) => ZONE_LABELS[candidate]),
+      ...(species.condition ? { conditionLabel: CONDITION_LABELS[species.condition] } : {}),
+    })),
+  })).filter((page) => page.entries.length > 0),
+}
+
+function primaryZone(species: FishSpecies): FishingZone {
+  return ZONE_ORDER.reduce((best, zone) =>
+    species.zones[zone] > species.zones[best] ? zone : best,
+  )
 }

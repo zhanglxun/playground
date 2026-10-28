@@ -1,0 +1,71 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it } from 'vitest'
+
+import type { CollectionEntry } from '../save'
+import { FISH_CATALOG, FISH_SPECIES } from '../themes/coralArchipelago/fishing/fishingRules'
+import { FishBookView } from './FishBook'
+
+const entry = (entryId: string, catchCount: number, bestSizeCm: number): CollectionEntry => ({
+  ownerScope: 'user:1',
+  slotId: 'slot',
+  collectionId: 'fish',
+  entryId,
+  catchCount,
+  bestSizeCm,
+  firstCaughtAt: '2026-10-28T01:00:00Z',
+  lastCaughtAt: '2026-10-28T02:00:00Z',
+  schemaVersion: 1,
+  dirty: false,
+  localRevision: 1,
+})
+
+const render = (entries: CollectionEntry[] | null, page = 0) =>
+  renderToStaticMarkup(
+    <FishBookView
+      catalog={FISH_CATALOG}
+      entries={entries && new Map(entries.map((item) => [item.entryId, item]))}
+      page={page}
+      onPage={() => undefined}
+      onClose={() => undefined}
+    />,
+  )
+
+describe('钓鱼图鉴', () => {
+  it('pages every species exactly once, from shallow water out to the open sea', () => {
+    const ids = FISH_CATALOG.pages.flatMap((page) => page.entries.map((fish) => fish.id))
+    expect(ids.sort()).toEqual(FISH_SPECIES.map((species) => species.id).sort())
+    expect(FISH_CATALOG.pages.map((page) => page.label)).toEqual([
+      '沙晕浅滩',
+      '礁坪',
+      '断崖边',
+      '外海',
+    ])
+    const open = FISH_CATALOG.pages.find((page) => page.label === '外海')!
+    expect(open.entries.map((fish) => fish.id)).toContain('manta-ray')
+    const lion = FISH_CATALOG.pages
+      .flatMap((page) => page.entries)
+      .find((f) => f.id === 'lionfish')!
+    expect(lion.conditionLabel).toBe('只在夜里')
+  })
+
+  it('shows caught fish with size and count, and the rest as silhouettes with only a hint', () => {
+    const html = render([entry('clownfish', 3, 11.5)])
+    expect(html).toContain('已收集 1 / 10')
+    expect(html).toContain('小丑鱼')
+    expect(html).toContain('11.5 cm')
+    expect(html).toContain('3 条')
+    // 同页的蓝纹雀鲷没钓到：名字打问号，提示还在。
+    expect(html).not.toContain('蓝纹雀鲷')
+    expect(html).toContain('？？？')
+    expect(html).toContain('浅水里到处都是的小蓝鱼。')
+    expect(html).toContain('fish-book-card unknown')
+  })
+
+  it('counts each water page separately and waits while the book is loading', () => {
+    const html = render([entry('clownfish', 1, 9), entry('manta-ray', 1, 300)], 3)
+    expect(html).toContain('沙晕浅滩<small>1/2</small>')
+    expect(html).toContain('外海<small>1/3</small>')
+    expect(html).toContain('蝠鲼')
+    expect(render(null)).toContain('翻开图鉴')
+  })
+})

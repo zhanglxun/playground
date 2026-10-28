@@ -12,6 +12,8 @@ interface BoatHudProps {
  */
 export function BoatHud({ onRecall }: BoatHudProps) {
   const boatHud = useGameStore((state) => state.boatHud)
+  const hasFishBook = useGameStore((state) => state.fishCatalog !== null)
+  const openFishBook = useGameStore((state) => state.setFishBookOpen)
   if (!boatHud) return null
   return (
     <div className="boat-hud" role="group" aria-label="小艇">
@@ -23,6 +25,11 @@ export function BoatHud({ onRecall }: BoatHudProps) {
             <kbd>Enter</kbd> 停靠 · {boatHud.dockPrompt}
           </span>
         )
+      )}
+      {hasFishBook && (
+        <button type="button" onClick={() => openFishBook(true)}>
+          📖 钓鱼图鉴
+        </button>
       )}
       {!boatHud.following && (
         <button type="button" onClick={onRecall}>

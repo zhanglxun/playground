@@ -9,6 +9,7 @@ import type {
 import type { BoatPose } from '../../shared/boatNavigation'
 import {
   FISHING_TUNING as T,
+  FISH_CATALOG,
   ZONE_LABELS,
   pickSpecies,
   type FishSpecies,
@@ -86,6 +87,7 @@ export class FishingSession implements BoatFishing {
   private pose: BoatPose = { x: 0, z: 0, heading: 0, speed: 0 }
   /** 此刻的昼夜和天气：决定夜间鱼、雨天鱼咬不咬钩。世界每帧更新。 */
   conditions: FishingConditions = { night: false, rain: false }
+  readonly catalog = FISH_CATALOG
   /** 画面右方；没给时按默认镜头（从 +x、-z 方向看）估一个。 */
   private view: FishingView = { rightX: Math.SQRT1_2, rightZ: Math.SQRT1_2 }
 

@@ -91,7 +91,7 @@ export function ferryRoute(
   cells[cells.length - 1] = [to[0], to[1]]
   // 拉直：从当前点往后找最远的、直线可达的点。
   const clear = (a: readonly [number, number], b: readonly [number, number]) => {
-    const steps = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.75)
+    const steps = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.25)
     for (let k = 1; k < steps; k++)
       if (!navigable(a[0] + ((b[0] - a[0]) * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps))
         return false

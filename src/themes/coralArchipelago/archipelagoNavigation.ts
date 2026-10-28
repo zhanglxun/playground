@@ -18,18 +18,26 @@ export const SOFT_BOUNDARY_RADIUS = 130
 export const HARD_BOUNDARY_RADIUS = 150
 
 /**
- * 船体净空：船心周围 8 个点都要有至少 0.12 的水深（同珊瑚秘湾），船心离码头甲板
- * 也要隔开同样的 1.05（珊瑚秘湾的码头避障同一个余量）。
+ * 船体净空：船心周围 8 个点都要有足够水深，船心离码头甲板也要隔开同样的距离。
+ * 小艇放大到渡轮的 1.8 倍后（船宽约 2.3、船底深约 0.3），探测半径和水深跟着放大，
+ * 不然船身压上沙滩、蹭进码头。
  */
+const HULL_PROBE = 1.5,
+  HULL_DEPTH = 0.22,
+  /** 离码头甲板：半船宽 1.17 加一点余量；泊位在码头侧 2.6（甲板半宽 1.1 外 1.5）。 */
+  JETTY_CLEARANCE = 1.3
 export function isArchipelagoNavigable(layout: ArchipelagoLayout, x: number, z: number): boolean {
   if (!Number.isFinite(x + z)) return false
   if (Math.hypot(x - SEA_CENTRE.x, z - SEA_CENTRE.z) > HARD_BOUNDARY_RADIUS) return false
   for (let i = 0; i < 8; i++) {
     const a = (i * Math.PI) / 4
-    if (archipelagoHeight(layout, x + Math.cos(a) * 1.05, z + Math.sin(a) * 1.05) > -0.12)
+    if (
+      archipelagoHeight(layout, x + Math.cos(a) * HULL_PROBE, z + Math.sin(a) * HULL_PROBE) >
+      -HULL_DEPTH
+    )
       return false
   }
-  return !nearJetty(layout, x, z, 1.05)
+  return !nearJetty(layout, x, z, JETTY_CLEARANCE)
 }
 
 /**
