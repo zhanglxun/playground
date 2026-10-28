@@ -7,7 +7,18 @@ import { MapOccupancy } from '../../domain/world/MapOccupancy'
 import { summarizeSceneCost } from '../../rendering/sceneCost'
 import { validateThemePack } from '../validateThemePack'
 import { BLACK_SAND_COAST_THEME } from './blackSandCoastTheme'
-import { BEACH_RUNUP, buildSurfStrip, swashFront, swashReach, SURF_PERIOD } from './blackSandSurf'
+import {
+  BEACH_BREAK,
+  BEACH_RUNUP,
+  boreDistance,
+  BORE_TRAVEL,
+  breakDistance,
+  buildSurfStrip,
+  swashFront,
+  swashReach,
+  SURF_PERIOD,
+  waveHeight,
+} from './blackSandSurf'
 import {
   GROUND_Y,
   TUNDRA_OUTCROPS,
@@ -111,6 +122,21 @@ describe('黑沙火山岸 · 白浪（S1）', () => {
     // 每 5 道浪里有一道大浪，冲得更远。
     const big = swashFront(4.35 * SURF_PERIOD, 1)
     expect(big).toBeLessThan(-BEACH_RUNUP * 1.4)
+  })
+
+  it('一道浪就是一件事：碎浪与冲刷同一个钟，大浪在更远处碎、冲得更远', () => {
+    // 到岸的那一刻（剩余 0 个周期）正好在水线上，冲刷从这一刻开始。
+    expect(boreDistance(0)).toBeCloseTo(0, 5)
+    expect(boreDistance(BORE_TRAVEL)).toBeGreaterThan(BEACH_BREAK * 0.9)
+    // 浅水减速：后半程走的路明显少于前半程。
+    const half = boreDistance(BORE_TRAVEL / 2)
+    expect(half).toBeLessThan(boreDistance(BORE_TRAVEL) - half)
+    // 浪高唯一决定碎浪点与冲程。
+    const big = waveHeight(4),
+      small = Math.min(...[0, 1, 2, 3].map(waveHeight))
+    expect(breakDistance(big)).toBeGreaterThan(breakDistance(small) * 1.5)
+    expect(breakDistance(big)).toBeLessThan(BEACH_BREAK * 0.95)
+    expect(-swashFront(4.35 * SURF_PERIOD, 1)).toBeCloseTo(BEACH_RUNUP * big, 5)
   })
 
   it('浪带一圈闭合，沙滩段横跨冲程到沙坝，且不爬上可建地面', () => {

@@ -178,12 +178,42 @@ export function buildFoamRing(
  */
 export function swashFront(time: number, weight: number, wave = Math.floor(time / SURF_PERIOD)) {
   const cycle = (time / SURF_PERIOD) % 1
-  const big = wave % BIG_WAVE_EVERY === BIG_WAVE_EVERY - 1 ? 1 : 0
-  // 与着色器同一个式子：每道浪大小不一，大浪组固定冲 1.45 倍。
-  const s = Math.sin(wave * 12.9898) * 43758.5453
-  const variety = 0.8 + 0.32 * (s - Math.floor(s))
-  const runup = THREE.MathUtils.lerp(ROCK_RUNUP, BEACH_RUNUP, weight) * (big ? 1.45 : variety)
+  const runup = THREE.MathUtils.lerp(ROCK_RUNUP, BEACH_RUNUP, weight) * waveHeight(wave)
   return -runup * swashReach(cycle)
+}
+
+/**
+ * 第 n 道浪的相对浪高。与着色器同一个式子：普通浪 0.8～1.12，每 5 道里一道大浪 1.45。
+ * 一道浪从头到尾只有这一个"大小"：它在哪里碎、碎得多猛、冲上滩多远，都由它决定。
+ */
+export function waveHeight(wave: number): number {
+  if (wave % BIG_WAVE_EVERY === BIG_WAVE_EVERY - 1) return 1.45
+  const s = Math.sin(wave * 12.9898) * 43758.5453
+  return 0.8 + 0.32 * (s - Math.floor(s))
+}
+
+/**
+ * 一道浪从起涌到上岸走几个周期。周期是 9 秒、行程是 2 个周期，所以任何时刻都有两道浪在路上，
+ * 第三道正在滩上冲刷——近岸那条的冲刷，就是刚刚走完这段路的那道浪。
+ *
+ * 上一版碎浪和冲刷各走各的钟（碎浪 11.25 秒一道、冲刷 9 秒一次，5 次冲刷对 4 道浪），
+ * 碎浪在离岸 3 个单位处就淡没了，冲刷凭空从水线涌起：浪不送达任何东西，所以没有力量。
+ */
+export const BORE_TRAVEL = 2
+
+/**
+ * 浪还有 `remaining` 个周期到岸时离水线多远（世界单位）。浅水波速 c = √(g·h)，滩坡上 h ∝ 距离，
+ * 积分出来距离 ∝ 剩余时间²：外海走得快、越近岸越慢、浪与浪越挤——这是海底在说话。
+ * 留一点线性项，到岸时还有余速，交给冲刷接着冲上去。
+ */
+export function boreDistance(remaining: number): number {
+  const u = THREE.MathUtils.clamp(remaining / BORE_TRAVEL, 0, 1)
+  return BEACH_BREAK * 0.95 * (0.75 * u * u + 0.25 * u)
+}
+
+/** 浪在离水线多远处碎（世界单位）。浪越高、在越深的水里碎（h_b ≈ 0.78·H）：大浪在外海就翻白。 */
+export function breakDistance(height: number): number {
+  return BEACH_BREAK * 0.3 * Math.pow(height, 1.5)
 }
 
 /** 冲刷的推进曲线：前 35% 冲上去（先快后慢），余下慢慢退。 */
@@ -228,12 +258,14 @@ float surfNoise(vec2 p){
 float swashReachGl(float c){
   return c < 0.35 ? sin(c / 0.35 * 1.5707963) : 1.0 - smoothstep(0.35, 1.0, c);
 }
+float waveHeightGl(float wave){
+  float big = step(${(BIG_WAVE_EVERY - 1).toFixed(1)} - 0.5, mod(wave, ${BIG_WAVE_EVERY.toFixed(1)}));
+  return mix(0.8 + 0.32 * fract(sin(wave * 12.9898) * 43758.5453), 1.45, big);
+}
 vec4 swashState(float time, float along, float beach){
   float t = time / ${SURF_PERIOD.toFixed(1)} + sin(along * 0.011) * 0.12 + sin(along * 0.037 + 1.0) * 0.045;
   float cycle = fract(t), wave = floor(t);
-  float big = step(${(BIG_WAVE_EVERY - 1).toFixed(1)} - 0.5, mod(wave, ${BIG_WAVE_EVERY.toFixed(1)}));
-  float variety = 0.8 + 0.32 * fract(sin(wave * 12.9898) * 43758.5453);
-  float run = mix(${ROCK_RUNUP.toFixed(2)}, ${BEACH_RUNUP.toFixed(2)}, beach) * mix(variety, 1.45, big);
+  float run = mix(${ROCK_RUNUP.toFixed(2)}, ${BEACH_RUNUP.toFixed(2)}, beach) * waveHeightGl(wave);
   // Continuous shape coordinates; no hard changes at floor(t) along the coast.
   float tongue = surfNoise(vec2(along * 0.13, time * 0.027)) * 0.7 + surfNoise(vec2(along * 0.38, time * 0.041)) * 0.3;
   float front = -run * swashReachGl(cycle) * (0.72 + 0.4 * smoothstep(0.2, 0.85, tongue));
@@ -384,35 +416,47 @@ export function createSurfMaterial({ clock }: SurfMaterialOptions): THREE.MeshSt
         * smoothstep(0.1, 0.7, relF) * (1.0 - smoothstep(reach * 0.8, reach, relF));
       float swashA = max(rimA, sheetA) * mix(0.55, 1.0, broken);
 
-      // 2. 碎浪：两道错开半个周期的浪脊从碎浪带推到岸边，实心白脊 + 身后稀疏的蕾丝。
+      // 2. 碎浪：与冲刷同一个钟。第 n 道浪在 t = n 时到达水线，那一刻就是第 n 次冲刷的开始——
+      //    滩上冲得多远，取决于刚走完这段路的那道浪有多大。任何时刻路上有两道浪（k = 1, 2），
+      //    第三道（k = 0）正在滩上冲刷。一道浪的一生：外海一道青色的涌 → 越近越陡越亮 →
+      //    在它自己的碎浪点翻白（浪越大碎得越远）→ 白脊一边耗能一边推到岸 → 交给冲刷。
       float boreA = 0.0;
       float face = 0.0;
-      for (int k = 0; k < 2; k++) {
-        float tk = t * 0.4 + float(k) * 0.5 + sin(along * 0.05 + float(k)) * 0.04;
-        float progress = fract(tk);
-        float waveK = floor(tk);
-        float ease = 1.0 - pow(1.0 - smoothstep(0.0, 0.85, progress), 2.0);
-        float travelled = mix(breakZone * 0.95, 3.0, ease);
+      for (int k = 1; k <= ${BORE_TRAVEL}; k++) {
+        float waveK = floor(t) + float(k);
+        float u = (waveK - t) / ${BORE_TRAVEL.toFixed(1)};   // 1 = 刚起涌，0 = 到岸
+        float travelled = breakZone * 0.95 * (0.75 * u * u + 0.25 * u);
+        float height = waveHeightGl(waveK);
+        // 碎浪点：浪高的 1.5 次方，沿岸略有起伏（海底不平），白沫一段段先后翻起来。
+        float breakD = breakZone * 0.3 * pow(height, 1.5)
+          * (0.85 + 0.3 * surfNoise(vec2(along * 0.07, waveK * 1.9)));
+        float broken_k = 1.0 - smoothstep(breakD - 1.5, breakD + 1.5, travelled);
+        float sinceBreak = max(breakD - travelled, 0.0);
+        // 能量：刚碎时最猛（白脊最宽），一路耗散，但不会在到岸前散尽。
+        float burst = exp(-sinceBreak / 4.0);
+        float energy = mix(0.62, 1.0, exp(-sinceBreak / 9.0));
+        // 浪线的起伏离岸越远越大；到岸时收拢，正好对上冲刷的前缘。
         float dd = d - travelled
-          + (surfNoise(vec2(along * 0.05, waveK * 3.7 + float(k))) - 0.5) * 2.4
+          + (surfNoise(vec2(along * 0.05, waveK * 3.7)) - 0.5) * 2.4 * smoothstep(0.0, 0.35, u)
           + sin(along * 0.23 + surfTime * 0.35) * 0.4;
-        float crestW = mix(0.9, 2.1, smoothstep(0.0, 0.5, progress)) * (0.75 + 0.5 * surfNoise(vec2(along * 0.28, waveK * 2.9 + float(k))));
+        float crestW = (0.8 + 1.5 * burst * broken_k) * mix(0.75, 1.25, smoothstep(0.8, 1.45, height))
+          * (0.75 + 0.5 * surfNoise(vec2(along * 0.28, waveK * 2.9)));
         // 浪脊边缘一团一团地鼓（菜花边），不是等宽的线。
-        float bulge = (surfNoise(vec2(along * 0.55, tk * 1.3)) - 0.5) * 1.6;
+        float bulge = (surfNoise(vec2(along * 0.55, t * 0.52 + float(k) * 3.1)) - 0.5) * 1.6;
         float crest = smoothstep(0.3, 0.75, exp(-pow((dd + bulge) / crestW, 2.0)));
-        float behind = smoothstep(0.2, 1.4, dd) * (1.0 - smoothstep(3.5, 9.0, dd));
+        // 身后的蕾丝：浪越大拖得越长。
+        float trail = mix(5.0, 11.0, smoothstep(0.8, 1.45, height));
+        float behind = smoothstep(0.2, 1.4, dd) * (1.0 - smoothstep(trail * 0.4, trail, dd));
         float laceK = (1.0 - smoothstep(0.4, 0.55, lacy + (dd - 1.0) * 0.045)) * behind * 0.92;
-        float envelope = smoothstep(0.0, 0.1, progress) * (1.0 - smoothstep(0.78, 1.0, progress));
-        float gap = 0.15 + 0.85 * smoothstep(-0.6, 0.7, sin(along * 0.17 + float(k) * 2.0 + waveK)
-          + sin(along * 0.31 + surfTime * 0.4) * 0.45);
-        // 深水里浪还没碎：只是一道鼓起的涌（略亮、偏青的浪面），推到浅处才翻成白沫。
-        // 上一版从碎浪带最外沿起就是一道纯白的线，在深蓝水面上读成画上去的描边。
-        // 碎的时刻每段各不相同（沿岸噪声），白沫是一段段先后翻起来的。
-        float breakAt = 0.28 + 0.22 * surfNoise(vec2(along * 0.07, waveK * 1.9 + float(k)));
-        float broken_k = smoothstep(breakAt, breakAt + 0.18, progress);
+        // 只在起涌处淡入、在水线上最后一小段交棒；不再半路淡没。
+        float envelope = (1.0 - smoothstep(0.9, 1.0, u)) * smoothstep(0.0, 0.03, u);
+        float gap = mix(0.15 + 0.85 * smoothstep(-0.6, 0.7, sin(along * 0.17 + float(k) * 2.0 + waveK)
+          + sin(along * 0.31 + surfTime * 0.4) * 0.45), 1.0, burst * 0.6);
+        // 没碎之前是一道鼓起的涌：离碎浪点越近越陡、越亮（浅水里浪在长高），大浪更显眼。
+        float shoal = smoothstep(breakZone * 0.95, breakD, travelled);
         float swellBand = exp(-pow((dd + bulge) / (crestW * 1.8), 2.0)) * envelope * (1.0 - broken_k);
-        face = max(face, swellBand * surfRefData.y);
-        boreA = max(boreA, max(crest, laceK) * envelope * gap * broken_k * surfRefData.y);
+        face = max(face, swellBand * mix(0.35, 1.0, shoal) * min(height, 1.3) * surfRefData.y);
+        boreA = max(boreA, max(crest, laceK * energy) * energy * envelope * gap * broken_k * surfRefData.y);
       }
       float solid = clamp(max(swashA, boreA), 0.0, 1.0);
       float thick = 1.0, curl = 0.0, boreRoll = 0.0, rim = 0.0;
@@ -506,7 +550,7 @@ export function createSurfMaterial({ clock }: SurfMaterialOptions): THREE.MeshSt
       if (diffuseColor.a < 0.01) discard;`,
         )
   }
-  material.customProgramCacheKey = () => 'black-sand-surf-v22'
+  material.customProgramCacheKey = () => 'black-sand-surf-v23'
   return material
 }
 
