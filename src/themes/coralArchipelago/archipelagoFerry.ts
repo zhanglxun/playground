@@ -139,11 +139,14 @@ export function ferryPose(ferry: ArchipelagoFerry, t: number) {
   // 起步和靠岸慢一点：smoothstep 时间。
   const eased = u * u * (3 - 2 * u)
   const [x, z, dx, dz] = alongRoute(ferry, eased * ferry.length)
+  const docked = u === 0 || u === 1
   return {
     x,
     z,
     heading: outbound ? Math.atan2(dx, dz) : Math.atan2(-dx, -dz),
-    docked: u === 0 || u === 1,
+    docked,
+    /** 船速（世界单位/秒）：smoothstep 时间的导数，起步、靠岸时慢慢变成 0。尾浪按它出。 */
+    speed: docked ? 0 : (ferry.length / leg) * 6 * u * (1 - u),
   }
 }
 

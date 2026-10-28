@@ -323,7 +323,9 @@ function createFoam(
   for (const island of layout.islands) {
     const perimeter = shorePerimeter(island)
     const repeats = Math.max(1, Math.round(perimeter / COVE_PERIMETER))
-    const segments = Math.max(160, Math.round(perimeter * 5))
+    // 每单位岸线 3.5 段（约 0.29 一段）已经顺滑；原来 5 段占了 2 万面，
+    // 钓点鱼群、渡轮尾浪加进来后整场要压回 35 万面以内（2026-10-28）。
+    const segments = Math.max(160, Math.round(perimeter * 3.5))
     const start = p.length / 3
     for (let i = 0; i <= segments; i++) {
       const a = (i / segments) * Math.PI * 2
@@ -476,11 +478,28 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
           [0, 1.08, -0.68 + i * 0.34],
           [1.08, 0.07, 0.36],
         )
+      // 尾浪和船头浪：和小艇同一套（`createCoveWaterEffects`），按船身放大 1.8 倍。
+      const wake = createCoveWaterEffects(ctx, root, {
+        heightAt: (x, z) => archipelagoHeight(layout, x, z),
+        scale: 1.8,
+      })
+      let heading = ferryPose(ferry, 0).heading,
+        lastT = 0
       updates.push((t) => {
         const pose = ferryPose(ferry, t)
+        // 航线是几段折线：船头在拐点上慢慢转过去，不一下子掉头。
+        const dt = Math.min(0.1, Math.max(0, t - lastT))
+        lastT = t
+        const turn = Math.atan2(Math.sin(pose.heading - heading), Math.cos(pose.heading - heading))
+        heading = dt > 0 ? heading + turn * (1 - Math.exp(-dt * 2.5)) : pose.heading
         vessel.position.set(pose.x, 0.045 + Math.sin(t * 1.5 + ferry.length) * 0.03, pose.z)
-        vessel.rotation.set(Math.sin(t * 0.9) * 0.015, pose.heading, Math.sin(t * 0.7) * 0.02)
-        updatePennant(t, pose.docked ? 0 : 2, pose.heading)
+        vessel.rotation.set(
+          Math.sin(t * 0.9) * 0.015,
+          heading,
+          Math.sin(t * 0.7) * 0.02 - turn * 0.06,
+        )
+        updatePennant(t, pose.speed, heading)
+        wake.update(t, { x: pose.x, z: pose.z, heading, speed: pose.speed })
       })
     }
     const floating = createCoveFloatingProps(ctx, { origins: floatingPropOrigins(layout) })
@@ -512,7 +531,12 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
         fishing.conditions.rain = (ambient?.rain ?? 0) > 0.3
         fishingVisuals.update(time.value, boatPose, angler)
         ecology.update(time.value, boatPose, navigation.active, fishing.spots.active)
-        reefLife.update(time.value, navigation.active ? boatPose : null, fishing.conditions)
+        reefLife.update(
+          time.value,
+          navigation.active ? boatPose : null,
+          fishing.conditions,
+          fishing.spots.active,
+        )
       },
       dispose() {
         if (disposed) return

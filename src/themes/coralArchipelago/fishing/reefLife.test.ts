@@ -4,6 +4,7 @@ import { LowPolyModelContext } from '../../shared/lowPolyModelContext'
 import { ARCHIPELAGO_LAYOUT as layout, archipelagoHeight } from '../archipelagoGeometry'
 import { FISH_SPECIES } from './fishingRules'
 import { createReefLife } from './reefLife'
+import { fishingSpotCandidates } from './fishingSpots'
 
 const FRAME = 1 / 30
 const heightAt = (x: number, z: number) => archipelagoHeight(layout, x, z)
@@ -28,9 +29,11 @@ describe('水里的鱼（10 种，每条鱼自己转向）', () => {
     const day = drawn(life)
     life.update(1.1, null, { night: true, rain: true })
     const all = drawn(life)
-    const conditional = life.fish.filter((one) => one.species.condition).length
-    expect(all).toBe(life.fish.length)
-    expect(day).toBe(life.fish.length - conditional)
+    // 没给钓点时，跟着钓点的那几群不画；其余固定鱼群全在。
+    const resident = life.fish.filter((one) => !one.hidden)
+    const conditional = resident.filter((one) => one.species.condition).length
+    expect(all).toBe(resident.length)
+    expect(day).toBe(resident.length - conditional)
   })
 
   it('keeps every fish in water deep enough for it for a whole minute', () => {
@@ -87,5 +90,30 @@ describe('水里的鱼（10 种，每条鱼自己转向）', () => {
     const before = Math.hypot(target.x - boat.x, target.z - boat.z)
     for (let t = 5; t < 6.2; t += FRAME) life.update(t, boat, DAY)
     expect(Math.hypot(target.x - boat.x, target.z - boat.z)).toBeGreaterThan(before + 1)
+  })
+
+  it('keeps a little school of that zone’s fish around every active fishing spot', () => {
+    const { life } = world()
+    const spots = fishingSpotCandidates(layout)
+      .filter((_, i) => i % 9 === 0)
+      .slice(0, 4)
+      .map((candidate, id) => ({ ...candidate, id }))
+    for (let t = 1; t < 21; t += FRAME) life.update(t, null, DAY, spots)
+    for (const spot of spots) {
+      const near = life.fish.filter(
+        (one) => !one.hidden && Math.hypot(one.x - spot.x, one.z - spot.z) < 6,
+      )
+      expect(near.length, `${spot.zone} 钓点`).toBeGreaterThanOrEqual(4)
+      // 圈边上游的就是这片水域能钓到的鱼。
+      expect(near.some((one) => one.species.zones[spot.zone] > 0)).toBe(true)
+    }
+    // 钓点换了地方：那群鱼跟过去。
+    const moved = spots.map((spot, i) => (i === 0 ? { ...spots[3]!, id: 99 } : spot))
+    life.update(21, null, DAY, moved)
+    life.update(21.1, null, DAY, moved)
+    const followers = life.fish.filter(
+      (one) => !one.hidden && Math.hypot(one.x - moved[0]!.x, one.z - moved[0]!.z) < 6,
+    )
+    expect(followers.length).toBeGreaterThanOrEqual(8)
   })
 })

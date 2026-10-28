@@ -6,6 +6,8 @@ import { archipelagoHeight } from '../archipelagoGeometry'
 import { createFishBatch, type FishBatch, type FishShape } from './fishModels'
 import {
   FISH_SPECIES,
+  FISHING_TUNING,
+  type FishingZone,
   speciesActive,
   type FishSpecies,
   type FishingConditions,
@@ -51,7 +53,7 @@ const POPULATION: readonly Population[] = [
     species: 'clownfish',
     groups: 3,
     size: [2, 4],
-    scale: 0.36,
+    scale: 0.45,
     depth: 0.35,
     speed: 0.55,
     roam: 2.5,
@@ -60,17 +62,17 @@ const POPULATION: readonly Population[] = [
     species: 'blue-stripe-damsel',
     groups: 3,
     size: [4, 6],
-    scale: 0.34,
+    scale: 0.42,
     depth: 0.35,
     speed: 0.8,
     roam: 3.5,
   },
-  { species: 'blue-tang', groups: 2, size: [3, 5], scale: 0.5, depth: 0.45, speed: 0.9, roam: 4 },
+  { species: 'blue-tang', groups: 2, size: [3, 5], scale: 0.62, depth: 0.45, speed: 0.9, roam: 4 },
   {
     species: 'moorish-idol',
     groups: 2,
     size: [2, 2],
-    scale: 0.48,
+    scale: 0.6,
     depth: 0.4,
     speed: 0.7,
     roam: 3,
@@ -79,17 +81,17 @@ const POPULATION: readonly Population[] = [
     species: 'porcupine-puffer',
     groups: 3,
     size: [1, 1],
-    scale: 0.55,
+    scale: 0.66,
     depth: 0.5,
     speed: 0.35,
     roam: 2.5,
   },
-  { species: 'lionfish', groups: 2, size: [1, 1], scale: 0.6, depth: 0.6, speed: 0.3, roam: 2 },
+  { species: 'lionfish', groups: 2, size: [1, 1], scale: 0.72, depth: 0.6, speed: 0.3, roam: 2 },
   {
     species: 'silver-sardine',
     groups: 2,
     size: [9, 11],
-    scale: 0.4,
+    scale: 0.48,
     depth: 0.6,
     speed: 1.6,
     roam: 8,
@@ -117,6 +119,8 @@ export const REEF_LIFE_TUNING = {
 
 interface Fish {
   group: number
+  /** 跟着钓点的那几群里的鱼：钓点没了或这群用不着这么多条时不画、不动。 */
+  hidden: boolean
   species: FishSpecies
   shape: FishShape
   scale: number
@@ -137,11 +141,26 @@ interface Fish {
 }
 
 interface Group {
+  /** 跟着第几个活跃钓点（`null` = 固定在自己家的鱼群）。 */
+  slot: number | null
+  /** 此刻跟着的钓点 id；钓点换地方后这群鱼换鱼种、到新钓点重新出现。 */
+  spotId: number
   homeX: number
   homeZ: number
   roam: number
   phase: number
   speed: number
+}
+
+/** 每个钓点那群鱼最多几条。 */
+const SPOT_SCHOOL_MAX = 6
+
+/** 钓点（`FishingSpots.active` 里的那些）里用得到的字段。 */
+interface SpotLike {
+  id: number
+  x: number
+  z: number
+  zone: FishingZone
 }
 
 /** 鱼要待的最浅海床（比这浅就转开）：鱼的深度再往下留一截，大鱼留得多。 */
@@ -188,6 +207,8 @@ export function createReefLife(
       const home = homes[Math.floor(random() * homes.length)]!
       const group = groups.length
       groups.push({
+        slot: null,
+        spotId: -1,
         ...deepEnough(home.x, home.z, (random() - 0.5) * 6, (random() - 0.5) * 6, population),
         roam: population.roam * (0.7 + random() * 0.6),
         phase: random() * Math.PI * 2,
@@ -201,6 +222,7 @@ export function createReefLife(
         const angle = random() * Math.PI * 2
         fish.push({
           group,
+          hidden: false,
           species,
           shape,
           scale: population.scale * (0.85 + random() * 0.3),
@@ -219,6 +241,102 @@ export function createReefLife(
       }
     }
   }
+  // 钓点鱼群：每个活跃钓点一群，鱼种按钓点所在水域挑（2026-10-28 用户反馈「钓点附近没看到
+  // 鱼群」——原来的鱼群家是随机挑的，跟活跃钓点没关系，开局 4 个钓点有 2 个 30 格内没鱼）。
+  const spotFish: Fish[][] = []
+  for (let slot = 0; slot < FISHING_TUNING.activeSpots; slot++) {
+    const group = groups.length
+    groups.push({
+      slot,
+      spotId: -1,
+      homeX: 0,
+      homeZ: 0,
+      roam: 1.6,
+      phase: random() * 6,
+      speed: 0.25,
+    })
+    const members: Fish[] = []
+    for (let k = 0; k < SPOT_SCHOOL_MAX; k++) {
+      counts.fish++
+      const one: Fish = {
+        group,
+        hidden: true,
+        species: FISH_SPECIES[0]!,
+        shape: 'fish',
+        scale: 0.5,
+        depth: 0.4,
+        speed: 0.8,
+        x: 0,
+        z: 0,
+        vx: 0,
+        vz: 0,
+        heading: random() * Math.PI * 2,
+        wander: 0,
+        phase: random() * 10,
+        pulse: random() * 10,
+        flee: 0,
+        seed: random(),
+      }
+      members.push(one)
+      fish.push(one)
+    }
+    spotFish.push(members)
+  }
+  /** 钓点所在水域里、用普通鱼模型的鱼种，按出现权重挑一种（同一个钓点总是挑同一种）。 */
+  const spotSpecies = (spot: SpotLike, conditions: FishingConditions) => {
+    const pool = FISH_SPECIES.filter(
+      (species) =>
+        species.look.shape === 'fish' &&
+        species.zones[spot.zone] > 0 &&
+        speciesActive(species, conditions),
+    )
+    const total = pool.reduce((sum, species) => sum + species.zones[spot.zone], 0)
+    let roll = seededRandom(spot.id * 7919 + 13)() * total
+    for (const species of pool) {
+      roll -= species.zones[spot.zone]
+      if (roll < 0) return species
+    }
+    return pool[0]
+  }
+  function assignSpot(slot: number, spot: SpotLike | undefined, conditions: FishingConditions) {
+    const group = groups.find((candidate) => candidate.slot === slot)!
+    const members = spotFish[slot]!
+    if (!spot) {
+      group.spotId = -1
+      for (const one of members) one.hidden = true
+      return
+    }
+    if (group.spotId === spot.id) return
+    group.spotId = spot.id
+    group.homeX = spot.x
+    group.homeZ = spot.z
+    const species = spotSpecies(spot, conditions)
+    const population = POPULATION.find((candidate) => candidate.species === species?.id)
+    const rng = seededRandom(spot.id * 104729 + 7)
+    const size = 4 + Math.floor(rng() * (SPOT_SCHOOL_MAX - 3))
+    members.forEach((one, k) => {
+      one.hidden = !species || !population || k >= size
+      if (one.hidden || !species || !population) return
+      const angle = rng() * Math.PI * 2,
+        radius = 0.6 + rng() * 1.8
+      const x = spot.x + Math.cos(angle) * radius,
+        z = spot.z + Math.sin(angle) * radius
+      const ok = deep(x, z, population)
+      Object.assign(one, {
+        species,
+        scale: population.scale * (0.85 + rng() * 0.3),
+        depth: population.depth * (0.8 + rng() * 0.5),
+        speed: population.speed * (0.85 + rng() * 0.3),
+        x: ok ? x : spot.x,
+        z: ok ? z : spot.z,
+        vx: 0,
+        vz: 0,
+        flee: 0,
+        heading: angle + Math.PI / 2,
+      })
+    })
+  }
+
   const batches: Record<FishShape, FishBatch> = {
     fish: createFishBatch(ctx, 'fish', Math.max(1, counts.fish), { name: 'Reef fish' }),
     ray: createFishBatch(ctx, 'ray', Math.max(1, counts.ray), { name: 'Manta rays' }),
@@ -266,7 +384,7 @@ export function createReefLife(
       avx = 0,
       avz = 0
     for (const other of fish) {
-      if (other === one || other.group !== one.group) continue
+      if (other === one || other.group !== one.group || other.hidden) continue
       const dx = one.x - other.x,
         dz = one.z - other.z
       const d = Math.hypot(dx, dz)
@@ -359,18 +477,27 @@ export function createReefLife(
 
   /**
    * @param boat 小艇位姿；`null` 表示没在开船（预览巡游），鱼不受惊。
+   * @param spots 活跃钓点：每个钓点配一群它那片水域能钓到的鱼。
    */
-  function update(elapsed: number, boat: BoatPose | null, conditions: FishingConditions) {
+  function update(
+    elapsed: number,
+    boat: BoatPose | null,
+    conditions: FishingConditions,
+    spots: readonly SpotLike[] = [],
+  ) {
     const t = Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0
     const jumped = t < previousTime || t - previousTime > 1
     const dt = jumped ? 0 : Math.min(0.1, t - previousTime)
     previousTime = t
     if (jumped)
       fish.forEach((one, i) => {
-        Object.assign(one, initial[i], { vx: 0, vz: 0, flee: 0, wander: 0 })
+        if (groups[one.group]!.slot === null)
+          Object.assign(one, initial[i], { vx: 0, vz: 0, flee: 0, wander: 0 })
       })
+    for (let slot = 0; slot < spotFish.length; slot++) assignSpot(slot, spots[slot], conditions)
     order.fish = order.ray = order.disc = 0
     for (const one of fish) {
+      if (one.hidden) continue
       if (dt > 0) step(one, dt, t, boat)
       // 条件鱼只在它的条件下出现（狮子鱼夜里、翻车鲀雨天）。
       if (!speciesActive(one.species, conditions)) continue

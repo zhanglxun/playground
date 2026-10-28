@@ -304,7 +304,8 @@ function fishMaterial(ctx: LowPolyModelContext, shape: FishShape, underwater: bo
         #if UNDERWATER == 1
           // 水下的鱼被海水染一层：越深越灰蓝。
           float depth = clamp(-vWorldY, 0.0, 2.5);
-          base = mix(base, uWaterTint, 0.28 + depth * 0.14);
+          // 染得太重在青绿礁坪上就和海床一个颜色了（2026-10-28 用户反馈看不到鱼）。
+          base = mix(base, uWaterTint, 0.12 + depth * 0.08);
         #endif
         diffuseColor.rgb = base;`,
       )

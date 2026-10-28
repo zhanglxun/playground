@@ -11,6 +11,8 @@ import {
 } from './archipelagoGeometry'
 import { buildSeabedMesh } from './createCoralArchipelagoWorld'
 import { CORAL_ARCHIPELAGO_THEME, archipelagoBuildGrid } from './coralArchipelagoTheme'
+import { archipelagoEntrance } from './archipelagoEntrance'
+import { jettyFor } from './archipelagoJetties'
 import { validateThemePack } from '../validateThemePack'
 import { MapGrid } from '../../domain/world/MapGrid'
 import { summarizeSceneCost } from '../../rendering/sceneCost'
@@ -92,13 +94,32 @@ describe('珊瑚群岛灰模', () => {
     expect(archipelagoHeight(layout, ...build.center)).toBe(GROUND_Y)
   })
 
-  it('puts the entrance on dry land facing the default camera', () => {
+  it('puts the entrance gate where the jetty comes ashore, facing the default camera side', () => {
     const { entrance, originWorldX, originWorldZ } = archipelagoBuildGrid(layout)
     const build = findIsland(layout, 'build')
-    const x = originWorldX + entrance.x + 0.5 - build.center[0],
-      z = originWorldZ + entrance.y + 0.5 - build.center[1]
-    expect(x).toBeGreaterThan(0)
-    expect(z).toBeGreaterThan(0)
+    const x = originWorldX + entrance.x + 0.5,
+      z = originWorldZ + entrance.y + 0.5
+    // 仍在朝默认镜头（+x, +z）的那一侧。
+    expect(x - build.center[0]).toBeGreaterThan(0)
+    expect(z - build.center[1]).toBeGreaterThan(0)
+    // 码头上岸处：离码头根部几格之内、在平顶上；门洞正对码头。
+    const jetty = jettyFor(layout, 'build')!
+    expect(Math.hypot(x - jetty.x, z - jetty.z)).toBeLessThan(8)
+    expect(islandSurfaceHeight(build, x, z)).toBe(GROUND_Y)
+    expect(archipelagoEntrance(layout).rotationY).toBeCloseTo(jetty.rotationY)
+    // 门柱、花坛、椰树两侧不可建；门洞（入口格本身和左右一格）可建，路修得进去。
+    const grid = new MapGrid(theme.world.mapGrid)
+    const across = { x: Math.cos(jetty.rotationY), y: -Math.sin(jetty.rotationY) }
+    const at = (side: number) => ({
+      x: Math.round(entrance.x + across.x * side),
+      y: Math.round(entrance.y + across.y * side),
+    })
+    expect(grid.isBuildable(entrance)).toBe(true)
+    for (const side of [-1, 1]) {
+      expect(grid.isBuildable(at(side)), `门洞 ${side}`).toBe(true)
+      expect(grid.isBuildable(at(side * 2.2)), `门柱 ${side}`).toBe(false)
+      expect(grid.isBuildable(at(side * 4.4)), `椰树 ${side}`).toBe(false)
+    }
   })
 
   it('settles to a flat deep floor in the open sea instead of reading as far hills', () => {
@@ -140,9 +161,17 @@ describe('珊瑚群岛灰模', () => {
     // 整片群岛的预算（规划 §8）：≤120 次绘制、≤35 万面、≤28 种材质。阶段 E 布景后
     // 实测 89 次 / 34.1 万面：子组的零件并进岛组（`absorb`），一座岛一套批次。
     // 生态与钓鱼人后 96 次；两条渡轮（小艇放大 + 遮阳棚，各自一套批次）再加约 8 次。
-    expect(cost.drawCalls).toBeLessThanOrEqual(112)
+    // 两条渡轮各带一套尾浪/船头浪（+4），主岛入口牌坊（2026-10-28）：用到规划上限 120。
+    expect(cost.drawCalls).toBeLessThanOrEqual(120)
     expect(cost.triangles).toBeLessThanOrEqual(350_000)
     expect(cost.materials).toBeLessThanOrEqual(28)
+    // 动起来以后（钓点鱼群、渡轮尾浪、跃鱼水花）面数会涨：峰值也要在预算里。
+    for (let t = 0; t < 30; t += 0.25) {
+      world.update(t)
+      const moving = summarizeSceneCost(world.root)
+      expect(moving.triangles).toBeLessThanOrEqual(350_000)
+      expect(moving.drawCalls).toBeLessThanOrEqual(120)
+    }
     for (const placement of theme.world.landmarks) {
       const group = world.root.children.find((o) => o.userData.sceneElementId === placement.id)
       expect(group?.position.toArray()).toEqual([...placement.position])

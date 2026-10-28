@@ -5,6 +5,9 @@ import { MapGrid } from '../../domain/world/MapGrid'
 import { jadeLandingPoint } from '../../themes/jadePeak/jadePeakFootprints'
 import { buildJadeEntrance } from './jadeEntrance'
 import { buildBlackSandEntrance } from './blackSandEntrance'
+import { buildArchipelagoEntrance } from './archipelagoEntrance'
+import { ARCHIPELAGO_LAYOUT } from '../../themes/coralArchipelago/archipelagoGeometry'
+import { archipelagoEntrance } from '../../themes/coralArchipelago/archipelagoEntrance'
 import type { LowPolyModelContext } from '../../themes/shared/lowPolyModelContext'
 
 export class ParkEntranceRenderer {
@@ -25,6 +28,13 @@ export class ParkEntranceRenderer {
     this.root.position.set(world.x, groundSurfaceY, world.z)
     if (themeId === 'black-sand-coast') {
       this.islandContext = buildBlackSandEntrance(this.root)
+      scene.add(this.root)
+      return
+    }
+    if (themeId === 'coral-archipelago') {
+      // 码头上岸处的大门，门洞正对码头。
+      this.islandContext = buildArchipelagoEntrance(this.root)
+      this.root.rotation.y = archipelagoEntrance(ARCHIPELAGO_LAYOUT).rotationY
       scene.add(this.root)
       return
     }

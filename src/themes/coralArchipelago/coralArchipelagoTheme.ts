@@ -19,6 +19,7 @@ import { CORAL_ARCHIPELAGO_LANDMARKS } from './coralArchipelagoLandmarks'
 import { archipelagoBuildFootprints } from './archipelagoScenery'
 import { archipelagoFerries, FERRY_ISLANDS } from './archipelagoFerry'
 import { jettyFor } from './archipelagoJetties'
+import { archipelagoEntrance, gateBlocks } from './archipelagoEntrance'
 import type { FerryLink } from '../../domain/world/RoadNetwork'
 
 const facilities = withWaterFacilities(ATOLL_LAGOON_THEME.facilities)
@@ -62,7 +63,16 @@ export function archipelagoBuildGrid(layout: ArchipelagoLayout) {
   const worldX = (x: number) => originWorldX + x + 0.5
   const worldZ = (y: number) => originWorldZ + y + 0.5
   const footprints = archipelagoBuildFootprints(layout)
+  // 入园大门立在码头上岸处（`archipelagoEntrance.ts`）；门画在入口格的格心上，
+  // 两侧门柱、花坛、椰树压住的格子按格心算。
+  const gate = archipelagoEntrance(layout)
+  const entrance: GridCoordinate = {
+    x: Math.floor(gate.x - originWorldX),
+    y: Math.floor(gate.z - originWorldZ),
+  }
+  const gateCentre = { x: worldX(entrance.x), z: worldZ(entrance.y) }
   const isScenery = (x: number, y: number) =>
+    gateBlocks(layout, worldX(x), worldZ(y), gateCentre) ||
     footprints.some(
       (footprint) =>
         Math.hypot(worldX(x) - footprint.x, worldZ(y) - footprint.z) < footprint.radius,
@@ -109,26 +119,6 @@ export function archipelagoBuildGrid(layout: ArchipelagoLayout) {
       terrainOverrides.push({ coordinate: { x, y }, terrain: dry ? 'background' : 'water' })
     }
 
-  // 入口在朝向默认镜头（+x, +z）的岸边：取离那一侧岸外一点最近的陆地格，
-  // 不手写坐标——翡翠孤峰手写的入口曾落在沙滩坡上被判为不可建。
-  const towardCamera = [0.57, 0.82] as const
-  const reach = build.radius * 1.4
-  const goal = [
-    build.center[0] + towardCamera[0] * reach,
-    build.center[1] + towardCamera[1] * reach,
-  ]
-  let entrance: GridCoordinate = { x: 0, y: 0 }
-  let best = Infinity
-  for (let y = 0; y < GRID_HEIGHT; y++) {
-    for (let x = 0; x < GRID_WIDTH; x++) {
-      if (!isLand(x, y) || !(islandSurfaceHeight(build, worldX(x), worldZ(y)) >= 0.3)) continue
-      const distance = Math.hypot(worldX(x) - goal[0]!, worldZ(y) - goal[1]!)
-      if (distance < best) {
-        best = distance
-        entrance = { x, y }
-      }
-    }
-  }
   return { originWorldX, originWorldZ, terrainOverrides, entrance, ferryLinks }
 }
 

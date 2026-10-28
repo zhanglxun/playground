@@ -55,3 +55,34 @@ it.each(['guangzhou', 'new-zealand', undefined])('keeps the existing marker for 
   expect(renderer.root.children).toHaveLength(4)
   renderer.dispose()
 })
+
+it('builds the coral archipelago jetty gate facing the jetty, with the passage left open', () => {
+  const renderer = new ParkEntranceRenderer(
+    new THREE.Scene(),
+    grid(),
+    { x: 5, y: 5 },
+    1.35,
+    'coral-archipelago',
+  )
+  try {
+    expect(renderer.root.name).toContain('珊瑚群岛')
+    const matrix = new THREE.Matrix4()
+    let parts = 0
+    renderer.root.traverse((node) => {
+      if (!(node instanceof THREE.InstancedMesh)) return
+      node.geometry.computeBoundingBox()
+      for (let i = 0; i < node.count; i++) {
+        parts++
+        node.getMatrixAt(i, matrix)
+        const box = node.geometry.boundingBox!.clone().applyMatrix4(matrix)
+        // 人走的那一截高度里，门洞（|x| < 1.45）不能有东西挡着。
+        if (box.max.y < 0.1 || box.min.y > 2.4) continue
+        expect(box.min.x >= 1.45 || box.max.x <= -1.45, `第 ${i} 件挡住了门洞`).toBe(true)
+      }
+    })
+    // 大门：门柱、横梁、瓦顶、招牌、灯笼、花坛、椰树——几百个零件，不是通用门那 4 块。
+    expect(parts).toBeGreaterThan(150)
+  } finally {
+    renderer.dispose()
+  }
+})
