@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/Users/jarvis/project/game/playground/.codex/hooks/guard-env-files.sh'"
+          }
+        ]
+      }
+    ]
+  }
+}
