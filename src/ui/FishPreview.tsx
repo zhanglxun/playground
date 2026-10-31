@@ -52,7 +52,7 @@ export function FishPreview({ fish, sizeCm }: { fish: FishCatalogEntry; sizeCm: 
     const rim = new THREE.DirectionalLight(0x78dfe6, 2)
     rim.position.set(3, 1, -2)
     scene.add(rim)
-    const specimen = createCatchFish(ctx, 'Book specimen')
+    const specimen = createCatchFish(ctx, 'Book specimen', fish.look)
     specimen.show(fish.look, 1.6)
     const pivot = new THREE.Group()
     pivot.add(specimen.group)
@@ -132,7 +132,8 @@ export function FishPreview({ fish, sizeCm }: { fish: FishCatalogEntry; sizeCm: 
       )
       const fov = THREE.MathUtils.degToRad(camera.fov / 2)
       camera.position.z =
-        ((radius / Math.sin(Math.min(fov, Math.atan(Math.tan(fov) * camera.aspect)))) * 0.68) /
+        ((radius / Math.sin(Math.min(fov, Math.atan(Math.tan(fov) * camera.aspect)))) *
+          (fish.look.fins ? 0.9 : fish.look.shape === 'ray' ? 0.82 : 0.68)) /
         value.zoom
       renderer.render(scene, camera)
       frame = requestAnimationFrame(render)

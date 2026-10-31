@@ -78,6 +78,9 @@ export interface BoatNavigationOptions {
   followCamera?: boolean
   berths?: readonly BoatBerth[]
   softBoundary?: SoftBoundary
+  /** 玩家驾驶速度和加速；未指定时沿用其他主题的默认手感。 */
+  manualSpeed?: number
+  manualAcceleration?: number
 }
 
 /** 离泊位多近、多慢才提示可以停靠。 */
@@ -195,7 +198,7 @@ export function createBoatNavigation(options: BoatNavigationOptions): BoatNaviga
           }
         }
         if (keyboard) {
-          targetSpeed = input.forward ? 3.4 : input.reverse ? -1.25 : 0
+          targetSpeed = input.forward ? (options.manualSpeed ?? 3.4) : input.reverse ? -1.25 : 0
           // 航向角从 +z 往 +x 增大，俯视下是船头往**左**转（船朝 +z 时，它的右手边是 -x）。
           // 所以 A（左）让航向角变大，D（右）让它变小。
           turn = Number(Boolean(input.left)) - Number(Boolean(input.right))
@@ -214,7 +217,7 @@ export function createBoatNavigation(options: BoatNavigationOptions): BoatNaviga
           targetSpeed =
             (mode === 'cruise'
               ? Math.min(2.1, Math.hypot(dx, dz) * 2)
-              : Math.min(3.4, Math.max(0, Math.hypot(dx, dz) - 1) * 1.3)) *
+              : Math.min(options.manualSpeed ?? 3.4, Math.max(0, Math.hypot(dx, dz) - 1) * 1.3)) *
             (mode === 'cruise'
               ? Math.max(0, Math.cos(error)) ** 3
               : Math.max(0.15, Math.cos(error)))
@@ -238,7 +241,15 @@ export function createBoatNavigation(options: BoatNavigationOptions): BoatNaviga
           targetSpeed = 0
           turn = 0
         }
-        const acceleration = input.stop ? 7 : targetSpeed === 0 ? 2.3 : 1.5
+        const acceleration = input.stop
+          ? 7
+          : targetSpeed === 0
+            ? mode === 'manual' && options.manualSpeed
+              ? 3.8
+              : 2.3
+            : mode === 'manual'
+              ? (options.manualAcceleration ?? 1.5)
+              : 1.5
         pose.speed += Math.max(
           -acceleration * step,
           Math.min(acceleration * step, targetSpeed - pose.speed),

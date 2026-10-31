@@ -100,6 +100,9 @@ export function createArchipelagoNavigation(layout: ArchipelagoLayout): BoatNavi
     route: ARCHIPELAGO_CRUISE.points,
     withinSearch: (x, z) => Math.hypot(x - SEA_CENTRE.x, z - SEA_CENTRE.z) < HARD_BOUNDARY_RADIUS,
     metricPrefix: 'archipelago',
+    // 群岛距离较大：手动去钓点更快，自动巡游与其他主题不变。
+    manualSpeed: 5.2,
+    manualAcceleration: 2.3,
     followCamera: true,
     berths,
     softBoundary: {

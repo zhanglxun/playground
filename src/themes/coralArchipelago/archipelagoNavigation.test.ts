@@ -73,6 +73,21 @@ describe('珊瑚群岛航行（阶段 C）', () => {
     expect(visited.size).toBeGreaterThanOrEqual(4)
   })
 
+  it('reaches fishing spots faster by keyboard and pointer, and still brakes on open water', () => {
+    for (const input of [{ forward: true }, { mouseHeld: true, target: { x: 0, z: 120 } }]) {
+      const nav = createArchipelagoNavigation(layout)
+      nav.active = true
+      Object.assign(nav.pose, { x: 0, z: 70, heading: 0, speed: 0 })
+      nav.setInput(input)
+      run(nav, 4, () => expect(navigable(nav.pose.x, nav.pose.z)).toBe(true))
+      expect(nav.pose.speed).toBeGreaterThan(4.5)
+      expect(nav.pose.z).toBeGreaterThan(82)
+      nav.setInput({ stop: true })
+      run(nav, 1)
+      expect(Math.abs(nav.pose.speed)).toBeLessThan(0.01)
+    }
+  })
+
   it('slows and turns the boat back at the soft boundary instead of hitting a wall', () => {
     const nav = createArchipelagoNavigation(layout)
     nav.active = true

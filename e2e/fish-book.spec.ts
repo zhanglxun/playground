@@ -39,7 +39,17 @@ test('large catalogue cards open one interactive specimen and restore focus; sma
   await expect(preview).not.toBeVisible()
   await expect(book).toBeVisible()
   await expect(card).toBeFocused()
-  for (const name of ['灯笼鱼', '三文鱼', '鲸鲨', '金枪鱼', '章鱼', '黑鳕鱼']) {
+  for (const name of [
+    '蝠鲼',
+    '刺鲀',
+    '狮子鱼',
+    '灯笼鱼',
+    '三文鱼',
+    '鲸鲨',
+    '金枪鱼',
+    '章鱼',
+    '黑鳕鱼',
+  ]) {
     await page.getByRole('button', { name: `观察${name}`, exact: true }).click()
     const dialog = page.getByRole('dialog', { name: `${name} · 3D观赏` })
     await expect(dialog.locator('canvas')).toBeVisible()

@@ -32,6 +32,23 @@ describe('shared fish models', () => {
     ctx.dispose()
   })
 
+  it('adds close-up geometry without changing the underwater or held-fish models', () => {
+    const ctx = new LowPolyModelContext(() => 0)
+    for (const species of FISH_SPECIES) {
+      const regular = createCatchFish(ctx, 'held')
+      const preview = createCatchFish(ctx, 'preview', species.look)
+      regular.show(species.look)
+      preview.show(species.look)
+      const active = (fish: typeof preview) =>
+        fish.group.children.find((child) => child.visible) as import('three').InstancedMesh
+      const ordinaryCount = active(regular).geometry.getAttribute('position').count
+      const previewCount = active(preview).geometry.getAttribute('position').count
+      expect(previewCount, species.name).toBeGreaterThan(ordinaryCount)
+      expect(previewCount / 3, species.name).toBeLessThan(12000)
+    }
+    ctx.dispose()
+  })
+
   it('restricts whale sharks to open water and lantern fish to nighttime', () => {
     for (const zone of ['shallow', 'reef', 'drop', 'open'] as const) {
       for (const night of [false, true]) {

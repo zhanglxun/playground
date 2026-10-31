@@ -1,0 +1,496 @@
+{
+  "schemaVersion": 1,
+  "themeId": "coral-archipelago",
+  "intent": "1.12.1 现有 16 种鱼的图鉴近景立体细节；保留鱼种造型和水下模型。",
+  "scope": {
+    "host": "standard-game",
+    "pipeline": "procedural-threejs",
+    "allowedPaths": [
+      "src/themes/coralArchipelago/fishing/fishModels.ts",
+      "src/ui/FishPreview.tsx",
+      "相关测试与验收记录"
+    ],
+    "preserve": [
+      "16 种鱼 ID、轮廓、配色和收集记录",
+      "水下与手持鱼的已有几何及预算",
+      "标准 Game 图鉴交互、资源释放"
+    ],
+    "excluded": [
+      "第三方模型生成或下载",
+      "其他主题修改",
+      "存档格式和经济规则改造"
+    ]
+  },
+  "references": [
+    {
+      "source": "2026-10-31 用户反馈与现有图鉴模型",
+      "observed": [
+        "鱼的既有轮廓保留，近景需要更饱满的鳍、体表与立体尖刺"
+      ],
+      "unproven": [
+        "尚未获得用户对本轮视觉的认可或真实 GPU 性能测量"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "manta-ray",
+      "kind": "animal",
+      "rootId": "fish-manta-ray",
+      "editUnit": "not-editable",
+      "seed": 121,
+      "grounding": "fixed-local",
+      "silhouette": "蝠鲼：保留扁平翼展，增加中央躯干、头鳍和眼睛",
+      "layers": [
+        "原有躯干轮廓",
+        "图鉴近景的立体鳍和头尾细节",
+        "按物种补体表、尖刺或吸盘"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "图鉴旋转、缩放和演示可用，轮廓与配色保持",
+        "近景细节不改变水下和手持模型",
+        "正式游戏检查遮挡、取景和资源释放"
+      ]
+    },
+    {
+      "id": "ocean-sunfish",
+      "kind": "animal",
+      "rootId": "fish-ocean-sunfish",
+      "editUnit": "not-editable",
+      "seed": 121,
+      "grounding": "fixed-local",
+      "silhouette": "翻车鲀：保留圆盘轮廓，增加实体厚度",
+      "layers": [
+        "原有躯干轮廓",
+        "图鉴近景的立体鳍和头尾细节",
+        "按物种补体表、尖刺或吸盘"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "图鉴旋转、缩放和演示可用，轮廓与配色保持",
+        "近景细节不改变水下和手持模型",
+        "正式游戏检查遮挡、取景和资源释放"
+      ]
+    },
+    {
+      "id": "clownfish",
+      "kind": "animal",
+      "rootId": "fish-clownfish",
+      "editUnit": "not-editable",
+      "seed": 121,
+      "grounding": "fixed-local",
+      "silhouette": "小丑鱼：既有比例、花纹、鳍；刺鲀增加体刺，狮子鱼增加立体鳍棘",
+      "layers": [
+        "原有躯干轮廓",
+        "图鉴近景的立体鳍和头尾细节",
+        "按物种补体表、尖刺或吸盘"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "图鉴旋转、缩放和演示可用，轮廓与配色保持",
+        "近景细节不改变水下和手持模型",
+        "正式游戏检查遮挡、取景和资源释放"
+      ]
+    },
+    {
+      "id": "porcupine-puffer",
+      "kind": "animal",
+      "rootId": "fish-porcupine-puffer",
+      "editUnit": "not-editable",
+      "seed": 121,
+      "grounding": "fixed-local",
+      "silhouette": "刺鲀：既有比例、花纹、鳍；刺鲀增加体刺，狮子鱼增加立体鳍棘",
+      "layers": [
+        "原有躯干轮廓",
+        "图鉴近景的立体鳍和头尾细节",
+        "按物种补体表、尖刺或吸盘"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "图鉴旋转、缩放和演示可用，轮廓与配色保持",
+        "近景细节不改变水下和手持模型",
+        "正式游戏检查遮挡、取景和资源释放"
+      ]
+    },
+    {
+      "id": "lionfish",
+      "kind": "animal",
+      "rootId": "fish-lionfish",
+      "editUnit": "not-editable",
+      "seed": 121,
+      "grounding": "fixed-local",
+      "silhouette": "狮子鱼：既有比例、花纹、鳍；刺鲀增加体刺，狮子鱼增加立体鳍棘",
+      "layers": [
+        "原有躯干轮廓",
+        "图鉴近景的立体鳍和头尾细节",
+        "按物种补体表、尖刺或吸盘"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "图鉴旋转、缩放和演示可用，轮廓与配色保持",
+        "近景细节不改变水下和手持模型",
+        "正式游戏检查遮挡、取景和资源释放"
+      ]
+    },
+    {
+      "id": "moorish-idol",
+      "kind": "animal",
+      "rootId": "fish-moorish-idol",
+      "editUnit": "not-editable",
+      "seed": 121,
+      "grounding": "fixed-local",
+      "silhouette": "镰鱼：既有比例、花纹、鳍；刺鲀增加体刺，狮子鱼增加立体鳍棘",
+      "layers": [
+        "原有躯干轮廓",
+        "图鉴近景的立体鳍和头尾细节",
+        "按物种补体表、尖刺或吸盘"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "图鉴旋转、缩放和演示可用，轮廓与配色保持",
+        "近景细节不改变水下和手持模型",
+        "正式游戏检查遮挡、取景和资源释放"
+      ]
+    },
+    {
+      "id": "blue-tang",
+      "kind": "animal",
+      "rootId": "fish-blue-tang",
+      "editUnit": "not-editable",
+      "seed": 121,
+      "grounding": "fixed-local",
+      "silhouette": "蓝倒吊：既有比例、花纹、鳍；刺鲀增加体刺，狮子鱼增加立体鳍棘",
+      "layers": [
+        "原有躯干轮廓",
+        "图鉴近景的立体鳍和头尾细节",
+        "按物种补体表、尖刺或吸盘"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "图鉴旋转、缩放和演示可用，轮廓与配色保持",
+        "近景细节不改变水下和手持模型",
+        "正式游戏检查遮挡、取景和资源释放"
+      ]
+    },
+    {
+      "id": "mahi-mahi",
+      "kind": "animal",
+      "rootId": "fish-mahi-mahi",
+      "editUnit": "not-editable",
+      "seed": 121,
+      "grounding": "fixed-local",
+      "silhouette": "鬼头刀：既有比例、花纹、鳍；刺鲀增加体刺，狮子鱼增加立体鳍棘",
+      "layers": [
+        "原有躯干轮廓",
+        "图鉴近景的立体鳍和头尾细节",
+        "按物种补体表、尖刺或吸盘"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "图鉴旋转、缩放和演示可用，轮廓与配色保持",
+        "近景细节不改变水下和手持模型",
+        "正式游戏检查遮挡、取景和资源释放"
+      ]
+    },
+    {
+      "id": "silver-sardine",
+      "kind": "animal",
+      "rootId": "fish-silver-sardine",
+      "editUnit": "not-editable",
+      "seed": 121,
+      "grounding": "fixed-local",
+      "silhouette": "银带沙丁鱼：既有比例、花纹、鳍；刺鲀增加体刺，狮子鱼增加立体鳍棘",
+      "layers": [
+        "原有躯干轮廓",
+        "图鉴近景的立体鳍和头尾细节",
+        "按物种补体表、尖刺或吸盘"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "图鉴旋转、缩放和演示可用，轮廓与配色保持",
+        "近景细节不改变水下和手持模型",
+        "正式游戏检查遮挡、取景和资源释放"
+      ]
+    },
+    {
+      "id": "blue-stripe-damsel",
+      "kind": "animal",
+      "rootId": "fish-blue-stripe-damsel",
+      "editUnit": "not-editable",
+      "seed": 121,
+      "grounding": "fixed-local",
+      "silhouette": "蓝纹雀鲷：既有比例、花纹、鳍；刺鲀增加体刺，狮子鱼增加立体鳍棘",
+      "layers": [
+        "原有躯干轮廓",
+        "图鉴近景的立体鳍和头尾细节",
+        "按物种补体表、尖刺或吸盘"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "图鉴旋转、缩放和演示可用，轮廓与配色保持",
+        "近景细节不改变水下和手持模型",
+        "正式游戏检查遮挡、取景和资源释放"
+      ]
+    },
+    {
+      "id": "lantern-fish",
+      "kind": "animal",
+      "rootId": "fish-lantern-fish",
+      "editUnit": "not-editable",
+      "seed": 121,
+      "grounding": "fixed-local",
+      "silhouette": "灯笼鱼：圆身、灯杆与灯球",
+      "layers": [
+        "原有躯干轮廓",
+        "图鉴近景的立体鳍和头尾细节",
+        "按物种补体表、尖刺或吸盘"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "图鉴旋转、缩放和演示可用，轮廓与配色保持",
+        "近景细节不改变水下和手持模型",
+        "正式游戏检查遮挡、取景和资源释放"
+      ]
+    },
+    {
+      "id": "salmon",
+      "kind": "animal",
+      "rootId": "fish-salmon",
+      "editUnit": "not-editable",
+      "seed": 121,
+      "grounding": "fixed-local",
+      "silhouette": "三文鱼：长身、背鳍和体侧细节",
+      "layers": [
+        "原有躯干轮廓",
+        "图鉴近景的立体鳍和头尾细节",
+        "按物种补体表、尖刺或吸盘"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "图鉴旋转、缩放和演示可用，轮廓与配色保持",
+        "近景细节不改变水下和手持模型",
+        "正式游戏检查遮挡、取景和资源释放"
+      ]
+    },
+    {
+      "id": "whale-shark",
+      "kind": "animal",
+      "rootId": "fish-whale-shark",
+      "editUnit": "not-editable",
+      "seed": 121,
+      "grounding": "fixed-local",
+      "silhouette": "鲸鲨：扁宽头、鳃与斑点，不添加鱼鳞",
+      "layers": [
+        "原有躯干轮廓",
+        "图鉴近景的立体鳍和头尾细节",
+        "按物种补体表、尖刺或吸盘"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "图鉴旋转、缩放和演示可用，轮廓与配色保持",
+        "近景细节不改变水下和手持模型",
+        "正式游戏检查遮挡、取景和资源释放"
+      ]
+    },
+    {
+      "id": "tuna",
+      "kind": "animal",
+      "rootId": "fish-tuna",
+      "editUnit": "not-editable",
+      "seed": 121,
+      "grounding": "fixed-local",
+      "silhouette": "金枪鱼：纺锤体、月牙尾与小鳍",
+      "layers": [
+        "原有躯干轮廓",
+        "图鉴近景的立体鳍和头尾细节",
+        "按物种补体表、尖刺或吸盘"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "图鉴旋转、缩放和演示可用，轮廓与配色保持",
+        "近景细节不改变水下和手持模型",
+        "正式游戏检查遮挡、取景和资源释放"
+      ]
+    },
+    {
+      "id": "octopus",
+      "kind": "animal",
+      "rootId": "fish-octopus",
+      "editUnit": "not-editable",
+      "seed": 121,
+      "grounding": "fixed-local",
+      "silhouette": "章鱼：八条分段腕足与立体吸盘",
+      "layers": [
+        "原有躯干轮廓",
+        "图鉴近景的立体鳍和头尾细节",
+        "按物种补体表、尖刺或吸盘"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "图鉴旋转、缩放和演示可用，轮廓与配色保持",
+        "近景细节不改变水下和手持模型",
+        "正式游戏检查遮挡、取景和资源释放"
+      ]
+    },
+    {
+      "id": "sablefish",
+      "kind": "animal",
+      "rootId": "fish-sablefish",
+      "editUnit": "not-editable",
+      "seed": 121,
+      "grounding": "fixed-local",
+      "silhouette": "黑鳕鱼：长身与分离背鳍",
+      "layers": [
+        "原有躯干轮廓",
+        "图鉴近景的立体鳍和头尾细节",
+        "按物种补体表、尖刺或吸盘"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "图鉴旋转、缩放和演示可用，轮廓与配色保持",
+        "近景细节不改变水下和手持模型",
+        "正式游戏检查遮挡、取景和资源释放"
+      ]
+    }
+  ],
+  "budget": {
+    "scope": "world-subtree",
+    "drawCallsMax": 120,
+    "trianglesMax": 350000,
+    "materialsMax": 28,
+    "targetFps": 60,
+    "device": "用户桌面真实 GPU；执行时记录型号、浏览器、分辨率与刷新率",
+    "rationale": "场景预算沿用现有珊瑚群岛限制；近景单鱼目标不超过 12 绘制、12000 三角面。实际 GPU 帧耗未测。"
+  },
+  "verification": {
+    "commands": [
+      "python3 scripts/validate-island-brief.py docs/planning/1.12.1-鱼类图鉴近景精修任务单.json",
+      "npx vitest run src/themes/coralArchipelago src/themes/coralCove/coveNavigation.test.ts src/ui/FishBook.test.tsx",
+      "npx playwright test e2e/fish-book.spec.ts",
+      "npm run build"
+    ],
+    "captures": [
+      {
+        "id": "specimen-review-planned",
+        "host": "standard-game",
+        "viewport": [
+          1440,
+          900
+        ],
+        "dpr": 1,
+        "camera": {
+          "position": [
+            0,
+            12,
+            16
+          ],
+          "target": [
+            0,
+            0,
+            0
+          ],
+          "zoom": 1
+        },
+        "weather": "sunny",
+        "hour": 13,
+        "elapsedSeconds": null,
+        "medium": "image"
+      }
+    ],
+    "status": {
+      "implementation": "done",
+      "automated": "passed",
+      "visual": "pending"
+    },
+    "evidence": [
+      "本轮相关 Vitest 78 项通过，含 16 种近景几何检查与群岛航行；珊瑚秘湾航行回归通过。",
+      "Playwright 图鉴与钓获两项通过；测试夹具截图不代表用户真实存档。",
+      "生产构建及改动范围 ESLint 通过；生产构建有既有大包提示。"
+    ],
+    "limitations": [
+      "视觉认可和真实 GPU 性能待用户验收",
+      "任务单相机参数是占位值，正式游戏验收时须替换为实际参数；测试夹具截图不代表用户实测。"
+    ]
+  }
+}
