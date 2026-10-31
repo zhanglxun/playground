@@ -1,3 +1,4 @@
+import { CATCH_PRESENTATION } from '../../shared/boatFishing'
 import * as THREE from 'three'
 import type { LowPolyModelContext } from '../../shared/lowPolyModelContext'
 import type { FishingSnapshot } from '../../shared/boatFishing'
@@ -32,8 +33,8 @@ const RUN_DRAG = 1.6
  * 钓上来那一下：鱼从浮标处跃出水面（一圈白水花），沿弧线落进钓鱼人手里（`LEAP_SECONDS`），
  * 再举过头顶 `HOLD_SECONDS`。两段加起来 4.2 秒，与 `Game` 钓上鱼时镜头推近停留的时长一致。
  */
-const LEAP_SECONDS = 0.7
-const HOLD_SECONDS = 3.5
+const LEAP_SECONDS = CATCH_PRESENTATION.leap
+const HOLD_SECONDS = CATCH_PRESENTATION.duration - LEAP_SECONDS
 
 function createRings(ctx: LowPolyModelContext, time: { value: number }) {
   const geometry = ctx.geometry(new THREE.PlaneGeometry(2, 2))
@@ -128,7 +129,8 @@ export function createFishingVisuals(
   const tackle = createTackle(ctx)
   // 跃出水面的那条鱼：和钓鱼人手里举的是同一套按鱼种的模型（`fishModels.ts`）。
   const leap = createCatchFish(ctx, 'Leaping catch')
-  root.add(rings.mesh, tackle.group, leap.group)
+  const alongside = createCatchFish(ctx, 'Whale shark encounter')
+  root.add(rings.mesh, tackle.group, leap.group, alongside.group)
   const matrix = new THREE.Matrix4()
   const tip = new THREE.Vector3()
   const float = new THREE.Vector3()
@@ -141,7 +143,6 @@ export function createFishingVisuals(
     flight = Infinity,
     holding = Infinity,
     hadBobber = false,
-    lastPhase = '',
     facing = 0
   return {
     /**
@@ -149,8 +150,9 @@ export function createFishingVisuals(
      * 先推钓鱼人的动作，再从它的竿梢拉鱼线。
      */
     update(t: number, boat: BoatPose, angler?: Angler) {
-      const dt = Math.min(0.1, Math.max(0, t - lastTime))
-      lastTime = t
+      const visualTime = session.elapsedSeconds
+      const dt = Math.min(0.1, Math.max(0, visualTime - lastTime))
+      lastTime = visualTime
       const spots = session.spots.active.slice(0, MAX_SPOTS)
       const focus = session.activeSpot
       spots.forEach((spot, i) => {
@@ -170,29 +172,30 @@ export function createFishingVisuals(
       if (bobber && !hadBobber) flight = 0
       hadBobber = Boolean(bobber)
       flight += dt
-      const phase =
-        snapshot?.phase === 'result' ? `result:${snapshot.outcome}` : (snapshot?.phase ?? '')
-      if (phase === 'result:caught' && lastPhase !== phase) holding = 0
-      lastPhase = phase
-      holding += dt
+      holding = snapshot?.phase === 'result' ? (snapshot.elapsed ?? Infinity) : Infinity
 
       // 钓鱼人朝浮标（没抛出去时朝钓点）转身；开船时朝船头。
       const target = bobber ?? focus
       if (target && (session.engaged || snapshot?.phase === 'ready'))
         facing = Math.atan2(target.x - boat.x, target.z - boat.z) - boat.heading
-      else if (!snapshot || snapshot.phase !== 'result') facing = 0
+      else if (snapshot?.phase === 'result' && snapshot.outcome === 'caught')
+        facing = session.presentationFacing - boat.heading
+      else facing = 0
       if (angler) {
         angler.update(
-          t,
+          visualTime,
           dt,
           anglerCue(snapshot, flight, holding),
           facing,
           snapshot?.phase === 'result' ? snapshot.catch?.look : undefined,
+          snapshot?.phase === 'result' && snapshot.catch
+            ? THREE.MathUtils.clamp(0.85 + snapshot.catch.sizeCm / 250, 0.9, 1.3)
+            : undefined,
         )
         angler.rodTip(tip)
       }
 
-      tackle.group.visible = session.engaged
+      tackle.group.visible = session.engaged && snapshot?.phase !== 'result'
       if (session.engaged && bobber) {
         const reel = bobber.progress
         // 鱼冲的时候浮标被拖向那一侧，冲完慢慢回来。
@@ -261,7 +264,12 @@ export function createFishingVisuals(
 
       // 钓上来：鱼从浮标处跃出水面，沿弧线落进钓鱼人手里，接着由钓鱼人举过头顶。
       const leaping =
-        angler && holding < LEAP_SECONDS && snapshot?.phase === 'result' ? snapshot.catch : null
+        angler &&
+        holding < LEAP_SECONDS &&
+        snapshot?.phase === 'result' &&
+        snapshot.catch?.look.shape !== 'shark'
+          ? snapshot.catch
+          : null
       leap.show(leaping?.look ?? null)
       if (leaping && angler) {
         angler.hands(hands)
@@ -284,6 +292,26 @@ export function createFishingVisuals(
         count++
       }
 
+      const giant =
+        snapshot?.phase === 'result' &&
+        snapshot.outcome === 'caught' &&
+        snapshot.catch?.look.shape === 'shark' &&
+        holding < CATCH_PRESENTATION.duration
+          ? snapshot.catch
+          : null
+      alongside.show(giant?.look ?? null, 5)
+      if (giant) {
+        const heading = session.presentationFacing + Math.PI / 2
+        const away = Math.max(0, holding - (CATCH_PRESENTATION.duration - 0.9))
+        const offset = 5 + away * 4
+        alongside.group.position.set(
+          boat.x + Math.sin(heading) * offset,
+          -0.7 - Math.max(0, 0.8 - holding) * 2 - away * 3,
+          boat.z + Math.cos(heading) * offset,
+        )
+        alongside.group.rotation.y = heading + Math.PI
+        alongside.animate(visualTime * 1.8, 0.5)
+      }
       rings.mesh.count = count
       rings.mesh.instanceMatrix.needsUpdate = true
       rings.mesh.geometry.getAttribute('aPhase').needsUpdate = true
@@ -312,6 +340,8 @@ export function anglerCue(
         ? { kind: 'run', run: snapshot.run, countering: snapshot.countering }
         : { kind: 'reel' }
     case 'result':
+      if (snapshot.outcome === 'caught' && snapshot.catch?.look.shape === 'shark')
+        return { kind: holding < CATCH_PRESENTATION.duration ? 'wave' : 'ready' }
       if (snapshot.outcome === 'caught')
         // 鱼还在空中时人仍是收线的姿势；落到手里就举起来。
         return {

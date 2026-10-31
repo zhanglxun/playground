@@ -166,12 +166,16 @@ describe('珊瑚群岛灰模', () => {
     expect(cost.triangles).toBeLessThanOrEqual(350_000)
     expect(cost.materials).toBeLessThanOrEqual(28)
     // 动起来以后（钓点鱼群、渡轮尾浪、跃鱼水花）面数会涨：峰值也要在预算里。
+    let peakTriangles = cost.triangles,
+      peakDrawCalls = cost.drawCalls
     for (let t = 0; t < 30; t += 0.25) {
       world.update(t)
       const moving = summarizeSceneCost(world.root)
-      expect(moving.triangles).toBeLessThanOrEqual(350_000)
-      expect(moving.drawCalls).toBeLessThanOrEqual(120)
+      peakTriangles = Math.max(peakTriangles, moving.triangles)
+      peakDrawCalls = Math.max(peakDrawCalls, moving.drawCalls)
     }
+    expect(peakTriangles).toBeLessThanOrEqual(350_000)
+    expect(peakDrawCalls).toBeLessThanOrEqual(120)
     for (const placement of theme.world.landmarks) {
       const group = world.root.children.find((o) => o.userData.sceneElementId === placement.id)
       expect(group?.position.toArray()).toEqual([...placement.position])

@@ -28,7 +28,7 @@ export function bindBoatFishing(canvas: HTMLCanvasElement, enabled: () => boolea
       held = true
     } else if (event.code === 'KeyQ') {
       event.preventDefault()
-      cancelled = true
+      if (!event.repeat) cancelled = true
     } else if (event.code === 'KeyA' || event.code === 'ArrowLeft') left = true
     else if (event.code === 'KeyD' || event.code === 'ArrowRight') right = true
   }

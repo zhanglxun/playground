@@ -1,67 +1,66 @@
-import { useEffect, useState } from 'react'
-
+import './FishBook.css'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CollectionEntry } from '../save'
 import { useGameStore } from '../store/gameStore'
 import type { FishCatalog, FishCatalogEntry } from '../themes/shared/boatFishing'
 import { FishIcon } from './FishIcon'
+import { FishPreview } from './FishPreview'
 
 interface FishBookProps {
-  /** 当前乐园这一本图鉴的条目（`collectionId = 'fish'` 的那些）。 */
   loadEntries: () => Promise<CollectionEntry[]>
 }
-
 const RARITY_LABELS = { common: '普通', uncommon: '少见', rare: '稀有' } as const
 
-/**
- * 钓鱼图鉴（规划 §6.4）：按水域分页。钓到过的显示图标、最大尺寸、钓获次数和出没提示；
- * 没钓到的是剪影、名字打问号，只给出没提示。和钓鱼面板同一套白卡片。
- */
 export function FishBook({ loadEntries }: FishBookProps) {
   const catalog = useGameStore((state) => state.fishCatalog)
   const open = useGameStore((state) => state.fishBookOpen)
   const setOpen = useGameStore((state) => state.setFishBookOpen)
+  const selection = useGameStore((state) => state.fishBookSelection)
   if (!catalog || !open) return null
-  // 每次打开都重新挂载：从「还在读」开始，读到的是最新的这一本。
-  return <OpenFishBook catalog={catalog} loadEntries={loadEntries} onClose={() => setOpen(false)} />
+  return (
+    <OpenFishBook
+      catalog={catalog}
+      loadEntries={loadEntries}
+      initialSelection={selection}
+      onClose={() => setOpen(false)}
+    />
+  )
 }
 
 function OpenFishBook({
   catalog,
   loadEntries,
   onClose,
-}: FishBookProps & { catalog: FishCatalog; onClose: () => void }) {
+  initialSelection,
+}: FishBookProps & {
+  catalog: FishCatalog
+  onClose: () => void
+  initialSelection: string | null
+}) {
   const [entries, setEntries] = useState<ReadonlyMap<string, CollectionEntry> | null>(null)
-  const [page, setPage] = useState(0)
-
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const [page, setPage] = useState(-1)
   useEffect(() => {
     let cancelled = false
     loadEntries()
       .then((list) => {
-        if (cancelled) return
-        setEntries(
-          new Map(
-            list
-              .filter((entry) => entry.collectionId === 'fish')
-              .map((entry) => [entry.entryId, entry]),
-          ),
-        )
+        if (!cancelled)
+          setEntries(
+            new Map(
+              list
+                .filter((entry) => entry.collectionId === 'fish')
+                .map((entry) => [entry.entryId, entry]),
+            ),
+          )
       })
       .catch(() => {
-        if (!cancelled) setEntries(new Map())
+        if (!cancelled) setFailed(true)
       })
     return () => {
       cancelled = true
     }
-  }, [loadEntries])
-
-  useEffect(() => {
-    const close = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', close)
-    return () => window.removeEventListener('keydown', close)
-  }, [onClose])
-
+  }, [loadEntries, attempt])
   return (
     <FishBookView
       catalog={catalog}
@@ -69,43 +68,109 @@ function OpenFishBook({
       page={page}
       onPage={setPage}
       onClose={onClose}
+      initialSelection={initialSelection}
+      failed={failed}
+      onRetry={() => {
+        setFailed(false)
+        setAttempt((value) => value + 1)
+      }}
     />
   )
 }
 
-/** 图鉴画面本身（不读状态、不加载）：`entries` 为 null 表示还在读。 */
 export function FishBookView({
   catalog,
   entries,
   page,
   onPage,
   onClose,
+  initialSelection = null,
+  failed = false,
+  onRetry,
 }: {
   catalog: FishCatalog
   entries: ReadonlyMap<string, CollectionEntry> | null
   page: number
   onPage: (page: number) => void
   onClose: () => void
+  initialSelection?: string | null
+  failed?: boolean
+  onRetry?: () => void
 }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [selected, setSelected] = useState<string | null>(initialSelection)
+  const [filter, setFilter] = useState<'all' | 'caught' | 'unknown'>('all')
+  useLayoutEffect(() => {
+    const node = dialog.current!,
+      previous = document.activeElement
+    node.showModal()
+    return () => {
+      node.close()
+      if (previous instanceof HTMLElement && previous.isConnected)
+        previous.focus({ preventScroll: true })
+    }
+  }, [])
   const pages = catalog.pages
-  const current = pages[Math.min(page, pages.length - 1)]!
-  const total = pages.reduce((sum, item) => sum + item.entries.length, 0)
+  const all = pages.flatMap((item) => item.entries)
+  const current = page < 0 ? null : pages[Math.min(page, pages.length - 1)]
   const caught = (list: readonly FishCatalogEntry[]) =>
     entries ? list.filter((fish) => entries.has(fish.id)).length : 0
-  const collected = caught(pages.flatMap((item) => item.entries))
-
+  const visible = (current?.entries ?? all).filter(
+    (fish) =>
+      filter === 'all' || (filter === 'caught' ? entries?.has(fish.id) : !entries?.has(fish.id)),
+  )
+  const fish = all.find((item) => item.id === selected)
+  const unlocked = all.filter((item) => entries?.has(item.id))
+  const switchFish = (direction: number) => {
+    const index = unlocked.findIndex((item) => item.id === selected)
+    setSelected(unlocked[(index + direction + unlocked.length) % unlocked.length]?.id ?? null)
+  }
   return (
-    <section className="fish-book" role="dialog" aria-label="钓鱼图鉴">
+    <dialog
+      ref={dialog}
+      className="fish-book"
+      aria-label="钓鱼图鉴"
+      onCancel={(event) => {
+        event.preventDefault()
+        onClose()
+      }}
+      onKeyDown={(event) => {
+        event.stopPropagation()
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          onClose()
+        }
+      }}
+      onKeyUp={(event) => event.stopPropagation()}
+    >
       <header className="fish-book-heading">
-        <strong>钓鱼图鉴</strong>
+        <div>
+          <small className="fish-book-eyebrow">CORAL ARCHIPELAGO</small>
+          <strong>海洋观察册</strong>
+        </div>
         <span className="fish-book-progress">
-          已收集 {collected} / {total}
+          {failed
+            ? '暂未读取记录'
+            : entries === null
+              ? '读取中…'
+              : `已收集 ${caught(all)} / ${all.length}`}
         </span>
-        <button type="button" className="fishing-cancel" onClick={onClose}>
+        <button type="button" className="fishing-cancel" onClick={onClose} aria-label="关闭图鉴">
           关闭 <kbd>Esc</kbd>
         </button>
       </header>
       <nav className="fish-book-tabs" aria-label="水域">
+        <button
+          type="button"
+          className={!current ? 'active' : undefined}
+          aria-pressed={!current}
+          onClick={() => onPage(-1)}
+        >
+          全部
+          <small>
+            {caught(all)}/{all.length}
+          </small>
+        </button>
         {pages.map((item, index) => (
           <button
             key={item.label}
@@ -121,44 +186,211 @@ export function FishBookView({
           </button>
         ))}
       </nav>
-      {entries === null ? (
+      <div className="fish-book-filter" aria-label="收集状态">
+        {(['all', 'caught', 'unknown'] as const).map((value, index) => (
+          <button key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>
+            {['全部', '已收集', '未发现'][index]}
+          </button>
+        ))}
+        <small>点击鱼卡，近距离观察</small>
+      </div>
+      {failed ? (
+        <div className="fish-book-empty" role="alert">
+          图鉴暂时未能加载。<button onClick={onRetry}>重试</button>
+        </div>
+      ) : entries === null ? (
         <p className="fishing-hint">翻开图鉴……</p>
       ) : (
         <ul className="fish-book-grid">
-          {current.entries.map((fish) => (
-            <FishCard key={fish.id} fish={fish} entry={entries.get(fish.id)} />
+          {visible.map((item) => (
+            <FishCard
+              key={item.id}
+              fish={item}
+              entry={entries.get(item.id)}
+              onSelect={() => setSelected(item.id)}
+            />
           ))}
+          {visible.length === 0 && <li className="fish-book-empty">这里还没有符合条件的鱼。</li>}
         </ul>
       )}
-    </section>
+      {fish && entries && (
+        <FishObservation
+          key={fish.id}
+          fish={fish}
+          entry={entries.get(fish.id)}
+          onClose={() => setSelected(null)}
+          onPrevious={
+            unlocked.length > 1 && entries.has(fish.id) ? () => switchFish(-1) : undefined
+          }
+          onNext={unlocked.length > 1 && entries.has(fish.id) ? () => switchFish(1) : undefined}
+        />
+      )}
+    </dialog>
   )
 }
 
-function FishCard({ fish, entry }: { fish: FishCatalogEntry; entry?: CollectionEntry }) {
+function FishCard({
+  fish,
+  entry,
+  onSelect,
+}: {
+  fish: FishCatalogEntry
+  entry?: CollectionEntry
+  onSelect: () => void
+}) {
   return (
     <li className={entry ? 'fish-book-card' : 'fish-book-card unknown'}>
-      <FishIcon look={fish.look} className="fish-book-fish" />
-      <div className="fish-book-name">
-        <strong>{entry ? fish.name : '？？？'}</strong>
-        <span className={`fishing-rarity ${fish.rarity}`}>{RARITY_LABELS[fish.rarity]}</span>
-      </div>
-      {entry ? (
-        <dl className="fish-book-stats">
-          <div>
-            <dt>最大</dt>
-            <dd>{entry.bestSizeCm} cm</dd>
-          </div>
-          <div>
-            <dt>钓到</dt>
-            <dd>{entry.catchCount} 条</dd>
-          </div>
-        </dl>
-      ) : null}
-      <p className="fish-book-hint">
-        {fish.hint}
-        {fish.conditionLabel ? `（${fish.conditionLabel}）` : ''}
-      </p>
-      {entry && <small className="fish-book-habitats">出没：{fish.habitats.join('、')}</small>}
+      <button
+        className="fish-book-card-button"
+        onClick={onSelect}
+        aria-label={entry ? `观察${fish.name}` : `查看未发现鱼的线索：${fish.hint}`}
+      >
+        <div className="fish-book-image">
+          <FishIcon look={fish.look} className="fish-book-fish" />
+          <span>{entry ? '观察 ↗' : '未发现'}</span>
+        </div>
+        <div className="fish-book-name">
+          <strong>{entry ? fish.name : '？？？'}</strong>
+          <span className={`fishing-rarity ${fish.rarity}`}>{RARITY_LABELS[fish.rarity]}</span>
+        </div>
+        <p className="fish-book-hint">
+          {fish.hint}
+          {fish.conditionLabel ? `（${fish.conditionLabel}）` : ''}
+        </p>
+        {entry && (
+          <span className="fish-book-card-record">
+            最大 {entry.bestSizeCm} cm<span>{entry.catchCount} 条</span>
+          </span>
+        )}
+      </button>
     </li>
+  )
+}
+
+function FishObservation({
+  fish,
+  entry,
+  onClose,
+  onPrevious,
+  onNext,
+}: {
+  fish: FishCatalogEntry
+  entry?: CollectionEntry
+  onClose: () => void
+  onPrevious?: () => void
+  onNext?: () => void
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const node = dialog.current!,
+      previous = document.activeElement
+    node.showModal()
+    return () => {
+      node.close()
+      if (previous instanceof HTMLElement && previous.isConnected)
+        previous.focus({ preventScroll: true })
+    }
+  }, [])
+  return (
+    <dialog
+      ref={dialog}
+      className="fish-observation"
+      aria-label={entry ? `${fish.name} · 3D观赏` : '未发现鱼的线索'}
+      onCancel={(event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        onClose()
+      }}
+      onKeyDown={(event) => {
+        event.stopPropagation()
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          onClose()
+          return
+        }
+        if (
+          event.target instanceof HTMLElement &&
+          ['INPUT', 'TEXTAREA'].includes(event.target.tagName)
+        )
+          return
+        if (event.key === 'ArrowLeft') {
+          event.preventDefault()
+          onPrevious?.()
+        }
+        if (event.key === 'ArrowRight') {
+          event.preventDefault()
+          onNext?.()
+        }
+      }}
+      onKeyUp={(event) => event.stopPropagation()}
+    >
+      <header className="fish-observation-heading">
+        <div>
+          <small className="fish-book-eyebrow">海洋观察 · {entry ? '已收集' : '等待发现'}</small>
+          <h2>{entry ? fish.name : '神秘的海中邻居'}</h2>
+        </div>
+        <button className="fishing-cancel" onClick={onClose} aria-label="返回图鉴">
+          返回图鉴 ×
+        </button>
+      </header>
+      {entry ? (
+        <FishPreview fish={fish} sizeCm={entry.bestSizeCm} />
+      ) : (
+        <div className="fish-unknown-preview">
+          <FishIcon look={fish.look} />
+          <span>？？？</span>
+        </div>
+      )}
+      <div className="fish-observation-details">
+        {entry && (
+          <dl className="fish-observation-stats">
+            <div>
+              <dt>最大尺寸</dt>
+              <dd>
+                {entry.bestSizeCm}
+                <small> cm</small>
+              </dd>
+            </div>
+            <div>
+              <dt>钓获次数</dt>
+              <dd>
+                {entry.catchCount}
+                <small> 次</small>
+              </dd>
+            </div>
+            <div>
+              <dt>稀有度</dt>
+              <dd className="fish-stat-rarity">{RARITY_LABELS[fish.rarity]}</dd>
+            </div>
+          </dl>
+        )}
+        <p>{fish.hint}</p>
+        <div className="fish-observation-tags">
+          {fish.habitats.map((habitat) => (
+            <span key={habitat}>{habitat}</span>
+          ))}
+          {fish.conditionLabel && <span>{fish.conditionLabel}</span>}
+        </div>
+        {entry && (
+          <details>
+            <summary>观察笔记</summary>
+            <p>
+              {fish.observation ?? `${fish.hint} 在${fish.habitats.join('、')}留心寻找它的身影。`}
+            </p>
+            <p>
+              首次记录：{new Date(entry.firstCaughtAt).toLocaleDateString('zh-CN')} · 最近钓获：
+              {new Date(entry.lastCaughtAt).toLocaleDateString('zh-CN')}
+            </p>
+          </details>
+        )}
+      </div>
+      {onNext && (
+        <footer className="fish-observation-navigation">
+          <button onClick={onPrevious}>← 上一条</button>
+          <span>拖动观察每一处细节</span>
+          <button onClick={onNext}>下一条 →</button>
+        </footer>
+      )}
+    </dialog>
   )
 }

@@ -1,4 +1,5 @@
 import { useGameStore, type CatchNote } from '../store/gameStore'
+import { CATCH_PRESENTATION } from '../themes/shared/boatFishing'
 import { FishIcon } from './FishIcon'
 import type { FishingOutcome, FishingSnapshot } from '../themes/shared/boatFishing'
 
@@ -147,7 +148,11 @@ function Body({
     case 'result':
       return (
         <>
-          <Heading title={OUTCOME_TITLES[fishing.outcome]} />
+          <Heading
+            title={
+              fishing.catch?.look.shape === 'shark' ? '遇见鲸鲨！' : OUTCOME_TITLES[fishing.outcome]
+            }
+          />
           {fishing.catch ? (
             <div className="fishing-catch">
               <FishIcon look={fishing.catch.look} />
@@ -160,7 +165,9 @@ function Body({
               <button
                 type="button"
                 className="fishing-cancel fishing-book-link"
-                onClick={() => useGameStore.getState().setFishBookOpen(true)}
+                onClick={() =>
+                  useGameStore.getState().setFishBookOpen(true, fishing.catch?.speciesId)
+                }
               >
                 📖 打开图鉴
               </button>
@@ -170,10 +177,24 @@ function Body({
               {OUTCOME_HINTS[fishing.outcome as Exclude<FishingOutcome, 'caught'>]}
             </p>
           )}
-          <button type="button" className="fishing-action" onClick={onPress}>
-            再钓一次 <kbd>F</kbd>
-          </button>
-          <small className="fishing-hint">开船离开即可继续航行。</small>
+          {fishing.outcome === 'caught' && (fishing.elapsed ?? 0) < CATCH_PRESENTATION.duration ? (
+            <button
+              type="button"
+              className="fishing-action"
+              onClick={onCancel}
+              disabled={(fishing.elapsed ?? 0) < CATCH_PRESENTATION.protected}
+            >
+              {(fishing.elapsed ?? 0) < CATCH_PRESENTATION.protected ? '展示渔获…' : '跳过展示'}{' '}
+              <kbd>Q</kbd>
+            </button>
+          ) : (
+            <>
+              <button type="button" className="fishing-action" onClick={onPress}>
+                再钓一次 <kbd>F</kbd>
+              </button>
+              <small className="fishing-hint">开船离开即可继续航行。</small>
+            </>
+          )}
         </>
       )
   }

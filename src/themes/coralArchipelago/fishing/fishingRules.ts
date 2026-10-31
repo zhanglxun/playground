@@ -47,10 +47,12 @@ export interface FishSpecies {
   look: FishLook
   /** 出没提示（图鉴里未钓到时显示）。 */
   hint: string
+  observation?: string
 }
 
 /**
- * 首版 10 种（2026-10-27 用户定）：按辨识度排，前两种是招牌——蝠鲼、翻车鲀。
+ * 1.12.1 在首版 10 种上增加灯笼鱼、三文鱼、鲸鲨、金枪鱼、章鱼和黑鳕鱼。
+ * 首版（2026-10-27 用户定）：按辨识度排，前两种是招牌——蝠鲼、翻车鲀。
  * 普通 5、少见 3、稀有 2；每个水域 3～5 种；狮子鱼只在夜里、翻车鲀只在雨天。
  * 原来阶段 D 的金鲳、珊瑚石斑辨识度一般，换掉（没进过存档）。
  */
@@ -228,6 +230,123 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     },
     hint: '浅水里到处都是的小蓝鱼。',
   },
+  {
+    id: 'lantern-fish',
+    name: '灯笼鱼',
+    rarity: 'rare',
+    sizeCm: [18, 55],
+    strength: 0.95,
+    zones: { shallow: 0, reef: 0, drop: 0.45, open: 0.25 },
+    condition: 'night',
+    look: {
+      shape: 'lantern',
+      proportions: [0.9, 1, 1],
+      color: '#566080',
+      accent: '#283445',
+      pattern: 'back',
+      tail: '#69778d',
+    },
+    hint: '夜幕下，断崖边亮起一盏小灯。',
+    observation:
+      '这位深海小邻居把灯笼顶在头上。慢慢转动模型，可以看见弯弯的灯杆、大嘴和小小的鱼鳍。点亮提灯，看看它在暗水中的暖光。',
+  },
+  {
+    id: 'salmon',
+    name: '三文鱼',
+    rarity: 'uncommon',
+    sizeCm: [45, 95],
+    strength: 1.05,
+    zones: { shallow: 0, reef: 0, drop: 1.2, open: 0.5 },
+    look: {
+      shape: 'salmon',
+      proportions: [1.35, 0.85, 1.2],
+      color: '#bacdd0',
+      accent: '#405f72',
+      pattern: 'spots',
+      patternCount: 7,
+      tail: '#637c86',
+    },
+    hint: '断崖边掠过一道银色的身影。',
+    observation:
+      '银色侧腹像把海面的光收进了身体。转到侧面，观察它细长的身体、背上的小斑点和尾前那片小鳍。',
+  },
+  {
+    id: 'whale-shark',
+    name: '鲸鲨',
+    rarity: 'rare',
+    sizeCm: [450, 900],
+    strength: 1.4,
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0.4 },
+    look: {
+      shape: 'shark',
+      proportions: [1.5, 1.2, 1],
+      color: '#3d6b7c',
+      accent: '#d8e7d8',
+      pattern: 'spots',
+      patternCount: 9,
+      tail: '#3d6b7c',
+    },
+    hint: '外海的巨大斑点身影，安静地游过。',
+    observation:
+      '宽宽的头、铺满身体的浅色斑点，以及缓慢摆动的尾巴，是认出它的线索。相遇时，它会浮到小艇旁边，和你一起留下这次海上记录。',
+  },
+  {
+    id: 'tuna',
+    name: '金枪鱼',
+    rarity: 'uncommon',
+    sizeCm: [80, 220],
+    strength: 1.2,
+    zones: { shallow: 0, reef: 0, drop: 0.5, open: 1.25 },
+    look: {
+      shape: 'tuna',
+      proportions: [1.3, 1, 1],
+      color: '#a8c9d4',
+      accent: '#234d72',
+      pattern: 'back',
+      tail: '#d8b94a',
+    },
+    hint: '外海一道快影，月牙尾划开水波。',
+    observation:
+      '厚实的身体在细细的尾柄处收紧，尾巴像一弯月牙。背腹两排黄色小鳍很显眼；试试特色演示，看看它短促加速的姿态。',
+  },
+  {
+    id: 'octopus',
+    name: '章鱼',
+    rarity: 'uncommon',
+    sizeCm: [20, 70],
+    strength: 0.85,
+    zones: { shallow: 1.4, reef: 3, drop: 0, open: 0 },
+    look: {
+      shape: 'octopus',
+      proportions: [1, 1, 1],
+      color: '#c37764',
+      accent: '#824b52',
+      tail: '#bc705d',
+      pattern: 'none',
+    },
+    hint: '礁石旁，一圈卷卷的腕足轻轻展开。',
+    observation:
+      '转动它，数一数八条腕足。每条腕足都有自己的弯曲方向，下面藏着浅色吸盘。它会收拢身体，再把腕足轻轻舒展开。',
+  },
+  {
+    id: 'sablefish',
+    name: '黑鳕鱼',
+    rarity: 'uncommon',
+    sizeCm: [40, 100],
+    strength: 0.95,
+    zones: { shallow: 0, reef: 0, drop: 1.1, open: 0.5 },
+    look: {
+      shape: 'cod',
+      proportions: [1.4, 0.85, 1.25],
+      color: '#77888c',
+      accent: '#303d46',
+      tail: '#425660',
+      pattern: 'back',
+    },
+    hint: '断崖的暗水里，藏着深灰色的长身鱼。',
+    observation:
+      '它的深色背部与浅色腹部在侧光下更容易看清。放慢动作，观察圆润的头、修长的身体和彼此分开的背鳍。',
+  },
 ]
 
 /** 这种鱼此刻能不能出现（条件鱼只在夜里/雨天）。 */
@@ -349,6 +468,8 @@ export const FISH_CATALOG: FishCatalog = {
       rarity: species.rarity,
       look: species.look,
       hint: species.hint,
+      observation: species.observation,
+      sizeRangeCm: species.sizeCm,
       habitats: ZONE_ORDER.filter((candidate) => species.zones[candidate] > 0)
         .sort((a, b) => species.zones[b] - species.zones[a])
         .map((candidate) => ZONE_LABELS[candidate]),

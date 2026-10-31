@@ -13,16 +13,71 @@ export function FishIcon({
   className?: string
 }) {
   const clip = useId()
+  if (look.shape === 'octopus')
+    return (
+      <svg className={className} viewBox="0 0 72 40" aria-hidden="true">
+        {Array.from({ length: 8 }, (_, i) => {
+          const x = 10 + i * 7.4
+          return (
+            <path
+              key={i}
+              d={`M${28 + i * 2.3} 23 Q${x} 40 ${x - 3} 30 Q${x - 5} 26 ${x - 7} 31`}
+              stroke={look.tail ?? look.color}
+              strokeWidth="3.2"
+              fill="none"
+              strokeLinecap="round"
+            />
+          )
+        })}
+        <ellipse cx="36" cy="16" rx="12" ry="13" fill={look.color} />
+        <ellipse cx="31" cy="20" rx="3" ry="4" fill="#f3eadb" />
+        <ellipse cx="41" cy="20" rx="3" ry="4" fill="#f3eadb" />
+        <circle cx="31" cy="21" r="1.6" fill="#20323a" />
+        <circle cx="41" cy="21" r="1.6" fill="#20323a" />
+      </svg>
+    )
+  if (look.shape === 'shark')
+    return (
+      <svg className={className} viewBox="0 0 72 40" aria-hidden="true">
+        <path
+          d="M8 17 Q9 10 25 12 L36 13 L40 4 L43 15 Q51 18 59 20 L68 8 L65 22 L69 30 L59 25 Q48 26 39 26 L33 35 L29 26 Q12 26 8 22 Z"
+          fill={look.color}
+        />
+        <path d="M9 22 Q24 28 57 24 Q35 29 12 26 Z" fill="#d2e1d6" />
+        {[15, 22, 29, 36, 43, 50].map((x, i) => (
+          <g key={x}>
+            <circle cx={x} cy={16 + i * 0.5} r="1" fill={look.accent} />
+            <circle cx={x + 2} cy="22" r="0.8" fill={look.accent} />
+          </g>
+        ))}
+        <circle cx="12" cy="18" r="1.2" fill="#21343c" />
+      </svg>
+    )
+  if (look.shape === 'lantern')
+    return (
+      <svg className={className} viewBox="0 0 72 40" aria-hidden="true">
+        <path d="M39 14 Q35 -2 21 5 L19 11" stroke={look.color} strokeWidth="2" fill="none" />
+        <circle cx="19" cy="10" r="4.2" fill="#ffe795" />
+        <path d="M48 26 L62 16 L58 26 L62 35 Z" fill={look.tail ?? look.color} />
+        <ellipse cx="34" cy="25" rx="17" ry="12" fill={look.color} />
+        <path d="M19 23 L28 26 L19 30 Z" fill="#24313a" />
+        <circle cx="26" cy="20" r="2.4" fill="#f5eddf" />
+        <circle cx="26" cy="20" r="1.3" fill="#182a31" />
+      </svg>
+    )
   if (look.shape === 'ray') return <RayIcon look={look} className={className} />
   if (look.shape === 'disc') return <DiscIcon look={look} className={className} />
   const [length, height] = look.proportions
   // 体长 44 × length、体高 13 × height，居中放在 72 × 40 里，鼻尖朝左。
   const half = Math.min(17, 6.5 * height)
-  const len = Math.min(54, 44 * length)
+  const len = Math.min(48, 44 * length)
   const nose = 36 - len / 2,
     tailRoot = 36 + len / 2
   const body = `M${nose} 20 C${nose + len * 0.25} ${20 - half * 1.5} ${tailRoot - len * 0.25} ${20 - half * 1.2} ${tailRoot} 20 C${tailRoot - len * 0.25} ${20 + half * 1.2} ${nose + len * 0.25} ${20 + half * 1.5} ${nose} 20 Z`
-  const tail = `M${tailRoot - 2} 20 L${tailRoot + 10} ${20 - half * 0.9 - 3} L${tailRoot + 6} 20 L${tailRoot + 10} ${20 + half * 0.9 + 3} Z`
+  const tail =
+    look.shape === 'tuna'
+      ? `M${tailRoot - 2} 20 L${tailRoot + 11} 4 L${tailRoot + 5} 20 L${tailRoot + 11} 36 Z`
+      : `M${tailRoot - 2} 20 L${tailRoot + 10} ${20 - half * 0.9 - 3} L${tailRoot + 6} 20 L${tailRoot + 10} ${20 + half * 0.9 + 3} Z`
   const count = look.patternCount ?? 1
   return (
     <svg className={className} viewBox="0 0 72 40" aria-hidden="true">
@@ -48,6 +103,15 @@ export function FishIcon({
           strokeWidth="1.4"
           fill="none"
         />
+      )}
+      {(look.shape === 'salmon' || look.shape === 'cod') && (
+        <path
+          d={`M38 ${20 - half} l5 -5 l4 7 M48 ${20 - half * 0.7} l3 -4 l3 5`}
+          fill={look.accent}
+        />
+      )}
+      {look.shape === 'tuna' && (
+        <path d="M42 11 L46 5 L49 13 M48 13 L51 9 L53 15 M53 16 L56 13 L58 18" fill={look.tail} />
       )}
       <path d={tail} fill={look.tail ?? look.color} />
       <path d={body} fill={look.color} />

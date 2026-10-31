@@ -315,6 +315,7 @@ export class Game {
       this.boatNavigation = boatNavigation
       const free = () =>
         !this.clock.getSnapshot().isPaused &&
+        !useGameStore.getState().fishBookOpen &&
         !this.buildPreviewController.getSnapshot().activeDefinitionId &&
         !this.roadDrawController.isActive() &&
         !this.decorationPreviewController.getSnapshot().activeDecorationDefinitionId
@@ -769,11 +770,21 @@ export class Game {
         // 镜头正跟着小艇时，推近看钓鱼人把鱼举起来。
         if (this.boatFollowing) {
           const zoom = this.cameraController.camera.zoom
-          this.catchZoom = { from: zoom, peak: Math.max(zoom, CATCH_ZOOM), elapsed: 0, set: zoom }
+          this.catchZoom = {
+            from: zoom,
+            peak:
+              snapshot?.phase === 'result' && snapshot.catch?.look.shape === 'shark'
+                ? Math.min(zoom, 2.6)
+                : Math.max(zoom, CATCH_ZOOM),
+            elapsed: 0,
+            set: zoom,
+          }
         }
       }
       this.lastFishingPhase = phase
     }
+    if (this.catchZoom && snapshot?.phase === 'result' && snapshot.outcome === 'caught')
+      this.catchZoom.elapsed = Math.max(0, (snapshot.elapsed ?? 0) - realSeconds)
     this.updateCatchZoom(realSeconds)
     useGameStore.getState().setFishing(snapshot)
   }
@@ -1501,6 +1512,13 @@ export class Game {
   }
 
   private render(realDeltaSeconds: number): void {
+    // The modal keeps the last island frame behind it; only its single specimen renders.
+    // This also prevents two WebGL scenes competing while the player inspects a fish.
+    if (useGameStore.getState().fishBookOpen) {
+      this.boatDriving?.update()
+      this.updateBoatFishing(0)
+      return
+    }
     const startedAt = performance.now()
     // 设施模型的每帧推进放在渲染阶段，不在 `fixedUpdate` 里。
     //
@@ -1531,7 +1549,7 @@ export class Game {
     this.visitorRenderer.updateParadeAudience(this.paradeRenderer.getAudienceContext())
     this.publishParadeState()
     this.boatDriving?.update()
-    this.updateBoatFishing(isPaused ? 0 : realDeltaSeconds)
+    this.updateBoatFishing(isPaused || useGameStore.getState().fishBookOpen ? 0 : realDeltaSeconds)
     this.updateBoatCamera()
     this.cameraController.update(realDeltaSeconds)
     this.sceneManager.advanceRealtimeEffects(realDeltaSeconds)
@@ -2128,14 +2146,19 @@ export class Game {
 }
 import { bindBoatDriving, type BoatDrivingBinding } from '../themes/shared/bindBoatDriving'
 import { getBoatNavigation, type BoatNavigation } from '../themes/shared/boatNavigation'
-import { getBoatFishing, type BoatFishing, type FishingCatch } from '../themes/shared/boatFishing'
+import {
+  CATCH_PRESENTATION,
+  getBoatFishing,
+  type BoatFishing,
+  type FishingCatch,
+} from '../themes/shared/boatFishing'
 import { bindBoatFishing, type BoatFishingBinding } from '../themes/shared/bindBoatFishing'
 import { Vector3 } from 'three'
 
 const BOAT_FOLLOW_ZOOM = 2
 /** 钓上鱼时推近到这一档，停留到钓鱼人举完鱼（与 `fishingVisuals.ts` 的跃出 + 举鱼时长一致）。 */
 const CATCH_ZOOM = 3.4
-const CATCH_HOLD_SECONDS = 4.2
+const CATCH_HOLD_SECONDS = CATCH_PRESENTATION.duration
 /** 0～1 的 smoothstep。 */
 function smoothstep01(x: number): number {
   return x * x * (3 - 2 * x)

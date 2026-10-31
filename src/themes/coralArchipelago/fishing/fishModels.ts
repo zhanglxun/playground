@@ -59,27 +59,129 @@ function triangle(
 function finish(b: Builder): THREE.BufferGeometry {
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(b.positions, 3))
-  geometry.setAttribute('aAlong', new THREE.Float32BufferAttribute(b.along, 1))
-  geometry.setAttribute('aPart', new THREE.Float32BufferAttribute(b.part, 1))
+  geometry.setAttribute(
+    'aShape',
+    new THREE.Float32BufferAttribute(
+      b.along.flatMap((along, i) => [along, b.part[i]!, b.span[i]!]),
+      3,
+    ),
+  )
   geometry.setAttribute('aAnchor', new THREE.Float32BufferAttribute(b.anchor, 3))
-  geometry.setAttribute('aSpan', new THREE.Float32BufferAttribute(b.span, 1))
   geometry.computeVertexNormals()
   return geometry
 }
 
+/** Compact solid geometry with per-part shader colouring. */
+function ellipsoid(b: Builder, center: number[], scale: number[], part: number) {
+  const rows = part === PART_BODY ? 5 : part === 4 ? 2 : 3,
+    sides = part === PART_BODY ? 8 : 4
+  const ring = (y: number, a: number) => [
+    center[0]! + Math.sin(y) * Math.cos(a) * scale[0]!,
+    center[1]! + Math.cos(y) * scale[1]!,
+    center[2]! + Math.sin(y) * Math.sin(a) * scale[2]!,
+  ]
+  for (let j = 0; j < rows; j++)
+    for (let i = 0; i < sides; i++) {
+      const y = (j * Math.PI) / rows,
+        next = ((j + 1) * Math.PI) / rows,
+        a = (i * Math.PI * 2) / sides,
+        end = ((i + 1) * Math.PI * 2) / sides
+      if (j < rows - 1) triangle(b, ring(y, a), ring(next, end), ring(next, a), part, center)
+      if (j > 0) triangle(b, ring(y, a), ring(y, end), ring(next, end), part, center)
+    }
+}
+function tube(b: Builder, from: number[], to: number[], radius: number, part: number) {
+  const direction = new THREE.Vector3(...(to as [number, number, number]))
+    .sub(new THREE.Vector3(...(from as [number, number, number])))
+    .normalize()
+  const u = new THREE.Vector3(1, 0, 0)
+  if (Math.abs(direction.x) > 0.9) u.set(0, 1, 0)
+  u.cross(direction).normalize().multiplyScalar(radius)
+  const v = direction.clone().cross(u).normalize().multiplyScalar(radius)
+  const point = (p: number[], i: number) =>
+    new THREE.Vector3(...(p as [number, number, number]))
+      .addScaledVector(u, Math.cos((i * Math.PI) / 3))
+      .addScaledVector(v, Math.sin((i * Math.PI) / 3))
+      .toArray()
+  for (let i = 0; i < 6; i++) {
+    triangle(b, point(from, i), point(to, i + 1), point(to, i), part, from)
+    triangle(b, point(from, i), point(from, i + 1), point(to, i + 1), part, from)
+  }
+}
+function octopusGeometry(detail: boolean): THREE.BufferGeometry {
+  const b = builder()
+  ellipsoid(b, [0, 0.18, 0], [0.23, 0.3, 0.23], PART_BODY)
+  const segments = detail ? 9 : 5
+  for (let arm = 0; arm < 8; arm++) {
+    const a = (arm * Math.PI) / 4
+    let previous = [Math.cos(a) * 0.12, 0.02, Math.sin(a) * 0.12]
+    for (let k = 1; k <= segments; k++) {
+      const t = k / segments,
+        r = 0.12 + 0.47 * Math.sin(t * 1.9),
+        angle = a + t * t * 0.65
+      const point = [
+        Math.cos(angle) * r,
+        -0.08 - 0.14 * Math.sin(t * Math.PI) + t * t * 0.12,
+        Math.sin(angle) * r,
+      ]
+      tube(b, previous, point, 0.047 * (1 - t * 0.87), PART_TAIL)
+      if (detail && k % 2 === 0)
+        ellipsoid(b, [point[0]!, point[1]! - 0.025, point[2]!], [0.018, 0.009, 0.018], 6)
+      previous = point
+    }
+  }
+  for (const side of [-1, 1]) {
+    ellipsoid(b, [side * 0.11, 0.13, 0.2], [0.045, 0.057, 0.03], 6)
+    ellipsoid(b, [side * 0.11, 0.13, 0.225], [0.024, 0.033, 0.016], 4)
+  }
+  return finish(b)
+}
+
 /** 普通鱼：六棱纺锤身（顶、底各一条脊），分叉尾，背鳍，一对胸鳍。约 70 面。 */
-function fishGeometry(): THREE.BufferGeometry {
+function fishGeometry(shape: FishShape, detail: boolean): THREE.BufferGeometry {
   const b = builder()
   // [z, 体高倍数, 体宽倍数]：鼻尖 → 尾柄。
-  const rings: readonly (readonly [number, number, number])[] = [
+  let rings: readonly (readonly [number, number, number])[] = [
     [0.36, 0.55, 0.6],
     [0.14, 1, 1],
     [-0.12, 0.85, 0.85],
     [-0.32, 0.42, 0.5],
     [-0.42, 0.2, 0.25],
   ]
-  const H = 0.2,
-    W = 0.09,
+  if (shape === 'shark')
+    rings = [
+      [0.47, 0.7, 1.2],
+      [0.28, 0.95, 1.15],
+      [0, 1, 1],
+      [-0.28, 0.5, 0.6],
+      [-0.43, 0.15, 0.22],
+    ]
+  if (shape === 'tuna')
+    rings = [
+      [0.36, 0.45, 0.6],
+      [0.12, 1, 1],
+      [-0.08, 0.9, 0.9],
+      [-0.32, 0.3, 0.35],
+      [-0.47, 0.08, 0.15],
+    ]
+  if (shape === 'salmon' || shape === 'cod')
+    rings = [
+      [0.39, 0.6, 0.65],
+      [0.19, 0.85, 0.9],
+      [-0.08, 0.9, 1],
+      [-0.32, 0.55, 0.6],
+      [-0.44, 0.25, 0.3],
+    ]
+  if (shape === 'lantern')
+    rings = [
+      [0.37, 0.8, 0.7],
+      [0.21, 1.25, 1.3],
+      [-0.06, 1.1, 1.25],
+      [-0.28, 0.55, 0.6],
+      [-0.4, 0.15, 0.2],
+    ]
+  const H = shape === 'shark' ? 0.13 : shape === 'tuna' ? 0.23 : 0.2,
+    W = shape === 'shark' ? 0.2 : shape === 'lantern' ? 0.16 : shape === 'tuna' ? 0.15 : 0.09,
     SIDES = 6
   const ring = (k: number, i: number) => {
     const [z, h, w] = rings[k]!
@@ -120,6 +222,70 @@ function fishGeometry(): THREE.BufferGeometry {
       PART_PECTORAL,
       root,
     )
+  }
+  // Tiny eyes are omitted from the distant instanced population.
+  for (const side of detail ? [-1, 1] : []) {
+    ellipsoid(b, [side * W * 0.72, H * 0.28, 0.32], [0.022, 0.03, 0.025], 4)
+    if (shape !== 'fish')
+      ellipsoid(b, [side * (W * 0.72 + 0.009), H * 0.36, 0.33], [0.009, 0.009, 0.009], 6)
+  }
+  if (shape === 'tuna') {
+    // A tall crescent tail and separate golden finlets define the silhouette.
+    triangle(b, [0, 0, -0.43], [0, 0.34, -0.72], [0, 0.09, -0.58], PART_TAIL)
+    triangle(b, [0, 0, -0.43], [0, -0.32, -0.72], [0, -0.09, -0.58], PART_TAIL)
+    for (let i = 0; i < 4; i++)
+      for (const sign of [-1, 1]) {
+        const z = -0.2 - i * 0.06,
+          y = sign * (0.16 - i * 0.035)
+        triangle(b, [0, y, z], [0, y + sign * 0.07, z - 0.035], [0, y, z - 0.06], 7)
+      }
+  }
+  if (shape === 'salmon' || shape === 'cod') {
+    triangle(
+      b,
+      [0, H * 0.7, -0.19],
+      [0, H * (shape === 'cod' ? 1.35 : 1.1), -0.25],
+      [0, H * 0.45, -0.35],
+      PART_DORSAL,
+      [0, H * 0.6, -0.25],
+    )
+  }
+  if (shape === 'shark') {
+    for (const side of [-1, 1]) {
+      triangle(
+        b,
+        [side * 0.15, 0, 0.18],
+        [side * 0.52, -0.05, -0.12],
+        [side * 0.14, -0.04, -0.12],
+        PART_PECTORAL,
+        [side * 0.15, 0, 0.1],
+      )
+      for (let i = 0; i < 4; i++) {
+        const z = 0.26 - i * 0.028
+        tube(b, [side * 0.21, 0.04, z], [side * 0.205, -0.045, z], 0.004, 4)
+      }
+    }
+    tube(b, [-0.12, -0.03, 0.46], [0.12, -0.03, 0.46], 0.009, 4)
+    triangle(b, [0, 0, -0.42], [0, 0.35, -0.7], [0, 0.07, -0.57], PART_TAIL)
+  }
+  if (shape === 'lantern') {
+    const points = [
+      [0, 0.22, 0.2],
+      [0, 0.46, 0.23],
+      [0, 0.57, 0.39],
+      [0, 0.5, 0.57],
+    ]
+    for (let i = 1; i < points.length; i++) tube(b, points[i - 1]!, points[i]!, 0.013, 8)
+    ellipsoid(b, points[3]!, [0.06, 0.065, 0.06], 5)
+    ellipsoid(b, [0, -0.07, 0.405], [0.105, 0.08, 0.035], 4)
+    for (let i = -2; i <= 2; i++)
+      triangle(
+        b,
+        [i * 0.03 - 0.009, -0.02, 0.44],
+        [i * 0.03, -0.06, 0.445],
+        [i * 0.03 + 0.009, -0.02, 0.44],
+        6,
+      )
   }
   return finish(b)
 }
@@ -187,7 +353,24 @@ function discGeometry(): THREE.BufferGeometry {
   return finish(b)
 }
 
-const SHAPES: Record<FishShape, number> = { fish: 0, ray: 1, disc: 2 }
+const SHAPES: Record<FishShape, number> = {
+  fish: 0,
+  ray: 1,
+  disc: 2,
+  lantern: 3,
+  salmon: 4,
+  shark: 5,
+  tuna: 6,
+  octopus: 7,
+  cod: 8,
+}
+export const FISH_SHAPES = Object.keys(SHAPES) as FishShape[]
+export function shapeMap<T>(make: (shape: FishShape) => T): Record<FishShape, T> {
+  return Object.fromEntries(FISH_SHAPES.map((shape) => [shape, make(shape)])) as Record<
+    FishShape,
+    T
+  >
+}
 
 /** 被海水染的颜色（参考视频里水下的鱼都偏灰蓝、发虚）。 */
 const WATER_TINT = new THREE.Color(0x1f6f80)
@@ -204,10 +387,11 @@ function fishMaterial(ctx: LowPolyModelContext, shape: FishShape, underwater: bo
       .replace(
         '#include <common>',
         `#include <common>
-        attribute float aAlong;
-        attribute float aPart;
+        attribute vec3 aShape;
+        #define aAlong aShape.x
+        #define aPart aShape.y
+        #define aSpan aShape.z
         attribute vec3 aAnchor;
-        attribute float aSpan;
         attribute vec3 aColor;
         attribute vec3 aAccent;
         attribute vec3 aTail;
@@ -234,19 +418,24 @@ function fishMaterial(ctx: LowPolyModelContext, shape: FishShape, underwater: bo
         vPattern = aPattern;
         // 鳍按根部缩放：背鳍拉高（x），胸鳍整片放大（y）。
         if (aPart > 1.5 && aPart < 2.5) transformed = aAnchor + (transformed - aAnchor) * vec3(1.0, aFin.x, 1.0 + (aFin.x - 1.0) * 0.3);
-        if (aPart > 2.5) transformed = aAnchor + (transformed - aAnchor) * aFin.y;
+        if (aPart > 2.5 && aPart < 3.5) transformed = aAnchor + (transformed - aAnchor) * aFin.y;
         vLocal = transformed;
         // 鼓气（刺鲀钓上来）：身体往球形鼓。
         if (aPart < 0.5 && aPattern.z > 0.0) transformed = mix(transformed, normalize(transformed + vec3(0.0, 0.0, 0.04)) * 0.3, aPattern.z);
-        #if SHAPE == 0
+        #if SHAPE == 0 || SHAPE == 3 || SHAPE == 4 || SHAPE == 5 || SHAPE == 6 || SHAPE == 8
           // 后半截身体左右摆，波从头往尾传；头也跟着轻轻反向晃一点。
           float w = smoothstep(0.2, 1.0, aAlong);
           transformed.x += sin(aSwim.x - aAlong * 4.0) * aSwim.y * w * 0.2 - sin(aSwim.x) * aSwim.y * 0.015;
-          if (aPart > 2.5) transformed.y += sin(aSwim.x * 1.7) * 0.03 * aFin.y;
+          if (aPart > 2.5 && aPart < 3.5) transformed.y += sin(aSwim.x * 1.7) * 0.03 * aFin.y;
         #elif SHAPE == 1
           // 魟扇翼：越靠翼梢起伏越大，波从前往后传一点。
           transformed.y += sin(aSwim.x - aAlong * 1.5) * aSwim.y * pow(aSpan, 1.5) * 0.4;
           if (aPart > 0.5 && aPart < 1.5) transformed.x += sin(aSwim.x * 0.7 - aAlong * 3.0) * 0.05;
+        #elif SHAPE == 7
+          float arm = smoothstep(0.12, 0.55, length(transformed.xz));
+          float angle = atan(transformed.z, transformed.x);
+          transformed.y += sin(aSwim.x + angle * 2.0) * aSwim.y * arm * 0.09;
+          transformed.xz *= 1.0 + sin(aSwim.x * 0.7) * aSwim.y * arm * 0.12;
         #else
           // 翻车鲀：背鳍、臀鳍左右划水，身子几乎不动。
           if (aPart > 1.5) transformed.x += sin(aSwim.x) * aSwim.y * 0.25 * abs(transformed.y);
@@ -285,7 +474,7 @@ function fishMaterial(ctx: LowPolyModelContext, shape: FishShape, underwater: bo
           float d = abs(fract(t * count) - 0.5);
           mark = 1.0 - smoothstep(0.13, 0.19, d);
         } else if (kind > 1.5 && kind < 2.5) {
-          #if SHAPE == 0
+          #if SHAPE != 1 && SHAPE != 2
             // 背：上半身是花纹色（沙丁鱼的蓝背、雀鲷的深背）。
             mark = smoothstep(0.02, 0.09, vLocal.y);
           #else
@@ -307,8 +496,20 @@ function fishMaterial(ctx: LowPolyModelContext, shape: FishShape, underwater: bo
           // 染得太重在青绿礁坪上就和海床一个颜色了（2026-10-28 用户反馈看不到鱼）。
           base = mix(base, uWaterTint, 0.12 + depth * 0.08);
         #endif
+        if (vPart > 3.5 && vPart < 4.5) base = vec3(0.018, 0.035, 0.045);
+        if (vPart > 4.5 && vPart < 5.5) base = vec3(1.0, 0.81, 0.32);
+        if (vPart > 5.5 && vPart < 6.5) base = vec3(0.9, 0.94, 0.86);
+        if (vPart > 6.5 && vPart < 7.5) base = vColorT;
+        if (vPart > 7.5) base = vColorA;
+        #if SHAPE == 5
+          if (vPart < 0.5 && vLocal.y < -0.025) base = mix(base, vec3(0.7, 0.8, 0.78), 0.8);
+        #endif
         diffuseColor.rgb = base;`,
       )
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\nif (vPart > 4.5 && vPart < 5.5) totalEmissiveRadiance += vec3(1.0, 0.65, 0.12) * 1.5;',
+    )
   }
   material.customProgramCacheKey = () => `archipelago-fish-${shape}-${underwater ? 1 : 0}`
   return material
@@ -334,19 +535,29 @@ export interface FishBatch {
   commit(count: number): void
 }
 
-const geometryCache = new WeakMap<LowPolyModelContext, Record<FishShape, THREE.BufferGeometry>>()
+const geometryCache = new WeakMap<LowPolyModelContext, Map<string, THREE.BufferGeometry>>()
 
-function shapeGeometry(ctx: LowPolyModelContext, shape: FishShape) {
+function shapeGeometry(ctx: LowPolyModelContext, shape: FishShape, detail: boolean) {
   let cached = geometryCache.get(ctx)
   if (!cached) {
-    cached = {
-      fish: ctx.geometry(fishGeometry()),
-      ray: ctx.geometry(rayGeometry()),
-      disc: ctx.geometry(discGeometry()),
-    }
+    cached = new Map()
     geometryCache.set(ctx, cached)
   }
-  return cached[shape]
+  const key = `${shape}:${detail}`
+  let geometry = cached.get(key)
+  if (!geometry) {
+    geometry = ctx.geometry(
+      shape === 'ray'
+        ? rayGeometry()
+        : shape === 'disc'
+          ? discGeometry()
+          : shape === 'octopus'
+            ? octopusGeometry(detail)
+            : fishGeometry(shape, detail),
+    )
+    cached.set(key, geometry)
+  }
+  return geometry
 }
 
 export function createFishBatch(
@@ -356,7 +567,7 @@ export function createFishBatch(
   options: { underwater?: boolean; name?: string } = {},
 ): FishBatch {
   // 每批自己一份几何体副本：实例属性挂在几何体上，不同批的实例数不一样。
-  const geometry = ctx.geometry(shapeGeometry(ctx, shape).clone())
+  const geometry = ctx.geometry(shapeGeometry(ctx, shape, options.underwater === false).clone())
   const attribute = (name: string, size: number) => {
     const value = new THREE.InstancedBufferAttribute(new Float32Array(capacity * size), size)
     geometry.setAttribute(name, value)
@@ -374,6 +585,7 @@ export function createFishBatch(
     fishMaterial(ctx, shape, options.underwater ?? true),
     capacity,
   )
+  geometry.addEventListener('dispose', () => mesh.dispose())
   mesh.name = options.name ?? `Fish · ${shape}`
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
   mesh.frustumCulled = false
@@ -428,11 +640,9 @@ export function createCatchFish(ctx: LowPolyModelContext, name: string): CatchFi
   const group = new THREE.Group()
   group.name = name
   group.visible = false
-  const batches = {
-    fish: createFishBatch(ctx, 'fish', 1, { underwater: false, name: `${name} · fish` }),
-    ray: createFishBatch(ctx, 'ray', 1, { underwater: false, name: `${name} · ray` }),
-    disc: createFishBatch(ctx, 'disc', 1, { underwater: false, name: `${name} · disc` }),
-  }
+  const batches = shapeMap((shape) =>
+    createFishBatch(ctx, shape, 1, { underwater: false, name: `${name} · ${shape}` }),
+  )
   for (const batch of Object.values(batches)) group.add(batch.mesh)
   const matrix = new THREE.Matrix4()
   let current: FishShape | null = null

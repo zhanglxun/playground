@@ -1,3 +1,4 @@
+import { CATCH_PRESENTATION } from '../../shared/boatFishing'
 import type {
   BoatFishing,
   FishingCatch,
@@ -88,6 +89,10 @@ export class FishingSession implements BoatFishing {
   /** 此刻的昼夜和天气：决定夜间鱼、雨天鱼咬不咬钩。世界每帧更新。 */
   conditions: FishingConditions = { night: false, rain: false }
   readonly catalog = FISH_CATALOG
+  elapsedSeconds = 0
+  get presentationFacing(): number {
+    return Math.atan2(-this.view.rightZ, this.view.rightX)
+  }
   /** 画面右方；没给时按默认镜头（从 +x、-z 方向看）估一个。 */
   private view: FishingView = { rightX: Math.SQRT1_2, rightZ: Math.SQRT1_2 }
 
@@ -100,12 +105,20 @@ export class FishingSession implements BoatFishing {
 
   get engaged(): boolean {
     const kind = this.phase.kind
-    return kind === 'casting' || kind === 'waiting' || kind === 'reeling'
+    return (
+      kind === 'casting' ||
+      kind === 'waiting' ||
+      kind === 'reeling' ||
+      (this.phase.kind === 'result' &&
+        this.phase.outcome === 'caught' &&
+        this.phase.elapsed < CATCH_PRESENTATION.duration)
+    )
   }
 
   update(seconds: number, pose: BoatPose, input: FishingInput, view?: FishingView): void {
     if (!Number.isFinite(seconds) || seconds < 0) return
     const dt = Math.min(seconds, 0.1)
+    this.elapsedSeconds += dt
     this.pose = pose
     if (view) this.view = view
     const phase = this.phase
@@ -135,6 +148,11 @@ export class FishingSession implements BoatFishing {
         return
       case 'result':
         phase.elapsed += dt
+        if (phase.outcome === 'caught' && phase.elapsed < CATCH_PRESENTATION.duration) {
+          if (input.cancelPressed && phase.elapsed >= CATCH_PRESENTATION.protected)
+            phase.elapsed = CATCH_PRESENTATION.duration
+          return
+        }
         // 开船离开或停留够久，卡片自己收起。
         if (!settled || phase.elapsed > T.resultSeconds) this.phase = { kind: 'idle' }
         else if (input.actionPressed && this.readySpot)
@@ -178,7 +196,12 @@ export class FishingSession implements BoatFishing {
           strike: phase.strike,
         }
       case 'result':
-        return { phase: 'result', outcome: phase.outcome, catch: phase.fish }
+        return {
+          phase: 'result',
+          outcome: phase.outcome,
+          catch: phase.fish,
+          elapsed: phase.elapsed,
+        }
     }
   }
 

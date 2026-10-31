@@ -109,6 +109,7 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   /** 图鉴目录；只有带钓鱼玩法的主题才非空（图鉴入口也只在那时出现）。 */
   fishCatalog: FishCatalog | null
   fishBookOpen: boolean
+  fishBookSelection: string | null
   dayFraction: number
   /** 真实时钟进度，不受钉选影响 —— 顶部只读时间读数走它。 */
   clockDayFraction: number
@@ -149,7 +150,7 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   setFishing: (fishing: FishingSnapshot | null) => void
   setCatchNote: (catchNote: CatchNote | null) => void
   setFishCatalog: (fishCatalog: FishCatalog | null) => void
-  setFishBookOpen: (fishBookOpen: boolean) => void
+  setFishBookOpen: (fishBookOpen: boolean, speciesId?: string) => void
   parade: ParadeSnapshot
   setParade: (parade: ParadeSnapshot) => void
   setBadges: (badges: string[]) => void
@@ -213,6 +214,7 @@ export const useGameStore = create<GameUiState>((set) => ({
   catchNote: null,
   fishCatalog: null,
   fishBookOpen: false,
+  fishBookSelection: null,
   activeDefinitionId: null,
   anchor: null,
   hoveredCell: null,
@@ -300,8 +302,13 @@ export const useGameStore = create<GameUiState>((set) => ({
     set((state) => (state.fishing === null && fishing === null ? state : { fishing })),
   setCatchNote: (catchNote) => set({ catchNote }),
   setFishCatalog: (fishCatalog) =>
-    set(fishCatalog ? { fishCatalog } : { fishCatalog: null, fishBookOpen: false }),
-  setFishBookOpen: (fishBookOpen) => set({ fishBookOpen }),
+    set(
+      fishCatalog
+        ? { fishCatalog }
+        : { fishCatalog: null, fishBookOpen: false, fishBookSelection: null },
+    ),
+  setFishBookOpen: (fishBookOpen, speciesId) =>
+    set({ fishBookOpen, fishBookSelection: speciesId ?? null }),
   setBadges: (badges) => set({ badges }),
   setParkRating: (parkRating) => set({ parkRating }),
 }))

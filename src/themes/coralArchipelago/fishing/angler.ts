@@ -63,14 +63,18 @@ export const ANGLER_POSES = {
   /** 顶住了：后仰、扭向反方向（扭向由 `anglerPose` 按方向补上）。 */
   counter: pose({ lean: -0.22, arms: -0.15, rod: 0.35, crank: 0.7, shake: 0.05 }),
   /** 钓到了：双手把鱼举过头顶。 */
-  hold: pose({ lean: -0.12, arms: -1.55, rod: 0, rodVisible: false, holdingFish: true }),
+  hold: pose({ lean: -0.38, arms: -1.2, rod: 0, rodVisible: false, holdingFish: true }),
+  wave: pose({ lean: -0.05, arms: -1.3, rodVisible: false, holdingFish: false }),
   /** 没钓到：竿垂下来，人有点泄气。 */
   slump: pose({ lean: 0.24, arms: 0.4, rod: 0.25 }),
 } satisfies Record<string, AnglerPose>
 
 /** 钓鱼画面告诉钓鱼人此刻在干什么。 */
 export type AnglerCue =
-  | { kind: 'rest' | 'ready' | 'cast' | 'wait' | 'nibble' | 'bite' | 'reel' | 'hold' | 'slump' }
+  | {
+      kind:
+        'rest' | 'ready' | 'cast' | 'wait' | 'nibble' | 'bite' | 'reel' | 'hold' | 'wave' | 'slump'
+    }
   | { kind: 'windup'; power: number }
   /** 鱼往 `run`（画面左 -1 / 右 1）冲；`countering` 时人扭向反方向顶住。 */
   | { kind: 'run'; run: -1 | 1; countering: boolean }
@@ -114,7 +118,7 @@ const SEAT: Vec3 = [0, 0.36, -0.62]
 /** 竿子从握把底到竿梢的长度。 */
 const ROD_LENGTH = 2.1
 /** 双手（钓竿枢轴）在双臂组里的位置。 */
-const HANDS: Vec3 = [0, -0.08, 0.27]
+const HANDS: Vec3 = [0, -0.08, 0.42]
 
 type Part = readonly [THREE.BufferGeometry, number, Vec3, Vec3?, Vec3?]
 
@@ -172,7 +176,14 @@ function segment(
 export interface Angler {
   readonly root: THREE.Group
   /** 船体局部坐标里朝 `facing`（0 = 船头）转身，并朝 `cue` 的姿势平滑靠拢。 */
-  update(t: number, dt: number, cue: AnglerCue, facing: number, fishLook?: FishLook): void
+  update(
+    t: number,
+    dt: number,
+    cue: AnglerCue,
+    facing: number,
+    fishLook?: FishLook,
+    fishLength?: number,
+  ): void
   /** 竿梢的世界坐标。 */
   rodTip(target: THREE.Vector3): THREE.Vector3
   /** 双手的世界坐标（钓上来的鱼落到这里）。 */
@@ -239,17 +250,19 @@ export function createAngler(ctx: LowPolyModelContext, boat: THREE.Object3D): An
   arms.position.set(0, 0.3, 0)
   torso.add(arms)
   const elbows = [-1, 1].map((side) => [side * 0.19, -0.12, 0.1] as Vec3)
-  arms.add(
-    bake(
+  const armMeshes = [-1, 1].map((side, i) => {
+    const mesh = bake(
       ctx,
-      [-1, 1].flatMap((side, i): Part[] => [
+      [
         segment(ctx, [side * 0.19, 0.02, 0], elbows[i]!, 0.1, SHIRT),
         segment(ctx, elbows[i]!, [side * 0.045, HANDS[1], HANDS[2]], 0.085, SKIN),
         [ctx.round, SKIN, [side * 0.04, HANDS[1], HANDS[2]], [0.05, 0.05, 0.05]],
-      ]),
+      ],
       material,
-    ),
-  )
+    )
+    arms.add(mesh)
+    return mesh
+  })
 
   // 钓竿：枢轴在双手，握把在手下，竿身朝 +y。
   const rod = new THREE.Group()
@@ -280,7 +293,7 @@ export function createAngler(ctx: LowPolyModelContext, boat: THREE.Object3D): An
 
   return {
     root,
-    update(t, dt, cue, targetFacing, fishLook) {
+    update(t, dt, cue, targetFacing, fishLook, fishLength = 0.75) {
       const target = anglerPose(cue)
       // 指数平滑：任何帧率下同样的追赶速度，没有阶梯。
       const k = 1 - Math.exp(-dt * 9)
@@ -293,20 +306,27 @@ export function createAngler(ctx: LowPolyModelContext, boat: THREE.Object3D): An
       const shake = current.shake * (Math.sin(t * 31) * 0.6 + Math.sin(t * 17.3) * 0.4)
       const crank = current.crank * Math.sin(t * 11)
       root.rotation.y = facing
+      torso.position.y = 0.1 + (cue.kind === 'hold' ? Math.sin(t * 5) * 0.018 : 0)
       torso.rotation.set(current.lean + crank * 0.02, current.twist, 0)
       arms.rotation.set(current.arms + crank * 0.08, 0, crank * 0.04)
+      armMeshes[0]!.rotation.x = cue.kind === 'wave' ? 1.6 : 0
+      armMeshes[1]!.rotation.z = cue.kind === 'wave' ? 0.25 + Math.sin(t * 9) * 0.25 : 0
       rod.rotation.set(current.rod + shake, 0, shake * 0.4)
       rod.visible = current.rodVisible
       const holding = current.holdingFish && fishLook ? fishLook : null
       if (holding !== held) {
-        fish.show(holding)
+        fish.show(holding, fishLength)
         held = holding
         heldFor = 0
       }
       if (held) {
         heldFor += dt
         // 刚出水的鱼还在扑腾；刺鲀举起来以后鼓成球。
-        fish.group.rotation.set(Math.sin(t * 13) * 0.2, Math.PI / 2, 0)
+        fish.group.rotation.set(
+          -current.arms - current.lean + Math.sin(t * 8) * 0.06,
+          Math.PI / 2,
+          0,
+        )
         fish.animate(t * 14, 1.2, held.inflates ? Math.min(1, heldFor / 0.6) : 0)
       }
     },

@@ -88,7 +88,16 @@ describe('珊瑚群岛钓鱼（阶段 D）', () => {
     expect(fish.sizeCm).toBeGreaterThanOrEqual(species.sizeCm[0])
     expect(fish.sizeCm).toBeLessThanOrEqual(species.sizeCm[1])
     expect(h.spot.fishLeft).toBe(T.fishPerSpot - 1)
+    expect(h.session.engaged).toBe(true)
+    // Repeated input cannot cut the protected opening short.
+    for (let i = 0; i < 60; i++) h.step({ actionPressed: true, cancelPressed: true })
+    expect(h.session.snapshot()).toMatchObject({ phase: 'result', outcome: 'caught' })
+    expect(h.session.engaged).toBe(true)
+    h.until((s) => s?.phase === 'result' && (s.elapsed ?? 0) >= 1.2)
+    h.step({ cancelPressed: true })
     expect(h.session.engaged).toBe(false)
+    expect(h.session.snapshot()).toMatchObject({ phase: 'result', elapsed: 4.2 })
+    expect(h.step({ actionPressed: true })?.phase).toBe('casting')
   })
 
   it('never snaps while the fish is calm, only when a strong run goes unanswered', () => {
@@ -199,13 +208,13 @@ describe('珊瑚群岛钓鱼（阶段 D）', () => {
     expect(count(true)).toBeGreaterThan(count(false))
   })
 
-  it('lists ten species, five common, three uncommon, two rare, each zone with several', () => {
-    expect(FISH_SPECIES).toHaveLength(10)
+  it('lists sixteen unique species with balanced rarity and multiple choices in every zone', () => {
+    expect(FISH_SPECIES).toHaveLength(16)
     const by = (rarity: string) => FISH_SPECIES.filter((s) => s.rarity === rarity).length
-    expect([by('common'), by('uncommon'), by('rare')]).toEqual([5, 3, 2])
+    expect([by('common'), by('uncommon'), by('rare')]).toEqual([5, 7, 4])
     for (const zone of ['shallow', 'reef', 'drop', 'open'] as const)
       expect(FISH_SPECIES.filter((s) => s.zones[zone] > 0).length).toBeGreaterThanOrEqual(3)
-    expect(new Set(FISH_SPECIES.map((s) => s.id)).size).toBe(10)
+    expect(new Set(FISH_SPECIES.map((s) => s.id)).size).toBe(16)
   })
 
   it('only hooks the lionfish at night and the sunfish in the rain', () => {

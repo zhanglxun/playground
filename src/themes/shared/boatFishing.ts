@@ -26,6 +26,8 @@ export interface FishingView {
   rightZ: number
 }
 
+export const CATCH_PRESENTATION = { leap: 0.7, protected: 1.2, duration: 4.2 } as const
+
 export type FishingRarity = 'common' | 'uncommon' | 'rare'
 
 /**
@@ -36,7 +38,7 @@ export type FishingRarity = 'common' | 'uncommon' | 'rare'
  * - `pattern`：花纹沿体长方向排，`patternCount` 道；`accent` 是花纹色。
  */
 export interface FishLook {
-  shape: 'fish' | 'ray' | 'disc'
+  shape: 'fish' | 'ray' | 'disc' | 'lantern' | 'salmon' | 'shark' | 'tuna' | 'octopus' | 'cod'
   proportions: readonly [number, number, number]
   color: string
   accent: string
@@ -83,7 +85,7 @@ export type FishingSnapshot =
       countering: boolean
       strike: 'perfect' | 'normal'
     }
-  | { phase: 'result'; outcome: FishingOutcome; catch: FishingCatch | null }
+  | { phase: 'result'; outcome: FishingOutcome; catch: FishingCatch | null; elapsed?: number }
 
 /** 图鉴里的一种鱼：没钓到时显示剪影和 `hint`。 */
 export interface FishCatalogEntry {
@@ -96,6 +98,8 @@ export interface FishCatalogEntry {
   habitats: readonly string[]
   /** 只在夜里 / 雨天出现。 */
   conditionLabel?: string
+  observation?: string
+  sizeRangeCm?: readonly [number, number]
 }
 
 /** 图鉴按水域分页：每种鱼放在它最常出现的那片水域。 */

@@ -43,7 +43,7 @@ describe('船上的钓鱼人', () => {
     expect(anglerCue({ phase: 'result', outcome: 'snapped', catch: null }, 9, 9).kind).toBe('slump')
   })
 
-  it('costs four draws, stows the rod while sailing and raises the fish above the hat', () => {
+  it('costs five draws, stows the rod while sailing and raises the fish above the hat', () => {
     const ctx = new LowPolyModelContext(() => 0)
     const boat = new THREE.Group()
     const angler = createAngler(ctx, boat)
@@ -53,13 +53,13 @@ describe('船上的钓鱼人', () => {
     })
     // 腿、上身、双臂、钓竿各一张合并网格；鱼另算（平时不显示）。
     const rigid = meshes.filter((m) => m.geometry.getAttribute('color'))
-    expect(rigid).toHaveLength(4)
+    expect(rigid).toHaveLength(5)
     for (let i = 0; i < 60; i++) angler.update(i / 60, 1 / 60, { kind: 'rest' }, 0)
     const visible = (o: THREE.Object3D) => {
       for (let p: THREE.Object3D | null = o; p; p = p.parent) if (!p.visible) return false
       return true
     }
-    expect(rigid.filter(visible)).toHaveLength(3)
+    expect(rigid.filter(visible)).toHaveLength(4)
 
     for (let i = 0; i < 120; i++)
       angler.update(i / 60, 1 / 60, { kind: 'hold' }, 0, FISH_SPECIES[0]!.look)

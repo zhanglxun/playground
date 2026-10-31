@@ -1,0 +1,285 @@
+{
+  "schemaVersion": 1,
+  "themeId": "coral-archipelago",
+  "intent": "1.12.1 六种新鱼与钓获展示建模设计任务单。整体方案待确认，当前不实施。",
+  "scope": {
+    "host": "standard-game",
+    "pipeline": "procedural-threejs",
+    "allowedPaths": [
+      "src/themes/coralArchipelago/fishing/",
+      "src/themes/shared/boatFishing.ts",
+      "src/ui/FishBook.tsx",
+      "src/ui/FishIcon.tsx",
+      "图鉴专用预览组件与样式；必要的 Game/store 输入接线"
+    ],
+    "preserve": [
+      "已有 10 种鱼 ID 与收集记录",
+      "标准 Game 与真实时间钓鱼",
+      "既有海岛地形布局",
+      "关闭图鉴后的输入与资源清理"
+    ],
+    "excluded": [
+      "第三方模型生成或下载",
+      "其他主题修改",
+      "存档格式和经济规则改造"
+    ]
+  },
+  "references": [
+    {
+      "source": "本轮用户需求与明确回复（2026-10-30）",
+      "observed": [
+        "灯笼鱼采用头顶提灯卡通造型",
+        "鲸鲨在外海，浮到船边，人物挥手并计入图鉴",
+        "需要明显举鱼展示与互动图鉴"
+      ],
+      "unproven": [
+        "未检查动物森友会原始录像，不推断其内部实现"
+      ]
+    },
+    {
+      "source": "src/themes/coralArchipelago/fishing/angler.ts 与 fishingVisuals.ts",
+      "observed": [
+        "现有 hold 动作与 0.7 秒跃出 / 3.5 秒举鱼仍存在"
+      ],
+      "unproven": [
+        "尚未运行游戏定位用户所述不可见原因"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "lantern-fish",
+      "kind": "animal",
+      "rootId": "fish-lantern-fish",
+      "editUnit": "not-editable",
+      "seed": 121,
+      "grounding": "fixed-local",
+      "silhouette": "头顶弯曲提灯、圆润深色身体和大嘴",
+      "layers": [
+        "圆润躯干",
+        "灯杆与暖色灯球",
+        "鳍与眼睛"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "夜间断崖边与外海；提灯动作可见",
+        "水中、钓获与图鉴同源造型",
+        "旋转放大时无破面、穿模或裁切"
+      ]
+    },
+    {
+      "id": "salmon",
+      "kind": "animal",
+      "rootId": "fish-salmon",
+      "editUnit": "not-editable",
+      "seed": 121,
+      "grounding": "fixed-local",
+      "silhouette": "银色长身与蓝灰背，不能只是沙丁鱼换色",
+      "layers": [
+        "身体与浅腹",
+        "背部斑点",
+        "独立鳍形"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "侧身近景能辨认体形与纹理",
+        "水中、钓获与图鉴同源造型",
+        "旋转放大时无破面、穿模或裁切"
+      ]
+    },
+    {
+      "id": "whale-shark",
+      "kind": "animal",
+      "rootId": "fish-whale-shark",
+      "editUnit": "not-editable",
+      "seed": 121,
+      "grounding": "fixed-local",
+      "silhouette": "宽扁头、巨大身体、浅色斑点与长尾",
+      "layers": [
+        "头口",
+        "躯干斑点",
+        "胸鳍和长尾"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "仅外海；船边浮现庆祝并计入一次图鉴，不进入手持分支",
+        "水中、钓获与图鉴同源造型",
+        "旋转放大时无破面、穿模或裁切"
+      ]
+    },
+    {
+      "id": "tuna",
+      "kind": "animal",
+      "rootId": "fish-tuna",
+      "editUnit": "not-editable",
+      "seed": 121,
+      "grounding": "fixed-local",
+      "silhouette": "厚实纺锤身、窄尾柄与月牙尾",
+      "layers": [
+        "身体",
+        "黄色小鳍",
+        "尾柄与尾鳍"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "加速演示后回到中心；与三文鱼剪影可区分",
+        "水中、钓获与图鉴同源造型",
+        "旋转放大时无破面、穿模或裁切"
+      ]
+    },
+    {
+      "id": "octopus",
+      "kind": "animal",
+      "rootId": "fish-octopus",
+      "editUnit": "not-editable",
+      "seed": 121,
+      "grounding": "fixed-local",
+      "silhouette": "圆头与八条可区分的卷曲腕足",
+      "layers": [
+        "头部",
+        "八腕",
+        "眼睛与近景腕足细节"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "腕足舒展收拢，不使用普通鱼摆尾",
+        "水中、钓获与图鉴同源造型",
+        "旋转放大时无破面、穿模或裁切"
+      ]
+    },
+    {
+      "id": "sablefish",
+      "kind": "animal",
+      "rootId": "fish-sablefish",
+      "editUnit": "not-editable",
+      "seed": 121,
+      "grounding": "fixed-local",
+      "silhouette": "深灰黑长身、圆润头部、分离背鳍",
+      "layers": [
+        "躯干与浅腹",
+        "头部",
+        "分开的背鳍"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "近景有背腹明暗层次，侧面轮廓可辨认",
+        "水中、钓获与图鉴同源造型",
+        "旋转放大时无破面、穿模或裁切"
+      ]
+    }
+  ],
+  "budget": {
+    "scope": "world-subtree",
+    "drawCallsMax": 120,
+    "trianglesMax": 350000,
+    "materialsMax": 28,
+    "targetFps": 60,
+    "device": "用户桌面真实 GPU；执行时记录型号、浏览器、分辨率与刷新率",
+    "rationale": "沿用珊瑚群岛现有测试阈值，不套用珊瑚秘湾预算。预览独立初步目标 12 draw calls / 12000 三角形。capacity=1 指单鱼预览，不是水中种群上限；种群容量实施时依据适水范围与预算确定。"
+  },
+  "verification": {
+    "commands": [
+      "python3 scripts/validate-island-brief.py docs/planning/1.12.1-珊瑚群岛鱼类建模任务单.json",
+      "npx vitest run src/themes/coralArchipelago src/ui/FishBook.test.tsx",
+      "npm run typecheck",
+      "npm run build",
+      "npm run lint"
+    ],
+    "captures": [
+      {
+        "id": "catch-presentation",
+        "host": "standard-game",
+        "viewport": [
+          1440,
+          900
+        ],
+        "dpr": 1,
+        "camera": {
+          "position": [
+            0,
+            12,
+            16
+          ],
+          "target": [
+            0,
+            0,
+            0
+          ],
+          "zoom": 1
+        },
+        "weather": "sunny",
+        "hour": 13,
+        "elapsedSeconds": null,
+        "medium": "video"
+      },
+      {
+        "id": "lantern-night",
+        "host": "standard-game",
+        "viewport": [
+          1440,
+          900
+        ],
+        "dpr": 1,
+        "camera": {
+          "position": [
+            0,
+            12,
+            16
+          ],
+          "target": [
+            0,
+            0,
+            0
+          ],
+          "zoom": 1
+        },
+        "weather": "clear",
+        "hour": 22,
+        "elapsedSeconds": null,
+        "medium": "video"
+      }
+    ],
+    "status": {
+      "implementation": "planned",
+      "automated": "pending",
+      "visual": "pending"
+    },
+    "evidence": [],
+    "limitations": [
+      "当前仅设计；没有完成模型、功能或运行时验证",
+      "相机位置是计划占位，正式拍摄前换成实际船位及镜头参数；不是已有证据",
+      "灯笼鱼使用用户指定游戏名，科普内容需另核对具体物种",
+      "整体设计待用户确认后实施"
+    ]
+  }
+}

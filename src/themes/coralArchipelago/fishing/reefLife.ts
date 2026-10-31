@@ -3,7 +3,13 @@ import type { BoatPose } from '../../shared/boatNavigation'
 import type { LowPolyModelContext } from '../../shared/lowPolyModelContext'
 import type { ArchipelagoLayout } from '../archipelagoGeometry'
 import { archipelagoHeight } from '../archipelagoGeometry'
-import { createFishBatch, type FishBatch, type FishShape } from './fishModels'
+import {
+  createFishBatch,
+  shapeMap,
+  FISH_SHAPES,
+  type FishBatch,
+  type FishShape,
+} from './fishModels'
 import {
   FISH_SPECIES,
   FISHING_TUNING,
@@ -15,7 +21,7 @@ import {
 import { fishingSpotCandidates, seededRandom } from './fishingSpots'
 
 /**
- * 水里游的鱼：就是能钓到的那 10 种，按各自的水域出没（规划 §4.5「鱼群」那一行）。
+ * 水里游的鱼：就是能钓到的那 16 种，按各自的水域出没（规划 §4.5「鱼群」那一行）。
  *
  * 对标参考视频 探索8/9：鱼是 3～6 条一小撮、彼此隔开一两个身长，方向大体一致但各有偏差，
  * 游一段、滑一段，间距一直在变；珊瑚间也有落单的。所以这里**每条鱼自己转向**：
@@ -107,6 +113,20 @@ const POPULATION: readonly Population[] = [
     speed: 0.35,
     roam: 5,
   },
+  {
+    species: 'lantern-fish',
+    groups: 2,
+    size: [1, 1],
+    scale: 0.75,
+    depth: 0.7,
+    speed: 0.35,
+    roam: 3,
+  },
+  { species: 'salmon', groups: 2, size: [2, 3], scale: 0.85, depth: 0.65, speed: 1.1, roam: 6 },
+  { species: 'whale-shark', groups: 1, size: [1, 1], scale: 5, depth: 1.1, speed: 0.7, roam: 10 },
+  { species: 'tuna', groups: 2, size: [2, 2], scale: 1.4, depth: 0.8, speed: 2.5, roam: 10 },
+  { species: 'octopus', groups: 2, size: [1, 1], scale: 0.65, depth: 0.75, speed: 0.25, roam: 2 },
+  { species: 'sablefish', groups: 2, size: [1, 2], scale: 1, depth: 1, speed: 0.65, roam: 4 },
 ]
 
 export const REEF_LIFE_TUNING = {
@@ -177,7 +197,10 @@ export function createReefLife(
   const candidates = fishingSpotCandidates(layout)
   const groups: Group[] = []
   const deep = (x: number, z: number, population: Population) =>
-    archipelagoHeight(layout, x, z) < floorFor(population.depth * 1.3, population.scale) - 0.2
+    archipelagoHeight(layout, x, z) <
+    (population.species === 'whale-shark'
+      ? -6.2
+      : floorFor(population.depth * 1.3, population.scale) - 0.2)
   /** 家在钓点候选上偏一点；偏到浅处就退回候选点本身（候选都在开阔水面上）。 */
   const deepEnough = (
     x: number,
@@ -193,7 +216,7 @@ export function createReefLife(
     return deep(x, z, population) ? { x, z } : { x: home.homeX, z: home.homeZ }
   }
   const fish: Fish[] = []
-  const counts: Record<FishShape, number> = { fish: 0, ray: 0, disc: 0 }
+  const counts: Record<FishShape, number> = shapeMap(() => 0)
   for (const population of POPULATION) {
     const species = FISH_SPECIES.find((candidate) => candidate.id === population.species)!
     const best = Math.max(...Object.values(species.zones))
@@ -337,16 +360,14 @@ export function createReefLife(
     })
   }
 
-  const batches: Record<FishShape, FishBatch> = {
-    fish: createFishBatch(ctx, 'fish', Math.max(1, counts.fish), { name: 'Reef fish' }),
-    ray: createFishBatch(ctx, 'ray', Math.max(1, counts.ray), { name: 'Manta rays' }),
-    disc: createFishBatch(ctx, 'disc', Math.max(1, counts.disc), { name: 'Ocean sunfish' }),
-  }
+  const batches: Record<FishShape, FishBatch> = shapeMap((shape) =>
+    createFishBatch(ctx, shape, Math.max(1, counts[shape]), { name: `Reef life · ${shape}` }),
+  )
   /** 每个实例下标上此刻画的是哪种鱼：条件鱼不出现时后面的鱼往前挪，长相要跟着换。 */
-  const drawn: Record<FishShape, (string | undefined)[]> = { fish: [], ray: [], disc: [] }
+  const drawn: Record<FishShape, (string | undefined)[]> = shapeMap(() => [])
   const group = new THREE.Group()
   group.name = 'archipelago-reef-life'
-  group.add(batches.fish.mesh, batches.ray.mesh, batches.disc.mesh)
+  group.add(...Object.values(batches).map((batch) => batch.mesh))
   root.add(group)
   const initial = fish.map((one) => ({ x: one.x, z: one.z, heading: one.heading }))
 
@@ -356,7 +377,7 @@ export function createReefLife(
     quaternion = new THREE.Quaternion(),
     euler = new THREE.Euler(0, 0, 0, 'YXZ'),
     scale = new THREE.Vector3()
-  const order: Record<FishShape, number> = { fish: 0, ray: 0, disc: 0 }
+  const order: Record<FishShape, number> = shapeMap(() => 0)
   let previousTime = -1
 
   function anchorOf(g: Group, t: number): [number, number] {
@@ -439,7 +460,7 @@ export function createReefLife(
     let nx = one.x + one.vx * dt,
       nz = one.z + one.vz * dt
     // 5. 前面水浅：顺着海床往深处的方向拐，实在不行就停在原地。
-    const floor = floorFor(one.depth, one.scale)
+    const floor = one.shape === 'shark' ? -6.2 : floorFor(one.depth, one.scale)
     if (heightAt(nx, nz) > floor) {
       const e = Math.max(0.6, one.scale)
       const gx = heightAt(one.x + e, one.z) - heightAt(one.x - e, one.z),
@@ -495,7 +516,7 @@ export function createReefLife(
           Object.assign(one, initial[i], { vx: 0, vz: 0, flee: 0, wander: 0 })
       })
     for (let slot = 0; slot < spotFish.length; slot++) assignSpot(slot, spots[slot], conditions)
-    order.fish = order.ray = order.disc = 0
+    for (const shape of FISH_SHAPES) order[shape] = 0
     for (const one of fish) {
       if (one.hidden) continue
       if (dt > 0) step(one, dt, t, boat)
@@ -521,9 +542,7 @@ export function createReefLife(
           : 0.9
       batch.setSwim(index, one.phase, amplitude)
     }
-    batches.fish.commit(order.fish)
-    batches.ray.commit(order.ray)
-    batches.disc.commit(order.disc)
+    for (const shape of FISH_SHAPES) batches[shape].commit(order[shape])
   }
 
   update(0, null, { night: false, rain: false })
