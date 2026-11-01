@@ -32,8 +32,8 @@ describe('水里的鱼（10 种，每条鱼自己转向）', () => {
     // 没给钓点时，跟着钓点的那几群不画；其余固定鱼群全在。
     const resident = life.fish.filter((one) => !one.hidden)
     const conditional = resident.filter((one) => one.species.condition).length
-    expect(all).toBe(resident.length)
-    expect(day).toBe(resident.length - conditional)
+    expect(all).toBe(resident.length - 10)
+    expect(day).toBe(resident.length - conditional - 10)
   })
 
   it('keeps every fish in water deep enough for it for a whole minute', () => {

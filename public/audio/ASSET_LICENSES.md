@@ -5,6 +5,7 @@
 | `themes/sydney/day.mp3` | Original MIDI arrangement rendered with the macOS General MIDI sound bank by `tools/buildSydneyTheme.sh` | Project-generated arrangement | Internal candidate; confirm sound-bank distribution terms or replace before public release |
 | Other existing `themes/*/day.mp3` (excluding `themes/sydney/day.mp3` and `themes/jade-peak/day.mp3`) | Original theme-specific MIDI arrangements rendered by `tools/buildRemainingThemeMusic.sh` | Project-generated arrangements | Internal candidates; confirm sound-bank distribution terms or replace before public release |
 | `themes/jade-peak/day.mp3` | Original score and sample-free synthesis by `tools/generateJadePeakMusic.py` | Project-generated composition | Created for this project; no third-party recordings, samples or sound banks; no third-party attribution required |
+| `effects/fishing-{cast,reel,splash}.wav` | Original sample-free synthesis using `tools/generateFishingEffects.py` | Project-generated | Created for this project; no third-party recordings or samples |
 | `effects/*.mp3` | Generated locally by `tools/generateDemoAudio.sh` from sine waves | Project-generated | Internal prototype; may be replaced without attribution |
 
 The General MIDI tracks and short effects are prototypes for validating playback,

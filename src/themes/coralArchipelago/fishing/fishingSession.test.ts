@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type { FishingInput, FishingSnapshot } from '../../shared/boatFishing'
+import {
+  CATCH_PRESENTATION,
+  type FishingInput,
+  type FishingSnapshot,
+} from '../../shared/boatFishing'
 import type { BoatPose } from '../../shared/boatNavigation'
 import { ARCHIPELAGO_LAYOUT } from '../archipelagoGeometry'
 import { archipelagoBerths, isArchipelagoNavigable } from '../archipelagoNavigation'
@@ -96,7 +100,10 @@ describe('珊瑚群岛钓鱼（阶段 D）', () => {
     h.until((s) => s?.phase === 'result' && (s.elapsed ?? 0) >= 1.2)
     h.step({ cancelPressed: true })
     expect(h.session.engaged).toBe(false)
-    expect(h.session.snapshot()).toMatchObject({ phase: 'result', elapsed: 4.2 })
+    expect(h.session.snapshot()).toMatchObject({
+      phase: 'result',
+      elapsed: CATCH_PRESENTATION.duration,
+    })
     expect(h.step({ actionPressed: true })?.phase).toBe('casting')
   })
 
@@ -148,9 +155,23 @@ describe('珊瑚群岛钓鱼（阶段 D）', () => {
 
   it('casts short or long with the power bar and only calls the middle band perfect', () => {
     const h = atSpot(9)
+    h.pose.x = h.spot.x + 6
     h.step({ actionPressed: true })
     // 力度条刚起步就按：落在船边，远不到圈心。
     expect(h.step({ actionPressed: true })).toMatchObject({ phase: 'waiting', perfect: false })
+  })
+
+  it('extends cast range and never puts an overshoot on dry land', () => {
+    const session = new FishingSession(candidates, seededRandom(3), () => false)
+    const spot = session.spots.active[0]!
+    const pose: BoatPose = { x: spot.x + 6, z: spot.z, heading: 0, speed: 0 }
+    session.update(FRAME, pose, { ...NONE, actionPressed: true })
+    for (let i = 0; i < 100; i++) session.update(FRAME, pose, NONE)
+    session.update(FRAME, pose, { ...NONE, actionPressed: true })
+    expect(session.snapshot()?.phase).toBe('waiting')
+    expect(session.bobber).toMatchObject({ x: spot.x, z: spot.z })
+    expect(T.castReach).toBeGreaterThan(9)
+    expect(T.activeSpots).toBe(5)
   })
 
   it('takes a typical catch in well under half a minute of real time', () => {
@@ -208,13 +229,13 @@ describe('珊瑚群岛钓鱼（阶段 D）', () => {
     expect(count(true)).toBeGreaterThan(count(false))
   })
 
-  it('lists sixteen unique species with balanced rarity and multiple choices in every zone', () => {
-    expect(FISH_SPECIES).toHaveLength(16)
+  it('lists 28 unique species with balanced rarity and multiple choices in every zone', () => {
+    expect(FISH_SPECIES).toHaveLength(28)
     const by = (rarity: string) => FISH_SPECIES.filter((s) => s.rarity === rarity).length
-    expect([by('common'), by('uncommon'), by('rare')]).toEqual([5, 7, 4])
+    expect([by('common'), by('uncommon'), by('rare')]).toEqual([5, 12, 11])
     for (const zone of ['shallow', 'reef', 'drop', 'open'] as const)
       expect(FISH_SPECIES.filter((s) => s.zones[zone] > 0).length).toBeGreaterThanOrEqual(3)
-    expect(new Set(FISH_SPECIES.map((s) => s.id)).size).toBe(16)
+    expect(new Set(FISH_SPECIES.map((s) => s.id)).size).toBe(28)
   })
 
   it('only hooks the lionfish at night and the sunfish in the rain', () => {
@@ -231,6 +252,7 @@ describe('珊瑚群岛钓鱼（阶段 D）', () => {
 
   it('slows the power bar enough that the green band stays lit for almost half a second', () => {
     const h = atSpot()
+    h.pose.x = h.spot.x + 6
     h.step({ actionPressed: true })
     let inside = 0
     for (let t = 0; t < T.powerPeriod; t += FRAME) {

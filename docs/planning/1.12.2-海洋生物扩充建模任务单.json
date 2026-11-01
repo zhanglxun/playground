@@ -1,0 +1,411 @@
+{
+  "schemaVersion": 1,
+  "themeId": "coral-archipelago",
+  "intent": "珊瑚群岛 12 种新海洋生物程序化建模及图鉴预览，保留原有 16 种和存档。",
+  "scope": {
+    "host": "standard-game",
+    "pipeline": "procedural-threejs",
+    "allowedPaths": [
+      "src/themes/coralArchipelago/fishing/",
+      "src/themes/coralArchipelago/createCoralArchipelagoWorld.ts",
+      "src/themes/shared/boatFishing.ts",
+      "src/ui/FishIcon.tsx",
+      "src/ui/FishPreview.tsx",
+      "相关测试和验收文档"
+    ],
+    "preserve": [
+      "原 16 种鱼 ID 和收集数据",
+      "标准 Game、当前地图和存档格式",
+      "原鱼模型与图鉴交互",
+      "按真实时间钓鱼和资源释放"
+    ],
+    "excluded": [
+      "第三方模型生成或下载",
+      "其他主题修改",
+      "存档格式和经济规则改造"
+    ]
+  },
+  "references": [
+    {
+      "source": "用户需求及 2026-11-01 黑叉齿鱼名称确认",
+      "observed": [
+        "新增 12 种海洋生物，按难度分批",
+        "3D 图鉴尽量接近海洋百科；允许游戏化水域"
+      ],
+      "unproven": [
+        "用户视觉、手感和真实 GPU 性能待验收"
+      ]
+    },
+    {
+      "source": "https://australian.museum/learn/animals/fishes/spotted-garden-eel-heteroconger-hassi-klausewitz-eibl-eibesfeldt-1959/",
+      "observed": [
+        "花园鳗白底黑点，沙中探头"
+      ],
+      "unproven": [
+        "截图所示细节与游戏模型未逐一比对"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "bluefin-tuna",
+      "kind": "animal",
+      "rootId": "fish-bluefin-tuna",
+      "editUnit": "not-editable",
+      "seed": 122,
+      "grounding": "fixed-local",
+      "silhouette": "蓝鳍金枪鱼：依物种轮廓、头尾和附肢辨识",
+      "layers": [
+        "躯干及头尾轮廓",
+        "鳍、腕足或管状嘴等物种特征",
+        "近景颜色、斑纹及观察笔记"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "在水下、钓获与图鉴可辨识，逐种进行正式游戏视觉检查",
+        "旋转放大不裁切或破面，未收集不泄露彩色模型",
+        "已有 16 条记录可读，新物种按唯一 ID 入账"
+      ]
+    },
+    {
+      "id": "yellowfin-tuna",
+      "kind": "animal",
+      "rootId": "fish-yellowfin-tuna",
+      "editUnit": "not-editable",
+      "seed": 122,
+      "grounding": "fixed-local",
+      "silhouette": "黄鳍金枪鱼：依物种轮廓、头尾和附肢辨识",
+      "layers": [
+        "躯干及头尾轮廓",
+        "鳍、腕足或管状嘴等物种特征",
+        "近景颜色、斑纹及观察笔记"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "在水下、钓获与图鉴可辨识，逐种进行正式游戏视觉检查",
+        "旋转放大不裁切或破面，未收集不泄露彩色模型",
+        "已有 16 条记录可读，新物种按唯一 ID 入账"
+      ]
+    },
+    {
+      "id": "blue-shark",
+      "kind": "animal",
+      "rootId": "fish-blue-shark",
+      "editUnit": "not-editable",
+      "seed": 122,
+      "grounding": "fixed-local",
+      "silhouette": "大青鲨：依物种轮廓、头尾和附肢辨识",
+      "layers": [
+        "躯干及头尾轮廓",
+        "鳍、腕足或管状嘴等物种特征",
+        "近景颜色、斑纹及观察笔记"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "在水下、钓获与图鉴可辨识，逐种进行正式游戏视觉检查",
+        "旋转放大不裁切或破面，未收集不泄露彩色模型",
+        "已有 16 条记录可读，新物种按唯一 ID 入账"
+      ]
+    },
+    {
+      "id": "sea-lamprey",
+      "kind": "animal",
+      "rootId": "fish-sea-lamprey",
+      "editUnit": "not-editable",
+      "seed": 122,
+      "grounding": "fixed-local",
+      "silhouette": "海七鳃鳗：依物种轮廓、头尾和附肢辨识",
+      "layers": [
+        "躯干及头尾轮廓",
+        "鳍、腕足或管状嘴等物种特征",
+        "近景颜色、斑纹及观察笔记"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "在水下、钓获与图鉴可辨识，逐种进行正式游戏视觉检查",
+        "旋转放大不裁切或破面，未收集不泄露彩色模型",
+        "已有 16 条记录可读，新物种按唯一 ID 入账"
+      ]
+    },
+    {
+      "id": "spotted-garden-eel",
+      "kind": "animal",
+      "rootId": "fish-spotted-garden-eel",
+      "editUnit": "not-editable",
+      "seed": 122,
+      "grounding": "fixed-local",
+      "silhouette": "哈氏异康吉鳗：依物种轮廓、头尾和附肢辨识",
+      "layers": [
+        "躯干及头尾轮廓",
+        "鳍、腕足或管状嘴等物种特征",
+        "近景颜色、斑纹及观察笔记"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "在水下、钓获与图鉴可辨识，逐种进行正式游戏视觉检查",
+        "旋转放大不裁切或破面，未收集不泄露彩色模型",
+        "已有 16 条记录可读，新物种按唯一 ID 入账"
+      ]
+    },
+    {
+      "id": "monkfish",
+      "kind": "animal",
+      "rootId": "fish-monkfish",
+      "editUnit": "not-editable",
+      "seed": 122,
+      "grounding": "fixed-local",
+      "silhouette": "安康鱼：依物种轮廓、头尾和附肢辨识",
+      "layers": [
+        "躯干及头尾轮廓",
+        "鳍、腕足或管状嘴等物种特征",
+        "近景颜色、斑纹及观察笔记"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "在水下、钓获与图鉴可辨识，逐种进行正式游戏视觉检查",
+        "旋转放大不裁切或破面，未收集不泄露彩色模型",
+        "已有 16 条记录可读，新物种按唯一 ID 入账"
+      ]
+    },
+    {
+      "id": "seahorse",
+      "kind": "animal",
+      "rootId": "fish-seahorse",
+      "editUnit": "not-editable",
+      "seed": 122,
+      "grounding": "fixed-local",
+      "silhouette": "海马：依物种轮廓、头尾和附肢辨识",
+      "layers": [
+        "躯干及头尾轮廓",
+        "鳍、腕足或管状嘴等物种特征",
+        "近景颜色、斑纹及观察笔记"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "在水下、钓获与图鉴可辨识，逐种进行正式游戏视觉检查",
+        "旋转放大不裁切或破面，未收集不泄露彩色模型",
+        "已有 16 条记录可读，新物种按唯一 ID 入账"
+      ]
+    },
+    {
+      "id": "sea-slug",
+      "kind": "animal",
+      "rootId": "fish-sea-slug",
+      "editUnit": "not-editable",
+      "seed": 122,
+      "grounding": "fixed-local",
+      "silhouette": "海蛞蝓：依物种轮廓、头尾和附肢辨识",
+      "layers": [
+        "躯干及头尾轮廓",
+        "鳍、腕足或管状嘴等物种特征",
+        "近景颜色、斑纹及观察笔记"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "在水下、钓获与图鉴可辨识，逐种进行正式游戏视觉检查",
+        "旋转放大不裁切或破面，未收集不泄露彩色模型",
+        "已有 16 条记录可读，新物种按唯一 ID 入账"
+      ]
+    },
+    {
+      "id": "flamboyant-cuttlefish",
+      "kind": "animal",
+      "rootId": "fish-flamboyant-cuttlefish",
+      "editUnit": "not-editable",
+      "seed": 122,
+      "grounding": "fixed-local",
+      "silhouette": "火焰乌贼：依物种轮廓、头尾和附肢辨识",
+      "layers": [
+        "躯干及头尾轮廓",
+        "鳍、腕足或管状嘴等物种特征",
+        "近景颜色、斑纹及观察笔记"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "在水下、钓获与图鉴可辨识，逐种进行正式游戏视觉检查",
+        "旋转放大不裁切或破面，未收集不泄露彩色模型",
+        "已有 16 条记录可读，新物种按唯一 ID 入账"
+      ]
+    },
+    {
+      "id": "blue-ringed-octopus",
+      "kind": "animal",
+      "rootId": "fish-blue-ringed-octopus",
+      "editUnit": "not-editable",
+      "seed": 122,
+      "grounding": "fixed-local",
+      "silhouette": "蓝环章鱼：依物种轮廓、头尾和附肢辨识",
+      "layers": [
+        "躯干及头尾轮廓",
+        "鳍、腕足或管状嘴等物种特征",
+        "近景颜色、斑纹及观察笔记"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "在水下、钓获与图鉴可辨识，逐种进行正式游戏视觉检查",
+        "旋转放大不裁切或破面，未收集不泄露彩色模型",
+        "已有 16 条记录可读，新物种按唯一 ID 入账"
+      ]
+    },
+    {
+      "id": "fangtooth",
+      "kind": "animal",
+      "rootId": "fish-fangtooth",
+      "editUnit": "not-editable",
+      "seed": 122,
+      "grounding": "fixed-local",
+      "silhouette": "尖牙鱼：依物种轮廓、头尾和附肢辨识",
+      "layers": [
+        "躯干及头尾轮廓",
+        "鳍、腕足或管状嘴等物种特征",
+        "近景颜色、斑纹及观察笔记"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "在水下、钓获与图鉴可辨识，逐种进行正式游戏视觉检查",
+        "旋转放大不裁切或破面，未收集不泄露彩色模型",
+        "已有 16 条记录可读，新物种按唯一 ID 入账"
+      ]
+    },
+    {
+      "id": "black-swallower",
+      "kind": "animal",
+      "rootId": "fish-black-swallower",
+      "editUnit": "not-editable",
+      "seed": 122,
+      "grounding": "fixed-local",
+      "silhouette": "黑叉齿鱼：依物种轮廓、头尾和附肢辨识",
+      "layers": [
+        "躯干及头尾轮廓",
+        "鳍、腕足或管状嘴等物种特征",
+        "近景颜色、斑纹及观察笔记"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "在水下、钓获与图鉴可辨识，逐种进行正式游戏视觉检查",
+        "旋转放大不裁切或破面，未收集不泄露彩色模型",
+        "已有 16 条记录可读，新物种按唯一 ID 入账"
+      ]
+    }
+  ],
+  "budget": {
+    "scope": "world-subtree",
+    "drawCallsMax": 120,
+    "trianglesMax": 350000,
+    "materialsMax": 28,
+    "targetFps": 60,
+    "device": "用户桌面真实 GPU；执行时记录型号、浏览器、分辨率与刷新率",
+    "rationale": "场景预算沿用现有珊瑚群岛限制；近景单鱼目标不超过 12 绘制、12000 三角面。实际 GPU 帧耗未测。"
+  },
+  "verification": {
+    "commands": [
+      "python3 scripts/validate-island-brief.py docs/planning/1.12.2-海洋生物扩充建模任务单.json",
+      "npx vitest run src/themes/coralArchipelago src/ui/FishBook.test.tsx src/audio",
+      "npx playwright test e2e/fish-book.spec.ts",
+      "npm run build"
+    ],
+    "captures": [
+      {
+        "id": "specimen-review-planned",
+        "host": "standard-game",
+        "viewport": [
+          1440,
+          900
+        ],
+        "dpr": 1,
+        "camera": {
+          "position": [
+            0,
+            12,
+            16
+          ],
+          "target": [
+            0,
+            0,
+            0
+          ],
+          "zoom": 1
+        },
+        "weather": "sunny",
+        "hour": 13,
+        "elapsedSeconds": null,
+        "medium": "image"
+      }
+    ],
+    "status": {
+      "implementation": "done",
+      "automated": "passed",
+      "visual": "pending"
+    },
+    "evidence": [
+      "相关 Vitest 95 项通过，包含 28 物种可抽选、场景轮换预算和抛竿测试。",
+      "Playwright 图鉴交互及普通钓获、鲸鲨场景两项通过；修改后又复跑图鉴逐项预览。",
+      "生产构建、改动范围 ESLint 通过；构建存在大包提示。"
+    ],
+    "limitations": [
+      "新模型是第一轮程序化表现，未经过用户视觉认可，不能宣称达到海洋百科画质。",
+      "实际游戏画面、声音、手感和真实 GPU 帧耗尚需用户检查。",
+      "任务单相机参数是占位值，正式游戏验收时须换为实际参数。"
+    ]
+  }
+}

@@ -35,6 +35,9 @@ export const AUDIO_EFFECTS = {
   buildComplete: '/audio/effects/build-complete.mp3',
   coin: '/audio/effects/coin.mp3',
   missionComplete: '/audio/effects/mission-complete.mp3',
+  fishingCast: '/audio/effects/fishing-cast.wav',
+  fishingReel: '/audio/effects/fishing-reel.wav',
+  fishingSplash: '/audio/effects/fishing-splash.wav',
 } as const
 
 export function getThemeMusicSource(themeId: string): string | null {

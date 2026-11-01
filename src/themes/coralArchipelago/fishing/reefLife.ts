@@ -125,8 +125,60 @@ const POPULATION: readonly Population[] = [
   { species: 'salmon', groups: 2, size: [2, 3], scale: 0.85, depth: 0.65, speed: 1.1, roam: 6 },
   { species: 'whale-shark', groups: 1, size: [1, 1], scale: 5, depth: 1.1, speed: 0.7, roam: 10 },
   { species: 'tuna', groups: 2, size: [2, 2], scale: 1.4, depth: 0.8, speed: 2.5, roam: 10 },
+  { species: 'blue-shark', groups: 1, size: [1, 1], scale: 1.65, depth: 1, speed: 1.2, roam: 12 },
+  { species: 'bluefin-tuna', groups: 1, size: [1, 1], scale: 1.5, depth: 0.9, speed: 2.2, roam: 9 },
+  {
+    species: 'yellowfin-tuna',
+    groups: 1,
+    size: [1, 1],
+    scale: 1.35,
+    depth: 0.8,
+    speed: 2.4,
+    roam: 9,
+  },
   { species: 'octopus', groups: 2, size: [1, 1], scale: 0.65, depth: 0.75, speed: 0.25, roam: 2 },
   { species: 'sablefish', groups: 2, size: [1, 2], scale: 1, depth: 1, speed: 0.65, roam: 4 },
+  { species: 'sea-lamprey', groups: 1, size: [1, 1], scale: 0.9, depth: 0.7, speed: 0.6, roam: 4 },
+  {
+    species: 'spotted-garden-eel',
+    groups: 1,
+    size: [1, 1],
+    scale: 0.65,
+    depth: 0.45,
+    speed: 0.3,
+    roam: 2,
+  },
+  { species: 'monkfish', groups: 1, size: [1, 1], scale: 1.0, depth: 0.9, speed: 0.25, roam: 3 },
+  { species: 'seahorse', groups: 1, size: [1, 1], scale: 0.6, depth: 0.4, speed: 0.2, roam: 2 },
+  { species: 'sea-slug', groups: 1, size: [1, 1], scale: 0.5, depth: 0.4, speed: 0.2, roam: 2 },
+  {
+    species: 'flamboyant-cuttlefish',
+    groups: 1,
+    size: [1, 1],
+    scale: 0.7,
+    depth: 0.6,
+    speed: 0.35,
+    roam: 3,
+  },
+  {
+    species: 'blue-ringed-octopus',
+    groups: 1,
+    size: [1, 1],
+    scale: 0.6,
+    depth: 0.5,
+    speed: 0.25,
+    roam: 2,
+  },
+  { species: 'fangtooth', groups: 1, size: [1, 1], scale: 0.6, depth: 0.9, speed: 0.4, roam: 4 },
+  {
+    species: 'black-swallower',
+    groups: 1,
+    size: [1, 1],
+    scale: 0.7,
+    depth: 0.9,
+    speed: 0.5,
+    roam: 4,
+  },
 ]
 
 export const REEF_LIFE_TUNING = {
@@ -517,9 +569,28 @@ export function createReefLife(
       })
     for (let slot = 0; slot < spotFish.length; slot++) assignSpot(slot, spots[slot], conditions)
     for (const shape of FISH_SHAPES) order[shape] = 0
+    // Cycle at most two new silhouettes at a time to protect the existing draw-call budget.
+    // All twelve remain catchable; the visible wildlife changes over time.
+    const additions = [
+      'bluefin-tuna',
+      'yellowfin-tuna',
+      'blue-shark',
+      'sea-lamprey',
+      'spotted-garden-eel',
+      'monkfish',
+      'seahorse',
+      'sea-slug',
+      'flamboyant-cuttlefish',
+      'blue-ringed-octopus',
+      'fangtooth',
+      'black-swallower',
+    ]
+    const cycle = Math.floor(t / 30) % additions.length
+    const featured = new Set([additions[cycle], additions[(cycle + 1) % additions.length]])
     for (const one of fish) {
       if (one.hidden) continue
       if (dt > 0) step(one, dt, t, boat)
+      if (additions.includes(one.species.id) && !featured.has(one.species.id)) continue
       // 条件鱼只在它的条件下出现（狮子鱼夜里、翻车鲀雨天）。
       if (!speciesActive(one.species, conditions)) continue
       const batch = batches[one.shape]

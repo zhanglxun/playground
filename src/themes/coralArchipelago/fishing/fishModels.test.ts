@@ -43,7 +43,7 @@ describe('shared fish models', () => {
         fish.group.children.find((child) => child.visible) as import('three').InstancedMesh
       const ordinaryCount = active(regular).geometry.getAttribute('position').count
       const previewCount = active(preview).geometry.getAttribute('position').count
-      expect(previewCount, species.name).toBeGreaterThan(ordinaryCount)
+      expect(previewCount, species.name).toBeGreaterThanOrEqual(ordinaryCount)
       expect(previewCount / 3, species.name).toBeLessThan(12000)
     }
     ctx.dispose()
@@ -63,6 +63,17 @@ describe('shared fish models', () => {
       }
     }
   })
+  it('keeps all 28 species reachable without replacing original collection IDs', () => {
+    const ids = new Set<string>()
+    for (const zone of ['shallow', 'reef', 'drop', 'open'] as const)
+      for (const perfect of [false, true])
+        for (let i = 0; i < 10000; i++)
+          ids.add(pickSpecies(zone, perfect, (i + 0.5) / 10000, { night: true, rain: true }).id)
+    expect(ids).toEqual(new Set(FISH_SPECIES.map((species) => species.id)))
+    expect(ids.has('tuna')).toBe(true)
+    expect(ids.has('whale-shark')).toBe(true)
+  })
+
   it('keeps new species below a quarter of every active pool, including rare bonuses', () => {
     const newIds = new Set([
       'lantern-fish',

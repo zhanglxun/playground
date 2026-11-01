@@ -26,7 +26,7 @@ export interface FishingView {
   rightZ: number
 }
 
-export const CATCH_PRESENTATION = { leap: 0.7, protected: 1.2, duration: 4.2 } as const
+export const CATCH_PRESENTATION = { leap: 0.7, protected: 1.2, duration: 5.2 } as const
 
 export type FishingRarity = 'common' | 'uncommon' | 'rare'
 
@@ -38,7 +38,28 @@ export type FishingRarity = 'common' | 'uncommon' | 'rare'
  * - `pattern`：花纹沿体长方向排，`patternCount` 道；`accent` 是花纹色。
  */
 export interface FishLook {
-  shape: 'fish' | 'ray' | 'disc' | 'lantern' | 'salmon' | 'shark' | 'tuna' | 'octopus' | 'cod'
+  shape:
+    | 'fish'
+    | 'ray'
+    | 'disc'
+    | 'lantern'
+    | 'salmon'
+    | 'shark'
+    | 'tuna'
+    | 'octopus'
+    | 'cod'
+    | 'bluefin'
+    | 'yellowfin'
+    | 'blue-shark'
+    | 'lamprey'
+    | 'garden-eel'
+    | 'seahorse'
+    | 'sea-slug'
+    | 'cuttlefish'
+    | 'blue-octopus'
+    | 'monkfish'
+    | 'fangtooth'
+    | 'swallower'
   proportions: readonly [number, number, number]
   color: string
   accent: string

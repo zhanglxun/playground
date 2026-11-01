@@ -13,7 +13,7 @@ export function FishIcon({
   className?: string
 }) {
   const clip = useId()
-  if (look.shape === 'octopus')
+  if (look.shape === 'octopus' || look.shape === 'blue-octopus')
     return (
       <svg className={className} viewBox="0 0 72 40" aria-hidden="true">
         {Array.from({ length: 8 }, (_, i) => {
@@ -30,13 +30,80 @@ export function FishIcon({
           )
         })}
         <ellipse cx="36" cy="16" rx="12" ry="13" fill={look.color} />
+        {look.shape === 'blue-octopus' &&
+          [29, 36, 43].map((x) => (
+            <circle key={x} cx={x} cy="13" r="2.5" fill="none" stroke="#2374f1" strokeWidth="1.4" />
+          ))}
         <ellipse cx="31" cy="20" rx="3" ry="4" fill="#f3eadb" />
         <ellipse cx="41" cy="20" rx="3" ry="4" fill="#f3eadb" />
         <circle cx="31" cy="21" r="1.6" fill="#20323a" />
         <circle cx="41" cy="21" r="1.6" fill="#20323a" />
       </svg>
     )
-  if (look.shape === 'shark')
+  if (look.shape === 'seahorse')
+    return (
+      <svg className={className} viewBox="0 0 72 40" aria-hidden="true">
+        <path
+          d="M40 5 Q32 3 31 12 L23 16 L33 17 Q27 23 31 29 Q33 35 40 34 Q45 32 40 29"
+          fill="none"
+          stroke={look.color}
+          strokeWidth="6"
+          strokeLinecap="round"
+        />
+        <circle cx="34" cy="10" r="1.5" fill="#20323a" />
+      </svg>
+    )
+  if (look.shape === 'sea-slug')
+    return (
+      <svg className={className} viewBox="0 0 72 40" aria-hidden="true">
+        <ellipse cx="36" cy="25" rx="24" ry="8" fill={look.color} />
+        {[20, 27, 34, 41, 48].map((x) => (
+          <path
+            key={x}
+            d={`M${x} 20 l-3 -10 l6 7`}
+            stroke={look.accent}
+            strokeWidth="3"
+            fill="none"
+          />
+        ))}
+        <circle cx="17" cy="24" r="1.5" fill="#20323a" />
+      </svg>
+    )
+  if (look.shape === 'cuttlefish')
+    return (
+      <svg className={className} viewBox="0 0 72 40" aria-hidden="true">
+        <ellipse
+          cx="39"
+          cy="20"
+          rx="20"
+          ry="11"
+          fill={look.color}
+          stroke={look.accent}
+          strokeWidth="2"
+        />
+        {[13, 18, 23, 28].map((y) => (
+          <path
+            key={y}
+            d={`M22 ${y} Q12 ${y} 7 ${y - 2}`}
+            fill="none"
+            stroke={look.color}
+            strokeWidth="2.5"
+          />
+        ))}
+        <circle cx="25" cy="17" r="2" fill="#20323a" />
+      </svg>
+    )
+  if (look.shape === 'lamprey' || look.shape === 'garden-eel')
+    return (
+      <svg className={className} viewBox="0 0 72 40" aria-hidden="true">
+        <path d="M8 19 C24 9 43 12 65 23 C49 18 26 20 8 23 Z" fill={look.color} />
+        <circle cx="14" cy="18" r="1.6" fill="#20323a" />
+        {Array.from({ length: 7 }, (_, i) => (
+          <circle key={i} cx={20 + i * 4} cy="19" r="1" fill={look.accent} />
+        ))}
+      </svg>
+    )
+  if (look.shape === 'shark' || look.shape === 'blue-shark')
     return (
       <svg className={className} viewBox="0 0 72 40" aria-hidden="true">
         <path
@@ -44,12 +111,13 @@ export function FishIcon({
           fill={look.color}
         />
         <path d="M9 22 Q24 28 57 24 Q35 29 12 26 Z" fill="#d2e1d6" />
-        {[15, 22, 29, 36, 43, 50].map((x, i) => (
-          <g key={x}>
-            <circle cx={x} cy={16 + i * 0.5} r="1" fill={look.accent} />
-            <circle cx={x + 2} cy="22" r="0.8" fill={look.accent} />
-          </g>
-        ))}
+        {look.shape === 'shark' &&
+          [15, 22, 29, 36, 43, 50].map((x, i) => (
+            <g key={x}>
+              <circle cx={x} cy={16 + i * 0.5} r="1" fill={look.accent} />
+              <circle cx={x + 2} cy="22" r="0.8" fill={look.accent} />
+            </g>
+          ))}
         <circle cx="12" cy="18" r="1.2" fill="#21343c" />
       </svg>
     )
@@ -74,10 +142,9 @@ export function FishIcon({
   const nose = 36 - len / 2,
     tailRoot = 36 + len / 2
   const body = `M${nose} 20 C${nose + len * 0.25} ${20 - half * 1.5} ${tailRoot - len * 0.25} ${20 - half * 1.2} ${tailRoot} 20 C${tailRoot - len * 0.25} ${20 + half * 1.2} ${nose + len * 0.25} ${20 + half * 1.5} ${nose} 20 Z`
-  const tail =
-    look.shape === 'tuna'
-      ? `M${tailRoot - 2} 20 L${tailRoot + 11} 4 L${tailRoot + 5} 20 L${tailRoot + 11} 36 Z`
-      : `M${tailRoot - 2} 20 L${tailRoot + 10} ${20 - half * 0.9 - 3} L${tailRoot + 6} 20 L${tailRoot + 10} ${20 + half * 0.9 + 3} Z`
+  const tail = ['tuna', 'bluefin', 'yellowfin'].includes(look.shape)
+    ? `M${tailRoot - 2} 20 L${tailRoot + 11} 4 L${tailRoot + 5} 20 L${tailRoot + 11} 36 Z`
+    : `M${tailRoot - 2} 20 L${tailRoot + 10} ${20 - half * 0.9 - 3} L${tailRoot + 6} 20 L${tailRoot + 10} ${20 + half * 0.9 + 3} Z`
   const count = look.patternCount ?? 1
   return (
     <svg className={className} viewBox="0 0 72 40" aria-hidden="true">
@@ -110,7 +177,7 @@ export function FishIcon({
           fill={look.accent}
         />
       )}
-      {look.shape === 'tuna' && (
+      {['tuna', 'bluefin', 'yellowfin'].includes(look.shape) && (
         <path d="M42 11 L46 5 L49 13 M48 13 L51 9 L53 15 M53 16 L56 13 L58 18" fill={look.tail} />
       )}
       <path d={tail} fill={look.tail ?? look.color} />

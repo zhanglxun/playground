@@ -174,6 +174,13 @@ describe('珊瑚群岛灰模', () => {
       peakTriangles = Math.max(peakTriangles, moving.triangles)
       peakDrawCalls = Math.max(peakDrawCalls, moving.drawCalls)
     }
+    // New fish rotate every 30 seconds: check every featured pair, not only the first.
+    for (let cycle = 1; cycle < 12; cycle++) {
+      world.update(cycle * 30 + 0.1)
+      const cost = summarizeSceneCost(world.root)
+      peakTriangles = Math.max(peakTriangles, cost.triangles)
+      peakDrawCalls = Math.max(peakDrawCalls, cost.drawCalls)
+    }
     expect(peakTriangles).toBeLessThanOrEqual(350_000)
     expect(peakDrawCalls).toBeLessThanOrEqual(120)
     for (const placement of theme.world.landmarks) {

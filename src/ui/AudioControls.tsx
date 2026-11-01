@@ -79,6 +79,33 @@ export function AudioControls({ themeId, cityName }: AudioControlsProps) {
     previousMissionCount.current = completedMissionCount
   }, [completedMissionCount, manager])
 
+  useEffect(() => {
+    // Consume phase edges rather than subscribing React to a 60 Hz snapshot.
+    let previous = useGameStore.getState().fishing
+    let lastReel = 0
+    return useGameStore.subscribe((state) => {
+      const next = state.fishing
+      if (state.fishBookOpen || state.isPaused || document.hidden) {
+        previous = next
+        return
+      }
+      if (next?.phase === 'waiting' && previous?.phase === 'casting')
+        manager.playEffect(AUDIO_EFFECTS.fishingCast, 0.55)
+      if (next?.phase === 'reeling') {
+        const old = previous?.phase === 'reeling' ? previous : null
+        if (next.struggling && !old?.struggling)
+          manager.playEffect(AUDIO_EFFECTS.fishingSplash, 0.65)
+        if (old && next.progress > old.progress && performance.now() - lastReel > 650) {
+          manager.playEffect(AUDIO_EFFECTS.fishingReel, 0.45)
+          lastReel = performance.now()
+        }
+      }
+      if (next?.phase === 'result' && next.outcome === 'caught' && previous?.phase !== 'result')
+        manager.playEffect(AUDIO_EFFECTS.fishingSplash, 0.65)
+      previous = next
+    })
+  }, [manager])
+
   const preferences = snapshot.preferences
   const startMusic = async (): Promise<void> => {
     await manager.activate()

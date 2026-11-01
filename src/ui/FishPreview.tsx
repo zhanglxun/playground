@@ -114,9 +114,11 @@ export function FishPreview({ fish, sizeCm }: { fish: FishCatalogEntry; sizeCm: 
         demo && ['salmon', 'cod'].includes(fish.look.shape)
           ? Math.sin(progress * Math.PI * 2) * 0.8
           : 0
-      pivot.rotation.set(value.pitch, value.yaw + turn, 0)
+      pivot.rotation.set(value.pitch, value.yaw + turn, fish.look.shape === 'garden-eel' ? -0.9 : 0)
       pivot.position.x =
-        demo && fish.look.shape === 'tuna' ? Math.sin(progress * Math.PI * 2) * 0.3 : 0
+        demo && ['tuna', 'bluefin', 'yellowfin'].includes(fish.look.shape)
+          ? Math.sin(progress * Math.PI * 2) * 0.3
+          : 0
       const dark = demo && fish.look.shape === 'lantern'
       element.dataset.dark = String(dark)
       scene.children
@@ -133,7 +135,13 @@ export function FishPreview({ fish, sizeCm }: { fish: FishCatalogEntry; sizeCm: 
       const fov = THREE.MathUtils.degToRad(camera.fov / 2)
       camera.position.z =
         ((radius / Math.sin(Math.min(fov, Math.atan(Math.tan(fov) * camera.aspect)))) *
-          (fish.look.fins ? 0.9 : fish.look.shape === 'ray' ? 0.82 : 0.68)) /
+          (fish.look.shape === 'seahorse'
+            ? 0.95
+            : fish.look.fins
+              ? 0.9
+              : fish.look.shape === 'ray'
+                ? 0.82
+                : 0.68)) /
         value.zoom
       renderer.render(scene, camera)
       frame = requestAnimationFrame(render)

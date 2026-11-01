@@ -19,7 +19,7 @@ test('large catalogue cards open one interactive specimen and restore focus; sma
   await page.getByRole('button', { name: '打开钓鱼图鉴', exact: true }).click()
   const book = page.getByRole('dialog', { name: '钓鱼图鉴', exact: true })
   await expect(book).toBeVisible()
-  await expect(book.getByText('已收集 16 / 16')).toBeVisible()
+  await expect(book.getByText('已收集 28 / 28')).toBeVisible()
   expect((await book.boundingBox())!.width).toBe(720)
   await page.screenshot({ path: testInfo.outputPath('catalogue-desktop.png') })
   const card = page.getByRole('button', { name: '观察小丑鱼', exact: true })
@@ -49,6 +49,18 @@ test('large catalogue cards open one interactive specimen and restore focus; sma
     '金枪鱼',
     '章鱼',
     '黑鳕鱼',
+    '海七鳃鳗',
+    '大青鲨',
+    '哈氏异康吉鳗',
+    '安康鱼',
+    '海马',
+    '海蛞蝓',
+    '火焰乌贼',
+    '蓝环章鱼',
+    '尖牙鱼',
+    '黑叉齿鱼',
+    '蓝鳍金枪鱼',
+    '黄鳍金枪鱼',
   ]) {
     await page.getByRole('button', { name: `观察${name}`, exact: true }).click()
     const dialog = page.getByRole('dialog', { name: `${name} · 3D观赏` })
@@ -70,11 +82,11 @@ test('large catalogue cards open one interactive specimen and restore focus; sma
   await expect(page.getByRole('alert')).toContainText('图鉴暂时未能加载')
   await page.evaluate(() => window.fishingFixture.setLoadFailure(false))
   await page.getByRole('button', { name: '重试', exact: true }).click()
-  await expect(book.getByText('已收集 16 / 16')).toBeVisible()
+  await expect(book.getByText('已收集 28 / 28')).toBeVisible()
   await page.keyboard.press('Escape')
   await page.evaluate(() => window.fishingFixture.removeRecord('whale-shark'))
   await page.getByRole('button', { name: '打开钓鱼图鉴', exact: true }).click()
-  await expect(book.getByText('已收集 15 / 16')).toBeVisible()
+  await expect(book.getByText('已收集 27 / 28')).toBeVisible()
   await expect(page.getByRole('button', { name: '观察鲸鲨', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: /查看未发现鱼的线索：外海的巨大/ }).click()
   await expect(page.getByRole('dialog', { name: '未发现鱼的线索' }).locator('canvas')).toHaveCount(

@@ -416,8 +416,12 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
     const navigation = createArchipelagoNavigation(layout)
     attachBoatNavigation(root, navigation)
     // 钓鱼会话：`Game` 用真实时间推进它；画面每帧读它的钓点与浮标。
-    // 固定种子：预览与截图每次一样，开局的四个钓点位置也稳定。
-    const fishing = new FishingSession(fishingSpotCandidates(layout), seededRandom(FISHING_SEED))
+    // 固定种子：预览与截图每次一样，开局的钓点位置也稳定。
+    const fishing = new FishingSession(
+      fishingSpotCandidates(layout),
+      seededRandom(FISHING_SEED),
+      (x, z) => archipelagoHeight(layout, x, z) < -0.1,
+    )
     attachBoatFishing(root, fishing)
     const fishingVisuals = createFishingVisuals(ctx, root, fishing, time)
     const ecology = createArchipelagoEcology(ctx, root, layout)

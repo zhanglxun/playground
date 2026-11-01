@@ -99,6 +99,7 @@ export class FishingSession implements BoatFishing {
   constructor(
     candidates: readonly FishingSpotCandidate[],
     private readonly random: () => number,
+    private readonly isWater: (x: number, z: number) => boolean = () => true,
   ) {
     this.spots = new FishingSpots(candidates, random)
   }
@@ -260,8 +261,10 @@ export class FishingSession implements BoatFishing {
     const ux = distance > 0.01 ? dx / distance : Math.sin(this.pose.heading),
       uz = distance > 0.01 ? dz / distance : Math.cos(this.pose.heading)
     const reach = power * T.castReach
-    const landing = { x: this.pose.x + ux * reach, z: this.pose.z + uz * reach }
-    const perfect = Math.hypot(landing.x - spot.x, landing.z - spot.z) < T.perfectRadius
+    const aimed = { x: this.pose.x + ux * reach, z: this.pose.z + uz * reach }
+    const perfect = Math.hypot(aimed.x - spot.x, aimed.z - spot.z) < T.perfectRadius
+    // Avoid placing the float on shore after a long overshoot; this does not grant a perfect cast.
+    const landing = this.isWater(aimed.x, aimed.z) ? aimed : { x: spot.x, z: spot.z }
     const [min, max] = T.waitSeconds
     const biteAt = (min + (max - min) * this.random()) * (perfect ? T.perfectWaitScale : 1)
     const nibbles: number[] = []

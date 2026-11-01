@@ -210,6 +210,164 @@ function octopusGeometry(detail: boolean, preview: boolean): THREE.BufferGeometr
   return finish(b, preview)
 }
 
+/** A continuous tapered body, with ring planes shared between neighbouring sections. */
+function curvedBody(b: Builder, points: number[][], radius: number, detail: boolean) {
+  const curve = new THREE.CatmullRomCurve3(
+    points.map((p) => new THREE.Vector3(...(p as [number, number, number]))),
+  )
+  const steps = detail ? 24 : 12,
+    sides = detail ? 10 : 6
+  const section = (step: number, side: number) => {
+    const t = step / steps,
+      centre = curve.getPoint(t),
+      tangent = curve.getTangent(t).normalize()
+    const u = new THREE.Vector3(1, 0, 0),
+      v = tangent.clone().cross(u).normalize()
+    const r = radius * (1 - 0.72 * t),
+      angle = (side * Math.PI * 2) / sides
+    return centre
+      .addScaledVector(u, Math.cos(angle) * r)
+      .addScaledVector(v, Math.sin(angle) * r)
+      .toArray()
+  }
+  for (let i = 0; i < steps; i++)
+    for (let j = 0; j < sides; j++) {
+      const a = section(i, j),
+        c = section(i + 1, j),
+        d = section(i + 1, j + 1),
+        e = section(i, j + 1)
+      triangle(b, a, c, d)
+      triangle(b, a, d, e)
+    }
+}
+
+/** Species-specific close and distant silhouettes; all coordinates remain local. */
+function specialGeometry(shape: FishShape, detail: boolean): THREE.BufferGeometry {
+  const b = builder()
+  if (shape === 'lamprey' || shape === 'garden-eel') {
+    const points = [
+      [0, 0.04, 0.48],
+      [0, 0.06, 0.3],
+      [0, 0.02, 0.1],
+      [0, 0, -0.1],
+      [0, -0.04, -0.3],
+      [0, -0.06, -0.48],
+    ]
+    for (let i = 1; i < points.length; i++)
+      tube(b, points[i - 1]!, points[i]!, 0.06 * (1 - i * 0.11), PART_BODY)
+    ellipsoid(b, [0, 0.04, 0.46], [0.065, 0.06, 0.055], PART_BODY)
+    for (const side of [-1, 1]) {
+      ellipsoid(b, [side * 0.052, 0.065, 0.4], [0.014, 0.014, 0.01], 4)
+      if (shape === 'lamprey')
+        for (let i = 0; i < 7; i++)
+          ellipsoid(b, [side * 0.058, 0.04, 0.33 - i * 0.027], [0.006, 0.007, 0.005], 4)
+    }
+    if (shape === 'lamprey') {
+      ellipsoid(b, [0, 0.04, 0.507], [0.041, 0.041, 0.01], 4)
+      for (let i = 0; i < 8; i++) {
+        const angle = (i * Math.PI) / 4
+        ellipsoid(
+          b,
+          [Math.sin(angle) * 0.026, 0.04 + Math.cos(angle) * 0.026, 0.515],
+          [0.006, 0.006, 0.006],
+          6,
+        )
+      }
+    } else {
+      // Characteristic dark spots along the exposed body.
+      for (const side of [-1, 1])
+        for (let i = 0; i < 9; i++)
+          ellipsoid(
+            b,
+            [side * 0.055 * (1 - i * 0.07), 0.04, 0.32 - i * 0.08],
+            [0.006, 0.009, 0.012],
+            4,
+          )
+    }
+  } else if (shape === 'seahorse') {
+    // Upright plated body, horse-shaped head and curled tail.
+    const body = [
+      [0, 0.3, 0.03],
+      [0, 0.12, 0.08],
+      [0, -0.08, 0.04],
+      [0, -0.22, -0.05],
+      [0, -0.29, -0.17],
+      [0, -0.22, -0.25],
+      [0, -0.15, -0.18],
+    ]
+    curvedBody(b, body, 0.085, detail)
+    ellipsoid(b, [0, 0.31, 0.13], [0.075, 0.1, 0.13], PART_BODY)
+    tube(b, [0, 0.29, 0.18], [0, 0.25, 0.35], 0.035, PART_BODY)
+    for (const side of [-1, 1]) ellipsoid(b, [side * 0.07, 0.34, 0.15], [0.016, 0.016, 0.015], 4)
+    solidFin(b, [0, 0.05, 0.03], [0, 0.12, -0.12], [0, -0.08, 0.01], PART_DORSAL, [0, 0, 0.04])
+    if (detail)
+      for (let i = 0; i < 5; i++)
+        tube(b, [-0.07, 0.1 - i * 0.075, 0.04], [0.07, 0.1 - i * 0.075, 0.04], 0.006, 7)
+  } else if (shape === 'sea-slug') {
+    // A stylised nudibranch: broad creeping foot, two rhinophores and dorsal gills.
+    ellipsoid(b, [0, -0.03, 0], [0.22, 0.1, 0.46], PART_BODY)
+    for (const side of [-1, 1]) {
+      tube(b, [side * 0.09, 0.05, 0.3], [side * 0.12, 0.2, 0.34], 0.024, 7)
+      ellipsoid(b, [side * 0.17, 0.015, 0.27], [0.012, 0.014, 0.012], 4)
+      for (let i = 0; i < (detail ? 6 : 4); i++) {
+        const z = 0.18 - i * 0.105
+        spine(b, [side * 0.11, 0.055, z], [side * (0.22 + i * 0.004), 0.2, z - 0.06], 0.025, 7)
+      }
+    }
+  } else if (shape === 'cuttlefish') {
+    // Oval flattened mantle, skirt-like fins and short arms (two longer feelers).
+    ellipsoid(b, [0, 0, -0.09], [0.26, 0.13, 0.39], PART_BODY)
+    ellipsoid(b, [0, 0.03, 0.27], [0.16, 0.105, 0.14], PART_BODY)
+    for (const side of [-1, 1]) {
+      solidFin(
+        b,
+        [side * 0.19, 0, 0.18],
+        [side * 0.38, 0, -0.12],
+        [side * 0.16, 0, -0.45],
+        PART_PECTORAL,
+        [side * 0.19, 0, 0],
+      )
+      ellipsoid(b, [side * 0.14, 0.07, 0.3], [0.022, 0.023, 0.02], 4)
+      for (let i = 0; i < 4; i++) {
+        const x = side * (0.025 + i * 0.032)
+        tube(b, [x, 0, 0.34], [x * 1.5, -0.035, 0.5 + i * 0.025], 0.018, PART_TAIL)
+      }
+      tube(b, [side * 0.08, 0, 0.34], [side * 0.22, -0.025, 0.7], 0.012, PART_TAIL)
+    }
+  } else {
+    // Broad benthic monkfish, deep-sea fangtooth and the long-bodied swallower.
+    const monk = shape === 'monkfish',
+      fang = shape === 'fangtooth'
+    ellipsoid(
+      b,
+      [0, 0, 0],
+      monk ? [0.28, 0.13, 0.35] : fang ? [0.15, 0.2, 0.29] : [0.11, 0.12, 0.4],
+      PART_BODY,
+    )
+    ellipsoid(b, [0, -0.025, 0.3], monk ? [0.23, 0.09, 0.15] : [0.12, 0.11, 0.15], PART_BODY)
+    ellipsoid(b, [0, -0.02, 0.435], [monk ? 0.17 : 0.09, 0.055, 0.025], 4)
+    for (const side of [-1, 1]) {
+      ellipsoid(b, [side * (monk ? 0.18 : 0.1), 0.08, 0.28], [0.018, 0.02, 0.018], 4)
+      solidFin(
+        b,
+        [side * 0.11, -0.02, 0.03],
+        [side * (monk ? 0.42 : 0.22), -0.08, -0.12],
+        [side * 0.1, -0.05, -0.2],
+        PART_PECTORAL,
+        [side * 0.11, 0, 0],
+      )
+    }
+    for (let i = -3; i <= 3; i++) {
+      const x = i * (monk ? 0.045 : 0.025)
+      spine(b, [x, 0.015, 0.44], [x, -0.035 - (fang ? 0.06 : 0.018), 0.45], 0.007, 6)
+    }
+    tube(b, [0, 0, -0.23], [0, 0, -0.39], 0.04, PART_BODY)
+    solidFin(b, [0, 0, -0.35], [0, 0.15, -0.58], [0, -0.15, -0.58], PART_TAIL, [0, 0, -0.35])
+    if (monk) tube(b, [0, 0.12, 0.1], [0, 0.25, 0.3], 0.01, PART_DORSAL)
+  }
+  return finish(b, detail)
+}
+
 /** 普通鱼：六棱纺锤身（顶、底各一条脊），分叉尾，背鳍，一对胸鳍。约 70 面。 */
 function fishGeometry(
   shape: FishShape,
@@ -234,7 +392,15 @@ function fishGeometry(
       [-0.28, 0.5, 0.6],
       [-0.43, 0.15, 0.22],
     ]
-  if (shape === 'tuna')
+  if (shape === 'blue-shark')
+    rings = [
+      [0.4, 0.36, 0.42],
+      [0.2, 0.85, 0.8],
+      [0, 1, 1],
+      [-0.28, 0.45, 0.5],
+      [-0.43, 0.15, 0.2],
+    ]
+  if (shape === 'tuna' || shape === 'bluefin' || shape === 'yellowfin')
     rings = [
       [0.36, 0.45, 0.6],
       [0.12, 1, 1],
@@ -258,8 +424,20 @@ function fishGeometry(
       [-0.28, 0.55, 0.6],
       [-0.4, 0.15, 0.2],
     ]
-  const H = shape === 'shark' ? 0.13 : shape === 'tuna' ? 0.23 : 0.2,
-    W = shape === 'shark' ? 0.2 : shape === 'lantern' ? 0.16 : shape === 'tuna' ? 0.15 : 0.09,
+  const H =
+      shape === 'shark'
+        ? 0.13
+        : shape === 'tuna' || shape === 'bluefin' || shape === 'yellowfin'
+          ? 0.23
+          : 0.2,
+    W =
+      shape === 'shark'
+        ? 0.2
+        : shape === 'lantern'
+          ? 0.16
+          : shape === 'tuna' || shape === 'bluefin' || shape === 'yellowfin'
+            ? 0.15
+            : 0.09,
     SIDES = preview ? 12 : 6
   const ring = (k: number, i: number) => {
     const [z, h, w] = rings[k]!
@@ -324,14 +502,14 @@ function fishGeometry(
     if (shape !== 'fish' || preview)
       ellipsoid(b, [side * (W * 0.72 + 0.009), H * 0.36, 0.33], [0.009, 0.009, 0.009], 6)
   }
-  if (preview && ['fish', 'salmon', 'tuna', 'cod'].includes(shape)) {
+  if (preview && ['fish', 'salmon', 'tuna', 'bluefin', 'yellowfin', 'cod'].includes(shape)) {
     for (const side of [-1, 1]) {
       // Fine gill contour on each side, attached to the front shoulder.
       const x = side * W * 0.88
       tube(b, [x, H * 0.24, 0.22], [side * W * 0.96, -H * 0.24, 0.2], 0.003, 4)
     }
   }
-  if (shape === 'tuna') {
+  if (shape === 'tuna' || shape === 'bluefin' || shape === 'yellowfin') {
     // A tall crescent tail and separate golden finlets define the silhouette.
     const tailRoot = [0, 0, -0.43]
     if (preview) {
@@ -340,6 +518,13 @@ function fishGeometry(
     } else {
       triangle(b, tailRoot, [0, 0.34, -0.72], [0, 0.09, -0.58], PART_TAIL)
       triangle(b, tailRoot, [0, -0.32, -0.72], [0, -0.09, -0.58], PART_TAIL)
+    }
+    if (shape === 'yellowfin') {
+      // Distinctively long yellow second dorsal and anal fins, swept toward the tail.
+      for (const sign of [-1, 1]) {
+        const root = [0, sign * 0.16, -0.1]
+        solidFin(b, root, [0, sign * 0.34, -0.3], [0, sign * 0.11, -0.29], 7, root)
+      }
     }
     for (let i = 0; i < 4; i++)
       for (const sign of [-1, 1]) {
@@ -362,17 +547,17 @@ function fishGeometry(
       [0, H * 0.6, -0.25],
     )
   }
-  if (shape === 'shark') {
+  if (shape === 'shark' || shape === 'blue-shark') {
     for (const side of [-1, 1]) {
       triangle(
         b,
         [side * 0.15, 0, 0.18],
-        [side * 0.52, -0.05, -0.12],
+        [side * (shape === 'blue-shark' ? 0.38 : 0.52), -0.05, -0.12],
         [side * 0.14, -0.04, -0.12],
         PART_PECTORAL,
         [side * 0.15, 0, 0.1],
       )
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < 5; i++) {
         const z = 0.26 - i * 0.028
         tube(b, [side * 0.21, 0.04, z], [side * 0.205, -0.045, z], 0.004, 4)
       }
@@ -488,6 +673,18 @@ const SHAPES: Record<FishShape, number> = {
   tuna: 6,
   octopus: 7,
   cod: 8,
+  bluefin: 6,
+  yellowfin: 6,
+  'blue-shark': 5,
+  lamprey: 9,
+  'garden-eel': 9,
+  seahorse: 10,
+  'sea-slug': 10,
+  cuttlefish: 11,
+  'blue-octopus': 7,
+  monkfish: 10,
+  fangtooth: 10,
+  swallower: 9,
 }
 export const FISH_SHAPES = Object.keys(SHAPES) as FishShape[]
 export function shapeMap<T>(make: (shape: FishShape) => T): Record<FishShape, T> {
@@ -512,10 +709,16 @@ function fishMaterial(
     new THREE.MeshStandardMaterial({ roughness: 0.55, side: THREE.DoubleSide }),
   )
   material.defines = {
+    BLUE_RINGS: shape === 'blue-octopus' ? 1 : 0,
+    YELLOWFIN: shape === 'yellowfin' ? 1 : 0,
     SHAPE: SHAPES[shape],
     UNDERWATER: underwater ? 1 : 0,
     SCALES:
-      preview && variant !== 'puffer' && ['fish', 'salmon', 'tuna', 'cod'].includes(shape) ? 1 : 0,
+      preview &&
+      variant !== 'puffer' &&
+      ['fish', 'salmon', 'tuna', 'bluefin', 'yellowfin', 'cod'].includes(shape)
+        ? 1
+        : 0,
   }
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uWaterTint = { value: WATER_TINT }
@@ -562,7 +765,7 @@ function fishMaterial(
           vec3 direction = normalize(aAnchor + vec3(0.0, 0.0, 0.04));
           transformed = mix(transformed, direction * 0.3 + (transformed - aAnchor), aPattern.z);
         }
-        #if SHAPE == 0 || SHAPE == 3 || SHAPE == 4 || SHAPE == 5 || SHAPE == 6 || SHAPE == 8
+        #if SHAPE == 0 || SHAPE == 3 || SHAPE == 4 || SHAPE == 5 || SHAPE == 6 || SHAPE == 8 || SHAPE == 9
           // 后半截身体左右摆，波从头往尾传；头也跟着轻轻反向晃一点。
           float w = smoothstep(0.2, 1.0, aAlong);
           transformed.x += sin(aSwim.x - aAlong * 4.0) * aSwim.y * w * 0.2 - sin(aSwim.x) * aSwim.y * 0.015;
@@ -576,6 +779,8 @@ function fishMaterial(
           float angle = atan(transformed.z, transformed.x);
           transformed.y += sin(aSwim.x + angle * 2.0) * aSwim.y * arm * 0.09;
           transformed.xz *= 1.0 + sin(aSwim.x * 0.7) * aSwim.y * arm * 0.12;
+        #elif SHAPE == 10 || SHAPE == 11
+          transformed.y += sin(aSwim.x - aAlong * 2.0) * aSwim.y * 0.02;
         #else
           // 翻车鲀：背鳍、臀鳍左右划水，身子几乎不动。
           if (aPart > 1.5) transformed.x += sin(aSwim.x) * aSwim.y * 0.25 * abs(transformed.y);
@@ -629,6 +834,17 @@ function fishMaterial(
           mark *= step(0.12, t) * step(t, 0.8);
         }
         base = mix(base, vColorB, mark);
+        #if YELLOWFIN == 1
+          if (vPart < 0.5 && abs(vLocal.y) < 0.018 && abs(vLocal.x) > 0.035)
+            base = mix(base, vec3(0.95, 0.74, 0.12), 0.65);
+        #endif
+        #if BLUE_RINGS == 1
+          if (vPart < 0.5) {
+            vec2 g = fract(vec2(vLocal.x * 9.0, vLocal.y * 9.0)) - 0.5;
+            float rim = 1.0 - smoothstep(0.045, 0.09, abs(length(g) - 0.29));
+            base = mix(base, vec3(0.04, 0.42, 0.9), rim);
+          }
+        #endif
         #if SCALES == 1
           // A restrained, staggered scale pattern for close inspection only.
           if (vPart < 0.5 && t > 0.18 && t < 0.82) {
@@ -707,9 +923,20 @@ function shapeGeometry(
         ? rayGeometry(preview)
         : shape === 'disc'
           ? discGeometry(preview)
-          : shape === 'octopus'
+          : shape === 'octopus' || shape === 'blue-octopus'
             ? octopusGeometry(detail, preview)
-            : fishGeometry(shape, detail, preview, variant),
+            : [
+                  'lamprey',
+                  'garden-eel',
+                  'seahorse',
+                  'sea-slug',
+                  'cuttlefish',
+                  'monkfish',
+                  'fangtooth',
+                  'swallower',
+                ].includes(shape)
+              ? specialGeometry(shape, detail)
+              : fishGeometry(shape, detail, preview, variant),
     )
     cached.set(key, geometry)
   }
@@ -788,6 +1015,7 @@ export function createFishBatch(
     },
     commit(count) {
       mesh.count = count
+      mesh.visible = count > 0
       mesh.instanceMatrix.needsUpdate = true
       swim.needsUpdate = true
     },
@@ -814,7 +1042,7 @@ export function createCatchFish(
   const group = new THREE.Group()
   group.name = name
   group.visible = false
-  const batches = shapeMap((shape) =>
+  const makeBatch = (shape: FishShape) =>
     createFishBatch(ctx, shape, 1, {
       underwater: false,
       name: `${name} · ${shape}`,
@@ -825,9 +1053,13 @@ export function createCatchFish(
             ? 'puffer'
             : (previewLook.fins ?? '')
           : '',
-    }),
-  )
-  for (const batch of Object.values(batches)) group.add(batch.mesh)
+    })
+  // The observation window shows exactly one species; avoid creating all other
+  // model variants and materials on every open. The game-held model can switch.
+  const batches: Partial<Record<FishShape, FishBatch>> = previewLook
+    ? { [previewLook.shape]: makeBatch(previewLook.shape) }
+    : shapeMap(makeBatch)
+  for (const batch of Object.values(batches)) if (batch) group.add(batch.mesh)
   const matrix = new THREE.Matrix4()
   let current: FishShape | null = null
   let shownLook: FishLook | null = null
@@ -839,6 +1071,7 @@ export function createCatchFish(
       current = look.shape
       for (const [shape, batch] of Object.entries(batches)) batch.mesh.visible = shape === current
       const batch = batches[look.shape]
+      if (!batch) throw new Error(`Fish preview cannot switch to ${look.shape}`)
       if (look !== shownLook) {
         batch.setLook(0, look)
         shownLook = look
@@ -853,6 +1086,7 @@ export function createCatchFish(
     animate(phase, amplitude, inflate = 0) {
       if (!current) return
       const batch = batches[current]
+      if (!batch) return
       batch.setSwim(0, phase, amplitude)
       batch.setInflate(0, inflate)
       batch.commit(1)

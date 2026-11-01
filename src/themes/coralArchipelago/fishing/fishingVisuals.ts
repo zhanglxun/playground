@@ -31,7 +31,7 @@ const CAST_FLIGHT = 0.5
 const RUN_DRAG = 1.6
 /**
  * 钓上来那一下：鱼从浮标处跃出水面（一圈白水花），沿弧线落进钓鱼人手里（`LEAP_SECONDS`），
- * 再举过头顶 `HOLD_SECONDS`。两段加起来 4.2 秒，与 `Game` 钓上鱼时镜头推近停留的时长一致。
+ * 再举过头顶 `HOLD_SECONDS`。两段时长由统一庆祝时间线决定，与 `Game` 钓上鱼时镜头推近停留的时长一致。
  */
 const LEAP_SECONDS = CATCH_PRESENTATION.leap
 const HOLD_SECONDS = CATCH_PRESENTATION.duration - LEAP_SECONDS
@@ -176,10 +176,10 @@ export function createFishingVisuals(
 
       // 钓鱼人朝浮标（没抛出去时朝钓点）转身；开船时朝船头。
       const target = bobber ?? focus
-      if (target && (session.engaged || snapshot?.phase === 'ready'))
-        facing = Math.atan2(target.x - boat.x, target.z - boat.z) - boat.heading
-      else if (snapshot?.phase === 'result' && snapshot.outcome === 'caught')
+      if (snapshot?.phase === 'result' && snapshot.outcome === 'caught')
         facing = session.presentationFacing - boat.heading
+      else if (target && (session.engaged || snapshot?.phase === 'ready'))
+        facing = Math.atan2(target.x - boat.x, target.z - boat.z) - boat.heading
       else facing = 0
       if (angler) {
         angler.update(
