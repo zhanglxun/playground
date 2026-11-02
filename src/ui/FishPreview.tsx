@@ -69,6 +69,7 @@ export function FishPreview({ fish, sizeCm }: { fish: FishCatalogEntry; sizeCm: 
     let radius = Math.max(0.5, box.getSize(new THREE.Vector3()).length() / 2)
     let disposed = false
     let detailedModel: THREE.Object3D | null = null
+    const sharkTime = { value: 0 }
     const disposeModel = (model: THREE.Object3D) => {
       const geometries = new Set<THREE.BufferGeometry>()
       const materials = new Set<THREE.Material>()
@@ -118,6 +119,61 @@ export function FishPreview({ fish, sizeCm }: { fish: FishCatalogEntry; sizeCm: 
           const wrapper = new THREE.Group()
           wrapper.add(detailedModel)
           const scanCentre = scanBox.getCenter(new THREE.Vector3())
+          // All scan fragments use the same fish-space wave, including their seams.
+          const configured = new Set<THREE.Material>()
+          detailedModel.traverse((object) => {
+            if (!(object instanceof THREE.Mesh)) return
+            const geometry = object.geometry
+            const positions = geometry.getAttribute('position')
+            const swim = new Float32Array(positions.count * 4)
+            const toFish = object.matrixWorld
+            const fromFish = new THREE.Matrix3().setFromMatrix4(toFish).invert()
+            const side = new THREE.Vector3(longest, 0, 0).applyMatrix3(fromFish)
+            const point = new THREE.Vector3()
+            for (let i = 0; i < positions.count; i++) {
+              point.fromBufferAttribute(positions, i).applyMatrix4(toFish)
+              const offset = i * 4
+              swim[offset] = side.x
+              swim[offset + 1] = side.y
+              swim[offset + 2] = side.z
+              swim[offset + 3] = THREE.MathUtils.clamp(
+                0.5 - (point.z - scanCentre.z) / longest,
+                0,
+                1,
+              )
+            }
+            geometry.setAttribute('aSharkSwim', new THREE.BufferAttribute(swim, 4))
+            const fishMaterials: THREE.Material[] = Array.isArray(object.material)
+              ? object.material
+              : [object.material]
+            for (const material of fishMaterials) {
+              if (configured.has(material)) continue
+              configured.add(material)
+              material.onBeforeCompile = (shader) => {
+                shader.uniforms.uSharkTime = sharkTime
+                shader.vertexShader = shader.vertexShader
+                  .replace(
+                    '#include <common>',
+                    '#include <common>\nattribute vec4 aSharkSwim;\nuniform float uSharkTime;',
+                  )
+                  .replace(
+                    '#include <begin_vertex>',
+                    `#include <begin_vertex>
+                    float tail = smoothstep(0.32, 1.0, aSharkSwim.w);
+                    transformed += aSharkSwim.xyz * sin(uSharkTime * 1.6 - aSharkSwim.w * 3.0) * tail * tail * 0.035;`,
+                  )
+                // A small mip bias softens scan speckle without repainting UVs or changing the source texture.
+                shader.fragmentShader = shader.fragmentShader.replace(
+                  '#include <map_fragment>',
+                  THREE.ShaderChunk.map_fragment.replace(
+                    'texture2D( map, vMapUv )',
+                    'texture2D( map, vMapUv, 0.65 )',
+                  ),
+                )
+              }
+              material.needsUpdate = true
+            }
+          })
           detailedModel.position.sub(scanCentre)
           wrapper.scale.setScalar(1.8 / longest)
           pivot.add(wrapper)
@@ -194,6 +250,7 @@ export function FishPreview({ fish, sizeCm }: { fish: FishCatalogEntry; sizeCm: 
           ;(light as THREE.HemisphereLight).intensity = dark ? 0.35 : 2.5
         })
       key.intensity = dark ? 0.45 : 3
+      sharkTime.value = time
       specimen.animate(
         time * (demo ? 8 : 2),
         demo ? 1.1 : 0.35,

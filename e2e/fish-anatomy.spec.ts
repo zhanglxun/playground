@@ -71,3 +71,29 @@ test('a failed detailed shark download falls back to the existing model', async 
   await expect(stage.locator('canvas')).toBeVisible()
   await page.evaluate(() => window.fishingFixture.dispose())
 })
+
+test('the detailed shark swims gently and its pause control freezes the model', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/')
+  await page.evaluate(async () => {
+    const path = '/e2e/helpers/fishingFixture.tsx'
+    await (await import(path)).mountFishingFixture()
+  })
+  await page.getByRole('button', { name: '打开钓鱼图鉴', exact: true }).click()
+  await page.getByRole('button', { name: '观察大青鲨', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '大青鲨 · 3D观赏' })
+  const stage = dialog.locator('.fish-preview-stage')
+  await expect(stage).toHaveAttribute('data-model', 'detailed')
+  const swimmingA = await stage.screenshot()
+  await page.waitForTimeout(700)
+  const swimmingB = await stage.screenshot()
+  expect(swimmingA.equals(swimmingB)).toBe(false)
+  await dialog.getByRole('button', { name: '暂停动作' }).click()
+  const pausedA = await stage.screenshot()
+  await page.waitForTimeout(700)
+  const pausedB = await stage.screenshot()
+  expect(pausedA.equals(pausedB)).toBe(true)
+  await page.evaluate(() => window.fishingFixture.dispose())
+})
