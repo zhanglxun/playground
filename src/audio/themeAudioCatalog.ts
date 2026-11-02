@@ -16,6 +16,7 @@ export const THEME_AUDIO_SCENES: Readonly<Record<string, ThemeAudioScene>> = {
   'new-zealand': scene('new-zealand', '南岛 · 原野'),
   'atoll-lagoon': scene('atoll-lagoon', '潟湖 · 晴浪'),
   'coral-cove': scene('coral-cove', '珊瑚秘湾 · 潮歌'),
+  'coral-archipelago': scene('coral-archipelago', '珊瑚群岛 · 扬帆潮声'),
   'jade-peak': scene('jade-peak', '翡翠孤峰 · 山岚碧潮'),
   'red-rock-canyon': scene('red-rock-canyon', '红岩峡谷 · 日落回声'),
   'glacier-aurora': scene('glacier-aurora', '冰川极光 · 寒光'),

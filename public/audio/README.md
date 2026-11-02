@@ -27,3 +27,8 @@ audio/
 由 `tools/generateJadePeakMusic.py` 生成（numpy + ffmpeg），不依赖第三方音源。
 48 小节六拍循环，约 85 秒，立体声 160 kbps；设计与固定旋律动机见
 `docs/design/specs/翡翠孤峰-主题音乐.md`。主题开关、音量与巡游切换沿用统一音频系统。
+
+珊瑚群岛使用独立原创曲《扬帆潮声》，运行资源为 `themes/coral-archipelago/day.mp3`。
+由 `tools/generateCoralArchipelagoMusic.py` 生成（numpy + ffmpeg），不依赖第三方音源。
+36 小节摇摆 4/4，约 86 秒，立体声 160 kbps；设计与固定旋律动机见
+`docs/design/specs/珊瑚群岛-主题音乐.md`。

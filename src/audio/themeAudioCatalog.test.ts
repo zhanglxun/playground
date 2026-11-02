@@ -16,6 +16,7 @@ describe('theme audio catalog', () => {
       'new-zealand',
       'atoll-lagoon',
       'coral-cove',
+      'coral-archipelago',
       'glacier-aurora',
       'jade-peak',
       'red-rock-canyon',
@@ -44,4 +45,16 @@ it('uses parade music for motion and performances, restores the selected theme a
       title: '翡翠孤峰 · 山岚碧潮',
     })
   }
+})
+
+it('gives the coral archipelago its own score instead of borrowing the cove one', async () => {
+  const { existsSync, statSync } = await import('node:fs')
+  expect(getThemeMusicSource('coral-archipelago')).toBe('/audio/themes/coral-archipelago/day.mp3')
+  expect(getThemeMusicSource('coral-archipelago')).not.toBe(getThemeMusicSource('coral-cove'))
+  expect(getThemeMusicTitle('coral-archipelago')).toBe('珊瑚群岛 · 扬帆潮声')
+  // The runtime file must really ship, and stay in the 1–2 MB budget of the other theme tracks.
+  const file = 'public/audio/themes/coral-archipelago/day.mp3'
+  expect(existsSync(file)).toBe(true)
+  expect(statSync(file).size).toBeGreaterThan(1_000_000)
+  expect(statSync(file).size).toBeLessThan(2_200_000)
 })
