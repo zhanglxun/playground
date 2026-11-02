@@ -116,21 +116,47 @@ function ellipsoid(b: Builder, center: number[], scale: number[], part: number) 
     }
 }
 function tube(b: Builder, from: number[], to: number[], radius: number, part: number) {
+  taperedTube(b, from, to, radius, radius, part)
+}
+
+/** A joined tentacle/feelers segment that narrows towards its free end. */
+function taperedTube(
+  b: Builder,
+  from: number[],
+  to: number[],
+  fromRadius: number,
+  toRadius: number,
+  part: number,
+) {
   const direction = new THREE.Vector3(...(to as [number, number, number]))
     .sub(new THREE.Vector3(...(from as [number, number, number])))
     .normalize()
   const u = new THREE.Vector3(1, 0, 0)
   if (Math.abs(direction.x) > 0.9) u.set(0, 1, 0)
-  u.cross(direction).normalize().multiplyScalar(radius)
-  const v = direction.clone().cross(u).normalize().multiplyScalar(radius)
-  const point = (p: number[], i: number) =>
+  u.cross(direction).normalize()
+  const v = direction.clone().cross(u).normalize()
+  const point = (p: number[], i: number, radius: number) =>
     new THREE.Vector3(...(p as [number, number, number]))
-      .addScaledVector(u, Math.cos((i * Math.PI) / 3))
-      .addScaledVector(v, Math.sin((i * Math.PI) / 3))
+      .addScaledVector(u, Math.cos((i * Math.PI) / 3) * radius)
+      .addScaledVector(v, Math.sin((i * Math.PI) / 3) * radius)
       .toArray()
   for (let i = 0; i < 6; i++) {
-    triangle(b, point(from, i), point(to, i + 1), point(to, i), part, from)
-    triangle(b, point(from, i), point(from, i + 1), point(to, i + 1), part, from)
+    triangle(
+      b,
+      point(from, i, fromRadius),
+      point(to, i + 1, toRadius),
+      point(to, i, toRadius),
+      part,
+      from,
+    )
+    triangle(
+      b,
+      point(from, i, fromRadius),
+      point(from, i + 1, fromRadius),
+      point(to, i + 1, toRadius),
+      part,
+      from,
+    )
   }
 }
 /** A tapered solid spine: four sides converge on a point, rather than a flat triangle. */
@@ -253,36 +279,23 @@ function specialGeometry(shape: FishShape, detail: boolean): THREE.BufferGeometr
       [0, -0.04, -0.3],
       [0, -0.06, -0.48],
     ]
-    for (let i = 1; i < points.length; i++)
-      tube(b, points[i - 1]!, points[i]!, 0.06 * (1 - i * 0.11), PART_BODY)
-    ellipsoid(b, [0, 0.04, 0.46], [0.065, 0.06, 0.055], PART_BODY)
+    curvedBody(b, points, 0.065, detail)
+    ellipsoid(b, [0, 0.04, 0.46], [0.056, 0.052, 0.052], PART_BODY)
     for (const side of [-1, 1]) {
-      ellipsoid(b, [side * 0.052, 0.065, 0.4], [0.014, 0.014, 0.01], 4)
-      if (shape === 'lamprey')
-        for (let i = 0; i < 7; i++)
-          ellipsoid(b, [side * 0.058, 0.04, 0.33 - i * 0.027], [0.006, 0.007, 0.005], 4)
+      ellipsoid(b, [side * 0.044, 0.064, 0.42], [0.009, 0.009, 0.009], 4)
     }
     if (shape === 'lamprey') {
-      ellipsoid(b, [0, 0.04, 0.507], [0.041, 0.041, 0.01], 4)
+      // The sucker sits on the nose rather than a floating crossbar.
+      ellipsoid(b, [0, 0.04, 0.505], [0.028, 0.028, 0.005], 4)
       for (let i = 0; i < 8; i++) {
         const angle = (i * Math.PI) / 4
         ellipsoid(
           b,
-          [Math.sin(angle) * 0.026, 0.04 + Math.cos(angle) * 0.026, 0.515],
-          [0.006, 0.006, 0.006],
+          [Math.sin(angle) * 0.019, 0.04 + Math.cos(angle) * 0.019, 0.509],
+          [0.003, 0.003, 0.003],
           6,
         )
       }
-    } else {
-      // Characteristic dark spots along the exposed body.
-      for (const side of [-1, 1])
-        for (let i = 0; i < 9; i++)
-          ellipsoid(
-            b,
-            [side * 0.055 * (1 - i * 0.07), 0.04, 0.32 - i * 0.08],
-            [0.006, 0.009, 0.012],
-            4,
-          )
     }
   } else if (shape === 'seahorse') {
     // Upright plated body, horse-shaped head and curled tail.
@@ -297,23 +310,42 @@ function specialGeometry(shape: FishShape, detail: boolean): THREE.BufferGeometr
     ]
     curvedBody(b, body, 0.085, detail)
     ellipsoid(b, [0, 0.31, 0.13], [0.075, 0.1, 0.13], PART_BODY)
-    tube(b, [0, 0.29, 0.18], [0, 0.25, 0.35], 0.035, PART_BODY)
+    // Tubular snout tapering toward the tip.
+    tube(b, [0, 0.29, 0.18], [0, 0.27, 0.27], 0.032, PART_BODY)
+    tube(b, [0, 0.27, 0.27], [0, 0.25, 0.35], 0.022, PART_BODY)
     for (const side of [-1, 1]) ellipsoid(b, [side * 0.07, 0.34, 0.15], [0.016, 0.016, 0.015], 4)
     solidFin(b, [0, 0.05, 0.03], [0, 0.12, -0.12], [0, -0.08, 0.01], PART_DORSAL, [0, 0, 0.04])
-    if (detail)
-      for (let i = 0; i < 5; i++)
-        tube(b, [-0.07, 0.1 - i * 0.075, 0.04], [0.07, 0.1 - i * 0.075, 0.04], 0.006, 7)
+    // Small bony-plate ridges along the trunk (visible in the close-up).
+    if (detail) {
+      for (let i = 0; i < 6; i++) {
+        const y = 0.22 - i * 0.08
+        for (const side of [-1, 1])
+          ellipsoid(b, [side * 0.075, y, 0.04], [0.012, 0.004, 0.025], PART_BODY)
+      }
+      // Small coronet (crown) on top of the head.
+      ellipsoid(b, [0, 0.4, 0.1], [0.025, 0.03, 0.025], PART_BODY)
+    }
   } else if (shape === 'sea-slug') {
     // A stylised nudibranch: broad creeping foot, two rhinophores and dorsal gills.
     ellipsoid(b, [0, -0.03, 0], [0.22, 0.1, 0.46], PART_BODY)
+    // Smooth mantle edge around the body for a softer look.
+    if (detail) ellipsoid(b, [0, 0.02, 0], [0.23, 0.06, 0.44], PART_BODY)
     for (const side of [-1, 1]) {
-      tube(b, [side * 0.09, 0.05, 0.3], [side * 0.12, 0.2, 0.34], 0.024, 7)
-      ellipsoid(b, [side * 0.17, 0.015, 0.27], [0.012, 0.014, 0.012], 4)
+      // Rhinophores: slightly thicker and tapering.
+      tube(b, [side * 0.08, 0.05, 0.3], [side * 0.1, 0.14, 0.33], 0.026, 7)
+      tube(b, [side * 0.1, 0.14, 0.33], [side * 0.12, 0.2, 0.34], 0.015, 7)
       for (let i = 0; i < (detail ? 6 : 4); i++) {
         const z = 0.18 - i * 0.105
-        spine(b, [side * 0.11, 0.055, z], [side * (0.22 + i * 0.004), 0.2, z - 0.06], 0.025, 7)
+        // Cerata: rounded club shapes instead of sharp spines.
+        tube(b, [side * 0.1, 0.045, z], [side * 0.14, 0.1, z - 0.025], 0.022, 7)
+        tube(b, [side * 0.14, 0.1, z - 0.025], [side * 0.16, 0.14, z - 0.04], 0.018, 7)
+        ellipsoid(b, [side * 0.16, 0.14, z - 0.04], [0.02, 0.03, 0.02], 7)
       }
     }
+    // Small oral tentacles at the head.
+    if (detail)
+      for (const side of [-1, 1])
+        tube(b, [side * 0.04, -0.02, 0.42], [side * 0.06, -0.01, 0.5], 0.008, 7)
   } else if (shape === 'cuttlefish') {
     // Oval flattened mantle, skirt-like fins and short arms (two longer feelers).
     ellipsoid(b, [0, 0, -0.09], [0.26, 0.13, 0.39], PART_BODY)
@@ -330,40 +362,109 @@ function specialGeometry(shape: FishShape, detail: boolean): THREE.BufferGeometr
       ellipsoid(b, [side * 0.14, 0.07, 0.3], [0.022, 0.023, 0.02], 4)
       for (let i = 0; i < 4; i++) {
         const x = side * (0.025 + i * 0.032)
-        tube(b, [x, 0, 0.34], [x * 1.5, -0.035, 0.5 + i * 0.025], 0.018, PART_TAIL)
+        // Each arm begins inside the head and narrows over two curved sections.
+        const base = [x, 0, 0.32]
+        const middle = [x * 1.18, -0.035, 0.43 + i * 0.015]
+        const tip = [x * 1.45, -0.06, 0.53 + i * 0.022]
+        taperedTube(b, base, middle, 0.024, 0.015, PART_TAIL)
+        taperedTube(b, middle, tip, 0.015, 0.005, PART_TAIL)
       }
-      tube(b, [side * 0.08, 0, 0.34], [side * 0.22, -0.025, 0.7], 0.012, PART_TAIL)
+      const feelerBase = [side * 0.08, 0, 0.32]
+      const feelerMid = [side * 0.14, -0.035, 0.5]
+      const feelerTip = [side * 0.22, -0.025, 0.67]
+      taperedTube(b, feelerBase, feelerMid, 0.018, 0.01, PART_TAIL)
+      taperedTube(b, feelerMid, feelerTip, 0.01, 0.003, PART_TAIL)
     }
   } else {
-    // Broad benthic monkfish, deep-sea fangtooth and the long-bodied swallower.
+    // The body is one connected volume; jaw, eyes and fins overlap its surface.
     const monk = shape === 'monkfish',
       fang = shape === 'fangtooth'
-    ellipsoid(
-      b,
-      [0, 0, 0],
-      monk ? [0.28, 0.13, 0.35] : fang ? [0.15, 0.2, 0.29] : [0.11, 0.12, 0.4],
-      PART_BODY,
-    )
-    ellipsoid(b, [0, -0.025, 0.3], monk ? [0.23, 0.09, 0.15] : [0.12, 0.11, 0.15], PART_BODY)
-    ellipsoid(b, [0, -0.02, 0.435], [monk ? 0.17 : 0.09, 0.055, 0.025], 4)
+    const rings: readonly (readonly [number, number, number])[] = monk
+      ? [
+          [0.42, 0.055, 0.12],
+          [0.32, 0.095, 0.24],
+          [0.12, 0.13, 0.27],
+          [-0.08, 0.115, 0.21],
+          [-0.27, 0.075, 0.11],
+          [-0.4, 0.035, 0.045],
+        ]
+      : fang
+        ? [
+            [0.43, 0.09, 0.065],
+            [0.32, 0.155, 0.12],
+            [0.16, 0.19, 0.15],
+            [-0.04, 0.16, 0.13],
+            [-0.25, 0.095, 0.075],
+            [-0.4, 0.035, 0.035],
+          ]
+        : [
+            [0.43, 0.055, 0.06],
+            [0.32, 0.085, 0.085],
+            [0.12, 0.12, 0.11],
+            [-0.08, 0.11, 0.095],
+            [-0.27, 0.065, 0.055],
+            [-0.4, 0.025, 0.025],
+          ]
+    const sides = detail ? 12 : 6
+    const point = (k: number, i: number) => {
+      const [z, h, w] = rings[k]!,
+        a = (i * Math.PI * 2) / sides
+      return [Math.sin(a) * w, Math.cos(a) * h, z]
+    }
+    for (let i = 0; i < sides; i++) triangle(b, [0, 0, 0.47], point(0, i), point(0, i + 1))
+    for (let k = 0; k < rings.length - 1; k++)
+      for (let i = 0; i < sides; i++) {
+        triangle(b, point(k, i), point(k + 1, i), point(k + 1, i + 1))
+        triangle(b, point(k, i), point(k + 1, i + 1), point(k, i + 1))
+      }
+    for (let i = 0; i < sides; i++)
+      triangle(b, [0, 0, -0.41], point(rings.length - 1, i + 1), point(rings.length - 1, i))
     for (const side of [-1, 1]) {
-      ellipsoid(b, [side * (monk ? 0.18 : 0.1), 0.08, 0.28], [0.018, 0.02, 0.018], 4)
+      const x = monk ? 0.225 : fang ? 0.115 : 0.08
+      const y = monk ? 0.035 : fang ? 0.055 : 0.025
+      ellipsoid(b, [side * x, y, 0.28], [0.012, 0.014, 0.012], 4)
+      const root = [side * (monk ? 0.22 : fang ? 0.12 : 0.09), -0.02, 0.04]
       solidFin(
         b,
-        [side * 0.11, -0.02, 0.03],
-        [side * (monk ? 0.42 : 0.22), -0.08, -0.12],
-        [side * 0.1, -0.05, -0.2],
+        root,
+        [side * (monk ? 0.38 : 0.23), -0.09, -0.16],
+        [root[0]!, -0.07, -0.2],
         PART_PECTORAL,
-        [side * 0.11, 0, 0],
+        root,
       )
     }
-    for (let i = -3; i <= 3; i++) {
-      const x = i * (monk ? 0.045 : 0.025)
-      spine(b, [x, 0.015, 0.44], [x, -0.035 - (fang ? 0.06 : 0.018), 0.45], 0.007, 6)
+    const tail = [0, 0, -0.4]
+    solidFin(b, tail, [0, 0.14, -0.56], [0, -0.14, -0.56], PART_TAIL, tail)
+    const dorsal = [0, monk ? 0.12 : fang ? 0.18 : 0.11, 0]
+    solidFin(
+      b,
+      dorsal,
+      [0, dorsal[1]! + 0.1, -0.14],
+      [0, dorsal[1]! * 0.7, -0.23],
+      PART_DORSAL,
+      dorsal,
+    )
+    if (monk) {
+      // The illicium (lure stalk) grows from behind the head, curves forward.
+      tube(b, [0, 0.12, 0.22], [0, 0.16, 0.28], 0.009, PART_DORSAL)
+      tube(b, [0, 0.16, 0.28], [0, 0.19, 0.35], 0.007, PART_DORSAL)
+      tube(b, [0, 0.19, 0.35], [0, 0.18, 0.41], 0.005, PART_DORSAL)
+      ellipsoid(b, [0, 0.18, 0.41], [0.016, 0.016, 0.016], 7)
+      // Wide lower jaw extending beyond the head, giving the typical angler profile.
+      if (detail) {
+        ellipsoid(b, [0, -0.06, 0.36], [0.18, 0.025, 0.1], PART_BODY)
+        for (let i = -3; i <= 3; i++)
+          spine(b, [i * 0.04, -0.04, 0.44], [i * 0.04, -0.08, 0.46], 0.006, 6)
+      }
     }
-    tube(b, [0, 0, -0.23], [0, 0, -0.39], 0.04, PART_BODY)
-    solidFin(b, [0, 0, -0.35], [0, 0.15, -0.58], [0, -0.15, -0.58], PART_TAIL, [0, 0, -0.35])
-    if (monk) tube(b, [0, 0.12, 0.1], [0, 0.25, 0.3], 0.01, PART_DORSAL)
+    if (fang && detail) {
+      // Prominent teeth sticking out of the jaws.
+      for (let i = -2; i <= 2; i++) {
+        const x = i * 0.025
+        spine(b, [x, 0.012, 0.43], [x, -0.055, 0.45], 0.006, 6)
+        spine(b, [x, -0.012, 0.43], [x, 0.04, 0.45], 0.005, 6)
+      }
+    }
   }
   return finish(b, detail)
 }
@@ -455,10 +556,11 @@ function fishGeometry(
   const end = [0, 0, -0.42]
   for (let i = 0; i < SIDES; i++) triangle(b, end, ring(4, i + 1), ring(4, i))
   const notch = [0, 0.02, -0.53]
-  if (preview) {
+  // Tuna and blue sharks supply their own species-specific tails below.
+  if (preview && !['tuna', 'bluefin', 'yellowfin', 'blue-shark'].includes(shape)) {
     solidFin(b, end, [0, 0.21, -0.66], notch, PART_TAIL, end)
     solidFin(b, end, notch, [0, -0.17, -0.64], PART_TAIL, end)
-  } else {
+  } else if (!['tuna', 'bluefin', 'yellowfin', 'blue-shark'].includes(shape)) {
     triangle(b, end, [0, 0.21, -0.66], notch, PART_TAIL)
     triangle(b, end, notch, [0, -0.17, -0.64], PART_TAIL)
   }
@@ -470,7 +572,7 @@ function fishGeometry(
   if (preview) solidFin(b, dorsalStart, dorsalTip, dorsalEnd, PART_DORSAL, dorsalRoot)
   else triangle(b, dorsalStart, dorsalTip, dorsalEnd, PART_DORSAL, dorsalRoot)
   // 胸鳍保留原有根部与动画缩放，近景增加厚度。
-  for (const side of [-1, 1]) {
+  for (const side of shape === 'blue-shark' ? [] : [-1, 1]) {
     const root = [side * W * 0.95, -0.03, 0.16]
     const tip = [side * (W + 0.14), -0.1, 0.0],
       end = [side * W * 0.95, -0.07, 0.04]
@@ -498,15 +600,13 @@ function fishGeometry(
   }
   // Tiny eyes are omitted from the distant instanced population.
   for (const side of detail ? [-1, 1] : []) {
-    ellipsoid(b, [side * W * 0.72, H * 0.28, 0.32], [0.022, 0.03, 0.025], 4)
-    if (shape !== 'fish' || preview)
-      ellipsoid(b, [side * (W * 0.72 + 0.009), H * 0.36, 0.33], [0.009, 0.009, 0.009], 6)
-  }
-  if (preview && ['fish', 'salmon', 'tuna', 'bluefin', 'yellowfin', 'cod'].includes(shape)) {
-    for (const side of [-1, 1]) {
-      // Fine gill contour on each side, attached to the front shoulder.
-      const x = side * W * 0.88
-      tube(b, [x, H * 0.24, 0.22], [side * W * 0.96, -H * 0.24, 0.2], 0.003, 4)
+    if (shape === 'blue-shark') {
+      ellipsoid(b, [side * 0.058, 0.035, 0.27], [0.012, 0.012, 0.012], 4)
+      ellipsoid(b, [side * 0.067, 0.039, 0.275], [0.004, 0.004, 0.004], 6)
+    } else {
+      ellipsoid(b, [side * W * 0.72, H * 0.28, 0.32], [0.022, 0.03, 0.025], 4)
+      if (shape !== 'fish' || preview)
+        ellipsoid(b, [side * (W * 0.72 + 0.009), H * 0.36, 0.33], [0.009, 0.009, 0.009], 6)
     }
   }
   if (shape === 'tuna' || shape === 'bluefin' || shape === 'yellowfin') {
@@ -519,20 +619,34 @@ function fishGeometry(
       triangle(b, tailRoot, [0, 0.34, -0.72], [0, 0.09, -0.58], PART_TAIL)
       triangle(b, tailRoot, [0, -0.32, -0.72], [0, -0.09, -0.58], PART_TAIL)
     }
+    const surfaceHeight = (z: number) => {
+      for (let i = 0; i < rings.length - 1; i++) {
+        const [frontZ, frontH] = rings[i]!
+        const [backZ, backH] = rings[i + 1]!
+        if (z <= frontZ && z >= backZ) {
+          const t = (frontZ - z) / (frontZ - backZ)
+          return H * THREE.MathUtils.lerp(frontH, backH, t)
+        }
+      }
+      return H * rings[rings.length - 1]![1]
+    }
     if (shape === 'yellowfin') {
       // Distinctively long yellow second dorsal and anal fins, swept toward the tail.
       for (const sign of [-1, 1]) {
-        const root = [0, sign * 0.16, -0.1]
-        solidFin(b, root, [0, sign * 0.34, -0.3], [0, sign * 0.11, -0.29], 7, root)
+        const rootZ = -0.1
+        const endZ = -0.29
+        const root = [0, sign * surfaceHeight(rootZ) * 0.97, rootZ]
+        const end = [0, sign * surfaceHeight(endZ) * 0.97, endZ]
+        solidFin(b, root, [0, sign * 0.34, -0.3], end, 7, root)
       }
     }
     for (let i = 0; i < 4; i++)
       for (const sign of [-1, 1]) {
-        const z = -0.2 - i * 0.06,
-          y = sign * (0.16 - i * 0.035)
-        const root = [0, y, z],
-          tip = [0, y + sign * 0.07, z - 0.035],
-          end = [0, y, z - 0.06]
+        const z = -0.2 - i * 0.06
+        const endZ = z - 0.06
+        const root = [0, sign * surfaceHeight(z) * 0.97, z]
+        const end = [0, sign * surfaceHeight(endZ) * 0.97, endZ]
+        const tip = [0, root[1]! + sign * 0.055, z - 0.035]
         if (preview) solidFin(b, root, tip, end, 7, root)
         else triangle(b, root, tip, end, 7)
       }
@@ -547,12 +661,28 @@ function fishGeometry(
       [0, H * 0.6, -0.25],
     )
   }
-  if (shape === 'shark' || shape === 'blue-shark') {
+  if (shape === 'blue-shark') {
+    for (const side of [-1, 1]) {
+      const root = [side * 0.068, -0.02, 0.16]
+      solidFin(
+        b,
+        root,
+        [side * 0.32, -0.07, -0.12],
+        [side * 0.055, -0.04, -0.17],
+        PART_PECTORAL,
+        root,
+      )
+    }
+    // A swept upper tail, not the whale shark's face and gills.
+    const root = [0, 0, -0.42]
+    solidFin(b, root, [0, 0.29, -0.72], [0, 0.06, -0.57], PART_TAIL, root)
+    solidFin(b, root, [0, -0.19, -0.65], [0, -0.05, -0.55], PART_TAIL, root)
+  } else if (shape === 'shark') {
     for (const side of [-1, 1]) {
       triangle(
         b,
         [side * 0.15, 0, 0.18],
-        [side * (shape === 'blue-shark' ? 0.38 : 0.52), -0.05, -0.12],
+        [side * 0.52, -0.05, -0.12],
         [side * 0.14, -0.04, -0.12],
         PART_PECTORAL,
         [side * 0.15, 0, 0.1],
@@ -710,6 +840,12 @@ function fishMaterial(
   )
   material.defines = {
     BLUE_RINGS: shape === 'blue-octopus' ? 1 : 0,
+    BLUE_SHARK: shape === 'blue-shark' ? 1 : 0,
+    LAMPREY: shape === 'lamprey' ? 1 : 0,
+    SPECIAL_JAW: ['monkfish', 'fangtooth', 'swallower'].includes(shape) ? 1 : 0,
+    SEAHORSE: shape === 'seahorse' ? 1 : 0,
+    GILL_MARKS:
+      preview && ['fish', 'salmon', 'tuna', 'bluefin', 'yellowfin', 'cod'].includes(shape) ? 1 : 0,
     YELLOWFIN: shape === 'yellowfin' ? 1 : 0,
     SHAPE: SHAPES[shape],
     UNDERWATER: underwater ? 1 : 0,
@@ -834,6 +970,38 @@ function fishMaterial(
           mark *= step(0.12, t) * step(t, 0.8);
         }
         base = mix(base, vColorB, mark);
+        #if BLUE_SHARK == 1
+          if (vPart < 0.5 && abs(vLocal.x) > 0.035 && vLocal.y > -0.065 && vLocal.y < 0.045 && vLocal.z > 0.10 && vLocal.z < 0.245) {
+            float gill = abs(fract((vLocal.z - 0.10) / 0.028) - 0.5);
+            base *= mix(0.35, 1.0, smoothstep(0.09, 0.18, gill));
+          }
+          if (vPart < 0.5 && vLocal.z > 0.32 && vLocal.z < 0.43 && abs(vLocal.y + 0.025) < 0.006) base *= 0.45;
+        #endif
+        #if LAMPREY == 1
+          if (vPart < 0.5 && abs(vLocal.x) > 0.025 && abs(vLocal.y - 0.04) < 0.01 && vLocal.z > 0.13 && vLocal.z < 0.33) {
+            float pore = abs(fract((vLocal.z - 0.13) / 0.027) - 0.5);
+            base *= mix(0.3, 1.0, smoothstep(0.1, 0.25, pore));
+          }
+        #endif
+        #if SPECIAL_JAW == 1
+          if (vPart < 0.5 && vLocal.z > 0.31 && abs(vLocal.y + 0.026) < 0.008) base *= 0.25;
+        #endif
+        #if SEAHORSE == 1
+          if (vPart < 0.5) {
+            // Horizontal plate ridges along the body — bony segments.
+            float seg = abs(fract(vLocal.y * 11.0) - 0.5);
+            base *= mix(0.7, 1.0, smoothstep(0.06, 0.15, seg));
+            // Slightly lighter belly.
+            if (vLocal.x > 0.03 || vLocal.x < -0.03) base = mix(base, base * 1.15, 0.3);
+          }
+        #endif
+        #if GILL_MARKS == 1
+          // Gill contours are painted onto the shoulder so they rotate with the body.
+          if (vPart < 0.5 && abs(vLocal.x) > 0.035 && vLocal.z > 0.16 && vLocal.z < 0.255 && abs(vLocal.y) < 0.11) {
+            float gill = abs(fract((vLocal.z - 0.16) / 0.024) - 0.5);
+            base *= mix(0.48, 1.0, smoothstep(0.08, 0.18, gill));
+          }
+        #endif
         #if YELLOWFIN == 1
           if (vPart < 0.5 && abs(vLocal.y) < 0.018 && abs(vLocal.x) > 0.035)
             base = mix(base, vec3(0.95, 0.74, 0.12), 0.65);

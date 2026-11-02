@@ -78,3 +78,4 @@ nginx/
 /art/sydney-opera/review-*.png
 /art/sydney-opera/*-preview.png
 /art/sydney-opera/editor-*.png
+/art/fish/**

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { FishCatalogEntry } from '../themes/shared/boatFishing'
 import { LowPolyModelContext } from '../themes/shared/lowPolyModelContext'
 import { createCatchFish } from '../themes/coralArchipelago/fishing/fishModels'
@@ -65,7 +66,71 @@ export function FishPreview({ fish, sizeCm }: { fish: FishCatalogEntry; sizeCm: 
       .forEach((child) => box.expandByObject(child))
     const centre = box.getCenter(new THREE.Vector3())
     specimen.group.position.sub(centre)
-    const radius = Math.max(0.5, box.getSize(new THREE.Vector3()).length() / 2)
+    let radius = Math.max(0.5, box.getSize(new THREE.Vector3()).length() / 2)
+    let disposed = false
+    let detailedModel: THREE.Object3D | null = null
+    const disposeModel = (model: THREE.Object3D) => {
+      const geometries = new Set<THREE.BufferGeometry>()
+      const materials = new Set<THREE.Material>()
+      const textures = new Set<THREE.Texture>()
+      model.traverse((object) => {
+        if (!(object instanceof THREE.Mesh)) return
+        geometries.add(object.geometry)
+        for (const material of Array.isArray(object.material)
+          ? object.material
+          : [object.material]) {
+          materials.add(material)
+          for (const value of Object.values(material))
+            if (value instanceof THREE.Texture) textures.add(value)
+        }
+      })
+      geometries.forEach((geometry) => geometry.dispose())
+      materials.forEach((material) => material.dispose())
+      textures.forEach((texture) => {
+        const bitmap = texture.source.data
+        if (typeof ImageBitmap !== 'undefined' && bitmap instanceof ImageBitmap) bitmap.close()
+        texture.dispose()
+      })
+    }
+    if (fish.id === 'blue-shark') {
+      element.dataset.model = 'loading'
+      const url = `${import.meta.env.BASE_URL}assets/fish/blue-shark.glb`
+      new GLTFLoader().load(
+        url,
+        (gltf) => {
+          if (disposed) {
+            disposeModel(gltf.scene)
+            return
+          }
+          detailedModel = gltf.scene
+          // This scan's long axis is X. Match the existing preview's head-to-tail Z axis.
+          detailedModel.rotation.y = Math.PI / 2
+          detailedModel.updateMatrixWorld(true)
+          const scanBox = new THREE.Box3().setFromObject(detailedModel)
+          const scanSize = scanBox.getSize(new THREE.Vector3())
+          const longest = Math.max(scanSize.x, scanSize.y, scanSize.z)
+          if (!Number.isFinite(longest) || longest <= 0) {
+            disposeModel(detailedModel)
+            detailedModel = null
+            element.dataset.model = 'fallback'
+            return
+          }
+          const wrapper = new THREE.Group()
+          wrapper.add(detailedModel)
+          const scanCentre = scanBox.getCenter(new THREE.Vector3())
+          detailedModel.position.sub(scanCentre)
+          wrapper.scale.setScalar(1.8 / longest)
+          pivot.add(wrapper)
+          radius = Math.max(0.5, (scanSize.length() * (1.8 / longest)) / 2)
+          specimen.group.visible = false
+          element.dataset.model = 'detailed'
+        },
+        undefined,
+        () => {
+          if (!disposed) element.dataset.model = 'fallback'
+        },
+      )
+    }
     const resize = () => {
       const width = Math.max(1, element.clientWidth),
         height = Math.max(1, element.clientHeight)
@@ -111,9 +176,11 @@ export function FishPreview({ fish, sizeCm }: { fish: FishCatalogEntry; sizeCm: 
       const demo = value.demo > 0
       const progress = demo ? 1 - value.demo / 3 : 0
       const turn =
-        demo && ['salmon', 'cod'].includes(fish.look.shape)
-          ? Math.sin(progress * Math.PI * 2) * 0.8
-          : 0
+        demo && fish.id === 'blue-shark' && detailedModel
+          ? progress * Math.PI * 2
+          : demo && ['salmon', 'cod'].includes(fish.look.shape)
+            ? Math.sin(progress * Math.PI * 2) * 0.8
+            : 0
       pivot.rotation.set(value.pitch, value.yaw + turn, fish.look.shape === 'garden-eel' ? -0.9 : 0)
       pivot.position.x =
         demo && ['tuna', 'bluefin', 'yellowfin'].includes(fish.look.shape)
@@ -135,19 +202,24 @@ export function FishPreview({ fish, sizeCm }: { fish: FishCatalogEntry; sizeCm: 
       const fov = THREE.MathUtils.degToRad(camera.fov / 2)
       camera.position.z =
         ((radius / Math.sin(Math.min(fov, Math.atan(Math.tan(fov) * camera.aspect)))) *
-          (fish.look.shape === 'seahorse'
-            ? 0.95
-            : fish.look.fins
-              ? 0.9
-              : fish.look.shape === 'ray'
-                ? 0.82
-                : 0.68)) /
+          (fish.id === 'blue-shark' && detailedModel
+            ? 0.5
+            : fish.look.shape === 'seahorse'
+              ? 0.95
+              : fish.look.fins
+                ? 0.9
+                : fish.look.shape === 'ray'
+                  ? 0.82
+                  : 0.68)) /
         value.zoom
       renderer.render(scene, camera)
       frame = requestAnimationFrame(render)
     }
     frame = requestAnimationFrame(render)
     return () => {
+      disposed = true
+      if (detailedModel) disposeModel(detailedModel)
+      delete element.dataset.model
       cancelAnimationFrame(frame)
       observer.disconnect()
       motion.removeEventListener('change', updateMotion)

@@ -101,3 +101,67 @@ describe('shared fish models', () => {
           }
   })
 })
+
+describe('new fish close-up anatomy', () => {
+  it('keeps the blue shark face details on the narrow head instead of whale-shark offsets', () => {
+    const ctx = new LowPolyModelContext(() => 0)
+    const fish = FISH_SPECIES.find((entry) => entry.id === 'blue-shark')!
+    const specimen = createCatchFish(ctx, 'shark-review', fish.look)
+    specimen.show(fish.look)
+    const mesh = specimen.group.children[0] as import('three').InstancedMesh
+    const position = mesh.geometry.getAttribute('position')
+    const shape = mesh.geometry.getAttribute('aShape')
+    let faceVertices = 0
+    for (let i = 0; i < position.count; i++) {
+      if (shape.getY(i) !== 4) continue
+      faceVertices++
+      expect(Math.abs(position.getX(i))).toBeLessThan(0.085)
+    }
+    expect(faceVertices).toBeGreaterThan(0)
+    ctx.dispose()
+  })
+
+  it('builds continuous bodies and close-up features for monkfish, seahorse and sea-slug', () => {
+    const ctx = new LowPolyModelContext(() => 0)
+    for (const id of ['monkfish', 'seahorse', 'sea-slug']) {
+      const fish = FISH_SPECIES.find((entry) => entry.id === id)!
+      const specimen = createCatchFish(ctx, `${id}-review`, fish.look)
+      specimen.show(fish.look)
+      const mesh = specimen.group.children[0] as import('three').InstancedMesh
+      expect(mesh.geometry.getAttribute('position').count).toBeGreaterThan(120)
+    }
+    ctx.dispose()
+  })
+
+  it('keeps every newly introduced catalogue specimen finite and substantial at close range', () => {
+    const ctx = new LowPolyModelContext(() => 0)
+    const ids = [
+      'sea-lamprey',
+      'blue-shark',
+      'spotted-garden-eel',
+      'monkfish',
+      'seahorse',
+      'sea-slug',
+      'flamboyant-cuttlefish',
+      'blue-ringed-octopus',
+      'fangtooth',
+      'black-swallower',
+      'bluefin-tuna',
+      'yellowfin-tuna',
+    ]
+    for (const id of ids) {
+      const fish = FISH_SPECIES.find((entry) => entry.id === id)!
+      const specimen = createCatchFish(ctx, `${id}-catalogue`, fish.look)
+      specimen.show(fish.look)
+      const mesh = specimen.group.children.find(
+        (child) => child.visible,
+      ) as import('three').InstancedMesh
+      const positions = mesh.geometry.getAttribute('position')
+      expect(positions.count, fish.name).toBeGreaterThan(120)
+      expect([...positions.array], fish.name).toSatisfy((values: unknown[]) =>
+        values.every((value) => Number.isFinite(value)),
+      )
+    }
+    ctx.dispose()
+  })
+})
