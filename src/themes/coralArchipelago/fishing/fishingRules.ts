@@ -413,14 +413,15 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     look: {
       shape: 'lamprey',
       proportions: [1.3, 0.9, 0.9],
-      color: '#807d66',
-      accent: '#403f35',
+      color: '#a08d62',
+      accent: '#4a4a2e',
+      tail: '#7a6c47',
       pattern: 'none',
       patternCount: 6,
     },
     hint: '断崖边游过一条细长的身影。',
     observation:
-      '海七鳃鳗身体细长，嘴像圆形吸盘；侧面眼睛后有七个鳃孔。它的一生会经历淡水和海洋阶段。',
+      '海七鳃鳗没有鳞，身体像鳗，褐黄带绿，背上有深色大理石状斑；嘴是一个圆形吸盘，里面一圈圈尖齿。眼睛后面每侧有七个鳃孔，背上有两个分得很开的背鳍。它的一生会经历淡水和海洋阶段。',
   },
   {
     id: 'spotted-garden-eel',
@@ -434,6 +435,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
       proportions: [1.2, 0.9, 0.9],
       color: '#e6e1ce',
       accent: '#313a37',
+      tail: '#c4b48c',
       pattern: 'spots',
       patternCount: 9,
     },
@@ -486,8 +488,9 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     look: {
       shape: 'sea-slug',
       proportions: [1.0, 1.0, 1.0],
-      color: '#69bcd4',
+      color: '#34479a',
       accent: '#e991ae',
+      tail: '#dd9a3c',
       pattern: 'none',
       patternCount: 1,
     },
@@ -504,13 +507,15 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     look: {
       shape: 'cuttlefish',
       proportions: [1.0, 1.0, 1.0],
-      color: '#9d493f',
-      accent: '#e8b939',
-      pattern: 'bands',
+      color: '#4a3328',
+      accent: '#d6c07a',
+      tail: '#8c6a43',
+      pattern: 'spots',
       patternCount: 4,
     },
     hint: '礁石附近闪过一团暖色花纹。',
-    observation: '火焰乌贼有短宽的身体和裙边一样的鳍，能变换花纹；它有毒，现实中不要触摸。',
+    observation:
+      '火焰乌贼体长只有几厘米，身体短宽，两侧有裙边一样的鳍，能用腕在海底“走路”。平时多是深褐色带白黄花纹，受惊或求偶时才会变得鲜艳；它有毒，现实中不要触摸。',
   },
   {
     id: 'blue-ringed-octopus',

@@ -237,7 +237,7 @@ export function FishPreview({ fish, sizeCm }: { fish: FishCatalogEntry; sizeCm: 
           : demo && ['salmon', 'cod'].includes(fish.look.shape)
             ? Math.sin(progress * Math.PI * 2) * 0.8
             : 0
-      pivot.rotation.set(value.pitch, value.yaw + turn, fish.look.shape === 'garden-eel' ? -0.9 : 0)
+      pivot.rotation.set(value.pitch, value.yaw + turn, 0)
       pivot.position.x =
         demo && ['tuna', 'bluefin', 'yellowfin'].includes(fish.look.shape)
           ? Math.sin(progress * Math.PI * 2) * 0.3
@@ -261,7 +261,7 @@ export function FishPreview({ fish, sizeCm }: { fish: FishCatalogEntry; sizeCm: 
         ((radius / Math.sin(Math.min(fov, Math.atan(Math.tan(fov) * camera.aspect)))) *
           (fish.id === 'blue-shark' && detailedModel
             ? 0.5
-            : fish.look.shape === 'seahorse'
+            : ['seahorse', 'garden-eel'].includes(fish.look.shape)
               ? 0.95
               : fish.look.fins
                 ? 0.9

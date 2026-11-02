@@ -44,6 +44,61 @@
       "unproven": [
         "截图所示细节与游戏模型未逐一比对"
       ]
+    },
+    {
+      "source": "https://animaldiversity.org/accounts/Metasepia_pfefferi/ · https://en.wikipedia.org/wiki/Ascarosepion_pfefferi（2026-11-02 检索摘要）",
+      "observed": [
+        "火焰乌贼体长约 6–8 cm，外套膜宽椭圆",
+        "背上三对大而扁的叶状突起",
+        "腕宽扁，能在海底行走",
+        "常态深褐色带白、黄花纹；受惊或求偶才变鲜艳，腕尖可变红"
+      ],
+      "unproven": [
+        "本游戏取常态深褐配色；鳍裙形状与比例未逐一比对照片",
+        "分类名已改为 Ascarosepion pfefferi，仅一处来源确认"
+      ]
+    },
+    {
+      "source": "https://en.seaslug.world/species/chromodoris_annae · https://www.jungledragon.com/specie/7647/annas-chromodoris.html（2026-11-02 检索摘要）",
+      "observed": [
+        "Chromodoris annae 约 5 cm，群青蓝略带红，带细黑点",
+        "蓝色背与足缘有黑色描边",
+        "外套膜边有白色及橙黄细线",
+        "鳃与嗅角橙黄；两嗅角间有黑短线"
+      ],
+      "unproven": [
+        "游戏模型是该物种的低面风格化，未做黑色细点与白线",
+        "背上浅色中线不是该物种的特征，仅为造型点缀"
+      ]
+    },
+    {
+      "source": "https://denverzoo.org/animals/spotted-garden-eel/ · https://www.nausicaa.fr/en/my-visit/animals/spotted-garden-eel（2026-11-02 检索摘要）",
+      "observed": [
+        "体长约 40 cm、直径约 14 mm，身体极细",
+        "白底小黑点，另有三块较大黑斑（鳃孔胸鳍处、体中段、肛门处）",
+        "眼大且黄，嘴靠近眼睛、上翘",
+        "住垂直沙洞，进食时探出三分之一到三分之二身体"
+      ],
+      "unproven": [
+        "第三块黑斑在埋入沙中的部分，模型未做",
+        "探出比例不同来源有出入"
+      ]
+    },
+    {
+      "source": "https://www.mainesalmonrivers.org/explore/learning-resources/sea-run-fish-facts/sea-lamprey/ · https://ncwildlife.gov/species/sea-lamprey · https://www.marinebio.org/species/sea-lampreys/petromyzon-marinus/（2026-11-02 检索摘要）",
+      "observed": [
+        "无鳞、鳗形，软骨骨骼",
+        "成体褐黄到灰绿，背上有深色大理石状斑",
+        "圆形吸盘口，多圈尖钩齿",
+        "眼后每侧七个鳃孔",
+        "两个相隔较远的背鳍，无成对鳍，尾部为连续鳍褶",
+        "常见体长约 60–80 cm"
+      ],
+      "unproven": [
+        "背鳍和尾鳍褶的形状与比例未逐一比对照片",
+        "大理石斑为程序化近似，不是照片比对",
+        "游戏中吸盘齿只做 1–2 圈，真实为多圈"
+      ]
     }
   ],
   "assets": [

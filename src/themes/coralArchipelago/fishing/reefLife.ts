@@ -145,8 +145,9 @@ const POPULATION: readonly Population[] = [
     size: [1, 1],
     scale: 0.65,
     depth: 0.45,
-    speed: 0.3,
-    roam: 2,
+    // 花园鳗守着自己的沙洞，不游；沙丘是模型的一部分，所以几乎原地不动。
+    speed: 0.02,
+    roam: 0.2,
   },
   { species: 'monkfish', groups: 1, size: [1, 1], scale: 1.0, depth: 0.9, speed: 0.25, roam: 3 },
   { species: 'seahorse', groups: 1, size: [1, 1], scale: 0.6, depth: 0.4, speed: 0.2, roam: 2 },
