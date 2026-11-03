@@ -103,7 +103,8 @@ describe('水里的鱼（10 种，每条鱼自己转向）', () => {
       const near = life.fish.filter(
         (one) => !one.hidden && Math.hypot(one.x - spot.x, one.z - spot.z) < 6,
       )
-      expect(near.length, `${spot.zone} 钓点`).toBeGreaterThanOrEqual(4)
+      // 鱼群 4～6 条，游速快的鱼种（鬼头刀）会游出 6 格圈外几条，所以下限给 3。
+      expect(near.length, `${spot.zone} 钓点`).toBeGreaterThanOrEqual(3)
       // 圈边上游的就是这片水域能钓到的鱼。
       expect(near.some((one) => one.species.zones[spot.zone] > 0)).toBe(true)
     }

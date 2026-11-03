@@ -9,10 +9,16 @@ import type { FishCatalog, FishLook, FishingRarity } from '../../shared/boatFish
 
 export type FishingZone = 'shallow' | 'reef' | 'drop' | 'open'
 
-/** 按钓点中心的海床深度分区（与海床配色的分层一致，见 `seabedColor`）。 */
+/**
+ * 按钓点中心的海床深度分区（与海床配色的分层一致，见 `seabedColor`）。
+ *
+ * 可航行水面最浅就是 2.5（岸边浅滩船开不进去），原来 1.5 的浅滩界线上从来没有钓点，
+ * 小丑鱼、海马、花园鳗这些浅滩鱼只能靠礁坪的零头权重出现（2026-11-03 对照用户图鉴数据发现）。
+ * 浅滩界线抬到 2.8，让最浅的那一圈真的成为一个水域（候选钓点约 14 个）。
+ */
 export function fishingZoneAt(seabedY: number): FishingZone {
   const depth = -seabedY
-  if (depth < 1.5) return 'shallow'
+  if (depth < 2.8) return 'shallow'
   if (depth < 3.2) return 'reef'
   if (depth < 6.2) return 'drop'
   return 'open'
@@ -63,7 +69,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     rarity: 'rare',
     sizeCm: [180, 420],
     strength: 1.35,
-    zones: { shallow: 0, reef: 0, drop: 0.3, open: 1.2 },
+    zones: { shallow: 0, reef: 0, drop: 0.5, open: 1.5 },
     look: {
       shape: 'ray',
       proportions: [1, 1, 1],
@@ -186,7 +192,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     rarity: 'uncommon',
     sizeCm: [60, 140],
     strength: 1.05,
-    zones: { shallow: 0, reef: 0, drop: 3, open: 4 },
+    zones: { shallow: 0, reef: 0, drop: 2.5, open: 3 },
     look: {
       shape: 'fish',
       proportions: [1.45, 1, 0.8],
@@ -204,7 +210,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     rarity: 'common',
     sizeCm: [10, 20],
     strength: 0.4,
-    zones: { shallow: 0, reef: 0, drop: 6, open: 6 },
+    zones: { shallow: 0, reef: 0, drop: 3.5, open: 3.5 },
     look: {
       shape: 'fish',
       proportions: [1.15, 0.7, 0.8],
@@ -220,7 +226,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     rarity: 'common',
     sizeCm: [6, 12],
     strength: 0.45,
-    zones: { shallow: 8, reef: 6, drop: 0, open: 0 },
+    zones: { shallow: 7, reef: 5, drop: 0, open: 0 },
     look: {
       shape: 'fish',
       proportions: [0.7, 1.05, 0.9],
@@ -236,7 +242,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     rarity: 'rare',
     sizeCm: [18, 55],
     strength: 0.95,
-    zones: { shallow: 0, reef: 0, drop: 0.45, open: 0.25 },
+    zones: { shallow: 0, reef: 0, drop: 1.2, open: 0.8 },
     condition: 'night',
     look: {
       shape: 'lantern',
@@ -256,7 +262,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     rarity: 'uncommon',
     sizeCm: [45, 95],
     strength: 1.05,
-    zones: { shallow: 0, reef: 0, drop: 1.2, open: 0.5 },
+    zones: { shallow: 0, reef: 0, drop: 1.3, open: 0.7 },
     look: {
       shape: 'salmon',
       proportions: [1.35, 0.85, 1.2],
@@ -276,7 +282,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     rarity: 'rare',
     sizeCm: [450, 900],
     strength: 1.4,
-    zones: { shallow: 0, reef: 0, drop: 0, open: 0.4 },
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0.9 },
     look: {
       shape: 'shark',
       proportions: [1.5, 1.2, 1],
@@ -315,7 +321,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     rarity: 'uncommon',
     sizeCm: [20, 70],
     strength: 0.85,
-    zones: { shallow: 1.4, reef: 3, drop: 0, open: 0 },
+    zones: { shallow: 2.2, reef: 3, drop: 0, open: 0 },
     look: {
       shape: 'octopus',
       proportions: [1, 1, 1],
@@ -353,7 +359,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     rarity: 'rare',
     sizeCm: [100, 280],
     strength: 1.25,
-    zones: { shallow: 0, reef: 0, drop: 0.16, open: 0.4 },
+    zones: { shallow: 0, reef: 0, drop: 0.4, open: 0.9 },
     look: {
       shape: 'bluefin',
       proportions: [1.15, 1.16, 1.18],
@@ -372,7 +378,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     rarity: 'uncommon',
     sizeCm: [80, 200],
     strength: 1.15,
-    zones: { shallow: 0, reef: 0, drop: 0.28, open: 0.7 },
+    zones: { shallow: 0, reef: 0, drop: 0.4, open: 0.9 },
     look: {
       shape: 'yellowfin',
       proportions: [1.4, 0.95, 0.92],
@@ -390,7 +396,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     rarity: 'rare',
     sizeCm: [140, 300],
     strength: 1.3,
-    zones: { shallow: 0, reef: 0, drop: 0, open: 0.4 },
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0.9 },
     look: {
       shape: 'blue-shark',
       proportions: [1.4, 0.9, 0.9],
@@ -409,7 +415,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     rarity: 'uncommon',
     sizeCm: [30, 75],
     strength: 0.9,
-    zones: { shallow: 0, reef: 0, drop: 0.7, open: 0.16 },
+    zones: { shallow: 0, reef: 0, drop: 0.8, open: 0.35 },
     look: {
       shape: 'lamprey',
       proportions: [1.3, 0.9, 0.9],
@@ -429,7 +435,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     rarity: 'uncommon',
     sizeCm: [20, 55],
     strength: 0.55,
-    zones: { shallow: 0.9, reef: 1.1, drop: 0, open: 0 },
+    zones: { shallow: 2, reef: 1.4, drop: 0, open: 0 },
     look: {
       shape: 'garden-eel',
       proportions: [1.2, 0.9, 0.9],
@@ -448,7 +454,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     rarity: 'rare',
     sizeCm: [30, 100],
     strength: 1.0,
-    zones: { shallow: 0, reef: 0, drop: 0.4, open: 0.16 },
+    zones: { shallow: 0, reef: 0, drop: 0.7, open: 0.35 },
     look: {
       shape: 'monkfish',
       proportions: [1.0, 1.0, 1.0],
@@ -466,7 +472,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     rarity: 'uncommon',
     sizeCm: [7, 25],
     strength: 0.5,
-    zones: { shallow: 0.8, reef: 0.9, drop: 0, open: 0 },
+    zones: { shallow: 1.6, reef: 1.2, drop: 0, open: 0 },
     look: {
       shape: 'seahorse',
       proportions: [1.0, 1.0, 1.0],
@@ -484,7 +490,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     rarity: 'uncommon',
     sizeCm: [3, 12],
     strength: 0.4,
-    zones: { shallow: 0.24, reef: 0.9, drop: 0, open: 0 },
+    zones: { shallow: 1.2, reef: 1.2, drop: 0, open: 0 },
     look: {
       shape: 'sea-slug',
       proportions: [1.0, 1.0, 1.0],
@@ -503,7 +509,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     rarity: 'rare',
     sizeCm: [5, 12],
     strength: 0.55,
-    zones: { shallow: 0, reef: 0.36, drop: 0.32, open: 0 },
+    zones: { shallow: 0, reef: 0.9, drop: 0.6, open: 0 },
     look: {
       shape: 'cuttlefish',
       proportions: [1.0, 1.0, 1.0],
@@ -523,7 +529,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     rarity: 'rare',
     sizeCm: [5, 20],
     strength: 0.5,
-    zones: { shallow: 0, reef: 0.5, drop: 0.16, open: 0 },
+    zones: { shallow: 0, reef: 1, drop: 0.4, open: 0 },
     look: {
       shape: 'blue-octopus',
       proportions: [0.85, 0.9, 0.85],
@@ -541,7 +547,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     rarity: 'rare',
     sizeCm: [6, 18],
     strength: 0.85,
-    zones: { shallow: 0, reef: 0, drop: 0.28, open: 0.24 },
+    zones: { shallow: 0, reef: 0, drop: 0.6, open: 0.6 },
     look: {
       shape: 'fangtooth',
       proportions: [1.0, 1.0, 1.0],
@@ -559,7 +565,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     rarity: 'rare',
     sizeCm: [8, 25],
     strength: 0.8,
-    zones: { shallow: 0, reef: 0, drop: 0.24, open: 0.24 },
+    zones: { shallow: 0, reef: 0, drop: 0.6, open: 0.6 },
     look: {
       shape: 'swallower',
       proportions: [1.2, 0.85, 0.9],
@@ -592,10 +598,16 @@ export const FISHING_TUNING = {
   /** 小艇离钓点中心多近、多慢才能抛竿。 */
   readyDistance: 10.5,
   readySpeed: 0.4,
+  /**
+   * 图鉴里还没有的鱼，咬钩权重乘这个倍数（钓到过就恢复正常）。
+   * 2026-11-03 用户图鉴数据：177 条钓获里 5 种鱼还没见过，小朋友越到后面越挫败；
+   * 模拟集齐 28 种的钓获数中位 337 → 约 100。
+   */
+  unseenBoost: 3,
   /** 同时存在的钓点数、每个钓点有几条鱼、钓点多久不钓会换地方（秒）。 */
   activeSpots: 5,
-  fishPerSpot: 2,
-  spotLifetime: 150,
+  fishPerSpot: 4,
+  spotLifetime: 240,
   /** 抛竿最远距离：力度 1 = 抛出这么远。 */
   castReach: 13.5,
   /** 力度最小值：船就停在圈心上时也得把饵抛出去一点。 */
@@ -663,11 +675,14 @@ export function pickSpecies(
   perfect: boolean,
   roll: number,
   conditions: FishingConditions = DAYTIME,
+  /** 图鉴里已有的鱼 id；没钓到过的鱼权重乘 `unseenBoost`。不传 = 不加成。 */
+  collected?: ReadonlySet<string>,
 ): FishSpecies {
   const weights = FISH_SPECIES.map((species) =>
     speciesActive(species, conditions)
       ? species.zones[zone] *
-        (perfect && species.rarity === 'rare' ? FISHING_TUNING.perfectRareBoost : 1)
+        (perfect && species.rarity === 'rare' ? FISHING_TUNING.perfectRareBoost : 1) *
+        (collected && !collected.has(species.id) ? FISHING_TUNING.unseenBoost : 1)
       : 0,
   )
   const total = weights.reduce((sum, weight) => sum + weight, 0)

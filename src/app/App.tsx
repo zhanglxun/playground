@@ -352,6 +352,16 @@ export function App() {
         })
         gameRef.current = game
         setActiveGame(game)
+        void collectionService
+          .list(ownerScope, activePark.slotId)
+          .then((entries) =>
+            game?.setCollectedFish(
+              entries
+                .filter((entry) => entry.collectionId === 'fish')
+                .map((entry) => entry.entryId),
+            ),
+          )
+          .catch((error: unknown) => console.warn('读取图鉴失败，钓鱼不做新鱼加成', error))
         await game.start()
         if (!cancelled) setGameReady(true)
       } catch (error) {

@@ -133,6 +133,8 @@ export class Game {
   private lastFishingPhase: string | null = null
   private readonly fishingViewRight = new Vector3()
   /** 钓上鱼时的镜头推近；`set` 是上一帧设的缩放，用来发现玩家自己动了镜头。 */
+  /** 钓上鱼推近时，镜头焦点从船心移向钓鱼人（0～1，跟着推近的缓动走）。 */
+  private catchFocus = 0
   private catchZoom: { from: number; peak: number; elapsed: number; set: number } | null = null
   private readonly buildPreviewController: BuildPreviewController
   private readonly decorationPreviewController: DecorationPreviewController
@@ -712,7 +714,9 @@ export class Game {
     if (!navigation?.followCamera || !this.boatDriving) return
     useGameStore.getState().setFollowTarget(null)
     this.boatDriving.recall()
-    this.boatFollowing = this.cameraController.startFollow(() => boatFollowPosition(navigation))
+    this.boatFollowing = this.cameraController.startFollow(() =>
+      boatFollowPosition(navigation, this.catchFocus),
+    )
     const camera = this.cameraController.camera
     if (camera.zoom < BOAT_FOLLOW_ZOOM) {
       camera.zoom = BOAT_FOLLOW_ZOOM
@@ -722,6 +726,10 @@ export class Game {
   }
 
   /** 面板按钮：按下 F（抛竿、提竿、开始收线）、松开 F、按 Q。 */
+  /** 图鉴里已有的鱼（进乐园时读一次）：钓鱼会话据此让没钓到过的鱼更容易咬钩。 */
+  setCollectedFish(ids: Iterable<string>): void {
+    this.boatFishing?.setCollected?.(ids)
+  }
   pressFishingAction(): void {
     this.boatFishingInput?.press()
   }
@@ -795,10 +803,14 @@ export class Game {
    */
   private updateCatchZoom(realSeconds: number): void {
     const push = this.catchZoom
-    if (!push) return
+    if (!push) {
+      this.catchFocus = 0
+      return
+    }
     const camera = this.cameraController.camera
     if (Math.abs(camera.zoom - push.set) > 0.001 || !this.boatFollowing) {
       this.catchZoom = null
+      this.catchFocus = 0
       return
     }
     push.elapsed += realSeconds
@@ -810,9 +822,13 @@ export class Game {
           ? 1
           : 1 - smoothstep01(Math.min(1, (t - CATCH_HOLD_SECONDS) / 1))
     push.set = push.from + (push.peak - push.from) * envelope
+    this.catchFocus = envelope
     camera.zoom = push.set
     camera.updateProjectionMatrix()
-    if (t >= CATCH_HOLD_SECONDS + 1) this.catchZoom = null
+    if (t >= CATCH_HOLD_SECONDS + 1) {
+      this.catchZoom = null
+      this.catchFocus = 0
+    }
   }
 
   private recordBoatMetric(name: string): void {
@@ -830,7 +846,9 @@ export class Game {
     const userFollow = useGameStore.getState().followTarget !== null
     const wanted = driving.wantsCameraFollow() && !userFollow
     if (wanted && !this.boatFollowing)
-      this.boatFollowing = this.cameraController.startFollow(() => boatFollowPosition(navigation))
+      this.boatFollowing = this.cameraController.startFollow(() =>
+        boatFollowPosition(navigation, this.catchFocus),
+      )
     else if (!wanted && this.boatFollowing) {
       if (!userFollow) this.cameraController.stopFollow()
       this.boatFollowing = false
@@ -2163,6 +2181,14 @@ const CATCH_HOLD_SECONDS = CATCH_PRESENTATION.duration
 function smoothstep01(x: number): number {
   return x * x * (3 - 2 * x)
 }
-function boatFollowPosition(navigation: BoatNavigation): Vector3 {
-  return new Vector3(navigation.pose.x, 0, navigation.pose.z)
+/** 钓鱼人坐在船心身后约 1.1、脸高约 0.9：`focus` 为 1 时镜头正对着人，举鱼的脸和手才在画面中央。 */
+const ANGLER_BEHIND = 1.1
+const ANGLER_FACE_HEIGHT = 0.9
+function boatFollowPosition(navigation: BoatNavigation, focus = 0): Vector3 {
+  const { x, z, heading } = navigation.pose
+  return new Vector3(
+    x - Math.sin(heading) * ANGLER_BEHIND * focus,
+    ANGLER_FACE_HEIGHT * focus,
+    z - Math.cos(heading) * ANGLER_BEHIND * focus,
+  )
 }

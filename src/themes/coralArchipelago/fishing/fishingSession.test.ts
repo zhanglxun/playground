@@ -214,7 +214,8 @@ describe('珊瑚群岛钓鱼（阶段 D）', () => {
 
   it('stocks each zone with the planned species and boosts rares on a perfect cast', () => {
     expect(fishingZoneAt(-0.5)).toBe('shallow')
-    expect(fishingZoneAt(-2.5)).toBe('reef')
+    expect(fishingZoneAt(-2.5)).toBe('shallow')
+    expect(fishingZoneAt(-3)).toBe('reef')
     expect(fishingZoneAt(-5)).toBe('drop')
     expect(fishingZoneAt(-7)).toBe('open')
     // 浅滩钓不到蝠鲼。

@@ -136,6 +136,8 @@ export interface BoatFishing {
   /** 用真实秒数推进；`pose` 是小艇此刻的位姿，`view` 是此刻的画面朝向。 */
   update(realSeconds: number, pose: BoatPose, input: FishingInput, view?: FishingView): void
   snapshot(): FishingSnapshot | null
+  /** 告诉钓鱼会话图鉴里已有哪些鱼（没钓到过的更容易咬钩）；不关心的主题可以不实现。 */
+  setCollected?(ids: Iterable<string>): void
   /** 离开游戏、失焦等场合：中止当前这一竿，不算失败。 */
   cancel(): void
 }

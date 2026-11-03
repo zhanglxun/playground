@@ -88,6 +88,11 @@ export class FishingSession implements BoatFishing {
   private pose: BoatPose = { x: 0, z: 0, heading: 0, speed: 0 }
   /** 此刻的昼夜和天气：决定夜间鱼、雨天鱼咬不咬钩。世界每帧更新。 */
   conditions: FishingConditions = { night: false, rain: false }
+  /** 图鉴里已有的鱼：没钓到过的鱼更容易咬钩（`FISHING_TUNING.unseenBoost`）。 */
+  private readonly collected = new Set<string>()
+  setCollected(ids: Iterable<string>): void {
+    for (const id of ids) this.collected.add(id)
+  }
   readonly catalog = FISH_CATALOG
   elapsedSeconds = 0
   get presentationFacing(): number {
@@ -296,7 +301,13 @@ export class FishingSession implements BoatFishing {
     const biting = phase.elapsed >= phase.biteAt && phase.elapsed < phase.biteAt + phase.window
     if (input.actionPressed) {
       if (biting) {
-        const species = pickSpecies(phase.spot.zone, phase.perfect, this.random(), this.conditions)
+        const species = pickSpecies(
+          phase.spot.zone,
+          phase.perfect,
+          this.random(),
+          this.conditions,
+          this.collected,
+        )
         const sharp = phase.elapsed - phase.biteAt < T.strikePerfectSeconds
         this.phase = {
           kind: 'reeling',
@@ -360,6 +371,7 @@ export class FishingSession implements BoatFishing {
     }
     if (phase.progress >= 1) {
       phase.spot.fishLeft -= 1
+      this.collected.add(phase.species.id)
       const [min, max] = phase.species.sizeCm
       // 大个头少见：尺寸偏向下限。
       const sizeCm = Math.round((min + (max - min) * this.random() ** 1.6) * 2) / 2

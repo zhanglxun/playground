@@ -63,7 +63,7 @@ describe('钓鱼图鉴', () => {
 
   it('counts each water page separately and waits while the book is loading', () => {
     const html = render([entry('clownfish', 1, 9), entry('manta-ray', 1, 300)], 3)
-    expect(html).toContain('沙晕浅滩<small>1/2</small>')
+    expect(html).toContain('沙晕浅滩<small>1/5</small>')
     expect(html).toContain('外海<small>1/8</small>')
     expect(html).toContain('蝠鲼')
     expect(render(null)).toContain('翻开图鉴')
