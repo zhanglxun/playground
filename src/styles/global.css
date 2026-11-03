@@ -6,6 +6,47 @@
   text-rendering: optimizeLegibility;
 }
 
+/*
+ * 磨砂玻璃材质（参照 Apple HIG 的 thin / regular / thick 三档）。
+ * 面板一律引用这些变量，不要在各自选择器里再写 rgb(255 255 255 / x%) 与 backdrop-filter。
+ * 越是文字密集的面板越用厚档；降低透明度/增强对比度/不支持模糊时在文末回退为近不透明白底。
+ */
+:root {
+  --glass-thin-bg: rgb(255 255 255 / 55%);
+  --glass-regular-bg: rgb(255 255 255 / 70%);
+  --glass-thick-bg: rgb(255 255 255 / 82%);
+  --glass-thin-filter: blur(16px) saturate(180%);
+  --glass-regular-filter: blur(20px) saturate(180%);
+  --glass-thick-filter: blur(24px) saturate(180%);
+  --glass-border: 1px solid rgb(255 255 255 / 60%);
+  --glass-shadow: 0 8px 28px rgb(23 50 77 / 14%);
+  --glass-highlight: inset 0 1px 0 rgb(255 255 255 / 70%);
+
+  /* 同心圆角：内层圆角 = 外层圆角 - 内边距（外层 24px，内边距 10~14px，内层取 12~14px）。 */
+  --radius-panel: 24px;
+  --radius-inner: 14px;
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root {
+    --glass-thin-bg: rgb(255 255 255 / 94%);
+    --glass-regular-bg: rgb(255 255 255 / 96%);
+    --glass-thick-bg: rgb(255 255 255 / 98%);
+    --glass-thin-filter: none;
+    --glass-regular-filter: none;
+    --glass-thick-filter: none;
+    --glass-border: 1px solid rgb(23 50 77 / 28%);
+  }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --glass-thin-bg: rgb(255 255 255 / 94%);
+    --glass-regular-bg: rgb(255 255 255 / 96%);
+    --glass-thick-bg: rgb(255 255 255 / 98%);
+  }
+}
+
 * {
   box-sizing: border-box;
 }
@@ -123,12 +164,12 @@ button:disabled {
   margin: auto 0 20px;
   padding: 22px 24px;
   gap: 10px;
-  border: 1px solid rgb(255 255 255 / 75%);
-  border-radius: 20px;
-  background: rgb(255 255 255 / 88%);
-  box-shadow: 0 12px 36px rgb(23 50 77 / 20%);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: var(--glass-regular-bg);
+  border: var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  backdrop-filter: var(--glass-regular-filter);
+  -webkit-backdrop-filter: var(--glass-regular-filter);
+  border-radius: var(--radius-panel);
 }
 
 .login-showcase-copy > span {
@@ -430,10 +471,10 @@ button:disabled {
 .admin-overview-table-wrap {
   margin-top: 28px;
   overflow-x: auto;
-  border: 2px solid rgb(255 255 255 / 78%);
-  border-radius: 20px;
-  background: rgb(255 255 255 / 84%);
-  box-shadow: 0 16px 40px rgb(23 50 77 / 14%);
+  background: var(--glass-thick-bg);
+  border: var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  border-radius: var(--radius-panel);
 }
 
 .admin-overview-table-wrap table {
@@ -476,9 +517,12 @@ button:disabled {
   z-index: 6;
   min-height: 38px;
   padding: 0 14px;
-  border: 1px solid #c9ddd9;
+  background: var(--glass-thin-bg);
+  border: var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  backdrop-filter: var(--glass-thin-filter);
+  -webkit-backdrop-filter: var(--glass-thin-filter);
   border-radius: 11px;
-  background: rgb(255 255 255 / 86%);
   color: #174a66;
   font-weight: 800;
 }
@@ -569,10 +613,12 @@ button:disabled {
   min-height: 44px;
   align-items: center;
   padding: 0 14px;
-  border: 2px solid rgb(255 255 255 / 78%);
+  background: var(--glass-thin-bg);
+  border: var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  backdrop-filter: var(--glass-thin-filter);
+  -webkit-backdrop-filter: var(--glass-thin-filter);
   border-radius: 999px;
-  background: rgb(255 255 255 / 82%);
-  box-shadow: 0 10px 28px rgb(23 50 77 / 14%);
   cursor: pointer;
   font-weight: 850;
   gap: 8px;
@@ -612,10 +658,12 @@ button:disabled {
   padding: 16px;
   top: calc(100% + 8px);
   right: 0;
-  border: 2px solid rgb(255 255 255 / 86%);
-  border-radius: 18px;
-  background: rgb(255 255 255 / 96%);
-  box-shadow: 0 18px 44px rgb(23 50 77 / 22%);
+  background: var(--glass-thick-bg);
+  border: var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  backdrop-filter: var(--glass-thick-filter);
+  -webkit-backdrop-filter: var(--glass-thick-filter);
+  border-radius: var(--radius-panel);
   gap: 10px;
 }
 
@@ -675,10 +723,10 @@ button:disabled {
   width: min(920px, calc(100% - 40px));
   margin: 0 auto 18px;
   padding: 20px;
-  border: 2px solid rgb(255 255 255 / 84%);
+  background: var(--glass-thick-bg);
+  border: var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
   border-radius: 20px;
-  background: rgb(255 255 255 / 86%);
-  box-shadow: 0 14px 34px rgb(23 50 77 / 12%);
   grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr) minmax(180px, 1fr);
   gap: 14px;
 }
@@ -757,14 +805,15 @@ button:disabled {
   display: grid;
   min-height: 196px;
   padding: 22px;
-  border: 3px solid rgb(255 255 255 / 78%);
+  background: var(--glass-regular-bg);
+  border: var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  backdrop-filter: var(--glass-regular-filter);
+  -webkit-backdrop-filter: var(--glass-regular-filter);
   border-radius: 30px;
-  background: rgb(255 255 255 / 84%);
-  box-shadow: 0 20px 55px rgb(23 50 77 / 18%);
   grid-template-columns: 230px minmax(0, 1fr) minmax(330px, 0.92fr);
   align-items: center;
   gap: 22px;
-  backdrop-filter: blur(14px);
 }
 
 .theme-card-guangzhou {
@@ -1301,10 +1350,13 @@ button:disabled {
   flex-direction: column;
   gap: 10px;
   padding: 14px 16px 16px;
-  border-radius: 18px;
-  background: rgb(255 255 255 / 94%);
+  background: var(--glass-regular-bg);
+  border: var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  backdrop-filter: var(--glass-regular-filter);
+  -webkit-backdrop-filter: var(--glass-regular-filter);
+  border-radius: var(--radius-panel);
   color: #174a66;
-  backdrop-filter: blur(12px);
 }
 
 .fishing-ready kbd,
@@ -1676,12 +1728,13 @@ button:disabled {
   position: relative;
   width: 286px;
   padding: 16px;
-  border: 2px solid rgb(255 255 255 / 82%);
-  border-radius: 20px;
-  background: rgb(255 255 255 / 94%);
+  background: var(--glass-regular-bg);
+  border: var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  backdrop-filter: var(--glass-regular-filter);
+  -webkit-backdrop-filter: var(--glass-regular-filter);
+  border-radius: var(--radius-panel);
   color: #174a66;
-  box-shadow: 0 16px 38px rgb(23 50 77 / 24%);
-  backdrop-filter: blur(14px);
 }
 
 .audio-controls-panel header,
@@ -1850,11 +1903,12 @@ button:disabled {
   gap: 10px;
   min-height: 64px;
   padding: 8px 10px 8px 16px;
-  border: 2px solid rgb(255 255 255 / 76%);
-  border-radius: 20px;
-  background: rgb(255 255 255 / 88%);
-  box-shadow: 0 12px 30px rgb(23 50 77 / 18%);
-  backdrop-filter: blur(12px);
+  background: var(--glass-regular-bg);
+  border: var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  backdrop-filter: var(--glass-regular-filter);
+  -webkit-backdrop-filter: var(--glass-regular-filter);
+  border-radius: var(--radius-panel);
 }
 
 .brand-block {
@@ -2058,13 +2112,15 @@ button:disabled {
   z-index: 5;
   max-width: min(480px, calc(100% - 32px));
   padding: 7px 16px;
-  border: 3px solid #cfe0e6;
+  background: var(--glass-regular-bg);
+  border: var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  backdrop-filter: var(--glass-regular-filter);
+  -webkit-backdrop-filter: var(--glass-regular-filter);
   border-radius: 18px;
-  background: rgb(255 255 255 / 92%);
   color: #174a66;
   font-weight: 800;
   text-align: center;
-  box-shadow: 0 8px 20px rgb(23 50 77 / 16%);
   pointer-events: none;
 }
 
@@ -2160,10 +2216,12 @@ button:disabled {
   min-height: 0;
   /* 右侧留窄一点，给内层滚动条腾出贴边的位置，不需要再单独让内容避让滚动条。 */
   padding: 18px 10px 18px 18px;
-  border: 2px solid rgb(255 255 255 / 78%);
-  border-radius: 20px;
-  background: rgb(255 255 255 / 90%);
-  box-shadow: 0 12px 28px rgb(23 50 77 / 15%);
+  background: var(--glass-thick-bg);
+  border: var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  backdrop-filter: var(--glass-thick-filter);
+  -webkit-backdrop-filter: var(--glass-thick-filter);
+  border-radius: var(--radius-panel);
   pointer-events: auto;
   overflow: hidden;
   transition:
@@ -2196,14 +2254,16 @@ button:disabled {
   align-items: center;
   gap: 4px;
   padding: 10px 6px 10px 4px;
-  border: 2px solid rgb(255 255 255 / 78%);
+  background: var(--glass-thin-bg);
+  border: var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  backdrop-filter: var(--glass-thin-filter);
+  -webkit-backdrop-filter: var(--glass-thin-filter);
   border-left: 0;
   border-radius: 0 14px 14px 0;
-  background: rgb(255 255 255 / 92%);
   color: #218452;
   font-size: 0.78rem;
   font-weight: 800;
-  box-shadow: 0 10px 22px rgb(23 50 77 / 15%);
   opacity: 0;
   visibility: hidden;
   transform: translateX(-100%);
@@ -2581,7 +2641,11 @@ button:disabled {
   padding: 10px 16px;
   transform: translateX(-50%);
   border-radius: 999px;
-  background: rgb(255 255 255 / 82%);
+  background: var(--glass-thin-bg);
+  border: var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  backdrop-filter: var(--glass-thin-filter);
+  -webkit-backdrop-filter: var(--glass-thin-filter);
   color: #3b586a;
   font-size: 0.78rem;
   font-weight: 700;
@@ -2620,10 +2684,12 @@ button:disabled {
   z-index: 9;
   width: 306px;
   overflow: hidden;
-  border: 2px solid rgb(255 255 255 / 82%);
-  border-radius: 20px;
-  background: rgb(255 255 255 / 94%);
-  box-shadow: 0 16px 42px rgb(23 50 77 / 24%);
+  background: var(--glass-thick-bg);
+  border: var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  backdrop-filter: var(--glass-thick-filter);
+  -webkit-backdrop-filter: var(--glass-thick-filter);
+  border-radius: var(--radius-panel);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -2632,7 +2698,6 @@ button:disabled {
     transform 0.22s ease,
     opacity 0.18s ease,
     visibility 0s linear 0.22s;
-  backdrop-filter: blur(14px);
 }
 
 .build-drawer.open {
@@ -2851,11 +2916,12 @@ button:disabled {
   flex-direction: column;
   gap: 9px;
   padding: 16px;
-  border: 2px solid rgb(255 255 255 / 78%);
-  border-radius: 18px;
-  background: rgb(255 255 255 / 92%);
-  box-shadow: 0 12px 28px rgb(23 50 77 / 18%);
-  backdrop-filter: blur(12px);
+  background: var(--glass-thick-bg);
+  border: var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  backdrop-filter: var(--glass-thick-filter);
+  -webkit-backdrop-filter: var(--glass-thick-filter);
+  border-radius: var(--radius-panel);
 }
 
 .object-panel > * {
@@ -3204,9 +3270,11 @@ button:disabled {
   justify-content: space-between;
   padding: 12px clamp(18px, 3vw, 42px);
   border-bottom: 1px solid rgb(23 74 102 / 10%);
-  background: rgb(255 255 255 / 94%);
-  box-shadow: 0 2px 12px rgb(23 50 77 / 5%);
-  backdrop-filter: blur(12px);
+  background: var(--glass-thick-bg);
+  border: var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  backdrop-filter: var(--glass-thick-filter);
+  -webkit-backdrop-filter: var(--glass-thick-filter);
   gap: 18px;
 }
 
@@ -3592,10 +3660,10 @@ button:disabled {
 .admin-summary-grid article {
   display: grid;
   padding: 18px;
-  border: 1px solid rgb(255 255 255 / 82%);
+  background: var(--glass-thick-bg);
+  border: var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
   border-radius: 16px;
-  background: rgb(255 255 255 / 82%);
-  box-shadow: 0 10px 24px rgb(23 50 77 / 9%);
   gap: 4px;
 }
 
@@ -3620,10 +3688,10 @@ button:disabled {
 
 .admin-user-card {
   overflow: hidden;
-  border: 1px solid rgb(255 255 255 / 84%);
+  background: var(--glass-thick-bg);
+  border: var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
   border-radius: 18px;
-  background: rgb(255 255 255 / 86%);
-  box-shadow: 0 12px 28px rgb(23 50 77 / 10%);
 }
 
 .admin-user-card > header {
@@ -3794,10 +3862,10 @@ button:disabled {
 
 .admin-account-directory,
 .admin-account-detail {
-  border: 1px solid rgb(255 255 255 / 86%);
+  background: var(--glass-thick-bg);
+  border: var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
   border-radius: 18px;
-  background: rgb(255 255 255 / 86%);
-  box-shadow: 0 12px 28px rgb(23 50 77 / 10%);
 }
 
 .admin-account-directory {
