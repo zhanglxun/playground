@@ -20,7 +20,6 @@
   --glass-thick-filter: blur(24px) saturate(180%);
   --glass-border: 1px solid rgb(255 255 255 / 60%);
   --glass-shadow: 0 8px 28px rgb(23 50 77 / 14%);
-  --glass-highlight: inset 0 1px 0 rgb(255 255 255 / 70%);
 
   /* 同心圆角：内层圆角 = 外层圆角 - 内边距（外层 24px，内边距 10~14px，内层取 12~14px）。 */
   --radius-panel: 24px;
@@ -166,7 +165,7 @@ button:disabled {
   gap: 10px;
   background: var(--glass-regular-bg);
   border: var(--glass-border);
-  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  box-shadow: var(--glass-shadow);
   backdrop-filter: var(--glass-regular-filter);
   -webkit-backdrop-filter: var(--glass-regular-filter);
   border-radius: var(--radius-panel);
@@ -473,7 +472,7 @@ button:disabled {
   overflow-x: auto;
   background: var(--glass-thick-bg);
   border: var(--glass-border);
-  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  box-shadow: var(--glass-shadow);
   border-radius: var(--radius-panel);
 }
 
@@ -519,7 +518,7 @@ button:disabled {
   padding: 0 14px;
   background: var(--glass-thin-bg);
   border: var(--glass-border);
-  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  box-shadow: var(--glass-shadow);
   backdrop-filter: var(--glass-thin-filter);
   -webkit-backdrop-filter: var(--glass-thin-filter);
   border-radius: 11px;
@@ -615,7 +614,7 @@ button:disabled {
   padding: 0 14px;
   background: var(--glass-thin-bg);
   border: var(--glass-border);
-  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  box-shadow: var(--glass-shadow);
   backdrop-filter: var(--glass-thin-filter);
   -webkit-backdrop-filter: var(--glass-thin-filter);
   border-radius: 999px;
@@ -660,7 +659,7 @@ button:disabled {
   right: 0;
   background: var(--glass-thick-bg);
   border: var(--glass-border);
-  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  box-shadow: var(--glass-shadow);
   backdrop-filter: var(--glass-thick-filter);
   -webkit-backdrop-filter: var(--glass-thick-filter);
   border-radius: var(--radius-panel);
@@ -725,7 +724,7 @@ button:disabled {
   padding: 20px;
   background: var(--glass-thick-bg);
   border: var(--glass-border);
-  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  box-shadow: var(--glass-shadow);
   border-radius: 20px;
   grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr) minmax(180px, 1fr);
   gap: 14px;
@@ -807,7 +806,7 @@ button:disabled {
   padding: 22px;
   background: var(--glass-regular-bg);
   border: var(--glass-border);
-  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  box-shadow: var(--glass-shadow);
   backdrop-filter: var(--glass-regular-filter);
   -webkit-backdrop-filter: var(--glass-regular-filter);
   border-radius: 30px;
@@ -1352,7 +1351,7 @@ button:disabled {
   padding: 14px 16px 16px;
   background: var(--glass-regular-bg);
   border: var(--glass-border);
-  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  box-shadow: var(--glass-shadow);
   backdrop-filter: var(--glass-regular-filter);
   -webkit-backdrop-filter: var(--glass-regular-filter);
   border-radius: var(--radius-panel);
@@ -1730,7 +1729,7 @@ button:disabled {
   padding: 16px;
   background: var(--glass-regular-bg);
   border: var(--glass-border);
-  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  box-shadow: var(--glass-shadow);
   backdrop-filter: var(--glass-regular-filter);
   -webkit-backdrop-filter: var(--glass-regular-filter);
   border-radius: var(--radius-panel);
@@ -1905,7 +1904,7 @@ button:disabled {
   padding: 8px 10px 8px 16px;
   background: var(--glass-regular-bg);
   border: var(--glass-border);
-  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  box-shadow: var(--glass-shadow);
   backdrop-filter: var(--glass-regular-filter);
   -webkit-backdrop-filter: var(--glass-regular-filter);
   border-radius: var(--radius-panel);
@@ -2114,7 +2113,7 @@ button:disabled {
   padding: 7px 16px;
   background: var(--glass-regular-bg);
   border: var(--glass-border);
-  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  box-shadow: var(--glass-shadow);
   backdrop-filter: var(--glass-regular-filter);
   -webkit-backdrop-filter: var(--glass-regular-filter);
   border-radius: 18px;
@@ -2218,7 +2217,7 @@ button:disabled {
   padding: 18px 10px 18px 18px;
   background: var(--glass-thick-bg);
   border: var(--glass-border);
-  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  box-shadow: var(--glass-shadow);
   backdrop-filter: var(--glass-thick-filter);
   -webkit-backdrop-filter: var(--glass-thick-filter);
   border-radius: var(--radius-panel);
@@ -2256,7 +2255,7 @@ button:disabled {
   padding: 10px 6px 10px 4px;
   background: var(--glass-thin-bg);
   border: var(--glass-border);
-  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  box-shadow: var(--glass-shadow);
   backdrop-filter: var(--glass-thin-filter);
   -webkit-backdrop-filter: var(--glass-thin-filter);
   border-left: 0;
@@ -2643,7 +2642,7 @@ button:disabled {
   border-radius: 999px;
   background: var(--glass-thin-bg);
   border: var(--glass-border);
-  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  box-shadow: var(--glass-shadow);
   backdrop-filter: var(--glass-thin-filter);
   -webkit-backdrop-filter: var(--glass-thin-filter);
   color: #3b586a;
@@ -2686,7 +2685,7 @@ button:disabled {
   overflow: hidden;
   background: var(--glass-thick-bg);
   border: var(--glass-border);
-  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  box-shadow: var(--glass-shadow);
   backdrop-filter: var(--glass-thick-filter);
   -webkit-backdrop-filter: var(--glass-thick-filter);
   border-radius: var(--radius-panel);
@@ -2918,7 +2917,7 @@ button:disabled {
   padding: 16px;
   background: var(--glass-thick-bg);
   border: var(--glass-border);
-  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  box-shadow: var(--glass-shadow);
   backdrop-filter: var(--glass-thick-filter);
   -webkit-backdrop-filter: var(--glass-thick-filter);
   border-radius: var(--radius-panel);
@@ -3272,7 +3271,7 @@ button:disabled {
   border-bottom: 1px solid rgb(23 74 102 / 10%);
   background: var(--glass-thick-bg);
   border: var(--glass-border);
-  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  box-shadow: var(--glass-shadow);
   backdrop-filter: var(--glass-thick-filter);
   -webkit-backdrop-filter: var(--glass-thick-filter);
   gap: 18px;
@@ -3662,7 +3661,7 @@ button:disabled {
   padding: 18px;
   background: var(--glass-thick-bg);
   border: var(--glass-border);
-  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  box-shadow: var(--glass-shadow);
   border-radius: 16px;
   gap: 4px;
 }
@@ -3690,7 +3689,7 @@ button:disabled {
   overflow: hidden;
   background: var(--glass-thick-bg);
   border: var(--glass-border);
-  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  box-shadow: var(--glass-shadow);
   border-radius: 18px;
 }
 
@@ -3864,7 +3863,7 @@ button:disabled {
 .admin-account-detail {
   background: var(--glass-thick-bg);
   border: var(--glass-border);
-  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  box-shadow: var(--glass-shadow);
   border-radius: 18px;
 }
 
