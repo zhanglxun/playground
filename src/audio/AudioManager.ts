@@ -22,6 +22,8 @@ interface ManagedAudioElement {
   preload: string
   volume: number
   currentTime: number
+  playbackRate?: number
+  preservesPitch?: boolean
   play(): Promise<void>
   pause(): void
   addEventListener(type: 'ended', listener: () => void, options?: { once?: boolean }): void
@@ -138,7 +140,8 @@ export class AudioManager {
     }
   }
 
-  playEffect(source: string, gain = 1): boolean {
+  /** `rate` 是变速（同时变调），同一段素材用不同的 rate 和 gain 重复播放时不会听起来一模一样。 */
+  playEffect(source: string, gain = 1, rate = 1): boolean {
     const { effectsEnabled, effectsVolume } = this.snapshot.preferences
     if (!this.activated || !effectsEnabled) return false
 
@@ -147,6 +150,10 @@ export class AudioManager {
     effect.loop = false
     effect.preload = 'auto'
     effect.volume = Math.min(1, Math.max(0, effectsVolume * gain))
+    if (rate !== 1) {
+      effect.playbackRate = rate
+      effect.preservesPitch = false
+    }
     this.effects.add(effect)
     effect.addEventListener('ended', () => this.effects.delete(effect), { once: true })
     void effect.play().catch(() => this.effects.delete(effect))

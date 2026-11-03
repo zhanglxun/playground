@@ -343,11 +343,11 @@ export function anglerCue(
       if (snapshot.outcome === 'caught' && snapshot.catch?.look.shape === 'shark')
         return { kind: holding < CATCH_PRESENTATION.duration ? 'wave' : 'ready' }
       if (snapshot.outcome === 'caught')
-        // 鱼还在空中时人仍是收线的姿势；落到手里就举起来。
+        // 鱼还在空中时人用力一拽、伸手去接；落到手里就举起来。
         return {
           kind:
             holding < LEAP_SECONDS
-              ? 'reel'
+              ? 'heave'
               : holding < LEAP_SECONDS + HOLD_SECONDS
                 ? 'hold'
                 : 'ready',

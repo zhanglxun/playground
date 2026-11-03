@@ -9,6 +9,12 @@ interface AudioControlsProps {
   cityName: string
 }
 
+/** 钓到鱼后多久响「噔噔～」：对上鱼跃出水面（CATCH_PRESENTATION.leap 0.7 秒）、镜头推近到举鱼。 */
+const CATCH_JINGLE_DELAY_MS = 700
+
+/** 挣扎中张力到这一档就叠上激烈搅水声（0～1，满了断线）。 */
+const THRASH_TENSION = 0.55
+
 const STATUS_LABELS = {
   idle: '未加载',
   waiting: '等待播放',
@@ -82,7 +88,14 @@ export function AudioControls({ themeId, cityName }: AudioControlsProps) {
   useEffect(() => {
     // Consume phase edges rather than subscribing React to a 60 Hz snapshot.
     let previous = useGameStore.getState().fishing
-    let lastReel = 0
+    // 鱼挣扎时的水声：一般挣扎一段；张力涨高（鱼在猛冲）时再叠一段更密集的搅水。每次略变音高和音量。
+    let thrashed = false
+    const play = (source: string, gain: number, spread: number) =>
+      manager.playEffect(
+        source,
+        gain * (0.88 + Math.random() * 0.24),
+        1 - spread + Math.random() * 2 * spread,
+      )
     return useGameStore.subscribe((state) => {
       const next = state.fishing
       if (state.fishBookOpen || state.isPaused || document.hidden) {
@@ -93,15 +106,25 @@ export function AudioControls({ themeId, cityName }: AudioControlsProps) {
         manager.playEffect(AUDIO_EFFECTS.fishingCast, 0.55)
       if (next?.phase === 'reeling') {
         const old = previous?.phase === 'reeling' ? previous : null
-        if (next.struggling && !old?.struggling)
-          manager.playEffect(AUDIO_EFFECTS.fishingSplash, 0.65)
-        if (old && next.progress > old.progress && performance.now() - lastReel > 650) {
-          manager.playEffect(AUDIO_EFFECTS.fishingReel, 0.45)
-          lastReel = performance.now()
+        if (next.struggling && !old?.struggling) {
+          thrashed = false
+          play(AUDIO_EFFECTS.fishingWaterStruggle, 0.6, 0.05)
+        } else if (next.struggling && !thrashed && next.tension >= THRASH_TENSION) {
+          thrashed = true
+          play(AUDIO_EFFECTS.fishingWaterThrash, 0.55, 0.05)
         }
       }
-      if (next?.phase === 'result' && next.outcome === 'caught' && previous?.phase !== 'result')
-        manager.playEffect(AUDIO_EFFECTS.fishingSplash, 0.65)
+      if (next?.phase === 'result' && next.outcome === 'caught' && previous?.phase !== 'result') {
+        play(AUDIO_EFFECTS.fishingWaterCatch, 0.7, 0.04)
+        // 鱼跃出水面、镜头推近到举鱼的那一刻再响「噔噔～」，稀有度越高音越多。
+        const jingle =
+          next.catch?.rarity === 'rare'
+            ? AUDIO_EFFECTS.fishingCatchRare
+            : next.catch?.rarity === 'uncommon'
+              ? AUDIO_EFFECTS.fishingCatchUncommon
+              : AUDIO_EFFECTS.fishingCatchCommon
+        window.setTimeout(() => manager.playEffect(jingle, 0.7), CATCH_JINGLE_DELAY_MS)
+      }
       previous = next
     })
   }, [manager])

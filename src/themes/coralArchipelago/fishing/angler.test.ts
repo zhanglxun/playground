@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { LowPolyModelContext } from '../../shared/lowPolyModelContext'
-import { ANGLER_POSES, anglerPose, createAngler } from './angler'
+import { ANGLER_POSES, ANGLER_TIMELINES, anglerPose, anglerPoseAt, createAngler } from './angler'
 import { anglerCue } from './fishingVisuals'
 import { FISH_SPECIES } from './fishingRules'
 
@@ -38,6 +38,7 @@ describe('船上的钓鱼人', () => {
     } as const
     expect(anglerCue(reeling, 9, 9)).toEqual({ kind: 'run', run: 1, countering: true })
     const caught = { phase: 'result', outcome: 'caught', catch: null } as const
+    expect(anglerCue(caught, 9, 0.3).kind).toBe('heave')
     expect(anglerCue(caught, 9, 1).kind).toBe('hold')
     expect(anglerCue(caught, 9, 10).kind).toBe('ready')
     expect(anglerCue({ phase: 'result', outcome: 'snapped', catch: null }, 9, 9).kind).toBe('slump')
@@ -65,10 +66,84 @@ describe('船上的钓鱼人', () => {
       angler.update(i / 60, 1 / 60, { kind: 'hold' }, 0, FISH_SPECIES[0]!.look)
     boat.updateMatrixWorld(true)
     // 举的是蝠鲼：三种形状的鱼里只显示魟那一个。
-    const shown = meshes.filter((m) => !m.geometry.getAttribute('color') && visible(m))
+    const shown = meshes.filter((m) => m.name.startsWith('Held catch') && visible(m))
     expect(shown).toHaveLength(1)
     const fish = shown[0]!
     expect(fish.getWorldPosition(new THREE.Vector3()).y).toBeGreaterThan(1)
+    // 举着的鱼往下滴水：细小水珠，最多十几颗，一次绘制。
+    const drips = angler.root.getObjectByName('Catch drips') as THREE.InstancedMesh
+    expect(drips.visible).toBe(true)
+    expect(drips.count).toBeGreaterThan(0)
+    ctx.dispose()
+  })
+
+  it('heaves the fish out, then lifts it with a hop, sways side to side and settles', () => {
+    const heaveEnd = anglerPoseAt({ kind: 'heave' }, 0.7)
+    const holdStart = anglerPoseAt({ kind: 'hold' }, 0)
+    // 两段时间线接得上：鱼落进手里那一帧姿势不跳。
+    expect(Math.abs(heaveEnd.lean - holdStart.lean)).toBeLessThan(0.05)
+    expect(Math.abs(heaveEnd.arms - holdStart.arms)).toBeLessThan(0.05)
+    // 先猛地后仰把竿扛起来。
+    expect(anglerPoseAt({ kind: 'heave' }, 0.2).rod).toBeLessThan(-0.4)
+    // 举过头顶时颠起来、帽子被颠离头顶。
+    const lifted = anglerPoseAt({ kind: 'hold' }, 0.75)
+    expect(lifted.arms).toBeLessThan(-1.1)
+    expect(lifted.hop).toBeGreaterThan(0.02)
+    expect(lifted.hat).toBeGreaterThan(0.8)
+    // 左右展示：半个周期两侧扭向相反，头反向歪。
+    const period = ANGLER_TIMELINES.hold!.swing.period
+    const a = anglerPoseAt({ kind: 'hold' }, period * 1.25)
+    const b = anglerPoseAt({ kind: 'hold' }, period * 1.75)
+    expect(Math.sign(a.twist)).toBe(-Math.sign(b.twist))
+    expect(Math.abs(a.twist)).toBeGreaterThan(0.15)
+    expect(a.joy).toBeCloseTo(1)
+    // 结尾收住：不再摆，鱼放低到脸前。
+    const settled = anglerPoseAt({ kind: 'hold' }, 4.5)
+    expect(settled.twist).toBeCloseTo(0)
+    expect(settled.arms).toBeGreaterThan(lifted.arms)
+    // 拍点之间平滑：相邻 1/60 秒的变化都很小（没有跳变）。
+    for (let u = 0; u < 4.5; u += 1 / 60) {
+      const p = anglerPoseAt({ kind: 'hold' }, u),
+        q = anglerPoseAt({ kind: 'hold' }, u + 1 / 60)
+      expect(Math.abs(q.arms - p.arms)).toBeLessThan(0.08)
+      expect(Math.abs(q.lean - p.lean)).toBeLessThan(0.03)
+    }
+  })
+
+  it('bakes face, hat and ribbon motion into the torso mesh as morph targets', () => {
+    const ctx = new LowPolyModelContext(() => 0)
+    const angler = createAngler(ctx, new THREE.Group())
+    const meshes: THREE.Mesh[] = []
+    angler.root.traverse((o) => {
+      if (o instanceof THREE.Mesh && o.geometry.getAttribute('color')) meshes.push(o)
+    })
+    const torso = meshes.find((m) => m.morphTargetInfluences?.length)!
+    expect(torso.morphTargetInfluences).toHaveLength(5)
+    // 每个形变只动它该动的那几块：衬衫（第一块零件）从不跟着动，笑和眨眼只动五官。
+    const total = torso.geometry.getAttribute('position').count
+    const moved = (i: number, from = 0, to = total) => {
+      const delta = torso.geometry.morphAttributes.position![i]!.array
+      let count = 0
+      for (let j = from; j < to; j++)
+        if (Math.hypot(delta[j * 3]!, delta[j * 3 + 1]!, delta[j * 3 + 2]!) > 1e-5) count++
+      return count
+    }
+    for (let i = 0; i < 5; i++) {
+      expect(moved(i)).toBeGreaterThan(0)
+      expect(moved(i, 0, 36)).toBe(0)
+    }
+    expect(moved(0)).toBeLessThan(total * 0.15)
+    expect(moved(1)).toBeLessThan(total * 0.05)
+    // 预算：整个人（不含鱼）三角面数守在 3000 以内。
+    const triangles = meshes.reduce(
+      (sum, m) => sum + m.geometry.getAttribute('position').count / 3,
+      0,
+    )
+    expect(triangles).toBeLessThan(3000)
+    for (let i = 0; i < 240; i++)
+      angler.update(i / 60, 1 / 60, i < 42 ? { kind: 'heave' } : { kind: 'hold' }, 0)
+    // 举鱼时在笑。
+    expect(torso.morphTargetInfluences![0]).toBeGreaterThan(0.8)
     ctx.dispose()
   })
 })

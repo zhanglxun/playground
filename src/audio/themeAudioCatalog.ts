@@ -37,8 +37,14 @@ export const AUDIO_EFFECTS = {
   coin: '/audio/effects/coin.mp3',
   missionComplete: '/audio/effects/mission-complete.mp3',
   fishingCast: '/audio/effects/fishing-cast.wav',
-  fishingReel: '/audio/effects/fishing-reel.wav',
-  fishingSplash: '/audio/effects/fishing-splash.wav',
+  /** 水声（Mixkit 真实录音）：catch = 钓上鱼出水，struggle = 鱼挣扎，thrash = 张力高时的激烈搅水。 */
+  fishingWaterCatch: '/audio/effects/fishing-water-catch.wav',
+  fishingWaterStruggle: '/audio/effects/fishing-water-struggle.wav',
+  fishingWaterThrash: '/audio/effects/fishing-water-thrash.wav',
+  /** 钓到鱼、镜头推近举鱼时的上扬「噔噔～」，按稀有度分三档（音符越多越稀有）。 */
+  fishingCatchCommon: '/audio/effects/fishing-catch-common.wav',
+  fishingCatchUncommon: '/audio/effects/fishing-catch-uncommon.wav',
+  fishingCatchRare: '/audio/effects/fishing-catch-rare.wav',
 } as const
 
 export function getThemeMusicSource(themeId: string): string | null {
