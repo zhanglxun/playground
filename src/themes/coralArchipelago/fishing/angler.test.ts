@@ -127,7 +127,10 @@ describe('船上的钓鱼人', () => {
       if (o instanceof THREE.Mesh) meshes.push(o)
     })
     // 腿、上身、双臂、钓竿各一张合并网格；鱼另算（平时不显示）。
-    const rigid = meshes.filter((m) => m.geometry.getAttribute('color'))
+    // （手里的怪东西——漂流瓶、旧靴子、小宝箱——也是顶点色网格，属于「鱼」那一份。）
+    const rigid = meshes.filter(
+      (m) => m.geometry.getAttribute('color') && !m.name.startsWith('Held catch'),
+    )
     expect(rigid).toHaveLength(5)
     for (let i = 0; i < 60; i++) angler.update(i / 60, 1 / 60, { kind: 'rest' }, 0)
     const visible = (o: THREE.Object3D) => {

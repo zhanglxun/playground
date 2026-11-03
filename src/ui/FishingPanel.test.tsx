@@ -78,3 +78,40 @@ describe('鱼的性格提示（规划 1.13.0 T2）', () => {
     expect(html).toContain('fishing-run clamped')
   })
 })
+
+describe('怪东西与宝物（规划 1.13.0 T6）', () => {
+  it('titles an oddity catch differently and shows the bottle note', () => {
+    const bottle = {
+      collection: 'oddities' as const,
+      note: '纸条上写着：椰冠岛边的浅水里，有一颗会发光的椰子。',
+      speciesId: 'drift-bottle',
+      name: '漂流瓶',
+      rarity: 'uncommon' as const,
+      sizeCm: 25,
+      color: '#6fae95',
+      look: {
+        shape: 'bottle' as const,
+        proportions: [1, 1, 1] as const,
+        color: '#6fae95',
+        accent: '#f3e6c4',
+        pattern: 'none' as const,
+      },
+    }
+    const html = render({ phase: 'result', outcome: 'caught', catch: bottle, elapsed: 9 })
+    expect(html).toContain('捞上来一样怪东西！')
+    expect(html).toContain('会发光的椰子')
+  })
+
+  it('shows a found-treasure card', () => {
+    const html = render({
+      phase: 'found',
+      treasureId: 'golden-coconut',
+      name: '金椰子',
+      emoji: '🥥',
+      text: '一颗金灿灿的椰子。',
+    })
+    expect(html).toContain('找到宝物了！')
+    expect(html).toContain('金椰子')
+    expect(html).toContain('怪东西')
+  })
+})

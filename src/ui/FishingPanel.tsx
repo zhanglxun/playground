@@ -46,8 +46,8 @@ export function FishingPanel({ onPress, onRelease, onCancel, onSteer }: FishingP
   if (!fishing) return null
   if (fishing.phase === 'ready')
     return (
-      <div className="fishing-ready" role="status">
-        <kbd>F</kbd> 抛竿 · 钓点：{fishing.spotLabel}
+      <div className={fishing.frenzy ? 'fishing-ready is-frenzy' : 'fishing-ready'} role="status">
+        <kbd>F</kbd> 抛竿 · {fishing.frenzy ? '🐟 鱼汛！鱼特别多 · ' : ''}钓点：{fishing.spotLabel}
       </div>
     )
   return (
@@ -165,15 +165,40 @@ export function FishingPanelBody({
           </button>
         </>
       )
+    case 'found':
+      return (
+        <>
+          <Heading title="找到宝物了！" />
+          <div className="fishing-catch fishing-treasure">
+            <span className="fishing-treasure-emoji" aria-hidden="true">
+              {fishing.emoji}
+            </span>
+            <strong>{fishing.name}</strong>
+            <span className="fishing-rarity rare">宝物</span>
+            <p className="fishing-note">{fishing.text}</p>
+            <em className="fishing-badge new">已收进图鉴「怪东西」</em>
+            <button
+              type="button"
+              className="fishing-cancel fishing-book-link"
+              onClick={() => useGameStore.getState().setFishBookOpen(true, fishing.treasureId)}
+            >
+              📖 打开图鉴
+            </button>
+          </div>
+        </>
+      )
     case 'result': {
       const nearMiss = fishing.escaped?.nearMiss === true
+      const oddity = fishing.catch?.collection === 'oddities'
       return (
         <>
           <Heading
             title={
               fishing.catch?.look.shape === 'shark'
                 ? '遇见鲸鲨！'
-                : nearMiss
+                : oddity
+                  ? '捞上来一样怪东西！'
+                  : nearMiss
                   ? '差一点！'
                   : OUTCOME_TITLES[fishing.outcome]
             }
@@ -186,7 +211,8 @@ export function FishingPanelBody({
                 {RARITY_LABELS[fishing.catch.rarity]}
               </span>
               <b>{fishing.catch.sizeCm} cm</b>
-              {catchNote && <CatchBadge note={catchNote} />}
+              {fishing.catch.note && <p className="fishing-note">📜 {fishing.catch.note}</p>}
+              {catchNote && <CatchBadge note={catchNote} oddity={oddity} />}
               <button
                 type="button"
                 className="fishing-cancel fishing-book-link"
@@ -249,7 +275,10 @@ export function FishingPanelBody({
 }
 
 /** 图鉴记下这条之后的标记：第一次钓到、破了尺寸纪录，或者第几条。 */
-function CatchBadge({ note }: { note: CatchNote }) {
+function CatchBadge({ note, oddity = false }: { note: CatchNote; oddity?: boolean }) {
+  if (note.isNew && oddity)
+    return <em className="fishing-badge new">新发现 · 已收进图鉴「怪东西」</em>
+  if (oddity) return <em className="fishing-badge">第 {note.catchCount} 次捞到</em>
   if (note.isNew) return <em className="fishing-badge new">新物种 · 已收入图鉴</em>
   if (note.isRecord) return <em className="fishing-badge record">尺寸纪录！</em>
   return <em className="fishing-badge">图鉴第 {note.catchCount} 条</em>

@@ -293,7 +293,8 @@ export function createReefLife(
       const [min, max] = population.size
       const size = min + Math.floor(random() * (max - min + 1))
       for (let k = 0; k < size; k++) {
-        const shape = species.look.shape
+        // 水里游的都是鱼（怪东西只在钓上来时出现）。
+        const shape = species.look.shape as FishShape
         counts[shape]++
         const angle = random() * Math.PI * 2
         fish.push({

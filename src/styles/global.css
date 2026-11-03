@@ -1431,6 +1431,29 @@ button:disabled {
   }
 }
 
+/* 鱼汛钓点的就绪提示：金色（规划 1.13.0 T5）。 */
+.fishing-ready.is-frenzy {
+  background: #fbe7a6;
+  color: #6d4a0c;
+}
+
+/* 漂流瓶里的纸条、宝物的描述：占卡片一整行。 */
+.fishing-note {
+  grid-column: 1 / -1;
+  margin: 2px 0 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: #fbf3de;
+  color: #5c4824;
+  font-size: 0.88rem;
+}
+
+.fishing-treasure-emoji {
+  grid-row: span 2;
+  font-size: 2rem;
+  line-height: 1;
+}
+
 /* 跑掉的那条鱼：剪影 + 稀有度色环，不报名字。 */
 .fishing-escaped {
   display: flex;

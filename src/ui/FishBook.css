@@ -533,3 +533,26 @@
   font-size: 0.75rem;
   color: #3f7a5c;
 }
+
+/* 「怪东西」页（规划 1.13.0 T6）：宝物用 emoji 画；没找到时和鱼一样是剪影。 */
+.fish-book-emoji {
+  display: inline-block;
+  font-size: 34px;
+  line-height: 1;
+}
+.fish-book-card.unknown .fish-book-emoji {
+  filter: brightness(0);
+  opacity: 0.16;
+}
+.fish-treasure-preview .fish-book-emoji {
+  font-size: 96px;
+  filter: none;
+  opacity: 1;
+}
+.fish-book-tabs .is-extras {
+  border-style: dashed;
+}
+.fish-unknown-preview:not(.fish-treasure-preview) .fish-book-emoji {
+  filter: brightness(0);
+  opacity: 0.2;
+}

@@ -58,6 +58,8 @@ export interface FishSpecies {
   sizeClass?: FishSizeClass
   /** 挣扎的性格（T2）；不写就是原来的挣扎。 */
   behavior?: Exclude<FishBehavior, 'default'>
+  /** 不是鱼，是钓上来的怪东西（T6）：收线不挣扎，记进「怪东西」那一页。 */
+  oddity?: true
 }
 
 /**
@@ -719,6 +721,24 @@ export const FISHING_TUNING = {
     darter: { lengthScale: 1.1, gapScale: 1, riseScale: 1, grace: 0.25, reversals: [1, 2] },
     heavy: { lengthScale: 0.8, gapScale: 1.6, riseScale: 1.4, grace: 0.25 },
   },
+  /**
+   * 鱼汛（规划 1.13.0 T5）：换钓点时偶尔刷出一个「今天运气特别好」的钓点——鱼多、上钩快、
+   * 一会儿就散。同时最多一个；开局 `frenzyGraceSeconds` 秒内不出（新玩家先认识普通钓点）。
+   * **不改选鱼概率**：多的是数量和节奏，不是稀有鱼。
+   */
+  frenzyChance: 0.08,
+  frenzyFish: 8,
+  frenzyWaitScale: 0.6,
+  frenzyLifetime: 90,
+  frenzyGraceSeconds: 300,
+  /**
+   * 怪东西（T6）：每竿有这么大概率钓上来的不是鱼，而是漂流瓶、旧靴子、小宝箱。收线不挣扎。
+   * 漂流瓶里的纸条指向一座布景岛边上的宝物：开船停过去（`treasureRadius` 以内）就找到了。
+   */
+  oddityChance: 0.04,
+  treasureRadius: 4.5,
+  /** 找到宝物的卡片停留秒数（开船走也会收起）。 */
+  foundSeconds: 7,
   /** 按鱼的尺寸上限分小 / 中 / 大三档（cm）：咬钩预告与挥杆日志都用它。 */
   sizeClassBounds: [40, 120] as const,
 } as const
@@ -727,7 +747,7 @@ export const FISHING_TUNING = {
  * 挥杆日志里的 `app_version`：**改了 `FISHING_TUNING`、选鱼权重或挣扎规则就改这个**，
  * 这样云端数据能按调参前后分开看。
  */
-export const FISHING_LOG_REVISION = '1.13.0-t2'
+export const FISHING_LOG_REVISION = '1.13.0-t6'
 
 export type FishSizeClass = 'small' | 'medium' | 'large'
 
@@ -783,6 +803,116 @@ export function pickSpecies(
 const ZONE_ORDER: readonly FishingZone[] = ['shallow', 'reef', 'drop', 'open']
 const CONDITION_LABELS: Record<FishCondition, string> = { night: '只在夜里', rain: '只在雨天' }
 
+/**
+ * 钓上来的怪东西（规划 1.13.0 T6）。按 `FishSpecies` 的样子写，收线、举起来、日志都当一条
+ * 「鱼」走；`oddity: true` 让它不挣扎、不进鱼的图鉴进度、不吃新鱼加成。`zones` 是相对权重
+ * （哪片水都可能捞到）；咬钩预告统一走中档，免得让人以为是条小鱼。
+ */
+export const ODDITIES: readonly FishSpecies[] = [
+  {
+    id: 'drift-bottle',
+    name: '漂流瓶',
+    rarity: 'uncommon',
+    sizeCm: [22, 30],
+    strength: 0.3,
+    zones: { shallow: 5, reef: 5, drop: 5, open: 5 },
+    look: { shape: 'bottle', proportions: [1, 1, 1], color: '#6fae95', accent: '#f3e6c4', pattern: 'none' },
+    hint: '海上漂来漂去，里面好像塞着一张纸条。',
+    observation: '瓶子里的纸条画着一座小岛：照着它开船过去，岸边浅水里藏着东西。',
+    sizeClass: 'medium',
+    oddity: true,
+  },
+  {
+    id: 'old-boot',
+    name: '旧靴子',
+    rarity: 'common',
+    sizeCm: [26, 34],
+    strength: 0.3,
+    zones: { shallow: 3, reef: 3, drop: 3, open: 3 },
+    look: { shape: 'boot', proportions: [1, 1, 1], color: '#6b4a2f', accent: '#2f2620', pattern: 'none' },
+    hint: '不知道是谁掉进海里的，泡得软软的。',
+    sizeClass: 'medium',
+    oddity: true,
+  },
+  {
+    id: 'small-chest',
+    name: '小宝箱',
+    rarity: 'rare',
+    sizeCm: [30, 45],
+    strength: 0.3,
+    zones: { shallow: 1, reef: 1, drop: 2, open: 2 },
+    look: { shape: 'chest', proportions: [1, 1, 1], color: '#9a6a3a', accent: '#e2b84b', pattern: 'none' },
+    hint: '沉甸甸的，晃一晃里面叮当响。',
+    sizeClass: 'medium',
+    oddity: true,
+  },
+]
+
+/** 布景岛边上的宝物（T6a）：第 n 个漂流瓶揭开第 n 件还没找到的宝物。顺序 = 揭开的顺序。 */
+export interface Treasure {
+  id: string
+  name: string
+  emoji: string
+  island: 'palm-crown' | 'reef-rocks' | 'sandbar' | 'bird' | 'lookout'
+  /** 宝物点在岛的哪个方向（岛自己坐标里的角度，同 `shorePoint`）。 */
+  bearing: number
+  /** 漂流瓶里的纸条。 */
+  clue: string
+  /** 找到时卡片上的话。 */
+  found: string
+}
+
+export const TREASURES: readonly Treasure[] = [
+  {
+    id: 'golden-coconut',
+    name: '金椰子',
+    emoji: '🥥',
+    island: 'palm-crown',
+    bearing: 1.9,
+    clue: '纸条上写着：椰冠岛边的浅水里，有一颗会发光的椰子。',
+    found: '一颗金灿灿的椰子，在水里一闪一闪。',
+  },
+  {
+    id: 'shipwreck-bell',
+    name: '沉船铃铛',
+    emoji: '🔔',
+    island: 'reef-rocks',
+    bearing: 0.4,
+    clue: '纸条上写着：礁石滩旁边，海浪底下有叮当、叮当的声音。',
+    found: '一口长满小贝壳的铜铃铛，摇一摇还会响。',
+  },
+  {
+    id: 'driftwood-boat',
+    name: '小木船',
+    emoji: '⛵',
+    island: 'sandbar',
+    bearing: 3.6,
+    clue: '纸条上写着：漂流沙洲边上，搁浅着一只小小的木船。',
+    found: '一只手掌大的木头小船，船帆是用树叶做的。',
+  },
+  {
+    id: 'pearl-shell',
+    name: '珍珠贝',
+    emoji: '🦪',
+    island: 'bird',
+    bearing: 4.2,
+    clue: '纸条上写着：海鸟最多的那座岛，岸边藏着一颗珍珠。',
+    found: '一只大贝壳，里面躺着一颗圆圆的珍珠。',
+  },
+  {
+    id: 'old-spyglass',
+    name: '旧望远镜',
+    emoji: '🔭',
+    island: 'lookout',
+    bearing: 5.2,
+    clue: '纸条上写着：瞭望岛下面的浅水里，有人掉了一只望远镜。',
+    found: '一只黄铜望远镜，镜片擦一擦还能看得很远。',
+  },
+]
+
+/** 所有宝物都找到以后，漂流瓶里的纸条。 */
+export const LAST_BOTTLE_NOTE = '纸条上画着一个笑脸：谢谢你，把这片海的宝物都找回来了！'
+
 /** 图鉴目录：从浅到深按水域分页，每种鱼放在出现权重最大的那片水域。 */
 export const FISH_CATALOG: FishCatalog = {
   pages: ZONE_ORDER.map((zone) => ({
@@ -802,6 +932,36 @@ export const FISH_CATALOG: FishCatalog = {
       ...(species.condition ? { conditionLabel: CONDITION_LABELS[species.condition] } : {}),
     })),
   })).filter((page) => page.entries.length > 0),
+  // 「怪东西」：钓上来的杂物和开船找到的宝物。不算进 28 种鱼的收集进度。
+  extras: {
+    label: '怪东西',
+    entries: [
+      ...ODDITIES.map((item) => ({
+        id: item.id,
+        name: item.name,
+        rarity: item.rarity,
+        look: item.look,
+        hint: item.hint,
+        observation: item.observation,
+        habitats: ['到处都能捞到'],
+        kind: 'oddity' as const,
+        collection: 'oddities' as const,
+      })),
+      ...TREASURES.map((item) => ({
+        id: item.id,
+        name: item.name,
+        rarity: 'rare' as const,
+        // 宝物没有 3D 模型：卡片和观察窗画 emoji，`look` 只给剪影的底色用。
+        look: ODDITIES[2]!.look,
+        hint: '找到漂流瓶，照着纸条去找。',
+        observation: item.found,
+        habitats: ['布景岛边的浅水'],
+        kind: 'treasure' as const,
+        emoji: item.emoji,
+        collection: 'treasures' as const,
+      })),
+    ],
+  },
 }
 
 function primaryZone(species: FishSpecies): FishingZone {

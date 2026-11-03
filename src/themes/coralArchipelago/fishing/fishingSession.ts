@@ -16,15 +16,20 @@ import {
   FISH_CATALOG,
   ZONE_LABELS,
   FISHING_LOG_REVISION,
+  LAST_BOTTLE_NOTE,
+  ODDITIES,
+  TREASURES,
   pickSpecies,
   sizeClassOf,
   type FishBehavior,
+  type FishingZone,
   type FishSizeClass,
   type FishSpecies,
   type NibbleKind,
   type FishingConditions,
 } from './fishingRules'
 import { FishingSpots, type FishingSpot, type FishingSpotCandidate } from './fishingSpots'
+import type { TreasureSpot } from './fishingTreasures'
 
 /**
  * 一竿鱼的状态机（对标参考视频 探索4/9）：
@@ -38,6 +43,14 @@ import { FishingSpots, type FishingSpot, type FishingSpotCandidate } from './fis
  * 只用真实秒数推进，不依赖帧率；随机数注入，测试可复现。所有手感数字在
  * `FISHING_TUNING`（`fishingRules.ts`）。
  */
+
+/** 按这片水域的相对权重挑一样怪东西（`roll` ∈ [0,1)）。 */
+function pickOddity(zone: FishingZone, roll: number): FishSpecies {
+  const total = ODDITIES.reduce((sum, item) => sum + item.zones[zone], 0)
+  let left = roll * total
+  for (const item of ODDITIES) if ((left -= item.zones[zone]) < 0) return item
+  return ODDITIES[0]!
+}
 
 const NO_BEHAVIOR = { lengthScale: 1, gapScale: 1, riseScale: 1, grace: 0 } as const
 
@@ -100,6 +113,8 @@ type Phase =
       releaseSeconds: number
       clampSeconds: number
     }
+  /** 找到宝物（T6a）：卡片停一会儿，开船走或按 F 抛竿就收起。 */
+  | { kind: 'found'; treasure: TreasureSpot; elapsed: number }
   | {
       kind: 'result'
       spot: FishingSpot | null
@@ -147,6 +162,11 @@ export class FishingSession implements BoatFishing {
   /** 这一竿正在累积的挥杆日志；饵抛出去时开始，一竿结束时收进 `records`。 */
   private log: CastLog | null = null
   private readonly records: FishingCastRecord[] = []
+  /** 布景岛边的宝物点（世界设置）；捞到几个漂流瓶就揭开几个还没找到的。 */
+  treasureSpots: readonly TreasureSpot[] = []
+  private bottles = 0
+  private readonly foundTreasures = new Set<string>()
+  private readonly discoveries: string[] = []
   readonly catalog = FISH_CATALOG
   elapsedSeconds = 0
   get presentationFacing(): number {
@@ -183,10 +203,22 @@ export class FishingSession implements BoatFishing {
     this.pose = pose
     if (view) this.view = view
     const phase = this.phase
-    const busy = phase.kind === 'idle' ? null : phase.spot
+    const busy = phase.kind === 'idle' || phase.kind === 'found' ? null : phase.spot
     this.spots.update(dt, this.engaged ? busy : null)
     const settled = Math.abs(pose.speed) < T.readySpeed
     this.readySpot = settled ? this.spots.nearest(pose.x, pose.z) : null
+    // 停到漂流瓶指的地方：找到宝物。正在钓、正在看钓获展示时不打断。
+    if (settled && (phase.kind === 'idle' || (phase.kind === 'result' && !this.engaged))) {
+      const treasure = this.revealedTreasures.find(
+        (spot) => Math.hypot(spot.x - pose.x, spot.z - pose.z) < T.treasureRadius,
+      )
+      if (treasure) {
+        this.foundTreasures.add(treasure.treasure.id)
+        this.discoveries.push(treasure.treasure.id)
+        this.phase = { kind: 'found', treasure, elapsed: 0 }
+        return
+      }
+    }
 
     switch (phase.kind) {
       case 'idle':
@@ -208,6 +240,12 @@ export class FishingSession implements BoatFishing {
       case 'reeling':
         this.updateReeling(phase, dt, input)
         return
+      case 'found':
+        phase.elapsed += dt
+        if (!settled || phase.elapsed > T.foundSeconds) this.phase = { kind: 'idle' }
+        else if (input.actionPressed && this.readySpot)
+          this.phase = { kind: 'casting', spot: this.readySpot, elapsed: 0 }
+        return
       case 'result':
         phase.elapsed += dt
         if (phase.outcome === 'caught' && phase.elapsed < CATCH_PRESENTATION.duration) {
@@ -228,8 +266,22 @@ export class FishingSession implements BoatFishing {
     switch (phase.kind) {
       case 'idle':
         return this.readySpot
-          ? { phase: 'ready', spotLabel: ZONE_LABELS[this.readySpot.zone] }
+          ? {
+              phase: 'ready',
+              spotLabel: ZONE_LABELS[this.readySpot.zone],
+              ...(this.readySpot.kind === 'frenzy' ? { frenzy: true } : {}),
+            }
           : null
+      case 'found': {
+        const { treasure } = phase.treasure
+        return {
+          phase: 'found',
+          treasureId: treasure.id,
+          name: treasure.name,
+          emoji: treasure.emoji,
+          text: treasure.found,
+        }
+      }
       case 'casting': {
         const ideal = this.idealPower(phase.spot)
         const band = T.perfectRadius / T.castReach
@@ -283,9 +335,27 @@ export class FishingSession implements BoatFishing {
     return this.records.splice(0)
   }
 
+  setTreasureProgress(bottles: number, found: Iterable<string>): void {
+    this.bottles = Math.max(this.bottles, bottles)
+    for (const id of found) this.foundTreasures.add(id)
+  }
+
+  takeDiscoveries(): string[] {
+    return this.discoveries.splice(0)
+  }
+
+  /** 已经揭开、还没找到的宝物点：比找到的多捞了几个漂流瓶，就按顺序揭开几个。 */
+  get revealedTreasures(): TreasureSpot[] {
+    const unfound = this.treasureSpots.filter((spot) => !this.foundTreasures.has(spot.treasure.id))
+    const found = this.treasureSpots.length - unfound.length
+    return unfound.slice(0, Math.max(0, this.bottles - found))
+  }
+
   /** 正在钓的钓点（给画面高亮用）。 */
   get activeSpot(): FishingSpot | null {
-    return this.phase.kind === 'idle' ? this.readySpot : this.phase.spot
+    return this.phase.kind === 'idle' || this.phase.kind === 'found'
+      ? this.readySpot
+      : this.phase.spot
   }
 
   get bobber(): BobberState | null {
@@ -347,9 +417,23 @@ export class FishingSession implements BoatFishing {
     // Avoid placing the float on shore after a long overshoot; this does not grant a perfect cast.
     const landing = this.isWater(aimed.x, aimed.z) ? aimed : { x: spot.x, z: spot.z }
     const [min, max] = T.waitSeconds
-    let biteAt = (min + (max - min) * this.random()) * (perfect ? T.perfectWaitScale : 1)
-    // 鱼在抛竿时就定了（T3）：假咬的样子才能预告它的大小。
-    const species = pickSpecies(spot.zone, perfect, this.random(), this.conditions, this.collected)
+    let biteAt =
+      (min + (max - min) * this.random()) *
+      (perfect ? T.perfectWaitScale : 1) *
+      (spot.kind === 'frenzy' ? T.frenzyWaitScale : 1)
+    // 鱼在抛竿时就定了（T3）：假咬的样子才能预告它的大小。同一个随机数切一小段给怪东西（T6），
+    // 不多抽随机数。
+    const roll = this.random()
+    const species =
+      roll < T.oddityChance
+        ? pickOddity(spot.zone, roll / T.oddityChance)
+        : pickSpecies(
+            spot.zone,
+            perfect,
+            (roll - T.oddityChance) / (1 - T.oddityChance),
+            this.conditions,
+            this.collected,
+          )
     const sizeClass = sizeClassOf(species)
     const nibble = T.nibbles[sizeClass]
     // 假咬排在浮标落水之后、真咬之前，最后一下离真咬留出空隙；等得太短（大鱼慢拖一下要 0.7 秒）
@@ -389,7 +473,7 @@ export class FishingSession implements BoatFishing {
       assist,
       waitSec: 0,
       species,
-      unseen: !this.collected.has(species.id),
+      unseen: species.oddity ? null : !this.collected.has(species.id),
       strike: null,
       reel: null,
     }
@@ -435,9 +519,11 @@ export class FishingSession implements BoatFishing {
           tension: 0,
           run: 0,
           countering: false,
-          struggleTimer:
-            this.struggleGap() * behaviorOf(species).gapScale +
-            (sharp ? T.strikeStruggleDelay : 0),
+          // 怪东西不挣扎，一路收上来就行。
+          struggleTimer: species.oddity
+            ? Infinity
+            : this.struggleGap() * behaviorOf(species).gapScale +
+              (sharp ? T.strikeStruggleDelay : 0),
           assist: phase.assist,
           behavior: species.behavior ?? 'default',
           grace: 0,
@@ -555,12 +641,19 @@ export class FishingSession implements BoatFishing {
       return
     }
     if (phase.progress >= 1) {
-      phase.spot.fishLeft -= 1
-      this.collected.add(phase.species.id)
+      const oddity = phase.species.oddity === true
+      // 怪东西不占钓点的鱼，也不算图鉴里的鱼。
+      if (!oddity) {
+        phase.spot.fishLeft -= 1
+        this.collected.add(phase.species.id)
+      }
+      const note = phase.species.id === 'drift-bottle' ? this.openBottle() : undefined
       const [min, max] = phase.species.sizeCm
       // 大个头少见：尺寸偏向下限。
       const sizeCm = Math.round((min + (max - min) * this.random() ** 1.6) * 2) / 2
       this.finish(phase.spot, phase.landing, 'caught', {
+        ...(oddity ? { collection: 'oddities' as const } : {}),
+        ...(note ? { note } : {}),
         speciesId: phase.species.id,
         name: phase.species.name,
         rarity: phase.species.rarity,
@@ -625,6 +718,16 @@ export class FishingSession implements BoatFishing {
     })
     // 只留最近的；`Game` 每帧取走，正常不会堆积。
     if (this.records.length > 50) this.records.splice(0, this.records.length - 50)
+  }
+
+  /** 捞到一个漂流瓶：多揭开一件宝物，返回瓶里纸条写的那件的线索。 */
+  private openBottle(): string {
+    this.bottles += 1
+    const unfound = TREASURES.filter((treasure) => !this.foundTreasures.has(treasure.id))
+    if (!unfound.length) return LAST_BOTTLE_NOTE
+    const found = TREASURES.length - unfound.length
+    // 找到的比捞到的瓶子还多（两台设备合并过）时，就指向第一件还没找到的。
+    return unfound[Math.max(1, Math.min(unfound.length, this.bottles - found)) - 1]!.clue
   }
 
   /** 此刻在第几下假咬里走到哪了（0～1）；不在假咬中为 null。 */

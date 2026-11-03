@@ -20,11 +20,18 @@ import type { FishingSession } from './fishingSession'
 
 const MAX_SPOTS = 8
 const RING_SCALE = FISHING_TUNING.spotRadius * 1.25
-/** 涟漪实例的种类（着色器里的 `aGlow`）：钓点、正在钓的钓点、假咬水花、真咬水花。 */
+/**
+ * 涟漪实例的种类（着色器里的 `aGlow`）：钓点、正在钓的钓点、假咬水花、真咬水花、
+ * 鱼汛钓点（金色、转得快，T5）、已揭开的宝物点（淡金、慢慢地亮，T6a）。
+ */
 const RING_SPOT = 0,
   RING_FOCUS = 1,
   RING_NIBBLE = 2,
-  RING_BITE = 3
+  RING_BITE = 3,
+  RING_FRENZY = 4,
+  RING_TREASURE = 5
+/** 涟漪网格的实例上限：钓点 + 水花两圈 + 宝物点。 */
+const MAX_RINGS = MAX_SPOTS + 8
 /** 浮标从竿梢飞到落点的秒数；钓鱼人甩竿的姿势也持续这么久。 */
 const CAST_FLIGHT = 0.5
 /** 鱼冲的时候浮标被拖开多远。 */
@@ -47,8 +54,8 @@ export const hugsCatch = (fish: Pick<FishingCatch, 'sizeCm' | 'look'>) =>
 function createRings(ctx: LowPolyModelContext, time: { value: number }) {
   const geometry = ctx.geometry(new THREE.PlaneGeometry(2, 2))
   geometry.rotateX(-Math.PI / 2)
-  const phase = new Float32Array(MAX_SPOTS + 1)
-  const glow = new Float32Array(MAX_SPOTS + 1)
+  const phase = new Float32Array(MAX_RINGS)
+  const glow = new Float32Array(MAX_RINGS)
   geometry.setAttribute('aPhase', new THREE.InstancedBufferAttribute(phase, 1))
   geometry.setAttribute('aGlow', new THREE.InstancedBufferAttribute(glow, 1))
   const material = ctx.material(
@@ -76,22 +83,31 @@ function createRings(ctx: LowPolyModelContext, time: { value: number }) {
         void main() {
           float r = length(vUv);
           if (r > 1.0) discard;
-          float splash = step(1.5, vGlow);
+          float treasure = step(4.5, vGlow);
+          float frenzy = step(3.5, vGlow) * (1.0 - treasure);
+          float splash = step(1.5, vGlow) * (1.0 - step(3.5, vGlow));
+          float bite = step(2.5, vGlow) * (1.0 - step(3.5, vGlow));
+          // 水花圈比钓点圈快五倍；鱼汛圈快一倍多；宝物圈慢慢地扩。
+          float speed = mix(mix(mix(0.22, 1.1, splash), 0.5, frenzy), 0.14, treasure);
           float alpha = 0.0;
           for (int k = 0; k < 3; k++) {
-            // 水花圈比钓点圈快五倍、线更粗：一下一下往外炸开。
-            float p = fract(uTime * mix(0.22, 1.1, splash) + float(k) / 3.0 + vPhase);
-            float width = mix(0.022, 0.06, splash) + p * 0.02;
+            float p = fract(uTime * speed + float(k) / 3.0 + vPhase);
+            float width = mix(0.022, 0.06, splash) + p * 0.02 + frenzy * 0.012;
             alpha += smoothstep(width, 0.0, abs(r - p)) * (1.0 - p) * smoothstep(0.0, 0.12, p);
           }
-          // 圈心一点淡淡的亮：水下有鱼群的那种若隐若现。
-          alpha += (1.0 - smoothstep(0.0, 0.35, r)) * 0.08 * (1.0 - splash);
-          vec3 tint = mix(vec3(1.0), vec3(0.96, 0.42, 0.3), step(2.5, vGlow));
-          gl_FragColor = vec4(tint, alpha * mix(mix(0.55, 0.95, min(vGlow, 1.0)), 1.0, splash));
+          // 圈心一点淡淡的亮：水下有鱼群的那种若隐若现；宝物点的亮更明显，一呼一吸。
+          float core = (1.0 - smoothstep(0.0, 0.35, r));
+          alpha += core * 0.08 * (1.0 - splash) * (1.0 - treasure);
+          alpha += core * treasure * (0.35 + 0.2 * sin(uTime * 2.4));
+          vec3 tint = mix(vec3(1.0), vec3(0.96, 0.42, 0.3), bite);
+          tint = mix(tint, vec3(1.0, 0.78, 0.3), frenzy);
+          tint = mix(tint, vec3(1.0, 0.9, 0.55), treasure);
+          float strength = mix(mix(0.55, 0.95, min(vGlow, 1.0)), 1.0, max(splash, max(frenzy, treasure)));
+          gl_FragColor = vec4(tint, alpha * strength);
         }`,
     }),
   )
-  const mesh = new THREE.InstancedMesh(geometry, material, MAX_SPOTS + 1)
+  const mesh = new THREE.InstancedMesh(geometry, material, MAX_RINGS)
   mesh.name = 'Fishing spot ripples'
   mesh.renderOrder = 5
   mesh.frustumCulled = false
@@ -170,9 +186,19 @@ export function createFishingVisuals(
         matrix.setPosition(spot.x, 0.06, spot.z)
         rings.mesh.setMatrixAt(i, matrix)
         rings.phase[i] = (spot.id * 0.37) % 1
-        rings.glow[i] = spot === focus ? RING_FOCUS : RING_SPOT
+        rings.glow[i] = spot.kind === 'frenzy' ? RING_FRENZY : spot === focus ? RING_FOCUS : RING_SPOT
       })
       let count = spots.length
+      // 漂流瓶揭开的宝物点：一圈淡金色的光，提醒孩子开船过去。
+      for (const treasure of session.revealedTreasures) {
+        if (count >= MAX_RINGS - 2) break
+        matrix.makeScale(RING_SCALE * 0.8, 1, RING_SCALE * 0.8)
+        matrix.setPosition(treasure.x, 0.07, treasure.z)
+        rings.mesh.setMatrixAt(count, matrix)
+        rings.phase[count] = 0
+        rings.glow[count] = RING_TREASURE
+        count++
+      }
 
       const bobber = session.bobber
       const snapshot = session.snapshot()
@@ -389,6 +415,9 @@ export function anglerCue(
       return snapshot.run !== 0
         ? { kind: 'run', run: snapshot.run, countering: snapshot.countering }
         : { kind: 'reel' }
+    case 'found':
+      // 找到宝物：朝镜头挥挥手。
+      return { kind: 'wave' }
     case 'result':
       if (snapshot.outcome === 'caught' && snapshot.catch?.look.shape === 'shark')
         return { kind: holding < CATCH_PRESENTATION.duration ? 'wave' : 'ready' }

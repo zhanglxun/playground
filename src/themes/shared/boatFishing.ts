@@ -64,6 +64,8 @@ export interface FishLook {
     | 'monkfish'
     | 'fangtooth'
     | 'swallower'
+    // 钓上来的怪东西（规划 1.13.0 T6）：不是鱼，硬邦邦的不扑腾。
+    | OddityShape
   proportions: readonly [number, number, number]
   color: string
   accent: string
@@ -78,7 +80,16 @@ export interface FishLook {
   inflates?: boolean
 }
 
+export type OddityShape = 'bottle' | 'boot' | 'chest'
+export const ODDITY_SHAPES: readonly OddityShape[] = ['bottle', 'boot', 'chest']
+export const isOddityShape = (shape: string): shape is OddityShape =>
+  (ODDITY_SHAPES as readonly string[]).includes(shape)
+
 export interface FishingCatch {
+  /** 记进哪本收集：鱼进图鉴，漂流瓶、旧靴子这些怪东西进「怪东西」那一页。 */
+  collection?: 'fish' | 'oddities'
+  /** 卡片上多写一句（漂流瓶里的纸条）。 */
+  note?: string
   speciesId: string
   name: string
   rarity: FishingRarity
@@ -135,8 +146,8 @@ export interface FishingCastRecord {
 }
 
 export type FishingSnapshot =
-  /** 停在钓点里，可以按 F 抛竿。 */
-  | { phase: 'ready'; spotLabel: string }
+  /** 停在钓点里，可以按 F 抛竿；`frenzy` 是鱼汛钓点（鱼多、上钩快）。 */
+  | { phase: 'ready'; spotLabel: string; frenzy?: boolean }
   /** 力度条在近、远之间往返；`ideal*` 是落进圈心的那一段。 */
   | { phase: 'casting'; power: number; idealMin: number; idealMax: number }
   /** 等鱼：`nibble` 是假咬（浮标轻点），`biting` 是真咬（窗口期内按 F 提竿）。 */
@@ -168,6 +179,8 @@ export type FishingSnapshot =
       /** 扒底的鱼扒住了礁石：收线停住，松一下手就松开。 */
       clamped?: boolean
     }
+  /** 开船停到漂流瓶指的地方：找到了宝物（规划 1.13.0 T6）。 */
+  | { phase: 'found'; treasureId: string; name: string; emoji: string; text: string }
   | {
       phase: 'result'
       outcome: FishingOutcome
@@ -192,11 +205,18 @@ export interface FishCatalogEntry {
   sizeRangeCm?: readonly [number, number]
   /** 钓法小贴士：钓到过才显示（规划 1.13.0 T2）。 */
   tip?: string
+  /** 鱼（默认）、钓上来的怪东西、开船找到的宝物。宝物没有 3D 模型，用 `emoji` 画。 */
+  kind?: 'fish' | 'oddity' | 'treasure'
+  emoji?: string
+  /** 这一条记在哪本收集里（`collection_entries.collection_id`）；默认 `fish`。 */
+  collection?: 'fish' | 'oddities' | 'treasures'
 }
 
 /** 图鉴按水域分页：每种鱼放在它最常出现的那片水域。 */
 export interface FishCatalog {
   pages: readonly { label: string; entries: readonly FishCatalogEntry[] }[]
+  /** 不算进鱼的收集进度的附加页（「怪东西」：杂物和宝物）。 */
+  extras?: { label: string; entries: readonly FishCatalogEntry[] }
 }
 
 export interface BoatFishing {
@@ -211,6 +231,10 @@ export interface BoatFishing {
   setCollected?(ids: Iterable<string>): void
   /** 取走上一次以来结束的挥杆日志（取走即清空）；不记日志的主题可以不实现。 */
   takeCastRecords?(): FishingCastRecord[]
+  /** 告诉会话捞到过几个漂流瓶、找到过哪些宝物（决定哪些宝物点显形）。 */
+  setTreasureProgress?(bottles: number, found: Iterable<string>): void
+  /** 取走上一次以来找到的宝物 id（取走即清空）。 */
+  takeDiscoveries?(): string[]
   /** 离开游戏、失焦等场合：中止当前这一竿，不算失败。 */
   cancel(): void
 }

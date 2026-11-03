@@ -88,3 +88,28 @@ describe('钓法小贴士（规划 1.13.0 T2）', () => {
     expect(view([])).not.toContain('钓法小贴士')
   })
 })
+
+describe('「怪东西」页（规划 1.13.0 T6）', () => {
+  const odd = (collectionId: string, entryId: string): CollectionEntry => ({
+    ...entry(entryId, 1, 25),
+    collectionId,
+  })
+
+  it('adds its own tab without changing the 28-fish progress', () => {
+    const html = render([entry('clownfish', 1, 8), odd('oddities', 'drift-bottle')])
+    expect(html).toContain('已收集 1 / 28')
+    expect(html).toContain('怪东西')
+    expect(html).toContain(`1/${FISH_CATALOG.extras!.entries.length}`)
+  })
+
+  it('lists oddities and treasures on that page, treasures drawn as emoji', () => {
+    const html = render(
+      [odd('oddities', 'drift-bottle'), odd('treasures', 'golden-coconut')],
+      FISH_CATALOG.pages.length,
+    )
+    expect(html).toContain('漂流瓶')
+    expect(html).toContain('金椰子')
+    expect(html).toContain('🥥')
+    expect(html).not.toContain('小丑鱼')
+  })
+})

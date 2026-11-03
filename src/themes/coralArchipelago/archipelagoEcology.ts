@@ -432,10 +432,13 @@ export const TURTLE_LOOPS: readonly [ArchipelagoIslandId, number, number][] = [
 
 // ---------------------------------------------------------------------------------------------
 
-const MAX_BODIES = 300,
-  MAX_WINGS = 170,
-  MAX_RINGS = 12,
-  MAX_SPRAY = 48
+// 鱼汛（规划 1.13.0 T5）多一群海鸥、几条跃鱼：上限各加一截，绘制次数不变（还是四个实例化网格）。
+const MAX_BODIES = 360,
+  MAX_WINGS = 200,
+  MAX_RINGS = 18,
+  MAX_SPRAY = 72
+/** 鱼汛钓点上空打转的海鸥数。 */
+const FRENZY_GULLS = 6
 const DEEP_WATER = new THREE.Color(0x1d5f6c)
 
 export function createArchipelagoEcology(
@@ -714,7 +717,7 @@ export function createArchipelagoEcology(
     elapsed: number,
     boat: BoatPose,
     interactive: boolean,
-    spots: readonly { x: number; z: number }[] = [],
+    spots: readonly { x: number; z: number; kind?: 'normal' | 'frenzy' }[] = [],
   ) {
     const t = Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0
     const jumped = t < previousTime || t - previousTime > 1
@@ -946,6 +949,47 @@ export function createArchipelagoEcology(
         splash(x0, z0, phase, 0.9)
         splash(x0 + Math.sin(dir) * travel, z0 + Math.cos(dir) * travel, phase - 0.9, 0.9)
       }
+
+    // --- 鱼汛：一群海鸥在鱼汛钓点上空打转，水面上跃鱼一条接一条（远远就看得见）----------------
+    const frenzy = spots.find((spot) => spot.kind === 'frenzy')
+    if (frenzy) {
+      for (let i = 0; i < FRENZY_GULLS; i++) {
+        const omega = 0.55 + (i % 3) * 0.08
+        const a = t * omega + (i / FRENZY_GULLS) * Math.PI * 2
+        const r = 3.5 + (i % 2) * 1.6 + Math.sin(t * 0.7 + i) * 0.5
+        scratch[0] = frenzy.x + Math.cos(a) * r
+        scratch[1] = 5 + (i % 3) * 0.8 + Math.sin(t * 1.3 + i * 2) * 0.4
+        scratch[2] = frenzy.z + Math.sin(a) * r
+        // 逆时针绕圈：速度方向是 (-sin a, cos a)，往圈里侧压一点翅膀。
+        const yaw = Math.atan2(-Math.sin(a), Math.cos(a))
+        bird(SEABIRD_LOOKS.gull, scratch, yaw, 0, -0.35, 1, Math.sin(t * 9 + i) * 0.6)
+      }
+      for (let k = 0; k < 3; k++) {
+        const period = 2.4
+        const local = t + k * 0.8
+        const cycle = Math.floor(local / period)
+        const phase = local - cycle * period
+        const a = random(cycle * 13 + k * 7 + 500) * 6.28,
+          r = 0.5 + random(cycle * 3 + k + 500) * 2.5
+        const x0 = frenzy.x + Math.cos(a) * r,
+          z0 = frenzy.z + Math.sin(a) * r
+        const dir = random(cycle * 19 + k + 500) * 6.28
+        if (phase < 0.8) {
+          const u = phase / 0.8
+          fish(
+            x0 + Math.sin(dir) * 1.2 * u,
+            0.1 + Math.sin(Math.PI * u) * 0.65,
+            z0 + Math.cos(dir) * 1.2 * u,
+            dir,
+            -Math.cos(Math.PI * u) * 1.1,
+            0xd6e6e4,
+            Math.sin(t * 20 + k) * 0.4,
+            1.1,
+          )
+        }
+        splash(x0, z0, phase, 0.8)
+      }
+    }
 
     for (const [mesh, count] of [
       [bodies, bodyIndex],

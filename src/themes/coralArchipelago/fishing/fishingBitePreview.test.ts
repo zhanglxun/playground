@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { type FishingInput, type FishingSnapshot } from '../../shared/boatFishing'
 import type { BoatPose } from '../../shared/boatNavigation'
 import { ARCHIPELAGO_LAYOUT } from '../archipelagoGeometry'
-import { FISHING_TUNING as T, FISH_SPECIES, sizeClassOf } from './fishingRules'
+import { FISHING_TUNING as T, FISH_SPECIES, ODDITIES, sizeClassOf } from './fishingRules'
 import { FishingSession } from './fishingSession'
 import { fishingSpotCandidates, seededRandom } from './fishingSpots'
 
@@ -58,7 +58,8 @@ describe('咬钩预告（规划 1.13.0 T3）', () => {
     for (let seed = 1; seed <= 60; seed++) {
       const { nibbles, caught } = watchCast(seed, seed)
       expect(caught).not.toBeNull()
-      const species = FISH_SPECIES.find((s) => s.id === caught!.speciesId)!
+      // 偶尔钓上来的是怪东西（T6）：它们统一走中档预告。
+      const species = [...FISH_SPECIES, ...ODDITIES].find((s) => s.id === caught!.speciesId)!
       const size = sizeClassOf(species)
       const plan = T.nibbles[size]
       seen.add(size)

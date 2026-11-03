@@ -128,6 +128,9 @@ export function AudioControls({ themeId, cityName }: AudioControlsProps) {
           play(AUDIO_EFFECTS.fishingWaterThrash, 0.55, 0.05)
         }
       }
+      // 找到漂流瓶指的宝物：响最热闹的那一档「噔噔～」。
+      if (next?.phase === 'found' && previous?.phase !== 'found')
+        manager.playEffect(AUDIO_EFFECTS.fishingCatchRare, 0.75)
       if (next?.phase === 'result' && next.outcome === 'caught' && previous?.phase !== 'result') {
         play(AUDIO_EFFECTS.fishingWaterCatch, 0.7, 0.04)
         // 鱼跃出水面、镜头推近到举鱼的那一刻再响「噔噔～」，稀有度越高音越多。

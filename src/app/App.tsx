@@ -350,7 +350,8 @@ export function App() {
               .record({
                 ownerScope,
                 slotId: activePark.slotId,
-                collectionId: 'fish',
+                // 漂流瓶、旧靴子这些怪东西记进「怪东西」那一页，不算鱼。
+                collectionId: fish.collection ?? 'fish',
                 entryId: fish.speciesId,
                 sizeCm: fish.sizeCm,
                 at: new Date().toISOString(),
@@ -368,18 +369,41 @@ export function App() {
           },
           onFishingCast: (record) =>
             fishingCastLog.record(record, { ownerScope, slotId: activePark.slotId }),
+          onTreasureFound: (treasureId) => {
+            void collectionService
+              .record({
+                ownerScope,
+                slotId: activePark.slotId,
+                collectionId: 'treasures',
+                entryId: treasureId,
+                sizeCm: 1,
+                at: new Date().toISOString(),
+              })
+              .then(() => {
+                if (!cancelled) syncCollection()
+              })
+              .catch((error: unknown) => console.warn('宝物记录失败', error))
+          },
         })
         gameRef.current = game
         setActiveGame(game)
         void collectionService
           .list(ownerScope, activePark.slotId)
-          .then((entries) =>
+          .then((entries) => {
             game?.setCollectedFish(
               entries
                 .filter((entry) => entry.collectionId === 'fish')
                 .map((entry) => entry.entryId),
-            ),
-          )
+            )
+            game?.setTreasureProgress(
+              entries.find(
+                (entry) => entry.collectionId === 'oddities' && entry.entryId === 'drift-bottle',
+              )?.catchCount ?? 0,
+              entries
+                .filter((entry) => entry.collectionId === 'treasures')
+                .map((entry) => entry.entryId),
+            )
+          })
           .catch((error: unknown) => console.warn('读取图鉴失败，钓鱼不做新鱼加成', error))
         await game.start()
         if (!cancelled) setGameReady(true)

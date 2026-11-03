@@ -13,6 +13,35 @@ export function FishIcon({
   className?: string
 }) {
   const clip = useId()
+  // 钓上来的怪东西（规划 1.13.0 T6）：漂流瓶、旧靴子、小宝箱。
+  if (look.shape === 'bottle')
+    return (
+      <svg className={className} viewBox="0 0 72 40" aria-hidden="true">
+        <rect x="8" y="12" width="38" height="17" rx="7" fill={look.color} />
+        <rect x="44" y="15.5" width="12" height="10" rx="3" fill={look.color} />
+        <rect x="55" y="16.5" width="7" height="8" rx="2" fill="#a9784a" />
+        <rect x="14" y="16" width="24" height="9" rx="3" fill={look.accent} opacity="0.9" />
+        <rect x="12" y="14" width="30" height="3" rx="1.5" fill="#ffffff" opacity="0.35" />
+      </svg>
+    )
+  if (look.shape === 'boot')
+    return (
+      <svg className={className} viewBox="0 0 72 40" aria-hidden="true">
+        <path d="M18 4 h16 v20 q16 0 22 6 v4 h-40 z" fill={look.color} />
+        <rect x="14" y="33" width="44" height="4" rx="1.5" fill={look.accent} />
+        <rect x="16" y="2" width="20" height="4" rx="2" fill="#4f3622" />
+      </svg>
+    )
+  if (look.shape === 'chest')
+    return (
+      <svg className={className} viewBox="0 0 72 40" aria-hidden="true">
+        <path d="M14 18 q0 -12 22 -12 q22 0 22 12 z" fill="#a8743f" />
+        <rect x="14" y="18" width="44" height="18" rx="2" fill={look.color} />
+        <rect x="24" y="6" width="4" height="30" fill={look.accent} />
+        <rect x="44" y="6" width="4" height="30" fill={look.accent} />
+        <rect x="33" y="16" width="6" height="7" rx="1.5" fill="#f0cf6a" />
+      </svg>
+    )
   if (look.shape === 'octopus' || look.shape === 'blue-octopus')
     return (
       <svg className={className} viewBox="0 0 72 40" aria-hidden="true">

@@ -11,6 +11,19 @@ interface FishBookProps {
 }
 const RARITY_LABELS = { common: '普通', uncommon: '少见', rare: '稀有' } as const
 
+const BOOK_COLLECTIONS = new Set(['fish', 'oddities', 'treasures'])
+
+/** 卡片上的图：鱼和怪东西画侧面图标，宝物画 emoji。 */
+function EntryIcon({ fish, className }: { fish: FishCatalogEntry; className?: string }) {
+  if (fish.emoji)
+    return (
+      <span className={`fish-book-emoji ${className ?? ''}`} aria-hidden="true">
+        {fish.emoji}
+      </span>
+    )
+  return <FishIcon look={fish.look} className={className} />
+}
+
 export function FishBook({ loadEntries }: FishBookProps) {
   const catalog = useGameStore((state) => state.fishCatalog)
   const open = useGameStore((state) => state.fishBookOpen)
@@ -48,8 +61,9 @@ function OpenFishBook({
         if (!cancelled)
           setEntries(
             new Map(
+              // 鱼、怪东西、宝物三本收集的 id 互不重复，放进同一张表。
               list
-                .filter((entry) => entry.collectionId === 'fish')
+                .filter((entry) => BOOK_COLLECTIONS.has(entry.collectionId))
                 .map((entry) => [entry.entryId, entry]),
             ),
           )
@@ -112,15 +126,25 @@ export function FishBookView({
   }, [])
   const pages = catalog.pages
   const all = pages.flatMap((item) => item.entries)
-  const current = page < 0 ? null : pages[Math.min(page, pages.length - 1)]
+  // 「怪东西」是最后一个标签页，不算进鱼的收集进度（`all` 里没有它）。
+  const extras = catalog.extras
+  const everything = extras ? [...all, ...extras.entries] : all
+  const current =
+    page < 0
+      ? null
+      : extras && page >= pages.length
+        ? extras
+        : pages[Math.min(page, pages.length - 1)]
   const caught = (list: readonly FishCatalogEntry[]) =>
     entries ? list.filter((fish) => entries.has(fish.id)).length : 0
   const visible = (current?.entries ?? all).filter(
     (fish) =>
       filter === 'all' || (filter === 'caught' ? entries?.has(fish.id) : !entries?.has(fish.id)),
   )
-  const fish = all.find((item) => item.id === selected)
-  const unlocked = all.filter((item) => entries?.has(item.id))
+  const fish = everything.find((item) => item.id === selected)
+  const unlocked = (fish && extras?.entries.includes(fish) ? extras.entries : all).filter((item) =>
+    entries?.has(item.id),
+  )
   const switchFish = (direction: number) => {
     const index = unlocked.findIndex((item) => item.id === selected)
     setSelected(unlocked[(index + direction + unlocked.length) % unlocked.length]?.id ?? null)
@@ -185,6 +209,19 @@ export function FishBookView({
             </small>
           </button>
         ))}
+        {extras && (
+          <button
+            type="button"
+            className={current === extras ? 'active is-extras' : 'is-extras'}
+            aria-pressed={current === extras}
+            onClick={() => onPage(pages.length)}
+          >
+            🧭 {extras.label}
+            <small>
+              {caught(extras.entries)}/{extras.entries.length}
+            </small>
+          </button>
+        )}
       </nav>
       <div className="fish-book-filter" aria-label="收集状态">
         {(['all', 'caught', 'unknown'] as const).map((value, index) => (
@@ -246,7 +283,7 @@ function FishCard({
         aria-label={entry ? `观察${fish.name}` : `查看未发现鱼的线索：${fish.hint}`}
       >
         <div className="fish-book-image">
-          <FishIcon look={fish.look} className="fish-book-fish" />
+          <EntryIcon fish={fish} className="fish-book-fish" />
           <span>{entry ? '观察 ↗' : '未发现'}</span>
         </div>
         <div className="fish-book-name">
@@ -257,9 +294,17 @@ function FishCard({
           {fish.hint}
           {fish.conditionLabel ? `（${fish.conditionLabel}）` : ''}
         </p>
-        {entry && (
+        {entry && fish.kind !== 'treasure' && (
           <span className="fish-book-card-record">
-            最大 {entry.bestSizeCm} cm<span>{entry.catchCount} 条</span>
+            最大 {entry.bestSizeCm} cm
+            <span>
+              {entry.catchCount} {fish.kind === 'oddity' ? '次' : '条'}
+            </span>
+          </span>
+        )}
+        {entry && fish.kind === 'treasure' && (
+          <span className="fish-book-card-record">
+            找到于 {new Date(entry.firstCaughtAt).toLocaleDateString('zh-CN')}
           </span>
         )}
       </button>
@@ -333,16 +378,23 @@ function FishObservation({
           返回图鉴 ×
         </button>
       </header>
-      {entry ? (
+      {entry && fish.emoji ? (
+        // 宝物没有 3D 模型：大大的 emoji。
+        <div className="fish-unknown-preview fish-treasure-preview">
+          <span className="fish-book-emoji" aria-hidden="true">
+            {fish.emoji}
+          </span>
+        </div>
+      ) : entry ? (
         <FishPreview fish={fish} sizeCm={entry.bestSizeCm} />
       ) : (
         <div className="fish-unknown-preview">
-          <FishIcon look={fish.look} />
+          <EntryIcon fish={fish} />
           <span>？？？</span>
         </div>
       )}
       <div className="fish-observation-details">
-        {entry && (
+        {entry && fish.kind !== 'treasure' && (
           <dl className="fish-observation-stats">
             <div>
               <dt>最大尺寸</dt>

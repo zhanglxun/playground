@@ -17,6 +17,8 @@ export interface FishingSpot extends FishingSpotCandidate {
   id: number
   fishLeft: number
   age: number
+  /** 鱼汛钓点（规划 1.13.0 T5）：鱼多、上钩快、`frenzyLifetime` 秒后散去。 */
+  kind: 'normal' | 'frenzy'
 }
 
 /** 候选之间至少隔这么远；活跃钓点之间要隔得更开，免得两个圈挤在一起。 */
@@ -56,6 +58,8 @@ export function fishingSpotCandidates(layout: ArchipelagoLayout): FishingSpotCan
 export class FishingSpots {
   readonly active: FishingSpot[] = []
   private nextId = 1
+  /** 开局以来的秒数：鱼汛开局一段时间内不出。 */
+  private elapsed = 0
 
   constructor(
     private readonly candidates: readonly FishingSpotCandidate[],
@@ -66,10 +70,13 @@ export class FishingSpots {
 
   /** `busy` 是正在被钓的那个钓点：它不会因为过期被挪走。 */
   update(seconds: number, busy: FishingSpot | null): void {
+    this.elapsed += seconds
     for (let i = this.active.length - 1; i >= 0; i--) {
       const spot = this.active[i]!
       spot.age += seconds
-      const expired = spot.age > FISHING_TUNING.spotLifetime && spot !== busy
+      const lifetime =
+        spot.kind === 'frenzy' ? FISHING_TUNING.frenzyLifetime : FISHING_TUNING.spotLifetime
+      const expired = spot.age > lifetime && spot !== busy
       if (spot.fishLeft <= 0 || expired) {
         this.active.splice(i, 1)
         this.spawn()
@@ -103,7 +110,18 @@ export class FishingSpots {
     const fresh = free.filter((candidate) => !zones.has(candidate.zone))
     const pool = fresh.length ? fresh : free
     const pick = pool[Math.floor(this.random() * pool.length)]!
-    this.active.push({ ...pick, id: this.nextId++, fishLeft: FISHING_TUNING.fishPerSpot, age: 0 })
+    // 鱼汛：开局一段时间后才可能出，同时最多一个。开局前不抽这个随机数，固定种子的钓点不变。
+    const frenzy =
+      this.elapsed >= FISHING_TUNING.frenzyGraceSeconds &&
+      !this.active.some((spot) => spot.kind === 'frenzy') &&
+      this.random() < FISHING_TUNING.frenzyChance
+    this.active.push({
+      ...pick,
+      id: this.nextId++,
+      fishLeft: frenzy ? FISHING_TUNING.frenzyFish : FISHING_TUNING.fishPerSpot,
+      age: 0,
+      kind: frenzy ? 'frenzy' : 'normal',
+    })
   }
 }
 

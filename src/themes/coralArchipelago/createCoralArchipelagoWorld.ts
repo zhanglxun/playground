@@ -16,6 +16,7 @@ import { attachBoatFishing } from '../shared/boatFishing'
 import { createAngler, type Angler } from './fishing/angler'
 import { createArchipelagoEcology } from './archipelagoEcology'
 import { createReefLife } from './fishing/reefLife'
+import { treasureSpots } from './fishing/fishingTreasures'
 import { archipelagoFerries, ferryPose } from './archipelagoFerry'
 import { FishingSession } from './fishing/fishingSession'
 import { fishingSpotCandidates, seededRandom } from './fishing/fishingSpots'
@@ -422,6 +423,8 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
       seededRandom(FISHING_SEED),
       (x, z) => archipelagoHeight(layout, x, z) < -0.1,
     )
+    // 漂流瓶指向的宝物点（规划 1.13.0 T6a）：五座布景岛边各一处。
+    fishing.treasureSpots = treasureSpots(layout)
     attachBoatFishing(root, fishing)
     const fishingVisuals = createFishingVisuals(ctx, root, fishing, time)
     const ecology = createArchipelagoEcology(ctx, root, layout)

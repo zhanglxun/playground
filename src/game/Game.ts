@@ -171,6 +171,7 @@ export class Game {
   private readonly onSavePersisted: (save: GameSave) => void | Promise<void>
   private readonly onFishCaught: (fish: FishingCatch) => void
   private readonly onFishingCast: (record: FishingCastRecord) => void
+  private readonly onTreasureFound: (treasureId: string) => void
   private readonly persistSave: (save: GameSave) => Promise<void>
   private saveAgainRequested = false
   private disposed = false
@@ -197,6 +198,8 @@ export class Game {
       onFishCaught?: (fish: FishingCatch) => void
       /** 一竿结束（挥杆日志，规划 1.13.0 T0）：存哪里、传不传云端由外面决定。 */
       onFishingCast?: (record: FishingCastRecord) => void
+      /** 开船找到漂流瓶指的宝物（记进「怪东西」那一页由外面做）。 */
+      onTreasureFound?: (treasureId: string) => void
     } = {},
   ) {
     validateThemePack(theme)
@@ -208,6 +211,7 @@ export class Game {
     this.onSavePersisted = options.onSavePersisted ?? (() => undefined)
     this.onFishCaught = options.onFishCaught ?? (() => undefined)
     this.onFishingCast = options.onFishingCast ?? (() => undefined)
+    this.onTreasureFound = options.onTreasureFound ?? (() => undefined)
     this.persistSave =
       options.persistSave ?? ((save) => this.saveRepository.save(this.saveSlotId, save))
     const { world, initialState } = theme
@@ -731,6 +735,11 @@ export class Game {
 
   /** 面板按钮：按下 F（抛竿、提竿、开始收线）、松开 F、按 Q。 */
   /** 图鉴里已有的鱼（进乐园时读一次）：钓鱼会话据此让没钓到过的鱼更容易咬钩。 */
+  /** 捞到过几个漂流瓶、找到过哪些宝物：决定哪些宝物点显形。 */
+  setTreasureProgress(bottles: number, found: Iterable<string>): void {
+    this.boatFishing?.setTreasureProgress?.(bottles, found)
+  }
+
   setCollectedFish(ids: Iterable<string>): void {
     this.boatFishing?.setCollected?.(ids)
   }
@@ -768,6 +777,7 @@ export class Game {
         rightZ: right.z / length,
       })
     for (const record of fishing.takeCastRecords?.() ?? []) this.onFishingCast(record)
+    for (const treasureId of fishing.takeDiscoveries?.() ?? []) this.onTreasureFound(treasureId)
     const snapshot = fishing.snapshot()
     const phase = snapshot
       ? snapshot.phase === 'result'
