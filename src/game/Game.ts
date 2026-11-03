@@ -130,6 +130,18 @@ export class Game {
   private boatHudKey = ''
   private readonly boatFishing?: BoatFishing
   private readonly boatFishingInput?: BoatFishingBinding
+  /** 手柄（规划 1.13.0 T9）：开船、钓鱼、菜单键开图鉴；只在有小艇的主题里接。 */
+  private readonly gamepad = createGamepadInput({
+    layout: () => useGameStore.getState().gamepadPreferences.layout,
+  })
+  private gamepadFrame: GamepadFrame | null = null
+  private boatInputFree: () => boolean = () => false
+  private readonly fishingHaptics = createFishingHaptics()
+  private hapticSnapshot: FishingSnapshot | null = null
+  /** 上一帧还允许振动：一旦不允许（暂停、开图鉴、关掉振动、换回键盘）就立刻停一次。 */
+  private rumbleAllowed = false
+  private readonly markKeyboardInput = (): void =>
+    useGameStore.getState().setInputDevice('keyboard')
   private lastFishingPhase: string | null = null
   private readonly fishingViewRight = new Vector3()
   /** 钓上鱼时的镜头推近；`set` 是上一帧设的缩放，用来发现玩家自己动了镜头。 */
@@ -329,6 +341,10 @@ export class Game {
         !this.buildPreviewController.getSnapshot().activeDefinitionId &&
         !this.roadDrawController.isActive() &&
         !this.decorationPreviewController.getSnapshot().activeDecorationDefinitionId
+      this.boatInputFree = free
+      // 键盘、鼠标一动，界面上的按键提示切回键盘。
+      window.addEventListener('keydown', this.markKeyboardInput)
+      window.addEventListener('pointerdown', this.markKeyboardInput)
       this.boatFishing = this.sceneManager.scene.children.map(getBoatFishing).find(Boolean)
       if (this.boatFishing) {
         this.boatFishingInput = bindBoatFishing(canvas, free)
@@ -344,6 +360,7 @@ export class Game {
           this.tutorialMissions.recordMetric(metric, 1)
           this.syncMissionState()
         },
+        () => this.gamepadFrame?.boat ?? null,
       )
     }
     this.placedFacilityRenderer = new PlacedFacilityRenderer(
@@ -760,11 +777,54 @@ export class Game {
    * 钓鱼用**真实时间**推进：力度条、咬钩窗口、张力不随游戏倍速变快；暂停时停。
    * 第一次抛竿、第一条鱼记成任务指标（前缀与开船相同）。
    */
+  /**
+   * 手柄每帧轮询一次（规划 1.13.0 T9）：开船和钓鱼读 `gamepadFrame`。页面在后台、没有焦点、
+   * 暂停、在建造时输入归零（键盘要画布焦点，手柄不需要，但不能在后台误响应）。
+   * 菜单键开关图鉴。
+   */
+  private pollGamepad(): void {
+    if (!this.boatNavigation) return
+    const focused =
+      typeof document === 'undefined' ||
+      (!document.hidden && (typeof document.hasFocus !== 'function' || document.hasFocus()))
+    const frame = this.gamepad.poll(focused && this.boatInputFree())
+    this.gamepadFrame = frame
+    const store = useGameStore.getState()
+    store.setGamepadState(frame.status, frame.layout)
+    if (frame.active) store.setInputDevice('gamepad')
+    if (frame.helpPressed && focused) store.setControlsHelpOpen()
+    if (frame.menuPressed && focused) {
+      if (store.fishBookOpen) store.setFishBookOpen(false)
+      else if (store.fishCatalog && !this.clock.getSnapshot().isPaused) store.setFishBookOpen(true)
+    }
+  }
+
+  /** 钓鱼的手柄振动：只在用手柄玩、振动开着的时候；暂停、看图鉴时立刻停。 */
+  private updateFishingRumble(snapshot: FishingSnapshot | null, running: boolean): void {
+    const store = useGameStore.getState()
+    const pad = this.gamepadFrame?.pad ?? null
+    const wanted = running && store.gamepadPreferences.vibration && store.lastInputDevice === 'gamepad'
+    const { effects, stop } = this.fishingHaptics.step(
+      this.hapticSnapshot,
+      snapshot,
+      performance.now(),
+    )
+    this.hapticSnapshot = snapshot
+    const wasAllowed = this.rumbleAllowed
+    this.rumbleAllowed = wanted
+    if (!pad) return
+    if (wanted) playRumble(pad, effects, stop)
+    else if (wasAllowed) stopRumble(pad)
+  }
+
   private updateBoatFishing(realSeconds: number): void {
     const fishing = this.boatFishing
     const navigation = this.boatNavigation
     if (!fishing || !navigation || !this.boatFishingInput) return
-    const input = this.boatFishingInput.consume()
+    const keyboard = this.boatFishingInput.consume()
+    const input = this.gamepadFrame
+      ? mergeFishingInput(keyboard, this.gamepadFrame.fishing)
+      : keyboard
     // 画面右方投到水平面：鱼「往左冲」的左右是玩家看到的左右，镜头转了也对。
     const right = this.fishingViewRight.setFromMatrixColumn(
       this.cameraController.camera.matrixWorld,
@@ -779,6 +839,7 @@ export class Game {
     for (const record of fishing.takeCastRecords?.() ?? []) this.onFishingCast(record)
     for (const treasureId of fishing.takeDiscoveries?.() ?? []) this.onTreasureFound(treasureId)
     const snapshot = fishing.snapshot()
+    this.updateFishingRumble(snapshot, realSeconds > 0)
     const phase = snapshot
       ? snapshot.phase === 'result'
         ? `result:${snapshot.outcome}`
@@ -1429,6 +1490,9 @@ export class Game {
     this.cancelBuilding()
     this.boatDriving?.dispose()
     this.boatFishingInput?.dispose()
+    stopRumble(this.gamepadFrame?.pad ?? null)
+    window.removeEventListener('keydown', this.markKeyboardInput)
+    window.removeEventListener('pointerdown', this.markKeyboardInput)
     this.boatFishing?.cancel()
     // 钓到一半离开乐园：这一竿记成 cancelled，别漏掉。
     for (const record of this.boatFishing?.takeCastRecords?.() ?? []) this.onFishingCast(record)
@@ -1549,6 +1613,7 @@ export class Game {
   private render(realDeltaSeconds: number): void {
     // The modal keeps the last island frame behind it; only its single specimen renders.
     // This also prevents two WebGL scenes competing while the player inspects a fish.
+    this.pollGamepad()
     if (useGameStore.getState().fishBookOpen) {
       this.boatDriving?.update()
       this.updateBoatFishing(0)
@@ -2187,8 +2252,19 @@ import {
   type BoatFishing,
   type FishingCastRecord,
   type FishingCatch,
+  type FishingSnapshot,
 } from '../themes/shared/boatFishing'
 import { bindBoatFishing, type BoatFishingBinding } from '../themes/shared/bindBoatFishing'
+import {
+  createGamepadInput,
+  mergeFishingInput,
+  type GamepadFrame,
+} from '../themes/shared/bindGamepad'
+import {
+  createFishingHaptics,
+  playRumble,
+  stopRumble,
+} from '../themes/shared/fishingHaptics'
 import { Vector3 } from 'three'
 
 const BOAT_FOLLOW_ZOOM = 2

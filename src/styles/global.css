@@ -4362,3 +4362,116 @@ button:disabled {
 .placement-feedback {
   color: #a34232;
 }
+
+/* 手柄（规划 1.13.0 T9）：认不出按键时的提示条；声音面板里的手柄设置。 */
+.gamepad-notice {
+  position: absolute;
+  left: 50%;
+  top: 76px;
+  z-index: 9;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 8px 14px;
+  border: var(--glass-border);
+  border-radius: 12px;
+  background: var(--glass-regular-bg);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: var(--glass-regular-filter);
+  -webkit-backdrop-filter: var(--glass-regular-filter);
+  color: #5c3d10;
+  font-size: 0.9rem;
+}
+
+.audio-gamepad {
+  display: grid;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgb(23 50 77 / 10%);
+}
+
+.audio-gamepad select {
+  max-width: 60%;
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+/* 操作说明（键位表）：左侧玻璃面板，不挡住底部的钓鱼面板和左下的小艇浮层。 */
+.controls-help {
+  position: absolute;
+  left: 18px;
+  top: 50%;
+  z-index: 9;
+  transform: translateY(-50%);
+  width: min(560px, calc(100vw - 32px));
+  max-height: min(70vh, 640px);
+  overflow: auto;
+  padding: 14px 16px;
+  border: var(--glass-border);
+  border-radius: var(--radius-panel);
+  background: var(--glass-thick-bg);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: var(--glass-thick-filter);
+  -webkit-backdrop-filter: var(--glass-thick-filter);
+  color: #17324d;
+}
+
+.controls-help header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 1.05rem;
+}
+
+.controls-help table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+
+.controls-help th,
+.controls-help td {
+  padding: 5px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.controls-help thead th {
+  color: #4b6275;
+  font-size: 0.78rem;
+  font-weight: 750;
+}
+
+.controls-help tbody th[scope='row'] {
+  font-weight: 600;
+}
+
+.controls-help .controls-help-group th {
+  padding-top: 12px;
+  font-size: 0.92rem;
+  font-weight: 850;
+}
+
+.controls-help .controls-help-group small {
+  display: block;
+  margin-top: 2px;
+  color: #5b6f7f;
+  font-size: 0.76rem;
+  font-weight: 500;
+}
+
+/* 正在用的那种设备：那一栏高亮。 */
+.controls-help .is-current {
+  background: rgb(31 107 107 / 10%);
+  color: #12524f;
+  font-weight: 750;
+}
+
+@media (max-width: 640px) {
+  .controls-help {
+    left: 16px;
+    top: 72px;
+    transform: none;
+    max-height: calc(100vh - 180px);
+  }
+}

@@ -734,8 +734,13 @@ export const FISHING_TUNING = {
   /**
    * 怪东西（T6）：每竿有这么大概率钓上来的不是鱼，而是漂流瓶、旧靴子、小宝箱。收线不挣扎。
    * 漂流瓶里的纸条指向一座布景岛边上的宝物：开船停过去（`treasureRadius` 以内）就找到了。
+   *
+   * 2026-11-03 用户试玩：原来 0.04、漂流瓶占一半，平均 47 竿才一个瓶子，太慢；要 10～15 竿一个。
+   * 总概率只提到 0.12（约 8 竿一样怪东西，不挤掉太多鱼），还有宝物没找到时漂流瓶的权重
+   * 再乘 `bottleBoost`（占怪东西的约四分之三）——约 11～12 竿一个瓶子。宝物都找到了就恢复。
    */
-  oddityChance: 0.04,
+  oddityChance: 0.12,
+  bottleBoost: 3,
   treasureRadius: 4.5,
   /** 找到宝物的卡片停留秒数（开船走也会收起）。 */
   foundSeconds: 7,
@@ -747,7 +752,7 @@ export const FISHING_TUNING = {
  * 挥杆日志里的 `app_version`：**改了 `FISHING_TUNING`、选鱼权重或挣扎规则就改这个**，
  * 这样云端数据能按调参前后分开看。
  */
-export const FISHING_LOG_REVISION = '1.13.0-t6'
+export const FISHING_LOG_REVISION = '1.13.0-t6b'
 
 export type FishSizeClass = 'small' | 'medium' | 'large'
 
@@ -910,8 +915,38 @@ export const TREASURES: readonly Treasure[] = [
   },
 ]
 
+/** 宝物所在的岛（图鉴里没找到时的提示：知道往哪找，不剧透是什么）。 */
+const TREASURE_ISLANDS: Record<Treasure['island'], string> = {
+  'palm-crown': '椰冠岛',
+  'reef-rocks': '礁石滩',
+  sandbar: '漂流沙洲',
+  bird: '鸟岛',
+  lookout: '瞭望岛',
+}
+
 /** 所有宝物都找到以后，漂流瓶里的纸条。 */
 export const LAST_BOTTLE_NOTE = '纸条上画着一个笑脸：谢谢你，把这片海的宝物都找回来了！'
+
+/**
+ * 每片水域在海上长什么样（图鉴里「去哪里找」）：和海床配色的分层对得上（`seabedColor`），
+ * 孩子照着水的颜色就能找到地方。
+ */
+export const ZONE_GUIDES: Record<FishingZone, string> = {
+  shallow: '紧挨着小岛、最浅最亮的那一圈水，水底是浅色的沙。',
+  reef: '浅滩外面那一圈碧绿色的水，水底有珊瑚。',
+  drop: '碧绿突然变成深蓝的那一道边，海底在这里往下掉。',
+  open: '离小岛最远、深蓝色的大海。',
+}
+
+/** 「礁坪最多，断崖边也有」：按出现权重排，最多列三片。 */
+function whereToFind(species: FishSpecies): string {
+  const zones = ZONE_ORDER.filter((zone) => species.zones[zone] > 0).sort(
+    (a, b) => species.zones[b] - species.zones[a],
+  )
+  const [first, ...rest] = zones.map((zone) => ZONE_LABELS[zone])
+  const where = rest.length ? `${first}最多，${rest.slice(0, 2).join('、')}也有` : `只在${first}`
+  return species.condition ? `${where}（${CONDITION_LABELS[species.condition]}）` : where
+}
 
 /** 图鉴目录：从浅到深按水域分页，每种鱼放在出现权重最大的那片水域。 */
 export const FISH_CATALOG: FishCatalog = {
@@ -925,6 +960,7 @@ export const FISH_CATALOG: FishCatalog = {
       hint: species.hint,
       observation: species.observation,
       sizeRangeCm: species.sizeCm,
+      whereToFind: whereToFind(species),
       ...(species.behavior ? { tip: BEHAVIOR_TIPS[species.behavior] } : {}),
       habitats: ZONE_ORDER.filter((candidate) => species.zones[candidate] > 0)
         .sort((a, b) => species.zones[b] - species.zones[a])
@@ -932,6 +968,9 @@ export const FISH_CATALOG: FishCatalog = {
       ...(species.condition ? { conditionLabel: CONDITION_LABELS[species.condition] } : {}),
     })),
   })).filter((page) => page.entries.length > 0),
+  zoneGuides: Object.fromEntries(
+    ZONE_ORDER.map((zone) => [ZONE_LABELS[zone], ZONE_GUIDES[zone]]),
+  ),
   // 「怪东西」：钓上来的杂物和开船找到的宝物。不算进 28 种鱼的收集进度。
   extras: {
     label: '怪东西',
@@ -953,7 +992,7 @@ export const FISH_CATALOG: FishCatalog = {
         rarity: 'rare' as const,
         // 宝物没有 3D 模型：卡片和观察窗画 emoji，`look` 只给剪影的底色用。
         look: ODDITIES[2]!.look,
-        hint: '找到漂流瓶，照着纸条去找。',
+        hint: `藏在${TREASURE_ISLANDS[item.island]}附近的浅水里：先捞到漂流瓶，照着纸条去找。`,
         observation: item.found,
         habitats: ['布景岛边的浅水'],
         kind: 'treasure' as const,

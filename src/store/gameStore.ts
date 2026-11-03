@@ -14,6 +14,43 @@ import type { DecorationPreviewSnapshot } from '../input/DecorationPreviewContro
 import { PARK_RATING_THRESHOLDS } from '../domain/progression/ParkRating'
 import type { ParkRatingView } from '../systems/progression/ParkRatingSystem'
 import type { FishCatalog, FishingSnapshot } from '../themes/shared/boatFishing'
+import type {
+  GamepadLayout,
+  GamepadLayoutPreference,
+  GamepadStatus,
+} from '../themes/shared/bindGamepad'
+
+/** 手柄设置（规划 1.13.0 T9）：存在本机，换设备不跟着走。 */
+export interface GamepadPreferences {
+  vibration: boolean
+  layout: GamepadLayoutPreference
+}
+
+const GAMEPAD_PREFERENCES_KEY = 'gamepad-preferences:v1'
+const DEFAULT_GAMEPAD_PREFERENCES: GamepadPreferences = { vibration: true, layout: 'auto' }
+
+function loadGamepadPreferences(): GamepadPreferences {
+  try {
+    const raw = globalThis.localStorage?.getItem(GAMEPAD_PREFERENCES_KEY)
+    const parsed = raw ? (JSON.parse(raw) as Partial<GamepadPreferences>) : {}
+    return {
+      vibration: typeof parsed.vibration === 'boolean' ? parsed.vibration : true,
+      layout: ['auto', 'xbox', 'nintendo'].includes(parsed.layout as string)
+        ? (parsed.layout as GamepadLayoutPreference)
+        : 'auto',
+    }
+  } catch {
+    return DEFAULT_GAMEPAD_PREFERENCES
+  }
+}
+
+function saveGamepadPreferences(preferences: GamepadPreferences): void {
+  try {
+    globalThis.localStorage?.setItem(GAMEPAD_PREFERENCES_KEY, JSON.stringify(preferences))
+  } catch {
+    // 存不下也没关系：这次会话里照样生效。
+  }
+}
 
 export interface CatchNote {
   isNew: boolean
@@ -109,6 +146,15 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   /** 图鉴目录；只有带钓鱼玩法的主题才非空（图鉴入口也只在那时出现）。 */
   fishCatalog: FishCatalog | null
   fishBookOpen: boolean
+  /** 操作说明（键位表）开着没有：不暂停游戏，边看边试。 */
+  controlsHelpOpen: boolean
+  /** 最近一次用的是键盘鼠标还是手柄：界面上的按键提示跟着切换。 */
+  lastInputDevice: 'keyboard' | 'gamepad'
+  /** 手柄：没连、可用、连了但不认识（非标准映射，要切到 Xbox 模式）。 */
+  gamepadStatus: GamepadStatus
+  /** 正在用的手柄实际按哪种布局（自动识别或手动指定之后）。 */
+  gamepadLayout: GamepadLayout
+  gamepadPreferences: GamepadPreferences
   fishBookSelection: string | null
   dayFraction: number
   /** 真实时钟进度，不受钉选影响 —— 顶部只读时间读数走它。 */
@@ -151,6 +197,11 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   setCatchNote: (catchNote: CatchNote | null) => void
   setFishCatalog: (fishCatalog: FishCatalog | null) => void
   setFishBookOpen: (fishBookOpen: boolean, speciesId?: string) => void
+  setInputDevice: (device: 'keyboard' | 'gamepad') => void
+  /** 不传参数就是开 / 关切换。 */
+  setControlsHelpOpen: (open?: boolean) => void
+  setGamepadState: (status: GamepadStatus, layout: GamepadLayout) => void
+  setGamepadPreferences: (preferences: Partial<GamepadPreferences>) => void
   parade: ParadeSnapshot
   setParade: (parade: ParadeSnapshot) => void
   setBadges: (badges: string[]) => void
@@ -214,6 +265,11 @@ export const useGameStore = create<GameUiState>((set) => ({
   catchNote: null,
   fishCatalog: null,
   fishBookOpen: false,
+  lastInputDevice: 'keyboard',
+  controlsHelpOpen: false,
+  gamepadStatus: 'none',
+  gamepadLayout: 'xbox',
+  gamepadPreferences: loadGamepadPreferences(),
   fishBookSelection: null,
   activeDefinitionId: null,
   anchor: null,
@@ -309,6 +365,22 @@ export const useGameStore = create<GameUiState>((set) => ({
     ),
   setFishBookOpen: (fishBookOpen, speciesId) =>
     set({ fishBookOpen, fishBookSelection: speciesId ?? null }),
+  setControlsHelpOpen: (open) =>
+    set((state) => ({ controlsHelpOpen: open ?? !state.controlsHelpOpen })),
+  setInputDevice: (lastInputDevice) =>
+    set((state) => (state.lastInputDevice === lastInputDevice ? state : { lastInputDevice })),
+  setGamepadState: (gamepadStatus, gamepadLayout) =>
+    set((state) =>
+      state.gamepadStatus === gamepadStatus && state.gamepadLayout === gamepadLayout
+        ? state
+        : { gamepadStatus, gamepadLayout },
+    ),
+  setGamepadPreferences: (patch) =>
+    set((state) => {
+      const gamepadPreferences = { ...state.gamepadPreferences, ...patch }
+      saveGamepadPreferences(gamepadPreferences)
+      return { gamepadPreferences }
+    }),
   setBadges: (badges) => set({ badges }),
   setParkRating: (parkRating) => set({ parkRating }),
 }))

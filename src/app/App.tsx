@@ -45,6 +45,8 @@ import { themeRegistry } from '../themes'
 import { THEME_CATALOG } from '../themes/themeCatalog'
 import { PlacementPanel } from '../ui/PlacementPanel'
 import { BuildMenu } from '../ui/BuildMenu'
+import { GamepadNotice } from '../ui/GamepadNotice'
+import { ControlsHelp } from '../ui/ControlsHelp'
 import { AccountMenu } from '../ui/AccountMenu'
 import { AccountSettingsScreen, type AccountSettingsSection } from '../ui/AccountSettingsScreen'
 import { AdminOverviewScreen } from '../ui/AdminOverviewScreen'
@@ -1001,6 +1003,8 @@ export function App() {
         <AudioControls themeId={activeTheme.id} cityName={activeTheme.branding.cityName} />
         <BoatHud onRecall={() => gameRef.current?.recallBoat()} />
         <FishBook loadEntries={loadFishBook} />
+        <GamepadNotice />
+        <ControlsHelp />
         <FishingPanel
           onPress={() => gameRef.current?.pressFishingAction()}
           onRelease={() => gameRef.current?.releaseFishingAction()}

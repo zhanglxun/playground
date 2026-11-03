@@ -3,17 +3,13 @@ import type { BoatPose } from '../../shared/boatNavigation'
 import type { LowPolyModelContext } from '../../shared/lowPolyModelContext'
 import type { ArchipelagoLayout } from '../archipelagoGeometry'
 import { archipelagoHeight } from '../archipelagoGeometry'
-import {
-  createFishBatch,
-  shapeMap,
-  FISH_SHAPES,
-  type FishBatch,
-  type FishShape,
-} from './fishModels'
+import type { FishLook } from '../../shared/boatFishing'
+import { createFishBatch, type FishBatch } from './fishModels'
 import {
   FISH_SPECIES,
   FISHING_TUNING,
   type FishingZone,
+  sizeClassOf,
   speciesActive,
   type FishSpecies,
   type FishingConditions,
@@ -34,6 +30,79 @@ import { fishingSpotCandidates, seededRandom } from './fishingSpots'
  *
  * 只用真实秒数推进，时间倒退或跳过一秒以上（截图、切回页面）就整体复位。
  */
+
+/**
+ * 水下只画影子（2026-11-03 用户定，方案 B）：28 种鱼在水里一律是三种轮廓之一——小鱼形、
+ * 扁形（蝠鲼）、长条形（七鳃鳗、花园鳗）——按各自的身材比例拉伸，颜色是本身的颜色往深水色
+ * 压暗。孩子看影子的大小和长短猜是什么鱼，钓上来才看清；跃出水面、举在手里、图鉴里仍是
+ * 真实模型。
+ *
+ * 原来每种造型一个批次（21 个批次、17 种着色器，最多同时 9 次绘制），绘制预算贴着上限，
+ * 只好让新加的 12 种鱼每 30 秒轮换两种上场，新造型第一次出现还要现编着色器。现在固定
+ * 3 次绘制、3 种着色器，28 种同时在水里。
+ */
+export type Silhouette = 'fish' | 'ray' | 'lamprey'
+export const SILHOUETTES: readonly Silhouette[] = ['fish', 'ray', 'lamprey']
+
+/**
+ * 不是普通鱼形的那些鱼，换成小鱼形影子时乘的身材比例 [体长, 体高, 体宽]：各自原来模型的
+ * 包围盒 ÷ 普通鱼模型的包围盒（1.16 × 0.52 × 0.46，2026-11-03 实测）。这样影子占的地方
+ * 和原来的模型一样大，鱼群的 `scale` 不用重调。
+ */
+const SILHOUETTE_PROPORTIONS: Partial<Record<FishLook['shape'], readonly [number, number, number]>> = {
+  disc: [0.84, 3.65, 0.3],
+  lantern: [1.1, 1.6, 1.3],
+  salmon: [1, 0.96, 1],
+  shark: [1.03, 1, 2.26],
+  'blue-shark': [1.05, 1, 1.39],
+  tuna: [1.05, 1.29, 1.26],
+  bluefin: [1.05, 1.29, 1.26],
+  yellowfin: [1.05, 1.33, 1.26],
+  cod: [1, 0.96, 1],
+  octopus: [0.97, 1.35, 2.46],
+  'blue-octopus': [0.97, 1.35, 2.46],
+  seahorse: [0.54, 1.42, 0.37],
+  'sea-slug': [0.89, 0.79, 1],
+  cuttlefish: [0.92, 0.75, 1.02],
+  monkfish: [0.89, 0.69, 1.65],
+  fangtooth: [0.89, 0.9, 1],
+  swallower: [0.89, 0.67, 1],
+}
+
+/** 这种鱼在水下用哪种轮廓。 */
+export function silhouetteOf(species: FishSpecies): Silhouette {
+  const shape = species.look.shape
+  if (shape === 'ray') return 'ray'
+  if (shape === 'lamprey' || shape === 'garden-eel') return 'lamprey'
+  return 'fish'
+}
+
+const scaled = (
+  base: readonly [number, number, number],
+  by: readonly [number, number, number] | undefined,
+): readonly [number, number, number] =>
+  by ? [base[0] * by[0], base[1] * by[1], base[2] * by[2]] : base
+
+const DEEP_TINT = new THREE.Color(0x1d4f5e)
+const looks = new Map<string, FishLook>()
+/** 影子的长相：轮廓 + 身材比例 + 往深水色压暗的本色，不画花纹。 */
+export function silhouetteLook(species: FishSpecies): FishLook {
+  let look = looks.get(species.id)
+  if (!look) {
+    const color = new THREE.Color(species.look.color).lerp(DEEP_TINT, 0.45)
+    const hex = `#${color.getHexString()}`
+    look = {
+      shape: silhouetteOf(species),
+      proportions: scaled(species.look.proportions, SILHOUETTE_PROPORTIONS[species.look.shape]),
+      color: hex,
+      accent: hex,
+      tail: hex,
+      pattern: 'none',
+    }
+    looks.set(species.id, look)
+  }
+  return look
+}
 
 interface Population {
   species: string
@@ -195,7 +264,7 @@ interface Fish {
   /** 跟着钓点的那几群里的鱼：钓点没了或这群用不着这么多条时不画、不动。 */
   hidden: boolean
   species: FishSpecies
-  shape: FishShape
+  shape: Silhouette
   scale: number
   depth: number
   speed: number
@@ -269,7 +338,7 @@ export function createReefLife(
     return deep(x, z, population) ? { x, z } : { x: home.homeX, z: home.homeZ }
   }
   const fish: Fish[] = []
-  const counts: Record<FishShape, number> = shapeMap(() => 0)
+  const counts: Record<Silhouette, number> = { fish: 0, ray: 0, lamprey: 0 }
   for (const population of POPULATION) {
     const species = FISH_SPECIES.find((candidate) => candidate.id === population.species)!
     const best = Math.max(...Object.values(species.zones))
@@ -293,8 +362,7 @@ export function createReefLife(
       const [min, max] = population.size
       const size = min + Math.floor(random() * (max - min + 1))
       for (let k = 0; k < size; k++) {
-        // 水里游的都是鱼（怪东西只在钓上来时出现）。
-        const shape = species.look.shape as FishShape
+        const shape = silhouetteOf(species)
         counts[shape]++
         const angle = random() * Math.PI * 2
         fish.push({
@@ -334,7 +402,8 @@ export function createReefLife(
     })
     const members: Fish[] = []
     for (let k = 0; k < SPOT_SCHOOL_MAX; k++) {
-      counts.fish++
+      // 钓点鱼群可能是任何一种轮廓：三个批次都给它留位置。
+      for (const shape of SILHOUETTES) counts[shape]++
       const one: Fish = {
         group,
         hidden: true,
@@ -359,13 +428,13 @@ export function createReefLife(
     }
     spotFish.push(members)
   }
-  /** 钓点所在水域里、用普通鱼模型的鱼种，按出现权重挑一种（同一个钓点总是挑同一种）。 */
+  /**
+   * 钓点所在水域里能钓到的鱼，按出现权重挑一种（同一个钓点总是挑同一种）。水下只画影子，
+   * 不再限于普通鱼形：深水钓点也会出现大鱼的影子——看影子就知道这片水里有什么。
+   */
   const spotSpecies = (spot: SpotLike, conditions: FishingConditions) => {
     const pool = FISH_SPECIES.filter(
-      (species) =>
-        species.look.shape === 'fish' &&
-        species.zones[spot.zone] > 0 &&
-        speciesActive(species, conditions),
+      (species) => species.zones[spot.zone] > 0 && speciesActive(species, conditions),
     )
     const total = pool.reduce((sum, species) => sum + species.zones[spot.zone], 0)
     let roll = seededRandom(spot.id * 7919 + 13)() * total
@@ -390,7 +459,14 @@ export function createReefLife(
     const species = spotSpecies(spot, conditions)
     const population = POPULATION.find((candidate) => candidate.species === species?.id)
     const rng = seededRandom(spot.id * 104729 + 7)
-    const size = 4 + Math.floor(rng() * (SPOT_SCHOOL_MAX - 3))
+    // 小鱼成群（4～6 条），中等的两三条，大家伙一两条。
+    const sizeClass = species ? sizeClassOf(species) : 'small'
+    const size =
+      sizeClass === 'small'
+        ? 4 + Math.floor(rng() * (SPOT_SCHOOL_MAX - 3))
+        : sizeClass === 'medium'
+          ? 2 + Math.floor(rng() * 2)
+          : 1 + Math.floor(rng() * 2)
     members.forEach((one, k) => {
       one.hidden = !species || !population || k >= size
       if (one.hidden || !species || !population) return
@@ -401,6 +477,7 @@ export function createReefLife(
       const ok = deep(x, z, population)
       Object.assign(one, {
         species,
+        shape: silhouetteOf(species),
         scale: population.scale * (0.85 + rng() * 0.3),
         depth: population.depth * (0.8 + rng() * 0.5),
         speed: population.speed * (0.85 + rng() * 0.3),
@@ -414,14 +491,37 @@ export function createReefLife(
     })
   }
 
-  const batches: Record<FishShape, FishBatch> = shapeMap((shape) =>
-    createFishBatch(ctx, shape, Math.max(1, counts[shape]), { name: `Reef life · ${shape}` }),
-  )
+  const batches = Object.fromEntries(
+    SILHOUETTES.map((shape) => [
+      shape,
+      createFishBatch(ctx, shape, Math.max(1, counts[shape]), { name: `Reef life · ${shape}` }),
+    ]),
+  ) as Record<Silhouette, FishBatch>
   /** 每个实例下标上此刻画的是哪种鱼：条件鱼不出现时后面的鱼往前挪，长相要跟着换。 */
-  const drawn: Record<FishShape, (string | undefined)[]> = shapeMap(() => [])
+  const drawn: Record<Silhouette, (string | undefined)[]> = { fish: [], ray: [], lamprey: [] }
+  // 灯笼鱼头前那盏小灯：影子是灰的，灯要在夜里看得见（2026-11-03 用户要求加回来）。
+  // 一个实例化的小亮点，不受光照、叠加发光；灯笼鱼只在夜里出来，白天不画。
+  const lanterns = fish.filter((one) => one.species.id === 'lantern-fish').length
+  const lures = new THREE.InstancedMesh(
+    ctx.geometry(new THREE.SphereGeometry(1, 8, 6)),
+    ctx.material(
+      new THREE.MeshBasicMaterial({
+        color: 0xffb43a,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    ),
+    Math.max(1, lanterns + FISHING_TUNING.activeSpots * SPOT_SCHOOL_MAX),
+  )
+  lures.name = 'Reef life · lantern lures'
+  lures.frustumCulled = false
+  lures.count = 0
+  lures.visible = false
   const group = new THREE.Group()
   group.name = 'archipelago-reef-life'
-  group.add(...Object.values(batches).map((batch) => batch.mesh))
+  group.add(...Object.values(batches).map((batch) => batch.mesh), lures)
   root.add(group)
   const initial = fish.map((one) => ({ x: one.x, z: one.z, heading: one.heading }))
 
@@ -430,8 +530,10 @@ export function createReefLife(
     position = new THREE.Vector3(),
     quaternion = new THREE.Quaternion(),
     euler = new THREE.Euler(0, 0, 0, 'YXZ'),
-    scale = new THREE.Vector3()
-  const order: Record<FishShape, number> = shapeMap(() => 0)
+    scale = new THREE.Vector3(),
+    lure = new THREE.Vector3(),
+    lureScale = new THREE.Vector3()
+  const order: Record<Silhouette, number> = { fish: 0, ray: 0, lamprey: 0 }
   let previousTime = -1
 
   function anchorOf(g: Group, t: number): [number, number] {
@@ -514,7 +616,7 @@ export function createReefLife(
     let nx = one.x + one.vx * dt,
       nz = one.z + one.vz * dt
     // 5. 前面水浅：顺着海床往深处的方向拐，实在不行就停在原地。
-    const floor = one.shape === 'shark' ? -6.2 : floorFor(one.depth, one.scale)
+    const floor = one.species.id === 'whale-shark' ? -6.2 : floorFor(one.depth, one.scale)
     if (heightAt(nx, nz) > floor) {
       const e = Math.max(0.6, one.scale)
       const gx = heightAt(one.x + e, one.z) - heightAt(one.x - e, one.z),
@@ -570,38 +672,21 @@ export function createReefLife(
           Object.assign(one, initial[i], { vx: 0, vz: 0, flee: 0, wander: 0 })
       })
     for (let slot = 0; slot < spotFish.length; slot++) assignSpot(slot, spots[slot], conditions)
-    for (const shape of FISH_SHAPES) order[shape] = 0
-    // Cycle at most two new silhouettes at a time to protect the existing draw-call budget.
-    // All twelve remain catchable; the visible wildlife changes over time.
-    const additions = [
-      'bluefin-tuna',
-      'yellowfin-tuna',
-      'blue-shark',
-      'sea-lamprey',
-      'spotted-garden-eel',
-      'monkfish',
-      'seahorse',
-      'sea-slug',
-      'flamboyant-cuttlefish',
-      'blue-ringed-octopus',
-      'fangtooth',
-      'black-swallower',
-    ]
-    const cycle = Math.floor(t / 30) % additions.length
-    const featured = new Set([additions[cycle], additions[(cycle + 1) % additions.length]])
+    for (const shape of SILHOUETTES) order[shape] = 0
+    let lureCount = 0
     for (const one of fish) {
       if (one.hidden) continue
       if (dt > 0) step(one, dt, t, boat)
-      if (additions.includes(one.species.id) && !featured.has(one.species.id)) continue
       // 条件鱼只在它的条件下出现（狮子鱼夜里、翻车鲀雨天）。
       if (!speciesActive(one.species, conditions)) continue
       const batch = batches[one.shape]
       const index = order[one.shape]++
+      const look = silhouetteLook(one.species)
       if (drawn[one.shape][index] !== one.species.id) {
-        batch.setLook(index, one.species.look)
+        batch.setLook(index, look)
         drawn[one.shape][index] = one.species.id
       }
-      const [length, height, width] = one.species.look.proportions
+      const [length, height, width] = look.proportions
       const turn = one.shape === 'ray' ? Math.sin(t * 0.3 + one.seed * 9) * 0.12 : 0
       euler.set(0, one.heading, turn)
       quaternion.setFromEuler(euler)
@@ -609,13 +694,26 @@ export function createReefLife(
       scale.set(one.scale * width, one.scale * height, one.scale * length)
       matrix.compose(position, quaternion, scale)
       batch.mesh.setMatrixAt(index, matrix)
+      if (one.species.id === 'lantern-fish' && lureCount < lures.instanceMatrix.count) {
+        // 灯在原来灯笼鱼模型上的位置：头顶前方（局部 0, 0.5, 0.57），按原模型的身材比例放。
+        const [l, h] = one.species.look.proportions
+        lure.set(0, 0.5 * one.scale * h, 0.57 * one.scale * l).applyQuaternion(quaternion)
+        lure.add(position)
+        const glow = one.scale * 0.075 * (1 + 0.18 * Math.sin(t * 2.2 + one.seed * 11))
+        lureScale.set(glow, glow, glow)
+        matrix.compose(lure, quaternion, lureScale)
+        lures.setMatrixAt(lureCount++, matrix)
+      }
       const amplitude =
         one.shape === 'fish'
           ? Math.min(1.4, 0.5 + (Math.hypot(one.vx, one.vz) / one.speed) * 0.5)
           : 0.9
       batch.setSwim(index, one.phase, amplitude)
     }
-    for (const shape of FISH_SHAPES) batches[shape].commit(order[shape])
+    for (const shape of SILHOUETTES) batches[shape].commit(order[shape])
+    lures.count = lureCount
+    lures.visible = lureCount > 0
+    lures.instanceMatrix.needsUpdate = true
   }
 
   update(0, null, { night: false, rain: false })

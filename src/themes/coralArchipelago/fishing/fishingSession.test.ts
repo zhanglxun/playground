@@ -302,8 +302,9 @@ describe('珊瑚群岛钓鱼（阶段 D）', () => {
       }
       return { outcome: (snap as { outcome?: string }).outcome, elapsed, runs, countered }
     }
-    // 这几个种子钓到的都是普通性格的鱼（种子 6 是蝠鲼：长冲型冲得少，可能一次都没冲就收上来）。
-    for (const seed of [2, 4, 8]) {
+    // 这几个种子钓到的都是普通性格的鱼（种子 6 曾是蝠鲼：长冲型冲得少；种子 4 现在捞上来的是
+    // 漂流瓶，怪东西不挣扎）。
+    for (const seed of [2, 5, 8]) {
       const idle = fight(seed, 0),
         countered = fight(seed, -1)
       expect(idle.runs).toBeGreaterThan(0)
@@ -316,7 +317,8 @@ describe('珊瑚群岛钓鱼（阶段 D）', () => {
   })
 
   it('drags the float toward the side the fish runs, in screen terms', () => {
-    const h = atSpot(4)
+    // 种子 5 钓到的是一条会冲的鱼（种子 4 现在捞上来的是漂流瓶）。
+    const h = atSpot(5)
     perfectCast(h)
     h.until((snap) => snap?.phase === 'waiting' && snap.biting)
     h.step({ actionPressed: true })
@@ -329,6 +331,8 @@ describe('珊瑚群岛钓鱼（阶段 D）', () => {
     }
     const run = (snap as Extract<FishingSnapshot, { phase: 'reeling' }>).run
     expect(run).not.toBe(0)
-    expect(h.session.bobber).toMatchObject({ runX: run, runZ: 0 })
+    expect(h.session.bobber!.runX).toBe(run)
+    // 往左冲时是 -1 × 0 = -0，用近似比较。
+    expect(h.session.bobber!.runZ).toBeCloseTo(0)
   })
 })

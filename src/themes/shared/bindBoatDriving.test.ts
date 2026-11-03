@@ -2,11 +2,15 @@ import { afterEach, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
 import { bindBoatDriving } from './bindBoatDriving'
 import { createBoatNavigation, type BoatNavigationOptions } from './boatNavigation'
+import type { GamepadBoatInput } from './bindGamepad'
 
 afterEach(() => vi.unstubAllGlobals())
 
 /** 与珊瑚秘湾 `bindCoveDriving.test.ts` 同一套假 DOM。 */
-function harness(options: Partial<BoatNavigationOptions> = {}) {
+function harness(
+  options: Partial<BoatNavigationOptions> = {},
+  pad: () => GamepadBoatInput | null = () => null,
+) {
   const win = new EventTarget()
   const doc = Object.assign(new EventTarget(), { activeElement: null as unknown, hidden: false })
   const canvas = Object.assign(new EventTarget(), {
@@ -42,6 +46,7 @@ function harness(options: Partial<BoatNavigationOptions> = {}) {
     nav,
     () => true,
     record,
+    pad,
   )
   const tick = (frames: number) => {
     for (let i = 0; i < frames; i++) {
@@ -130,4 +135,17 @@ it('turns to the boat’s own left on A and its own right on D', () => {
   }
   expect(steer('KeyA')).toBeLessThan(-0.5)
   expect(steer('KeyD')).toBeGreaterThan(0.5)
+})
+
+it('drives from a gamepad too, merged with the keyboard, and re-follows the camera', () => {
+  let input: GamepadBoatInput | null = null
+  const h = harness({}, () => input)
+  input = { forward: true, reverse: false, left: false, right: false, stop: false, dock: false }
+  h.tick(60)
+  expect(h.nav.mode).toBe('manual')
+  expect(h.nav.pose.speed).toBeGreaterThan(0.3)
+  expect(h.binding.wantsCameraFollow()).toBe(true)
+  input = { forward: false, reverse: false, left: false, right: false, stop: true, dock: false }
+  h.tick(240)
+  expect(Math.abs(h.nav.pose.speed)).toBeLessThan(0.05)
 })

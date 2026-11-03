@@ -113,3 +113,32 @@ describe('「怪东西」页（规划 1.13.0 T6）', () => {
     expect(html).not.toContain('小丑鱼')
   })
 })
+
+describe('「怪东西」页没找到时的样子', () => {
+  it('keeps a silhouette with a small question mark, and tells which island to search', () => {
+    const html = render([], FISH_CATALOG.pages.length)
+    expect(html.match(/fish-book-unknown-mark/g)?.length).toBe(FISH_CATALOG.extras!.entries.length)
+    // 宝物的剪影是 emoji 本身（不是空白），不用 <span>，免得被角落小字的样式缩成 9px。
+    expect(html).toContain('<b class="fish-book-emoji fish-book-fish" aria-hidden="true">🥥</b>')
+    expect(html).toContain('藏在椰冠岛附近的浅水里')
+  })
+})
+
+describe('去哪里找', () => {
+  it('tells where to look on every card, caught or not, and what that water looks like', () => {
+    const html = render([], 0)
+    const firstPage = FISH_CATALOG.pages[0]!
+    for (const fish of firstPage.entries) expect(html).toContain(`📍 ${fish.whereToFind}`)
+    expect(html).toContain('fish-book-zone-guide')
+    expect(html).toContain(FISH_CATALOG.zoneGuides![firstPage.label]!)
+  })
+
+  it('writes the busiest water first and the time-limited ones with their condition', () => {
+    const all = FISH_CATALOG.pages.flatMap((page) => page.entries)
+    const clownfish = all.find((fish) => fish.id === 'clownfish')!
+    expect(clownfish.whereToFind).toBe('沙晕浅滩最多，礁坪也有')
+    const lionfish = all.find((fish) => fish.id === 'lionfish')!
+    expect(lionfish.whereToFind).toContain('只在夜里')
+    for (const fish of all) expect(fish.whereToFind).toBeTruthy()
+  })
+})

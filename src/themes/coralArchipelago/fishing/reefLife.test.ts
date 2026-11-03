@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { LowPolyModelContext } from '../../shared/lowPolyModelContext'
 import { ARCHIPELAGO_LAYOUT as layout, archipelagoHeight } from '../archipelagoGeometry'
 import { FISH_SPECIES } from './fishingRules'
-import { createReefLife } from './reefLife'
+import { SILHOUETTES, createReefLife, silhouetteLook, silhouetteOf } from './reefLife'
 import { fishingSpotCandidates } from './fishingSpots'
 
 const FRAME = 1 / 30
@@ -16,8 +16,11 @@ function world() {
   return { ctx, life }
 }
 
+/** 画了几条鱼（灯笼鱼的小灯不算鱼）。 */
 function drawn(life: ReturnType<typeof createReefLife>) {
-  return life.group.children.reduce((sum, mesh) => sum + (mesh as THREE.InstancedMesh).count, 0)
+  return life.group.children
+    .filter((mesh) => !mesh.name.includes('lures'))
+    .reduce((sum, mesh) => sum + (mesh as THREE.InstancedMesh).count, 0)
 }
 
 describe('水里的鱼（10 种，每条鱼自己转向）', () => {
@@ -29,11 +32,12 @@ describe('水里的鱼（10 种，每条鱼自己转向）', () => {
     const day = drawn(life)
     life.update(1.1, null, { night: true, rain: true })
     const all = drawn(life)
-    // 没给钓点时，跟着钓点的那几群不画；其余固定鱼群全在。
+    // 没给钓点时，跟着钓点的那几群不画；其余固定鱼群全在。水下只画影子以后不再轮换上场，
+    // 28 种同时都在（原来新加的 12 种每 30 秒只上两种，这里要减去 10 条）。
     const resident = life.fish.filter((one) => !one.hidden)
     const conditional = resident.filter((one) => one.species.condition).length
-    expect(all).toBe(resident.length - 10)
-    expect(day).toBe(resident.length - conditional - 10)
+    expect(all).toBe(resident.length)
+    expect(day).toBe(resident.length - conditional)
   })
 
   it('keeps every fish in water deep enough for it for a whole minute', () => {
@@ -103,8 +107,8 @@ describe('水里的鱼（10 种，每条鱼自己转向）', () => {
       const near = life.fish.filter(
         (one) => !one.hidden && Math.hypot(one.x - spot.x, one.z - spot.z) < 6,
       )
-      // 鱼群 4～6 条，游速快的鱼种（鬼头刀）会游出 6 格圈外几条，所以下限给 3。
-      expect(near.length, `${spot.zone} 钓点`).toBeGreaterThanOrEqual(3)
+      // 小鱼 4～6 条、中等两三条、大家伙一两条；至少看得到一条影子。
+      expect(near.length, `${spot.zone} 钓点`).toBeGreaterThanOrEqual(1)
       // 圈边上游的就是这片水域能钓到的鱼。
       expect(near.some((one) => one.species.zones[spot.zone] > 0)).toBe(true)
     }
@@ -115,6 +119,80 @@ describe('水里的鱼（10 种，每条鱼自己转向）', () => {
     const followers = life.fish.filter(
       (one) => !one.hidden && Math.hypot(one.x - moved[0]!.x, one.z - moved[0]!.z) < 6,
     )
-    expect(followers.length).toBeGreaterThanOrEqual(8)
+    // 两群鱼（原来那个钓点的、跟过来的）都在新钓点上。
+    expect(new Set(followers.map((one) => one.group)).size).toBe(2)
+  })
+})
+
+describe('水下只画影子（2026-11-03 方案 B）', () => {
+  it('draws all 28 species with three silhouette batches, so three draws at most', () => {
+    const { life } = world()
+    expect(life.group.children.map((mesh) => mesh.name).sort()).toEqual(
+      [
+        'Reef life · fish',
+        'Reef life · lamprey',
+        'Reef life · ray',
+        'Reef life · lantern lures',
+      ].sort(),
+    )
+    life.update(1, null, { night: true, rain: true })
+    const shown = new Set(life.fish.filter((one) => !one.hidden).map((one) => one.species.id))
+    expect(shown.size).toBe(28)
+  })
+
+  it('maps every species to a silhouette that keeps its own size and a darkened own colour', () => {
+    for (const species of FISH_SPECIES) {
+      const look = silhouetteLook(species)
+      expect(SILHOUETTES).toContain(look.shape)
+      expect(look.pattern).toBe('none')
+      expect(look.color).not.toBe(species.look.color)
+    }
+    expect(silhouetteOf(FISH_SPECIES.find((s) => s.id === 'manta-ray')!)).toBe('ray')
+    expect(silhouetteOf(FISH_SPECIES.find((s) => s.id === 'sea-lamprey')!)).toBe('lamprey')
+    // 鲸鲨的影子比小丑鱼的长得多：看影子大小就能猜。
+    const length = (id: string) => silhouetteLook(FISH_SPECIES.find((s) => s.id === id)!).proportions[0]
+    expect(length('whale-shark')).toBeGreaterThan(length('clownfish'))
+  })
+
+  it('lets big fish show at deep spots too, as one or two shadows instead of a crowd', () => {
+    const { life } = world()
+    const deep = fishingSpotCandidates(layout)
+      .filter((candidate) => candidate.zone === 'open')
+      .slice(0, 5)
+      .map((candidate, id) => ({ ...candidate, id: id + 200 }))
+    const kinds = new Set<string>()
+    for (let round = 0; round < 6; round++) {
+      const spots = deep.map((spot) => ({ ...spot, id: spot.id + round * 10 }))
+      life.update(1 + round, null, DAY, spots)
+      for (const one of life.fish)
+        if (!one.hidden && life.fish.indexOf(one) >= life.fish.length - 30) kinds.add(one.species.id)
+    }
+    // 外海的钓点鱼群里出现过非普通鱼形的大鱼影子。
+    const big = [...kinds].filter((id) => FISH_SPECIES.find((s) => s.id === id)!.look.shape !== 'fish')
+    expect(big.length).toBeGreaterThan(0)
+  })
+})
+
+describe('灯笼鱼的小灯', () => {
+  const lures = (life: ReturnType<typeof createReefLife>) =>
+    life.group.children.find((mesh) => mesh.name.includes('lures')) as THREE.InstancedMesh
+
+  it('lights a lure in front of every lantern fish at night, and nothing by day', () => {
+    const { life } = world()
+    life.update(1, null, DAY)
+    expect(lures(life).visible).toBe(false)
+    life.update(1.1, null, { night: true, rain: false })
+    const lanterns = life.fish.filter((one) => !one.hidden && one.species.id === 'lantern-fish')
+    expect(lanterns.length).toBeGreaterThan(0)
+    expect(lures(life).visible).toBe(true)
+    expect(lures(life).count).toBe(lanterns.length)
+    // 灯在鱼头前上方、离鱼身不远。
+    const matrix = new THREE.Matrix4()
+    const at = new THREE.Vector3()
+    lures(life).getMatrixAt(0, matrix)
+    at.setFromMatrixPosition(matrix)
+    const nearest = Math.min(...lanterns.map((one) => Math.hypot(one.x - at.x, one.z - at.z)))
+    expect(nearest).toBeLessThan(lanterns[0]!.scale)
+    expect(at.y).toBeGreaterThan(-lanterns[0]!.depth * 1.5 - 0.01)
   })
 })

@@ -45,10 +45,16 @@ import type { TreasureSpot } from './fishingTreasures'
  */
 
 /** 按这片水域的相对权重挑一样怪东西（`roll` ∈ [0,1)）。 */
-function pickOddity(zone: FishingZone, roll: number): FishSpecies {
-  const total = ODDITIES.reduce((sum, item) => sum + item.zones[zone], 0)
+/**
+ * 按这片水域的相对权重挑一样怪东西（`roll` ∈ [0,1)）。还有宝物没找到时漂流瓶的权重乘
+ * `bottleBoost`：孩子要靠它找宝物。
+ */
+function pickOddity(zone: FishingZone, roll: number, wantBottles: boolean): FishSpecies {
+  const weight = (item: FishSpecies) =>
+    item.zones[zone] * (wantBottles && item.id === 'drift-bottle' ? T.bottleBoost : 1)
+  const total = ODDITIES.reduce((sum, item) => sum + weight(item), 0)
   let left = roll * total
-  for (const item of ODDITIES) if ((left -= item.zones[zone]) < 0) return item
+  for (const item of ODDITIES) if ((left -= weight(item)) < 0) return item
   return ODDITIES[0]!
 }
 
@@ -426,7 +432,11 @@ export class FishingSession implements BoatFishing {
     const roll = this.random()
     const species =
       roll < T.oddityChance
-        ? pickOddity(spot.zone, roll / T.oddityChance)
+        ? pickOddity(
+            spot.zone,
+            roll / T.oddityChance,
+            TREASURES.some((treasure) => !this.foundTreasures.has(treasure.id)),
+          )
         : pickSpecies(
             spot.zone,
             perfect,

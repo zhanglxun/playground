@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { FISH_SPECIES } from '../themes/coralArchipelago/fishing/fishingRules'
 import type { FishingSnapshot } from '../themes/shared/boatFishing'
 import { FishingPanelBody } from './FishingPanel'
+import { GAMEPAD_KEYS } from './keyLabels'
 
 const noop = () => undefined
 const render = (fishing: Exclude<FishingSnapshot, { phase: 'ready' }>) =>
@@ -113,5 +114,33 @@ describe('怪东西与宝物（规划 1.13.0 T6）', () => {
     expect(html).toContain('找到宝物了！')
     expect(html).toContain('金椰子')
     expect(html).toContain('怪东西')
+  })
+})
+
+describe('手柄的按键提示（规划 1.13.0 T9）', () => {
+  it('shows pad buttons instead of keyboard keys when the pad was used last', () => {
+    const html = renderToStaticMarkup(
+      <FishingPanelBody
+        fishing={{
+          phase: 'reeling',
+          progress: 0.4,
+          tension: 0.5,
+          struggling: true,
+          run: 1,
+          countering: false,
+          strike: 'normal',
+        }}
+        catchNote={null}
+        keys={GAMEPAD_KEYS}
+        onPress={noop}
+        onRelease={noop}
+        onCancel={noop}
+        onSteer={noop}
+      />,
+    )
+    expect(html).toContain('<kbd>A</kbd>')
+    expect(html).toContain('<kbd>B</kbd>')
+    expect(html).toContain('◀ 摇杆')
+    expect(html).not.toContain('<kbd>F</kbd>')
   })
 })

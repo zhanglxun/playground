@@ -199,6 +199,8 @@ export interface FishCatalogEntry {
   hint: string
   /** 能钓到它的水域（按出现多少排）。 */
   habitats: readonly string[]
+  /** 一句话说去哪找（「礁坪最多，断崖边也有」）；图鉴卡片上就显示，没钓到也给。 */
+  whereToFind?: string
   /** 只在夜里 / 雨天出现。 */
   conditionLabel?: string
   observation?: string
@@ -215,6 +217,8 @@ export interface FishCatalogEntry {
 /** 图鉴按水域分页：每种鱼放在它最常出现的那片水域。 */
 export interface FishCatalog {
   pages: readonly { label: string; entries: readonly FishCatalogEntry[] }[]
+  /** 每片水域在海上长什么样（键是水域名）：孩子照着颜色找地方。 */
+  zoneGuides?: Readonly<Record<string, string>>
   /** 不算进鱼的收集进度的附加页（「怪东西」：杂物和宝物）。 */
   extras?: { label: string; entries: readonly FishCatalogEntry[] }
 }

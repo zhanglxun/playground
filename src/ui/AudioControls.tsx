@@ -23,6 +23,52 @@ const STATUS_LABELS = {
   error: '播放失败',
 } as const
 
+const GAMEPAD_STATUS = {
+  none: '没连接（连上后按任意键唤醒）',
+  ready: '已连接',
+  unsupported: '认不出按键：请切到 Xbox 模式',
+} as const
+
+/** 手柄设置（规划 1.13.0 T9）：只在能开船钓鱼的主题里出现。 */
+function GamepadSettings() {
+  const fishing = useGameStore((state) => state.fishCatalog !== null)
+  const status = useGameStore((state) => state.gamepadStatus)
+  const preferences = useGameStore((state) => state.gamepadPreferences)
+  const setPreferences = useGameStore((state) => state.setGamepadPreferences)
+  if (!fishing) return null
+  return (
+    <div className="audio-gamepad" aria-label="手柄设置">
+      <div className="audio-channel-switch">
+        <span>🎮 手柄</span>
+        <output>{GAMEPAD_STATUS[status]}</output>
+      </div>
+      <label className="audio-channel-switch">
+        <span>
+          <input
+            type="checkbox"
+            checked={preferences.vibration}
+            onChange={(event) => setPreferences({ vibration: event.target.checked })}
+          />
+          手柄振动
+        </span>
+      </label>
+      <label className="audio-channel-switch">
+        <span>按键布局</span>
+        <select
+          value={preferences.layout}
+          onChange={(event) =>
+            setPreferences({ layout: event.target.value as typeof preferences.layout })
+          }
+        >
+          <option value="auto">自动识别</option>
+          <option value="xbox">Xbox 式（下面的键钓鱼）</option>
+          <option value="nintendo">任天堂式（右边的键钓鱼）</option>
+        </select>
+      </label>
+    </div>
+  )
+}
+
 export function AudioControls({ themeId, cityName }: AudioControlsProps) {
   const [manager] = useState(() => new AudioManager({ storage: localStorage }))
   /**
@@ -246,6 +292,8 @@ export function AudioControls({ themeId, cityName }: AudioControlsProps) {
               manager.setPreferences({ effectsVolume: Number(event.target.value) })
             }
           />
+
+          <GamepadSettings />
 
           <button
             className="audio-preview-button"

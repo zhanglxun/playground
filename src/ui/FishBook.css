@@ -536,13 +536,39 @@
 
 /* 「怪东西」页（规划 1.13.0 T6）：宝物用 emoji 画；没找到时和鱼一样是剪影。 */
 .fish-book-emoji {
-  display: inline-block;
-  font-size: 34px;
+  font-weight: normal;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 64px;
   line-height: 1;
 }
+/* 没找到的宝物：清楚的黑剪影（比鱼的剪影深一些，emoji 本身比鱼图小）。 */
 .fish-book-card.unknown .fish-book-emoji {
   filter: brightness(0);
-  opacity: 0.16;
+  opacity: 0.3;
+}
+/* 「怪东西」页没找到的杂物：剪影也加深一点。 */
+.fish-book-card.unknown:has(.fish-book-unknown-mark) svg.fish-book-fish {
+  opacity: 0.3;
+}
+.fish-book-image {
+  position: relative;
+}
+.fish-book-unknown-mark {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: rgb(23 50 77 / 55%);
+  color: #fff;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 800;
 }
 .fish-treasure-preview .fish-book-emoji {
   font-size: 96px;
@@ -553,6 +579,38 @@
   border-style: dashed;
 }
 .fish-unknown-preview:not(.fish-treasure-preview) .fish-book-emoji {
+  font-size: 120px;
   filter: brightness(0);
-  opacity: 0.2;
+  opacity: 0.3;
+}
+
+/* 去哪里找（2026-11-03）：卡片上一行，观察窗里一段，水域页顶上一句水的样子。 */
+.fish-book-where {
+  margin: 2px 0 0;
+  color: #2f6a5c;
+  font-size: 11px;
+  font-weight: 700;
+}
+.fish-book-zone-guide {
+  margin: 0 0 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: #eef6f3;
+  color: #2f5a4f;
+  font-size: 0.85rem;
+}
+.fish-observation-where {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #eef4f6;
+  color: #24465a;
+  font-size: 0.85rem;
+}
+.fish-observation-where ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+.fish-observation-where li {
+  margin: 2px 0;
 }

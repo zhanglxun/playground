@@ -17,9 +17,10 @@ const BOOK_COLLECTIONS = new Set(['fish', 'oddities', 'treasures'])
 function EntryIcon({ fish, className }: { fish: FishCatalogEntry; className?: string }) {
   if (fish.emoji)
     return (
-      <span className={`fish-book-emoji ${className ?? ''}`} aria-hidden="true">
+      // 用 <b> 不用 <span>：`.fish-book-image > span` 是角落里「未发现」那行小字的样式。
+      <b className={`fish-book-emoji ${className ?? ''}`} aria-hidden="true">
         {fish.emoji}
-      </span>
+      </b>
     )
   return <FishIcon look={fish.look} className={className} />
 }
@@ -223,6 +224,12 @@ export function FishBookView({
           </button>
         )}
       </nav>
+      {current && current !== extras && catalog.zoneGuides?.[current.label] && (
+        // 这片水在海上长什么样：照着水的颜色去找。
+        <p className="fish-book-zone-guide">
+          📍 <b>{current.label}</b>：{catalog.zoneGuides[current.label]}
+        </p>
+      )}
       <div className="fish-book-filter" aria-label="收集状态">
         {(['all', 'caught', 'unknown'] as const).map((value, index) => (
           <button key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>
@@ -255,6 +262,7 @@ export function FishBookView({
           key={fish.id}
           fish={fish}
           entry={entries.get(fish.id)}
+          zoneGuides={catalog.zoneGuides}
           onClose={() => setSelected(null)}
           onPrevious={
             unlocked.length > 1 && entries.has(fish.id) ? () => switchFish(-1) : undefined
@@ -284,6 +292,12 @@ function FishCard({
       >
         <div className="fish-book-image">
           <EntryIcon fish={fish} className="fish-book-fish" />
+          {!entry && fish.kind && (
+            // 「怪东西」页没找到的：剪影上再挂一个小问号，一看就知道「还没找到」。
+            <i className="fish-book-unknown-mark" aria-hidden="true">
+              ?
+            </i>
+          )}
           <span>{entry ? '观察 ↗' : '未发现'}</span>
         </div>
         <div className="fish-book-name">
@@ -292,8 +306,9 @@ function FishCard({
         </div>
         <p className="fish-book-hint">
           {fish.hint}
-          {fish.conditionLabel ? `（${fish.conditionLabel}）` : ''}
+          {fish.conditionLabel && !fish.whereToFind ? `（${fish.conditionLabel}）` : ''}
         </p>
+        {fish.whereToFind && <p className="fish-book-where">📍 {fish.whereToFind}</p>}
         {entry && fish.kind !== 'treasure' && (
           <span className="fish-book-card-record">
             最大 {entry.bestSizeCm} cm
@@ -315,12 +330,14 @@ function FishCard({
 function FishObservation({
   fish,
   entry,
+  zoneGuides,
   onClose,
   onPrevious,
   onNext,
 }: {
   fish: FishCatalogEntry
   entry?: CollectionEntry
+  zoneGuides?: Readonly<Record<string, string>>
   onClose: () => void
   onPrevious?: () => void
   onNext?: () => void
@@ -381,9 +398,9 @@ function FishObservation({
       {entry && fish.emoji ? (
         // 宝物没有 3D 模型：大大的 emoji。
         <div className="fish-unknown-preview fish-treasure-preview">
-          <span className="fish-book-emoji" aria-hidden="true">
+          <b className="fish-book-emoji" aria-hidden="true">
             {fish.emoji}
-          </span>
+          </b>
         </div>
       ) : entry ? (
         <FishPreview fish={fish} sizeCm={entry.bestSizeCm} />
@@ -417,6 +434,21 @@ function FishObservation({
           </dl>
         )}
         <p>{fish.hint}</p>
+        {fish.whereToFind && (
+          // 去哪里找：没钓到也给——知道去哪片水、那片水长什么样。
+          <div className="fish-observation-where">
+            <strong>📍 去哪里找：{fish.whereToFind}</strong>
+            {zoneGuides && (
+              <ul>
+                {fish.habitats.slice(0, 3).map((habitat) => (
+                  <li key={habitat}>
+                    <b>{habitat}</b>：{zoneGuides[habitat]}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
         <div className="fish-observation-tags">
           {fish.habitats.map((habitat) => (
             <span key={habitat}>{habitat}</span>

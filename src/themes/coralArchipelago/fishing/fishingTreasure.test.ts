@@ -93,23 +93,45 @@ describe('宝物点（规划 1.13.0 T6a）', () => {
 })
 
 describe('漂流瓶与怪东西（规划 1.13.0 T6）', () => {
-  it('fishes up an oddity on roughly one cast in twenty-five, never touching the fish odds', () => {
-    let oddities = 0
-    const casts = 4000
-    const h = harness(9)
-    for (let i = 0; i < casts; i++) {
-      ;(h.session as unknown as { phase: unknown }).phase = { kind: 'idle' }
-      h.step({ actionPressed: true })
-      h.step({ actionPressed: true })
-      const phase = (h.session as unknown as { phase: { kind: string; species?: FishSpecies } })
-        .phase
-      expect(phase.kind).toBe('waiting')
-      if (phase.species!.oddity) oddities++
-      h.step({ cancelPressed: true })
-      h.session.takeCastRecords()
+  it('fishes up an oddity about one cast in eight, and a drift bottle about one in twelve', () => {
+    /** 抛 `casts` 竿（每竿都放弃），数怪东西和漂流瓶各几竿。 */
+    const count = (casts: number, found: string[] = []) => {
+      const h = harness(9)
+      h.session.setTreasureProgress(0, found)
+      let oddities = 0,
+        bottles = 0,
+        made = 0
+      for (let i = 0; i < casts; i++) {
+        // 抛几千竿，钓点会到期换地方：每竿都把船停回当前第一个钓点旁边。
+        const spot = h.session.spots.active[0]!
+        h.pose.x = spot.x + 3
+        h.pose.z = spot.z
+        ;(h.session as unknown as { phase: unknown }).phase = { kind: 'idle' }
+        h.step({ actionPressed: true })
+        h.step({ actionPressed: true })
+        const phase = (h.session as unknown as { phase: { kind: string; species?: FishSpecies } })
+          .phase
+        // 钓点正好在这一帧到期换走了：这一竿没抛出去，不算。
+        if (phase.kind !== 'waiting') continue
+        made++
+        if (phase.species!.oddity) oddities++
+        if (phase.species!.id === 'drift-bottle') bottles++
+        h.step({ cancelPressed: true })
+        h.session.takeCastRecords()
+      }
+      expect(made).toBeGreaterThan(casts * 0.95)
+      return { oddities: oddities / made, bottles: made / Math.max(1, bottles) }
     }
-    expect(oddities / casts).toBeGreaterThan(T.oddityChance * 0.7)
-    expect(oddities / casts).toBeLessThan(T.oddityChance * 1.3)
+    const searching = count(6000)
+    expect(searching.oddities).toBeGreaterThan(T.oddityChance * 0.8)
+    expect(searching.oddities).toBeLessThan(T.oddityChance * 1.2)
+    // 用户要的：10～15 竿一个漂流瓶。
+    expect(searching.bottles).toBeGreaterThan(9)
+    expect(searching.bottles).toBeLessThan(15)
+    // 宝物都找到了：漂流瓶回到普通权重。
+    const done = count(6000, TREASURES.map((t) => t.id))
+    // 理论比值约 1.4（漂流瓶占怪东西 ~79% → ~56%）。
+    expect(done.bottles).toBeGreaterThan(searching.bottles * 1.3)
   })
 
   it('reels an oddity in without a struggle, files it apart from the fish and leaves the spot full', () => {

@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { BoatNavigation } from './boatNavigation'
+import type { GamepadBoatInput } from './bindGamepad'
 
 /**
  * 小艇的标准游戏输入（主题无关，从珊瑚秘湾 `bindCoveDriving` 提升）。
@@ -18,6 +19,8 @@ export function bindBoatDriving(
   navigation: BoatNavigation,
   enabled: () => boolean,
   record: (metric: string) => void,
+  /** 手柄（规划 1.13.0 T9）：每帧读一次，和键盘按位合并。 */
+  external: () => GamepadBoatInput | null = () => null,
 ) {
   const keys = new Set<string>()
   const ray = new THREE.Raycaster()
@@ -110,16 +113,19 @@ export function bindBoatDriving(
         return
       }
       ray.setFromCamera(pointer, camera)
+      const pad = external()
+      if (pad && (pad.forward || pad.reverse || pad.left || pad.right)) detached = false
+      if (pad?.stop) held = false
       const target = held && ray.ray.intersectPlane(sea, hit) ? { x: hit.x, z: hit.z } : undefined
       navigation.setInput({
-        forward: keys.has('KeyW'),
-        reverse: keys.has('KeyS'),
-        left: keys.has('KeyA'),
-        right: keys.has('KeyD'),
-        stop: stopping || keys.has('Space'),
+        forward: keys.has('KeyW') || Boolean(pad?.forward),
+        reverse: keys.has('KeyS') || Boolean(pad?.reverse),
+        left: keys.has('KeyA') || Boolean(pad?.left),
+        right: keys.has('KeyD') || Boolean(pad?.right),
+        stop: stopping || keys.has('Space') || Boolean(pad?.stop),
         mouseHeld: held,
         target,
-        dock: dockRequested,
+        dock: dockRequested || (Boolean(pad?.dock) && navigation.berths.length > 0),
       })
       dockRequested = false
       if (navigation.mode === 'manual' && Math.abs(navigation.pose.speed) > 0.3) driven = true
