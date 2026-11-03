@@ -392,6 +392,8 @@ export function shapeMap<T>(make: (shape: FishShape) => T): Record<FishShape, T>
 
 /** 被海水染的颜色（参考视频里水下的鱼都偏灰蓝、发虚）。 */
 const WATER_TINT = new THREE.Color(0x1f6f80)
+/** 水下影子越深越往这个深水色沉（和深水的海面底色同一档），大鱼沉下去只剩一团淡影。 */
+const SINK_TINT = new THREE.Color(0x0e4c64)
 
 /** 每种形状一份材质（`SHAPE` 宏决定摆动方式），同一形状的所有鱼共用。 */
 function fishMaterial(
@@ -400,6 +402,7 @@ function fishMaterial(
   underwater: boolean,
   preview: boolean,
   variant: string,
+  sink: boolean,
 ) {
   const material = ctx.material(
     new THREE.MeshStandardMaterial({ roughness: 0.55, side: THREE.DoubleSide }),
@@ -415,6 +418,7 @@ function fishMaterial(
     YELLOWFIN: shape === 'yellowfin' ? 1 : 0,
     SHAPE: SHAPES[shape],
     UNDERWATER: underwater ? 1 : 0,
+    SINK: sink ? 1 : 0,
     SCALES:
       preview &&
       variant !== 'puffer' &&
@@ -424,6 +428,7 @@ function fishMaterial(
   }
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uWaterTint = { value: WATER_TINT }
+    shader.uniforms.uSinkTint = { value: SINK_TINT }
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -516,6 +521,7 @@ function fishMaterial(
         '#include <common>',
         `#include <common>
         uniform vec3 uWaterTint;
+        uniform vec3 uSinkTint;
         varying float vAlong;
         varying float vPart;
         varying vec3 vLocal;
@@ -630,6 +636,10 @@ function fishMaterial(
           float depth = clamp(-vWorldY, 0.0, 2.5);
           // 染得太重在青绿礁坪上就和海床一个颜色了（2026-10-28 用户反馈看不到鱼）。
           base = mix(base, uWaterTint, 0.12 + depth * 0.08);
+          #if SINK == 1
+            // 影子：越深越融进深水色（0.2 起，每深一格再加 0.2，最多六成）。
+            base = mix(base, uSinkTint, min(0.6, 0.2 + depth * 0.2));
+          #endif
         #endif
         if (vPart > 3.5 && vPart < 4.5) base = vec3(0.018, 0.035, 0.045);
         if (vPart > 4.5 && vPart < 5.5) base = vec3(1.0, 0.81, 0.32);
@@ -721,7 +731,14 @@ export function createFishBatch(
   ctx: LowPolyModelContext,
   shape: FishShape,
   capacity: number,
-  options: { underwater?: boolean; name?: string; preview?: boolean; variant?: string } = {},
+  options: {
+    underwater?: boolean
+    name?: string
+    preview?: boolean
+    variant?: string
+    /** 水下影子：按深度往深水色沉。 */
+    sink?: boolean
+  } = {},
 ): FishBatch {
   // 每批自己一份几何体副本：实例属性挂在几何体上，不同批的实例数不一样。
   const geometry = ctx.geometry(
@@ -753,6 +770,7 @@ export function createFishBatch(
       options.underwater ?? true,
       options.preview ?? false,
       options.variant ?? '',
+      options.sink ?? false,
     ),
     capacity,
   )

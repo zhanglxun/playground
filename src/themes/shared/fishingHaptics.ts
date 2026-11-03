@@ -18,8 +18,12 @@ export interface RumbleEffect {
 }
 
 export const MAX_MAGNITUDE = 0.8
-/** 挣扎时持续低震的刷新间隔（毫秒）：每次播一段稍长一点的短效果，接成连续的。 */
-export const STRUGGLE_REFRESH_MS = 100
+/**
+ * 挣扎时持续低震的刷新间隔（毫秒）。每次播的效果比间隔长一截（`STRUGGLE_OVERLAP_MS`）：
+ * 浏览器里新效果会**抢占**旧的，接得上马达才不会每次都重新起转。
+ */
+export const STRUGGLE_REFRESH_MS = 120
+const STRUGGLE_OVERLAP_MS = 100
 
 const pulse = (delay: number, duration: number, weak: number, strong: number): RumbleEffect => ({
   delay,
@@ -50,20 +54,23 @@ export function createFishingHaptics() {
         // 假咬：按鱼的大小（T3 的三档）。小鱼两下轻点会各触发一次，自然就是「嗒嗒」。
         const nibbleStarted = next.nibble && !(was === 'waiting' && previous?.nibble)
         if (nibbleStarted) {
-          if (next.nibbleKind === 'tap') effects.push(pulse(0, 40, 0.15, 0))
-          else if (next.nibbleKind === 'drag') effects.push(pulse(0, 220, 0.2, 0.5))
-          else effects.push(pulse(0, 80, 0.3, 0))
+          // 太短太弱的效果马达转不起来（40ms、0.15 在多数手柄上等于没震），所以轻点也给 70ms。
+          if (next.nibbleKind === 'tap') effects.push(pulse(0, 70, 0.35, 0.2))
+          else if (next.nibbleKind === 'drag') effects.push(pulse(0, 260, 0.3, 0.6))
+          else effects.push(pulse(0, 110, 0.4, 0.3))
         }
         // 真咬：明显的两连震，「现在按！」
         const biteStarted = next.biting && !(was === 'waiting' && previous?.biting)
-        if (biteStarted) effects.push(pulse(0, 120, 0, 0.8), pulse(180, 120, 0, 0.8))
+        if (biteStarted) effects.push(pulse(0, 120, 0.3, 0.8), pulse(200, 120, 0.3, 0.8))
       }
       if (next?.phase === 'reeling') {
         if (next.struggling && now - lastStruggle >= STRUGGLE_REFRESH_MS) {
           lastStruggle = now
           // 鱼冲的时候持续低震，张力越高越强；顶对了明显减弱。
-          const weak = next.countering ? 0.1 : 0.2 + 0.5 * Math.min(1, next.tension)
-          effects.push(pulse(0, STRUGGLE_REFRESH_MS + 40, weak, 0))
+          const tension = Math.min(1, next.tension)
+          const weak = next.countering ? 0.15 : 0.25 + 0.45 * tension
+          const strong = next.countering ? 0 : 0.1 + 0.3 * tension
+          effects.push(pulse(0, STRUGGLE_REFRESH_MS + STRUGGLE_OVERLAP_MS, weak, strong))
         }
         if (!next.struggling && was === 'reeling' && previous?.phase === 'reeling' && previous.struggling)
           stop = true
@@ -73,7 +80,7 @@ export function createFishingHaptics() {
         if (next.outcome === 'snapped') effects.push(pulse(0, 300, 0, 0.8))
         if (next.outcome === 'caught') {
           const beats = CELEBRATION[next.catch?.rarity ?? 'common']
-          for (let i = 0; i < beats; i++) effects.push(pulse(i * 180, 100, 0, 0.5))
+          for (let i = 0; i < beats; i++) effects.push(pulse(i * 200, 110, 0.2, 0.5))
         }
       }
       if (next?.phase === 'found' && was !== 'found')
@@ -85,32 +92,55 @@ export function createFishingHaptics() {
   }
 }
 
+/** 还没到点的后续效果。浏览器的 `playEffect` 没有队列，所以连震要自己按时间一段一段发。 */
+let pending: ReturnType<typeof setTimeout>[] = []
+const cancelPending = () => {
+  for (const timer of pending) clearTimeout(timer)
+  pending = []
+}
+
 /**
  * 真的去震：`vibrationActuator.playEffect('dual-rumble', …)`。没有这个接口（或调用失败）
- * 时静默跳过。连震靠 `startDelay` 排在一起；同一帧的多段效果分别播。
+ * 时静默跳过。
+ *
+ * **新的 `playEffect` 会抢占正在播的（包括还在 `startDelay` 里等着的）**，所以同一帧发出的
+ * 多段效果不能一股脑丢给浏览器——只有最后一段会响。这里 `delay` 为 0 的立刻播，其余按时间
+ * 用定时器一段一段发，每段都是立即开始；新的一批效果或停止会先取消没发出的后续段。
  */
 export function playRumble(pad: Gamepad | null, effects: readonly RumbleEffect[], stop: boolean) {
   const actuator = (pad as (Gamepad & { vibrationActuator?: GamepadHapticActuatorLike }) | null)
     ?.vibrationActuator
   if (!actuator) return
+  if (stop || effects.some((effect) => effect.delay > 0)) cancelPending()
   try {
     if (stop && !effects.length) void actuator.reset?.()?.catch?.(() => undefined)
+    const fire = (effect: RumbleEffect) => {
+      try {
+        void actuator
+          .playEffect?.('dual-rumble', {
+            startDelay: 0,
+            duration: effect.duration,
+            weakMagnitude: effect.weak,
+            strongMagnitude: effect.strong,
+          })
+          ?.catch?.(() => undefined)
+      } catch {
+        // 有的浏览器接口在却会抛错：振动只是加分项，忽略。
+      }
+    }
+    const now = effects.filter((effect) => effect.delay <= 0)
+    // 同一刻的多段只留最后一段（反正会被抢占）。
+    if (now.length) fire(now[now.length - 1]!)
     for (const effect of effects)
-      void actuator
-        .playEffect?.('dual-rumble', {
-          startDelay: effect.delay,
-          duration: effect.duration,
-          weakMagnitude: effect.weak,
-          strongMagnitude: effect.strong,
-        })
-        ?.catch?.(() => undefined)
+      if (effect.delay > 0) pending.push(setTimeout(() => fire(effect), effect.delay))
   } catch {
     // 有的浏览器接口在却会抛错：振动只是加分项，忽略。
   }
 }
 
-/** 停掉正在震的（暂停、失焦、断开、关掉振动时）。 */
+/** 停掉正在震的（暂停、失焦、断开、关掉振动时），并取消还没发出的后续段。 */
 export function stopRumble(pad: Gamepad | null) {
+  cancelPending()
   playRumble(pad, [], true)
 }
 

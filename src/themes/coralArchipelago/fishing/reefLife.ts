@@ -69,6 +69,63 @@ const SILHOUETTE_PROPORTIONS: Partial<Record<FishLook['shape'], readonly [number
   swallower: [0.89, 0.67, 1],
 }
 
+/**
+ * 摆尾（2026-11-03 用户反馈：大鱼摆得夸张、像在抽搐）。
+ *
+ * 着色器里摆尾是模型局部的固定量（体长的约 17%×振幅），再乘实例的横向缩放——而影子的横向
+ * 缩放里含了"原模型包围盒÷普通鱼"的宽度比（鲨鱼的胸鳍、章鱼的触手），鲸鲨因此多摆 2.3 倍。
+ * 所以这里不再给"振幅"，而是给**目标侧移占体长的比例**，再按这条鱼实际的长宽缩放反推振幅：
+ * 不管影子被拉成什么比例，尾梢左右最多摆这个比例的体长。
+ *
+ * 摆频同理按体长走：体长 0.7 以下是小鱼的快摆，3.5 以上是大鱼慢悠悠地划（原来只有"轮廓是
+ * 小鱼形"才快摆，鲨鱼、金枪鱼、鲸鲨全被归进来，鲸鲨按小丑鱼的节奏甩尾）。
+ */
+/** 着色器里摆尾的局部幅度 ÷ 普通鱼模型的体长（0.2 / 1.16）。 */
+const SWAY_PER_AMPLITUDE = 0.2 / 1.16
+const BODY_LENGTH = 1.16
+/** 几乎不靠身体摆动的鱼（章鱼、海马、海蛞蝓、乌贼、翻车鲀）：身子只微微起伏。 */
+const DRIFTERS: ReadonlySet<FishLook['shape']> = new Set([
+  'octopus',
+  'blue-octopus',
+  'seahorse',
+  'sea-slug',
+  'cuttlefish',
+  'disc',
+])
+const smooth = (edge0: number, edge1: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)))
+  return t * t * (3 - 2 * t)
+}
+
+export interface SwimMotion {
+  /** 摆尾相位推进速度（弧度/秒）。 */
+  beat: number
+  /** 传给着色器的振幅。 */
+  amplitude: number
+  /** 尾梢左右最多摆多远（占体长的比例）。 */
+  sway: number
+}
+
+/**
+ * @param scale 鱼的体长系数（`Population.scale`）
+ * @param relative 当前游速 ÷ 平常游速
+ */
+export function swimMotion(species: FishSpecies, scale: number, relative: number): SwimMotion {
+  const [length, , width] = silhouetteLook(species).proportions
+  const bodyLength = scale * length * BODY_LENGTH
+  const big = smooth(0.7, 3.5, bodyLength)
+  const effort = Math.min(1, relative)
+  const drifter = DRIFTERS.has(species.look.shape)
+  const smallSway = 0.09 + 0.09 * effort
+  const bigSway = 0.04 + 0.04 * effort
+  const sway = drifter ? 0.02 : smallSway + (bigSway - smallSway) * big
+  const smallBeat = 5 + relative * 5
+  const bigBeat = 1.4 + relative * 0.8
+  const beat = drifter ? 1.4 + relative * 0.8 : smallBeat + (bigBeat - smallBeat) * big
+  const amplitude = Math.min(2.5, (sway * length) / (SWAY_PER_AMPLITUDE * width))
+  return { beat, amplitude, sway }
+}
+
 /** 这种鱼在水下用哪种轮廓。 */
 export function silhouetteOf(species: FishSpecies): Silhouette {
   const shape = species.look.shape
@@ -171,13 +228,13 @@ const POPULATION: readonly Population[] = [
     speed: 1.6,
     roam: 8,
   },
-  { species: 'mahi-mahi', groups: 2, size: [2, 2], scale: 1.15, depth: 0.7, speed: 2.2, roam: 10 },
-  { species: 'manta-ray', groups: 2, size: [1, 1], scale: 1.8, depth: 1, speed: 1.1, roam: 14 },
+  { species: 'mahi-mahi', groups: 2, size: [2, 2], scale: 1.0, depth: 0.7, speed: 2.2, roam: 10 },
+  { species: 'manta-ray', groups: 2, size: [1, 1], scale: 1.5, depth: 1.4, speed: 1.1, roam: 14 },
   {
     species: 'ocean-sunfish',
     groups: 1,
     size: [1, 1],
-    scale: 1.8,
+    scale: 1.4,
     depth: 0.15,
     speed: 0.35,
     roam: 5,
@@ -192,16 +249,16 @@ const POPULATION: readonly Population[] = [
     roam: 3,
   },
   { species: 'salmon', groups: 2, size: [2, 3], scale: 0.85, depth: 0.65, speed: 1.1, roam: 6 },
-  { species: 'whale-shark', groups: 1, size: [1, 1], scale: 5, depth: 1.1, speed: 0.7, roam: 10 },
-  { species: 'tuna', groups: 2, size: [2, 2], scale: 1.4, depth: 0.8, speed: 2.5, roam: 10 },
-  { species: 'blue-shark', groups: 1, size: [1, 1], scale: 1.65, depth: 1, speed: 1.2, roam: 12 },
-  { species: 'bluefin-tuna', groups: 1, size: [1, 1], scale: 1.5, depth: 0.9, speed: 2.2, roam: 9 },
+  { species: 'whale-shark', groups: 1, size: [1, 1], scale: 3.3, depth: 1.8, speed: 0.7, roam: 10 },
+  { species: 'tuna', groups: 2, size: [2, 2], scale: 1.2, depth: 1.1, speed: 2.5, roam: 10 },
+  { species: 'blue-shark', groups: 1, size: [1, 1], scale: 1.35, depth: 1.4, speed: 1.2, roam: 12 },
+  { species: 'bluefin-tuna', groups: 1, size: [1, 1], scale: 1.25, depth: 1.2, speed: 2.2, roam: 9 },
   {
     species: 'yellowfin-tuna',
     groups: 1,
     size: [1, 1],
-    scale: 1.35,
-    depth: 0.8,
+    scale: 1.15,
+    depth: 1.1,
     speed: 2.4,
     roam: 9,
   },
@@ -494,7 +551,10 @@ export function createReefLife(
   const batches = Object.fromEntries(
     SILHOUETTES.map((shape) => [
       shape,
-      createFishBatch(ctx, shape, Math.max(1, counts[shape]), { name: `Reef life · ${shape}` }),
+      createFishBatch(ctx, shape, Math.max(1, counts[shape]), {
+        name: `Reef life · ${shape}`,
+        sink: true,
+      }),
     ]),
   ) as Record<Silhouette, FishBatch>
   /** 每个实例下标上此刻画的是哪种鱼：条件鱼不出现时后面的鱼往前挪，长相要跟着换。 */
@@ -646,10 +706,10 @@ export function createReefLife(
       const delta = Math.atan2(Math.sin(target - one.heading), Math.cos(target - one.heading))
       one.heading += delta * (1 - Math.exp(-dt * (one.flee > 0 ? 9 : 3.5)))
     }
-    // 摆尾频率跟着相对游速走：小鱼甩得快，蝠鲼、翻车鲀慢慢扇。
+    // 摆尾频率跟着相对游速和体长走：小鱼甩得快，大鱼、蝠鲼、翻车鲀慢慢划。
     const relative = moving / Math.max(one.speed, 0.01)
-    const beat = one.shape === 'fish' ? 5 + relative * 5 : 1.4 + relative * 0.8
-    one.phase += dt * beat
+    one.phase +=
+      dt * (one.shape === 'fish' ? swimMotion(one.species, one.scale, relative).beat : 1.4 + relative * 0.8)
   }
 
   /**
@@ -706,7 +766,7 @@ export function createReefLife(
       }
       const amplitude =
         one.shape === 'fish'
-          ? Math.min(1.4, 0.5 + (Math.hypot(one.vx, one.vz) / one.speed) * 0.5)
+          ? swimMotion(one.species, one.scale, Math.hypot(one.vx, one.vz) / one.speed).amplitude
           : 0.9
       batch.setSwim(index, one.phase, amplitude)
     }

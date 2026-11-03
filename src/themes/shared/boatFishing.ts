@@ -139,6 +139,8 @@ export interface FishingCastRecord {
   wrongWaySec: number | null
   /** 这一竿处于连续失败后的保底放宽。 */
   assist: boolean
+  /** 这一竿抛在鱼汛钓点上（鱼多、上钩快），成功率要和普通钓点分开看。 */
+  frenzy: boolean
   behavior: string | null
   night: boolean
   rain: boolean

@@ -481,6 +481,7 @@ export class FishingSession implements BoatFishing {
       night: this.conditions.night,
       rain: this.conditions.rain,
       assist,
+      frenzy: spot.kind === 'frenzy',
       waitSec: 0,
       species,
       unseen: species.oddity ? null : !this.collected.has(species.id),
@@ -721,6 +722,7 @@ export class FishingSession implements BoatFishing {
       counteredRatio: reel && reel.struggleSec > 0 ? reel.counteredSec / reel.struggleSec : null,
       wrongWaySec: reel ? reel.wrongWaySec : null,
       assist: log.assist,
+      frenzy: log.frenzy,
       behavior: log.species?.behavior ?? null,
       night: log.night,
       rain: log.rain,
@@ -768,6 +770,7 @@ interface CastLog {
   night: boolean
   rain: boolean
   assist: boolean
+  frenzy: boolean
   waitSec: number
   species: FishSpecies | null
   unseen: boolean | null

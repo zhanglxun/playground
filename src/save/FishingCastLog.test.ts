@@ -33,6 +33,7 @@ function record(overrides: Partial<FishingCastRecord> = {}): FishingCastRecord {
     counteredRatio: 0.9,
     wrongWaySec: 0,
     assist: false,
+    frenzy: false,
     behavior: null,
     night: false,
     rain: false,
@@ -141,6 +142,20 @@ describe('挥杆日志队列（规划 1.13.0 T0）', () => {
 })
 
 describe('挥杆日志的云端行', () => {
+  it('uploads the frenzy flag, and treats rows queued before the column existed as normal spots', () => {
+    const upload = (frenzy?: boolean) =>
+      toRow({
+        id: 'x',
+        userId: 'u1',
+        saveId: 'park-a',
+        appVersion: 'v',
+        record: { ...record(), ...(frenzy === undefined ? { frenzy: undefined } : { frenzy }) } as never,
+      })
+    expect(upload(true).frenzy).toBe(true)
+    expect(upload(false).frenzy).toBe(false)
+    expect(upload(undefined).frenzy).toBe(false)
+  })
+
   it('maps to fishing_casts columns and clamps numbers into the table constraints', () => {
     const row = toRow({
       id: 'x',
@@ -162,6 +177,7 @@ describe('挥杆日志的云端行', () => {
       save_id: 'park-a',
       app_version: '1.13.0-t1',
       outcome: 'caught',
+      frenzy: false,
       cast_power: 1,
       progress_end: 1,
       countered_ratio: null,

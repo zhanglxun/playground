@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FishingSnapshot } from './boatFishing'
 import {
   MAX_MAGNITUDE,
@@ -35,7 +35,10 @@ describe('钓鱼的手柄振动（规划 1.13.0 T9b/T9c）', () => {
     expect(tap.effects[0]!.duration).toBeLessThan(dip.effects[0]!.duration)
     expect(dip.effects[0]!.duration).toBeLessThan(drag.effects[0]!.duration)
     expect(drag.effects[0]!.strong).toBeGreaterThan(0)
-    expect(tap.effects[0]!.strong).toBe(0)
+    expect(tap.effects[0]!.strong).toBeLessThan(drag.effects[0]!.strong)
+    // 太短太弱的效果手柄马达转不起来。
+    expect(tap.effects[0]!.duration).toBeGreaterThanOrEqual(60)
+    expect(tap.effects[0]!.weak + tap.effects[0]!.strong).toBeGreaterThanOrEqual(0.4)
     // 同一下假咬只震一次。
     const haptics = createFishingHaptics()
     const nibbling = waiting({ nibble: true, nibbleKind: 'dip' })
@@ -48,6 +51,11 @@ describe('钓鱼的手柄振动（规划 1.13.0 T9b/T9c）', () => {
     expect(effects).toHaveLength(2)
     expect(effects[1]!.delay).toBeGreaterThan(effects[0]!.duration)
     for (const effect of effects) expect(effect.strong).toBe(MAX_MAGNITUDE)
+  })
+
+  it('keeps the struggle effect longer than its refresh interval so the motor never restarts', () => {
+    const { effects } = createFishingHaptics().step(reeling({ struggling: false, run: 0 }), reeling(), 0)
+    expect(effects[0]!.duration).toBeGreaterThan(STRUGGLE_REFRESH_MS)
   })
 
   it('hums while the fish runs, harder with tension, softer when countered, at a limited rate', () => {
@@ -117,6 +125,11 @@ describe('钓鱼的手柄振动（规划 1.13.0 T9b/T9c）', () => {
 })
 
 describe('真的去震', () => {
+  afterEach(() => {
+    stopRumble(null)
+    vi.useRealTimers()
+  })
+
   it('plays dual-rumble effects and resets on stop', () => {
     const playEffect = vi.fn(() => Promise.resolve('complete'))
     const reset = vi.fn(() => Promise.resolve('complete'))
@@ -153,5 +166,36 @@ describe('真的去震', () => {
     expect(() =>
       playRumble(rejecting, [{ delay: 0, duration: 1, weak: 0, strong: 0 }], false),
     ).not.toThrow()
+  })
+
+  it('plays a multi-pulse sequence one pulse at a time, because a new playEffect preempts the old one', () => {
+    vi.useFakeTimers()
+    const playEffect = vi.fn(() => Promise.resolve('complete'))
+    const pad = { vibrationActuator: { playEffect, reset: vi.fn() } } as unknown as Gamepad
+    const beats = [0, 200, 400].map((delay) => ({ delay, duration: 110, weak: 0.2, strong: 0.5 }))
+    playRumble(pad, beats, false)
+    // 第一下立刻播，其余的还没发——不能一次全丢给浏览器（只有最后一段会响）。
+    expect(playEffect).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(200)
+    expect(playEffect).toHaveBeenCalledTimes(2)
+    vi.advanceTimersByTime(200)
+    expect(playEffect).toHaveBeenCalledTimes(3)
+    for (const call of playEffect.mock.calls as unknown as [string, { startDelay: number }][])
+      expect(call[1].startDelay).toBe(0)
+  })
+
+  it('drops the pulses not yet fired when stopped or when a new sequence starts', () => {
+    vi.useFakeTimers()
+    const playEffect = vi.fn(() => Promise.resolve('complete'))
+    const pad = { vibrationActuator: { playEffect, reset: vi.fn() } } as unknown as Gamepad
+    const beats = [0, 200, 400].map((delay) => ({ delay, duration: 110, weak: 0.2, strong: 0.5 }))
+    playRumble(pad, beats, false)
+    stopRumble(pad)
+    vi.advanceTimersByTime(1000)
+    expect(playEffect).toHaveBeenCalledTimes(1)
+    playRumble(pad, beats, false)
+    playRumble(pad, [{ delay: 0, duration: 50, weak: 0.5, strong: 0 }], true)
+    vi.advanceTimersByTime(1000)
+    expect(playEffect).toHaveBeenCalledTimes(3)
   })
 })

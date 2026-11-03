@@ -105,6 +105,19 @@ describe('挥杆日志（规划 1.13.0 T0）', () => {
     expect(record!.wrongWaySec).toBe(0)
   })
 
+  it('marks casts made at a frenzy spot, so their odds can be read apart from normal spots', () => {
+    const normal = atSpot()
+    normal.cast()
+    normal.letItGo()
+    expect(normal.session.takeCastRecords()[0]!.frenzy).toBe(false)
+
+    const frenzy = atSpot()
+    frenzy.spot.kind = 'frenzy'
+    frenzy.cast()
+    frenzy.letItGo()
+    expect(frenzy.session.takeCastRecords()[0]!.frenzy).toBe(true)
+  })
+
   it('remembers caught species, so the next record of the same fish is no longer unseen', () => {
     const h = atSpot()
     const seen = new Set<string>()

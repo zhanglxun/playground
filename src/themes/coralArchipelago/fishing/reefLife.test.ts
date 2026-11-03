@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { LowPolyModelContext } from '../../shared/lowPolyModelContext'
 import { ARCHIPELAGO_LAYOUT as layout, archipelagoHeight } from '../archipelagoGeometry'
 import { FISH_SPECIES } from './fishingRules'
-import { SILHOUETTES, createReefLife, silhouetteLook, silhouetteOf } from './reefLife'
+import { SILHOUETTES, createReefLife, silhouetteLook, silhouetteOf, swimMotion } from './reefLife'
 import { fishingSpotCandidates } from './fishingSpots'
 
 const FRAME = 1 / 30
@@ -194,5 +194,53 @@ describe('灯笼鱼的小灯', () => {
     const nearest = Math.min(...lanterns.map((one) => Math.hypot(one.x - at.x, one.z - at.z)))
     expect(nearest).toBeLessThan(lanterns[0]!.scale)
     expect(at.y).toBeGreaterThan(-lanterns[0]!.depth * 1.5 - 0.01)
+  })
+})
+
+describe('摆尾跟着体型走，不被影子的拉伸放大', () => {
+  const lateral = (id: string, scale: number, relative: number) => {
+    const species = FISH_SPECIES.find((one) => one.id === id)!
+    const motion = swimMotion(species, scale, relative)
+    const [length, , width] = silhouetteLook(species).proportions
+    // 着色器里尾梢侧移 = 0.2 × 振幅 × 横向缩放；体长 = 1.16 × 纵向缩放。
+    return { ...motion, ratio: (0.2 * motion.amplitude * width) / (1.16 * length) }
+  }
+
+  it('keeps the tail-tip sway within a fraction of the body length for every fish', () => {
+    for (const life of [world().life]) {
+      for (const one of life.fish) {
+        if (one.shape !== 'fish') continue
+        for (const relative of [0, 1, 2]) {
+          const { ratio, sway, amplitude } = lateral(one.species.id, one.scale, relative)
+          if (amplitude < 2.5) expect(ratio).toBeCloseTo(sway, 5)
+          expect(ratio).toBeLessThanOrEqual(0.19)
+        }
+      }
+    }
+  })
+
+  it('swings a whale shark far less and far slower than a clownfish', () => {
+    const shark = lateral('whale-shark', 3.3, 1)
+    const clown = lateral('clownfish', 0.45, 1)
+    expect(shark.ratio).toBeLessThan(clown.ratio * 0.6)
+    expect(shark.ratio).toBeLessThan(0.09)
+    expect(shark.beat).toBeLessThan(clown.beat / 3)
+  })
+
+  it('barely wiggles the drifters', () => {
+    expect(lateral('octopus', 0.65, 1).ratio).toBeLessThan(0.03)
+    expect(lateral('seahorse', 0.6, 1).ratio).toBeLessThan(0.03)
+  })
+})
+
+describe('大鱼沉在水下、体型压了一档', () => {
+  it('keeps the biggest silhouettes under three boat-lengths and below the surface', () => {
+    const { life } = world()
+    for (const one of life.fish) {
+      const [length] = silhouetteLook(one.species).proportions
+      expect(one.scale * length * 1.16).toBeLessThan(2.75 * 2.5)
+    }
+    const whale = life.fish.find((one) => one.species.id === 'whale-shark')!
+    expect(whale.depth).toBeGreaterThan(1.4)
   })
 })

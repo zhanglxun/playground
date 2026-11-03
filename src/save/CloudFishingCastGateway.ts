@@ -54,6 +54,8 @@ export function toRow(upload: FishingCastUpload): Record<string, unknown> {
     countered_ratio: unit(r.counteredRatio),
     wrong_way_sec: seconds(r.wrongWaySec),
     assist: r.assist,
+    // 本机队列里更早记下的行没有这个字段：当普通钓点。
+    frenzy: r.frenzy ?? false,
     behavior: r.behavior,
     night: r.night,
     rain: r.rain,
