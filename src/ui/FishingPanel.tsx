@@ -13,6 +13,14 @@ interface FishingPanelProps {
 
 const RARITY_LABELS = { common: '普通', uncommon: '少见', rare: '稀有' } as const
 
+/** 鱼的性格小标（规划 1.13.0 T2）：鱼冲的时候挂在提示上，不用读字也认得出「这条不一样」。 */
+const BEHAVIOR_BADGES = {
+  glider: { icon: '🪁', label: '长冲' },
+  clinger: { icon: '🪨', label: '扒底' },
+  darter: { icon: '⚡', label: '急转' },
+  heavy: { icon: '⚓', label: '沉重' },
+} as const
+
 const OUTCOME_TITLES: Record<FishingOutcome, string> = {
   caught: '钓到了！',
   snapped: '线断了',
@@ -44,7 +52,7 @@ export function FishingPanel({ onPress, onRelease, onCancel, onSteer }: FishingP
     )
   return (
     <section className="fishing-panel" aria-label="钓鱼" aria-live="polite">
-      <Body
+      <FishingPanelBody
         fishing={fishing}
         catchNote={catchNote}
         onPress={onPress}
@@ -56,7 +64,8 @@ export function FishingPanel({ onPress, onRelease, onCancel, onSteer }: FishingP
   )
 }
 
-function Body({
+/** 面板正文（导出给单测直接渲染，免得经过全局 store）。 */
+export function FishingPanelBody({
   fishing,
   catchNote,
   onPress,
@@ -123,9 +132,20 @@ function Body({
             className={fishing.tension > 0.8 ? 'tension danger' : 'tension'}
             zones
           />
+          {fishing.clamped && (
+            <p className="fishing-run clamped" role="status">
+              <BehaviorBadge behavior="clinger" />
+              它扒住礁石了！松开 <kbd>F</kbd> 一下再按
+            </p>
+          )}
           {fishing.run !== 0 ? (
-            <RunCue run={fishing.run} countering={fishing.countering} onSteer={onSteer} />
-          ) : (
+            <RunCue
+              run={fishing.run}
+              countering={fishing.countering}
+              behavior={fishing.behavior}
+              onSteer={onSteer}
+            />
+          ) : fishing.clamped ? null : (
             <p className="fishing-hint">
               {fishing.tension > 0.8
                 ? '张力太高，先松开 F 让它落下来。'
@@ -145,12 +165,17 @@ function Body({
           </button>
         </>
       )
-    case 'result':
+    case 'result': {
+      const nearMiss = fishing.escaped?.nearMiss === true
       return (
         <>
           <Heading
             title={
-              fishing.catch?.look.shape === 'shark' ? '遇见鲸鲨！' : OUTCOME_TITLES[fishing.outcome]
+              fishing.catch?.look.shape === 'shark'
+                ? '遇见鲸鲨！'
+                : nearMiss
+                  ? '差一点！'
+                  : OUTCOME_TITLES[fishing.outcome]
             }
           />
           {fishing.catch ? (
@@ -173,9 +198,27 @@ function Body({
               </button>
             </div>
           ) : (
-            <p className="fishing-hint">
-              {OUTCOME_HINTS[fishing.outcome as Exclude<FishingOutcome, 'caught'>]}
-            </p>
+            <>
+              {fishing.escaped && (
+                // 跑掉的那条鱼：只给剪影和稀有度色环，不报名字，留个悬念。
+                <div
+                  className={`fishing-escaped ${fishing.escaped.rarity}`}
+                  aria-label={`跑掉了一条${RARITY_LABELS[fishing.escaped.rarity]}的鱼`}
+                >
+                  <span className="fishing-escaped-ring">
+                    <FishIcon look={fishing.escaped.look} className="fishing-fish is-silhouette" />
+                  </span>
+                  <span className={`fishing-rarity ${fishing.escaped.rarity}`}>
+                    {RARITY_LABELS[fishing.escaped.rarity]}
+                  </span>
+                </div>
+              )}
+              <p className="fishing-hint">
+                {nearMiss
+                  ? '就差一点点！再来一次，鱼冲的时候按提示的方向键顶住。'
+                  : OUTCOME_HINTS[fishing.outcome as Exclude<FishingOutcome, 'caught'>]}
+              </p>
+            </>
           )}
           {fishing.outcome === 'caught' && (fishing.elapsed ?? 0) < CATCH_PRESENTATION.duration ? (
             <button
@@ -189,7 +232,11 @@ function Body({
             </button>
           ) : (
             <>
-              <button type="button" className="fishing-action" onClick={onPress}>
+              <button
+                type="button"
+                className={nearMiss ? 'fishing-action is-encouraged' : 'fishing-action'}
+                onClick={onPress}
+              >
                 再钓一次 <kbd>F</kbd>
               </button>
               <small className="fishing-hint">开船离开即可继续航行。</small>
@@ -197,6 +244,7 @@ function Body({
           )}
         </>
       )
+    }
   }
 }
 
@@ -211,16 +259,29 @@ function CatchBadge({ note }: { note: CatchNote }) {
  * 鱼冲的提示：只在鱼冲的那一两秒出现。一整条按钮写明「往哪边拉、按哪个键」，按住它
  * （或键盘 A/←、D/→）就是顶住；顶住时变绿。平时不显示，面板上只剩两根条和收线按钮。
  */
+function BehaviorBadge({ behavior }: { behavior: keyof typeof BEHAVIOR_BADGES }) {
+  const badge = BEHAVIOR_BADGES[behavior]
+  return (
+    <span className={`fishing-behavior ${behavior}`} title={badge.label}>
+      <span aria-hidden="true">{badge.icon}</span>
+      {badge.label}
+    </span>
+  )
+}
+
 function RunCue({
   run,
+  behavior,
   countering,
   onSteer,
 }: {
   run: -1 | 1
   countering: boolean
   onSteer: FishingPanelProps['onSteer']
+  behavior?: Extract<FishingSnapshot, { phase: 'reeling' }>['behavior']
 }) {
   const pull = -run as -1 | 1
+  const badge = behavior && behavior !== 'default' ? <BehaviorBadge behavior={behavior} /> : null
   return (
     <button
       type="button"
@@ -229,6 +290,7 @@ function RunCue({
       onPointerUp={() => onSteer(pull, false)}
       onPointerLeave={() => onSteer(pull, false)}
     >
+      {badge}
       {countering ? (
         '顶住了！继续收线'
       ) : (

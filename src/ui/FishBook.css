@@ -517,3 +517,19 @@
   font-size: 9px;
   color: #7a8b7f;
 }
+
+/* 钓法小贴士（钓到过才显示）。 */
+.fish-observation-tip {
+  display: grid;
+  gap: 2px;
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #eef6ef;
+  color: #2f5a46;
+  font-size: 0.85rem;
+}
+.fish-observation-tip strong {
+  font-size: 0.75rem;
+  color: #3f7a5c;
+}

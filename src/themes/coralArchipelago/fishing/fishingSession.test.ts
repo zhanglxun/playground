@@ -302,7 +302,8 @@ describe('珊瑚群岛钓鱼（阶段 D）', () => {
       }
       return { outcome: (snap as { outcome?: string }).outcome, elapsed, runs, countered }
     }
-    for (const seed of [2, 4, 6]) {
+    // 这几个种子钓到的都是普通性格的鱼（种子 6 是蝠鲼：长冲型冲得少，可能一次都没冲就收上来）。
+    for (const seed of [2, 4, 8]) {
       const idle = fight(seed, 0),
         countered = fight(seed, -1)
       expect(idle.runs).toBeGreaterThan(0)

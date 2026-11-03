@@ -50,3 +50,24 @@ jingle('fishing-catch-rare', [
     (0.00, C5, 0.6, 9), (0.11, E5, 0.65, 9), (0.22, G5, 0.7, 9), (0.33, C6, 0.9, 3.2),
     (0.50, E6, 0.35, 6), (0.58, G6, 0.32, 6), (0.66, C7, 0.30, 5),
 ], 1.6)
+
+
+def plop(t, rng, freq, rise, length, noise):
+    """水面轻点：水滴/气泡的「啵」——正弦音调短促上扬（气泡共振），指数衰减，混一点水花噪声。"""
+    if t < 0:
+        return 0.0
+    attack = min(1.0, t / 0.003)
+    env = attack * math.exp(-t * 5.0 / length)
+    sweep = freq * (1 + rise * (1 - math.exp(-t / (length * 0.35))))
+    # 相位按瞬时频率积分的近似：短音里足够干净。
+    tone = math.sin(2 * math.pi * sweep * t)
+    hiss = rng.uniform(-1, 1) * math.exp(-t * 14.0 / length)
+    return env * (0.85 * tone + noise * hiss)
+
+
+# 咬钩预告（规划 1.13.0 T3）：浮标被轻点时的声音，三档按鱼的大小。
+# 小鱼：清脆偏高的「嘀」（会话里连点两下）；中鱼：一下「啵」；大鱼：低沉拖长的「咕咚」。
+write('fishing-nibble-small', 0.18, lambda t, r: 0.55 * plop(t, r, 1550, 0.55, 0.05, 0.10))
+write('fishing-nibble-medium', 0.32, lambda t, r: 0.6 * plop(t, r, 720, 0.6, 0.11, 0.22))
+write('fishing-nibble-large', 0.85, lambda t, r: 0.7 * (
+    plop(t, r, 210, 0.9, 0.34, 0.30) + 0.45 * plop(t - 0.09, r, 150, 0.5, 0.40, 0.18)))

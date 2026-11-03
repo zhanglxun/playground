@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { LowPolyModelContext } from '../../shared/lowPolyModelContext'
 import { ANGLER_POSES, ANGLER_TIMELINES, anglerPose, anglerPoseAt, createAngler } from './angler'
-import { anglerCue } from './fishingVisuals'
+import { anglerCue, hugsCatch } from './fishingVisuals'
 import { FISH_SPECIES } from './fishingRules'
 
 describe('船上的钓鱼人', () => {
@@ -42,6 +42,80 @@ describe('船上的钓鱼人', () => {
     expect(anglerCue(caught, 9, 1).kind).toBe('hold')
     expect(anglerCue(caught, 9, 10).kind).toBe('ready')
     expect(anglerCue({ phase: 'result', outcome: 'snapped', catch: null }, 9, 9).kind).toBe('slump')
+  })
+
+  it('lifts small catches overhead and hugs big ones to the chest', () => {
+    const species = (id: string) => FISH_SPECIES.find((s) => s.id === id)!
+    const catchOf = (id: string, sizeCm: number) => ({
+      speciesId: id,
+      name: id,
+      rarity: 'common' as const,
+      sizeCm,
+      color: '#fff',
+      look: species(id).look,
+    })
+    const caught = (fish: ReturnType<typeof catchOf>) =>
+      anglerCue({ phase: 'result', outcome: 'caught', catch: fish }, 9, 1).kind
+    expect(caught(catchOf('clownfish', 8))).toBe('hold')
+    expect(caught(catchOf('tuna', 120))).toBe('hug')
+    // 翻车鱼竖着比人高，多小都抱；魟是扁的，多大都举。
+    expect(hugsCatch(catchOf('ocean-sunfish', 90))).toBe(true)
+    expect(hugsCatch(catchOf('manta-ray', 400))).toBe(false)
+  })
+
+  it('keeps the held fish clear of the hat overhead and below the eyes in a hug', () => {
+    const measure = (id: string, sizeCm: number) => {
+      const look = FISH_SPECIES.find((s) => s.id === id)!.look
+      const kind = hugsCatch({ sizeCm, look }) ? 'hug' : 'hold'
+      const ctx = new LowPolyModelContext(() => 0)
+      const boat = new THREE.Group()
+      const angler = createAngler(ctx, boat)
+      let overHat = Infinity,
+        overChin = -Infinity
+      for (let i = 0; i < 270; i++) {
+        angler.update(
+          i / 60,
+          1 / 60,
+          { kind },
+          0,
+          look,
+          THREE.MathUtils.clamp(0.85 + sizeCm / 250, 0.9, 1.3),
+        )
+        if (i < 60) continue // 头一秒是从胸前往上举的过程
+        boat.updateMatrixWorld(true)
+        const torso = angler.root.children[1]!
+        const at = (y: number) => new THREE.Vector3(0, y, 0).applyMatrix4(torso.matrixWorld).y
+        const box = new THREE.Box3()
+        angler.root.traverse((o) => {
+          if (o.name.startsWith('Held catch') && o.visible && o instanceof THREE.Mesh)
+            box.expandByObject(o)
+        })
+        overHat = Math.min(overHat, box.min.y - at(0.71))
+        overChin = Math.max(overChin, box.max.y - at(0.4))
+      }
+      ctx.dispose()
+      return { kind, overHat, overChin }
+    }
+    for (const [id, size] of [
+      ['clownfish', 8],
+      ['moorish-idol', 22],
+      ['salmon', 45],
+      ['manta-ray', 400],
+    ] as const) {
+      const held = measure(id, size)
+      expect(held.kind).toBe('hold')
+      // 举过头：整条鱼（含鳍）都在帽顶之上，不吞掉帽子。
+      expect(held.overHat).toBeGreaterThan(0)
+    }
+    for (const [id, size] of [
+      ['tuna', 150],
+      ['mahi-mahi', 100],
+    ] as const) {
+      const held = measure(id, size)
+      expect(held.kind).toBe('hug')
+      // 抱在胸前：鱼背最多挡到嘴，不把整张脸和帽子遮掉。
+      expect(held.overChin).toBeLessThan(0.36)
+    }
   })
 
   it('costs five draws, stows the rod while sailing and raises the fish above the hat', () => {
@@ -119,6 +193,8 @@ describe('船上的钓鱼人', () => {
     })
     const torso = meshes.find((m) => m.morphTargetInfluences?.length)!
     expect(torso.morphTargetInfluences).toHaveLength(5)
+    // 形变存的是增量：必须按相对形变画，否则整张上身按 1 - Σ影响量缩放、举鱼时翻到底下。
+    expect(torso.geometry.morphTargetsRelative).toBe(true)
     // 每个形变只动它该动的那几块：衬衫（第一块零件）从不跟着动，笑和眨眼只动五官。
     const total = torso.geometry.getAttribute('position').count
     const moved = (i: number, from = 0, to = total) => {

@@ -371,6 +371,13 @@ function FishObservation({
           ))}
           {fish.conditionLabel && <span>{fish.conditionLabel}</span>}
         </div>
+        {entry && fish.tip && (
+          // 钓法小贴士：钓到过才解锁，算收集的一份奖励（规划 1.13.0 T2）。
+          <p className="fish-observation-tip">
+            <strong>钓法小贴士</strong>
+            {fish.tip}
+          </p>
+        )}
         {entry && (
           <details>
             <summary>观察笔记</summary>

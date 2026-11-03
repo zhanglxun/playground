@@ -18,7 +18,11 @@ export interface FishingInput {
   cancelPressed: boolean
   /** A/← 按住为 -1，D/→ 按住为 1（画面左右）：鱼冲的时候往反方向拉竿。 */
   steer?: -1 | 0 | 1
+  /** 这一帧的「按下」来自哪里（键盘 F 还是面板按钮）；只给挥杆日志用，不影响规则。 */
+  device?: FishingInputDevice
 }
+
+export type FishingInputDevice = 'keyboard' | 'panel' | 'gamepad'
 
 /** 画面「右」在水平面上的世界方向：鱼往左/右冲由它换算成浮标的实际偏移。 */
 export interface FishingView {
@@ -86,13 +90,67 @@ export interface FishingCatch {
 
 export type FishingOutcome = 'caught' | 'snapped' | 'too-early' | 'missed' | 'gave-up'
 
+/** 没钓上来的那条鱼：结果卡片只给剪影和稀有度，不报名字（规划 1.13.0 T1）。 */
+export interface FishingEscape {
+  look: FishLook
+  rarity: FishingRarity
+  /** 断线时收线进度已过 `nearMissProgress`：标题改成「差一点！」。 */
+  nearMiss: boolean
+}
+
+/**
+ * 一竿的挥杆日志（规划 1.13.0 T0，云端表 `fishing_casts`）。从饵抛出去算起，到这一竿
+ * 结束为止；力度条阶段就取消的不算一竿。只在一竿结束时产出一次，状态机里只累积数字。
+ *
+ * `cancelled` 是等鱼时放弃（或离开游戏、失焦时被中止）；收线中按 Q 是 `gave-up`。
+ */
+export interface FishingCastRecord {
+  /** 规则版本（云端 `app_version`）：主题改了手感参数就换，数据按调参前后分开看。 */
+  revision: string
+  castAt: string
+  outcome: FishingOutcome | 'cancelled'
+  zone: string
+  speciesId: string | null
+  sizeClass: 'small' | 'medium' | 'large' | null
+  sizeCm: number | null
+  /** 抽到的鱼当时图鉴里还没有（检验新鱼加成）；没抽鱼时为 null。 */
+  unseen: boolean | null
+  castPower: number
+  perfectCast: boolean
+  strike: 'perfect' | 'normal' | null
+  waitSec: number
+  reelSec: number | null
+  progressEnd: number | null
+  maxTension: number | null
+  struggles: number | null
+  /** 挣扎时间里顶对方向的比例；没挣扎过为 null。 */
+  counteredRatio: number | null
+  wrongWaySec: number | null
+  /** 这一竿处于连续失败后的保底放宽。 */
+  assist: boolean
+  behavior: string | null
+  night: boolean
+  rain: boolean
+  input: FishingInputDevice
+}
+
 export type FishingSnapshot =
   /** 停在钓点里，可以按 F 抛竿。 */
   | { phase: 'ready'; spotLabel: string }
   /** 力度条在近、远之间往返；`ideal*` 是落进圈心的那一段。 */
   | { phase: 'casting'; power: number; idealMin: number; idealMax: number }
   /** 等鱼：`nibble` 是假咬（浮标轻点），`biting` 是真咬（窗口期内按 F 提竿）。 */
-  | { phase: 'waiting'; perfect: boolean; nibble: boolean; biting: boolean }
+  | {
+      phase: 'waiting'
+      perfect: boolean
+      nibble: boolean
+      biting: boolean
+      /**
+       * 假咬的样子，暗示鱼多大（规划 1.13.0 T3）：`tap` 小鱼快速轻点、`dip` 中鱼点一下、
+       * `drag` 大鱼慢慢往下拖。不在假咬时为 null。真咬三档一样。
+       */
+      nibbleKind?: 'tap' | 'dip' | 'drag' | null
+    }
   /**
    * 收线：`run` 是鱼正往画面哪边冲（挣扎时 ±1，否则 0），`countering` 是玩家正往
    * 反方向拉竿顶住；`strike` 是提竿那一下的成色。
@@ -105,8 +163,19 @@ export type FishingSnapshot =
       run: -1 | 0 | 1
       countering: boolean
       strike: 'perfect' | 'normal'
+      /** 鱼的性格（规划 1.13.0 T2）；`default` 是原来的挣扎。 */
+      behavior?: 'default' | 'glider' | 'clinger' | 'darter' | 'heavy'
+      /** 扒底的鱼扒住了礁石：收线停住，松一下手就松开。 */
+      clamped?: boolean
     }
-  | { phase: 'result'; outcome: FishingOutcome; catch: FishingCatch | null; elapsed?: number }
+  | {
+      phase: 'result'
+      outcome: FishingOutcome
+      catch: FishingCatch | null
+      elapsed?: number
+      /** 断线时知道是哪条鱼跑了：给剪影和稀有度色环。 */
+      escaped?: FishingEscape
+    }
 
 /** 图鉴里的一种鱼：没钓到时显示剪影和 `hint`。 */
 export interface FishCatalogEntry {
@@ -121,6 +190,8 @@ export interface FishCatalogEntry {
   conditionLabel?: string
   observation?: string
   sizeRangeCm?: readonly [number, number]
+  /** 钓法小贴士：钓到过才显示（规划 1.13.0 T2）。 */
+  tip?: string
 }
 
 /** 图鉴按水域分页：每种鱼放在它最常出现的那片水域。 */
@@ -138,6 +209,8 @@ export interface BoatFishing {
   snapshot(): FishingSnapshot | null
   /** 告诉钓鱼会话图鉴里已有哪些鱼（没钓到过的更容易咬钩）；不关心的主题可以不实现。 */
   setCollected?(ids: Iterable<string>): void
+  /** 取走上一次以来结束的挥杆日志（取走即清空）；不记日志的主题可以不实现。 */
+  takeCastRecords?(): FishingCastRecord[]
   /** 离开游戏、失焦等场合：中止当前这一竿，不算失败。 */
   cancel(): void
 }

@@ -104,6 +104,20 @@ export function AudioControls({ themeId, cityName }: AudioControlsProps) {
       }
       if (next?.phase === 'waiting' && previous?.phase === 'casting')
         manager.playEffect(AUDIO_EFFECTS.fishingCast, 0.55)
+      // 每一下假咬开始时轻点一声，声音按鱼的大小：小鱼连点两下就响两声。
+      if (
+        next?.phase === 'waiting' &&
+        next.nibble &&
+        !(previous?.phase === 'waiting' && previous.nibble)
+      ) {
+        const nibble =
+          next.nibbleKind === 'tap'
+            ? AUDIO_EFFECTS.fishingNibbleSmall
+            : next.nibbleKind === 'drag'
+              ? AUDIO_EFFECTS.fishingNibbleLarge
+              : AUDIO_EFFECTS.fishingNibbleMedium
+        play(nibble, 0.5, 0.04)
+      }
       if (next?.phase === 'reeling') {
         const old = previous?.phase === 'reeling' ? previous : null
         if (next.struggling && !old?.struggling) {

@@ -69,3 +69,22 @@ describe('钓鱼图鉴', () => {
     expect(render(null)).toContain('翻开图鉴')
   })
 })
+
+describe('钓法小贴士（规划 1.13.0 T2）', () => {
+  const view = (entries: CollectionEntry[]) =>
+    renderToStaticMarkup(
+      <FishBookView
+        catalog={FISH_CATALOG}
+        entries={new Map(entries.map((item) => [item.entryId, item]))}
+        page={0}
+        onPage={() => undefined}
+        onClose={() => undefined}
+        initialSelection="octopus"
+      />,
+    )
+
+  it('unlocks the tip only after the fish has been caught', () => {
+    expect(view([entry('octopus', 1, 40)])).toContain('钓法小贴士')
+    expect(view([])).not.toContain('钓法小贴士')
+  })
+})

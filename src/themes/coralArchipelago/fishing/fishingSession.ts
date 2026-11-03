@@ -1,8 +1,11 @@
 import { CATCH_PRESENTATION } from '../../shared/boatFishing'
 import type {
   BoatFishing,
+  FishingCastRecord,
   FishingCatch,
+  FishingEscape,
   FishingInput,
+  FishingInputDevice,
   FishingOutcome,
   FishingSnapshot,
   FishingView,
@@ -12,8 +15,13 @@ import {
   FISHING_TUNING as T,
   FISH_CATALOG,
   ZONE_LABELS,
+  FISHING_LOG_REVISION,
   pickSpecies,
+  sizeClassOf,
+  type FishBehavior,
+  type FishSizeClass,
   type FishSpecies,
+  type NibbleKind,
   type FishingConditions,
 } from './fishingRules'
 import { FishingSpots, type FishingSpot, type FishingSpotCandidate } from './fishingSpots'
@@ -31,6 +39,21 @@ import { FishingSpots, type FishingSpot, type FishingSpotCandidate } from './fis
  * `FISHING_TUNING`（`fishingRules.ts`）。
  */
 
+const NO_BEHAVIOR = { lengthScale: 1, gapScale: 1, riseScale: 1, grace: 0 } as const
+
+/** 这条鱼的性格倍数；没写性格的鱼全是 1（走原来的挣扎）。 */
+function behaviorOf(species: FishSpecies): {
+  lengthScale: number
+  gapScale: number
+  riseScale: number
+  grace: number
+} {
+  return species.behavior ? T.behaviors[species.behavior] : NO_BEHAVIOR
+}
+
+/** 浮标落水之后多久才可能有第一下假咬（甩竿飞行 0.5 秒，见 `fishingVisuals.ts`）。 */
+const NIBBLE_EARLIEST = 0.7
+
 type Phase =
   | { kind: 'idle' }
   | { kind: 'casting'; spot: FishingSpot; elapsed: number }
@@ -42,7 +65,15 @@ type Phase =
       elapsed: number
       biteAt: number
       window: number
+      /** 每下假咬开始的秒数；每下持续 `nibbleSeconds`。 */
       nibbles: number[]
+      nibbleSeconds: number
+      nibbleKind: NibbleKind
+      /** 抛竿时就定下的鱼（T3）：假咬的样子按它的大小档来，提竿钓到的就是它。 */
+      species: FishSpecies
+      sizeClass: FishSizeClass
+      /** 连续失败后的保底放宽（T1）：这一竿咬钩窗口更宽、挣扎张力涨得慢。 */
+      assist: boolean
     }
   | {
       kind: 'reeling'
@@ -57,6 +88,17 @@ type Phase =
       run: -1 | 0 | 1
       countering: boolean
       struggleTimer: number
+      assist: boolean
+      /** 鱼的性格（T2）与它的临时状态。 */
+      behavior: FishBehavior
+      /** 开冲 / 掉头后的反应宽限还剩几秒：这段时间张力按「顶住」算。 */
+      grace: number
+      /** 急转：这一冲里还要掉头几次——`struggleTimer` 降到这些值时掉头（从大到小）。 */
+      reversals: number[]
+      /** 扒底：连续按住了几秒、松手了几秒、扒住还剩几秒（0 = 没扒住）。 */
+      holdSeconds: number
+      releaseSeconds: number
+      clampSeconds: number
     }
   | {
       kind: 'result'
@@ -65,6 +107,7 @@ type Phase =
       outcome: FishingOutcome
       fish: FishingCatch | null
       elapsed: number
+      escaped?: FishingEscape
     }
 
 /** 浮标状态，给 `fishingVisuals.ts` 画浮标、鱼线、咬钩水花。 */
@@ -73,6 +116,12 @@ export interface BobberState {
   z: number
   /** 浮标此刻的表现：漂着、假咬轻点、真咬下沉、收线中被拖回。 */
   motion: 'floating' | 'nibble' | 'bite' | 'reeling'
+  /** 假咬的样子（鱼的大小档）与这一下假咬走到哪了（0～1）；不在假咬时为 null / 0。 */
+  nibbleKind: NibbleKind | null
+  nibbleT: number
+  /** 收线时鱼的性格，以及扒底的鱼是不是扒住了（浮标沉着不动）。 */
+  behavior: FishBehavior
+  clamped: boolean
   /** 收线进度（0～1），浮标从落点往船边拖。 */
   progress: number
   struggling: boolean
@@ -93,6 +142,11 @@ export class FishingSession implements BoatFishing {
   setCollected(ids: Iterable<string>): void {
     for (const id of ids) this.collected.add(id)
   }
+  /** 真咬钩之后连续失败了几竿（断线、慢了一步）；钓到一条清零。只在内存里，刷新即清。 */
+  private failStreak = 0
+  /** 这一竿正在累积的挥杆日志；饵抛出去时开始，一竿结束时收进 `records`。 */
+  private log: CastLog | null = null
+  private readonly records: FishingCastRecord[] = []
   readonly catalog = FISH_CATALOG
   elapsedSeconds = 0
   get presentationFacing(): number {
@@ -105,6 +159,7 @@ export class FishingSession implements BoatFishing {
     candidates: readonly FishingSpotCandidate[],
     private readonly random: () => number,
     private readonly isWater: (x: number, z: number) => boolean = () => true,
+    private readonly now: () => number = Date.now,
   ) {
     this.spots = new FishingSpots(candidates, random)
   }
@@ -144,7 +199,8 @@ export class FishingSession implements BoatFishing {
           return
         }
         phase.elapsed += dt
-        if (input.actionPressed) this.cast(phase.spot, this.power(phase.elapsed))
+        if (input.actionPressed)
+          this.cast(phase.spot, this.power(phase.elapsed), input.device ?? 'keyboard')
         return
       case 'waiting':
         this.updateWaiting(phase, dt, input)
@@ -185,11 +241,15 @@ export class FishingSession implements BoatFishing {
         }
       }
       case 'waiting': {
-        const nibble = phase.nibbles.some(
-          (at) => phase.elapsed >= at && phase.elapsed < at + T.nibbleSeconds,
-        )
+        const nibble = this.nibbleProgress(phase) !== null
         const biting = phase.elapsed >= phase.biteAt && phase.elapsed < phase.biteAt + phase.window
-        return { phase: 'waiting', perfect: phase.perfect, nibble, biting }
+        return {
+          phase: 'waiting',
+          perfect: phase.perfect,
+          nibble,
+          biting,
+          nibbleKind: nibble ? phase.nibbleKind : null,
+        }
       }
       case 'reeling':
         return {
@@ -200,6 +260,8 @@ export class FishingSession implements BoatFishing {
           run: phase.run,
           countering: phase.countering,
           strike: phase.strike,
+          behavior: phase.behavior,
+          clamped: phase.clampSeconds > 0,
         }
       case 'result':
         return {
@@ -207,12 +269,18 @@ export class FishingSession implements BoatFishing {
           outcome: phase.outcome,
           catch: phase.fish,
           elapsed: phase.elapsed,
+          ...(phase.escaped ? { escaped: phase.escaped } : {}),
         }
     }
   }
 
   cancel(): void {
+    if (this.phase.kind === 'waiting' || this.phase.kind === 'reeling') this.endCast('cancelled')
     this.phase = { kind: 'idle' }
+  }
+
+  takeCastRecords(): FishingCastRecord[] {
+    return this.records.splice(0)
   }
 
   /** 正在钓的钓点（给画面高亮用）。 */
@@ -227,6 +295,10 @@ export class FishingSession implements BoatFishing {
       return {
         ...phase.landing,
         motion: snap.biting ? 'bite' : snap.nibble ? 'nibble' : 'floating',
+        nibbleKind: snap.nibbleKind ?? null,
+        nibbleT: this.nibbleProgress(phase) ?? 0,
+        behavior: 'default',
+        clamped: false,
         progress: 0,
         struggling: false,
         runX: 0,
@@ -237,6 +309,10 @@ export class FishingSession implements BoatFishing {
       return {
         ...phase.landing,
         motion: 'reeling',
+        nibbleKind: null,
+        nibbleT: 0,
+        behavior: phase.behavior,
+        clamped: phase.clampSeconds > 0,
         progress: phase.progress,
         struggling: phase.run !== 0,
         runX: phase.run * this.view.rightX,
@@ -258,7 +334,7 @@ export class FishingSession implements BoatFishing {
     return Math.max(T.minPower, Math.min(1, distance / T.castReach))
   }
 
-  private cast(spot: FishingSpot, power: number): void {
+  private cast(spot: FishingSpot, power: number, device: FishingInputDevice): void {
     const dx = spot.x - this.pose.x,
       dz = spot.z - this.pose.z
     const distance = Math.hypot(dx, dz)
@@ -271,11 +347,22 @@ export class FishingSession implements BoatFishing {
     // Avoid placing the float on shore after a long overshoot; this does not grant a perfect cast.
     const landing = this.isWater(aimed.x, aimed.z) ? aimed : { x: spot.x, z: spot.z }
     const [min, max] = T.waitSeconds
-    const biteAt = (min + (max - min) * this.random()) * (perfect ? T.perfectWaitScale : 1)
-    const nibbles: number[] = []
-    const count = Math.floor(this.random() * (T.maxNibbles + 1))
-    for (let i = 0; i < count; i++) nibbles.push(biteAt * (0.25 + 0.55 * this.random()))
-    nibbles.sort((a, b) => a - b)
+    let biteAt = (min + (max - min) * this.random()) * (perfect ? T.perfectWaitScale : 1)
+    // 鱼在抛竿时就定了（T3）：假咬的样子才能预告它的大小。
+    const species = pickSpecies(spot.zone, perfect, this.random(), this.conditions, this.collected)
+    const sizeClass = sizeClassOf(species)
+    const nibble = T.nibbles[sizeClass]
+    // 假咬排在浮标落水之后、真咬之前，最后一下离真咬留出空隙；等得太短（大鱼慢拖一下要 0.7 秒）
+    // 就把真咬往后推一点。
+    const span = nibble.count * nibble.seconds + (nibble.count - 1) * nibble.gap
+    const earliest = NIBBLE_EARLIEST
+    biteAt = Math.max(biteAt, earliest + span + T.nibbleClearance)
+    const start = earliest + (biteAt - T.nibbleClearance - span - earliest) * this.random()
+    const nibbles = Array.from(
+      { length: nibble.count },
+      (_, i) => start + i * (nibble.seconds + nibble.gap),
+    )
+    const assist = this.failStreak >= T.assistAfterFails
     this.phase = {
       kind: 'waiting',
       spot,
@@ -283,8 +370,28 @@ export class FishingSession implements BoatFishing {
       perfect,
       elapsed: 0,
       biteAt,
-      window: perfect ? T.perfectBiteWindow : T.biteWindow,
+      window: (perfect ? T.perfectBiteWindow : T.biteWindow) + (assist ? T.assistBiteWindow : 0),
       nibbles,
+      nibbleSeconds: nibble.seconds,
+      nibbleKind: nibble.kind,
+      species,
+      sizeClass,
+      assist,
+    }
+    this.log = {
+      castAt: new Date(this.now()).toISOString(),
+      zone: spot.zone,
+      castPower: power,
+      perfectCast: perfect,
+      input: device,
+      night: this.conditions.night,
+      rain: this.conditions.rain,
+      assist,
+      waitSec: 0,
+      species,
+      unseen: !this.collected.has(species.id),
+      strike: null,
+      reel: null,
     }
   }
 
@@ -294,21 +401,29 @@ export class FishingSession implements BoatFishing {
     input: FishingInput,
   ) {
     if (input.cancelPressed) {
+      this.endCast('cancelled')
       this.phase = { kind: 'idle' }
       return
     }
     phase.elapsed += dt
+    if (this.log) this.log.waitSec = phase.elapsed
     const biting = phase.elapsed >= phase.biteAt && phase.elapsed < phase.biteAt + phase.window
     if (input.actionPressed) {
       if (biting) {
-        const species = pickSpecies(
-          phase.spot.zone,
-          phase.perfect,
-          this.random(),
-          this.conditions,
-          this.collected,
-        )
+        const species = phase.species
         const sharp = phase.elapsed - phase.biteAt < T.strikePerfectSeconds
+        if (this.log) {
+          this.log.strike = sharp ? 'perfect' : 'normal'
+          this.log.reel = {
+            seconds: 0,
+            progress: sharp ? T.strikeHeadStart : 0,
+            maxTension: 0,
+            struggles: 0,
+            struggleSec: 0,
+            counteredSec: 0,
+            wrongWaySec: 0,
+          }
+        }
         this.phase = {
           kind: 'reeling',
           spot: phase.spot,
@@ -320,13 +435,27 @@ export class FishingSession implements BoatFishing {
           tension: 0,
           run: 0,
           countering: false,
-          struggleTimer: this.struggleGap() + (sharp ? T.strikeStruggleDelay : 0),
+          struggleTimer:
+            this.struggleGap() * behaviorOf(species).gapScale +
+            (sharp ? T.strikeStruggleDelay : 0),
+          assist: phase.assist,
+          behavior: species.behavior ?? 'default',
+          grace: 0,
+          reversals: [],
+          holdSeconds: 0,
+          releaseSeconds: 0,
+          clampSeconds: 0,
         }
       } else this.finish(phase.spot, phase.landing, 'too-early', null)
       return
     }
     if (phase.elapsed >= phase.biteAt + phase.window)
-      this.finish(phase.spot, phase.landing, 'missed', null)
+      // 鱼已经定了：结果卡片给它的剪影，让孩子知道跑掉的是条什么样的鱼。
+      this.finish(phase.spot, phase.landing, 'missed', null, {
+        look: phase.species.look,
+        rarity: phase.species.rarity,
+        nearMiss: false,
+      })
   }
 
   private updateReeling(
@@ -339,24 +468,64 @@ export class FishingSession implements BoatFishing {
       return
     }
     const strength = phase.species.strength
+    const b = behaviorOf(phase.species)
     phase.struggleTimer -= dt
+    phase.grace = Math.max(0, phase.grace - dt)
     if (phase.struggleTimer <= 0) {
       const starting = phase.run === 0
       phase.run = starting ? (this.random() < 0.5 ? -1 : 1) : 0
+      if (starting && this.log?.reel) this.log.reel.struggles += 1
       phase.struggleTimer = starting
-        ? this.between(T.struggleLength) * strength
-        : this.struggleGap()
+        ? this.between(T.struggleLength) * strength * b.lengthScale
+        : this.struggleGap() * b.gapScale
+      phase.grace = starting ? b.grace : 0
+      phase.reversals = []
+      if (starting && phase.behavior === 'darter') {
+        // 一冲里掉头 1～2 次，均匀分在这一冲的中段。
+        const [fewest, most] = T.behaviors.darter.reversals
+        const count = fewest + Math.floor(this.random() * (most - fewest + 1))
+        for (let i = 1; i <= count; i++)
+          phase.reversals.push(phase.struggleTimer * (1 - i / (count + 1)))
+      }
+    } else if (phase.run !== 0 && phase.reversals.length && phase.struggleTimer <= phase.reversals[0]!) {
+      phase.reversals.shift()
+      phase.run = -phase.run as -1 | 1
+      phase.grace = b.grace
     }
+    // 扒底：一直按住就扒住礁石（收线停住），松手一会儿就松开。
+    if (phase.behavior === 'clinger') {
+      const c = T.behaviors.clinger
+      if (input.action) {
+        phase.releaseSeconds = 0
+        if (phase.clampSeconds > 0) {
+          phase.clampSeconds = Math.max(0, phase.clampSeconds - dt)
+          if (phase.clampSeconds === 0) phase.holdSeconds = 0
+        } else if ((phase.holdSeconds += dt) >= c.clampAfter) phase.clampSeconds = c.clampSeconds
+      } else {
+        phase.holdSeconds = 0
+        phase.releaseSeconds += dt
+        if (phase.releaseSeconds >= c.releaseSeconds) phase.clampSeconds = 0
+      }
+    }
+    const clamped = phase.clampSeconds > 0
     const struggle = phase.run !== 0 ? 1 : 0
     const steer = input.steer ?? 0
     // 往鱼冲的反方向拉是顶住；顺着拉是帮倒忙；不拉就是原来的手感。
     phase.countering = struggle === 1 && steer === -phase.run
     const wrongWay = struggle === 1 && steer === phase.run
-    const pull = phase.countering ? T.counterTensionScale : wrongWay ? T.wrongWayTensionScale : 1
+    // 开冲、掉头后的反应宽限里，往哪拉都按顶住算（只有带宽限的性格才有）。
+    const pull =
+      (phase.countering || phase.grace > 0
+        ? T.counterTensionScale
+        : wrongWay
+          ? T.wrongWayTensionScale
+          : 1) *
+      (phase.assist ? T.assistTensionScale : 1) *
+      b.riseScale
     const penalty = phase.countering ? T.counterReelPenalty : T.struggleReelPenalty
     if (input.action) {
-      phase.progress += T.reelRate * (1 - penalty * struggle) * dt
-      if (struggle) phase.tension += T.struggleTensionRise * strength * pull * dt
+      if (!clamped) phase.progress += T.reelRate * (1 - penalty * struggle) * dt
+      if (struggle && !clamped) phase.tension += T.struggleTensionRise * strength * pull * dt
       // 鱼不冲：张力回到「绷着但安全」那一档（从高处也会慢慢落回来）。
       else phase.tension += (T.tensionHold - phase.tension) * (1 - Math.exp(-T.tensionSettle * dt))
     } else {
@@ -365,8 +534,24 @@ export class FishingSession implements BoatFishing {
     }
     phase.progress = Math.max(0, Math.min(1, phase.progress))
     phase.tension = Math.max(0, phase.tension)
+    const reel = this.log?.reel
+    if (reel) {
+      reel.seconds += dt
+      reel.progress = phase.progress
+      reel.maxTension = Math.max(reel.maxTension, Math.min(1, phase.tension))
+      if (struggle) {
+        reel.struggleSec += dt
+        if (phase.countering) reel.counteredSec += dt
+        if (wrongWay) reel.wrongWaySec += dt
+      }
+    }
     if (phase.tension >= 1) {
-      this.finish(phase.spot, phase.landing, 'snapped', null)
+      const { look, rarity } = phase.species
+      this.finish(phase.spot, phase.landing, 'snapped', null, {
+        look,
+        rarity,
+        nearMiss: phase.progress >= T.nearMissProgress,
+      })
       return
     }
     if (phase.progress >= 1) {
@@ -391,8 +576,64 @@ export class FishingSession implements BoatFishing {
     landing: { x: number; z: number } | null,
     outcome: FishingOutcome,
     fish: FishingCatch | null,
+    escaped?: FishingEscape,
   ) {
-    this.phase = { kind: 'result', spot, landing, outcome, fish, elapsed: 0 }
+    if (outcome === 'caught') this.failStreak = 0
+    else if (outcome === 'snapped' || outcome === 'missed') this.failStreak += 1
+    this.endCast(outcome, fish?.sizeCm ?? null)
+    this.phase = {
+      kind: 'result',
+      spot,
+      landing,
+      outcome,
+      fish,
+      elapsed: 0,
+      ...(escaped ? { escaped } : {}),
+    }
+  }
+
+  /** 一竿结束：把累积的数字收成一条挥杆日志。没抛出去（力度条阶段取消）就没有日志。 */
+  private endCast(outcome: FishingCastRecord['outcome'], sizeCm: number | null = null): void {
+    const log = this.log
+    if (!log) return
+    this.log = null
+    const reel = log.reel
+    this.records.push({
+      revision: FISHING_LOG_REVISION,
+      castAt: log.castAt,
+      outcome,
+      zone: log.zone,
+      speciesId: log.species?.id ?? null,
+      sizeClass: log.species ? sizeClassOf(log.species) : null,
+      sizeCm,
+      unseen: log.unseen,
+      castPower: log.castPower,
+      perfectCast: log.perfectCast,
+      strike: log.strike,
+      waitSec: log.waitSec,
+      reelSec: reel ? reel.seconds : null,
+      progressEnd: reel ? reel.progress : null,
+      maxTension: reel ? reel.maxTension : null,
+      struggles: reel ? reel.struggles : null,
+      counteredRatio: reel && reel.struggleSec > 0 ? reel.counteredSec / reel.struggleSec : null,
+      wrongWaySec: reel ? reel.wrongWaySec : null,
+      assist: log.assist,
+      behavior: log.species?.behavior ?? null,
+      night: log.night,
+      rain: log.rain,
+      input: log.input,
+    })
+    // 只留最近的；`Game` 每帧取走，正常不会堆积。
+    if (this.records.length > 50) this.records.splice(0, this.records.length - 50)
+  }
+
+  /** 此刻在第几下假咬里走到哪了（0～1）；不在假咬中为 null。 */
+  private nibbleProgress(phase: Extract<Phase, { kind: 'waiting' }>): number | null {
+    for (const at of phase.nibbles) {
+      const t = (phase.elapsed - at) / phase.nibbleSeconds
+      if (t >= 0 && t < 1) return t
+    }
+    return null
   }
 
   private struggleGap(): number {
@@ -402,4 +643,29 @@ export class FishingSession implements BoatFishing {
   private between([min, max]: readonly [number, number]): number {
     return min + (max - min) * this.random()
   }
+}
+
+/** 一竿正在累积的挥杆日志（`FishingCastRecord` 的半成品）。 */
+interface CastLog {
+  castAt: string
+  zone: string
+  castPower: number
+  perfectCast: boolean
+  input: FishingInputDevice
+  night: boolean
+  rain: boolean
+  assist: boolean
+  waitSec: number
+  species: FishSpecies | null
+  unseen: boolean | null
+  strike: 'perfect' | 'normal' | null
+  reel: {
+    seconds: number
+    progress: number
+    maxTension: number
+    struggles: number
+    struggleSec: number
+    counteredSec: number
+    wrongWaySec: number
+  } | null
 }

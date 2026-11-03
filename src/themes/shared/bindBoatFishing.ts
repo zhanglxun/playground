@@ -1,4 +1,4 @@
-import type { FishingInput } from './boatFishing'
+import type { FishingInput, FishingInputDevice } from './boatFishing'
 
 /**
  * 钓鱼的键盘输入：F 抛竿/提竿/按住收线，Q 放弃，A/← 与 D/→ 鱼冲时往反方向拉竿。
@@ -13,6 +13,8 @@ export function bindBoatFishing(canvas: HTMLCanvasElement, enabled: () => boolea
     cancelled = false,
     left = false,
     right = false
+  // 最近一次「按下」来自哪里：只给挥杆日志用。
+  let device: FishingInputDevice = 'keyboard'
   const clear = () => {
     held = false
     pressed = false
@@ -26,6 +28,7 @@ export function bindBoatFishing(canvas: HTMLCanvasElement, enabled: () => boolea
       event.preventDefault()
       if (!event.repeat) pressed = true
       held = true
+      device = 'keyboard'
     } else if (event.code === 'KeyQ') {
       event.preventDefault()
       if (!event.repeat) cancelled = true
@@ -53,6 +56,7 @@ export function bindBoatFishing(canvas: HTMLCanvasElement, enabled: () => boolea
         actionPressed: pressed,
         cancelPressed: cancelled,
         steer: ((right ? 1 : 0) - (left ? 1 : 0)) as -1 | 0 | 1,
+        device,
       }
       pressed = false
       cancelled = false
@@ -62,6 +66,7 @@ export function bindBoatFishing(canvas: HTMLCanvasElement, enabled: () => boolea
     press() {
       pressed = true
       held = true
+      device = 'panel'
     },
     release() {
       held = false

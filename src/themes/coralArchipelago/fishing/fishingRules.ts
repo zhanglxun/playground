@@ -54,6 +54,10 @@ export interface FishSpecies {
   /** 出没提示（图鉴里未钓到时显示）。 */
   hint: string
   observation?: string
+  /** 咬钩预告的大小档，默认按 `sizeCm` 上限算（`sizeClassOf`）；个别鱼要人工指定时才写。 */
+  sizeClass?: FishSizeClass
+  /** 挣扎的性格（T2）；不写就是原来的挣扎。 */
+  behavior?: Exclude<FishBehavior, 'default'>
 }
 
 /**
@@ -69,6 +73,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     rarity: 'rare',
     sizeCm: [180, 420],
     strength: 1.35,
+    behavior: 'glider',
     zones: { shallow: 0, reef: 0, drop: 0.5, open: 1.5 },
     look: {
       shape: 'ray',
@@ -321,6 +326,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     rarity: 'uncommon',
     sizeCm: [20, 70],
     strength: 0.85,
+    behavior: 'clinger',
     zones: { shallow: 2.2, reef: 3, drop: 0, open: 0 },
     look: {
       shape: 'octopus',
@@ -378,6 +384,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     rarity: 'uncommon',
     sizeCm: [80, 200],
     strength: 1.15,
+    behavior: 'darter',
     zones: { shallow: 0, reef: 0, drop: 0.4, open: 0.9 },
     look: {
       shape: 'yellowfin',
@@ -396,6 +403,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     rarity: 'rare',
     sizeCm: [140, 300],
     strength: 1.3,
+    behavior: 'heavy',
     zones: { shallow: 0, reef: 0, drop: 0, open: 0.9 },
     look: {
       shape: 'blue-shark',
@@ -622,10 +630,20 @@ export const FISHING_TUNING = {
   /** 完美抛竿：等鱼更快、咬钩窗口更宽、稀有鱼权重更高。 */
   perfectWaitScale: 0.65,
   perfectRareBoost: 1.6,
-  /** 等鱼：真咬钩前的秒数区间、假咬次数上限、假咬时长、真咬窗口。 */
+  /** 等鱼：真咬钩前的秒数区间、真咬窗口。 */
   waitSeconds: [2.5, 6] as const,
-  maxNibbles: 2,
-  nibbleSeconds: 0.35,
+  /**
+   * 咬钩预告（规划 1.13.0 T3）：鱼在抛竿时就定了，假咬的样子暗示它多大——小鱼快速轻点两下、
+   * 中鱼正常点一下、大鱼慢慢往下拖一下。只暗示大小、不暗示是哪种鱼；**真咬（整个沉下去 +
+   * 橙红圈）三档一样**，是唯一的「该提竿了」。每竿都有预告（原来 0～2 次随机、所有鱼一样）。
+   * `gap` 是连点两下之间的空隙。最后一下假咬结束离真咬至少 `nibbleClearance` 秒，免得连成一片。
+   */
+  nibbles: {
+    small: { kind: 'tap', count: 2, seconds: 0.15, gap: 0.14 },
+    medium: { kind: 'dip', count: 1, seconds: 0.35, gap: 0 },
+    large: { kind: 'drag', count: 1, seconds: 0.7, gap: 0 },
+  },
+  nibbleClearance: 0.45,
   biteWindow: 1.2,
   perfectBiteWindow: 1.5,
   /** 咬钩后这么多秒内提竿算「完美提竿」：收线进度先拿一截，第一次挣扎来得晚一些。 */
@@ -662,7 +680,75 @@ export const FISHING_TUNING = {
   struggleLength: [0.6, 1.2] as const,
   /** 结果卡片自己消失前停留的秒数（玩家也可以直接开船走）。 */
   resultSeconds: 8,
+  /**
+   * 软失败（规划 1.13.0 T1）：真咬钩之后连续失败（断线、慢了一步）这么多次，下一竿悄悄放宽——
+   * 咬钩窗口多给一截、挣扎时张力涨得慢一些。钓到一条就恢复；只有一档，不叠加；不碰选鱼概率。
+   * 太容易就把 `assistAfterFails` 调到 3。
+   */
+  assistAfterFails: 2,
+  assistBiteWindow: 0.4,
+  assistTensionScale: 0.85,
+  /** 断线时收线进度过了这一档，结果卡片说「差一点！」。 */
+  nearMissProgress: 0.7,
+  /**
+   * 鱼的性格（规划 1.13.0 T2）：同一套按键，不同的鱼挣扎起来不一样。没写性格的鱼走原来的
+   * 挣扎（`default`，逐帧不变）。所有倍数都乘在原来的参数上。
+   *
+   * 硬约束 R1：**按住收线、每次鱼冲都顶对方向，任何性格都不会断线**（单测守着）。
+   *
+   * - `glider` 滑翔（蝠鲼）：冲得少但很长，一次冲到底不换方向，张力涨得慢——耐心顶住。
+   * - `clinger` 扒底（章鱼）：一直按住超过 `clampAfter` 秒就扒住礁石，收线停住 `clampSeconds`
+   *   秒（张力不涨，只是白耗时间）；松手 `releaseSeconds` 秒立刻松开——按一下、松一下。
+   * - `darter` 急转（黄鳍金枪鱼）：一次冲里会突然掉头 1～2 次——及时换方向。
+   * - `heavy` 沉重（大青鲨）：很少冲，但一冲张力涨得很快——必须顶对。
+   *
+   * `grace`：每次开冲、每次掉头之后这么多秒内，不管玩家往哪拉，张力都按「顶住」算——
+   * 孩子要有反应时间，换向不能直接变成断线。
+   */
+  behaviors: {
+    glider: { lengthScale: 1.8, gapScale: 1.5, riseScale: 0.6, grace: 0 },
+    clinger: {
+      lengthScale: 1,
+      gapScale: 1,
+      riseScale: 0.7,
+      grace: 0,
+      clampAfter: 1.5,
+      clampSeconds: 2.5,
+      releaseSeconds: 0.4,
+    },
+    darter: { lengthScale: 1.1, gapScale: 1, riseScale: 1, grace: 0.25, reversals: [1, 2] },
+    heavy: { lengthScale: 0.8, gapScale: 1.6, riseScale: 1.4, grace: 0.25 },
+  },
+  /** 按鱼的尺寸上限分小 / 中 / 大三档（cm）：咬钩预告与挥杆日志都用它。 */
+  sizeClassBounds: [40, 120] as const,
 } as const
+
+/**
+ * 挥杆日志里的 `app_version`：**改了 `FISHING_TUNING`、选鱼权重或挣扎规则就改这个**，
+ * 这样云端数据能按调参前后分开看。
+ */
+export const FISHING_LOG_REVISION = '1.13.0-t2'
+
+export type FishSizeClass = 'small' | 'medium' | 'large'
+
+export type NibbleKind = 'tap' | 'dip' | 'drag'
+
+export type FishBehavior = 'default' | keyof typeof FISHING_TUNING.behaviors
+
+/** 图鉴里的「钓法小贴士」：钓到过这种鱼才显示。 */
+export const BEHAVIOR_TIPS: Record<Exclude<FishBehavior, 'default'>, string> = {
+  glider: '它一冲就冲很久，方向不变：一直往反方向顶住，耐心等它冲完。',
+  clinger: '一直按着收线，它会扒住礁石不动。松开一下再按，它就松手了。',
+  darter: '冲到一半会突然掉头：盯着提示，跟着换方向。',
+  heavy: '很少冲，但一冲力气特别大：一定要往反方向顶住。',
+}
+
+export function sizeClassOf(species: Pick<FishSpecies, 'sizeCm' | 'sizeClass'>): FishSizeClass {
+  if (species.sizeClass) return species.sizeClass
+  const [small, large] = FISHING_TUNING.sizeClassBounds
+  const max = species.sizeCm[1]
+  return max < small ? 'small' : max <= large ? 'medium' : 'large'
+}
 
 const DAYTIME: FishingConditions = { night: false, rain: false }
 
@@ -709,6 +795,7 @@ export const FISH_CATALOG: FishCatalog = {
       hint: species.hint,
       observation: species.observation,
       sizeRangeCm: species.sizeCm,
+      ...(species.behavior ? { tip: BEHAVIOR_TIPS[species.behavior] } : {}),
       habitats: ZONE_ORDER.filter((candidate) => species.zones[candidate] > 0)
         .sort((a, b) => species.zones[b] - species.zones[a])
         .map((candidate) => ZONE_LABELS[candidate]),

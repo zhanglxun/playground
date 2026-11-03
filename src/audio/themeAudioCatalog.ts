@@ -37,6 +37,10 @@ export const AUDIO_EFFECTS = {
   coin: '/audio/effects/coin.mp3',
   missionComplete: '/audio/effects/mission-complete.mp3',
   fishingCast: '/audio/effects/fishing-cast.wav',
+  /** 假咬的轻点声（合成），按鱼的大小分三档：小鱼清脆偏高、大鱼低沉拖长（规划 1.13.0 T3）。 */
+  fishingNibbleSmall: '/audio/effects/fishing-nibble-small.wav',
+  fishingNibbleMedium: '/audio/effects/fishing-nibble-medium.wav',
+  fishingNibbleLarge: '/audio/effects/fishing-nibble-large.wav',
   /** 水声（Mixkit 真实录音）：catch = 钓上鱼出水，struggle = 鱼挣扎，thrash = 张力高时的激烈搅水。 */
   fishingWaterCatch: '/audio/effects/fishing-water-catch.wav',
   fishingWaterStruggle: '/audio/effects/fishing-water-struggle.wav',

@@ -98,6 +98,16 @@ export const ANGLER_POSES = {
     rodVisible: false,
     holdingFish: true,
   }),
+  /** 大鱼举不过头：双臂兜在胸前把鱼抱住（节奏见 `ANGLER_TIMELINES.hug`）。 */
+  hug: pose({
+    lean: -0.1,
+    arms: 0.1,
+    rod: 0,
+    joy: 1,
+    flap: 0.5,
+    rodVisible: false,
+    holdingFish: true,
+  }),
   wave: pose({ lean: -0.05, arms: -1.3, joy: 1, rodVisible: false, holdingFish: false }),
   /** 没钓到：竿垂下来，人有点泄气。 */
   slump: pose({ lean: 0.24, arms: 0.4, rod: 0.25 }),
@@ -116,6 +126,7 @@ export type AnglerCue =
         | 'reel'
         | 'heave'
         | 'hold'
+        | 'hug'
         | 'wave'
         | 'slump'
     }
@@ -183,7 +194,9 @@ export interface AnglerTimeline {
  * - hold 0～0.3：鱼落进手里，往胸前一抱、人往下一沉、歪头看鱼；
  * - hold 0.3～0.75：双手把鱼举过头顶，人跟着颠起来，草帽被颠离头顶；
  * - hold 1.05～3.3：左右展示——上身左右扭、鱼左右倾、头反向歪，每摆到一侧颠一下；
- * - hold 3.3～4.5：摆动收住，鱼放低到脸前，笑着停住。
+ * - hold 3.3～4.5：摆动收住，鱼仍在帽顶上方、稍放低一点，笑着停住。
+ *
+ * 大鱼（`hug`）不举过头：接住后往胸前一抱、人往后一靠颠一下，再抱着左右展示。
  */
 export const ANGLER_TIMELINES: Partial<Record<AnglerCue['kind'], AnglerTimeline>> = {
   heave: {
@@ -206,10 +219,23 @@ export const ANGLER_TIMELINES: Partial<Record<AnglerCue['kind'], AnglerTimeline>
       { at: 1.05, pose: { hop: 0, hat: 0.1 } },
       { at: 1.5, sway: 1, bounce: 1, pose: { hat: 0, flap: 0.55 } },
       { at: 3.3, sway: 1, bounce: 0.7 },
-      { at: 3.9, sway: 0.25, bounce: 0, pose: { arms: -0.9, lean: -0.2, flap: 0.4 } },
-      { at: 4.5, sway: 0, pose: { arms: -0.78, lean: -0.12, joy: 0.85, flap: 0.35 } },
+      { at: 3.9, sway: 0.25, bounce: 0, pose: { arms: -1.12, lean: -0.24, flap: 0.4 } },
+      { at: 4.5, sway: 0, pose: { arms: -1.06, lean: -0.2, joy: 0.85, flap: 0.35 } },
     ],
     swing: { period: 1.6, twist: 0.24, roll: 0.14, tilt: 0.9, hop: 0.026, hat: 0.5 },
+  },
+  hug: {
+    beats: [
+      { at: 0, pose: { lean: -0.15, arms: -0.2, joy: 0.85, hop: -0.012, flap: 1.3 } },
+      { at: 0.3, pose: { lean: 0.04, arms: 0.14, joy: 1, hop: -0.024, tilt: 0.3, flap: 1.2 } },
+      { at: 0.75, pose: { lean: -0.16, arms: 0.08, hop: 0.02, hat: 0.5, tilt: 0, flap: 1 } },
+      { at: 1.05, pose: { hop: 0, hat: 0.05 } },
+      { at: 1.5, sway: 1, bounce: 1, pose: { hat: 0, flap: 0.55 } },
+      { at: 3.3, sway: 1, bounce: 0.6 },
+      { at: 3.9, sway: 0.25, bounce: 0, pose: { lean: -0.12, flap: 0.4 } },
+      { at: 4.5, sway: 0, pose: { lean: -0.1, joy: 0.85, flap: 0.35 } },
+    ],
+    swing: { period: 1.8, twist: 0.2, roll: 0.06, tilt: 0.7, hop: 0.015, hat: 0.25 },
   },
 }
 
@@ -347,6 +373,14 @@ const ROD_LENGTH = 2.1
 /** 双手（钓竿枢轴）在双臂组里的位置。 */
 const HANDS: Vec3 = [0, -0.08, 0.42]
 
+/** 手里那条鱼（没托起时）的中心在双臂组里的位置：双手稍上、稍前。 */
+const HELD: Vec3 = [0, HANDS[1] + 0.06, HANDS[2] + 0.1]
+/** 抱鱼时鱼背最高到下巴（上身局部 y）；鱼肚最低到小腿前（再往下就扎进船底）。 */
+const CHIN = 0.4
+const LAP = -0.26
+/** 举鱼时手指扣进鱼肚的深度：鱼肚压在手上，不是悬在手上方。 */
+const FINGER_DEPTH = 0.02
+
 /** 上身网格的形变目标，顺序即 `morphTargetInfluences` 的下标。 */
 const MORPHS = ['joy', 'blink', 'hat', 'tilt', 'ribbon'] as const
 type MorphName = (typeof MORPHS)[number]
@@ -423,6 +457,10 @@ function bake(
     return geometry
   })
   const merged = ctx.geometry(mergeGeometries(geometries, false)!)
+  // mergeGeometries 不把 morphTargetsRelative 带到合并结果上。漏了它，three 按「绝对
+  // 形变」画：整张网格先乘 1 - Σ影响量再加增量——笑、帽子、帽带一叠加，上身连头带帽
+  // 时大时小，举鱼时 Σ > 1 直接翻到脚底下。
+  merged.morphTargetsRelative = morphs.length > 0
   geometries.forEach((geometry) => geometry.dispose())
   const mesh = new THREE.Mesh(merged, material)
   mesh.castShadow = true
@@ -781,10 +819,20 @@ export function createAngler(ctx: LowPolyModelContext, boat: THREE.Object3D): An
 
   // 举起来的鱼：按鱼种的模型（`fishModels.ts`），横在双手上、头朝人的左手边。
   const fish = createCatchFish(ctx, 'Held catch')
-  fish.group.position.set(0, HANDS[1] + 0.06, HANDS[2] + 0.1)
+  fish.group.position.set(...HELD)
   arms.add(fish.group)
   let held: FishLook | null = null,
     heldFor = 0
+  // 鱼在自己坐标里往上、往下各伸多远（含鳍）：举过头时鱼肚压在手上，抱着时鱼背不过下巴。
+  const fishBounds = new THREE.Box3()
+  const measureFish = () => {
+    fishBounds.makeEmpty()
+    for (const child of fish.group.children)
+      if (child.visible && child instanceof THREE.InstancedMesh) {
+        child.computeBoundingBox()
+        fishBounds.union(child.boundingBox!)
+      }
+  }
 
   // 水珠：一个实例化网格，挂在人身上（只随船、随转身），只在举鱼前后可见。
   const drops = new THREE.InstancedMesh(
@@ -868,16 +916,26 @@ export function createAngler(ctx: LowPolyModelContext, boat: THREE.Object3D): An
         fish.show(holding, fishLength)
         held = holding
         heldFor = 0
+        if (held) measureFish()
       }
       if (held) {
         heldFor += dt
         const flap = current.flap * (0.8 + Math.sin(t * 2.7) * 0.2)
         // 鱼保持水平横在手上；刚出水还在扑腾，举稳后只轻轻摆尾。刺鲀举起来以后鼓成球。
-        fish.group.rotation.set(
-          -current.arms - current.lean + Math.sin(t * 8) * 0.05 * flap,
-          Math.PI / 2,
-          0,
-        )
+        const level = current.arms + current.lean
+        fish.group.rotation.set(-level + Math.sin(t * 8) * 0.05 * flap, Math.PI / 2, 0)
+        // 沿竖直方向（换算到双臂坐标里）把鱼托起：举过头时鱼肚压在手上、整条鱼在帽顶
+        // 之上；抱在胸前时鱼背顶到下巴为止，大鱼往下沉到膝前，不往上挡住整张脸。
+        const below = -fishBounds.min.y,
+          above = fishBounds.max.y
+        const [, y, z] = HELD
+        // 没托起时鱼心在上身坐标里多高（双臂相对上身的转角即 `current.arms`）。
+        const center = arms.position.y + y * Math.cos(current.arms) - z * Math.sin(current.arms)
+        const lift =
+          cue.kind === 'hug'
+            ? Math.max(CHIN - center - above, LAP - center + below)
+            : below - FINGER_DEPTH
+        fish.group.position.set(0, y + lift * Math.cos(level), z - lift * Math.sin(level))
         fish.animate(t * 12, flap, held.inflates ? Math.min(1, heldFor / 0.6) : 0)
 
         // 滴水：刚出水滴得密，越举越稀，3.8 秒后停。

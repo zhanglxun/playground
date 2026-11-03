@@ -1,7 +1,7 @@
 import { CATCH_PRESENTATION } from '../../shared/boatFishing'
 import * as THREE from 'three'
 import type { LowPolyModelContext } from '../../shared/lowPolyModelContext'
-import type { FishingSnapshot } from '../../shared/boatFishing'
+import type { FishingCatch, FishingSnapshot } from '../../shared/boatFishing'
 import type { BoatPose } from '../../shared/boatNavigation'
 import { FISHING_TUNING } from './fishingRules'
 import type { Angler, AnglerCue } from './angler'
@@ -35,6 +35,14 @@ const RUN_DRAG = 1.6
  */
 const LEAP_SECONDS = CATCH_PRESENTATION.leap
 const HOLD_SECONDS = CATCH_PRESENTATION.duration - LEAP_SECONDS
+/**
+ * 多大的鱼改成抱在胸前：手里的鱼按体长放大（约 0.9～1.3 米，和坐着的人一样高），
+ * 60 厘米往上的鱼、以及竖着比人还高的翻车鱼，举过头就把帽子和头整个吞进去。魟是扁的，
+ * 多大都举过头（抱在胸前像端着一张桌面）。
+ */
+export const HUG_SIZE_CM = 60
+export const hugsCatch = (fish: Pick<FishingCatch, 'sizeCm' | 'look'>) =>
+  fish.look.shape !== 'ray' && (fish.sizeCm >= HUG_SIZE_CM || fish.look.shape === 'disc')
 
 function createRings(ctx: LowPolyModelContext, time: { value: number }) {
   const geometry = ctx.geometry(new THREE.PlaneGeometry(2, 2))
@@ -199,10 +207,11 @@ export function createFishingVisuals(
       if (session.engaged && bobber) {
         const reel = bobber.progress
         // 鱼冲的时候浮标被拖向那一侧，冲完慢慢回来。
-        const k = 1 - Math.exp(-dt * (bobber.runX || bobber.runZ ? 2.5 : 1.2))
-        drag.x += (bobber.runX * RUN_DRAG - drag.x) * k
-        drag.z += (bobber.runZ * RUN_DRAG - drag.z) * k
-        const jitter = bobber.struggling ? 0.25 : 0.04
+        const style = RUN_STYLE[bobber.behavior]
+        const k = 1 - Math.exp(-dt * (bobber.runX || bobber.runZ ? 2.5 * style.snap : 1.2))
+        drag.x += (bobber.runX * RUN_DRAG * style.reach - drag.x) * k
+        drag.z += (bobber.runZ * RUN_DRAG * style.reach - drag.z) * k
+        const jitter = bobber.clamped ? 0 : bobber.struggling ? 0.25 * style.shake : 0.04
         const toward = Math.atan2(bobber.x - boat.x, bobber.z - boat.z)
         float.set(
           THREE.MathUtils.lerp(bobber.x + drag.x, boat.x + Math.sin(toward) * 1.1, reel) +
@@ -215,9 +224,11 @@ export function createFishingVisuals(
           bobber.motion === 'bite'
             ? -0.22
             : bobber.motion === 'nibble'
-              ? -0.08 * Math.abs(Math.sin(t * 22))
+              ? nibbleDip(bobber.nibbleKind, bobber.nibbleT)
               : bobber.motion === 'reeling'
-                ? -0.12
+                ? bobber.clamped
+                  ? -0.18
+                  : -0.12
                 : 0
         float.y = 0.06 + Math.sin(t * 2.3) * 0.03 + dip
         if (flight < CAST_FLIGHT && angler) {
@@ -234,7 +245,9 @@ export function createFishingVisuals(
         lastFloat.set(float.x, 0, float.z)
         // 假咬一圈白水花，真咬一圈橙红水花。
         if (bobber.motion === 'nibble' || bobber.motion === 'bite') {
-          matrix.makeScale(1.4, 1, 1.4)
+          const splash =
+            bobber.motion === 'nibble' ? (NIBBLE_SPLASH[bobber.nibbleKind ?? 'dip'] ?? 1.4) : 1.4
+          matrix.makeScale(splash, 1, splash)
           matrix.setPosition(float.x, 0.07, float.z)
           rings.mesh.setMatrixAt(count, matrix)
           rings.phase[count] = 0
@@ -320,6 +333,43 @@ export function createFishingVisuals(
   }
 }
 
+/**
+ * 假咬时浮标往下的位移（规划 1.13.0 T3）：小鱼快速轻点一下就弹回，中鱼点一下（原来的样子），
+ * 大鱼慢慢往下拖、拖到底再弹回来。`t` 是这一下假咬走到哪了（0～1）。真咬（-0.22）三档一样，
+ * 大鱼最深也只拖到 -0.17，不会被看成真咬。
+ */
+export function nibbleDip(kind: 'tap' | 'dip' | 'drag' | null, t: number): number {
+  switch (kind) {
+    case 'tap':
+      return -0.06 * Math.sin(Math.PI * t)
+    case 'drag': {
+      // 前 75% 慢慢沉下去，最后 25% 弹回来。
+      const sink = t < 0.75 ? Math.sin((t / 0.75) * (Math.PI / 2)) : 1 - (t - 0.75) / 0.25
+      return -0.17 * sink
+    }
+    default:
+      return -0.09 * Math.sin(Math.PI * t)
+  }
+}
+
+/**
+ * 收线时浮标被鱼拖动的样子按性格区分（规划 1.13.0 T2）：`reach` 拖多远、`snap` 跟着换向多快、
+ * `shake` 抖多凶。长冲拖得远而稳，急转换向快，沉重抖得凶。扒住礁石时浮标沉着、不抖。
+ */
+const RUN_STYLE: Record<
+  'default' | 'glider' | 'clinger' | 'darter' | 'heavy',
+  { reach: number; snap: number; shake: number }
+> = {
+  default: { reach: 1, snap: 1, shake: 1 },
+  glider: { reach: 1.45, snap: 0.7, shake: 0.6 },
+  clinger: { reach: 0.7, snap: 1, shake: 0.8 },
+  darter: { reach: 1, snap: 2.4, shake: 1.1 },
+  heavy: { reach: 0.9, snap: 1, shake: 1.8 },
+}
+
+/** 假咬水花圈的大小：小鱼小而淡、大鱼大一圈；真咬的橙红圈不变（1.4）。 */
+const NIBBLE_SPLASH: Record<'tap' | 'dip' | 'drag', number> = { tap: 0.85, dip: 1.4, drag: 2.1 }
+
 /** 钓鱼状态 → 钓鱼人的动作。`flight` 是抛竿后的秒数，`holding` 是钓到后的秒数。 */
 export function anglerCue(
   snapshot: FishingSnapshot | null,
@@ -343,13 +393,15 @@ export function anglerCue(
       if (snapshot.outcome === 'caught' && snapshot.catch?.look.shape === 'shark')
         return { kind: holding < CATCH_PRESENTATION.duration ? 'wave' : 'ready' }
       if (snapshot.outcome === 'caught')
-        // 鱼还在空中时人用力一拽、伸手去接；落到手里就举起来。
+        // 鱼还在空中时人用力一拽、伸手去接；落到手里就举起来——大鱼举不过头，抱在胸前。
         return {
           kind:
             holding < LEAP_SECONDS
               ? 'heave'
               : holding < LEAP_SECONDS + HOLD_SECONDS
-                ? 'hold'
+                ? snapshot.catch && hugsCatch(snapshot.catch)
+                  ? 'hug'
+                  : 'hold'
                 : 'ready',
         }
       return { kind: snapshot.outcome === 'gave-up' ? 'ready' : 'slump' }

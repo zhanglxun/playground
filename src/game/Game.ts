@@ -170,6 +170,7 @@ export class Game {
   private readonly onEntitySelected: () => void
   private readonly onSavePersisted: (save: GameSave) => void | Promise<void>
   private readonly onFishCaught: (fish: FishingCatch) => void
+  private readonly onFishingCast: (record: FishingCastRecord) => void
   private readonly persistSave: (save: GameSave) => Promise<void>
   private saveAgainRequested = false
   private disposed = false
@@ -194,6 +195,8 @@ export class Game {
       persistSave?: (save: GameSave) => Promise<void>
       /** 钓上一条鱼（记进图鉴由外面做：图鉴按乐园存档槽归属，`Game` 不知道槽）。 */
       onFishCaught?: (fish: FishingCatch) => void
+      /** 一竿结束（挥杆日志，规划 1.13.0 T0）：存哪里、传不传云端由外面决定。 */
+      onFishingCast?: (record: FishingCastRecord) => void
     } = {},
   ) {
     validateThemePack(theme)
@@ -204,6 +207,7 @@ export class Game {
     this.onEntitySelected = options.onEntitySelected ?? (() => undefined)
     this.onSavePersisted = options.onSavePersisted ?? (() => undefined)
     this.onFishCaught = options.onFishCaught ?? (() => undefined)
+    this.onFishingCast = options.onFishingCast ?? (() => undefined)
     this.persistSave =
       options.persistSave ?? ((save) => this.saveRepository.save(this.saveSlotId, save))
     const { world, initialState } = theme
@@ -763,6 +767,7 @@ export class Game {
         rightX: right.x / length,
         rightZ: right.z / length,
       })
+    for (const record of fishing.takeCastRecords?.() ?? []) this.onFishingCast(record)
     const snapshot = fishing.snapshot()
     const phase = snapshot
       ? snapshot.phase === 'result'
@@ -1415,6 +1420,8 @@ export class Game {
     this.boatDriving?.dispose()
     this.boatFishingInput?.dispose()
     this.boatFishing?.cancel()
+    // 钓到一半离开乐园：这一竿记成 cancelled，别漏掉。
+    for (const record of this.boatFishing?.takeCastRecords?.() ?? []) this.onFishingCast(record)
     useGameStore.getState().setBoatHud(null)
     useGameStore.getState().setFishing(null)
     useGameStore.getState().setFishCatalog(null)
@@ -2168,6 +2175,7 @@ import {
   CATCH_PRESENTATION,
   getBoatFishing,
   type BoatFishing,
+  type FishingCastRecord,
   type FishingCatch,
 } from '../themes/shared/boatFishing'
 import { bindBoatFishing, type BoatFishingBinding } from '../themes/shared/bindBoatFishing'

@@ -21,6 +21,8 @@ import {
   createDefaultSaveSlotName,
   createParkWriteLockCoordinator,
   CloudCollectionGateway,
+  CloudFishingCastGateway,
+  FishingCastLog,
   CloudGameSaveGateway,
   CollectionService,
   getGuestOwnerScope,
@@ -112,6 +114,14 @@ export function App() {
     return new CollectionService(
       new IndexedDbCollectionEntryRepository(),
       client ? new CloudCollectionGateway(client) : null,
+    )
+  })
+  // 挥杆日志（规划 1.13.0 T0）：本机先记，登录账号的批量传到 `fishing_casts`；游客只记本机。
+  const [fishingCastLog] = useState(() => {
+    const client = getSupabaseClient()
+    return new FishingCastLog(
+      typeof localStorage === 'undefined' ? null : localStorage,
+      client ? new CloudFishingCastGateway(client) : null,
     )
   })
   const [guestOwnerScope] = useState(() => {
@@ -302,9 +312,16 @@ export function App() {
       })
     }
 
+    const flushCastLog = () => void fishingCastLog.flush(ownerScope)
+    const flushWhenHidden = () => {
+      if (document.hidden) flushCastLog()
+    }
+    document.addEventListener('visibilitychange', flushWhenHidden)
+
     void (async () => {
       writeLock = await writeLockCoordinator.acquire(`${ownerScope}:${activePark.slotId}`)
       syncCollection()
+      flushCastLog()
       if (cancelled) {
         writeLock?.release()
         return
@@ -349,6 +366,8 @@ export function App() {
               })
               .catch((error: unknown) => console.warn('图鉴记录失败', error))
           },
+          onFishingCast: (record) =>
+            fishingCastLog.record(record, { ownerScope, slotId: activePark.slotId }),
         })
         gameRef.current = game
         setActiveGame(game)
@@ -374,6 +393,8 @@ export function App() {
       cancelled = true
       setGameReady(false)
       game?.dispose()
+      document.removeEventListener('visibilitychange', flushWhenHidden)
+      flushCastLog()
       useGameStore.getState().setCatchNote(null)
       syncService?.deactivateSlot(ownerScope, activePark.slotId)
       if (gameRef.current === game) {
@@ -386,6 +407,7 @@ export function App() {
     activePark,
     ownerScope,
     collectionService,
+    fishingCastLog,
     saveRepository,
     localSavePersistence,
     syncService,
