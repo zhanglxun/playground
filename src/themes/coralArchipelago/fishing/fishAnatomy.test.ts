@@ -70,13 +70,13 @@ const ANATOMY: Partial<Record<FishShape, Anatomy>> = {
   },
   fangtooth: {
     aspect: (s) => s.z > s.y * 1.5,
-    aspectNote: '钝头短身',
-    parts: [PART.tooth, PART.tail],
+    aspectNote: '大头短深身、下颌大牙、头棘、小眼',
+    parts: [PART.body, PART.tail, PART.eye, PART.tooth, PART.extra, PART.pectoral, PART.dorsal],
   },
   swallower: {
     aspect: (s) => s.z > s.y * 2,
-    aspectNote: '长身大嘴',
-    parts: [PART.body, PART.tail],
+    aspectNote: '细长身、下颌伸出、肚子鼓、钩牙',
+    parts: [PART.body, PART.tail, PART.eye, PART.tooth, PART.extra, PART.pectoral, PART.dorsal],
   },
 }
 
@@ -113,5 +113,4 @@ describe('new species anatomy guard rails', () => {
     expect(size('garden-eel').distanceTo(size('lamprey'))).toBeGreaterThan(0.3)
   })
 
-  it.todo('swallower (黑叉齿鱼) carries fine teeth along the jaw')
 })

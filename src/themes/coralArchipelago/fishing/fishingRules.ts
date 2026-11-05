@@ -122,6 +122,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     zones: { shallow: 9, reef: 3, drop: 0, open: 0 },
     look: {
       shape: 'fish',
+      body: 'clown',
       proportions: [0.75, 1.1, 1.1],
       color: '#f07a2a',
       accent: '#ffffff',
@@ -195,6 +196,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     zones: { shallow: 2, reef: 7, drop: 0, open: 0 },
     look: {
       shape: 'fish',
+      body: 'tang',
       proportions: [0.9, 1.45, 0.8],
       color: '#2f6fd6',
       accent: '#16233f',
@@ -212,6 +214,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     zones: { shallow: 0, reef: 0, drop: 2.5, open: 3 },
     look: {
       shape: 'fish',
+      body: 'mahi',
       proportions: [1.45, 1, 0.8],
       color: '#7cc04a',
       accent: '#2f8fd6',
@@ -230,6 +233,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     zones: { shallow: 0, reef: 0, drop: 3.5, open: 3.5 },
     look: {
       shape: 'fish',
+      body: 'sardine',
       proportions: [1.15, 0.7, 0.8],
       color: '#c9d6dc',
       accent: '#3a78a8',
@@ -246,6 +250,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     zones: { shallow: 7, reef: 5, drop: 0, open: 0 },
     look: {
       shape: 'fish',
+      body: 'damsel',
       proportions: [0.7, 1.05, 0.9],
       color: '#3f9fe3',
       accent: '#1d5fa8',
@@ -572,13 +577,15 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     look: {
       shape: 'fangtooth',
       proportions: [1.0, 1.0, 1.0],
-      color: '#544d46',
-      accent: '#a79b85',
+      color: '#322a25',
+      accent: '#6a5f55',
+      tail: '#4a4038',
       pattern: 'none',
       patternCount: 1,
     },
     hint: '夜色般的暗水里，有一排细长牙齿。',
-    observation: '尖牙鱼看上去凶猛，身体却不大；它生活在深海，嘴里的长牙是它的显著特征。',
+    observation:
+      '尖牙鱼最长只有十几厘米，身体短而深，头和嘴却大得出奇。下颌那两根长牙相对身体可能是所有鱼里最大的，闭嘴时会插进上颌的小窝里。成鱼近黑到深褐，眼睛不大，靠身体两侧一条深色的侧线感觉水流。',
   },
   {
     id: 'black-swallower',
@@ -590,13 +597,15 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     look: {
       shape: 'swallower',
       proportions: [1.2, 0.85, 0.9],
-      color: '#383947',
-      accent: '#807f88',
+      color: '#2d2623',
+      accent: '#5b4f46',
+      tail: '#5a4e46',
       pattern: 'none',
       patternCount: 1,
     },
     hint: '深水中，一张大嘴从暗影里出现。',
-    observation: '黑叉齿鱼是一种深海鱼，身体细长、嘴很大。它的胃可以伸展，以容纳较大的猎物。',
+    observation:
+      '黑叉齿鱼全身褐黑、没有鳞，最长约 25 厘米。下颌比上颌更靠前，牙又长又向后弯；它的胃能撑得很大，据说能吞下比自己还长的猎物，所以肚子常常鼓鼓的。',
   },
   {
     id: 'grouper',
@@ -724,6 +733,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
       accent: '#3d2e14',
       tail: '#7d6628',
       pattern: 'none',
+      body: 'moray',
     },
     hint: '沉船的窟窿里，探出一个长长的脑袋。',
     observation: '裸胸鳝白天躲在礁石洞里，只露出脑袋，嘴巴一张一合，其实是在呼吸。',

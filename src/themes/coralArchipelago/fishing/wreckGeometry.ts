@@ -154,10 +154,10 @@ export function wreckShoalGeometry(floor: number): THREE.BufferGeometry {
   const colours: number[] = []
   const indices: number[] = []
   const color = new THREE.Color()
-  const vertex = (x: number, y: number, z: number, jitter: number) => {
+  const vertex = (x: number, y: number, z: number, jitter: number, rim = 0) => {
     positions.push(x, y, z)
     // 沉船区要比岛边的浅滩暗一档：颜色按「再深 1.6」去取，到海床处偏移归零，和海床无缝。
-    seabedColor(y - 1.6 * smooth(-7, -3, y), color).multiplyScalar(1 + jitter)
+    seabedColor(y - 1.6 * smooth(-7, -3, y), color).multiplyScalar(1 + jitter + rim)
     colours.push(color.r, color.g, color.b)
   }
   const random = rng(7)
@@ -168,7 +168,11 @@ export function wreckShoalGeometry(floor: number): THREE.BufferGeometry {
       const r = rings[k]!(angle)
       const x = r * Math.cos(angle),
         z = r * Math.sin(angle)
-      vertex(x, k === rings.length - 1 ? floor - 0.15 : shoalY(x, z, floor), z, (random() - 0.5) * 0.02)
+      // 轮廓稍微清晰一点：岸线内侧一圈略亮（干沙/浪蚀的边），岸线外侧一圈略暗（坡脚的阴影）。
+      // 只改颜色，不改高度，坡度不变。
+      const d = r - shoalEdge(angle)
+      const rim = 0.1 * Math.exp(-(((d + 0.4) / 1.0) ** 2)) - 0.09 * Math.exp(-(((d - 2.6) / 1.5) ** 2))
+      vertex(x, k === rings.length - 1 ? floor - 0.15 : shoalY(x, z, floor), z, (random() - 0.5) * 0.02, rim)
     }
   const at = (k: number, j: number) => (k === 0 ? 0 : 1 + (k - 1) * SEG + (j % SEG))
   for (let j = 0; j < SEG; j++) indices.push(0, at(1, j + 1), at(1, j))
@@ -252,9 +256,9 @@ export function wreckGeometry(floor: number): THREE.BufferGeometry {
     for (const side of [-1, 1]) {
       for (let band = 0; band < 3; band++) {
         // 近镜头一侧（+z）的中段上半截塌了一大块；远侧船尾处也有一个小破口，肋骨露在后面。
-        // 近镜头一侧只留一处破口（第 3 站上两层 + 第 4 站最上一层），其余船舷完整：
+        // 近镜头一侧只留一处连成片的破口（第 2 站最上一层、第 3 站上两层、第 4 站上两层），其余船舷完整：
         // 人眼靠连续的船舷线认出这是船；破败感靠这一处破口、断板和折断的桅杆。
-        const nearBreach = side === 1 && ((i === 3 && band > 0) || (i === 4 && band === 2))
+        const nearBreach = side === 1 && ((i === 2 && band === 2) || (i === 3 && band > 0) || (i === 4 && band > 0))
         const farBreach = side === -1 && i === 2 && band === 2
         if (nearBreach || farBreach) continue
         plank(
@@ -268,7 +272,7 @@ export function wreckGeometry(floor: number): THREE.BufferGeometry {
         )
       }
       // 舷边的压条：破口那一段没有了。
-      if (!(side === 1 && i === 3))
+      if (!(side === 1 && i >= 2 && i <= 4))
         beam(point(i, 3, side, 0.025), point(i + 1, 3, side, 0.025), 0.14, TRIM, true)
     }
     beam(
@@ -297,8 +301,8 @@ export function wreckGeometry(floor: number): THREE.BufferGeometry {
           WOOD[(i + k + 1) % 4]!,
           0.09,
         )
-      // 甲板只塌一个洞（第 3 站的后半格），船尾一段甲板是完整的。
-      if (i === 3 && k === 1) continue
+      // 甲板只塌一个洞（第 3 站整格，紧挨着破口），船尾一段甲板和船头一段甲板是完整的。
+      if (i === 3) continue
       deck(-w0, -w1, w1, w0)
     }
   }
@@ -326,9 +330,9 @@ export function wreckGeometry(floor: number): THREE.BufferGeometry {
   // 破口边上折断的木板茬：几根朝外翘起的短板。
   for (const [i, band, lift] of [
     [3, 0, 0.18],
-    [4, 1, 0.14],
+    [4, 0, 0.16],
     [2, 1, 0.22],
-    [2, 2, 0.12],
+    [5, 1, 0.12],
   ] as const) {
     const a = point(i, band + 1, 1, 0.01),
       b = point(i + 1, band + 1, 1, 0.01)
@@ -338,7 +342,7 @@ export function wreckGeometry(floor: number): THREE.BufferGeometry {
   // 栏杆：只剩零星几段。
   for (const side of [-1, 1]) {
     for (const i of [0, 1, 2, 4, 5, 6]) {
-      if (side === 1 && i === 2) continue
+      if (side === 1 && (i === 2 || i === 4)) continue
       const a = point(i, 3, side),
         b: Point = [a[0] + (i === 2 ? -0.12 : 0), a[1] + 0.5, a[2]]
       beam(a, b, 0.11, DARK, true)
@@ -514,6 +518,43 @@ export function wreckGeometry(floor: number): THREE.BufferGeometry {
     place(g, x, z, s * 0.15)
     add(g, [0xb0a78c, 0x9a9a86, 0xa8ad94][Math.floor(random() * 3)]!)
   }
+
+  // 触礁的礁石：船是撞上暗礁才沉的——船头底下垫着几块大礁，船头一侧有几块探出水面的，
+  // 船尾一带零星几块。颜色和形状沿用群岛礁石（偏灰的米色、棱角分明），和岛边的礁石是一家。
+  const reefRock = (x: number, z: number, s: number, top: number, squash = 0.75) => {
+    const g = new THREE.IcosahedronGeometry(1, 0)
+    // 同一位置的顶点拉到同一个偏移上，棱角不裂缝。
+    const shifted = new Map<string, THREE.Vector3>()
+    const p = g.attributes.position!
+    for (let n = 0; n < p.count; n++) {
+      const key = `${p.getX(n).toFixed(3)},${p.getY(n).toFixed(3)},${p.getZ(n).toFixed(3)}`
+      let o = shifted.get(key)
+      if (!o) {
+        o = new THREE.Vector3(random() - 0.5, random() - 0.5, random() - 0.5).multiplyScalar(0.4)
+        shifted.set(key, o)
+      }
+      p.setXYZ(n, p.getX(n) * (1 + o.x), p.getY(n) * (1 + o.y), p.getZ(n) * (1 + o.z))
+    }
+    g.scale(s * (1 + random() * 0.25), s * squash, s * (1 + random() * 0.25))
+    g.rotateY(random() * 6)
+    g.translate(x, top - s * squash, z)
+    add(g, [0xb7b296, 0xa4a68e, 0xc4c0a1, 0xd0c7a7][Math.floor(random() * 4)]!)
+  }
+  for (const [x, z, s, top, squash] of [
+    // 船头底下的礁（顶面就是龙骨的高度，被船体盖住一半）
+    [3.2, 1.7, 1.25, -0.5, 0.8],
+    [4.5, -1.5, 1.05, -0.2, 0.8],
+    [1.8, -2.0, 0.95, -0.9, 0.7],
+    // 探出水面的暗礁（顶面略高于海面）
+    [3.4, 3.5, 1.0, 0.45, 0.8],
+    [6.2, 1.1, 0.8, 0.3, 0.8],
+    [0.6, -3.6, 0.85, 0.2, 0.75],
+    // 船尾附近的几块，露在沙面上
+    [-4.2, 3.1, 0.95, -1.0, 0.7],
+    [-8.0, -2.0, 0.8, -1.3, 0.7],
+    [-1.2, 3.9, 0.7, -0.9, 0.7],
+  ] as const)
+    reefRock(x, z, s, top, squash)
 
   // ————————————————— 遗落的货物（都落在沙面上）—————————————————
   const barrel = (x: number, z: number, tilt: number, lying: boolean, yaw = 0) => {

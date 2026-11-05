@@ -66,8 +66,8 @@ const SILHOUETTE_PROPORTIONS: Partial<Record<FishLook['shape'], readonly [number
   'sea-slug': [0.89, 0.79, 1],
   cuttlefish: [0.92, 0.75, 1.02],
   monkfish: [0.89, 0.69, 1.65],
-  fangtooth: [0.89, 0.9, 1],
-  swallower: [0.89, 0.67, 1],
+  fangtooth: [0.87, 0.81, 0.96],
+  swallower: [0.91, 0.66, 0.74],
 }
 
 /**

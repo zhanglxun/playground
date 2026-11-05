@@ -26,8 +26,8 @@ const triangles = (g: THREE.BufferGeometry) => (g.index?.count ?? g.attributes.p
 describe('沉船礁的布景（规划 1.14.0 A1、§16）', () => {
   it('keeps the ship, corals and cargo in one vertex-coloured mesh inside the budget', () => {
     const geometry = wreckGeometry(-7)
-    // 船 + 珊瑚海草 + 货物（沙洲是另一块，见下）。2026-11-05 由 3,000 放宽：全局面数还有余量（§16）。
-    expect(triangles(geometry)).toBeLessThanOrEqual(4000)
+    // 船 + 珊瑚海草 + 货物（沙洲是另一块，见下）。2026-11-05 由 3,000 放宽：全局面数还有余量（§16）；触礁礁石加入后放到 4,500。
+    expect(triangles(geometry)).toBeLessThanOrEqual(4500)
     expect(triangles(geometry)).toBeGreaterThan(1500)
     expect(geometry.getAttribute('color')).toBeDefined()
     expect([...geometry.attributes.position!.array].every(Number.isFinite)).toBe(true)

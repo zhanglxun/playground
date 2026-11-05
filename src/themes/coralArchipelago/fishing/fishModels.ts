@@ -65,20 +65,28 @@ function fishGeometry(
   // 尾柄封口 + 分叉尾（竖直的两片）。
   const end = [0, 0, -0.42]
   for (let i = 0; i < SIDES; i++) triangle(b, end, ring(4, i + 1), ring(4, i))
-  const notch = [0, 0.02, -0.53]
+  // 尾鳍的三个角：上梢、中间的缺口、下梢。圆尾缺口凸出去，浅叉缺口浅，默认深叉。
+  const [tailTop, notch, tailBottom] =
+    body.tail === 'round'
+      ? [[0, 0.17, -0.6], [0, 0.0, -0.64], [0, -0.15, -0.6]]
+      : body.tail === 'shallow'
+        ? [[0, 0.2, -0.65], [0, 0.02, -0.58], [0, -0.17, -0.63]]
+        : [[0, 0.21, -0.66], [0, 0.02, -0.53], [0, -0.17, -0.64]]
   // Tuna and blue sharks supply their own species-specific tails below.
   if (preview && !['tuna', 'bluefin', 'yellowfin', 'blue-shark'].includes(shape)) {
-    solidFin(b, end, [0, 0.21, -0.66], notch, PART_TAIL, end)
-    solidFin(b, end, notch, [0, -0.17, -0.64], PART_TAIL, end)
+    solidFin(b, end, tailTop, notch, PART_TAIL, end)
+    solidFin(b, end, notch, tailBottom, PART_TAIL, end)
   } else if (!['tuna', 'bluefin', 'yellowfin', 'blue-shark'].includes(shape)) {
-    triangle(b, end, [0, 0.21, -0.66], notch, PART_TAIL)
-    triangle(b, end, notch, [0, -0.17, -0.64], PART_TAIL)
+    triangle(b, end, tailTop, notch, PART_TAIL)
+    triangle(b, end, notch, tailBottom, PART_TAIL)
   }
   // 背鳍：根在背脊上，按 `aFin.x` 往上拉高（镰鱼的长丝、狮子鱼的扇鳍）。
   const dorsalRoot = [0, H * 0.95, 0.02]
-  const dorsalStart = [0, H * 0.98, 0.12],
-    dorsalTip = [0, H + 0.12, -0.04],
-    dorsalEnd = [0, H * 0.8, -0.2]
+  // 鬼头刀的背鳍从头顶一直连到尾柄（`long`）。
+  const longDorsal = body.dorsal === 'long'
+  const dorsalStart = longDorsal ? [0, H * 0.9, 0.34] : [0, H * 0.98, 0.12],
+    dorsalTip = longDorsal ? [0, H + 0.1, 0.04] : [0, H + 0.12, -0.04],
+    dorsalEnd = longDorsal ? [0, H * 0.5, -0.38] : [0, H * 0.8, -0.2]
   if (preview) solidFin(b, dorsalStart, dorsalTip, dorsalEnd, PART_DORSAL, dorsalRoot)
   else triangle(b, dorsalStart, dorsalTip, dorsalEnd, PART_DORSAL, dorsalRoot)
   // 胸鳍保留原有根部与动画缩放，近景增加厚度。
@@ -362,7 +370,10 @@ function fishMaterial(
   material.defines = {
     BLUE_RINGS: shape === 'blue-octopus' ? 1 : 0,
     BLUE_SHARK: shape === 'blue-shark' ? 1 : 0,
-    LAMPREY: shape === 'lamprey' ? 1 : 0,
+    LAMPREY: shape === 'lamprey' && variant !== 'moray' ? 1 : 0,
+    MORAY: shape === 'lamprey' && variant === 'moray' ? 1 : 0,
+    // 背深腹浅：只给举鱼和图鉴的普通鱼形（水下是剪影，不用）。
+    COUNTERSHADE: preview && shape === 'fish' ? 1 : 0,
     SPECIAL_JAW: ['monkfish', 'fangtooth', 'swallower'].includes(shape) ? 1 : 0,
     SEAHORSE: shape === 'seahorse' ? 1 : 0,
     GILL_MARKS:
@@ -557,6 +568,22 @@ function fishMaterial(
             if (vPart < 0.5 && vLocal.y < -0.02) base = mix(base, base * 1.35 + vec3(0.03), 0.6);
           }
         #endif
+        #if COUNTERSHADE == 1
+          // 背深腹浅：上半身压暗一点，肚子提亮一点，鱼立刻有体积（不加面数）。
+          if (vPart < 0.5) {
+            float up = smoothstep(-0.1, 0.12, vLocal.y);
+            base = mix(base * 1.14 + vec3(0.025), base * 0.8, up);
+          }
+        #endif
+        #if MORAY == 1
+          // 裸胸鳝：黄褐色的底，背上一团团深褐的云斑，肚子浅黄，嘴角到眼睛一道深色。
+          if (vPart < 0.5 || (vPart > 1.5 && vPart < 3.5)) {
+            float n = sin(vLocal.z * 23.0 + vLocal.y * 17.0) * sin(vLocal.z * 11.0 - vLocal.x * 31.0 + 0.7) + 0.5 * sin(vLocal.z * 41.0 + vLocal.x * 23.0);
+            float blotch = smoothstep(0.0, 0.45, n) * smoothstep(-0.035, 0.015, vLocal.y) * (1.0 - smoothstep(0.3, 0.37, vLocal.z));
+            base = mix(base, vColorB, blotch * 0.9);
+            if (vPart < 0.5 && vLocal.y < -0.02) base = mix(base, base * 1.25 + vec3(0.05, 0.04, 0.0), 0.7);
+          }
+        #endif
         #if SPECIAL_JAW == 1
           if (vPart < 0.5 && vLocal.z > 0.31 && abs(vLocal.y + 0.026) < 0.008) base *= 0.25;
         #endif
@@ -699,7 +726,7 @@ function shapeGeometry(
                   'fangtooth',
                   'swallower',
                 ].includes(shape)
-              ? specialGeometry(shape, detail)
+              ? specialGeometry(shape, detail, variant)
               : fishGeometry(shape, detail, preview, variant),
     )
     cached.set(key, geometry)
@@ -821,7 +848,9 @@ export function createCatchFish(
     createFishBatch(ctx, shape, 1, {
       underwater: false,
       name: `${name} · ${shape}${variant ? `:${variant}` : ''}`,
-      preview: Boolean(previewLook),
+      // 举在手里的鱼用和图鉴同一档精细度（12 边、实体鳍、刺鲀的刺、狮子鱼的鳍棘）：
+      // 孩子每钓到一条都会看到，水下的剪影不受影响（规划 1.14.0 B1b）。
+      preview: true,
       variant,
     })
   // The observation window shows exactly one species; avoid creating all other
@@ -835,11 +864,12 @@ export function createCatchFish(
   // 举鱼时才造的身子变体（每种有自己解剖表的鱼一个）：用到了才编着色器、才占一次绘制。
   const bodies = new Map<string, FishBatch>()
   const batchFor = (look: FishLook & { shape: FishShape }): FishBatch | undefined => {
-    if (previewLook || !look.body) return batches[look.shape]
-    const key = `${look.shape}:${look.body}`
+    const variant = variantOf(look)
+    if (previewLook || !variant) return batches[look.shape]
+    const key = `${look.shape}:${variant}`
     let batch = bodies.get(key)
     if (!batch) {
-      batch = makeBatch(look.shape, look.body)
+      batch = makeBatch(look.shape, variant)
       bodies.set(key, batch)
       group.add(batch.mesh)
     }

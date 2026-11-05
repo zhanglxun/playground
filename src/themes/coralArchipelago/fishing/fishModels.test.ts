@@ -52,6 +52,86 @@ describe('shared fish models', () => {
     ctx.dispose()
   })
 
+  it('held fish use the close-up tier, and the shared-mesh fish keep their own variants in hand (1.14.0 B1b)', () => {
+    const ctx = new LowPolyModelContext(() => 0)
+    const held = createCatchFish(ctx, 'held')
+    const meshOf = (id: string) => {
+      const species = FISH_SPECIES.find((entry) => entry.id === id)!
+      held.show(species.look)
+      return held.group.children.find((child) => child.visible) as THREE.InstancedMesh
+    }
+    const triangles = (mesh: THREE.InstancedMesh) => mesh.geometry.getAttribute('position').count / 3
+    const clown = meshOf('clownfish')
+    const underwaterBatch = createFishBatch(ctx, 'fish', 1)
+    // 举鱼比水下那一档细（12 边 + 实体鳍），但仍是单个实例、几百面的量级。
+    expect(triangles(clown)).toBeGreaterThan(triangles(underwaterBatch.mesh))
+    expect(triangles(clown)).toBeLessThan(2000)
+    // 刺鲀有刺、狮子鱼有鳍棘：各自是不同的几何体，面数比小丑鱼多。
+    for (const id of ['porcupine-puffer', 'lionfish']) {
+      const mesh = meshOf(id)
+      expect(mesh.geometry, id).not.toBe(clown.geometry)
+      expect(triangles(mesh), id).toBeGreaterThan(triangles(clown))
+      expect(triangles(mesh), id).toBeLessThan(3000)
+    }
+    // 镰鱼的长丝是 `filament` 变体：同样是独立的几何体（或至少不是小丑鱼那一个）。
+    expect(meshOf('moorish-idol').geometry).not.toBe(clown.geometry)
+    ctx.dispose()
+  })
+
+  it('gives the eight shared-mesh fish their own bodies without changing their bounding boxes (1.14.0 B1b)', () => {
+    const ctx = new LowPolyModelContext(() => 0)
+    const box = (mesh: THREE.InstancedMesh) => {
+      mesh.geometry.computeBoundingBox()
+      return mesh.geometry.boundingBox!.getSize(new THREE.Vector3())
+    }
+    const specimen = createCatchFish(ctx, 'held')
+    const meshOf = (look: FishLook) => {
+      specimen.show(look)
+      return specimen.group.children.find((child) => child.visible) as THREE.InstancedMesh
+    }
+    const plain = box(meshOf({ ...FISH_SPECIES.find((s) => s.id === 'clownfish')!.look, body: undefined }))
+    const seen = new Set<THREE.BufferGeometry>()
+    for (const id of [
+      'clownfish',
+      'porcupine-puffer',
+      'lionfish',
+      'moorish-idol',
+      'blue-tang',
+      'mahi-mahi',
+      'silver-sardine',
+      'blue-stripe-damsel',
+    ]) {
+      const mesh = meshOf(FISH_SPECIES.find((s) => s.id === id)!.look)
+      // 每种一个自己的几何体。
+      expect(seen.has(mesh.geometry), id).toBe(false)
+      seen.add(mesh.geometry)
+      // 包围盒和共用网格的偏差不超过 8%（高、宽可以略小，因为截面是收小的；长不能变）。
+      const size = box(mesh)
+      expect(Math.abs(size.z - plain.z) / plain.z, `${id} length`).toBeLessThan(0.08)
+      // 刺鲀的刺、狮子鱼的鳍棘本来就往外长，高宽不比。
+      if (id === 'porcupine-puffer' || id === 'lionfish') continue
+      expect(size.y, `${id} height`).toBeLessThanOrEqual(plain.y * 1.08)
+      expect(size.x, `${id} width`).toBeLessThanOrEqual(plain.x * 1.08)
+    }
+    ctx.dispose()
+  })
+
+  it('builds the moray eel as its own body: toothed open jaw and one continuous dorsal fin, not a lamprey disc', () => {
+    const ctx = new LowPolyModelContext(() => 0)
+    const specimen = createCatchFish(ctx, 'held')
+    const look = (id: string) => FISH_SPECIES.find((s) => s.id === id)!.look
+    specimen.show(look('moray-eel'))
+    const moray = specimen.group.children.find((child) => child.visible) as THREE.InstancedMesh
+    specimen.show(look('sea-lamprey'))
+    const lamprey = specimen.group.children.find((child) => child.visible) as THREE.InstancedMesh
+    expect(moray.geometry).not.toBe(lamprey.geometry)
+    const count = (mesh: THREE.InstancedMesh) => mesh.geometry.getAttribute('position').count / 3
+    expect(count(moray)).toBeGreaterThan(300)
+    expect(count(moray)).toBeLessThan(3000)
+    expect([...moray.geometry.getAttribute('position').array].every(Number.isFinite)).toBe(true)
+    ctx.dispose()
+  })
+
   it('restricts whale sharks to open water and lantern fish to nighttime', () => {
     for (const zone of ['shallow', 'reef', 'drop', 'open'] as const) {
       for (const night of [false, true]) {
