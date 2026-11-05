@@ -1240,7 +1240,8 @@ export const GROUNDS: readonly FishingGround[] = [
     radius: 16,
     // 2026-11-05 用户：沉船礁要离主岛远一些，开出去才有「突然发现」的惊喜。
     minHomeDistance: 75,
-    reaches: [120, 114, 126, 108, 100],
+    // 钓点圈（半径 13.5）要整个落在软边界 130 以内，所以最远只到 114。
+    reaches: [114, 110, 108, 104, 100],
     exclusiveChance: 0.6,
     guide: '远远的海面上露出歪歪的桅杆，水下是一艘长满珊瑚的老船。',
     arrival: '一艘老船沉在这里，船身上长满了珊瑚。听，鱼儿都在船里游来游去！',

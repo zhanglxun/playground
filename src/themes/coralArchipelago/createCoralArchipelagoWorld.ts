@@ -17,8 +17,12 @@ import { createAngler, type Angler } from './fishing/angler'
 import { createArchipelagoEcology } from './archipelagoEcology'
 import { createReefLife } from './fishing/reefLife'
 import { treasureSpots } from './fishing/fishingTreasures'
+import { applySeabedShading, seabedColor } from './seabedShading'
+export { seabedColor }
 import { groundSites, groundSpotCandidates } from './fishing/fishingGrounds'
 import { createGroundScenery } from './fishing/groundScenery'
+import { wreckLanternPoint } from './fishing/wreckGeometry'
+import { WRECK_HEADING } from './fishing/wreckShape'
 import { archipelagoFerries, ferryPose } from './archipelagoFerry'
 import { FishingSession } from './fishing/fishingSession'
 import { fishingSpotCandidates, seededRandom } from './fishing/fishingSpots'
@@ -43,28 +47,7 @@ const SHALLOW_DETAIL = 2.2
 const CURVE_TOLERANCE = 0.1
 const SKIRT = 1500
 
-/** 海床配色：沙岸 → 亮青沙晕 → 绿松石礁坪 → 断崖 → nowsome 深青。 */
-const DRY_SAND = new THREE.Color(0xf1d89d)
-const WET_SAND = new THREE.Color(0xb5a477)
-const HALO = new THREE.Color(0x6fd8c6)
-const REEF_FLAT = new THREE.Color(0x2b9ea6)
-const DROP = new THREE.Color(0x10718a)
-const DEEP = new THREE.Color(0x0a5f7c)
 const UP = new THREE.Vector3(0, 1, 0)
-
-export function seabedColor(y: number, target = new THREE.Color()): THREE.Color {
-  if (y > 0) return target.copy(WET_SAND).lerp(DRY_SAND, THREE.MathUtils.smoothstep(y, 0.12, 0.75))
-  const depth = -y
-  return (
-    target
-      .copy(WET_SAND)
-      .lerp(HALO, THREE.MathUtils.smoothstep(depth, 0, 1.3))
-      .lerp(REEF_FLAT, THREE.MathUtils.smoothstep(depth, 1, 3.4))
-      // 柔和外沿（同珊瑚秘湾 0.7～5.8 的长渐变）：三段颜色互相叠开，坡上没有一条色线。
-      .lerp(DROP, THREE.MathUtils.smoothstep(depth, 2.6, 5.4))
-      .lerp(DEEP, THREE.MathUtils.smoothstep(depth, 4.4, 6.9))
-  )
-}
 
 /**
  * 自适应海床网格的拓扑与高度——纯数据，便于单测检查缝隙。
@@ -225,41 +208,7 @@ function createSeabed(
   const material = ctx.material(
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }),
   )
-  // 着色器沿用珊瑚秘湾海床（焦散 / 沙粒 / 湿沙带），焦散强一档：参考视频 8/9
-  // 的浅滩是清楚的网格光纹，而不是珊瑚秘湾那种若有若无的温和焦散。
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.coveTime = time
-    shader.vertexShader = 'varying vec3 coveWorld;\n' + shader.vertexShader
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      '#include <begin_vertex>\ncoveWorld=(modelMatrix*vec4(position,1.0)).xyz;',
-    )
-    shader.fragmentShader =
-      'uniform float coveTime; varying vec3 coveWorld;\n' + shader.fragmentShader
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <color_fragment>',
-      `#include <color_fragment>
-      vec2 q=coveWorld.xz*1.6;
-      q += vec2(sin(q.y*.67+coveTime*.4),cos(q.x*.6-coveTime*.3))*.65;
-      float cells=abs(sin(q.x+sin(q.y*.7))+sin(q.y+cos(q.x*.6)));
-      float caustic=pow(1.0-smoothstep(.02,.2,cells),2.0);
-      float underwater=(1.0-smoothstep(-.08,.08,coveWorld.y))*(1.0-smoothstep(2.4,4.2,-coveWorld.y));
-      diffuseColor.rgb += vec3(.07,.1,.085)*caustic*underwater;
-      float sandGrain=fract(sin(dot(coveWorld.xz,vec2(127.1,311.7)))*43758.5453);
-      float sandMask=smoothstep(-.15,.15,coveWorld.y);
-      diffuseColor.rgb *= 1.0+(sandGrain-.5)*.045*sandMask;
-      float wetBand=smoothstep(-.06,.06,coveWorld.y)*(1.0-smoothstep(.15,.55,coveWorld.y));
-      float wash=.5+.5*sin(coveTime*1.14+coveWorld.x*.15+coveWorld.z*.12);
-      diffuseColor.rgb *= 1.0-wetBand*wash*.075;
-    `,
-    )
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <roughnessmap_fragment>',
-      `#include <roughnessmap_fragment>
-      roughnessFactor=mix(.48,1.0,smoothstep(.05,.65,abs(coveWorld.y)));`,
-    )
-  }
-  material.customProgramCacheKey = () => 'coral-archipelago-seabed-v1'
+  applySeabedShading(material, time)
   const mesh = new THREE.Mesh(geometry, material)
   mesh.receiveShadow = true
   mesh.userData.sceneElementId = 'archipelago-seabed'
@@ -416,7 +365,9 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
       time = { value: 0 }
     root.name = `Coral Archipelago · ${layout.id}`
     root.add(createSeabed(ctx, layout, time), createWater(ctx, time), createFoam(ctx, layout, time))
-    const navigation = createArchipelagoNavigation(layout)
+    // 沉船的船体挡路：布景建好以后才知道，所以先挂一个回调。
+    const obstacles: { wreck?: (x: number, z: number) => boolean } = {}
+    const navigation = createArchipelagoNavigation(layout, (x, z) => obstacles.wreck?.(x, z) ?? false)
     attachBoatNavigation(root, navigation)
     // 钓鱼会话：`Game` 用真实时间推进它；画面每帧读它的钓点与浮标。
     // 固定种子：预览与截图每次一样，开局的钓点位置也稳定。
@@ -436,7 +387,35 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
     attachBoatFishing(root, fishing)
     const fishingVisuals = createFishingVisuals(ctx, root, fishing, time)
     const ecology = createArchipelagoEcology(ctx, root, layout)
-    const reefLife = createReefLife(ctx, root, layout)
+    // 沉船桅杆上的小灯：夜里并且沉船礁开放时亮一团暖光。
+    const wreckSite = fishing.groundSites.find((site) => site.ground.id === 'wreck')
+    const lamp = wreckLanternPoint()
+    const lampWorld = wreckSite && {
+      x: wreckSite.x + lamp.x * Math.cos(WRECK_HEADING) + lamp.z * Math.sin(WRECK_HEADING),
+      z: wreckSite.z - lamp.x * Math.sin(WRECK_HEADING) + lamp.z * Math.cos(WRECK_HEADING),
+    }
+    const reefLife = createReefLife(
+      ctx,
+      root,
+      layout,
+      lampWorld
+        ? [
+            {
+              ...lampWorld,
+              y: lamp.y,
+              color: '#ffc864',
+              size: 0.95,
+              active: (conditions) =>
+                conditions.night && fishing.openGrounds.some((open) => open.id === 'wreck'),
+            },
+          ]
+        : [],
+      wreckSite && {
+        x: wreckSite.x,
+        z: wreckSite.z,
+        active: () => fishing.openGrounds.some((open) => open.id === 'wreck'),
+      },
+    )
     // 钓场的布景（沉船礁等）：钓场开放以后才显示，没开放时隐藏、不占预算。
     const groundScenery = createGroundScenery(
       ctx,
@@ -445,6 +424,7 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
       (x, z) => archipelagoHeight(layout, x, z),
       (ground) => fishing.openGrounds.some((open) => open.id === ground),
     )
+    obstacles.wreck = groundScenery.blocks
     let boatPose = ARCHIPELAGO_CRUISE.poseAt(0, CRUISE_SPEED)
     // 玩家的小艇：尾浪保持原样，只是老白沫（3 秒以后）每个采样少两片，碎片少一条边。
     const effects = createCoveWaterEffects(ctx, root, {

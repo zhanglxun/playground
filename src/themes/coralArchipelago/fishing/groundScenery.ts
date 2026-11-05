@@ -1,192 +1,11 @@
 import * as THREE from 'three'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { wreckGeometry, wreckShoalGeometry, wreckWaterline } from './wreckGeometry'
+import { applySeabedShading } from '../seabedShading'
+import { WRECK_HEADING, wreckHullBlocks } from './wreckShape'
+export { wreckGeometry } from './wreckGeometry'
 import type { LowPolyModelContext } from '../../shared/lowPolyModelContext'
 import type { GroundId } from './fishingRules'
 import type { GroundSite } from './fishingGrounds'
-
-/**
- * 钓场的布景（规划 1.14.0 A1）：每个钓场一块顶点色低面几何体，**一次绘制、一种材质**，
- * 钓场开放以后才出现（没开放时整个隐藏、不占预算）。面数上限 3,000。
- *
- * 沉船礁：一座海山（沙色的圆台）托着一艘歪倒的老船——船头翘出水面，一根歪歪的桅杆戳在
- * 海面上方，船肋像肋骨一样一排排立着，船身上长满珊瑚。远远就能认出来。
- */
-
-type Part = { geometry: THREE.BufferGeometry; color: number }
-
-function paint(geometry: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
-  const g = geometry.index ? geometry.toNonIndexed() : geometry
-  g.deleteAttribute('uv')
-  const color = new THREE.Color(hex)
-  const count = g.getAttribute('position').count
-  const colors = new Float32Array(count * 3)
-  for (let i = 0; i < count; i++) colors.set([color.r, color.g, color.b], i * 3)
-  g.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-  return g
-}
-
-function merge(parts: Part[]): THREE.BufferGeometry {
-  const merged = mergeGeometries(parts.map((part) => paint(part.geometry, part.color)))
-  if (!merged) throw new Error('ground scenery merge failed')
-  merged.computeVertexNormals()
-  return merged
-}
-
-const WOOD = [0x6b4a2f, 0x7a5636, 0x5a3e27]
-const CORAL = [0xe0735c, 0xf0a04b, 0xc65f9a, 0xe9c25a, 0x8a6fd0]
-
-/** 一块有位置、朝向的盒子。 */
-function box(
-  size: [number, number, number],
-  at: [number, number, number],
-  rotation: [number, number, number] = [0, 0, 0],
-): THREE.BufferGeometry {
-  const g = new THREE.BoxGeometry(...size)
-  g.applyMatrix4(
-    new THREE.Matrix4().compose(
-      new THREE.Vector3(...at),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(...rotation)),
-      new THREE.Vector3(1, 1, 1),
-    ),
-  )
-  return g
-}
-
-/**
- * 沉船礁。`floor` 是钓场中心的海床高度（负数）。船沿 +x 方向：船尾在 -x、沉在水下，
- * 船头在 +x、翘出水面；整艘船整体往一边倾（绕 x 轴转一点）。
- */
-export function wreckGeometry(floor: number): THREE.BufferGeometry {
-  const parts: Part[] = []
-  // 海山：从海床升到水下约 1.8 的圆台，沙色，顶上是船躺的地方。
-  const top = -2.5
-  const mound = new THREE.CylinderGeometry(5.2, 9.5, top - floor, 12, 1)
-  mound.translate(0, (top + floor) / 2, 0)
-  parts.push({ geometry: mound, color: 0x8da57c })
-  parts.push({
-    geometry: new THREE.CylinderGeometry(4.2, 5.2, 0.5, 10).translate(0, top + 0.1, 0),
-    color: 0xb4b284,
-  })
-
-  // 船体：龙骨是一条从船尾（水下）往船头（水面上）翘的斜线。
-  const keelAt = (t: number): [number, number, number] => [
-    -5 + t * 10,
-    top + 0.35 + t * t * 3.1,
-    0,
-  ]
-  const slope = (t: number) => Math.atan2(6.2 * t, 10) * 0.9
-  // 龙骨
-  for (let i = 0; i < 6; i++) {
-    const a = keelAt(i / 6),
-      b = keelAt((i + 1) / 6)
-    const mid: [number, number, number] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0]
-    parts.push({
-      geometry: box([Math.hypot(b[0] - a[0], b[1] - a[1]) + 0.05, 0.28, 0.34], mid, [0, 0, slope((i + 0.5) / 6)]),
-      color: WOOD[0]!,
-    })
-  }
-  // 船肋：一排排从龙骨两侧弯上去的弧，船头的几根最高，船尾的断了半截。
-  for (let i = 0; i < 8; i++) {
-    const t = (i + 0.5) / 8
-    const base = keelAt(t)
-    const reach = 1.9 - Math.abs(t - 0.45) * 1.6
-    const broken = t < 0.3
-    for (const side of [-1, 1]) {
-      const pieces = broken ? 2 : 4
-      let from: [number, number, number] = [base[0], base[1], side * 0.15]
-      for (let k = 1; k <= pieces; k++) {
-        const u = k / 4
-        const to: [number, number, number] = [
-          base[0],
-          base[1] + Math.sin(u * 1.35) * (reach + 0.5),
-          side * (0.15 + Math.sin(u * 1.45) * reach * 0.9),
-        ]
-        const mid: [number, number, number] = [
-          (from[0] + to[0]) / 2,
-          (from[1] + to[1]) / 2,
-          (from[2] + to[2]) / 2,
-        ]
-        const dy = to[1] - from[1],
-          dz = to[2] - from[2]
-        parts.push({
-          geometry: box([0.18, Math.hypot(dy, dz) + 0.06, 0.18], mid, [Math.atan2(dz, dy) * -1, 0, slope(t) * 0.6]),
-          color: WOOD[(i + k) % 3]!,
-        })
-        from = to
-      }
-    }
-  }
-  // 几块甲板板：船尾还连着，别处断了。
-  for (let i = 0; i < 4; i++) {
-    const t = 0.12 + i * 0.07
-    const at = keelAt(t)
-    parts.push({
-      geometry: box([0.9, 0.12, 1.9], [at[0], at[1] + 1.3, 0], [0, 0, slope(t)]),
-      color: WOOD[(i + 1) % 3]!,
-    })
-  }
-  // 船头：一根翘出水面的斜艏柱。
-  const prow = keelAt(1)
-  parts.push({
-    geometry: box([0.3, 2.4, 0.3], [prow[0] + 0.25, prow[1] + 0.9, 0], [0, 0, -0.5]),
-    color: WOOD[1]!,
-  })
-  // 桅杆：从船中靠前的地方斜着戳出水面（海面在 y = 0），桅杆顶有一根横桁。
-  const step = keelAt(0.55)
-  const lean = 0.34
-  const mastLength = 7.6
-  const mastBase: [number, number, number] = [step[0], step[1], 0]
-  const mastMid: [number, number, number] = [
-    mastBase[0] + Math.sin(lean) * mastLength * 0.5,
-    mastBase[1] + Math.cos(lean) * mastLength * 0.5,
-    0,
-  ]
-  parts.push({ geometry: box([0.3, mastLength, 0.3], mastMid, [0, 0, -lean]), color: WOOD[2]! })
-  const mastTop: [number, number, number] = [
-    mastBase[0] + Math.sin(lean) * mastLength * 0.82,
-    mastBase[1] + Math.cos(lean) * mastLength * 0.82,
-    0,
-  ]
-  parts.push({ geometry: box([0.16, 0.16, 3.2], mastTop, [0.15, 0, -lean * 0.6]), color: WOOD[0]! })
-  // 破帆：挂在横桁上的一小片布。
-  parts.push({
-    geometry: box([0.05, 1.5, 1.5], [mastTop[0] + 0.05, mastTop[1] - 0.85, 0.7], [0.2, 0, -lean * 0.5]),
-    color: 0xe8dcc0,
-  })
-
-  // 珊瑚：长在船体、海山上的小丛，几块低面石头拼成。
-  const rng = (() => {
-    let state = 20261105
-    return () => {
-      state = (state * 1664525 + 1013904223) >>> 0
-      return state / 4294967296
-    }
-  })()
-  for (let i = 0; i < 18; i++) {
-    const onHull = i < 11
-    const t = rng()
-    const base = onHull ? keelAt(0.1 + t * 0.7) : ([(rng() - 0.5) * 8, top + 0.35, (rng() - 0.5) * 6] as [number, number, number])
-    const at: [number, number, number] = onHull
-      ? [base[0], base[1] + 0.2 + rng() * 1.1, (rng() - 0.5) * 1.6]
-      : base
-    const size = 0.28 + rng() * 0.3
-    parts.push({
-      geometry: new THREE.IcosahedronGeometry(size, 0).translate(...at),
-      color: CORAL[Math.floor(rng() * CORAL.length)]!,
-    })
-    parts.push({
-      geometry: new THREE.ConeGeometry(size * 0.55, size * 2.2, 5).translate(
-        at[0] + (rng() - 0.5) * 0.4,
-        at[1] + size * 0.9,
-        at[2] + (rng() - 0.5) * 0.4,
-      ),
-      color: CORAL[Math.floor(rng() * CORAL.length)]!,
-    })
-  }
-  // 船比海山上的平台大一圈：船、桅杆和珊瑚整体放大（以平台顶面为基准），海山不动。
-  for (const part of parts.slice(2)) part.geometry.translate(0, -top, 0).scale(1.3, 1.3, 1.3).translate(0, top, 0)
-  return merge(parts)
-}
 
 /**
  * 发光湾（规划 1.14.0 A2）：一张贴着水面的、会呼吸的蓝绿色光。圆形，边缘淡出；光里有细碎的
@@ -258,6 +77,149 @@ function glowBay(ctx: LowPolyModelContext): { mesh: THREE.Mesh; tick(time: numbe
   }
 }
 
+
+/**
+ * 沉船吃水线上的浪花和向外扩散的涟漪（规划 1.14.0 §16）：一块几何、一个着色器。
+ * 浪花是沿船身与海面交线的一条宽带，白沫随时间翻动；涟漪是两圈贴着交线向外扩的椭圆，边扩边淡。
+ */
+function wreckSeaEffects(ctx: LowPolyModelContext): { mesh: THREE.Mesh; tick(time: number): void } {
+  const uniforms = { uTime: { value: 0 } }
+  const positions: number[] = []
+  const kinds: number[] = [] // 0 = 浪花，1 = 涟漪
+  const edges: number[] = [] // 浪花带的内(0)外(1)；涟漪环的内外
+  const along: number[] = [] // 沿线位置，给噪声用
+  const phases: number[] = []
+  const centres: number[] = []
+  const lines = wreckWaterline()
+  // 浪花：左右舷各一条带，向外 0.6。
+  for (const { side, points } of lines) {
+    let length = 0
+    for (let k = 0; k + 1 < points.length; k++) {
+      const a = points[k]!,
+        b = points[k + 1]!
+      const s0 = length
+      length += Math.hypot(b.x - a.x, b.z - a.z)
+      const quad: [number, number, number, number, number][] = [
+        [a.x, a.z, 0, s0, 0],
+        [b.x, b.z, 0, length, 0],
+        [b.x, b.z + side * 0.95, 1, length, 0],
+        [a.x, a.z + side * 0.95, 1, s0, 0],
+      ]
+      for (const index of [0, 1, 2, 0, 2, 3]) {
+        const [x, z, edge, s] = quad[index]!
+        positions.push(x, 0.045, z)
+        kinds.push(0)
+        edges.push(edge)
+        along.push(s)
+        phases.push(side)
+        centres.push(0, 0)
+      }
+    }
+  }
+  // 涟漪：以交线的范围为椭圆，两圈错开相位。
+  const all = lines.flatMap((line) => line.points)
+  if (all.length) {
+    const minX = Math.min(...all.map((p) => p.x)),
+      maxX = Math.max(...all.map((p) => p.x))
+    const cx = (minX + maxX) / 2,
+      cz = all.reduce((sum, p) => sum + p.z, 0) / all.length
+    const rx = (maxX - minX) / 2 + 0.6,
+      rz = Math.max(...all.map((p) => Math.abs(p.z - cz))) + 0.4
+    const SEG = 28
+    for (const phase of [0, 0.5]) {
+      for (let j = 0; j < SEG; j++) {
+        const a0 = (j / SEG) * Math.PI * 2,
+          a1 = ((j + 1) / SEG) * Math.PI * 2
+        const ring = (angle: number, inner: number) =>
+          [cx + Math.cos(angle) * (rx * (0.9 + 0.1 * inner)), cz + Math.sin(angle) * (rz * (0.9 + 0.1 * inner))] as const
+        const corners = [
+          [...ring(a0, 0), 0, a0],
+          [...ring(a1, 0), 0, a1],
+          [...ring(a1, 1), 1, a1],
+          [...ring(a0, 1), 1, a0],
+        ] as const
+        for (const index of [0, 1, 2, 0, 2, 3]) {
+          const [x, z, edge, angle] = corners[index]!
+          positions.push(x, 0.04, z)
+          kinds.push(1)
+          edges.push(edge)
+          along.push(angle * 3)
+          phases.push(phase)
+          centres.push(cx, cz)
+        }
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('aKind', new THREE.Float32BufferAttribute(kinds, 1))
+  geometry.setAttribute('aEdge', new THREE.Float32BufferAttribute(edges, 1))
+  geometry.setAttribute('aAlong', new THREE.Float32BufferAttribute(along, 1))
+  geometry.setAttribute('aPhase', new THREE.Float32BufferAttribute(phases, 1))
+  geometry.setAttribute('aCentre', new THREE.Float32BufferAttribute(centres, 2))
+  const material = ctx.material(
+    new THREE.ShaderMaterial({
+      uniforms,
+      transparent: true,
+      depthWrite: false,
+      vertexShader: `
+        uniform float uTime;
+        attribute float aKind;
+        attribute float aEdge;
+        attribute float aAlong;
+        attribute float aPhase;
+        attribute vec2 aCentre;
+        varying float vKind;
+        varying float vEdge;
+        varying float vAlong;
+        varying float vFade;
+        void main() {
+          vKind = aKind; vEdge = aEdge; vAlong = aAlong; vFade = 1.0;
+          vec3 p = position;
+          if (aKind > 0.5) {
+            // 涟漪：从船身交线的椭圆向外扩 70%，边扩边淡。
+            float t = fract(uTime * 0.16 + aPhase);
+            p.xz = aCentre + (p.xz - aCentre) * (1.0 + t * 0.7);
+            vFade = (1.0 - t) * smoothstep(0.0, 0.12, t);
+          }
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+        }`,
+      fragmentShader: `
+        uniform float uTime;
+        varying float vKind;
+        varying float vEdge;
+        varying float vAlong;
+        varying float vFade;
+        float hash(float n) { return fract(sin(n) * 43758.5453); }
+        float noise(float x) { float i = floor(x); float f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(hash(i), hash(i + 1.0), f); }
+        void main() {
+          float alpha;
+          if (vKind < 0.5) {
+            // 浪花：贴船身一侧最白，往外碎成断续的白沫，沿线不停翻动。
+            float lump = noise(vAlong * 2.6 - uTime * 0.7) * 0.6 + noise(vAlong * 6.5 + uTime * 0.9) * 0.4;
+            alpha = (1.0 - smoothstep(0.0, 1.0, vEdge)) * (0.6 + 0.4 * lump);
+            alpha *= smoothstep(0.15, 0.35, lump + (1.0 - vEdge) * 0.45);
+          } else {
+            // 涟漪：一圈细线，断续，更淡。
+            float ring = 1.0 - abs(vEdge - 0.5) * 2.0;
+            float broken = smoothstep(0.35, 0.6, noise(vAlong * 1.4 + uTime * 0.2));
+            alpha = ring * broken * vFade * 0.75;
+          }
+          if (alpha < 0.01) discard;
+          gl_FragColor = vec4(0.93, 0.99, 0.97, alpha);
+        }`,
+    }),
+  )
+  const mesh = new THREE.Mesh(ctx.geometry(geometry), material)
+  mesh.renderOrder = 5
+  return {
+    mesh,
+    tick(time) {
+      uniforms.uTime.value = time
+    },
+  }
+}
+
 const BUILDERS: Partial<Record<GroundId, (floor: number) => THREE.BufferGeometry>> = {
   wreck: wreckGeometry,
 }
@@ -275,8 +237,36 @@ export function createGroundScenery(
   const material = ctx.material(
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, flatShading: true }),
   )
+  // 沙洲：和群岛的海床同一种材质与光影（焦散、沙粒、顶点色按水深渐变），平滑着色。
+  const shoalTime = { value: 0 }
+  const shoalMaterial = ctx.material(
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }),
+  )
+  applySeabedShading(shoalMaterial, shoalTime, 0.4)
+  // The shared sea is intentionally almost transparent. Apply depth absorption only to
+  // this prop so submerged timber reads as underwater without recoloring the whole sea.
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = 'varying float wreckWorldY;\n' + shader.vertexShader
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\nwreckWorldY = (modelMatrix * vec4(transformed, 1.0)).y;',
+    )
+    shader.fragmentShader = 'varying float wreckWorldY;\n' + shader.fragmentShader
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+      float depth = max(0.0, 0.02 - wreckWorldY);
+      float wet = smoothstep(0.015, 0.22, depth);
+      float absorption = wet * (0.10 + 0.55 * (1.0 - exp(-depth * 0.32)));
+      diffuseColor.rgb *= mix(vec3(1.0), vec3(0.62, 0.93, 1.05), wet);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.003, 0.105, 0.135), absorption);
+      `,
+    )
+  }
+  material.customProgramCacheKey = () => 'archipelago-wreck-depth-v2'
   const group = new THREE.Group()
   group.name = 'archipelago-ground-scenery'
+  const hulls: GroundSite[] = []
   const pieces: { id: GroundId; object: THREE.Object3D; tick?: (time: number) => void }[] = []
   for (const site of sites) {
     let object: THREE.Object3D | undefined
@@ -284,9 +274,20 @@ export function createGroundScenery(
     const build = BUILDERS[site.ground.id]
     if (build) {
       const mesh = new THREE.Mesh(ctx.geometry(build(floorAt(site.x, site.z))), material)
-      // 船头朝向每个钓场固定：朝着群岛中心略偏一点，不论怎么看都不是正对着镜头。
-      mesh.rotation.y = Math.atan2(-site.z, -site.x) + 0.6
-      object = mesh
+      // 朝向固定（船头往屏幕右上翘），见 `WRECK_HEADING`；浪花和涟漪跟着船一起转。
+      const wreck = new THREE.Group()
+      wreck.rotation.y = WRECK_HEADING
+      const sea = wreckSeaEffects(ctx)
+      const shoal = new THREE.Mesh(ctx.geometry(wreckShoalGeometry(floorAt(site.x, site.z))), shoalMaterial)
+      shoal.receiveShadow = true
+      for (const child of [mesh, shoal, sea.mesh]) child.frustumCulled = false
+      wreck.add(shoal, mesh, sea.mesh)
+      object = wreck
+      tick = (time) => {
+        shoalTime.value = time
+        sea.tick(time)
+      }
+      if (site.ground.id === 'wreck') hulls.push(site)
     } else if (site.ground.id === 'glow') {
       const bay = glowBay(ctx)
       object = bay.mesh
@@ -304,6 +305,10 @@ export function createGroundScenery(
   root.add(group)
   return {
     group,
+    /** 开船不能穿过沉船：船体周围这一圈不可通行（沉船露出来了才算）。 */
+    blocks(x: number, z: number) {
+      return hulls.some((site) => isOpen('wreck') && wreckHullBlocks(site, x, z))
+    },
     /** 每帧：开放了的钓场显示布景。 */
     update(time = 0) {
       for (const piece of pieces) {

@@ -77,7 +77,7 @@ describe('钓场的位置（规划 1.14.0 N1）', () => {
     const wreck = sites.find((site) => site.ground.id === 'wreck')!
     expect(shoreDistance(home, wreck.x, wreck.z)).toBeGreaterThan(70)
     // 还在能开船到的范围里：钓场的钓点圈都在软边界（130）以内。
-    expect(Math.hypot(wreck.x, wreck.z + 9) + 7).toBeLessThan(130)
+    expect(Math.hypot(wreck.x, wreck.z + 9) + 13.5).toBeLessThan(130)
     for (const candidate of groundSpotCandidates(layout).filter((c) => c.ground === 'wreck'))
       expect(Math.hypot(candidate.x, candidate.z + 9)).toBeLessThan(130)
   })

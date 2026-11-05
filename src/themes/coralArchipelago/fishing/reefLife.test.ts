@@ -248,3 +248,49 @@ describe('大鱼沉在水下、体型压了一档', () => {
     expect(whale.depth).toBeGreaterThan(1.4)
   })
 })
+
+describe('绕着沉船游的常驻鱼群（规划 1.14.0 §16）', () => {
+  const site = { x: 79.4, z: 72.8 }
+  const setup = (open: { value: boolean }) => {
+    const ctx = new LowPolyModelContext(heightAt)
+    const life = createReefLife(ctx, new THREE.Group(), layout, [], {
+      ...site,
+      active: () => open.value,
+    })
+    return { ctx, life }
+  }
+  const nearWreck = (life: ReturnType<typeof createReefLife>) =>
+    life.fish.filter(
+      (one) =>
+        !one.hidden && Math.hypot(one.x - site.x, one.z - site.z) < 20 && one.species.grounds?.wreck,
+    )
+
+  it('keeps them out of the water until the wreck is open', () => {
+    const open = { value: false }
+    const { life } = setup(open)
+    for (let t = 0; t < 5; t += FRAME) life.update(t, null, DAY)
+    expect(nearWreck(life)).toHaveLength(0)
+    open.value = true
+    life.update(5, null, DAY)
+    expect(nearWreck(life).length).toBe(11)
+  })
+
+  it('swims them round the hull and keeps them off the ship', () => {
+    const open = { value: true }
+    const { life } = setup(open)
+    let nearest = Infinity,
+      farthest = 0
+    for (let t = 0; t < 120; t += FRAME) {
+      life.update(t, null, DAY)
+      if (t < 20) continue
+      for (const one of nearWreck(life)) {
+        const d = Math.hypot(one.x - site.x, one.z - site.z)
+        nearest = Math.min(nearest, d)
+        farthest = Math.max(farthest, d)
+      }
+    }
+    // 绕在船体（半长约 8.3）外面，也没有游散到钓点圈（13.5）很远的地方。
+    expect(nearest).toBeGreaterThan(9)
+    expect(farthest).toBeLessThan(20)
+  })
+})

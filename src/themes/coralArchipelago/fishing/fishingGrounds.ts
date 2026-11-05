@@ -2,6 +2,7 @@ import { archipelagoHeight, shoreDistance, type ArchipelagoLayout } from '../arc
 import { SEA_CENTRE, archipelagoBerths, isArchipelagoNavigable } from '../archipelagoNavigation'
 import { GROUNDS, fishingZoneAt, type FishingGround } from './fishingRules'
 import type { FishingSpotCandidate } from './fishingSpots'
+import { WRECK_HEADING, WRECK_SPOT_RING } from './wreckShape'
 
 /**
  * 钓场的位置（规划 1.14.0 N1），从地形推导，不手写坐标：从群岛中心往钓场的 `bearing` 方向走，
@@ -18,8 +19,9 @@ const ISLAND_CLEARANCE = 22
 const BERTH_CLEARANCE = 20
 /** 钓场之间至少隔这么远。 */
 const GROUND_SPACING = 50
-/** 钓场中心到钓点的距离：钓点围着中心排成一圈。 */
+/** 钓场中心到钓点的距离：钓点围着中心排成一圈。沉船礁的圈大得多，让钓点离开船体和沙洲。 */
 const SPOT_RING = 7
+const spotRingOf = (ground: FishingGround) => (ground.id === 'wreck' ? WRECK_SPOT_RING : SPOT_RING)
 
 export function groundSites(layout: ArchipelagoLayout): GroundSite[] {
   const berths = archipelagoBerths(layout)
@@ -27,7 +29,7 @@ export function groundSites(layout: ArchipelagoLayout): GroundSite[] {
   for (const ground of GROUNDS) {
     const ok = (x: number, z: number) => {
       if (!isArchipelagoNavigable(layout, x, z)) return false
-      for (const reach of [SPOT_RING + 3, ground.radius]) {
+      for (const reach of [spotRingOf(ground) + 3, ground.radius]) {
         for (let k = 0; k < 8; k++) {
           const a = (k * Math.PI) / 4
           if (!isArchipelagoNavigable(layout, x + Math.cos(a) * reach, z + Math.sin(a) * reach))
@@ -63,9 +65,11 @@ export function groundSites(layout: ArchipelagoLayout): GroundSite[] {
 export function groundSpotCandidates(layout: ArchipelagoLayout): FishingSpotCandidate[] {
   return groundSites(layout).flatMap((site) =>
     Array.from({ length: 4 }, (_, i) => {
-      const angle = (i / 4) * Math.PI * 2 + 0.4
-      const x = site.x + Math.cos(angle) * SPOT_RING,
-        z = site.z + Math.sin(angle) * SPOT_RING
+      // 沉船礁的四个钓点绕着船转：船头、船尾各偏一点，两舷各一个，都在沙洲外。
+      const angle = (i / 4) * Math.PI * 2 + (site.ground.id === 'wreck' ? WRECK_HEADING + 0.5 : 0.4)
+      const ring = spotRingOf(site.ground)
+      const x = site.x + Math.cos(angle) * ring,
+        z = site.z + Math.sin(angle) * ring
       return {
         x,
         z,

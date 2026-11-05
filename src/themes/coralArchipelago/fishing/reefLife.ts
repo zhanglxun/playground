@@ -392,10 +392,40 @@ function floorFor(depth: number, scale: number): number {
   return -(depth + 0.45 + scale * 0.2)
 }
 
+/** 水里或水面上固定的一盏灯（沉船桅杆上的小灯）：夜里并且 `active` 时才亮，和发光鱼共用同一批光晕。 */
+export interface StaticGlow {
+  x: number
+  y: number
+  z: number
+  color: string
+  size: number
+  active(conditions: FishingConditions): boolean
+}
+
+/** 沉船周围常驻的鱼群：沉船礁开放后绕着船体一圈一圈游（不跟钓点）。 */
+export interface WreckSchool {
+  x: number
+  z: number
+  active(): boolean
+}
+
+/** 绕船的鱼：[鱼种, 条数, 绕行半径]。半径比船头（约 8.3）大，鱼不会游进船体。 */
+/** 离沉船中心这么近的水域鱼不进去（船体半长约 8.3，加一圈余量）。 */
+const WRECK_KEEP_OUT = 9.4
+
+const WRECK_RESIDENTS: readonly (readonly [string, number, number])[] = [
+  ['butterflyfish', 5, 12],
+  ['angelfish', 3, 10.5],
+  ['grouper', 1, 11],
+  ['barracuda', 2, 12.5],
+]
+
 export function createReefLife(
   ctx: LowPolyModelContext,
   root: THREE.Object3D,
   layout: ArchipelagoLayout,
+  staticGlows: readonly StaticGlow[] = [],
+  wreckSchool?: WreckSchool,
 ) {
   const random = seededRandom(20261027)
   const candidates = fishingSpotCandidates(layout)
@@ -465,6 +495,50 @@ export function createReefLife(
           flee: 0,
           seed: random(),
         })
+      }
+    }
+  }
+  // 沉船的常驻鱼群：家就是船心，绕行半径比船体大一圈；沉船没开放时不画。
+  const residents: Fish[] = []
+  if (wreckSchool) {
+    for (const [id, count, roam] of WRECK_RESIDENTS) {
+      const population = POPULATION.find((candidate) => candidate.species === id)!
+      const species = FISH_SPECIES.find((candidate) => candidate.id === id)!
+      const group = groups.length
+      groups.push({
+        slot: null,
+        spotId: -1,
+        homeX: wreckSchool.x,
+        homeZ: wreckSchool.z,
+        roam,
+        phase: random() * Math.PI * 2,
+        speed: population.speed / roam,
+      })
+      for (let k = 0; k < count; k++) {
+        const shape = silhouetteOf(species)
+        counts[shape]++
+        const angle = random() * Math.PI * 2
+        const one: Fish = {
+          group,
+          hidden: true,
+          species,
+          shape,
+          scale: population.scale * (0.9 + random() * 0.2),
+          depth: population.depth * (0.9 + random() * 0.3),
+          speed: population.speed * (0.9 + random() * 0.2),
+          x: wreckSchool.x + Math.cos(angle) * roam,
+          z: wreckSchool.z + Math.sin(angle) * roam,
+          vx: 0,
+          vz: 0,
+          heading: angle + Math.PI / 2,
+          wander: 0,
+          phase: random() * 10,
+          pulse: random() * 10,
+          flee: 0,
+          seed: random(),
+        }
+        residents.push(one)
+        fish.push(one)
       }
     }
   }
@@ -635,7 +709,7 @@ export function createReefLife(
           }`,
       }),
     ),
-    Math.max(1, glowers + FISHING_TUNING.activeSpots * SPOT_SCHOOL_MAX),
+    Math.max(1, glowers + staticGlows.length + FISHING_TUNING.activeSpots * SPOT_SCHOOL_MAX),
   )
   lures.name = 'Reef life · glow lights'
   lures.frustumCulled = false
@@ -657,6 +731,7 @@ export function createReefLife(
     lureScale = new THREE.Vector3()
   const order: Record<Silhouette, number> = { fish: 0, ray: 0, lamprey: 0, jellyfish: 0 }
   let previousTime = -1
+  let wreckOpenNow = false
 
   function anchorOf(g: Group, t: number): [number, number] {
     const a = t * g.speed + g.phase
@@ -707,6 +782,17 @@ export function createReefLife(
     const desired = one.heading + one.wander * 0.6
     fx += Math.sin(desired) * one.speed * 0.6
     fz += Math.cos(desired) * one.speed * 0.6
+    // 3b. 沉船开放后，船体和沙洲平顶是鱼的禁区：靠近了顺着往外拐（别穿过船体）。
+    if (wreckSchool && wreckOpenNow) {
+      const dx = one.x - wreckSchool.x,
+        dz = one.z - wreckSchool.z
+      const d = Math.hypot(dx, dz)
+      if (d < WRECK_KEEP_OUT + 2.5 && d > 1e-4) {
+        const push = (WRECK_KEEP_OUT + 2.5 - d) * one.speed * 0.9
+        fx += (dx / d) * push
+        fz += (dz / d) * push
+      }
+    }
     // 4. 船近了：朝背离船的方向猛冲。
     if (boat) {
       const dx = one.x - boat.x,
@@ -760,6 +846,21 @@ export function createReefLife(
         nz = one.z
       }
     }
+    if (wreckSchool && wreckOpenNow) {
+      const dx = nx - wreckSchool.x,
+        dz = nz - wreckSchool.z
+      const d = Math.hypot(dx, dz)
+      if (d < WRECK_KEEP_OUT && d > 1e-4) {
+        // 硬边界：推回到禁区边上，并去掉朝船体的速度分量。
+        nx = wreckSchool.x + (dx / d) * WRECK_KEEP_OUT
+        nz = wreckSchool.z + (dz / d) * WRECK_KEEP_OUT
+        const into = (one.vx * dx + one.vz * dz) / d
+        if (into < 0) {
+          one.vx -= (dx / d) * into
+          one.vz -= (dz / d) * into
+        }
+      }
+    }
     one.x = nx
     one.z = nz
     const moving = Math.hypot(one.vx, one.vz)
@@ -794,6 +895,9 @@ export function createReefLife(
           Object.assign(one, initial[i], { vx: 0, vz: 0, flee: 0, wander: 0 })
       })
     for (let slot = 0; slot < spotFish.length; slot++) assignSpot(slot, spots[slot], conditions)
+    const wreckOpen = wreckSchool?.active() ?? false
+    wreckOpenNow = wreckOpen
+    for (const one of residents) one.hidden = !wreckOpen
     for (const shape of SILHOUETTES) order[shape] = 0
     let lureCount = 0
     for (const one of fish) {
@@ -843,6 +947,17 @@ export function createReefLife(
           ? swimMotion(one.species, one.scale, Math.hypot(one.vx, one.vz) / one.speed).amplitude
           : 0.9
       batch.setSwim(index, one.phase, amplitude)
+    }
+    for (const lamp of staticGlows) {
+      if (lureCount >= lures.instanceMatrix.count || !lamp.active(conditions)) continue
+      // 灯微微晃：像挂在桅杆上被浪推着。
+      const flicker = lamp.size * (1 + 0.1 * Math.sin(t * 2.7 + lamp.x) + 0.05 * Math.sin(t * 6.1))
+      position.set(lamp.x, lamp.y, lamp.z)
+      lureScale.set(flicker, flicker, flicker)
+      matrix.compose(position, quaternion.identity(), lureScale)
+      lures.setMatrixAt(lureCount, matrix)
+      lures.setColorAt(lureCount, glowColor(lamp.color))
+      lureCount++
     }
     for (const shape of SILHOUETTES) batches[shape].commit(order[shape])
     // 水母的批次只在水里真有水母时才画：别的时候不占那一次绘制。

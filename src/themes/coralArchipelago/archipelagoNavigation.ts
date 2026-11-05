@@ -91,11 +91,15 @@ export function archipelagoBerths(layout: ArchipelagoLayout): BoatBerth[] {
   })
 }
 
-export function createArchipelagoNavigation(layout: ArchipelagoLayout): BoatNavigation {
+export function createArchipelagoNavigation(
+  layout: ArchipelagoLayout,
+  /** 额外的障碍（沉船的船体）：返回 true 的地方不可通行。 */
+  blocked?: (x: number, z: number) => boolean,
+): BoatNavigation {
   const berths = archipelagoBerths(layout)
   const home = berths[0]!
   return createBoatNavigation({
-    isNavigable: (x, z) => isArchipelagoNavigable(layout, x, z),
+    isNavigable: (x, z) => isArchipelagoNavigable(layout, x, z) && !blocked?.(x, z),
     initial: { x: home.x, z: home.z, heading: home.heading, speed: 0 },
     route: ARCHIPELAGO_CRUISE.points,
     withinSearch: (x, z) => Math.hypot(x - SEA_CENTRE.x, z - SEA_CENTRE.z) < HARD_BOUNDARY_RADIUS,
