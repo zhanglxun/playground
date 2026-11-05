@@ -1,3 +1,4 @@
+import { GUIDE_PING_SECONDS, type GuideBand } from '../themes/shared/guideArrow'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 
 import { AudioManager } from '../audio/AudioManager'
@@ -68,6 +69,9 @@ function GamepadSettings() {
     </div>
   )
 }
+
+/** 指路提示音的音高：越近越高。 */
+const GUIDE_PING_PITCH: Record<GuideBand, number> = { far: 1, near: 0.85, close: 1, here: 1.25 }
 
 export function AudioControls({ themeId, cityName }: AudioControlsProps) {
   const [manager] = useState(() => new AudioManager({ storage: localStorage }))
@@ -190,6 +194,24 @@ export function AudioControls({ themeId, cityName }: AudioControlsProps) {
       }
       previous = next
     })
+  }, [manager])
+
+  // 寻宝指路的提示音（规划 1.14.0 N2）：离目标越近越密、音越高。远处不响；正在钓鱼时不响。
+  useEffect(() => {
+    let last = 0
+    const timer = window.setInterval(() => {
+      const state = useGameStore.getState()
+      const guide = state.guide
+      if (!guide || state.fishBookOpen || state.isPaused || document.hidden) return
+      if (state.fishing && state.fishing.phase !== 'ready') return
+      const interval = GUIDE_PING_SECONDS[guide.band]
+      if (interval === null) return
+      const now = performance.now()
+      if (now - last < interval * 1000) return
+      last = now
+      manager.playEffect(AUDIO_EFFECTS.fishingNibbleSmall, 0.32, GUIDE_PING_PITCH[guide.band])
+    }, 150)
+    return () => window.clearInterval(timer)
   }, [manager])
 
   const preferences = snapshot.preferences

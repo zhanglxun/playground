@@ -1,3 +1,4 @@
+import { discoveryCollection } from '../themes/shared/boatFishing'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { Game } from '../game/Game'
@@ -376,7 +377,7 @@ export function App() {
               .record({
                 ownerScope,
                 slotId: activePark.slotId,
-                collectionId: 'treasures',
+                collectionId: discoveryCollection(treasureId),
                 entryId: treasureId,
                 sizeCm: 1,
                 at: new Date().toISOString(),
@@ -401,8 +402,11 @@ export function App() {
               entries.find(
                 (entry) => entry.collectionId === 'oddities' && entry.entryId === 'drift-bottle',
               )?.catchCount ?? 0,
+              // 宝物、海图碎片、到过的钓场都算「找到过」，一起交给钓鱼会话推算还剩什么。
               entries
-                .filter((entry) => entry.collectionId === 'treasures')
+                .filter(
+                  (entry) => entry.collectionId === 'treasures' || entry.collectionId === 'charts',
+                )
                 .map((entry) => entry.entryId),
             )
           })

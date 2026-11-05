@@ -231,12 +231,14 @@ describe('珊瑚群岛钓鱼（阶段 D）', () => {
   })
 
   it('lists 28 unique species with balanced rarity and multiple choices in every zone', () => {
-    expect(FISH_SPECIES).toHaveLength(28)
-    const by = (rarity: string) => FISH_SPECIES.filter((s) => s.rarity === rarity).length
+    // 四片水域里的 28 种；钓场独有的鱼（规划 1.14.0）另算。
+    const ordinary = FISH_SPECIES.filter((s) => !s.grounds)
+    expect(ordinary).toHaveLength(28)
+    const by = (rarity: string) => ordinary.filter((s) => s.rarity === rarity).length
     expect([by('common'), by('uncommon'), by('rare')]).toEqual([5, 12, 11])
     for (const zone of ['shallow', 'reef', 'drop', 'open'] as const)
-      expect(FISH_SPECIES.filter((s) => s.zones[zone] > 0).length).toBeGreaterThanOrEqual(3)
-    expect(new Set(FISH_SPECIES.map((s) => s.id)).size).toBe(28)
+      expect(ordinary.filter((s) => s.zones[zone] > 0).length).toBeGreaterThanOrEqual(3)
+    expect(new Set(FISH_SPECIES.map((s) => s.id)).size).toBe(FISH_SPECIES.length)
   })
 
   it('only hooks the lionfish at night and the sunfish in the rain', () => {

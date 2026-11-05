@@ -64,6 +64,8 @@ export interface FishLook {
     | 'monkfish'
     | 'fangtooth'
     | 'swallower'
+    // 水母（规划 1.14.0）：伞 + 触手，竖直漂着，不是侧面游的鱼。
+    | 'jellyfish'
     // 钓上来的怪东西（规划 1.13.0 T6）：不是鱼，硬邦邦的不扑腾。
     | OddityShape
   proportions: readonly [number, number, number]
@@ -78,6 +80,11 @@ export interface FishLook {
   fins?: 'filament' | 'fan'
   /** 钓上来会鼓成圆球（刺鲀）。 */
   inflates?: boolean
+  /**
+   * 身子的解剖表名（`fishBodies.ts` 的 `BODY_OVERRIDES`，规划 1.14.0 B1a）：只对普通鱼形（`fish`）
+   * 生效，举鱼、图鉴预览都按这张表造身子。不写就是共用的那条鱼。
+   */
+  body?: string
 }
 
 export type OddityShape = 'bottle' | 'boot' | 'chest'
@@ -85,11 +92,42 @@ export const ODDITY_SHAPES: readonly OddityShape[] = ['bottle', 'boot', 'chest']
 export const isOddityShape = (shape: string): shape is OddityShape =>
   (ODDITY_SHAPES as readonly string[]).includes(shape)
 
+/**
+ * 发现物记进哪本收集（规划 1.14.0）：宝物是 `treasures`，海图碎片和到过的钓场是 `charts`。
+ * 按 id 的前缀分，所以放在主题无关的共用处，`App` 不用认识珊瑚群岛。
+ */
+export function discoveryCollection(id: string): 'treasures' | 'charts' {
+  return id.startsWith('chart-') || id.startsWith('ground-') ? 'charts' : 'treasures'
+}
+
+/**
+ * 漂流瓶里的小地图（规划 1.14.0 N2）：群岛的岛按画面方向摆好（已经按镜头投影，右是右、
+ * 上是上），目标岛上一个闪烁的点，小艇一个点。卡片直接画，不用读字。
+ */
+export interface FishingChart {
+  islands: readonly { x: number; y: number; r: number }[]
+  target: { x: number; y: number }
+  boat: { x: number; y: number }
+  emoji: string
+}
+
+/** 现在该去哪儿（规划 1.14.0 N2）：一次只给一个目标，小艇浮层画箭头指过去。 */
+export interface FishingGuide {
+  id: string
+  kind: 'treasure' | 'chart' | 'ground'
+  label: string
+  emoji: string
+  x: number
+  z: number
+}
+
 export interface FishingCatch {
   /** 记进哪本收集：鱼进图鉴，漂流瓶、旧靴子这些怪东西进「怪东西」那一页。 */
   collection?: 'fish' | 'oddities'
   /** 卡片上多写一句（漂流瓶里的纸条）。 */
   note?: string
+  /** 漂流瓶里的小地图。 */
+  chart?: FishingChart
   speciesId: string
   name: string
   rarity: FishingRarity
@@ -182,7 +220,15 @@ export type FishingSnapshot =
       clamped?: boolean
     }
   /** 开船停到漂流瓶指的地方：找到了宝物（规划 1.13.0 T6）。 */
-  | { phase: 'found'; treasureId: string; name: string; emoji: string; text: string }
+  | {
+      phase: 'found'
+      treasureId: string
+      name: string
+      emoji: string
+      text: string
+      /** 找到的是宝物、海图碎片还是钓场（卡片标题和收进哪一页不同）；默认宝物。 */
+      kind?: 'treasure' | 'chart' | 'ground'
+    }
   | {
       phase: 'result'
       outcome: FishingOutcome
@@ -210,10 +256,10 @@ export interface FishCatalogEntry {
   /** 钓法小贴士：钓到过才显示（规划 1.13.0 T2）。 */
   tip?: string
   /** 鱼（默认）、钓上来的怪东西、开船找到的宝物。宝物没有 3D 模型，用 `emoji` 画。 */
-  kind?: 'fish' | 'oddity' | 'treasure'
+  kind?: 'fish' | 'oddity' | 'treasure' | 'chart'
   emoji?: string
   /** 这一条记在哪本收集里（`collection_entries.collection_id`）；默认 `fish`。 */
-  collection?: 'fish' | 'oddities' | 'treasures'
+  collection?: 'fish' | 'oddities' | 'treasures' | 'charts'
 }
 
 /** 图鉴按水域分页：每种鱼放在它最常出现的那片水域。 */
@@ -223,6 +269,8 @@ export interface FishCatalog {
   zoneGuides?: Readonly<Record<string, string>>
   /** 不算进鱼的收集进度的附加页（「怪东西」：杂物和宝物）。 */
   extras?: { label: string; entries: readonly FishCatalogEntry[] }
+  /** 附加页「海图」：海图碎片和钓场（规划 1.14.0）。同样不算进鱼的收集进度。 */
+  charts?: { label: string; entries: readonly FishCatalogEntry[] }
 }
 
 export interface BoatFishing {
@@ -241,6 +289,8 @@ export interface BoatFishing {
   setTreasureProgress?(bottles: number, found: Iterable<string>): void
   /** 取走上一次以来找到的宝物 id（取走即清空）。 */
   takeDiscoveries?(): string[]
+  /** 此刻该去哪儿；没有目标为 null。 */
+  guideTarget?(): FishingGuide | null
   /** 离开游戏、失焦等场合：中止当前这一竿，不算失败。 */
   cancel(): void
 }

@@ -17,6 +17,8 @@ import { createAngler, type Angler } from './fishing/angler'
 import { createArchipelagoEcology } from './archipelagoEcology'
 import { createReefLife } from './fishing/reefLife'
 import { treasureSpots } from './fishing/fishingTreasures'
+import { groundSites, groundSpotCandidates } from './fishing/fishingGrounds'
+import { createGroundScenery } from './fishing/groundScenery'
 import { archipelagoFerries, ferryPose } from './archipelagoFerry'
 import { FishingSession } from './fishing/fishingSession'
 import { fishingSpotCandidates, seededRandom } from './fishing/fishingSpots'
@@ -419,20 +421,37 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
     // 钓鱼会话：`Game` 用真实时间推进它；画面每帧读它的钓点与浮标。
     // 固定种子：预览与截图每次一样，开局的钓点位置也稳定。
     const fishing = new FishingSession(
-      fishingSpotCandidates(layout),
+      [...fishingSpotCandidates(layout), ...groundSpotCandidates(layout)],
       seededRandom(FISHING_SEED),
       (x, z) => archipelagoHeight(layout, x, z) < -0.1,
     )
     // 漂流瓶指向的宝物点（规划 1.13.0 T6a）：五座布景岛边各一处。
     fishing.treasureSpots = treasureSpots(layout)
+    fishing.groundSites = groundSites(layout)
+    fishing.mapIslands = layout.islands.map((island) => ({
+      x: island.center[0],
+      z: island.center[1],
+      r: island.radius,
+    }))
     attachBoatFishing(root, fishing)
     const fishingVisuals = createFishingVisuals(ctx, root, fishing, time)
     const ecology = createArchipelagoEcology(ctx, root, layout)
     const reefLife = createReefLife(ctx, root, layout)
+    // 钓场的布景（沉船礁等）：钓场开放以后才显示，没开放时隐藏、不占预算。
+    const groundScenery = createGroundScenery(
+      ctx,
+      root,
+      fishing.groundSites,
+      (x, z) => archipelagoHeight(layout, x, z),
+      (ground) => fishing.openGrounds.some((open) => open.id === ground),
+    )
     let boatPose = ARCHIPELAGO_CRUISE.poseAt(0, CRUISE_SPEED)
+    // 玩家的小艇：尾浪保持原样，只是老白沫（3 秒以后）每个采样少两片，碎片少一条边。
     const effects = createCoveWaterEffects(ctx, root, {
       heightAt: (x, z) => archipelagoHeight(layout, x, z),
       scale: BOAT_SCALE,
+      foamSides: 6,
+      thinAfter: 3,
     })
     const updates: ((t: number) => void)[] = []
     let angler: Angler | undefined
@@ -494,9 +513,14 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
           [1.08, 0.07, 0.36],
         )
       // 尾浪和船头浪：和小艇同一套（`createCoveWaterEffects`），按船身放大 1.8 倍。
+      // 渡轮离玩家远、航线固定：尾浪每个采样 4 片、船头水花 32 颗（规划 1.14.0 N0b 省面数）。
       const wake = createCoveWaterEffects(ctx, root, {
         heightAt: (x, z) => archipelagoHeight(layout, x, z),
         scale: BOAT_SCALE,
+        foamSides: 6,
+        thinAfter: 3,
+        discsPerSample: 4,
+        sprayDrops: 32,
       })
       let heading = ferryPose(ferry, 0).heading,
         lastT = 0
@@ -546,6 +570,7 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
         fishing.conditions.rain = (ambient?.rain ?? 0) > 0.3
         fishingVisuals.update(time.value, boatPose, angler)
         ecology.update(time.value, boatPose, navigation.active, fishing.spots.active)
+        groundScenery.update(time.value)
         reefLife.update(
           time.value,
           navigation.active ? boatPose : null,

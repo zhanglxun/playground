@@ -1,8 +1,8 @@
 import { findIsland, shorePoint, type ArchipelagoLayout } from '../archipelagoGeometry'
 import { archipelagoBerths, isArchipelagoNavigable } from '../archipelagoNavigation'
-import { TREASURES, type Treasure } from './fishingRules'
+import { DISCOVERIES, type Treasure } from './fishingRules'
 
-/** 宝物点的位置（规划 1.13.0 T6a），从地形推导，不手写坐标。 */
+/** 宝物点和海图碎片点的位置（规划 1.13.0 T6a、1.14.0），从地形推导，不手写坐标。 */
 export interface TreasureSpot {
   treasure: Treasure
   x: number
@@ -28,7 +28,7 @@ export function treasureSpots(layout: ArchipelagoLayout): TreasureSpot[] {
     }
     return berths.every((berth) => Math.hypot(berth.x - x, berth.z - z) >= BERTH_CLEARANCE)
   }
-  return TREASURES.map((treasure) => {
+  return DISCOVERIES.map((treasure) => {
     const island = findIsland(layout, treasure.island)
     for (const delta of [0, 0.25, -0.25, 0.5, -0.5, 0.8, -0.8, 1.2, -1.2])
       for (const offset of [5, 6.5, 8, 10, 12, 15]) {

@@ -199,6 +199,16 @@ export function createFishingVisuals(
         rings.glow[count] = RING_TREASURE
         count++
       }
+      // 开着、还没去过的钓场：一大圈淡金色的光，海上远远看得见（到过以后就由它自己的钓点代替）。
+      for (const site of session.pendingGrounds) {
+        if (count >= MAX_RINGS - 1) break
+        matrix.makeScale(RING_SCALE * 2.6, 1, RING_SCALE * 2.6)
+        matrix.setPosition(site.x, 0.07, site.z)
+        rings.mesh.setMatrixAt(count, matrix)
+        rings.phase[count] = 0
+        rings.glow[count] = RING_TREASURE
+        count++
+      }
 
       const bobber = session.bobber
       const snapshot = session.snapshot()
@@ -412,8 +422,14 @@ export function anglerCue(
       if (flight < CAST_FLIGHT) return { kind: 'cast' }
       return { kind: snapshot.biting ? 'bite' : snapshot.nibble ? 'nibble' : 'wait' }
     case 'reeling':
+      if (snapshot.clamped) return { kind: 'clamp' }
       return snapshot.run !== 0
-        ? { kind: 'run', run: snapshot.run, countering: snapshot.countering }
+        ? {
+            kind: 'run',
+            run: snapshot.run,
+            countering: snapshot.countering,
+            ...(snapshot.behavior ? { behavior: snapshot.behavior } : {}),
+          }
         : { kind: 'reel' }
     case 'found':
       // 找到宝物：朝镜头挥挥手。

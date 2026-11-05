@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { LowPolyModelContext, Vec3 } from '../../shared/lowPolyModelContext'
 import type { FishLook } from '../../shared/boatFishing'
+import type { FishBehavior } from './fishingRules'
 import { createCatchFish } from './fishModels'
 
 /**
@@ -132,7 +133,9 @@ export type AnglerCue =
     }
   | { kind: 'windup'; power: number }
   /** 鱼往 `run`（画面左 -1 / 右 1）冲；`countering` 时人扭向反方向顶住。 */
-  | { kind: 'run'; run: -1 | 1; countering: boolean }
+  | { kind: 'run'; run: -1 | 1; countering: boolean; behavior?: FishBehavior }
+  /** 章鱼扒住了：人被钉在原地，竿梢绷直不乱抖，等着松手。 */
+  | { kind: 'clamp' }
 
 const NUMERIC = [
   'lean',
@@ -150,6 +153,22 @@ const NUMERIC = [
 ] as const
 type Numeric = (typeof NUMERIC)[number]
 
+/**
+ * 按性格给「鱼在冲」的姿势加一层味道（只改幅度，默认鱼不走这里）：
+ * 长冲的蝠鲼拽得缓而深、沉重的大青鲨整个人压下去、急转的金枪鱼让人左右抖得更快。
+ * 数值是加在基础姿势上的增量 / 倍率。
+ */
+const RUN_POSE_STYLE: Record<
+  FishBehavior,
+  { lean: number; twist: number; shake: number; rod: number } | undefined
+> = {
+  default: undefined,
+  glider: { lean: 0.06, twist: 0.7, shake: 0.5, rod: 0.05 },
+  clinger: { lean: 0.04, twist: 1, shake: 0.6, rod: 0 },
+  darter: { lean: 0, twist: 1.6, shake: 1.5, rod: 0 },
+  heavy: { lean: 0.14, twist: 0.6, shake: 0.5, rod: 0.15 },
+}
+
 /** 动作 → 目标姿势（纯函数，可单测）。 */
 export function anglerPose(cue: AnglerCue): AnglerPose {
   switch (cue.kind) {
@@ -160,11 +179,23 @@ export function anglerPose(cue: AnglerCue): AnglerPose {
         out[key] = THREE.MathUtils.lerp(ANGLER_POSES.ready[key], ANGLER_POSES.windup[key], t)
       return out
     }
-    case 'run':
-      return cue.countering
+    case 'run': {
+      const base = cue.countering
         ? // 画面左右和船上左右不是一回事，这里只要「扭向反方向」读得出来就行。
           { ...ANGLER_POSES.counter, twist: cue.run * 0.35 }
         : { ...ANGLER_POSES.run, twist: -cue.run * 0.15 }
+      const style = cue.behavior ? RUN_POSE_STYLE[cue.behavior] : undefined
+      if (!style) return base
+      return {
+        ...base,
+        lean: base.lean + (cue.countering ? -style.lean : style.lean),
+        twist: base.twist * style.twist,
+        shake: base.shake * style.shake,
+        rod: base.rod + style.rod,
+      }
+    }
+    case 'clamp':
+      return { ...ANGLER_POSES.run, lean: 0.3, arms: 0.1, rod: 0.95, crank: 0, shake: 0.02 }
     default:
       return ANGLER_POSES[cue.kind]
   }
@@ -271,7 +302,7 @@ function resolveTimeline(kind: AnglerCue['kind']): ResolvedTimeline | undefined 
   const cached = resolved.get(kind)
   if (cached) return cached
   const timeline = ANGLER_TIMELINES[kind]
-  if (!timeline || kind === 'windup' || kind === 'run') return undefined
+  if (!timeline || kind === 'windup' || kind === 'run' || kind === 'clamp') return undefined
   const base = ANGLER_POSES[kind]
   const times = timeline.beats.map((beat) => beat.at)
   const curves = {} as ResolvedTimeline['curves']

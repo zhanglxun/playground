@@ -46,10 +46,10 @@ function watchCast(seed: number, spotIndex = 0) {
 }
 
 describe('咬钩预告（规划 1.13.0 T3）', () => {
-  it('sorts all 28 species into three size classes with at least five each', () => {
+  it('sorts every species into three size classes with at least five each', () => {
     const counts = { small: 0, medium: 0, large: 0 }
     for (const species of FISH_SPECIES) counts[sizeClassOf(species)]++
-    expect(counts.small + counts.medium + counts.large).toBe(28)
+    expect(counts.small + counts.medium + counts.large).toBe(FISH_SPECIES.length)
     for (const n of Object.values(counts)) expect(n).toBeGreaterThanOrEqual(5)
   })
 

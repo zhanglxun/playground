@@ -13,6 +13,7 @@ import {
   FISH_SPECIES,
   LAST_BOTTLE_NOTE,
   ODDITIES,
+  DISCOVERIES,
   TREASURES,
   type FishSpecies,
 } from './fishingRules'
@@ -77,8 +78,8 @@ function harness(seed = 5) {
 }
 
 describe('宝物点（规划 1.13.0 T6a）', () => {
-  it('places one treasure by each scenery island, on open water away from the berths', () => {
-    expect(spots.map((spot) => spot.treasure.id)).toEqual(TREASURES.map((t) => t.id))
+  it('places every treasure and chart piece by a scenery island, on open water away from the berths', () => {
+    expect(spots.map((spot) => spot.treasure.id)).toEqual(DISCOVERIES.map((t) => t.id))
     const berths = archipelagoBerths(ARCHIPELAGO_LAYOUT)
     for (const { treasure, x, z } of spots) {
       expect(isArchipelagoNavigable(ARCHIPELAGO_LAYOUT, x, z)).toBe(true)
@@ -128,8 +129,8 @@ describe('漂流瓶与怪东西（规划 1.13.0 T6）', () => {
     // 用户要的：10～15 竿一个漂流瓶。
     expect(searching.bottles).toBeGreaterThan(9)
     expect(searching.bottles).toBeLessThan(15)
-    // 宝物都找到了：漂流瓶回到普通权重。
-    const done = count(6000, TREASURES.map((t) => t.id))
+    // 宝物和海图碎片都找到了：漂流瓶回到普通权重。
+    const done = count(6000, DISCOVERIES.map((t) => t.id))
     // 理论比值约 1.4（漂流瓶占怪东西 ~79% → ~56%）。
     expect(done.bottles).toBeGreaterThan(searching.bottles * 1.3)
   })
@@ -181,7 +182,7 @@ describe('漂流瓶与怪东西（规划 1.13.0 T6）', () => {
       TREASURES[1]!.id,
       TREASURES[2]!.id,
     ])
-    h.session.setTreasureProgress(9, TREASURES.map((t) => t.id))
+    h.session.setTreasureProgress(20, DISCOVERIES.map((t) => t.id))
     h.step({ cancelPressed: true })
     expect(h.land(bottle).snap.catch!.note).toBe(LAST_BOTTLE_NOTE)
     expect(h.session.revealedTreasures).toHaveLength(0)
@@ -201,7 +202,8 @@ describe('漂流瓶与怪东西（规划 1.13.0 T6）', () => {
 
   it('keeps oddities and treasures out of the 28-fish progress, on their own book page', () => {
     const fish = FISH_CATALOG.pages.flatMap((page) => page.entries)
-    expect(fish).toHaveLength(28)
+    // 四片水域 28 种 + 钓场独有的鱼（各钓场一页，规划 1.14.0）。
+    expect(fish).toHaveLength(FISH_SPECIES.length)
     expect(fish.some((entry) => entry.kind)).toBe(false)
     const extras = FISH_CATALOG.extras!.entries
     expect(extras.filter((e) => e.kind === 'oddity').map((e) => e.collection)).toEqual(

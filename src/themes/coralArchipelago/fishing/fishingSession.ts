@@ -3,6 +3,8 @@ import type {
   BoatFishing,
   FishingCastRecord,
   FishingCatch,
+  FishingChart,
+  FishingGuide,
   FishingEscape,
   FishingInput,
   FishingInputDevice,
@@ -16,9 +18,12 @@ import {
   FISH_CATALOG,
   ZONE_LABELS,
   FISHING_LOG_REVISION,
+  DISCOVERIES,
+  GROUNDS,
   LAST_BOTTLE_NOTE,
   ODDITIES,
-  TREASURES,
+  groundUnlocked,
+  groundVisitId,
   pickSpecies,
   sizeClassOf,
   type FishBehavior,
@@ -30,6 +35,7 @@ import {
 } from './fishingRules'
 import { FishingSpots, type FishingSpot, type FishingSpotCandidate } from './fishingSpots'
 import type { TreasureSpot } from './fishingTreasures'
+import type { GroundSite } from './fishingGrounds'
 
 /**
  * 一竿鱼的状态机（对标参考视频 探索4/9）：
@@ -170,6 +176,10 @@ export class FishingSession implements BoatFishing {
   private readonly records: FishingCastRecord[] = []
   /** 布景岛边的宝物点（世界设置）；捞到几个漂流瓶就揭开几个还没找到的。 */
   treasureSpots: readonly TreasureSpot[] = []
+  /** 钓场的位置（世界设置，规划 1.14.0）。 */
+  groundSites: readonly GroundSite[] = []
+  /** 各座岛的位置和大小（世界设置）：漂流瓶里的小地图用。 */
+  mapIslands: readonly { x: number; z: number; r: number }[] = []
   private bottles = 0
   private readonly foundTreasures = new Set<string>()
   private readonly discoveries: string[] = []
@@ -211,6 +221,10 @@ export class FishingSession implements BoatFishing {
     const phase = this.phase
     const busy = phase.kind === 'idle' || phase.kind === 'found' ? null : phase.spot
     this.spots.update(dt, this.engaged ? busy : null)
+    this.spots.setGrounds(
+      new Set(this.openGrounds.map((ground) => ground.id)),
+      this.engaged ? busy : null,
+    )
     const settled = Math.abs(pose.speed) < T.readySpeed
     this.readySpot = settled ? this.spots.nearest(pose.x, pose.z) : null
     // 停到漂流瓶指的地方：找到宝物。正在钓、正在看钓获展示时不打断。
@@ -218,10 +232,11 @@ export class FishingSession implements BoatFishing {
       const treasure = this.revealedTreasures.find(
         (spot) => Math.hypot(spot.x - pose.x, spot.z - pose.z) < T.treasureRadius,
       )
-      if (treasure) {
-        this.foundTreasures.add(treasure.treasure.id)
-        this.discoveries.push(treasure.treasure.id)
-        this.phase = { kind: 'found', treasure, elapsed: 0 }
+      const arrived = treasure ?? this.arrivedGround(pose)
+      if (arrived) {
+        this.foundTreasures.add(arrived.treasure.id)
+        this.discoveries.push(arrived.treasure.id)
+        this.phase = { kind: 'found', treasure: arrived, elapsed: 0 }
         return
       }
     }
@@ -286,6 +301,11 @@ export class FishingSession implements BoatFishing {
           name: treasure.name,
           emoji: treasure.emoji,
           text: treasure.found,
+          kind: treasure.id.startsWith('ground-')
+            ? ('ground' as const)
+            : treasure.ground
+              ? ('chart' as const)
+              : ('treasure' as const),
         }
       }
       case 'casting': {
@@ -355,6 +375,84 @@ export class FishingSession implements BoatFishing {
     const unfound = this.treasureSpots.filter((spot) => !this.foundTreasures.has(spot.treasure.id))
     const found = this.treasureSpots.length - unfound.length
     return unfound.slice(0, Math.max(0, this.bottles - found))
+  }
+
+  /** 找齐了碎片的钓场（不管此刻开不开）。 */
+  get unlockedGrounds() {
+    return GROUNDS.filter((ground) => groundUnlocked(ground.id, this.foundTreasures))
+  }
+
+  /** 此刻开着的钓场：找齐了碎片，并且到了开放的时段（发光湾要天黑）。 */
+  get openGrounds() {
+    return this.unlockedGrounds.filter((ground) => !ground.night || this.conditions.night)
+  }
+
+  /** 开着、还没去过的钓场的位置：第一次开船到那里，弹出到达的卡片。 */
+  get pendingGrounds(): GroundSite[] {
+    const open = new Set(this.openGrounds.map((ground) => ground.id))
+    return this.groundSites.filter(
+      (site) => open.has(site.ground.id) && !this.foundTreasures.has(groundVisitId(site.ground.id)),
+    )
+  }
+
+  private arrivedGround(pose: BoatPose): TreasureSpot | null {
+    const site = this.pendingGrounds.find(
+      (candidate) =>
+        Math.hypot(candidate.x - pose.x, candidate.z - pose.z) < candidate.ground.radius * 0.7,
+    )
+    if (!site) return null
+    const { ground } = site
+    return {
+      treasure: {
+        id: groundVisitId(ground.id),
+        name: ground.name,
+        emoji: ground.emoji,
+        island: 'palm-crown',
+        bearing: 0,
+        clue: '',
+        found: ground.arrival,
+      },
+      x: site.x,
+      z: site.z,
+    }
+  }
+
+  /** 现在该去哪儿：先是开着、还没去过的钓场，然后是下一件揭开的东西。一次只给一个。 */
+  guideTarget(): FishingGuide | null {
+    const site = this.pendingGrounds[0]
+    if (site)
+      return {
+        id: groundVisitId(site.ground.id),
+        kind: 'ground',
+        label: site.ground.name,
+        emoji: site.ground.emoji,
+        x: site.x,
+        z: site.z,
+      }
+    const next = this.revealedTreasures[0]
+    if (!next) return null
+    return {
+      id: next.treasure.id,
+      kind: next.treasure.ground ? 'chart' : 'treasure',
+      label: next.treasure.name,
+      emoji: next.treasure.emoji,
+      x: next.x,
+      z: next.z,
+    }
+  }
+
+  /** 漂流瓶里的小地图：岛按此刻的画面方向摆。 */
+  private chartTo(target: { x: number; z: number }, emoji: string): FishingChart | undefined {
+    if (!this.mapIslands.length) return undefined
+    const { rightX, rightZ } = this.view
+    // 画面右是 (rightX, rightZ)，画面上是 (-rightZ, rightX)；SVG 的 y 朝下。
+    const project = (x: number, z: number) => ({ x: x * rightX + z * rightZ, y: x * rightZ - z * rightX })
+    return {
+      islands: this.mapIslands.map((island) => ({ ...project(island.x, island.z), r: island.r })),
+      target: project(target.x, target.z),
+      boat: project(this.pose.x, this.pose.z),
+      emoji,
+    }
   }
 
   /** 正在钓的钓点（给画面高亮用）。 */
@@ -435,7 +533,7 @@ export class FishingSession implements BoatFishing {
         ? pickOddity(
             spot.zone,
             roll / T.oddityChance,
-            TREASURES.some((treasure) => !this.foundTreasures.has(treasure.id)),
+            DISCOVERIES.some((item) => !this.foundTreasures.has(item.id)),
           )
         : pickSpecies(
             spot.zone,
@@ -443,6 +541,7 @@ export class FishingSession implements BoatFishing {
             (roll - T.oddityChance) / (1 - T.oddityChance),
             this.conditions,
             this.collected,
+            spot.ground,
           )
     const sizeClass = sizeClassOf(species)
     const nibble = T.nibbles[sizeClass]
@@ -474,7 +573,7 @@ export class FishingSession implements BoatFishing {
     }
     this.log = {
       castAt: new Date(this.now()).toISOString(),
-      zone: spot.zone,
+      zone: spot.ground ?? spot.zone,
       castPower: power,
       perfectCast: perfect,
       input: device,
@@ -658,13 +757,14 @@ export class FishingSession implements BoatFishing {
         phase.spot.fishLeft -= 1
         this.collected.add(phase.species.id)
       }
-      const note = phase.species.id === 'drift-bottle' ? this.openBottle() : undefined
+      const bottle = phase.species.id === 'drift-bottle' ? this.openBottle() : undefined
       const [min, max] = phase.species.sizeCm
       // 大个头少见：尺寸偏向下限。
       const sizeCm = Math.round((min + (max - min) * this.random() ** 1.6) * 2) / 2
       this.finish(phase.spot, phase.landing, 'caught', {
         ...(oddity ? { collection: 'oddities' as const } : {}),
-        ...(note ? { note } : {}),
+        ...(bottle ? { note: bottle.note } : {}),
+        ...(bottle?.chart ? { chart: bottle.chart } : {}),
         speciesId: phase.species.id,
         name: phase.species.name,
         rarity: phase.species.rarity,
@@ -732,14 +832,17 @@ export class FishingSession implements BoatFishing {
     if (this.records.length > 50) this.records.splice(0, this.records.length - 50)
   }
 
-  /** 捞到一个漂流瓶：多揭开一件宝物，返回瓶里纸条写的那件的线索。 */
-  private openBottle(): string {
+  /** 捞到一个漂流瓶：多揭开一件东西，返回纸条和指向它的小地图。 */
+  private openBottle(): { note: string; chart?: FishingChart } {
     this.bottles += 1
-    const unfound = TREASURES.filter((treasure) => !this.foundTreasures.has(treasure.id))
-    if (!unfound.length) return LAST_BOTTLE_NOTE
-    const found = TREASURES.length - unfound.length
+    const unfound = DISCOVERIES.filter((item) => !this.foundTreasures.has(item.id))
+    if (!unfound.length) return { note: LAST_BOTTLE_NOTE }
+    const found = DISCOVERIES.length - unfound.length
     // 找到的比捞到的瓶子还多（两台设备合并过）时，就指向第一件还没找到的。
-    return unfound[Math.max(1, Math.min(unfound.length, this.bottles - found)) - 1]!.clue
+    const item = unfound[Math.max(1, Math.min(unfound.length, this.bottles - found)) - 1]!
+    const spot = this.treasureSpots.find((candidate) => candidate.treasure.id === item.id)
+    const chart = spot ? this.chartTo(spot, item.emoji) : undefined
+    return { note: item.clue, ...(chart ? { chart } : {}) }
   }
 
   /** 此刻在第几下假咬里走到哪了（0～1）；不在假咬中为 null。 */

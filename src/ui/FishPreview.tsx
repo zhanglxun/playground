@@ -261,7 +261,7 @@ export function FishPreview({ fish, sizeCm }: { fish: FishCatalogEntry; sizeCm: 
         ((radius / Math.sin(Math.min(fov, Math.atan(Math.tan(fov) * camera.aspect)))) *
           (fish.id === 'blue-shark' && detailedModel
             ? 0.5
-            : ['seahorse', 'garden-eel'].includes(fish.look.shape)
+            : ['seahorse', 'garden-eel', 'jellyfish'].includes(fish.look.shape)
               ? 0.95
               : fish.look.fins
                 ? 0.9

@@ -9,6 +9,7 @@ import {
   FISH_SPECIES,
   FISHING_TUNING,
   type FishingZone,
+  type GroundId,
   sizeClassOf,
   speciesActive,
   type FishSpecies,
@@ -41,8 +42,8 @@ import { fishingSpotCandidates, seededRandom } from './fishingSpots'
  * 只好让新加的 12 种鱼每 30 秒轮换两种上场，新造型第一次出现还要现编着色器。现在固定
  * 3 次绘制、3 种着色器，28 种同时在水里。
  */
-export type Silhouette = 'fish' | 'ray' | 'lamprey'
-export const SILHOUETTES: readonly Silhouette[] = ['fish', 'ray', 'lamprey']
+export type Silhouette = 'fish' | 'ray' | 'lamprey' | 'jellyfish'
+export const SILHOUETTES: readonly Silhouette[] = ['fish', 'ray', 'lamprey', 'jellyfish']
 
 /**
  * 不是普通鱼形的那些鱼，换成小鱼形影子时乘的身材比例 [体长, 体高, 体宽]：各自原来模型的
@@ -91,6 +92,7 @@ const DRIFTERS: ReadonlySet<FishLook['shape']> = new Set([
   'sea-slug',
   'cuttlefish',
   'disc',
+  'jellyfish',
 ])
 const smooth = (edge0: number, edge1: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)))
@@ -130,6 +132,8 @@ export function swimMotion(species: FishSpecies, scale: number, relative: number
 export function silhouetteOf(species: FishSpecies): Silhouette {
   const shape = species.look.shape
   if (shape === 'ray') return 'ray'
+  // 水母的影子就是水母自己的样子：一把伞加几条飘带，别的鱼形拉不出来。
+  if (shape === 'jellyfish') return 'jellyfish'
   if (shape === 'lamprey' || shape === 'garden-eel') return 'lamprey'
   return 'fish'
 }
@@ -141,6 +145,12 @@ const scaled = (
   by ? [base[0] * by[0], base[1] * by[1], base[2] * by[2]] : base
 
 const DEEP_TINT = new THREE.Color(0x1d4f5e)
+const glowColors = new Map<string, THREE.Color>()
+const glowColor = (hex: string) => {
+  let color = glowColors.get(hex)
+  if (!color) glowColors.set(hex, (color = new THREE.Color(hex)))
+  return color
+}
 const looks = new Map<string, FishLook>()
 /** 影子的长相：轮廓 + 身材比例 + 往深水色压暗的本色，不画花纹。 */
 export function silhouetteLook(species: FishSpecies): FishLook {
@@ -306,6 +316,19 @@ const POPULATION: readonly Population[] = [
     speed: 0.5,
     roam: 4,
   },
+  // 钓场独有的鱼（规划 1.14.0）：不在平常的海里游（`groups: 0`），只在钓场的钓点旁成群出现。
+  { species: 'grouper', groups: 0, size: [1, 1], scale: 0.95, depth: 0.9, speed: 0.3, roam: 3 },
+  { species: 'butterflyfish', groups: 0, size: [1, 1], scale: 0.42, depth: 0.5, speed: 0.55, roam: 3 },
+  { species: 'angelfish', groups: 0, size: [1, 1], scale: 0.5, depth: 0.55, speed: 0.45, roam: 3 },
+  { species: 'boxfish', groups: 0, size: [1, 1], scale: 0.45, depth: 0.5, speed: 0.3, roam: 2.5 },
+  { species: 'barracuda', groups: 0, size: [1, 1], scale: 1.2, depth: 0.8, speed: 1.4, roam: 6 },
+  { species: 'moray-eel', groups: 0, size: [1, 1], scale: 0.9, depth: 0.9, speed: 0.2, roam: 2 },
+  { species: 'moon-jelly', groups: 0, size: [1, 1], scale: 0.55, depth: 0.5, speed: 0.15, roam: 2.5 },
+  { species: 'pink-jelly', groups: 0, size: [1, 1], scale: 0.6, depth: 0.6, speed: 0.15, roam: 2.5 },
+  { species: 'noctiluca-jelly', groups: 0, size: [1, 1], scale: 0.5, depth: 0.45, speed: 0.15, roam: 2.5 },
+  { species: 'crystal-jelly', groups: 0, size: [1, 1], scale: 0.62, depth: 0.55, speed: 0.15, roam: 2.5 },
+  { species: 'comb-jelly', groups: 0, size: [1, 1], scale: 0.5, depth: 0.6, speed: 0.2, roam: 2.5 },
+  { species: 'immortal-jelly', groups: 0, size: [1, 1], scale: 0.35, depth: 0.4, speed: 0.12, roam: 2 },
 ]
 
 export const REEF_LIFE_TUNING = {
@@ -360,6 +383,8 @@ interface SpotLike {
   x: number
   z: number
   zone: FishingZone
+  /** 钓场里的钓点（规划 1.14.0）：围着它的是这个钓场独有的鱼，几种混在一起。 */
+  ground?: GroundId
 }
 
 /** 鱼要待的最浅海床（比这浅就转开）：鱼的深度再往下留一截，大鱼留得多。 */
@@ -395,7 +420,7 @@ export function createReefLife(
     return deep(x, z, population) ? { x, z } : { x: home.homeX, z: home.homeZ }
   }
   const fish: Fish[] = []
-  const counts: Record<Silhouette, number> = { fish: 0, ray: 0, lamprey: 0 }
+  const counts: Record<Silhouette, number> = { fish: 0, ray: 0, lamprey: 0, jellyfish: 0 }
   for (const population of POPULATION) {
     const species = FISH_SPECIES.find((candidate) => candidate.id === population.species)!
     const best = Math.max(...Object.values(species.zones))
@@ -501,6 +526,11 @@ export function createReefLife(
     }
     return pool[0]
   }
+  /** 钓场的钓点：这个钓场独有的鱼，几种混着游（夜里才出的鱼白天不画）。 */
+  const groundPool = (ground: GroundId, conditions: FishingConditions) =>
+    FISH_SPECIES.filter(
+      (species) => (species.grounds?.[ground] ?? 0) > 0 && speciesActive(species, conditions),
+    )
   function assignSpot(slot: number, spot: SpotLike | undefined, conditions: FishingConditions) {
     const group = groups.find((candidate) => candidate.slot === slot)!
     const members = spotFish[slot]!
@@ -513,28 +543,31 @@ export function createReefLife(
     group.spotId = spot.id
     group.homeX = spot.x
     group.homeZ = spot.z
-    const species = spotSpecies(spot, conditions)
-    const population = POPULATION.find((candidate) => candidate.species === species?.id)
+    const mixed = spot.ground ? groundPool(spot.ground, conditions) : []
+    const species = mixed.length ? mixed[0] : spotSpecies(spot, conditions)
     const rng = seededRandom(spot.id * 104729 + 7)
-    // 小鱼成群（4～6 条），中等的两三条，大家伙一两条。
+    // 小鱼成群（4～6 条），中等的两三条，大家伙一两条；钓场里是几种混着的一满群。
     const sizeClass = species ? sizeClassOf(species) : 'small'
-    const size =
-      sizeClass === 'small'
+    const size = mixed.length
+      ? SPOT_SCHOOL_MAX
+      : sizeClass === 'small'
         ? 4 + Math.floor(rng() * (SPOT_SCHOOL_MAX - 3))
         : sizeClass === 'medium'
           ? 2 + Math.floor(rng() * 2)
           : 1 + Math.floor(rng() * 2)
     members.forEach((one, k) => {
-      one.hidden = !species || !population || k >= size
-      if (one.hidden || !species || !population) return
+      const kind = mixed.length ? mixed[(k + spot.id) % mixed.length] : species
+      const population = POPULATION.find((candidate) => candidate.species === kind?.id)
+      one.hidden = !kind || !population || k >= size
+      if (one.hidden || !kind || !population) return
       const angle = rng() * Math.PI * 2,
-        radius = 0.6 + rng() * 1.8
+        radius = 0.6 + rng() * (mixed.length ? 3.2 : 1.8)
       const x = spot.x + Math.cos(angle) * radius,
         z = spot.z + Math.sin(angle) * radius
       const ok = deep(x, z, population)
       Object.assign(one, {
-        species,
-        shape: silhouetteOf(species),
+        species: kind,
+        shape: silhouetteOf(kind),
         scale: population.scale * (0.85 + rng() * 0.3),
         depth: population.depth * (0.8 + rng() * 0.5),
         speed: population.speed * (0.85 + rng() * 0.3),
@@ -558,24 +591,53 @@ export function createReefLife(
     ]),
   ) as Record<Silhouette, FishBatch>
   /** 每个实例下标上此刻画的是哪种鱼：条件鱼不出现时后面的鱼往前挪，长相要跟着换。 */
-  const drawn: Record<Silhouette, (string | undefined)[]> = { fish: [], ray: [], lamprey: [] }
-  // 灯笼鱼头前那盏小灯：影子是灰的，灯要在夜里看得见（2026-11-03 用户要求加回来）。
-  // 一个实例化的小亮点，不受光照、叠加发光；灯笼鱼只在夜里出来，白天不画。
-  const lanterns = fish.filter((one) => one.species.id === 'lantern-fish').length
+  const drawn: Record<Silhouette, (string | undefined)[]> = {
+    fish: [],
+    ray: [],
+    lamprey: [],
+    jellyfish: [],
+  }
+  // 夜里发光的鱼（灯笼鱼头前的灯、发光水母的伞）：影子是灰的，光要看得见。一个实例化的
+  // 小亮点，不受光照、叠加发光，每个实例自己的颜色；这些鱼只在夜里出来，白天不画。
+  const glowers = fish.filter((one) => one.species.glow).length
   const lures = new THREE.InstancedMesh(
     ctx.geometry(new THREE.SphereGeometry(1, 8, 6)),
     ctx.material(
-      new THREE.MeshBasicMaterial({
-        color: 0xffb43a,
+      // 柔光球：中心亮、越往边越淡（按球面朝向算），叠加发光；每个实例自己的颜色（`instanceColor`）。
+      // 做成「光晕」而不是一个实心的亮点——水母整把伞外面一圈淡淡的光。
+      new THREE.ShaderMaterial({
         transparent: true,
-        opacity: 0.95,
-        blending: THREE.AdditiveBlending,
         depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        vertexShader: `
+          varying vec3 vNormalView;
+          varying vec3 vToCamera;
+          varying vec3 vGlow;
+          void main() {
+            vec4 viewPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+            vNormalView = normalize(normalMatrix * mat3(instanceMatrix) * normal);
+            vToCamera = normalize(-viewPosition.xyz);
+            #ifdef USE_INSTANCING_COLOR
+              vGlow = instanceColor;
+            #else
+              vGlow = vec3(1.0);
+            #endif
+            gl_Position = projectionMatrix * viewPosition;
+          }`,
+        fragmentShader: `
+          varying vec3 vNormalView;
+          varying vec3 vToCamera;
+          varying vec3 vGlow;
+          void main() {
+            float facing = clamp(dot(normalize(vNormalView), normalize(vToCamera)), 0.0, 1.0);
+            float falloff = pow(facing, 1.7);
+            gl_FragColor = vec4(vGlow, falloff * 0.8);
+          }`,
       }),
     ),
-    Math.max(1, lanterns + FISHING_TUNING.activeSpots * SPOT_SCHOOL_MAX),
+    Math.max(1, glowers + FISHING_TUNING.activeSpots * SPOT_SCHOOL_MAX),
   )
-  lures.name = 'Reef life · lantern lures'
+  lures.name = 'Reef life · glow lights'
   lures.frustumCulled = false
   lures.count = 0
   lures.visible = false
@@ -593,7 +655,7 @@ export function createReefLife(
     scale = new THREE.Vector3(),
     lure = new THREE.Vector3(),
     lureScale = new THREE.Vector3()
-  const order: Record<Silhouette, number> = { fish: 0, ray: 0, lamprey: 0 }
+  const order: Record<Silhouette, number> = { fish: 0, ray: 0, lamprey: 0, jellyfish: 0 }
   let previousTime = -1
 
   function anchorOf(g: Group, t: number): [number, number] {
@@ -754,15 +816,27 @@ export function createReefLife(
       scale.set(one.scale * width, one.scale * height, one.scale * length)
       matrix.compose(position, quaternion, scale)
       batch.mesh.setMatrixAt(index, matrix)
-      if (one.species.id === 'lantern-fish' && lureCount < lures.instanceMatrix.count) {
-        // 灯在原来灯笼鱼模型上的位置：头顶前方（局部 0, 0.5, 0.57），按原模型的身材比例放。
-        const [l, h] = one.species.look.proportions
-        lure.set(0, 0.5 * one.scale * h, 0.57 * one.scale * l).applyQuaternion(quaternion)
-        lure.add(position)
-        const glow = one.scale * 0.075 * (1 + 0.18 * Math.sin(t * 2.2 + one.seed * 11))
-        lureScale.set(glow, glow, glow)
+      if (one.species.glow && lureCount < lures.instanceMatrix.count) {
+        const pulseGlow = 1 + 0.18 * Math.sin(t * 2.2 + one.seed * 11)
+        if (one.species.id === 'lantern-fish') {
+          // 灯在原来灯笼鱼模型上的位置：头顶前方（局部 0, 0.5, 0.57），按原模型的身材比例放。
+          const [l, h] = one.species.look.proportions
+          lure.set(0, 0.5 * one.scale * h, 0.57 * one.scale * l).applyQuaternion(quaternion)
+          lure.add(position)
+          const glow = one.scale * 0.11 * pulseGlow
+          lureScale.set(glow, glow, glow)
+        } else {
+          // 水母：整把伞亮起来，一明一暗跟着伞的呼吸（相位同摆动）走。
+          lure.set(0, 0.12 * one.scale * height, 0).applyQuaternion(quaternion)
+          lure.add(position)
+          const breathe = 1 + 0.22 * Math.sin(one.phase * 1.0)
+          const glow = one.scale * 0.62 * breathe
+          lureScale.set(glow * width, glow * 0.8, glow * width)
+        }
         matrix.compose(lure, quaternion, lureScale)
-        lures.setMatrixAt(lureCount++, matrix)
+        lures.setMatrixAt(lureCount, matrix)
+        lures.setColorAt(lureCount, glowColor(one.species.glow))
+        lureCount++
       }
       const amplitude =
         one.shape === 'fish'
@@ -771,9 +845,12 @@ export function createReefLife(
       batch.setSwim(index, one.phase, amplitude)
     }
     for (const shape of SILHOUETTES) batches[shape].commit(order[shape])
+    // 水母的批次只在水里真有水母时才画：别的时候不占那一次绘制。
+    batches.jellyfish.mesh.visible = order.jellyfish > 0
     lures.count = lureCount
     lures.visible = lureCount > 0
     lures.instanceMatrix.needsUpdate = true
+    if (lures.instanceColor) lures.instanceColor.needsUpdate = true
   }
 
   update(0, null, { night: false, rain: false })

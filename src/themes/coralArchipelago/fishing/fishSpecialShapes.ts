@@ -79,6 +79,76 @@ function curvedBody(b: Builder, points: number[][], radius: number, detail: bool
 }
 
 /** Species-specific close and distant silhouettes; all coordinates remain local. */
+/**
+ * 水母（规划 1.14.0）：半球形的伞、一圈薄薄的伞缘、四条宽宽的口腕，近景再加一圈细触手。
+ * 局部坐标：伞缘在 y = 0，伞顶 y = 0.3，口腕和触手往下垂到 y ≈ -0.75；伞半径 0.42。
+ * 伞用身体色，伞缘和口腕、触手用尾色（`FishLook.tail`），伞里的四个圈用口腕色——
+ * 一个模型给月亮水母（白伞蓝缘）、粉伞水母（粉伞玫红缘）两种配色。
+ */
+export function jellyfishGeometry(detail: boolean, preview: boolean): THREE.BufferGeometry {
+  const b = builder()
+  const sides = preview ? 16 : detail ? 12 : 8,
+    rows = preview ? 6 : detail ? 5 : 4
+  const R = 0.42,
+    H = 0.3
+  const ring = (k: number, i: number) => {
+    const phi = (k / rows) * (Math.PI / 2),
+      a = (i / sides) * Math.PI * 2
+    return [Math.cos(a) * Math.sin(phi) * R, Math.cos(phi) * H, Math.sin(a) * Math.sin(phi) * R]
+  }
+  for (let k = 0; k < rows; k++)
+    for (let i = 0; i < sides; i++) {
+      triangle(b, ring(k, i), ring(k + 1, i + 1), ring(k + 1, i), PART_BODY, [0, 0.1, 0])
+      if (k > 0) triangle(b, ring(k, i), ring(k, i + 1), ring(k + 1, i + 1), PART_BODY, [0, 0.1, 0])
+    }
+  // 伞缘：一圈向外微微翻开的薄边。
+  for (let i = 0; i < sides; i++) {
+    const a = (i / sides) * Math.PI * 2,
+      c = ((i + 1) / sides) * Math.PI * 2
+    const top = (angle: number) => [Math.cos(angle) * R, 0, Math.sin(angle) * R]
+    const low = (angle: number) => [Math.cos(angle) * R * 1.06, -0.06, Math.sin(angle) * R * 1.06]
+    triangle(b, top(a), low(c), low(a), PART_TAIL, [0, 0, 0])
+    triangle(b, top(a), top(c), low(c), PART_TAIL, [0, 0, 0])
+  }
+  // 伞里的四个圈（生殖腺）：近景才画。
+  if (detail)
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4
+      ellipsoid(b, [Math.cos(a) * 0.15, 0.14, Math.sin(a) * 0.15], [0.07, 0.025, 0.07], 7)
+    }
+  // 四条口腕：宽宽的飘带，往下垂、末端微微卷。
+  for (let arm = 0; arm < 4; arm++) {
+    const a = (arm / 4) * Math.PI * 2
+    let previous = [Math.cos(a) * 0.07, -0.02, Math.sin(a) * 0.07]
+    const segments = detail ? 4 : 3
+    for (let k = 1; k <= segments; k++) {
+      const t = k / segments
+      const point = [
+        Math.cos(a) * (0.07 + 0.1 * Math.sin(t * 2.2)),
+        -0.02 - 0.55 * t,
+        Math.sin(a) * (0.07 + 0.1 * Math.sin(t * 2.2)),
+      ]
+      taperedTube(b, previous, point, 0.045 * (1 - t * 0.7), 0.045 * (1 - (t + 1 / segments) * 0.55), 7)
+      previous = point
+    }
+  }
+  // 一圈细触手：近景才画。
+  if (detail)
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + 0.2
+      const length = 0.5 + 0.25 * ((i * 7) % 5) / 4
+      taperedTube(
+        b,
+        [Math.cos(a) * R * 0.98, -0.04, Math.sin(a) * R * 0.98],
+        [Math.cos(a) * R * 0.8, -0.04 - length, Math.sin(a) * R * 0.8],
+        0.011,
+        0.004,
+        7,
+      )
+    }
+  return finish(b, preview)
+}
+
 export function specialGeometry(shape: FishShape, detail: boolean): THREE.BufferGeometry {
   const b = builder()
   if (shape === 'garden-eel') return gardenEelGeometry(detail)

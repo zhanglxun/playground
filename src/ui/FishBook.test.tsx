@@ -39,6 +39,9 @@ describe('钓鱼图鉴', () => {
       '礁坪',
       '断崖边',
       '外海',
+      // 钓场独有的鱼单独一页，排在四片水域之后（规划 1.14.0）。
+      '沉船礁',
+      '发光湾',
     ])
     const open = FISH_CATALOG.pages.find((page) => page.label === '外海')!
     expect(open.entries.map((fish) => fish.id)).toContain('manta-ray')
@@ -50,7 +53,7 @@ describe('钓鱼图鉴', () => {
 
   it('shows caught fish with size and count, and the rest as silhouettes with only a hint', () => {
     const html = render([entry('clownfish', 3, 11.5)])
-    expect(html).toContain('已收集 1 / 28')
+    expect(html).toContain(`已收集 1 / ${FISH_SPECIES.length}`)
     expect(html).toContain('小丑鱼')
     expect(html).toContain('11.5 cm')
     expect(html).toContain('3 条')
@@ -97,7 +100,7 @@ describe('「怪东西」页（规划 1.13.0 T6）', () => {
 
   it('adds its own tab without changing the 28-fish progress', () => {
     const html = render([entry('clownfish', 1, 8), odd('oddities', 'drift-bottle')])
-    expect(html).toContain('已收集 1 / 28')
+    expect(html).toContain(`已收集 1 / ${FISH_SPECIES.length}`)
     expect(html).toContain('怪东西')
     expect(html).toContain(`1/${FISH_CATALOG.extras!.entries.length}`)
   })

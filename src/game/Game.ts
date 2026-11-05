@@ -128,6 +128,7 @@ export class Game {
   /** 镜头此刻是否由小艇驱动（与玩家主动跟随游客/设施互斥）。 */
   private boatFollowing = false
   private boatHudKey = ''
+  private lastGuidePulse = 0
   private readonly boatFishing?: BoatFishing
   private readonly boatFishingInput?: BoatFishingBinding
   /** 手柄（规划 1.13.0 T9）：开船、钓鱼、菜单键开图鉴；只在有小艇的主题里接。 */
@@ -349,6 +350,18 @@ export class Game {
       if (this.boatFishing) {
         this.boatFishingInput = bindBoatFishing(canvas, free)
         useGameStore.getState().setFishCatalog(this.boatFishing.catalog)
+        if (import.meta.env.DEV) {
+          // 开发模式：在浏览器控制台里敲 `__openFishingGrounds()`，把宝物、海图碎片都当成找到过，
+          // 钓场立刻全部开放（只在内存里，刷新就恢复）。夜里才开放的发光湾要等天黑。
+          const fishing = this.boatFishing
+          ;(window as unknown as Record<string, unknown>).__openFishingGrounds = () => {
+            const ids = [fishing.catalog.extras, fishing.catalog.charts].flatMap(
+              (page) => page?.entries.map((entry) => entry.id) ?? [],
+            )
+            fishing.setTreasureProgress?.(99, ids)
+            return `已开放：${ids.length} 项`
+          }
+        }
       }
       this.boatDriving = bindBoatDriving(
         canvas,
@@ -817,6 +830,37 @@ export class Game {
     else if (wasAllowed) stopRumble(pad)
   }
 
+  /**
+   * 寻宝指路（规划 1.14.0 N2）：把目标变成箭头和远近档，写进 store 给小艇浮层画；
+   * 近处按档位响提示音和手柄轻震（声音在 `AudioControls`，震动在这里）。
+   */
+  private updateGuide(
+    fishing: BoatFishing,
+    pose: { x: number; z: number },
+    view: { rightX: number; rightZ: number },
+  ): void {
+    const target = fishing.guideTarget?.() ?? null
+    const arrow = target ? guideArrow(target, pose, view) : null
+    const store = useGameStore.getState()
+    if (!sameGuide(store.guide, arrow)) store.setGuide(arrow)
+    const interval = arrow ? GUIDE_PING_SECONDS[arrow.band] : null
+    const now = performance.now()
+    if (
+      interval !== null &&
+      now - this.lastGuidePulse >= interval * 1000 &&
+      store.lastInputDevice === 'gamepad' &&
+      store.gamepadPreferences.vibration &&
+      !this.boatFishing?.engaged &&
+      !store.fishBookOpen
+    ) {
+      this.lastGuidePulse = now
+      // 越近越强一点点：只是「热了」的暗示，不吓人。
+      const pad = this.gamepadFrame?.pad ?? null
+      const strength = arrow!.band === 'here' ? 0.35 : arrow!.band === 'close' ? 0.25 : 0.15
+      playRumble(pad, [{ delay: 0, duration: 90, weak: strength, strong: strength * 0.5 }], false)
+    }
+  }
+
   private updateBoatFishing(realSeconds: number): void {
     const fishing = this.boatFishing
     const navigation = this.boatNavigation
@@ -838,6 +882,10 @@ export class Game {
       })
     for (const record of fishing.takeCastRecords?.() ?? []) this.onFishingCast(record)
     for (const treasureId of fishing.takeDiscoveries?.() ?? []) this.onTreasureFound(treasureId)
+    this.updateGuide(fishing, navigation.pose, {
+      rightX: right.x / length,
+      rightZ: right.z / length,
+    })
     const snapshot = fishing.snapshot()
     this.updateFishingRumble(snapshot, realSeconds > 0)
     const phase = snapshot
@@ -1497,6 +1545,8 @@ export class Game {
     // 钓到一半离开乐园：这一竿记成 cancelled，别漏掉。
     for (const record of this.boatFishing?.takeCastRecords?.() ?? []) this.onFishingCast(record)
     useGameStore.getState().setBoatHud(null)
+    useGameStore.getState().setGuide(null)
+    if (import.meta.env.DEV) delete (window as unknown as Record<string, unknown>).__openFishingGrounds
     useGameStore.getState().setFishing(null)
     useGameStore.getState().setFishCatalog(null)
     this.resizeObserver.disconnect()
@@ -2255,6 +2305,7 @@ import {
   type FishingSnapshot,
 } from '../themes/shared/boatFishing'
 import { bindBoatFishing, type BoatFishingBinding } from '../themes/shared/bindBoatFishing'
+import { GUIDE_PING_SECONDS, guideArrow, sameGuide } from '../themes/shared/guideArrow'
 import {
   createGamepadInput,
   mergeFishingInput,

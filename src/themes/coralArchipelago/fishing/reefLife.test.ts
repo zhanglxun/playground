@@ -19,7 +19,7 @@ function world() {
 /** 画了几条鱼（灯笼鱼的小灯不算鱼）。 */
 function drawn(life: ReturnType<typeof createReefLife>) {
   return life.group.children
-    .filter((mesh) => !mesh.name.includes('lures'))
+    .filter((mesh) => !mesh.name.includes('glow lights'))
     .reduce((sum, mesh) => sum + (mesh as THREE.InstancedMesh).count, 0)
 }
 
@@ -27,7 +27,10 @@ describe('水里的鱼（10 种，每条鱼自己转向）', () => {
   it('puts every species in the water, the lionfish only at night and the sunfish only in rain', () => {
     const { life } = world()
     const present = new Set(life.fish.map((one) => one.species.id))
-    expect(present).toEqual(new Set(FISH_SPECIES.map((species) => species.id)))
+    // 钓场独有的鱼不在平常的海里游，只在钓场的钓点旁出现。
+    expect(present).toEqual(
+      new Set(FISH_SPECIES.filter((species) => !species.grounds).map((species) => species.id)),
+    )
     life.update(1, null, DAY)
     const day = drawn(life)
     life.update(1.1, null, { night: true, rain: true })
@@ -130,9 +133,10 @@ describe('水下只画影子（2026-11-03 方案 B）', () => {
     expect(life.group.children.map((mesh) => mesh.name).sort()).toEqual(
       [
         'Reef life · fish',
+        'Reef life · jellyfish',
         'Reef life · lamprey',
         'Reef life · ray',
-        'Reef life · lantern lures',
+        'Reef life · glow lights',
       ].sort(),
     )
     life.update(1, null, { night: true, rain: true })
@@ -175,7 +179,7 @@ describe('水下只画影子（2026-11-03 方案 B）', () => {
 
 describe('灯笼鱼的小灯', () => {
   const lures = (life: ReturnType<typeof createReefLife>) =>
-    life.group.children.find((mesh) => mesh.name.includes('lures')) as THREE.InstancedMesh
+    life.group.children.find((mesh) => mesh.name.includes('glow lights')) as THREE.InstancedMesh
 
   it('lights a lure in front of every lantern fish at night, and nothing by day', () => {
     const { life } = world()

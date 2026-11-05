@@ -57,16 +57,34 @@ export interface CoveWaterEffectsOptions {
   heightAt?: (x: number, z: number) => number
   /** Boat model scale. Spacing and sizes scale with it; speeds are read in hull lengths. */
   scale?: number
+  /**
+   * 省面数的开关（珊瑚群岛，规划 1.14.0 N0b）。默认值逐帧复现原来的样子，别的主题不受影响：
+   * - `foamSides`：尾浪碎片的边数，默认 7；
+   * - `thinAfter`：白沫超过这个年龄（秒）后，每个采样只留 4 片（老白沫又小又散，少两片看不出）；
+   * - `discsPerSample`：每个采样画几片，必须是偶数（左右对称），默认 6；
+   * - `sprayDrops`：船头水花颗数，默认 64（其中前 40 个是船头两侧的浪脊）。
+   */
+  foamSides?: number
+  thinAfter?: number
+  discsPerSample?: number
+  sprayDrops?: number
 }
 
 /** One batched bubble field for the wake and one for speed-driven bow spray. */
 export function createCoveWaterEffects(
   ctx: LowPolyModelContext,
   root: THREE.Group,
-  { heightAt = islandHeight, scale: s = 1 }: CoveWaterEffectsOptions = {},
+  {
+    heightAt = islandHeight,
+    scale: s = 1,
+    foamSides = 7,
+    thinAfter = Infinity,
+    discsPerSample = 6,
+    sprayDrops = 64,
+  }: CoveWaterEffectsOptions = {},
 ) {
   const history = new CoveWakeHistory()
-  const disk = ctx.geometry(new THREE.CircleGeometry(1, 7))
+  const disk = ctx.geometry(new THREE.CircleGeometry(1, foamSides))
   disk.rotateX(-Math.PI / 2)
   const material = ctx.material(
     new THREE.MeshStandardMaterial({
@@ -78,9 +96,9 @@ export function createCoveWaterEffects(
       side: THREE.DoubleSide,
     }),
   )
-  const wake = new THREE.InstancedMesh(disk, material, 82 * 6 + 40)
+  const wake = new THREE.InstancedMesh(disk, material, 82 * discsPerSample + 40)
   const droplet = ctx.geometry(new THREE.IcosahedronGeometry(1, 0))
-  const spray = new THREE.InstancedMesh(droplet, material, 64)
+  const spray = new THREE.InstancedMesh(droplet, material, sprayDrops)
   wake.name = 'World-space broken stern foam'
   spray.name = 'Speed-driven bow droplets'
   for (const mesh of [wake, spray]) {
@@ -102,7 +120,8 @@ export function createCoveWaterEffects(
       for (const sample of history.samples) {
         const age = time - sample.time,
           life = Math.max(0, 1 - age / 6)
-        for (let j = 0; j < 6; j++) {
+        const discs = age > thinAfter ? Math.min(4, discsPerSample) : discsPerSample
+        for (let j = 0; j < discs; j++) {
           const side = j % 2 ? 1 : -1
           const seed = Math.floor(sample.time / 0.075) * 17 + j
           const width = s * (0.35 + age * 0.16 + random(seed) * (0.12 + age * 0.11))
@@ -126,12 +145,13 @@ export function createCoveWaterEffects(
       wake.count = index
       wake.instanceMatrix.needsUpdate = true
       const intensity = Math.min(1, Math.abs(pose.speed) / 3)
-      spray.count = Math.abs(pose.speed) < 0.18 ? 0 : 64
-      const crestCount = spray.count ? 40 : 0
+      spray.count = Math.abs(pose.speed) < 0.18 ? 0 : sprayDrops
+      // 浪脊占水花的 40/64；颗数少时按比例缩，成对（左右各一）。
+      const crestCount = spray.count ? 2 * Math.round((sprayDrops * 40) / 64 / 2) : 0
       const direction = pose.speed < 0 ? -1 : 1
       for (let i = 0; i < crestCount; i++) {
         const side = i % 2 ? 1 : -1
-        const u = Math.floor(i / 2) / 19
+        const u = Math.floor(i / 2) / (crestCount / 2 - 1)
         const pulse = 0.85 + 0.15 * Math.sin(time * 7 - u * 12 + side)
         const forward = s * direction * (1.58 - u * 2.15)
         const offset = s * side * (0.13 + Math.sin(u * Math.PI * 0.64) * (0.65 + intensity * 0.22))

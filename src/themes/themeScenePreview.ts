@@ -223,7 +223,26 @@ const driveSail = (time: number) => {
     speed: 0,
   })
 }
+/**
+ * `&discover=all`：钓鱼主题里，把漂流瓶线上的东西都当成已经找到（宝物、海图碎片、到过的钓场），
+ * 钓场因此全部开放——用来审沉船礁、发光湾的布景和水下的鱼群（`&hour=` 选白天或夜里，
+ * `&target=x,z` 看向钓场）。每帧推进一下钓鱼会话，钓场里才有钓点和围着钓点的鱼群。
+ */
+const discoverFishing = params.get('discover') === 'all' ? getBoatFishing(world.root) : undefined
+discoverFishing?.setTreasureProgress?.(
+  99,
+  [discoverFishing.catalog.extras, discoverFishing.catalog.charts].flatMap(
+    (page) => page?.entries.map((entry) => entry.id) ?? [],
+  ),
+)
+const idleFishingPose = { x: 0, z: 0, heading: 0, speed: 0 }
 const driveFishing = () => {
+  if (discoverFishing && !previewFishing)
+    discoverFishing.update(1 / 60, idleFishingPose, {
+      action: false,
+      actionPressed: false,
+      cancelPressed: false,
+    })
   if (!previewFishing || !previewBoat) return
   previewBoat.active = true
   previewBoat.setInput({ stop: true })

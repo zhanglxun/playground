@@ -11,7 +11,10 @@ interface FishBookProps {
 }
 const RARITY_LABELS = { common: '普通', uncommon: '少见', rare: '稀有' } as const
 
-const BOOK_COLLECTIONS = new Set(['fish', 'oddities', 'treasures'])
+/** 宝物和海图是「找到」的，不是「钓到」的：没有尺寸和次数，只记哪天找到。 */
+const isFindKind = (kind: FishCatalogEntry['kind']) => kind === 'treasure' || kind === 'chart'
+
+const BOOK_COLLECTIONS = new Set(['fish', 'oddities', 'treasures', 'charts'])
 
 /** 卡片上的图：鱼和怪东西画侧面图标，宝物画 emoji。 */
 function EntryIcon({ fish, className }: { fish: FishCatalogEntry; className?: string }) {
@@ -127,15 +130,18 @@ export function FishBookView({
   }, [])
   const pages = catalog.pages
   const all = pages.flatMap((item) => item.entries)
-  // 「怪东西」是最后一个标签页，不算进鱼的收集进度（`all` 里没有它）。
-  const extras = catalog.extras
-  const everything = extras ? [...all, ...extras.entries] : all
+  // 「怪东西」「海图」是排在最后的标签页，不算进鱼的收集进度（`all` 里没有它们）。
+  const extraPages = [catalog.extras, catalog.charts].filter(
+    (item): item is NonNullable<typeof item> => Boolean(item),
+  )
+  const everything = [...all, ...extraPages.flatMap((item) => item.entries)]
   const current =
     page < 0
       ? null
-      : extras && page >= pages.length
-        ? extras
+      : page >= pages.length
+        ? (extraPages[page - pages.length] ?? null)
         : pages[Math.min(page, pages.length - 1)]
+  const isExtra = (item: unknown) => extraPages.some((extra) => extra === item)
   const caught = (list: readonly FishCatalogEntry[]) =>
     entries ? list.filter((fish) => entries.has(fish.id)).length : 0
   const visible = (current?.entries ?? all).filter(
@@ -143,9 +149,9 @@ export function FishBookView({
       filter === 'all' || (filter === 'caught' ? entries?.has(fish.id) : !entries?.has(fish.id)),
   )
   const fish = everything.find((item) => item.id === selected)
-  const unlocked = (fish && extras?.entries.includes(fish) ? extras.entries : all).filter((item) =>
-    entries?.has(item.id),
-  )
+  const unlocked = (
+    extraPages.find((extra) => fish && extra.entries.includes(fish))?.entries ?? all
+  ).filter((item) => entries?.has(item.id))
   const switchFish = (direction: number) => {
     const index = unlocked.findIndex((item) => item.id === selected)
     setSelected(unlocked[(index + direction + unlocked.length) % unlocked.length]?.id ?? null)
@@ -210,21 +216,22 @@ export function FishBookView({
             </small>
           </button>
         ))}
-        {extras && (
+        {extraPages.map((extra, index) => (
           <button
+            key={extra.label}
             type="button"
-            className={current === extras ? 'active is-extras' : 'is-extras'}
-            aria-pressed={current === extras}
-            onClick={() => onPage(pages.length)}
+            className={current === extra ? 'active is-extras' : 'is-extras'}
+            aria-pressed={current === extra}
+            onClick={() => onPage(pages.length + index)}
           >
-            🧭 {extras.label}
+            {extra === catalog.charts ? '🗺️' : '🧭'} {extra.label}
             <small>
-              {caught(extras.entries)}/{extras.entries.length}
+              {caught(extra.entries)}/{extra.entries.length}
             </small>
           </button>
-        )}
+        ))}
       </nav>
-      {current && current !== extras && catalog.zoneGuides?.[current.label] && (
+      {current && !isExtra(current) && catalog.zoneGuides?.[current.label] && (
         // 这片水在海上长什么样：照着水的颜色去找。
         <p className="fish-book-zone-guide">
           📍 <b>{current.label}</b>：{catalog.zoneGuides[current.label]}
@@ -309,7 +316,7 @@ function FishCard({
           {fish.conditionLabel && !fish.whereToFind ? `（${fish.conditionLabel}）` : ''}
         </p>
         {fish.whereToFind && <p className="fish-book-where">📍 {fish.whereToFind}</p>}
-        {entry && fish.kind !== 'treasure' && (
+        {entry && !isFindKind(fish.kind) && (
           <span className="fish-book-card-record">
             最大 {entry.bestSizeCm} cm
             <span>
@@ -317,7 +324,7 @@ function FishCard({
             </span>
           </span>
         )}
-        {entry && fish.kind === 'treasure' && (
+        {entry && isFindKind(fish.kind) && (
           <span className="fish-book-card-record">
             找到于 {new Date(entry.firstCaughtAt).toLocaleDateString('zh-CN')}
           </span>
@@ -411,7 +418,7 @@ function FishObservation({
         </div>
       )}
       <div className="fish-observation-details">
-        {entry && fish.kind !== 'treasure' && (
+        {entry && !isFindKind(fish.kind) && (
           <dl className="fish-observation-stats">
             <div>
               <dt>最大尺寸</dt>

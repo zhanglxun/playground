@@ -1,6 +1,6 @@
 import { archipelagoHeight, shorePoint, type ArchipelagoLayout } from '../archipelagoGeometry'
 import { archipelagoBerths, isArchipelagoNavigable } from '../archipelagoNavigation'
-import { FISHING_TUNING, fishingZoneAt, type FishingZone } from './fishingRules'
+import { FISHING_TUNING, fishingZoneAt, type FishingZone, type GroundId } from './fishingRules'
 
 /**
  * 钓点：候选位置从高度场推导（不手写坐标），同时活跃 `activeSpots` 个，
@@ -11,6 +11,8 @@ export interface FishingSpotCandidate {
   x: number
   z: number
   zone: FishingZone
+  /** 在某个钓场里（规划 1.14.0）：钓场开放以后才会出现，鱼群按钓场抽。 */
+  ground?: GroundId
 }
 
 export interface FishingSpot extends FishingSpotCandidate {
@@ -60,6 +62,8 @@ export class FishingSpots {
   private nextId = 1
   /** 开局以来的秒数：鱼汛开局一段时间内不出。 */
   private elapsed = 0
+  /** 此刻能出钓点的钓场：已经开放、并且到了开放的时段（夜里才开放的钓场白天不出）。 */
+  private open = new Set<GroundId>()
 
   constructor(
     private readonly candidates: readonly FishingSpotCandidate[],
@@ -84,6 +88,29 @@ export class FishingSpots {
     }
   }
 
+  /**
+   * 告诉钓点系统此刻哪些钓场开着。变了就立刻处理：关着的钓场里的钓点收掉；
+   * 新开的钓场挤掉一个普通钓点，让孩子一到就有地方钓。
+   */
+  setGrounds(open: ReadonlySet<GroundId>, busy: FishingSpot | null) {
+    if (open.size === this.open.size && [...open].every((id) => this.open.has(id))) return
+    this.open = new Set(open)
+    for (let i = this.active.length - 1; i >= 0; i--) {
+      const spot = this.active[i]!
+      if (spot.ground && !this.open.has(spot.ground) && spot !== busy) {
+        this.active.splice(i, 1)
+        this.spawn()
+      }
+    }
+    for (const ground of this.open) {
+      if (this.active.some((spot) => spot.ground === ground)) continue
+      const victim = this.active.find((spot) => !spot.ground && spot.kind === 'normal' && spot !== busy)
+      if (!victim) continue
+      this.active.splice(this.active.indexOf(victim), 1)
+      this.spawn()
+    }
+  }
+
   /** 离小艇最近、且近到可以抛竿的钓点。 */
   nearest(x: number, z: number): FishingSpot | null {
     let best: FishingSpot | null = null,
@@ -99,20 +126,29 @@ export class FishingSpots {
   }
 
   private spawn(): void {
-    // 优先补上当前没有的水域，让四个圈分散在不同深浅处；再按随机挑。
-    const zones = new Set(this.active.map((spot) => spot.zone))
-    const free = this.candidates.filter((candidate) =>
-      this.active.every(
-        (spot) => Math.hypot(spot.x - candidate.x, spot.z - candidate.z) >= ACTIVE_SPACING,
-      ),
+    // 开放着的钓场里还没有钓点，优先补一个：钓场是孩子特意开船去的地方。
+    const free = this.candidates.filter(
+      (candidate) =>
+        (!candidate.ground || this.open.has(candidate.ground)) &&
+        this.active.every(
+          (spot) => Math.hypot(spot.x - candidate.x, spot.z - candidate.z) >= ACTIVE_SPACING,
+        ),
     )
     if (!free.length) return
-    const fresh = free.filter((candidate) => !zones.has(candidate.zone))
-    const pool = fresh.length ? fresh : free
+    const wanted = free.filter(
+      (candidate) =>
+        candidate.ground && !this.active.some((spot) => spot.ground === candidate.ground),
+    )
+    // 优先补上当前没有的水域，让四个圈分散在不同深浅处；再按随机挑。
+    const zones = new Set(this.active.map((spot) => spot.zone))
+    const plain = free.filter((candidate) => !candidate.ground)
+    const fresh = plain.filter((candidate) => !zones.has(candidate.zone))
+    const pool = wanted.length ? wanted : fresh.length ? fresh : plain.length ? plain : free
     const pick = pool[Math.floor(this.random() * pool.length)]!
     // 鱼汛：开局一段时间后才可能出，同时最多一个。开局前不抽这个随机数，固定种子的钓点不变。
     const frenzy =
       this.elapsed >= FISHING_TUNING.frenzyGraceSeconds &&
+      !pick.ground &&
       !this.active.some((spot) => spot.kind === 'frenzy') &&
       this.random() < FISHING_TUNING.frenzyChance
     this.active.push({

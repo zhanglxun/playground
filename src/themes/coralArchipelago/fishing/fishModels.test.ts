@@ -1,7 +1,9 @@
+import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { createCatchFish, createFishBatch, FISH_SHAPES } from './fishModels'
 import { LowPolyModelContext } from '../../shared/lowPolyModelContext'
 import { FISH_SPECIES, FISHING_TUNING, pickSpecies, speciesActive } from './fishingRules'
+import type { FishLook } from '../../shared/boatFishing'
 
 describe('shared fish models', () => {
   it('fits every shape in the WebGL minimum attribute budget and releases its instance buffers', () => {
@@ -25,7 +27,8 @@ describe('shared fish models', () => {
       fish.show(species.look)
       const visible = fish.group.children.filter((child) => child.visible)
       expect(visible).toHaveLength(1)
-      expect(visible[0]!.name).toBe(`specimen · ${species.look.shape}`)
+      // 有自己解剖表的鱼（石斑鱼等）举鱼时用身子变体，名字后面带 `:变体`。
+      expect(visible[0]!.name.startsWith(`specimen · ${species.look.shape}`)).toBe(true)
     }
     fish.show(null)
     expect(fish.group.visible).toBe(false)
@@ -69,7 +72,8 @@ describe('shared fish models', () => {
       for (const perfect of [false, true])
         for (let i = 0; i < 10000; i++)
           ids.add(pickSpecies(zone, perfect, (i + 0.5) / 10000, { night: true, rain: true }).id)
-    expect(ids).toEqual(new Set(FISH_SPECIES.map((species) => species.id)))
+    // 钓场独有的鱼不在这四片水里出，另有测试（fishingGrounds.test.ts）。
+    expect(ids).toEqual(new Set(FISH_SPECIES.filter((s) => !s.grounds).map((species) => species.id)))
     expect(ids.has('tuna')).toBe(true)
     expect(ids.has('whale-shark')).toBe(true)
   })
@@ -162,6 +166,56 @@ describe('new fish close-up anatomy', () => {
         values.every((value) => Number.isFinite(value)),
       )
     }
+    ctx.dispose()
+  })
+})
+
+describe('沉船礁的新鱼模型（规划 1.14.0 A1）', () => {
+  const wreck = FISH_SPECIES.filter((species) => species.grounds?.wreck)
+  const sizeOf = (look: FishLook, preview = false) => {
+    const ctx = new LowPolyModelContext(() => 0)
+    const fish = createCatchFish(ctx, 'x', preview ? look : undefined)
+    fish.show(look)
+    const mesh = fish.group.children.find((child) => child.visible) as THREE.InstancedMesh
+    mesh.geometry.computeBoundingBox()
+    const size = mesh.geometry.boundingBox!.getSize(new THREE.Vector3())
+    const tris = (mesh.geometry.index?.count ?? mesh.geometry.attributes.position!.count) / 3
+    ctx.dispose()
+    return { size, tris, name: mesh.name }
+  }
+
+  it('shows each of them held in the hand and in the book, with finite geometry', () => {
+    for (const species of wreck)
+      for (const preview of [false, true]) {
+        const { size, tris } = sizeOf(species.look, preview)
+        expect(tris, species.id).toBeGreaterThan(20)
+        expect([size.x, size.y, size.z].every((n) => Number.isFinite(n) && n > 0), species.id).toBe(true)
+      }
+  })
+
+  it('builds the fish with their own body, so they are not the same fish in different paint', () => {
+    const plain = sizeOf(FISH_SPECIES.find((s) => s.id === 'clownfish')!.look).size
+    for (const id of ['grouper', 'butterflyfish', 'angelfish', 'boxfish', 'barracuda']) {
+      const species = wreck.find((s) => s.id === id)!
+      const { size, name } = sizeOf(species.look)
+      expect(name, id).toContain(`:${species.look.body}`)
+      expect(size.distanceTo(plain), id).toBeGreaterThan(0.05)
+    }
+    // 梭鱼又细又长，蝴蝶鱼又扁又高。
+    const barracuda = sizeOf(wreck.find((s) => s.id === 'barracuda')!.look).size
+    expect(barracuda.z / barracuda.y).toBeGreaterThan((plain.z / plain.y) * 1.05)
+    const butterfly = sizeOf(wreck.find((s) => s.id === 'butterflyfish')!.look).size
+    expect(butterfly.y / butterfly.x).toBeGreaterThan((plain.y / plain.x) * 1.3)
+  })
+
+  it('draws jellyfish upright: a bell on top, tentacles hanging below, light in the water', () => {
+    const jelly = wreck.find((s) => s.id === 'moon-jelly')!
+    const { size } = sizeOf(jelly.look)
+    expect(size.y).toBeGreaterThan(size.x * 0.9)
+    const ctx = new LowPolyModelContext(() => 0)
+    const water = createFishBatch(ctx, 'jellyfish', 1, { underwater: true, sink: true })
+    const tris = (water.mesh.geometry.index?.count ?? water.mesh.geometry.attributes.position!.count) / 3
+    expect(tris).toBeLessThan(400)
     ctx.dispose()
   })
 })

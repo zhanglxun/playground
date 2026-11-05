@@ -22,6 +22,22 @@ describe('船上的钓鱼人', () => {
     expect(Math.sign(fighting.twist)).toBe(-Math.sign(dragged.twist))
   })
 
+  it('pulls differently for each fish character, and plain fish keep the old pose', () => {
+    const plain = anglerPose({ kind: 'run', run: 1, countering: false })
+    expect(anglerPose({ kind: 'run', run: 1, countering: false, behavior: 'default' })).toEqual(plain)
+    const heavy = anglerPose({ kind: 'run', run: 1, countering: false, behavior: 'heavy' })
+    const glider = anglerPose({ kind: 'run', run: 1, countering: false, behavior: 'glider' })
+    const darter = anglerPose({ kind: 'run', run: 1, countering: false, behavior: 'darter' })
+    expect(heavy.lean).toBeGreaterThan(glider.lean)
+    expect(glider.lean).toBeGreaterThan(plain.lean)
+    expect(darter.shake).toBeGreaterThan(plain.shake)
+    // 顶住时后仰得更深，而不是被拽得更前。
+    const braced = anglerPose({ kind: 'run', run: 1, countering: true, behavior: 'heavy' })
+    expect(braced.lean).toBeLessThan(anglerPose({ kind: 'run', run: 1, countering: true }).lean)
+    // 章鱼扒住：钉在原地，竿梢不乱抖。
+    expect(anglerPose({ kind: 'clamp' }).shake).toBeLessThan(plain.shake)
+  })
+
   it('maps each fishing moment to an action: swing, bite, fight, show off the catch', () => {
     expect(anglerCue(null, 9, 9).kind).toBe('rest')
     const waiting = { phase: 'waiting', perfect: false, nibble: false, biting: true } as const

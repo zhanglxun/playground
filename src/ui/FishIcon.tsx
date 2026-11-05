@@ -98,6 +98,23 @@ export function FishIcon({
         <circle cx="17" cy="24" r="1.5" fill="#20323a" />
       </svg>
     )
+  if (look.shape === 'jellyfish')
+    return (
+      <svg className={className} viewBox="0 0 72 40" aria-hidden="true">
+        {[26, 32, 38, 44, 50].map((x, i) => (
+          <path
+            key={x}
+            d={`M${x} 22 q${i % 2 ? 4 : -4} 6 0 10 t0 7`}
+            fill="none"
+            stroke={look.tail ?? look.color}
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
+        ))}
+        <path d="M17 22 C17 4 55 4 55 22 Q36 27 17 22 Z" fill={look.color} stroke={look.tail ?? look.accent} strokeWidth="2" />
+        <ellipse cx="36" cy="14" rx="9" ry="3.4" fill={look.accent} opacity="0.7" />
+      </svg>
+    )
   if (look.shape === 'cuttlefish')
     return (
       <svg className={className} viewBox="0 0 72 40" aria-hidden="true">

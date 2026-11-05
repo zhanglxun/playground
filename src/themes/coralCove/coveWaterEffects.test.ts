@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { CoveWakeHistory } from './coveWaterEffects'
+import { CoveWakeHistory, createCoveWaterEffects, type CoveWaterEffectsOptions } from './coveWaterEffects'
+import { LowPolyModelContext } from '../shared/lowPolyModelContext'
 import { CORAL_COVE_THEME } from './coralCoveTheme'
 import { getCoveNavigation } from './coveNavigation'
 import * as THREE from 'three'
@@ -75,5 +76,45 @@ describe('actual-path boat foam and live collision integration', () => {
       expect(Math.hypot(nav.pose.x - target.x, nav.pose.z - target.z)).toBeGreaterThan(8)
     }
     world.dispose()
+  })
+})
+
+/** 开 8 秒直线，读尾浪碎片数和船头水花颗数。 */
+function run(options: CoveWaterEffectsOptions) {
+  const ctx = new LowPolyModelContext(() => 0)
+  const root = new THREE.Group()
+  const effects = createCoveWaterEffects(ctx, root, { heightAt: () => -3, ...options })
+  for (let t = 0; t <= 8; t += 0.05)
+    effects.update(t, { x: t * 3, z: 0, heading: Math.PI / 2, speed: 3 })
+  const [wake, spray] = root.children as THREE.InstancedMesh[]
+  const sides = (wake!.geometry.index?.count ?? 0) / 3
+  const result = { wake: wake!.count, spray: spray!.count, sides }
+  ctx.dispose()
+  return result
+}
+
+describe('尾浪省面数的开关', () => {
+  it('keeps the original wake when no options are given', () => {
+    const plain = run({})
+    expect(plain.sides).toBe(7)
+    expect(plain.spray).toBe(64)
+    // 6 秒历史、每 0.075 秒一个采样、每个 6 片，再加船头 40 个浪脊。
+    expect(plain.wake).toBeGreaterThan(400)
+  })
+
+  it('thins old foam, simplifies the discs and cuts the spray when asked', () => {
+    const plain = run({})
+    const player = run({ foamSides: 6, thinAfter: 3 })
+    const ferry = run({ foamSides: 6, thinAfter: 3, discsPerSample: 4, sprayDrops: 32 })
+    expect(player.sides).toBe(6)
+    expect(player.wake).toBeLessThan(plain.wake)
+    expect(player.wake).toBeGreaterThan(plain.wake * 0.7)
+    expect(player.spray).toBe(64)
+    expect(ferry.wake).toBeLessThan(player.wake * 0.8)
+    expect(ferry.spray).toBe(32)
+    // 面数 = 碎片数 × 每片面数，比原来明显少。
+    expect(ferry.wake * ferry.sides + ferry.spray * 20).toBeLessThan(
+      (plain.wake * plain.sides + plain.spray * 20) * 0.55,
+    )
   })
 })

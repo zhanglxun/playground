@@ -1319,6 +1319,113 @@ button:disabled {
   font-size: 0.85em;
 }
 
+/* 寻宝目标条（规划 1.14.0 N2）：写着目标名字，旁边一个会转向的箭头；越近越亮。 */
+.boat-hud-guide {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px 6px 8px;
+  border: 2px solid rgb(255 255 255 / 78%);
+  border-radius: 16px;
+  background: rgb(23 74 102 / 88%);
+  color: #fff;
+}
+
+.boat-hud-guide-arrow {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: rgb(255 214 102 / 92%);
+  color: #6a4300;
+  font-size: 20px;
+  line-height: 1;
+  transition: transform 0.25s ease-out;
+}
+
+.boat-hud-guide-text {
+  display: grid;
+  line-height: 1.25;
+}
+
+.boat-hud-guide-text small {
+  opacity: 0.85;
+}
+
+.boat-hud-guide.is-near {
+  border-color: #ffe39a;
+}
+
+.boat-hud-guide.is-close,
+.boat-hud-guide.is-here {
+  border-color: #ffd24d;
+  animation: boat-hud-guide-pulse 1.1s ease-in-out infinite;
+}
+
+.boat-hud-guide.is-here {
+  animation-duration: 0.55s;
+}
+
+@keyframes boat-hud-guide-pulse {
+  50% {
+    box-shadow: 0 0 0 5px rgb(255 214 102 / 38%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .boat-hud-guide.is-close,
+  .boat-hud-guide.is-here {
+    animation: none;
+  }
+
+  .boat-hud-guide-arrow {
+    transition: none;
+  }
+}
+
+/* 漂流瓶里的小地图：深青的海、浅沙色的岛、闪烁的目标。 */
+.fishing-chart {
+  width: min(220px, 60vw);
+  max-height: 160px;
+  border-radius: 12px;
+}
+
+.fishing-chart-sea {
+  fill: #2d7f93;
+}
+
+.fishing-chart-island {
+  fill: #e9d9a6;
+  stroke: #b79d58;
+  stroke-width: 0.6;
+}
+
+.fishing-chart-boat {
+  fill: #fff;
+  stroke: #174a66;
+  stroke-width: 0.8;
+}
+
+.fishing-chart-target {
+  fill: rgb(255 214 102 / 55%);
+  stroke: #ffd24d;
+  stroke-width: 0.8;
+  animation: fishing-chart-blink 1.2s ease-in-out infinite;
+}
+
+@keyframes fishing-chart-blink {
+  50% {
+    fill: rgb(255 214 102 / 12%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fishing-chart-target {
+    animation: none;
+  }
+}
+
 /* 钓鱼面板：底部居中的白卡片，与物件面板同一套语言；叠在操作提示条（.interaction-hint）上方。 */
 .fishing-ready,
 .fishing-panel {

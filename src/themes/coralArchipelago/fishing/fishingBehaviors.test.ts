@@ -90,17 +90,23 @@ const holdAndCounter = (snap: Reeling): Partial<FishingInput> => ({
 })
 
 describe('鱼的性格（规划 1.13.0 T2）', () => {
-  it('gives exactly the four pilot species a behaviour, and their book entries a tip', () => {
+  it('gives exactly the pilot species and the wreck-reef fish a behaviour, and their book entries a tip', () => {
     const pilots = FISH_SPECIES.filter((s) => s.behavior).map((s) => [s.id, s.behavior])
     expect(Object.fromEntries(pilots)).toEqual({
       'manta-ray': 'glider',
       octopus: 'clinger',
       'yellowfin-tuna': 'darter',
       'blue-shark': 'heavy',
+      // 沉船礁的鱼（规划 1.14.0）：石斑沉重、梭鱼急转、裸胸鳝扒底。
+      grouper: 'heavy',
+      barracuda: 'darter',
+      'moray-eel': 'clinger',
+      // 发光湾的灯塔水母：漂着走，一冲就是很长一段。
+      'immortal-jelly': 'glider',
     })
     const entries = FISH_CATALOG.pages.flatMap((page) => page.entries)
     expect(entries.filter((entry) => entry.tip).map((entry) => entry.id).sort()).toEqual(
-      ['blue-shark', 'manta-ray', 'octopus', 'yellowfin-tuna'].sort(),
+      ['barracuda', 'blue-shark', 'grouper', 'immortal-jelly', 'manta-ray', 'moray-eel', 'octopus', 'yellowfin-tuna'].sort(),
     )
   })
 

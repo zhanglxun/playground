@@ -158,12 +158,14 @@ describe('珊瑚群岛灰模', () => {
   it('builds a world with a few draw calls and disposes cleanly', () => {
     const world = theme.createWorld(theme.world)
     const cost = summarizeSceneCost(world.root)
-    // 整片群岛的预算（规划 §8）：≤120 次绘制、≤35 万面、≤28 种材质。阶段 E 布景后
+    // 整片群岛的预算（规划 §8）：≤120 次绘制、≤40 万面、≤28 种材质。阶段 E 布景后
     // 实测 89 次 / 34.1 万面：子组的零件并进岛组（`absorb`），一座岛一套批次。
     // 生态与钓鱼人后 96 次；两条渡轮（小艇放大 + 遮阳棚，各自一套批次）再加约 8 次。
     // 两条渡轮各带一套尾浪/船头浪（+4），主岛入口牌坊（2026-10-28）：用到规划上限 120。
+    // 面数上限 2026-11-05 从 35 万放宽到 40 万（规划 1.14.0 §10.6）：35 万当初是照翡翠孤峰的
+    // 35.4 万抄来的「第一轮硬边界」，从没按显卡数据修订过；峰值已到 34.4～34.9 万，没有给新钓场留位置。
     expect(cost.drawCalls).toBeLessThanOrEqual(120)
-    expect(cost.triangles).toBeLessThanOrEqual(350_000)
+    expect(cost.triangles).toBeLessThanOrEqual(400_000)
     expect(cost.materials).toBeLessThanOrEqual(28)
     // 动起来以后（钓点鱼群、渡轮尾浪、跃鱼水花）面数会涨：峰值也要在预算里。
     let peakTriangles = cost.triangles,
@@ -181,7 +183,7 @@ describe('珊瑚群岛灰模', () => {
       peakTriangles = Math.max(peakTriangles, cost.triangles)
       peakDrawCalls = Math.max(peakDrawCalls, cost.drawCalls)
     }
-    expect(peakTriangles).toBeLessThanOrEqual(350_000)
+    expect(peakTriangles).toBeLessThanOrEqual(400_000)
     expect(peakDrawCalls).toBeLessThanOrEqual(120)
     for (const placement of theme.world.landmarks) {
       const group = world.root.children.find((o) => o.userData.sceneElementId === placement.id)

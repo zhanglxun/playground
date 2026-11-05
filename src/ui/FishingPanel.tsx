@@ -2,7 +2,7 @@ import { useGameStore, type CatchNote } from '../store/gameStore'
 import { CATCH_PRESENTATION } from '../themes/shared/boatFishing'
 import { FishIcon } from './FishIcon'
 import { GAMEPAD_KEYS, KEYBOARD_KEYS, type KeyLabels } from './keyLabels'
-import type { FishingOutcome, FishingSnapshot } from '../themes/shared/boatFishing'
+import type { FishingChart, FishingOutcome, FishingSnapshot } from '../themes/shared/boatFishing'
 
 interface FishingPanelProps {
   onPress: () => void
@@ -20,6 +20,13 @@ const BEHAVIOR_BADGES = {
   clinger: { icon: '🪨', label: '扒底' },
   darter: { icon: '⚡', label: '急转' },
   heavy: { icon: '⚓', label: '沉重' },
+} as const
+
+/** 找到东西的卡片：宝物、海图碎片、新钓场各有各的标题和收进的那一页。 */
+const FOUND_TEXT = {
+  treasure: { title: '找到宝物了！', tag: '宝物', badge: '已收进图鉴「怪东西」' },
+  chart: { title: '找到海图碎片了！', tag: '海图', badge: '已收进图鉴「海图」' },
+  ground: { title: '到了新钓场！', tag: '钓场', badge: '已记进图鉴「海图」' },
 } as const
 
 const OUTCOME_TITLES: Record<FishingOutcome, string> = {
@@ -176,18 +183,19 @@ export function FishingPanelBody({
           </button>
         </>
       )
-    case 'found':
+    case 'found': {
+      const found = FOUND_TEXT[fishing.kind ?? 'treasure']
       return (
         <>
-          <Heading title="找到宝物了！" />
+          <Heading title={found.title} />
           <div className="fishing-catch fishing-treasure">
             <span className="fishing-treasure-emoji" aria-hidden="true">
               {fishing.emoji}
             </span>
             <strong>{fishing.name}</strong>
-            <span className="fishing-rarity rare">宝物</span>
+            <span className="fishing-rarity rare">{found.tag}</span>
             <p className="fishing-note">{fishing.text}</p>
-            <em className="fishing-badge new">已收进图鉴「怪东西」</em>
+            <em className="fishing-badge new">{found.badge}</em>
             <button
               type="button"
               className="fishing-cancel fishing-book-link"
@@ -198,6 +206,7 @@ export function FishingPanelBody({
           </div>
         </>
       )
+    }
     case 'result': {
       const nearMiss = fishing.escaped?.nearMiss === true
       const oddity = fishing.catch?.collection === 'oddities'
@@ -222,6 +231,7 @@ export function FishingPanelBody({
                 {RARITY_LABELS[fishing.catch.rarity]}
               </span>
               <b>{fishing.catch.sizeCm} cm</b>
+              {fishing.catch.chart && <ChartMap chart={fishing.catch.chart} />}
               {fishing.catch.note && <p className="fishing-note">📜 {fishing.catch.note}</p>}
               {catchNote && <CatchBadge note={catchNote} oddity={oddity} />}
               <button
@@ -395,5 +405,51 @@ function Meter({
         <span className="fishing-meter-fill" style={{ width: `${Math.min(1, value) * 100}%` }} />
       </div>
     </div>
+  )
+}
+
+/**
+ * 漂流瓶里的小地图（规划 1.14.0 N2）：群岛的岛按画面方向摆好，目标岛上一个闪烁的点，
+ * 小艇一个小点。孩子不用读纸条，看图就知道往哪儿开。
+ */
+export function ChartMap({ chart }: { chart: FishingChart }) {
+  const points = [...chart.islands.flatMap((i) => [i.x - i.r, i.x + i.r]), chart.target.x, chart.boat.x]
+  const ys = [...chart.islands.flatMap((i) => [i.y - i.r, i.y + i.r]), chart.target.y, chart.boat.y]
+  const pad = 8
+  const x0 = Math.min(...points) - pad,
+    x1 = Math.max(...points) + pad,
+    y0 = Math.min(...ys) - pad,
+    y1 = Math.max(...ys) + pad
+  const unit = Math.max(x1 - x0, y1 - y0) / 100
+  return (
+    <svg
+      className="fishing-chart"
+      viewBox={`${x0} ${y0} ${x1 - x0} ${y1 - y0}`}
+      role="img"
+      aria-label="小地图：闪烁的地方就是要去的地方"
+    >
+      <rect x={x0} y={y0} width={x1 - x0} height={y1 - y0} rx={6 * unit} className="fishing-chart-sea" />
+      {chart.islands.map((island, index) => (
+        <ellipse
+          key={index}
+          cx={island.x}
+          cy={island.y}
+          rx={island.r}
+          ry={island.r * 0.75}
+          className="fishing-chart-island"
+        />
+      ))}
+      <circle cx={chart.boat.x} cy={chart.boat.y} r={2.4 * unit} className="fishing-chart-boat" />
+      <circle cx={chart.target.x} cy={chart.target.y} r={4 * unit} className="fishing-chart-target" />
+      <text
+        x={chart.target.x}
+        y={chart.target.y}
+        fontSize={9 * unit}
+        textAnchor="middle"
+        dominantBaseline="central"
+      >
+        {chart.emoji}
+      </text>
+    </svg>
   )
 }

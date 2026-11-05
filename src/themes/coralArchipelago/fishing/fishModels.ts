@@ -33,7 +33,8 @@ import {
   tube,
   triangle,
 } from './fishGeometryKit'
-import { octopusGeometry, specialGeometry } from './fishSpecialShapes'
+import { jellyfishGeometry, octopusGeometry, specialGeometry } from './fishSpecialShapes'
+import { bodyAnatomy } from './fishBodies'
 
 /** 普通鱼：六棱纺锤身（顶、底各一条脊），分叉尾，背鳍，一对胸鳍。约 70 面。 */
 function fishGeometry(
@@ -43,68 +44,11 @@ function fishGeometry(
   variant: string,
 ): THREE.BufferGeometry {
   const b = builder()
-  // [z, 体高倍数, 体宽倍数]：鼻尖 → 尾柄。
-  let rings: readonly (readonly [number, number, number])[] = [
-    [0.36, 0.55, 0.6],
-    [0.14, 1, 1],
-    [-0.12, 0.85, 0.85],
-    [-0.32, 0.42, 0.5],
-    [-0.42, 0.2, 0.25],
-  ]
-  if (shape === 'shark')
-    rings = [
-      [0.47, 0.7, 1.2],
-      [0.28, 0.95, 1.15],
-      [0, 1, 1],
-      [-0.28, 0.5, 0.6],
-      [-0.43, 0.15, 0.22],
-    ]
-  if (shape === 'blue-shark')
-    rings = [
-      [0.4, 0.36, 0.42],
-      [0.2, 0.85, 0.8],
-      [0, 1, 1],
-      [-0.28, 0.45, 0.5],
-      [-0.43, 0.15, 0.2],
-    ]
-  if (shape === 'tuna' || shape === 'bluefin' || shape === 'yellowfin')
-    rings = [
-      [0.36, 0.45, 0.6],
-      [0.12, 1, 1],
-      [-0.08, 0.9, 0.9],
-      [-0.32, 0.3, 0.35],
-      [-0.47, 0.08, 0.15],
-    ]
-  if (shape === 'salmon' || shape === 'cod')
-    rings = [
-      [0.39, 0.6, 0.65],
-      [0.19, 0.85, 0.9],
-      [-0.08, 0.9, 1],
-      [-0.32, 0.55, 0.6],
-      [-0.44, 0.25, 0.3],
-    ]
-  if (shape === 'lantern')
-    rings = [
-      [0.37, 0.8, 0.7],
-      [0.21, 1.25, 1.3],
-      [-0.06, 1.1, 1.25],
-      [-0.28, 0.55, 0.6],
-      [-0.4, 0.15, 0.2],
-    ]
-  const H =
-      shape === 'shark'
-        ? 0.13
-        : shape === 'tuna' || shape === 'bluefin' || shape === 'yellowfin'
-          ? 0.23
-          : 0.2,
-    W =
-      shape === 'shark'
-        ? 0.2
-        : shape === 'lantern'
-          ? 0.16
-          : shape === 'tuna' || shape === 'bluefin' || shape === 'yellowfin'
-            ? 0.15
-            : 0.09,
+  // 身子的截面表和高宽：见 `fishBodies.ts`（新鱼只在那里填一行）。
+  const body = bodyAnatomy(shape, variant)
+  const rings = body.rings
+  const H = body.height,
+    W = body.width,
     SIDES = preview ? 12 : 6
   const ring = (k: number, i: number) => {
     const [z, h, w] = rings[k]!
@@ -381,6 +325,7 @@ const SHAPES: Record<FishShape, number> = {
   monkfish: 10,
   fangtooth: 10,
   swallower: 9,
+  jellyfish: 14,
 }
 export const FISH_SHAPES = Object.keys(SHAPES) as FishShape[]
 export function shapeMap<T>(make: (shape: FishShape) => T): Record<FishShape, T> {
@@ -404,8 +349,15 @@ function fishMaterial(
   variant: string,
   sink: boolean,
 ) {
+  // 水母是半透明的：不写深度（伞和口腕、触手互相透着），其余的鱼是实心。
+  const translucent = shape === 'jellyfish'
   const material = ctx.material(
-    new THREE.MeshStandardMaterial({ roughness: 0.55, side: THREE.DoubleSide }),
+    new THREE.MeshStandardMaterial({
+      roughness: translucent ? 0.25 : 0.55,
+      side: THREE.DoubleSide,
+      transparent: translucent,
+      depthWrite: !translucent,
+    }),
   )
   material.defines = {
     BLUE_RINGS: shape === 'blue-octopus' ? 1 : 0,
@@ -486,6 +438,19 @@ function fishMaterial(
           float angle = atan(transformed.z, transformed.x);
           transformed.y += sin(aSwim.x + angle * 2.0) * aSwim.y * arm * 0.09;
           transformed.xz *= 1.0 + sin(aSwim.x * 0.7) * aSwim.y * arm * 0.12;
+        #elif SHAPE == 14
+          // 水母：伞一张一合（越靠伞缘越明显），口腕和触手拖在后面一波一波地摆。
+          float pulse = sin(aSwim.x);
+          if (aPart < 1.5) {
+            float open = clamp(1.0 - transformed.y / 0.3, 0.0, 1.0);
+            transformed.xz *= 1.0 + pulse * aSwim.y * 0.09 * open;
+            transformed.y *= 1.0 - pulse * aSwim.y * 0.04;
+          } else {
+            float trail = smoothstep(0.0, -0.5, transformed.y);
+            transformed.x += sin(aSwim.x * 0.9 - transformed.y * 7.0) * aSwim.y * 0.07 * trail;
+            transformed.z += cos(aSwim.x * 0.7 - transformed.y * 6.0) * aSwim.y * 0.05 * trail;
+            transformed.xz *= 1.0 + pulse * aSwim.y * 0.05 * (1.0 - trail);
+          }
         #elif SHAPE == 12
           // 花园鳗：沙丘（尾部件）不动；探出沙面的上身绕埋沙处轻轻摇。
           float sway = smoothstep(0.04, 0.55, transformed.y);
@@ -534,6 +499,7 @@ function fishMaterial(
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+        float jellyRim = 0.0;
         vec3 base = vColorA;
         float kind = vPattern.x;
         float count = max(vPattern.y, 1.0);
@@ -653,11 +619,23 @@ function fishMaterial(
         #if SHAPE == 5
           if (vPart < 0.5 && vLocal.y < -0.025) base = mix(base, vec3(0.7, 0.8, 0.78), 0.8);
         #endif
-        diffuseColor.rgb = base;`,
+        diffuseColor.rgb = base;
+        #if SHAPE == 14
+          // 水母：正对着看几乎是透的，越靠边越实（像一层薄薄的胶质）；口腕比伞实一点，细触手最淡。
+          float jellyFacing = abs(dot(normalize(vNormal), normalize(vViewPosition)));
+          jellyRim = 1.0 - jellyFacing;
+          float jellyAlpha = vPart > 1.5 ? mix(0.5, 0.85, jellyRim) : mix(0.22, 0.78, jellyRim);
+          diffuseColor.a = jellyAlpha;
+        #endif`,
       )
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <emissivemap_fragment>',
-      '#include <emissivemap_fragment>\nif (vPart > 4.5 && vPart < 5.5) totalEmissiveRadiance += vec3(1.0, 0.65, 0.12) * 1.5;',
+      `#include <emissivemap_fragment>
+if (vPart > 4.5 && vPart < 5.5) totalEmissiveRadiance += vec3(1.0, 0.65, 0.12) * 1.5;
+#if SHAPE == 14
+  // 水母自己微微发光：伞缘、口腕的颜色往外透一圈柔光（光晕主要靠夜里的发光点）。
+  totalEmissiveRadiance += (vPart > 1.5 ? vColorT : vColorA) * (0.1 + 0.55 * jellyRim);
+#endif`,
     )
   }
   material.customProgramCacheKey = () =>
@@ -707,7 +685,9 @@ function shapeGeometry(
         ? rayGeometry(preview)
         : shape === 'disc'
           ? discGeometry(preview)
-          : shape === 'octopus' || shape === 'blue-octopus'
+          : shape === 'jellyfish'
+            ? jellyfishGeometry(detail, preview)
+            : shape === 'octopus' || shape === 'blue-octopus'
             ? octopusGeometry(detail, preview)
             : [
                   'lamprey',
@@ -835,26 +815,36 @@ export function createCatchFish(
   group.name = name
   group.visible = false
   const previewFish = previewLook && !isOddityShape(previewLook.shape) ? previewLook : undefined
-  const makeBatch = (shape: FishShape) =>
+  /** 造型变体：身子的解剖表优先（规划 1.14.0 B1a），其次是刺鲀的鼓气、鳍的样子。 */
+  const variantOf = (look: FishLook) => look.body ?? (look.inflates ? 'puffer' : (look.fins ?? ''))
+  const makeBatch = (shape: FishShape, variant = '') =>
     createFishBatch(ctx, shape, 1, {
       underwater: false,
-      name: `${name} · ${shape}`,
+      name: `${name} · ${shape}${variant ? `:${variant}` : ''}`,
       preview: Boolean(previewLook),
-      variant:
-        shape === previewFish?.shape
-          ? previewFish.inflates
-            ? 'puffer'
-            : (previewFish.fins ?? '')
-          : '',
+      variant,
     })
   // The observation window shows exactly one species; avoid creating all other
   // model variants and materials on every open. The game-held model can switch.
   const batches: Partial<Record<FishShape, FishBatch>> = previewLook
     ? previewFish
-      ? { [previewFish.shape]: makeBatch(previewFish.shape as FishShape) }
+      ? { [previewFish.shape]: makeBatch(previewFish.shape as FishShape, variantOf(previewFish)) }
       : {}
-    : shapeMap(makeBatch)
+    : shapeMap((shape) => makeBatch(shape))
   for (const batch of Object.values(batches)) if (batch) group.add(batch.mesh)
+  // 举鱼时才造的身子变体（每种有自己解剖表的鱼一个）：用到了才编着色器、才占一次绘制。
+  const bodies = new Map<string, FishBatch>()
+  const batchFor = (look: FishLook & { shape: FishShape }): FishBatch | undefined => {
+    if (previewLook || !look.body) return batches[look.shape]
+    const key = `${look.shape}:${look.body}`
+    let batch = bodies.get(key)
+    if (!batch) {
+      batch = makeBatch(look.shape, look.body)
+      bodies.set(key, batch)
+      group.add(batch.mesh)
+    }
+    return batch
+  }
   // 怪东西（漂流瓶、旧靴子、小宝箱）：单实例的顶点色网格，和鱼的批次并排挂着、按需显示。
   const oddities: Partial<Record<OddityShape, THREE.InstancedMesh>> = {}
   const oddityMaterial = ctx.material(
@@ -870,7 +860,7 @@ export function createCatchFish(
     group.add(mesh)
   }
   const matrix = new THREE.Matrix4()
-  let current: FishShape | null = null
+  let current: FishBatch | null = null
   let shownLook: FishLook | null = null
   return {
     group,
@@ -880,7 +870,7 @@ export function createCatchFish(
       for (const [shape, mesh] of Object.entries(oddities)) mesh.visible = shape === look.shape
       if (isOddityShape(look.shape)) {
         current = null
-        for (const batch of Object.values(batches)) batch.mesh.visible = false
+        for (const batch of [...Object.values(batches), ...bodies.values()]) batch.mesh.visible = false
         const mesh = oddities[look.shape]
         if (!mesh) throw new Error(`Catch preview cannot switch to ${look.shape}`)
         matrix.makeScale(length, length, length)
@@ -888,10 +878,11 @@ export function createCatchFish(
         mesh.instanceMatrix.needsUpdate = true
         return
       }
-      current = look.shape
-      for (const [shape, batch] of Object.entries(batches)) batch.mesh.visible = shape === current
-      const batch = batches[look.shape]
+      const batch = batchFor(look as FishLook & { shape: FishShape })
       if (!batch) throw new Error(`Fish preview cannot switch to ${look.shape}`)
+      for (const other of [...Object.values(batches), ...bodies.values()])
+        other.mesh.visible = other === batch
+      current = batch
       if (look !== shownLook) {
         batch.setLook(0, look)
         shownLook = look
@@ -904,8 +895,7 @@ export function createCatchFish(
       batch.commit(1)
     },
     animate(phase, amplitude, inflate = 0) {
-      if (!current) return
-      const batch = batches[current]
+      const batch = current
       if (!batch) return
       batch.setSwim(0, phase, amplitude)
       batch.setInflate(0, inflate)

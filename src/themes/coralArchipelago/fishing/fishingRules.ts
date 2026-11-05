@@ -60,6 +60,16 @@ export interface FishSpecies {
   behavior?: Exclude<FishBehavior, 'default'>
   /** 不是鱼，是钓上来的怪东西（T6）：收线不挣扎，记进「怪东西」那一页。 */
   oddity?: true
+  /**
+   * 只在某个钓场出的鱼（规划 1.14.0）：钓场里的相对权重。`zones` 全写 0 就是「只在那里出」。
+   * 钓场里抽到这类鱼的几率见 `FishingGround.exclusiveChance`。
+   */
+  grounds?: Partial<Record<GroundId, number>>
+  /**
+   * 夜里发光的鱼（灯笼鱼的灯、发光水母）：水下的影子上亮一个会呼吸的光点，颜色就是这个。
+   * 光点是不受光照的叠加发光，白天（鱼不出现时）不画。
+   */
+  glow?: string
 }
 
 /**
@@ -251,6 +261,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     strength: 0.95,
     zones: { shallow: 0, reef: 0, drop: 1.2, open: 0.8 },
     condition: 'night',
+    glow: '#ffb43a',
     look: {
       shape: 'lantern',
       proportions: [0.9, 1, 1],
@@ -587,6 +598,258 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     hint: '深水中，一张大嘴从暗影里出现。',
     observation: '黑叉齿鱼是一种深海鱼，身体细长、嘴很大。它的胃可以伸展，以容纳较大的猎物。',
   },
+  {
+    id: 'grouper',
+    name: '石斑鱼',
+    rarity: 'uncommon',
+    sizeCm: [40, 120],
+    strength: 1.0,
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0 },
+    grounds: { wreck: 3 },
+    behavior: 'heavy',
+    sizeClass: 'large',
+    look: {
+      shape: 'fish',
+      body: 'grouper',
+      proportions: [1.15, 1.25, 1.5],
+      color: '#8a6b4e',
+      accent: '#d2b98c',
+      tail: '#6f553d',
+      pattern: 'spots',
+      patternCount: 6,
+    },
+    hint: '沉船的舱里，一团胖胖的影子一动不动。',
+    observation: '石斑鱼喜欢躲在沉船和礁石的缝隙里，身体粗壮、嘴巴很大，是个不爱动的大胃王。',
+  },
+  {
+    id: 'butterflyfish',
+    name: '蝴蝶鱼',
+    rarity: 'common',
+    sizeCm: [10, 22],
+    strength: 0.35,
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0 },
+    grounds: { wreck: 4 },
+    look: {
+      shape: 'fish',
+      body: 'butterfly',
+      proportions: [0.62, 1.2, 0.8],
+      color: '#f2d15a',
+      accent: '#2a2a2a',
+      tail: '#f2d15a',
+      pattern: 'bands',
+      patternCount: 2,
+    },
+    hint: '珊瑚丛里一片黄色的小圆盘在转圈。',
+    observation: '蝴蝶鱼身体又扁又圆，像一片会游泳的叶子。眼睛上有一道黑带，能让捕食者看不清它的眼睛。',
+  },
+  {
+    id: 'angelfish',
+    name: '神仙鱼',
+    rarity: 'common',
+    sizeCm: [15, 30],
+    strength: 0.4,
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0 },
+    grounds: { wreck: 4 },
+    look: {
+      shape: 'fish',
+      body: 'angel',
+      proportions: [0.8, 1.3, 0.7],
+      color: '#6aa7d8',
+      accent: '#f2c94c',
+      tail: '#e9d36a',
+      pattern: 'bands',
+      patternCount: 3,
+      fins: 'filament',
+    },
+    hint: '船舷边，一条拖着长长鳍的蓝色小鱼慢悠悠地游。',
+    observation: '神仙鱼的背鳍和臀鳍又细又长，游起来像在水里飘着一条条飘带。',
+  },
+  {
+    id: 'boxfish',
+    name: '箱鲀',
+    rarity: 'uncommon',
+    sizeCm: [12, 25],
+    strength: 0.45,
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0 },
+    grounds: { wreck: 3 },
+    look: {
+      shape: 'fish',
+      body: 'boxy',
+      proportions: [0.62, 0.95, 1.2],
+      color: '#f0d04a',
+      accent: '#3a3a2a',
+      tail: '#e6c43c',
+      pattern: 'spots',
+      patternCount: 6,
+    },
+    hint: '一个黄色的小盒子，在船骨旁边滴溜溜地转。',
+    observation: '箱鲀的身体长在一层硬壳里，方方正正像个小盒子，所以游得不快，却很结实。',
+  },
+  {
+    id: 'barracuda',
+    name: '梭鱼',
+    rarity: 'uncommon',
+    sizeCm: [60, 180],
+    strength: 1.0,
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0 },
+    grounds: { wreck: 2 },
+    behavior: 'darter',
+    sizeClass: 'large',
+    look: {
+      shape: 'fish',
+      body: 'barracuda',
+      proportions: [1.55, 0.85, 0.7],
+      color: '#9fb0b8',
+      accent: '#4d5b63',
+      tail: '#7d8c94',
+      pattern: 'back',
+    },
+    hint: '沉船外面，一道细长的银影子一闪就过去了。',
+    observation: '梭鱼又细又长，嘴里是尖尖的牙，冲起来快得像一支箭。',
+  },
+  {
+    id: 'moray-eel',
+    name: '裸胸鳝',
+    rarity: 'rare',
+    sizeCm: [60, 150],
+    strength: 0.85,
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0 },
+    grounds: { wreck: 1.5 },
+    behavior: 'clinger',
+    look: {
+      shape: 'lamprey',
+      proportions: [1.05, 1.1, 1.2],
+      color: '#a88a3a',
+      accent: '#3d2e14',
+      tail: '#7d6628',
+      pattern: 'none',
+    },
+    hint: '沉船的窟窿里，探出一个长长的脑袋。',
+    observation: '裸胸鳝白天躲在礁石洞里，只露出脑袋，嘴巴一张一合，其实是在呼吸。',
+  },
+  {
+    id: 'moon-jelly',
+    name: '月亮水母',
+    rarity: 'uncommon',
+    sizeCm: [15, 40],
+    strength: 0.25,
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0 },
+    grounds: { wreck: 3 },
+    look: {
+      shape: 'jellyfish',
+      proportions: [1, 1, 1],
+      color: '#cfe8f2',
+      accent: '#ffffff',
+      tail: '#b8d8e8',
+      pattern: 'none',
+    },
+    hint: '水里飘着一把透明的小伞，伞里有四个圈圈。',
+    observation: '月亮水母的伞是半透明的，里面有四个圆圈，是它的生殖腺。它几乎不会游，随着海水一张一合地漂。',
+  },
+  {
+    id: 'pink-jelly',
+    name: '粉伞水母',
+    rarity: 'rare',
+    sizeCm: [20, 60],
+    strength: 0.3,
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0 },
+    grounds: { wreck: 1.2 },
+    look: {
+      shape: 'jellyfish',
+      proportions: [1.1, 1.15, 1.1],
+      color: '#f2a3c4',
+      accent: '#ffd6e6',
+      tail: '#d97ba6',
+      pattern: 'none',
+    },
+    hint: '一把粉红色的伞，拖着长长的飘带，从船底慢慢升上来。',
+    observation: '粉伞水母的伞是粉红色的，下面拖着又长又卷的口腕，像一条条飘带。',
+  },
+  {
+    id: 'noctiluca-jelly',
+    name: '夜光水母',
+    rarity: 'common',
+    sizeCm: [10, 25],
+    strength: 0.25,
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0 },
+    grounds: { glow: 4 },
+    condition: 'night',
+    glow: '#9b7bff',
+    look: {
+      shape: 'jellyfish',
+      proportions: [0.9, 0.9, 0.9],
+      color: '#b79bff',
+      accent: '#e6d9ff',
+      tail: '#8f6bd8',
+      pattern: 'none',
+    },
+    hint: '湾里一团紫色的光，一闪一闪地飘。',
+    observation: '夜光水母一碰就会发光。夜里它在水里漂，海面就像撒了一把紫色的星星。',
+  },
+  {
+    id: 'crystal-jelly',
+    name: '水晶水母',
+    rarity: 'uncommon',
+    sizeCm: [15, 40],
+    strength: 0.28,
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0 },
+    grounds: { glow: 3 },
+    condition: 'night',
+    glow: '#7dffc4',
+    look: {
+      shape: 'jellyfish',
+      proportions: [1.1, 0.95, 1.1],
+      color: '#bfeedd',
+      accent: '#ffffff',
+      tail: '#7fd9b4',
+      pattern: 'none',
+    },
+    hint: '一把透亮的绿伞，伞边亮着一圈小灯。',
+    observation: '水晶水母的身体像玻璃一样透明，伞边有一圈会发绿光的小点，是它自己长出来的灯。',
+  },
+  {
+    id: 'comb-jelly',
+    name: '栉水母',
+    rarity: 'uncommon',
+    sizeCm: [8, 30],
+    strength: 0.25,
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0 },
+    grounds: { glow: 3 },
+    condition: 'night',
+    glow: '#6fd8ff',
+    look: {
+      shape: 'jellyfish',
+      proportions: [0.75, 1.35, 0.75],
+      color: '#c9f1ff',
+      accent: '#ffffff',
+      tail: '#8fe0ff',
+      pattern: 'none',
+    },
+    hint: '一颗细长的小水珠，身上有一排排彩虹光在跑。',
+    observation: '栉水母身上有八排小梳子一样的纤毛，划动的时候像彩虹光一路跑过去。',
+  },
+  {
+    id: 'immortal-jelly',
+    name: '灯塔水母',
+    rarity: 'rare',
+    sizeCm: [1, 2],
+    strength: 0.3,
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0 },
+    grounds: { glow: 1 },
+    condition: 'night',
+    glow: '#ff7a7a',
+    behavior: 'glider',
+    look: {
+      shape: 'jellyfish',
+      proportions: [0.55, 0.6, 0.55],
+      color: '#e8f0ff',
+      accent: '#ffffff',
+      tail: '#ff9a9a',
+      pattern: 'none',
+    },
+    hint: '一颗指甲盖大的小红灯，在黑黑的水里一明一暗。',
+    observation: '灯塔水母只有指甲盖那么大，它长大以后还能变回小时候的样子，所以大家叫它“永生水母”。',
+  },
 ]
 
 /** 这种鱼此刻能不能出现（条件鱼只在夜里/雨天）。 */
@@ -752,7 +1015,7 @@ export const FISHING_TUNING = {
  * 挥杆日志里的 `app_version`：**改了 `FISHING_TUNING`、选鱼权重或挣扎规则就改这个**，
  * 这样云端数据能按调参前后分开看。
  */
-export const FISHING_LOG_REVISION = '1.13.0-t6b'
+export const FISHING_LOG_REVISION = '1.14.0-n2'
 
 export type FishSizeClass = 'small' | 'medium' | 'large'
 
@@ -788,21 +1051,40 @@ export function pickSpecies(
   conditions: FishingConditions = DAYTIME,
   /** 图鉴里已有的鱼 id；没钓到过的鱼权重乘 `unseenBoost`。不传 = 不加成。 */
   collected?: ReadonlySet<string>,
+  /** 钓点在某个钓场里（规划 1.14.0）：有一部分几率抽这个钓场独有的鱼。 */
+  ground?: GroundId,
 ): FishSpecies {
-  const weights = FISH_SPECIES.map((species) =>
-    speciesActive(species, conditions)
-      ? species.zones[zone] *
-        (perfect && species.rarity === 'rare' ? FISHING_TUNING.perfectRareBoost : 1) *
-        (collected && !collected.has(species.id) ? FISHING_TUNING.unseenBoost : 1)
-      : 0,
-  )
-  const total = weights.reduce((sum, weight) => sum + weight, 0)
-  let threshold = roll * total
-  for (let i = 0; i < FISH_SPECIES.length; i++) {
-    threshold -= weights[i]!
-    if (threshold < 0 && weights[i]! > 0) return FISH_SPECIES[i]!
+  const boost = (species: FishSpecies) =>
+    (perfect && species.rarity === 'rare' ? FISHING_TUNING.perfectRareBoost : 1) *
+    (collected && !collected.has(species.id) ? FISHING_TUNING.unseenBoost : 1)
+  const draw = (weights: number[], list: readonly FishSpecies[], at: number): FishSpecies => {
+    const total = weights.reduce((sum, weight) => sum + weight, 0)
+    let threshold = at * total
+    for (let i = 0; i < list.length; i++) {
+      threshold -= weights[i]!
+      if (threshold < 0 && weights[i]! > 0) return list[i]!
+    }
+    return list[weights.findIndex((weight) => weight > 0)]!
   }
-  return FISH_SPECIES[weights.findIndex((weight) => weight > 0)]!
+  // 钓场里：先按 `exclusiveChance` 决定抽独有的鱼还是这片水原来的鱼；同一个 roll 切开用，
+  // 不多抽随机数。
+  if (ground) {
+    const exclusive = FISH_SPECIES.filter(
+      (species) => (species.grounds?.[ground] ?? 0) > 0 && speciesActive(species, conditions),
+    )
+    const chance = GROUNDS.find((item) => item.id === ground)?.exclusiveChance ?? 0
+    if (exclusive.length && roll < chance)
+      return draw(
+        exclusive.map((species) => species.grounds![ground]! * boost(species)),
+        exclusive,
+        roll / chance,
+      )
+    if (exclusive.length) roll = (roll - chance) / (1 - chance)
+  }
+  const weights = FISH_SPECIES.map((species) =>
+    speciesActive(species, conditions) ? species.zones[zone] * boost(species) : 0,
+  )
+  return draw(weights, FISH_SPECIES, roll)
 }
 
 const ZONE_ORDER: readonly FishingZone[] = ['shallow', 'reef', 'drop', 'open']
@@ -865,6 +1147,8 @@ export interface Treasure {
   clue: string
   /** 找到时卡片上的话。 */
   found: string
+  /** 海图碎片属于哪个钓场（宝物不写）。 */
+  ground?: GroundId
 }
 
 export const TREASURES: readonly Treasure[] = [
@@ -915,6 +1199,151 @@ export const TREASURES: readonly Treasure[] = [
   },
 ]
 
+/**
+ * 钓场（规划 1.14.0）：海上一块有自己名字、自己鱼群的地方。要先集齐 3 片海图碎片才开放
+ * （碎片和宝物一样，靠漂流瓶一件一件揭开），第一次开船到那里，钓场才算「到过」。
+ */
+export type GroundId = 'wreck' | 'glow'
+
+export interface FishingGround {
+  id: GroundId
+  name: string
+  emoji: string
+  /** 钓场中心在群岛中心的哪个方向（弧度，`atan2(z - 中心 z, x - 中心 x)`）；位置由地形推导，不手写坐标。 */
+  bearing: number
+  /** 钓场半径：钓点都落在这个圈里。 */
+  radius: number
+  /**
+   * 离主岛（建造岛）的岸线至少多远，以及从群岛中心往外依次试哪些距离（先试前面的）。
+   * 沉船礁要藏得远：不在经营的岛旁边，而是开出去才「突然发现」。
+   */
+  minHomeDistance: number
+  reaches: readonly number[]
+  /** 钓场里抽到这个钓场独有的鱼的几率（有独有的鱼时才生效）。 */
+  exclusiveChance: number
+  /** 只在夜里开放。 */
+  night?: boolean
+  /** 图鉴里「这片水长什么样」。 */
+  guide: string
+  /** 第一次开船到达时卡片上的话。 */
+  arrival: string
+  /** 还没集齐碎片时图鉴里的提示。 */
+  hint: string
+}
+
+export const GROUNDS: readonly FishingGround[] = [
+  {
+    id: 'wreck',
+    name: '沉船礁',
+    emoji: '⚓',
+    bearing: 0.92,
+    radius: 16,
+    // 2026-11-05 用户：沉船礁要离主岛远一些，开出去才有「突然发现」的惊喜。
+    minHomeDistance: 75,
+    reaches: [120, 114, 126, 108, 100],
+    exclusiveChance: 0.6,
+    guide: '远远的海面上露出歪歪的桅杆，水下是一艘长满珊瑚的老船。',
+    arrival: '一艘老船沉在这里，船身上长满了珊瑚。听，鱼儿都在船里游来游去！',
+    hint: '集齐 3 片海图碎片，海上就会亮起一个新钓场。先捞漂流瓶，照着纸条去找碎片。',
+  },
+  {
+    id: 'glow',
+    name: '发光湾',
+    emoji: '✨',
+    bearing: -2.35,
+    radius: 16,
+    minHomeDistance: 30,
+    reaches: [80, 90, 70, 100, 60, 110],
+    exclusiveChance: 0.7,
+    night: true,
+    guide: '一片夜里会发光的浅湾，水面泛着蓝绿色的光。只有天黑以后才能钓。',
+    arrival: '水面上亮起了蓝绿色的光，一闪一闪的，像满天的星星掉进了海里。',
+    hint: '先找到沉船礁，再集齐 3 片新的海图碎片。这里要等天黑才开放。',
+  },
+]
+
+/**
+ * 海图碎片：每个钓场 3 片，藏在布景岛边的浅水里。和宝物排在同一条线上——第 n 个漂流瓶
+ * 揭开第 n 件还没找到的东西，宝物全找到后才轮到碎片，沉船礁的碎片找齐后才轮到发光湾的。
+ */
+export const CHART_PIECES: readonly Treasure[] = [
+  {
+    id: 'chart-wreck-1',
+    name: '海图碎片 1/3',
+    emoji: '🗺️',
+    island: 'palm-crown',
+    bearing: 4.4,
+    ground: 'wreck',
+    clue: '纸条上画着半张海图：椰冠岛的另一边，浅水里压着一角。',
+    found: '一角湿漉漉的海图，上面画着一艘歪歪的小船。',
+  },
+  {
+    id: 'chart-wreck-2',
+    name: '海图碎片 2/3',
+    emoji: '🗺️',
+    island: 'reef-rocks',
+    bearing: 2.6,
+    ground: 'wreck',
+    clue: '纸条上画着半张海图：礁石滩背面的浅水里，有张纸在飘。',
+    found: '又一角海图，上面画着一道弯弯的虚线。',
+  },
+  {
+    id: 'chart-wreck-3',
+    name: '海图碎片 3/3',
+    emoji: '🗺️',
+    island: 'sandbar',
+    bearing: 0.9,
+    ground: 'wreck',
+    clue: '纸条上画着半张海图：漂流沙洲的东边，最后一角卡在沙里。',
+    found: '最后一角！三片拼在一起，海图上有个叉叉。海上亮起了一个新地方！',
+  },
+  {
+    id: 'chart-glow-1',
+    name: '海图碎片 1/3',
+    emoji: '🗺️',
+    island: 'bird',
+    bearing: 1.0,
+    ground: 'glow',
+    clue: '纸条上画着半张海图：鸟岛的南面，海鸟老在那儿打转。',
+    found: '一角发着淡淡蓝光的海图。',
+  },
+  {
+    id: 'chart-glow-2',
+    name: '海图碎片 2/3',
+    emoji: '🗺️',
+    island: 'lookout',
+    bearing: 2.9,
+    ground: 'glow',
+    clue: '纸条上画着半张海图：瞭望岛的背面，浅水里有东西在发亮。',
+    found: '又一角蓝莹莹的海图，摸上去凉凉的。',
+  },
+  {
+    id: 'chart-glow-3',
+    name: '海图碎片 3/3',
+    emoji: '🗺️',
+    island: 'reef-rocks',
+    bearing: 5.0,
+    ground: 'glow',
+    clue: '纸条上画着半张海图：礁石滩的南边，最后一角漂在水面下。',
+    found: '最后一角！三片拼好了，海图上的星星正在一闪一闪。天黑以后去看看吧！',
+  },
+]
+
+/** 漂流瓶一件一件揭开的顺序：先宝物，后碎片。 */
+export const DISCOVERIES: readonly Treasure[] = [...TREASURES, ...CHART_PIECES]
+
+/** 某个钓场的碎片是不是找齐了。 */
+export function groundUnlocked(ground: GroundId, found: ReadonlySet<string>): boolean {
+  return CHART_PIECES.filter((piece) => piece.ground === ground).every((piece) =>
+    found.has(piece.id),
+  )
+}
+
+/** 第一次开船到钓场时记进收集的 id（和碎片、宝物一样记在 `collection_entries`）。 */
+export const groundVisitId = (ground: GroundId) => `ground-${ground}`
+
+export { discoveryCollection } from '../../shared/boatFishing'
+
 /** 宝物所在的岛（图鉴里没找到时的提示：知道往哪找，不剧透是什么）。 */
 const TREASURE_ISLANDS: Record<Treasure['island'], string> = {
   'palm-crown': '椰冠岛',
@@ -925,7 +1354,7 @@ const TREASURE_ISLANDS: Record<Treasure['island'], string> = {
 }
 
 /** 所有宝物都找到以后，漂流瓶里的纸条。 */
-export const LAST_BOTTLE_NOTE = '纸条上画着一个笑脸：谢谢你，把这片海的宝物都找回来了！'
+export const LAST_BOTTLE_NOTE = '纸条上画着一个笑脸：这片海的秘密，你都找到啦！'
 
 /**
  * 每片水域在海上长什么样（图鉴里「去哪里找」）：和海床配色的分层对得上（`seabedColor`），
@@ -940,6 +1369,9 @@ export const ZONE_GUIDES: Record<FishingZone, string> = {
 
 /** 「礁坪最多，断崖边也有」：按出现权重排，最多列三片。 */
 function whereToFind(species: FishSpecies): string {
+  const grounds = GROUNDS.filter((ground) => (species.grounds?.[ground.id] ?? 0) > 0)
+  if (grounds.length && !ZONE_ORDER.some((zone) => species.zones[zone] > 0))
+    return `只在${grounds.map((ground) => ground.name).join('、')}${species.condition ? `（${CONDITION_LABELS[species.condition]}）` : ''}`
   const zones = ZONE_ORDER.filter((zone) => species.zones[zone] > 0).sort(
     (a, b) => species.zones[b] - species.zones[a],
   )
@@ -948,29 +1380,51 @@ function whereToFind(species: FishSpecies): string {
   return species.condition ? `${where}（${CONDITION_LABELS[species.condition]}）` : where
 }
 
-/** 图鉴目录：从浅到深按水域分页，每种鱼放在出现权重最大的那片水域。 */
-export const FISH_CATALOG: FishCatalog = {
-  pages: ZONE_ORDER.map((zone) => ({
-    label: ZONE_LABELS[zone],
-    entries: FISH_SPECIES.filter((species) => primaryZone(species) === zone).map((species) => ({
-      id: species.id,
-      name: species.name,
-      rarity: species.rarity,
-      look: species.look,
-      hint: species.hint,
-      observation: species.observation,
-      sizeRangeCm: species.sizeCm,
-      whereToFind: whereToFind(species),
-      ...(species.behavior ? { tip: BEHAVIOR_TIPS[species.behavior] } : {}),
-      habitats: ZONE_ORDER.filter((candidate) => species.zones[candidate] > 0)
+
+function catalogEntry(species: FishSpecies) {
+  return {
+    id: species.id,
+    name: species.name,
+    rarity: species.rarity,
+    look: species.look,
+    hint: species.hint,
+    observation: species.observation,
+    sizeRangeCm: species.sizeCm,
+    whereToFind: whereToFind(species),
+    ...(species.behavior ? { tip: BEHAVIOR_TIPS[species.behavior] } : {}),
+    habitats: [
+      ...ZONE_ORDER.filter((candidate) => species.zones[candidate] > 0)
         .sort((a, b) => species.zones[b] - species.zones[a])
         .map((candidate) => ZONE_LABELS[candidate]),
-      ...(species.condition ? { conditionLabel: CONDITION_LABELS[species.condition] } : {}),
+      ...GROUNDS.filter((ground) => (species.grounds?.[ground.id] ?? 0) > 0).map(
+        (ground) => ground.name,
+      ),
+    ],
+    ...(species.condition ? { conditionLabel: CONDITION_LABELS[species.condition] } : {}),
+  }
+}
+
+/** 图鉴目录：从浅到深按水域分页，每种鱼放在出现权重最大的那片水域。 */
+export const FISH_CATALOG: FishCatalog = {
+  pages: [
+    ...ZONE_ORDER.map((zone) => ({
+      label: ZONE_LABELS[zone],
+      entries: FISH_SPECIES.filter(
+        (species) => ZONE_ORDER.some((z) => species.zones[z] > 0) && primaryZone(species) === zone,
+      ).map(catalogEntry),
     })),
-  })).filter((page) => page.entries.length > 0),
-  zoneGuides: Object.fromEntries(
-    ZONE_ORDER.map((zone) => [ZONE_LABELS[zone], ZONE_GUIDES[zone]]),
-  ),
+    // 钓场的独有鱼：每个钓场一页，放在四片水域之后。
+    ...GROUNDS.map((ground) => ({
+      label: ground.name,
+      entries: FISH_SPECIES.filter((species) => (species.grounds?.[ground.id] ?? 0) > 0).map(
+        catalogEntry,
+      ),
+    })),
+  ].filter((page) => page.entries.length > 0),
+  zoneGuides: {
+    ...Object.fromEntries(ZONE_ORDER.map((zone) => [ZONE_LABELS[zone], ZONE_GUIDES[zone]])),
+    ...Object.fromEntries(GROUNDS.map((ground) => [ground.name, ground.guide])),
+  },
   // 「怪东西」：钓上来的杂物和开船找到的宝物。不算进 28 种鱼的收集进度。
   extras: {
     label: '怪东西',
@@ -998,6 +1452,36 @@ export const FISH_CATALOG: FishCatalog = {
         kind: 'treasure' as const,
         emoji: item.emoji,
         collection: 'treasures' as const,
+      })),
+    ],
+  },
+  // 「海图」：每个钓场 3 片碎片，加上第一次开船到钓场的纪念。
+  charts: {
+    label: '海图',
+    entries: [
+      ...CHART_PIECES.map((piece) => ({
+        id: piece.id,
+        name: `${GROUNDS.find((ground) => ground.id === piece.ground)!.name} · ${piece.name}`,
+        rarity: 'rare' as const,
+        look: ODDITIES[2]!.look,
+        hint: `藏在${TREASURE_ISLANDS[piece.island]}附近的浅水里：先把宝物都找到，再捞漂流瓶，照着纸条去找。`,
+        observation: piece.found,
+        habitats: ['布景岛边的浅水'],
+        kind: 'chart' as const,
+        emoji: piece.emoji,
+        collection: 'charts' as const,
+      })),
+      ...GROUNDS.map((ground) => ({
+        id: groundVisitId(ground.id),
+        name: ground.name,
+        rarity: 'rare' as const,
+        look: ODDITIES[2]!.look,
+        hint: ground.hint,
+        observation: ground.arrival,
+        habitats: [ground.night ? '海上（只在夜里）' : '海上'],
+        kind: 'chart' as const,
+        emoji: ground.emoji,
+        collection: 'charts' as const,
       })),
     ],
   },
