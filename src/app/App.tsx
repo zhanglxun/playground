@@ -551,6 +551,15 @@ export function App() {
       const sourceSave = await saveRepository.load(getSaveSlotStorageKey(slot.ownerScope, slot.id))
       if (!sourceSave) throw new Error('找不到可复制的乐园进度')
 
+      // 图鉴独立于存档同步；复制前先拉齐云端，避免只复制了本机的空缓存。
+      if (auth.session) {
+        const result = await collectionService.sync(slot.ownerScope, slot.id)
+        if (result.status === 'error')
+          throw new Error(`无法同步源乐园的图鉴，请稍后重试：${result.error.message}`)
+        if (result.status === 'unavailable')
+          throw new Error('图鉴云同步暂不可用，请稍后重试复制乐园')
+      }
+
       const siblingSlots = await slotRepository.list(ownerScope, themeId)
       const copy = createSaveSlot({
         ownerScope,

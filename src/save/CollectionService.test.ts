@@ -208,4 +208,31 @@ describe('CollectionService', () => {
     expect(await service.list(OWNER, SLOT)).toEqual([])
     expect(await service.list(OWNER, 'copy-slot')).toHaveLength(1)
   })
+
+  it('copies cloud-only progress after syncing the source, preserving local catches', async () => {
+    const cloud = new FakeCloud()
+    cloud.rows.set(`${SLOT}/fish/manta`, {
+      saveId: SLOT,
+      collectionId: 'fish',
+      entryId: 'manta',
+      catchCount: 5,
+      bestSizeCm: 300,
+      firstCaughtAt: '2026-10-20T00:00:00Z',
+      lastCaughtAt: '2026-10-28T00:00:00Z',
+      schemaVersion: 1,
+    })
+    const service = new CollectionService(new MemoryCollectionEntryRepository(), cloud)
+    await service.record(caught('clownfish', 10, '2026-10-28T01:00:00Z'))
+    expect(await service.sync(OWNER, SLOT)).toMatchObject({ status: 'synced' })
+    await service.copy(OWNER, SLOT, OWNER, 'copy-slot')
+    expect(await service.list(OWNER, 'copy-slot')).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ entryId: 'manta', catchCount: 5, dirty: true }),
+        expect.objectContaining({ entryId: 'clownfish', catchCount: 1, dirty: true }),
+      ]),
+    )
+    expect(await service.sync(OWNER, 'copy-slot')).toMatchObject({ status: 'synced', pushed: 2 })
+    expect(await cloud.list('copy-slot')).toHaveLength(2)
+    expect(await cloud.list(SLOT)).toHaveLength(2)
+  })
 })
