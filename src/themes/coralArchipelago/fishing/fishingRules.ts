@@ -640,7 +640,8 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
       patternCount: 2,
     },
     hint: '珊瑚丛里一片黄色的小圆盘在转圈。',
-    observation: '蝴蝶鱼身体又扁又圆，像一片会游泳的叶子。眼睛上有一道黑带，能让捕食者看不清它的眼睛。',
+    observation:
+      '蝴蝶鱼身体又扁又圆，像一片会游泳的叶子。眼睛上有一道黑带，能让捕食者看不清它的眼睛。',
   },
   {
     id: 'angelfish',
@@ -744,7 +745,8 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
       pattern: 'none',
     },
     hint: '水里飘着一把透明的小伞，伞里有四个圈圈。',
-    observation: '月亮水母的伞是半透明的，里面有四个圆圈，是它的生殖腺。它几乎不会游，随着海水一张一合地漂。',
+    observation:
+      '月亮水母的伞是半透明的，里面有四个圆圈，是它的生殖腺。它几乎不会游，随着海水一张一合地漂。',
   },
   {
     id: 'pink-jelly',
@@ -848,7 +850,8 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
       pattern: 'none',
     },
     hint: '一颗指甲盖大的小红灯，在黑黑的水里一明一暗。',
-    observation: '灯塔水母只有指甲盖那么大，它长大以后还能变回小时候的样子，所以大家叫它“永生水母”。',
+    observation:
+      '灯塔水母只有指甲盖那么大，它长大以后还能变回小时候的样子，所以大家叫它“永生水母”。',
   },
 ]
 
@@ -1103,7 +1106,13 @@ export const ODDITIES: readonly FishSpecies[] = [
     sizeCm: [22, 30],
     strength: 0.3,
     zones: { shallow: 5, reef: 5, drop: 5, open: 5 },
-    look: { shape: 'bottle', proportions: [1, 1, 1], color: '#6fae95', accent: '#f3e6c4', pattern: 'none' },
+    look: {
+      shape: 'bottle',
+      proportions: [1, 1, 1],
+      color: '#6fae95',
+      accent: '#f3e6c4',
+      pattern: 'none',
+    },
     hint: '海上漂来漂去，里面好像塞着一张纸条。',
     observation: '瓶子里的纸条画着一座小岛：照着它开船过去，岸边浅水里藏着东西。',
     sizeClass: 'medium',
@@ -1116,7 +1125,13 @@ export const ODDITIES: readonly FishSpecies[] = [
     sizeCm: [26, 34],
     strength: 0.3,
     zones: { shallow: 3, reef: 3, drop: 3, open: 3 },
-    look: { shape: 'boot', proportions: [1, 1, 1], color: '#6b4a2f', accent: '#2f2620', pattern: 'none' },
+    look: {
+      shape: 'boot',
+      proportions: [1, 1, 1],
+      color: '#6b4a2f',
+      accent: '#2f2620',
+      pattern: 'none',
+    },
     hint: '不知道是谁掉进海里的，泡得软软的。',
     sizeClass: 'medium',
     oddity: true,
@@ -1128,7 +1143,13 @@ export const ODDITIES: readonly FishSpecies[] = [
     sizeCm: [30, 45],
     strength: 0.3,
     zones: { shallow: 1, reef: 1, drop: 2, open: 2 },
-    look: { shape: 'chest', proportions: [1, 1, 1], color: '#9a6a3a', accent: '#e2b84b', pattern: 'none' },
+    look: {
+      shape: 'chest',
+      proportions: [1, 1, 1],
+      color: '#9a6a3a',
+      accent: '#e2b84b',
+      pattern: 'none',
+    },
     hint: '沉甸甸的，晃一晃里面叮当响。',
     sizeClass: 'medium',
     oddity: true,
@@ -1381,7 +1402,6 @@ function whereToFind(species: FishSpecies): string {
   return species.condition ? `${where}（${CONDITION_LABELS[species.condition]}）` : where
 }
 
-
 function catalogEntry(species: FishSpecies) {
   return {
     id: species.id,
@@ -1410,6 +1430,7 @@ export const FISH_CATALOG: FishCatalog = {
   pages: [
     ...ZONE_ORDER.map((zone) => ({
       label: ZONE_LABELS[zone],
+      group: '水域',
       entries: FISH_SPECIES.filter(
         (species) => ZONE_ORDER.some((z) => species.zones[z] > 0) && primaryZone(species) === zone,
       ).map(catalogEntry),
@@ -1417,6 +1438,8 @@ export const FISH_CATALOG: FishCatalog = {
     // 钓场的独有鱼：每个钓场一页，放在四片水域之后。
     ...GROUNDS.map((ground) => ({
       label: ground.name,
+      group: '钓场',
+      icon: ground.emoji,
       entries: FISH_SPECIES.filter((species) => (species.grounds?.[ground.id] ?? 0) > 0).map(
         catalogEntry,
       ),

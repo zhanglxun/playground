@@ -264,7 +264,14 @@ export interface FishCatalogEntry {
 
 /** 图鉴按水域分页：每种鱼放在它最常出现的那片水域。 */
 export interface FishCatalog {
-  pages: readonly { label: string; entries: readonly FishCatalogEntry[] }[]
+  pages: readonly {
+    label: string
+    entries: readonly FishCatalogEntry[]
+    /** 图鉴目录里的分组名（如「水域」「钓场」）；不给就不分组。 */
+    group?: string
+    /** 目录里名字前的小图标（钓场用自己的 emoji）。 */
+    icon?: string
+  }[]
   /** 每片水域在海上长什么样（键是水域名）：孩子照着颜色找地方。 */
   zoneGuides?: Readonly<Record<string, string>>
   /** 不算进鱼的收集进度的附加页（「怪东西」：杂物和宝物）。 */

@@ -145,3 +145,55 @@ describe('去哪里找', () => {
     for (const fish of all) expect(fish.whereToFind).toBeTruthy()
   })
 })
+
+describe('图鉴目录（2026-11-05 改版）', () => {
+  it('groups the nav into waters, grounds and keepsakes, and marks a finished page', () => {
+    const html = render([], 0)
+    const order = ['<h3>水域</h3>', '<h3>钓场</h3>', '<h3>收藏</h3>'].map((tag) =>
+      html.indexOf(tag),
+    )
+    expect(order.every((index) => index >= 0)).toBe(true)
+    expect([...order].sort((a, b) => a - b)).toEqual(order)
+    expect(html).toContain('⚓')
+    const shallow = FISH_CATALOG.pages[0]!
+    const full = render(
+      shallow.entries.map((fish) => entry(fish.id, 1, 10)),
+      0,
+    )
+    expect(full).toContain(`✓ ${shallow.entries.length}/${shallow.entries.length}`)
+  })
+})
+
+describe('详情页（2026-11-05 方案 B）', () => {
+  const page = FISH_CATALOG.pages[0]!
+  const open = (id: string, entries: CollectionEntry[] = []) =>
+    renderToStaticMarkup(
+      <FishBookView
+        catalog={FISH_CATALOG}
+        entries={new Map(entries.map((item) => [item.entryId, item]))}
+        page={0}
+        onPage={() => undefined}
+        onClose={() => undefined}
+        initialSelection={id}
+      />,
+    )
+
+  it('takes over the card area instead of stacking a dialog or squeezing the grid', () => {
+    const html = open(page.entries[0]!.id)
+    expect(html.match(/<dialog/g)?.length).toBe(1)
+    expect(html).toContain('class="fish-detail"')
+    expect(html).not.toContain('fish-book-grid')
+    expect(html).toContain(`← 返回${page.label}`)
+    // 目录还在，可以直接换分类。
+    expect(html).toContain('fish-book-nav')
+  })
+
+  it('steps through the current page in order, unknown ones included', () => {
+    const first = open(page.entries[0]!.id)
+    expect(first).toContain(`1 / ${page.entries.length}`)
+    expect(first).toMatch(/<button type="button" disabled="">← 上一条/)
+    const last = open(page.entries[page.entries.length - 1]!.id)
+    expect(last).toContain(`${page.entries.length} / ${page.entries.length}`)
+    expect(last).toMatch(/<button type="button" disabled="">下一条/)
+  })
+})

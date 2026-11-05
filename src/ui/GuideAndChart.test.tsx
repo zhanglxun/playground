@@ -141,7 +141,7 @@ describe('图鉴「海图」页', () => {
 
   it('adds a chart tab after the oddities tab, counting what has been found', () => {
     const html = render(['chart-wreck-1'], -1)
-    expect(html).toContain('🗺️ 海图')
+    expect(html).toContain('<i class="fish-book-nav-icon" aria-hidden="true">🗺️</i>海图')
     expect(html.indexOf('怪东西')).toBeLessThan(html.indexOf('海图'))
     expect(render(['chart-wreck-1'], pages + 1)).toContain(`1/${CHART_PIECES.length + GROUNDS.length}`)
   })
