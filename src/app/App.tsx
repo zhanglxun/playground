@@ -308,11 +308,10 @@ export function App() {
     let writeLock: { release: () => void } | null = null
     let game: Game | null = null
     // 只有登录账号的乐园上云；乐园还没上云时推送会被拒，条目留着下次再推。
-    const syncCollection = () => {
+    const syncCollection = async () => {
       if (!ownerScope.startsWith('user:')) return
-      void collectionService.sync(ownerScope, activePark.slotId).then((result) => {
-        if (result.status === 'error') console.warn('图鉴同步失败，下次再试', result.error)
-      })
+      const result = await collectionService.sync(ownerScope, activePark.slotId)
+      if (result.status === 'error') console.warn('图鉴同步失败，下次再试', result.error)
     }
 
     const flushCastLog = () => void fishingCastLog.flush(ownerScope)
@@ -323,7 +322,8 @@ export function App() {
 
     void (async () => {
       writeLock = await writeLockCoordinator.acquire(`${ownerScope}:${activePark.slotId}`)
-      syncCollection()
+      // 场景只在启动时读取收集进度；先拉齐云端，海图解锁才不会晚一轮生效。
+      await syncCollection()
       flushCastLog()
       if (cancelled) {
         writeLock?.release()
