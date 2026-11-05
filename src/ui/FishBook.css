@@ -451,7 +451,7 @@
 }
 .fish-detail-scroll {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(260px, 1fr);
+  grid-template-columns: minmax(0, 1.618fr) minmax(280px, 1fr);
   align-items: start;
   gap: 24px;
   flex: 1;
@@ -476,7 +476,12 @@
   min-width: 0;
 }
 .fish-detail .fish-preview-stage {
-  height: clamp(260px, 52dvh, 440px);
+  height: auto;
+  min-height: 0;
+  aspect-ratio: 1.618 / 1;
+  max-height: 52dvh;
+  width: 100%;
+  align-self: center;
 }
 .fish-detail .fish-unknown-preview {
   min-height: clamp(260px, 52dvh, 440px);
@@ -559,7 +564,18 @@
   gap: 5px;
   flex-shrink: 0;
 }
-.fish-preview-controls button,
+.fish-preview-controls button {
+  min-height: 34px;
+  padding: 4px 12px;
+  border: 1px solid #d8e5da;
+  border-radius: 10px;
+  background: #fff;
+  color: #2f5856;
+  font-size: 13px;
+}
+.fish-preview-controls button:hover {
+  border-color: #71a69a;
+}
 .fish-preview-controls button:first-child {
   background: #2b6260;
   color: #fff;
@@ -568,6 +584,7 @@
 .fish-preview-controls button[aria-pressed='true'] {
   background: #dfebe0;
   border-color: #6a9c8e;
+  color: #2f5856;
 }
 .fish-observation-details {
   font-size: 13px;
@@ -693,6 +710,8 @@
   .fish-detail .fish-unknown-preview {
     height: clamp(200px, 36dvh, 320px);
     min-height: 0;
+    aspect-ratio: auto;
+    max-height: none;
   }
 }
 @media (max-width: 620px) {

@@ -265,7 +265,7 @@ export function FishPreview({ fish, sizeCm }: { fish: FishCatalogEntry; sizeCm: 
               ? 0.95
               : fish.look.fins
                 ? 0.9
-                : ['ray', 'swallower', 'fangtooth'].includes(fish.look.shape)
+                : ['ray', 'swallower', 'fangtooth', 'lamprey'].includes(fish.look.shape)
                   ? 0.82
                   : 0.68)) /
         value.zoom
