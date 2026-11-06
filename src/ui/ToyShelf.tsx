@@ -2,7 +2,8 @@ import { useState } from 'react'
 import type { CollectionEntry } from '../save'
 import type { ToyCatalog, ToyCatalogEntry, ToyRobot } from '../themes/shared/boatFishing'
 import { ToyPreview } from './ToyPreview'
-import { shelfProgress, toyProgress } from './toyProgress'
+import { ToyIcon } from './ToyIcon'
+import { shelfProgress } from './toyProgress'
 
 /**
  * 图鉴「盲盒」大分类（规划 1.15.0 B3）：三个架子（变形金刚 / 赛车 / 恐龙）和空箱彩蛋页。
@@ -29,12 +30,25 @@ export function ToyShelfView({
   selected: string | null
   onSelect: (id: string | null) => void
 }) {
-  const [got, total] = toyProgress(catalog, entries)
+  const [filter, setFilter] = useState<'all' | 'caught' | 'unknown'>('all')
   const [shelfGot, shelfTotal] = shelfProgress(shelf, entries)
   const robot = catalog.robots.find((one) => one.id === selected)
   const toy = shelf.entries.find((one) => one.id === selected)
-  if (robot) return <RobotDetail robot={robot} shelf={shelf} entries={entries} onBack={() => onSelect(null)} />
-  if (toy) return <ToyDetail toy={toy} entry={entries.get(toy.id)} onBack={() => onSelect(null)} />
+  const candidates = shelf.id === 'mecha' ? catalog.robots : shelf.entries
+  const filtered = candidates.filter((item) => {
+    const has = 'parts' in item ? item.parts.some((id) => entries.has(id)) : entries.has(item.id)
+    return filter === 'all' || (filter === 'caught' ? has : !has)
+  })
+  const sequence = filtered.some((item) => item.id === selected) ? filtered : candidates
+  const position = sequence.findIndex((item) => item.id === selected)
+  const navigation = {
+    position: [position + 1, sequence.length] as const,
+    onBack: () => onSelect(null),
+    onPrevious: position > 0 ? () => onSelect(sequence[position - 1]!.id) : undefined,
+    onNext: position >= 0 && position < sequence.length - 1 ? () => onSelect(sequence[position + 1]!.id) : undefined,
+  }
+  if (robot) return <RobotDetail key={robot.id} robot={robot} shelf={shelf} entries={entries} {...navigation} />
+  if (toy) return <ToyDetail key={toy.id} toy={toy} shelf={shelf} entry={entries.get(toy.id)} {...navigation} />
   return (
     <div className="toy-shelf">
       <div className="fish-book-toolbar">
@@ -44,63 +58,76 @@ export function ToyShelfView({
             {shelfGot} / {shelfTotal}
           </small>
         </h3>
-        <span className="toy-shelf-total">
-          🎁 盲盒已收集 {got} / {total}
-        </span>
+        <div className="fish-book-filter" role="group" aria-label="收集状态">
+          {(['all', 'caught', 'unknown'] as const).map((value, index) => (
+            <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}>
+              {['全部', '已收集', '未发现'][index]}
+            </button>
+          ))}
+        </div>
       </div>
-      {shelf.id === 'mecha' ? (
-        <ul className="toy-grid is-robots">
-          {catalog.robots.map((one) => (
-            <RobotCard key={one.id} robot={one} shelf={shelf} entries={entries} onSelect={() => onSelect(one.id)} />
-          ))}
-        </ul>
-      ) : (
-        <ul className="toy-grid">
-          {shelf.entries.map((one) => (
-            <ToyCard key={one.id} toy={one} entry={entries.get(one.id)} onSelect={() => onSelect(one.id)} />
-          ))}
-        </ul>
-      )}
+      <ul className="fish-book-grid toy-book-grid">
+        {shelf.id === 'mecha'
+          ? catalog.robots.filter((one) => {
+              const owned = one.parts.some((id) => entries.has(id))
+              return filter === 'all' || (filter === 'caught' ? owned : !owned)
+            }).map((one) => (
+              <RobotCard key={one.id} robot={one} shelf={shelf} entries={entries} onSelect={() => onSelect(one.id)} />
+            ))
+          : shelf.entries.filter((one) => filter === 'all' || (filter === 'caught' ? entries.has(one.id) : !entries.has(one.id)))
+              .map((one) => <ToyCard key={one.id} toy={one} entry={entries.get(one.id)} onSelect={() => onSelect(one.id)} />)}
+        {(shelf.id === 'mecha' ? catalog.robots : shelf.entries).every((item) => {
+          const has = 'parts' in item ? item.parts.some((id) => entries.has(id)) : entries.has(item.id)
+          return filter !== 'all' && (filter === 'caught' ? !has : has)
+        }) && <li className="fish-book-empty">这里还没有符合条件的条目。</li>}
+      </ul>
     </div>
   )
 }
 
-function Count({ entry }: { entry?: CollectionEntry }) {
-  return entry ? <span className="toy-count">×{entry.catchCount}</span> : null
+type DetailNavigation = {
+  position: readonly [number, number]
+  onBack: () => void
+  onPrevious?: () => void
+  onNext?: () => void
 }
 
-function ToyCard({
-  toy,
-  entry,
-  onSelect,
-}: {
+function DetailBar({ label, position: [index, total], onBack, onPrevious, onNext }: DetailNavigation & { label: string }) {
+  return <div className="fish-detail-bar">
+    <button type="button" className="fish-detail-back" onClick={onBack}>← 返回{label}</button>
+    {total > 1 && <div className="fish-detail-pager">
+      <button type="button" onClick={onPrevious} disabled={!onPrevious}>← 上一条</button>
+      <span>{index} / {total}</span>
+      <button type="button" onClick={onNext} disabled={!onNext}>下一条 →</button>
+    </div>}
+  </div>
+}
+
+function ToyCard({ toy, entry, onSelect }: {
   toy: ToyCatalogEntry
   entry?: CollectionEntry
   onSelect: () => void
 }) {
+  const visible = Boolean(entry)
   return (
-    <li
-      className={`toy-card is-${toy.tier}${entry ? '' : ' unknown'}`}
-      data-entry={toy.id}
-    >
-      <button type="button" onClick={onSelect} aria-label={entry ? `看看${toy.name}` : `还没开到：${toy.hint}`}>
-        <b className="toy-icon" style={entry ? { background: toy.color } : undefined} aria-hidden="true">
-          {entry ? toy.emoji : '?'}
-        </b>
-        <strong>{entry ? toy.name : '？？？'}</strong>
-        <span className={`toy-tier is-${toy.tier}`}>{TIER_LABELS[toy.tier]}</span>
-        <Count entry={entry} />
+    <li className={`fish-book-card${entry ? '' : ' unknown'}${toy.tier === 'hidden' && entry ? ' toy-hidden' : ''}`} data-entry={toy.id}>
+      <button type="button" className="fish-book-card-button" onClick={onSelect} aria-label={visible ? `观察${toy.name}` : '查看未收集盲盒线索'}>
+        <div className="fish-book-image">
+          {toy.series === 'egg' ? <b className="fish-book-emoji" aria-hidden="true">{toy.emoji}</b> : <ToyIcon id={toy.id} />}
+          <span>{entry ? '观察 ↗' : '未发现'}</span>
+        </div>
+        <div className="fish-book-name">
+          <strong>{visible ? toy.name : '？？？'}</strong>
+          <span className={`toy-tier is-${toy.tier}`}>{TIER_LABELS[toy.tier]}</span>
+        </div>
+        <p className="fish-book-hint">{visible ? toy.hint : toy.tier === 'hidden' ? '隐藏款：开盲盒时可能遇见。' : '去大货轮边上开盲盒吧。'}</p>
+        {entry && <span className="fish-book-card-record">开到 {entry.catchCount} 次<span>首次 {new Date(entry.firstCaughtAt).toLocaleDateString('zh-CN')}</span></span>}
       </button>
     </li>
   )
 }
 
-function RobotCard({
-  robot,
-  shelf,
-  entries,
-  onSelect,
-}: {
+function RobotCard({ robot, shelf, entries, onSelect }: {
   robot: ToyRobot
   shelf: Shelf
   entries: ReadonlyMap<string, CollectionEntry>
@@ -110,32 +137,25 @@ function RobotCard({
   const owned = parts.filter((part) => entries.has(part.id)).length
   const known = owned > 0
   return (
-    <li className={`toy-card toy-robot is-${robot.faction}${known ? '' : ' unknown'}`} data-entry={robot.id}>
-      <button type="button" onClick={onSelect} aria-label={known ? `看看${robot.name}` : '还没开到这台的零件'}>
-        <span className="toy-robot-head">
+    <li className={`fish-book-card toy-robot${owned ? '' : ' unknown'}`} data-entry={robot.id}>
+      <button type="button" className="fish-book-card-button" onClick={onSelect} aria-label={known ? `观察${robot.name}，零件 ${owned} / 4` : '查看未收集的机器人'}>
+        <div className="fish-book-image">
+          <ToyIcon id={robot.id} />
+          <span>{owned ? '观察 ↗' : '未发现'}</span>
+        </div>
+        <div className="fish-book-name">
           <strong>{known ? robot.name : '？？？'}</strong>
-          <span className={`toy-faction is-${robot.faction}`}>{robot.factionLabel}</span>
-        </span>
-        <span className="toy-parts">
+          {known && <span className={`toy-faction is-${robot.faction}`}>{robot.factionLabel}</span>}
+        </div>
+        <div className="toy-parts" aria-label={`已收集 ${owned} / 4 个零件`}>
           {parts.map((part) => {
             const entry = entries.get(part.id)
-            return (
-              <i
-                key={part.id}
-                className={entry ? 'got' : undefined}
-                style={entry ? { background: part.color } : undefined}
-                title={`${part.partLabel}${entry ? `：已拿到 ×${entry.catchCount}` : '：还没有'}`}
-              >
-                {part.partLabel}
-                {entry && <small>×{entry.catchCount}</small>}
-              </i>
-            )
+            return <i key={part.id} className={entry ? 'got' : undefined} title={`${part.partLabel}${entry ? `：已拿到 ×${entry.catchCount}` : '：还没有'}`}>
+              {part.partLabel}{entry && <small>×{entry.catchCount}</small>}
+            </i>
           })}
-        </span>
-        <small className="toy-robot-note">
-          {owned === 4 ? '4 个零件都齐了！（拼装台下次开放）' : `零件 ${owned} / 4`}
-          {known ? ` · 变形后：${robot.vehicleLabel}` : ''}
-        </small>
+        </div>
+        <span className="fish-book-card-record">零件 {owned} / 4<span>{owned === 4 ? '已集齐' : '收集零件'}</span></span>
       </button>
     </li>
   )
@@ -145,30 +165,26 @@ function RobotDetail({
   robot,
   shelf,
   entries,
-  onBack,
-}: {
+  ...navigation
+}: DetailNavigation & {
   robot: ToyRobot
   shelf: Shelf
   entries: ReadonlyMap<string, CollectionEntry>
-  onBack: () => void
 }) {
   const [robotForm, setRobotForm] = useState<'robot' | 'vehicle'>('robot')
   const parts = robot.parts.map((id) => shelf.entries.find((one) => one.id === id)!)
-  const known = parts.some((part) => entries.has(part.id))
+  const owned = parts.filter((part) => entries.has(part.id)).length
+  const known = owned > 0
   return (
     <div className="fish-detail toy-detail">
-      <div className="fish-detail-bar">
-        <button type="button" className="fish-detail-back" onClick={onBack}>
-          ← 返回{shelf.label}
-        </button>
-      </div>
+      <DetailBar label={shelf.label} {...navigation} />
       <div className="fish-detail-scroll">
         <div className="fish-detail-stage">
           {known ? (
-            <ToyPreview id={robot.id} label={`${robot.name}（${robotForm === 'robot' ? '机器人' : robot.vehicleLabel}）`} emoji="🤖" color={robot.color} robotForm={robotForm} />
+            <div className="fish-preview-stage toy-model-stage"><ToyPreview id={robot.id} label={`${robot.name}（${robotForm === 'robot' ? '机器人' : robot.vehicleLabel}）`} emoji="🤖" color={robot.color} robotForm={robotForm} /></div>
           ) : (
             <div className="fish-unknown-preview">
-              <b className="fish-book-emoji">🤖</b>
+              <ToyIcon id={robot.id} />
               <span>？？？</span>
             </div>
           )}
@@ -184,8 +200,12 @@ function RobotDetail({
               <button type="button" aria-pressed={robotForm === 'robot'} onClick={() => setRobotForm('robot')}>机器人形态</button>
               <button type="button" aria-pressed={robotForm === 'vehicle'} onClick={() => setRobotForm('vehicle')}>变形后：{robot.vehicleLabel}</button>
             </div>
-            <p>这里可以预览两种形态。集齐 4 个零件后，还可以在未来的拼装台上把它拼起来。</p>
+            <p>{owned === 4 ? '四个零件已集齐。' : `已收集 ${owned} / 4 个零件，尚未集齐。`}可以查看两种形态；拼装台将在后续开放。</p>
           </>}
+          <dl className="fish-observation-stats">
+            <div><dt>收集进度</dt><dd>{owned}<small> / 4 个零件</small></dd></div>
+            {known && <div><dt>变形形态</dt><dd className="fish-stat-rarity">{robot.vehicleLabel}</dd></div>}
+          </dl>
           <ul className="toy-part-list">
             {parts.map((part) => {
               const entry = entries.get(part.id)
@@ -206,26 +226,24 @@ function RobotDetail({
 function ToyDetail({
   toy,
   entry,
-  onBack,
-}: {
+  shelf,
+  ...navigation
+}: DetailNavigation & {
   toy: ToyCatalogEntry
   entry?: CollectionEntry
-  onBack: () => void
+  shelf: Shelf
 }) {
+  const visible = Boolean(entry)
   return (
     <div className="fish-detail toy-detail">
-      <div className="fish-detail-bar">
-        <button type="button" className="fish-detail-back" onClick={onBack}>
-          ← 返回
-        </button>
-      </div>
+      <DetailBar label={shelf.label} {...navigation} />
       <div className="fish-detail-scroll">
         <div className={`fish-detail-stage is-${toy.tier}`}>
-          {entry ? (
-            <ToyPreview id={toy.id} label={toy.name} emoji={toy.emoji} color={toy.color} />
+          {visible ? (
+            <div className="fish-preview-stage toy-model-stage"><ToyPreview id={toy.id} label={toy.name} emoji={toy.emoji} color={toy.color} /></div>
           ) : (
             <div className="fish-unknown-preview">
-              <b className="fish-book-emoji">{toy.series === 'egg' ? '🎁' : '?'}</b>
+              {toy.series === 'egg' ? <b className="fish-book-emoji">{toy.emoji}</b> : <ToyIcon id={toy.id} />}
               <span>？？？</span>
             </div>
           )}
@@ -233,7 +251,7 @@ function ToyDetail({
         <div className="fish-observation-details">
           <small className="fish-book-eyebrow">盲盒 · {entry ? '已收集' : '还没开到'}</small>
           <h2 className="fish-detail-name">
-            {entry ? toy.name : '？？？'}
+            {visible ? toy.name : '？？？'}
             <span className={`toy-tier is-${toy.tier}`}>{TIER_LABELS[toy.tier]}</span>
           </h2>
           {entry && (
@@ -247,11 +265,11 @@ function ToyDetail({
               </div>
             </dl>
           )}
-          <p>{entry ? toy.hint : toy.tier === 'hidden' ? '隐藏款：很难开到，开到就是金色的！' : '去大货轮边上开盲盒吧。'}</p>
+          <p>{visible ? toy.hint : toy.tier === 'hidden' ? '隐藏款：很难开到，开到就是金色的！' : '去大货轮边上开盲盒吧。'}</p>
           {entry && (
-            <p className="fish-book-hint">
-              第一次开到：{new Date(entry.firstCaughtAt).toLocaleDateString('zh-CN')}
-            </p>
+            <details><summary>观察笔记</summary><p>{toy.hint}</p>
+              <p>首次记录：{new Date(entry.firstCaughtAt).toLocaleDateString('zh-CN')} · 最近开到：{new Date(entry.lastCaughtAt).toLocaleDateString('zh-CN')}</p>
+            </details>
           )}
         </div>
       </div>
