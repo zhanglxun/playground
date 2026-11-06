@@ -100,6 +100,7 @@ describe('漂流瓶与怪东西（规划 1.13.0 T6）', () => {
       const h = harness(9)
       h.session.setTreasureProgress(0, found)
       let oddities = 0,
+        keepsakes = 0,
         bottles = 0,
         made = 0
       for (let i = 0; i < casts; i++) {
@@ -115,17 +116,25 @@ describe('漂流瓶与怪东西（规划 1.13.0 T6）', () => {
         // 钓点正好在这一帧到期换走了：这一竿没抛出去，不算。
         if (phase.kind !== 'waiting') continue
         made++
-        if (phase.species!.oddity) oddities++
+        // 小收藏（内容扩充 3）也不挣扎，但切在怪东西后面的另一段，单独数。
+        if (phase.species!.keepsake) keepsakes++
+        else if (phase.species!.oddity) oddities++
         if (phase.species!.id === 'drift-bottle') bottles++
         h.step({ cancelPressed: true })
         h.session.takeCastRecords()
       }
       expect(made).toBeGreaterThan(casts * 0.95)
-      return { oddities: oddities / made, bottles: made / Math.max(1, bottles) }
+      return {
+        oddities: oddities / made,
+        keepsakes: keepsakes / made,
+        bottles: made / Math.max(1, bottles),
+      }
     }
     const searching = count(6000)
     expect(searching.oddities).toBeGreaterThan(T.oddityChance * 0.8)
     expect(searching.oddities).toBeLessThan(T.oddityChance * 1.2)
+    expect(searching.keepsakes).toBeGreaterThan(T.keepsakeChance * 0.6)
+    expect(searching.keepsakes).toBeLessThan(T.keepsakeChance * 1.4)
     // 用户要的：10～15 竿一个漂流瓶。
     expect(searching.bottles).toBeGreaterThan(9)
     expect(searching.bottles).toBeLessThan(15)

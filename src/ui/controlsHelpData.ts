@@ -50,6 +50,15 @@ export function controlGroups(layout: GamepadLayout): ControlGroup[] {
       ],
     },
     {
+      title: '🎁 开盲盒',
+      note: '大货轮边上漂着集装箱：停到箱子旁边，钓手会甩竿把它钩过来。开完一只要等一会儿才能开下一只。',
+      rows: [
+        { action: '开箱（旁边没有箱子时 F 是抛竿）', keyboard: 'F 或 Space', gamepad: `${pad.action} 或 ${pad.dock}` },
+        { action: '钓鱼等鱼时改去开箱（先收线）', keyboard: 'Space', gamepad: pad.dock },
+        { action: '钩箱时放弃 / 直接看卡片', keyboard: 'Q', gamepad: pad.cancel },
+      ],
+    },
+    {
       title: '🧭 镜头与其他',
       rows: [
         { action: '放大 / 缩小', keyboard: '滚轮', gamepad: '—' },

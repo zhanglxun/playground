@@ -185,6 +185,7 @@ export class Game {
   private readonly onFishCaught: (fish: FishingCatch) => void
   private readonly onFishingCast: (record: FishingCastRecord) => void
   private readonly onTreasureFound: (treasureId: string) => void
+  private readonly onBoxOpened: (reveal: BoxReveal) => void
   private readonly persistSave: (save: GameSave) => Promise<void>
   private saveAgainRequested = false
   private disposed = false
@@ -213,6 +214,8 @@ export class Game {
       onFishingCast?: (record: FishingCastRecord) => void
       /** 开船找到漂流瓶指的宝物（记进「怪东西」那一页由外面做）。 */
       onTreasureFound?: (treasureId: string) => void
+      /** 开了一只盲盒（规划 1.15.0）：玩具记进 `toys`、彩蛋记进 `boxeggs`，由外面做。 */
+      onBoxOpened?: (reveal: BoxReveal) => void
     } = {},
   ) {
     validateThemePack(theme)
@@ -225,6 +228,7 @@ export class Game {
     this.onFishCaught = options.onFishCaught ?? (() => undefined)
     this.onFishingCast = options.onFishingCast ?? (() => undefined)
     this.onTreasureFound = options.onTreasureFound ?? (() => undefined)
+    this.onBoxOpened = options.onBoxOpened ?? (() => undefined)
     this.persistSave =
       options.persistSave ?? ((save) => this.saveRepository.save(this.saveSlotId, save))
     const { world, initialState } = theme
@@ -773,6 +777,14 @@ export class Game {
   setCollectedFish(ids: Iterable<string>): void {
     this.boatFishing?.setCollected?.(ids)
   }
+  /** 图鉴里已有的玩具和彩蛋（进乐园时读一次）：没拿过的更容易开到。 */
+  setCollectedToys(ids: Iterable<string>): void {
+    this.boatFishing?.setCollectedToys?.(ids)
+  }
+  /** 面板上的「开箱」按钮（同键盘空格、手柄 Y）。 */
+  openBoxAction(): void {
+    this.boatFishingInput?.open()
+  }
   pressFishingAction(): void {
     this.boatFishingInput?.press()
   }
@@ -882,6 +894,12 @@ export class Game {
       })
     for (const record of fishing.takeCastRecords?.() ?? []) this.onFishingCast(record)
     for (const treasureId of fishing.takeDiscoveries?.() ?? []) this.onTreasureFound(treasureId)
+    for (const reveal of fishing.takeBoxOpenings?.() ?? []) {
+      useGameStore.getState().setBoxNote(null)
+      this.onBoxOpened(reveal)
+    }
+    // 货轮的汽笛（到了 / 卸完货走了）：声音在 `AudioControls`。
+    for (const horn of fishing.takeHorns?.() ?? []) useGameStore.getState().blowHorn(horn)
     this.updateGuide(fishing, navigation.pose, {
       rightX: right.x / length,
       rightZ: right.z / length,
@@ -2301,6 +2319,7 @@ import {
   getBoatFishing,
   type BoatFishing,
   type FishingCastRecord,
+  type BoxReveal,
   type FishingCatch,
   type FishingSnapshot,
 } from '../themes/shared/boatFishing'

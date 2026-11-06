@@ -42,6 +42,109 @@ export function FishIcon({
         <rect x="33" y="16" width="6" height="7" rx="1.5" fill="#f0cf6a" />
       </svg>
     )
+  // 小收藏（内容扩充 3）：贝壳、海玻璃、海星……颜色取自 `look`。
+  if (look.shape === 'cowrie')
+    return (
+      <svg className={className} viewBox="0 0 72 40" aria-hidden="true">
+        <ellipse cx="36" cy="21" rx="17" ry="12" fill={look.color} />
+        <path d="M22 26 Q36 31 50 26" stroke="#4a3426" strokeWidth="1.6" fill="none" />
+        {[
+          [30, 15],
+          [38, 13],
+          [44, 18],
+          [33, 21],
+        ].map(([x, y]) => (
+          <circle key={`${x}-${y}`} cx={x} cy={y} r="1.8" fill={look.accent} />
+        ))}
+        <ellipse cx="31" cy="14" rx="6" ry="2" fill="#ffffff" opacity="0.4" />
+      </svg>
+    )
+  if (look.shape === 'scallop')
+    return (
+      <svg className={className} viewBox="0 0 72 40" aria-hidden="true">
+        <path d="M36 35 L16 18 Q36 -2 56 18 Z" fill={look.color} />
+        {[-14, -7, 0, 7, 14].map((dx) => (
+          <path key={dx} d={`M36 34 L${36 + dx * 1.3} ${10 + Math.abs(dx) * 0.4}`} stroke={look.accent} strokeWidth="1.6" />
+        ))}
+        <rect x="30" y="32" width="12" height="5" rx="1.5" fill={look.accent} />
+      </svg>
+    )
+  if (look.shape === 'sea-glass')
+    return (
+      <svg className={className} viewBox="0 0 72 40" aria-hidden="true">
+        <path d="M20 24 Q18 12 34 11 Q52 10 53 21 Q54 31 36 31 Q22 31 20 24 Z" fill={look.color} opacity="0.9" />
+        <ellipse cx="32" cy="16" rx="7" ry="2.5" fill={look.accent} opacity="0.8" />
+      </svg>
+    )
+  if (look.shape === 'starfish')
+    return (
+      <svg className={className} viewBox="0 0 72 40" aria-hidden="true">
+        <path
+          d="M36 3 L41 15 L54 15 L44 23 L48 36 L36 28 L24 36 L28 23 L18 15 L31 15 Z"
+          fill={look.color}
+          stroke={look.color}
+          strokeWidth="3"
+          strokeLinejoin="round"
+        />
+        {[
+          [36, 10],
+          [47, 17],
+          [43, 30],
+          [29, 30],
+          [25, 17],
+        ].map(([x, y]) => (
+          <circle key={`${x}-${y}`} cx={x} cy={y} r="1.4" fill={look.accent} />
+        ))}
+      </svg>
+    )
+  if (look.shape === 'urchin')
+    return (
+      <svg className={className} viewBox="0 0 72 40" aria-hidden="true">
+        <ellipse cx="36" cy="22" rx="16" ry="11" fill={look.color} />
+        {[0, 1, 2, 3, 4].map((i) => {
+          const a = (i / 5) * Math.PI * 2 - Math.PI / 2
+          return (
+            <g key={i}>
+              {[3, 6, 9].map((r) => (
+                <circle key={r} cx={36 + Math.cos(a) * r * 1.3} cy={20 + Math.sin(a) * r * 0.8} r="1.1" fill={look.accent} />
+              ))}
+            </g>
+          )
+        })}
+      </svg>
+    )
+  if (look.shape === 'conch')
+    return (
+      <svg className={className} viewBox="0 0 72 40" aria-hidden="true">
+        <path d="M12 20 L44 9 Q56 20 44 31 Z" fill={look.color} />
+        <path d="M22 17 L22 23 M30 14 L30 26 M38 12 L38 28" stroke={look.accent} strokeWidth="1.4" />
+        <ellipse cx="49" cy="20" rx="8" ry="10" fill={look.accent} />
+      </svg>
+    )
+  if (look.shape === 'nautilus')
+    return (
+      <svg className={className} viewBox="0 0 72 40" aria-hidden="true">
+        <circle cx="34" cy="20" r="15" fill={look.color} />
+        {[0, 1, 2, 3].map((i) => (
+          <path
+            key={i}
+            d={`M${26 + i * 5} 6 Q${22 + i * 5} 20 ${28 + i * 5} 33`}
+            stroke={look.accent}
+            strokeWidth="2.2"
+            fill="none"
+          />
+        ))}
+        <ellipse cx="47" cy="24" rx="5" ry="7" fill="#3a2a24" />
+      </svg>
+    )
+  if (look.shape === 'coin')
+    return (
+      <svg className={className} viewBox="0 0 72 40" aria-hidden="true">
+        <circle cx="36" cy="20" r="15" fill={look.color} />
+        <circle cx="36" cy="20" r="10" fill={look.accent} />
+        <rect x="33" y="17" width="6" height="6" fill={look.color} />
+      </svg>
+    )
   if (look.shape === 'octopus' || look.shape === 'blue-octopus')
     return (
       <svg className={className} viewBox="0 0 72 40" aria-hidden="true">

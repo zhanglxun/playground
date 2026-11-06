@@ -1793,6 +1793,83 @@ button:disabled {
   color: #7a5310;
 }
 
+/* 异色版（内容扩充 1）：卡片描一圈金边，徽章是金色渐变。 */
+.fishing-catch.is-shiny {
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 2px #f3c54a,
+    0 0 14px rgba(243, 197, 74, 0.55);
+}
+
+.fishing-badge.shiny {
+  background: linear-gradient(90deg, #ffe9a6, #f7c8e0);
+  color: #7a4a10;
+}
+
+/* 盲盒（规划 1.15.0）：停在箱子旁边的提示条、开箱按钮、开出来的卡片。 */
+.fishing-ready.is-box {
+  background: rgb(176 74 40 / 90%);
+}
+
+.fishing-ready.is-box small {
+  opacity: 0.85;
+  font-weight: 700;
+}
+
+.fishing-ready .fishing-cancel {
+  background: rgb(255 255 255 / 92%);
+  color: #8a3a1c;
+}
+
+.fishing-open-box {
+  font-weight: 850;
+}
+
+.fishing-toy-emoji {
+  display: grid;
+  grid-row: span 2;
+  width: 46px;
+  height: 46px;
+  place-items: center;
+  border-radius: 14px;
+  font-size: 1.7rem;
+  line-height: 1;
+  box-shadow: inset 0 0 0 2px rgb(255 255 255 / 55%);
+}
+
+.fishing-box-tier {
+  justify-self: start;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #e9f2f4;
+  color: #36586b;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.fishing-box-tier.is-rare {
+  background: #e6defd;
+  color: #4b2fa0;
+}
+
+/* 隐藏款：和鱼的异色同一个金边、金色徽章。 */
+.fishing-box-tier.is-hidden {
+  background: linear-gradient(90deg, #ffe9a6, #f7c8e0);
+  color: #7a4a10;
+}
+
+.fishing-box-card.is-hidden {
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 2px #f3c54a,
+    0 0 14px rgba(243, 197, 74, 0.55);
+}
+
+.fishing-box-card.is-rare {
+  border-radius: 12px;
+  box-shadow: 0 0 0 2px #a98bff;
+}
+
 @media (max-width: 960px) {
   .theme-selection-heading {
     padding-right: 260px;

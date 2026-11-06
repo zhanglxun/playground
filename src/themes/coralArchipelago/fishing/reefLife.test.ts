@@ -9,6 +9,8 @@ import { fishingSpotCandidates } from './fishingSpots'
 const FRAME = 1 / 30
 const heightAt = (x: number, z: number) => archipelagoHeight(layout, x, z)
 const DAY = { night: false, rain: false }
+/** 夜里、雨天、清晨、黄昏全开：所有条件鱼都出来（内容扩充 5 加了清晨 / 黄昏）。 */
+const EVERY_CONDITION = { night: true, rain: true, dawn: true, dusk: true }
 
 function world() {
   const ctx = new LowPolyModelContext(heightAt)
@@ -33,7 +35,7 @@ describe('水里的鱼（10 种，每条鱼自己转向）', () => {
     )
     life.update(1, null, DAY)
     const day = drawn(life)
-    life.update(1.1, null, { night: true, rain: true })
+    life.update(1.1, null, EVERY_CONDITION)
     const all = drawn(life)
     // 没给钓点时，跟着钓点的那几群不画；其余固定鱼群全在。水下只画影子以后不再轮换上场，
     // 28 种同时都在（原来新加的 12 种每 30 秒只上两种，这里要减去 10 条）。
@@ -128,7 +130,7 @@ describe('水里的鱼（10 种，每条鱼自己转向）', () => {
 })
 
 describe('水下只画影子（2026-11-03 方案 B）', () => {
-  it('draws all 28 species with three silhouette batches, so three draws at most', () => {
+  it('draws all 33 ordinary species with the silhouette batches, so a handful of draws at most', () => {
     const { life } = world()
     expect(life.group.children.map((mesh) => mesh.name).sort()).toEqual(
       [
@@ -139,9 +141,9 @@ describe('水下只画影子（2026-11-03 方案 B）', () => {
         'Reef life · glow lights',
       ].sort(),
     )
-    life.update(1, null, { night: true, rain: true })
+    life.update(1, null, EVERY_CONDITION)
     const shown = new Set(life.fish.filter((one) => !one.hidden).map((one) => one.species.id))
-    expect(shown.size).toBe(28)
+    expect(shown.size).toBe(33)
   })
 
   it('maps every species to a silhouette that keeps its own size and a darkened own colour', () => {

@@ -1,5 +1,10 @@
 import * as THREE from 'three'
-import { ODDITY_SHAPES, isOddityShape, type FishLook, type OddityShape } from '../../shared/boatFishing'
+import {
+  isKeepsakeShape,
+  isOddityShape,
+  type FishLook,
+  type OddityShape,
+} from '../../shared/boatFishing'
 import { oddityGeometry } from './oddityModels'
 import type { LowPolyModelContext } from '../../shared/lowPolyModelContext'
 
@@ -875,20 +880,30 @@ export function createCatchFish(
     }
     return batch
   }
-  // 怪东西（漂流瓶、旧靴子、小宝箱）：单实例的顶点色网格，和鱼的批次并排挂着、按需显示。
-  const oddities: Partial<Record<OddityShape, THREE.InstancedMesh>> = {}
+  // 怪东西（漂流瓶、旧靴子、小宝箱）和小收藏（贝壳、海玻璃……）：单实例的顶点色网格，和鱼的批次
+  // 并排挂着、按需显示。共用一种材质；用到哪样才造哪样（小收藏同一种样子不同颜色是不同的网格）。
+  const oddities = new Map<string, THREE.InstancedMesh>()
   const oddityMaterial = ctx.material(
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, flatShading: true }),
   )
-  for (const shape of previewLook ? (previewFish ? [] : [previewLook.shape as OddityShape]) : ODDITY_SHAPES) {
-    const mesh = new THREE.InstancedMesh(ctx.geometry(oddityGeometry(shape)), oddityMaterial, 1)
-    mesh.name = `${name} · ${shape}`
-    mesh.frustumCulled = false
-    mesh.castShadow = true
-    mesh.visible = false
-    oddities[shape] = mesh
-    group.add(mesh)
+  const oddityKey = (look: FishLook) =>
+    isKeepsakeShape(look.shape) ? `${look.shape}:${look.color}:${look.accent}` : look.shape
+  const oddityMesh = (look: FishLook): THREE.InstancedMesh => {
+    const key = oddityKey(look)
+    let mesh = oddities.get(key)
+    if (!mesh) {
+      const shape = look.shape as OddityShape
+      mesh = new THREE.InstancedMesh(ctx.geometry(oddityGeometry(shape, look)), oddityMaterial, 1)
+      mesh.name = `${name} · ${shape}`
+      mesh.frustumCulled = false
+      mesh.castShadow = true
+      mesh.visible = false
+      oddities.set(key, mesh)
+      group.add(mesh)
+    }
+    return mesh
   }
+  if (previewLook && !previewFish) oddityMesh(previewLook)
   const matrix = new THREE.Matrix4()
   let current: FishBatch | null = null
   let shownLook: FishLook | null = null
@@ -897,12 +912,14 @@ export function createCatchFish(
     show(look, length = 0.75) {
       group.visible = Boolean(look)
       if (!look) return
-      for (const [shape, mesh] of Object.entries(oddities)) mesh.visible = shape === look.shape
+      for (const mesh of oddities.values()) mesh.visible = false
       if (isOddityShape(look.shape)) {
         current = null
         for (const batch of [...Object.values(batches), ...bodies.values()]) batch.mesh.visible = false
-        const mesh = oddities[look.shape]
-        if (!mesh) throw new Error(`Catch preview cannot switch to ${look.shape}`)
+        if (previewLook && oddityKey(previewLook) !== oddityKey(look))
+          throw new Error(`Catch preview cannot switch to ${look.shape}`)
+        const mesh = oddityMesh(look)
+        mesh.visible = true
         matrix.makeScale(length, length, length)
         mesh.setMatrixAt(0, matrix)
         mesh.instanceMatrix.needsUpdate = true

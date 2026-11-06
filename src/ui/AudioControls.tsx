@@ -178,6 +178,33 @@ export function AudioControls({ themeId, cityName }: AudioControlsProps) {
           play(AUDIO_EFFECTS.fishingWaterThrash, 0.55, 0.05)
         }
       }
+      // 盲盒（规划 1.15.0）：甩杆、拉箱、咚咚咚三下（一下比一下高）、开盖的「噔噔～」按稀有度。
+      if (next?.phase === 'box') {
+        const stage = previous?.phase === 'box' ? previous.stage : null
+        if (next.stage !== stage) {
+          if (next.stage === 'hook') manager.playEffect(AUDIO_EFFECTS.fishingCast, 0.55)
+          if (next.stage === 'pull') play(AUDIO_EFFECTS.fishingWaterStruggle, 0.45, 0.05)
+          if (next.stage === 'shake')
+            [0, 1, 2].forEach((beat) =>
+              window.setTimeout(
+                () => manager.playEffect(AUDIO_EFFECTS.fishingNibbleLarge, 0.55 + beat * 0.12, 0.7 + beat * 0.12),
+                beat * 400,
+              ),
+            )
+          if (next.stage === 'pop') {
+            const tier = next.reveal?.tier
+            manager.playEffect(
+              tier === 'hidden' || tier === 'rare'
+                ? AUDIO_EFFECTS.fishingCatchRare
+                : tier === 'common'
+                  ? AUDIO_EFFECTS.fishingCatchUncommon
+                  : AUDIO_EFFECTS.fishingCatchCommon,
+              tier === 'empty' ? 0.5 : 0.75,
+              tier === 'empty' ? 1.25 : 1,
+            )
+          }
+        }
+      }
       // 找到漂流瓶指的宝物：响最热闹的那一档「噔噔～」。
       if (next?.phase === 'found' && previous?.phase !== 'found')
         manager.playEffect(AUDIO_EFFECTS.fishingCatchRare, 0.75)
@@ -193,6 +220,21 @@ export function AudioControls({ themeId, cityName }: AudioControlsProps) {
         window.setTimeout(() => manager.playEffect(jingle, 0.7), CATCH_JINGLE_DELAY_MS)
       }
       previous = next
+    })
+  }, [manager])
+
+  // 货轮的汽笛（规划 1.15.0）：一声低沉的长鸣——同一段声音压低音调、叠两遍拉长。
+  useEffect(() => {
+    let last = useGameStore.getState().horn?.id ?? 0
+    return useGameStore.subscribe((state) => {
+      const horn = state.horn
+      if (!horn || horn.id === last) return
+      last = horn.id
+      if (state.isPaused || document.hidden) return
+      manager.playEffect(AUDIO_EFFECTS.fishingNibbleLarge, 1, 0.32)
+      window.setTimeout(() => manager.playEffect(AUDIO_EFFECTS.fishingNibbleLarge, 0.9, 0.3), 260)
+      if (horn.kind === 'arrive')
+        window.setTimeout(() => manager.playEffect(AUDIO_EFFECTS.fishingNibbleLarge, 0.9, 0.32), 900)
     })
   }, [manager])
 

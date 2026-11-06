@@ -1,0 +1,144 @@
+import {
+  BOX_EGGS,
+  TOYS,
+  TOY_SERIES,
+  type BoxEgg,
+  type Toy,
+  type ToySeries,
+  type ToyTier,
+} from './toyCatalog'
+
+/**
+ * 盲盒的全部数值（规划 1.15.0 §3、§12）：开箱概率、保底、货轮的掉箱限流、开箱仪式的节奏。
+ * **只能靠试玩调**，所以集中在这一处，改数字不用碰状态机。改了抽取或节奏就升
+ * `FISHING_LOG_REVISION`（`fishingRules.ts`）。
+ */
+export const BLIND_BOX_TUNING = {
+  /** 图鉴里集齐这么多种鱼，货轮开始出现（规划 Q2）。 */
+  unlockFish: 15,
+  /** 每只箱子：空箱、普通、稀有、隐藏款（金色版）的概率。 */
+  odds: { empty: 0.3, common: 0.4, rare: 0.25, hidden: 0.05 },
+  /** 连续这么多次空箱后，下一只必不空（规划 Q5）。 */
+  pityEmpty: 2,
+  /** 还没拿过的玩具（和彩蛋）权重乘这个倍数。 */
+  unseenBoost: 3,
+  /**
+   * 抽中某个稀有度以后，三个系列的权重（规划 §3.4：三系列等权）。某个系列没有这一档的玩具
+   * （mecha 系列没有隐藏款）就在剩下的系列里分。
+   */
+  seriesWeights: { mecha: 1, car: 1, dino: 1 } as Record<ToySeries, number>,
+
+  // —— 货轮的掉箱限流（2026-11-06 用户决策 §12.1）——
+  /** 货轮到达时水里漂着几只。 */
+  initialFloating: 3,
+  /** 水里同时最多几只。 */
+  floatCap: 4,
+  /** 水里不满时，隔多少秒从甲板掉一只（每次在区间里随机）。 */
+  dropInterval: [70, 110] as const,
+  /** 甲板库存：掉完、水里的也开完以后货轮鸣笛离开。 */
+  deckStock: 12,
+  /** 离开多少分钟后装满货回来。 */
+  restockMinutes: 10,
+  /** 每开一只之后的全局冷却（秒），防连点。 */
+  openCooldown: 6,
+
+  // —— 货轮的漂移 ——
+  /** 沿环线走一圈的秒数（约 10 分钟一圈）。 */
+  loopSeconds: 600,
+  /** 驶离 / 驶回的秒数，以及这段时间往外开多远（开出硬边界就看不见了）。 */
+  sailSeconds: 30,
+  sailDistance: 95,
+  /** 小艇在货轮这么近、正在钓鱼或开箱时，货轮暂停漂移（掉箱计时照走）。 */
+  pauseRadius: 25,
+  /** 重叠时每秒把小艇往外推多远（轻推，不弹）。 */
+  pushSpeed: 4,
+  /** 汽笛之后目标条指向货轮多少秒（开到 30 以内就不再指）。 */
+  guideSeconds: 120,
+  guideReachedDistance: 30,
+
+  // —— 开箱 ——
+  /** 小艇离箱子多近、多慢才能开（钩子甩得到）。 */
+  boxReach: 9,
+  /** 钩箱、拉箱途中小艇被挪开超过这么远，就取消这一次，箱子回到水里。 */
+  abortDistance: 3,
+  /**
+   * 开箱的节奏（秒）：先收线（只有正在钓鱼时）→ 甩杆钩箱 → 收杆拉到船边 → 抖三下 → 弹盖
+   * 和光柱 → 玩具飘出来转 → 卡片停留。
+   */
+  stages: { retract: 0.6, hook: 0.55, pull: 1.6, shake: 1.2, pop: 0.5, reveal: 2.4, card: 8 },
+  /** 甲板上的箱子滑出、落水的秒数。 */
+  dropSeconds: 1.6,
+
+  // —— 跟船钓点 ——
+  /** 跟船钓点有几个、每个几条鱼、钓空后多久补上。 */
+  freighterSpots: 3,
+  freighterSpotFish: 4,
+  freighterSpotRespawn: 60,
+}
+
+export type BlindBoxTuning = typeof BLIND_BOX_TUNING
+
+export type BoxTier = 'empty' | ToyTier
+
+export type BoxDraw = { kind: 'toy'; toy: Toy } | { kind: 'empty'; egg: BoxEgg }
+
+/** 连续空箱的次数（保底用）。只在内存里，刷新就清零。 */
+export interface BoxLuck {
+  emptyStreak: number
+}
+
+const TIERS: readonly BoxTier[] = ['empty', 'common', 'rare', 'hidden']
+
+function pick<T>(items: readonly T[], weights: readonly number[], roll: number): T {
+  const total = weights.reduce((sum, weight) => sum + weight, 0)
+  let left = roll * total
+  for (let i = 0; i < items.length; i++) {
+    if (weights[i]! <= 0) continue
+    left -= weights[i]!
+    if (left < 0) return items[i]!
+  }
+  return items[weights.findIndex((weight) => weight > 0)]!
+}
+
+/** 这一只箱子是哪一档（空 / 普通 / 稀有 / 隐藏款）；保底到了就不抽空箱。 */
+export function drawTier(
+  roll: number,
+  luck: BoxLuck,
+  tuning: Pick<BlindBoxTuning, 'odds' | 'pityEmpty'> = BLIND_BOX_TUNING,
+): BoxTier {
+  const pity = luck.emptyStreak >= tuning.pityEmpty
+  return pick(
+    TIERS,
+    TIERS.map((tier) => (pity && tier === 'empty' ? 0 : tuning.odds[tier])),
+    roll,
+  )
+}
+
+/**
+ * 开一只箱子（`random` 抽三个数：档位、系列或彩蛋、件）。`owned` 是图鉴里已有的玩具和彩蛋 id：
+ * 没拿过的权重乘 `unseenBoost`。会更新 `luck.emptyStreak`。
+ */
+export function drawBox(
+  random: () => number,
+  luck: BoxLuck,
+  owned: ReadonlySet<string>,
+  tuning: BlindBoxTuning = BLIND_BOX_TUNING,
+): BoxDraw {
+  const tier = drawTier(random(), luck, tuning)
+  const boost = (id: string) => (owned.has(id) ? 1 : tuning.unseenBoost)
+  if (tier === 'empty') {
+    luck.emptyStreak += 1
+    random() // 和玩具那一路用同样多的随机数，固定种子下好对照。
+    const egg = pick(BOX_EGGS, BOX_EGGS.map((egg) => boost(egg.id)), random())
+    return { kind: 'empty', egg }
+  }
+  luck.emptyStreak = 0
+  const series = TOY_SERIES.filter((one) => TOYS.some((toy) => toy.series === one && toy.tier === tier))
+  const chosen = pick(series, series.map((one) => tuning.seriesWeights[one]), random())
+  const pool = TOYS.filter((toy) => toy.series === chosen && toy.tier === tier)
+  const toy = pick(pool, pool.map((one) => boost(one.id)), random())
+  return { kind: 'toy', toy }
+}
+
+/** 一次开箱的结果交给界面和存档（`collection_entries`：玩具 `toys`，彩蛋 `boxeggs`）。 */
+export const drawTierOf = (draw: BoxDraw): BoxTier => (draw.kind === 'empty' ? 'empty' : draw.toy.tier)

@@ -29,6 +29,8 @@ export interface CollectionRecordResult {
   entry: CollectionEntry
   isNew: boolean
   isRecord: boolean
+  /** 记这一条之前的最大尺寸；第一次记时没有。 */
+  previousBestCm?: number
 }
 
 export interface CollectionCatch {
@@ -78,6 +80,7 @@ export function recordCollectionCatch(
     },
     isNew: false,
     isRecord,
+    previousBestCm: existing.bestSizeCm,
   }
 }
 

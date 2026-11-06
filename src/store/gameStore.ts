@@ -14,7 +14,7 @@ import type { DecorationInstance } from '../domain/decorations/Decoration'
 import type { DecorationPreviewSnapshot } from '../input/DecorationPreviewController'
 import { PARK_RATING_THRESHOLDS } from '../domain/progression/ParkRating'
 import type { ParkRatingView } from '../systems/progression/ParkRatingSystem'
-import type { FishCatalog, FishingSnapshot } from '../themes/shared/boatFishing'
+import type { FishCatalog, FishingSnapshot, FreighterHorn } from '../themes/shared/boatFishing'
 import type {
   GamepadLayout,
   GamepadLayoutPreference,
@@ -58,6 +58,22 @@ export interface CatchNote {
   isRecord: boolean
   /** 这种鱼累计钓到几条（含这一条）。 */
   catchCount: number
+  /** 破纪录之前的最大尺寸（cm）：卡片上写「比上次的 x cm 还大」。 */
+  previousBestCm?: number
+  /** 这条是异色版，而且图鉴里第一次有这种鱼的异色（内容扩充 1）。 */
+  shinyNew?: boolean
+  /** 小收藏这一页集齐了几件 / 一共几件（内容扩充 3）；不是小收藏时不给。 */
+  keepsakes?: readonly [got: number, total: number]
+}
+
+/** 刚开的这只盲盒记进图鉴的结果（规划 1.15.0）：卡片标「新玩具！」「第 N 个」和总进度。 */
+export interface BoxNote {
+  id: string
+  isNew: boolean
+  /** 这件累计开到几次（含这一次）：卡片上的 `×N`。 */
+  count: number
+  /** 玩具集齐了几件 / 一共几件（彩蛋不算）。 */
+  toys: readonly [got: number, total: number]
 }
 
 /** 小艇浮层：「回到小艇」按钮，以及靠近/停靠泊位时的提示。 */
@@ -146,6 +162,10 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   fishing: FishingSnapshot | null
   /** 刚钓到的这条记进图鉴的结果：渔获卡片据此标「新物种」「尺寸纪录」。 */
   catchNote: CatchNote | null
+  /** 刚开的盲盒记进图鉴的结果（规划 1.15.0）。 */
+  boxNote: BoxNote | null
+  /** 货轮的汽笛：每响一次 `id` 加一（声音在 `AudioControls` 里按它响）。 */
+  horn: { id: number; kind: FreighterHorn } | null
   /** 图鉴目录；只有带钓鱼玩法的主题才非空（图鉴入口也只在那时出现）。 */
   fishCatalog: FishCatalog | null
   fishBookOpen: boolean
@@ -199,6 +219,8 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   setGuide: (guide: GuideArrow | null) => void
   setFishing: (fishing: FishingSnapshot | null) => void
   setCatchNote: (catchNote: CatchNote | null) => void
+  setBoxNote: (boxNote: BoxNote | null) => void
+  blowHorn: (kind: FreighterHorn) => void
   setFishCatalog: (fishCatalog: FishCatalog | null) => void
   setFishBookOpen: (fishBookOpen: boolean, speciesId?: string) => void
   setInputDevice: (device: 'keyboard' | 'gamepad') => void
@@ -268,6 +290,8 @@ export const useGameStore = create<GameUiState>((set) => ({
   guide: null,
   fishing: null,
   catchNote: null,
+  boxNote: null,
+  horn: null,
   fishCatalog: null,
   fishBookOpen: false,
   lastInputDevice: 'keyboard',
@@ -363,6 +387,8 @@ export const useGameStore = create<GameUiState>((set) => ({
   setFishing: (fishing) =>
     set((state) => (state.fishing === null && fishing === null ? state : { fishing })),
   setCatchNote: (catchNote) => set({ catchNote }),
+  setBoxNote: (boxNote) => set({ boxNote }),
+  blowHorn: (kind) => set((state) => ({ horn: { id: (state.horn?.id ?? 0) + 1, kind } })),
   setFishCatalog: (fishCatalog) =>
     set(
       fishCatalog

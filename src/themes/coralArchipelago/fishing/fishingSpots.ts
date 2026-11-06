@@ -21,6 +21,8 @@ export interface FishingSpot extends FishingSpotCandidate {
   age: number
   /** 鱼汛钓点（规划 1.13.0 T5）：鱼多、上钩快、`frenzyLifetime` 秒后散去。 */
   kind: 'normal' | 'frenzy'
+  /** 跟船钓点（规划 1.15.0）：跟着货轮走，鱼按 `FREIGHTER_FISH` 抽，日志 zone 记 `freighter`。 */
+  freighter?: true
 }
 
 /** 候选之间至少隔这么远；活跃钓点之间要隔得更开，免得两个圈挤在一起。 */

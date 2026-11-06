@@ -2,19 +2,27 @@ import './FishBook.css'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CollectionEntry } from '../save'
 import { useGameStore } from '../store/gameStore'
-import type { FishCatalog, FishCatalogEntry } from '../themes/shared/boatFishing'
+import {
+  SHINY_COLLECTION,
+  type FishCatalog,
+  type FishCatalogEntry,
+} from '../themes/shared/boatFishing'
 import { FishIcon } from './FishIcon'
 import { FishPreview } from './FishPreview'
+import { ToyShelfView } from './ToyShelf'
+import { shelfProgress, toyProgress } from './toyProgress'
 
 interface FishBookProps {
   loadEntries: () => Promise<CollectionEntry[]>
 }
 const RARITY_LABELS = { common: '普通', uncommon: '少见', rare: '稀有' } as const
+const EMPTY_SET: ReadonlySet<string> = new Set()
 
 /** 宝物和海图是「找到」的，不是「钓到」的：没有尺寸和次数，只记哪天找到。 */
 const isFindKind = (kind: FishCatalogEntry['kind']) => kind === 'treasure' || kind === 'chart'
 
-const BOOK_COLLECTIONS = new Set(['fish', 'oddities', 'treasures', 'charts'])
+// 盲盒的玩具（`toys`）、空箱彩蛋（`boxeggs`）的 id 和鱼、怪东西都不重复（规划 1.15.0）。
+const BOOK_COLLECTIONS = new Set(['fish', 'oddities', 'keepsakes', 'treasures', 'charts', 'toys', 'boxeggs'])
 
 /** 卡片上的图：鱼和怪东西画侧面图标，宝物画 emoji。 */
 function EntryIcon({ fish, className }: { fish: FishCatalogEntry; className?: string }) {
@@ -55,6 +63,7 @@ function OpenFishBook({
   initialSelection: string | null
 }) {
   const [entries, setEntries] = useState<ReadonlyMap<string, CollectionEntry> | null>(null)
+  const [shiny, setShiny] = useState<ReadonlySet<string>>(() => new Set())
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [page, setPage] = useState(-1)
@@ -62,15 +71,23 @@ function OpenFishBook({
     let cancelled = false
     loadEntries()
       .then((list) => {
-        if (!cancelled)
-          setEntries(
-            new Map(
-              // 鱼、怪东西、宝物三本收集的 id 互不重复，放进同一张表。
-              list
-                .filter((entry) => BOOK_COLLECTIONS.has(entry.collectionId))
-                .map((entry) => [entry.entryId, entry]),
-            ),
-          )
+        if (cancelled) return
+        // 异色版记在自己那本里（id 和鱼一样），单独一张表，不和鱼的条目混。
+        setShiny(
+          new Set(
+            list
+              .filter((entry) => entry.collectionId === SHINY_COLLECTION)
+              .map((entry) => entry.entryId),
+          ),
+        )
+        setEntries(
+          new Map(
+            // 鱼、怪东西、小收藏、宝物、海图几本收集的 id 互不重复，放进同一张表。
+            list
+              .filter((entry) => BOOK_COLLECTIONS.has(entry.collectionId))
+              .map((entry) => [entry.entryId, entry]),
+          ),
+        )
       })
       .catch(() => {
         if (!cancelled) setFailed(true)
@@ -83,6 +100,7 @@ function OpenFishBook({
     <FishBookView
       catalog={catalog}
       entries={entries}
+      shiny={shiny}
       page={page}
       onPage={setPage}
       onClose={onClose}
@@ -99,6 +117,7 @@ function OpenFishBook({
 export function FishBookView({
   catalog,
   entries,
+  shiny = EMPTY_SET,
   page,
   onPage,
   onClose,
@@ -108,6 +127,8 @@ export function FishBookView({
 }: {
   catalog: FishCatalog
   entries: ReadonlyMap<string, CollectionEntry> | null
+  /** 钓到过异色版的鱼种 id（`shiny` 那本收集）。 */
+  shiny?: ReadonlySet<string>
   page: number
   onPage: (page: number) => void
   onClose: () => void
@@ -116,7 +137,25 @@ export function FishBookView({
   onRetry?: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [selected, setSelected] = useState<string | null>(initialSelection)
+  const toys = catalog.toys
+  // 从开箱卡片点「打开图鉴」进来：直接翻到那件玩具所在的架子。
+  const initialShelf =
+    (initialSelection &&
+      toys?.shelves.find(
+        (shelf) =>
+          shelf.entries.some((entry) => entry.id === initialSelection) ||
+          (shelf.id === 'mecha' && toys.robots.some((robot) => robot.id === initialSelection)),
+      )?.id) ||
+    null
+  // 盲盒的架子（规划 1.15.0 B3）：选中一个架子时右边是玩具，不是鱼。
+  const [shelfId, setShelfId] = useState<string | null>(initialShelf)
+  const [toySelected, setToySelected] = useState<string | null>(() => {
+    if (!initialShelf || !initialSelection) return null
+    const robot = toys?.robots.find((one) => one.parts.includes(initialSelection))
+    return robot?.id ?? initialSelection
+  })
+  const shelf = toys?.shelves.find((one) => one.id === shelfId) ?? null
+  const [selected, setSelected] = useState<string | null>(initialShelf ? null : initialSelection)
   const [filter, setFilter] = useState<'all' | 'caught' | 'unknown'>('all')
   useLayoutEffect(() => {
     const node = dialog.current!,
@@ -131,7 +170,7 @@ export function FishBookView({
   const pages = catalog.pages
   const all = pages.flatMap((item) => item.entries)
   // 「怪东西」「海图」是排在最后的标签页，不算进鱼的收集进度（`all` 里没有它们）。
-  const extraPages = [catalog.extras, catalog.charts].filter(
+  const extraPages = [catalog.extras, catalog.charts, catalog.keepsakes].filter(
     (item): item is NonNullable<typeof item> => Boolean(item),
   )
   const everything = [...all, ...extraPages.flatMap((item) => item.entries)]
@@ -142,6 +181,7 @@ export function FishBookView({
         ? (extraPages[page - pages.length] ?? null)
         : pages[Math.min(page, pages.length - 1)]
   const isExtra = (item: unknown) => extraPages.some((extra) => extra === item)
+  const shinyCount = all.filter((item) => shiny.has(item.id)).length
   const caught = (list: readonly FishCatalogEntry[]) =>
     entries ? list.filter((fish) => entries.has(fish.id)).length : 0
   const visible = (current?.entries ?? all).filter(
@@ -179,7 +219,14 @@ export function FishBookView({
   }
   const openPage = (index: number) => {
     setSelected(null)
+    setShelfId(null)
+    setToySelected(null)
     onPage(index)
+  }
+  const openShelf = (id: string) => {
+    setSelected(null)
+    setToySelected(null)
+    setShelfId(id)
   }
   return (
     <dialog
@@ -188,7 +235,8 @@ export function FishBookView({
       aria-label="钓鱼图鉴"
       onCancel={(event) => {
         event.preventDefault()
-        if (fish) closeDetail()
+        if (toySelected) setToySelected(null)
+        else if (fish) closeDetail()
         else onClose()
       }}
       onKeyDown={(event) => {
@@ -196,7 +244,8 @@ export function FishBookView({
         // Esc 先从详情页回到卡片墙，再按一次才合上图鉴。
         if (event.key === 'Escape') {
           event.preventDefault()
-          if (fish) closeDetail()
+          if (toySelected) setToySelected(null)
+          else if (fish) closeDetail()
           else onClose()
           return
         }
@@ -229,6 +278,14 @@ export function FishBookView({
             : entries === null
               ? '读取中…'
               : `已收集 ${caught(all)} / ${all.length}`}
+          {entries && !failed && shinyCount > 0 && (
+            <small className="fish-book-shiny-count">✨ 异色 {shinyCount}</small>
+          )}
+          {entries && !failed && toys && toyProgress(toys, entries)[0] > 0 && (
+            <small className="fish-book-shiny-count">
+              🎁 盲盒 {toyProgress(toys, entries)[0]}/{toys.total}
+            </small>
+          )}
         </span>
         <button type="button" className="fishing-cancel" onClick={onClose} aria-label="关闭图鉴">
           关闭 <kbd>Esc</kbd>
@@ -238,7 +295,7 @@ export function FishBookView({
         <nav className="fish-book-nav" aria-label="分类">
           <NavButton
             label="全部"
-            active={!current}
+            active={!current && !shelf}
             progress={[caught(all), all.length]}
             onClick={() => openPage(-1)}
           />
@@ -250,7 +307,7 @@ export function FishBookView({
                   key={item.label}
                   label={item.label}
                   icon={item.icon}
-                  active={item === current}
+                  active={item === current && !shelf}
                   progress={[caught(item.entries), item.entries.length]}
                   onClick={() => openPage(index)}
                 />
@@ -264,10 +321,25 @@ export function FishBookView({
                 <NavButton
                   key={extra.label}
                   label={extra.label}
-                  icon={extra === catalog.charts ? '🗺️' : '🧭'}
-                  active={current === extra}
+                  icon={extra === catalog.charts ? '🗺️' : extra === catalog.keepsakes ? '🐚' : '🧭'}
+                  active={current === extra && !shelf}
                   progress={[caught(extra.entries), extra.entries.length]}
                   onClick={() => openPage(pages.length + index)}
+                />
+              ))}
+            </section>
+          )}
+          {toys && (
+            <section className="fish-book-nav-group">
+              <h3>{toys.label}</h3>
+              {toys.shelves.map((item) => (
+                <NavButton
+                  key={item.id}
+                  label={item.label}
+                  icon={item.icon}
+                  active={shelfId === item.id}
+                  progress={entries ? shelfProgress(item, entries) : [0, item.entries.length]}
+                  onClick={() => openShelf(item.id)}
                 />
               ))}
             </section>
@@ -275,13 +347,27 @@ export function FishBookView({
         </nav>
         <section
           className="fish-book-main"
-          aria-label={fish ? fish.name : (current?.label ?? '全部')}
+          aria-label={shelf ? shelf.label : fish ? fish.name : (current?.label ?? '全部')}
         >
-          {fish && entries ? (
+          {shelf && toys ? (
+            entries ? (
+              <ToyShelfView
+                catalog={toys}
+                shelf={shelf}
+                entries={entries}
+                selected={toySelected}
+                onSelect={setToySelected}
+              />
+            ) : (
+              <p className="fish-book-empty">{failed ? '图鉴暂时未能加载。' : '翻开图鉴……'}</p>
+            )
+          ) : fish && entries ? (
             // 翻到这一条的详情页：占满整块卡片区，不再另起一层（2026-11-05 方案 B）。
             <FishDetail
               fish={fish}
               entry={entries.get(fish.id)}
+              shiny={shiny.has(fish.id)}
+              shinyChance={catalog.shinyChance}
               zoneGuides={catalog.zoneGuides}
               backLabel={current?.label ?? '全部'}
               position={[position + 1, sequence.length]}
@@ -313,6 +399,10 @@ export function FishBookView({
                   ))}
                 </div>
               </div>
+              {current && current === catalog.keepsakes && entries && (
+                // 小收藏有自己的集齐进度：一排小格子，捞到一件亮一格。
+                <KeepsakeProgress got={caught(current.entries)} total={current.entries.length} />
+              )}
               {current && !isExtra(current) && catalog.zoneGuides?.[current.label] && (
                 // 这片水在海上长什么样：照着水的颜色去找。
                 <p className="fish-book-zone-guide">📍 {catalog.zoneGuides[current.label]}</p>
@@ -330,6 +420,7 @@ export function FishBookView({
                       key={item.id}
                       fish={item}
                       entry={entries.get(item.id)}
+                      shiny={shiny.has(item.id)}
                       selected={item.id === selected}
                       onSelect={() => setSelected(item.id)}
                     />
@@ -384,11 +475,13 @@ function NavButton({
 function FishCard({
   fish,
   entry,
+  shiny = false,
   selected = false,
   onSelect,
 }: {
   fish: FishCatalogEntry
   entry?: CollectionEntry
+  shiny?: boolean
   selected?: boolean
   onSelect: () => void
 }) {
@@ -413,6 +506,7 @@ function FishCard({
             </i>
           )}
           <span>{entry ? '观察 ↗' : '未发现'}</span>
+          {fish.shinyLook && <ShinySlot fish={fish} got={shiny} />}
         </div>
         <div className="fish-book-name">
           <strong>{entry ? fish.name : '？？？'}</strong>
@@ -427,7 +521,8 @@ function FishCard({
           <span className="fish-book-card-record">
             最大 {entry.bestSizeCm} cm
             <span>
-              {entry.catchCount} {fish.kind === 'oddity' ? '次' : '条'}
+              {entry.catchCount}{' '}
+              {fish.kind === 'oddity' ? '次' : fish.kind === 'keepsake' ? '件' : '条'}
             </span>
           </span>
         )}
@@ -445,6 +540,8 @@ function FishCard({
 function FishDetail({
   fish,
   entry,
+  shiny = false,
+  shinyChance,
   zoneGuides,
   backLabel,
   position: [index, total],
@@ -454,6 +551,8 @@ function FishDetail({
 }: {
   fish: FishCatalogEntry
   entry?: CollectionEntry
+  shiny?: boolean
+  shinyChance?: number
   zoneGuides?: Readonly<Record<string, string>>
   backLabel: string
   position: readonly [number, number]
@@ -537,6 +636,17 @@ function FishDetail({
               </div>
             </dl>
           )}
+          {fish.shinyLook && (
+            // 异色那一格：钓到过就画异色版的样子，没钓到是灰色空位。
+            <div className={`fish-observation-shiny${shiny ? ' got' : ''}`}>
+              <ShinySlot fish={fish} got={shiny} />
+              <span>
+                {shiny
+                  ? '异色版：钓到过！金闪闪的，好难得。'
+                  : `异色版：还没钓到。${shinyChance ? `每钓到一条，大约有 ${Math.round(shinyChance * 100)}% 的机会是异色的。` : ''}`}
+              </span>
+            </div>
+          )}
           <p>{fish.hint}</p>
           {fish.whereToFind && (
             // 去哪里找：没钓到也给——知道去哪片水、那片水长什么样。
@@ -581,5 +691,36 @@ function FishDetail({
         </div>
       </div>
     </div>
+  )
+}
+
+/** 「异色」小格：钓到过画异色版的小图标，没钓到是灰色空位。 */
+function ShinySlot({ fish, got }: { fish: FishCatalogEntry; got: boolean }) {
+  return (
+    <i
+      className={`fish-book-shiny${got ? ' got' : ''}`}
+      title={got ? '异色：已获得' : '异色：还没有'}
+      aria-label={got ? '异色：已获得' : '异色：还没有'}
+    >
+      {got && fish.shinyLook ? (
+        <FishIcon look={fish.shinyLook} className="fish-book-shiny-fish" />
+      ) : (
+        '✨'
+      )}
+    </i>
+  )
+}
+
+/** 小收藏的集齐进度：一排小格子，捞到一件亮一格，集齐了说一声。 */
+function KeepsakeProgress({ got, total }: { got: number; total: number }) {
+  return (
+    <p className="fish-book-keepsake-progress" aria-label={`小收藏集齐 ${got} / ${total}`}>
+      <span aria-hidden="true">
+        {Array.from({ length: total }, (_, index) => (
+          <i key={index} className={index < got ? 'got' : undefined} />
+        ))}
+      </span>
+      {got >= total ? `🎉 全部集齐了！${got} / ${total}` : `集齐进度 ${got} / ${total}`}
+    </p>
   )
 }

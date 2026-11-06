@@ -103,11 +103,20 @@ describe('鱼的性格（规划 1.13.0 T2）', () => {
       'moray-eel': 'clinger',
       // 发光湾的灯塔水母：漂着走，一冲就是很长一段。
       'immortal-jelly': 'glider',
+      // 发光湾的萤火鱿（内容扩充 4）：喷水掉头。
+      'firefly-squid': 'darter',
+      // 清晨的大海鲢急转、黄昏的斑点鹰鳐长冲（内容扩充 5）。
+      tarpon: 'darter',
+      'eagle-ray': 'glider',
     })
     const entries = FISH_CATALOG.pages.flatMap((page) => page.entries)
-    expect(entries.filter((entry) => entry.tip).map((entry) => entry.id).sort()).toEqual(
-      ['barracuda', 'blue-shark', 'grouper', 'immortal-jelly', 'manta-ray', 'moray-eel', 'octopus', 'yellowfin-tuna'].sort(),
-    )
+    // 有性格的鱼都有小贴士；没性格的鱼也可以自己写一句（`tip`，内容扩充 4/5）。
+    const tipped = new Set(entries.filter((entry) => entry.tip).map((entry) => entry.id))
+    for (const [id] of pilots) expect(tipped.has(id as string), id as string).toBe(true)
+    for (const entry of entries.filter((item) => item.tip)) {
+      const species = FISH_SPECIES.find((s) => s.id === entry.id)!
+      expect(Boolean(species.behavior || species.tip), entry.id).toBe(true)
+    }
   })
 
   it('reports the behaviour in the reeling snapshot', () => {
@@ -206,7 +215,8 @@ describe('鱼的性格（规划 1.13.0 T2）', () => {
   })
 
   it('R1 holds for every behaviour even when the child reacts a quarter second late', () => {
-    for (const id of ['manta-ray', 'octopus', 'yellowfin-tuna', 'blue-shark']) {
+    // 所有有性格的鱼（含沉船礁、发光湾、清晨 / 黄昏的新鱼）都要守住。
+    for (const id of FISH_SPECIES.filter((s) => s.behavior).map((s) => s.id)) {
       let worst = 0
       for (let seed = 1; seed <= 200; seed++) {
         const { outcome, trace } = reel(species(id), seed, lateCounter(0.25))

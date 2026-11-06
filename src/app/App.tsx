@@ -1,4 +1,4 @@
-import { discoveryCollection } from '../themes/shared/boatFishing'
+import { SHINY_COLLECTION, discoveryCollection } from '../themes/shared/boatFishing'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { Game } from '../game/Game'
@@ -349,26 +349,44 @@ export function App() {
           onEntitySelected: () => setBuildDrawerOpen(false),
           onSavePersisted: () => undefined,
           onFishCaught: (fish) => {
-            void collectionService
-              .record({
+            const at = new Date().toISOString()
+            const record = (collectionId: string) =>
+              collectionService.record({
                 ownerScope,
                 slotId: activePark.slotId,
-                // 漂流瓶、旧靴子这些怪东西记进「怪东西」那一页，不算鱼。
-                collectionId: fish.collection ?? 'fish',
+                collectionId,
                 entryId: fish.speciesId,
                 sizeCm: fish.sizeCm,
-                at: new Date().toISOString(),
+                at,
               })
-              .then((result) => {
-                if (cancelled) return
-                useGameStore.getState().setCatchNote({
-                  isNew: result.isNew,
-                  isRecord: result.isRecord,
-                  catchCount: result.entry.catchCount,
-                })
-                syncCollection()
+            void (async () => {
+              // 漂流瓶、旧靴子这些怪东西记进「怪东西」那一页，贝壳这些进「小收藏」，不算鱼。
+              const result = await record(fish.collection ?? 'fish')
+              // 异色版：鱼照常记一条，再在 `shiny` 这本里记一条，点亮图鉴的「异色」小格。
+              const shiny = fish.shiny ? await record(SHINY_COLLECTION) : null
+              const keepsakeTotal = useGameStore.getState().fishCatalog?.keepsakes?.entries.length
+              const keepsakes =
+                fish.collection === 'keepsakes' && keepsakeTotal
+                  ? ([
+                      (await collectionService.list(ownerScope, activePark.slotId)).filter(
+                        (entry) => entry.collectionId === 'keepsakes',
+                      ).length,
+                      keepsakeTotal,
+                    ] as const)
+                  : undefined
+              if (cancelled) return
+              useGameStore.getState().setCatchNote({
+                isNew: result.isNew,
+                isRecord: result.isRecord,
+                catchCount: result.entry.catchCount,
+                ...(result.isRecord && result.previousBestCm !== undefined
+                  ? { previousBestCm: result.previousBestCm }
+                  : {}),
+                ...(shiny?.isNew ? { shinyNew: true } : {}),
+                ...(keepsakes ? { keepsakes } : {}),
               })
-              .catch((error: unknown) => console.warn('图鉴记录失败', error))
+              syncCollection()
+            })().catch((error: unknown) => console.warn('图鉴记录失败', error))
           },
           onFishingCast: (record) =>
             fishingCastLog.record(record, { ownerScope, slotId: activePark.slotId }),
@@ -387,6 +405,32 @@ export function App() {
               })
               .catch((error: unknown) => console.warn('宝物记录失败', error))
           },
+          // 开了一只盲盒（规划 1.15.0）：玩具记进 `toys`、彩蛋记进 `boxeggs`；`catch_count` 就是
+          // 卡片上的 ×N（不改表结构）。
+          onBoxOpened: (reveal) => {
+            void (async () => {
+              const result = await collectionService.record({
+                ownerScope,
+                slotId: activePark.slotId,
+                collectionId: reveal.collection,
+                entryId: reveal.id,
+                sizeCm: 1,
+                at: new Date().toISOString(),
+              })
+              const total = useGameStore.getState().fishCatalog?.toys?.total ?? 0
+              const got = (await collectionService.list(ownerScope, activePark.slotId)).filter(
+                (entry) => entry.collectionId === 'toys',
+              ).length
+              if (cancelled) return
+              useGameStore.getState().setBoxNote({
+                id: reveal.id,
+                isNew: result.isNew,
+                count: result.entry.catchCount,
+                toys: [got, total],
+              })
+              syncCollection()
+            })().catch((error: unknown) => console.warn('盲盒记录失败', error))
+          },
         })
         gameRef.current = game
         setActiveGame(game)
@@ -396,6 +440,12 @@ export function App() {
             game?.setCollectedFish(
               entries
                 .filter((entry) => entry.collectionId === 'fish')
+                .map((entry) => entry.entryId),
+            )
+            // 已有的玩具和彩蛋：没拿过的更容易开到（规划 1.15.0）。
+            game?.setCollectedToys(
+              entries
+                .filter((entry) => entry.collectionId === 'toys' || entry.collectionId === 'boxeggs')
                 .map((entry) => entry.entryId),
             )
             game?.setTreasureProgress(
@@ -1023,6 +1073,7 @@ export function App() {
           onRelease={() => gameRef.current?.releaseFishingAction()}
           onCancel={() => gameRef.current?.cancelFishing()}
           onSteer={(direction, active) => gameRef.current?.steerFishing(direction, active)}
+          onOpenBox={() => gameRef.current?.openBoxAction()}
         />
         <button
           className="theme-exit-button"

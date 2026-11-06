@@ -185,19 +185,32 @@ describe('沉船礁的鱼群（规划 1.14.0 A1）', () => {
 describe('发光湾的鱼群（规划 1.14.0 A2）', () => {
   const glow = FISH_SPECIES.filter((species) => species.grounds?.glow)
 
-  it('has four jellyfish of its own, all night-only and all glowing, one of them rare', () => {
+  it('has six of its own (five jellyfish and a firefly squid), all night-only and all glowing', () => {
+    // 内容扩充 4：从 4 种补到 6 种——警报水母、萤火鱿。
     expect(glow.map((s) => s.id).sort()).toEqual(
-      ['comb-jelly', 'crystal-jelly', 'immortal-jelly', 'noctiluca-jelly'].sort(),
+      [
+        'alarm-jelly',
+        'comb-jelly',
+        'crystal-jelly',
+        'firefly-squid',
+        'immortal-jelly',
+        'noctiluca-jelly',
+      ].sort(),
     )
     for (const species of glow) {
-      expect(species.look.shape, species.id).toBe('jellyfish')
+      expect(species.look.shape, species.id).toBe(
+        species.id === 'firefly-squid' ? 'cuttlefish' : 'jellyfish',
+      )
       expect(species.condition, species.id).toBe('night')
       expect(species.glow, species.id).toMatch(/^#[0-9a-f]{6}$/)
       expect(Object.values(species.zones).every((weight) => weight === 0), species.id).toBe(true)
     }
-    expect(glow.filter((s) => s.rarity === 'rare').map((s) => s.id)).toEqual(['immortal-jelly'])
+    expect(glow.filter((s) => s.rarity === 'rare').map((s) => s.id).sort()).toEqual([
+      'alarm-jelly',
+      'immortal-jelly',
+    ])
     // 每种的光颜色不一样：夜里一眼分得出。
-    expect(new Set(glow.map((s) => s.glow)).size).toBe(4)
+    expect(new Set(glow.map((s) => s.glow)).size).toBe(6)
   })
 
   it('draws them 70% of the time at night, and never by day', () => {
@@ -212,10 +225,13 @@ describe('发光湾的鱼群（规划 1.14.0 A2）', () => {
 
   it('files them on their own book page, marked night-only', () => {
     const page = FISH_CATALOG.pages.find((p) => p.label === '发光湾')!
-    expect(page.entries).toHaveLength(4)
+    expect(page.entries).toHaveLength(6)
     for (const entry of page.entries) {
       expect(entry.whereToFind).toBe('只在发光湾（只在夜里）')
       expect(entry.conditionLabel).toBe('只在夜里')
+      // 每种都有简介和钓法小贴士（内容扩充 4）。
+      expect(entry.observation, entry.id).toBeTruthy()
+      expect(entry.tip, entry.id).toBeTruthy()
     }
   })
 })

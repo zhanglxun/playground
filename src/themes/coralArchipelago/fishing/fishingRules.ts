@@ -31,13 +31,31 @@ export const ZONE_LABELS: Record<FishingZone, string> = {
   open: '外海',
 }
 
-/** 只在某种条件下才咬钩（也只在那时候出现在水里）。 */
-export type FishCondition = 'night' | 'rain'
+/**
+ * 只在某种条件下才咬钩（也只在那时候出现在水里）：夜里、雨天，以及清晨、黄昏（内容扩充 5）。
+ */
+export type FishCondition = 'night' | 'rain' | 'dawn' | 'dusk'
 
-/** 此刻的昼夜和天气，由世界每帧从 `SceneManager` 写的环境里读出来交给钓鱼会话。 */
+/**
+ * 此刻的昼夜和天气，由世界每帧从 `SceneManager` 写的环境里读出来交给钓鱼会话。
+ * 清晨、黄昏按钟点算（`fishingTimeOfDay`）；没给就当不是。
+ */
 export interface FishingConditions {
   night: boolean
   rain: boolean
+  dawn?: boolean
+  dusk?: boolean
+}
+
+/**
+ * 一天进度（0 与 1 是午夜，`worldAmbient.dayFraction`）→ 是不是清晨、黄昏。钟点见
+ * `FISHING_TUNING.dawnHours` / `duskHours`，和顶部时间刻度尺的「破晓、清晨」「黄昏、暮色」对齐。
+ */
+export function fishingTimeOfDay(dayFraction: number): { dawn: boolean; dusk: boolean } {
+  if (!Number.isFinite(dayFraction)) return { dawn: false, dusk: false }
+  const hour = (((dayFraction % 1) + 1) % 1) * 24
+  const within = ([from, to]: readonly [number, number]) => hour >= from && hour < to
+  return { dawn: within(FISHING_TUNING.dawnHours), dusk: within(FISHING_TUNING.duskHours) }
 }
 
 export interface FishSpecies {
@@ -60,6 +78,10 @@ export interface FishSpecies {
   behavior?: Exclude<FishBehavior, 'default'>
   /** 不是鱼，是钓上来的怪东西（T6）：收线不挣扎，记进「怪东西」那一页。 */
   oddity?: true
+  /** 小收藏（内容扩充 3）：和怪东西一样不挣扎，但记进「小收藏」那一页，有集齐进度。 */
+  keepsake?: true
+  /** 钓法小贴士（图鉴里钓到过才显示）；不写就用性格的那句（`BEHAVIOR_TIPS`）。 */
+  tip?: string
   /**
    * 只在某个钓场出的鱼（规划 1.14.0）：钓场里的相对权重。`zones` 全写 0 就是「只在那里出」。
    * 钓场里抽到这类鱼的几率见 `FishingGround.exclusiveChance`。
@@ -797,6 +819,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     },
     hint: '湾里一团紫色的光，一闪一闪地飘。',
     observation: '夜光水母一碰就会发光。夜里它在水里漂，海面就像撒了一把紫色的星星。',
+    tip: '水母软软的，几乎不挣扎：一直按住收线就能拉上来。',
   },
   {
     id: 'crystal-jelly',
@@ -818,6 +841,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     },
     hint: '一把透亮的绿伞，伞边亮着一圈小灯。',
     observation: '水晶水母的身体像玻璃一样透明，伞边有一圈会发绿光的小点，是它自己长出来的灯。',
+    tip: '水母软软的，几乎不挣扎：一直按住收线就能拉上来。',
   },
   {
     id: 'comb-jelly',
@@ -839,6 +863,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     },
     hint: '一颗细长的小水珠，身上有一排排彩虹光在跑。',
     observation: '栉水母身上有八排小梳子一样的纤毛，划动的时候像彩虹光一路跑过去。',
+    tip: '水母软软的，几乎不挣扎：一直按住收线就能拉上来。',
   },
   {
     id: 'immortal-jelly',
@@ -863,13 +888,233 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     observation:
       '灯塔水母只有指甲盖那么大，它长大以后还能变回小时候的样子，所以大家叫它“永生水母”。',
   },
+  // ——— 发光湾补满到 6 种（内容扩充 4）：一种水母、一种会发光的小鱿鱼，都只在夜里 ———
+  {
+    id: 'alarm-jelly',
+    name: '警报水母',
+    rarity: 'rare',
+    sizeCm: [8, 20],
+    strength: 0.3,
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0 },
+    grounds: { glow: 1.5 },
+    condition: 'night',
+    glow: '#3d7bff',
+    look: {
+      shape: 'jellyfish',
+      proportions: [1.05, 0.85, 1.05],
+      color: '#b0283a',
+      accent: '#ff9a9a',
+      tail: '#7a1426',
+      pattern: 'none',
+    },
+    hint: '黑黑的水里，一圈蓝光忽然转起来，像警车上的灯。',
+    observation:
+      '警报水母住在很深的海里，身子是暗红色的。有坏蛋来咬它，它就转着圈闪蓝光，好像在喊“快来帮忙！”，把更大的鱼招过来，吓跑坏蛋。',
+    tip: '它几乎不挣扎，一直按住收线就行。难的是遇见它：多在发光湾抛几竿。',
+  },
+  {
+    id: 'firefly-squid',
+    name: '萤火鱿',
+    rarity: 'uncommon',
+    sizeCm: [5, 8],
+    strength: 0.6,
+    behavior: 'darter',
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0 },
+    grounds: { glow: 2.5 },
+    condition: 'night',
+    glow: '#4aa8ff',
+    look: {
+      shape: 'cuttlefish',
+      proportions: [1.2, 0.8, 0.85],
+      color: '#3a4a8a',
+      accent: '#8fd0ff',
+      tail: '#2c3a70',
+      pattern: 'spots',
+      patternCount: 6,
+    },
+    hint: '水面下一大片蓝色的小点点，一闪一闪地亮。',
+    observation:
+      '萤火鱿只有手指那么长，身上长着好多会发蓝光的小灯。春天的夜里，它们成千上万地浮上来，把海面照成一片蓝。',
+    tip: '它会喷水掉头：冲到一半突然换方向，盯着提示跟着换边。',
+  },
+  // ——— 清晨、黄昏才出来的鱼（内容扩充 5）：太阳刚出来、快下山的时候最热闹 ———
+  {
+    id: 'parrotfish',
+    name: '鹦嘴鱼',
+    rarity: 'uncommon',
+    sizeCm: [25, 60],
+    strength: 0.7,
+    zones: { shallow: 1.5, reef: 3, drop: 0, open: 0 },
+    condition: 'dawn',
+    look: {
+      shape: 'fish',
+      body: 'parrot',
+      proportions: [1, 1.1, 1.1],
+      color: '#3cc0a8',
+      accent: '#f28fb5',
+      tail: '#e58ab0',
+      pattern: 'spots',
+      patternCount: 5,
+    },
+    hint: '太阳刚出来，礁坪上传来“咔嚓咔嚓”啃珊瑚的声音。',
+    observation:
+      '鹦嘴鱼的牙长成一张硬硬的“鸟嘴”，专门啃珊瑚上的藻。它吃进去的珊瑚渣会变成细细的白沙——海滩上好多沙子都是它做的！晚上它还会吐个泡泡被窝把自己包起来睡觉。',
+    tip: '它早上才出来吃早饭：天一亮就去礁坪。收线时它不太闹，一直按住就好。',
+  },
+  {
+    id: 'tarpon',
+    name: '大海鲢',
+    rarity: 'rare',
+    sizeCm: [80, 200],
+    strength: 1.15,
+    behavior: 'darter',
+    zones: { shallow: 0, reef: 0, drop: 0.8, open: 1 },
+    condition: 'dawn',
+    look: {
+      shape: 'salmon',
+      proportions: [1.5, 1.05, 1.1],
+      color: '#d3dde2',
+      accent: '#5f7d8c',
+      tail: '#8fa3ad',
+      pattern: 'back',
+    },
+    hint: '清晨的深水里，一道大大的银光跃出水面。',
+    observation:
+      '大海鲢浑身是一片片像银币那么大的鳞，被钓住会一次次跳出水面，所以大家叫它“银色的王”。',
+    tip: '它会突然掉头：冲到一半换方向时，跟着提示马上换边。',
+  },
+  {
+    id: 'red-snapper',
+    name: '红鲷鱼',
+    rarity: 'uncommon',
+    sizeCm: [25, 70],
+    strength: 0.85,
+    zones: { shallow: 0, reef: 2, drop: 2.5, open: 0 },
+    condition: 'dusk',
+    look: {
+      shape: 'fish',
+      body: 'snapper',
+      proportions: [1.05, 1.15, 1],
+      color: '#e2584a',
+      accent: '#f5b0a0',
+      tail: '#c8433a',
+      pattern: 'back',
+    },
+    hint: '太阳快下山时，断崖边游过一条红通通的鱼，和晚霞一个颜色。',
+    observation: '红鲷鱼的身子红得发亮，傍晚天色变暗的时候，它们就从礁石缝里出来找吃的。',
+    tip: '黄昏才出来：太阳快下山时去断崖边。它力气不小，鱼冲的时候记得顶住。',
+  },
+  {
+    id: 'eagle-ray',
+    name: '斑点鹰鳐',
+    rarity: 'rare',
+    sizeCm: [80, 250],
+    strength: 1.2,
+    behavior: 'glider',
+    // 大鱼不进浅滩和礁坪（大鱼的「慢慢往下拖」预告只在深水出现，见 fishingBitePreview.test）。
+    zones: { shallow: 0, reef: 0, drop: 1.5, open: 1 },
+    condition: 'dusk',
+    look: {
+      shape: 'ray',
+      proportions: [0.8, 1, 0.8],
+      color: '#2c3a4a',
+      accent: '#f2f2ea',
+      pattern: 'spots',
+      patternCount: 6,
+    },
+    hint: '黄昏时，断崖边一只满身白点点的“大鸟”扇着翅膀飞过。',
+    observation:
+      '斑点鹰鳐的背上撒满了白点点，游起来像在水里飞的鸟。傍晚它会游到浅浅的沙地上，用尖尖的嘴挖贝壳吃。',
+    tip: '它一冲就冲很久：一直往反方向顶住，耐心等它冲完。',
+  },
+  {
+    id: 'mackerel',
+    name: '鲭鱼',
+    rarity: 'common',
+    sizeCm: [20, 45],
+    strength: 0.6,
+    zones: { shallow: 0, reef: 0, drop: 3, open: 2.5 },
+    condition: 'dusk',
+    look: {
+      shape: 'fish',
+      body: 'sardine',
+      proportions: [1.2, 0.8, 0.85],
+      color: '#7fb3c2',
+      accent: '#1f3f5c',
+      tail: '#5c8ea0',
+      pattern: 'bands',
+      patternCount: 8,
+    },
+    hint: '黄昏时，深水里一大群带着虎皮条纹的鱼在追小鱼。',
+    observation:
+      '鲭鱼的背上有一道道弯弯的深色条纹，像老虎一样。傍晚它们成群地追着小鱼跑，海面都被搅得哗哗响。',
+    tip: '黄昏一大群一大群地来，很好钓：太阳快下山时去深水多抛几竿。',
+  },
 ]
 
-/** 这种鱼此刻能不能出现（条件鱼只在夜里/雨天）。 */
+/** 这种鱼此刻能不能出现（条件鱼只在夜里 / 雨天 / 清晨 / 黄昏）。 */
 export function speciesActive(species: FishSpecies, conditions: FishingConditions): boolean {
   if (species.condition === 'night') return conditions.night
   if (species.condition === 'rain') return conditions.rain
+  if (species.condition === 'dawn') return conditions.dawn === true
+  if (species.condition === 'dusk') return conditions.dusk === true
   return true
+}
+
+/** `#rrggbb` → 色相（度）、饱和度、亮度（0～1）。只给异色配色判断「本来是不是金黄色」用。 */
+function hsl(hex: string): [number, number, number] {
+  const value = parseInt(hex.slice(1), 16)
+  const r = ((value >> 16) & 255) / 255,
+    g = ((value >> 8) & 255) / 255,
+    b = (value & 255) / 255
+  const max = Math.max(r, g, b),
+    min = Math.min(r, g, b)
+  const l = (max + min) / 2
+  if (max === min) return [0, 0, l]
+  const d = max - min
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
+  const h =
+    max === r
+      ? ((g - b) / d + (g < b ? 6 : 0)) * 60
+      : max === g
+        ? ((b - r) / d + 2) * 60
+        : ((r - g) / d + 4) * 60
+  return [h, s, l]
+}
+
+/** 异色的三套配色：金色（大多数）、樱粉（本来就是金黄色的鱼）、金水母。 */
+const SHINY_PALETTES = {
+  gold: { color: '#f3c54a', accent: '#a8621c', plain: '#ffe9a6', tail: '#ffdb6e' },
+  rose: { color: '#f7a8cf', accent: '#8a3d78', plain: '#ffe1f0', tail: '#ffc4e1' },
+  jelly: { color: '#ffe08a', accent: '#fff6d8', plain: '#fff6d8', tail: '#ffbf3d' },
+} as const
+
+const shinyLooks = new WeakMap<FishLook, FishLook>()
+
+/**
+ * 异色版的长相（内容扩充 1）：**只换颜色**，形状、比例、花纹、鳍都不变——模型的颜色是每个实例
+ * 自己的顶点属性（`setLook`），所以不加材质、不加面。本来就是金黄色的鱼（蝴蝶鱼、箱鲀……）换成
+ * 樱粉色，免得异色和原色看不出区别。同一种鱼总是同一个对象（举鱼的模型按对象判断换没换鱼）。
+ */
+export function shinyLook(look: FishLook): FishLook {
+  let shiny = shinyLooks.get(look)
+  if (shiny) return shiny
+  const [hue, saturation, lightness] = hsl(look.color)
+  const golden = hue >= 35 && hue <= 70 && saturation > 0.35 && lightness > 0.3 && lightness < 0.9
+  const palette =
+    look.shape === 'jellyfish'
+      ? SHINY_PALETTES.jelly
+      : golden
+        ? SHINY_PALETTES.rose
+        : SHINY_PALETTES.gold
+  shiny = {
+    ...look,
+    color: palette.color,
+    accent: look.pattern === 'none' ? palette.plain : palette.accent,
+    tail: palette.tail,
+  }
+  shinyLooks.set(look, shiny)
+  return shiny
 }
 
 export const RARITY_LABELS: Record<FishingRarity, string> = {
@@ -1022,13 +1267,31 @@ export const FISHING_TUNING = {
   foundSeconds: 7,
   /** 按鱼的尺寸上限分小 / 中 / 大三档（cm）：咬钩预告与挥杆日志都用它。 */
   sizeClassBounds: [40, 120] as const,
+  /**
+   * 异色（闪光）版（内容扩充 1）：钓上来的鱼有这么大概率是金色 / 粉色的异色版。只改颜色、
+   * 不改模型和挣扎；怪东西和小收藏不出异色。图鉴里每种鱼一个「异色」小格，钓到过就点亮。
+   */
+  shinyChance: 0.03,
+  /**
+   * 小收藏（内容扩充 3）：贝壳、海玻璃、海星……每竿有这么大概率捞上来一件。
+   * 切在怪东西那一段（`oddityChance`）后面，不改漂流瓶的节奏（仍约 11～12 竿一个），
+   * 只从鱼里让出 3%。收线不挣扎，记进图鉴「小收藏」那一页。
+   */
+  keepsakeChance: 0.03,
+  /**
+   * 清晨 / 黄昏的钟点（内容扩充 5）：和顶部时间刻度尺的时段对齐——「破晓」「清晨」算清晨，
+   * 「黄昏」「暮色」算黄昏，所以把时间钉在这几档上，对应的鱼就会出来。
+   * 黄昏和夜里有一段重叠（傍晚七点前后），那时两种鱼都可能咬钩。
+   */
+  dawnHours: [5, 9] as const,
+  duskHours: [17, 19.5] as const,
 } as const
 
 /**
  * 挥杆日志里的 `app_version`：**改了 `FISHING_TUNING`、选鱼权重或挣扎规则就改这个**，
  * 这样云端数据能按调参前后分开看。
  */
-export const FISHING_LOG_REVISION = '1.14.0-n2'
+export const FISHING_LOG_REVISION = '1.15.0-b1'
 
 export type FishSizeClass = 'small' | 'medium' | 'large'
 
@@ -1100,8 +1363,49 @@ export function pickSpecies(
   return draw(weights, FISH_SPECIES, roll)
 }
 
+/**
+ * 跟船鱼（规划 1.15.0 §12.4）：货轮边的钓点钓到的鱼。**不新建鱼种**，从现有鱼池里挑爱跟着
+ * 漂浮物、大船走的外海鱼——鬼头刀（出了名地爱聚在漂浮物底下）、沙丁鱼群、黄鳍金枪鱼、金枪鱼、
+ * 黄昏的鲭鱼，偶尔一条跟船的大青鲨。权重只在这几种之间比；条件鱼照旧只在它的时段出。
+ */
+export const FREIGHTER_FISH: Readonly<Record<string, number>> = {
+  'mahi-mahi': 4,
+  'silver-sardine': 3,
+  'yellowfin-tuna': 2,
+  tuna: 1.5,
+  mackerel: 2.5,
+  'blue-shark': 0.6,
+}
+
+/** 货轮边的钓点挑一种鱼：`FREIGHTER_FISH` 的权重，加上完美抛竿和新鱼加成（同 `pickSpecies`）。 */
+export function pickFreighterSpecies(
+  perfect: boolean,
+  roll: number,
+  conditions: FishingConditions = DAYTIME,
+  collected?: ReadonlySet<string>,
+): FishSpecies {
+  const pool = FISH_SPECIES.filter(
+    (species) => (FREIGHTER_FISH[species.id] ?? 0) > 0 && speciesActive(species, conditions),
+  )
+  const weights = pool.map(
+    (species) =>
+      FREIGHTER_FISH[species.id]! *
+      (perfect && species.rarity === 'rare' ? FISHING_TUNING.perfectRareBoost : 1) *
+      (collected && !collected.has(species.id) ? FISHING_TUNING.unseenBoost : 1),
+  )
+  const total = weights.reduce((sum, weight) => sum + weight, 0)
+  let left = roll * total
+  for (let i = 0; i < pool.length; i++) if ((left -= weights[i]!) < 0) return pool[i]!
+  return pool[pool.length - 1]!
+}
+
 const ZONE_ORDER: readonly FishingZone[] = ['shallow', 'reef', 'drop', 'open']
-const CONDITION_LABELS: Record<FishCondition, string> = { night: '只在夜里', rain: '只在雨天' }
+const CONDITION_LABELS: Record<FishCondition, string> = {
+  night: '只在夜里',
+  rain: '只在雨天',
+  dawn: '只在清晨',
+  dusk: '只在黄昏',
+}
 
 /**
  * 钓上来的怪东西（规划 1.13.0 T6）。按 `FishSpecies` 的样子写，收线、举起来、日志都当一条
@@ -1165,6 +1469,197 @@ export const ODDITIES: readonly FishSpecies[] = [
     oddity: true,
   },
 ]
+
+/**
+ * 小收藏（内容扩充 3）：贝壳、海玻璃、海星、海螺……按 `FishSpecies` 的样子写，收线、举起来、
+ * 日志都当一条「鱼」走；`oddity: true` 让它不挣扎、不出异色、不吃新鱼加成，`keepsake: true`
+ * 让它记进「小收藏」那一页（`collection_id = 'keepsakes'`）。
+ *
+ * `zones` 是相对权重（只在小收藏里比）；有几件只在深水、外海，或只在某个钓场（`grounds`）才有，
+ * 要开船去找。抽中小收藏的几率是 `FISHING_TUNING.keepsakeChance`。
+ */
+const KEEPSAKE_ITEMS: readonly Omit<FishSpecies, 'oddity' | 'keepsake' | 'sizeClass'>[] = [
+  {
+    id: 'cowrie',
+    name: '宝贝螺',
+    rarity: 'common',
+    sizeCm: [2, 8],
+    strength: 0.2,
+    zones: { shallow: 4, reef: 2, drop: 0, open: 0 },
+    look: {
+      shape: 'cowrie',
+      proportions: [1, 1, 1],
+      color: '#e9c99a',
+      accent: '#7a4f2e',
+      pattern: 'none',
+    },
+    hint: '浅浅的沙地上，一颗亮晶晶的小圆壳。',
+    observation: '宝贝螺的壳又圆又滑，像涂了一层油。以前有人把它当钱用呢！',
+  },
+  {
+    id: 'scallop-shell',
+    name: '扇贝壳',
+    rarity: 'common',
+    sizeCm: [5, 15],
+    strength: 0.2,
+    zones: { shallow: 3, reef: 3, drop: 1, open: 0 },
+    look: {
+      shape: 'scallop',
+      proportions: [1, 1, 1],
+      color: '#f19a6b',
+      accent: '#fbe1c8',
+      pattern: 'none',
+    },
+    hint: '一把橘红色的小扇子，躺在礁石边。',
+    observation: '扇贝的壳上有一道道放射的棱。活着的扇贝会一开一合地「拍」水游泳。',
+  },
+  {
+    id: 'green-sea-glass',
+    name: '绿海玻璃',
+    rarity: 'common',
+    sizeCm: [2, 6],
+    strength: 0.2,
+    zones: { shallow: 2, reef: 2, drop: 2, open: 2 },
+    look: {
+      shape: 'sea-glass',
+      proportions: [1, 1, 1],
+      color: '#8fd1a8',
+      accent: '#e6fff0',
+      pattern: 'none',
+    },
+    hint: '哪里都可能捞到：一块被海浪磨圆的绿玻璃。',
+    observation: '海玻璃本来是碎掉的瓶子，在海里滚了很多很多年，边角都磨圆了，摸起来不扎手。',
+  },
+  {
+    id: 'blue-sea-glass',
+    name: '蓝海玻璃',
+    rarity: 'uncommon',
+    sizeCm: [2, 5],
+    strength: 0.2,
+    zones: { shallow: 0, reef: 0, drop: 1, open: 1.5 },
+    look: {
+      shape: 'sea-glass',
+      proportions: [1, 1, 1],
+      color: '#5fa6e0',
+      accent: '#dff1ff',
+      pattern: 'none',
+    },
+    hint: '深一点的水里，藏着一块天蓝色的小石头。',
+    observation: '蓝色的海玻璃比绿色的少见多了，找到一块要好好收着。',
+  },
+  {
+    id: 'red-starfish',
+    name: '红海星',
+    rarity: 'common',
+    sizeCm: [8, 25],
+    strength: 0.2,
+    zones: { shallow: 3, reef: 2, drop: 0, open: 0 },
+    look: {
+      shape: 'starfish',
+      proportions: [1, 1, 1],
+      color: '#e5533d',
+      accent: '#f7b26a',
+      pattern: 'none',
+    },
+    hint: '浅水里一颗红色的五角星。',
+    observation: '海星有五条腕，断了一条还能慢慢长出来。看看完就放回海里吧！',
+  },
+  {
+    id: 'sea-urchin-shell',
+    name: '海胆壳',
+    rarity: 'uncommon',
+    sizeCm: [5, 12],
+    strength: 0.2,
+    zones: { shallow: 0, reef: 2, drop: 1.5, open: 0 },
+    look: {
+      shape: 'urchin',
+      proportions: [1, 1, 1],
+      color: '#c79bd8',
+      accent: '#f4e3f7',
+      pattern: 'none',
+    },
+    hint: '礁坪和断崖边，一个圆圆的、带星星点点的小壳。',
+    observation: '海胆的刺掉光以后，就剩下这个圆壳。仔细看，顶上的小点点排成了一颗星星。',
+  },
+  {
+    id: 'triton-shell',
+    name: '法螺',
+    rarity: 'uncommon',
+    sizeCm: [15, 40],
+    strength: 0.2,
+    zones: { shallow: 0, reef: 0, drop: 1.5, open: 1 },
+    look: {
+      shape: 'conch',
+      proportions: [1, 1, 1],
+      color: '#e8b98a',
+      accent: '#f6d6c0',
+      pattern: 'none',
+    },
+    hint: '断崖外的深水里，一只尖尖的大海螺。',
+    observation: '把法螺放到耳朵边，好像能听见海浪的声音。以前的人还把它当喇叭吹。',
+  },
+  {
+    id: 'nautilus-shell',
+    name: '鹦鹉螺',
+    rarity: 'rare',
+    sizeCm: [12, 25],
+    strength: 0.2,
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0.8 },
+    look: {
+      shape: 'nautilus',
+      proportions: [1, 1, 1],
+      color: '#f4ead8',
+      accent: '#b5562f',
+      pattern: 'none',
+    },
+    hint: '只在最远最深的外海，一只带火焰条纹的圆壳。',
+    observation: '鹦鹉螺的壳里分成一间一间的小房间，它靠往里面充气、放气在海里上上下下。',
+  },
+  {
+    id: 'wreck-coin',
+    name: '沉船铜币',
+    rarity: 'rare',
+    sizeCm: [3, 5],
+    strength: 0.2,
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0 },
+    grounds: { wreck: 3 },
+    look: {
+      shape: 'coin',
+      proportions: [1, 1, 1],
+      color: '#c98a3c',
+      accent: '#f3d27a',
+      pattern: 'none',
+    },
+    hint: '只在沉船礁：老船上掉下来的东西。',
+    observation: '一枚长了绿锈的老铜币，上面的花纹还看得清。它在沉船旁边睡了好多年。',
+  },
+  {
+    id: 'glow-turban',
+    name: '夜光螺',
+    rarity: 'rare',
+    sizeCm: [4, 10],
+    strength: 0.2,
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0 },
+    grounds: { glow: 3 },
+    condition: 'night',
+    look: {
+      shape: 'conch',
+      proportions: [1, 1, 1],
+      color: '#8ef0d6',
+      accent: '#e7fff8',
+      pattern: 'none',
+    },
+    hint: '只在发光湾的夜里：一只泛着青光的小海螺。',
+    observation: '夜光螺的壳里面亮闪闪的，像装着一小片月光。发光湾的水把它照得更亮了。',
+  },
+]
+export const KEEPSAKES: readonly FishSpecies[] = KEEPSAKE_ITEMS.map((item) => ({
+  ...item,
+  // 和怪东西一样，咬钩预告走中档，免得让人以为是条小鱼。
+  sizeClass: 'medium',
+  oddity: true,
+  keepsake: true,
+}))
 
 /** 布景岛边上的宝物（T6a）：第 n 个漂流瓶揭开第 n 件还没找到的宝物。顺序 = 揭开的顺序。 */
 export interface Treasure {
@@ -1422,7 +1917,9 @@ function catalogEntry(species: FishSpecies) {
     observation: species.observation,
     sizeRangeCm: species.sizeCm,
     whereToFind: whereToFind(species),
-    ...(species.behavior ? { tip: BEHAVIOR_TIPS[species.behavior] } : {}),
+    ...(species.tip || species.behavior
+      ? { tip: species.tip ?? BEHAVIOR_TIPS[species.behavior!] }
+      : {}),
     habitats: [
       ...ZONE_ORDER.filter((candidate) => species.zones[candidate] > 0)
         .sort((a, b) => species.zones[b] - species.zones[a])
@@ -1432,6 +1929,8 @@ function catalogEntry(species: FishSpecies) {
       ),
     ],
     ...(species.condition ? { conditionLabel: CONDITION_LABELS[species.condition] } : {}),
+    // 只有鱼有异色版；小收藏、怪东西没有。
+    ...(species.oddity ? {} : { shinyLook: shinyLook(species.look) }),
   }
 }
 
@@ -1455,6 +1954,7 @@ export const FISH_CATALOG: FishCatalog = {
       ),
     })),
   ].filter((page) => page.entries.length > 0),
+  shinyChance: FISHING_TUNING.shinyChance,
   zoneGuides: {
     ...Object.fromEntries(ZONE_ORDER.map((zone) => [ZONE_LABELS[zone], ZONE_GUIDES[zone]])),
     ...Object.fromEntries(GROUNDS.map((ground) => [ground.name, ground.guide])),
@@ -1488,6 +1988,15 @@ export const FISH_CATALOG: FishCatalog = {
         collection: 'treasures' as const,
       })),
     ],
+  },
+  // 「小收藏」（内容扩充 3）：贝壳、海玻璃、海星……页上有自己的集齐进度，不算进鱼的收集进度。
+  keepsakes: {
+    label: '小收藏',
+    entries: KEEPSAKES.map((item) => ({
+      ...catalogEntry(item),
+      kind: 'keepsake' as const,
+      collection: 'keepsakes' as const,
+    })),
   },
   // 「海图」：每个钓场 3 片碎片，加上第一次开船到钓场的纪念。
   charts: {

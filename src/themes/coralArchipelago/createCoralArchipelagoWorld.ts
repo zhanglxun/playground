@@ -25,6 +25,10 @@ import { wreckLanternPoint } from './fishing/wreckGeometry'
 import { WRECK_HEADING } from './fishing/wreckShape'
 import { archipelagoFerries, ferryPose } from './archipelagoFerry'
 import { FishingSession } from './fishing/fishingSession'
+import { Freighter } from './blindBox/freighter'
+import { freighterRoute } from './blindBox/freighterRoute'
+import { CEREMONY_GLOW_CAPACITY, createFreighterVisuals } from './blindBox/freighterVisuals'
+import { fishingTimeOfDay } from './fishing/fishingRules'
 import { fishingSpotCandidates, seededRandom } from './fishing/fishingSpots'
 import { createFishingVisuals } from './fishing/fishingVisuals'
 import { buildIslandScenery, floatingPropOrigins } from './archipelagoScenery'
@@ -35,6 +39,7 @@ import {
   ARCHIPELAGO_CRUISE,
   CRUISE_SPEED,
   createArchipelagoNavigation,
+  isArchipelagoNavigable,
 } from './archipelagoNavigation'
 
 /** 海床网格覆盖范围（±），外面接一圈平坦裙边到地平线。 */
@@ -365,9 +370,17 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
       time = { value: 0 }
     root.name = `Coral Archipelago · ${layout.id}`
     root.add(createSeabed(ctx, layout, time), createWater(ctx, time), createFoam(ctx, layout, time))
-    // 沉船的船体挡路：布景建好以后才知道，所以先挂一个回调。
-    const obstacles: { wreck?: (x: number, z: number) => boolean } = {}
-    const navigation = createArchipelagoNavigation(layout, (x, z) => obstacles.wreck?.(x, z) ?? false)
+    // 沉船的船体挡路：布景建好以后才知道，所以先挂一个回调。漂流的货轮（规划 1.15.0）是会动的
+    // 障碍：每次现问它此刻在哪；压住小艇时把小艇轻推出去。
+    const obstacles: {
+      wreck?: (x: number, z: number) => boolean
+      freighter?: Freighter
+    } = {}
+    const navigation = createArchipelagoNavigation(
+      layout,
+      (x, z) => (obstacles.wreck?.(x, z) ?? false) || (obstacles.freighter?.blocks(x, z) ?? false),
+      (x, z, dt) => obstacles.freighter?.pushOut(x, z, dt) ?? null,
+    )
     attachBoatNavigation(root, navigation)
     // 钓鱼会话：`Game` 用真实时间推进它；画面每帧读它的钓点与浮标。
     // 固定种子：预览与截图每次一样，开局的钓点位置也稳定。
@@ -379,6 +392,13 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
     // 漂流瓶指向的宝物点（规划 1.13.0 T6a）：五座布景岛边各一处。
     fishing.treasureSpots = treasureSpots(layout)
     fishing.groundSites = groundSites(layout)
+    // 漂流的货轮（规划 1.15.0 F1）：环线从地形推导；图鉴集齐 15 种鱼后才出现。
+    fishing.freighter = new Freighter(
+      freighterRoute(layout, fishing.groundSites),
+      seededRandom(FISHING_SEED + 1115),
+    )
+    fishing.freighterWater = (x, z) => isArchipelagoNavigable(layout, x, z)
+    obstacles.freighter = fishing.freighter
     fishing.mapIslands = layout.islands.map((island) => ({
       x: island.center[0],
       z: island.center[1],
@@ -386,6 +406,8 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
     }))
     attachBoatFishing(root, fishing)
     const fishingVisuals = createFishingVisuals(ctx, root, fishing, time)
+    // 货轮 + 集装箱 + 开出来的玩具：一张网格、一次绘制（看不见时隐藏）。
+    const freighterVisuals = createFreighterVisuals(ctx, root, fishing)
     const ecology = createArchipelagoEcology(ctx, root, layout)
     // 沉船桅杆上的小灯：夜里并且沉船礁开放时亮一团暖光。
     const wreckSite = fishing.groundSites.find((site) => site.ground.id === 'wreck')
@@ -415,6 +437,8 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
         z: wreckSite.z,
         active: () => fishing.openGrounds.some((open) => open.id === 'wreck'),
       },
+      // 开箱的光柱、彩色细圆点、掉箱的水花：和发光鱼共用同一批柔光球。
+      { capacity: CEREMONY_GLOW_CAPACITY, points: () => freighterVisuals.glows() },
     )
     // 钓场的布景（沉船礁等）：钓场开放以后才显示，没开放时隐藏、不占预算。
     const groundScenery = createGroundScenery(
@@ -545,10 +569,17 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
         lastTime = time.value
         updates.forEach((update) => update(time.value))
         // 昼夜和天气（`SceneManager` 写的 `worldAmbient`）：夜间鱼、雨天鱼只在那时候咬钩、出现。
-        const ambient = root.userData.worldAmbient as { daylight: number; rain: number } | undefined
+        const ambient = root.userData.worldAmbient as
+          | { daylight: number; rain: number; dayFraction?: number }
+          | undefined
         fishing.conditions.night = (ambient?.daylight ?? 1) < 0.35
         fishing.conditions.rain = (ambient?.rain ?? 0) > 0.3
+        // 清晨、黄昏的鱼（内容扩充 5）：按钟点算，和时间刻度尺的时段对齐。
+        const timeOfDay = fishingTimeOfDay(ambient?.dayFraction ?? 0.5)
+        fishing.conditions.dawn = timeOfDay.dawn
+        fishing.conditions.dusk = timeOfDay.dusk
         fishingVisuals.update(time.value, boatPose, angler)
+        freighterVisuals.update(time.value)
         ecology.update(time.value, boatPose, navigation.active, fishing.spots.active)
         groundScenery.update(time.value)
         reefLife.update(

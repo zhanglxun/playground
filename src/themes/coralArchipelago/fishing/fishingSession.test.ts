@@ -230,12 +230,12 @@ describe('珊瑚群岛钓鱼（阶段 D）', () => {
     expect(count(true)).toBeGreaterThan(count(false))
   })
 
-  it('lists 28 unique species with balanced rarity and multiple choices in every zone', () => {
-    // 四片水域里的 28 种；钓场独有的鱼（规划 1.14.0）另算。
+  it('lists 33 unique species with balanced rarity and multiple choices in every zone', () => {
+    // 四片水域里的 33 种（含内容扩充 5 的 5 种清晨 / 黄昏鱼）；钓场独有的鱼（规划 1.14.0）另算。
     const ordinary = FISH_SPECIES.filter((s) => !s.grounds)
-    expect(ordinary).toHaveLength(28)
+    expect(ordinary).toHaveLength(33)
     const by = (rarity: string) => ordinary.filter((s) => s.rarity === rarity).length
-    expect([by('common'), by('uncommon'), by('rare')]).toEqual([5, 12, 11])
+    expect([by('common'), by('uncommon'), by('rare')]).toEqual([6, 14, 13])
     for (const zone of ['shallow', 'reef', 'drop', 'open'] as const)
       expect(ordinary.filter((s) => s.zones[zone] > 0).length).toBeGreaterThanOrEqual(3)
     expect(new Set(FISH_SPECIES.map((s) => s.id)).size).toBe(FISH_SPECIES.length)

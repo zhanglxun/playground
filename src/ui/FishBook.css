@@ -876,3 +876,280 @@
 .fish-observation-where li {
   margin: 2px 0;
 }
+
+/* 「异色」小格（内容扩充 1）：卡片图左上角一个小圆格，钓到过是金边加异色小鱼，没钓到是灰色空位。 */
+.fish-book-shiny {
+  position: absolute;
+  top: 6px;
+  left: 8px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1.5px dashed #b9c3bd;
+  background: rgb(255 255 255 / 60%);
+  color: #b9c3bd;
+  font-size: 12px;
+  font-style: normal;
+  filter: grayscale(1);
+  opacity: 0.75;
+}
+.fish-book-shiny.got {
+  border: 2px solid #f3c54a;
+  background: #fff8dc;
+  box-shadow: 0 0 8px rgb(243 197 74 / 60%);
+  filter: none;
+  opacity: 1;
+}
+.fish-book-shiny-fish {
+  width: 22px;
+  height: 14px;
+}
+.fish-book-shiny-count {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #fff3c4;
+  color: #7a4a10;
+  font-size: 12px;
+}
+.fish-observation-shiny {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #f4f4ef;
+  color: #6a6f66;
+  font-size: 13px;
+}
+.fish-observation-shiny.got {
+  background: #fff6d6;
+  color: #7a4a10;
+}
+.fish-observation-shiny .fish-book-shiny {
+  position: static;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+}
+
+/* 小收藏的集齐进度（内容扩充 3）：一排小格子，捞到一件亮一格。 */
+.fish-book-keepsake-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 22px 8px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: #fbf3e6;
+  color: #7a5310;
+  font-size: 13px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.fish-book-keepsake-progress span {
+  display: inline-flex;
+  gap: 4px;
+}
+.fish-book-keepsake-progress i {
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  background: #e8dcc6;
+}
+.fish-book-keepsake-progress i.got {
+  background: #e7a64a;
+}
+
+/* 盲盒（规划 1.15.0 B3）：三个架子、空箱彩蛋页。和鱼的卡片同一套语言。 */
+.toy-shelf-total {
+  color: #36586b;
+  font-size: 0.85rem;
+  font-weight: 800;
+}
+
+.toy-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.toy-grid.is-robots {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+
+.toy-card > button {
+  display: grid;
+  width: 100%;
+  min-height: 100%;
+  justify-items: center;
+  gap: 4px;
+  padding: 10px 8px;
+  border-radius: 14px;
+  background: rgb(255 255 255 / 82%);
+  box-shadow: 0 2px 8px rgb(23 50 77 / 10%);
+  color: #174a66;
+  position: relative;
+}
+
+.toy-card.unknown > button {
+  background: rgb(233 242 244 / 70%);
+  color: #7d97a5;
+}
+
+/* 隐藏款：和鱼的异色同一个金边。 */
+.toy-card.is-hidden > button {
+  box-shadow:
+    0 0 0 2px #f3c54a,
+    0 0 12px rgba(243, 197, 74, 0.5);
+}
+
+.toy-icon {
+  display: grid;
+  width: 54px;
+  height: 54px;
+  place-items: center;
+  border-radius: 16px;
+  background: #d7e4e8;
+  font-size: 1.8rem;
+  line-height: 1;
+}
+
+.toy-tier {
+  padding: 0 8px;
+  border-radius: 999px;
+  background: #e9f2f4;
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.toy-tier.is-rare {
+  background: #e6defd;
+  color: #4b2fa0;
+}
+
+.toy-tier.is-hidden {
+  background: linear-gradient(90deg, #ffe9a6, #f7c8e0);
+  color: #7a4a10;
+}
+
+.toy-count {
+  position: absolute;
+  right: 8px;
+  bottom: 6px;
+  color: #1f6b6b;
+  font-size: 0.8rem;
+  font-weight: 900;
+}
+
+.toy-robot-head {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.toy-faction {
+  padding: 0 8px;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.toy-faction.is-autobot {
+  background: #d8232a;
+}
+
+.toy-faction.is-decepticon {
+  background: #6b3fa0;
+}
+
+.toy-parts {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.toy-parts i {
+  display: grid;
+  min-height: 44px;
+  place-items: center;
+  border: 2px dashed #b9cdd5;
+  border-radius: 10px;
+  color: #7d97a5;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.toy-parts i.got {
+  border: 2px solid rgb(255 255 255 / 70%);
+  color: #fff;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 45%);
+}
+
+.toy-parts i small {
+  font-size: 0.7rem;
+}
+
+.toy-robot-note {
+  color: #4d6b7c;
+  font-size: 0.8rem;
+}
+
+.toy-part-list {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.toy-part-list b {
+  display: inline-grid;
+  min-width: 34px;
+  margin-right: 8px;
+  padding: 2px 6px;
+  place-items: center;
+  border-radius: 8px;
+  background: #d7e4e8;
+  color: #fff;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 45%);
+}
+
+.toy-preview {
+  position: relative;
+  display: grid;
+  width: 100%;
+  height: 100%;
+  min-height: 220px;
+  place-items: center;
+}
+
+.toy-preview canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.toy-preview-fallback {
+  display: grid;
+  width: 96px;
+  height: 96px;
+  place-items: center;
+  border-radius: 24px;
+  font-size: 3rem;
+}
+
+.fish-detail-stage.is-hidden {
+  border-radius: 16px;
+  box-shadow:
+    0 0 0 2px #f3c54a,
+    0 0 16px rgba(243, 197, 74, 0.5);
+}

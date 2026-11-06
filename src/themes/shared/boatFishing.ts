@@ -20,6 +20,11 @@ export interface FishingInput {
   steer?: -1 | 0 | 1
   /** 这一帧的「按下」来自哪里（键盘 F 还是面板按钮）；只给挥杆日志用，不影响规则。 */
   device?: FishingInputDevice
+  /**
+   * 这一帧刚按下「开箱」（空格、手柄 Y、面板上的「开箱」按钮，规划 1.15.0）：只开箱、不抛竿。
+   * 正在等鱼时按它，先把鱼线收回来再开箱。
+   */
+  openPressed?: boolean
 }
 
 export type FishingInputDevice = 'keyboard' | 'panel' | 'gamepad'
@@ -87,8 +92,26 @@ export interface FishLook {
   body?: string
 }
 
-export type OddityShape = 'bottle' | 'boot' | 'chest'
-export const ODDITY_SHAPES: readonly OddityShape[] = ['bottle', 'boot', 'chest']
+/**
+ * 小收藏的样子（内容扩充 3）：贝壳、海玻璃、海星……同一种样子可以有不同颜色（模型按 `FishLook`
+ * 的颜色上顶点色，比如绿海玻璃和蓝海玻璃）。
+ */
+export type KeepsakeShape =
+  'cowrie' | 'scallop' | 'sea-glass' | 'starfish' | 'urchin' | 'conch' | 'nautilus' | 'coin'
+export const KEEPSAKE_SHAPES: readonly KeepsakeShape[] = [
+  'cowrie',
+  'scallop',
+  'sea-glass',
+  'starfish',
+  'urchin',
+  'conch',
+  'nautilus',
+  'coin',
+]
+export type OddityShape = 'bottle' | 'boot' | 'chest' | KeepsakeShape
+export const ODDITY_SHAPES: readonly OddityShape[] = ['bottle', 'boot', 'chest', ...KEEPSAKE_SHAPES]
+export const isKeepsakeShape = (shape: string): shape is KeepsakeShape =>
+  (KEEPSAKE_SHAPES as readonly string[]).includes(shape)
 export const isOddityShape = (shape: string): shape is OddityShape =>
   (ODDITY_SHAPES as readonly string[]).includes(shape)
 
@@ -114,7 +137,7 @@ export interface FishingChart {
 /** 现在该去哪儿（规划 1.14.0 N2）：一次只给一个目标，小艇浮层画箭头指过去。 */
 export interface FishingGuide {
   id: string
-  kind: 'treasure' | 'chart' | 'ground'
+  kind: 'treasure' | 'chart' | 'ground' | 'freighter'
   label: string
   emoji: string
   x: number
@@ -122,8 +145,16 @@ export interface FishingGuide {
 }
 
 export interface FishingCatch {
-  /** 记进哪本收集：鱼进图鉴，漂流瓶、旧靴子这些怪东西进「怪东西」那一页。 */
-  collection?: 'fish' | 'oddities'
+  /**
+   * 记进哪本收集：鱼进图鉴，漂流瓶、旧靴子这些怪东西进「怪东西」那一页，贝壳、海玻璃这些
+   * 小收藏进「小收藏」那一页（`keepsakes`）。
+   */
+  collection?: 'fish' | 'oddities' | 'keepsakes'
+  /**
+   * 异色（闪光）版：`look` 已经换成异色的颜色。图鉴照常记进 `fish`，另外在 `shiny` 这本收集里
+   * 记一条（`entryId` 同鱼种 id），点亮图鉴里的「异色」小格。
+   */
+  shiny?: boolean
   /** 卡片上多写一句（漂流瓶里的纸条）。 */
   note?: string
   /** 漂流瓶里的小地图。 */
@@ -138,6 +169,34 @@ export interface FishingCatch {
 }
 
 export type FishingOutcome = 'caught' | 'snapped' | 'too-early' | 'missed' | 'gave-up'
+
+/** 盲盒开出来的档位（规划 1.15.0 §3.4）：空箱、普通、稀有、隐藏款（金色）。 */
+export type BoxTier = 'empty' | 'common' | 'rare' | 'hidden'
+
+/**
+ * 开出来的东西（规划 1.15.0 B2）：玩具记进 `toys`，空箱彩蛋记进 `boxeggs`（`entryId` 就是 `id`）。
+ * 界面只认这一份，不认主题的玩具表。
+ */
+export interface BoxReveal {
+  id: string
+  collection: 'toys' | 'boxeggs'
+  name: string
+  tier: BoxTier
+  series: 'mecha' | 'car' | 'dino' | 'egg'
+  /** 系列名（卡片上的小标）。 */
+  seriesLabel: string
+  emoji: string
+  /** 卡片、光柱的主色。 */
+  color: string
+  /** 空箱彩蛋那一句话。 */
+  line?: string
+}
+
+/** 开箱的几个阶段：先收线（正在钓鱼时）→ 甩杆钩箱 → 收杆拉到船边 → 抖三下 → 弹盖 → 玩具飘出 → 卡片。 */
+export type BoxStage = 'retract' | 'hook' | 'pull' | 'shake' | 'pop' | 'reveal' | 'card'
+
+/** 货轮的汽笛：到了（装满货回来）/ 卸完货走了。 */
+export type FreighterHorn = 'arrive' | 'leave'
 
 /** 没钓上来的那条鱼：结果卡片只给剪影和稀有度，不报名字（规划 1.13.0 T1）。 */
 export interface FishingEscape {
@@ -188,8 +247,20 @@ export interface FishingCastRecord {
 export type FishingSnapshot =
   /** 停在钓点里，可以按 F 抛竿；`frenzy` 是鱼汛钓点（鱼多、上钩快）。 */
   | { phase: 'ready'; spotLabel: string; frenzy?: boolean }
-  /** 力度条在近、远之间往返；`ideal*` 是落进圈心的那一段。 */
-  | { phase: 'casting'; power: number; idealMin: number; idealMax: number }
+  /**
+   * 停在漂着的箱子旁边（规划 1.15.0）：可以开箱（`cooldown` 秒后，0 = 现在就能开）；同时也在
+   * 钓点里就带上 `spotLabel`，面板上两个按钮都给。`boxes` 是水里还有几只，`deck` 是甲板上还有几只。
+   */
+  | {
+      phase: 'box-ready'
+      cooldown: number
+      boxes: number
+      deck: number
+      spotLabel?: string
+      frenzy?: boolean
+    }
+  /** 力度条在近、远之间往返；`ideal*` 是落进圈心的那一段。`boxReady`：旁边有箱子能开。 */
+  | { phase: 'casting'; power: number; idealMin: number; idealMax: number; boxReady?: boolean }
   /** 等鱼：`nibble` 是假咬（浮标轻点），`biting` 是真咬（窗口期内按 F 提竿）。 */
   | {
       phase: 'waiting'
@@ -201,6 +272,8 @@ export type FishingSnapshot =
        * `drag` 大鱼慢慢往下拖。不在假咬时为 null。真咬三档一样。
        */
       nibbleKind?: 'tap' | 'dip' | 'drag' | null
+      /** 旁边有箱子能开：按「开箱」先收线再开箱。 */
+      boxReady?: boolean
     }
   /**
    * 收线：`run` 是鱼正往画面哪边冲（挣扎时 ±1，否则 0），`countering` 是玩家正往
@@ -236,6 +309,20 @@ export type FishingSnapshot =
       elapsed?: number
       /** 断线时知道是哪条鱼跑了：给剪影和稀有度色环。 */
       escaped?: FishingEscape
+      boxReady?: boolean
+    }
+  /**
+   * 开箱（规划 1.15.0 B2）：`elapsed` 是这一阶段过了几秒。`reveal` 在箱子拉到船边那一刻定下
+   * （之后不会再变），之前为 null。卡片阶段 `boxReady` 是旁边还有箱子能开，`spotLabel` 是
+   * 在钓点里、可以直接抛竿。
+   */
+  | {
+      phase: 'box'
+      stage: BoxStage
+      elapsed: number
+      reveal: BoxReveal | null
+      boxReady?: boolean
+      spotLabel?: string
     }
 
 /** 图鉴里的一种鱼：没钓到时显示剪影和 `hint`。 */
@@ -255,12 +342,60 @@ export interface FishCatalogEntry {
   sizeRangeCm?: readonly [number, number]
   /** 钓法小贴士：钓到过才显示（规划 1.13.0 T2）。 */
   tip?: string
-  /** 鱼（默认）、钓上来的怪东西、开船找到的宝物。宝物没有 3D 模型，用 `emoji` 画。 */
-  kind?: 'fish' | 'oddity' | 'treasure' | 'chart'
+  /** 鱼（默认）、钓上来的怪东西、小收藏、开船找到的宝物。宝物没有 3D 模型，用 `emoji` 画。 */
+  kind?: 'fish' | 'oddity' | 'keepsake' | 'treasure' | 'chart'
   emoji?: string
   /** 这一条记在哪本收集里（`collection_entries.collection_id`）；默认 `fish`。 */
-  collection?: 'fish' | 'oddities' | 'treasures' | 'charts'
+  collection?: 'fish' | 'oddities' | 'keepsakes' | 'treasures' | 'charts'
+  /** 异色版的长相（只有鱼有）：图鉴「异色」小格里画它。 */
+  shinyLook?: FishLook
 }
+
+/** 异色版记在这本收集里（`entryId` = 鱼种 id），和 `fish` 那本分开，旧条目不动。 */
+export const SHINY_COLLECTION = 'shiny'
+
+/** 图鉴「盲盒」里的一件（规划 1.15.0 B3）：玩具或空箱彩蛋。 */
+export interface ToyCatalogEntry {
+  id: string
+  name: string
+  series: 'mecha' | 'car' | 'dino' | 'egg'
+  tier: BoxTier
+  emoji: string
+  color: string
+  accent: string
+  hint: string
+  /** 变形金刚的零件：属于哪一台（`robot` 是 `ToyRobot.id`）、哪个部位。 */
+  robot?: string
+  partLabel?: string
+}
+
+/** 一台变形金刚（图鉴里一格四个零件）。 */
+export interface ToyRobot {
+  id: string
+  name: string
+  factionLabel: string
+  faction: 'autobot' | 'decepticon'
+  vehicleLabel: string
+  color: string
+  /** 4 个零件的条目 id。 */
+  parts: readonly string[]
+}
+
+/** 图鉴「盲盒」：三个架子（变形金刚、赛车、恐龙）+ 空箱彩蛋；`total` 是玩具总数（不含彩蛋）。 */
+export interface ToyCatalog {
+  label: string
+  shelves: readonly {
+    id: 'mecha' | 'car' | 'dino' | 'egg'
+    label: string
+    icon: string
+    entries: readonly ToyCatalogEntry[]
+  }[]
+  robots: readonly ToyRobot[]
+  total: number
+}
+
+/** 玩具和空箱彩蛋各自记在哪本收集里。 */
+export const TOY_COLLECTIONS = ['toys', 'boxeggs'] as const
 
 /** 图鉴按水域分页：每种鱼放在它最常出现的那片水域。 */
 export interface FishCatalog {
@@ -278,6 +413,12 @@ export interface FishCatalog {
   extras?: { label: string; entries: readonly FishCatalogEntry[] }
   /** 附加页「海图」：海图碎片和钓场（规划 1.14.0）。同样不算进鱼的收集进度。 */
   charts?: { label: string; entries: readonly FishCatalogEntry[] }
+  /** 附加页「小收藏」：贝壳、海玻璃、海星……（内容扩充 3），页上有自己的集齐进度。 */
+  keepsakes?: { label: string; entries: readonly FishCatalogEntry[] }
+  /** 异色版的概率（图鉴里「异色」那一格的说明用）。 */
+  shinyChance?: number
+  /** 「盲盒」大分类（规划 1.15.0 B3）。 */
+  toys?: ToyCatalog
 }
 
 export interface BoatFishing {
@@ -298,6 +439,12 @@ export interface BoatFishing {
   takeDiscoveries?(): string[]
   /** 此刻该去哪儿；没有目标为 null。 */
   guideTarget?(): FishingGuide | null
+  /** 告诉会话图鉴里已有哪些玩具和彩蛋（没拿过的更容易开到，规划 1.15.0）。 */
+  setCollectedToys?(ids: Iterable<string>): void
+  /** 取走上一次以来开出来的东西（取走即清空）：记进 `toys` / `boxeggs`。 */
+  takeBoxOpenings?(): BoxReveal[]
+  /** 取走上一次以来货轮的汽笛（取走即清空）。 */
+  takeHorns?(): FreighterHorn[]
   /** 离开游戏、失焦等场合：中止当前这一竿，不算失败。 */
   cancel(): void
 }

@@ -187,6 +187,8 @@ export function createGamepadInput(
           cancelPressed: edge(cancelButton),
           steer: ((right ? 1 : 0) - (left ? 1 : 0)) as -1 | 0 | 1,
           device: 'gamepad',
+          // 上方按钮（Xbox 的 Y、任天堂的 X）：开箱（规划 1.15.0）；靠码头时同一个键是停靠。
+          ...(edge(BUTTON.top) ? { openPressed: true } : {}),
         },
         boat: {
           forward: stick.up || Boolean(now[BUTTON.up]),
@@ -207,12 +209,15 @@ export function createGamepadInput(
 /** 键盘（或面板按钮）与手柄的钓鱼输入合并：任一个为真就是真。 */
 export function mergeFishingInput(keyboard: FishingInput, pad: FishingInput): FishingInput {
   const steer = (keyboard.steer ?? 0) || (pad.steer ?? 0)
-  const padUsed = pad.action || pad.actionPressed || pad.cancelPressed || (pad.steer ?? 0) !== 0
-  const keyUsed = keyboard.actionPressed || keyboard.cancelPressed
+  const padUsed =
+    pad.action || pad.actionPressed || pad.cancelPressed || pad.openPressed || (pad.steer ?? 0) !== 0
+  const keyUsed = keyboard.actionPressed || keyboard.cancelPressed || keyboard.openPressed
+  const open = keyboard.openPressed || pad.openPressed
   return {
     action: keyboard.action || pad.action,
     actionPressed: keyboard.actionPressed || pad.actionPressed,
     cancelPressed: keyboard.cancelPressed || pad.cancelPressed,
+    ...(open ? { openPressed: true } : {}),
     steer: steer as -1 | 0 | 1,
     // 这一帧的「按下」来自手柄就记手柄，否则沿用键盘那边记的设备。
     device: padUsed && !keyUsed ? 'gamepad' : keyboard.device,

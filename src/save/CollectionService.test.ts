@@ -89,6 +89,9 @@ describe('图鉴条目', () => {
     )
     expect(bigger.isRecord).toBe(true)
     expect(bigger.entry.bestSizeCm).toBe(301)
+    // 卡片上「比以前最大的 x cm 还大」：给出破纪录之前的最大尺寸（内容扩充 2）。
+    expect(bigger.previousBestCm).toBe(280)
+    expect(first.previousBestCm).toBeUndefined()
   })
 
   it('merges by taking the larger count and size, the earliest first and the latest last catch', () => {

@@ -7,6 +7,20 @@ export interface KeyLabels {
   cancel: string
   left: string
   right: string
+  /** 开箱（规划 1.15.0）：键盘空格，手柄上方按钮（Xbox 的 Y；任天堂布局印着 X，面板按布局换）。 */
+  open: string
 }
-export const KEYBOARD_KEYS: KeyLabels = { action: 'F', cancel: 'Q', left: 'A ←', right: 'D →' }
-export const GAMEPAD_KEYS: KeyLabels = { action: 'A', cancel: 'B', left: '◀ 摇杆', right: '摇杆 ▶' }
+export const KEYBOARD_KEYS: KeyLabels = {
+  action: 'F',
+  cancel: 'Q',
+  left: 'A ←',
+  right: 'D →',
+  open: '空格',
+}
+export const GAMEPAD_KEYS: KeyLabels = {
+  action: 'A',
+  cancel: 'B',
+  left: '◀ 摇杆',
+  right: '摇杆 ▶',
+  open: 'Y',
+}

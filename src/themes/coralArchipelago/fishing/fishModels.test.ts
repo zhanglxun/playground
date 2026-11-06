@@ -146,12 +146,19 @@ describe('shared fish models', () => {
       }
     }
   })
-  it('keeps all 28 species reachable without replacing original collection IDs', () => {
+  it('keeps all 33 ordinary species reachable without replacing original collection IDs', () => {
     const ids = new Set<string>()
     for (const zone of ['shallow', 'reef', 'drop', 'open'] as const)
       for (const perfect of [false, true])
         for (let i = 0; i < 10000; i++)
-          ids.add(pickSpecies(zone, perfect, (i + 0.5) / 10000, { night: true, rain: true }).id)
+          ids.add(
+            pickSpecies(zone, perfect, (i + 0.5) / 10000, {
+              night: true,
+              rain: true,
+              dawn: true,
+              dusk: true,
+            }).id,
+          )
     // 钓场独有的鱼不在这四片水里出，另有测试（fishingGrounds.test.ts）。
     expect(ids).toEqual(new Set(FISH_SPECIES.filter((s) => !s.grounds).map((species) => species.id)))
     expect(ids.has('tuna')).toBe(true)

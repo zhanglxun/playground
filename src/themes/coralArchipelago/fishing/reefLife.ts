@@ -50,7 +50,7 @@ export const SILHOUETTES: readonly Silhouette[] = ['fish', 'ray', 'lamprey', 'je
  * 包围盒 ÷ 普通鱼模型的包围盒（1.16 × 0.52 × 0.46，2026-11-03 实测）。这样影子占的地方
  * 和原来的模型一样大，鱼群的 `scale` 不用重调。
  */
-const SILHOUETTE_PROPORTIONS: Partial<Record<FishLook['shape'], readonly [number, number, number]>> = {
+export const SILHOUETTE_PROPORTIONS: Partial<Record<FishLook['shape'], readonly [number, number, number]>> = {
   disc: [0.84, 3.65, 0.3],
   lantern: [1.1, 1.6, 1.3],
   salmon: [1, 0.96, 1],
@@ -329,6 +329,15 @@ const POPULATION: readonly Population[] = [
   { species: 'crystal-jelly', groups: 0, size: [1, 1], scale: 0.62, depth: 0.55, speed: 0.15, roam: 2.5 },
   { species: 'comb-jelly', groups: 0, size: [1, 1], scale: 0.5, depth: 0.6, speed: 0.2, roam: 2.5 },
   { species: 'immortal-jelly', groups: 0, size: [1, 1], scale: 0.35, depth: 0.4, speed: 0.12, roam: 2 },
+  // 发光湾补满（内容扩充 4）。萤火鱿是乌贼形，影子按火焰乌贼的剪影比例走。
+  { species: 'alarm-jelly', groups: 0, size: [1, 1], scale: 0.55, depth: 0.6, speed: 0.15, roam: 2.5 },
+  { species: 'firefly-squid', groups: 0, size: [1, 1], scale: 0.45, depth: 0.45, speed: 0.4, roam: 3 },
+  // 清晨、黄昏才出来的鱼（内容扩充 5）：平常的海里有自己的鱼群，只在那个时段画出来。
+  { species: 'parrotfish', groups: 2, size: [1, 2], scale: 0.7, depth: 0.45, speed: 0.45, roam: 3 },
+  { species: 'tarpon', groups: 1, size: [1, 1], scale: 1.3, depth: 0.9, speed: 1.6, roam: 9 },
+  { species: 'red-snapper', groups: 2, size: [2, 3], scale: 0.7, depth: 0.7, speed: 0.8, roam: 4 },
+  { species: 'eagle-ray', groups: 1, size: [1, 1], scale: 1.1, depth: 0.9, speed: 0.9, roam: 9 },
+  { species: 'mackerel', groups: 2, size: [5, 8], scale: 0.5, depth: 0.6, speed: 1.8, roam: 8 },
 ]
 
 export const REEF_LIFE_TUNING = {
@@ -402,6 +411,22 @@ export interface StaticGlow {
   active(conditions: FishingConditions): boolean
 }
 
+/**
+ * 白天也画的光晕点（规划 1.15.0 开箱仪式）：光柱一段一段（`stretch` 竖着拉长）、彩色细圆点、
+ * 掉箱溅起的水花。每帧现给；和发光鱼共用同一批柔光球，不多一次绘制。
+ */
+export interface ExtraGlows {
+  capacity: number
+  points(): readonly {
+    x: number
+    y: number
+    z: number
+    color: string
+    size: number
+    stretch?: number
+  }[]
+}
+
 /** 沉船周围常驻的鱼群：沉船礁开放后绕着船体一圈一圈游（不跟钓点）。 */
 export interface WreckSchool {
   x: number
@@ -426,6 +451,7 @@ export function createReefLife(
   layout: ArchipelagoLayout,
   staticGlows: readonly StaticGlow[] = [],
   wreckSchool?: WreckSchool,
+  extraGlows?: ExtraGlows,
 ) {
   const random = seededRandom(20261027)
   const candidates = fishingSpotCandidates(layout)
@@ -709,7 +735,13 @@ export function createReefLife(
           }`,
       }),
     ),
-    Math.max(1, glowers + staticGlows.length + FISHING_TUNING.activeSpots * SPOT_SCHOOL_MAX),
+    Math.max(
+      1,
+      glowers +
+        staticGlows.length +
+        FISHING_TUNING.activeSpots * SPOT_SCHOOL_MAX +
+        (extraGlows?.capacity ?? 0),
+    ),
   )
   lures.name = 'Reef life · glow lights'
   lures.frustumCulled = false
@@ -957,6 +989,15 @@ export function createReefLife(
       matrix.compose(position, quaternion.identity(), lureScale)
       lures.setMatrixAt(lureCount, matrix)
       lures.setColorAt(lureCount, glowColor(lamp.color))
+      lureCount++
+    }
+    for (const point of extraGlows?.points() ?? []) {
+      if (lureCount >= lures.instanceMatrix.count) break
+      position.set(point.x, point.y, point.z)
+      lureScale.set(point.size, point.size * (point.stretch ?? 1), point.size)
+      matrix.compose(position, quaternion.identity(), lureScale)
+      lures.setMatrixAt(lureCount, matrix)
+      lures.setColorAt(lureCount, glowColor(point.color))
       lureCount++
     }
     for (const shape of SILHOUETTES) batches[shape].commit(order[shape])

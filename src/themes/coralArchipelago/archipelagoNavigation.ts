@@ -3,6 +3,7 @@ import {
   createLoopRoute,
   type BoatBerth,
   type BoatNavigation,
+  type BoatPose,
 } from '../shared/boatNavigation'
 import { archipelagoHeight, findIsland, type ArchipelagoLayout } from './archipelagoGeometry'
 import { BERTH_SIDES, jettyFor, nearJetty } from './archipelagoJetties'
@@ -93,11 +94,41 @@ export function archipelagoBerths(layout: ArchipelagoLayout): BoatBerth[] {
 
 export function createArchipelagoNavigation(
   layout: ArchipelagoLayout,
-  /** 额外的障碍（沉船的船体）：返回 true 的地方不可通行。 */
+  /**
+   * 额外的障碍（沉船的船体、漂流的货轮）：返回 true 的地方不可通行。可以随时间变（货轮在动），
+   * 每次都现问。
+   */
   blocked?: (x: number, z: number) => boolean,
+  /**
+   * 移动的障碍压住了小艇（货轮转弯时船尾扫过来、驶回时）：返回这一帧把小艇轻推到哪里，没压住
+   * 返回 null。推到的地方必须是可航行水面才推，免得推上岸；小艇被压住时自己开不动，所以每帧都推。
+   */
+  push?: (x: number, z: number, dt: number) => { x: number; z: number } | null,
 ): BoatNavigation {
   const berths = archipelagoBerths(layout)
   const home = berths[0]!
+  const navigation = createArchipelagoBoat(layout, berths, home, blocked)
+  if (!push) return navigation
+  const step = navigation.update.bind(navigation)
+  navigation.update = (dt) => {
+    step(dt)
+    if (!navigation.active || !Number.isFinite(dt) || dt <= 0) return
+    const pose = navigation.pose as BoatPose
+    const out = push(pose.x, pose.z, Math.min(dt, 0.1))
+    if (out && isArchipelagoNavigable(layout, out.x, out.z)) {
+      pose.x = out.x
+      pose.z = out.z
+    }
+  }
+  return navigation
+}
+
+function createArchipelagoBoat(
+  layout: ArchipelagoLayout,
+  berths: BoatBerth[],
+  home: BoatBerth,
+  blocked?: (x: number, z: number) => boolean,
+): BoatNavigation {
   return createBoatNavigation({
     isNavigable: (x, z) => isArchipelagoNavigable(layout, x, z) && !blocked?.(x, z),
     initial: { x: home.x, z: home.z, heading: home.heading, speed: 0 },
