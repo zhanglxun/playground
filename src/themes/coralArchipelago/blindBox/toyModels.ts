@@ -1,9 +1,9 @@
 import type * as THREE from 'three'
 import { MeshKit } from './meshKit'
+import { buildCar } from './carModels'
 import {
   FACTION_EMBLEMS,
   type BoxEgg,
-  type CarBody,
   type DinoKind,
   type MechaPart,
   type MechaRobot,
@@ -29,77 +29,6 @@ function wheels(kit: MeshKit, xs: readonly number[], zs: readonly number[], radi
     for (const z of zs) {
       kit.cylinder([x, radius, z], radius, radius, width, 8, TIRE, { axis: 'x', cap: hub })
     }
-}
-
-// —— 赛车 ——
-
-const CAR_BUILDERS: Record<CarBody, (kit: MeshKit, p: ToyPalette) => void> = {
-  sports(kit, p) {
-    kit.box([0, 0.2, 0], [0.48, 0.16, 1], p.primary, { skip: ['bottom'] })
-    kit.box([0, 0.33, -0.08], [0.4, 0.12, 0.42], p.accent, { top: p.primary })
-    kit.box([0, 0.285, 0.33], [0.08, 0.012, 0.3], p.secondary)
-    kit.box([0, 0.36, -0.46], [0.46, 0.03, 0.1], p.secondary)
-    for (const x of [-0.18, 0.18]) kit.box([x, 0.31, -0.44], [0.03, 0.08, 0.04], DARK)
-    for (const x of [-0.16, 0.16]) kit.box([x, 0.22, 0.505], [0.1, 0.05, 0.01], p.trim)
-    wheels(kit, [-0.25, 0.25], [-0.3, 0.3], 0.12, 0.1, p.accent)
-  },
-  offroad(kit, p) {
-    kit.box([0, 0.36, 0], [0.5, 0.2, 0.9], p.primary, { skip: ['bottom'] })
-    kit.box([0, 0.55, -0.1], [0.46, 0.18, 0.5], p.trim, { top: p.primary })
-    kit.box([0, 0.33, 0.48], [0.44, 0.08, 0.06], p.secondary)
-    for (const x of [-0.18, 0.18]) kit.box([x, 0.66, -0.1], [0.03, 0.04, 0.5], DARK)
-    wheels(kit, [-0.28, 0.28], [-0.28, 0.28], 0.18, 0.14, p.secondary)
-  },
-  formula(kit, p) {
-    kit.box([0, 0.16, 0], [0.22, 0.12, 0.9], p.primary, { skip: ['bottom'] })
-    kit.box([0, 0.15, 0.5], [0.12, 0.06, 0.2], p.primary)
-    kit.box([0, 0.12, 0.6], [0.5, 0.02, 0.1], p.secondary)
-    kit.box([0, 0.38, -0.44], [0.5, 0.03, 0.12], p.secondary)
-    for (const x of [-0.12, 0.12]) kit.box([x, 0.28, -0.44], [0.03, 0.2, 0.04], DARK)
-    kit.sphere([0, 0.26, -0.02], [0.08, 0.07, 0.08], p.trim, 3, 6)
-    for (const x of [-0.16, 0.16]) kit.box([x, 0.17, -0.05], [0.12, 0.1, 0.3], p.secondary)
-    wheels(kit, [-0.27, 0.27], [-0.3, 0.32], 0.12, 0.13, p.accent)
-  },
-  rally(kit, p) {
-    kit.box([0, 0.24, 0], [0.48, 0.18, 0.92], p.primary, { skip: ['bottom'] })
-    kit.box([0, 0.41, -0.06], [0.44, 0.16, 0.48], p.accent, { top: p.primary })
-    kit.box([0, 0.34, 0.12], [0.49, 0.025, 0.7], p.secondary)
-    kit.box([0, 0.5, 0.06], [0.3, 0.02, 0.05], p.trim)
-    kit.box([0, 0.43, -0.45], [0.44, 0.025, 0.08], p.secondary)
-    wheels(kit, [-0.26, 0.26], [-0.3, 0.3], 0.13, 0.11, p.trim)
-  },
-  pickup(kit, p) {
-    kit.box([0, 0.5, 0.05], [0.5, 0.18, 0.9], p.primary, { skip: ['bottom'] })
-    kit.box([0, 0.67, 0.12], [0.46, 0.18, 0.34], p.accent, { top: p.primary })
-    kit.box([0, 0.62, -0.28], [0.5, 0.06, 0.34], p.secondary)
-    kit.box([0, 0.36, 0.05], [0.18, 0.12, 0.8], DARK)
-    for (const x of [-0.12, 0.12]) kit.box([x, 0.53, 0.505], [0.08, 0.05, 0.01], p.trim)
-    wheels(kit, [-0.3, 0.3], [-0.28, 0.32], 0.24, 0.18, p.secondary)
-  },
-  hotrod(kit, p) {
-    kit.box([0, 0.26, -0.05], [0.44, 0.16, 0.86], p.primary, { skip: ['bottom'] })
-    kit.box([0, 0.42, -0.2], [0.4, 0.16, 0.36], p.accent, { top: p.primary })
-    kit.box([0, 0.4, 0.28], [0.22, 0.12, 0.22], p.accent)
-    for (const x of [-0.06, 0.06]) kit.box([x, 0.5, 0.28], [0.04, 0.08, 0.04], p.trim)
-    // 车身两侧的火焰条纹。
-    for (const side of [-1, 1])
-      for (let i = 0; i < 3; i++)
-        kit.box([side * 0.222, 0.24 + (i - 1) * 0.035, 0.12 + i * 0.05], [0.005, 0.03, 0.3 - i * 0.06], p.secondary)
-    wheels(kit, [-0.24, 0.24], [0.28], 0.11, 0.08, p.accent)
-    wheels(kit, [-0.26, 0.26], [-0.3], 0.17, 0.14, p.accent)
-  },
-  buggy(kit, p) {
-    kit.box([0, 0.26, 0], [0.4, 0.1, 0.8], p.primary, { skip: ['bottom'] })
-    kit.box([0, 0.33, 0.3], [0.34, 0.08, 0.2], p.secondary)
-    for (const x of [-0.17, 0.17]) {
-      kit.box([x, 0.5, -0.05], [0.03, 0.34, 0.03], DARK)
-      kit.box([x, 0.66, -0.05], [0.03, 0.03, 0.3], DARK)
-      kit.box([x, 0.5, -0.2], [0.03, 0.34, 0.03], DARK)
-    }
-    kit.box([0, 0.66, -0.12], [0.37, 0.03, 0.03], DARK)
-    kit.box([0, 0.36, -0.1], [0.2, 0.12, 0.16], p.trim)
-    wheels(kit, [-0.25, 0.25], [-0.26, 0.28], 0.16, 0.12, p.secondary)
-  },
 }
 
 // —— 恐龙 ——
@@ -376,7 +305,7 @@ const EGG_BUILDERS: Record<BoxEgg['kind'], (kit: MeshKit, color: string) => void
 export function toyKit(toy: Toy): MeshKit {
   const kit = new MeshKit()
   if (toy.mecha) PART_BUILDERS[toy.mecha.part](kit, toy.mecha.robot)
-  else if (toy.car) CAR_BUILDERS[toy.car.body](kit, toy.palette)
+  else if (toy.car) buildCar(kit, toy.car.body, toy.palette)
   else if (toy.dino) DINO_BUILDERS[toy.dino.kind](kit, toy.palette)
   return kit
 }
