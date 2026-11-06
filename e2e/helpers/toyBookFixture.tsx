@@ -5,9 +5,9 @@ import { TOY_BOOK } from '../../src/themes/coralArchipelago/blindBox/toyBook'
 import type { CollectionEntry } from '../../src/save'
 import '../../src/styles/global.css'
 
-export function mountToyBookFixture() {
+export function mountToyBookFixture(allDinosaurs = false) {
   document.body.innerHTML = '<div id="toy-book-fixture"></div>'
-  const ids = ['car-01', 'mecha-1-head', 'egg-crab']
+  const ids = ['car-01', 'mecha-1-head', 'egg-crab', ...(allDinosaurs ? TOY_BOOK.shelves.find((shelf) => shelf.id === 'dino')!.entries.map((item) => item.id) : [])]
   const entries = new Map(ids.map((id) => [id, {
     entryId: id, ownerScope: 'fixture', slotId: 'fixture', collectionId: id.startsWith('egg-') ? 'boxeggs' : 'toys',
     catchCount: 1, bestSizeCm: 1, firstCaughtAt: '2026-11-06T00:00:00Z', lastCaughtAt: '2026-11-06T00:00:00Z',

@@ -161,7 +161,8 @@ describe('占位模型', () => {
     for (const toy of TOYS) {
       const kit = toyKit(toy)
       expect(kit.triangles, toy.id).toBeGreaterThan(20)
-      expect(kit.triangles, toy.id).toBeLessThan(900)
+      // 恐龙有专门的近景特征，最多同时展示一只；其余系列保持原有低模预算。
+      expect(kit.triangles, toy.id).toBeLessThan(toy.dino ? 2500 : 900)
     }
     for (const egg of BOX_EGGS) expect(eggKit(egg).triangles, egg.id).toBeGreaterThan(10)
   })

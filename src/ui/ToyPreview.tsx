@@ -147,10 +147,11 @@ export function ToyPreview({
       // 按最窄方向计算相机距离，竖屏和较窄的详情区也不会裁掉模型。
       const halfFov = THREE.MathUtils.degToRad(camera.fov / 2)
       const limitingFov = Math.min(halfFov, Math.atan(Math.tan(halfFov) * camera.aspect))
-      const distance = Math.max(radius * 3.8, (radius / Math.sin(limitingFov)) * 1.02)
-      // 海星平放在地上，稍高的视角能看清五只腕。
-      const flatEgg = egg?.kind === 'starfish'
-      camera.position.set(0, distance * (flatEgg ? 0.57 : 0.316), distance * (flatEgg ? 0.822 : 0.949))
+      const framing = toy?.dino ? (toy.dino.kind === 'brachiosaurus' ? 0.98 : 0.84) : 1
+      const distance = Math.max(radius * 3.8, (radius / Math.sin(limitingFov)) * 1.02) * framing
+      // 海星和翼龙的轮廓主要向两侧展开，稍高的视角能看清腕与翼膜。
+      const flatModel = egg?.kind === 'starfish' || toy?.dino?.kind === 'pterosaur'
+      camera.position.set(0, distance * (flatModel ? 0.57 : 0.316), distance * (flatModel ? 0.822 : 0.949))
       camera.lookAt(0, 0, 0)
       camera.updateProjectionMatrix()
     }

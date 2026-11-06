@@ -35,3 +35,21 @@ test('盲盒图鉴按物品显示模型、剪影和前后翻页', async ({ page 
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(book.getByRole('button', { name: '下一条 →' })).toBeVisible()
 })
+
+
+test('十只恐龙的图鉴详情都能打开并依次观察', async ({ page }) => {
+  await page.goto('/')
+  await page.evaluate(async () => {
+    const path = '/e2e/helpers/toyBookFixture.tsx'
+    ;(await import(path)).mountToyBookFixture(true)
+  })
+  const book = page.getByRole('dialog', { name: '钓鱼图鉴' })
+  await book.getByRole('button', { name: /恐龙.*10\/10/ }).click()
+  await book.locator('[data-entry="dino-01"] button').click()
+  for (let i = 1; i <= 10; i++) {
+    await expect(book.getByText(`${i} / 10`, { exact: true })).toBeVisible()
+    await expect(book.locator('.fish-preview-stage canvas')).toBeVisible()
+    if (i < 10) await book.getByRole('button', { name: '下一条 →' }).click()
+  }
+  await expect(book.getByRole('button', { name: '下一条 →' })).toBeDisabled()
+})
