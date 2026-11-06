@@ -9,9 +9,15 @@ import {
   freighterHullKit,
   grappleHeadKit,
   markerKit,
-  sternWakeKit,
+  foamPatchKit,
 } from './freighterGeometry'
-import { CONTAINER_COLORS, DECK_SLOTS, HULL_HALF_LENGTH } from './freighterShape'
+import {
+  CONTAINER_COLORS,
+  DECK_SLOTS,
+  HULL_HALF_LENGTH,
+  HULL_HALF_WIDTH,
+  shipToWorld,
+} from './freighterShape'
 import { MeshKit, toyMaterialParameters } from './meshKit'
 import { bobberGeometry } from '../fishing/fishingVisuals'
 
@@ -154,6 +160,11 @@ const hash = (n: number) => {
 /** 同时画的浮箱段数：水里最多 `floatCap` 只，加上正在沉的、正被拖着的。 */
 const BOX_SLOTS = 8
 
+/** 同时留在水面上的白沫丛数、每丛能活几秒、每航行多远留一批。 */
+const TRAIL = 72
+const TRAIL_LIFE = 13
+const TRAIL_SPACING = 1.1
+
 export function createFreighterVisuals(
   ctx: LowPolyModelContext,
   root: THREE.Object3D,
@@ -166,7 +177,7 @@ export function createFreighterVisuals(
   const boxVertices = vertices(sample.body)
   const roofVertices = vertices(sample.roof)
   const foam = foamKit()
-  const wakes = [sternWakeKit(0), sternWakeKit(1)]
+  const patches = [0, 1, 2, 3].map((v) => foamPatchKit(v))
   const bow = bowWaveKit()
   const claw = grappleHeadKit()
   const marker = markerKit()
@@ -180,7 +191,8 @@ export function createFreighterVisuals(
   }
   const hullChunk = chunks.add(vertices(hullKit))
   const deckChunks = DECK_SLOTS.map(() => chunks.add(boxVertices + roofVertices))
-  const wakeChunk = chunks.add(Math.max(...wakes.map(vertices)))
+  // 尾浪：留在水面上的一丛丛碎白沫，各占一段，轮流使用（最老的先被顶掉）。
+  const trailChunks = Array.from({ length: TRAIL }, () => chunks.add(Math.max(...patches.map(vertices))))
   const bowChunk = chunks.add(vertices(bow))
   const boxChunks = Array.from({ length: BOX_SLOTS }, () => ({
     body: chunks.add(boxVertices),
@@ -238,6 +250,20 @@ export function createFreighterVisuals(
   let lastTime = 0
   /** 平滑过的航速（单位/秒）：船头波、船尾白沫的大小跟着它，停下来慢慢收掉。 */
   let wakeSpeed = 0
+  let trailTravel = 0
+  let trailNext = 0
+  let trailCount = 0
+  const trail = Array.from({ length: TRAIL }, (_, index) => ({
+    index,
+    on: false,
+    x: 0,
+    z: 0,
+    vx: 0,
+    vz: 0,
+    yaw: 0,
+    size: 1,
+    age: 0,
+  }))
 
   const compose = (x: number, y: number, z: number, rx: number, ry: number, rz: number, s = 1) => {
     position.set(x, y, z)
@@ -280,6 +306,12 @@ export function createFreighterVisuals(
       mesh.visible = anything
       if (!freighter || !cargo || !anything) {
         lastPose = null
+        // 什么都不画的时候，把留在水面上的白沫也清掉（下次回来不会冒出旧的）。
+        for (const slot of trail)
+          if (slot.on) {
+            slot.on = false
+            chunks.place(trailChunks[slot.index]!, null)
+          }
         chunks.flush()
         return
       }
@@ -305,17 +337,36 @@ export function createFreighterVisuals(
         lastPose = { x: pose.x, z: pose.z }
         if (dt > 0) wakeSpeed += (Math.min(moved, freighter.cruiseSpeed * 3) - wakeSpeed) * (1 - Math.exp(-dt * 1.5))
         const ratio = Math.min(1.6, wakeSpeed / Math.max(0.01, freighter.cruiseSpeed))
+        // 尾浪：每航行一小段，在船尾两侧和船舷边「留」下几丛碎白沫，留在世界坐标里，
+        // 慢慢散开、缩小、消失；船停了就不再留，已经留下的自己散完。
+        trailTravel += moved * dt
+        if (ratio > 0.12 && trailTravel >= TRAIL_SPACING) {
+          trailTravel = 0
+          const strength = Math.min(1, ratio)
+          const spawn = (lx: number, lz: number, size: number, outward: number) => {
+            const at = shipToWorld(pose, lx, lz)
+            const slot = trail[trailNext]!
+            trailNext = (trailNext + 1) % TRAIL
+            slot.x = at.x
+            slot.z = at.z
+            slot.size = size * (0.6 + 0.5 * strength)
+            slot.yaw = hash(trailCount * 3.1) * Math.PI * 2
+            slot.age = 0
+            slot.vx = Math.sin(pose.heading + Math.PI / 2) * outward
+            slot.vz = Math.cos(pose.heading + Math.PI / 2) * outward
+            slot.on = true
+            chunks.setKit(trailChunks[slot.index]!, patches[trailCount % patches.length]!, `patch-${trailCount % patches.length}`)
+            trailCount++
+          }
+          // 船尾螺旋桨搅出来的（宽、多）和船舷两侧刮出来的（窄、向外散）。
+          spawn(-1.4, -HULL_HALF_LENGTH + 0.2, 1.15, -0.18)
+          spawn(1.4, -HULL_HALF_LENGTH + 0.2, 1.15, 0.18)
+          spawn((hash(trailCount) - 0.5) * 1.2, -HULL_HALF_LENGTH - 1.2, 1.4, 0)
+          spawn(-HULL_HALF_WIDTH - 0.4, HULL_HALF_LENGTH * 0.45, 0.8, -0.3)
+          spawn(HULL_HALF_WIDTH + 0.4, HULL_HALF_LENGTH * 0.45, 0.8, 0.3)
+        }
+        const bowPulse = 1 + 0.06 * Math.sin(t * 2.3)
         if (ratio > 0.04) {
-          chunks.setKit(wakeChunk, wakes[Math.floor(t * 2.5) % 2]!, `wake-${Math.floor(t * 2.5) % 2}`)
-          const length = B.wakeLength * Math.min(1, ratio) * (1 + 0.04 * Math.sin(t * 1.7))
-          const width = 4.6 + ratio * 2.2
-          chunks.place(
-            wakeChunk,
-            new THREE.Matrix4().multiplyMatrices(
-              ship,
-              new THREE.Matrix4().makeTranslation(0, 0.05, -HULL_HALF_LENGTH + 0.6).scale(new THREE.Vector3(width, 1, length)),
-            ),
-          )
           const bowLength = 5 + 7 * Math.min(1, ratio)
           chunks.place(
             bowChunk,
@@ -323,17 +374,35 @@ export function createFreighterVisuals(
               ship,
               new THREE.Matrix4()
                 .makeTranslation(0, 0.06, HULL_HALF_LENGTH + 0.9)
-                .scale(new THREE.Vector3(5 + ratio * 2, 1, bowLength)),
+                .scale(new THREE.Vector3((5 + ratio * 2) * bowPulse, 1, bowLength)),
             ),
           )
         } else {
-          chunks.place(wakeChunk, null)
           chunks.place(bowChunk, null)
         }
       } else {
         lastPose = null
         wakeSpeed = 0
-        for (const index of [hullChunk, ...deckChunks, wakeChunk, bowChunk]) chunks.place(index, null)
+        for (const index of [hullChunk, ...deckChunks, bowChunk]) chunks.place(index, null)
+      }
+
+      // 留在水面上的白沫：每丛慢慢散开、缩小，到寿命就收掉（船开走、停下、驶离以后也照常散完）。
+      for (const slot of trail) {
+        if (!slot.on) continue
+        slot.age += dt
+        const u = slot.age / TRAIL_LIFE
+        if (u >= 1) {
+          slot.on = false
+          chunks.place(trailChunks[slot.index]!, null)
+          continue
+        }
+        slot.x += slot.vx * dt
+        slot.z += slot.vz * dt
+        const scale = slot.size * (0.55 + 1.1 * Math.sqrt(u)) * (1 - u * u)
+        chunks.place(
+          trailChunks[slot.index]!,
+          compose(slot.x, 0.04 + (slot.index % 6) * 0.004, slot.z, 0, slot.yaw + slot.age * 0.1, 0, scale),
+        )
       }
 
       // 水里的箱子：各漂各的（世界坐标），刚掉下来的先从甲板翻下去，沉的往下沉、冒泡。

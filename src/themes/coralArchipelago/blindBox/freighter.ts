@@ -247,9 +247,12 @@ export class CargoStock {
 
   /** 箱子拖到船边、开了：水里少一只。 */
   consume(id: number): FloatingBox | null {
-    const index = this.boxes.findIndex((one) => one.id === id)
-    if (index < 0) return null
-    return this.boxes.splice(index, 1)[0]!
+    const box = this.boxes.find((one) => one.id === id)
+    if (!box || box.sinking > 0) return null
+    // 开完的箱子不是凭空消失：和没人捞的一样慢慢沉下去、冒泡，沉完了才从列表里去掉。
+    box.hooked = false
+    box.sinking = 1e-6
+    return box
   }
 
   takeHorns(): HornEvent[] {
@@ -329,7 +332,7 @@ export class Freighter {
 
   constructor(
     readonly route: FreighterRoute,
-    random: () => number,
+    private readonly random: () => number,
     private readonly tuning: BlindBoxTuning = BLIND_BOX_TUNING,
     /** 箱子能漂到的地方（世界设置：可航行水面且在软边界内）；默认只守软边界。 */
     readonly water: (x: number, z: number) => boolean = (x, z) =>
@@ -368,19 +371,7 @@ export class Freighter {
    */
   appear(near?: { x: number; z: number }): void {
     if (this.cargo.phase !== 'hidden') return
-    if (near) {
-      let best = 0,
-        bestDistance = Infinity
-      for (let d = 0; d < this.route.length; d += 4) {
-        const p = this.route.poseAt(d)
-        const gap = Math.hypot(p.x - near.x, p.z - near.z)
-        if (gap < bestDistance) {
-          bestDistance = gap
-          best = d
-        }
-      }
-      this.distance = best
-    }
+    this.distance = this.pickEntry(near ?? null)
     this.cargo.arrive()
     this.place()
   }
@@ -391,7 +382,11 @@ export class Freighter {
    */
   update(dt: number, player: { x: number; z: number } | null, hold: boolean): void {
     if (!(dt > 0)) return
+    const before = this.cargo.phase
     this.cargo.update(dt, hold, { pose: this.pose, speed: this.velocity, water: this.water })
+    // 卸完货再回来：每次从环线上另一个地方驶进来，不是每次都停在同一处。
+    if (before !== 'arriving' && this.cargo.phase === 'arriving')
+      this.distance = this.pickEntry(player)
     if (!this.visible) {
       this.velocity = 0
       return
@@ -404,6 +399,21 @@ export class Freighter {
     if (Math.abs(this.velocity) < 1e-4 && target === 0) this.velocity = 0
     this.distance = (this.distance + this.velocity * dt) % this.route.length
     this.place()
+  }
+
+  /**
+   * 驶进来的地方：环线上随机一处，离小艇 45～150（不贴脸、也不在天边）；挑不出来就随便一处。
+   */
+  private pickEntry(near: { x: number; z: number } | null): number {
+    const candidates: number[] = []
+    if (near)
+      for (let d = 0; d < this.route.length; d += 4) {
+        const p = this.route.poseAt(d)
+        const gap = Math.hypot(p.x - near.x, p.z - near.z)
+        if (gap >= 45 && gap <= 150) candidates.push(d)
+      }
+    if (candidates.length) return candidates[Math.floor(this.random() * candidates.length) % candidates.length]!
+    return this.random() * this.route.length
   }
 
   /** 小艇挡在船头前方（或已经和船体重叠）：货轮停下来等它让开。 */

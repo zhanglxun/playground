@@ -174,8 +174,9 @@ function CeremonyStage({ reveal }: { reveal: BoxReveal }) {
     key.position.set(-3, 5, 6)
     scene.add(key)
     const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100)
-    camera.position.set(0, 1.6, 9.5)
-    camera.lookAt(0, 0.6, 0)
+    // 取景留足高度：玩具升到最高、光柱冲上去都在画面里（原来玩具顶上被裁掉一截）。
+    camera.position.set(0, 2.0, 13)
+    camera.lookAt(0, 1.5, 0)
     const disposables: { dispose(): void }[] = []
     const material = new THREE.MeshStandardMaterial(toyMaterialParameters)
     disposables.push(material)
@@ -213,11 +214,23 @@ function CeremonyStage({ reveal }: { reveal: BoxReveal }) {
       depthWrite: false,
       side: THREE.DoubleSide,
     })
-    const beamGeometry = new THREE.CylinderGeometry(0.75, 1.0, 9, 20, 1, true)
-    disposables.push(beamMaterial, beamGeometry)
+    const beamGeometry = new THREE.CylinderGeometry(1.0, 1.35, 12, 24, 1, true)
+    // 里面再套一根更亮更细的芯，光柱才有「实心」的亮度。
+    const coreMaterial = new THREE.MeshBasicMaterial({
+      color: colors.beam === '#ffffff' ? '#fff6d8' : colors.beam,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+    const coreGeometry = new THREE.CylinderGeometry(0.4, 0.55, 12, 16, 1, true)
+    disposables.push(beamMaterial, beamGeometry, coreMaterial, coreGeometry)
     const beam = new THREE.Mesh(beamGeometry, beamMaterial)
-    beam.position.y = 4.8
-    scene.add(beam)
+    beam.position.y = 6
+    const core = new THREE.Mesh(coreGeometry, coreMaterial)
+    core.position.y = 6
+    scene.add(beam, core)
     // 细圆点：屏幕上约 4px 的圆点（不随远近变大、不拖尾），靠数量撑密度。
     const sparkPositions = new Float32Array(SPARKS * 3)
     const sparkColors = new Float32Array(SPARKS * 3)
@@ -290,9 +303,20 @@ function CeremonyStage({ reveal }: { reveal: BoxReveal }) {
         roof.position.set(fly * 1.6, fly * 5 - fly * fly * 2.4, fly * 0.8)
         roof.rotation.set(fly * 5, 0, fly * 3)
       }
-      const glow = since < 0 ? 0 : Math.min(1, since / 0.15) * Math.max(0.25, 1 - Math.max(0, since - 2.5) / 2)
-      beamMaterial.opacity = 0.55 * glow
-      beam.scale.set(0.6 + glow * 0.5, Math.min(1, Math.max(0.05, since / 0.4)), 0.6 + glow * 0.5)
+      // 光柱：炸开那一刻最亮，之后收到一半亮度一直留到卡片（原来 2.5 秒后就淡得看不见了）。
+      const glow = since < 0 ? 0 : Math.min(1, since / 0.12) * Math.max(0.5, 1 - Math.max(0, since - 1.2) / 2)
+      const pulse = 1 + 0.06 * Math.sin(now * 0.012)
+      beamMaterial.opacity = 0.8 * glow
+      coreMaterial.opacity = 0.95 * glow
+      const beamRise = Math.min(1, Math.max(0.05, since / 0.3))
+      beam.scale.set((0.8 + glow * 0.4) * pulse, beamRise, (0.8 + glow * 0.4) * pulse)
+      core.scale.set(pulse, beamRise, pulse)
+      beam.position.y = core.position.y = 0.5 + 5.5 * beamRise
+      // 开完的箱子沉下去、缩没（炸开以后 0.25 秒起，0.7 秒内），不再一直杵在中间。
+      const sunk = since < 0.25 ? 0 : Math.min(1, (since - 0.25) / 0.7)
+      pivot.position.y -= sunk * 3.2
+      pivot.scale.setScalar(1.3 * (1 - sunk))
+      pivot.visible = sunk < 1
       for (let i = 0; i < SPARKS; i++) {
         const life = since < 0 ? -1 : ((since * 0.55 + hash(i)) % 1.4) / 1.4
         if (life < 0 || since < hash(i + 40) * 0.3) {
@@ -315,7 +339,7 @@ function CeremonyStage({ reveal }: { reveal: BoxReveal }) {
       const rise = stage === 'reveal' ? Math.min(1, elapsed / stages.reveal) : stage === 'card' ? 1 : 0
       toyPivot.visible = rise > 0
       const ease = 1 - (1 - rise) ** 3
-      toyPivot.position.set(0, 0.6 + ease * 1.9 + Math.sin(now * 0.002) * 0.08, 0.2)
+      toyPivot.position.set(0, 0.6 + ease * 1.5 + Math.sin(now * 0.002) * 0.08, 0.2)
       toyPivot.rotation.set(0, now * 0.0012, reveal.tier === 'empty' ? Math.sin(now * 0.008) * 0.25 : 0)
       renderer.render(scene, camera)
       frame = requestAnimationFrame(draw)

@@ -474,3 +474,34 @@ export function markerKit(): MeshKit {
   kit.cylinder([0, 0.35, 0], 0.42, 0, 0.7, 6, '#ffd84a', { cap: '#ffe58a' })
   return kit
 }
+
+/**
+ * 一小丛碎白沫（第三轮）：几片大小不一的小六边形，散在一小块水面上。货轮每航行一小段就在船尾
+ * 和船舷边「留」下几丛，**留在世界坐标里不跟着船走**，慢慢散开变小、消失——这才是一条会拖尾
+ * 的浪，不是粘在船尾的一块硬板。正反两面都画（不挑朝向）。
+ */
+export function foamPatchKit(variant: number): MeshKit {
+  const kit = new MeshKit()
+  const noise = (n: number) => {
+    const x = Math.sin(n * 127.1 + 311.7) * 43758.5453
+    return x - Math.floor(x)
+  }
+  const tints = [FOAM, '#e4f6f5', '#cdeceb']
+  for (let i = 0; i < 5; i++) {
+    const cx = (noise(variant * 13 + i * 3 + 1) - 0.5) * 1.9,
+      cz = (noise(variant * 17 + i * 5 + 2) - 0.5) * 1.9
+    const r = 0.32 + noise(variant * 19 + i * 7 + 3) * 0.42
+    const color = tints[(i + variant) % tints.length]!
+    const ring = (k: number): V3 => [cx + Math.sin((k * Math.PI) / 3) * r, 0, cz + Math.cos((k * Math.PI) / 3) * r * 1.3]
+    const centre: V3 = [cx, 0, cz]
+    for (const [a, b, d] of [
+      [0, 1, 2],
+      [2, 3, 4],
+      [4, 5, 6],
+    ] as const) {
+      kit.quad(centre, ring(a), ring(b), ring(d), color)
+      kit.quad(centre, ring(d), ring(b), ring(a), color)
+    }
+  }
+  return kit
+}

@@ -26,13 +26,13 @@ import {
 const DIRECTIONS = 36
 const RADII = Array.from({ length: 15 }, (_, i) => 60 + i * 4)
 /** 理想半径：在外圈，又给外侧的浮箱留出离软边界（130）的余量。 */
-const PREFERRED_RADIUS = 108
-const ISLAND_CLEARANCE = 14
+const PREFERRED_RADIUS = 112
+const ISLAND_CLEARANCE = 19
 /**
  * 船体、浮箱、跟船钓点离钓场中心至少这么远：钓场自己的钓点圈 + 钓点圈半径 3.5 + 余量
  * （沉船礁的圈 13.5，其他钓场 7）。
  */
-const groundClearance = (site: Pick<GroundSite, 'ground'>) => (site.ground.id === 'wreck' ? 20 : 14)
+const groundClearance = (site: Pick<GroundSite, 'ground'>) => (site.ground.id === 'wreck' ? 17 : 14)
 const BERTH_CLEARANCE = 25
 const FERRY_CLEARANCE = 5
 

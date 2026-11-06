@@ -128,7 +128,12 @@ describe('抓钩捞箱：大圈 + 自动靠泊（第二轮）', () => {
     expect(stage(session)).toBe('spin')
     const opened = session.takeBoxOpenings()
     expect(opened).toHaveLength(1)
-    // 开一只，水里就少一只。
+    // 开一只，水里就少一只：开完的箱子不凭空消失，和没人捞的一样慢慢沉下去，沉完才去掉。
+    expect(freighter.cargo.available).not.toContain(box)
+    expect(box.sinking).toBeGreaterThan(0)
+    run(session, pose, 0.1)
+    expect(freighter.cargo.boxes).toContain(box)
+    run(session, pose, T.sinkSeconds + 0.2)
     expect(freighter.cargo.boxes).not.toContain(box)
     expect(session.snapshot()).toMatchObject({ phase: 'box', stage: 'spin', reveal: opened[0] })
     // 仪式自己走完：转 → 炸开 → 升起 → 卡片，卡片等「收下」。

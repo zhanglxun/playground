@@ -83,6 +83,8 @@ export const BLIND_BOX_TUNING = {
   hookBreakDistance: 30,
   /** 收绳把箱子沿水面拖过来的速度（单位/秒）。 */
   pullSpeed: 9,
+  /** 收绳至少这么多秒：离得近也要拉一小会儿，面板上的进度条才看得清。 */
+  pullMinSeconds: 2.2,
   /** 靠泊点：小艇右舷外这么远（跟着小艇走）。 */
   dockOffset: 3.2,
   /**

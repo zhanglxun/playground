@@ -185,6 +185,8 @@ type Phase =
       /** 正在等鱼时进来的：浮标落点（先把鱼线从这里收回来）。 */
       landing: { x: number; z: number } | null
       reveal: BoxReveal | null
+      /** 开始收绳时箱子离靠泊点多远（收绳按它定速度，保证至少 `pullMinSeconds`）。 */
+      pullFrom: number
     }
   | {
       kind: 'result'
@@ -532,6 +534,7 @@ export class FishingSession implements BoatFishing {
       side: this.dockPoint(pose),
       landing,
       reveal: null,
+      pullFrom: 0,
     }
   }
 
@@ -567,7 +570,10 @@ export class FishingSession implements BoatFishing {
         if (phase.elapsed >= stages.stow) next('hook')
         return
       case 'hook':
-        if (phase.elapsed >= stages.hook) next('pull')
+        if (phase.elapsed >= stages.hook) {
+          phase.pullFrom = Math.hypot(phase.side.x - phase.box.x, phase.side.z - phase.box.z)
+          next('pull')
+        }
         return
       case 'pull': {
         // 收绳：箱子沿水面朝靠泊点拖过来，靠泊点每帧跟着小艇走。
@@ -575,7 +581,7 @@ export class FishingSession implements BoatFishing {
         const dx = phase.side.x - phase.box.x,
           dz = phase.side.z - phase.box.z
         const distance = Math.hypot(dx, dz)
-        const step = B.pullSpeed * dt
+        const step = this.pullSpeed(phase) * dt
         if (distance <= step + 0.05) {
           phase.box.x = phase.side.x
           phase.box.z = phase.side.z
@@ -604,6 +610,11 @@ export class FishingSession implements BoatFishing {
         if (pressed || phase.elapsed > stages.card) this.phase = { kind: 'idle' }
         return
     }
+  }
+
+  /** 收绳的速度：最快 `pullSpeed`，离得近就放慢，至少拉 `pullMinSeconds` 秒。 */
+  private pullSpeed(phase: Extract<Phase, { kind: 'box' }>): number {
+    return Math.min(B.pullSpeed, Math.max(2, phase.pullFrom / B.pullMinSeconds))
   }
 
   /** 箱子靠泊了：水里少一只，抽结果、记进图鉴、开始冷却。 */
@@ -687,7 +698,7 @@ export class FishingSession implements BoatFishing {
         const stages = B.stages
         const duration =
           phase.stage === 'pull'
-            ? Math.hypot(phase.side.x - phase.box.x, phase.side.z - phase.box.z) / B.pullSpeed +
+            ? Math.hypot(phase.side.x - phase.box.x, phase.side.z - phase.box.z) / this.pullSpeed(phase) +
               phase.elapsed
             : phase.stage === 'card'
               ? null

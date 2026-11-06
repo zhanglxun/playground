@@ -302,4 +302,33 @@ describe('货轮在海上（移动障碍）', () => {
     expect(freighter.cargo.phase).toBe('present')
     expect(freighter.offset).toBe(0)
   })
+
+  it('does not come back to the same spot every time it restocks', () => {
+    const player = { x: 0, z: 60 }
+    const spots = new Set<string>()
+    for (let seed = 1; seed <= 6; seed++) {
+      const freighter = new Freighter(route, seededRandom(seed))
+      freighter.appear(player)
+      // 驶进来的地方离小艇不贴脸、也不在天边。
+      const base = route.poseAt(freighter.distance)
+      const gap = Math.hypot(base.x - player.x, base.z - player.z)
+      expect(gap).toBeGreaterThanOrEqual(45)
+      expect(gap).toBeLessThanOrEqual(150)
+      spots.add(freighter.distance.toFixed(0))
+    }
+    expect(spots.size).toBeGreaterThan(2)
+    // 卸完货走了、隔十分钟装满货回来，也换了个地方进场。
+    const freighter = new Freighter(route, seededRandom(4))
+    freighter.appear(player)
+    const first = freighter.distance
+    const cargo = freighter.cargo
+    cargo.update(T.sailSeconds + 1, true)
+    cargo.deck = 0
+    cargo.boxes.length = 0
+    for (let i = 0; i < 400 && cargo.phase !== 'leaving'; i++) freighter.update(0.5, player, false)
+    expect(cargo.phase).toBe('leaving')
+    for (let i = 0; i < 4000 && cargo.phase !== 'arriving'; i++) freighter.update(0.5, player, false)
+    expect(cargo.phase).toBe('arriving')
+    expect(Math.abs(freighter.distance - first)).toBeGreaterThan(8)
+  })
 })

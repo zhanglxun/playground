@@ -592,5 +592,15 @@ function BoxPanel({
 }) {
   const title = BOX_STAGE_TITLES[fishing.stage as keyof typeof BOX_STAGE_TITLES]
   if (!title) return null
-  return <Heading title={title} onCancel={onCancel} cancelLabel="放弃" cancelKey={keys.cancel} />
+  // 收绳：和钓鱼收线一样有进度条，看着箱子一点一点被拖到船边。
+  const pull =
+    fishing.stage === 'pull' && fishing.duration
+      ? Math.min(1, Math.max(0, fishing.elapsed / fishing.duration))
+      : null
+  return (
+    <>
+      <Heading title={title} onCancel={onCancel} cancelLabel="放弃" cancelKey={keys.cancel} />
+      {pull !== null && <Meter label="收绳进度" value={pull} className="progress" />}
+    </>
+  )
 }

@@ -4665,8 +4665,11 @@ button:disabled {
   position: fixed;
   inset: 0;
   z-index: 30;
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   pointer-events: none;
 }
 
@@ -4688,7 +4691,7 @@ button:disabled {
   position: relative;
   display: grid;
   width: min(440px, 92vw);
-  height: min(440px, 60vh);
+  height: min(420px, 46vh);
   place-items: center;
 }
 
@@ -4751,8 +4754,7 @@ button:disabled {
 }
 
 .box-ceremony-card {
-  position: absolute;
-  bottom: 8vh;
+  position: relative;
   display: grid;
   width: min(340px, calc(100% - 32px));
   justify-items: center;
