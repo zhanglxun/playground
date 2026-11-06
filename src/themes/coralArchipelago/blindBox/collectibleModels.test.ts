@@ -17,6 +17,20 @@ describe('盲盒模型', () => {
     for (const toy of TOYS.filter((item) => item.dino || item.mecha)) checkModel(toyKit(toy))
     for (const egg of BOX_EGGS) checkModel(eggKit(egg))
   })
+  it('霸王龙尾巴从身体向后逐渐收尖', () => {
+    const trex = TOYS.find((item) => item.dino?.kind === 'trex')!
+    const positions = toyKit(trex).positions
+    const section = (z: number) => {
+      let width = 0
+      for (let i = 0; i < positions.length; i += 3)
+        if (Math.abs(positions[i + 2]! - z) < 0.001) width = Math.max(width, Math.abs(positions[i]!))
+      return width
+    }
+    const tip = section(-0.59)
+    const root = section(-0.17)
+    expect(tip).toBeGreaterThan(0)
+    expect(root).toBeGreaterThan(tip * 3)
+  })
   it('六位角色都有整机和各自的变形形态', () => {
     expect(MECHA_ROBOTS).toHaveLength(6)
     for (const robot of MECHA_ROBOTS) {

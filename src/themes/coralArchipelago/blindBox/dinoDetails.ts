@@ -36,8 +36,8 @@ export function detailDino(kit: MeshKit, kind: DinoKind, p: ToyPalette): void {
       for (const z of [-0.18, -0.05, 0.08]) kit.sphere([0.14, 0.42, z], [0.035, 0.025, 0.045], p.secondary, 3, 6)
       break
     case 'pterosaur':
-      eyes(kit, 0.04, 0.52, 0.23, 0.015)
-      for (const s of [-1, 1]) kit.box([s * 0.23, 0.49, -0.03], [0.32, 0.012, 0.018], p.accent, { rotation: [0, s * 0.35, s * 0.1] })
+      eyes(kit, 0.04, 0.32, 0.23, 0.015)
+      for (const s of [-1, 1]) kit.box([s * 0.23, 0.29, -0.03], [0.32, 0.012, 0.018], p.accent, { rotation: [0, s * 0.35, s * 0.1] })
       break
     case 'raptor':
       eyes(kit, 0.06, 0.58, 0.3, 0.016)

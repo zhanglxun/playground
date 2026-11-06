@@ -27,6 +27,11 @@ export function FishPreview({ fish, sizeCm, shiny = false }: { fish: FishCatalog
   const reduced = useRef(false)
   const pointers = useRef(new Map<number, { x: number; y: number }>())
   const drag = useRef<{ id: number; x: number; y: number } | null>(null)
+  const endPointer = (id: number) => {
+    pointers.current.delete(id)
+    const remaining = pointers.current.entries().next().value
+    drag.current = remaining ? { id: remaining[0], ...remaining[1] } : null
+  }
 
   useEffect(() => {
     const element = host.current!
@@ -264,17 +269,18 @@ export function FishPreview({ fish, sizeCm, shiny = false }: { fish: FishCatalog
         look.inflates && demo ? Math.sin(Math.PI * (1 - value.demo / 3)) : 0,
       )
       const fov = THREE.MathUtils.degToRad(camera.fov / 2)
+      // 程序鱼的鳍和体型在着色器中拉伸，长鳍需要比原始几何包围盒留更多余量。
+      let framing = 0.68
+      if (fish.id === 'blue-shark' && detailedModel) framing = 0.5
+      else if (['angel', 'butterfly'].includes(look.body ?? '')) framing = 1.45
+      else if (['box-jelly', 'siphonophore'].includes(look.body ?? '')) framing = 1.22
+      else if (['seahorse', 'garden-eel', 'jellyfish'].includes(look.shape)) framing = 0.95
+      else if (look.fins === 'filament') framing = 1.9
+      else if (look.fins) framing = 1.15
+      else if (['ray', 'swallower', 'fangtooth', 'lamprey'].includes(look.shape)) framing = 0.82
       camera.position.z =
-        ((radius / Math.sin(Math.min(fov, Math.atan(Math.tan(fov) * camera.aspect)))) *
-          (fish.id === 'blue-shark' && detailedModel
-            ? 0.5
-            : ['seahorse', 'garden-eel', 'jellyfish'].includes(look.shape)
-              ? 0.95
-              : look.fins
-                ? 0.9
-                : ['ray', 'swallower', 'fangtooth', 'lamprey'].includes(look.shape)
-                  ? 0.82
-                  : 0.68)) /
+        (radius * framing) /
+        Math.sin(Math.min(fov, Math.atan(Math.tan(fov) * camera.aspect))) /
         value.zoom
       renderer.render(scene, camera)
       frame = requestAnimationFrame(render)
@@ -337,16 +343,13 @@ export function FishPreview({ fish, sizeCm, shiny = false }: { fish: FishCatalog
           previous.y = event.clientY
         }}
         onPointerUp={(event) => {
-          pointers.current.delete(event.pointerId)
-          drag.current = null
+          endPointer(event.pointerId)
         }}
         onPointerCancel={(event) => {
-          pointers.current.delete(event.pointerId)
-          drag.current = null
+          endPointer(event.pointerId)
         }}
         onLostPointerCapture={(event) => {
-          pointers.current.delete(event.pointerId)
-          drag.current = null
+          endPointer(event.pointerId)
         }}
       >
         <div className="fish-preview-fallback">

@@ -38,6 +38,11 @@ export function ToyPreview({
   const settings = useRef({ yaw: -0.6, pitch: 0, zoom: 1, auto: false, paused: false, demo: 0 })
   const pointers = useRef(new Map<number, { x: number; y: number }>())
   const drag = useRef<{ id: number; x: number; y: number } | null>(null)
+  const endPointer = (id: number) => {
+    pointers.current.delete(id)
+    const remaining = pointers.current.entries().next().value
+    drag.current = remaining ? { id: remaining[0], ...remaining[1] } : null
+  }
   const reset = () => {
     settings.current = { yaw: -0.6, pitch: 0, zoom: 1, auto: false, paused: false, demo: 0 }
     setAuto(false)
@@ -139,6 +144,14 @@ export function ToyPreview({
         height = element.clientHeight || 220
       renderer.setSize(width, height, false)
       camera.aspect = width / height
+      // 按最窄方向计算相机距离，竖屏和较窄的详情区也不会裁掉模型。
+      const halfFov = THREE.MathUtils.degToRad(camera.fov / 2)
+      const limitingFov = Math.min(halfFov, Math.atan(Math.tan(halfFov) * camera.aspect))
+      const distance = Math.max(radius * 3.8, (radius / Math.sin(limitingFov)) * 1.02)
+      // 海星平放在地上，稍高的视角能看清五只腕。
+      const flatEgg = egg?.kind === 'starfish'
+      camera.position.set(0, distance * (flatEgg ? 0.57 : 0.316), distance * (flatEgg ? 0.822 : 0.949))
+      camera.lookAt(0, 0, 0)
       camera.updateProjectionMatrix()
     }
     resize()
@@ -233,16 +246,13 @@ export function ToyPreview({
           previous.y = event.clientY
         }}
         onPointerUp={(event) => {
-          pointers.current.delete(event.pointerId)
-          drag.current = null
+          endPointer(event.pointerId)
         }}
         onPointerCancel={(event) => {
-          pointers.current.delete(event.pointerId)
-          drag.current = null
+          endPointer(event.pointerId)
         }}
         onLostPointerCapture={(event) => {
-          pointers.current.delete(event.pointerId)
-          drag.current = null
+          endPointer(event.pointerId)
         }}
       >
         {failed && (

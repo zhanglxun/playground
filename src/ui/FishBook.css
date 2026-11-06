@@ -1184,7 +1184,7 @@
 }
 @media (min-width: 721px) {
   .fish-book-nav { padding-top: 10px; padding-bottom: 10px; }
-  .fish-book-nav button { min-height: 36px; }
+  .fish-book-nav button { min-height: 34px; }
   .fish-book-nav-group { margin-top: 10px; }
 }
 

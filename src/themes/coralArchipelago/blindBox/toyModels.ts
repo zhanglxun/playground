@@ -27,7 +27,8 @@ const WHITE = '#f4f1e6'
 function wheels(kit: MeshKit, xs: readonly number[], zs: readonly number[], radius: number, width: number, hub: string) {
   for (const x of xs)
     for (const z of zs) {
-      kit.cylinder([x, radius, z], radius, radius, width, 8, TIRE, { axis: 'x', cap: hub })
+      kit.cylinder([x, radius, z], radius, radius, width, 10, TIRE, { axis: 'x', cap: TIRE, bottomCap: true })
+      kit.cylinder([x + Math.sign(x) * (width / 2 + 0.003), radius, z], radius * 0.55, radius * 0.55, 0.008, 10, hub, { axis: 'x', cap: hub, bottomCap: true })
     }
 }
 
@@ -44,7 +45,7 @@ const DINO_BUILDERS: Record<DinoKind, (kit: MeshKit, p: ToyPalette) => void> = {
     kit.box([0, 0.66, 0.3], [0.2, 0.18, 0.3], p.primary)
     kit.box([0, 0.57, 0.36], [0.18, 0.06, 0.22], p.secondary)
     for (const x of [-0.06, 0.06]) kit.box([x, 0.72, 0.4], [0.03, 0.03, 0.03], DARK)
-    kit.cylinder([0, 0.4, -0.38], 0.02, 0.12, 0.42, 6, p.primary, { axis: 'z', cap: null })
+    kit.cylinder([0, 0.4, -0.38], 0.12, 0.02, 0.42, 6, p.primary, { axis: 'z', cap: null })
     dinoLegs(kit, p.primary, [-0.04], 0.1, 0.3, 0.1)
     for (const x of [-0.12, 0.12]) kit.box([x, 0.48, 0.2], [0.03, 0.03, 0.1], p.primary)
   },
@@ -54,7 +55,7 @@ const DINO_BUILDERS: Record<DinoKind, (kit: MeshKit, p: ToyPalette) => void> = {
     kit.prism([0, 0.45, 0.24], [[-0.2, -0.1], [0.2, -0.1], [0.14, 0.12], [-0.14, 0.12]], 0.04, p.secondary)
     for (const x of [-0.06, 0.06]) kit.cylinder([x, 0.44, 0.42], 0, 0.025, 0.16, 5, p.accent, { axis: 'z' })
     kit.cylinder([0, 0.32, 0.47], 0, 0.02, 0.1, 5, p.accent, { axis: 'z' })
-    kit.cylinder([0, 0.3, -0.4], 0.01, 0.08, 0.26, 6, p.primary, { axis: 'z', cap: null })
+    kit.cylinder([0, 0.3, -0.4], 0.08, 0.01, 0.26, 6, p.primary, { axis: 'z', cap: null })
     dinoLegs(kit, p.primary, [-0.18, 0.12], 0.13, 0.18, 0.09)
   },
   stegosaurus(kit, p) {
@@ -62,7 +63,7 @@ const DINO_BUILDERS: Record<DinoKind, (kit: MeshKit, p: ToyPalette) => void> = {
     kit.box([0, 0.26, 0.4], [0.1, 0.1, 0.14], p.primary)
     for (let i = 0; i < 5; i++)
       kit.prism([0, 0.5 + Math.sin((i / 4) * Math.PI) * 0.04, -0.22 + i * 0.11], [[-0.05, 0], [0.05, 0], [0, 0.1]], 0.025, p.secondary, [0, Math.PI / 2, 0])
-    kit.cylinder([0, 0.3, -0.42], 0.01, 0.07, 0.24, 6, p.primary, { axis: 'z', cap: null })
+    kit.cylinder([0, 0.3, -0.42], 0.07, 0.01, 0.24, 6, p.primary, { axis: 'z', cap: null })
     dinoLegs(kit, p.primary, [-0.16, 0.14], 0.11, 0.2, 0.08)
   },
   brachiosaurus(kit, p) {
@@ -70,25 +71,27 @@ const DINO_BUILDERS: Record<DinoKind, (kit: MeshKit, p: ToyPalette) => void> = {
     kit.cylinder([0, 0.66, 0.2], 0.05, 0.08, 0.5, 6, p.primary, { cap: null })
     kit.box([0, 0.93, 0.27], [0.1, 0.08, 0.16], p.primary)
     for (const x of [-0.04, 0.04]) kit.box([x, 0.96, 0.33], [0.02, 0.02, 0.02], DARK)
-    kit.cylinder([0, 0.32, -0.36], 0.01, 0.06, 0.24, 6, p.secondary, { axis: 'z', cap: null })
+    kit.cylinder([0, 0.32, -0.36], 0.06, 0.01, 0.24, 6, p.secondary, { axis: 'z', cap: null })
     dinoLegs(kit, p.primary, [-0.16, 0.1], 0.11, 0.26, 0.09)
   },
   pterosaur(kit, p) {
-    kit.sphere([0, 0.45, 0], [0.08, 0.08, 0.18], p.primary)
-    kit.box([0, 0.5, 0.2], [0.07, 0.07, 0.12], p.primary)
-    kit.cylinder([0, 0.49, 0.33], 0, 0.03, 0.18, 4, p.accent, { axis: 'z' })
-    kit.prism([0, 0.56, 0.14], [[0, 0], [0.02, 0], [-0.04, 0.14]], 0.03, p.secondary, [0, Math.PI / 2, 0])
+    // 降低身体，短腿直接接到身体；展开的翅膀有上下表面和翼骨。
+    kit.sphere([0, 0.25, 0], [0.08, 0.08, 0.18], p.primary)
+    kit.box([0, 0.3, 0.2], [0.07, 0.07, 0.12], p.primary)
+    kit.cylinder([0, 0.29, 0.33], 0, 0.03, 0.18, 4, p.accent, { axis: 'z' })
+    kit.prism([0, 0.36, 0.14], [[0, 0], [0.02, 0], [-0.04, 0.14]], 0.03, p.secondary, [0, Math.PI / 2, 0])
     for (const side of [-1, 1]) {
-      kit.tri([side * 0.06, 0.47, 0.08], [side * 0.5, 0.52, -0.05], [side * 0.06, 0.45, -0.12], p.secondary)
-      kit.tri([side * 0.06, 0.45, -0.12], [side * 0.5, 0.52, -0.05], [side * 0.06, 0.47, 0.08], p.secondary)
+      kit.tri([side * 0.06, 0.27, 0.08], [side * 0.5, 0.32, -0.05], [side * 0.06, 0.25, -0.12], p.secondary)
+      kit.tri([side * 0.06, 0.25, -0.12], [side * 0.5, 0.32, -0.05], [side * 0.06, 0.27, 0.08], p.secondary)
+      kit.box([side * 0.04, 0.09, -0.06], [0.035, 0.18, 0.045], p.primary)
+      kit.box([side * 0.04, 0.025, 0], [0.05, 0.05, 0.12], DARK)
     }
-    dinoLegs(kit, DARK, [-0.06], 0.04, 0.38, 0.03)
   },
   raptor(kit, p) {
     kit.sphere([0, 0.4, 0], [0.12, 0.13, 0.24], p.primary, 4, 8, [-0.2, 0, 0])
     kit.box([0, 0.55, 0.24], [0.11, 0.1, 0.22], p.primary)
     for (const x of [-0.04, 0.04]) kit.box([x, 0.59, 0.3], [0.02, 0.02, 0.02], DARK)
-    kit.cylinder([0, 0.42, -0.34], 0.01, 0.08, 0.4, 6, p.primary, { axis: 'z', cap: null })
+    kit.cylinder([0, 0.42, -0.34], 0.08, 0.01, 0.4, 6, p.primary, { axis: 'z', cap: null })
     for (let i = 0; i < 3; i++) kit.box([0, 0.47, -0.1 + i * 0.1], [0.14, 0.02, 0.04], p.secondary)
     dinoLegs(kit, p.primary, [-0.02], 0.07, 0.28, 0.06)
     for (const x of [-0.07, 0.07]) kit.box([x, 0.4, 0.16], [0.02, 0.02, 0.1], p.accent)
@@ -98,7 +101,7 @@ const DINO_BUILDERS: Record<DinoKind, (kit: MeshKit, p: ToyPalette) => void> = {
     for (let i = 0; i < 4; i++)
       for (const x of [-0.12, 0, 0.12]) kit.box([x, 0.38, -0.18 + i * 0.12], [0.06, 0.04, 0.06], p.secondary)
     kit.box([0, 0.24, 0.36], [0.16, 0.12, 0.14], p.primary)
-    kit.cylinder([0, 0.24, -0.42], 0.03, 0.06, 0.24, 6, p.primary, { axis: 'z', cap: null })
+    kit.cylinder([0, 0.24, -0.42], 0.06, 0.03, 0.24, 6, p.primary, { axis: 'z', cap: null })
     kit.sphere([0, 0.24, -0.56], [0.08, 0.06, 0.06], p.secondary, 3, 6)
     dinoLegs(kit, p.primary, [-0.16, 0.16], 0.14, 0.14, 0.08)
   },
@@ -107,7 +110,7 @@ const DINO_BUILDERS: Record<DinoKind, (kit: MeshKit, p: ToyPalette) => void> = {
     kit.prism([0, 0.56, -0.02], [[-0.24, 0], [0.24, 0], [0.1, 0.24], [-0.12, 0.2]], 0.02, p.secondary, [0, Math.PI / 2, 0])
     kit.box([0, 0.6, 0.32], [0.12, 0.1, 0.3], p.primary)
     for (const x of [-0.04, 0.04]) kit.box([x, 0.65, 0.36], [0.02, 0.02, 0.02], DARK)
-    kit.cylinder([0, 0.4, -0.4], 0.01, 0.1, 0.4, 6, p.primary, { axis: 'z', cap: null })
+    kit.cylinder([0, 0.4, -0.4], 0.1, 0.01, 0.4, 6, p.primary, { axis: 'z', cap: null })
     dinoLegs(kit, p.primary, [-0.04], 0.09, 0.28, 0.09)
   },
   parasaurolophus(kit, p) {
@@ -115,7 +118,7 @@ const DINO_BUILDERS: Record<DinoKind, (kit: MeshKit, p: ToyPalette) => void> = {
     kit.box([0, 0.62, 0.3], [0.12, 0.1, 0.18], p.primary)
     kit.cylinder([0, 0.74, 0.18], 0.025, 0.04, 0.32, 6, p.secondary, { axis: 'z' })
     for (const x of [-0.04, 0.04]) kit.box([x, 0.66, 0.36], [0.02, 0.02, 0.02], DARK)
-    kit.cylinder([0, 0.38, -0.38], 0.01, 0.09, 0.36, 6, p.primary, { axis: 'z', cap: null })
+    kit.cylinder([0, 0.38, -0.38], 0.09, 0.01, 0.36, 6, p.primary, { axis: 'z', cap: null })
     dinoLegs(kit, p.primary, [-0.04], 0.1, 0.28, 0.09)
     for (const x of [-0.1, 0.1]) kit.box([x, 0.18, 0.18], [0.05, 0.36, 0.05], p.primary)
   },
@@ -204,6 +207,8 @@ const EGG_BUILDERS: Record<BoxEgg['kind'], (kit: MeshKit, color: string) => void
   crab(kit, color) {
     kit.sphere([0, 0.14, 0], [0.2, 0.1, 0.16], color, 3, 8)
     for (const side of [-1, 1]) {
+      // 螯臂接在甲壳侧面，避免旋转时两只钳子看起来漂浮。
+      kit.box([side * 0.19, 0.15, 0.1], [0.16, 0.07, 0.09], color)
       kit.sphere([side * 0.26, 0.2, 0.14], [0.08, 0.06, 0.06], color, 3, 6)
       for (let i = 0; i < 3; i++) kit.box([side * 0.22, 0.06, -0.06 + i * 0.07], [0.14, 0.03, 0.03], color)
       kit.box([side * 0.06, 0.22, 0.08], [0.025, 0.12, 0.025], color)
