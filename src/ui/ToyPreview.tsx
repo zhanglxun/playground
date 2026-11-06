@@ -3,22 +3,25 @@ import * as THREE from 'three'
 import { MECHA_ROBOTS, BOX_EGGS, toyById } from '../themes/coralArchipelago/blindBox/toyCatalog'
 import { toyMaterialParameters } from '../themes/coralArchipelago/blindBox/meshKit'
 import { eggKit, toyKit, vehicleKit } from '../themes/coralArchipelago/blindBox/toyModels'
+import { robotKit } from '../themes/coralArchipelago/blindBox/robotModels'
 
 /**
  * 图鉴「盲盒」里的 3D 小展台（规划 1.15.0 B3）：一件玩具（或一台变形金刚的车形态）慢慢转。
- * 模型是占位的参数化低模（`toyModels.ts`），精修建模后这里不用改。没有 WebGL 时显示图标。
+ * 没有 WebGL 时显示图标。
  */
 export function ToyPreview({
   id,
   label,
   emoji,
   color,
+  robotForm = 'vehicle',
 }: {
   /** 玩具 id、彩蛋 id，或者变形金刚的 id（`mecha-1`：画它的车形态）。 */
   id: string
   label: string
   emoji: string
   color: string
+  robotForm?: 'robot' | 'vehicle'
 }) {
   const host = useRef<HTMLDivElement>(null)
   const [failed, setFailed] = useState(false)
@@ -35,7 +38,7 @@ export function ToyPreview({
     const toy = toyById(id)
     const robot = MECHA_ROBOTS.find((one) => one.id === id)
     const egg = BOX_EGGS.find((one) => one.id === id)
-    const kit = toy ? toyKit(toy) : robot ? vehicleKit(robot) : egg ? eggKit(egg) : null
+    const kit = toy ? toyKit(toy) : robot ? (robotForm === 'robot' ? robotKit(robot) : vehicleKit(robot)) : egg ? eggKit(egg) : null
     if (!kit) {
       renderer.dispose()
       queueMicrotask(() => setFailed(true))
@@ -93,7 +96,7 @@ export function ToyPreview({
       renderer.dispose()
       renderer.domElement.remove()
     }
-  }, [id, label])
+  }, [id, label, robotForm])
   return (
     <div className="toy-preview" ref={host}>
       {failed && (

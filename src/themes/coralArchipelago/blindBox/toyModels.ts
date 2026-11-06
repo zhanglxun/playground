@@ -1,11 +1,12 @@
 import type * as THREE from 'three'
 import { MeshKit } from './meshKit'
 import { buildCar } from './carModels'
+import { buildRobotPart } from './robotModels'
+import { detailDino } from './dinoDetails'
+import { detailVehicle } from './vehicleDetails'
 import {
-  FACTION_EMBLEMS,
   type BoxEgg,
   type DinoKind,
-  type MechaPart,
   type MechaRobot,
   type Toy,
   type ToyPalette,
@@ -13,8 +14,7 @@ import {
 } from './toyCatalog'
 
 /**
- * 玩具的**占位**模型（规划 1.15.0 第一阶段）：每个系列一套参数化低模，足以在开箱和图鉴里
- * 认出系列、稀有度（隐藏款是金色）、谁是谁。精修建模（T1～T3）下一阶段换掉这里，id 不变。
+ * 图鉴和开箱共用的参数化玩具模型。系列和收藏 id 保持稳定。
  *
  * 尺寸：长约 1（局部 +z 朝前、y 朝上、底面贴 y = 0）。世界里按画幅放大（`TOY_WORLD_SCALE`）。
  * 都是 `MeshKit` 拼的顶点色网格，几十到几百面。
@@ -134,61 +134,6 @@ const DINO_BUILDERS: Record<DinoKind, (kit: MeshKit, p: ToyPalette) => void> = {
 
 // —— 机甲：零件和车形态 ——
 
-/** 阵营的小标志：autobot 一块方盾，decepticon 一个尖尖的倒三角。 */
-function emblem(kit: MeshKit, robot: MechaRobot, at: readonly [number, number, number], size: number) {
-  const color = FACTION_EMBLEMS[robot.faction]
-  if (robot.faction === 'autobot')
-    kit.box(at, [size, size, 0.02], color)
-  else kit.prism(at, [[-size / 2, size / 2], [0, -size / 2], [size / 2, size / 2]], 0.02, color)
-}
-
-const PART_BUILDERS: Record<MechaPart, (kit: MeshKit, robot: MechaRobot) => void> = {
-  head(kit, robot) {
-    const p = robot.palette
-    kit.box([0, 0.2, 0], [0.32, 0.3, 0.3], robot.faction === 'autobot' ? p.secondary : p.primary)
-    kit.box([0, 0.17, 0.155], [0.22, 0.16, 0.02], p.accent)
-    kit.box([0, 0.22, 0.17], [0.18, 0.04, 0.02], p.trim)
-    if (robot.faction === 'autobot')
-      for (const x of [-0.18, 0.18]) kit.box([x, 0.38, 0], [0.04, 0.18, 0.06], p.secondary)
-    else kit.prism([0, 0.4, 0], [[-0.12, -0.04], [0.12, -0.04], [0, 0.12]], 0.05, p.secondary)
-    emblem(kit, robot, [0, 0.32, 0.16], 0.07)
-  },
-  torso(kit, robot) {
-    const p = robot.palette
-    kit.box([0, 0.35, 0], [0.56, 0.36, 0.3], p.primary)
-    kit.box([0, 0.12, 0], [0.36, 0.14, 0.26], p.secondary)
-    kit.box([0, 0.02, 0], [0.44, 0.06, 0.28], p.accent)
-    // 车形态的痕迹：卡车、急救车、小轿车胸口是车窗；坦克、战机、录音机胸口是自己的特征件。
-    if (robot.vehicleForm === 'cassette') kit.box([0, 0.36, 0.16], [0.3, 0.2, 0.02], p.accent)
-    else if (robot.vehicleForm === 'jet') kit.prism([0, 0.4, 0.16], [[-0.2, 0.08], [0, -0.12], [0.2, 0.08]], 0.03, p.secondary)
-    else if (robot.vehicleForm === 'tank') kit.box([0, 0.38, 0.16], [0.4, 0.06, 0.03], p.accent)
-    else for (const x of [-0.13, 0.13]) kit.box([x, 0.4, 0.16], [0.2, 0.16, 0.02], p.trim)
-    emblem(kit, robot, [0, 0.24, 0.16], 0.08)
-  },
-  arms(kit, robot) {
-    const p = robot.palette
-    for (const side of [-1, 1]) {
-      kit.box([side * 0.22, 0.52, 0], [0.18, 0.14, 0.18], p.primary)
-      kit.box([side * 0.22, 0.38, 0], [0.1, 0.16, 0.1], p.accent)
-      kit.box([side * 0.22, 0.22, 0], [0.14, 0.18, 0.14], robot.faction === 'autobot' ? p.primary : p.secondary)
-      kit.box([side * 0.22, 0.08, 0.01], [0.1, 0.1, 0.1], DARK)
-    }
-    if (robot.vehicleForm === 'tank') kit.cylinder([0.22, 0.24, 0.12], 0.035, 0.035, 0.2, 6, p.accent, { axis: 'z' })
-  },
-  legs(kit, robot) {
-    const p = robot.palette
-    for (const side of [-1, 1]) {
-      kit.box([side * 0.12, 0.56, 0], [0.14, 0.18, 0.16], p.accent)
-      kit.box([side * 0.12, 0.3, 0], [0.18, 0.32, 0.2], p.secondary)
-      kit.box([side * 0.12, 0.05, 0.04], [0.2, 0.1, 0.28], DARK)
-      if (robot.vehicleForm === 'tank') kit.box([side * 0.215, 0.3, 0], [0.03, 0.3, 0.22], DARK)
-      else if (robot.vehicleForm === 'jet') kit.prism([side * 0.12, 0.42, -0.12], [[0, 0], [0.02, 0], [0, 0.16]], 0.02, p.secondary, [0, Math.PI / 2, 0])
-      else if (robot.vehicleForm !== 'cassette')
-        kit.cylinder([side * 0.225, 0.22, 0.02], 0.07, 0.07, 0.05, 8, TIRE, { axis: 'x', cap: p.accent })
-    }
-  },
-}
-
 /**
  * 变形形态的几何表：**每台机甲的车形态只从这里按 `vehicleForm` 取**，不允许把战机配成
  * 卡车（单测守着每台都有对应）。
@@ -261,7 +206,10 @@ const EGG_BUILDERS: Record<BoxEgg['kind'], (kit: MeshKit, color: string) => void
     for (const side of [-1, 1]) {
       kit.sphere([side * 0.26, 0.2, 0.14], [0.08, 0.06, 0.06], color, 3, 6)
       for (let i = 0; i < 3; i++) kit.box([side * 0.22, 0.06, -0.06 + i * 0.07], [0.14, 0.03, 0.03], color)
-      kit.sphere([side * 0.06, 0.28, 0.1], [0.03, 0.04, 0.03], WHITE, 2, 5)
+      kit.box([side * 0.06, 0.22, 0.08], [0.025, 0.12, 0.025], color)
+      kit.sphere([side * 0.06, 0.28, 0.1], [0.03, 0.04, 0.03], WHITE, 4, 8)
+      kit.sphere([side * 0.06, 0.285, 0.128], [0.014, 0.02, 0.01], DARK, 4, 8)
+      kit.sphere([side * 0.27, 0.2, 0.19], [0.03, 0.025, 0.025], DARK, 3, 6)
     }
   },
   bubbles(kit, color) {
@@ -272,14 +220,18 @@ const EGG_BUILDERS: Record<BoxEgg['kind'], (kit: MeshKit, color: string) => void
       [0.06, 0.4, 0.04, 0.09],
       [-0.08, 0.1, 0.14, 0.08],
     ]
-    for (const [x, y, z, r] of balls) kit.sphere([x, y, z], [r, r, r], color, 3, 6)
+    for (const [x, y, z, r] of balls) {
+      kit.sphere([x, y, z], [r, r, r], color, 6, 10)
+      kit.sphere([x - r * 0.32, y + r * 0.38, z + r * 0.75], [r * 0.17, r * 0.13, r * 0.06], WHITE, 3, 6)
+    }
   },
   starfish(kit, color) {
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2
       kit.prism([0, 0.05, 0], [[-0.07, 0], [0.07, 0], [0, 0.3]], 0.08, color, [-Math.PI / 2, 0, a])
     }
-    kit.sphere([0, 0.06, 0], [0.09, 0.05, 0.09], color, 2, 6)
+    kit.sphere([0, 0.06, 0], [0.09, 0.05, 0.09], color, 4, 8)
+    for (const x of [-0.035, 0.035]) kit.sphere([x, 0.105, 0.025], [0.012, 0.008, 0.012], DARK, 3, 6)
   },
   sticker(kit, color) {
     for (let i = 0; i < 5; i++) {
@@ -287,26 +239,35 @@ const EGG_BUILDERS: Record<BoxEgg['kind'], (kit: MeshKit, color: string) => void
       kit.prism([0, 0.3, 0], [[-0.08, 0], [0.08, 0], [0, 0.22]], 0.02, color, [0, 0, a])
     }
     kit.box([0, 0.3, 0], [0.18, 0.18, 0.025], WHITE)
+    for (const x of [-0.035, 0.035]) kit.sphere([x, 0.32, 0.02], [0.012, 0.016, 0.008], DARK, 3, 6)
+    kit.box([0, 0.27, 0.02], [0.05, 0.012, 0.01], DARK)
   },
   duck(kit, color) {
     kit.sphere([0, 0.14, 0], [0.18, 0.13, 0.22], color, 3, 8)
     kit.sphere([0, 0.32, 0.1], [0.1, 0.1, 0.1], color, 3, 6)
     kit.box([0, 0.3, 0.22], [0.08, 0.03, 0.08], '#f08a2b')
+    for (const side of [-1, 1]) kit.sphere([side * 0.17, 0.18, -0.02], [0.04, 0.07, 0.1], color, 4, 8)
+    kit.sphere([0, 0.21, -0.2], [0.09, 0.08, 0.08], color, 4, 8)
     for (const x of [-0.04, 0.04]) kit.box([x, 0.36, 0.19], [0.02, 0.02, 0.02], DARK)
   },
   sock(kit, color) {
     kit.box([0, 0.3, -0.05], [0.14, 0.42, 0.12], color)
     kit.box([0, 0.08, 0.06], [0.14, 0.12, 0.3], color)
+    kit.box([0, 0.49, -0.05], [0.16, 0.07, 0.14], WHITE)
+    kit.box([0, 0.08, 0.17], [0.145, 0.12, 0.08], WHITE)
     for (const y of [0.42, 0.34]) kit.box([0, y, -0.05], [0.145, 0.03, 0.125], WHITE)
   },
 }
 
-/** 一件玩具的占位模型（零件、整车、整只恐龙）。 */
+/** 一件玩具的模型（零件、整车、整只恐龙）。 */
 export function toyKit(toy: Toy): MeshKit {
   const kit = new MeshKit()
-  if (toy.mecha) PART_BUILDERS[toy.mecha.part](kit, toy.mecha.robot)
+  if (toy.mecha) buildRobotPart(kit, toy.mecha.robot, toy.mecha.part)
   else if (toy.car) buildCar(kit, toy.car.body, toy.palette)
-  else if (toy.dino) DINO_BUILDERS[toy.dino.kind](kit, toy.palette)
+  else if (toy.dino) {
+    DINO_BUILDERS[toy.dino.kind](kit, toy.palette)
+    detailDino(kit, toy.dino.kind, toy.palette)
+  }
   return kit
 }
 
@@ -314,6 +275,7 @@ export function toyKit(toy: Toy): MeshKit {
 export function vehicleKit(robot: MechaRobot): MeshKit {
   const kit = new MeshKit()
   VEHICLE_FORM_BUILDERS[robot.vehicleForm](kit, robot.palette)
+  detailVehicle(kit, robot)
   return kit
 }
 

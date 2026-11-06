@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { CollectionEntry } from '../save'
 import type { ToyCatalog, ToyCatalogEntry, ToyRobot } from '../themes/shared/boatFishing'
 import { ToyPreview } from './ToyPreview'
@@ -151,6 +152,7 @@ function RobotDetail({
   entries: ReadonlyMap<string, CollectionEntry>
   onBack: () => void
 }) {
+  const [robotForm, setRobotForm] = useState<'robot' | 'vehicle'>('robot')
   const parts = robot.parts.map((id) => shelf.entries.find((one) => one.id === id)!)
   const known = parts.some((part) => entries.has(part.id))
   return (
@@ -163,7 +165,7 @@ function RobotDetail({
       <div className="fish-detail-scroll">
         <div className="fish-detail-stage">
           {known ? (
-            <ToyPreview id={robot.id} label={`${robot.name}（${robot.vehicleLabel}）`} emoji="🚚" color={robot.color} />
+            <ToyPreview id={robot.id} label={`${robot.name}（${robotForm === 'robot' ? '机器人' : robot.vehicleLabel}）`} emoji="🤖" color={robot.color} robotForm={robotForm} />
           ) : (
             <div className="fish-unknown-preview">
               <b className="fish-book-emoji">🤖</b>
@@ -177,7 +179,13 @@ function RobotDetail({
             {known ? robot.name : '一台神秘的机器人'}
             <span className={`toy-faction is-${robot.faction}`}>{robot.factionLabel}</span>
           </h2>
-          {known && <p>变形以后是一辆{robot.vehicleLabel}（上面转着的就是它）。集齐 4 个零件，下次可以在拼装台上把它拼起来。</p>}
+          {known && <>
+            <div className="toy-form-switch" role="group" aria-label="选择展示形态">
+              <button type="button" aria-pressed={robotForm === 'robot'} onClick={() => setRobotForm('robot')}>机器人形态</button>
+              <button type="button" aria-pressed={robotForm === 'vehicle'} onClick={() => setRobotForm('vehicle')}>变形后：{robot.vehicleLabel}</button>
+            </div>
+            <p>这里可以预览两种形态。集齐 4 个零件后，还可以在未来的拼装台上把它拼起来。</p>
+          </>}
           <ul className="toy-part-list">
             {parts.map((part) => {
               const entry = entries.get(part.id)
