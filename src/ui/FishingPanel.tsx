@@ -1,9 +1,8 @@
-import { useGameStore, type BoxNote, type CatchNote } from '../store/gameStore'
-import { CATCH_PRESENTATION } from '../themes/shared/boatFishing'
+import { useGameStore, type CatchNote } from '../store/gameStore'
+import { CATCH_PRESENTATION, CEREMONY_STAGES } from '../themes/shared/boatFishing'
 import { FishIcon } from './FishIcon'
 import { GAMEPAD_KEYS, KEYBOARD_KEYS, type KeyLabels } from './keyLabels'
 import type {
-  BoxReveal,
   FishingChart,
   FishingOutcome,
   FishingSnapshot,
@@ -60,7 +59,6 @@ const outcomeHint = (outcome: Exclude<FishingOutcome, 'caught'>, keys: KeyLabels
 export function FishingPanel({ onPress, onRelease, onCancel, onSteer, onOpenBox }: FishingPanelProps) {
   const fishing = useGameStore((state) => state.fishing)
   const catchNote = useGameStore((state) => state.catchNote)
-  const boxNote = useGameStore((state) => state.boxNote)
   const gamepad = useGameStore((state) => state.lastInputDevice === 'gamepad')
   const nintendo = useGameStore((state) => state.gamepadLayout === 'nintendo')
   // 任天堂布局的上方按钮印着 X（同 `BoatHud` 的停靠键）。
@@ -68,6 +66,8 @@ export function FishingPanel({ onPress, onRelease, onCancel, onSteer, onOpenBox 
   if (!fishing) return null
   if (fishing.phase === 'box-ready')
     return <BoxReadyBar fishing={fishing} keys={keys} onPress={onPress} onOpenBox={onOpenBox} />
+  // 箱子靠泊以后是屏幕中央的仪式（`BoxCeremony`），底部面板不出。
+  if (fishing.phase === 'box' && CEREMONY_STAGES.includes(fishing.stage)) return null
   if (fishing.phase === 'ready')
     return (
       <div className={fishing.frenzy ? 'fishing-ready is-frenzy' : 'fishing-ready'} role="status">
@@ -79,7 +79,6 @@ export function FishingPanel({ onPress, onRelease, onCancel, onSteer, onOpenBox 
       <FishingPanelBody
         fishing={fishing}
         catchNote={catchNote}
-        boxNote={boxNote}
         keys={keys}
         onPress={onPress}
         onRelease={onRelease}
@@ -95,7 +94,6 @@ export function FishingPanel({ onPress, onRelease, onCancel, onSteer, onOpenBox 
 export function FishingPanelBody({
   fishing,
   catchNote,
-  boxNote = null,
   onPress,
   onRelease,
   onCancel,
@@ -105,30 +103,20 @@ export function FishingPanelBody({
 }: FishingPanelProps & {
   fishing: Exclude<FishingSnapshot, { phase: 'ready' }>
   catchNote: CatchNote | null
-  boxNote?: BoxNote | null
   keys?: KeyLabels
 }) {
   // 正在钓鱼时旁边漂来一只箱子：多一个「开箱」按钮（先收线再开箱）。
   const openButton =
     'boxReady' in fishing && fishing.boxReady ? (
       <button type="button" className="fishing-cancel fishing-open-box" onClick={onOpenBox}>
-        🎁 {fishing.phase === 'waiting' ? '收线去开箱' : '开箱'} <kbd>{keys.open}</kbd>
+        🪝 {fishing.phase === 'waiting' ? '收线去捞箱子' : '捞箱子'} <kbd>{keys.open}</kbd>
       </button>
     ) : null
   switch (fishing.phase) {
     case 'box-ready':
       return <BoxReadyBar fishing={fishing} keys={keys} onPress={onPress} onOpenBox={onOpenBox} />
     case 'box':
-      return (
-        <BoxPanel
-          fishing={fishing}
-          note={boxNote}
-          keys={keys}
-          onPress={onPress}
-          onCancel={onCancel}
-          onOpenBox={onOpenBox}
-        />
-      )
+      return <BoxPanel fishing={fishing} keys={keys} onCancel={onCancel} />
     case 'casting':
       return (
         <>
@@ -332,9 +320,9 @@ export function FishingPanelBody({
           ) : (
             <>
               {openButton ? (
-                // 旁边有箱子：F 先开箱（规划 §12.4），按钮跟着改。
+                // 圈里有箱子（不在钓点里）：F 是捞箱子，按钮跟着改。
                 <button type="button" className="fishing-action" onClick={onOpenBox}>
-                  🎁 开箱 <kbd>{keys.action}</kbd>
+                  🪝 捞箱子 <kbd>{keys.action}</kbd>
                 </button>
               ) : (
                 <button
@@ -536,29 +524,14 @@ export function ChartMap({ chart }: { chart: FishingChart }) {
 
 const BOX_STAGE_TITLES = {
   retract: '先把鱼线收回来……',
-  hook: '甩竿，钩住箱子！',
-  pull: '收杆，把箱子拉过来……',
-  shake: '咚、咚、咚……',
-  pop: '打开啦！',
-  reveal: '哇——',
+  stow: '收起鱼竿，换上抓钩……',
+  hook: '甩出抓钩！',
+  pull: '钩住了！收绳，把箱子拖过来……',
 } as const
 
-const TIER_TITLES: Record<BoxReveal['tier'], string> = {
-  hidden: '🌟 隐藏款！金光闪闪！',
-  rare: '✨ 稀有玩具！',
-  common: '开到玩具了！',
-  empty: '空箱子……可是有惊喜！',
-}
-const TIER_TAGS: Record<BoxReveal['tier'], string> = {
-  hidden: '隐藏款',
-  rare: '稀有',
-  common: '普通',
-  empty: '空箱子',
-}
-
 /**
- * 停在漂着的箱子旁边（规划 1.15.0）：一条提示 + 「开箱」按钮。箱子能开时 F / 空格都开箱；
- * 冷却中显示倒计时，旁边有钓点就可以先钓鱼。
+ * 抓钩圈里有箱子（规划 1.15.0 第二轮）：一条提示 + 「捞箱子」按钮。开太快先提示慢一点；
+ * 冷却中显示倒计时，旁边有钓点就可以先钓鱼。在钓点里时 F 是抛竿，空格 / Y 才捞箱子。
  */
 function BoxReadyBar({
   fishing,
@@ -574,9 +547,11 @@ function BoxReadyBar({
   const waiting = fishing.cooldown > 0
   return (
     <div className="fishing-ready is-box" role="status">
-      {waiting ? (
+      {fishing.tooFast ? (
+        <>📦 旁边漂着集装箱 · 慢一点才能用抓钩捞</>
+      ) : waiting ? (
         <>
-          🎁 下一只箱子 {fishing.cooldown} 秒后能开
+          📦 下一只箱子 {fishing.cooldown} 秒后能捞
           {fishing.spotLabel && (
             <button type="button" className="fishing-cancel" onClick={onPress}>
               抛竿 <kbd>{keys.action}</kbd>
@@ -584,9 +559,16 @@ function BoxReadyBar({
           )}
         </>
       ) : (
-        <button type="button" className="fishing-cancel fishing-open-box" onClick={onOpenBox}>
-          🎁 开箱 <kbd>{keys.action}</kbd> / <kbd>{keys.open}</kbd>
-        </button>
+        <>
+          <button type="button" className="fishing-cancel fishing-open-box" onClick={onOpenBox}>
+            🪝 捞箱子 {fishing.spotLabel ? null : <kbd>{keys.action}</kbd>} <kbd>{keys.open}</kbd>
+          </button>
+          {fishing.spotLabel && (
+            <button type="button" className="fishing-cancel" onClick={onPress}>
+              抛竿 <kbd>{keys.action}</kbd>
+            </button>
+          )}
+        </>
       )}
       <small>
         水里 {fishing.boxes} 只 · 船上 {fishing.deck} 只
@@ -595,74 +577,20 @@ function BoxReadyBar({
   )
 }
 
-/** 开箱的面板：钩箱、拉箱、抖、弹盖时一句话；开出来以后是卡片。 */
+/**
+ * 捞箱的面板：换抓钩、甩、收绳时一句话（可以放弃）。箱子靠泊以后的仪式在屏幕中央的覆盖层里
+ * （`BoxCeremony.tsx`），底部面板不画。
+ */
 function BoxPanel({
   fishing,
-  note,
   keys,
-  onPress,
   onCancel,
-  onOpenBox,
 }: {
   fishing: Extract<FishingSnapshot, { phase: 'box' }>
-  note: BoxNote | null
   keys: KeyLabels
-  onPress: () => void
   onCancel: () => void
-  onOpenBox?: () => void
 }) {
-  const reveal = fishing.reveal
-  if (fishing.stage !== 'card' || !reveal)
-    return (
-      <Heading
-        title={BOX_STAGE_TITLES[fishing.stage as keyof typeof BOX_STAGE_TITLES] ?? '开箱'}
-        // 钩箱、拉箱时可以放弃（箱子回到水里）；箱子开了以后玩具飘出来时可以直接看卡片。
-        {...(fishing.stage === 'hook' || fishing.stage === 'pull' || fishing.stage === 'retract'
-          ? { onCancel, cancelLabel: '放弃', cancelKey: keys.cancel }
-          : fishing.stage === 'reveal'
-            ? { onCancel, cancelLabel: '直接看', cancelKey: keys.cancel }
-            : {})}
-      />
-    )
-  const mine = note?.id === reveal.id ? note : null
-  return (
-    <>
-      <Heading title={TIER_TITLES[reveal.tier]} />
-      <div className={`fishing-catch fishing-box-card is-${reveal.tier}`}>
-        <span className="fishing-toy-emoji" aria-hidden="true" style={{ background: reveal.color }}>
-          {reveal.emoji}
-        </span>
-        <strong>{reveal.name}</strong>
-        <span className="fishing-rarity rare">{reveal.seriesLabel}</span>
-        <span className={`fishing-box-tier is-${reveal.tier}`}>{TIER_TAGS[reveal.tier]}</span>
-        {reveal.line && <p className="fishing-note">{reveal.line}</p>}
-        {mine && (
-          <em className={mine.isNew ? 'fishing-badge new' : 'fishing-badge'}>
-            {mine.isNew
-              ? reveal.tier === 'empty'
-                ? '新彩蛋 · 已放进图鉴「盲盒」'
-                : `新玩具！已放进图鉴「盲盒」（${mine.toys[0]}/${mine.toys[1]}）`
-              : `又开到一个 · ×${mine.count}`}
-          </em>
-        )}
-        <button
-          type="button"
-          className="fishing-cancel fishing-book-link"
-          onClick={() => useGameStore.getState().setFishBookOpen(true, reveal.id)}
-        >
-          📖 打开图鉴
-        </button>
-      </div>
-      {fishing.boxReady ? (
-        <button type="button" className="fishing-action" onClick={onOpenBox}>
-          🎁 再开一只 <kbd>{keys.action}</kbd>
-        </button>
-      ) : fishing.spotLabel ? (
-        <button type="button" className="fishing-action" onClick={onPress}>
-          抛竿 <kbd>{keys.action}</kbd>
-        </button>
-      ) : null}
-      <small className="fishing-hint">开船离开即可继续航行。</small>
-    </>
-  )
+  const title = BOX_STAGE_TITLES[fishing.stage as keyof typeof BOX_STAGE_TITLES]
+  if (!title) return null
+  return <Heading title={title} onCancel={onCancel} cancelLabel="放弃" cancelKey={keys.cancel} />
 }

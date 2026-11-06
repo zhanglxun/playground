@@ -395,7 +395,11 @@ const STRAW = 0xead39a,
   REEL = 0x435558,
   EYES = 0x2a2320,
   EYE_GLINT = 0xffffff,
-  DROP = 0xe4f5ff
+  DROP = 0xe4f5ff,
+  /** 抓钩（规划 1.15.0 第二轮）：麻绳、铁爪。 */
+  ROPE = 0x9a7244,
+  HOOK_METAL = 0x8f9aa5,
+  HOOK_DARK = 0x4a525a
 
 /** 长凳顶面在船体局部坐标里的位置（`coveAssets.ts` `buildBoat` 后排长凳 y 0.29 + 0.07）。 */
 const SEAT: Vec3 = [0, 0.36, -0.62]
@@ -564,6 +568,12 @@ const DROPS = 14
 const DROP_RADIUS = 0.017
 const DROP_LIFE = 0.6
 
+/**
+ * 手里拿的是什么（规划 1.15.0 第二轮）：钓竿；抓钩（一盘麻绳 + 四爪铁钩）；抓钩甩出去以后
+ * 手里只剩那盘绳（铁钩在绳子那头，由货轮那张网格画）。
+ */
+export type AnglerTool = 'rod' | 'grapple' | 'coil'
+
 export interface Angler {
   readonly root: THREE.Group
   /** 船体局部坐标里朝 `facing`（0 = 船头）转身，并朝 `cue` 的姿势平滑靠拢。 */
@@ -574,6 +584,7 @@ export interface Angler {
     facing: number,
     fishLook?: FishLook,
     fishLength?: number,
+    tool?: AnglerTool,
   ): void
   /** 竿梢的世界坐标。 */
   rodTip(target: THREE.Vector3): THREE.Vector3
@@ -848,6 +859,36 @@ export function createAngler(ctx: LowPolyModelContext, boat: THREE.Object3D): An
     ),
   )
 
+  // 抓钩（规划 1.15.0 第二轮）：一盘麻绳挂在手上，下面吊着一只四爪铁钩；和钓竿二选一显示，
+  // 同一种材质，所以换道具不多一次绘制。甩出去以后换成只有绳盘的那一块。
+  const coilParts = (): Part[] => [
+    [ctx.ring, ROPE, [0, 0.02, 0.04], [0.13, 0.13, 0.5], [Math.PI / 2, 0, 0]],
+    [ctx.ring, ROPE, [0, -0.01, 0.06], [0.11, 0.11, 0.5], [Math.PI / 2, 0.3, 0]],
+  ]
+  const hookParts = (): Part[] => [
+    segment(ctx, [0, -0.02, 0.1], [0, -0.2, 0.16], 0.02, ROPE),
+    segment(ctx, [0, -0.2, 0.16], [0, -0.48, 0.16], 0.045, HOOK_METAL),
+    [ctx.ring, HOOK_DARK, [0, -0.19, 0.16], [0.035, 0.035, 0.6], [0, 0, 0]],
+    ...[0, 1, 2, 3].flatMap((k): Part[] => {
+      const a = (k / 4) * Math.PI * 2 + 0.4
+      const out = (r: number): [number, number] => [Math.cos(a) * r, Math.sin(a) * r]
+      const [x1, z1] = out(0.13),
+        [x2, z2] = out(0.17)
+      return [
+        segment(ctx, [0, -0.46, 0.16], [x1, -0.5, 0.16 + z1], 0.035, HOOK_METAL),
+        segment(ctx, [x1, -0.5, 0.16 + z1], [x2, -0.36, 0.16 + z2], 0.03, HOOK_METAL),
+      ]
+    }),
+  ]
+  const grapple = bake(ctx, [...coilParts(), ...hookParts()], material)
+  grapple.position.set(...HANDS)
+  grapple.visible = false
+  arms.add(grapple)
+  const coil = bake(ctx, coilParts(), material)
+  coil.position.set(...HANDS)
+  coil.visible = false
+  arms.add(coil)
+
   // 举起来的鱼：按鱼种的模型（`fishModels.ts`），横在双手上、头朝人的左手边。
   const fish = createCatchFish(ctx, 'Held catch')
   fish.group.position.set(...HELD)
@@ -896,7 +937,7 @@ export function createAngler(ctx: LowPolyModelContext, boat: THREE.Object3D): An
 
   return {
     root,
-    update(t, dt, cue, targetFacing, fishLook, fishLength = 0.75) {
+    update(t, dt, cue, targetFacing, fishLook, fishLength = 0.75, tool = 'rod') {
       if (cue.kind !== cueKind) {
         cueKind = cue.kind
         cueTime = 0
@@ -921,7 +962,11 @@ export function createAngler(ctx: LowPolyModelContext, boat: THREE.Object3D): An
       armMeshes[0]!.rotation.x = cue.kind === 'wave' ? 1.6 : 0
       armMeshes[1]!.rotation.z = cue.kind === 'wave' ? 0.25 + Math.sin(t * 9) * 0.25 : 0
       rod.rotation.set(current.rod + shake, 0, shake * 0.4)
-      rod.visible = current.rodVisible
+      rod.visible = current.rodVisible && tool === 'rod'
+      grapple.visible = current.rodVisible && tool === 'grapple'
+      coil.visible = current.rodVisible && tool === 'coil'
+      // 抓钩随双臂晃：甩的时候往前送，收绳时往怀里拽。
+      for (const prop of [grapple, coil]) prop.rotation.set(current.rod * 0.5 + shake, 0, 0)
 
       // 表情与帽子：上身网格的形变目标。
       const joy = THREE.MathUtils.clamp(current.joy, 0, 1)

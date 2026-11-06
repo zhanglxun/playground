@@ -3,12 +3,12 @@ import { describe, expect, it } from 'vitest'
 import { summarizeSceneCost } from '../../../rendering/sceneCost'
 import { getBoatFishing, type FishingInput } from '../../shared/boatFishing'
 import { getBoatNavigation } from '../../shared/boatNavigation'
+import { DISTANT_DETAIL_RANGE } from '../fishing/groundScenery'
 import { CORAL_ARCHIPELAGO_THEME } from '../coralArchipelagoTheme'
 import { CHART_PIECES, FISH_SPECIES, TREASURES } from '../fishing/fishingRules'
 import type { FishingSession } from '../fishing/fishingSession'
 import { BLIND_BOX_TUNING as T } from './blindBoxRules'
 import { freighterTriangleBudget } from './freighterVisuals'
-import { WATER_SLOTS, shipToWorld } from './freighterShape'
 
 const IDLE: FishingInput = { action: false, actionPressed: false, cancelPressed: false }
 
@@ -19,12 +19,6 @@ function openWorld(night: boolean) {
   fishing.setTreasureProgress(40, [...TREASURES, ...CHART_PIECES].map((item) => item.id))
   fishing.setCollected(FISH_SPECIES.slice(0, T.unlockFish).map((species) => species.id))
   return { world, fishing }
-}
-
-const besideSlot = (fishing: FishingSession, slot: number) => {
-  const local = WATER_SLOTS[slot]!
-  const p = shipToWorld(fishing.freighter!.pose, local.x + Math.sign(local.x) * 3.5, local.z)
-  return { x: p.x, z: p.z, heading: 0, speed: 0 }
 }
 
 describe('货轮接进世界（规划 1.15.0 F1）', () => {
@@ -96,75 +90,170 @@ describe('货轮接进世界（规划 1.15.0 F1）', () => {
     world.dispose()
   })
 
-  it('costs no more draws during a box ceremony than ordinary fishing beside the freighter', () => {
+  it('keeps the WORST case under 120 draws while actually fishing beside the freighter, or hooking and opening a box (round two)', () => {
+    // 最坏情形：黄昏 + 雨 + 夜里，两个钓场全开，货轮在场；小艇真的在开（导航接管），钓鱼时浮标、
+    // 鱼线、鱼竿都在画，开箱时绳子、抓钩、铁爪都在画。
     const { world, fishing } = openWorld(true)
-    let pose = { x: 0, z: 0, heading: 0, speed: 0 }
+    const navigation = getBoatNavigation(world.root)!
+    navigation.active = true
+    const nav = navigation.pose as { x: number; z: number; heading: number; speed: number }
+    // 刹停（不让自动巡游把小艇开走）。
+    navigation.setInput({ stop: true })
     let clock = 0
-    for (let t = 0; t < T.sailSeconds + 2; t += 0.1) {
-      fishing.update(0.1, pose, IDLE)
-      world.update((clock += 0.1))
+    const step = (seconds: number, input: Partial<FishingInput> = {}) => {
+      fishing.update(seconds, nav, { ...IDLE, ...input })
+      world.update((clock += seconds))
     }
-    const peak = () => {
+    const peak = { draws: 0, tris: 0, materials: 0 }
+    const measure = () => {
       const cost = summarizeSceneCost(world.root)
-      return [cost.drawCalls, cost.triangles, cost.materials] as const
+      peak.draws = Math.max(peak.draws, cost.drawCalls)
+      peak.tris = Math.max(peak.tris, cost.triangles)
+      peak.materials = Math.max(peak.materials, cost.materials)
     }
-    // 开一只箱子：甩杆、拉箱、弹盖、光柱、玩具。
-    pose = besideSlot(fishing, 0)
-    fishing.update(0.05, pose, IDLE)
-    fishing.update(0.05, pose, { ...IDLE, openPressed: true })
-    expect(fishing.boxScene).not.toBeNull()
-    let ceremony = [0, 0, 0]
-    let sawReveal = false
-    for (let t = 0; t < 14; t += 0.1) {
-      fishing.update(0.1, pose, IDLE)
-      world.update((clock += 0.1))
-      const [d, tr, m] = peak()
-      ceremony = [Math.max(ceremony[0]!, d), Math.max(ceremony[1]!, tr), Math.max(ceremony[2]!, m)]
-      if (fishing.boxScene?.stage === 'reveal') {
-        sawReveal = true
-        // 光柱和细圆点交给柔光球那一批（不多一次绘制）。
-        const lights = world.root.getObjectByName('Reef life · glow lights') as THREE.InstancedMesh
-        expect(lights.visible).toBe(true)
-      }
-    }
-    expect(sawReveal).toBe(true)
-    // 同一处钓一竿鱼（抛竿、等鱼）：浮标两块 + 鱼线 + 鱼竿。
+    for (let t = 0; t < T.sailSeconds + 2; t += 0.1) step(0.1)
+    // 1) 在跟船钓点钓鱼。
     const spot = fishing.visibleSpots.find((one) => one.freighter)!
-    pose = { x: spot.x, z: spot.z, heading: 0, speed: 0 }
-    fishing.update(T.openCooldown, pose, IDLE)
-    for (let i = 0; i < 80; i++) fishing.update(0.1, pose, IDLE)
-    fishing.update(0.05, pose, { ...IDLE, actionPressed: true, action: true })
-    fishing.update(0.05, pose, { ...IDLE, actionPressed: true, action: true })
-    let fishingDraws = 0
+    nav.x = spot.x
+    nav.z = spot.z
+    step(0.05)
+    step(0.05, { actionPressed: true, action: true })
+    step(0.05, { actionPressed: true, action: true })
+    expect(fishing.snapshot()?.phase).toBe('waiting')
     for (let t = 0; t < 2; t += 0.1) {
-      fishing.update(0.1, pose, IDLE)
-      world.update((clock += 0.1))
-      fishingDraws = Math.max(fishingDraws, peak()[0])
+      step(0.1)
+      measure()
     }
-    console.info('budget', JSON.stringify({ ceremony, fishingDraws }))
-    expect(ceremony[0]).toBeLessThanOrEqual(fishingDraws)
-    expect(ceremony[1]).toBeLessThanOrEqual(400_000)
-    expect(ceremony[2]).toBeLessThanOrEqual(28)
+    fishing.cancel()
+    // 1b) 在沉船礁、发光湾的钓点各钓一竿（浪花 / 水面光在画，货轮也在场）。
+    for (const ground of ['wreck', 'glow'] as const) {
+      const site = fishing.groundSites.find((one) => one.ground.id === ground)!
+      nav.x = site.x + 7
+      nav.z = site.z
+      for (let t = 0; t < 1; t += 0.1) step(0.1)
+      const spotHere = fishing.visibleSpots.find((one) => Math.hypot(one.x - nav.x, one.z - nav.z) < 9)
+      if (spotHere) {
+        nav.x = spotHere.x
+        nav.z = spotHere.z
+      }
+      step(0.05)
+      step(0.05, { actionPressed: true, action: true })
+      step(0.05, { actionPressed: true, action: true })
+      for (let t = 0; t < 2; t += 0.1) {
+        step(0.1)
+        measure()
+      }
+      fishing.cancel()
+    }
+    const fishingPeak = { ...peak }
+    // 2) 捞一只箱子、开箱。
+    const box = fishing.freighter!.cargo.available[0]!
+    nav.x = box.x + 6
+    nav.z = box.z
+    step(T.openCooldown)
+    step(0.05, { openPressed: true })
+    expect(fishing.boxScene).not.toBeNull()
+    for (let t = 0; t < 12 && fishing.boxScene; t += 0.1) {
+      step(0.1)
+      measure()
+    }
+    console.info('worst', JSON.stringify({ fishing: fishingPeak, both: peak }))
+    expect(fishingPeak.draws).toBeLessThanOrEqual(120)
+    expect(peak.draws).toBeLessThanOrEqual(120)
+    expect(peak.tris).toBeLessThanOrEqual(400_000)
+    expect(peak.materials).toBeLessThanOrEqual(28)
     world.dispose()
   })
 
-  it('keeps the daytime budget with the ceremony glows on', () => {
+  it('never draws the wreck surf and the glow-bay water at the same time while the boat is driven', () => {
+    const { world, fishing } = openWorld(true)
+    const navigation = getBoatNavigation(world.root)!
+    navigation.active = true
+    const nav = navigation.pose as { x: number; z: number }
+    const sites = fishing.groundSites
+    const wreck = sites.find((site) => site.ground.id === 'wreck')!
+    const glow = sites.find((site) => site.ground.id === 'glow')!
+    expect(Math.hypot(wreck.x - glow.x, wreck.z - glow.z)).toBeGreaterThan(2 * DISTANT_DETAIL_RANGE)
+    const bay = world.root.getObjectByName('Ground · 发光湾')!
+    let clock = 0
+    for (const at of [wreck, glow, { x: 0, z: -9 }]) {
+      nav.x = at.x + 10
+      nav.z = at.z
+      fishing.update(0.1, { ...nav, heading: 0, speed: 0 }, IDLE)
+      world.update((clock += 0.5))
+      const surf = world.root.getObjectByName('Ground · 沉船礁')!.children.find(
+        (child) => (child as THREE.Mesh).material instanceof THREE.ShaderMaterial,
+      )!
+      expect(surf.visible && bay.visible).toBe(false)
+    }
+    world.dispose()
+  })
+
+  it('draws a bow wave and a stern wake while the freighter sails, and lets them fade when it stops', () => {
     const { world, fishing } = openWorld(false)
-    let pose = { x: 0, z: 0, heading: 0, speed: 0 }
+    const pose = { x: 0, z: -9, heading: 0, speed: 0 }
+    let clock = 0
+    const mesh = world.root.getObjectByName('Freighter · hull, containers, toy') as THREE.Mesh
+    const wakeArea = () => {
+      // 船尾后面那一段水面（船体局部 z < -18）上有没有白沫的顶点。
+      const f = fishing.freighter!
+      const p = mesh.geometry.getAttribute('position')
+      const s = Math.sin(f.pose.heading),
+        c = Math.cos(f.pose.heading)
+      let behind = 0
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i) - f.pose.x,
+          z = p.getZ(i) - f.pose.z
+        if (p.getX(i) === 0 && p.getZ(i) === 0) continue
+        // 漂在附近的箱子（和它们的浮沫）不算。
+        if (f.cargo.boxes.some((box) => Math.hypot(box.x - p.getX(i), box.z - p.getZ(i)) < 4)) continue
+        const along = x * s + z * c
+        if (along < -20 && p.getY(i) < 0.2 && Math.abs(x * c - z * s) < 8) behind++
+      }
+      return behind
+    }
+    for (let t = 0; t < T.sailSeconds + 40; t += 0.1) {
+      fishing.update(0.1, pose, IDLE)
+      world.update((clock += 0.1))
+    }
+    expect(fishing.freighter!.velocity).toBeGreaterThan(0.5)
+    expect(wakeArea()).toBeGreaterThan(20)
+    // 小艇挡在船头：货轮停下来，浪慢慢收掉。
+    const f = fishing.freighter!
+    for (let t = 0; t < 20; t += 0.1) {
+      const bow = { x: f.pose.x + Math.sin(f.pose.heading) * 26, z: f.pose.z + Math.cos(f.pose.heading) * 26 }
+      fishing.update(0.1, { ...bow, heading: 0, speed: 0 }, IDLE)
+      world.update((clock += 0.1))
+    }
+    expect(f.velocity).toBeLessThan(0.05)
+    expect(wakeArea()).toBe(0)
+    world.dispose()
+  })
+
+  it('draws fallen boxes where they float in the world, not glued to the ship', () => {
+    const { world, fishing } = openWorld(false)
+    const pose = { x: 0, z: -9, heading: 0, speed: 0 }
     let clock = 0
     for (let t = 0; t < T.sailSeconds + 2; t += 0.1) {
       fishing.update(0.1, pose, IDLE)
       world.update((clock += 0.1))
     }
-    pose = besideSlot(fishing, 0)
-    fishing.update(0.05, pose, { ...IDLE, openPressed: true })
-    let draws = 0
-    for (let t = 0; t < 8; t += 0.1) {
+    const box = fishing.freighter!.cargo.boxes[0]!
+    const mesh = world.root.getObjectByName('Freighter · hull, containers, toy') as THREE.Mesh
+    const near = () => {
+      const p = mesh.geometry.getAttribute('position')
+      let n = 0
+      for (let i = 0; i < p.count; i++) if (Math.hypot(p.getX(i) - box.x, p.getZ(i) - box.z) < 2) n++
+      return n
+    }
+    expect(near()).toBeGreaterThan(100)
+    for (let t = 0; t < 60; t += 0.1) {
       fishing.update(0.1, pose, IDLE)
       world.update((clock += 0.1))
-      draws = Math.max(draws, summarizeSceneCost(world.root).drawCalls)
     }
-    expect(draws).toBeLessThanOrEqual(120)
+    // 船开走了，箱子还画在它自己漂到的地方。
+    expect(Math.hypot(box.x - fishing.freighter!.pose.x, box.z - fishing.freighter!.pose.z)).toBeGreaterThan(30)
+    expect(near()).toBeGreaterThan(100)
     world.dispose()
   })
 })

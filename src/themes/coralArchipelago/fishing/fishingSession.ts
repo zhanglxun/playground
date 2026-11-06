@@ -48,7 +48,16 @@ import type { GroundSite } from './fishingGrounds'
 import { BLIND_BOX_TUNING as B, drawBox, type BoxLuck } from '../blindBox/blindBoxRules'
 import type { FloatingBox, Freighter } from '../blindBox/freighter'
 import { TOY_BOOK, boxReveal } from '../blindBox/toyBook'
-import { FREIGHTER_NAME, FREIGHTER_SPOT_LABEL } from '../blindBox/toyNames'
+import { BOX_LABEL, FREIGHTER_NAME, FREIGHTER_SPOT_LABEL } from '../blindBox/toyNames'
+import type { CargoState } from '../blindBox/freighter'
+
+/** 本机存档里的盲盒状态（不进游戏存档、不上云）。 */
+export interface BlindBoxSave {
+  version: 1
+  freighter: CargoState & { distance: number }
+  emptyStreak: number
+  cooldown: number
+}
 
 const FISH_IDS = new Set(FISH_SPECIES.map((species) => species.id))
 
@@ -171,9 +180,7 @@ type Phase =
       stage: BoxStage
       elapsed: number
       box: FloatingBox
-      /** 开箱开始时小艇的位置：钩箱、拉箱途中被挪开太远就取消。 */
-      anchor: { x: number; z: number }
-      /** 箱子拉到船边停在哪（小艇朝箱子那一侧）。 */
+      /** 靠泊点（小艇右舷外，拖箱时每帧跟着小艇走）。 */
       side: { x: number; z: number }
       /** 正在等鱼时进来的：浮标落点（先把鱼线从这里收回来）。 */
       landing: { x: number; z: number } | null
@@ -256,8 +263,10 @@ export class FishingSession implements BoatFishing {
   private boxCooldown = 0
   /** 汽笛之后目标条指向货轮到这个时刻（`elapsedSeconds`）。 */
   private freighterGuideUntil = 0
-  /** 小艇旁边能开的箱子（不管冷却）；没有为 null。 */
+  /** 抓钩够得着、能捞的箱子（不管冷却）；没有为 null。 */
   private nearBox: FloatingBox | null = null
+  /** 圈里有箱子，但开得太快。 */
+  private tooFast = false
   elapsedSeconds = 0
   get presentationFacing(): number {
     return Math.atan2(-this.view.rightZ, this.view.rightX)
@@ -280,7 +289,7 @@ export class FishingSession implements BoatFishing {
       kind === 'casting' ||
       kind === 'waiting' ||
       kind === 'reeling' ||
-      (this.phase.kind === 'box' && this.phase.stage !== 'card') ||
+      this.phase.kind === 'box' ||
       (this.phase.kind === 'result' &&
         this.phase.outcome === 'caught' &&
         this.phase.elapsed < CATCH_PRESENTATION.duration)
@@ -304,9 +313,15 @@ export class FishingSession implements BoatFishing {
     this.updateFreighter(dt, pose, busy)
     const settled = Math.abs(pose.speed) < T.readySpeed
     this.readySpot = settled ? this.nearestSpot(pose.x, pose.z) : null
-    this.nearBox = settled ? this.boxNear(pose.x, pose.z) : null
+    // 捞箱子（第二轮）：抓钩够得着的大圈里最近的一只；不要求停稳，只要别开太快。
+    const ringBox = this.boxNear(pose.x, pose.z)
+    const slowEnough = Math.abs(pose.speed) <= B.hookMaxSpeed
+    this.nearBox = slowEnough ? ringBox : null
+    this.tooFast = !slowEnough && ringBox !== null
     const openNow = this.nearBox !== null && this.boxCooldown <= 0
-    const wantsBox = openNow && Boolean(input.openPressed || input.actionPressed)
+    // 空格 / 手柄 Y 只捞箱子；F / 手柄 A 停在钓点里是抛竿，不在钓点里才捞箱子。
+    const wantsBox =
+      openNow && Boolean(input.openPressed || (input.actionPressed && !this.readySpot))
     // 停到漂流瓶指的地方：找到宝物。正在钓、正在看钓获展示时不打断。
     if (settled && (phase.kind === 'idle' || (phase.kind === 'result' && !this.engaged))) {
       const treasure = this.revealedTreasures.find(
@@ -323,7 +338,6 @@ export class FishingSession implements BoatFishing {
 
     switch (phase.kind) {
       case 'idle':
-        // 箱子能开时 F / A 先开箱（规划 §12.4），没有箱子才抛竿；空格 / Y 只开箱。
         if (wantsBox) this.startBox(pose, null)
         else if (input.actionPressed && this.readySpot)
           this.phase = { kind: 'casting', spot: this.readySpot, elapsed: 0 }
@@ -352,7 +366,7 @@ export class FishingSession implements BoatFishing {
         this.updateWaiting(phase, dt, input)
         return
       case 'box':
-        this.updateBox(phase, dt, pose, input, settled, openNow)
+        this.updateBox(phase, dt, pose, input)
         return
       case 'reeling':
         this.updateReeling(phase, dt, input)
@@ -395,8 +409,8 @@ export class FishingSession implements BoatFishing {
     }
     const kind = this.phase.kind
     const near = Math.hypot(freighter.pose.x - pose.x, freighter.pose.z - pose.z) < B.pauseRadius
-    const hold =
-      near && (kind === 'casting' || kind === 'waiting' || kind === 'reeling' || kind === 'box')
+    // 只有在船边钓鱼才让货轮停（第二轮：箱子和船分开了，捞箱子不让船停）。
+    const hold = near && (kind === 'casting' || kind === 'waiting' || kind === 'reeling')
     freighter.update(dt, pose, hold)
     for (const horn of freighter.cargo.takeHorns()) {
       this.horns.push(horn)
@@ -476,15 +490,14 @@ export class FishingSession implements BoatFishing {
     return best
   }
 
-  /** 小艇旁边（钩子甩得到）、没被钩住的最近一只箱子。 */
+  /** 抓钩够得着（`hookReach`）、没被钩住的最近一只箱子。 */
   private boxNear(x: number, z: number): FloatingBox | null {
     const freighter = this.freighter
     if (!freighter) return null
     let best: FloatingBox | null = null,
-      bestDistance: number = B.boxReach
+      bestDistance: number = B.hookReach
     for (const box of freighter.cargo.available) {
-      const at = freighter.boxPosition(box)
-      const distance = Math.hypot(at.x - x, at.z - z)
+      const distance = Math.hypot(box.x - x, box.z - z)
       if (distance < bestDistance) {
         best = box
         bestDistance = distance
@@ -493,22 +506,30 @@ export class FishingSession implements BoatFishing {
     return best
   }
 
-  /** 开始开箱：钩住这只箱子（别处不能再开它）。 */
+  /** 圈里能捞的那只（画面上高亮：水面一圈光、头顶一个小箭头）；没有为 null。 */
+  get highlightedBox(): FloatingBox | null {
+    return this.phase.kind === 'box' ? null : this.nearBox
+  }
+
+  /** 小艇右舷外的靠泊点：箱子拖到这里吸住（跟着小艇走）。 */
+  private dockPoint(pose: BoatPose): { x: number; z: number } {
+    return {
+      x: pose.x + Math.cos(pose.heading) * B.dockOffset,
+      z: pose.z - Math.sin(pose.heading) * B.dockOffset,
+    }
+  }
+
+  /** 开始捞箱：钩住这只箱子（别处不能再捞它）。正在钓鱼的先收线。 */
   private startBox(pose: BoatPose, landing: { x: number; z: number } | null): void {
     const box = this.nearBox
     const freighter = this.freighter
     if (!box || !freighter || !freighter.cargo.hook(box.id)) return
-    const at = freighter.boxPosition(box)
-    const dx = at.x - pose.x,
-      dz = at.z - pose.z
-    const length = Math.hypot(dx, dz) || 1
     this.phase = {
       kind: 'box',
-      stage: landing ? 'retract' : 'hook',
+      stage: landing ? 'retract' : 'stow',
       elapsed: 0,
       box,
-      anchor: { x: pose.x, z: pose.z },
-      side: { x: pose.x + (dx / length) * 3.2, z: pose.z + (dz / length) * 3.2 },
+      side: this.dockPoint(pose),
       landing,
       reveal: null,
     }
@@ -519,8 +540,6 @@ export class FishingSession implements BoatFishing {
     dt: number,
     pose: BoatPose,
     input: FishingInput,
-    settled: boolean,
-    openNow: boolean,
   ): void {
     const stages = B.stages
     phase.elapsed += dt
@@ -528,50 +547,66 @@ export class FishingSession implements BoatFishing {
       phase.stage = stage
       phase.elapsed = 0
     }
-    const committed = phase.reveal !== null
-    if (!committed) {
-      // 钩箱、拉箱途中：按 Q、小艇被挪开、箱子没了（货轮出了状况），就取消，箱子回到水里。
-      const moved = Math.hypot(pose.x - phase.anchor.x, pose.z - phase.anchor.z) > B.abortDistance
+    if (!phase.reveal) {
+      // 捞箱途中：按 Q、箱子被拉得太远（绳子断了）、箱子没了，就取消，箱子回到水里。
+      const far = Math.hypot(phase.box.x - pose.x, phase.box.z - pose.z) > B.hookBreakDistance
       const gone = !this.freighter?.cargo.boxes.includes(phase.box)
-      if (input.cancelPressed || moved || gone) {
+      if (input.cancelPressed || far || gone) {
         this.freighter?.cargo.release(phase.box.id)
         this.phase = { kind: 'idle' }
         return
       }
     }
+    // 中央仪式：按一下就快进到卡片；卡片上再按一下「收下」。
+    const pressed = input.actionPressed || Boolean(input.openPressed) || input.cancelPressed
     switch (phase.stage) {
       case 'retract':
-        if (phase.elapsed >= stages.retract) next('hook')
+        if (phase.elapsed >= stages.retract) next('stow')
+        return
+      case 'stow':
+        if (phase.elapsed >= stages.stow) next('hook')
         return
       case 'hook':
         if (phase.elapsed >= stages.hook) next('pull')
         return
-      case 'pull':
-        if (phase.elapsed >= stages.pull) {
+      case 'pull': {
+        // 收绳：箱子沿水面朝靠泊点拖过来，靠泊点每帧跟着小艇走。
+        phase.side = this.dockPoint(pose)
+        const dx = phase.side.x - phase.box.x,
+          dz = phase.side.z - phase.box.z
+        const distance = Math.hypot(dx, dz)
+        const step = B.pullSpeed * dt
+        if (distance <= step + 0.05) {
+          phase.box.x = phase.side.x
+          phase.box.z = phase.side.z
           this.openBox(phase)
-          next('shake')
+          next('spin')
+        } else {
+          phase.box.x += (dx / distance) * step
+          phase.box.z += (dz / distance) * step
         }
         return
-      case 'shake':
-        if (phase.elapsed >= stages.shake) next('pop')
+      }
+      case 'spin':
+        if (pressed) next('card')
+        else if (phase.elapsed >= stages.spin) next('burst')
         return
-      case 'pop':
-        if (phase.elapsed >= stages.pop) next('reveal')
+      case 'burst':
+        if (pressed) next('card')
+        else if (phase.elapsed >= stages.burst) next('reveal')
         return
       case 'reveal':
-        // 玩具飘出来以后可以按 Q 直接看卡片。
-        if (phase.elapsed >= stages.reveal || input.cancelPressed) next('card')
+        if (pressed) next('card')
+        else if (phase.elapsed >= stages.reveal) next('card')
         return
       case 'card':
-        if (!settled || phase.elapsed > stages.card) this.phase = { kind: 'idle' }
-        else if (openNow && (input.openPressed || input.actionPressed)) this.startBox(pose, null)
-        else if (input.actionPressed && this.readySpot)
-          this.phase = { kind: 'casting', spot: this.readySpot, elapsed: 0 }
+        // 「收下」：回到航行（钓手早已换回鱼竿）。等太久也自己收起，免得卡住。
+        if (pressed || phase.elapsed > stages.card) this.phase = { kind: 'idle' }
         return
     }
   }
 
-  /** 箱子拉到了船边：水里少一只，抽结果、记进图鉴、开始冷却。 */
+  /** 箱子靠泊了：水里少一只，抽结果、记进图鉴、开始冷却。 */
   private openBox(phase: Extract<Phase, { kind: 'box' }>): void {
     this.freighter?.cargo.consume(phase.box.id)
     const draw = drawBox(this.random, this.luck, this.ownedToys)
@@ -580,6 +615,30 @@ export class FishingSession implements BoatFishing {
     phase.reveal = reveal
     this.openings.push(reveal)
     this.boxCooldown = B.openCooldown
+  }
+
+  /** 本机存档：货轮状态、保底、冷却（规划 1.15.0 第二轮）。 */
+  saveBlindBox(): BlindBoxSave | null {
+    if (!this.freighter || this.freighter.cargo.phase === 'hidden') return null
+    return {
+      version: 1,
+      freighter: this.freighter.exportState(),
+      emptyStreak: this.luck.emptyStreak,
+      cooldown: this.boxCooldown,
+    }
+  }
+
+  restoreBlindBox(state: unknown): void {
+    const save = state as Partial<BlindBoxSave> | null
+    if (!save || save.version !== 1 || !save.freighter || !this.freighter) return
+    if (this.freighter.cargo.phase !== 'hidden') return
+    try {
+      this.freighter.importState(save.freighter)
+      this.luck.emptyStreak = Math.max(0, Math.round(save.emptyStreak ?? 0))
+      this.boxCooldown = Math.max(0, save.cooldown ?? 0)
+    } catch {
+      // 读到坏数据就当全新的。
+    }
   }
 
   takeBoxOpenings(): BoxReveal[] {
@@ -595,7 +654,6 @@ export class FishingSession implements BoatFishing {
     stage: BoxStage
     elapsed: number
     box: FloatingBox
-    anchor: { x: number; z: number }
     side: { x: number; z: number }
     landing: { x: number; z: number } | null
     reveal: BoxReveal | null
@@ -608,10 +666,11 @@ export class FishingSession implements BoatFishing {
     const phase = this.phase
     switch (phase.kind) {
       case 'idle':
-        if (this.nearBox && this.freighter)
+        if ((this.nearBox || this.tooFast) && this.freighter)
           return {
             phase: 'box-ready',
             cooldown: Math.ceil(this.boxCooldown),
+            ...(this.tooFast ? { tooFast: true } : {}),
             boxes: this.freighter.cargo.available.length,
             deck: this.freighter.cargo.deck,
             ...(this.readySpot ? { spotLabel: this.spotLabel(this.readySpot) } : {}),
@@ -624,17 +683,23 @@ export class FishingSession implements BoatFishing {
               ...(this.readySpot.kind === 'frenzy' ? { frenzy: true } : {}),
             }
           : null
-      case 'box':
+      case 'box': {
+        const stages = B.stages
+        const duration =
+          phase.stage === 'pull'
+            ? Math.hypot(phase.side.x - phase.box.x, phase.side.z - phase.box.z) / B.pullSpeed +
+              phase.elapsed
+            : phase.stage === 'card'
+              ? null
+              : stages[phase.stage]
         return {
           phase: 'box',
           stage: phase.stage,
           elapsed: phase.elapsed,
+          duration,
           reveal: phase.reveal,
-          ...(phase.stage === 'card' && this.boxReady ? { boxReady: true } : {}),
-          ...(phase.stage === 'card' && this.readySpot
-            ? { spotLabel: this.spotLabel(this.readySpot) }
-            : {}),
         }
+      }
       case 'found': {
         const { treasure } = phase.treasure
         return {
@@ -692,7 +757,8 @@ export class FishingSession implements BoatFishing {
           catch: phase.fish,
           elapsed: phase.elapsed,
           ...(phase.escaped ? { escaped: phase.escaped } : {}),
-          ...(this.boxReady && !this.engaged ? { boxReady: true } : {}),
+          // 结果卡片上的大按钮是 F：在钓点里 F 是「再钓一次」，不在钓点里才是「捞箱子」。
+          ...(this.boxReady && !this.engaged && !this.readySpot ? { boxReady: true } : {}),
         }
     }
   }
@@ -795,6 +861,15 @@ export class FishingSession implements BoatFishing {
         x: freighter.pose.x,
         z: freighter.pose.z,
       }
+    // 货轮不在场、水里还剩箱子：指向最近的一只（追回被留下的箱子）。
+    if (freighter && !freighter.visible && freighter.cargo.available.length) {
+      const box = [...freighter.cargo.available].sort(
+        (a, b) =>
+          Math.hypot(a.x - this.pose.x, a.z - this.pose.z) -
+          Math.hypot(b.x - this.pose.x, b.z - this.pose.z),
+      )[0]!
+      return { id: `box-${box.id}`, kind: 'freighter', label: BOX_LABEL, emoji: '📦', x: box.x, z: box.z }
+    }
     const next = this.revealedTreasures[0]
     if (!next) return null
     return {

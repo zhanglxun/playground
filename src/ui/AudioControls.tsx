@@ -1,3 +1,4 @@
+import { spinBeats } from './spinBeats'
 import { GUIDE_PING_SECONDS, type GuideBand } from '../themes/shared/guideArrow'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 
@@ -178,20 +179,26 @@ export function AudioControls({ themeId, cityName }: AudioControlsProps) {
           play(AUDIO_EFFECTS.fishingWaterThrash, 0.55, 0.05)
         }
       }
-      // 盲盒（规划 1.15.0）：甩杆、拉箱、咚咚咚三下（一下比一下高）、开盖的「噔噔～」按稀有度。
+      // 盲盒（规划 1.15.0 第二轮）：换抓钩、甩出去「锵」、钩住再「锵」一声、拖箱水声；中央仪式
+      // 越转越快的「咚—咚—咚咚咚咚」（越来越密、越来越高），炸开时按稀有度的「噔噔～」。
       if (next?.phase === 'box') {
         const stage = previous?.phase === 'box' ? previous.stage : null
         if (next.stage !== stage) {
-          if (next.stage === 'hook') manager.playEffect(AUDIO_EFFECTS.fishingCast, 0.55)
-          if (next.stage === 'pull') play(AUDIO_EFFECTS.fishingWaterStruggle, 0.45, 0.05)
-          if (next.stage === 'shake')
-            [0, 1, 2].forEach((beat) =>
-              window.setTimeout(
-                () => manager.playEffect(AUDIO_EFFECTS.fishingNibbleLarge, 0.55 + beat * 0.12, 0.7 + beat * 0.12),
-                beat * 400,
-              ),
+          if (next.stage === 'hook') manager.playEffect(AUDIO_EFFECTS.coin, 0.5, 0.75)
+          if (next.stage === 'pull') {
+            manager.playEffect(AUDIO_EFFECTS.coin, 0.65, 1.15)
+            play(AUDIO_EFFECTS.fishingWaterStruggle, 0.45, 0.05)
+          }
+          if (next.stage === 'spin')
+            spinBeats(next.duration ?? 2.6).forEach(({ at, rate, gain }) =>
+              window.setTimeout(() => {
+                // 跳过了就不再响剩下的拍子。
+                const now = useGameStore.getState().fishing
+                if (now?.phase === 'box' && now.stage === 'spin')
+                  manager.playEffect(AUDIO_EFFECTS.fishingNibbleLarge, gain, rate)
+              }, at * 1000),
             )
-          if (next.stage === 'pop') {
+          if (next.stage === 'burst' || (next.stage === 'card' && stage !== 'reveal' && stage !== 'burst')) {
             const tier = next.reveal?.tier
             manager.playEffect(
               tier === 'hidden' || tier === 'rare'

@@ -63,6 +63,8 @@ import { VisitorPanel } from '../ui/VisitorPanel'
 import { BoatHud } from '../ui/BoatHud'
 import { FishBook } from '../ui/FishBook'
 import { FishingPanel } from '../ui/FishingPanel'
+import { BoxCeremony } from '../ui/BoxCeremony'
+import { loadBlindBox, saveBlindBox } from '../ui/blindBoxStore'
 import { AudioControls } from '../ui/AudioControls'
 import { useGameStore } from '../store/gameStore'
 
@@ -307,6 +309,7 @@ export function App() {
     let cancelled = false
     let writeLock: { release: () => void } | null = null
     let game: Game | null = null
+    let blindBoxTimer = 0
     // 只有登录账号的乐园上云；乐园还没上云时推送会被拒，条目留着下次再推。
     const syncCollection = async () => {
       if (!ownerScope.startsWith('user:')) return
@@ -316,7 +319,9 @@ export function App() {
 
     const flushCastLog = () => void fishingCastLog.flush(ownerScope)
     const flushWhenHidden = () => {
-      if (document.hidden) flushCastLog()
+      if (!document.hidden) return
+      flushCastLog()
+      if (game) saveBlindBox(ownerScope, activePark.slotId, game.saveBlindBox())
     }
     document.addEventListener('visibilitychange', flushWhenHidden)
 
@@ -437,6 +442,8 @@ export function App() {
         void collectionService
           .list(ownerScope, activePark.slotId)
           .then((entries) => {
+            // 货轮的状态先读回来（刷新接着走），再告诉会话图鉴里有几种鱼（够了才第一次出现）。
+            game?.restoreBlindBox(loadBlindBox(ownerScope, activePark.slotId))
             game?.setCollectedFish(
               entries
                 .filter((entry) => entry.collectionId === 'fish')
@@ -463,6 +470,10 @@ export function App() {
           .catch((error: unknown) => console.warn('读取图鉴失败，钓鱼不做新鱼加成', error))
         await game.start()
         if (!cancelled) setGameReady(true)
+        blindBoxTimer = window.setInterval(
+          () => saveBlindBox(ownerScope, activePark.slotId, game?.saveBlindBox()),
+          5000,
+        )
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Web3D 场景启动失败'
         setStartupError(message)
@@ -472,6 +483,8 @@ export function App() {
     return () => {
       cancelled = true
       setGameReady(false)
+      window.clearInterval(blindBoxTimer)
+      if (game) saveBlindBox(ownerScope, activePark.slotId, game.saveBlindBox())
       game?.dispose()
       document.removeEventListener('visibilitychange', flushWhenHidden)
       flushCastLog()
@@ -1075,6 +1088,7 @@ export function App() {
           onSteer={(direction, active) => gameRef.current?.steerFishing(direction, active)}
           onOpenBox={() => gameRef.current?.openBoxAction()}
         />
+        <BoxCeremony onPress={() => gameRef.current?.openBoxAction()} />
         <button
           className="theme-exit-button"
           type="button"

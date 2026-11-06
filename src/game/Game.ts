@@ -781,6 +781,13 @@ export class Game {
   setCollectedToys(ids: Iterable<string>): void {
     this.boatFishing?.setCollectedToys?.(ids)
   }
+  /** 盲盒的本机存档（货轮库存、水里的箱子、保底、冷却）：刷新接着走。 */
+  saveBlindBox(): unknown {
+    return this.boatFishing?.saveBlindBox?.() ?? null
+  }
+  restoreBlindBox(state: unknown): void {
+    if (state) this.boatFishing?.restoreBlindBox?.(state)
+  }
   /** 面板上的「开箱」按钮（同键盘空格、手柄 Y）。 */
   openBoxAction(): void {
     this.boatFishingInput?.open()

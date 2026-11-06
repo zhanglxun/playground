@@ -1,4 +1,4 @@
-import { SEA_CENTRE } from '../archipelagoNavigation'
+import { SEA_CENTRE, SOFT_BOUNDARY_RADIUS } from '../archipelagoNavigation'
 import { BLIND_BOX_TUNING, type BlindBoxTuning } from './blindBoxRules'
 import {
   CONTAINER_COLORS,
@@ -7,7 +7,6 @@ import {
   HULL_HALF_LENGTH,
   HULL_HALF_WIDTH,
   SPOT_OFFSETS,
-  WATER_SLOTS,
   hullBlocks,
   shipToWorld,
   worldToShip,
@@ -21,32 +20,65 @@ import {
  * - `Freighter`：在环线上的位置、暂停与避让、挡路的矩形、把重叠的小艇轻推出去、跟船钓点的位置。
  */
 
-/** 漂在水里的一只箱子。 */
+/**
+ * 漂在水里的一只箱子（第二轮：**世界坐标里的独立漂浮物**，和船分开）。落水时带一点往船外侧
+ * 的初速度和一小部分船速，水阻很快把它刹住，之后只剩很慢的海流漂移和上下起伏；船开走了，
+ * 箱子留在原地。没人捞，`floatLifetime` 秒后沉下去，让出水里的名额。
+ */
 export interface FloatingBox {
   id: number
   color: string
-  /** 漂在哪个浮箱位（`WATER_SLOTS` 的下标）。 */
-  slot: number
-  /** 从甲板哪个位置掉下来的（掉落动画的起点）；开局就漂着的为 null。 */
-  deckSlot: number | null
-  /** 落水以后过了几秒（掉落动画、溅水花用）。 */
+  x: number
+  z: number
+  vx: number
+  vz: number
+  /** 海流：很慢的匀速漂移。 */
+  driftX: number
+  driftZ: number
+  /** 落水以后过了几秒（掉落动画、溅水花、寿命用）。 */
   age: number
-  /** 正在被钩着、拉着：别的地方不能再开它。 */
+  /** 从甲板哪个位置掉下来的（掉落动画用）、那一刻甲板在世界里的位置；开局就漂着的为 null。 */
+  deckSlot: number | null
+  dropFrom: { x: number; y: number; z: number } | null
+  /** 正在被抓钩钩着、拖着：不漂、不老、别处不能再捞它。 */
   hooked: boolean
+  /** 开始沉了几秒（0 = 还浮着）。 */
+  sinking: number
+}
+
+/** 掉箱时要知道船在哪、往哪开、哪里是水（纯逻辑的模拟里没有船，就全在原点）。 */
+export interface ShipContext {
+  pose: { x: number; z: number; heading: number }
+  /** 船速（沿船头方向，单位/秒）。 */
+  speed: number
+  water(x: number, z: number): boolean
 }
 
 export type CargoPhase = 'hidden' | 'arriving' | 'present' | 'leaving' | 'away'
 export type HornEvent = 'arrive' | 'leave'
 
+/** 本机存档里的货轮状态（`blindBoxStore.ts`）：刷新页面接着走。 */
+export interface CargoState {
+  phase: CargoPhase
+  deck: number
+  phaseSeconds: number
+  dropTimer: number
+  pendingInitial: number
+  boxes: { x: number; z: number; color: string; age: number }[]
+}
+
 export class CargoStock {
   phase: CargoPhase = 'hidden'
   /** 甲板上还有几只（`DECK_SLOTS.slice(0, deck)` 还在甲板上）。 */
   deck = 0
+  /** 水里的箱子（含正在沉的、正被钩着的）。 */
   readonly boxes: FloatingBox[] = []
   /** 当前阶段（驶来、驶离、离开中）过了几秒。 */
   phaseSeconds = 0
   /** 下一只还要多久掉（只在水里不满、甲板还有货时走）。 */
   dropTimer = 0
+  /** 到场以后要先放进水里的箱子（驶来时还在海平线外，到了才放）。 */
+  pendingInitial = 0
   private nextId = 1
   private readonly horns: HornEvent[] = []
 
@@ -55,58 +87,62 @@ export class CargoStock {
     private readonly tuning: BlindBoxTuning = BLIND_BOX_TUNING,
   ) {}
 
-  /** 装满货驶来：鸣笛，甲板 `deckStock` 只，水里 `initialFloating` 只。 */
+  /** 装满货驶来：鸣笛，甲板 `deckStock` 只；到场时水里放 `initialFloating` 只。 */
   arrive(): void {
     this.phase = 'arriving'
     this.phaseSeconds = 0
     this.deck = Math.min(this.tuning.deckStock, DECK_SLOTS.length)
-    this.boxes.length = 0
-    const colors = CONTAINER_COLORS.length
-    for (let i = 0; i < Math.min(this.tuning.initialFloating, this.tuning.floatCap); i++)
-      this.boxes.push({
-        id: this.nextId++,
-        color: CONTAINER_COLORS[(i * 3 + 1) % colors]!,
-        slot: i,
-        deckSlot: null,
-        age: 99,
-        hooked: false,
-      })
+    this.pendingInitial = Math.min(this.tuning.initialFloating, this.tuning.floatCap)
     this.dropTimer = this.interval()
     this.horns.push('arrive')
   }
 
-  /** 能开箱吗：只在停在环线上漂（不在驶来驶去、不在离开）的时候。 */
-  get open(): boolean {
-    return this.phase === 'present'
+  /** 水里浮着的（不算正在沉的）：`floatCap` 按它算。 */
+  get inWater(): number {
+    return this.boxes.filter((box) => box.sinking === 0).length
   }
 
-  /** 水里没被钩住、可以开的箱子。 */
+  /** 能捞的：浮着、落了水、没被钩住。货轮在不在场都行（箱子已经和船分开了）。 */
   get available(): FloatingBox[] {
-    return this.open ? this.boxes.filter((box) => !box.hooked) : []
+    return this.boxes.filter(
+      (box) =>
+        !box.hooked &&
+        box.sinking === 0 &&
+        (box.deckSlot === null || box.age >= this.tuning.dropSeconds),
+    )
   }
 
   /**
-   * @param busy 小艇正在附近钓鱼或开箱：卸完货也先不走（等孩子看完卡片）。掉箱计时照走。
+   * @param busy 小艇正在附近钓鱼：卸完货也先不走。掉箱计时照走。
+   * @param ship 船此刻的位姿（掉箱、到场放箱用）；没有就当在原点（纯数值模拟）。
    */
-  update(dt: number, busy = false): void {
+  update(dt: number, busy = false, ship?: ShipContext): void {
     if (!(dt > 0)) return
-    for (const box of this.boxes) box.age += dt
+    this.float(dt, ship)
     switch (this.phase) {
       case 'arriving':
         if ((this.phaseSeconds += dt) >= this.tuning.sailSeconds) {
           this.phase = 'present'
           this.phaseSeconds = 0
+          // 到场：水里先放几只（不超过上限，旧的还漂着就少放）。
+          while (this.pendingInitial > 0 && this.inWater < this.tuning.floatCap) {
+            this.spawn(ship, null, this.boxes.length)
+            this.pendingInitial--
+          }
+          this.pendingInitial = 0
         }
         return
       case 'present':
-        if (this.boxes.length < this.tuning.floatCap && this.deck > 0) {
+        if (this.inWater < this.tuning.floatCap && this.deck > 0) {
           this.dropTimer -= dt
           if (this.dropTimer <= 0) {
-            this.drop()
+            this.deck -= 1
+            this.spawn(ship, this.deck, this.deck)
             this.dropTimer = this.interval()
           }
         }
-        if (this.deck === 0 && this.boxes.length === 0 && !busy) {
+        // 卸完货就走：水里剩下的箱子留在原地，到寿命才沉（不会因为没人捞就卡住）。
+        if (this.deck === 0 && !busy) {
           this.phase = 'leaving'
           this.phaseSeconds = 0
           this.horns.push('leave')
@@ -126,36 +162,90 @@ export class CargoStock {
     }
   }
 
-  /** 甲板最上面那只滑出去、掉进水里。 */
-  private drop(): void {
-    this.deck -= 1
-    const used = new Set(this.boxes.map((box) => box.slot))
-    let slot = 0
-    while (used.has(slot)) slot++
+  /** 箱子在水里漂：初速度被水阻刹住，之后只剩海流；碰到岛、边界就停住、海流掉头。到寿命就沉。 */
+  private float(dt: number, ship?: ShipContext): void {
+    const t = this.tuning
+    const drag = Math.exp(-t.waterDrag * dt)
+    for (let i = this.boxes.length - 1; i >= 0; i--) {
+      const box = this.boxes[i]!
+      if (box.hooked) continue
+      box.age += dt
+      if (box.sinking > 0 || box.age >= t.floatLifetime) {
+        box.sinking += dt
+        if (box.sinking >= t.sinkSeconds) this.boxes.splice(i, 1)
+        continue
+      }
+      if (box.deckSlot !== null && box.age < t.dropSeconds) continue
+      box.vx *= drag
+      box.vz *= drag
+      const nx = box.x + (box.vx + box.driftX) * dt,
+        nz = box.z + (box.vz + box.driftZ) * dt
+      if (!ship || ship.water(nx, nz)) {
+        box.x = nx
+        box.z = nz
+      } else {
+        // 碰到浅滩、岛或者外圈边界：停住，海流掉头（轻轻弹回去）。
+        box.vx = box.vz = 0
+        box.driftX = -box.driftX
+        box.driftZ = -box.driftZ
+      }
+    }
+  }
+
+  /** 放一只箱子进水：从甲板掉下来（`deckSlot`）或到场时直接漂在船边。 */
+  private spawn(ship: ShipContext | undefined, deckSlot: number | null, index: number): void {
+    const t = this.tuning
+    const side = this.random() < 0.5 ? -1 : 1
+    const along = -8 + this.random() * 16
+    const pose = ship?.pose ?? { x: 0, z: 0, heading: 0 }
+    const landing = shipToWorld(pose, side * (HULL_HALF_WIDTH + 5), along)
+    const out = { x: Math.cos(pose.heading) * side, z: -Math.sin(pose.heading) * side }
+    const forward = { x: Math.sin(pose.heading), z: Math.cos(pose.heading) }
+    const kick = deckSlot === null ? 0 : t.dropKick
+    const carry = (ship?.speed ?? 0) * t.dropCarry
+    const [slow, fast] = t.driftSpeed
+    const drift = slow + (fast - slow) * this.random()
+    const direction = this.random() * Math.PI * 2
+    const deck = deckSlot === null ? null : DECK_SLOTS[deckSlot]!
+    const from = deck ? shipToWorld(pose, deck.x, deck.z) : null
+    let x = landing.x,
+      z = landing.z
+    if (ship && !ship.water(x, z)) ({ x, z } = shipToWorld(pose, -side * (HULL_HALF_WIDTH + 5), along))
     this.boxes.push({
       id: this.nextId++,
-      color: CONTAINER_COLORS[DECK_SLOTS[this.deck]!.color]!,
-      slot,
-      deckSlot: this.deck,
-      age: 0,
+      color: deck
+        ? CONTAINER_COLORS[deck.color]!
+        : CONTAINER_COLORS[(index * 3 + 1) % CONTAINER_COLORS.length]!,
+      x,
+      z,
+      vx: out.x * kick + forward.x * carry,
+      vz: out.z * kick + forward.z * carry,
+      driftX: Math.cos(direction) * drift,
+      driftZ: Math.sin(direction) * drift,
+      age: deckSlot === null ? 99 : 0,
+      deckSlot,
+      dropFrom: from && deck ? { x: from.x, y: deck.y, z: from.z } : null,
       hooked: false,
+      sinking: 0,
     })
   }
 
   hook(id: number): boolean {
-    const box = this.boxes.find((one) => one.id === id)
-    if (!box || box.hooked || !this.open) return false
+    const box = this.available.find((one) => one.id === id)
+    if (!box) return false
     box.hooked = true
     return true
   }
 
-  /** 钩箱途中取消：箱子回到水里，不消耗。 */
+  /** 捞箱途中取消：箱子留在它此刻的位置，回到水里，不消耗。 */
   release(id: number): void {
     const box = this.boxes.find((one) => one.id === id)
-    if (box) box.hooked = false
+    if (!box) return
+    box.hooked = false
+    box.vx = box.vz = 0
   }
 
-  /** 箱子拉到船边、开了：水里少一只。 */
+  /** 箱子拖到船边、开了：水里少一只。 */
   consume(id: number): FloatingBox | null {
     const index = this.boxes.findIndex((one) => one.id === id)
     if (index < 0) return null
@@ -166,11 +256,55 @@ export class CargoStock {
     return this.horns.splice(0)
   }
 
+  exportState(): CargoState {
+    return {
+      phase: this.phase,
+      deck: this.deck,
+      phaseSeconds: this.phaseSeconds,
+      dropTimer: this.dropTimer,
+      pendingInitial: this.pendingInitial,
+      boxes: this.boxes
+        .filter((box) => box.sinking === 0)
+        .map((box) => ({ x: box.x, z: box.z, color: box.color, age: Math.max(box.age, t0(this.tuning)) })),
+    }
+  }
+
+  importState(state: CargoState): void {
+    this.phase = state.phase
+    this.deck = Math.max(0, Math.min(DECK_SLOTS.length, Math.round(state.deck)))
+    this.phaseSeconds = Math.max(0, state.phaseSeconds)
+    this.dropTimer = state.dropTimer
+    this.pendingInitial = Math.max(0, Math.round(state.pendingInitial))
+    this.boxes.length = 0
+    for (const box of state.boxes.slice(0, this.tuning.floatCap)) {
+      const direction = this.random() * Math.PI * 2
+      const drift = this.tuning.driftSpeed[0]
+      this.boxes.push({
+        id: this.nextId++,
+        color: box.color,
+        x: box.x,
+        z: box.z,
+        vx: 0,
+        vz: 0,
+        driftX: Math.cos(direction) * drift,
+        driftZ: Math.sin(direction) * drift,
+        age: box.age,
+        deckSlot: null,
+        dropFrom: null,
+        hooked: false,
+        sinking: 0,
+      })
+    }
+  }
+
   private interval(): number {
     const [min, max] = this.tuning.dropInterval
     return min + (max - min) * this.random()
   }
 }
+
+/** 存档里箱子的年龄至少算到「落完水」（读回来不再播掉落动画）。 */
+const t0 = (tuning: BlindBoxTuning) => tuning.dropSeconds
 
 /** 环线：按弧长取位姿（`createLoopRoute` 的 `poseAt(distance, 1)`）。 */
 export interface FreighterRoute {
@@ -197,8 +331,23 @@ export class Freighter {
     readonly route: FreighterRoute,
     random: () => number,
     private readonly tuning: BlindBoxTuning = BLIND_BOX_TUNING,
+    /** 箱子能漂到的地方（世界设置：可航行水面且在软边界内）；默认只守软边界。 */
+    readonly water: (x: number, z: number) => boolean = (x, z) =>
+      Math.hypot(x - SEA_CENTRE.x, z - SEA_CENTRE.z) < SOFT_BOUNDARY_RADIUS - 3,
   ) {
     this.cargo = new CargoStock(random, tuning)
+    this.place()
+  }
+
+  /** 本机存档（刷新接着走）：库存、阶段、水里的箱子、在环线上走到哪。 */
+  exportState() {
+    return { ...this.cargo.exportState(), distance: this.distance }
+  }
+
+  importState(state: CargoState & { distance: number }): void {
+    this.cargo.importState(state)
+    this.distance = ((state.distance % this.route.length) + this.route.length) % this.route.length
+    this.velocity = 0
     this.place()
   }
 
@@ -238,11 +387,11 @@ export class Freighter {
 
   /**
    * @param player 小艇的位置；挡在船头前方时货轮停下来等。
-   * @param hold 小艇在附近钓鱼或开箱：暂停漂移（掉箱计时照走，卸完货也先不走）。
+   * @param hold 小艇在附近钓鱼：暂停漂移（掉箱计时照走，卸完货也先不走）。
    */
   update(dt: number, player: { x: number; z: number } | null, hold: boolean): void {
     if (!(dt > 0)) return
-    this.cargo.update(dt, hold)
+    this.cargo.update(dt, hold, { pose: this.pose, speed: this.velocity, water: this.water })
     if (!this.visible) {
       this.velocity = 0
       return
@@ -302,10 +451,9 @@ export class Freighter {
     return dot >= 0 ? 1 : -1
   }
 
-  /** 浮箱在世界里的水平位置。 */
-  boxPosition(box: Pick<FloatingBox, 'slot'>): { x: number; z: number } {
-    const slot = WATER_SLOTS[box.slot % WATER_SLOTS.length]!
-    return shipToWorld(this.pose, slot.x, slot.z)
+  /** 箱子在世界里的水平位置（第二轮：箱子自己有世界坐标，和船无关）。 */
+  boxPosition(box: Pick<FloatingBox, 'x' | 'z'>): { x: number; z: number } {
+    return { x: box.x, z: box.z }
   }
 
   /** 第 `i` 个跟船钓点在世界里的位置。 */

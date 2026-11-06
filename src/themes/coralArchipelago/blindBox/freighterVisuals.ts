@@ -1,31 +1,29 @@
 import * as THREE from 'three'
 import type { LowPolyModelContext } from '../../shared/lowPolyModelContext'
-import type { BoxTier } from '../../shared/boatFishing'
 import type { FishingSession } from '../fishing/fishingSession'
-import { boxWorldPosition } from '../fishing/fishingVisuals'
 import { BLIND_BOX_TUNING as B } from './blindBoxRules'
-import { containerKits, foamKit, freighterHullKit } from './freighterGeometry'
 import {
-  CONTAINER_COLORS,
-  CONTAINER_SIZE,
-  DECK_SLOTS,
-  HULL_HALF_WIDTH,
-  WATER_SLOTS,
-} from './freighterShape'
+  bowWaveKit,
+  containerKits,
+  foamKit,
+  freighterHullKit,
+  grappleHeadKit,
+  markerKit,
+  sternWakeKit,
+} from './freighterGeometry'
+import { CONTAINER_COLORS, DECK_SLOTS, HULL_HALF_LENGTH } from './freighterShape'
 import { MeshKit, toyMaterialParameters } from './meshKit'
-import { BOX_EGGS, TOYS, toyById } from './toyCatalog'
-import { TOY_WORLD_SCALE, eggKit, toyKit } from './toyModels'
+import { bobberGeometry } from '../fishing/fishingVisuals'
 
 /**
- * 货轮、集装箱、开箱仪式的画面（规划 1.15.0 F1、B2）。
+ * 货轮、落水的集装箱、船头波和船尾白沫、抓钩铁爪、捞箱高亮箭头的画面（规划 1.15.0 F1、第二轮）。
  *
- * **整艘货轮 + 所有集装箱 + 开出来的玩具 = 一张网格、一次绘制、一种材质**：渲染预算只剩
- * 两三次绘制（N0，§13.1），所以不用实例化批次，而是把船体、甲板上的 12 只库存、水里的浮箱
- * （箱体 / 箱顶 / 浮沫各一段）、正在开的那只、飘出来的玩具都排进同一个顶点缓冲，各占一段；
- * 每帧只重写动的那几段（浮箱起伏、掉箱、拉箱、弹盖、玩具转圈），看不见的段写成零（退化三角形）。
- * 顶点色 + 平面着色，不需要法线。
+ * **全部 = 一张网格、一次绘制、一种材质**：渲染预算只剩两三次绘制（N0，§13.1），所以不用实例化
+ * 批次，而是把它们排进同一个顶点缓冲，各占一段；网格放在世界原点，每段按世界变换重写（船在动、
+ * 箱子各漂各的），看不见的段写成零（退化三角形）。顶点色 + 平面着色，不需要法线。
  *
- * 光柱和彩色细圆点（粒子）不在这里画：交给水下光晕那一批（`reefLife.ts` 的柔光球），不多一次绘制。
+ * 落水溅起的水花、沉箱冒的气泡是细圆点，交给水下光晕那一批（`reefLife.ts` 的柔光球），不多一次
+ * 绘制。开箱仪式在屏幕中央的覆盖层里（`BoxCeremony.tsx`），不在世界里。
  */
 
 /** 光晕点（交给 `reefLife` 的柔光球批次）：`stretch` 把球竖着拉长成光柱的一段。 */
@@ -39,20 +37,6 @@ export interface GlowPoint {
 }
 
 export const CEREMONY_GLOW_CAPACITY = 64
-
-/** 光柱的颜色 = 稀有度（规划 §3.5）：空箱灰白、普通白、稀有蓝紫、隐藏款金。 */
-export const BEAM_COLORS: Record<BoxTier, string> = {
-  empty: '#c9d6de',
-  common: '#ffffff',
-  rare: '#8f6bff',
-  hidden: '#ffcf3a',
-}
-const SPARK_COLORS: Record<BoxTier, readonly string[]> = {
-  empty: ['#bfe9ff', '#ffffff'],
-  common: ['#ffffff', '#ffe58a'],
-  rare: ['#a98bff', '#7fd6ff', '#ffffff'],
-  hidden: ['#ffd84a', '#fff2b0', '#ff9a3a', '#ffffff'],
-}
 
 interface Chunk {
   offset: number
@@ -167,6 +151,9 @@ const hash = (n: number) => {
   return x - Math.floor(x)
 }
 
+/** 同时画的浮箱段数：水里最多 `floatCap` 只，加上正在沉的、正被拖着的。 */
+const BOX_SLOTS = 8
+
 export function createFreighterVisuals(
   ctx: LowPolyModelContext,
   root: THREE.Object3D,
@@ -179,19 +166,30 @@ export function createFreighterVisuals(
   const boxVertices = vertices(sample.body)
   const roofVertices = vertices(sample.roof)
   const foam = foamKit()
-  // 玩具那一段按最大的那件留位置（46 件玩具 + 6 种彩蛋，建一次）。
-  const toyCapacity = Math.max(...TOYS.map((toy) => vertices(toyKit(toy))), ...BOX_EGGS.map((egg) => vertices(eggKit(egg))))
+  const wakes = [sternWakeKit(0), sternWakeKit(1)]
+  const bow = bowWaveKit()
+  const claw = grappleHeadKit()
+  const marker = markerKit()
+  // 浮标（规划 1.15.0 第二轮）：钓鱼的浮标也画在这张网格里，省掉它自己的一次绘制。
+  const bobber = new MeshKit()
+  {
+    const geometry = bobberGeometry()
+    bobber.positions.push(...(geometry.getAttribute('position').array as Float32Array))
+    bobber.colors.push(...(geometry.getAttribute('color').array as Float32Array))
+    geometry.dispose()
+  }
   const hullChunk = chunks.add(vertices(hullKit))
   const deckChunks = DECK_SLOTS.map(() => chunks.add(boxVertices + roofVertices))
-  /** 水里的浮箱位：箱体、箱顶、浮沫各一段。 */
-  const floatChunks = WATER_SLOTS.map(() => ({
+  const wakeChunk = chunks.add(Math.max(...wakes.map(vertices)))
+  const bowChunk = chunks.add(vertices(bow))
+  const boxChunks = Array.from({ length: BOX_SLOTS }, () => ({
     body: chunks.add(boxVertices),
     roof: chunks.add(roofVertices),
     foam: chunks.add(vertices(foam)),
   }))
-  /** 正在开的那只（钩住 → 拉到船边 → 开盖），单独一套，不占浮箱位（那个位置可能马上又掉一只下来）。 */
-  const opened = { body: chunks.add(boxVertices), roof: chunks.add(roofVertices), foam: chunks.add(vertices(foam)) }
-  const toyChunk = chunks.add(toyCapacity)
+  const clawChunk = chunks.add(vertices(claw))
+  const markerChunk = chunks.add(vertices(marker))
+  const bobberChunk = chunks.add(vertices(bobber))
   chunks.build()
   ctx.geometry(chunks.geometry)
   const mesh = new THREE.Mesh(chunks.geometry, material)
@@ -200,12 +198,13 @@ export function createFreighterVisuals(
   mesh.castShadow = true
   mesh.receiveShadow = true
   mesh.visible = false
-  mesh.matrixAutoUpdate = false
   root.add(mesh)
 
-  const identity = new THREE.Matrix4()
   chunks.setKit(hullChunk, hullKit, 'hull')
-  chunks.place(hullChunk, identity)
+  chunks.setKit(bowChunk, bow, 'bow')
+  chunks.setKit(clawChunk, claw, 'claw')
+  chunks.setKit(markerChunk, marker, 'marker')
+  chunks.setKit(bobberChunk, bobber, 'bobber')
   const kitsByColor = new Map<string, ReturnType<typeof containerKits>>()
   const kitsFor = (color: string) => {
     let kits = kitsByColor.get(color)
@@ -227,250 +226,188 @@ export function createFreighterVisuals(
     const color = CONTAINER_COLORS[slot.color]!
     chunks.setKit(deckChunks[i]!, deckKitFor(color), color)
   })
-  for (const slot of floatChunks) chunks.setKit(slot.foam, foam, 'foam')
-  chunks.setKit(opened.foam, foam, 'foam')
-  const toyKits = new Map<string, MeshKit>()
-  const toyKitFor = (id: string): MeshKit => {
-    let kit = toyKits.get(id)
-    if (!kit) {
-      const toy = toyById(id)
-      const egg = BOX_EGGS.find((one) => one.id === id)
-      kit = toy ? toyKit(toy) : egg ? eggKit(egg) : new MeshKit()
-      toyKits.set(id, kit)
-    }
-    return kit
-  }
+  for (const parts of boxChunks) chunks.setKit(parts.foam, foam, 'foam')
 
   const ship = new THREE.Matrix4()
-  const inverse = new THREE.Matrix4()
-  const world = new THREE.Matrix4()
   const position = new THREE.Vector3()
   const quaternion = new THREE.Quaternion()
   const euler = new THREE.Euler()
   const scale = new THREE.Vector3(1, 1, 1)
-  const hinge = new THREE.Matrix4()
   const glows: GlowPoint[] = []
-  let deckShown = -1
-  const [, boxHeight, boxLength] = CONTAINER_SIZE
+  let lastPose: { x: number; z: number } | null = null
+  let lastTime = 0
+  /** 平滑过的航速（单位/秒）：船头波、船尾白沫的大小跟着它，停下来慢慢收掉。 */
+  let wakeSpeed = 0
 
   const compose = (x: number, y: number, z: number, rx: number, ry: number, rz: number, s = 1) => {
     position.set(x, y, z)
-    quaternion.setFromEuler(euler.set(rx, ry, rz, 'XYZ'))
+    quaternion.setFromEuler(euler.set(rx, ry, rz, 'YXZ'))
     scale.setScalar(s)
     return new THREE.Matrix4().compose(position, quaternion, scale)
   }
-  /** 世界变换 → 货轮网格的局部（整张网格挂在货轮的位姿上）。 */
-  const toShip = (matrix: THREE.Matrix4) => world.multiplyMatrices(inverse, matrix)
 
   function placeBox(
-    parts: { body: number; roof: number; foam: number },
+    parts: (typeof boxChunks)[number],
     color: string,
     body: THREE.Matrix4 | null,
-    lidOpen = 0,
     foamAt: THREE.Matrix4 | null = null,
   ) {
     const kits = kitsFor(color)
     chunks.setKit(parts.body, kits.body, color)
     chunks.setKit(parts.roof, kits.roof, color)
     chunks.place(parts.body, body)
-    if (body && lidOpen > 0) {
-      // 箱顶绕门那一头的上沿掀开。
-      hinge
-        .makeTranslation(0, boxHeight / 2, -boxLength / 2)
-        .multiply(new THREE.Matrix4().makeRotationX(-lidOpen))
-        .multiply(new THREE.Matrix4().makeTranslation(0, -boxHeight / 2, boxLength / 2))
-      chunks.place(parts.roof, new THREE.Matrix4().multiplyMatrices(body, hinge))
-    } else chunks.place(parts.roof, body)
+    chunks.place(parts.roof, body)
     chunks.place(parts.foam, foamAt)
   }
 
   return {
     mesh,
-    /** 光柱、粒子、掉箱溅起的水花（这一帧），交给水下光晕批次。 */
+    /** 落水的水花、沉箱的气泡（这一帧），交给水下光晕批次。 */
     glows: () => glows as readonly GlowPoint[],
-    update(t: number) {
+    /**
+     * @param hook 抓钩铁爪此刻在世界里的位置（`fishingVisuals` 算好的）；不在捞箱时为 null。
+     */
+    update(
+      t: number,
+      hook: { x: number; y: number; z: number } | null = null,
+      float: { x: number; y: number; z: number } | null = null,
+    ) {
       glows.length = 0
       const freighter = session.freighter
-      if (!freighter?.visible) {
-        mesh.visible = false
+      const cargo = freighter?.cargo
+      chunks.place(bobberChunk, float ? compose(float.x, float.y, float.z, 0, 0, 0) : null)
+      const anything = Boolean(freighter?.visible || cargo?.boxes.length || hook || float)
+      mesh.visible = anything
+      if (!freighter || !cargo || !anything) {
+        lastPose = null
+        chunks.flush()
         return
       }
-      mesh.visible = true
-      const pose = freighter.pose
-      // 大船慢慢地晃：起伏小、横摇慢。
-      position.set(pose.x, Math.sin(t * 0.6) * 0.06, pose.z)
-      quaternion.setFromEuler(euler.set(Math.sin(t * 0.45) * 0.008, pose.heading, Math.sin(t * 0.37) * 0.014, 'YXZ'))
-      scale.setScalar(1)
-      ship.compose(position, quaternion, scale)
-      mesh.matrix.copy(ship)
-      mesh.matrixWorld.copy(ship)
-      if (mesh.parent) mesh.matrixWorld.premultiply(mesh.parent.matrixWorld)
-      inverse.copy(ship).invert()
+      const dt = Math.min(0.2, Math.max(0, t - lastTime))
+      lastTime = t
 
-      // 甲板库存：还有几只就画几只（从上层开始少）。
-      const cargo = freighter.cargo
-      if (cargo.deck !== deckShown) {
+      if (freighter.visible) {
+        const pose = freighter.pose
+        // 大船慢慢地晃：起伏小、横摇慢。
+        position.set(pose.x, Math.sin(t * 0.6) * 0.06, pose.z)
+        quaternion.setFromEuler(euler.set(Math.sin(t * 0.45) * 0.008, pose.heading, Math.sin(t * 0.37) * 0.014, 'YXZ'))
+        scale.setScalar(1)
+        ship.compose(position, quaternion, scale)
+        chunks.place(hullChunk, ship)
         DECK_SLOTS.forEach((slot, i) =>
-          chunks.place(deckChunks[i]!, i < cargo.deck ? compose(slot.x, slot.y, slot.z, 0, 0, 0) : null),
+          chunks.place(
+            deckChunks[i]!,
+            i < cargo.deck ? new THREE.Matrix4().multiplyMatrices(ship, compose(slot.x, slot.y, slot.z, 0, 0, 0)) : null,
+          ),
         )
-        deckShown = cargo.deck
+        // 船头波、船尾白沫：按真实航速（这一帧走了多远）平滑，停下来慢慢收掉。
+        const moved = lastPose && dt > 0 ? Math.hypot(pose.x - lastPose.x, pose.z - lastPose.z) / dt : 0
+        lastPose = { x: pose.x, z: pose.z }
+        if (dt > 0) wakeSpeed += (Math.min(moved, freighter.cruiseSpeed * 3) - wakeSpeed) * (1 - Math.exp(-dt * 1.5))
+        const ratio = Math.min(1.6, wakeSpeed / Math.max(0.01, freighter.cruiseSpeed))
+        if (ratio > 0.04) {
+          chunks.setKit(wakeChunk, wakes[Math.floor(t * 2.5) % 2]!, `wake-${Math.floor(t * 2.5) % 2}`)
+          const length = B.wakeLength * Math.min(1, ratio) * (1 + 0.04 * Math.sin(t * 1.7))
+          const width = 4.6 + ratio * 2.2
+          chunks.place(
+            wakeChunk,
+            new THREE.Matrix4().multiplyMatrices(
+              ship,
+              new THREE.Matrix4().makeTranslation(0, 0.05, -HULL_HALF_LENGTH + 0.6).scale(new THREE.Vector3(width, 1, length)),
+            ),
+          )
+          const bowLength = 5 + 7 * Math.min(1, ratio)
+          chunks.place(
+            bowChunk,
+            new THREE.Matrix4().multiplyMatrices(
+              ship,
+              new THREE.Matrix4()
+                .makeTranslation(0, 0.06, HULL_HALF_LENGTH + 0.9)
+                .scale(new THREE.Vector3(5 + ratio * 2, 1, bowLength)),
+            ),
+          )
+        } else {
+          chunks.place(wakeChunk, null)
+          chunks.place(bowChunk, null)
+        }
+      } else {
+        lastPose = null
+        wakeSpeed = 0
+        for (const index of [hullChunk, ...deckChunks, wakeChunk, bowChunk]) chunks.place(index, null)
       }
 
+      // 水里的箱子：各漂各的（世界坐标），刚掉下来的先从甲板翻下去，沉的往下沉、冒泡。
       const scene = session.boxScene
-      const pulling = scene && !scene.reveal ? scene.box : null
-      // 水里的浮箱：在浮箱位上起伏；刚从甲板掉下来的先滑出船舷、再落水。
-      floatChunks.forEach((parts, slotIndex) => {
-        const box = cargo.boxes.find((one) => one.slot === slotIndex && one !== pulling)
+      const pulled = scene && !scene.reveal ? scene.box : null
+      boxChunks.forEach((parts, index) => {
+        const box = cargo.boxes[index]
         if (!box) {
           placeBox(parts, CONTAINER_COLORS[0], null)
           return
         }
-        const slot = WATER_SLOTS[slotIndex]!
         const phase = box.id * 1.7
-        if (box.deckSlot !== null && box.age < B.dropSeconds) {
-          const deck = DECK_SLOTS[box.deckSlot]!
+        const yaw = box.id * 1.3
+        if (box.dropFrom && box.deckSlot !== null && box.age < B.dropSeconds) {
           const k = box.age / B.dropSeconds
-          const side = Math.sign(slot.x) || 1
-          const edge = side * (HULL_HALF_WIDTH + 0.9)
-          let x: number, y: number, z: number, roll: number
-          if (k < 0.35) {
-            // 滑向船舷。
-            const s = k / 0.35
-            x = deck.x + (edge - deck.x) * s * s
-            y = deck.y
-            z = deck.z
-            roll = 0
-          } else {
-            // 翻下去、落水。
-            const s = (k - 0.35) / 0.65
-            x = edge + (slot.x - edge) * s
-            z = deck.z + (slot.z - deck.z) * s
-            y = deck.y + 0.6 * Math.sin(Math.PI * s * 0.5) - (deck.y + 0.4) * s * s
-            roll = side * s * 0.9
-          }
-          placeBox(parts, box.color, compose(x, y, z, 0, 0, -roll), 0, null)
-        } else {
-          const bob = 0.18 + Math.sin(t * 1.3 + phase) * 0.08
-          placeBox(
-            parts,
-            box.color,
-            compose(slot.x, bob, slot.z, Math.sin(t * 0.9 + phase) * 0.05, 0.3 * Math.sin(phase), Math.sin(t * 1.1 + phase) * 0.06),
-            0,
-            compose(slot.x, 0.05, slot.z, 0, 0.3 * Math.sin(phase), 0),
-          )
-          // 刚落水：一圈白色水花（细圆点）。
-          if (box.deckSlot !== null && box.age < B.dropSeconds + 0.8) {
-            const s = (box.age - B.dropSeconds) / 0.8
-            const at = new THREE.Vector3(slot.x, 0.1, slot.z).applyMatrix4(ship)
-            for (let i = 0; i < 12; i++) {
-              const a = (i / 12) * Math.PI * 2
-              const r = 1.2 + s * 1.8
-              glows.push({
-                x: at.x + Math.cos(a) * r,
-                y: 0.15 + Math.sin(Math.PI * s) * 0.9 * hash(i),
-                z: at.z + Math.sin(a) * r,
-                color: '#ffffff',
-                size: 0.09 * (1 - s * 0.6),
-              })
-            }
+          const from = box.dropFrom
+          const x = from.x + (box.x - from.x) * k
+          const z = from.z + (box.z - from.z) * k
+          const y = from.y + 0.8 * Math.sin(Math.PI * Math.min(1, k * 1.4) * 0.5) - (from.y + 0.6) * k * k
+          placeBox(parts, box.color, compose(x, y, z, k * 0.9, yaw * k, k * 1.2))
+          return
+        }
+        const sink = box.sinking / B.sinkSeconds
+        const bob = box === pulled ? 0.22 + Math.sin(t * 9) * 0.05 : 0.18 + Math.sin(t * 1.3 + phase) * 0.08
+        const heading = box === pulled && scene ? Math.atan2(scene.side.x - box.x, scene.side.z - box.z) : yaw
+        placeBox(
+          parts,
+          box.color,
+          compose(box.x, bob - sink * 1.6, box.z, Math.sin(t * 0.9 + phase) * 0.05 + sink * 0.5, heading, Math.sin(t * 1.1 + phase) * 0.06),
+          sink > 0.5 ? null : compose(box.x, 0.05, box.z, 0, heading, 0),
+        )
+        // 刚落水：一圈白色水花（细圆点）。
+        if (box.deckSlot !== null && box.age < B.dropSeconds + 0.8) {
+          const s = (box.age - B.dropSeconds) / 0.8
+          for (let i = 0; i < 12; i++) {
+            const a = (i / 12) * Math.PI * 2
+            const r = 1.2 + s * 1.8
+            glows.push({
+              x: box.x + Math.cos(a) * r,
+              y: 0.15 + Math.sin(Math.PI * s) * 0.9 * hash(i),
+              z: box.z + Math.sin(a) * r,
+              color: '#ffffff',
+              size: 0.09 * (1 - s * 0.6),
+            })
           }
         }
+        // 沉下去：冒一串细细的气泡。
+        if (box.sinking > 0)
+          for (let i = 0; i < 8; i++) {
+            const life = (box.sinking * 1.5 + hash(i + box.id)) % 1
+            glows.push({
+              x: box.x + (hash(i + 3) - 0.5) * 2.2,
+              y: 0.05 + life * 0.6,
+              z: box.z + (hash(i + 9) - 0.5) * 1.2,
+              color: '#e6fbff',
+              size: 0.07 * (1 - life * 0.5),
+            })
+          }
       })
 
-      // 正在开的那只：钩住时还漂着，收杆拉到船边，抖三下，弹盖，光柱，玩具飘出来。
-      if (scene) {
-        const at = boxWorldPosition(session, scene)
-        const boat = scene.anchor
-        const yaw = Math.atan2(at.x - boat.x, at.z - boat.z) + Math.PI / 2
-        const stages = B.stages
-        let y = 0.18 + Math.sin(t * 1.3) * 0.06,
-          shakeX = 0,
-          shakeZ = 0,
-          lid = 0
-        if (scene.stage === 'pull') y = 0.18 + Math.sin(t * 9) * 0.04
-        if (scene.stage === 'shake') {
-          // 咚、咚、咚：三下，一下比一下大。
-          const k = scene.elapsed / stages.shake
-          const beat = Math.floor(k * 3)
-          const within = k * 3 - beat
-          const strength = (0.08 + beat * 0.05) * Math.sin(Math.PI * within)
-          shakeZ = strength * (beat % 2 ? -1 : 1)
-          y += strength * 1.2
-          shakeX = strength * 0.5
-        }
-        if (scene.stage === 'pop') lid = Math.min(1, scene.elapsed / (stages.pop * 0.6)) * 1.9
-        if (scene.stage === 'reveal' || scene.stage === 'card') lid = 1.9
-        world.makeRotationFromEuler(euler.set(shakeX, yaw, shakeZ))
-        world.setPosition(at.x, y, at.z)
-        const boxWorld = world.clone()
-        placeBox(
-          opened,
-          scene.box.color,
-          toShip(boxWorld).clone(),
-          lid,
-          toShip(new THREE.Matrix4().makeRotationY(yaw).setPosition(at.x, 0.05, at.z)).clone(),
-        )
-        const reveal = scene.reveal
-        // 光柱和细圆点：从弹盖开始，到卡片出来一秒后淡掉。
-        const since =
-          scene.stage === 'pop'
-            ? scene.elapsed
-            : scene.stage === 'reveal'
-              ? stages.pop + scene.elapsed
-              : scene.stage === 'card'
-                ? stages.pop + stages.reveal + scene.elapsed
-                : -1
-        if (reveal && since >= 0) {
-          const fade = Math.min(1, since / 0.3) * Math.max(0, 1 - Math.max(0, since - stages.pop - stages.reveal - 0.6) / 0.8)
-          if (fade > 0) {
-            const beam = BEAM_COLORS[reveal.tier]
-            for (let i = 0; i < 6; i++)
-              glows.push({
-                x: at.x,
-                y: 1.4 + i * 1.35,
-                z: at.z,
-                color: beam,
-                size: (0.75 - i * 0.07) * fade * (1 + 0.08 * Math.sin(t * 6 + i)),
-                stretch: 2.2,
-              })
-            const sparks = SPARK_COLORS[reveal.tier]
-            const count = reveal.tier === 'hidden' ? 40 : reveal.tier === 'rare' ? 32 : 24
-            for (let i = 0; i < count; i++) {
-              const life = (since * 0.7 + hash(i)) % 1
-              const a = hash(i + 50) * Math.PI * 2
-              const speed = 0.8 + hash(i + 90) * 1.6
-              glows.push({
-                x: at.x + Math.cos(a) * speed * life * 1.6,
-                y: 1 + life * (3.2 + hash(i + 7) * 2) - life * life * 2.2,
-                z: at.z + Math.sin(a) * speed * life * 1.6,
-                color: sparks[i % sparks.length]!,
-                size: 0.085 * fade * (1 - life * 0.5),
-              })
-            }
-          }
-        }
-        // 玩具飘出来、慢慢转；卡片阶段悬在箱子上方。
-        if (reveal && (scene.stage === 'reveal' || scene.stage === 'card')) {
-          const k = scene.stage === 'reveal' ? Math.min(1, scene.elapsed / stages.reveal) : 1
-          const ease = 1 - (1 - k) ** 3
-          chunks.setKit(toyChunk, toyKitFor(reveal.id), reveal.id)
-          world.makeRotationY(t * 1.6)
-          world.scale(new THREE.Vector3().setScalar(TOY_WORLD_SCALE * (0.3 + 0.7 * ease)))
-          world.setPosition(at.x, 1.1 + ease * 1.6 + Math.sin(t * 2) * 0.08, at.z)
-          chunks.place(toyChunk, toShip(world.clone()).clone())
-        } else chunks.place(toyChunk, null)
-      } else {
-        placeBox(opened, CONTAINER_COLORS[0], null)
-        chunks.place(toyChunk, null)
-      }
+      // 抓钩的铁爪：在绳子那头（飞行中、钩着箱子时）。
+      chunks.place(clawChunk, hook ? compose(hook.x, hook.y - 0.3, hook.z, Math.PI, t * 2, 0, 1.5) : null)
+      // 圈里能捞的那只：头顶一个上下跳的金色小箭头。
+      const target = session.highlightedBox
+      chunks.place(markerChunk, target ? compose(target.x, 2.4 + Math.sin(t * 4) * 0.25, target.z, 0, t * 1.5, 0, 1.3) : null)
       chunks.flush()
     },
-    /** 测试用：整张网格的顶点数、各段的容量。 */
+    /** 测试用：整张网格的顶点数。 */
     get vertexCount() {
       return chunks.vertexCount
     },
-    /** 测试用：船体、甲板库存可见的那几段。 */
+    /** 测试用：甲板库存可见的那几段。 */
     deckVisible: () => deckChunks.map((index) => chunks.chunks[index]!.shown),
-    toyShown: () => chunks.chunks[toyChunk]!.shown,
+    /** 测试用：第 i 段浮箱此刻在世界里的中心（没画为 null）。 */
+    boxShown: (index: number) => chunks.chunks[boxChunks[index]!.body]!.shown,
   }
 }

@@ -38,6 +38,8 @@ const FISHING_SEED = 20261027
 import {
   ARCHIPELAGO_CRUISE,
   CRUISE_SPEED,
+  SEA_CENTRE,
+  SOFT_BOUNDARY_RADIUS,
   createArchipelagoNavigation,
   isArchipelagoNavigable,
 } from './archipelagoNavigation'
@@ -393,9 +395,14 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
     fishing.treasureSpots = treasureSpots(layout)
     fishing.groundSites = groundSites(layout)
     // 漂流的货轮（规划 1.15.0 F1）：环线从地形推导；图鉴集齐 15 种鱼后才出现。
+    // 落水的箱子只漂在可航行的水面上、软边界以内（碰到岛、边界就停住弹回）。
     fishing.freighter = new Freighter(
       freighterRoute(layout, fishing.groundSites),
       seededRandom(FISHING_SEED + 1115),
+      undefined,
+      (x, z) =>
+        isArchipelagoNavigable(layout, x, z) &&
+        Math.hypot(x - SEA_CENTRE.x, z - SEA_CENTRE.z) < SOFT_BOUNDARY_RADIUS - 3,
     )
     fishing.freighterWater = (x, z) => isArchipelagoNavigable(layout, x, z)
     obstacles.freighter = fishing.freighter
@@ -579,9 +586,11 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
         fishing.conditions.dawn = timeOfDay.dawn
         fishing.conditions.dusk = timeOfDay.dusk
         fishingVisuals.update(time.value, boatPose, angler)
-        freighterVisuals.update(time.value)
+        freighterVisuals.update(time.value, fishingVisuals.hookPoint(), fishingVisuals.bobberPoint())
         ecology.update(time.value, boatPose, navigation.active, fishing.spots.active)
-        groundScenery.update(time.value)
+        // 离沉船礁、发光湾远的时候收掉它们的浪花 / 水面光（两处隔着约 194，小艇同时最多靠近一处）。
+        // 编辑器、预览里（没人开船）全都画。
+        groundScenery.update(time.value, navigation.active ? boatPose : null)
         reefLife.update(
           time.value,
           navigation.active ? boatPose : null,

@@ -4659,3 +4659,209 @@ button:disabled {
     max-height: calc(100vh - 180px);
   }
 }
+
+/* 开盲盒的中央仪式（规划 1.15.0 第二轮）：半透明遮罩 + 中间的 3D 小场景 + 卡片。 */
+.box-ceremony {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.box-ceremony-backdrop {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 45%, rgb(18 48 70 / 45%), rgb(8 24 38 / 72%));
+}
+
+.box-ceremony.is-hidden .box-ceremony-backdrop {
+  background: radial-gradient(circle at 50% 45%, rgb(110 80 18 / 45%), rgb(30 20 6 / 74%));
+}
+
+.box-ceremony.is-rare .box-ceremony-backdrop {
+  background: radial-gradient(circle at 50% 45%, rgb(70 48 140 / 45%), rgb(16 10 40 / 74%));
+}
+
+.box-ceremony-stage {
+  position: relative;
+  display: grid;
+  width: min(440px, 92vw);
+  height: min(440px, 60vh);
+  place-items: center;
+}
+
+.box-ceremony-stage canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.box-ceremony-fallback {
+  font-size: 6rem;
+  animation: box-ceremony-spin 0.6s linear infinite;
+}
+
+.box-ceremony.stage-reveal .box-ceremony-fallback,
+.box-ceremony.stage-card .box-ceremony-fallback {
+  animation: none;
+}
+
+@keyframes box-ceremony-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.box-ceremony-caption {
+  position: absolute;
+  bottom: 14vh;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  color: #fff;
+  font-size: 1.6rem;
+  text-shadow: 0 2px 8px rgb(0 0 0 / 50%);
+  pointer-events: auto;
+}
+
+.box-ceremony-skip,
+.box-ceremony-take {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 92%);
+  color: #174a66;
+  font-weight: 850;
+}
+
+.box-ceremony-take {
+  min-height: 46px;
+  background: #1f6b6b;
+  color: #fff;
+}
+
+.box-ceremony-skip kbd,
+.box-ceremony-take kbd {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgb(23 74 102 / 16%);
+  font: inherit;
+  font-size: 0.82em;
+}
+
+.box-ceremony-card {
+  position: absolute;
+  bottom: 8vh;
+  display: grid;
+  width: min(340px, calc(100% - 32px));
+  justify-items: center;
+  gap: 6px;
+  padding: 16px 18px 18px;
+  border-radius: 20px;
+  background: rgb(255 255 255 / 94%);
+  color: #174a66;
+  box-shadow: 0 16px 40px rgb(0 0 0 / 30%);
+  pointer-events: auto;
+  animation: box-ceremony-card-in 0.35s ease-out;
+}
+
+@keyframes box-ceremony-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.96);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .box-ceremony-card,
+  .box-ceremony-fallback {
+    animation: none;
+  }
+}
+
+/* 隐藏款：和鱼的异色同一个金边。 */
+.box-ceremony-card.is-hidden {
+  box-shadow:
+    0 0 0 3px #f3c54a,
+    0 0 22px rgba(243, 197, 74, 0.7);
+}
+
+.box-ceremony-card.is-rare {
+  box-shadow:
+    0 0 0 3px #a98bff,
+    0 16px 40px rgb(0 0 0 / 30%);
+}
+
+.box-ceremony-title {
+  font-size: 0.95rem;
+  font-weight: 850;
+}
+
+.box-ceremony-icon {
+  display: grid;
+  width: 58px;
+  height: 58px;
+  place-items: center;
+  border-radius: 16px;
+  font-size: 2rem;
+}
+
+.box-ceremony-name {
+  font-size: 1.4rem;
+}
+
+.box-ceremony-badges {
+  display: flex;
+  gap: 6px;
+}
+
+.box-ceremony-series,
+.box-ceremony-tier {
+  padding: 1px 10px;
+  border-radius: 999px;
+  background: #e9f2f4;
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.box-ceremony-tier.is-rare {
+  background: #e6defd;
+  color: #4b2fa0;
+}
+
+.box-ceremony-tier.is-hidden {
+  background: linear-gradient(90deg, #ffe9a6, #f7c8e0);
+  color: #7a4a10;
+}
+
+.box-ceremony-stars {
+  color: #f2b417;
+  font-size: 1.3rem;
+  letter-spacing: 2px;
+}
+
+.box-ceremony-stars i {
+  color: #d3dde2;
+  font-style: normal;
+}
+
+.box-ceremony-line {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: #fbf3de;
+  color: #5c4824;
+  font-size: 0.9rem;
+}
+
+.box-ceremony-note {
+  color: #36586b;
+  font-size: 0.85rem;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.box-ceremony-note.is-new {
+  color: #1f7a4f;
+}

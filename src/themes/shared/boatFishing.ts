@@ -192,8 +192,22 @@ export interface BoxReveal {
   line?: string
 }
 
-/** 开箱的几个阶段：先收线（正在钓鱼时）→ 甩杆钩箱 → 收杆拉到船边 → 抖三下 → 弹盖 → 玩具飘出 → 卡片。 */
-export type BoxStage = 'retract' | 'hook' | 'pull' | 'shake' | 'pop' | 'reveal' | 'card'
+/**
+ * 捞箱、开箱的几个阶段（规划 1.15.0 第二轮）：先收线（正在钓鱼时）→ 收竿换抓钩 → 甩出去钩住 →
+ * 收绳把箱子拖到船边靠泊 → 屏幕中央的仪式：越转越快 → 炸开 → 玩具升起 → 卡片（等「收下」）。
+ */
+export type BoxStage =
+  | 'retract'
+  | 'stow'
+  | 'hook'
+  | 'pull'
+  | 'spin'
+  | 'burst'
+  | 'reveal'
+  | 'card'
+
+/** 中央仪式的阶段（屏幕中央的覆盖层画；钓鱼面板不画）。 */
+export const CEREMONY_STAGES: readonly BoxStage[] = ['spin', 'burst', 'reveal', 'card']
 
 /** 货轮的汽笛：到了（装满货回来）/ 卸完货走了。 */
 export type FreighterHorn = 'arrive' | 'leave'
@@ -256,6 +270,8 @@ export type FishingSnapshot =
       cooldown: number
       boxes: number
       deck: number
+      /** 圈里有箱子，但小艇开得太快：提示「慢一点」（捞不了）。 */
+      tooFast?: boolean
       spotLabel?: string
       frenzy?: boolean
     }
@@ -312,17 +328,15 @@ export type FishingSnapshot =
       boxReady?: boolean
     }
   /**
-   * 开箱（规划 1.15.0 B2）：`elapsed` 是这一阶段过了几秒。`reveal` 在箱子拉到船边那一刻定下
-   * （之后不会再变），之前为 null。卡片阶段 `boxReady` 是旁边还有箱子能开，`spotLabel` 是
-   * 在钓点里、可以直接抛竿。
+   * 捞箱、开箱（规划 1.15.0）：`elapsed` 是这一阶段过了几秒，`duration` 是这一阶段多长（拖箱按
+   * 距离，卡片等「收下」时为 null）。`reveal` 在箱子靠泊那一刻定下（之后不会再变），之前为 null。
    */
   | {
       phase: 'box'
       stage: BoxStage
       elapsed: number
+      duration?: number | null
       reveal: BoxReveal | null
-      boxReady?: boolean
-      spotLabel?: string
     }
 
 /** 图鉴里的一种鱼：没钓到时显示剪影和 `hint`。 */
@@ -445,6 +459,9 @@ export interface BoatFishing {
   takeBoxOpenings?(): BoxReveal[]
   /** 取走上一次以来货轮的汽笛（取走即清空）。 */
   takeHorns?(): FreighterHorn[]
+  /** 本机存档（规划 1.15.0 第二轮）：货轮的库存、阶段、水里的箱子、保底、冷却；刷新接着走。 */
+  saveBlindBox?(): unknown
+  restoreBlindBox?(state: unknown): void
   /** 离开游戏、失焦等场合：中止当前这一竿，不算失败。 */
   cancel(): void
 }

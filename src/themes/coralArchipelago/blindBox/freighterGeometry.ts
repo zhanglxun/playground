@@ -385,3 +385,92 @@ export function foamKit(): MeshKit {
   }
   return kit
 }
+
+/**
+ * 船尾的白沫（第二轮）：单位长度的一条带子（局部 z 从 0 往后到 -1，半宽从 0.55 张到 1），
+ * 中间碎成一块一块、两边是连着的浪边；`variant` 换一种碎法，隔一会儿换着画就像在翻滚。
+ * 摆的时候按船速缩放长和宽，停下来就收成零。
+ */
+export function sternWakeKit(variant: number): MeshKit {
+  const kit = new MeshKit()
+  const segments = 12
+  const white = '#f7fbfb',
+    aqua = '#d6f1f0',
+    pale = '#bfe5e6'
+  for (let i = 0; i < segments; i++) {
+    const z0 = -i / segments,
+      z1 = -(i + 1) / segments
+    const w0 = 0.55 + 0.45 * (i / segments),
+      w1 = 0.55 + 0.45 * ((i + 1) / segments)
+    // 两边的浪边：一直连着，越往后越细。
+    const edge0 = 0.22 * (1 - i / segments) + 0.05,
+      edge1 = 0.22 * (1 - (i + 1) / segments) + 0.05
+    for (const side of [1, -1]) {
+      const a: V3 = [side * w0, 0, z0],
+        b: V3 = [side * (w0 - edge0), 0, z0],
+        c: V3 = [side * (w1 - edge1), 0, z1],
+        d: V3 = [side * w1, 0, z1]
+      if (side > 0) kit.quad(b, a, d, c, i % 2 ? white : aqua)
+      else kit.quad(a, b, c, d, i % 2 ? white : aqua)
+    }
+    // 中间的碎沫：一块一块，有的格子空着（按 variant 错开）。
+    const pieces = 3
+    for (let k = 0; k < pieces; k++) {
+      if ((i + k + variant) % 3 === 0) continue
+      const x0 = -w0 * 0.7 + (k / pieces) * w0 * 1.4,
+        x1 = -w0 * 0.7 + ((k + 0.75) / pieces) * w0 * 1.4
+      const shrink = i / segments
+      const zA = z0 - 0.01,
+        zB = z1 + 0.02
+      kit.quad(
+        [x0 * (1 - shrink * 0.2), 0, zA],
+        [x1 * (1 - shrink * 0.2), 0, zA],
+        [x1, 0, zB],
+        [x0, 0, zB],
+        (k + i) % 2 ? pale : white,
+      )
+    }
+  }
+  return kit
+}
+
+/** 船头劈开的浪（八字）：从船头往两侧斜后方张开的两道白浪；单位长度，按船速缩放。 */
+export function bowWaveKit(): MeshKit {
+  const kit = new MeshKit()
+  const steps = 8
+  for (const side of [1, -1]) {
+    for (let i = 0; i < steps; i++) {
+      const t0 = i / steps,
+        t1 = (i + 1) / steps
+      const p = (t: number, out: number): V3 => [side * (0.15 + t * 0.55 + out), 0, -t]
+      const thick0 = 0.12 * (1 - t0) + 0.03,
+        thick1 = 0.12 * (1 - t1) + 0.03
+      const color = i % 2 ? '#f7fbfb' : '#d6f1f0'
+      if (side > 0) kit.quad(p(t0, 0), p(t0, thick0), p(t1, thick1), p(t1, 0), color)
+      else kit.quad(p(t1, 0), p(t1, thick1), p(t0, thick0), p(t0, 0), color)
+    }
+  }
+  return kit
+}
+
+/** 抓钩的铁爪（甩出去以后在绳子那头画）：一根铁杆、四只爪子。 */
+export function grappleHeadKit(): MeshKit {
+  const kit = new MeshKit()
+  kit.box([0, 0.25, 0], [0.12, 0.6, 0.12], '#8f9aa5')
+  kit.cylinder([0, 0.6, 0], 0.1, 0.1, 0.06, 6, '#4a525a', { axis: 'x' })
+  for (let k = 0; k < 4; k++) {
+    const a = (k / 4) * Math.PI * 2
+    kit.group([0, 0, 0], [0, a, 0], () => {
+      kit.box([0, -0.02, 0.18], [0.09, 0.09, 0.36], '#8f9aa5')
+      kit.box([0, 0.14, 0.34], [0.08, 0.32, 0.08], '#8f9aa5')
+    })
+  }
+  return kit
+}
+
+/** 箱子头顶的小箭头（抓钩圈里能捞的那只）：朝下的金色尖。 */
+export function markerKit(): MeshKit {
+  const kit = new MeshKit()
+  kit.cylinder([0, 0.35, 0], 0.42, 0, 0.7, 6, '#ffd84a', { cap: '#ffe58a' })
+  return kit
+}

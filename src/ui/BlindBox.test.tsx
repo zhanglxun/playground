@@ -5,23 +5,23 @@ import type { CollectionEntry } from '../save'
 import type { BoxNote } from '../store/gameStore'
 import { TOY_BOOK } from '../themes/coralArchipelago/blindBox/toyBook'
 import { FISH_CATALOG } from '../themes/coralArchipelago/fishing/fishingRules'
-import type { BoxReveal, FishingSnapshot } from '../themes/shared/boatFishing'
+import type { BoxReveal, BoxStage, FishingSnapshot } from '../themes/shared/boatFishing'
 import { FishBookView } from './FishBook'
 import { FishingPanelBody } from './FishingPanel'
+import { BoxCeremonyView } from './BoxCeremony'
+import { spinBeats } from './spinBeats'
 import { controlGroups } from './controlsHelpData'
 import { GAMEPAD_KEYS } from './keyLabels'
 
 const noop = () => undefined
 const render = (
   fishing: Exclude<FishingSnapshot, { phase: 'ready' }>,
-  boxNote: BoxNote | null = null,
   keys = undefined as typeof GAMEPAD_KEYS | undefined,
 ) =>
   renderToStaticMarkup(
     <FishingPanelBody
       fishing={fishing}
       catchNote={null}
-      boxNote={boxNote}
       onPress={noop}
       onRelease={noop}
       onCancel={noop}
@@ -42,85 +42,120 @@ const goldCar: BoxReveal = {
   color: '#f3c54a',
 }
 
-describe('开箱的面板（规划 1.15.0 B2）', () => {
-  it('offers to open a box when parked beside one, and counts down during the cooldown', () => {
+const crab: BoxReveal = {
+  id: 'egg-crab',
+  collection: 'boxeggs',
+  name: '小螃蟹',
+  tier: 'empty',
+  series: 'egg',
+  seriesLabel: '空箱彩蛋',
+  emoji: '🦀',
+  color: '#e8573a',
+  line: '空箱子里蹦出一只小螃蟹，朝你挥了挥钳子！',
+}
+
+const ceremony = (stage: BoxStage, reveal: BoxReveal, note: BoxNote | null = null, keys?: typeof GAMEPAD_KEYS) =>
+  renderToStaticMarkup(
+    <BoxCeremonyView
+      fishing={{ phase: 'box', stage, elapsed: 0, duration: null, reveal }}
+      note={note}
+      onPress={noop}
+      {...(keys ? { keys } : {})}
+    />,
+  ).replace(/<!-- -->/g, '')
+
+describe('捞箱子的提示条和面板（规划 1.15.0 第二轮）', () => {
+  it('offers the grapple when a box is in the ring, warns when going too fast, and counts down during the cooldown', () => {
     const ready = render({ phase: 'box-ready', cooldown: 0, boxes: 3, deck: 12 })
-    expect(ready).toContain('开箱')
+    expect(ready).toContain('捞箱子')
     expect(ready).toContain('<kbd>F</kbd>')
     expect(ready).toContain('<kbd>空格</kbd>')
     expect(ready).toContain('水里 3 只 · 船上 12 只')
+    const fast = render({ phase: 'box-ready', cooldown: 0, boxes: 3, deck: 12, tooFast: true })
+    expect(fast).toContain('慢一点')
+    expect(fast).not.toContain('fishing-open-box')
     const waiting = render({ phase: 'box-ready', cooldown: 4, boxes: 2, deck: 12, spotLabel: '货轮边' })
-    expect(waiting).toContain('4 秒后能开')
+    expect(waiting).toContain('4 秒后能捞')
     expect(waiting).not.toContain('fishing-open-box')
-    // 冷却中又在钓点里：可以先钓鱼。
     expect(waiting).toContain('抛竿')
+    // 在钓点里：F 是抛竿，捞箱子只给空格。
+    const both = render({ phase: 'box-ready', cooldown: 0, boxes: 2, deck: 12, spotLabel: '货轮边' })
+    expect(both).toContain('抛竿 <kbd>F</kbd>')
+    expect(both).toMatch(/捞箱子 +<kbd>空格<\/kbd>/)
   })
 
-  it('shows an extra "reel in and open" button only while a box is in reach', () => {
+  it('shows an extra "reel in and hook the box" button only while a box is in reach', () => {
     const waiting = { phase: 'waiting', perfect: false, nibble: false, biting: false } as const
     expect(render(waiting)).not.toContain('fishing-open-box')
     const near = render({ ...waiting, boxReady: true })
-    expect(near).toContain('收线去开箱')
+    expect(near).toContain('收线去捞箱子')
     expect(near).toContain('<kbd>空格</kbd>')
-    // 提竿按钮还在原处。
     expect(near).toContain('提竿')
-    expect(render({ ...waiting, boxReady: true }, null, GAMEPAD_KEYS)).toContain('<kbd>Y</kbd>')
+    expect(render({ ...waiting, boxReady: true }, GAMEPAD_KEYS)).toContain('<kbd>Y</kbd>')
   })
 
-  it('swaps "fish again" for "open" on the result card when a box is in reach', () => {
+  it('swaps "fish again" for "hook the box" on the result card when a box is in reach', () => {
     const result = { phase: 'result', outcome: 'missed', catch: null, elapsed: 9 } as const
     expect(render(result)).toContain('再钓一次')
     const near = render({ ...result, boxReady: true })
-    expect(near).toContain('🎁 开箱')
+    expect(near).toContain('捞箱子')
     expect(near).not.toContain('再钓一次')
   })
 
-  it('narrates each stage of the ceremony, and only lets the child give up before the box is open', () => {
-    expect(render({ phase: 'box', stage: 'hook', elapsed: 0, reveal: null })).toContain('甩竿，钩住箱子！')
+  it('narrates the grapple stages, lets the child give up, and leaves the ceremony to the centre overlay', () => {
+    expect(render({ phase: 'box', stage: 'stow', elapsed: 0, reveal: null })).toContain('换上抓钩')
+    expect(render({ phase: 'box', stage: 'hook', elapsed: 0, reveal: null })).toContain('甩出抓钩')
     expect(render({ phase: 'box', stage: 'pull', elapsed: 0, reveal: null })).toContain('放弃')
-    const shaking = render({ phase: 'box', stage: 'shake', elapsed: 0, reveal: goldCar })
-    expect(shaking).toContain('咚、咚、咚')
-    expect(shaking).not.toContain('放弃')
+    for (const stage of ['spin', 'burst', 'reveal', 'card'] as const)
+      expect(render({ phase: 'box', stage, elapsed: 0, reveal: goldCar })).toBe('')
+  })
+})
+
+describe('屏幕中央的开箱仪式（规划 1.15.0 第二轮）', () => {
+  it('spins, bursts and rises with a fast-forward button, without the card yet', () => {
+    expect(ceremony('spin', goldCar)).toContain('转呀转')
+    expect(ceremony('burst', goldCar)).toContain('砰！')
+    const rising = ceremony('reveal', goldCar)
+    expect(rising).toContain('哇')
+    expect(rising).toContain('快进')
+    expect(rising).not.toContain('收下')
+    // 全屏遮罩 + 中间的 3D 场景（没有 WebGL 时画会转的箱子）。
+    expect(rising).toContain('box-ceremony-backdrop')
+    expect(rising).toContain('box-ceremony-stage')
   })
 
-  it('shows the toy card with a gold border for hidden toys, the new-toy note and the ×N count', () => {
-    const fresh = render(
-      { phase: 'box', stage: 'card', elapsed: 0, reveal: goldCar },
-      { id: 'car-11-gold', isNew: true, count: 1, toys: [1, 46] },
-    )
-    expect(fresh).toContain('隐藏款')
-    expect(fresh).toContain('is-hidden')
+  it('shows the card with name, stars, series badge, gold border for hidden toys, the new-toy note and the 收下 button', () => {
+    const fresh = ceremony('card', goldCar, { id: 'car-11-gold', isNew: true, count: 1, toys: [1, 46] })
     expect(fresh).toContain('黄金火箭')
+    expect(fresh).toContain('隐藏款')
+    expect(fresh).toContain('box-ceremony-card is-hidden')
+    expect(fresh).toContain('3 颗星')
+    expect(fresh).toContain('赛车')
     expect(fresh).toContain('新玩具！已放进图鉴「盲盒」（1/46）')
-    const again = render(
-      { phase: 'box', stage: 'card', elapsed: 0, reveal: goldCar, spotLabel: '货轮边' },
-      { id: 'car-11-gold', isNew: false, count: 3, toys: [9, 46] },
-    )
+    expect(fresh).toContain('收下 <kbd>空格</kbd>')
+    expect(fresh).not.toContain('快进')
+    const again = ceremony('card', goldCar, { id: 'car-11-gold', isNew: false, count: 3, toys: [9, 46] })
     expect(again).toContain('×3')
-    // 开完箱直接抛竿就能钓。
-    expect(again).toContain('抛竿')
-    const egg = render({
-      phase: 'box',
-      stage: 'card',
-      elapsed: 0,
-      boxReady: true,
-      reveal: {
-        id: 'egg-crab',
-        collection: 'boxeggs',
-        name: '小螃蟹',
-        tier: 'empty',
-        series: 'egg',
-        seriesLabel: '空箱彩蛋',
-        emoji: '🦀',
-        color: '#e8573a',
-        line: '空箱子里蹦出一只小螃蟹，朝你挥了挥钳子！',
-      },
-    })
+    expect(ceremony('card', goldCar, null, GAMEPAD_KEYS)).toContain('收下 <kbd>A</kbd>')
+  })
+
+  it('gives empty boxes their little surprise instead of stars', () => {
+    const egg = ceremony('card', crab)
     expect(egg).toContain('空箱子……可是有惊喜！')
     expect(egg).toContain('挥了挥钳子')
-    expect(egg).toContain('再开一只')
+    expect(egg).not.toContain('颗星')
+    expect(egg).toContain('box-ceremony is-empty')
   })
 
+  it('schedules the drum beats closer and closer, higher and higher', () => {
+    const beats = spinBeats(2.6)
+    expect(beats.length).toBeGreaterThanOrEqual(8)
+    for (let i = 2; i < beats.length; i++) {
+      expect(beats[i]!.at - beats[i - 1]!.at).toBeLessThanOrEqual(beats[i - 1]!.at - beats[i - 2]!.at + 1e-9)
+      expect(beats[i]!.rate).toBeGreaterThan(beats[i - 1]!.rate)
+    }
+    expect(beats.at(-1)!.at).toBeLessThan(2.6)
+  })
   it('lists the box controls in the controls help', () => {
     const groups = controlGroups('xbox')
     const box = groups.find((group) => group.title.includes('开盲盒'))!

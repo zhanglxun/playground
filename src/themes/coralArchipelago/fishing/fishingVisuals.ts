@@ -5,7 +5,7 @@ import type { FishingCatch, FishingSnapshot } from '../../shared/boatFishing'
 import type { BoatPose } from '../../shared/boatNavigation'
 import { FISHING_TUNING } from './fishingRules'
 import { BLIND_BOX_TUNING } from '../blindBox/blindBoxRules'
-import type { Angler, AnglerCue } from './angler'
+import type { Angler, AnglerCue, AnglerTool } from './angler'
 import { createCatchFish } from './fishModels'
 import type { FishingSession } from './fishingSession'
 
@@ -120,16 +120,10 @@ function createTackle(ctx: LowPolyModelContext) {
   const group = new THREE.Group()
   group.name = 'Fishing tackle'
   group.visible = false
+  // 浮标：上红下白。规划 1.15.0 第二轮省绘制：原来红白两半各一次绘制，现在只留位置，网格画在
+  // 「货轮 + 箱子 + 小道具」那一张共用网格里（`freighterVisuals.ts`，`bobberPoint`）。
   const bobber = new THREE.Group()
-  const top = new THREE.Mesh(
-    ctx.geometry(new THREE.SphereGeometry(0.16, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2)),
-    ctx.material(new THREE.MeshStandardMaterial({ color: 0xe5483b, roughness: 0.5 })),
-  )
-  const bottom = new THREE.Mesh(
-    ctx.geometry(new THREE.SphereGeometry(0.16, 8, 4, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2)),
-    ctx.material(new THREE.MeshStandardMaterial({ color: 0xf6f3ea, roughness: 0.5 })),
-  )
-  bobber.add(top, bottom)
+  bobber.name = 'Fishing bobber (drawn in the shared props mesh)'
   const linePoints = new Float32Array(16 * 3)
   const lineGeometry = ctx.geometry(new THREE.BufferGeometry())
   lineGeometry.setAttribute('position', new THREE.BufferAttribute(linePoints, 3))
@@ -143,6 +137,34 @@ function createTackle(ctx: LowPolyModelContext) {
   group.add(bobber, line)
   return { group, bobber, line, linePoints }
 }
+
+/** 上红下白的浮标：和原来两个半球同样的尺寸、颜色和分段，按面的上下着色（分界是硬边）。 */
+export function bobberGeometry(): THREE.BufferGeometry {
+  const top = new THREE.SphereGeometry(0.16, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).toNonIndexed()
+  const bottom = new THREE.SphereGeometry(0.16, 8, 4, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).toNonIndexed()
+  const parts = [
+    [top, new THREE.Color(0xe5483b)],
+    [bottom, new THREE.Color(0xf6f3ea)],
+  ] as const
+  const positions: number[] = [],
+    normals: number[] = [],
+    colors: number[] = []
+  for (const [geometry, color] of parts) {
+    positions.push(...(geometry.getAttribute('position').array as Float32Array))
+    normals.push(...(geometry.getAttribute('normal').array as Float32Array))
+    for (let i = 0; i < geometry.getAttribute('position').count; i++) colors.push(color.r, color.g, color.b)
+    geometry.dispose()
+  }
+  const merged = new THREE.BufferGeometry()
+  merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  merged.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
+  merged.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  return merged
+}
+
+/** 鱼线和抓钩绳子的颜色（同一根线、同一种材质，按道具换颜色，不多一次绘制）。 */
+const LINE_COLOR = new THREE.Color(0xf4f1e6)
+const ROPE_COLOR = new THREE.Color(0x9a7244)
 
 export function createFishingVisuals(
   ctx: LowPolyModelContext,
@@ -164,12 +186,21 @@ export function createFishingVisuals(
   const hands = new THREE.Vector3()
   const previousLeap = new THREE.Vector3()
   const drag = { x: 0, z: 0 }
+  /** 抓钩铁爪此刻在世界里的位置（货轮那张网格画它）；不在捞箱时为 null。 */
+  let hookPoint: { x: number; y: number; z: number } | null = null
   let lastTime = 0,
     flight = Infinity,
     holding = Infinity,
     hadBobber = false,
     facing = 0
+  const bobberAt = new THREE.Vector3()
   return {
+    hookPoint: () => hookPoint,
+    /** 浮标此刻在世界里的位置（共用网格画它）；没抛出去时为 null。 */
+    bobberPoint: () =>
+      tackle.group.visible && tackle.bobber.visible
+        ? tackle.bobber.getWorldPosition(bobberAt)
+        : null,
     /**
      * `angler` 是船上的钓鱼人（挂在船体里）；没有的话只画钓点圈和浮标。
      * 先推钓鱼人的动作，再从它的竿梢拉鱼线。
@@ -212,10 +243,20 @@ export function createFishingVisuals(
         count++
       }
 
+      // 抓钩圈里能捞的那只箱子：水面一圈金色的光（头顶的小箭头由货轮那张网格画）。
+      const target = session.highlightedBox
+      if (target && count < MAX_RINGS - 3) {
+        matrix.makeScale(2.6, 1, 2.6)
+        matrix.setPosition(target.x, 0.08, target.z)
+        rings.mesh.setMatrixAt(count, matrix)
+        rings.phase[count] = 0
+        rings.glow[count] = RING_FRENZY
+        count++
+      }
       const bobber = session.bobber
       const snapshot = session.snapshot()
       const box = session.boxScene
-      const hook = box ? boxHookPoint(session, box, boat) : null
+      const tool = box ? anglerTool(box) : 'rod'
       // 浮标刚出现 = 刚抛出去：开始飞行；刚钓到 = 开始举鱼。
       if (bobber && !hadBobber) flight = 0
       hadBobber = Boolean(bobber)
@@ -223,12 +264,13 @@ export function createFishingVisuals(
       holding = snapshot?.phase === 'result' ? (snapshot.elapsed ?? Infinity) : Infinity
 
       // 钓鱼人朝浮标（没抛出去时朝钓点）转身；开船时朝船头。开箱时朝箱子。
-      const target = bobber ?? focus
-      if (box) facing = Math.atan2(box.side.x - boat.x, box.side.z - boat.z) - boat.heading
+      const aim = bobber ?? focus
+      if (box && box.stage !== 'retract')
+        facing = Math.atan2(box.box.x - boat.x, box.box.z - boat.z) - boat.heading
       else if (snapshot?.phase === 'result' && snapshot.outcome === 'caught')
         facing = session.presentationFacing - boat.heading
-      else if (target && (session.engaged || snapshot?.phase === 'ready'))
-        facing = Math.atan2(target.x - boat.x, target.z - boat.z) - boat.heading
+      else if (aim && (session.engaged || snapshot?.phase === 'ready'))
+        facing = Math.atan2(aim.x - boat.x, aim.z - boat.z) - boat.heading
       else facing = 0
       if (angler) {
         angler.update(
@@ -240,44 +282,44 @@ export function createFishingVisuals(
           snapshot?.phase === 'result' && snapshot.catch
             ? THREE.MathUtils.clamp(0.85 + snapshot.catch.sizeCm / 250, 0.9, 1.3)
             : undefined,
+          tool,
         )
-        angler.rodTip(tip)
+        // 抓钩的绳子从双手出来；鱼线从竿梢出来。
+        if (tool === 'rod') angler.rodTip(tip)
+        else angler.hands(tip)
       }
+      const hook = box ? boxHookPoint(box, boat, tip) : null
+      hookPoint = hook && box?.stage !== 'retract' ? { x: hook.x, y: hook.y, z: hook.z } : null
+      ;(tackle.line.material as THREE.LineBasicMaterial).color.copy(
+        box && box.stage !== 'retract' ? ROPE_COLOR : LINE_COLOR,
+      )
 
       tackle.group.visible =
         (session.engaged && snapshot?.phase !== 'result' && snapshot?.phase !== 'box') ||
         hook !== null
       if (hook) {
-        // 开箱（规划 1.15.0 §12.4）：先收线（浮标从落点拉回竿梢）、再把钩子甩到箱子上、钩住以后
-        // 收杆把箱子拉到船边。鱼线从竿梢拉到钩子；没有浮标。
+        // 捞箱（规划 1.15.0 第二轮）：先收线（浮标从落点拉回竿梢）；换了抓钩以后，绳子从双手
+        // 甩出去，铁钩沿弧线飞到箱子上（铁钩由货轮那张网格画，见 `hookPoint`），钩住以后收绳。
         tackle.bobber.visible = false
         drag.x = drag.z = 0
-        const sag = hook.slack
         for (let i = 0; i < 16; i++) {
           const s = i / 15
+          // 飞行中的绳子跟着铁钩的弧线走；拉直以后只有一点下垂。
+          const k = s * hook.flight
           tackle.linePoints.set(
-            [
-              THREE.MathUtils.lerp(tip.x, hook.x, s),
-              THREE.MathUtils.lerp(tip.y, hook.y, s) - Math.sin(Math.PI * s) * sag,
-              THREE.MathUtils.lerp(tip.z, hook.z, s),
-            ],
+            hook.flying
+              ? [
+                  THREE.MathUtils.lerp(tip.x, hook.targetX, k),
+                  THREE.MathUtils.lerp(tip.y, hook.targetY, k) + Math.sin(Math.PI * k) * 1.6,
+                  THREE.MathUtils.lerp(tip.z, hook.targetZ, k),
+                ]
+              : [
+                  THREE.MathUtils.lerp(tip.x, hook.x, s),
+                  THREE.MathUtils.lerp(tip.y, hook.y, s) - Math.sin(Math.PI * s) * hook.slack,
+                  THREE.MathUtils.lerp(tip.z, hook.z, s),
+                ],
             i * 3,
           )
-        }
-        if (hook.flying) {
-          // 钩子在空中：从竿梢沿弧线飞向箱子。
-          const s = hook.flight
-          for (let i = 0; i < 16; i++) {
-            const k = (i / 15) * s
-            tackle.linePoints.set(
-              [
-                THREE.MathUtils.lerp(tip.x, hook.targetX, k),
-                THREE.MathUtils.lerp(tip.y, hook.targetY, k) + Math.sin(Math.PI * k) * 1.2,
-                THREE.MathUtils.lerp(tip.z, hook.targetZ, k),
-              ],
-              i * 3,
-            )
-          }
         }
       } else if (session.engaged && bobber) {
         const reel = bobber.progress
@@ -457,23 +499,24 @@ export function anglerCue(
     case 'box-ready':
       return { kind: 'ready' }
     case 'box':
-      // 开箱复用钓鱼的动作（规划 §12.4）：收线 → 甩杆 → 收杆拉箱 → 等着看 → 开出来挥手。
+      // 捞箱（第二轮）：收线 → 把钓竿收到背后（扛过肩）、换抓钩 → 甩出去 → 钩住 → 收绳拖箱 →
+      // 仪式开始时把抓钩收起、换回钓竿。
       switch (snapshot.stage) {
         case 'retract':
           return { kind: 'reel' }
+        case 'stow':
+          return { kind: 'windup', power: Math.min(1, snapshot.elapsed / BLIND_BOX_TUNING.stages.stow) }
         case 'hook':
           return { kind: snapshot.elapsed < CAST_FLIGHT ? 'cast' : 'bite' }
         case 'pull':
           return { kind: 'reel' }
-        case 'shake':
-        case 'pop':
-          return { kind: 'ready' }
-        case 'reveal':
-          return { kind: snapshot.reveal?.tier === 'empty' ? 'ready' : 'wave' }
-        case 'card':
-          return { kind: 'ready' }
+        default: {
+          const unstow = BLIND_BOX_TUNING.stages.unstow
+          return snapshot.stage === 'spin' && snapshot.elapsed < unstow
+            ? { kind: 'windup', power: 1 - snapshot.elapsed / unstow }
+            : { kind: 'ready' }
+        }
       }
-      return { kind: 'ready' }
     case 'casting':
       return { kind: 'windup', power: snapshot.power }
     case 'waiting':
@@ -512,13 +555,32 @@ export function anglerCue(
 }
 
 /**
- * 开箱时鱼线另一头在哪（规划 1.15.0）：收线时从浮标落点拉回船边；甩杆时钩子飞向箱子；拉箱时
- * 跟着箱子从水里拉到船边。之后（抖箱、开箱）鱼线收起来，返回 null。
+ * 手里拿什么（规划 1.15.0 第二轮）：收竿那一段的后半换成抓钩；甩出去以后手里只剩绳盘；仪式开始
+ * `unstow` 秒内收起抓钩、换回钓竿。
+ */
+export function anglerTool(box: NonNullable<FishingSession['boxScene']>): AnglerTool {
+  const stages = BLIND_BOX_TUNING.stages
+  switch (box.stage) {
+    case 'retract':
+      return 'rod'
+    case 'stow':
+      return box.elapsed < stages.stow / 2 ? 'rod' : 'grapple'
+    case 'hook':
+    case 'pull':
+      return 'coil'
+    default:
+      return box.stage === 'spin' && box.elapsed < stages.unstow / 2 ? 'grapple' : 'rod'
+  }
+}
+
+/**
+ * 捞箱时线 / 绳另一头在哪：收线时从浮标落点拉回船边；甩抓钩时铁钩从手里沿弧线飞向箱子；收绳时
+ * 跟着箱子（箱子自己沿水面往船边拖）。换道具、仪式时没有绳子，返回 null。
  */
 export function boxHookPoint(
-  session: FishingSession,
   box: NonNullable<FishingSession['boxScene']>,
   boat: BoatPose,
+  from: { x: number; y: number; z: number },
 ): {
   x: number
   y: number
@@ -531,8 +593,8 @@ export function boxHookPoint(
   targetZ: number
 } | null {
   const stages = BLIND_BOX_TUNING.stages
-  const at = boxWorldPosition(session, box)
-  const base = { slack: 0.05, flying: false, flight: 1, targetX: at.x, targetY: 0.7, targetZ: at.z }
+  const at = boxWorldPosition(box)
+  const base = { slack: 0.05, flying: false, flight: 1, targetX: at.x, targetY: 1.0, targetZ: at.z }
   if (box.stage === 'retract' && box.landing) {
     const s = Math.min(1, box.elapsed / stages.retract)
     return {
@@ -544,29 +606,22 @@ export function boxHookPoint(
   }
   if (box.stage === 'hook') {
     const flight = Math.min(1, box.elapsed / Math.min(stages.hook, CAST_FLIGHT))
-    return { ...base, x: at.x, y: 0.7, z: at.z, flying: flight < 1, flight, slack: 0.3 }
+    // 铁钩在弧线上的位置（和绳子同一条弧线）。
+    return {
+      ...base,
+      x: THREE.MathUtils.lerp(from.x, at.x, flight),
+      y: THREE.MathUtils.lerp(from.y, 1.0, flight) + Math.sin(Math.PI * flight) * 1.6,
+      z: THREE.MathUtils.lerp(from.z, at.z, flight),
+      flying: flight < 1,
+      flight,
+      slack: 0.25,
+    }
   }
-  if (box.stage === 'pull') return { ...base, x: at.x, y: 0.7, z: at.z }
+  if (box.stage === 'pull') return { ...base, x: at.x, y: 1.0, z: at.z, slack: 0.08 }
   return null
 }
 
-/**
- * 正在开的那只箱子此刻在世界里的位置：钩住之前漂在货轮旁边；收杆时从那里拉到船边
- * （`side`）；拉到以后就停在船边。
- */
-export function boxWorldPosition(
-  session: FishingSession,
-  box: NonNullable<FishingSession['boxScene']>,
-): { x: number; z: number } {
-  const floating = session.freighter?.boxPosition(box.box) ?? box.side
-  if (box.stage === 'retract' || box.stage === 'hook') return floating
-  if (box.stage === 'pull') {
-    const t = Math.min(1, box.elapsed / BLIND_BOX_TUNING.stages.pull)
-    const s = t * t * (3 - 2 * t)
-    return {
-      x: THREE.MathUtils.lerp(floating.x, box.side.x, s),
-      z: THREE.MathUtils.lerp(floating.z, box.side.z, s),
-    }
-  }
-  return box.side
+/** 正在捞的那只箱子此刻在世界里的位置（箱子自己有世界坐标；收绳时会话把它往靠泊点挪）。 */
+export function boxWorldPosition(box: NonNullable<FishingSession['boxScene']>): { x: number; z: number } {
+  return { x: box.box.x, z: box.box.z }
 }

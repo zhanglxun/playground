@@ -227,6 +227,9 @@ const BUILDERS: Partial<Record<GroundId, (floor: number) => THREE.BufferGeometry
 /**
  * 把各钓场的布景摆到钓场中心上。`isOpen` 每帧问一次：开放了才显示（发光湾夜里才开放）。
  */
+/** 离钓场中心比这远，就收掉它的浪花 / 水面光（两个钓场相隔约 194，必须小于一半）。 */
+export const DISTANT_DETAIL_RANGE = 95
+
 export function createGroundScenery(
   ctx: LowPolyModelContext,
   root: THREE.Object3D,
@@ -267,10 +270,19 @@ export function createGroundScenery(
   const group = new THREE.Group()
   group.name = 'archipelago-ground-scenery'
   const hulls: GroundSite[] = []
-  const pieces: { id: GroundId; object: THREE.Object3D; tick?: (time: number) => void }[] = []
+  const pieces: {
+    id: GroundId
+    object: THREE.Object3D
+    tick?: (time: number) => void
+    distant?: THREE.Object3D
+    x: number
+    z: number
+  }[] = []
   for (const site of sites) {
     let object: THREE.Object3D | undefined
     let tick: ((time: number) => void) | undefined
+    /** 远处可以收掉的那一层（沉船的浪花涟漪、发光湾的水面光）。 */
+    let distant: THREE.Object3D | undefined
     const build = BUILDERS[site.ground.id]
     if (build) {
       const mesh = new THREE.Mesh(ctx.geometry(build(floorAt(site.x, site.z))), material)
@@ -283,6 +295,7 @@ export function createGroundScenery(
       for (const child of [mesh, shoal, sea.mesh]) child.frustumCulled = false
       wreck.add(shoal, mesh, sea.mesh)
       object = wreck
+      distant = sea.mesh
       tick = (time) => {
         shoalTime.value = time
         sea.tick(time)
@@ -291,6 +304,7 @@ export function createGroundScenery(
     } else if (site.ground.id === 'glow') {
       const bay = glowBay(ctx)
       object = bay.mesh
+      distant = bay.mesh
       tick = bay.tick
     }
     if (!object) continue
@@ -300,7 +314,7 @@ export function createGroundScenery(
     object.visible = false
     object.frustumCulled = false
     group.add(object)
-    pieces.push({ id: site.ground.id, object, tick })
+    pieces.push({ id: site.ground.id, object, tick, distant, x: site.x, z: site.z })
   }
   root.add(group)
   return {
@@ -309,10 +323,20 @@ export function createGroundScenery(
     blocks(x: number, z: number) {
       return hulls.some((site) => isOpen('wreck') && wreckHullBlocks(site, x, z))
     },
-    /** 每帧：开放了的钓场显示布景。 */
-    update(time = 0) {
+    /**
+     * 每帧：开放了的钓场显示布景。`boat` 是小艇的位置：离得比 `DISTANT_DETAIL_RANGE` 远，就收掉
+     * 沉船的浪花涟漪、发光湾的水面光（规划 1.15.0 第二轮省绘制：两处相隔约 194，比两倍距离还远，
+     * 所以任何时候最多只画其中一处）。不给就都画（预览）。
+     */
+    update(time = 0, boat?: { x: number; z: number } | null) {
       for (const piece of pieces) {
         piece.object.visible = isOpen(piece.id)
+        if (piece.distant && piece.distant !== piece.object)
+          piece.distant.visible =
+            !boat || Math.hypot(boat.x - piece.x, boat.z - piece.z) < DISTANT_DETAIL_RANGE
+        else if (piece.distant && boat)
+          piece.object.visible =
+            piece.object.visible && Math.hypot(boat.x - piece.x, boat.z - piece.z) < DISTANT_DETAIL_RANGE
         piece.tick?.(time)
       }
     },

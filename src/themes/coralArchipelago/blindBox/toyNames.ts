@@ -98,3 +98,6 @@ export const FREIGHTER_SPOT_LABEL = '货轮边'
 
 /** 图鉴里「盲盒」大分类的名字。 */
 export const BLIND_BOX_BOOK_LABEL = '盲盒'
+
+/** 目标条指向水里被留下的箱子时的叫法。 */
+export const BOX_LABEL = '漂着的集装箱'

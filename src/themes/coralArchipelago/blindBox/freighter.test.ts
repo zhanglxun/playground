@@ -52,100 +52,146 @@ describe('货轮的环线（规划 1.15.0 §3.3）', () => {
   })
 })
 
-describe('甲板库存与掉箱限流（2026-11-06 用户决策 §12.1）', () => {
-  it('arrives with 3 boxes in the water and 12 on deck, and blows the horn', () => {
+describe('甲板库存与掉箱限流（2026-11-06 用户决策 §12.1，第二轮：箱子和船分开）', () => {
+  const ship = (x = 0, z = 0, water: (x: number, z: number) => boolean = () => true) => ({
+    pose: { x, z, heading: 0 },
+    speed: 0,
+    water,
+  })
+  const present = (seed: number) => {
+    const cargo = new CargoStock(seededRandom(seed))
+    cargo.arrive()
+    cargo.update(T.sailSeconds + 0.1, false, ship())
+    return cargo
+  }
+
+  it('sails in with 12 on deck, and only puts the first 3 boxes in the water once it has arrived', () => {
     const cargo = new CargoStock(seededRandom(1))
     cargo.arrive()
-    expect(cargo.boxes).toHaveLength(T.initialFloating)
-    expect(cargo.deck).toBe(T.deckStock)
     expect(cargo.takeHorns()).toEqual(['arrive'])
-    expect(cargo.open).toBe(false)
-    cargo.update(T.sailSeconds + 0.1)
-    expect(cargo.open).toBe(true)
+    expect(cargo.deck).toBe(T.deckStock)
+    expect(cargo.boxes).toHaveLength(0)
+    cargo.update(T.sailSeconds + 0.1, false, ship(50, 60))
+    expect(cargo.phase).toBe('present')
+    expect(cargo.inWater).toBe(T.initialFloating)
+    // 放在船边（世界坐标），不在原点。
+    for (const box of cargo.boxes) expect(Math.hypot(box.x - 50, box.z - 60)).toBeLessThan(20)
   })
 
   it('drops one box from the deck every 70–110 s while the water is not full, never more than floatCap', () => {
-    const cargo = new CargoStock(seededRandom(2))
-    cargo.arrive()
-    cargo.update(T.sailSeconds + 0.1)
+    const cargo = present(2)
     const drops: number[] = []
     let t = 0,
       deck = cargo.deck
     while (t < 600) {
-      cargo.update(0.5)
+      cargo.update(0.5, false, ship())
       t += 0.5
-      expect(cargo.boxes.length).toBeLessThanOrEqual(T.floatCap)
+      expect(cargo.inWater).toBeLessThanOrEqual(T.floatCap)
       if (cargo.deck !== deck) {
         drops.push(t)
         deck = cargo.deck
-        // 掉下来的那只记着它是从甲板哪个位置掉的（动画起点）。
         expect(cargo.boxes.at(-1)!.deckSlot).toBe(cargo.deck)
       }
     }
-    // 水里 3 只、上限 4：只掉一只就满了，之后不再掉。
-    expect(drops).toHaveLength(1)
+    // 水里 3 只、上限 4：掉一只就满了；满了以后要等有箱子沉下去（寿命）才再掉。
     expect(drops[0]).toBeGreaterThanOrEqual(T.dropInterval[0])
     expect(drops[0]).toBeLessThanOrEqual(T.dropInterval[1] + 0.5)
-    // 开掉一只，计时重新走起来，又掉一只。
-    cargo.consume(cargo.boxes[0]!.id)
-    let waited = 0
-    while (cargo.deck === deck && waited < 200) {
-      cargo.update(0.5)
-      waited += 0.5
-    }
-    expect(waited).toBeGreaterThanOrEqual(T.dropInterval[0] - 0.5)
-    expect(waited).toBeLessThanOrEqual(T.dropInterval[1] + 0.5)
+    for (let i = 1; i < drops.length; i++) expect(drops[i]! - drops[i - 1]!).toBeGreaterThanOrEqual(T.dropInterval[0] - 0.5)
   })
 
-  it('cannot be opened continuously: after the water and the deck are empty it sails away, then comes back full', () => {
-    const cargo = new CargoStock(seededRandom(3))
-    cargo.arrive()
-    cargo.update(T.sailSeconds + 0.1)
+  it('lets an unclaimed box sink after its lifetime, which frees a place in the water', () => {
+    const cargo = present(3)
+    expect(cargo.inWater).toBe(3)
+    cargo.update(T.floatLifetime - 100, false, ship())
+    const before = cargo.boxes.length
+    // 到寿命：先沉（还在列表里、不算名额），沉完就没了。
+    for (let i = 0; i < 300; i++) cargo.update(0.5, false, ship())
+    expect(cargo.boxes.filter((box) => box.deckSlot === null)).toHaveLength(0)
+    expect(before).toBeGreaterThan(0)
+    // 名额空出来以后，甲板上照常往下掉。
+    expect(cargo.deck).toBeLessThan(T.deckStock)
+  })
+
+  it('cannot be opened continuously: once the deck is empty it sails away (leaving its boxes behind) and comes back full', () => {
+    const cargo = present(4)
     cargo.takeHorns()
     let opened = 0,
       t = 0
-    while (cargo.phase === 'present' && t < 3 * 3600) {
+    while (cargo.phase === 'present' && t < 4 * 3600) {
       const box = cargo.available[0]
       if (box && cargo.hook(box.id)) {
         cargo.consume(box.id)
         opened++
       }
-      cargo.update(1)
+      cargo.update(1, false, ship())
       t += 1
     }
-    expect(opened).toBe(T.initialFloating + T.deckStock)
     // 12 只甲板货至少要掉 12 次：最快也要 12 × 70 秒。
     expect(t).toBeGreaterThanOrEqual(T.deckStock * T.dropInterval[0])
     expect(cargo.phase).toBe('leaving')
+    expect(cargo.deck).toBe(0)
     expect(cargo.takeHorns()).toEqual(['leave'])
-    expect(cargo.available).toHaveLength(0)
-    cargo.update(T.sailSeconds + 0.1)
+    // 卸完货就走，不等水里那只没人捞的；它留在水里照样能捞。
+    expect(opened).toBeGreaterThanOrEqual(T.initialFloating + T.deckStock - 1)
+    cargo.update(T.sailSeconds + 0.1, false, ship())
     expect(cargo.phase).toBe('away')
-    for (let s = 0; s < T.restockMinutes * 60 - 1; s++) cargo.update(1)
+    for (let s = 0; s < T.restockMinutes * 60 - 1; s++) cargo.update(1, false, ship())
     expect(cargo.phase).toBe('away')
-    cargo.update(2)
+    cargo.update(2, false, ship())
     expect(cargo.phase).toBe('arriving')
     expect(cargo.takeHorns()).toEqual(['arrive'])
     expect(cargo.deck).toBe(T.deckStock)
-    expect(cargo.boxes).toHaveLength(T.initialFloating)
   })
 
-  it('waits for the child to finish before leaving, and returns a cancelled box to the water', () => {
-    const cargo = new CargoStock(seededRandom(4))
-    cargo.arrive()
-    cargo.update(T.sailSeconds + 0.1)
+  it('keeps boxes left in the water catchable while the freighter is away', () => {
+    const cargo = present(5)
     cargo.deck = 0
-    const [a, b, c] = cargo.boxes
+    cargo.update(0.1, false, ship())
+    expect(cargo.phase).toBe('leaving')
+    expect(cargo.available.length).toBe(3)
+    cargo.update(T.sailSeconds + 1, false, ship())
+    expect(cargo.phase).toBe('away')
+    expect(cargo.available.length).toBe(3)
+  })
+
+  it('waits for the child fishing beside it before leaving, and returns a released box where it is', () => {
+    const cargo = present(6)
+    cargo.deck = 0
+    const [a] = cargo.boxes
     expect(cargo.hook(a!.id)).toBe(true)
-    // 已经被钩住的不能再钩。
     expect(cargo.hook(a!.id)).toBe(false)
+    a!.x += 5
     cargo.release(a!.id)
     expect(cargo.available).toHaveLength(3)
-    for (const box of [a, b, c]) cargo.consume(box!.id)
-    cargo.update(1, true)
+    expect(cargo.boxes[0]!.x).toBe(a!.x)
+    cargo.update(1, true, ship())
     expect(cargo.phase).toBe('present')
-    cargo.update(1, false)
+    cargo.update(1, false, ship())
     expect(cargo.phase).toBe('leaving')
+  })
+
+  it('never lets a box drift out of the water, bouncing it back instead', () => {
+    const cargo = new CargoStock(seededRandom(7))
+    cargo.arrive()
+    // 只有 x < 6 是水：箱子放在船边 x ≈ ±9 会被挪到能放的那一边，之后一直待在水里。
+    const water = (x: number) => x < 6
+    cargo.update(T.sailSeconds + 0.1, false, ship(-10, 0, water))
+    for (let i = 0; i < 2000; i++) {
+      cargo.update(0.5, false, ship(-10, 0, water))
+      for (const box of cargo.boxes) if (box.age > T.dropSeconds) expect(water(box.x)).toBe(true)
+    }
+  })
+
+  it('saves and restores its stock, phase and floating boxes', () => {
+    const cargo = present(8)
+    cargo.update(100, false, ship())
+    const state = cargo.exportState()
+    const copy = new CargoStock(seededRandom(9))
+    copy.importState(JSON.parse(JSON.stringify(state)))
+    expect(copy.phase).toBe(cargo.phase)
+    expect(copy.deck).toBe(cargo.deck)
+    expect(copy.inWater).toBe(cargo.inWater)
+    expect(copy.boxes.map((box) => [box.x, box.z])).toEqual(cargo.boxes.map((box) => [box.x, box.z]))
   })
 })
 
@@ -157,7 +203,7 @@ describe('货轮在海上（移动障碍）', () => {
     return freighter
   }
 
-  it('drifts along the lap, and pauses while the child fishes or opens a box nearby (the drop timer keeps going)', () => {
+  it('drifts along the lap, and pauses while the child fishes beside it (the drop timer keeps going)', () => {
     const freighter = present()
     for (let i = 0; i < 100; i++) freighter.update(0.1, null, false)
     const moving = freighter.distance
@@ -226,6 +272,24 @@ describe('货轮在海上（移动障碍）', () => {
       const ship = Math.hypot(freighter.pose.x - SEA_CENTRE.x, freighter.pose.z - SEA_CENTRE.z)
       expect(Math.hypot(spot.x - SEA_CENTRE.x, spot.z - SEA_CENTRE.z)).toBeLessThan(ship)
     }
+  })
+
+  it('leaves fallen boxes behind as it sails on: their world position no longer follows the ship', () => {
+    const freighter = new Freighter(route, seededRandom(9))
+    freighter.appear()
+    for (let i = 0; i < (T.sailSeconds + 1) * 10; i++) freighter.update(0.1, null, false)
+    // 等一只从甲板掉下来、落完水。
+    freighter.cargo.dropTimer = 0.01
+    for (let i = 0; i < 40; i++) freighter.update(0.1, null, false)
+    const box = freighter.cargo.boxes.find((one) => one.deckSlot !== null)!
+    expect(box).toBeDefined()
+    const start = { x: box.x, z: box.z }
+    const ship = { x: freighter.pose.x, z: freighter.pose.z }
+    for (let i = 0; i < 600; i++) freighter.update(0.1, null, false)
+    // 船开出去五六十单位，箱子只漂了一点点（海流 0.05～0.15 单位/秒 + 落水初速）。
+    expect(Math.hypot(freighter.pose.x - ship.x, freighter.pose.z - ship.z)).toBeGreaterThan(40)
+    expect(Math.hypot(box.x - start.x, box.z - start.z)).toBeLessThan(T.driftSpeed[1] * 60 + 3)
+    expect(Math.hypot(box.x - freighter.pose.x, box.z - freighter.pose.z)).toBeGreaterThan(30)
   })
 
   it('sails in from beyond the horizon and leaves the same way', () => {

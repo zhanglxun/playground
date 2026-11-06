@@ -134,7 +134,7 @@ describe('船上的钓鱼人', () => {
     }
   })
 
-  it('costs five draws, stows the rod while sailing and raises the fish above the hat', () => {
+  it('costs four draws at a time (rod and grapple take turns), stows the rod while sailing and raises the fish above the hat', () => {
     const ctx = new LowPolyModelContext(() => 0)
     const boat = new THREE.Group()
     const angler = createAngler(ctx, boat)
@@ -142,12 +142,12 @@ describe('船上的钓鱼人', () => {
     angler.root.traverse((o) => {
       if (o instanceof THREE.Mesh) meshes.push(o)
     })
-    // 腿、上身、双臂、钓竿各一张合并网格；鱼另算（平时不显示）。
+    // 腿、上身、双臂、钓竿、抓钩（带钩 / 只剩绳盘两块，和钓竿三选一）各一张合并网格；鱼另算。
     // （手里的怪东西——漂流瓶、旧靴子、小宝箱——也是顶点色网格，属于「鱼」那一份。）
     const rigid = meshes.filter(
       (m) => m.geometry.getAttribute('color') && !m.name.startsWith('Held catch'),
     )
-    expect(rigid).toHaveLength(5)
+    expect(rigid).toHaveLength(7)
     for (let i = 0; i < 60; i++) angler.update(i / 60, 1 / 60, { kind: 'rest' }, 0)
     const visible = (o: THREE.Object3D) => {
       for (let p: THREE.Object3D | null = o; p; p = p.parent) if (!p.visible) return false
@@ -239,6 +239,33 @@ describe('船上的钓鱼人', () => {
       angler.update(i / 60, 1 / 60, i < 42 ? { kind: 'heave' } : { kind: 'hold' }, 0)
     // 举鱼时在笑。
     expect(torso.morphTargetInfluences![0]).toBeGreaterThan(0.8)
+    ctx.dispose()
+  })
+})
+
+describe('换道具：钓竿 ↔ 抓钩（规划 1.15.0 第二轮）', () => {
+  it('shows exactly one tool at a time, so swapping never costs an extra draw', () => {
+    const ctx = new LowPolyModelContext(() => 0)
+    const boat = new THREE.Group()
+    const angler = createAngler(ctx, boat)
+    const visible = (o: THREE.Object3D) => {
+      for (let p: THREE.Object3D | null = o; p; p = p.parent) if (!p.visible) return false
+      return true
+    }
+    const count = () => {
+      let n = 0
+      angler.root.traverse((o) => {
+        if (o instanceof THREE.Mesh && o.geometry.getAttribute('color') && !o.name.startsWith('Held catch') && visible(o)) n++
+      })
+      return n
+    }
+    for (const tool of ['rod', 'grapple', 'coil'] as const) {
+      for (let i = 0; i < 10; i++) angler.update(i / 60, 1 / 60, { kind: 'ready' }, 0, undefined, undefined, tool)
+      expect(count(), tool).toBe(5)
+    }
+    // 抓钩拿在手里时，绳子从双手出来（双手在船上方）。
+    const hands = angler.hands(new THREE.Vector3())
+    expect(hands.y).toBeGreaterThan(0.3)
     ctx.dispose()
   })
 })
