@@ -56,6 +56,9 @@ import type { FacilitySkinOverride } from '../../themes/types'
  */
 const WORLD_TOUR_SCENERY_ALLOWANCE = 30
 
+/** 设施模型的高度等绝对值是按这个格宽调的（翡翠孤峰、环礁、悉尼等主题都是 2）。 */
+const NOMINAL_MODEL_CELL_SIZE = 2
+
 interface RenderedFacility {
   skinId: string | null
   /**
@@ -370,6 +373,12 @@ export class PlacedFacilityRenderer {
     )
   }
 
+  /** 模型整体缩放：实际格宽 / 标称格宽。航线、水岸类设施按世界坐标取尺寸，不缩放。 */
+  private modelScaleFor(definition: FacilityDefinition): number {
+    if (definition.flightRange || definition.waterfront) return 1
+    return this.grid.cellSize / NOMINAL_MODEL_CELL_SIZE
+  }
+
   private createRendered(
     facilityId: string,
     definition: FacilityDefinition,
@@ -378,8 +387,14 @@ export class PlacedFacilityRenderer {
   ): RenderedFacility {
     const gridPosition = instance.gridPosition
     const entranceMaterial = createEntranceMaterial()
-    const worldWidth = definition.footprint.width * this.grid.cellSize
-    const worldDepth = definition.footprint.height * this.grid.cellSize
+    // 模型的高度、柱径、招牌等都是按 cellSize 2 的主题调的绝对值，只有宽深随占地走。
+    // 珊瑚群岛 cellSize 为 1：直接喂占地宽深，宽度砍半、高度不变，设施就被拉成瘦高条。
+    // 所以按"标称格宽 2"造模型，再整体等比缩放到实际格宽，形状与翡翠孤峰等一致。
+    // 有航线/水岸要求的设施（滑翔伞、水上摩托等）的尺寸本来就按世界坐标取，不能缩放。
+    const modelScale = this.modelScaleFor(definition)
+    const modelCell = this.grid.cellSize / modelScale
+    const worldWidth = definition.footprint.width * modelCell
+    const worldDepth = definition.footprint.height * modelCell
     const flightRange = this.resolveFlightRange(definition, gridPosition)
     const waterfront = this.resolveWaterfront(definition, instance)
 
@@ -426,8 +441,9 @@ export class PlacedFacilityRenderer {
       parts.group.add(model.group)
     }
 
-    this.createThemeSkinDetails(parts, definition, skinId)
-    addEntranceMarker(parts, entranceMaterial, definition, this.grid.cellSize)
+    this.createThemeSkinDetails(parts, definition, skinId, modelCell)
+    addEntranceMarker(parts, entranceMaterial, definition, modelCell)
+    if (modelScale !== 1) parts.group.scale.setScalar(modelScale)
 
     parts.group.traverse((object) => {
       object.userData.facilityId = facilityId
@@ -445,11 +461,12 @@ export class PlacedFacilityRenderer {
     parts: FacilityModelParts,
     definition: FacilityDefinition,
     skinId: string | null,
+    modelCell: number,
   ): void {
     if (!skinId) return
     parts.group.userData.facilitySkinId = skinId
-    const width = definition.footprint.width * this.grid.cellSize
-    const depth = definition.footprint.height * this.grid.cellSize
+    const width = definition.footprint.width * modelCell
+    const depth = definition.footprint.height * modelCell
     const visual = this.skinDefinitions[skinId]?.visual
 
     // Theme data owns the visible treatment. This avoids growing an
