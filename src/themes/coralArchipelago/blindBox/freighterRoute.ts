@@ -19,9 +19,9 @@ import { HULL_HALF_LENGTH, HULL_HALF_WIDTH, WATER_SLOTS, shipToWorld } from './f
  */
 
 const DIRECTIONS = 36
-const RADII = Array.from({ length: 15 }, (_, i) => 60 + i * 4)
+const RADII = Array.from({ length: 22 }, (_, i) => 60 + i * 4)
 /** 理想半径：在外圈，又给外侧的浮箱留出离软边界（130）的余量。 */
-const PREFERRED_RADIUS = 112
+const PREFERRED_RADIUS = 130
 const ISLAND_CLEARANCE = 19
 /**
  * 船体、浮箱、跟船钓点离钓场中心至少这么远：钓场自己的钓点圈 + 钓点圈半径 3.5 + 余量
@@ -59,21 +59,19 @@ export function freighterFits(
   const hull: [number, number][] = []
   for (let along = -HULL_HALF_LENGTH - 1; along <= HULL_HALF_LENGTH + 1; along += 3)
     for (const across of [-HULL_HALF_WIDTH - 1, 0, HULL_HALF_WIDTH + 1]) hull.push([across, along])
-  const points: [number, number][] = [
-    ...hull,
-    // 浮箱位：水里最多 `floatCap` 只，前几个位置都要在开阔水面上。跟船钓点不在这里查——
-    // 放不下的那一刻不出（`Freighter.spotPosition` 的调用方按水面判断）。
-    ...WATER_SLOTS.slice(0, BLIND_BOX_TUNING.floatCap).map((slot): [number, number] => [
-      slot.x,
-      slot.z,
-    ]),
-  ]
-  for (const [lx, lz] of points) {
+  const spotOk = (lx: number, lz: number) => {
     const p = shipToWorld(pose, lx, lz)
-    if (!isArchipelagoNavigable(layout, p.x, p.z)) return false
-    if (sites.some((site) => Math.hypot(site.x - p.x, site.z - p.z) < groundClearance(site)))
-      return false
+    return (
+      isArchipelagoNavigable(layout, p.x, p.z) &&
+      !sites.some((site) => Math.hypot(site.x - p.x, site.z - p.z) < groundClearance(site))
+    )
   }
+  // 船体：每个点都得放得下。
+  for (const [lx, lz] of hull) if (!spotOk(lx, lz)) return false
+  // 浮箱位：水里最多 `floatCap` 只。两舷各有位置，只要这一个位置或它对面（掉箱时放不下会换
+  // 到另一舷）放得下就行——这样船才能贴着外圈走、把钓场让在里侧，浮箱落在靠群岛那一侧。
+  for (const slot of WATER_SLOTS.slice(0, BLIND_BOX_TUNING.floatCap))
+    if (!spotOk(slot.x, slot.z) && !spotOk(-slot.x, slot.z)) return false
   for (const [lx, lz] of hull) {
     const p = shipToWorld(pose, lx, lz)
     for (const ferry of ferries)

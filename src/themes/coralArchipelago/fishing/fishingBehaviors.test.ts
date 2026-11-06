@@ -110,6 +110,12 @@ describe('鱼的性格（规划 1.13.0 T2）', () => {
       'eagle-ray': 'glider',
       'rig-trevally': 'darter',
       'rig-scorpionfish': 'clinger',
+      'rig-lobster': 'clinger',
+      'rig-king-crab': 'heavy',
+      'box-jellyfish': 'glider',
+      'oarfish': 'glider',
+      'gulper-eel': 'darter',
+      'siphonophore': 'glider',
     })
     const entries = FISH_CATALOG.pages.flatMap((page) => page.entries)
     // 有性格的鱼都有小贴士；没性格的鱼也可以自己写一句（`tip`，内容扩充 4/5）。

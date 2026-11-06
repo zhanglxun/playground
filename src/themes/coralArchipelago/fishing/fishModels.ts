@@ -40,6 +40,7 @@ import {
 } from './fishGeometryKit'
 import { jellyfishGeometry, octopusGeometry, specialGeometry } from './fishSpecialShapes'
 import { bodyAnatomy } from './fishBodies'
+import { newMarineGeometry } from './newMarineShapes'
 
 /** 普通鱼：六棱纺锤身（顶、底各一条脊），分叉尾，背鳍，一对胸鳍。约 70 面。 */
 function fishGeometry(
@@ -713,7 +714,9 @@ function shapeGeometry(
   let geometry = cached.get(key)
   if (!geometry) {
     geometry = ctx.geometry(
-      shape === 'ray'
+      ['lobster', 'king-crab', 'oarfish', 'gulper-eel', 'box-jelly', 'siphonophore'].includes(variant)
+        ? newMarineGeometry(variant)
+        : shape === 'ray'
         ? rayGeometry(preview)
         : shape === 'disc'
           ? discGeometry(preview)

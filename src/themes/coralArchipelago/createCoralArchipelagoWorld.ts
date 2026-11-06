@@ -21,6 +21,7 @@ import { applySeabedShading, seabedColor } from './seabedShading'
 export { seabedColor }
 import { groundSites, groundSpotCandidates } from './fishing/fishingGrounds'
 import { createGroundScenery } from './fishing/groundScenery'
+import { RIG_LAMPS } from './fishing/rigGeometry'
 import { wreckLanternPoint } from './fishing/wreckGeometry'
 import { WRECK_HEADING } from './fishing/wreckShape'
 import { archipelagoFerries, ferryPose } from './archipelagoFerry'
@@ -441,20 +442,23 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
               },
             ]
           : []),
+        // 钻井平台夜里的灯：障碍灯闪、火焰跳、窗和停机坪边灯常亮（全部在 `RIG_LAMPS`）。
         ...(rigSite
-          ? [
-              {
-                x: rigSite.x + 2,
-                y: 17,
-                z: rigSite.z + 1,
-                color: '#ff392f',
-                size: 0.85,
-                active: (conditions: { night: boolean }) =>
-                  conditions.night &&
-                  Math.sin(time.value * 3) > 0 &&
-                  fishing.openGrounds.some((open) => open.id === 'rig'),
-              },
-            ]
+          ? RIG_LAMPS.map((one) => ({
+              x: rigSite.x + one.x,
+              y: one.y,
+              z: rigSite.z + one.z,
+              color: one.color,
+              size: one.size,
+              active: (conditions: { night: boolean }) =>
+                conditions.night &&
+                (one.kind === 'blink'
+                  ? Math.sin(time.value * 3 + one.phase * 5) > 0
+                  : one.kind === 'flicker'
+                    ? Math.sin(time.value * 9 + one.phase * 7) > -0.55
+                    : true) &&
+                fishing.openGrounds.some((open) => open.id === 'rig'),
+            }))
           : []),
       ],
       wreckSite && {

@@ -315,7 +315,7 @@ describe('发光湾补满（内容扩充 4）', () => {
   const glowFish = FISH_SPECIES.filter((species) => species.grounds?.glow)
 
   it('has six of its own, with sensible sizes', () => {
-    expect(glowFish).toHaveLength(6)
+    expect(glowFish).toHaveLength(8)
     const squid = glowFish.find((s) => s.id === 'firefly-squid')!
     expect(squid.sizeCm[0]).toBeGreaterThanOrEqual(4)
     expect(squid.sizeCm[1]).toBeLessThanOrEqual(10)
@@ -343,7 +343,12 @@ describe('发光湾补满（内容扩充 4）', () => {
         .filter((one) => !one.hidden && Math.hypot(one.x - spot.x, one.z - spot.z) < 8)
         .map((one) => one.species.id),
     )
-    expect(shown).toEqual(new Set(glowFish.map((s) => s.id)))
+    // A spot shows at most six fish; successive spots select across the full pool.
+    for (let id = 601; id < 609; id++) {
+      life.update(id - 599, null, NIGHT, [{ ...spot, id }])
+      for (const one of life.fish.filter((fish) => !fish.hidden && Math.hypot(fish.x - spot.x, fish.z - spot.z) < 8)) shown.add(one.species.id)
+    }
+    for (const species of glowFish) expect(shown.has(species.id), species.id).toBe(true)
     const glow = life.group.children.find((mesh) =>
       mesh.name.includes('glow lights'),
     ) as THREE.InstancedMesh

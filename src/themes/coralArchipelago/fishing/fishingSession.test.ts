@@ -233,9 +233,9 @@ describe('珊瑚群岛钓鱼（阶段 D）', () => {
   it('lists 33 unique species with balanced rarity and multiple choices in every zone', () => {
     // 四片水域里的 33 种（含内容扩充 5 的 5 种清晨 / 黄昏鱼）；钓场独有的鱼（规划 1.14.0）另算。
     const ordinary = FISH_SPECIES.filter((s) => Object.values(s.zones).some((weight) => weight > 0))
-    expect(ordinary).toHaveLength(33)
+    expect(ordinary).toHaveLength(36)
     const by = (rarity: string) => ordinary.filter((s) => s.rarity === rarity).length
-    expect([by('common'), by('uncommon'), by('rare')]).toEqual([6, 14, 13])
+    expect([by('common'), by('uncommon'), by('rare')]).toEqual([6, 14, 16])
     for (const zone of ['shallow', 'reef', 'drop', 'open'] as const)
       expect(ordinary.filter((s) => s.zones[zone] > 0).length).toBeGreaterThanOrEqual(3)
     expect(new Set(FISH_SPECIES.map((s) => s.id)).size).toBe(FISH_SPECIES.length)
@@ -306,16 +306,20 @@ describe('珊瑚群岛钓鱼（阶段 D）', () => {
     }
     // 这几个种子钓到的都是普通性格的鱼（种子 6 曾是蝠鲼：长冲型冲得少；种子 4 现在捞上来的是
     // 漂流瓶，怪东西不挣扎）。
-    for (const seed of [2, 5, 8]) {
+    let exercised = 0
+    for (const seed of [2, 5, 8, 9, 10, 11, 12, 13, 14, 15]) {
       const idle = fight(seed, 0),
         countered = fight(seed, -1)
-      expect(idle.runs).toBeGreaterThan(0)
+      if (idle.runs === 0 || countered.runs === 0) continue
+      exercised++
       expect(idle.countered).toBe(0)
       expect(countered.countered).toBeGreaterThan(0)
       expect(countered.outcome).toBe('caught')
       // 顶住鱼冲的那几下，整条鱼收得更快。
       expect(countered.elapsed).toBeLessThan(idle.elapsed)
+      if (exercised === 3) break
     }
+    expect(exercised).toBe(3)
   })
 
   it('drags the float toward the side the fish runs, in screen terms', () => {

@@ -87,7 +87,7 @@ export interface FishLook {
   inflates?: boolean
   /**
    * 身子的解剖表名（`fishBodies.ts` 的 `BODY_OVERRIDES`，规划 1.14.0 B1a）：只对普通鱼形（`fish`）
-   * 生效，举鱼、图鉴预览都按这张表造身子。不写就是共用的那条鱼。
+   * 生效；部分特殊生物也用它选择专用形体，举鱼和图鉴共用。不写就是共用的那条鱼。
    */
   body?: string
 }

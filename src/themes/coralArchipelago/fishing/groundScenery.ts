@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { rigGeometry, rigBlocks } from './rigGeometry'
 import { wreckGeometry, wreckShoalGeometry, wreckWaterline } from './wreckGeometry'
 import { applySeabedShading } from '../seabedShading'
@@ -233,6 +234,7 @@ const BUILDERS: Partial<Record<GroundId, (floor: number) => THREE.BufferGeometry
 /** 离钓场中心比这远，就收掉它的浪花 / 水面光（两个钓场相隔约 194，必须小于一半）。 */
 export const DISTANT_DETAIL_RANGE = 95
 
+
 export function createGroundScenery(
   ctx: LowPolyModelContext,
   root: THREE.Object3D,
@@ -281,6 +283,11 @@ export function createGroundScenery(
     x: number
     z: number
   }[] = []
+  // 沉船的船体和钻井平台用同一种材质：两处都开放以后合成**一张网格、一次绘制**（省下的一次绘制
+  // 让平台可以一直画，不用按距离收掉；合不成就各画各的）。开放状态变了才重新合。
+  let wreckPart: { mesh: THREE.Mesh; site: GroundSite } | null = null
+  let rigPart: { mesh: THREE.Mesh; site: GroundSite } | null = null
+  const combined = { mesh: null as THREE.Mesh | null, key: '' }
   for (const site of sites) {
     let object: THREE.Object3D | undefined
     let tick: ((time: number) => void) | undefined
@@ -290,7 +297,7 @@ export function createGroundScenery(
     if (site.ground.id === 'rig') {
       object = new THREE.Mesh(ctx.geometry(rigGeometry((x, z) => floorAt(site.x + x, site.z + z))), material)
       hulls.push(site)
-      distant = object
+      rigPart = { mesh: object as THREE.Mesh, site }
     } else if (build) {
       const mesh = new THREE.Mesh(ctx.geometry(build(floorAt(site.x, site.z))), material)
       // 朝向固定（船头往屏幕右上翘），见 `WRECK_HEADING`；浪花和涟漪跟着船一起转。
@@ -310,7 +317,10 @@ export function createGroundScenery(
         shoalTime.value = time
         sea.tick(time)
       }
-      if (site.ground.id === 'wreck') hulls.push(site)
+      if (site.ground.id === 'wreck') {
+        hulls.push(site)
+        wreckPart = { mesh, site }
+      }
     } else if (site.ground.id === 'glow') {
       const bay = glowBay(ctx)
       object = bay.mesh
@@ -327,6 +337,50 @@ export function createGroundScenery(
     pieces.push({ id: site.ground.id, object, tick, distant, x: site.x, z: site.z })
   }
   root.add(group)
+  /** 沉船、平台都开放了就合成一张网格（返回合成了没有）；状态变了才重合。 */
+  function updateCombined(): boolean {
+    if (!wreckPart || !rigPart) return false
+    const both = isOpen('wreck') && isOpen('rig')
+    const key = both ? 'both' : 'apart'
+    if (key !== combined.key) {
+      combined.key = key
+      if (combined.mesh) {
+        group.remove(combined.mesh)
+        combined.mesh.geometry.dispose()
+        combined.mesh = null
+      }
+      if (both) {
+        const place = (part: { mesh: THREE.Mesh; site: GroundSite }, heading: number) => {
+          // 两边的属性不一样（有的带索引、带 uv）：都转成无索引，只留位置、法线、颜色再合。
+          const source = part.mesh.geometry
+          const geometry = source.index ? source.toNonIndexed() : source.clone()
+          for (const name of Object.keys(geometry.attributes))
+            if (!['position', 'normal', 'color'].includes(name)) geometry.deleteAttribute(name)
+          if (!geometry.getAttribute('normal')) geometry.computeVertexNormals()
+          geometry.applyMatrix4(
+            new THREE.Matrix4()
+              .makeTranslation(part.site.x, 0, part.site.z)
+              .multiply(new THREE.Matrix4().makeRotationY(heading)),
+          )
+          return geometry
+        }
+        const geometries = [place(wreckPart, WRECK_HEADING), place(rigPart, 0)]
+        const geometry = mergeGeometries(geometries)
+        geometries.forEach((one) => one.dispose())
+        if (geometry) {
+          const mesh = new THREE.Mesh(geometry, wreckPart.mesh.material)
+          mesh.name = 'Ground · 沉船礁 + 废弃钻井平台'
+          mesh.frustumCulled = false
+          mesh.castShadow = wreckPart.mesh.castShadow
+          mesh.receiveShadow = wreckPart.mesh.receiveShadow
+          group.add(mesh)
+          combined.mesh = mesh
+        }
+      }
+    }
+    if (combined.mesh) combined.mesh.visible = true
+    return combined.mesh !== null
+  }
   return {
     group,
     /** 开船不能穿过沉船：船体周围这一圈不可通行（沉船露出来了才算）。 */
@@ -345,6 +399,7 @@ export function createGroundScenery(
     update(time = 0, boat?: { x: number; z: number } | null) {
       const rig = pieces.find((piece) => piece.id === 'rig')
       const rigNearby = Boolean(boat && rig && isOpen('rig') && Math.hypot(boat.x - rig.x, boat.z - rig.z) < DISTANT_DETAIL_RANGE)
+      const merged = updateCombined()
       for (const piece of pieces) {
         piece.object.visible = isOpen(piece.id)
         if (piece.distant && piece.distant !== piece.object)
@@ -353,10 +408,15 @@ export function createGroundScenery(
         else if (piece.distant && boat)
           piece.object.visible =
             piece.object.visible &&
-            (piece.id === 'rig' || !rigNearby) &&
+            !rigNearby &&
             Math.hypot(boat.x - piece.x, boat.z - piece.z) < DISTANT_DETAIL_RANGE
         piece.tick?.(time)
       }
+      // 合成一张网格以后，原来两个单独的网格不画。
+      if (merged && wreckPart && rigPart) {
+        wreckPart.mesh.visible = false
+        rigPart.mesh.visible = false
+      } else if (wreckPart) wreckPart.mesh.visible = true
     },
   }
 }

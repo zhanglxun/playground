@@ -19,7 +19,7 @@ const route = freighterRoute(layout, sites)
 describe('货轮的环线（规划 1.15.0 §3.3）', () => {
   it('goes all the way round the archipelago, about ten minutes a lap', () => {
     expect(route.length).toBeGreaterThan(500)
-    expect(route.length).toBeLessThan(800)
+    expect(route.length).toBeLessThan(900)
     const speed = route.length / T.loopSeconds
     // 比小艇手动航速（7）慢得多，孩子追得上、停得稳。
     expect(speed).toBeGreaterThan(0.8)
@@ -41,14 +41,26 @@ describe('货轮的环线（规划 1.15.0 §3.3）', () => {
       expect(freighterFits(layout, sites, route.poseAt(d)), `第 ${d} 单位`).toBe(true)
   })
 
-  it('keeps every floating box inside the soft boundary, so the boat can reach it', () => {
+  it('keeps the loop out on the open sea, and at least one side of the boxes within the hook\'s reach of the soft boundary', () => {
+    // 货轮走在最外圈（离岛远、靠地图边界），浮箱至少有一舷落在小艇够得着的范围里：
+    // 小艇最远开到软边界，抓钩再够 `hookReach`。
+    let outer = 0
     for (let d = 0; d < route.length; d += 3) {
       const pose = route.poseAt(d)
+      if (Math.hypot(pose.x - SEA_CENTRE.x, pose.z - SEA_CENTRE.z) > 120) outer++
       for (const slot of WATER_SLOTS.slice(0, T.floatCap)) {
-        const p = shipToWorld(pose, slot.x, slot.z)
-        expect(Math.hypot(p.x - SEA_CENTRE.x, p.z - SEA_CENTRE.z)).toBeLessThan(SOFT_BOUNDARY_RADIUS)
+        const near = shipToWorld(pose, slot.x, slot.z),
+          far = shipToWorld(pose, -slot.x, slot.z)
+        const reach = SOFT_BOUNDARY_RADIUS + T.hookReach - 2
+        const best = Math.min(
+          Math.hypot(near.x - SEA_CENTRE.x, near.z - SEA_CENTRE.z),
+          Math.hypot(far.x - SEA_CENTRE.x, far.z - SEA_CENTRE.z),
+        )
+        expect(best).toBeLessThan(reach)
       }
     }
+    // 一圈里绝大部分路程都在外圈（半径 120 以外）。
+    expect(outer / Math.ceil(route.length / 3)).toBeGreaterThan(0.85)
   })
 })
 

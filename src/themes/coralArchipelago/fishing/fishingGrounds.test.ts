@@ -190,6 +190,8 @@ describe('发光湾的鱼群（规划 1.14.0 A2）', () => {
     expect(glow.map((s) => s.id).sort()).toEqual(
       [
         'alarm-jelly',
+        'box-jellyfish',
+        'glowing-bream',
         'comb-jelly',
         'crystal-jelly',
         'firefly-squid',
@@ -199,7 +201,7 @@ describe('发光湾的鱼群（规划 1.14.0 A2）', () => {
     )
     for (const species of glow) {
       expect(species.look.shape, species.id).toBe(
-        species.id === 'firefly-squid' ? 'cuttlefish' : 'jellyfish',
+        species.id === 'firefly-squid' ? 'cuttlefish' : species.id === 'glowing-bream' ? 'fish' : 'jellyfish',
       )
       expect(species.condition, species.id).toBe('night')
       expect(species.glow, species.id).toMatch(/^#[0-9a-f]{6}$/)
@@ -207,10 +209,11 @@ describe('发光湾的鱼群（规划 1.14.0 A2）', () => {
     }
     expect(glow.filter((s) => s.rarity === 'rare').map((s) => s.id).sort()).toEqual([
       'alarm-jelly',
+      'box-jellyfish',
       'immortal-jelly',
     ])
     // 每种的光颜色不一样：夜里一眼分得出。
-    expect(new Set(glow.map((s) => s.glow)).size).toBe(6)
+    expect(new Set(glow.map((s) => s.glow)).size).toBe(8)
   })
 
   it('draws them 70% of the time at night, and never by day', () => {
@@ -225,7 +228,7 @@ describe('发光湾的鱼群（规划 1.14.0 A2）', () => {
 
   it('files them on their own book page, marked night-only', () => {
     const page = FISH_CATALOG.pages.find((p) => p.label === '发光湾')!
-    expect(page.entries).toHaveLength(6)
+    expect(page.entries).toHaveLength(8)
     for (const entry of page.entries) {
       expect(entry.whereToFind).toBe('只在发光湾（只在夜里）')
       expect(entry.conditionLabel).toBe('只在夜里')

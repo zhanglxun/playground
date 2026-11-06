@@ -13,6 +13,29 @@ export function FishIcon({
   className?: string
 }) {
   const clip = useId()
+  if (look.body === 'lobster' || look.body === 'king-crab') {
+    const crab = look.body === 'king-crab'
+    return <svg className={className} viewBox="0 0 72 40" aria-hidden="true">
+      {[-1, 1].map((side) => <g key={side} transform={side < 0 ? 'translate(72 0) scale(-1 1)' : undefined}>
+        {[0,1,2,3].map((i) => <path key={i} d={`M42 ${14+i*3} L${50+i*2} ${9+i*3} L${56+i*2} ${14+i*3}`} fill="none" stroke={look.color} strokeWidth="2.5" strokeLinecap="round" />)}
+        <path d="M43 15 Q53 6 59 10 L62 6 M59 10 L65 12" fill="none" stroke={look.color} strokeWidth="4" strokeLinecap="round" />
+      </g>)}
+      <ellipse cx="36" cy="20" rx={crab ? 13 : 8} ry={crab ? 9 : 13} fill={look.color}/>
+      {!crab && <><path d="M31 29 L28 36 L36 33 L44 36 L41 29" fill={look.accent}/><path d="M33 8 L24 1 M39 8 L48 1" stroke={look.accent} fill="none" /></>}
+      <circle cx="32" cy="14" r="1.5" fill="#202a2b"/><circle cx="40" cy="14" r="1.5" fill="#202a2b"/>
+    </svg>
+  }
+  if (look.body === 'box-jelly' || look.body === 'siphonophore') {
+    return <svg className={className} viewBox="0 0 72 40" aria-hidden="true">
+      {look.body === 'box-jelly' ? <><path d="M24 7 Q36 2 48 7 L50 21 Q36 25 22 21 Z" fill={look.color} stroke={look.accent} strokeWidth="2"/>{[25,30,42,47].map((x) => <path key={x} d={`M${x} 21 Q${x+3} 30 ${x} 39`} stroke={look.tail} fill="none"/>)}</> : <>{Array.from({length: 7},(_,i)=><g key={i}><ellipse cx="36" cy={5+i*4} rx={7-i*0.4} ry="3" fill={look.color}/><path d={`M30 ${5+i*4} l-7 6 M42 ${5+i*4} l7 6`} stroke={look.tail} fill="none"/></g>)}</>}
+    </svg>
+  }
+  if (look.body === 'oarfish' || look.body === 'gulper-eel') {
+    return <svg className={className} viewBox="0 0 72 40" aria-hidden="true">
+      {look.body === 'oarfish' ? <><path d="M5 20 Q14 12 27 15 Q48 17 67 22 Q45 25 25 23 Q12 25 5 20" fill={look.color}/><path d="M8 16 L12 4 L15 14 L19 9 L22 15 Q42 13 62 19" fill="none" stroke={look.tail} strokeWidth="2"/></> : <><path d="M8 14 Q17 10 29 17 Q45 20 68 29 Q42 25 26 24 Q15 31 8 26 Q22 22 26 20 Q18 15 8 14" fill={look.color}/><path d="M9 14 L26 20 L9 26" fill="none" stroke={look.accent} strokeWidth="2"/></>}
+      <circle cx="19" cy="17" r="1.5" fill="#202a2b"/>
+    </svg>
+  }
   // 钓上来的怪东西（规划 1.13.0 T6）：漂流瓶、旧靴子、小宝箱。
   if (look.shape === 'bottle')
     return (

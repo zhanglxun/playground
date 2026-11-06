@@ -54,7 +54,7 @@ interface Chunk {
   shown: boolean
 }
 
-class ChunkMesh {
+export class ChunkMesh {
   readonly chunks: Chunk[] = []
   readonly geometry = new THREE.BufferGeometry()
   private positions!: Float32Array
@@ -92,6 +92,15 @@ class ChunkMesh {
   setKit(index: number, kit: MeshKit, key: string): void {
     const chunk = this.chunks[index]!
     if (chunk.key === key) return
+    // 换几何之前，先把这一段上一次摆的位置清掉。否则（这一段原来是一只蓝箱子，现在没有箱子、
+    // 被换成默认颜色的空段）`place(null)` 看到「没显示」就直接返回，上一只箱子的顶点还留在缓冲里，
+    // 变成一只永远不消失、也钩不到的「幽灵箱子」。
+    if (chunk.shown) {
+      const from = chunk.offset * 3
+      this.positions.fill(0, from, from + chunk.capacity * 3)
+      this.dirtyFrom = Math.min(this.dirtyFrom, from)
+      this.dirtyTo = Math.max(this.dirtyTo, from + chunk.capacity * 3)
+    }
     const count = kit.positions.length / 3
     if (count > chunk.capacity) throw new Error(`货轮网格：第 ${index} 段放不下 ${count} 个顶点`)
     chunk.key = key

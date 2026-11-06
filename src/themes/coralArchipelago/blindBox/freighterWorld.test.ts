@@ -256,4 +256,30 @@ describe('货轮接进世界（规划 1.15.0 F1）', () => {
     expect(near()).toBeGreaterThan(100)
     world.dispose()
   })
+
+  it('keeps the oil rig on screen from far away, day and night, once its charts are in', () => {
+    for (const night of [false, true]) {
+      const { world, fishing } = openWorld(night)
+      const site = fishing.groundSites.find((one) => one.ground.id === 'rig')!
+      const navigation = getBoatNavigation(world.root)!
+      navigation.active = true
+      navigation.setInput({ stop: true })
+      const nav = navigation.pose as { x: number; z: number }
+      // 沉船和平台都开放以后合成一张网格画（省一次绘制），平台自己的网格就不单独画了。
+      const drawn = () =>
+        [
+          world.root.getObjectByName('Ground · 废弃钻井平台'),
+          world.root.getObjectByName('Ground · 沉船礁 + 废弃钻井平台'),
+        ].some((one) => one?.visible === true)
+      // 比原来的 95 远得多（镜头拉到全景时也该看得见），白天夜里都一样。
+      for (const away of [10, 60, 120, 145, 200, 240]) {
+        nav.x = site.x - away
+        nav.z = site.z
+        world.update(1)
+        world.update(1.1)
+        expect(drawn(), `${away} away, night=${night}`).toBe(true)
+      }
+      world.dispose()
+    }
+  })
 })

@@ -1143,6 +1143,49 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     },
     hint: '废弃钻井平台的钢柱附近。',
   },
+  {
+    id: 'rig-lobster', name: '大龙虾', rarity: 'rare', sizeCm: [35, 85], strength: 1.05,
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0 }, grounds: { rig: 1 }, behavior: 'clinger',
+    look: { shape: 'fish', body: 'lobster', proportions: [1, 1, 1], color: '#ab4431', accent: '#d27a52', tail: '#e39b66', pattern: 'none' },
+    hint: '废弃钻井平台的钢柱缝里，藏着长触角和一对大钳子。', observation: '大龙虾挥着长长的触角，在钢柱和石头的缝隙里寻找食物。',
+  },
+  {
+    id: 'rig-king-crab', name: '帝王蟹', rarity: 'rare', sizeCm: [45, 120], strength: 1.25,
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0 }, grounds: { rig: 0.8 }, behavior: 'heavy',
+    look: { shape: 'fish', body: 'king-crab', proportions: [1, 1, 1], color: '#a45137', accent: '#e4a273', tail: '#d88459', pattern: 'none' },
+    hint: '废弃钻井平台柱脚下，一只长腿大蟹慢慢走过。', observation: '帝王蟹有坚硬的甲壳和长长的腿，抬起钳子时看起来威风极了。',
+  },
+  {
+    id: 'box-jellyfish', name: '箱水母', rarity: 'rare', sizeCm: [15, 35], strength: 0.35,
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0 }, grounds: { glow: 1.2 }, condition: 'night', behavior: 'glider', glow: '#82d5ee',
+    look: { shape: 'jellyfish', body: 'box-jelly', proportions: [1, 1, 1], color: '#90ccce', accent: '#c8f4e8', tail: '#b5eee9', pattern: 'none' },
+    hint: '夜晚的发光湾，方方的伞下垂着细长的触手。', observation: '箱水母的伞近似方形，角上长着触手。现实中的箱水母有危险，不要触摸。',
+  },
+  {
+    id: 'glowing-bream', name: '发光鲷', rarity: 'uncommon', sizeCm: [18, 45], strength: 0.75,
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0 }, grounds: { glow: 2 }, condition: 'night', glow: '#56e8cb',
+    look: { shape: 'fish', body: 'snapper', proportions: [1, 1.1, 1], color: '#2a8f91', accent: '#9cf3ce', tail: '#6de1c6', pattern: 'spots' },
+    hint: '发光湾的夜水里，一条青绿色的小鱼闪着光。', observation: '这条发光鲷是游戏里的想象生物，身上的亮点像一串小星星。', tip: '夜里去发光湾，鱼儿冲向哪边就朝反方向拉。',
+  },
+  {
+    id: 'oarfish', name: '皇带鱼', rarity: 'rare', sizeCm: [150, 450], strength: 1.2,
+    zones: { shallow: 0, reef: 0, drop: 0.25, open: 0.7 }, behavior: 'glider',
+    look: { shape: 'fish', body: 'oarfish', proportions: [1.6, 1, 1], color: '#b8cbd0', accent: '#7d929e', tail: '#cf5b53', pattern: 'spots' },
+    hint: '外海深处，一条银色长带顶着红色的鳍。', observation: '皇带鱼的身体像银色长带，头顶有鲜红的长鳍条。',
+  },
+  {
+    id: 'gulper-eel', name: '吞噬鳗', rarity: 'rare', sizeCm: [45, 100], strength: 0.95,
+    zones: { shallow: 0, reef: 0, drop: 0.25, open: 0.65 }, behavior: 'darter',
+    look: { shape: 'fish', body: 'gulper-eel', proportions: [1.25, 1, 1], color: '#343451', accent: '#7a7293', tail: '#ec86a7', pattern: 'none' },
+    hint: '外海深水里，长尾巴前面是一张大大的嘴。', observation: '吞噬鳗有一张能张得很大的嘴，身后拖着细长的尾巴。',
+  },
+  {
+    id: 'siphonophore', name: '管水母', rarity: 'rare', sizeCm: [60, 200], strength: 0.35,
+    zones: { shallow: 0, reef: 0, drop: 0.3, open: 0.7 }, behavior: 'glider',
+    look: { shape: 'jellyfish', body: 'siphonophore', proportions: [1, 1, 1], color: '#a0cad0', accent: '#ddf4e3', tail: '#9cddd5', pattern: 'none' },
+    hint: '深水里飘过一串细细的、像小灯笼一样的身影。', observation: '管水母由许多相互协作的小个体组成，连成一条长长的群体。',
+  },
+
 ]
 
 /** 这种鱼此刻能不能出现（条件鱼只在夜里 / 雨天 / 清晨 / 黄昏）。 */

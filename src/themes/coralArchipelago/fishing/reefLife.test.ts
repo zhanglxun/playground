@@ -143,7 +143,7 @@ describe('水下只画影子（2026-11-03 方案 B）', () => {
     )
     life.update(1, null, EVERY_CONDITION)
     const shown = new Set(life.fish.filter((one) => !one.hidden).map((one) => one.species.id))
-    expect(shown.size).toBe(33)
+    expect(shown.size).toBe(36)
   })
 
   it('maps every species to a silhouette that keeps its own size and a darkened own colour', () => {

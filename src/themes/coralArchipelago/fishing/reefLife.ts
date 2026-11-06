@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { RIG_HALF_X, RIG_HALF_Z } from './rigGeometry'
+import { RIG_COLUMNS } from './rigGeometry'
 import type { BoatPose } from '../../shared/boatNavigation'
 import type { LowPolyModelContext } from '../../shared/lowPolyModelContext'
 import type { ArchipelagoLayout } from '../archipelagoGeometry'
@@ -410,6 +410,13 @@ const POPULATION: readonly Population[] = [
   // 清晨、黄昏才出来的鱼（内容扩充 5）：平常的海里有自己的鱼群，只在那个时段画出来。
   { species: 'parrotfish', groups: 2, size: [1, 2], scale: 0.7, depth: 0.45, speed: 0.45, roam: 3 },
   { species: 'tarpon', groups: 1, size: [1, 1], scale: 1.3, depth: 0.9, speed: 1.6, roam: 9 },
+  { species: 'rig-lobster', groups: 0, size: [1, 2], scale: 0.55, depth: 1.1, speed: 0.5, roam: 3 },
+  { species: 'rig-king-crab', groups: 0, size: [1, 2], scale: 0.65, depth: 1.1, speed: 0.5, roam: 3 },
+  { species: 'box-jellyfish', groups: 0, size: [1, 2], scale: 0.55, depth: 1.1, speed: 0.5, roam: 3 },
+  { species: 'glowing-bream', groups: 0, size: [1, 2], scale: 0.65, depth: 1.1, speed: 0.5, roam: 3 },
+  { species: 'oarfish', groups: 1, size: [1, 2], scale: 1.0, depth: 1.1, speed: 0.5, roam: 3 },
+  { species: 'gulper-eel', groups: 1, size: [1, 2], scale: 0.7, depth: 1.1, speed: 0.5, roam: 3 },
+  { species: 'siphonophore', groups: 1, size: [1, 2], scale: 0.7, depth: 1.1, speed: 0.5, roam: 3 },
   { species: 'rig-trevally', groups: 0, size: [2, 3], scale: 0.7, depth: 0.8, speed: 0.8, roam: 4 },
   {
     species: 'rig-black-bream',
@@ -1020,17 +1027,16 @@ export function createReefLife(
       }
     }
     if (rigSchool?.active()) {
-      for (const x of [-RIG_HALF_X, RIG_HALF_X])
-        for (const z of [-RIG_HALF_Z, RIG_HALF_Z]) {
-          const dx = nx - rigSchool.x - x,
-            dz = nz - rigSchool.z - z
-          const d = Math.hypot(dx, dz),
-            clearance = 0.85 + one.scale * 0.15
-          if (d < clearance && d > 0.0001) {
-            nx = rigSchool.x + x + (dx / d) * clearance
-            nz = rigSchool.z + z + (dz / d) * clearance
-          }
+      for (const [x, z, radius] of RIG_COLUMNS) {
+        const dx = nx - rigSchool.x - x,
+          dz = nz - rigSchool.z - z
+        const d = Math.hypot(dx, dz),
+          clearance = radius - 0.3 + 0.85 + one.scale * 0.15
+        if (d < clearance && d > 0.0001) {
+          nx = rigSchool.x + x + (dx / d) * clearance
+          nz = rigSchool.z + z + (dz / d) * clearance
         }
+      }
     }
     one.x = nx
     one.z = nz
