@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
+import { disposePreviewRenderer } from '../rendering/webglLifecycle'
 import { MECHA_ROBOTS, BOX_EGGS, toyById, type MechaPart } from '../themes/coralArchipelago/blindBox/toyCatalog'
 import { toyMaterialParameters } from '../themes/coralArchipelago/blindBox/meshKit'
 import { eggKit, toyKit, vehicleKit } from '../themes/coralArchipelago/blindBox/toyModels'
@@ -65,7 +66,7 @@ export function ToyPreview({
           ? eggKit(egg)
           : null
     if (!kit) {
-      renderer.dispose()
+      disposePreviewRenderer(renderer)
       queueMicrotask(() => setFailed(true))
       return
     }
@@ -184,7 +185,7 @@ export function ToyPreview({
       geometry.dispose()
       material.dispose()
       extra.forEach((item) => item.dispose())
-      renderer.dispose()
+      disposePreviewRenderer(renderer)
       renderer.domElement.remove()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -4867,3 +4867,18 @@ button:disabled {
 .box-ceremony-note.is-new {
   color: #1f7a4f;
 }
+
+.webgl-context-notice {
+  position: absolute;
+  top: 100px;
+  left: 50%;
+  z-index: 20;
+  transform: translateX(-50%);
+  max-width: min(90vw, 600px);
+  padding: 12px 18px;
+  border-radius: 12px;
+  background: #fff8e1;
+  color: #69450e;
+  box-shadow: 0 4px 20px #0003;
+  font-size: 14px;
+}

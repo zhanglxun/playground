@@ -1,3 +1,4 @@
+import { watchWebGLContext } from '../rendering/webglLifecycle'
 import { SHINY_COLLECTION, discoveryCollection } from '../themes/shared/boatFishing'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
@@ -160,6 +161,7 @@ export function App() {
   const [startupError, setStartupError] = useState<string | null>(null)
   const [buildDrawerOpen, setBuildDrawerOpen] = useState(false)
   const [gameReady, setGameReady] = useState(false)
+  const [webglLost, setWebglLost] = useState(false)
   const [exitingPark, setExitingPark] = useState(false)
   const [guestImportAvailable, setGuestImportAvailable] = useState(false)
   const [manualSyncing, setManualSyncing] = useState(false)
@@ -305,6 +307,13 @@ export function App() {
     const canvas = canvasRef.current
     if (!canvas) return
     const theme = themeRegistry.get(activePark.themeId)
+    const stopWatchingContext = watchWebGLContext(canvas, () => {
+      console.warn('游戏画布的 WebGL 上下文已丢失，等待浏览器恢复')
+      setWebglLost(true)
+    }, () => {
+      console.info('游戏画布的 WebGL 上下文已恢复')
+      setWebglLost(false)
+    })
 
     let cancelled = false
     let writeLock: { release: () => void } | null = null
@@ -469,7 +478,10 @@ export function App() {
           })
           .catch((error: unknown) => console.warn('读取图鉴失败，钓鱼不做新鱼加成', error))
         await game.start()
-        if (!cancelled) setGameReady(true)
+        if (!cancelled) {
+          setWebglLost(canvas.getContext('webgl2')?.isContextLost() ?? false)
+          setGameReady(true)
+        }
         blindBoxTimer = window.setInterval(
           () => saveBlindBox(ownerScope, activePark.slotId, game?.saveBlindBox()),
           5000,
@@ -482,6 +494,7 @@ export function App() {
 
     return () => {
       cancelled = true
+      stopWatchingContext()
       setGameReady(false)
       window.clearInterval(blindBoxTimer)
       if (game) saveBlindBox(ownerScope, activePark.slotId, game.saveBlindBox())
@@ -1054,6 +1067,11 @@ export function App() {
             .map(([species, count]) => `${species}:${count}`)
             .join(' ')}
         />
+        {webglLost && (
+          <div className="webgl-context-notice" role="alert">
+            3D 画面暂时中断，正在等待浏览器恢复。若长时间未恢复，可返回主题选择后重新进入。
+          </div>
+        )}
         <Hud
           branding={activeTheme.branding}
           onGridVisibilityChange={(visible) => gameRef.current?.setGridVisible(visible)}

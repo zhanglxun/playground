@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
+import { disposePreviewRenderer } from '../rendering/webglLifecycle'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { FishCatalogEntry } from '../themes/shared/boatFishing'
 import { LowPolyModelContext } from '../themes/shared/lowPolyModelContext'
@@ -290,8 +291,7 @@ export function FishPreview({ fish, sizeCm, shiny = false }: { fish: FishCatalog
       renderer.domElement.removeEventListener('webglcontextlost', lost)
       renderer.domElement.remove()
       ctx.dispose()
-      renderer.dispose()
-      renderer.forceContextLoss()
+      disposePreviewRenderer(renderer)
     }
   }, [fish, look, shiny, retry])
 

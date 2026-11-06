@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
+import { disposePreviewRenderer } from '../rendering/webglLifecycle'
 import { useGameStore, type BoxNote } from '../store/gameStore'
 import { BLIND_BOX_TUNING } from '../themes/coralArchipelago/blindBox/blindBoxRules'
 import { containerKits } from '../themes/coralArchipelago/blindBox/freighterGeometry'
@@ -350,7 +351,7 @@ function CeremonyStage({ reveal }: { reveal: BoxReveal }) {
       cancelAnimationFrame(frame)
       window.removeEventListener('resize', resize)
       disposables.forEach((item) => item.dispose())
-      renderer.dispose()
+      disposePreviewRenderer(renderer)
       renderer.domElement.remove()
     }
   }, [reveal])
