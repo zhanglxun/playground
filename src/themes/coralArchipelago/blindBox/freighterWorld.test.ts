@@ -126,7 +126,7 @@ describe('货轮接进世界（规划 1.15.0 F1）', () => {
     }
     fishing.cancel()
     // 1b) 在沉船礁、发光湾的钓点各钓一竿（浪花 / 水面光在画，货轮也在场）。
-    for (const ground of ['wreck', 'glow'] as const) {
+    for (const ground of ['wreck', 'glow', 'rig'] as const) {
       const site = fishing.groundSites.find((one) => one.ground.id === ground)!
       nav.x = site.x + 7
       nav.z = site.z

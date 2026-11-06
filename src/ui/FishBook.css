@@ -1169,12 +1169,14 @@
 
 
 /* 玩具卡片使用目录数据绘制矢量图，未收集时压暗为剪影。 */
-.toy-thumbnail { width: 100%; height: 100%; max-height: 104px; }
-.fish-book-card.unknown .toy-thumbnail, .fish-unknown-preview .toy-thumbnail { filter: brightness(0); opacity: 0.22; }
+.toy-thumbnail { width: 86%; height: 96px; filter: drop-shadow(0 5px 3px #1f505023); }
+.fish-book-card.unknown .toy-thumbnail, .fish-unknown-preview .toy-thumbnail { filter: brightness(0); opacity: 0.16; }
 .fish-unknown-preview .toy-thumbnail { width: 80%; height: 200px; max-height: none; }
-.toy-model-stage { cursor: default; touch-action: auto; }
+.toy-model-stage { cursor: grab; touch-action: none; }
 .toy-model-stage .toy-preview { min-height: 0; }
-.toy-model-stage .toy-preview canvas { position: absolute; inset: 0; }
+.toy-model-stage canvas { position: absolute; inset: 0; }
+.toy-model-stage .fish-preview-instruction { z-index: 1; }
+.toy-model-stage .toy-preview-fallback { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); }
 @media (min-width: 721px) {
   .fish-book { height: min(860px, calc(100dvh - 24px)); }
   .fish-book-body { grid-template-columns: 192px minmax(0, 1fr); }

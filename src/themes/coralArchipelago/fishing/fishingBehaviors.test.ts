@@ -108,6 +108,8 @@ describe('鱼的性格（规划 1.13.0 T2）', () => {
       // 清晨的大海鲢急转、黄昏的斑点鹰鳐长冲（内容扩充 5）。
       tarpon: 'darter',
       'eagle-ray': 'glider',
+      'rig-trevally': 'darter',
+      'rig-scorpionfish': 'clinger',
     })
     const entries = FISH_CATALOG.pages.flatMap((page) => page.entries)
     // 有性格的鱼都有小贴士；没性格的鱼也可以自己写一句（`tip`，内容扩充 4/5）。

@@ -181,7 +181,7 @@ function RobotDetail({
       <div className="fish-detail-scroll">
         <div className="fish-detail-stage">
           {known ? (
-            <div className="fish-preview-stage toy-model-stage"><ToyPreview id={robot.id} label={`${robot.name}（${robotForm === 'robot' ? '机器人' : robot.vehicleLabel}）`} emoji="🤖" color={robot.color} robotForm={robotForm} /></div>
+            <ToyPreview key={robot.id} id={robot.id} label={`${robot.name}（${robotForm === 'robot' ? '机器人' : robot.vehicleLabel}）`} emoji="🤖" color={robot.color} robotForm={robotForm} />
           ) : (
             <div className="fish-unknown-preview">
               <ToyIcon id={robot.id} />
@@ -240,7 +240,7 @@ function ToyDetail({
       <div className="fish-detail-scroll">
         <div className={`fish-detail-stage is-${toy.tier}`}>
           {visible ? (
-            <div className="fish-preview-stage toy-model-stage"><ToyPreview id={toy.id} label={toy.name} emoji={toy.emoji} color={toy.color} /></div>
+            <ToyPreview key={toy.id} id={toy.id} label={toy.name} emoji={toy.emoji} color={toy.color} />
           ) : (
             <div className="fish-unknown-preview">
               {toy.series === 'egg' ? <b className="fish-book-emoji">{toy.emoji}</b> : <ToyIcon id={toy.id} />}

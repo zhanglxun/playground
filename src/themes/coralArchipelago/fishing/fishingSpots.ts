@@ -106,10 +106,12 @@ export class FishingSpots {
     }
     for (const ground of this.open) {
       if (this.active.some((spot) => spot.ground === ground)) continue
-      const victim = this.active.find((spot) => !spot.ground && spot.kind === 'normal' && spot !== busy)
+      const victim = this.active.find(
+        (spot) => !spot.ground && spot.kind === 'normal' && spot !== busy,
+      )
       if (!victim) continue
       this.active.splice(this.active.indexOf(victim), 1)
-      this.spawn()
+      this.spawn(ground)
     }
   }
 
@@ -127,7 +129,7 @@ export class FishingSpots {
     return best
   }
 
-  private spawn(): void {
+  private spawn(preferred?: GroundId): void {
     // 开放着的钓场里还没有钓点，优先补一个：钓场是孩子特意开船去的地方。
     const free = this.candidates.filter(
       (candidate) =>
@@ -145,7 +147,18 @@ export class FishingSpots {
     const zones = new Set(this.active.map((spot) => spot.zone))
     const plain = free.filter((candidate) => !candidate.ground)
     const fresh = plain.filter((candidate) => !zones.has(candidate.zone))
-    const pool = wanted.length ? wanted : fresh.length ? fresh : plain.length ? plain : free
+    const preferredCandidates = preferred
+      ? free.filter((candidate) => candidate.ground === preferred)
+      : []
+    const pool = preferredCandidates.length
+      ? preferredCandidates
+      : wanted.length
+        ? wanted
+        : fresh.length
+          ? fresh
+          : plain.length
+            ? plain
+            : free
     const pick = pool[Math.floor(this.random() * pool.length)]!
     // 鱼汛：开局一段时间后才可能出，同时最多一个。开局前不抽这个随机数，固定种子的钓点不变。
     const frenzy =

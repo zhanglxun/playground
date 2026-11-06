@@ -232,7 +232,7 @@ describe('珊瑚群岛钓鱼（阶段 D）', () => {
 
   it('lists 33 unique species with balanced rarity and multiple choices in every zone', () => {
     // 四片水域里的 33 种（含内容扩充 5 的 5 种清晨 / 黄昏鱼）；钓场独有的鱼（规划 1.14.0）另算。
-    const ordinary = FISH_SPECIES.filter((s) => !s.grounds)
+    const ordinary = FISH_SPECIES.filter((s) => Object.values(s.zones).some((weight) => weight > 0))
     expect(ordinary).toHaveLength(33)
     const by = (rarity: string) => ordinary.filter((s) => s.rarity === rarity).length
     expect([by('common'), by('uncommon'), by('rare')]).toEqual([6, 14, 13])

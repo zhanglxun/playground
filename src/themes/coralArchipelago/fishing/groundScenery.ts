@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { rigGeometry, rigBlocks } from './rigGeometry'
 import { wreckGeometry, wreckShoalGeometry, wreckWaterline } from './wreckGeometry'
 import { applySeabedShading } from '../seabedShading'
 import { WRECK_HEADING, wreckHullBlocks } from './wreckShape'
@@ -77,7 +78,6 @@ function glowBay(ctx: LowPolyModelContext): { mesh: THREE.Mesh; tick(time: numbe
   }
 }
 
-
 /**
  * 沉船吃水线上的浪花和向外扩散的涟漪（规划 1.14.0 §16）：一块几何、一个着色器。
  * 浪花是沿船身与海面交线的一条宽带，白沫随时间翻动；涟漪是两圈贴着交线向外扩的椭圆，边扩边淡。
@@ -131,7 +131,10 @@ function wreckSeaEffects(ctx: LowPolyModelContext): { mesh: THREE.Mesh; tick(tim
         const a0 = (j / SEG) * Math.PI * 2,
           a1 = ((j + 1) / SEG) * Math.PI * 2
         const ring = (angle: number, inner: number) =>
-          [cx + Math.cos(angle) * (rx * (0.9 + 0.1 * inner)), cz + Math.sin(angle) * (rz * (0.9 + 0.1 * inner))] as const
+          [
+            cx + Math.cos(angle) * (rx * (0.9 + 0.1 * inner)),
+            cz + Math.sin(angle) * (rz * (0.9 + 0.1 * inner)),
+          ] as const
         const corners = [
           [...ring(a0, 0), 0, a0],
           [...ring(a1, 0), 0, a1],
@@ -284,13 +287,20 @@ export function createGroundScenery(
     /** 远处可以收掉的那一层（沉船的浪花涟漪、发光湾的水面光）。 */
     let distant: THREE.Object3D | undefined
     const build = BUILDERS[site.ground.id]
-    if (build) {
+    if (site.ground.id === 'rig') {
+      object = new THREE.Mesh(ctx.geometry(rigGeometry((x, z) => floorAt(site.x + x, site.z + z))), material)
+      hulls.push(site)
+      distant = object
+    } else if (build) {
       const mesh = new THREE.Mesh(ctx.geometry(build(floorAt(site.x, site.z))), material)
       // 朝向固定（船头往屏幕右上翘），见 `WRECK_HEADING`；浪花和涟漪跟着船一起转。
       const wreck = new THREE.Group()
       wreck.rotation.y = WRECK_HEADING
       const sea = wreckSeaEffects(ctx)
-      const shoal = new THREE.Mesh(ctx.geometry(wreckShoalGeometry(floorAt(site.x, site.z))), shoalMaterial)
+      const shoal = new THREE.Mesh(
+        ctx.geometry(wreckShoalGeometry(floorAt(site.x, site.z))),
+        shoalMaterial,
+      )
       shoal.receiveShadow = true
       for (const child of [mesh, shoal, sea.mesh]) child.frustumCulled = false
       wreck.add(shoal, mesh, sea.mesh)
@@ -321,7 +331,11 @@ export function createGroundScenery(
     group,
     /** 开船不能穿过沉船：船体周围这一圈不可通行（沉船露出来了才算）。 */
     blocks(x: number, z: number) {
-      return hulls.some((site) => isOpen('wreck') && wreckHullBlocks(site, x, z))
+      return hulls.some(
+        (site) =>
+          isOpen(site.ground.id) &&
+          (site.ground.id === 'rig' ? rigBlocks(site, x, z) : wreckHullBlocks(site, x, z)),
+      )
     },
     /**
      * 每帧：开放了的钓场显示布景。`boat` 是小艇的位置：离得比 `DISTANT_DETAIL_RANGE` 远，就收掉
@@ -329,14 +343,18 @@ export function createGroundScenery(
      * 所以任何时候最多只画其中一处）。不给就都画（预览）。
      */
     update(time = 0, boat?: { x: number; z: number } | null) {
+      const rig = pieces.find((piece) => piece.id === 'rig')
+      const rigNearby = Boolean(boat && rig && isOpen('rig') && Math.hypot(boat.x - rig.x, boat.z - rig.z) < DISTANT_DETAIL_RANGE)
       for (const piece of pieces) {
         piece.object.visible = isOpen(piece.id)
         if (piece.distant && piece.distant !== piece.object)
           piece.distant.visible =
-            !boat || Math.hypot(boat.x - piece.x, boat.z - piece.z) < DISTANT_DETAIL_RANGE
+            !boat || (!rigNearby && Math.hypot(boat.x - piece.x, boat.z - piece.z) < DISTANT_DETAIL_RANGE)
         else if (piece.distant && boat)
           piece.object.visible =
-            piece.object.visible && Math.hypot(boat.x - piece.x, boat.z - piece.z) < DISTANT_DETAIL_RANGE
+            piece.object.visible &&
+            (piece.id === 'rig' || !rigNearby) &&
+            Math.hypot(boat.x - piece.x, boat.z - piece.z) < DISTANT_DETAIL_RANGE
         piece.tick?.(time)
       }
     },

@@ -6,7 +6,7 @@ import { eggKit, toyKit, vehicleKit } from '../themes/coralArchipelago/blindBox/
 import { robotKit } from '../themes/coralArchipelago/blindBox/robotModels'
 
 /**
- * 图鉴「盲盒」里的 3D 小展台（规划 1.15.0 B3）：一件玩具（或一台变形金刚的车形态）慢慢转。
+ * 图鉴「盲盒」里的 3D 小展台：默认静止，可手动观察和播放演示。
  * 没有 WebGL 时显示图标。
  */
 export function ToyPreview({
@@ -25,6 +25,16 @@ export function ToyPreview({
 }) {
   const host = useRef<HTMLDivElement>(null)
   const [failed, setFailed] = useState(false)
+  const [auto, setAuto] = useState(false)
+  const [paused, setPaused] = useState(false)
+  const settings = useRef({ yaw: -0.6, pitch: 0, zoom: 1, auto: false, paused: false, demo: 0 })
+  const pointers = useRef(new Map<number, { x: number; y: number }>())
+  const drag = useRef<{ id: number; x: number; y: number } | null>(null)
+  const reset = () => {
+    settings.current = { yaw: -0.6, pitch: 0, zoom: 1, auto: false, paused: false, demo: 0 }
+    setAuto(false)
+    setPaused(false)
+  }
   useEffect(() => {
     const element = host.current
     if (!element) return
@@ -38,7 +48,15 @@ export function ToyPreview({
     const toy = toyById(id)
     const robot = MECHA_ROBOTS.find((one) => one.id === id)
     const egg = BOX_EGGS.find((one) => one.id === id)
-    const kit = toy ? toyKit(toy) : robot ? (robotForm === 'robot' ? robotKit(robot) : vehicleKit(robot)) : egg ? eggKit(egg) : null
+    const kit = toy
+      ? toyKit(toy)
+      : robot
+        ? robotForm === 'robot'
+          ? robotKit(robot)
+          : vehicleKit(robot)
+        : egg
+          ? eggKit(egg)
+          : null
     if (!kit) {
       renderer.dispose()
       queueMicrotask(() => setFailed(true))
@@ -77,20 +95,46 @@ export function ToyPreview({
       camera.updateProjectionMatrix()
     }
     resize()
+    const observer = new ResizeObserver(resize)
+    observer.observe(element)
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
-    const start = performance.now()
-    const draw = () => {
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault()
+      settings.current.zoom = THREE.MathUtils.clamp(
+        settings.current.zoom * Math.exp(-event.deltaY * 0.001),
+        0.7,
+        1.65,
+      )
+    }
+    element.addEventListener('wheel', wheel, { passive: false })
+    let previous = performance.now()
+    const draw = (now: number) => {
       if (disposed) return
-      pivot.rotation.y = reduced ? -0.6 : -0.6 + ((performance.now() - start) / 1000) * 0.7
+      const dt = Math.min(0.05, Math.max(0, (now - previous) / 1000))
+      previous = now
+      const value = settings.current
+      if (!value.paused && !document.hidden && !reduced) {
+        if (value.auto) value.yaw += dt * 0.7
+        if (value.demo > 0) {
+          const step = Math.min(dt, value.demo)
+          value.yaw += (step * Math.PI * 2) / 3
+          value.demo -= step
+        }
+      }
+      pivot.rotation.set(value.pitch, value.yaw, 0)
+      camera.zoom = value.zoom
+      camera.updateProjectionMatrix()
       renderer.render(scene, camera)
       frame = requestAnimationFrame(draw)
     }
-    draw()
+    frame = requestAnimationFrame(draw)
     window.addEventListener('resize', resize)
     return () => {
       disposed = true
       cancelAnimationFrame(frame)
       window.removeEventListener('resize', resize)
+      observer.disconnect()
+      element.removeEventListener('wheel', wheel)
       geometry.dispose()
       material.dispose()
       renderer.dispose()
@@ -98,12 +142,113 @@ export function ToyPreview({
     }
   }, [id, label, robotForm])
   return (
-    <div className="toy-preview" ref={host}>
-      {failed && (
-        <b className="toy-preview-fallback" style={{ background: color }} aria-hidden="true">
-          {emoji}
-        </b>
-      )}
-    </div>
+    <>
+      <div
+        className="fish-preview-stage toy-model-stage"
+        ref={host}
+        onPointerDown={(event) => {
+          if (event.button !== 0) return
+          pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+          drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY }
+          event.currentTarget.setPointerCapture(event.pointerId)
+          settings.current.auto = false
+          settings.current.demo = 0
+          setAuto(false)
+        }}
+        onPointerMove={(event) => {
+          if (pointers.current.size === 2 && pointers.current.has(event.pointerId)) {
+            const before = [...pointers.current.values()]
+            const oldDistance = Math.hypot(before[0]!.x - before[1]!.x, before[0]!.y - before[1]!.y)
+            pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+            const after = [...pointers.current.values()]
+            const distance = Math.hypot(after[0]!.x - after[1]!.x, after[0]!.y - after[1]!.y)
+            if (oldDistance > 0)
+              settings.current.zoom = THREE.MathUtils.clamp(
+                (settings.current.zoom * distance) / oldDistance,
+                0.7,
+                1.65,
+              )
+            return
+          }
+          if (pointers.current.has(event.pointerId))
+            pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+          const previous = drag.current
+          if (!previous || previous.id !== event.pointerId) return
+          settings.current.yaw += (event.clientX - previous.x) * 0.009
+          settings.current.pitch = THREE.MathUtils.clamp(
+            settings.current.pitch + (event.clientY - previous.y) * 0.006,
+            -0.7,
+            0.7,
+          )
+          previous.x = event.clientX
+          previous.y = event.clientY
+        }}
+        onPointerUp={(event) => {
+          pointers.current.delete(event.pointerId)
+          drag.current = null
+        }}
+        onPointerCancel={(event) => {
+          pointers.current.delete(event.pointerId)
+          drag.current = null
+        }}
+        onLostPointerCapture={(event) => {
+          pointers.current.delete(event.pointerId)
+          drag.current = null
+        }}
+      >
+        {failed && (
+          <b className="toy-preview-fallback" style={{ background: color }} aria-hidden="true">
+            {emoji}
+          </b>
+        )}
+        <span className="fish-preview-instruction">拖动旋转 · 滚轮缩放</span>
+      </div>
+      <div className="fish-preview-controls" aria-label="模型操作">
+        <button
+          onClick={() => {
+            settings.current.demo = 3
+            settings.current.paused = false
+            setPaused(false)
+          }}
+        >
+          特色演示
+        </button>
+        <button
+          aria-pressed={auto}
+          onClick={() => {
+            settings.current.auto = !auto
+            setAuto(!auto)
+          }}
+        >
+          自动旋转
+        </button>
+        <button
+          aria-pressed={paused}
+          onClick={() => {
+            settings.current.paused = !paused
+            setPaused(!paused)
+          }}
+        >
+          {paused ? '继续动作' : '暂停动作'}
+        </button>
+        <button
+          aria-label="放大模型"
+          onClick={() => {
+            settings.current.zoom = Math.min(1.65, settings.current.zoom + 0.15)
+          }}
+        >
+          ＋
+        </button>
+        <button
+          aria-label="缩小模型"
+          onClick={() => {
+            settings.current.zoom = Math.max(0.7, settings.current.zoom - 0.15)
+          }}
+        >
+          −
+        </button>
+        <button onClick={reset}>重置视角</button>
+      </div>
+    </>
   )
 }

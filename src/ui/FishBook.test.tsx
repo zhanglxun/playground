@@ -42,6 +42,7 @@ describe('钓鱼图鉴', () => {
       // 钓场独有的鱼单独一页，排在四片水域之后（规划 1.14.0）。
       '沉船礁',
       '发光湾',
+      '废弃钻井平台',
     ])
     const open = FISH_CATALOG.pages.find((page) => page.label === '外海')!
     expect(open.entries.map((fish) => fish.id)).toContain('manta-ray')

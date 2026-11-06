@@ -418,6 +418,7 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
     const ecology = createArchipelagoEcology(ctx, root, layout)
     // 沉船桅杆上的小灯：夜里并且沉船礁开放时亮一团暖光。
     const wreckSite = fishing.groundSites.find((site) => site.ground.id === 'wreck')
+    const rigSite = fishing.groundSites.find((site) => site.ground.id === 'rig')
     const lamp = wreckLanternPoint()
     const lampWorld = wreckSite && {
       x: wreckSite.x + lamp.x * Math.cos(WRECK_HEADING) + lamp.z * Math.sin(WRECK_HEADING),
@@ -427,18 +428,35 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
       ctx,
       root,
       layout,
-      lampWorld
-        ? [
-            {
-              ...lampWorld,
-              y: lamp.y,
-              color: '#ffc864',
-              size: 0.95,
-              active: (conditions) =>
-                conditions.night && fishing.openGrounds.some((open) => open.id === 'wreck'),
-            },
-          ]
-        : [],
+      [
+        ...(lampWorld
+          ? [
+              {
+                ...lampWorld,
+                y: lamp.y,
+                color: '#ffc864',
+                size: 0.95,
+                active: (conditions: { night: boolean }) =>
+                  conditions.night && fishing.openGrounds.some((open) => open.id === 'wreck'),
+              },
+            ]
+          : []),
+        ...(rigSite
+          ? [
+              {
+                x: rigSite.x + 2,
+                y: 17,
+                z: rigSite.z + 1,
+                color: '#ff392f',
+                size: 0.85,
+                active: (conditions: { night: boolean }) =>
+                  conditions.night &&
+                  Math.sin(time.value * 3) > 0 &&
+                  fishing.openGrounds.some((open) => open.id === 'rig'),
+              },
+            ]
+          : []),
+      ],
       wreckSite && {
         x: wreckSite.x,
         z: wreckSite.z,
@@ -446,6 +464,11 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
       },
       // 开箱的光柱、彩色细圆点、掉箱的水花：和发光鱼共用同一批柔光球。
       { capacity: CEREMONY_GLOW_CAPACITY, points: () => freighterVisuals.glows() },
+      rigSite && {
+        x: rigSite.x,
+        z: rigSite.z,
+        active: () => fishing.openGrounds.some((open) => open.id === 'rig'),
+      },
     )
     // 钓场的布景（沉船礁等）：钓场开放以后才显示，没开放时隐藏、不占预算。
     const groundScenery = createGroundScenery(
@@ -577,8 +600,7 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
         updates.forEach((update) => update(time.value))
         // 昼夜和天气（`SceneManager` 写的 `worldAmbient`）：夜间鱼、雨天鱼只在那时候咬钩、出现。
         const ambient = root.userData.worldAmbient as
-          | { daylight: number; rain: number; dayFraction?: number }
-          | undefined
+          { daylight: number; rain: number; dayFraction?: number } | undefined
         fishing.conditions.night = (ambient?.daylight ?? 1) < 0.35
         fishing.conditions.rain = (ambient?.rain ?? 0) > 0.3
         // 清晨、黄昏的鱼（内容扩充 5）：按钟点算，和时间刻度尺的时段对齐。
@@ -586,7 +608,11 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
         fishing.conditions.dawn = timeOfDay.dawn
         fishing.conditions.dusk = timeOfDay.dusk
         fishingVisuals.update(time.value, boatPose, angler)
-        freighterVisuals.update(time.value, fishingVisuals.hookPoint(), fishingVisuals.bobberPoint())
+        freighterVisuals.update(
+          time.value,
+          fishingVisuals.hookPoint(),
+          fishingVisuals.bobberPoint(),
+        )
         ecology.update(time.value, boatPose, navigation.active, fishing.spots.active)
         // 离沉船礁、发光湾远的时候收掉它们的浪花 / 水面光（两处隔着约 194，小艇同时最多靠近一处）。
         // 编辑器、预览里（没人开船）全都画。

@@ -2,6 +2,7 @@ import { archipelagoHeight, shoreDistance, type ArchipelagoLayout } from '../arc
 import { SEA_CENTRE, archipelagoBerths, isArchipelagoNavigable } from '../archipelagoNavigation'
 import { GROUNDS, fishingZoneAt, type FishingGround } from './fishingRules'
 import type { FishingSpotCandidate } from './fishingSpots'
+import { RIG_SPOT_RING } from './rigGeometry'
 import { WRECK_HEADING, WRECK_SPOT_RING } from './wreckShape'
 
 /**
@@ -21,7 +22,8 @@ const BERTH_CLEARANCE = 20
 const GROUND_SPACING = 50
 /** 钓场中心到钓点的距离：钓点围着中心排成一圈。沉船礁的圈大得多，让钓点离开船体和沙洲。 */
 const SPOT_RING = 7
-const spotRingOf = (ground: FishingGround) => (ground.id === 'wreck' ? WRECK_SPOT_RING : SPOT_RING)
+const spotRingOf = (ground: FishingGround) =>
+  ground.id === 'wreck' ? WRECK_SPOT_RING : ground.id === 'rig' ? RIG_SPOT_RING : SPOT_RING
 
 export function groundSites(layout: ArchipelagoLayout): GroundSite[] {
   const berths = archipelagoBerths(layout)

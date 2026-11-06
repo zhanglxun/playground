@@ -173,7 +173,7 @@ describe('沉船礁的鱼群（规划 1.14.0 A1）', () => {
     const page = FISH_CATALOG.pages.find((p) => p.label === '沉船礁')!
     expect(page.entries.map((entry) => entry.id).sort()).toEqual(wreck.map((s) => s.id).sort())
     for (const entry of page.entries) expect(entry.whereToFind).toBe('只在沉船礁')
-    expect(FISH_CATALOG.pages.slice(-2).map((p) => p.label)).toEqual(['沉船礁', '发光湾'])
+    expect(FISH_CATALOG.pages.slice(-3).map((p) => p.label)).toEqual(['沉船礁', '发光湾', '废弃钻井平台'])
   })
 
   it('gives each a distinct body or shape, so the held fish are not all the same fish', () => {
@@ -356,7 +356,7 @@ describe('钓场开放后', () => {
     h.session.takeDiscoveries()
     h.sailTo(site.x, site.z)
     expect(h.session.takeDiscoveries()).toEqual([])
-    expect(h.session.guideTarget()).toBeNull()
+    expect(h.session.guideTarget()).toMatchObject({ id: 'chart-rig-1' })
   })
 
   it('does not welcome the boat to the night ground in daylight', () => {
@@ -372,7 +372,7 @@ describe('钓场开放后', () => {
   it('logs casts in a ground under the ground name', () => {
     const h = harness()
     unlockWreck(h)
-    h.session.setTreasureProgress(30, [...DISCOVERIES.map((d) => d.id), groundVisitId('wreck')])
+    h.session.setTreasureProgress(30, [...DISCOVERIES.filter((d) => d.ground !== 'rig').map((d) => d.id), groundVisitId('wreck')])
     h.step()
     const spot = h.session.spots.active.find((s) => s.ground === 'wreck')!
     h.pose.x = spot.x + 3

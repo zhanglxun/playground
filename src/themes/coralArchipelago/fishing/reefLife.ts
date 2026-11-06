@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { RIG_HALF_X, RIG_HALF_Z } from './rigGeometry'
 import type { BoatPose } from '../../shared/boatNavigation'
 import type { LowPolyModelContext } from '../../shared/lowPolyModelContext'
 import type { ArchipelagoLayout } from '../archipelagoGeometry'
@@ -50,7 +51,9 @@ export const SILHOUETTES: readonly Silhouette[] = ['fish', 'ray', 'lamprey', 'je
  * 包围盒 ÷ 普通鱼模型的包围盒（1.16 × 0.52 × 0.46，2026-11-03 实测）。这样影子占的地方
  * 和原来的模型一样大，鱼群的 `scale` 不用重调。
  */
-export const SILHOUETTE_PROPORTIONS: Partial<Record<FishLook['shape'], readonly [number, number, number]>> = {
+export const SILHOUETTE_PROPORTIONS: Partial<
+  Record<FishLook['shape'], readonly [number, number, number]>
+> = {
   disc: [0.84, 3.65, 0.3],
   lantern: [1.1, 1.6, 1.3],
   salmon: [1, 0.96, 1],
@@ -262,7 +265,15 @@ const POPULATION: readonly Population[] = [
   { species: 'whale-shark', groups: 1, size: [1, 1], scale: 3.3, depth: 1.8, speed: 0.7, roam: 10 },
   { species: 'tuna', groups: 2, size: [2, 2], scale: 1.2, depth: 1.1, speed: 2.5, roam: 10 },
   { species: 'blue-shark', groups: 1, size: [1, 1], scale: 1.35, depth: 1.4, speed: 1.2, roam: 12 },
-  { species: 'bluefin-tuna', groups: 1, size: [1, 1], scale: 1.25, depth: 1.2, speed: 2.2, roam: 9 },
+  {
+    species: 'bluefin-tuna',
+    groups: 1,
+    size: [1, 1],
+    scale: 1.25,
+    depth: 1.2,
+    speed: 2.2,
+    roam: 9,
+  },
   {
     species: 'yellowfin-tuna',
     groups: 1,
@@ -318,23 +329,124 @@ const POPULATION: readonly Population[] = [
   },
   // 钓场独有的鱼（规划 1.14.0）：不在平常的海里游（`groups: 0`），只在钓场的钓点旁成群出现。
   { species: 'grouper', groups: 0, size: [1, 1], scale: 0.95, depth: 0.9, speed: 0.3, roam: 3 },
-  { species: 'butterflyfish', groups: 0, size: [1, 1], scale: 0.42, depth: 0.5, speed: 0.55, roam: 3 },
+  {
+    species: 'butterflyfish',
+    groups: 0,
+    size: [1, 1],
+    scale: 0.42,
+    depth: 0.5,
+    speed: 0.55,
+    roam: 3,
+  },
   { species: 'angelfish', groups: 0, size: [1, 1], scale: 0.5, depth: 0.55, speed: 0.45, roam: 3 },
   { species: 'boxfish', groups: 0, size: [1, 1], scale: 0.45, depth: 0.5, speed: 0.3, roam: 2.5 },
   { species: 'barracuda', groups: 0, size: [1, 1], scale: 1.2, depth: 0.8, speed: 1.4, roam: 6 },
   { species: 'moray-eel', groups: 0, size: [1, 1], scale: 0.9, depth: 0.9, speed: 0.2, roam: 2 },
-  { species: 'moon-jelly', groups: 0, size: [1, 1], scale: 0.55, depth: 0.5, speed: 0.15, roam: 2.5 },
-  { species: 'pink-jelly', groups: 0, size: [1, 1], scale: 0.6, depth: 0.6, speed: 0.15, roam: 2.5 },
-  { species: 'noctiluca-jelly', groups: 0, size: [1, 1], scale: 0.5, depth: 0.45, speed: 0.15, roam: 2.5 },
-  { species: 'crystal-jelly', groups: 0, size: [1, 1], scale: 0.62, depth: 0.55, speed: 0.15, roam: 2.5 },
+  {
+    species: 'moon-jelly',
+    groups: 0,
+    size: [1, 1],
+    scale: 0.55,
+    depth: 0.5,
+    speed: 0.15,
+    roam: 2.5,
+  },
+  {
+    species: 'pink-jelly',
+    groups: 0,
+    size: [1, 1],
+    scale: 0.6,
+    depth: 0.6,
+    speed: 0.15,
+    roam: 2.5,
+  },
+  {
+    species: 'noctiluca-jelly',
+    groups: 0,
+    size: [1, 1],
+    scale: 0.5,
+    depth: 0.45,
+    speed: 0.15,
+    roam: 2.5,
+  },
+  {
+    species: 'crystal-jelly',
+    groups: 0,
+    size: [1, 1],
+    scale: 0.62,
+    depth: 0.55,
+    speed: 0.15,
+    roam: 2.5,
+  },
   { species: 'comb-jelly', groups: 0, size: [1, 1], scale: 0.5, depth: 0.6, speed: 0.2, roam: 2.5 },
-  { species: 'immortal-jelly', groups: 0, size: [1, 1], scale: 0.35, depth: 0.4, speed: 0.12, roam: 2 },
+  {
+    species: 'immortal-jelly',
+    groups: 0,
+    size: [1, 1],
+    scale: 0.35,
+    depth: 0.4,
+    speed: 0.12,
+    roam: 2,
+  },
   // 发光湾补满（内容扩充 4）。萤火鱿是乌贼形，影子按火焰乌贼的剪影比例走。
-  { species: 'alarm-jelly', groups: 0, size: [1, 1], scale: 0.55, depth: 0.6, speed: 0.15, roam: 2.5 },
-  { species: 'firefly-squid', groups: 0, size: [1, 1], scale: 0.45, depth: 0.45, speed: 0.4, roam: 3 },
+  {
+    species: 'alarm-jelly',
+    groups: 0,
+    size: [1, 1],
+    scale: 0.55,
+    depth: 0.6,
+    speed: 0.15,
+    roam: 2.5,
+  },
+  {
+    species: 'firefly-squid',
+    groups: 0,
+    size: [1, 1],
+    scale: 0.45,
+    depth: 0.45,
+    speed: 0.4,
+    roam: 3,
+  },
   // 清晨、黄昏才出来的鱼（内容扩充 5）：平常的海里有自己的鱼群，只在那个时段画出来。
   { species: 'parrotfish', groups: 2, size: [1, 2], scale: 0.7, depth: 0.45, speed: 0.45, roam: 3 },
   { species: 'tarpon', groups: 1, size: [1, 1], scale: 1.3, depth: 0.9, speed: 1.6, roam: 9 },
+  { species: 'rig-trevally', groups: 0, size: [2, 3], scale: 0.7, depth: 0.8, speed: 0.8, roam: 4 },
+  {
+    species: 'rig-black-bream',
+    groups: 0,
+    size: [2, 3],
+    scale: 0.7,
+    depth: 0.8,
+    speed: 0.8,
+    roam: 4,
+  },
+  {
+    species: 'rig-striped-grunt',
+    groups: 0,
+    size: [2, 3],
+    scale: 0.7,
+    depth: 0.8,
+    speed: 0.8,
+    roam: 4,
+  },
+  {
+    species: 'rig-scorpionfish',
+    groups: 0,
+    size: [2, 3],
+    scale: 0.7,
+    depth: 0.8,
+    speed: 0.8,
+    roam: 4,
+  },
+  {
+    species: 'rig-blue-sardine',
+    groups: 0,
+    size: [2, 3],
+    scale: 0.7,
+    depth: 0.8,
+    speed: 0.8,
+    roam: 4,
+  },
   { species: 'red-snapper', groups: 2, size: [2, 3], scale: 0.7, depth: 0.7, speed: 0.8, roam: 4 },
   { species: 'eagle-ray', groups: 1, size: [1, 1], scale: 1.1, depth: 0.9, speed: 0.9, roam: 9 },
   { species: 'mackerel', groups: 2, size: [5, 8], scale: 0.5, depth: 0.6, speed: 1.8, roam: 8 },
@@ -452,6 +564,7 @@ export function createReefLife(
   staticGlows: readonly StaticGlow[] = [],
   wreckSchool?: WreckSchool,
   extraGlows?: ExtraGlows,
+  rigSchool?: WreckSchool,
 ) {
   const random = seededRandom(20261027)
   const candidates = fishingSpotCandidates(layout)
@@ -526,48 +639,61 @@ export function createReefLife(
   }
   // 沉船的常驻鱼群：家就是船心，绕行半径比船体大一圈；沉船没开放时不画。
   const residents: Fish[] = []
-  if (wreckSchool) {
-    for (const [id, count, roam] of WRECK_RESIDENTS) {
-      const population = POPULATION.find((candidate) => candidate.species === id)!
-      const species = FISH_SPECIES.find((candidate) => candidate.id === id)!
-      const group = groups.length
-      groups.push({
-        slot: null,
-        spotId: -1,
-        homeX: wreckSchool.x,
-        homeZ: wreckSchool.z,
-        roam,
-        phase: random() * Math.PI * 2,
-        speed: population.speed / roam,
-      })
-      for (let k = 0; k < count; k++) {
-        const shape = silhouetteOf(species)
-        counts[shape]++
-        const angle = random() * Math.PI * 2
-        const one: Fish = {
-          group,
-          hidden: true,
-          species,
-          shape,
-          scale: population.scale * (0.9 + random() * 0.2),
-          depth: population.depth * (0.9 + random() * 0.3),
-          speed: population.speed * (0.9 + random() * 0.2),
-          x: wreckSchool.x + Math.cos(angle) * roam,
-          z: wreckSchool.z + Math.sin(angle) * roam,
-          vx: 0,
-          vz: 0,
-          heading: angle + Math.PI / 2,
-          wander: 0,
-          phase: random() * 10,
-          pulse: random() * 10,
-          flee: 0,
-          seed: random(),
+  const rigResidents: Fish[] = []
+  for (const [school, definitions, bucket] of [
+    [wreckSchool, WRECK_RESIDENTS, residents],
+    [
+      rigSchool,
+      [
+        ['rig-blue-sardine', 6, 9],
+        ['rig-black-bream', 3, 10],
+        ['rig-trevally', 2, 11],
+      ] as const,
+      rigResidents,
+    ],
+  ] as const)
+    if (school) {
+      for (const [id, count, roam] of definitions) {
+        const population = POPULATION.find((candidate) => candidate.species === id)!
+        const species = FISH_SPECIES.find((candidate) => candidate.id === id)!
+        const group = groups.length
+        groups.push({
+          slot: null,
+          spotId: -1,
+          homeX: school.x,
+          homeZ: school.z,
+          roam,
+          phase: random() * Math.PI * 2,
+          speed: population.speed / roam,
+        })
+        for (let k = 0; k < count; k++) {
+          const shape = silhouetteOf(species)
+          counts[shape]++
+          const angle = random() * Math.PI * 2
+          const one: Fish = {
+            group,
+            hidden: true,
+            species,
+            shape,
+            scale: population.scale * (0.9 + random() * 0.2),
+            depth: population.depth * (0.9 + random() * 0.3),
+            speed: population.speed * (0.9 + random() * 0.2),
+            x: school.x + Math.cos(angle) * roam,
+            z: school.z + Math.sin(angle) * roam,
+            vx: 0,
+            vz: 0,
+            heading: angle + Math.PI / 2,
+            wander: 0,
+            phase: random() * 10,
+            pulse: random() * 10,
+            flee: 0,
+            seed: random(),
+          }
+          bucket.push(one)
+          fish.push(one)
         }
-        residents.push(one)
-        fish.push(one)
       }
     }
-  }
   // 钓点鱼群：每个活跃钓点一群，鱼种按钓点所在水域挑（2026-10-28 用户反馈「钓点附近没看到
   // 鱼群」——原来的鱼群家是随机挑的，跟活跃钓点没关系，开局 4 个钓点有 2 个 30 格内没鱼）。
   const spotFish: Fish[][] = []
@@ -893,6 +1019,19 @@ export function createReefLife(
         }
       }
     }
+    if (rigSchool?.active()) {
+      for (const x of [-RIG_HALF_X, RIG_HALF_X])
+        for (const z of [-RIG_HALF_Z, RIG_HALF_Z]) {
+          const dx = nx - rigSchool.x - x,
+            dz = nz - rigSchool.z - z
+          const d = Math.hypot(dx, dz),
+            clearance = 0.85 + one.scale * 0.15
+          if (d < clearance && d > 0.0001) {
+            nx = rigSchool.x + x + (dx / d) * clearance
+            nz = rigSchool.z + z + (dz / d) * clearance
+          }
+        }
+    }
     one.x = nx
     one.z = nz
     const moving = Math.hypot(one.vx, one.vz)
@@ -904,7 +1043,10 @@ export function createReefLife(
     // 摆尾频率跟着相对游速和体长走：小鱼甩得快，大鱼、蝠鲼、翻车鲀慢慢划。
     const relative = moving / Math.max(one.speed, 0.01)
     one.phase +=
-      dt * (one.shape === 'fish' ? swimMotion(one.species, one.scale, relative).beat : 1.4 + relative * 0.8)
+      dt *
+      (one.shape === 'fish'
+        ? swimMotion(one.species, one.scale, relative).beat
+        : 1.4 + relative * 0.8)
   }
 
   /**
@@ -930,6 +1072,7 @@ export function createReefLife(
     const wreckOpen = wreckSchool?.active() ?? false
     wreckOpenNow = wreckOpen
     for (const one of residents) one.hidden = !wreckOpen
+    for (const one of rigResidents) one.hidden = !(rigSchool?.active() ?? false)
     for (const shape of SILHOUETTES) order[shape] = 0
     let lureCount = 0
     for (const one of fish) {

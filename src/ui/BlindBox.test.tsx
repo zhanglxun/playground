@@ -7,6 +7,7 @@ import { TOY_BOOK } from '../themes/coralArchipelago/blindBox/toyBook'
 import { FISH_CATALOG } from '../themes/coralArchipelago/fishing/fishingRules'
 import type { BoxReveal, BoxStage, FishingSnapshot } from '../themes/shared/boatFishing'
 import { FishBookView } from './FishBook'
+import { ToyPreview } from './ToyPreview'
 import { FishingPanelBody } from './FishingPanel'
 import { BoxCeremonyView } from './BoxCeremony'
 import { spinBeats } from './spinBeats'
@@ -228,5 +229,21 @@ describe('图鉴「盲盒」分类（规划 1.15.0 B3）', () => {
     expect(html).toContain('重型卡车')
     expect(html).toContain('已拿到 ×2')
     expect(html).toContain('还没开到')
+  })
+})
+
+
+describe('盲盒模型观察', () => {
+  it('provides the same viewing controls with automatic rotation initially off', () => {
+    for (const id of ['mecha-1', 'car-01', 'dino-01', 'egg-crab']) {
+      const html = renderToStaticMarkup(<ToyPreview id={id} label="模型" emoji="🎁" color="#ffffff" />)
+      expect(html).toContain('特色演示')
+      expect(html).toContain('aria-pressed="false">自动旋转')
+      expect(html).toContain('暂停动作')
+      expect(html).toContain('放大模型')
+      expect(html).toContain('缩小模型')
+      expect(html).toContain('重置视角')
+      expect(html).toContain('拖动旋转 · 滚轮缩放')
+    }
   })
 })

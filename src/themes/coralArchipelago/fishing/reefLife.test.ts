@@ -31,7 +31,7 @@ describe('水里的鱼（10 种，每条鱼自己转向）', () => {
     const present = new Set(life.fish.map((one) => one.species.id))
     // 钓场独有的鱼不在平常的海里游，只在钓场的钓点旁出现。
     expect(present).toEqual(
-      new Set(FISH_SPECIES.filter((species) => !species.grounds).map((species) => species.id)),
+      new Set(FISH_SPECIES.filter((species) => Object.values(species.zones).some((weight) => weight > 0)).map((species) => species.id)),
     )
     life.update(1, null, DAY)
     const day = drawn(life)

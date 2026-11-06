@@ -160,7 +160,7 @@ describe('shared fish models', () => {
             }).id,
           )
     // 钓场独有的鱼不在这四片水里出，另有测试（fishingGrounds.test.ts）。
-    expect(ids).toEqual(new Set(FISH_SPECIES.filter((s) => !s.grounds).map((species) => species.id)))
+    expect(ids).toEqual(new Set(FISH_SPECIES.filter((s) => Object.values(s.zones).some((weight) => weight > 0)).map((species) => species.id)))
     expect(ids.has('tuna')).toBe(true)
     expect(ids.has('whale-shark')).toBe(true)
   })

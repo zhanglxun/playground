@@ -5,12 +5,7 @@ import { SEA_CENTRE, archipelagoBerths, isArchipelagoNavigable } from '../archip
 import type { GroundSite } from '../fishing/fishingGrounds'
 import { BLIND_BOX_TUNING } from './blindBoxRules'
 import type { FreighterRoute } from './freighter'
-import {
-  HULL_HALF_LENGTH,
-  HULL_HALF_WIDTH,
-  WATER_SLOTS,
-  shipToWorld,
-} from './freighterShape'
+import { HULL_HALF_LENGTH, HULL_HALF_WIDTH, WATER_SLOTS, shipToWorld } from './freighterShape'
 
 /**
  * 货轮的环线（规划 1.15.0 §3.3），从地形推导，不手写坐标：
@@ -32,7 +27,8 @@ const ISLAND_CLEARANCE = 19
  * 船体、浮箱、跟船钓点离钓场中心至少这么远：钓场自己的钓点圈 + 钓点圈半径 3.5 + 余量
  * （沉船礁的圈 13.5，其他钓场 7）。
  */
-const groundClearance = (site: Pick<GroundSite, 'ground'>) => (site.ground.id === 'wreck' ? 17 : 14)
+const groundClearance = (site: Pick<GroundSite, 'ground'>) =>
+  site.ground.id === 'wreck' || site.ground.id === 'rig' ? 17 : 14
 const BERTH_CLEARANCE = 25
 const FERRY_CLEARANCE = 5
 
@@ -67,7 +63,10 @@ export function freighterFits(
     ...hull,
     // 浮箱位：水里最多 `floatCap` 只，前几个位置都要在开阔水面上。跟船钓点不在这里查——
     // 放不下的那一刻不出（`Freighter.spotPosition` 的调用方按水面判断）。
-    ...WATER_SLOTS.slice(0, BLIND_BOX_TUNING.floatCap).map((slot): [number, number] => [slot.x, slot.z]),
+    ...WATER_SLOTS.slice(0, BLIND_BOX_TUNING.floatCap).map((slot): [number, number] => [
+      slot.x,
+      slot.z,
+    ]),
   ]
   for (const [lx, lz] of points) {
     const p = shipToWorld(pose, lx, lz)
@@ -92,7 +91,9 @@ export function freighterRoute(
   layout: ArchipelagoLayout,
   sites: readonly Pick<GroundSite, 'x' | 'z' | 'ground'>[],
 ): ReturnType<typeof deriveRoute> {
-  const key = sites.map((site) => `${site.ground.id}:${site.x.toFixed(2)},${site.z.toFixed(2)}`).join('|')
+  const key = sites
+    .map((site) => `${site.ground.id}:${site.x.toFixed(2)},${site.z.toFixed(2)}`)
+    .join('|')
   let byLayout = cache.get(layout)
   if (!byLayout) cache.set(layout, (byLayout = new Map()))
   let route = byLayout.get(key)
@@ -154,7 +155,7 @@ function buildRoute(allowed: readonly (readonly number[])[]): FreighterRoute & {
   // 动态规划（首尾相接）：代价 = 离理想半径多远 + 相邻变化（按角度间隔折算）的平方。
   const cost = (radius: number) => Math.abs(radius - PREFERRED_RADIUS)
   const step = (from: number, to: number, gap: number) => ((to - from) / (4 * gap)) ** 2 * gap
-  const gapOf = (a: number, b: number) => ((b - a + DIRECTIONS) % DIRECTIONS) || DIRECTIONS
+  const gapOf = (a: number, b: number) => (b - a + DIRECTIONS) % DIRECTIONS || DIRECTIONS
   let best: { total: number; radii: number[] } | null = null
   for (const start of allowed[directions[0]!]!) {
     let layer = new Map<number, { total: number; radii: number[] }>([

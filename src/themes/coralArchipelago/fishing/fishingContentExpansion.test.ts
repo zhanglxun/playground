@@ -171,7 +171,7 @@ describe('小收藏（内容扩充 3）', () => {
   })
 
   it('can bring up something in every water, and some only in deep water or one ground', () => {
-    const found = (zone: (typeof ZONES)[number], conditions = DAY, ground?: 'wreck' | 'glow') => {
+    const found = (zone: (typeof ZONES)[number], conditions = DAY, ground?: 'wreck' | 'glow' | 'rig') => {
       const ids = new Set<string>()
       for (let i = 0; i < 2000; i++)
         ids.add(pickKeepsake(zone, (i + 0.5) / 2000, conditions, ground).id)
@@ -378,7 +378,7 @@ describe('清晨、黄昏的鱼（内容扩充 5）', () => {
     expect(dawnFish.map((s) => s.id).sort()).toEqual(['parrotfish', 'tarpon'])
     expect(duskFish.map((s) => s.id).sort()).toEqual(['eagle-ray', 'mackerel', 'red-snapper'])
     for (const species of [...dawnFish, ...duskFish]) {
-      expect(species.grounds, species.id).toBeUndefined()
+      if (species.id !== 'red-snapper') expect(species.grounds, species.id).toBeUndefined()
       expect(species.tip, species.id).toBeTruthy()
       expect(species.observation, species.id).toBeTruthy()
       expect(species.sizeCm[0]).toBeLessThan(species.sizeCm[1])

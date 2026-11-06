@@ -985,6 +985,7 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
   },
   {
     id: 'red-snapper',
+    grounds: { rig: 3 },
     name: '红鲷鱼',
     rarity: 'uncommon',
     sizeCm: [25, 70],
@@ -1049,6 +1050,98 @@ export const FISH_SPECIES: readonly FishSpecies[] = [
     observation:
       '鲭鱼的背上有一道道弯弯的深色条纹，像老虎一样。傍晚它们成群地追着小鱼跑，海面都被搅得哗哗响。',
     tip: '黄昏一大群一大群地来，很好钓：太阳快下山时去深水多抛几竿。',
+  },
+  {
+    id: 'rig-trevally',
+    name: '间鲹',
+    rarity: 'uncommon',
+    sizeCm: [35, 90],
+    strength: 0.8,
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0 },
+    grounds: { rig: 3 },
+    behavior: 'darter',
+    look: {
+      shape: 'fish',
+      body: 'sardine',
+      proportions: [1.25, 0.85, 1],
+      color: '#8baeb6',
+      accent: '#dbe6dc',
+      pattern: 'back',
+    },
+    hint: '废弃钻井平台的钢柱附近。',
+  },
+  {
+    id: 'rig-black-bream',
+    name: '黑鲷',
+    rarity: 'common',
+    sizeCm: [20, 50],
+    strength: 0.8,
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0 },
+    grounds: { rig: 4 },
+    look: {
+      shape: 'fish',
+      body: 'snapper',
+      proportions: [0.95, 1.15, 1],
+      color: '#46545a',
+      accent: '#a7b0a7',
+      pattern: 'back',
+    },
+    hint: '废弃钻井平台的钢柱附近。',
+  },
+  {
+    id: 'rig-striped-grunt',
+    name: '条纹石鲈',
+    rarity: 'uncommon',
+    sizeCm: [25, 55],
+    strength: 0.8,
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0 },
+    grounds: { rig: 3 },
+    look: {
+      shape: 'fish',
+      body: 'grouper',
+      proportions: [1, 1.1, 1],
+      color: '#e8bc4b',
+      accent: '#493d30',
+      pattern: 'bands',
+    },
+    hint: '废弃钻井平台的钢柱附近。',
+  },
+  {
+    id: 'rig-scorpionfish',
+    name: '锈斑鲉',
+    rarity: 'rare',
+    sizeCm: [20, 45],
+    strength: 0.8,
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0 },
+    grounds: { rig: 1 },
+    behavior: 'clinger',
+    look: {
+      shape: 'fish',
+      body: 'grouper',
+      proportions: [0.9, 1.15, 1.15],
+      color: '#a3543b',
+      accent: '#613d32',
+      pattern: 'spots',
+    },
+    hint: '废弃钻井平台的钢柱附近。',
+  },
+  {
+    id: 'rig-blue-sardine',
+    name: '青鳞鱼',
+    rarity: 'common',
+    sizeCm: [10, 25],
+    strength: 0.8,
+    zones: { shallow: 0, reef: 0, drop: 0, open: 0 },
+    grounds: { rig: 4 },
+    look: {
+      shape: 'fish',
+      body: 'sardine',
+      proportions: [0.85, 0.75, 0.8],
+      color: '#3f9e9c',
+      accent: '#b8d8c9',
+      pattern: 'back',
+    },
+    hint: '废弃钻井平台的钢柱附近。',
   },
 ]
 
@@ -1729,7 +1822,7 @@ export const TREASURES: readonly Treasure[] = [
  * 钓场（规划 1.14.0）：海上一块有自己名字、自己鱼群的地方。要先集齐 3 片海图碎片才开放
  * （碎片和宝物一样，靠漂流瓶一件一件揭开），第一次开船到那里，钓场才算「到过」。
  */
-export type GroundId = 'wreck' | 'glow'
+export type GroundId = 'wreck' | 'glow' | 'rig'
 
 export interface FishingGround {
   id: GroundId
@@ -1786,6 +1879,20 @@ export const GROUNDS: readonly FishingGround[] = [
     guide: '一片夜里会发光的浅湾，水面泛着蓝绿色的光。只有天黑以后才能钓。',
     arrival: '水面上亮起了蓝绿色的光，一闪一闪的，像满天的星星掉进了海里。',
     hint: '先找到沉船礁，再集齐 3 片新的海图碎片。这里要等天黑才开放。',
+  },
+
+  {
+    id: 'rig',
+    name: '废弃钻井平台',
+    emoji: '🏗️',
+    bearing: -Math.PI,
+    radius: 16,
+    minHomeDistance: 75,
+    reaches: [110, 106, 102, 98, 114, 94],
+    exclusiveChance: 0.7,
+    guide: '锈红的钢架立在海里，鱼群在柱子附近游动。',
+    arrival: '废弃的平台长满了贝类，钢柱旁边藏着好多鱼！',
+    hint: '找到发光湾后，继续寻找三片新的海图碎片。',
   },
 ]
 
@@ -1853,6 +1960,36 @@ export const CHART_PIECES: readonly Treasure[] = [
     ground: 'glow',
     clue: '纸条上画着半张海图：礁石滩的南边，最后一角漂在水面下。',
     found: '最后一角！三片拼好了，海图上的星星正在一闪一闪。天黑以后去看看吧！',
+  },
+  {
+    id: 'chart-rig-1',
+    name: '海图碎片 1/3',
+    emoji: '🗺️',
+    island: 'palm-crown',
+    bearing: 0,
+    ground: 'rig',
+    clue: '一张旧海图的碎片藏在椰冠岛边的浅水里。',
+    found: '海图上画着锈红的钢架和围绕它的鱼群。',
+  },
+  {
+    id: 'chart-rig-2',
+    name: '海图碎片 2/3',
+    emoji: '🗺️',
+    island: 'palm-crown',
+    bearing: 2.9670597284,
+    ground: 'rig',
+    clue: '一张旧海图的碎片藏在椰冠岛边的浅水里。',
+    found: '海图上画着锈红的钢架和围绕它的鱼群。',
+  },
+  {
+    id: 'chart-rig-3',
+    name: '海图碎片 3/3',
+    emoji: '🗺️',
+    island: 'bird',
+    bearing: 1.8325957146,
+    ground: 'rig',
+    clue: '一张旧海图的碎片藏在鸟岛边的浅水里。',
+    found: '海图上画着锈红的钢架和围绕它的鱼群。',
   },
 ]
 
@@ -1949,9 +2086,11 @@ export const FISH_CATALOG: FishCatalog = {
       label: ground.name,
       group: '钓场',
       icon: ground.emoji,
-      entries: FISH_SPECIES.filter((species) => (species.grounds?.[ground.id] ?? 0) > 0).map(
-        catalogEntry,
-      ),
+      entries: FISH_SPECIES.filter(
+        (species) =>
+          (species.grounds?.[ground.id] ?? 0) > 0 &&
+          !ZONE_ORDER.some((zone) => species.zones[zone] > 0),
+      ).map(catalogEntry),
     })),
   ].filter((page) => page.entries.length > 0),
   shinyChance: FISHING_TUNING.shinyChance,

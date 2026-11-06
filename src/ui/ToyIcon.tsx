@@ -26,15 +26,15 @@ function CarIcon({ body, palette: p }: { body: CarBody; palette: ToyPalette }) {
   const big = body === 'pickup' || body === 'offroad' || body === 'buggy'
   return <g>
     {body === 'formula' && <path d="M8 34 H25 V30 H8 Z M72 29 H91 V25 H72 Z" fill={p.secondary} />}
-    <path d={CAR_OUTLINES[body]} fill={p.primary} stroke="#29434a" strokeWidth="1.3" strokeLinejoin="round" />
-    {body !== 'formula' && <path d={body === 'hotrod' ? 'M31 20 H46 L49 30 H29 Z' : body === 'buggy' ? 'M38 17 H57 L63 29 H35 Z' : body === 'pickup' ? 'M40 18 H61 L67 27 H37 Z' : 'M39 18 H62 L69 27 H32 Z'} fill="#9bd4df" stroke="#42626c" strokeWidth="1" />}
+    <path d={CAR_OUTLINES[body]} fill={p.primary} />
+    {body !== 'formula' && <path d={body === 'hotrod' ? 'M31 20 H46 L49 30 H29 Z' : body === 'buggy' ? 'M38 17 H57 L63 29 H35 Z' : body === 'pickup' ? 'M40 18 H61 L67 27 H37 Z' : 'M39 18 H62 L69 27 H32 Z'} fill="#9bd4df" />}
     {body === 'sports' || body === 'rally' ? <path d="M14 28 V21 H27 V24 H18 V28" fill={p.secondary} /> : null}
     {body === 'pickup' && <path d="M12 30 H33 V34 H12 Z" fill={p.secondary} />}
     {body === 'hotrod' && <path d="M55 27 H70 V32 H55 Z M59 23 V27 M65 23 V27" fill={p.accent} stroke={p.accent} strokeWidth="2" />}
     {body === 'buggy' && <path d="M35 30 L37 15 H59 L66 30 M47 16 V30" fill="none" stroke="#253740" strokeWidth="2" />}
     {body === 'rally' && <g fill="#fff5c9"><circle cx="79" cy="29" r="2.5"/><circle cx="85" cy="30" r="2.5"/></g>}
     <path d="M45 35 H68" stroke={p.secondary} strokeWidth="3" />
-    {[26, 72].map((x) => <g key={x}><circle cx={x} cy="42" r={big ? 9 : 7} fill="#252b32"/><circle cx={x} cy="42" r={big ? 4 : 3} fill={p.accent} stroke="#c8d2d0" strokeWidth="1" /></g>)}
+    {[26, 72].map((x) => <g key={x}><circle cx={x} cy="42" r={big ? 9 : 7} fill="#53636a"/><circle cx={x} cy="42" r={big ? 4 : 3} fill={p.accent} /></g>)}
     <rect x="82" y="32" width="5" height="3" rx="1" fill="#fff4b1" />
   </g>
 }
@@ -56,7 +56,7 @@ function DinoIcon({ kind, palette: p }: { kind: DinoKind; palette: ToyPalette })
     {kind === 'stegosaurus' && <path d="M24 31 L27 21 L32 26 L36 17 L41 24 L46 15 L51 25 L56 19 L61 28" fill={p.secondary} stroke={p.primary} strokeWidth="1" />}
     {kind === 'triceratops' && <path d="M57 27 L57 14 Q65 12 69 23 M74 23 L78 15 L78 25 M80 27 L89 22 L83 30" fill={p.secondary} stroke={p.accent} strokeWidth="2" />}
     {kind === 'spinosaurus' && <path d="M39 27 L46 12 L57 11 L63 27 Z" fill={p.secondary} />}
-    <path d={DINO_OUTLINES[kind]} fill={p.primary} stroke="#3f6252" strokeWidth="1.2" strokeLinejoin="round" />
+    <path d={DINO_OUTLINES[kind]} fill={p.primary} />
     {kind === 'ankylosaurus' && <path d="M23 30 Q41 22 62 29 M27 27 L31 32 M36 25 L40 31 M46 25 L49 31 M55 27 L57 32" fill="none" stroke={p.secondary} strokeWidth="3" strokeLinecap="round" />}
     {kind === 'spinosaurus' && <path d="M42 25 L48 14 H56 L60 26 Z" fill={p.secondary} />}
     {kind === 'pterosaur' && <path d="M11 35 L36 20 L46 32 L37 30 Z" fill={p.secondary} />}
@@ -67,7 +67,7 @@ function DinoIcon({ kind, palette: p }: { kind: DinoKind; palette: ToyPalette })
 }
 function RobotIcon({ robot }: { robot: MechaRobot }) {
   const p = robot.palette, form = robot.vehicleForm
-  return <g stroke="#34434c" strokeWidth="1" strokeLinejoin="round">
+  return <g>
     {form === 'jet' && <path d="M30 24 L11 15 L18 32 L30 36 M66 24 L85 15 L78 32 L66 36" fill={p.secondary} />}
     {form === 'tank' && <path d="M73 31 H90 V36 H73 Z" fill={p.accent} />}
     {form === 'cassette' && <path d="M27 24 V13 H33 V25" fill={p.accent} />}
