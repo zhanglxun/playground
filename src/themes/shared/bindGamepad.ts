@@ -28,6 +28,8 @@ export interface GamepadBoatInput {
   stop: boolean
   /** 上方按钮（Y）这一帧刚按下：泊位附近停靠，等同 Enter。 */
   dock: boolean
+  /** 右扳机（RT）按住：加速，等同 Shift。 */
+  boost?: boolean
 }
 
 export interface GamepadFrame {
@@ -197,6 +199,7 @@ export function createGamepadInput(
           right,
           stop: Boolean(now[BUTTON.left]),
           dock: edge(BUTTON.top),
+          boost: Boolean(now[BUTTON.rightTrigger]),
         },
         menuPressed: edge(BUTTON.menu),
         helpPressed: edge(BUTTON.view),

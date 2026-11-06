@@ -100,3 +100,16 @@ export function robotKit(robot: MechaRobot): MeshKit {
   kit.group([0, 1.12, 0], [0, 0, 0], () => head(kit, robot))
   return kit
 }
+
+/**
+ * 单独一个零件的网格，摆在整台机器人里的原位（和 `robotKit` 同一套位置）。图鉴里没集齐时，
+ * 拿到的零件用真实颜色画、没拿到的画成蓝色虚影，拼起来正好是完整的机器人。
+ */
+export function robotPartKit(robot: MechaRobot, part: MechaPart): MeshKit {
+  const kit = new MeshKit()
+  if (part === 'legs') legs(kit, robot)
+  else if (part === 'torso') kit.group([0, 0.62, 0], [0, 0, 0], () => torso(kit, robot))
+  else if (part === 'arms') kit.group([0, 0.58, 0], [0, 0, 0], () => arms(kit, robot))
+  else kit.group([0, 1.12, 0], [0, 0, 0], () => head(kit, robot))
+  return kit
+}

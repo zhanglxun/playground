@@ -28,6 +28,8 @@ export interface BoatInput {
   target?: { x: number; z: number }
   /** Enter：在泊位附近时停靠。 */
   dock?: boolean
+  /** Shift：加速（只有主题设了 `boostScale` 才生效）。 */
+  boost?: boolean
 }
 
 export interface BoatBerth {
@@ -81,6 +83,8 @@ export interface BoatNavigationOptions {
   /** 玩家驾驶速度和加速；未指定时沿用其他主题的默认手感。 */
   manualSpeed?: number
   manualAcceleration?: number
+  /** 按住 Shift 时手动航速乘多少；不设就没有加速（其他主题不变）。 */
+  boostScale?: number
 }
 
 /** 离泊位多近、多慢才提示可以停靠。 */
@@ -97,6 +101,9 @@ export function createBoatNavigation(options: BoatNavigationOptions): BoatNaviga
   const berths = options.berths ?? []
   const soft = options.softBoundary
   let input: BoatInput = {}
+  /** 玩家手动航行的最高速：按住 Shift 且主题允许加速时乘 `boostScale`。 */
+  const manualTop = () =>
+    (options.manualSpeed ?? 3.4) * (input.boost && options.boostScale ? options.boostScale : 1)
   let idle = 8
   let mode: BoatMode = 'cruise'
   let join: { x: number; z: number }[] | null = null
@@ -198,7 +205,7 @@ export function createBoatNavigation(options: BoatNavigationOptions): BoatNaviga
           }
         }
         if (keyboard) {
-          targetSpeed = input.forward ? (options.manualSpeed ?? 3.4) : input.reverse ? -1.25 : 0
+          targetSpeed = input.forward ? manualTop() : input.reverse ? -1.25 : 0
           // 航向角从 +z 往 +x 增大，俯视下是船头往**左**转（船朝 +z 时，它的右手边是 -x）。
           // 所以 A（左）让航向角变大，D（右）让它变小。
           turn = Number(Boolean(input.left)) - Number(Boolean(input.right))
@@ -217,7 +224,7 @@ export function createBoatNavigation(options: BoatNavigationOptions): BoatNaviga
           targetSpeed =
             (mode === 'cruise'
               ? Math.min(2.1, Math.hypot(dx, dz) * 2)
-              : Math.min(options.manualSpeed ?? 3.4, Math.max(0, Math.hypot(dx, dz) - 1) * 1.3)) *
+              : Math.min(manualTop(), Math.max(0, Math.hypot(dx, dz) - 1) * 1.3)) *
             (mode === 'cruise'
               ? Math.max(0, Math.cos(error)) ** 3
               : Math.max(0.15, Math.cos(error)))

@@ -83,6 +83,11 @@ export function bindBoatDriving(
       dockRequested = true
       return
     }
+    // Shift 只是加速：不改变镜头跟随、不打断停船，单独记一下。
+    if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') {
+      keys.add(event.code)
+      return
+    }
     if (!['KeyW', 'KeyS', 'KeyA', 'KeyD', 'Space'].includes(event.code)) return
     event.preventDefault()
     keys.add(event.code)
@@ -126,6 +131,7 @@ export function bindBoatDriving(
         mouseHeld: held,
         target,
         dock: dockRequested || (Boolean(pad?.dock) && navigation.berths.length > 0),
+        boost: keys.has('ShiftLeft') || keys.has('ShiftRight') || Boolean(pad?.boost),
       })
       dockRequested = false
       if (navigation.mode === 'manual' && Math.abs(navigation.pose.speed) > 0.3) driven = true

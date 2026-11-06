@@ -7,11 +7,12 @@ import { createCatchFish } from '../themes/coralArchipelago/fishing/fishModels'
 import { FishIcon } from './FishIcon'
 
 /** One live renderer for the open specimen. The catalogue itself stays inexpensive. */
-export function FishPreview({ fish, sizeCm }: { fish: FishCatalogEntry; sizeCm: number }) {
+export function FishPreview({ fish, sizeCm, shiny = false }: { fish: FishCatalogEntry; sizeCm: number; shiny?: boolean }) {
+  const look = shiny && fish.shinyLook ? fish.shinyLook : fish.look
   const host = useRef<HTMLDivElement>(null)
   const settings = useRef({
-    yaw: fish.look.shape === 'octopus' ? -0.2 : -Math.PI / 2,
-    pitch: fish.look.shape === 'ray' ? 0.65 : 0.1,
+    yaw: look.shape === 'octopus' ? -0.2 : -Math.PI / 2,
+    pitch: look.shape === 'ray' ? 0.65 : 0.1,
     zoom: 1,
     auto: false,
     paused: false,
@@ -53,8 +54,8 @@ export function FishPreview({ fish, sizeCm }: { fish: FishCatalogEntry; sizeCm: 
     const rim = new THREE.DirectionalLight(0x78dfe6, 2)
     rim.position.set(3, 1, -2)
     scene.add(rim)
-    const specimen = createCatchFish(ctx, 'Book specimen', fish.look)
-    specimen.show(fish.look, 1.6)
+    const specimen = createCatchFish(ctx, 'Book specimen', look)
+    specimen.show(look, 1.6)
     const pivot = new THREE.Group()
     pivot.add(specimen.group)
     scene.add(pivot)
@@ -151,6 +152,10 @@ export function FishPreview({ fish, sizeCm }: { fish: FishCatalogEntry; sizeCm: 
               configured.add(material)
               material.onBeforeCompile = (shader) => {
                 shader.uniforms.uSharkTime = sharkTime
+                if (shiny) {
+                  shader.uniforms.uShinyColor = { value: new THREE.Color(look.color) }
+                  shader.fragmentShader = 'uniform vec3 uShinyColor;\n' + shader.fragmentShader
+                }
                 shader.vertexShader = shader.vertexShader
                   .replace(
                     '#include <common>',
@@ -168,9 +173,10 @@ export function FishPreview({ fish, sizeCm }: { fish: FishCatalogEntry; sizeCm: 
                   THREE.ShaderChunk.map_fragment.replace(
                     'texture2D( map, vMapUv )',
                     'texture2D( map, vMapUv, 0.65 )',
-                  ),
+                  ) + (shiny ? '\ndiffuseColor.rgb = uShinyColor;' : ''),
                 )
               }
+              material.customProgramCacheKey = () => shiny ? 'shark-shiny-preview' : 'shark-normal-preview'
               material.needsUpdate = true
             }
           })
@@ -234,15 +240,15 @@ export function FishPreview({ fish, sizeCm }: { fish: FishCatalogEntry; sizeCm: 
       const turn =
         demo && fish.id === 'blue-shark' && detailedModel
           ? progress * Math.PI * 2
-          : demo && ['salmon', 'cod'].includes(fish.look.shape)
+          : demo && ['salmon', 'cod'].includes(look.shape)
             ? Math.sin(progress * Math.PI * 2) * 0.8
             : 0
       pivot.rotation.set(value.pitch, value.yaw + turn, 0)
       pivot.position.x =
-        demo && ['tuna', 'bluefin', 'yellowfin'].includes(fish.look.shape)
+        demo && ['tuna', 'bluefin', 'yellowfin'].includes(look.shape)
           ? Math.sin(progress * Math.PI * 2) * 0.3
           : 0
-      const dark = demo && fish.look.shape === 'lantern'
+      const dark = demo && look.shape === 'lantern'
       element.dataset.dark = String(dark)
       scene.children
         .filter((child) => child instanceof THREE.HemisphereLight)
@@ -254,18 +260,18 @@ export function FishPreview({ fish, sizeCm }: { fish: FishCatalogEntry; sizeCm: 
       specimen.animate(
         time * (demo ? 8 : 2),
         demo ? 1.1 : 0.35,
-        fish.look.inflates && demo ? Math.sin(Math.PI * (1 - value.demo / 3)) : 0,
+        look.inflates && demo ? Math.sin(Math.PI * (1 - value.demo / 3)) : 0,
       )
       const fov = THREE.MathUtils.degToRad(camera.fov / 2)
       camera.position.z =
         ((radius / Math.sin(Math.min(fov, Math.atan(Math.tan(fov) * camera.aspect)))) *
           (fish.id === 'blue-shark' && detailedModel
             ? 0.5
-            : ['seahorse', 'garden-eel', 'jellyfish'].includes(fish.look.shape)
+            : ['seahorse', 'garden-eel', 'jellyfish'].includes(look.shape)
               ? 0.95
-              : fish.look.fins
+              : look.fins
                 ? 0.9
-                : ['ray', 'swallower', 'fangtooth', 'lamprey'].includes(fish.look.shape)
+                : ['ray', 'swallower', 'fangtooth', 'lamprey'].includes(look.shape)
                   ? 0.82
                   : 0.68)) /
         value.zoom
@@ -287,7 +293,7 @@ export function FishPreview({ fish, sizeCm }: { fish: FishCatalogEntry; sizeCm: 
       renderer.dispose()
       renderer.forceContextLoss()
     }
-  }, [fish, retry])
+  }, [fish, look, shiny, retry])
 
   return (
     <>
@@ -344,7 +350,7 @@ export function FishPreview({ fish, sizeCm }: { fish: FishCatalogEntry; sizeCm: 
         }}
       >
         <div className="fish-preview-fallback">
-          <FishIcon look={fish.look} />
+          <FishIcon look={look} />
         </div>
         {failed && (
           <div className="fish-preview-error">
@@ -362,7 +368,7 @@ export function FishPreview({ fish, sizeCm }: { fish: FishCatalogEntry; sizeCm: 
         <span className="fish-preview-instruction">拖动旋转 · 滚轮缩放</span>
       </div>
       <div className="fish-preview-controls" aria-label="模型操作">
-        {fish.look.shape === 'shark' && (
+        {look.shape === 'shark' && (
           <button aria-pressed={compare} onClick={() => setCompare(!compare)}>
             体型对比
           </button>
@@ -413,8 +419,8 @@ export function FishPreview({ fish, sizeCm }: { fish: FishCatalogEntry; sizeCm: 
         <button
           onClick={() => {
             settings.current = {
-              yaw: fish.look.shape === 'octopus' ? -0.2 : -Math.PI / 2,
-              pitch: fish.look.shape === 'ray' ? 0.65 : 0.1,
+              yaw: look.shape === 'octopus' ? -0.2 : -Math.PI / 2,
+              pitch: look.shape === 'ray' ? 0.65 : 0.1,
               zoom: 1,
               auto: false,
               paused: false,
@@ -427,7 +433,7 @@ export function FishPreview({ fish, sizeCm }: { fish: FishCatalogEntry; sizeCm: 
           重置视角
         </button>
       </div>
-      {compare && fish.look.shape === 'shark' && (
+      {compare && look.shape === 'shark' && (
         <div className="fish-size-comparison">
           <div>
             <span>本次纪录 · 鲸鲨 {(sizeCm / 100).toFixed(2)} m</span>

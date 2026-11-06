@@ -1187,3 +1187,64 @@
   .fish-book-nav button { min-height: 36px; }
   .fish-book-nav-group { margin-top: 10px; }
 }
+
+/* 已拥有的异色：皇冠和珍藏卡保持静态，不干扰普通鱼卡。 */
+.fish-book-card.is-shiny .fish-book-card-button {
+  border: 2px solid #c89532;
+  background: linear-gradient(155deg, #fffdf3 0%, #fff5d5 100%);
+  box-shadow: 0 3px 12px rgb(166 110 28 / 20%);
+}
+.fish-book-card.is-shiny .fish-book-image {
+  background: radial-gradient(ellipse at 50% 55%, #fce9a8, #fff8df 78%);
+}
+.fish-book-card.is-shiny .fish-book-shiny.got {
+  width: 32px;
+  height: 32px;
+  font-size: 19px;
+  background: #fff8da;
+}
+.fish-shiny-ribbon, .fish-shiny-view-label {
+  align-self: flex-start;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #f5d67f;
+  color: #68410d;
+  font-size: 12px;
+  font-weight: 700;
+}
+.fish-shiny-switch {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.fish-shiny-switch button {
+  border: 1px solid #d4c18a;
+  border-radius: 999px;
+  background: #fffdf7;
+  color: #654c26;
+  padding: 6px 15px;
+  font: inherit;
+  cursor: pointer;
+}
+.fish-shiny-switch button[aria-pressed='true'] {
+  background: #7a561b;
+  color: #fff9df;
+  border-color: #7a561b;
+}
+.fish-detail-stage.is-shiny-view .fish-preview-stage {
+  box-shadow: inset 0 0 0 3px #d8a940, 0 3px 18px rgb(198 146 38 / 22%);
+  background: radial-gradient(ellipse at 50% 45%, #fff9e6, #efdda2);
+}
+.fish-shiny-view-label { align-self: center; }
+
+/* 变形金刚没集齐：卡片上的小图标灰掉，像还没拼好的蓝图；变形按钮锁着。 */
+.toy-robot.incomplete .toy-thumbnail {
+  filter: grayscale(0.85) opacity(0.62);
+}
+.toy-form-switch button:disabled {
+  border-style: dashed;
+  background: #eef3f5;
+  color: #7d97a5;
+  cursor: not-allowed;
+}

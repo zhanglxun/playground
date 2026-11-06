@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
-import { MECHA_ROBOTS, BOX_EGGS, toyById } from '../themes/coralArchipelago/blindBox/toyCatalog'
+import { MECHA_ROBOTS, BOX_EGGS, toyById, type MechaPart } from '../themes/coralArchipelago/blindBox/toyCatalog'
 import { toyMaterialParameters } from '../themes/coralArchipelago/blindBox/meshKit'
 import { eggKit, toyKit, vehicleKit } from '../themes/coralArchipelago/blindBox/toyModels'
-import { robotKit } from '../themes/coralArchipelago/blindBox/robotModels'
+import { robotKit, robotPartKit } from '../themes/coralArchipelago/blindBox/robotModels'
+import { MeshKit } from '../themes/coralArchipelago/blindBox/meshKit'
 
 /**
  * 图鉴「盲盒」里的 3D 小展台：默认静止，可手动观察和播放演示。
@@ -15,6 +16,7 @@ export function ToyPreview({
   emoji,
   color,
   robotForm = 'vehicle',
+  ownedParts,
 }: {
   /** 玩具 id、彩蛋 id，或者变形金刚的 id（`mecha-1`：画它的车形态）。 */
   id: string
@@ -22,6 +24,11 @@ export function ToyPreview({
   emoji: string
   color: string
   robotForm?: 'robot' | 'vehicle'
+  /**
+   * 变形金刚还没集齐时拿到了哪几个零件：拿到的画真实颜色，没拿到的画成蓝色虚影（蓝图）。
+   * 不传、或四个都有，就画完整的机器人。
+   */
+  ownedParts?: readonly MechaPart[]
 }) {
   const host = useRef<HTMLDivElement>(null)
   const [failed, setFailed] = useState(false)
@@ -74,12 +81,51 @@ export function ToyPreview({
     scene.add(key)
     const geometry = kit.build()
     const material = new THREE.MeshStandardMaterial(toyMaterialParameters)
-    const model = new THREE.Mesh(geometry, material)
     const box = geometry.boundingBox!
     const centre = box.getCenter(new THREE.Vector3())
-    model.position.sub(centre)
     const pivot = new THREE.Group()
-    pivot.add(model)
+    const extra: { dispose(): void }[] = []
+    const blueprint = robot && robotForm === 'robot' && ownedParts && ownedParts.length < 4
+    if (blueprint) {
+      // 蓝图：拿到的零件真实颜色，没拿到的是蓝色半透明虚影加线框；位置都按整台机器人的包围盒居中。
+      const have = new MeshKit(),
+        missing = new MeshKit()
+      for (const part of ['head', 'torso', 'arms', 'legs'] as const)
+        (ownedParts.includes(part) ? have : missing).append(robotPartKit(robot, part))
+      const ghost = new THREE.MeshBasicMaterial({
+        color: 0x5fc8ff,
+        transparent: true,
+        opacity: 0.2,
+        depthWrite: false,
+      })
+      const lines = new THREE.MeshBasicMaterial({
+        color: 0xa8e6ff,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.55,
+        depthWrite: false,
+      })
+      extra.push(ghost, lines)
+      if (have.positions.length) {
+        const owned = new THREE.Mesh(have.build(), material)
+        owned.position.sub(centre)
+        extra.push(owned.geometry)
+        pivot.add(owned)
+      }
+      if (missing.positions.length) {
+        const g = missing.build()
+        extra.push(g)
+        for (const m of [ghost, lines]) {
+          const mesh = new THREE.Mesh(g, m)
+          mesh.position.sub(centre)
+          pivot.add(mesh)
+        }
+      }
+    } else {
+      const model = new THREE.Mesh(geometry, material)
+      model.position.sub(centre)
+      pivot.add(model)
+    }
     scene.add(pivot)
     const radius = Math.max(0.3, box.getSize(new THREE.Vector3()).length() / 2)
     const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 50)
@@ -137,10 +183,12 @@ export function ToyPreview({
       element.removeEventListener('wheel', wheel)
       geometry.dispose()
       material.dispose()
+      extra.forEach((item) => item.dispose())
       renderer.dispose()
       renderer.domElement.remove()
     }
-  }, [id, label, robotForm])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, label, robotForm, ownedParts?.join(',')])
   return (
     <>
       <div

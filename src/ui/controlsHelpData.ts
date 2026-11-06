@@ -33,6 +33,7 @@ export function controlGroups(layout: GamepadLayout): ControlGroup[] {
       rows: [
         { action: '前进 / 倒车', keyboard: 'W / S', gamepad: '左摇杆上下 · 十字键上下' },
         { action: '转向', keyboard: 'A / D', gamepad: '左摇杆左右 · 十字键左右' },
+        { action: '加速（按住）', keyboard: 'Shift', gamepad: '右扳机（RT）' },
         { action: '开到鼠标指的地方', keyboard: '按住右键', gamepad: '—' },
         { action: '刹停', keyboard: 'Space', gamepad: pad.stop },
         { action: '靠近码头时停靠', keyboard: 'Enter', gamepad: pad.dock },

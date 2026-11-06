@@ -100,6 +100,9 @@ describe('异色版的卡片和图鉴（内容扩充 1）', () => {
     const lit = book([entry('clownfish')], { page: 0, shiny: ['clownfish'] })
     expect(lit.match(/fish-book-shiny got/g)?.length).toBe(1)
     expect(lit).toContain('✨ 异色 1')
+    expect(lit).toContain('fish-book-card is-shiny')
+    expect(lit).toContain('👑 已收藏异色')
+    expect(html).not.toContain('fish-book-card is-shiny')
   })
 
   it('explains the shiny slot in the detail page', () => {
@@ -108,6 +111,9 @@ describe('异色版的卡片和图鉴（内容扩充 1）', () => {
     expect(missing).toContain('3%')
     const got = book([entry('clownfish')], { selected: 'clownfish', shiny: ['clownfish'] })
     expect(got).toContain('fish-observation-shiny got')
+    expect(got).toContain('aria-label="选择展示版本"')
+    expect(got).toContain('👑 异色版')
+    expect(missing).not.toContain('aria-label="选择展示版本"')
   })
 })
 

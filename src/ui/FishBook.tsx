@@ -487,7 +487,7 @@ function FishCard({
 }) {
   return (
     <li
-      className={`fish-book-card${entry ? '' : ' unknown'}${selected ? ' selected' : ''}`}
+      className={`fish-book-card${entry ? '' : ' unknown'}${entry && shiny && fish.shinyLook ? ' is-shiny' : ''}${selected ? ' selected' : ''}`}
       data-entry={fish.id}
     >
       <button
@@ -508,6 +508,7 @@ function FishCard({
           <span>{entry ? '观察 ↗' : '未发现'}</span>
           {fish.shinyLook && <ShinySlot fish={fish} got={shiny} />}
         </div>
+        {entry && shiny && fish.shinyLook && <span className="fish-shiny-ribbon">👑 已收藏异色</span>}
         <div className="fish-book-name">
           <strong>{entry ? fish.name : '？？？'}</strong>
           <span className={`fishing-rarity ${fish.rarity}`}>{RARITY_LABELS[fish.rarity]}</span>
@@ -562,6 +563,8 @@ function FishDetail({
 }) {
   const page = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
+  const [shinySelectedId, setShinySelectedId] = useState<string | null>(null)
+  const showShiny = Boolean(entry && shiny && fish.shinyLook && shinySelectedId === fish.id)
   // 第一次打开把焦点给详情页（方向键马上能翻）；翻到下一条时滚回顶上。
   useEffect(() => {
     page.current?.focus({ preventScroll: true })
@@ -595,7 +598,7 @@ function FishDetail({
         )}
       </div>
       <div className="fish-detail-scroll" ref={scroller}>
-        <div className="fish-detail-stage">
+        <div className={`fish-detail-stage${showShiny ? ' is-shiny-view' : ''}`}>
           {entry && fish.emoji ? (
             // 宝物没有 3D 模型：大大的 emoji。
             <div className="fish-unknown-preview fish-treasure-preview">
@@ -604,7 +607,16 @@ function FishDetail({
               </b>
             </div>
           ) : entry ? (
-            <FishPreview key={fish.id} fish={fish} sizeCm={entry.bestSizeCm} />
+            <>
+              {shiny && fish.shinyLook && (
+                <div className="fish-shiny-switch" role="group" aria-label="选择展示版本">
+                  <button type="button" aria-pressed={!showShiny} onClick={() => setShinySelectedId(null)}>普通版</button>
+                  <button type="button" aria-pressed={showShiny} onClick={() => setShinySelectedId(fish.id)}>👑 异色版</button>
+                </div>
+              )}
+              <FishPreview key={fish.id} fish={fish} sizeCm={entry.bestSizeCm} shiny={showShiny} />
+              {showShiny && <span className="fish-shiny-view-label">👑 异色珍藏</span>}
+            </>
           ) : (
             <div className="fish-unknown-preview">
               <EntryIcon fish={fish} />
@@ -702,11 +714,7 @@ function ShinySlot({ fish, got }: { fish: FishCatalogEntry; got: boolean }) {
       title={got ? '异色：已获得' : '异色：还没有'}
       aria-label={got ? '异色：已获得' : '异色：还没有'}
     >
-      {got && fish.shinyLook ? (
-        <FishIcon look={fish.shinyLook} className="fish-book-shiny-fish" />
-      ) : (
-        '✨'
-      )}
+      {got && fish.shinyLook ? '👑' : '✨'}
     </i>
   )
 }

@@ -138,6 +138,8 @@ function createArchipelagoBoat(
     // 群岛距离较大：手动去钓点更快（2026-11-03 由 5.2 提到 7，用户嫌船慢），自动巡游与其他主题不变。
     manualSpeed: 7,
     manualAcceleration: 3.2,
+    // 按住 Shift 加速（2026-11-06）：7 → 约 12，去远处的钓场、货轮、钻井平台用；松开回到 7。
+    boostScale: 1.7,
     followCamera: true,
     berths,
     softBoundary: {

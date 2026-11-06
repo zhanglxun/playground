@@ -405,11 +405,6 @@ export function createGroundScenery(
         if (piece.distant && piece.distant !== piece.object)
           piece.distant.visible =
             !boat || (!rigNearby && Math.hypot(boat.x - piece.x, boat.z - piece.z) < DISTANT_DETAIL_RANGE)
-        else if (piece.distant && boat)
-          piece.object.visible =
-            piece.object.visible &&
-            !rigNearby &&
-            Math.hypot(boat.x - piece.x, boat.z - piece.z) < DISTANT_DETAIL_RANGE
         piece.tick?.(time)
       }
       // 合成一张网格以后，原来两个单独的网格不画。

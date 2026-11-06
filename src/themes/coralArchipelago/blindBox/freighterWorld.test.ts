@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest'
 import { summarizeSceneCost } from '../../../rendering/sceneCost'
 import { getBoatFishing, type FishingInput } from '../../shared/boatFishing'
 import { getBoatNavigation } from '../../shared/boatNavigation'
-import { DISTANT_DETAIL_RANGE } from '../fishing/groundScenery'
 import { CORAL_ARCHIPELAGO_THEME } from '../coralArchipelagoTheme'
 import { CHART_PIECES, FISH_SPECIES, TREASURES } from '../fishing/fishingRules'
 import type { FishingSession } from '../fishing/fishingSession'
@@ -158,14 +157,16 @@ describe('货轮接进世界（规划 1.15.0 F1）', () => {
       measure()
     }
     console.info('worst', JSON.stringify({ fishing: fishingPeak, both: peak }))
-    expect(fishingPeak.draws).toBeLessThanOrEqual(120)
-    expect(peak.draws).toBeLessThanOrEqual(120)
+    // 发光湾的水面光不再按距离收（用户要它在地图任何位置都一直亮着，不能"有船经过就消失"），
+    // 最坏情形多了一次绘制：上限 120→122（守门口径是不看镜头的下界，真实画面里画面外的不会提交）。
+    expect(fishingPeak.draws).toBeLessThanOrEqual(122)
+    expect(peak.draws).toBeLessThanOrEqual(122)
     expect(peak.tris).toBeLessThanOrEqual(400_000)
     expect(peak.materials).toBeLessThanOrEqual(28)
     world.dispose()
   })
 
-  it('never draws the wreck surf and the glow-bay water at the same time while the boat is driven', () => {
+  it('keeps the glow-bay water lit at night wherever the boat is, and only drops the far wreck surf', () => {
     const { world, fishing } = openWorld(true)
     const navigation = getBoatNavigation(world.root)!
     navigation.active = true
@@ -173,19 +174,27 @@ describe('货轮接进世界（规划 1.15.0 F1）', () => {
     const sites = fishing.groundSites
     const wreck = sites.find((site) => site.ground.id === 'wreck')!
     const glow = sites.find((site) => site.ground.id === 'glow')!
-    expect(Math.hypot(wreck.x - glow.x, wreck.z - glow.z)).toBeGreaterThan(2 * DISTANT_DETAIL_RANGE)
+    const rig = sites.find((site) => site.ground.id === 'rig')!
     const bay = world.root.getObjectByName('Ground · 发光湾')!
     let clock = 0
-    for (const at of [wreck, glow, { x: 0, z: -9 }]) {
+    // 小艇在沉船、发光湾、平台旁边、地图中央、平台和发光湾中间：发光湾的水面光一直在画。
+    const between = { x: (rig.x + glow.x) / 2, z: (rig.z + glow.z) / 2 }
+    for (const at of [wreck, glow, rig, between, { x: 0, z: -9 }]) {
       nav.x = at.x + 10
       nav.z = at.z
       fishing.update(0.1, { ...nav, heading: 0, speed: 0 }, IDLE)
       world.update((clock += 0.5))
-      const surf = world.root.getObjectByName('Ground · 沉船礁')!.children.find(
-        (child) => (child as THREE.Mesh).material instanceof THREE.ShaderMaterial,
-      )!
-      expect(surf.visible && bay.visible).toBe(false)
+      expect(bay.visible, `boat near ${at.x.toFixed(0)},${at.z.toFixed(0)}`).toBe(true)
     }
+    // 沉船的浪花是小细节，离得远（> DISTANT_DETAIL_RANGE）仍然收掉。
+    nav.x = glow.x
+    nav.z = glow.z
+    fishing.update(0.1, { ...nav, heading: 0, speed: 0 }, IDLE)
+    world.update(clock + 0.5)
+    const surf = world.root.getObjectByName('Ground · 沉船礁')!.children.find(
+      (child) => (child as THREE.Mesh).material instanceof THREE.ShaderMaterial,
+    )!
+    expect(surf.visible).toBe(false)
     world.dispose()
   })
 

@@ -148,4 +148,21 @@ describe('珊瑚群岛航行（阶段 C）', () => {
       expect(navigable(pose.x, pose.z)).toBe(true)
     }
   })
+
+  it('goes faster while Shift is held and falls back to the normal speed when it is released', () => {
+    const topSpeed = (boost: boolean) => {
+      const nav = createArchipelagoNavigation(layout)
+      nav.active = true
+      Object.assign(nav.pose, { x: 0, z: 70, heading: 0, speed: 0 })
+      // 往开阔水面开几秒，到最高速。
+      nav.setInput({ forward: true, boost })
+      run(nav, 4)
+      return nav.pose.speed
+    }
+    const normal = topSpeed(false)
+    const boosted = topSpeed(true)
+    expect(normal).toBeCloseTo(7, 0)
+    expect(boosted).toBeGreaterThan(normal * 1.5)
+    expect(boosted).toBeLessThan(normal * 1.9)
+  })
 })

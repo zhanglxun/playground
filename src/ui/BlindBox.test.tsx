@@ -226,9 +226,18 @@ describe('图鉴「盲盒」分类（规划 1.15.0 B3）', () => {
     // 从零件点进来：那一台的详情，四个零件一一列出。
     expect(html).toContain('擎天柱')
     expect(html).toContain('汽车人')
-    expect(html).toContain('重型卡车')
     expect(html).toContain('已拿到 ×2')
     expect(html).toContain('还没开到')
+  })
+
+  it('shows an unfinished transformer as a blueprint: the vehicle form stays locked until all four parts are in', () => {
+    const partial = view('mecha-1-head')
+    expect(partial).toContain('蓝色虚影')
+    expect(partial).toContain('🔒')
+    expect(partial).toContain('disabled')
+    // 没集齐：不能提前看到变形后是什么（车型的名字也不能漏出来）。
+    expect(partial).not.toContain('重型卡车')
+    expect(partial).toContain('？？？')
   })
 })
 

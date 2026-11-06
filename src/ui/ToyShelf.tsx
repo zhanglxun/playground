@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { CollectionEntry } from '../save'
 import type { ToyCatalog, ToyCatalogEntry, ToyRobot } from '../themes/shared/boatFishing'
+import type { MechaPart } from '../themes/coralArchipelago/blindBox/toyCatalog'
 import { ToyPreview } from './ToyPreview'
 import { ToyIcon } from './ToyIcon'
 import { shelfProgress } from './toyProgress'
@@ -137,7 +138,7 @@ function RobotCard({ robot, shelf, entries, onSelect }: {
   const owned = parts.filter((part) => entries.has(part.id)).length
   const known = owned > 0
   return (
-    <li className={`fish-book-card toy-robot${owned ? '' : ' unknown'}`} data-entry={robot.id}>
+    <li className={`fish-book-card toy-robot${owned ? '' : ' unknown'}${owned > 0 && owned < 4 ? ' incomplete' : ''}`} data-entry={robot.id}>
       <button type="button" className="fish-book-card-button" onClick={onSelect} aria-label={known ? `观察${robot.name}，零件 ${owned} / 4` : '查看未收集的机器人'}>
         <div className="fish-book-image">
           <ToyIcon id={robot.id} />
@@ -171,17 +172,21 @@ function RobotDetail({
   shelf: Shelf
   entries: ReadonlyMap<string, CollectionEntry>
 }) {
-  const [robotForm, setRobotForm] = useState<'robot' | 'vehicle'>('robot')
+  const [chosenForm, setRobotForm] = useState<'robot' | 'vehicle'>('robot')
   const parts = robot.parts.map((id) => shelf.entries.find((one) => one.id === id)!)
   const owned = parts.filter((part) => entries.has(part.id)).length
   const known = owned > 0
+  const complete = owned === 4
+  // 零件没集齐：只画蓝图（拿到的零件真颜色、没拿到的蓝色虚影），变形形态锁着，集齐才解锁。
+  const robotForm = complete ? chosenForm : 'robot'
+  const ownedParts = parts.filter((part) => entries.has(part.id)).map((part) => part.id.split('-').pop() as MechaPart)
   return (
     <div className="fish-detail toy-detail">
       <DetailBar label={shelf.label} {...navigation} />
       <div className="fish-detail-scroll">
         <div className="fish-detail-stage">
           {known ? (
-            <ToyPreview key={robot.id} id={robot.id} label={`${robot.name}（${robotForm === 'robot' ? '机器人' : robot.vehicleLabel}）`} emoji="🤖" color={robot.color} robotForm={robotForm} />
+            <ToyPreview key={robot.id} id={robot.id} label={`${robot.name}（${robotForm === 'robot' ? (complete ? '机器人' : '拼装蓝图') : robot.vehicleLabel}）`} emoji="🤖" color={robot.color} robotForm={robotForm} ownedParts={complete ? undefined : ownedParts} />
           ) : (
             <div className="fish-unknown-preview">
               <ToyIcon id={robot.id} />
@@ -198,13 +203,19 @@ function RobotDetail({
           {known && <>
             <div className="toy-form-switch" role="group" aria-label="选择展示形态">
               <button type="button" aria-pressed={robotForm === 'robot'} onClick={() => setRobotForm('robot')}>机器人形态</button>
-              <button type="button" aria-pressed={robotForm === 'vehicle'} onClick={() => setRobotForm('vehicle')}>变形后：{robot.vehicleLabel}</button>
+              <button type="button" aria-pressed={robotForm === 'vehicle'} disabled={!complete} title={complete ? undefined : '集齐 4 个零件才能看变形后的样子'} onClick={() => setRobotForm('vehicle')}>
+                {complete ? `变形后：${robot.vehicleLabel}` : '🔒 变形后：？？？'}
+              </button>
             </div>
-            <p>{owned === 4 ? '四个零件已集齐。' : `已收集 ${owned} / 4 个零件，尚未集齐。`}可以查看两种形态；拼装台将在后续开放。</p>
+            <p>
+              {complete
+                ? '四个零件已集齐，可以查看两种形态；拼装台将在后续开放。'
+                : `已收集 ${owned} / 4 个零件。蓝色虚影是还没开到的零件，集齐了才能看到完整的机器人和变形后的样子。`}
+            </p>
           </>}
           <dl className="fish-observation-stats">
             <div><dt>收集进度</dt><dd>{owned}<small> / 4 个零件</small></dd></div>
-            {known && <div><dt>变形形态</dt><dd className="fish-stat-rarity">{robot.vehicleLabel}</dd></div>}
+            {known && <div><dt>变形形态</dt><dd className="fish-stat-rarity">{complete ? robot.vehicleLabel : '？？？'}</dd></div>}
           </dl>
           <ul className="toy-part-list">
             {parts.map((part) => {
