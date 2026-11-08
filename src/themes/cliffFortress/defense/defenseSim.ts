@@ -1,5 +1,13 @@
 import {
-  CANNON,
+  ARROW,
+  TOWERS,
+  LIMITS,
+  isTowerKind,
+  towerStats,
+  upgradePrice,
+  totalInvestment,
+  type TowerKind,
+  type WeaponKind,
   CORE,
   ENEMIES,
   LANDING,
@@ -12,6 +20,9 @@ import {
   type LaneId,
   type PadDef,
 } from './defenseData'
+
+import { TOWER_ANCHORS } from './models/anchors'
+import { parseCheckpoint, type DefenseCheckpoint } from './defenseSave'
 
 /**
  * 海防塔防模拟（纯逻辑，不碰 three.js）。
@@ -49,6 +60,8 @@ export interface Enemy {
 }
 
 export interface Tower {
+  kind: TowerKind
+  level: number
   padId: string
   hp: number
   maxHp: number
@@ -61,6 +74,12 @@ export interface Tower {
 }
 
 export interface Shell {
+  weapon: WeaponKind
+  damage: number
+  splash: number
+  targetEnemy?: number
+  targetPad?: string
+  ey: number
   id: number
   sx: number
   sy: number
@@ -72,8 +91,9 @@ export interface Shell {
 }
 
 export type DefenseEvent =
-  | { type: 'shot'; padId: string; x: number; y: number; z: number }
-  | { type: 'splash'; x: number; z: number; hit: boolean }
+  | { type: 'shot'; padId: string; x: number; y: number; z: number; weapon: WeaponKind }
+  | { type: 'splash'; x: number; z: number; hit: boolean; weapon: WeaponKind }
+  | { type: 'enemyShot'; x: number; z: number; weapon: WeaponKind }
   | { type: 'kill'; x: number; z: number; kind: EnemyKind; bounty: number }
   | { type: 'landed'; kind: EnemyKind; x: number; z: number }
   | { type: 'raid'; kind: EnemyKind; x: number; z: number; damage: number; stolen: number }
@@ -180,6 +200,7 @@ export class DefenseSim {
   private spawnQueue: SpawnEntry[] = []
   private waveTime = 0
   private accumulator = 0
+  private checkpoint: DefenseCheckpoint | null = null
 
   constructor(pads: readonly PadDef[]) {
     this.pads = new Map(pads.map((pad) => [pad.id, pad]))
@@ -220,21 +241,29 @@ export class DefenseSim {
     this.waveTime = 0
     this.accumulator = 0
     this.nextId = 1
+    this.checkpoint = null
+    this.events = []
   }
 
   // ---------- 指令 ----------
 
-  build(padId: string): CommandResult {
+  build(padId: string, kind: TowerKind = 'arrow'): CommandResult {
+    if (!isTowerKind(kind)) return { ok: false, reason: '未知工事' }
+    const def = TOWERS[kind]
+    if (this.state.wave < def.unlockWave)
+      return { ok: false, reason: `第 ${def.unlockWave} 波解锁${def.name}` }
     const pad = this.pads.get(padId)
     if (!pad) return { ok: false, reason: '没有这个炮位' }
     if (this.state.phase === 'over') return { ok: false, reason: '本局已经结束' }
     if (this.state.towers.has(padId)) return { ok: false, reason: '这里已经有工事了' }
-    if (this.state.coins < CANNON.cost) return { ok: false, reason: '金币不够' }
-    this.state.coins -= CANNON.cost
+    if (this.state.coins < def.cost) return { ok: false, reason: '金币不够' }
+    this.state.coins -= def.cost
     this.state.towers.set(padId, {
       padId,
-      hp: CANNON.hp,
-      maxHp: CANNON.hp,
+      kind,
+      level: 1,
+      hp: def.hp,
+      maxHp: def.hp,
       state: 'ok',
       cooldown: 0.5,
       angle: 0,
@@ -243,15 +272,52 @@ export class DefenseSim {
     return { ok: true }
   }
 
-  rebuildCost(): number {
-    return Math.round(CANNON.cost * CANNON.rebuildRate)
+  rebuildCost(padId?: string): number {
+    const tower = padId ? this.state.towers.get(padId) : undefined
+    return Math.round(
+      tower
+        ? totalInvestment(tower.kind, tower.level) * TOWERS[tower.kind].rebuildRate
+        : ARROW.cost * ARROW.rebuildRate,
+    )
+  }
+
+  upgrade(padId: string): CommandResult {
+    const tower = this.state.towers.get(padId)
+    if (!tower || tower.state !== 'ok' || tower.level >= 3 || this.state.phase === 'over')
+      return { ok: false, reason: '当前无法升级' }
+    const price = upgradePrice(tower.kind, tower.level)
+    if (this.state.coins < price) return { ok: false, reason: '金币不够' }
+    this.state.coins -= price
+    const missing = tower.maxHp - tower.hp
+    tower.level++
+    tower.maxHp = towerStats(tower.kind, tower.level).hp
+    tower.hp = tower.maxHp - missing
+    return { ok: true }
+  }
+
+  repairCost(padId: string): number {
+    const t = this.state.towers.get(padId)
+    return t && t.state === 'ok'
+      ? Math.ceil((1 - t.hp / t.maxHp) * totalInvestment(t.kind, t.level) * 0.3)
+      : 0
+  }
+
+  repair(padId: string): CommandResult {
+    const t = this.state.towers.get(padId)
+    if (!t || t.state !== 'ok' || t.hp >= t.maxHp || this.state.phase === 'over')
+      return { ok: false, reason: '无需修理' }
+    const cost = this.repairCost(padId)
+    if (this.state.coins < cost) return { ok: false, reason: '金币不够' }
+    this.state.coins -= cost
+    t.hp = t.maxHp
+    return { ok: true }
   }
 
   rebuild(padId: string): CommandResult {
     const tower = this.state.towers.get(padId)
     if (!tower || tower.state !== 'ruin') return { ok: false, reason: '这里没有废墟' }
     if (this.state.phase === 'over') return { ok: false, reason: '本局已经结束' }
-    const cost = this.rebuildCost()
+    const cost = this.rebuildCost(padId)
     if (this.state.coins < cost) return { ok: false, reason: '金币不够' }
     this.state.coins -= cost
     tower.state = 'ok'
@@ -260,15 +326,20 @@ export class DefenseSim {
     return { ok: true }
   }
 
-  sellRefund(): number {
-    return Math.round(CANNON.cost * CANNON.refundRate)
+  sellRefund(padId?: string): number {
+    const t = padId ? this.state.towers.get(padId) : undefined
+    return Math.round(
+      t
+        ? totalInvestment(t.kind, t.level) * TOWERS[t.kind].refundRate
+        : ARROW.cost * ARROW.refundRate,
+    )
   }
 
   sell(padId: string): CommandResult {
     const tower = this.state.towers.get(padId)
     if (!tower) return { ok: false, reason: '这里没有工事' }
     if (this.state.phase === 'over') return { ok: false, reason: '本局已经结束' }
-    if (tower.state === 'ok') this.state.coins += this.sellRefund()
+    if (tower.state === 'ok') this.state.coins += this.sellRefund(padId)
     this.state.towers.delete(padId)
     return { ok: true }
   }
@@ -278,6 +349,44 @@ export class DefenseSim {
     if (this.state.phase !== 'prep') return { ok: false, reason: '现在不是备战期' }
     this.state.coins += Math.floor(this.state.countdown * 0.5)
     this.beginWave()
+    return { ok: true }
+  }
+
+  /** Only prep checkpoints are persisted. Exiting during combat restores its starting layout. */
+  save(): DefenseCheckpoint {
+    if (this.state.phase !== 'prep' && this.checkpoint)
+      return structuredClone({ ...this.checkpoint, wavesCleared: this.state.wavesCleared })
+    const s = this.state
+    return {
+      version: 1,
+      wave: s.wave,
+      countdown: Math.max(0, s.countdown),
+      coins: s.coins,
+      coreHp: s.coreHp,
+      wavesCleared: s.wavesCleared,
+      towers: [...s.towers.values()].map((t) => ({ ...t })),
+    }
+  }
+
+  restore(value: unknown): boolean {
+    const save = parseCheckpoint(value, this.pads)
+    if (!save) return false
+    this.restart()
+    Object.assign(this.state, save, {
+      phase: 'prep',
+      coreMax: CORE.maxHp,
+      towers: new Map(save.towers.map((t) => [t.padId, { ...t, cooldown: 0.5, recoil: 0 }])),
+    })
+    this.checkpoint = structuredClone(save)
+    return true
+  }
+
+  retry(): CommandResult {
+    if (this.state.phase !== 'over' || !this.checkpoint)
+      return { ok: false, reason: '没有可重试的波次' }
+    const best = this.state.wavesCleared
+    this.restore(this.checkpoint)
+    this.state.wavesCleared = best
     return { ok: true }
   }
 
@@ -293,6 +402,8 @@ export class DefenseSim {
   }
 
   private beginWave(): void {
+    this.checkpoint = this.save()
+    this.checkpoint.countdown = 0
     const { wave } = this.state
     const entries: SpawnEntry[] = []
     let n = 0
@@ -326,7 +437,11 @@ export class DefenseSim {
     }
     if (s.phase === 'wave') {
       this.waveTime += dt
-      while (this.spawnQueue.length && this.spawnQueue[0]!.at <= this.waveTime) {
+      while (
+        this.state.enemies.length < LIMITS.enemies &&
+        this.spawnQueue.length &&
+        this.spawnQueue[0]!.at <= this.waveTime
+      ) {
         const entry = this.spawnQueue.shift()!
         this.spawn(entry.kind, entry.lane)
       }
@@ -341,7 +456,12 @@ export class DefenseSim {
       this.events.push({ type: 'over', wave: s.wave })
       return
     }
-    if (s.phase === 'wave' && this.spawnQueue.length === 0 && !s.enemies.some((e) => e.alive)) {
+    if (
+      s.phase === 'wave' &&
+      this.spawnQueue.length === 0 &&
+      !s.enemies.some((e) => e.alive) &&
+      s.shells.length === 0
+    ) {
       const reward = WAVE.clearBase + WAVE.clearPerWave * s.wave
       s.coins += reward
       s.wavesCleared = Math.max(s.wavesCleared, s.wave)
@@ -394,13 +514,26 @@ export class DefenseSim {
         if (enemy.gunCooldown <= 0) {
           const target = this.nearestTower(pose.x, pose.z, def.gun.range)
           if (target) {
-            enemy.gunCooldown = def.gun.interval
-            target.hp -= def.gun.damage
-            this.events.push({ type: 'towerHit', padId: target.padId })
-            if (target.hp <= 0) {
-              target.hp = 0
-              target.state = 'ruin'
-              this.events.push({ type: 'towerDown', padId: target.padId })
+            if (s.shells.length < LIMITS.projectiles) {
+              enemy.gunCooldown = def.gun.interval
+              const pad = this.pads.get(target.padId)!
+              const dist = Math.hypot(pose.x - pad.x, pose.z - pad.z)
+              s.shells.push({
+                id: this.nextId++,
+                sx: pose.x,
+                sy: -11,
+                sz: pose.z,
+                ex: pad.x,
+                ez: pad.z,
+                ey: (pad.lift ?? 0) + 1.8 * (pad.scale ?? 1),
+                t: 0,
+                duration: Math.max(0.15, dist / (def.weapon === 'bullet' ? 85 : 32)),
+                weapon: def.weapon,
+                damage: def.gun.damage,
+                splash: 0,
+                targetPad: target.padId,
+              })
+              this.events.push({ type: 'enemyShot', x: pose.x, z: pose.z, weapon: def.weapon })
             }
           }
         }
@@ -450,34 +583,49 @@ export class DefenseSim {
       tower.recoil = Math.max(0, tower.recoil - dt * 4)
       if (tower.state !== 'ok') continue
       tower.cooldown -= dt
+      const def = towerStats(tower.kind, tower.level)
       const pad = this.pads.get(tower.padId)!
       // 目标：射程内沿航线走得最远的那艘（最前）。
       let target: Enemy | null = null
       for (const enemy of this.state.enemies) {
         if (!enemy.alive) continue
         const pose = enemyPose(enemy)
-        if (Math.hypot(pose.x - pad.x, pose.z - pad.z) > CANNON.range) continue
+        if (Math.hypot(pose.x - pad.x, pose.z - pad.z) > def.range) continue
         if (!target || enemy.s > target.s) target = enemy
       }
       if (!target) continue
       const now = enemyPose(target)
       tower.angle = Math.atan2(now.z - pad.z, now.x - pad.x)
       if (tower.cooldown > 0) continue
+      if (this.state.shells.length >= LIMITS.projectiles) continue
       // 提前量：迭代求炮弹到达时目标会在哪儿。
-      let t = Math.hypot(now.x - pad.x, now.z - pad.z) / CANNON.shellSpeed
+      let t = Math.hypot(now.x - pad.x, now.z - pad.z) / def.shellSpeed
       let aim = now
       for (let i = 0; i < 3; i++) {
         aim = target.landed ? now : enemyPose(target, target.s + target.speed * t)
-        t = Math.hypot(aim.x - pad.x, aim.z - pad.z) / CANNON.shellSpeed
+        t = Math.hypot(aim.x - pad.x, aim.z - pad.z) / def.shellSpeed
       }
-      tower.cooldown = CANNON.interval
+      tower.cooldown = def.interval
       tower.recoil = 1
       tower.angle = Math.atan2(aim.z - pad.z, aim.x - pad.x)
+      const anchor = TOWER_ANCHORS[tower.kind]
+      const scale = pad.scale ?? 1
+      const muzzle = anchor.muzzle
+      const sx =
+        pad.x + (Math.cos(tower.angle) * muzzle[0] - Math.sin(tower.angle) * muzzle[2]) * scale
+      const sz =
+        pad.z + (Math.sin(tower.angle) * muzzle[0] + Math.cos(tower.angle) * muzzle[2]) * scale
+      const sy = (pad.lift ?? 0) + (anchor.headY + muzzle[1]) * scale
       this.state.shells.push({
+        weapon: def.weapon,
+        damage: def.damage,
+        splash: def.splash,
+        targetEnemy: target.id,
+        ey: -11.6,
         id: this.nextId++,
-        sx: pad.x,
-        sy: (pad.lift ?? 0) + 2.4 * (pad.scale ?? 1),
-        sz: pad.z,
+        sx,
+        sy,
+        sz,
         ex: aim.x,
         ez: aim.z,
         t: 0,
@@ -485,10 +633,11 @@ export class DefenseSim {
       })
       this.events.push({
         type: 'shot',
+        weapon: def.weapon,
         padId: tower.padId,
-        x: pad.x,
-        y: (pad.lift ?? 0) + 2.4 * (pad.scale ?? 1),
-        z: pad.z,
+        x: sx,
+        y: sy,
+        z: sz,
       })
     }
   }
@@ -502,15 +651,27 @@ export class DefenseSim {
         alive.push(shell)
         continue
       }
+      if (shell.targetPad) {
+        const target = s.towers.get(shell.targetPad)
+        if (target?.state === 'ok') {
+          target.hp = Math.max(0, target.hp - shell.damage)
+          this.events.push({ type: 'towerHit', padId: target.padId })
+          if (target.hp === 0) {
+            target.state = 'ruin'
+            this.events.push({ type: 'towerDown', padId: target.padId })
+          }
+        }
+        continue
+      }
       let hitAny = false
       for (const enemy of s.enemies) {
-        if (!enemy.alive) continue
+        if (!enemy.alive || (shell.splash === 0 && enemy.id !== shell.targetEnemy)) continue
         const pose = enemyPose(enemy)
         const def = ENEMIES[enemy.kind]
-        if (Math.hypot(pose.x - shell.ex, pose.z - shell.ez) > CANNON.splash + def.radius) continue
+        if (Math.hypot(pose.x - shell.ex, pose.z - shell.ez) > shell.splash + def.radius) continue
         hitAny = true
         enemy.flash = 1
-        enemy.hp -= CANNON.damage
+        enemy.hp -= Math.max(1, shell.damage - def.armor)
         if (enemy.hp <= 0) {
           enemy.alive = false
           enemy.sink = 0.001
@@ -524,7 +685,13 @@ export class DefenseSim {
           })
         }
       }
-      this.events.push({ type: 'splash', x: shell.ex, z: shell.ez, hit: hitAny })
+      this.events.push({
+        type: 'splash',
+        x: shell.ex,
+        z: shell.ez,
+        hit: hitAny,
+        weapon: shell.weapon,
+      })
     }
     s.shells = alive
   }

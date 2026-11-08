@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CANNON, CORE, LANES, START_COINS, waveGroups } from './defenseData'
+import { ARROW, CANNON, CORE, LANES, START_COINS, waveGroups } from './defenseData'
 import { CORE_POSITION, PADS } from './defensePads'
 import { DefenseSim, enemyPose, lanePose, laneLength, type Enemy } from './defenseSim'
 import { CLIFF_LAYOUT, containsPoint, shoreDistance } from '../cliffFortressTerrain'
@@ -100,11 +100,13 @@ describe('炮位与航线数据', () => {
     expect([p.x, p.z]).toEqual([end[0], end[1]])
   })
 
-  it('波次编排：船数随波数增长，第 3 波起有武装渔船', () => {
+  it('波次编排：船数随波数增长，第 3 波起有弓船，第 6 波起才有火炮船', () => {
     const count = (n: number) => waveGroups(n).reduce((s, g) => s + g.count, 0)
     expect(count(5)).toBeGreaterThan(count(1))
     expect(waveGroups(2).some((g) => g.kind === 'gunboat')).toBe(false)
-    expect(waveGroups(3).some((g) => g.kind === 'gunboat')).toBe(true)
+    expect(waveGroups(3).some((g) => g.kind === 'longboat')).toBe(true)
+    expect(waveGroups(3).some((g) => g.kind === 'gunboat')).toBe(false)
+    expect(waveGroups(6).some((g) => g.kind === 'gunboat')).toBe(true)
   })
 })
 
@@ -112,11 +114,12 @@ describe('指令与经济', () => {
   it('建造扣钱、重复建造与钱不够都被拒绝', () => {
     const sim = new DefenseSim(PADS)
     expect(sim.build('bay-1')).toEqual({ ok: true })
-    expect(sim.state.coins).toBe(START_COINS - CANNON.cost)
+    expect(sim.state.coins).toBe(START_COINS - ARROW.cost)
     expect(sim.build('bay-1').ok).toBe(false)
     expect(sim.build('bay-2')).toEqual({ ok: true })
     expect(sim.build('bay-3')).toEqual({ ok: true })
-    expect(sim.build('coast-1').ok).toBe(false)
+    expect(sim.build('coast-1').ok).toBe(true)
+    expect(sim.build('coast-2').ok).toBe(false)
     expect(sim.build('nope').ok).toBe(false)
   })
 
@@ -125,7 +128,7 @@ describe('指令与经济', () => {
     sim.build('bay-1')
     const before = sim.state.coins
     sim.sell('bay-1')
-    expect(sim.state.coins).toBe(before + Math.round(CANNON.cost * 0.7))
+    expect(sim.state.coins).toBe(before + Math.round(ARROW.cost * 0.7))
     const coins = sim.state.coins
     const countdown = sim.state.countdown
     expect(sim.startWave().ok).toBe(true)
@@ -215,12 +218,12 @@ describe('一局流程', () => {
       gunCooldown: 0,
     } satisfies Enemy)
     sim.state.phase = 'wave'
-    sim.step(0.2)
+    sim.step(0.5)
     expect(tower.state).toBe('ruin')
     expect(sim.drainEvents().some((e) => e.type === 'towerDown')).toBe(true)
     sim.state.coins = 100
     expect(sim.rebuild(pad.id)).toEqual({ ok: true })
-    expect(sim.state.coins).toBe(100 - Math.round(CANNON.cost * 0.6))
+    expect(sim.state.coins).toBe(100 - Math.round(ARROW.cost * 0.6))
     expect(tower.state).toBe('ok')
   })
 

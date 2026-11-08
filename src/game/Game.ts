@@ -345,6 +345,8 @@ export class Game {
     const defense = this.sceneManager.scene.children.map(getDefense).find(Boolean)
     if (defense) {
       this.defense = defense
+      if (typeof localStorage !== 'undefined')
+        defense.configurePersistence(localStorage, this.saveSlotId)
       this.defenseUnsubscribe = defense.subscribe((view) =>
         useGameStore.getState().setDefense(view),
       )
@@ -1173,7 +1175,7 @@ export class Game {
       100,
     )
     this.updateCleanliness(true)
-    this.visitorPool.restore(save.visitors)
+    this.visitorPool.restore(this.defense ? [] : save.visitors)
     this.clock.restoreElapsedGameSeconds(save.statistics.elapsedGameSeconds)
     const storedDayIndex = save.missions.daily?.dayIndex ?? -1
     const nowDayIndex = Math.floor(
@@ -1209,6 +1211,7 @@ export class Game {
   }
 
   private async persistCurrentGame(): Promise<boolean> {
+    this.defense?.flushSave()
     const build = this.parkBuildSystem.getSnapshot()
     const missions = this.tutorialMissions.getSnapshot()
     const save = createGameSave({
@@ -1699,7 +1702,7 @@ export class Game {
       weatherState.daylight,
       this.animalHabitats,
     )
-    this.visitorSystem.update(deltaSeconds, elapsedGameSeconds)
+    if (!this.defense) this.visitorSystem.update(deltaSeconds, elapsedGameSeconds)
     this.facilitySystem.update(deltaSeconds)
     this.maintenanceSystem.update(deltaSeconds)
     this.parkEventSystem.update(deltaSeconds)

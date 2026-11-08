@@ -125,6 +125,7 @@ export function Hud({
     isGridVisible,
     isPaused,
     coins,
+    defense,
     speed,
     visitorCount,
     visitors,
@@ -158,8 +159,8 @@ export function Hud({
         </div>
 
         <div className="resource-list" aria-label="公园资源">
-          <span className="resource-coins">🪙 {coins}</span>
-          <span className="resource-visitors">👨‍👩‍👧 {visitorCount}</span>
+          <span className="resource-coins">🪙 {defense?.coins ?? coins}</span>
+          {!defense && <span className="resource-visitors">👨‍👩‍👧 {visitorCount}</span>}
           <span className="resource-stars">⭐ {availableHappyStars}</span>
           {onCastWeatherMagic && (
             <WeatherMagicButton
@@ -168,7 +169,7 @@ export function Hud({
               onCast={onCastWeatherMagic}
             />
           )}
-          <span className="resource-cleanliness">🧹 {Math.round(cleanliness)}%</span>
+          {!defense && <span className="resource-cleanliness">🧹 {Math.round(cleanliness)}%</span>}
           <span className="resource-level">
             🏅 Lv.{parkLevel} · XP {experience}
           </span>

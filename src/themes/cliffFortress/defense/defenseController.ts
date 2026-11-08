@@ -1,9 +1,22 @@
 import * as THREE from 'three'
 
-import { CANNON, ENEMIES, LANES, TOWER_LIST } from './defenseData'
+import {
+  ARROW,
+  ENEMIES,
+  LANES,
+  TOWER_LIST,
+  TOWERS,
+  isTowerKind,
+  towerStats,
+  upgradePrice,
+  waveGroups,
+  eraAt,
+  type Era,
+} from './defenseData'
 import { PADS } from './defensePads'
 import { createDefenseRenderer } from './defenseRender'
 import { DefenseSim, type CommandResult, type DefenseEvent } from './defenseSim'
+import { defenseStorageKey } from './defenseSave'
 import { GROUND_Y } from '../cliffFortressLand'
 
 /** 给 HUD 看的精简视图：只含 UI 需要的字段，值不变时不重复发布。 */
@@ -11,6 +24,12 @@ export interface DefenseView {
   phase: 'prep' | 'wave' | 'over'
   wave: number
   countdown: number
+  earlyBonus: number
+  era: Era
+  nextUnlock: string
+  tutorial: string | null
+  upgradeCost: number
+  repairCost: number
   coins: number
   coreHp: number
   coreMax: number
@@ -20,7 +39,16 @@ export interface DefenseView {
   towerCost: number
   towerRange: number
   /** 建造栏的工事清单。 */
-  towers: { id: string; name: string; icon: string; blurb: string; cost: number; range: number }[]
+  towers: {
+    id: string
+    name: string
+    icon: string
+    blurb: string
+    cost: number
+    range: number
+    unlockWave: number
+    locked: boolean
+  }[]
   /** 已在建造栏里选中、等着点炮位落地的工事 id。 */
   armed: string | null
   rebuildCost: number
@@ -33,6 +61,7 @@ export interface DefenseView {
     status: 'empty' | 'ok' | 'ruin'
     hp: number
     maxHp: number
+    level: number
   }
   message: string | null
 }
@@ -40,6 +69,10 @@ export interface DefenseView {
 export type DefenseCommand =
   | { type: 'build' }
   | { type: 'rebuild' }
+  | { type: 'upgrade' }
+  | { type: 'repair' }
+  | { type: 'retry' }
+  | { type: 'dismissTutorial' }
   | { type: 'sell' }
   | { type: 'startWave' }
   | { type: 'restart' }
@@ -57,6 +90,8 @@ export interface DefenseController {
   pickPad(ray: THREE.Ray): string | null
   select(padId: string | null): void
   command(command: DefenseCommand): void
+  flushSave(): void
+  configurePersistence(storage: Pick<Storage, 'getItem' | 'setItem'>, saveSlotId: string): void
   getView(): DefenseView
   subscribe(listener: (view: DefenseView) => void): () => void
   dispose(): void
@@ -81,6 +116,21 @@ export function createDefenseController(): DefenseController {
   let extra = 0
   let lastKey = ''
   let publishAccum = 0
+  let saveAccum = 0
+  let tutorialDone = false
+  let persistence: { storage: Pick<Storage, 'getItem' | 'setItem'>; key: string } | null = null
+  let lastSave = ''
+  const persist = () => {
+    if (!persistence) return
+    const value = JSON.stringify({ ...sim.save(), tutorialDone })
+    if (value === lastSave) return
+    try {
+      persistence.storage.setItem(persistence.key, value)
+      lastSave = value
+    } catch {
+      say('本机存档写入失败，请检查浏览器存储空间')
+    }
+  }
 
   const say = (text: string) => {
     message = text
@@ -91,7 +141,24 @@ export function createDefenseController(): DefenseController {
     const s = sim.state
     const pad = selected ? sim.getPad(selected) : undefined
     const tower = selected ? s.towers.get(selected) : undefined
+    const def = tower ? towerStats(tower.kind, tower.level) : ARROW
+    const next = TOWER_LIST.find((t) => t.unlockWave > s.wave)
     return {
+      earlyBonus: Math.max(0, Math.floor(s.countdown * 0.5)),
+      era: eraAt(s.wave),
+      nextUnlock: next
+        ? `第 ${next.unlockWave} 波解锁${next.name}`
+        : '全部工事已解锁 · 继续守卫海岸',
+      tutorial:
+        tutorialDone || s.wave > 1
+          ? null
+          : !s.towers.size
+            ? '① 右下角打开建造，选择箭塔，再点发亮的工位。'
+            : s.towers.size < 2
+              ? '② 两条航线都要防守：海岸和要塞各放一座箭塔。'
+              : '③ 点击提前出击。敌方会射箭，受损后可修理或升级。',
+      upgradeCost: tower && tower.level < 3 ? upgradePrice(tower.kind, tower.level) : 0,
+      repairCost: selected ? sim.repairCost(selected) : 0,
       phase: s.phase,
       wave: s.wave,
       countdown: Math.max(0, Math.ceil(s.countdown)),
@@ -100,9 +167,9 @@ export function createDefenseController(): DefenseController {
       coreMax: s.coreMax,
       wavesCleared: s.wavesCleared,
       enemiesLeft: s.enemies.filter((e) => e.alive).length,
-      towerName: CANNON.name,
-      towerCost: CANNON.cost,
-      towerRange: CANNON.range,
+      towerName: def.name,
+      towerCost: def.cost,
+      towerRange: def.range,
       towers: TOWER_LIST.map((t) => ({
         id: t.id,
         name: t.name,
@@ -110,12 +177,14 @@ export function createDefenseController(): DefenseController {
         blurb: t.blurb,
         cost: t.cost,
         range: t.range,
+        unlockWave: t.unlockWave,
+        locked: s.wave < t.unlockWave,
       })),
       armed,
-      rebuildCost: sim.rebuildCost(),
-      sellRefund: sim.sellRefund(),
+      rebuildCost: sim.rebuildCost(selected ?? undefined),
+      sellRefund: sim.sellRefund(selected ?? undefined),
       laneNames: LANES.map((l) => l.name),
-      enemyNames: Object.values(ENEMIES).map((e) => e.name),
+      enemyNames: [...new Set(waveGroups(s.wave).map((g) => ENEMIES[g.kind].name))],
       selected:
         pad && selected
           ? {
@@ -123,7 +192,8 @@ export function createDefenseController(): DefenseController {
               label: pad.label,
               status: tower ? tower.state : 'empty',
               hp: Math.round(tower?.hp ?? 0),
-              maxHp: tower?.maxHp ?? CANNON.hp,
+              maxHp: tower?.maxHp ?? def.hp,
+              level: tower?.level ?? 0,
             }
           : null,
       message,
@@ -160,6 +230,11 @@ export function createDefenseController(): DefenseController {
       handleEvents(sim.drainEvents())
       messageLeft -= dt
       if (messageLeft <= 0) message = null
+      saveAccum += dt
+      if (saveAccum >= 1) {
+        saveAccum = 0
+        persist()
+      }
       publishAccum += dt
       if (publishAccum >= 0.1) {
         publishAccum = 0
@@ -168,7 +243,7 @@ export function createDefenseController(): DefenseController {
     },
     frame(dt) {
       extra = Math.min(0.1, extra + dt)
-      renderer.update(sim, extra, dt, selected, armed !== null)
+      renderer.update(sim, extra, dt, selected, armed)
     },
     pickPad(ray) {
       let best: string | null = null,
@@ -188,9 +263,10 @@ export function createDefenseController(): DefenseController {
     },
     select(padId) {
       // 建造栏里选中了工事：点空炮位直接落地，并保持选中方便连造。
-      if (padId && armed && !sim.state.towers.has(padId)) {
+      if (padId && isTowerKind(armed) && !sim.state.towers.has(padId)) {
         selected = padId
-        result(sim.build(padId), `建好了${CANNON.name}`)
+        result(sim.build(padId, armed), `建好了${TOWERS[armed].name}`)
+        persist()
         publish(true)
         return
       }
@@ -200,7 +276,20 @@ export function createDefenseController(): DefenseController {
     command(command) {
       switch (command.type) {
         case 'build':
-          if (selected) result(sim.build(selected), `建好了${CANNON.name}`)
+          if (selected && isTowerKind(armed))
+            result(sim.build(selected, armed), `建好了${TOWERS[armed].name}`)
+          break
+        case 'upgrade':
+          if (selected) result(sim.upgrade(selected), '工事升级完成')
+          break
+        case 'repair':
+          if (selected) result(sim.repair(selected), '修理完成')
+          break
+        case 'retry':
+          result(sim.retry(), '回到本波备战，重新布防吧')
+          break
+        case 'dismissTutorial':
+          tutorialDone = true
           break
         case 'rebuild':
           if (selected) result(sim.rebuild(selected), '重建完成')
@@ -209,6 +298,7 @@ export function createDefenseController(): DefenseController {
           if (selected) result(sim.sell(selected), '已拆除，退回部分金币')
           break
         case 'startWave':
+          tutorialDone = true
           result(sim.startWave(), '出击！')
           break
         case 'restart':
@@ -222,9 +312,34 @@ export function createDefenseController(): DefenseController {
           armed = null
           break
         case 'arm':
+          if (
+            command.tower !== null &&
+            (!isTowerKind(command.tower) || TOWERS[command.tower].unlockWave > sim.state.wave)
+          ) {
+            say('这个时代还没有解锁该工事')
+            break
+          }
           armed = command.tower
           if (armed) selected = null
           break
+      }
+      persist()
+      publish(true)
+    },
+    flushSave: persist,
+    configurePersistence(storage, saveSlotId) {
+      persistence = { storage, key: defenseStorageKey(saveSlotId) }
+      try {
+        const raw = storage.getItem(persistence.key)
+        if (raw) {
+          const save: unknown = JSON.parse(raw)
+          if (sim.restore(save)) {
+            tutorialDone = !!(save as { tutorialDone?: boolean }).tutorialDone
+            say('已恢复本波备战进度')
+          } else say('海防存档不兼容，开始新的防守')
+        }
+      } catch {
+        say('本机存档暂不可用，本局仍可游玩')
       }
       publish(true)
     },
@@ -235,6 +350,7 @@ export function createDefenseController(): DefenseController {
       return () => listeners.delete(listener)
     },
     dispose() {
+      persist()
       listeners.clear()
       renderer.dispose()
     },

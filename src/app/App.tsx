@@ -62,6 +62,10 @@ import { ThemeSelectionScreen } from '../ui/ThemeSelectionScreen'
 import { evaluateThemeUnlock, type ThemeUnlockStats } from '../themes/themeUnlock'
 import { VisitorPanel } from '../ui/VisitorPanel'
 import { BoatHud } from '../ui/BoatHud'
+import {
+  copyDefenseCheckpoint,
+  deleteDefenseCheckpoint,
+} from '../themes/cliffFortress/defense/defenseSave'
 import { DefenseBuildMenu, DefenseHud } from '../ui/DefenseHud'
 import { FishBook } from '../ui/FishBook'
 import { FishingPanel } from '../ui/FishingPanel'
@@ -660,6 +664,11 @@ export function App() {
 
       await slotRepository.save(copy)
       await saveRepository.save(getSaveSlotStorageKey(copy.ownerScope, copy.id), copiedSave)
+      copyDefenseCheckpoint(
+        localStorage,
+        getSaveSlotStorageKey(slot.ownerScope, slot.id),
+        getSaveSlotStorageKey(copy.ownerScope, copy.id),
+      )
       await collectionService.copy(slot.ownerScope, slot.id, copy.ownerScope, copy.id)
       if (auth.session && syncService) {
         const result = await syncService.syncSlot(ownerScope, auth.session.user.id, copy.id)
@@ -700,6 +709,7 @@ export function App() {
       const slot = await getSlot(themeId, slotId)
       if (!window.confirm(`确定删除“${slot.name}”吗？本机进度将被删除。`)) return
       await saveRepository.delete(getSaveSlotStorageKey(slot.ownerScope, slot.id))
+      deleteDefenseCheckpoint(localStorage, getSaveSlotStorageKey(slot.ownerScope, slot.id))
       // 图鉴跟着乐园走：本机这一本清掉；云端那本由 deleted_at 触发器删。
       await collectionService.clear(slot.ownerScope, slot.id)
       if (auth.session && slot.ownerScope === ownerScope) {

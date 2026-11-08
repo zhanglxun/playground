@@ -73,3 +73,86 @@ describe('海防渲染模型', () => {
     }
   })
 })
+
+describe('动态实例池与渲染预算', () => {
+  it('80 艘混编船、15 座三级工事、128 发双向弹丸保持固定批次，模型等级接线正确', async () => {
+    const { createDefenseRenderer } = await import('./defenseRender')
+    const { DefenseSim } = await import('./defenseSim')
+    const { PADS } = await import('./defensePads')
+    const { LIMITS, TOWER_LIST, towerStats } = await import('./defenseData')
+    const { CLIFF_BUDGET } = await import('../renderBudget')
+    const { summarizeSceneCost } = await import('../../../rendering/sceneCost')
+    const renderer = createDefenseRenderer(),
+      sim = new DefenseSim(PADS)
+    sim.state.wave = 12
+    sim.state.coins = 100000
+    PADS.forEach((pad, i) => {
+      sim.build(pad.id, TOWER_LIST[i % TOWER_LIST.length]!.id)
+      sim.upgrade(pad.id)
+      sim.upgrade(pad.id)
+      sim.state.towers.get(pad.id)!.hp *= 0.5
+    })
+    const kinds = Object.keys(ENEMIES) as EnemyKind[]
+    for (let i = 0; i < LIMITS.enemies; i++)
+      sim.state.enemies.push({
+        id: i,
+        kind: kinds[i % kinds.length]!,
+        lane: i % 2 ? 'B' : 'C',
+        s: 35,
+        hp: 50,
+        maxHp: 100,
+        speed: 3,
+        lat: 0,
+        phase: 0,
+        landed: false,
+        landTimer: 0,
+        flash: 0,
+        alive: true,
+        sink: 0,
+        gunCooldown: 0,
+      })
+    for (let i = 0; i < LIMITS.projectiles; i++)
+      sim.state.shells.push({
+        id: 1000 + i,
+        sx: 0,
+        sy: 2,
+        sz: 0,
+        ex: 10,
+        ez: 10,
+        ey: -11,
+        t: 0,
+        duration: 1,
+        weapon: ['arrow', 'bolt', 'shell', 'bullet'][i % 4] as
+          'arrow' | 'bolt' | 'shell' | 'bullet',
+        damage: 1,
+        splash: 0,
+      })
+    renderer.update(sim, 0, 0, PADS[0]!.id, null)
+    const cost = summarizeSceneCost(renderer.root)
+    console.info('DEFENSE_WORST_COST', JSON.stringify(cost))
+    expect(cost.drawCalls).toBeLessThanOrEqual(CLIFF_BUDGET.defenseDrawCalls)
+    expect(cost.triangles).toBeLessThanOrEqual(CLIFF_BUDGET.defenseTriangles)
+    expect(cost.materials).toBeLessThanOrEqual(CLIFF_BUDGET.defenseMaterials)
+    let boats = 0,
+      shots = 0
+    renderer.root.traverse((o) => {
+      if (o instanceof THREE.InstancedMesh && o.name.startsWith('海盗/')) boats += o.count
+      if (o instanceof THREE.InstancedMesh && o.name.startsWith('弹道/')) shots += o.count
+    })
+    expect(boats).toBe(LIMITS.enemies)
+    expect(shots).toBe(LIMITS.projectiles)
+    const ring = renderer.root.getObjectByName('射程圈')!
+    const tower = sim.state.towers.get(PADS[0]!.id)!
+    expect(ring.scale.x).toBe(towerStats(tower.kind, tower.level).range)
+    const model = renderer.root.getObjectByName(`炮位 ${PADS[0]!.id}`)!
+    expect((model.children[2] as THREE.Mesh).position.y).toBe(3.4)
+    // More enemies fill existing batches rather than adding scene objects or materials.
+    const objects = cost.objects
+    sim.state.enemies.length = 1
+    renderer.update(sim, 0, 0, null, null)
+    expect(summarizeSceneCost(renderer.root).objects).toBe(objects)
+    renderer.dispose()
+    renderer.dispose()
+    expect(renderer.root.children).toHaveLength(0)
+  })
+})

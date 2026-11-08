@@ -1,0 +1,44 @@
+import * as THREE from 'three'
+import { createTowerModel } from './towers'
+import { createBoatModel } from './boats'
+import { paint } from './legacy'
+import type { BoatModel, TowerModel } from './contract'
+
+export const TOWER_MODELS: Record<string, () => TowerModel> = {
+  arrow: () => createTowerModel('arrow'),
+  ballista: () => createTowerModel('ballista'),
+  cannon: () => createTowerModel('cannon'),
+  machinegun: () => createTowerModel('machinegun'),
+}
+export const BOAT_MODELS: Record<string, () => BoatModel> = {
+  skiff: () => createBoatModel('skiff'),
+  longboat: () => createBoatModel('longboat'),
+  gunboat: () => createBoatModel('gunboat'),
+  raider: () => createBoatModel('raider'),
+  transport: () => createBoatModel('transport'),
+}
+/** Fallbacks keep a newly registered gameplay id runnable before its geometry is delivered. */
+export function getTowerModel(id: string): TowerModel {
+  const build = Object.hasOwn(TOWER_MODELS, id) ? TOWER_MODELS[id] : undefined
+  if (build) return build()
+  return {
+    levels: [1, 2, 3].map(() => ({
+      base: paint(new THREE.BoxGeometry(2, 1, 2).translate(0, 0.5, 0), 0x888888),
+      head: paint(new THREE.BoxGeometry(2, 0.5, 0.5).translate(0.5, 0.25, 0), 0x999999),
+      headY: 1,
+      muzzle: [1.5, 0.25, 0],
+      footprint: 1.5,
+    })) as unknown as TowerModel['levels'],
+  }
+}
+export function getBoatModel(id: string): BoatModel {
+  const build = Object.hasOwn(BOAT_MODELS, id) ? BOAT_MODELS[id] : undefined
+  if (build) return build()
+  return {
+    geometry: paint(new THREE.BoxGeometry(3, 1, 1), 0x888888),
+    length: 3,
+    width: 1,
+    mast: [0, 1, 0],
+    wakeAnchor: [-1.5, 0, 0],
+  }
+}

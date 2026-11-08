@@ -5202,3 +5202,34 @@ button:disabled {
   min-height: 42px;
   border-radius: 12px;
 }
+
+.defense-era,
+.defense-preview {
+  margin: 0;
+  font-size: 0.76rem;
+  color: #f1dbb3;
+  line-height: 1.5;
+}
+
+.defense-tutorial {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  background: rgb(97 173 167 / 15%);
+  border-radius: 0.5rem;
+  font-size: 0.78rem;
+}
+
+.defense-tutorial button {
+  flex-shrink: 0;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentcolor;
+  border-radius: 0.3rem;
+  cursor: pointer;
+}
+
+.defense-pad-actions {
+  flex-wrap: wrap;
+}

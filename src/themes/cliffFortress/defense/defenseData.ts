@@ -1,13 +1,17 @@
 /**
- * 崖岛要塞海防塔防 · MVP 数据（1.17.0 设计稿的最小子集）。
+ * 崖岛要塞海防：古代弓弩 → 火药 → 近现代的分时代数据。
  *
- * MVP 只有：两条海线（B 海湾线、C 东海线）、一种工事（岸防炮）、两种海盗（划艇、武装渔船）、
- * 8 个炮位。所有常数集中在这里，模拟与测试共用同一份，调数值只改这个文件。
+ * 两条海线、15 个固定工位；数值和时代门槛由模拟与 HUD 共用。
  * 设计稿：docs/planning/1.17.0-崖岛要塞玩法升级计划.md
  */
 
 export type LaneId = 'B' | 'C'
-export type EnemyKind = 'skiff' | 'gunboat'
+export type EnemyKind = 'skiff' | 'longboat' | 'gunboat' | 'raider' | 'transport'
+export type TowerKind = 'arrow' | 'ballista' | 'cannon' | 'machinegun'
+export type WeaponKind = 'arrow' | 'bolt' | 'shell' | 'bullet'
+export type Era = '古代海防' | '火药海战' | '近现代海战'
+export const eraAt = (wave: number): Era =>
+  wave < 6 ? '古代海防' : wave < 11 ? '火药海战' : '近现代海战'
 export type XZ = readonly [x: number, z: number]
 
 export interface LaneDef {
@@ -54,6 +58,10 @@ export interface EnemyDef {
   kind: EnemyKind
   name: string
   hp: number
+  armor: number
+  threat: number
+  unlockWave: number
+  weapon: WeaponKind
   /** 沿航线的速度，单位/秒。 */
   speed: number
   /** 登陆成功后每次“洗劫”造成的防线耐久损失。 */
@@ -73,8 +81,13 @@ export interface EnemyDef {
 export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
   skiff: {
     kind: 'skiff',
-    name: '划艇',
-    hp: 30,
+    name: '弓手划艇',
+    hp: 44,
+    armor: 0,
+    threat: 2,
+    unlockWave: 1,
+    weapon: 'arrow',
+    gun: { range: 22, damage: 4, interval: 2.4 },
     speed: 4.4,
     landDamage: 1,
     steal: 6,
@@ -82,22 +95,76 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
     radius: 1.4,
     length: 3,
   },
+  longboat: {
+    kind: 'longboat',
+    name: '盾牌弓船',
+    hp: 100,
+    armor: 1,
+    threat: 5,
+    unlockWave: 3,
+    weapon: 'bolt',
+    speed: 3.2,
+    landDamage: 2,
+    steal: 10,
+    bounty: 15,
+    radius: 1.8,
+    length: 4.6,
+    gun: { range: 23, damage: 7, interval: 2.1 },
+  },
+  raider: {
+    kind: 'raider',
+    name: '快艇突袭艇',
+    hp: 105,
+    armor: 0,
+    threat: 6,
+    unlockWave: 11,
+    weapon: 'bullet',
+    speed: 6.2,
+    landDamage: 2,
+    steal: 12,
+    bounty: 18,
+    radius: 1.3,
+    length: 3.4,
+    gun: { range: 18, damage: 3, interval: 0.45 },
+  },
+  transport: {
+    kind: 'transport',
+    name: '装甲运输船',
+    hp: 360,
+    armor: 5,
+    threat: 15,
+    unlockWave: 8,
+    weapon: 'shell',
+    speed: 2.3,
+    landDamage: 4,
+    steal: 24,
+    bounty: 45,
+    radius: 2.5,
+    length: 7,
+    gun: { range: 22, damage: 10, interval: 2.8 },
+  },
   gunboat: {
     kind: 'gunboat',
     name: '武装渔船',
-    hp: 90,
+    hp: 170,
+    armor: 3,
+    threat: 8,
+    unlockWave: 6,
+    weapon: 'shell',
     speed: 2.6,
     landDamage: 2,
     steal: 14,
     bounty: 18,
     radius: 2.2,
     length: 5,
-    gun: { range: 13, damage: 6, interval: 2 },
+    gun: { range: 26, damage: 12, interval: 2.8 },
   },
 }
 
 export interface TowerDef {
-  id: 'cannon'
+  id: TowerKind
+  weapon: WeaponKind
+  unlockWave: number
   name: string
   icon: string
   blurb: string
@@ -118,6 +185,8 @@ export interface TowerDef {
 
 export const CANNON: TowerDef = {
   id: 'cannon',
+  weapon: 'shell',
+  unlockWave: 6,
   name: '岸防炮',
   icon: '💣',
   blurb: '抛射炮弹，会预判航向，范围溅射',
@@ -132,8 +201,79 @@ export const CANNON: TowerDef = {
   rebuildRate: 0.6,
 }
 
-/** 建造栏里的工事清单。MVP 只有岸防炮，之后的新工事往这里加。 */
-export const TOWER_LIST: readonly TowerDef[] = [CANNON]
+/** 四种工事都保留独立用途；升级不跨时代变成另一种武器。 */
+export const ARROW: TowerDef = {
+  id: 'arrow',
+  name: '箭塔',
+  icon: '🏹',
+  blurb: '古代 · 单体快射，适合拦截划艇',
+  weapon: 'arrow',
+  unlockWave: 1,
+  cost: 65,
+  range: 24,
+  damage: 12,
+  interval: 0.85,
+  shellSpeed: 38,
+  splash: 0,
+  hp: 120,
+  refundRate: 0.7,
+  rebuildRate: 0.6,
+}
+export const BALLISTA: TowerDef = {
+  ...ARROW,
+  id: 'ballista',
+  name: '重弩塔',
+  icon: '⚒️',
+  blurb: '古代 · 重弩破甲，射速慢，优先对付盾牌弓船',
+  weapon: 'bolt',
+  unlockWave: 3,
+  cost: 110,
+  range: 29,
+  damage: 38,
+  interval: 2.2,
+  shellSpeed: 42,
+  hp: 160,
+}
+export const MACHINEGUN: TowerDef = {
+  ...ARROW,
+  id: 'machinegun',
+  name: '机枪阵地',
+  icon: '🛡️',
+  blurb: '近现代 · 短程连射克快艇，难以击穿装甲',
+  weapon: 'bullet',
+  unlockWave: 11,
+  cost: 145,
+  range: 23,
+  damage: 7,
+  interval: 0.22,
+  shellSpeed: 90,
+  hp: 180,
+}
+export const TOWER_LIST: readonly TowerDef[] = [ARROW, BALLISTA, CANNON, MACHINEGUN]
+export const TOWERS = Object.fromEntries(TOWER_LIST.map((t) => [t.id, t])) as Record<
+  TowerKind,
+  TowerDef
+>
+export const isTowerKind = (id: unknown): id is TowerKind =>
+  typeof id === 'string' && Object.hasOwn(TOWERS, id)
+export const towerStats = (kind: TowerKind, level: number): TowerDef => {
+  const def = TOWERS[kind]
+  const n = Math.max(0, Math.min(2, level - 1))
+  return {
+    ...def,
+    damage: Math.round(def.damage * 1.5 ** n),
+    hp: Math.round(def.hp * 1.5 ** n),
+    range: def.range * (1 + n * 0.1),
+    interval: def.interval / (1 + n * 0.08),
+  }
+}
+export const upgradePrice = (kind: TowerKind, level: number): number =>
+  Math.round(TOWERS[kind].cost * (level === 1 ? 1 : 1.6))
+export const totalInvestment = (kind: TowerKind, level: number): number =>
+  TOWERS[kind].cost +
+  (level >= 2 ? upgradePrice(kind, 1) : 0) +
+  (level >= 3 ? upgradePrice(kind, 2) : 0)
+export const LIMITS = { enemies: 80, projectiles: 128, particles: 600 }
 
 export interface PadDef {
   id: string
@@ -190,39 +330,27 @@ export interface WaveGroup {
   gap: number
 }
 
-/**
- * 第 n 波的编排：划艇数随波数增长，从第 3 波起加入武装渔船；两条线交替承担。
- * 难度公式刻意最简（线性），先把一局跑通，之后再换成设计稿 §3.5 的预算式。
- */
+/** 确定性威胁预算；时代限制同时作用于波次与建造，不让现代武器提前碾压。 */
+export const waveBudget = (n: number): number => Math.round(6 + 4 * n + 0.45 * n * n)
 export function waveGroups(n: number): WaveGroup[] {
+  let budget = waveBudget(n)
+  const available = Object.values(ENEMIES).filter((e) => e.unlockWave <= n)
   const groups: WaveGroup[] = []
-  const skiffs = 3 + n
-  groups.push({
-    kind: 'skiff',
-    lane: 'B',
-    count: Math.ceil(skiffs / 2),
-    delay: 0,
-    gap: WAVE.skiffGap,
-  })
-  groups.push({
-    kind: 'skiff',
-    lane: 'C',
-    count: Math.floor(skiffs / 2),
-    delay: 2,
-    gap: WAVE.skiffGap,
-  })
-  const gunboats = Math.floor((n - 1) / 2)
-  for (let i = 0; i < gunboats; i++) {
+  let i = 0
+  while (budget >= 2 && i < LIMITS.enemies) {
+    const affordable = available.filter((e) => e.threat <= budget)
+    if (!affordable.length) break
+    const def = affordable[(n + i) % affordable.length]!
     groups.push({
-      kind: 'gunboat',
+      kind: def.kind,
       lane: i % 2 === 0 ? 'B' : 'C',
       count: 1,
-      delay: 6 + i * WAVE.gunboatGap,
-      gap: WAVE.gunboatGap,
+      delay: i * 2.4,
+      gap: 2.4,
     })
+    budget -= def.threat
+    i++
   }
   return groups
 }
-
-/** 耐久倍率：每波 +6%，让后期的船更肉。 */
-export const hpMultiplier = (n: number): number => 1 + 0.06 * (n - 1)
+export const hpMultiplier = (n: number): number => 1 + 0.035 * (n - 1)

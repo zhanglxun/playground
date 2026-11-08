@@ -4,6 +4,7 @@ import { CLIFF_FORTRESS_THEME as theme } from './cliffFortressTheme'
 import { CLIFF_LAYOUT, containsPoint, terrainAt } from './cliffFortressTerrain'
 import { validateThemePack } from '../validateThemePack'
 import { summarizeSceneCost } from '../../rendering/sceneCost'
+import { CLIFF_BUDGET } from './renderBudget'
 import { createCliffFortressWorld } from './createCliffFortressWorld'
 
 /** 建好世界。0.9.0 起全部同步生成，`ready` 不再存在；保留 await 兼容可选的 `ready` 契约。 */
@@ -90,9 +91,9 @@ describe('cliff fortress draft', () => {
     console.info('CLIFF_SCENE_COST', JSON.stringify(cost))
     // 0.9.0 预算见实施计划 §3.3（新西兰 175k/325/61，翡翠孤峰 250～360k）。
     // 按概念图重做崖壁、礁石带、植被之后约 101k 面 / 91 次绘制 / 26 材质。
-    expect(cost.drawCalls).toBeLessThanOrEqual(220)
-    expect(cost.triangles).toBeLessThanOrEqual(220_000)
-    expect(cost.materials).toBeLessThanOrEqual(60)
+    expect(cost.drawCalls).toBeLessThanOrEqual(CLIFF_BUDGET.drawCalls)
+    expect(cost.triangles).toBeLessThanOrEqual(CLIFF_BUDGET.triangles)
+    expect(cost.materials).toBeLessThanOrEqual(CLIFF_BUDGET.materials)
     world.update(0)
     world.update(240)
     world.update(NaN)

@@ -16,11 +16,6 @@ export function DefenseHud({ onCommand }: DefenseHudProps) {
   return <DefenseHudView view={view} onCommand={onCommand} />
 }
 
-/** 提前出击的奖励：备战剩余秒数的一半（向下取整），与模拟里的结算口径一致。 */
-function earlyStartBonus(countdown: number): number {
-  return Math.max(0, Math.floor(countdown * 0.5))
-}
-
 const clampPercent = (value: number, max: number) =>
   max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0
 
@@ -36,7 +31,7 @@ export function DefenseHudView({
   const coreLow = view.coreHp * 3 < view.coreMax
   const sel = view.selected
   const armedTower = view.towers.find((t) => t.id === view.armed)
-  const bonus = earlyStartBonus(view.countdown)
+  const bonus = view.earlyBonus
   return (
     <>
       <section className="defense-hud" aria-label="海防战况">
@@ -58,6 +53,22 @@ export function DefenseHudView({
           </span>
         </header>
 
+        <p className="defense-era">
+          <b>{view.era}</b> · {view.nextUnlock}
+        </p>
+        {view.phase === 'prep' && (
+          <p className="defense-preview">
+            来袭预告：{view.enemyNames.join('、')} · {view.laneNames.join('、')}
+          </p>
+        )}
+        {view.tutorial && (
+          <div className="defense-tutorial">
+            <span>{view.tutorial}</span>
+            <button type="button" onClick={() => onCommand({ type: 'dismissTutorial' })}>
+              跳过引导
+            </button>
+          </div>
+        )}
         <div
           className={coreLow ? 'defense-meter low' : 'defense-meter'}
           role="img"
@@ -121,6 +132,13 @@ export function DefenseHudView({
           <button
             type="button"
             className="defense-primary"
+            onClick={() => onCommand({ type: 'retry' })}
+          >
+            重试本波
+          </button>
+          <button
+            type="button"
+            className="defense-ghost"
             onClick={() => onCommand({ type: 'restart' })}
           >
             重新开始
@@ -141,7 +159,11 @@ function SelectedPad({
   const sel = view.selected!
   const over = view.phase === 'over'
   const subtitle =
-    sel.status === 'empty' ? '空炮位' : sel.status === 'ok' ? view.towerName : '被打垮了'
+    sel.status === 'empty'
+      ? '空炮位'
+      : sel.status === 'ok'
+        ? `${view.towerName} · Lv.${sel.level}`
+        : '被打垮了'
   return (
     <div className={`defense-pad ${sel.status}`}>
       <div className="defense-pad-head">
@@ -175,6 +197,24 @@ function SelectedPad({
       )}
       {!over && sel.status === 'ok' && (
         <div className="defense-pad-actions">
+          {sel.level < 3 && (
+            <button
+              type="button"
+              disabled={view.coins < view.upgradeCost}
+              onClick={() => onCommand({ type: 'upgrade' })}
+            >
+              升级 Lv.{sel.level + 1} · {view.upgradeCost} 🪙
+            </button>
+          )}
+          {view.repairCost > 0 && (
+            <button
+              type="button"
+              disabled={view.coins < view.repairCost}
+              onClick={() => onCommand({ type: 'repair' })}
+            >
+              修理 {view.repairCost} 🪙
+            </button>
+          )}
           <button type="button" onClick={() => onCommand({ type: 'sell' })}>
             拆除 +{view.sellRefund} 🪙
           </button>
@@ -232,7 +272,7 @@ export function DefenseBuildMenu({
                 type="button"
                 className={selected ? 'facility-card selected' : 'facility-card'}
                 aria-pressed={selected}
-                disabled={view.coins < tower.cost && !selected}
+                disabled={tower.locked || (view.coins < tower.cost && !selected)}
                 onClick={() => {
                   onCommand({ type: 'arm', tower: selected ? null : tower.id })
                   onClose()
@@ -246,7 +286,7 @@ export function DefenseBuildMenu({
                   <small>
                     🪙 {tower.cost} · 射程 {tower.range}
                   </small>
-                  <small>{tower.blurb}</small>
+                  <small>{tower.locked ? `第 ${tower.unlockWave} 波解锁` : tower.blurb}</small>
                 </span>
               </button>
             )

@@ -20,8 +20,8 @@ describe('海防控制器', () => {
     c.select(pad.id)
     expect(c.getView().selected).toMatchObject({ padId: pad.id, status: 'empty' })
     // 没在建造栏选工事时，点空炮位只是选中；选了工事再点，直接落地。
-    c.command({ type: 'arm', tower: 'cannon' })
-    expect(c.getView().armed).toBe('cannon')
+    c.command({ type: 'arm', tower: 'arrow' })
+    expect(c.getView().armed).toBe('arrow')
     c.select(pad.id)
     expect(c.getView().selected?.status).toBe('ok')
     expect(c.getView().coins).toBeLessThan(300)

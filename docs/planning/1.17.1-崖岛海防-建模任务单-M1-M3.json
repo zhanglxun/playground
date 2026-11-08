@@ -1,0 +1,288 @@
+{
+  "schemaVersion": 1,
+  "themeId": "cliff-fortress",
+  "intent": "用户于 2026-11-08 授权 A+B+C，统一完成 P0 接口与存档、M0 迁移、M1-M3 新模型和 P1 分时代海战；古代先用弓弩，敌船可还击。",
+  "scope": {
+    "host": "standard-game",
+    "pipeline": "procedural-threejs",
+    "allowedPaths": [
+      "src/themes/cliffFortress/defense/**",
+      "src/themes/cliffFortress/renderBudget.ts",
+      "src/themes/cliffFortress/cliffFortress.test.ts",
+      "src/ui/DefenseHud*",
+      "src/ui/Hud.tsx",
+      "src/game/Game.ts",
+      "src/app/App.tsx",
+      "src/styles/global.css",
+      "docs/planning/1.17.1*",
+      "docs/planning/milestones/L2-设施模型注册表化-实施计划.md"
+    ],
+    "preserve": [
+      "既有地形、要塞本体、海面、相机与主题正式开放状态",
+      "岸防炮一级与原两种小船的几何和顶点色",
+      "全局存档版本与云端 schema"
+    ],
+    "excluded": [
+      "src/themes/shared/**",
+      "第三方模型、贴图、新依赖、付费生成",
+      "P2 空袭/导弹/雷达/潜艇/Boss/出海联动"
+    ]
+  },
+  "references": [
+    {
+      "source": "docs/planning/1.17.1-崖岛海防-阶段拆分与分工.md 与本轮用户修正",
+      "observed": [
+        "当前 MVP 只有岸防炮与两种船",
+        "用户要求古代弓弩对普通小艇，后续时代才解锁火器",
+        "用户授权同一执行者负责核心接线与建模"
+      ],
+      "unproven": ["视觉与手感需用户试玩，未开浏览器"]
+    }
+  ],
+  "assets": [
+    {
+      "id": "arrow",
+      "kind": "architecture",
+      "rootId": "defense-arrow",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "木脚瞭望箭塔，三级增加弓弩数与加固件",
+      "layers": ["石基与木脚", "交叉支撑与平台", "旋转弓弩"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 15,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "几何合并非索引，仅 position/normal/color，朝向 +x、向上 +y",
+        "炮塔每形态总计 ≤1500 三角形；敌船每艘 ≤900 三角形",
+        "契约、包围盒、有限顶点与既有模型保形测试通过",
+        "用户在正式开发游戏入口验收剪影与攻击可读性"
+      ]
+    },
+    {
+      "id": "ballista",
+      "kind": "architecture",
+      "rootId": "defense-ballista",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "低平台宽臂重弩，保持古代武器剪影",
+      "layers": ["木台与支撑", "弩臂与弦", "重弩箭"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 15,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "几何合并非索引，仅 position/normal/color，朝向 +x、向上 +y",
+        "炮塔每形态总计 ≤1500 三角形；敌船每艘 ≤900 三角形",
+        "契约、包围盒、有限顶点与既有模型保形测试通过",
+        "用户在正式开发游戏入口验收剪影与攻击可读性"
+      ]
+    },
+    {
+      "id": "cannon",
+      "kind": "architecture",
+      "rootId": "defense-cannon",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "保留岸防炮一级，二级炮盾、三级副管",
+      "layers": ["八角石基", "旋转炮架", "加厚炮盾与副管"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 15,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "几何合并非索引，仅 position/normal/color，朝向 +x、向上 +y",
+        "炮塔每形态总计 ≤1500 三角形；敌船每艘 ≤900 三角形",
+        "契约、包围盒、有限顶点与既有模型保形测试通过",
+        "用户在正式开发游戏入口验收剪影与攻击可读性"
+      ]
+    },
+    {
+      "id": "machinegun",
+      "kind": "architecture",
+      "rootId": "defense-machinegun",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "低矮沙袋环和一到三管旋转枪架",
+      "layers": ["沙袋圈", "枪架与弹药盒", "旋转枪管"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 15,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "几何合并非索引，仅 position/normal/color，朝向 +x、向上 +y",
+        "炮塔每形态总计 ≤1500 三角形；敌船每艘 ≤900 三角形",
+        "契约、包围盒、有限顶点与既有模型保形测试通过",
+        "用户在正式开发游戏入口验收剪影与攻击可读性"
+      ]
+    },
+    {
+      "id": "skiff",
+      "kind": "watercraft",
+      "rootId": "defense-skiff",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "water-level",
+      "silhouette": "保留原划艇，战斗接入射箭",
+      "layers": ["船壳与桨", "坐板", "黑旗"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 80,
+        "timeSource": "standard-game",
+        "space": "world"
+      },
+      "acceptance": [
+        "几何合并非索引，仅 position/normal/color，朝向 +x、向上 +y",
+        "炮塔每形态总计 ≤1500 三角形；敌船每艘 ≤900 三角形",
+        "契约、包围盒、有限顶点与既有模型保形测试通过",
+        "用户在正式开发游戏入口验收剪影与攻击可读性"
+      ]
+    },
+    {
+      "id": "longboat",
+      "kind": "watercraft",
+      "rootId": "defense-longboat",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "water-level",
+      "silhouette": "两侧盾牌与船头弓架的古代弓船",
+      "layers": ["放样船壳", "盾牌", "弓架与黑旗"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 80,
+        "timeSource": "standard-game",
+        "space": "world"
+      },
+      "acceptance": [
+        "几何合并非索引，仅 position/normal/color，朝向 +x、向上 +y",
+        "炮塔每形态总计 ≤1500 三角形；敌船每艘 ≤900 三角形",
+        "契约、包围盒、有限顶点与既有模型保形测试通过",
+        "用户在正式开发游戏入口验收剪影与攻击可读性"
+      ]
+    },
+    {
+      "id": "gunboat",
+      "kind": "watercraft",
+      "rootId": "defense-gunboat",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "water-level",
+      "silhouette": "保留有帆武装渔船和甲板炮",
+      "layers": ["放样船壳", "船舱与帆", "舰炮与黑旗"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 80,
+        "timeSource": "standard-game",
+        "space": "world"
+      },
+      "acceptance": [
+        "几何合并非索引，仅 position/normal/color，朝向 +x、向上 +y",
+        "炮塔每形态总计 ≤1500 三角形；敌船每艘 ≤900 三角形",
+        "契约、包围盒、有限顶点与既有模型保形测试通过",
+        "用户在正式开发游戏入口验收剪影与攻击可读性"
+      ]
+    },
+    {
+      "id": "raider",
+      "kind": "watercraft",
+      "rootId": "defense-raider",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "water-level",
+      "silhouette": "细长尖头红色快艇",
+      "layers": ["窄船壳", "挡风玻璃与引擎", "船首机枪"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 80,
+        "timeSource": "standard-game",
+        "space": "world"
+      },
+      "acceptance": [
+        "几何合并非索引，仅 position/normal/color，朝向 +x、向上 +y",
+        "炮塔每形态总计 ≤1500 三角形；敌船每艘 ≤900 三角形",
+        "契约、包围盒、有限顶点与既有模型保形测试通过",
+        "用户在正式开发游戏入口验收剪影与攻击可读性"
+      ]
+    },
+    {
+      "id": "transport",
+      "kind": "watercraft",
+      "rootId": "defense-transport",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "water-level",
+      "silhouette": "宽体装甲船与货舱",
+      "layers": ["宽船壳", "侧装甲与船舱", "船首炮与黑旗"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 80,
+        "timeSource": "standard-game",
+        "space": "world"
+      },
+      "acceptance": [
+        "几何合并非索引，仅 position/normal/color，朝向 +x、向上 +y",
+        "炮塔每形态总计 ≤1500 三角形；敌船每艘 ≤900 三角形",
+        "契约、包围盒、有限顶点与既有模型保形测试通过",
+        "用户在正式开发游戏入口验收剪影与攻击可读性"
+      ]
+    }
+  ],
+  "budget": {
+    "scope": "world-subtree",
+    "drawCallsMax": 220,
+    "trianglesMax": 220000,
+    "materialsMax": 60,
+    "targetFps": 60,
+    "device": "用户本机 GPU，尚待用户试玩实测",
+    "rationale": "保留崖岛世界原预算；海防子树额外守门 90 draw / 90000 面 / 25 材质；不以静态估计声称真实 GPU 帧率。"
+  },
+  "verification": {
+    "commands": [
+      "npm test",
+      "npx tsc -b",
+      "npm run lint",
+      "npx eslint src/themes/cliffFortress src/ui/DefenseHud.tsx src/ui/DefenseHud.test.tsx src/ui/Hud.tsx src/game/Game.ts src/app/App.tsx",
+      "npm run build"
+    ],
+    "captures": [
+      {
+        "id": "user-game-review",
+        "host": "standard-game",
+        "viewport": [1440, 900],
+        "dpr": 1,
+        "camera": {
+          "position": [146, 135, 199],
+          "target": [24, 5, 16],
+          "zoom": 1
+        },
+        "weather": "晴天；本项为待执行的用户验收条件，非已截图证据",
+        "hour": 12,
+        "elapsedSeconds": null,
+        "medium": "video"
+      }
+    ],
+    "status": {
+      "implementation": "done",
+      "automated": "passed",
+      "visual": "pending"
+    },
+    "evidence": ["docs/planning/1.17.1-崖岛海防-分时代海战-执行记录.md"],
+    "limitations": [
+      "不运行浏览器；截图与视觉验收由用户完成",
+      "全仓 eslint 仍有旧截图脚本的 6 项既有 no-undef；本轮改动的 eslint 已通过。",
+      "云端同步仍属 P3，本轮只做按账号与存档槽隔离的本机检查点"
+    ]
+  }
+}
