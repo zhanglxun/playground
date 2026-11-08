@@ -6,19 +6,29 @@ import { DefenseHudView } from './DefenseHud'
 
 const noop = () => undefined
 const base: DefenseView = {
-  phase: 'prep',
-  earlyBonus: 6,
+  phase: 'play',
+  act: 1,
+  actName: '第一幕',
   era: '古代海防',
-  nextUnlock: '第 6 波解锁岸防炮',
+  assault: 2,
+  assaults: 4,
+  climax: false,
+  commander: 'cruise',
+  commanderSeconds: 12,
+  targetGate: '石桥桥洞',
+  status: '母船巡航中，正驶向石桥桥洞 · 12 秒后集结',
+  mothershipStock: 9,
+  mothershipStockMax: 12,
+  hurryBonus: 6,
+  canHurry: true,
+  nextUnlock: '第二幕解锁岸防炮',
   tutorial: null,
   upgradeCost: 65,
   repairCost: 0,
-  wave: 3,
-  countdown: 12,
   coins: 240,
   coreHp: 24,
   coreMax: 24,
-  wavesCleared: 2,
+  bestLabel: '第一幕 · 第 2 次进攻',
   enemiesLeft: 0,
   towerName: '岸防炮',
   towerCost: 80,
@@ -31,15 +41,15 @@ const base: DefenseView = {
       blurb: '打得远',
       cost: 80,
       range: 9,
-      unlockWave: 6,
+      unlockAct: 2,
       locked: true,
     },
   ],
   armed: null,
   rebuildCost: 40,
   sellRefund: 63,
-  laneNames: ['北湾', '南滩'],
-  enemyNames: ['海盗小艇'],
+  gateNames: ['海湾沙滩', '石桥桥洞'],
+  enemyNames: ['弓手划艇'],
   selected: null,
   message: null,
 }
@@ -47,30 +57,32 @@ const render = (patch: Partial<DefenseView>) =>
   renderToStaticMarkup(<DefenseHudView view={{ ...base, ...patch }} onCommand={noop} />)
 
 describe('海防战况卡', () => {
-  it('备战期：波次、倒计时、金币、防线耐久、带奖励的提前出击', () => {
+  it('巡航期：幕、母船动向、金币、防线耐久、带奖励的迎战', () => {
     const html = render({})
     expect(html).toContain('aria-label="海防战况"')
-    expect(html).toContain('<b>3</b> 波')
-    expect(html).toContain('备战 12 秒')
+    expect(html).toContain('第一幕')
+    expect(html).toContain('第 2/4 次进攻')
+    expect(html).toContain('母船巡航中，正驶向石桥桥洞')
+    expect(html).toContain('母船甲板 <b>9</b> 艘')
     expect(html).toContain('aria-label="金币 240"')
     expect(html).toContain('防线耐久 24 / 24')
-    expect(html).toContain('提前出击')
+    expect(html).toContain('迎战')
     expect(html).toContain('+6 🪙')
-    expect(html).toContain('北湾、南滩')
+    expect(html).toContain('海湾沙滩、石桥桥洞')
     expect(html).not.toContain('defense-meter low')
   })
 
-  it('来袭期：显示剩余敌船，不显示提前出击；防线低于三分之一变红', () => {
-    const html = render({ phase: 'wave', enemiesLeft: 4, coreHp: 7 })
+  it('来袭期：显示剩余敌船，不显示迎战；防线低于三分之一变红', () => {
+    const html = render({ commander: 'assault', canHurry: false, enemiesLeft: 4, coreHp: 7 })
     expect(html).toContain('来袭 · 剩 4 艘')
-    expect(html).not.toContain('提前出击')
+    expect(html).not.toContain('⚔ 迎战')
     expect(html).toContain('defense-meter low')
     expect(html).toContain('告急')
   })
 
   it('选中炮位：炮位名、工事名、耐久与拆除按钮', () => {
     const html = render({
-      phase: 'wave',
+      commander: 'assault',
       selected: { padId: 'p6', label: '角楼 6 号', status: 'ok', hp: 90, maxHp: 120, level: 1 },
     })
     expect(html).toContain('角楼 6 号')
@@ -103,20 +115,24 @@ describe('海防战况卡', () => {
   })
 
   it('失守：弹出重开卡', () => {
-    const html = render({ phase: 'over', coreHp: 0, wavesCleared: 5 })
+    const html = render({ phase: 'over', coreHp: 0, canHurry: false })
     expect(html).toContain('role="alertdialog"')
     expect(html).toContain('防线失守了')
-    expect(html).toContain('<b>5</b> 波')
     expect(html).toContain('重新开始')
-    expect(html).not.toContain('提前出击')
+    expect(html).toContain('第一幕 · 第 2 次进攻')
+    expect(html).not.toContain('⚔ 迎战')
   })
 })
 
 describe('海防成长信息', () => {
-  it('奖励使用模拟精确值，不用向上取整后的倒计时推算', () => {
-    const html = render({ countdown: 12, earlyBonus: 5 })
+  it('迎战奖励直接用模拟给的精确值', () => {
+    const html = render({ commanderSeconds: 12, hurryBonus: 5 })
     expect(html).toContain('+5 🪙')
     expect(html).not.toContain('+6 🪙')
+  })
+  it('集结与胜利', () => {
+    expect(render({ commander: 'muster', status: '⚠ 海盗在海湾沙滩外集结！' })).toContain('集结中')
+    expect(render({ phase: 'victory', canHurry: false })).toContain('崖岛守住了')
   })
   it('显示时代、预告、跳过引导、升级和修理价格', () => {
     const html = render({
@@ -126,11 +142,11 @@ describe('海防成长信息', () => {
     })
     for (const text of [
       '古代海防',
-      '来袭预告',
+      '会出：弓手划艇',
       '跳过引导',
       '升级 Lv.2',
       '修理 12',
-      '第 6 波解锁岸防炮',
+      '第二幕解锁岸防炮',
     ])
       expect(html).toContain(text)
   })
@@ -140,6 +156,6 @@ describe('海防成长信息', () => {
         selected: { padId: 'p2', label: '码头', status: 'ok', hp: 270, maxHp: 270, level: 3 },
       }),
     ).not.toContain('升级 Lv.')
-    expect(render({ phase: 'over' })).toContain('重试本波')
+    expect(render({ phase: 'over' })).toContain('重试这次进攻')
   })
 })

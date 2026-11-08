@@ -15,10 +15,13 @@ function storage() {
   }
 }
 
-describe('海防备战存档', () => {
-  it('波次、金币、三级工事和废墟往返；数据副本互不污染', () => {
+describe('海防检查点（v2）', () => {
+  it('幕、进攻次数、金币、三级工事和废墟往返；数据副本互不污染', () => {
     const a = new DefenseSim(PADS)
-    a.state.wave = 11
+    a.state.commander.act = 3
+    a.state.commander.assault = 2
+    a.state.commander.totalAssaults = 13
+    a.state.commander.tension = 0.3
     a.state.coins = 2000
     a.build('bay-1', 'cannon')
     a.upgrade('bay-1')
@@ -26,23 +29,26 @@ describe('海防备战存档', () => {
     a.build('fort-1', 'machinegun')
     a.state.towers.get('fort-1')!.state = 'ruin'
     a.state.towers.get('fort-1')!.hp = 0
-    a.state.wavesCleared = 10
+    a.state.best = 32
     const save = a.save(),
       b = new DefenseSim(PADS)
+    expect(save.version).toBe(2)
     expect(b.restore(save)).toBe(true)
     expect(b.save()).toEqual(save)
+    expect(b.state.commander).toMatchObject({ act: 3, assault: 2, phase: 'cruise' })
     save.towers[0]!.hp = 1
     expect(b.state.towers.get('bay-1')!.hp).toBeGreaterThan(1)
   })
 
-  it('战斗中退出与失守重试均回到本波开战前，不重复发提前出击奖励', () => {
+  it('进攻中退出与失守重试，都回到这次集结之前；迎战奖励不重复发', () => {
     const a = new DefenseSim(PADS)
     a.build('bay-1')
-    a.startWave()
+    a.hurry()
+    for (let i = 0; i < 20 * 200 && a.state.commander.phase !== 'assault'; i++) a.step(0.05)
     const checkpoint = a.save()
     a.state.coins = 0
     a.state.towers.clear()
-    for (let i = 0; i < 20 * 120 && a.state.phase !== 'over'; i++) a.step(0.05)
+    for (let i = 0; i < 20 * 300 && a.state.phase !== 'over'; i++) a.step(0.05)
     expect(a.state.phase).toBe('over')
     const b = new DefenseSim(PADS)
     expect(b.restore(a.save())).toBe(true)
@@ -50,8 +56,21 @@ describe('海防备战存档', () => {
     expect(b.state.coins).toBe(checkpoint.coins)
     expect(a.retry().ok).toBe(true)
     expect(a.save()).toEqual(checkpoint)
-    a.startWave()
-    expect(a.state.coins).toBe(checkpoint.coins)
+    expect(a.state.commander.phase).toBe('cruise')
+  })
+
+  it('v1（按波次）的旧存档视为不兼容，不覆盖当前局', () => {
+    const sim = new DefenseSim(PADS)
+    const v1 = {
+      version: 1,
+      wave: 5,
+      countdown: 3,
+      coins: 100,
+      coreHp: 10,
+      wavesCleared: 4,
+      towers: [],
+    }
+    expect(sim.restore(v1)).toBe(false)
   })
 
   it('缺省/损坏/NaN/重复炮位/跨时代工事不覆盖当前局', () => {
@@ -62,7 +81,8 @@ describe('海防备战存档', () => {
       undefined,
       null,
       {},
-      { ...before, wave: NaN },
+      { ...before, act: NaN },
+      { ...before, act: 4 },
       { ...before, coins: -1 },
       { ...before, towers: [...before.towers, ...before.towers] },
       { ...before, towers: [{ ...before.towers[0], kind: 'cannon' }] },
@@ -73,19 +93,17 @@ describe('海防备战存档', () => {
     }
   })
 
-  it('控制器按账号与乐园槽存取，自动开战也保留备战检查点', () => {
+  it('控制器按账号与乐园槽存取；进攻中自动存的仍是集结前的检查点', () => {
     const disk = storage()
     const a = createDefenseController()
     a.configurePersistence(disk, 'user:alice:slot-a')
     a.command({ type: 'arm', tower: 'arrow' })
     a.select('bay-1')
     const coins = a.getView().coins
-    a.command({ type: 'startWave' })
-    a.sim.state.coins = 0
     a.dispose()
     const b = createDefenseController()
     b.configurePersistence(disk, 'user:alice:slot-a')
-    expect(b.getView()).toMatchObject({ phase: 'prep', wave: 1, coins: coins + 12 })
+    expect(b.getView()).toMatchObject({ phase: 'play', act: 1, coins })
     b.select('bay-1')
     expect(b.getView().selected?.status).toBe('ok')
     const other = createDefenseController()
@@ -97,13 +115,13 @@ describe('海防备战存档', () => {
     other.dispose()
     const auto = createDefenseController()
     auto.configurePersistence(disk, 'auto')
-    auto.sim.state.countdown = 0.05
-    auto.step(0.05)
-    expect(auto.getView().phase).toBe('wave')
+    auto.command({ type: 'hurry' })
+    for (let i = 0; i < 20 * 200 && auto.getView().commander !== 'assault'; i++) auto.step(0.05)
+    expect(auto.getView().commander).toBe('assault')
     auto.dispose()
     const reload = createDefenseController()
     reload.configurePersistence(disk, 'auto')
-    expect(reload.getView().phase).toBe('prep')
+    expect(reload.getView().commander).toBe('cruise')
     reload.dispose()
   })
 
@@ -121,7 +139,7 @@ describe('海防备战存档', () => {
     expect(() => {
       c.command({ type: 'arm', tower: 'arrow' })
       c.select('bay-1')
-      c.command({ type: 'startWave' })
+      c.command({ type: 'hurry' })
       c.step(0.5)
       c.dispose()
     }).not.toThrow()

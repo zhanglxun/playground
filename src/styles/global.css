@@ -5203,6 +5203,17 @@ button:disabled {
   border-radius: 12px;
 }
 
+.defense-status {
+  margin: 0;
+  font-weight: 800;
+  line-height: 1.4;
+}
+
+.defense-phase.warn {
+  background: #ffe1a8;
+  color: #7a4300;
+}
+
 .defense-era,
 .defense-preview {
   margin: 0;

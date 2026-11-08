@@ -28,7 +28,7 @@ describe('海防控制器', () => {
     c.command({ type: 'sell' })
     expect(c.getView().selected?.status).toBe('empty')
     c.command({ type: 'restart' })
-    expect(c.getView()).toMatchObject({ wave: 1, selected: null })
+    expect(c.getView()).toMatchObject({ act: 1, commander: 'cruise', selected: null })
     c.dispose()
   })
 
@@ -36,12 +36,15 @@ describe('海防控制器', () => {
     const c = createDefenseController()
     const seen: number[] = []
     const off = c.subscribe((v) => seen.push(v.coins))
-    c.command({ type: 'startWave' })
-    for (let i = 0; i < 200; i++) {
+    expect(c.getView().status).toMatch(/母船巡航中/)
+    expect(c.getView().canHurry).toBe(true)
+    c.command({ type: 'hurry' })
+    for (let i = 0; i < 20 * 200 && c.getView().enemiesLeft === 0; i++) {
       c.step(0.05)
       c.frame(1 / 60)
     }
-    expect(c.getView().phase).toBe('wave')
+    expect(c.getView().commander).toBe('assault')
+    expect(c.getView().status).toMatch(/来袭/)
     expect(c.getView().enemiesLeft).toBeGreaterThan(0)
     expect(seen.length).toBeGreaterThan(0)
     off()

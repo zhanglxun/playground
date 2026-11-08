@@ -1,7 +1,9 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
-import { ENEMIES, LANES, type EnemyKind } from './defenseData'
+import { ENEMIES, type EnemyKind } from './defenseData'
+import { seaMap } from './map/seaMap'
+import { buildRoute } from './routes'
 import {
   LANE_DASH,
   boatGeometry,
@@ -62,20 +64,21 @@ describe('海防渲染模型', () => {
 
   it('航线虚线：间距均匀、细而淡', () => {
     const dashes = laneDashes()
-    expect(dashes.length).toBeGreaterThan(LANES.length * 40)
+    expect(dashes.length).toBeGreaterThan(seaMap().corridors.length * 20)
     expect(LANE_DASH.width).toBeLessThan(0.2)
     expect(LANE_DASH.opacity).toBeGreaterThanOrEqual(0.25)
     expect(LANE_DASH.opacity).toBeLessThanOrEqual(0.35)
     // 同一条线上相邻两划的直线距离不超过弧长间距（折点处略短）。
     for (let i = 1; i < dashes.length; i++) {
       const d = Math.hypot(dashes[i]!.x - dashes[i - 1]!.x, dashes[i]!.z - dashes[i - 1]!.z)
-      if (d < LANE_DASH.spacing * 3) expect(d).toBeLessThanOrEqual(LANE_DASH.spacing + 1e-6)
+      if (d < LANE_DASH.spacing * 3 && dashes[i]!.corridor === dashes[i - 1]!.corridor)
+        expect(d).toBeLessThanOrEqual(LANE_DASH.spacing + 1e-6)
     }
   })
 })
 
 describe('动态实例池与渲染预算', () => {
-  it('80 艘混编船、15 座三级工事、128 发双向弹丸保持固定批次，模型等级接线正确', async () => {
+  it('80 艘混编船、17 座三级工事、母船、128 发双向弹丸保持固定批次，模型等级接线正确', async () => {
     const { createDefenseRenderer } = await import('./defenseRender')
     const { DefenseSim } = await import('./defenseSim')
     const { PADS } = await import('./defensePads')
@@ -84,8 +87,9 @@ describe('动态实例池与渲染预算', () => {
     const { summarizeSceneCost } = await import('../../../rendering/sceneCost')
     const renderer = createDefenseRenderer(),
       sim = new DefenseSim(PADS)
-    sim.state.wave = 12
+    sim.state.commander.act = 3
     sim.state.coins = 100000
+    const route = buildRoute('test', seaMap().corridors[0]!.points)
     PADS.forEach((pad, i) => {
       sim.build(pad.id, TOWER_LIST[i % TOWER_LIST.length]!.id)
       sim.upgrade(pad.id)
@@ -97,7 +101,7 @@ describe('动态实例池与渲染预算', () => {
       sim.state.enemies.push({
         id: i,
         kind: kinds[i % kinds.length]!,
-        lane: i % 2 ? 'B' : 'C',
+        route,
         s: 35,
         hp: 50,
         maxHp: 100,

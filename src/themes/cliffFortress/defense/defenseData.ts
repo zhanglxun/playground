@@ -1,58 +1,22 @@
 /**
- * 崖岛要塞海防：古代弓弩 → 火药 → 近现代的分时代数据。
+ * 崖岛海防：海盗母船战役的数据（1.18.0）。
  *
- * 两条海线、15 个固定工位；数值和时代门槛由模拟与 HUD 共用。
- * 设计稿：docs/planning/1.17.0-崖岛要塞玩法升级计划.md
+ * 三幕 = 三个时代（古代海防 → 火药海战 → 近现代海战）。工事与敌船按幕解锁；进攻的节奏由海盗指挥官决定
+ * （见 `pirateCommander.ts`），航线来自地形推导的海图走廊（见 `map/seaMap.ts`）。数值集中在这里。
+ * 设计：docs/planning/1.18.0-崖岛海防-海盗母船战役-顶层设计.md
  */
 
-export type LaneId = 'B' | 'C'
+/** 航线 id：海图走廊的 id，或者母船临时拼出来的航线 id。 */
+export type LaneId = string
 export type EnemyKind = 'skiff' | 'longboat' | 'gunboat' | 'raider' | 'transport'
 export type TowerKind = 'arrow' | 'ballista' | 'cannon' | 'machinegun'
 export type WeaponKind = 'arrow' | 'bolt' | 'shell' | 'bullet'
+export type ActId = 1 | 2 | 3
 export type Era = '古代海防' | '火药海战' | '近现代海战'
-export const eraAt = (wave: number): Era =>
-  wave < 6 ? '古代海防' : wave < 11 ? '火药海战' : '近现代海战'
+export const ERAS: Readonly<Record<ActId, Era>> = { 1: '古代海防', 2: '火药海战', 3: '近现代海战' }
+export const ACT_NAMES: Readonly<Record<ActId, string>> = { 1: '第一幕', 2: '第二幕', 3: '第三幕' }
+export const eraOf = (act: ActId): Era => ERAS[act]
 export type XZ = readonly [x: number, z: number]
-
-export interface LaneDef {
-  id: LaneId
-  name: string
-  /** 折线，起点在画外，终点是攻击目标。 */
-  points: readonly XZ[]
-}
-
-/** 海湾线 B：进海湾登陆沙滩；桥下线 C：绕要塞南面，从桥中段登陆。 */
-export const LANES: readonly LaneDef[] = [
-  {
-    id: 'B',
-    name: '海湾线',
-    // 从东南外海沿主岛东岸驶入海湾，在沙滩登陆。
-    points: [
-      [100, 100],
-      [58, 90],
-      [42, 70],
-      [26, 52],
-      [10, 36],
-      [1, 16],
-    ],
-  },
-  {
-    id: 'C',
-    name: '桥下线',
-    // 绕过要塞南面，钻进石桥中段的桥洞登陆（桥是要塞与主岛之间的咽喉）。
-    // 绕要塞的三个折点按要塞的**实际**摆位重调过（编辑器挪过要塞，原先炮位按旧原点算、偏了
-    // 2.1；修正后东北角楼够不着航线、渔船也够不着最近的角楼）。调整时保持离礁石 ≥ 3。
-    points: [
-      [115, -25],
-      [90, 0],
-      [78, 30],
-      [70, 52],
-      [48, 45],
-      [36, 38],
-      [32, 29],
-    ],
-  },
-]
 
 export interface EnemyDef {
   kind: EnemyKind
@@ -60,7 +24,8 @@ export interface EnemyDef {
   hp: number
   armor: number
   threat: number
-  unlockWave: number
+  /** 从第几幕起出现。 */
+  unlockAct: ActId
   weapon: WeaponKind
   /** 沿航线的速度，单位/秒。 */
   speed: number
@@ -85,7 +50,7 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
     hp: 44,
     armor: 0,
     threat: 2,
-    unlockWave: 1,
+    unlockAct: 1,
     weapon: 'arrow',
     gun: { range: 22, damage: 4, interval: 2.4 },
     speed: 4.4,
@@ -101,7 +66,7 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
     hp: 100,
     armor: 1,
     threat: 5,
-    unlockWave: 3,
+    unlockAct: 1,
     weapon: 'bolt',
     speed: 3.2,
     landDamage: 2,
@@ -117,7 +82,7 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
     hp: 105,
     armor: 0,
     threat: 6,
-    unlockWave: 11,
+    unlockAct: 3,
     weapon: 'bullet',
     speed: 6.2,
     landDamage: 2,
@@ -133,7 +98,7 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
     hp: 360,
     armor: 5,
     threat: 15,
-    unlockWave: 8,
+    unlockAct: 2,
     weapon: 'shell',
     speed: 2.3,
     landDamage: 4,
@@ -149,7 +114,7 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
     hp: 170,
     armor: 3,
     threat: 8,
-    unlockWave: 6,
+    unlockAct: 2,
     weapon: 'shell',
     speed: 2.6,
     landDamage: 2,
@@ -164,7 +129,8 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
 export interface TowerDef {
   id: TowerKind
   weapon: WeaponKind
-  unlockWave: number
+  /** 从第几幕起能造。 */
+  unlockAct: ActId
   name: string
   icon: string
   blurb: string
@@ -186,7 +152,7 @@ export interface TowerDef {
 export const CANNON: TowerDef = {
   id: 'cannon',
   weapon: 'shell',
-  unlockWave: 6,
+  unlockAct: 2,
   name: '岸防炮',
   icon: '💣',
   blurb: '抛射炮弹，会预判航向，范围溅射',
@@ -208,7 +174,7 @@ export const ARROW: TowerDef = {
   icon: '🏹',
   blurb: '古代 · 单体快射，适合拦截划艇',
   weapon: 'arrow',
-  unlockWave: 1,
+  unlockAct: 1,
   cost: 65,
   range: 24,
   damage: 12,
@@ -226,7 +192,7 @@ export const BALLISTA: TowerDef = {
   icon: '⚒️',
   blurb: '古代 · 重弩破甲，射速慢，优先对付盾牌弓船',
   weapon: 'bolt',
-  unlockWave: 3,
+  unlockAct: 1,
   cost: 110,
   range: 29,
   damage: 38,
@@ -241,7 +207,7 @@ export const MACHINEGUN: TowerDef = {
   icon: '🛡️',
   blurb: '近现代 · 短程连射克快艇，难以击穿装甲',
   weapon: 'bullet',
-  unlockWave: 11,
+  unlockAct: 3,
   cost: 145,
   range: 23,
   damage: 7,
@@ -301,56 +267,78 @@ export const SHORE_PADS: readonly PadDef[] = [
   { id: 'coast-4', zone: 'coast', label: '东岸 4 号', x: 13, z: 65 },
   { id: 'coast-5', zone: 'coast', label: '岬角 1 号', x: 19, z: 72 },
   { id: 'coast-6', zone: 'coast', label: '岬角 2 号', x: 23, z: 79 },
+  // 第二幕开放灯塔码头登陆口：灯塔南北各一个炮位（离登陆口约 14）。
+  { id: 'cape-1', zone: 'coast', label: '灯塔南', x: -17, z: 42 },
+  { id: 'cape-2', zone: 'coast', label: '灯塔北', x: -14, z: 57 },
 ]
 
-export const CORE = { maxHp: 24 }
+export const CORE = { maxHp: 30 }
 export const START_COINS = 300
 
 /** 登陆成功的海盗留在原地洗劫：每隔 `interval` 秒扣防线耐久并抢金币，直到被击沉。 */
-export const LANDING = { interval: 2.5, firstDelay: 1.5 }
+export const LANDING = { interval: 3, firstDelay: 4 }
 
-export const WAVE = {
-  /** 第 1 波开战前的备战秒数，之后每波之间的备战秒数。 */
-  firstPrep: 25,
-  prep: 12,
-  /** 同一编队里相邻两艘船出场的间隔。 */
-  skiffGap: 2.2,
-  gunboatGap: 4,
-  /** 波次通关奖励 = base + perWave × 波数。 */
-  clearBase: 30,
-  clearPerWave: 5,
+/** 三幕的脚本：每幕几次常规进攻、兵力预算（基数 + 每次递增）、幕末高潮的倍数、这一幕会出的船。 */
+export interface ActDef {
+  act: ActId
+  assaults: number
+  budget: readonly [base: number, perAssault: number]
+  climax: number
+  enemies: readonly EnemyKind[]
+  /** 通关这一幕的奖励金币。 */
+  reward: number
+}
+export const ACTS: Readonly<Record<ActId, ActDef>> = {
+  1: {
+    act: 1,
+    assaults: 4,
+    budget: [10, 4],
+    climax: 2,
+    enemies: ['skiff', 'longboat'],
+    reward: 180,
+  },
+  2: {
+    act: 2,
+    assaults: 5,
+    budget: [24, 5],
+    climax: 2,
+    enemies: ['skiff', 'longboat', 'gunboat', 'transport'],
+    reward: 160,
+  },
+  3: {
+    act: 3,
+    assaults: 5,
+    budget: [44, 7],
+    climax: 2.2,
+    enemies: ['longboat', 'gunboat', 'transport', 'raider'],
+    reward: 0,
+  },
 }
 
-export interface WaveGroup {
-  kind: EnemyKind
-  lane: LaneId
-  count: number
-  /** 编队出场的起始延迟（秒）。 */
-  delay: number
-  gap: number
+/** 海盗指挥官与母船的节奏参数（秒、单位/秒）。 */
+export const COMMANDER = {
+  /** 开局第一次巡航（给玩家布防的时间）。 */
+  firstCruise: 40,
+  /** 常规巡航时长：紧张度 0 → 1 时从长到短。 */
+  cruise: [55, 28] as const,
+  muster: 12,
+  retreat: 22,
+  /** 同一次出击里相邻两艘船下水的间隔。 */
+  dispatchGap: 1.8,
+  /** 母船补一艘小船要几秒。 */
+  restockEvery: 4,
+  stockMax: 12,
+  /** 幕末高潮前母船满载的上限。 */
+  climaxStockMax: 24,
+  cruiseSpeed: 4,
+  retreatSpeed: 7,
+  /** 玩家提前迎战：剩余秒数 × 这个数给金币。 */
+  hurryBonus: 0.5,
+  /** 打退一次进攻的奖励 = base + perAct × 幕序号。 */
+  assaultReward: [25, 10] as const,
+  /** 开局紧张度。 */
+  tension: 0.4,
 }
 
-/** 确定性威胁预算；时代限制同时作用于波次与建造，不让现代武器提前碾压。 */
-export const waveBudget = (n: number): number => Math.round(6 + 4 * n + 0.45 * n * n)
-export function waveGroups(n: number): WaveGroup[] {
-  let budget = waveBudget(n)
-  const available = Object.values(ENEMIES).filter((e) => e.unlockWave <= n)
-  const groups: WaveGroup[] = []
-  let i = 0
-  while (budget >= 2 && i < LIMITS.enemies) {
-    const affordable = available.filter((e) => e.threat <= budget)
-    if (!affordable.length) break
-    const def = affordable[(n + i) % affordable.length]!
-    groups.push({
-      kind: def.kind,
-      lane: i % 2 === 0 ? 'B' : 'C',
-      count: 1,
-      delay: i * 2.4,
-      gap: 2.4,
-    })
-    budget -= def.threat
-    i++
-  }
-  return groups
-}
-export const hpMultiplier = (n: number): number => 1 + 0.035 * (n - 1)
+/** 耐久倍率：随全局进攻次数缓慢增长。 */
+export const hpMultiplier = (assaultsSoFar: number): number => 1 + 0.04 * assaultsSoFar

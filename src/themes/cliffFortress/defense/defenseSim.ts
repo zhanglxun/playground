@@ -1,28 +1,40 @@
 import {
   ARROW,
+  ACT_NAMES,
+  ACTS,
+  COMMANDER,
   TOWERS,
   LIMITS,
   isTowerKind,
   towerStats,
   upgradePrice,
   totalInvestment,
+  type ActId,
   type TowerKind,
   type WeaponKind,
   CORE,
   ENEMIES,
   LANDING,
-  LANES,
   START_COINS,
-  WAVE,
   hpMultiplier,
-  waveGroups,
   type EnemyKind,
-  type LaneId,
   type PadDef,
 } from './defenseData'
 
 import { TOWER_ANCHORS } from './models/anchors'
 import { parseCheckpoint, type DefenseCheckpoint } from './defenseSave'
+import { seaMap, type Corridor, type SeaMap } from './map/seaMap'
+import {
+  freshCommander,
+  freshMothership,
+  isClimax,
+  stepCommander,
+  type CommanderHost,
+  type CommanderPhase,
+  type CommanderState,
+  type MothershipState,
+} from './pirateCommander'
+import { buildRoute, routePose, type Route } from './routes'
 
 /**
  * 海防塔防模拟（纯逻辑，不碰 three.js）。
@@ -32,13 +44,15 @@ import { parseCheckpoint, type DefenseCheckpoint } from './defenseSave'
  * - 渲染只读 `state`，用 `drainEvents()` 取一次性事件（开火、命中、击沉……）做特效。
  */
 
-export type Phase = 'prep' | 'wave' | 'over'
+/** 进行中 / 失守 / 通关。进攻节奏在 `state.commander.phase` 里。 */
+export type Phase = 'play' | 'over' | 'victory'
 export type TowerState = 'ok' | 'ruin'
 
 export interface Enemy {
   id: number
   kind: EnemyKind
-  lane: LaneId
+  /** 这艘船自己的航线（母船放船时拼出来的）。 */
+  route: Route
   /** 沿航线已走的距离。 */
   s: number
   hp: number
@@ -99,21 +113,22 @@ export type DefenseEvent =
   | { type: 'raid'; kind: EnemyKind; x: number; z: number; damage: number; stolen: number }
   | { type: 'towerHit'; padId: string }
   | { type: 'towerDown'; padId: string }
-  | { type: 'waveStart'; wave: number }
-  | { type: 'waveClear'; wave: number; reward: number }
-  | { type: 'over'; wave: number }
+  | { type: 'commander'; phase: CommanderPhase; gate: string | null; act: ActId }
+  | { type: 'launch'; x: number; z: number; kind: EnemyKind }
+  | { type: 'assaultClear'; act: ActId; climax: boolean; reward: number }
+  | { type: 'actClear'; act: ActId; reward: number }
+  | { type: 'victory' }
+  | { type: 'over'; act: ActId }
 
 export interface DefenseState {
   phase: Phase
-  /** 进行中的波数；备战时是下一波。 */
-  wave: number
-  /** 备战倒计时（秒）。 */
-  countdown: number
   coins: number
   coreHp: number
   coreMax: number
-  /** 本局打通的最高波数（通关一波记一次）。 */
-  wavesCleared: number
+  /** 打到过的最远进度（幕 × 10 + 本幕进攻次数），跨重开保留。 */
+  best: number
+  commander: CommanderState
+  mothership: MothershipState
   enemies: Enemy[]
   towers: Map<string, Tower>
   shells: Shell[]
@@ -123,48 +138,6 @@ export type CommandResult = { ok: true } | { ok: false; reason: string }
 
 const SUBSTEP = 1 / 20
 const SINK_SECONDS = 1.2
-
-interface LaneGeometry {
-  points: readonly (readonly [number, number])[]
-  cumulative: number[]
-  length: number
-}
-
-function buildLaneGeometry(points: readonly (readonly [number, number])[]): LaneGeometry {
-  const cumulative = [0]
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1]!,
-      b = points[i]!
-    cumulative.push(cumulative[i - 1]! + Math.hypot(b[0] - a[0], b[1] - a[1]))
-  }
-  return { points, cumulative, length: cumulative[cumulative.length - 1]! }
-}
-
-const LANE_GEOMETRY: Record<LaneId, LaneGeometry> = Object.fromEntries(
-  LANES.map((lane) => [lane.id, buildLaneGeometry(lane.points)]),
-) as Record<LaneId, LaneGeometry>
-
-export function laneLength(lane: LaneId): number {
-  return LANE_GEOMETRY[lane].length
-}
-
-/** 航线上走了 s 的位置与朝向（单位向量）。s 超出范围时夹到两端。 */
-export function lanePose(
-  lane: LaneId,
-  s: number,
-): { x: number; z: number; dx: number; dz: number } {
-  const g = LANE_GEOMETRY[lane]
-  const d = Math.max(0, Math.min(g.length, s))
-  let i = 1
-  while (i < g.cumulative.length - 1 && g.cumulative[i]! < d) i++
-  const a = g.points[i - 1]!,
-    b = g.points[i]!
-  const segment = g.cumulative[i]! - g.cumulative[i - 1]!
-  const t = segment > 0 ? (d - g.cumulative[i - 1]!) / segment : 0
-  const dx = (b[0] - a[0]) / segment,
-    dz = (b[1] - a[1]) / segment
-  return { x: a[0] + (b[0] - a[0]) * t, z: a[1] + (b[1] - a[1]) * t, dx, dz }
-}
 
 /** 无随机数的确定性散列（0–1）：同一艘船永远得到同样的偏移与速度。 */
 const unit = (id: number, salt: number): number => {
@@ -176,20 +149,16 @@ const FADE_DISTANCE = 14
 
 /** 一艘船在航道上走了 s 时的真实位置：航线中心线 + 横向偏移（临近终点逐渐收拢）+ 轻微摇摆。 */
 export function enemyPose(
-  enemy: Pick<Enemy, 'lane' | 'lat' | 'phase' | 's'>,
+  enemy: Pick<Enemy, 'route' | 'lat' | 'phase' | 's'>,
   s: number = enemy.s,
 ): { x: number; z: number; dx: number; dz: number } {
-  const pose = lanePose(enemy.lane, s)
-  const remain = Math.max(0, laneLength(enemy.lane) - s)
+  const pose = routePose(enemy.route, s)
+  const remain = Math.max(0, enemy.route.length - s)
+  // 刚从母船下水的头几米也收拢（从船舷出来，不是凭空在一侧出现）。
+  const start = Math.min(1, s / 8)
   const fade = Math.min(1, remain / FADE_DISTANCE)
-  const off = (enemy.lat + Math.sin(s * 0.11 + enemy.phase) * 0.9) * fade
+  const off = (enemy.lat + Math.sin(s * 0.11 + enemy.phase) * 0.9) * fade * start
   return { x: pose.x - pose.dz * off, z: pose.z + pose.dx * off, dx: pose.dx, dz: pose.dz }
-}
-
-interface SpawnEntry {
-  at: number
-  kind: EnemyKind
-  lane: LaneId
 }
 
 export class DefenseSim {
@@ -197,29 +166,93 @@ export class DefenseSim {
   private readonly pads: ReadonlyMap<string, PadDef>
   private events: DefenseEvent[] = []
   private nextId = 1
-  private spawnQueue: SpawnEntry[] = []
-  private waveTime = 0
   private accumulator = 0
   private checkpoint: DefenseCheckpoint | null = null
+  readonly map: SeaMap
+  private readonly host: CommanderHost
 
-  constructor(pads: readonly PadDef[]) {
+  constructor(pads: readonly PadDef[], map: SeaMap = seaMap()) {
     this.pads = new Map(pads.map((pad) => [pad.id, pad]))
+    this.map = map
     this.state = this.freshState(0)
+    this.host = {
+      map,
+      defenseScore: (corridor) => this.defenseScore(corridor),
+      enemiesAlive: () => this.state.enemies.filter((e) => e.alive).length,
+      dispatch: (kind, route) => this.spawn(kind, route),
+      onPhase: (phase, c) => {
+        if (phase === 'muster') this.checkpoint = this.save()
+        this.events.push({ type: 'commander', phase, gate: c.targetGate, act: c.act })
+      },
+      onAssaultCleared: (c, climax) => this.assaultCleared(c, climax),
+    }
   }
 
-  private freshState(wavesCleared: number): DefenseState {
+  get act(): ActId {
+    return this.state.commander.act
+  }
+
+  private freshState(best: number): DefenseState {
     return {
-      phase: 'prep',
-      wave: 1,
-      countdown: WAVE.firstPrep,
+      phase: 'play',
       coins: START_COINS,
       coreHp: CORE.maxHp,
       coreMax: CORE.maxHp,
-      wavesCleared,
+      best,
+      commander: freshCommander(),
+      mothership: freshMothership(this.map),
       enemies: [],
       towers: new Map(),
       shells: [],
     }
+  }
+
+  /** 进度编码：幕 × 10 + 本幕已打退的进攻次数。 */
+  progress(): number {
+    const c = this.state.commander
+    return c.act * 10 + c.assault
+  }
+
+  /**
+   * 一条走廊末段的防守分：末 40 米上每隔 4 米采一点，累加覆盖到这一点的完好工事的每秒伤害。
+   * 指挥官挑分最低的登陆口进攻。
+   */
+  defenseScore(corridor: Corridor): number {
+    const route = buildRoute(corridor.id, corridor.points)
+    let score = 0
+    for (let d = Math.max(0, route.length - 40); d <= route.length; d += 4) {
+      const p = routePose(route, d)
+      for (const tower of this.state.towers.values()) {
+        if (tower.state !== 'ok') continue
+        const pad = this.pads.get(tower.padId)!
+        const def = towerStats(tower.kind, tower.level)
+        if (Math.hypot(pad.x - p.x, pad.z - p.z) <= def.range) score += def.damage / def.interval
+      }
+    }
+    return score
+  }
+
+  private assaultCleared(c: CommanderState, climax: boolean): boolean {
+    const s = this.state
+    const reward = COMMANDER.assaultReward[0] + COMMANDER.assaultReward[1] * c.act
+    s.coins += reward
+    s.coreHp = Math.min(s.coreMax, s.coreHp + 2)
+    // 受损但没被摧毁的工事，进攻间隙回复 25% 耐久。
+    for (const tower of s.towers.values())
+      if (tower.state === 'ok') tower.hp = Math.min(tower.maxHp, tower.hp + tower.maxHp * 0.25)
+    this.events.push({ type: 'assaultClear', act: c.act, climax, reward })
+    s.best = Math.max(s.best, c.act * 10 + c.assault + 1)
+    if (climax) {
+      const actReward = ACTS[c.act].reward
+      s.coins += actReward
+      this.events.push({ type: 'actClear', act: c.act, reward: actReward })
+      if (c.act === 3) {
+        s.phase = 'victory'
+        this.events.push({ type: 'victory' })
+        return true
+      }
+    }
+    return false
   }
 
   getPad(id: string): PadDef | undefined {
@@ -235,10 +268,8 @@ export class DefenseSim {
 
   /** 重新开一局（保留最高波数记录）。 */
   restart(): void {
-    const best = this.state.wavesCleared
+    const best = this.state.best
     Object.assign(this.state, this.freshState(best))
-    this.spawnQueue = []
-    this.waveTime = 0
     this.accumulator = 0
     this.nextId = 1
     this.checkpoint = null
@@ -250,11 +281,11 @@ export class DefenseSim {
   build(padId: string, kind: TowerKind = 'arrow'): CommandResult {
     if (!isTowerKind(kind)) return { ok: false, reason: '未知工事' }
     const def = TOWERS[kind]
-    if (this.state.wave < def.unlockWave)
-      return { ok: false, reason: `第 ${def.unlockWave} 波解锁${def.name}` }
+    if (this.act < def.unlockAct)
+      return { ok: false, reason: `${ACT_NAMES[def.unlockAct]}解锁${def.name}` }
     const pad = this.pads.get(padId)
     if (!pad) return { ok: false, reason: '没有这个炮位' }
-    if (this.state.phase === 'over') return { ok: false, reason: '本局已经结束' }
+    if (this.state.phase !== 'play') return { ok: false, reason: '本局已经结束' }
     if (this.state.towers.has(padId)) return { ok: false, reason: '这里已经有工事了' }
     if (this.state.coins < def.cost) return { ok: false, reason: '金币不够' }
     this.state.coins -= def.cost
@@ -283,7 +314,7 @@ export class DefenseSim {
 
   upgrade(padId: string): CommandResult {
     const tower = this.state.towers.get(padId)
-    if (!tower || tower.state !== 'ok' || tower.level >= 3 || this.state.phase === 'over')
+    if (!tower || tower.state !== 'ok' || tower.level >= 3 || this.state.phase !== 'play')
       return { ok: false, reason: '当前无法升级' }
     const price = upgradePrice(tower.kind, tower.level)
     if (this.state.coins < price) return { ok: false, reason: '金币不够' }
@@ -304,7 +335,7 @@ export class DefenseSim {
 
   repair(padId: string): CommandResult {
     const t = this.state.towers.get(padId)
-    if (!t || t.state !== 'ok' || t.hp >= t.maxHp || this.state.phase === 'over')
+    if (!t || t.state !== 'ok' || t.hp >= t.maxHp || this.state.phase !== 'play')
       return { ok: false, reason: '无需修理' }
     const cost = this.repairCost(padId)
     if (this.state.coins < cost) return { ok: false, reason: '金币不够' }
@@ -316,7 +347,7 @@ export class DefenseSim {
   rebuild(padId: string): CommandResult {
     const tower = this.state.towers.get(padId)
     if (!tower || tower.state !== 'ruin') return { ok: false, reason: '这里没有废墟' }
-    if (this.state.phase === 'over') return { ok: false, reason: '本局已经结束' }
+    if (this.state.phase !== 'play') return { ok: false, reason: '本局已经结束' }
     const cost = this.rebuildCost(padId)
     if (this.state.coins < cost) return { ok: false, reason: '金币不够' }
     this.state.coins -= cost
@@ -338,33 +369,51 @@ export class DefenseSim {
   sell(padId: string): CommandResult {
     const tower = this.state.towers.get(padId)
     if (!tower) return { ok: false, reason: '这里没有工事' }
-    if (this.state.phase === 'over') return { ok: false, reason: '本局已经结束' }
+    if (this.state.phase !== 'play') return { ok: false, reason: '本局已经结束' }
     if (tower.state === 'ok') this.state.coins += this.sellRefund(padId)
     this.state.towers.delete(padId)
     return { ok: true }
   }
 
-  /** 备战期提前出击：剩余秒数 × 0.5 金币。 */
-  startWave(): CommandResult {
-    if (this.state.phase !== 'prep') return { ok: false, reason: '现在不是备战期' }
-    this.state.coins += Math.floor(this.state.countdown * 0.5)
-    this.beginWave()
+  /** 巡航/集结时玩家主动迎战：跳过剩余等待，剩余秒数 × 0.5 换金币。母船还没到位就等它到位。 */
+  hurry(): CommandResult {
+    const c = this.state.commander
+    if (this.state.phase !== 'play' || (c.phase !== 'cruise' && c.phase !== 'muster'))
+      return { ok: false, reason: '海盗正在进攻或撤退' }
+    if (c.timer <= 0) return { ok: false, reason: '母船正在赶往集结点' }
+    this.state.coins += this.hurryBonus()
+    c.timer = 0
     return { ok: true }
   }
 
-  /** Only prep checkpoints are persisted. Exiting during combat restores its starting layout. */
+  hurryBonus(): number {
+    const c = this.state.commander
+    return c.phase === 'cruise' || c.phase === 'muster'
+      ? Math.max(0, Math.floor(c.timer * COMMANDER.hurryBonus))
+      : 0
+  }
+
+  /**
+   * 存档只存「两次进攻之间」的状态：进攻中退出，恢复到这次集结前（`checkpoint`）。
+   * 读回来以后指挥官从巡航重新开始（短巡航），母船补满。
+   */
   save(): DefenseCheckpoint {
-    if (this.state.phase !== 'prep' && this.checkpoint)
-      return structuredClone({ ...this.checkpoint, wavesCleared: this.state.wavesCleared })
     const s = this.state
+    const c = s.commander
+    if ((c.phase === 'assault' || c.phase === 'muster' || s.phase === 'over') && this.checkpoint)
+      return structuredClone({ ...this.checkpoint, best: s.best })
     return {
-      version: 1,
-      wave: s.wave,
-      countdown: Math.max(0, s.countdown),
+      version: 2,
+      act: c.act,
+      assault: c.assault,
+      totalAssaults: c.totalAssaults,
+      tension: c.tension,
+      mothershipS: s.mothership.s,
       coins: s.coins,
       coreHp: s.coreHp,
-      wavesCleared: s.wavesCleared,
-      towers: [...s.towers.values()].map((t) => ({ ...t })),
+      best: s.best,
+      // 冷却与后坐力是运行时状态，存档里统一归位（读回来也是这样），存档才可比较。
+      towers: [...s.towers.values()].map((t) => ({ ...t, cooldown: 0.5, recoil: 0 })),
     }
   }
 
@@ -372,21 +421,35 @@ export class DefenseSim {
     const save = parseCheckpoint(value, this.pads)
     if (!save) return false
     this.restart()
-    Object.assign(this.state, save, {
-      phase: 'prep',
+    const s = this.state
+    Object.assign(s, {
+      phase: 'play',
+      coins: save.coins,
+      coreHp: save.coreHp,
       coreMax: CORE.maxHp,
+      best: Math.max(s.best, save.best),
       towers: new Map(save.towers.map((t) => [t.padId, { ...t, cooldown: 0.5, recoil: 0 }])),
     })
+    Object.assign(s.commander, freshCommander(), {
+      act: save.act,
+      assault: save.assault,
+      totalAssaults: save.totalAssaults,
+      tension: save.tension,
+      timer: COMMANDER.cruise[1],
+    })
+    s.mothership.s = save.mothershipS % this.map.ring.length
+    if (isClimax(s.commander)) s.mothership.stockMax = COMMANDER.climaxStockMax
+    s.mothership.stock = s.mothership.stockMax
     this.checkpoint = structuredClone(save)
     return true
   }
 
   retry(): CommandResult {
     if (this.state.phase !== 'over' || !this.checkpoint)
-      return { ok: false, reason: '没有可重试的波次' }
-    const best = this.state.wavesCleared
+      return { ok: false, reason: '没有可重试的进度' }
+    const best = this.state.best
     this.restore(this.checkpoint)
-    this.state.wavesCleared = best
+    this.state.best = best
     return { ok: true }
   }
 
@@ -401,51 +464,15 @@ export class DefenseSim {
     }
   }
 
-  private beginWave(): void {
-    this.checkpoint = this.save()
-    this.checkpoint.countdown = 0
-    const { wave } = this.state
-    const entries: SpawnEntry[] = []
-    let n = 0
-    for (const group of waveGroups(wave))
-      for (let i = 0; i < group.count; i++) {
-        // 出场时刻抖动 ±0.8 秒，船不会整整齐齐地一艘接一艘。
-        const jitter = (unit(wave * 101 + n++, 5) - 0.5) * 1.6
-        entries.push({
-          at: Math.max(0, group.delay + i * group.gap + jitter),
-          kind: group.kind,
-          lane: group.lane,
-        })
-      }
-    entries.sort((a, b) => a.at - b.at)
-    this.spawnQueue = entries
-    this.waveTime = 0
-    this.state.phase = 'wave'
-    this.state.countdown = 0
-    this.events.push({ type: 'waveStart', wave })
-  }
-
   private tick(dt: number): void {
     const s = this.state
-    if (s.phase === 'over') {
+    if (s.phase !== 'play') {
       this.settleSinking(dt)
+      this.updateShells(dt)
       return
     }
-    if (s.phase === 'prep') {
-      s.countdown -= dt
-      if (s.countdown <= 0) this.beginWave()
-    }
-    if (s.phase === 'wave') {
-      this.waveTime += dt
-      while (
-        this.state.enemies.length < LIMITS.enemies &&
-        this.spawnQueue.length &&
-        this.spawnQueue[0]!.at <= this.waveTime
-      ) {
-        const entry = this.spawnQueue.shift()!
-        this.spawn(entry.kind, entry.lane)
-      }
-    }
+    stepCommander(s.commander, s.mothership, this.host, dt)
+    if (s.phase !== 'play') return
     this.moveEnemies(dt)
     this.updateTowers(dt)
     this.updateShells(dt)
@@ -453,37 +480,21 @@ export class DefenseSim {
     if (s.coreHp <= 0) {
       s.coreHp = 0
       s.phase = 'over'
-      this.events.push({ type: 'over', wave: s.wave })
-      return
-    }
-    if (
-      s.phase === 'wave' &&
-      this.spawnQueue.length === 0 &&
-      !s.enemies.some((e) => e.alive) &&
-      s.shells.length === 0
-    ) {
-      const reward = WAVE.clearBase + WAVE.clearPerWave * s.wave
-      s.coins += reward
-      s.wavesCleared = Math.max(s.wavesCleared, s.wave)
-      s.coreHp = Math.min(s.coreMax, s.coreHp + 2)
-      this.events.push({ type: 'waveClear', wave: s.wave, reward })
-      // 受损但没被摧毁的工事，波间回复 25% 耐久。
-      for (const tower of s.towers.values())
-        if (tower.state === 'ok') tower.hp = Math.min(tower.maxHp, tower.hp + tower.maxHp * 0.25)
-      s.wave += 1
-      s.phase = 'prep'
-      s.countdown = WAVE.prep
+      this.events.push({ type: 'over', act: s.commander.act })
     }
   }
 
-  private spawn(kind: EnemyKind, lane: LaneId): void {
+  private spawn(kind: EnemyKind, route: Route): void {
+    if (this.state.enemies.length >= LIMITS.enemies) return
     const def = ENEMIES[kind]
-    const hp = Math.round(def.hp * hpMultiplier(this.state.wave))
+    const hp = Math.round(def.hp * hpMultiplier(this.state.commander.totalAssaults))
     const id = this.nextId++
+    const start = routePose(route, 0)
+    this.events.push({ type: 'launch', x: start.x, z: start.z, kind })
     this.state.enemies.push({
       id,
       kind,
-      lane,
+      route,
       s: 0,
       hp,
       maxHp: hp,
@@ -506,7 +517,7 @@ export class DefenseSim {
       const def = ENEMIES[enemy.kind]
       enemy.flash = Math.max(0, enemy.flash - dt * 5)
       if (!enemy.landed) {
-        enemy.s = Math.min(laneLength(enemy.lane), enemy.s + enemy.speed * dt)
+        enemy.s = Math.min(enemy.route.length, enemy.s + enemy.speed * dt)
       }
       const pose = enemyPose(enemy)
       if (def.gun) {
@@ -538,8 +549,9 @@ export class DefenseSim {
           }
         }
       }
-      if (!enemy.landed && enemy.s >= laneLength(enemy.lane)) {
+      if (!enemy.landed && enemy.s >= enemy.route.length) {
         enemy.landed = true
+        s.commander.landings++
         enemy.landTimer = LANDING.firstDelay
         this.events.push({ type: 'landed', kind: enemy.kind, x: pose.x, z: pose.z })
       }
@@ -658,6 +670,7 @@ export class DefenseSim {
           this.events.push({ type: 'towerHit', padId: target.padId })
           if (target.hp === 0) {
             target.state = 'ruin'
+            s.commander.towersLost++
             this.events.push({ type: 'towerDown', padId: target.padId })
           }
         }

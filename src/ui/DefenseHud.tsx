@@ -19,6 +19,13 @@ export function DefenseHud({ onCommand }: DefenseHudProps) {
 const clampPercent = (value: number, max: number) =>
   max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0
 
+const COMMANDER_TAGS = {
+  cruise: { label: '母船巡航', tone: 'prep' },
+  muster: { label: '集结中', tone: 'warn' },
+  assault: { label: '来袭', tone: 'wave' },
+  retreat: { label: '撤退补给', tone: 'prep' },
+} as const
+
 /** 导出给测试直接渲染。 */
 export function DefenseHudView({
   view,
@@ -31,22 +38,21 @@ export function DefenseHudView({
   const coreLow = view.coreHp * 3 < view.coreMax
   const sel = view.selected
   const armedTower = view.towers.find((t) => t.id === view.armed)
-  const bonus = view.earlyBonus
+  const tag = COMMANDER_TAGS[view.commander]
+  const playing = view.phase === 'play'
   return (
     <>
       <section className="defense-hud" aria-label="海防战况">
         <header className="defense-heading">
           <div className="defense-title">
-            <strong className="defense-wave">
-              第 <b>{view.wave}</b> 波
-            </strong>
-            {view.phase === 'prep' && (
-              <span className="defense-phase prep">备战 {view.countdown} 秒</span>
-            )}
-            {view.phase === 'wave' && (
-              <span className="defense-phase wave">来袭 · 剩 {view.enemiesLeft} 艘</span>
+            <strong className="defense-wave">{view.actName}</strong>
+            {playing && (
+              <span className={`defense-phase ${tag.tone}`}>
+                {view.commander === 'assault' ? `来袭 · 剩 ${view.enemiesLeft} 艘` : tag.label}
+              </span>
             )}
             {view.phase === 'over' && <span className="defense-phase over">失守</span>}
+            {view.phase === 'victory' && <span className="defense-phase prep">胜利</span>}
           </div>
           <span className="defense-coins" aria-label={`金币 ${view.coins}`}>
             <span aria-hidden="true">🪙</span> <b>{view.coins}</b>
@@ -54,13 +60,16 @@ export function DefenseHudView({
         </header>
 
         <p className="defense-era">
-          <b>{view.era}</b> · {view.nextUnlock}
+          <b>{view.era}</b> ·{' '}
+          {view.climax ? '幕末高潮' : `第 ${view.assault}/${view.assaults} 次进攻`} ·{' '}
+          {view.nextUnlock}
         </p>
-        {view.phase === 'prep' && (
-          <p className="defense-preview">
-            来袭预告：{view.enemyNames.join('、')} · {view.laneNames.join('、')}
-          </p>
-        )}
+        <p className="defense-status" role="status" aria-live="polite">
+          {view.status}
+        </p>
+        <p className="defense-preview">
+          母船甲板 <b>{view.mothershipStock}</b> 艘 · 会出：{view.enemyNames.join('、')}
+        </p>
         {view.tutorial && (
           <div className="defense-tutorial">
             <span>{view.tutorial}</span>
@@ -106,20 +115,16 @@ export function DefenseHudView({
             </div>
           ) : (
             <p className="defense-tip">
-              右下角「🔨 建造」选工事，再点炮位落地。海盗从{view.laneNames.join('、')}
-              登陆，别让他们上岸！
+              右下角「🔨 建造」选工事，再点炮位落地。母船会攻打火力最弱的登陆口：
+              {view.gateNames.join('、')}。
             </p>
           )}
         </div>
 
-        {view.phase === 'prep' && (
-          <button
-            type="button"
-            className="defense-go"
-            onClick={() => onCommand({ type: 'startWave' })}
-          >
-            ⚔ 提前出击
-            {bonus > 0 && <span className="defense-go-bonus">+{bonus} 🪙</span>}
+        {view.canHurry && (
+          <button type="button" className="defense-go" onClick={() => onCommand({ type: 'hurry' })}>
+            ⚔ 迎战
+            {view.hurryBonus > 0 && <span className="defense-go-bonus">+{view.hurryBonus} 🪙</span>}
           </button>
         )}
       </section>
@@ -127,14 +132,14 @@ export function DefenseHudView({
         <div className="defense-over" role="alertdialog" aria-label="防线失守">
           <strong>防线失守了</strong>
           <p>
-            你守住了 <b>{view.wavesCleared}</b> 波。试试把炮位布得更靠近登陆点吧。
+            最远守到：<b>{view.bestLabel}</b>。看母船往哪开，提前在那个登陆口布防。
           </p>
           <button
             type="button"
             className="defense-primary"
             onClick={() => onCommand({ type: 'retry' })}
           >
-            重试本波
+            重试这次进攻
           </button>
           <button
             type="button"
@@ -142,6 +147,19 @@ export function DefenseHudView({
             onClick={() => onCommand({ type: 'restart' })}
           >
             重新开始
+          </button>
+        </div>
+      )}
+      {view.phase === 'victory' && (
+        <div className="defense-over" role="alertdialog" aria-label="守住了">
+          <strong>崖岛守住了！</strong>
+          <p>海盗母船败退，三幕全部守住。</p>
+          <button
+            type="button"
+            className="defense-primary"
+            onClick={() => onCommand({ type: 'restart' })}
+          >
+            再来一局
           </button>
         </div>
       )}
@@ -286,7 +304,11 @@ export function DefenseBuildMenu({
                   <small>
                     🪙 {tower.cost} · 射程 {tower.range}
                   </small>
-                  <small>{tower.locked ? `第 ${tower.unlockWave} 波解锁` : tower.blurb}</small>
+                  <small>
+                    {tower.locked
+                      ? `${['', '第一幕', '第二幕', '第三幕'][tower.unlockAct]}解锁`
+                      : tower.blurb}
+                  </small>
                 </span>
               </button>
             )

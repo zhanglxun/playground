@@ -3,7 +3,6 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 import {
   ENEMIES,
-  LANES,
   TOWER_LIST,
   LIMITS,
   towerStats,
@@ -12,7 +11,10 @@ import {
   type PadDef,
 } from './defenseData'
 import { PADS } from './defensePads'
-import { enemyPose, lanePose, laneLength, type DefenseEvent, type DefenseSim } from './defenseSim'
+import { enemyPose, type DefenseEvent, type DefenseSim } from './defenseSim'
+import { seaMap, type SeaMap } from './map/seaMap'
+import { buildRoute, routePose } from './routes'
+import { COMMANDER } from './defenseData'
 import { paint } from './models/legacy'
 import { getBoatModel, getTowerModel } from './models'
 import { GROUND_Y } from '../cliffFortressLand'
@@ -101,18 +103,63 @@ export const PAD_DECAL = { radius: 2.6, rim: 0.22, lift: 0.1 } as const
 /** 航线虚线：短划长、宽、间距（弧长等距）与透明度。 */
 export const LANE_DASH = { length: 0.75, width: 0.12, spacing: 1.5, opacity: 0.3 } as const
 
-/** 航线虚线每一划的位置与朝向（沿航向），起点留 4、终点留 3 给登陆环。 */
-export function laneDashes(): { x: number; z: number; yaw: number }[] {
-  const out: { x: number; z: number; yaw: number }[] = []
-  for (const lane of LANES) {
-    const end = laneLength(lane.id) - 3
-    for (let s = 4; s < end; s += LANE_DASH.spacing) {
-      const p = lanePose(lane.id, s)
-      out.push({ x: p.x, z: p.z, yaw: Math.atan2(-p.dz, p.dx) })
+/** 走廊虚线每一划的位置与朝向（沿航向），起点留 4、终点留 3 给登陆环；`corridor` 是走廊下标。 */
+export function laneDashes(
+  map: SeaMap = seaMap(),
+): { x: number; z: number; yaw: number; corridor: number }[] {
+  const out: { x: number; z: number; yaw: number; corridor: number }[] = []
+  map.corridors.forEach((corridor, index) => {
+    const route = buildRoute(corridor.id, corridor.points)
+    for (let s = 4; s < route.length - 3; s += LANE_DASH.spacing) {
+      const p = routePose(route, s)
+      out.push({ x: p.x, z: p.z, yaw: Math.atan2(-p.dz, p.dx), corridor: index })
     }
-  }
+  })
   return out
 }
+
+/**
+ * 母船灰盒（等 Codex B0 的正式模型到了再换）：船身、船尾楼、三根桅杆与黑帆、主桅旗。
+ * 朝向 +x，原点在水线中心，比例照珊瑚群岛货轮 36 × 8、甲板高 2.4。
+ */
+export function mothershipPlaceholder(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = []
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number, c: number) =>
+    parts.push(paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c))
+  box(30, 2.6, 8, -1, 1.1, 0, 0x2b2320)
+  const bow = new THREE.ConeGeometry(4, 7, 4).rotateY(Math.PI / 4).rotateZ(-Math.PI / 2)
+  bow.scale(1, 0.62, 1).translate(17.4, 1.3, 0)
+  parts.push(paint(bow, 0x2b2320))
+  box(30.4, 0.3, 8.3, -1, 2.45, 0, 0xc9a24a)
+  box(7, 3, 8, -13, 3.9, 0, 0x3a2c25)
+  box(7.4, 0.3, 8.4, -13, 5.5, 0, 0xc9a24a)
+  for (const [x, h] of [
+    [9, 16],
+    [0, 19],
+    [-8, 14],
+  ] as const) {
+    parts.push(
+      paint(new THREE.CylinderGeometry(0.28, 0.36, h, 6).translate(x, 2.4 + h / 2, 0), 0x4a3a2c),
+    )
+    box(0.25, h * 0.45, 7, x + 0.3, 2.4 + h * 0.62, 0, 0x1c1c1f)
+  }
+  box(0.05, 1.6, 2.6, 0, 22.2, 1.4, 0x111111)
+  box(0.06, 0.5, 0.5, 0, 22.4, 1.3, 0xf2f2f2)
+  const merged = mergeGeometries(parts)!
+  parts.forEach((p) => p.dispose())
+  return merged
+}
+
+/** 母船甲板上待放小船的格位（局部坐标，朝向 +x）：中段两列，最多 24 个。 */
+export const MOTHERSHIP_DECK_SLOTS: readonly (readonly [number, number, number])[] = Array.from(
+  { length: 24 },
+  (_, i) =>
+    [
+      8 - Math.floor(i / 2) * 1.6 + (i >= 12 ? 0.8 : 0),
+      2.6 + (i >= 12 ? 0.55 : 0),
+      i % 2 ? 1.8 : -1.8,
+    ] as const,
+)
 
 function ruinGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = []
@@ -195,7 +242,8 @@ export function createDefenseRenderer(): DefenseRenderer {
       depthWrite: false,
     }),
   )
-  const dashes = laneDashes()
+  const map = seaMap()
+  const dashes = laneDashes(map)
   const dots = new THREE.InstancedMesh(dotGeo, dotMat, dashes.length)
   const m4 = new THREE.Matrix4()
   {
@@ -209,8 +257,41 @@ export function createDefenseRenderer(): DefenseRenderer {
     })
   }
   dots.instanceMatrix.needsUpdate = true
+  dots.instanceColor = new THREE.InstancedBufferAttribute(
+    new Float32Array(dashes.length * 3).fill(1),
+    3,
+  )
   dots.frustumCulled = false
   dots.name = '航线虚线'
+  // 只显示本幕开放登陆口的走廊；母船选定的那条（们）亮一些。按状态变化才重写。
+  let dashKey = ''
+  const zero = new THREE.Matrix4().makeScale(0, 0, 0)
+  const refreshDashes = (act: number, targets: readonly (string | null)[]) => {
+    const key = `${act}|${targets.join(',')}`
+    if (key === dashKey) return
+    dashKey = key
+    const q = new THREE.Quaternion()
+    const one = new THREE.Vector3(1, 1, 1)
+    const up = new THREE.Vector3(0, 1, 0)
+    const p = new THREE.Vector3()
+    const c = new THREE.Color()
+    dashes.forEach((d, i) => {
+      const corridor = map.corridors[d.corridor]!
+      const gate = map.gates.find((g) => g.id === corridor.gate)!
+      if (gate.act > act) {
+        dots.setMatrixAt(i, zero)
+        return
+      }
+      q.setFromAxisAngle(up, d.yaw)
+      const hot = targets.includes(corridor.id)
+      dots.setMatrixAt(i, m4.compose(p.set(d.x, WATER_Y + 0.35, d.z), q, one))
+      dots.setColorAt(i, hot ? c.setRGB(2.4, 1.1, 0.7) : c.setRGB(1, 1, 1))
+    })
+    dots.instanceMatrix.needsUpdate = true
+    if (dots.instanceColor) dots.instanceColor.needsUpdate = true
+    for (const [id, ring] of gateRings)
+      ring.visible = map.gates.find((g) => g.id === id)!.act <= act
+  }
   root.add(dots)
   const ringGeo = track(
     mergeGeometries([
@@ -226,13 +307,39 @@ export function createDefenseRenderer(): DefenseRenderer {
       depthWrite: false,
     }),
   )
-  for (const lane of LANES) {
-    const end = lanePose(lane.id, laneLength(lane.id))
+  const gateRings = new Map<string, THREE.Mesh>()
+  for (const gate of map.gates) {
     const ring = new THREE.Mesh(ringGeo, ringMat)
-    ring.position.set(end.x, WATER_Y + 0.4, end.z)
-    ring.name = `航线终点 ${lane.id}`
+    ring.position.set(gate.x, WATER_Y + 0.4, gate.z)
+    ring.name = `登陆口 ${gate.name}`
     root.add(ring)
+    gateRings.set(gate.id, ring)
   }
+
+  // ---- 海盗母船（灰盒）与甲板上的待放小船 ----
+  const mothership = new THREE.Mesh(track(mothershipPlaceholder()), vertexMat)
+  mothership.name = '海盗母船'
+  mothership.castShadow = true
+  root.add(mothership)
+  const deckBoats = new THREE.InstancedMesh(
+    track(getBoatModel('skiff').geometry),
+    vertexMat,
+    MOTHERSHIP_DECK_SLOTS.length,
+  )
+  deckBoats.count = 0
+  deckBoats.frustumCulled = false
+  deckBoats.name = '母船甲板小船'
+  mothership.add(deckBoats)
+  {
+    const q = new THREE.Quaternion()
+    const scale = new THREE.Vector3(0.8, 0.8, 0.8)
+    const p = new THREE.Vector3()
+    MOTHERSHIP_DECK_SLOTS.forEach(([x, y, z], i) =>
+      deckBoats.setMatrixAt(i, m4.compose(p.set(x, y, z), q, scale)),
+    )
+    deckBoats.instanceMatrix.needsUpdate = true
+  }
+  let shipYaw = 0
 
   // ---- 炮位与工事 ----
   const plateGeo = track(padDecalGeometry(PAD_DECAL.radius, PAD_DECAL.rim))
@@ -488,6 +595,22 @@ export function createDefenseRenderer(): DefenseRenderer {
     },
     update(sim, extra, dt, selectedPad, armed) {
       const state = sim.state
+      const c = state.commander
+      refreshDashes(c.act, c.phase === 'retreat' ? [] : [c.targetCorridor, c.secondCorridor])
+      {
+        const m = state.mothership
+        const ahead = c.phase === 'retreat' ? m.s + m.dir * COMMANDER.retreatSpeed * extra : m.s
+        const a = map.ringPoint(ahead),
+          b = map.ringPoint(ahead + m.dir * 2)
+        const target = Math.atan2(-(b.z - a.z), b.x - a.x)
+        // 掉头时慢慢转过来，不瞬间翻转。
+        const diff = Math.atan2(Math.sin(target - shipYaw), Math.cos(target - shipYaw))
+        shipYaw += diff * Math.min(1, dt * 1.5)
+        const bob = Math.sin((performance.now() / 1000) * 0.8) * 0.08
+        mothership.position.set(a.x, WATER_Y + bob, a.z)
+        mothership.rotation.set(0, shipYaw, Math.sin((performance.now() / 1000) * 0.6) * 0.012)
+        deckBoats.count = Math.min(m.stock, MOTHERSHIP_DECK_SLOTS.length)
+      }
       // 炮位 / 工事
       rangeRing.visible = false
       // 已选好工事、等着点空位时，空位贴花轻轻呼吸，提示"点这里落位"。
@@ -552,7 +675,7 @@ export function createDefenseRenderer(): DefenseRenderer {
         const def = ENEMIES[enemy.kind]
         const ahead =
           enemy.alive && !enemy.landed
-            ? Math.min(laneLength(enemy.lane), enemy.s + enemy.speed * extra)
+            ? Math.min(enemy.route.length, enemy.s + enemy.speed * extra)
             : enemy.s
         const pose = enemyPose(enemy, ahead)
         const yaw = Math.atan2(-pose.dz, pose.dx)

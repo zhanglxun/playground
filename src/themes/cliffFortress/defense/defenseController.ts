@@ -1,18 +1,20 @@
 import * as THREE from 'three'
 
 import {
+  ACTS,
+  ACT_NAMES,
   ARROW,
   ENEMIES,
-  LANES,
   TOWER_LIST,
   TOWERS,
+  eraOf,
   isTowerKind,
   towerStats,
   upgradePrice,
-  waveGroups,
-  eraAt,
+  type ActId,
   type Era,
 } from './defenseData'
+import { isClimax, type CommanderPhase } from './pirateCommander'
 import { PADS } from './defensePads'
 import { createDefenseRenderer } from './defenseRender'
 import { DefenseSim, type CommandResult, type DefenseEvent } from './defenseSim'
@@ -21,11 +23,26 @@ import { GROUND_Y } from '../cliffFortressLand'
 
 /** 给 HUD 看的精简视图：只含 UI 需要的字段，值不变时不重复发布。 */
 export interface DefenseView {
-  phase: 'prep' | 'wave' | 'over'
-  wave: number
-  countdown: number
-  earlyBonus: number
+  phase: 'play' | 'over' | 'victory'
+  act: ActId
+  actName: string
   era: Era
+  /** 本幕第几次进攻（从 1 数）与本幕常规进攻总数；`climax` 时是幕末高潮。 */
+  assault: number
+  assaults: number
+  climax: boolean
+  /** 海盗指挥官此刻在做什么，以及剩余秒数（巡航/集结/撤退时有意义）。 */
+  commander: CommanderPhase
+  commanderSeconds: number
+  /** 母船要去打的登陆口名字。 */
+  targetGate: string | null
+  /** 一句话战况（HUD 直接显示）。 */
+  status: string
+  mothershipStock: number
+  mothershipStockMax: number
+  /** 现在迎战能拿多少金币；0 表示不能迎战。 */
+  hurryBonus: number
+  canHurry: boolean
   nextUnlock: string
   tutorial: string | null
   upgradeCost: number
@@ -33,7 +50,8 @@ export interface DefenseView {
   coins: number
   coreHp: number
   coreMax: number
-  wavesCleared: number
+  /** 打到过的最远进度文字，如「第二幕 · 第 3 次进攻」。 */
+  bestLabel: string
   enemiesLeft: number
   towerName: string
   towerCost: number
@@ -46,14 +64,16 @@ export interface DefenseView {
     blurb: string
     cost: number
     range: number
-    unlockWave: number
+    unlockAct: ActId
     locked: boolean
   }[]
   /** 已在建造栏里选中、等着点炮位落地的工事 id。 */
   armed: string | null
   rebuildCost: number
   sellRefund: number
-  laneNames: string[]
+  /** 这一幕开放的登陆口。 */
+  gateNames: string[]
+  /** 这一幕会出现的海盗船。 */
   enemyNames: string[]
   selected: null | {
     padId: string
@@ -74,7 +94,7 @@ export type DefenseCommand =
   | { type: 'retry' }
   | { type: 'dismissTutorial' }
   | { type: 'sell' }
-  | { type: 'startWave' }
+  | { type: 'hurry' }
   | { type: 'restart' }
   | { type: 'deselect' }
   | { type: 'arm'; tower: string | null }
@@ -137,35 +157,74 @@ export function createDefenseController(): DefenseController {
     messageLeft = MESSAGE_SECONDS
   }
 
+  const gateName = (id: string | null) => sim.map.gates.find((g) => g.id === id)?.name ?? null
+  const progressLabel = (code: number) => {
+    const act = Math.min(3, Math.max(1, Math.floor(code / 10))) as ActId
+    const n = code % 10
+    return n >= ACTS[act].assaults
+      ? `${ACT_NAMES[act]} · 幕末高潮`
+      : `${ACT_NAMES[act]} · 第 ${n + 1} 次进攻`
+  }
+
+  const statusLine = (): string => {
+    const s = sim.state
+    const c = s.commander
+    if (s.phase === 'victory') return '海盗母船败退，崖岛守住了！'
+    if (s.phase === 'over') return '防线失守'
+    const gate = gateName(c.targetGate) ?? '海岸'
+    const sec = Math.max(0, Math.ceil(c.timer))
+    switch (c.phase) {
+      case 'cruise':
+        return c.timer > 0 ? `母船巡航中，正驶向${gate} · ${sec} 秒后集结` : `母船正赶往${gate}外海`
+      case 'muster':
+        return `⚠ 海盗在${gate}外集结！${sec} 秒后进攻`
+      case 'assault':
+        return isClimax(c) ? `幕末总攻！守住${gate}` : `海盗来袭：${gate}`
+      case 'retreat':
+        return '母船撤退补给中 · 抓紧修补工事'
+    }
+  }
+
   const getView = (): DefenseView => {
     const s = sim.state
+    const c = s.commander
     const pad = selected ? sim.getPad(selected) : undefined
     const tower = selected ? s.towers.get(selected) : undefined
     const def = tower ? towerStats(tower.kind, tower.level) : ARROW
-    const next = TOWER_LIST.find((t) => t.unlockWave > s.wave)
+    const next = TOWER_LIST.find((t) => t.unlockAct > c.act)
+    const actDef = ACTS[c.act]
+    const bonus = sim.hurryBonus()
     return {
-      earlyBonus: Math.max(0, Math.floor(s.countdown * 0.5)),
-      era: eraAt(s.wave),
-      nextUnlock: next
-        ? `第 ${next.unlockWave} 波解锁${next.name}`
-        : '全部工事已解锁 · 继续守卫海岸',
+      phase: s.phase,
+      act: c.act,
+      actName: ACT_NAMES[c.act],
+      era: eraOf(c.act),
+      assault: Math.min(c.assault + 1, actDef.assaults),
+      assaults: actDef.assaults,
+      climax: isClimax(c),
+      commander: c.phase,
+      commanderSeconds: Math.max(0, Math.ceil(c.timer)),
+      targetGate: gateName(c.targetGate),
+      status: statusLine(),
+      mothershipStock: s.mothership.stock,
+      mothershipStockMax: s.mothership.stockMax,
+      hurryBonus: bonus,
+      canHurry: s.phase === 'play' && (c.phase === 'cruise' || c.phase === 'muster') && c.timer > 0,
+      nextUnlock: next ? `${ACT_NAMES[next.unlockAct]}解锁${next.name}` : '全部工事已解锁',
       tutorial:
-        tutorialDone || s.wave > 1
+        tutorialDone || c.totalAssaults > 0
           ? null
           : !s.towers.size
             ? '① 右下角打开建造，选择箭塔，再点发亮的工位。'
             : s.towers.size < 2
-              ? '② 两条航线都要防守：海岸和要塞各放一座箭塔。'
-              : '③ 点击提前出击。敌方会射箭，受损后可修理或升级。',
+              ? '② 看母船往哪开：它会攻打火力最弱的登陆口。'
+              : '③ 布好了就点「迎战」，不用干等母船。',
       upgradeCost: tower && tower.level < 3 ? upgradePrice(tower.kind, tower.level) : 0,
       repairCost: selected ? sim.repairCost(selected) : 0,
-      phase: s.phase,
-      wave: s.wave,
-      countdown: Math.max(0, Math.ceil(s.countdown)),
       coins: s.coins,
       coreHp: s.coreHp,
       coreMax: s.coreMax,
-      wavesCleared: s.wavesCleared,
+      bestLabel: progressLabel(Math.max(s.best, sim.progress())),
       enemiesLeft: s.enemies.filter((e) => e.alive).length,
       towerName: def.name,
       towerCost: def.cost,
@@ -177,14 +236,14 @@ export function createDefenseController(): DefenseController {
         blurb: t.blurb,
         cost: t.cost,
         range: t.range,
-        unlockWave: t.unlockWave,
-        locked: s.wave < t.unlockWave,
+        unlockAct: t.unlockAct,
+        locked: c.act < t.unlockAct,
       })),
       armed,
       rebuildCost: sim.rebuildCost(selected ?? undefined),
       sellRefund: sim.sellRefund(selected ?? undefined),
-      laneNames: LANES.map((l) => l.name),
-      enemyNames: [...new Set(waveGroups(s.wave).map((g) => ENEMIES[g.kind].name))],
+      gateNames: sim.map.gates.filter((g) => g.act <= c.act).map((g) => g.name),
+      enemyNames: actDef.enemies.map((k) => ENEMIES[k].name),
       selected:
         pad && selected
           ? {
@@ -211,7 +270,15 @@ export function createDefenseController(): DefenseController {
   const handleEvents = (events: readonly DefenseEvent[]) => {
     renderer.pushEvents(events)
     for (const e of events) {
-      if (e.type === 'waveClear') say(`第 ${e.wave} 波守住了！奖励 ${e.reward} 金币`)
+      if (e.type === 'assaultClear' && !e.climax) say(`打退了这次进攻！奖励 ${e.reward} 金币`)
+      else if (e.type === 'actClear')
+        say(
+          e.act < 3
+            ? `${ACT_NAMES[e.act]}守住了！奖励 ${e.reward} 金币，进入${ACT_NAMES[(e.act + 1) as ActId]}`
+            : '海盗母船败退！',
+        )
+      else if (e.type === 'commander' && e.phase === 'muster')
+        say(`海盗在${gateName(e.gate) ?? '海岸'}外集结！`)
       else if (e.type === 'towerDown') say('有工事被打垮了，点它的废墟可以重建')
       else if (e.type === 'over') say('要塞失守了…')
     }
@@ -286,7 +353,7 @@ export function createDefenseController(): DefenseController {
           if (selected) result(sim.repair(selected), '修理完成')
           break
         case 'retry':
-          result(sim.retry(), '回到本波备战，重新布防吧')
+          result(sim.retry(), '回到这次进攻之前，重新布防吧')
           break
         case 'dismissTutorial':
           tutorialDone = true
@@ -297,15 +364,15 @@ export function createDefenseController(): DefenseController {
         case 'sell':
           if (selected) result(sim.sell(selected), '已拆除，退回部分金币')
           break
-        case 'startWave':
+        case 'hurry':
           tutorialDone = true
-          result(sim.startWave(), '出击！')
+          result(sim.hurry(), '迎战！海盗马上就来')
           break
         case 'restart':
           sim.restart()
           selected = null
           armed = null
-          say('重新开始，第 1 波')
+          say('重新开始，第一幕')
           break
         case 'deselect':
           selected = null
@@ -314,7 +381,7 @@ export function createDefenseController(): DefenseController {
         case 'arm':
           if (
             command.tower !== null &&
-            (!isTowerKind(command.tower) || TOWERS[command.tower].unlockWave > sim.state.wave)
+            (!isTowerKind(command.tower) || TOWERS[command.tower].unlockAct > sim.act)
           ) {
             say('这个时代还没有解锁该工事')
             break
@@ -335,7 +402,7 @@ export function createDefenseController(): DefenseController {
           const save: unknown = JSON.parse(raw)
           if (sim.restore(save)) {
             tutorialDone = !!(save as { tutorialDone?: boolean }).tutorialDone
-            say('已恢复本波备战进度')
+            say('已恢复海防进度')
           } else say('海防存档不兼容，开始新的防守')
         }
       } catch {

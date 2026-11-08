@@ -5,5 +5,6 @@ export const CLIFF_BUDGET = {
   materials: 60,
   defenseDrawCalls: 90,
   defenseTriangles: 90_000,
-  defenseMaterials: 25,
+  // 1.18.0：炮位 15 → 17（灯塔南北），每个炮位的血条各一份材质。
+  defenseMaterials: 27,
 } as const

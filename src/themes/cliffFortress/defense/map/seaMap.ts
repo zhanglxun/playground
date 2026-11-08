@@ -1,0 +1,402 @@
+import { createLoopRoute } from '../../../shared/boatNavigation'
+import { containsPoint, distanceToPolygon, distanceToSegment } from '../../../shared/polygonField'
+import { PILLAR, fortToWorld } from '../../cliffFortressFort'
+import { ISLANDS } from '../../cliffFortressLand'
+import { collectReefs, reefFootprints } from '../../cliffFortressReefs'
+import { CLIFF_LAYOUT } from '../../cliffFortressTerrain'
+
+/**
+ * 海防战役的海图（1.18.0 A0.2）：母船环线、登陆口、每个登陆口的接近走廊。
+ *
+ * **全部从地形推导，不手写坐标**（地形或要塞挪动后自动跟着变），纯几何、确定性、无 three.js。
+ *
+ * - 「障碍」= 三座岛的轮廓 + 露出水面的礁石 + 桥中岩柱 + 石桥（小船不能从桥下穿过去，桥洞本身就是
+ *   一个登陆口）。`clearance(x, z)` 是到最近障碍的距离。
+ * - **母船环线**：从群岛中心每 5° 发一条射线，找「这个方向上离障碍还不到 `RING_OFFSET` 的最远点」，
+ *   再往外让一点；半径沿圈平滑（只抬不降，保证离岸距离），最后用 `createLoopRoute` 画闭合曲线。
+ *   这样环线贴着群岛最外缘走，凹进去的海湾被跨过去。
+ * - **登陆口**：海湾沙滩、桥洞、要塞城门下、灯塔下的小码头；位置由地标推出来，再往水里推到够船停的地方。
+ * - **接近走廊**：在 2 单位的水面格网上，从每个登陆口做一次 Dijkstra（离岸越近代价越高，船会走水道中间），
+ *   每个环线采样点都能顺着距离场走回登陆口；每个登陆口挑 3 条入口方向差得开的路，抽稀成折线。
+ */
+
+export type XZ = readonly [number, number]
+export type GateId = 'beach' | 'bridge' | 'fortGate' | 'lighthouse'
+
+export interface LandingGate {
+  id: GateId
+  name: string
+  /** 船停靠洗劫的位置（水面上）。 */
+  x: number
+  z: number
+  /** 从第几幕起开放。 */
+  act: 1 | 2 | 3
+}
+
+export interface Corridor {
+  id: string
+  gate: GateId
+  /** 从环线入口到登陆口的折线（首点在环线上，末点是登陆口）。 */
+  points: readonly XZ[]
+  /** 入口在环线上的弧长位置。 */
+  ringS: number
+  length: number
+}
+
+export interface SeaMap {
+  ring: { points: readonly { x: number; z: number }[]; length: number }
+  gates: readonly LandingGate[]
+  corridors: readonly Corridor[]
+  clearance(x: number, z: number): number
+  /** 环线上弧长 s 处的位置（s 可越界，按圈取模）。 */
+  ringPoint(s: number): { x: number; z: number }
+  /** 离 (x, z) 最近的环线弧长。 */
+  nearestRingS(x: number, z: number): number
+}
+
+/** 母船中心离障碍至少这么远（半船长 18 + 余量）。 */
+export const RING_OFFSET = 26
+/** 走廊上每一点离障碍至少这么远（小船半宽 + 余量）。 */
+export const CORRIDOR_CLEARANCE = 2.5
+/** 登陆口停船点离障碍的距离。 */
+const GATE_STANDOFF = 3
+const CELL = 2
+const CORRIDORS_PER_GATE = 3
+/** 同一个登陆口的走廊，入口方向（从群岛中心看）至少差这么多。 */
+const MIN_ENTRY_SPREAD = (40 * Math.PI) / 180
+
+type Disc = readonly [number, number, number]
+
+function obstacleField() {
+  const reefs: Disc[] = reefFootprints(collectReefs())
+  const discs: Disc[] = [...reefs, [PILLAR.x, PILLAR.z, PILLAR.radius]]
+  const bridge = CLIFF_LAYOUT.bridge as readonly (readonly number[])[]
+  return (x: number, z: number): number => {
+    let d = Infinity
+    for (const island of ISLANDS) {
+      const e = distanceToPolygon(x, z, island.outline)
+      // 岛内为负：往外推的时候才知道还在陆地上。
+      d = Math.min(d, containsPoint(x, z, island.outline) ? -e : e)
+    }
+    for (const [cx, cz, r] of discs) d = Math.min(d, Math.hypot(x - cx, z - cz) - r)
+    for (let i = 0; i < bridge.length - 1; i++)
+      d = Math.min(d, distanceToSegment(x, z, bridge[i]!, bridge[i + 1]!) - 1.4)
+    return d
+  }
+}
+
+/** 从 `from` 沿 (dx, dz) 往外推，直到离障碍 ≥ standoff。 */
+function pushToWater(
+  clearance: (x: number, z: number) => number,
+  from: XZ,
+  dx: number,
+  dz: number,
+  standoff: number,
+): XZ {
+  const len = Math.hypot(dx, dz) || 1
+  for (let t = 0; t < 60; t += 0.25) {
+    const x = from[0] + (dx / len) * t,
+      z = from[1] + (dz / len) * t
+    if (clearance(x, z) >= standoff) return [x, z]
+  }
+  throw new Error('登陆口推不到水里')
+}
+
+function buildGates(clearance: (x: number, z: number) => number): LandingGate[] {
+  const bridge = CLIFF_LAYOUT.bridge as readonly (readonly number[])[]
+  // 海湾沙滩：从沙滩内缘的中点朝湾口（+z）推。
+  const edge = CLIFF_LAYOUT.bay.beachInnerEdge as readonly (readonly number[])[]
+  const mid = edge[Math.floor(edge.length / 2)]!
+  const beach = pushToWater(clearance, [mid[0]!, mid[1]!], 0.4, 1, GATE_STANDOFF)
+  // 桥洞：最长的那段桥（通往要塞）的中点，往外海一侧（+z）推。
+  const a = bridge[bridge.length - 2]!,
+    b = bridge[bridge.length - 1]!
+  const bridgeGate = pushToWater(
+    clearance,
+    [(a[0]! + b[0]!) / 2, (a[1]! + b[1]!) / 2],
+    -(b[1]! - a[1]!),
+    b[0]! - a[0]!,
+    GATE_STANDOFF,
+  )
+  // 要塞城门下：从要塞中心朝桥尾方向推出礁岛。
+  const [fx, fz] = fortToWorld(0, 0)
+  const end = bridge[bridge.length - 1]!
+  // 城门正对桥，桥下不能停船，偏到城门南侧的崖脚。
+  const fortGate = pushToWater(clearance, [fx, fz], end[0]! - fx, end[1]! - fz + 6, GATE_STANDOFF)
+  // 灯塔小码头：灯塔正西方的崖脚。
+  const [lx, lz] = CLIFF_LAYOUT.lighthouse as readonly number[] as [number, number]
+  const lighthouse = pushToWater(clearance, [lx!, lz!], -1, 0.15, GATE_STANDOFF)
+  return [
+    { id: 'beach', name: '海湾沙滩', x: beach[0], z: beach[1], act: 1 },
+    { id: 'bridge', name: '石桥桥洞', x: bridgeGate[0], z: bridgeGate[1], act: 1 },
+    { id: 'fortGate', name: '要塞城门', x: fortGate[0], z: fortGate[1], act: 2 },
+    { id: 'lighthouse', name: '灯塔码头', x: lighthouse[0], z: lighthouse[1], act: 3 },
+  ]
+}
+
+function islandCentre(): XZ {
+  let x0 = Infinity,
+    x1 = -Infinity,
+    z0 = Infinity,
+    z1 = -Infinity
+  for (const island of ISLANDS)
+    for (const p of island.outline) {
+      x0 = Math.min(x0, p[0]!)
+      x1 = Math.max(x1, p[0]!)
+      z0 = Math.min(z0, p[p.length - 1]!)
+      z1 = Math.max(z1, p[p.length - 1]!)
+    }
+  return [(x0 + x1) / 2, (z0 + z1) / 2]
+}
+
+function buildRing(clearance: (x: number, z: number) => number, centre: XZ) {
+  const DIRS = 72
+  const raw: number[] = []
+  for (let i = 0; i < DIRS; i++) {
+    const a = (i / DIRS) * Math.PI * 2
+    let far = 0
+    for (let r = 0; r < 260; r += 1)
+      if (clearance(centre[0] + Math.cos(a) * r, centre[1] + Math.sin(a) * r) < RING_OFFSET) far = r
+    raw.push(far + 2)
+  }
+  // 平滑：圆周上取 ±3 个方向的最大值再做平均——只抬不降，离岸距离只会更大。
+  const lifted = raw.map((_, i) =>
+    Math.max(...[-3, -2, -1, 0, 1, 2, 3].map((k) => raw[(i + k + DIRS) % DIRS]!)),
+  )
+  const smooth = lifted.map(
+    (_, i) => [-2, -1, 0, 1, 2].reduce((sum, k) => sum + lifted[(i + k + DIRS) % DIRS]!, 0) / 5,
+  )
+  const radii = smooth.map((r, i) => Math.max(r, raw[i]!))
+  const waypoints = radii.map((r, i) => {
+    const a = (i / DIRS) * Math.PI * 2
+    return [centre[0] + Math.cos(a) * r, centre[1] + Math.sin(a) * r] as [number, number]
+  })
+  return createLoopRoute(waypoints, 2)
+}
+
+/** 小顶堆（按 cost）。 */
+class Heap {
+  private items: { i: number; c: number }[] = []
+  get size() {
+    return this.items.length
+  }
+  push(i: number, c: number) {
+    const a = this.items
+    a.push({ i, c })
+    let k = a.length - 1
+    while (k > 0) {
+      const p = (k - 1) >> 1
+      if (a[p]!.c <= a[k]!.c) break
+      ;[a[p], a[k]] = [a[k]!, a[p]!]
+      k = p
+    }
+  }
+  pop() {
+    const a = this.items
+    const top = a[0]!
+    const last = a.pop()!
+    if (a.length) {
+      a[0] = last
+      let k = 0
+      for (;;) {
+        const l = k * 2 + 1,
+          r = l + 1
+        let m = k
+        if (l < a.length && a[l]!.c < a[m]!.c) m = l
+        if (r < a.length && a[r]!.c < a[m]!.c) m = r
+        if (m === k) break
+        ;[a[m], a[k]] = [a[k]!, a[m]!]
+        k = m
+      }
+    }
+    return top
+  }
+}
+
+/** 拉直：从当前点直接连到最远的、整段都离障碍够远的后续点（消掉格网的锯齿与回折）。 */
+function stringPull(points: XZ[], ok: (a: XZ, b: XZ) => boolean): XZ[] {
+  const out: XZ[] = [points[0]!]
+  let i = 0
+  while (i < points.length - 1) {
+    let j = points.length - 1
+    while (j > i + 1 && !ok(points[i]!, points[j]!)) j--
+    out.push(points[j]!)
+    i = j
+  }
+  return out
+}
+
+/** Douglas–Peucker 抽稀，但每一段都要校验离障碍够远，不够就保留中间点。 */
+function simplify(points: XZ[], ok: (a: XZ, b: XZ) => boolean, tolerance = 1.5): XZ[] {
+  if (points.length <= 2) return points
+  const a = points[0]!,
+    b = points[points.length - 1]!
+  let worst = 0,
+    index = 0
+  for (let i = 1; i < points.length - 1; i++) {
+    const d = distanceToSegment(points[i]![0], points[i]![1], a, b)
+    if (d > worst) {
+      worst = d
+      index = i
+    }
+  }
+  if (worst <= tolerance && ok(a, b)) return [a, b]
+  if (index === 0) index = points.length >> 1
+  const left = simplify(points.slice(0, index + 1), ok, tolerance)
+  const right = simplify(points.slice(index), ok, tolerance)
+  return [...left.slice(0, -1), ...right]
+}
+
+export function buildSeaMap(): SeaMap {
+  const clearance = obstacleField()
+  const centre = islandCentre()
+  const ring = buildRing(clearance, centre)
+  const ringPts = ring.points
+  const ringCum = [0]
+  for (let i = 1; i < ringPts.length; i++)
+    ringCum.push(
+      ringCum[i - 1]! +
+        Math.hypot(ringPts[i]!.x - ringPts[i - 1]!.x, ringPts[i]!.z - ringPts[i - 1]!.z),
+    )
+  const ringPoint = (s: number) => {
+    const L = ring.length
+    const d = ((s % L) + L) % L
+    let i = 0
+    while (i < ringCum.length - 1 && ringCum[i + 1]! <= d) i++
+    const p = ringPts[i]!,
+      q = ringPts[(i + 1) % ringPts.length]!
+    const seg = (i + 1 < ringCum.length ? ringCum[i + 1]! : L) - ringCum[i]!
+    const t = seg > 0 ? (d - ringCum[i]!) / seg : 0
+    return { x: p.x + (q.x - p.x) * t, z: p.z + (q.z - p.z) * t }
+  }
+  const nearestRingS = (x: number, z: number) => {
+    let best = 0,
+      bestD = Infinity
+    ringPts.forEach((p, i) => {
+      const d = Math.hypot(p.x - x, p.z - z)
+      if (d < bestD) {
+        bestD = d
+        best = ringCum[i]!
+      }
+    })
+    return best
+  }
+  const gates = buildGates(clearance)
+
+  // 水面格网：覆盖环线外包框。
+  let x0 = Infinity,
+    x1 = -Infinity,
+    z0 = Infinity,
+    z1 = -Infinity
+  for (const p of ringPts) {
+    x0 = Math.min(x0, p.x)
+    x1 = Math.max(x1, p.x)
+    z0 = Math.min(z0, p.z)
+    z1 = Math.max(z1, p.z)
+  }
+  x0 -= 6
+  z0 -= 6
+  const cols = Math.ceil((x1 + 6 - x0) / CELL) + 1
+  const rows = Math.ceil((z1 + 6 - z0) / CELL) + 1
+  const cx = (i: number) => x0 + (i % cols) * CELL
+  const cz = (i: number) => z0 + Math.floor(i / cols) * CELL
+  const clear = new Float32Array(cols * rows)
+  for (let i = 0; i < clear.length; i++) clear[i] = clearance(cx(i), cz(i))
+  const cellOf = (x: number, z: number) =>
+    Math.round((z - z0) / CELL) * cols + Math.round((x - x0) / CELL)
+  const segmentClear = (a: XZ, b: XZ) => {
+    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.5))
+    for (let k = 0; k <= n; k++) {
+      const t = k / n
+      if (clearance(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t) < CORRIDOR_CLEARANCE)
+        return false
+    }
+    return true
+  }
+
+  const corridors: Corridor[] = []
+  const step = [1, -1, cols, -cols, cols + 1, cols - 1, -cols + 1, -cols - 1]
+  for (const gate of gates) {
+    const dist = new Float32Array(cols * rows).fill(Infinity)
+    const from = new Int32Array(cols * rows).fill(-1)
+    // 起点：离登陆口最近、本身够宽的格子（登陆口贴着崖脚，四舍五入的那一格可能太窄）。
+    let start = cellOf(gate.x, gate.z),
+      startD = Infinity
+    for (let i = 0; i < clear.length; i++) {
+      if (clear[i]! < CORRIDOR_CLEARANCE) continue
+      const d = Math.hypot(cx(i) - gate.x, cz(i) - gate.z)
+      if (d < startD) {
+        startD = d
+        start = i
+      }
+    }
+    const heap = new Heap()
+    dist[start] = 0
+    heap.push(start, 0)
+    while (heap.size) {
+      const { i, c } = heap.pop()
+      if (c > dist[i]!) continue
+      const col = i % cols
+      for (const d of step) {
+        const j = i + d
+        if (j < 0 || j >= dist.length) continue
+        const jc = j % cols
+        if (Math.abs(jc - col) > 1) continue
+        if (clear[j]! < CORRIDOR_CLEARANCE) continue
+        // 离岸越近越贵：船走水道中间，而不是擦着崖脚。
+        const w = Math.hypot(jc - col, Math.floor(j / cols) - Math.floor(i / cols)) * CELL
+        const nc = c + w * (1 + 6 / Math.max(1, clear[j]!))
+        if (nc < dist[j]!) {
+          dist[j] = nc
+          from[j] = i
+          heap.push(j, nc)
+        }
+      }
+    }
+    // 每个环线采样点（每 6 单位一个）走回登陆口的代价。
+    const candidates: { s: number; cost: number; angle: number; cell: number }[] = []
+    for (let s = 0; s < ring.length; s += 6) {
+      const p = ringPoint(s)
+      const cell = cellOf(p.x, p.z)
+      if (!(dist[cell]! < Infinity)) continue
+      candidates.push({
+        s,
+        cost: dist[cell]!,
+        angle: Math.atan2(p.z - centre[1], p.x - centre[0]),
+        cell,
+      })
+    }
+    candidates.sort((p, q) => p.cost - q.cost)
+    const picked: typeof candidates = []
+    for (const c of candidates) {
+      if (picked.length >= CORRIDORS_PER_GATE) break
+      if (c.cost > candidates[0]!.cost * 3) break
+      const spread = picked.every(
+        (p) =>
+          Math.abs(Math.atan2(Math.sin(p.angle - c.angle), Math.cos(p.angle - c.angle))) >=
+          MIN_ENTRY_SPREAD,
+      )
+      if (spread) picked.push(c)
+    }
+    picked.forEach((c, k) => {
+      const path: XZ[] = []
+      const entry = ringPoint(c.s)
+      path.push([entry.x, entry.z])
+      for (let i = c.cell; i !== -1; i = from[i]!) path.push([cx(i), cz(i)])
+      path.push([gate.x, gate.z])
+      const points = stringPull(simplify(path, segmentClear), segmentClear)
+      let length = 0
+      for (let i = 1; i < points.length; i++)
+        length += Math.hypot(points[i]![0] - points[i - 1]![0], points[i]![1] - points[i - 1]![1])
+      corridors.push({ id: `${gate.id}-${k + 1}`, gate: gate.id, points, ringS: c.s, length })
+    })
+  }
+
+  return { ring, gates, corridors, clearance, ringPoint, nearestRingS }
+}
+
+let cached: SeaMap | null = null
+/** 海图只算一次（模块级缓存）。 */
+export function seaMap(): SeaMap {
+  return (cached ??= buildSeaMap())
+}
