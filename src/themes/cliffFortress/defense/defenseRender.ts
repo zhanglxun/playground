@@ -16,7 +16,8 @@ import { seaMap, type SeaMap } from './map/seaMap'
 import { buildRoute, routePose } from './routes'
 import { COMMANDER } from './defenseData'
 import { paint } from './models/legacy'
-import { getBoatModel, getTowerModel } from './models'
+import { MOTHERSHIP_MODEL, getBoatModel, getTowerModel } from './models'
+import { bowWaveKit, sternWakeKit } from '../../shared/naval/geometry'
 import { GROUND_Y } from '../cliffFortressLand'
 
 /**
@@ -118,48 +119,16 @@ export function laneDashes(
   return out
 }
 
-/**
- * 母船灰盒（等 Codex B0 的正式模型到了再换）：船身、船尾楼、三根桅杆与黑帆、主桅旗。
- * 朝向 +x，原点在水线中心，比例照珊瑚群岛货轮 36 × 8、甲板高 2.4。
- */
-export function mothershipPlaceholder(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = []
-  const box = (w: number, h: number, d: number, x: number, y: number, z: number, c: number) =>
-    parts.push(paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c))
-  box(30, 2.6, 8, -1, 1.1, 0, 0x2b2320)
-  const bow = new THREE.ConeGeometry(4, 7, 4).rotateY(Math.PI / 4).rotateZ(-Math.PI / 2)
-  bow.scale(1, 0.62, 1).translate(17.4, 1.3, 0)
-  parts.push(paint(bow, 0x2b2320))
-  box(30.4, 0.3, 8.3, -1, 2.45, 0, 0xc9a24a)
-  box(7, 3, 8, -13, 3.9, 0, 0x3a2c25)
-  box(7.4, 0.3, 8.4, -13, 5.5, 0, 0xc9a24a)
-  for (const [x, h] of [
-    [9, 16],
-    [0, 19],
-    [-8, 14],
-  ] as const) {
-    parts.push(
-      paint(new THREE.CylinderGeometry(0.28, 0.36, h, 6).translate(x, 2.4 + h / 2, 0), 0x4a3a2c),
-    )
-    box(0.25, h * 0.45, 7, x + 0.3, 2.4 + h * 0.62, 0, 0x1c1c1f)
-  }
-  box(0.05, 1.6, 2.6, 0, 22.2, 1.4, 0x111111)
-  box(0.06, 0.5, 0.5, 0, 22.4, 1.3, 0xf2f2f2)
-  const merged = mergeGeometries(parts)!
-  parts.forEach((p) => p.dispose())
-  return merged
+/** 母船甲板小船的格位：模型给 12 个，幕末高潮满载到 24 艘时叠第二层。 */
+export function mothershipDeckSlots(
+  slots: readonly (readonly [number, number, number])[],
+  capacity: number,
+): (readonly [number, number, number])[] {
+  return Array.from({ length: capacity }, (_, i) => {
+    const [x, y, z] = slots[i % slots.length]!
+    return [x, y + Math.floor(i / slots.length) * 0.6, z] as const
+  })
 }
-
-/** 母船甲板上待放小船的格位（局部坐标，朝向 +x）：中段两列，最多 24 个。 */
-export const MOTHERSHIP_DECK_SLOTS: readonly (readonly [number, number, number])[] = Array.from(
-  { length: 24 },
-  (_, i) =>
-    [
-      8 - Math.floor(i / 2) * 1.6 + (i >= 12 ? 0.8 : 0),
-      2.6 + (i >= 12 ? 0.55 : 0),
-      i % 2 ? 1.8 : -1.8,
-    ] as const,
-)
 
 function ruinGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = []
@@ -316,15 +285,26 @@ export function createDefenseRenderer(): DefenseRenderer {
     gateRings.set(gate.id, ring)
   }
 
-  // ---- 海盗母船（灰盒）与甲板上的待放小船 ----
-  const mothership = new THREE.Mesh(track(mothershipPlaceholder()), vertexMat)
+  // ---- 海盗母船（Codex B0 模型）、甲板上的待放小船、船首浪与船尾浪 ----
+  const ship = MOTHERSHIP_MODEL()
+  const mothership = new THREE.Group()
   mothership.name = '海盗母船'
-  mothership.castShadow = true
   root.add(mothership)
+  const hull = new THREE.Mesh(track(ship.hull), vertexMat)
+  hull.castShadow = true
+  hull.name = '母船船身'
+  const rig = new THREE.Mesh(track(ship.rig), vertexMat)
+  rig.castShadow = true
+  rig.name = '母船帆索'
+  const flag = new THREE.Mesh(track(ship.flag), vertexMat)
+  flag.position.set(...ship.flagPivot)
+  flag.name = '骷髅旗'
+  mothership.add(hull, rig, flag)
+  const deckSlots = mothershipDeckSlots(ship.deckSlots, COMMANDER.climaxStockMax)
   const deckBoats = new THREE.InstancedMesh(
     track(getBoatModel('skiff').geometry),
     vertexMat,
-    MOTHERSHIP_DECK_SLOTS.length,
+    deckSlots.length,
   )
   deckBoats.count = 0
   deckBoats.frustumCulled = false
@@ -334,11 +314,42 @@ export function createDefenseRenderer(): DefenseRenderer {
     const q = new THREE.Quaternion()
     const scale = new THREE.Vector3(0.8, 0.8, 0.8)
     const p = new THREE.Vector3()
-    MOTHERSHIP_DECK_SLOTS.forEach(([x, y, z], i) =>
+    deckSlots.forEach(([x, y, z], i) =>
       deckBoats.setMatrixAt(i, m4.compose(p.set(x, y, z), q, scale)),
     )
     deckBoats.instanceMatrix.needsUpdate = true
   }
+  // 浪：共用件是 +z 朝前的单位浪，转到 +x 朝前；只有母船在走的时候才有。
+  const wakeMat = track(
+    new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.75,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  )
+  const wake = (geometry: THREE.BufferGeometry, x: number, name: string) => {
+    const mesh = new THREE.Mesh(track(geometry.rotateY(Math.PI / 2)), wakeMat)
+    mesh.position.set(x, WATER_Y + 0.06 - mothership.position.y, 0)
+    mesh.name = name
+    mesh.renderOrder = 1
+    mothership.add(mesh)
+    return mesh
+  }
+  const sternWake = wake(
+    sternWakeKit(0, { width: ship.width * 0.6, length: ship.length * 0.7 }).build(),
+    -ship.length / 2,
+    '母船船尾浪',
+  )
+  const bowWave = wake(
+    bowWaveKit({ width: ship.width * 0.7, length: ship.length * 0.25 }).build(),
+    ship.length / 2 - 1,
+    '母船船首浪',
+  )
+  let wakeScale = 0
+  let shipSpeed = 0
+  const lastShip = { x: NaN, z: NaN }
   let shipYaw = 0
 
   // ---- 炮位与工事 ----
@@ -608,8 +619,26 @@ export function createDefenseRenderer(): DefenseRenderer {
         shipYaw += diff * Math.min(1, dt * 1.5)
         const bob = Math.sin((performance.now() / 1000) * 0.8) * 0.08
         mothership.position.set(a.x, WATER_Y + bob, a.z)
-        mothership.rotation.set(0, shipYaw, Math.sin((performance.now() / 1000) * 0.6) * 0.012)
-        deckBoats.count = Math.min(m.stock, MOTHERSHIP_DECK_SLOTS.length)
+        const time = performance.now() / 1000
+        mothership.rotation.set(0, shipYaw, Math.sin(time * 0.6) * 0.012)
+        rig.rotation.x = Math.sin(time * 0.7) * 0.012
+        flag.rotation.y = Math.sin(time * 2.1) * 0.25
+        deckBoats.count = Math.min(m.stock, deckSlots.length)
+        // 母船在走（巡航赶路、撤退）才拖浪；停泊集结、放船时浪慢慢收掉。
+        // 用这一帧母船真实挪了多远估航速（逻辑 20Hz、渲染 60Hz，所以做平滑）。
+        if (dt > 0 && Number.isFinite(lastShip.x)) {
+          const moved = Math.hypot(a.x - lastShip.x, a.z - lastShip.z) / dt
+          shipSpeed += (Math.min(moved, 20) - shipSpeed) * Math.min(1, dt * 3)
+        }
+        lastShip.x = a.x
+        lastShip.z = a.z
+        const target01 = Math.min(1, shipSpeed / COMMANDER.cruiseSpeed)
+        wakeScale += (target01 - wakeScale) * Math.min(1, dt * 0.8)
+        for (const w of [sternWake, bowWave]) {
+          w.visible = wakeScale > 0.03
+          w.scale.set(wakeScale, 1, 0.6 + 0.4 * wakeScale)
+          w.position.y = -bob + 0.06
+        }
       }
       // 炮位 / 工事
       rangeRing.visible = false
