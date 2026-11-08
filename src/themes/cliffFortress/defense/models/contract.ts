@@ -37,3 +37,13 @@ export interface MothershipModel {
   width: number
   deckY: number
 }
+
+/** One model per upgrade tier; geometry belongs to the caller. */
+export interface TierModel {
+  base: BufferGeometry
+  head: BufferGeometry | null
+  headY: number
+  muzzle: Point | null
+  footprint: number
+  spin?: { pivot: Point; axis: 'y'; speed: number }
+}

@@ -1,3 +1,4 @@
+import { createTierModel } from './tiers'
 import * as THREE from 'three'
 import { createTowerModel } from './towers'
 import { createBoatModel } from './boats'
@@ -45,3 +46,15 @@ export function getBoatModel(id: string): BoatModel {
 
 /** Independent factory until the combat renderer adopts the new contract. */
 export { createMothershipModel as MOTHERSHIP_MODEL } from './mothership'
+
+/** P0-Ca: a distinct factory for each upgrade tier; old registries stay available. */
+export const TIER_MODELS: Record<import('./tiers').TierId, () => import('./contract').TierModel> = {
+  arrow: () => createTierModel('arrow'),
+  repeater: () => createTierModel('repeater'),
+  musket: () => createTierModel('musket'),
+  machinegun: () => createTierModel('machinegun'),
+  trebuchet: () => createTierModel('trebuchet'),
+  bronze: () => createTierModel('bronze'),
+  cannon: () => createTierModel('cannon'),
+  rocket: () => createTierModel('rocket'),
+}
