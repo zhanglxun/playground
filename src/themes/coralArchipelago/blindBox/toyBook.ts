@@ -31,7 +31,7 @@ function toyEntry(toy: Toy): ToyCatalogEntry {
 export const TOY_BOOK: ToyCatalog = {
   label: BLIND_BOX_BOOK_LABEL,
   shelves: [
-    ...(['mecha', 'car', 'dino'] as const).map((series) => ({
+    ...(['mecha', 'car', 'dino', 'space'] as const).map((series) => ({
       id: series,
       label: SERIES_NAMES[series],
       icon: SERIES_EMOJI[series],

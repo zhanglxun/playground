@@ -29,13 +29,30 @@ export const RIG_HALF_Z = 6.5 * RIG_SCALE
 export const RIG_BOAT_CLEARANCE = 2.3
 
 /** 建模尺寸下的停机坪（挑出甲板的一个角）。 */
-const HELI = { x: 7.5, z: 9.5, radius: 3.4, height: 9.1 } as const
+const HELI = { x: 7.5, z: 9.5, radius: 4.3, height: 9.1 } as const
 /** 直升机停机坪：圆心、半径、台面高度（已缩放）。船不能开到它底下去。 */
 export const RIG_HELIDECK = {
   x: HELI.x * RIG_SCALE,
   z: HELI.z * RIG_SCALE,
   radius: HELI.radius * RIG_SCALE,
   height: HELI.height * RIG_SCALE,
+} as const
+
+/** 停机坪台面（涂了黄圈和 H 的那一层）的高度，直升机的起落架停在这上面。 */
+export const RIG_HELIPAD_TOP = (HELI.height + 0.15) * RIG_SCALE
+
+/**
+ * 火箭发射甲板（规划 1.16.0 R1，第二版）：从背面（-z）露台再往外挑出去的一整块，和停机坪一个做法；
+ * 发射座在它中央，服务塔立在一侧。建模尺寸（出口乘 `RIG_SCALE`）。
+ */
+const LAUNCH = { x: -2.5, z: -14.6, halfX: 5.2, halfZ: 5, mountTop: 8.6 } as const
+/** 发射座中心（平台局部坐标，已缩放）、甲板半宽半深、发射座顶面高度。火箭从这里起飞。 */
+export const RIG_LAUNCH = {
+  x: LAUNCH.x * RIG_SCALE,
+  z: LAUNCH.z * RIG_SCALE,
+  halfX: LAUNCH.halfX * RIG_SCALE,
+  halfZ: LAUNCH.halfZ * RIG_SCALE,
+  mountTop: LAUNCH.mountTop * RIG_SCALE,
 } as const
 
 /**
@@ -58,6 +75,12 @@ export function rigBlocks(site: { x: number; z: number }, x: number, z: number):
   const dx = x - site.x,
     dz = z - site.z
   if (Math.abs(dx) < RIG_HALF_X + RIG_BOAT_CLEARANCE && Math.abs(dz) < RIG_HALF_Z + RIG_BOAT_CLEARANCE)
+    return true
+  // 发射甲板挑在背面外面，底下的水面同样不让船开进去。
+  if (
+    Math.abs(dx - RIG_LAUNCH.x) < RIG_LAUNCH.halfX + RIG_BOAT_CLEARANCE &&
+    Math.abs(dz - RIG_LAUNCH.z) < RIG_LAUNCH.halfZ + RIG_BOAT_CLEARANCE
+  )
     return true
   // 停机坪挑在甲板外面，底下的水面也不让船开进去（正交俯视，船会被盖住）。
   return (
@@ -118,6 +141,16 @@ const RAW_LAMPS: readonly RigLamp[] = (() => {
     lamp(-6.6, 14.3, 1.2, '#ffd98a', 0.45),
     lamp(-3.4, 8.9, -0.3, '#ffd98a', 0.45),
   ]
+  // 发射甲板：服务塔顶的障碍灯闪，发射座四周的泛光灯把火箭照亮，甲板角上航行灯。
+  lamps.push(
+    lamp(LAUNCH.x + 3.9, 23.0, LAUNCH.z, '#ff392f', 0.9, 'blink', 0.3),
+    lamp(LAUNCH.x + 3.4, 9.7, LAUNCH.z + 3.4, '#fff1c8', 0.9),
+    lamp(LAUNCH.x - 3.4, 9.7, LAUNCH.z + 3.4, '#fff1c8', 0.9),
+    lamp(LAUNCH.x + 3.4, 9.7, LAUNCH.z - 3.4, '#fff1c8', 0.9),
+    lamp(LAUNCH.x - 3.4, 9.7, LAUNCH.z - 3.4, '#fff1c8', 0.9),
+    lamp(LAUNCH.x - LAUNCH.halfX, 8.4, LAUNCH.z - LAUNCH.halfZ, '#ff4a3a', 0.5),
+    lamp(LAUNCH.x + LAUNCH.halfX, 8.4, LAUNCH.z - LAUNCH.halfZ, '#3df08a', 0.5),
+  )
   // 停机坪一圈边灯：琥珀色，常亮。
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2
@@ -421,6 +454,52 @@ export function rigGeometry(floor: number | ((x: number, z: number) => number)):
   sock.translate(hx + 3.2, hy + 1.9, hz - 2.2)
   add(sock, orange)
   box(hx + 2.7, hy + 1.9, hz - 2.2, 0.22, 0.22, 0.22, white)
+
+  // ———— 火箭发射甲板：从背面露台再往外挑出去，下面桁架托着；中央发射座，一侧服务塔 ————
+  {
+    const { x: lx, z: lz, halfX: lhx, halfZ: lhz, mountTop } = LAUNCH
+    box(lx, DECK, lz, lhx * 2, 0.9, lhz * 2, grey)
+    box(lx, TOP - 0.03, lz, lhx * 2 - 0.4, 0.1, lhz * 2 - 0.4, 0x7d8a95)
+    for (const s of [-1, 1]) {
+      box(lx + s * lhx, DECK + 0.35, lz, 0.12, 0.28, lhz * 2 + 0.1, orange)
+      beam(v(lx + s * (lhx - 1.2), 3.4, -4.4), v(lx + s * (lhx - 0.5), DECK - 0.4, lz - lhz + 0.8), 0.24, darkGrey)
+    }
+    box(lx, DECK + 0.35, lz - lhz, lhx * 2 + 0.1, 0.28, 0.12, orange)
+    for (const z of [lz - 3.2, lz + 0.4]) box(lx, DECK - 0.7, z, lhx * 2 - 0.2, 0.5, 0.3, darkGrey)
+    beam(v(lx - lhx + 0.5, DECK - 0.4, lz + lhz - 0.6), v(lx + lhx - 0.5, DECK - 0.4, lz - lhz + 0.6), 0.2, darkGrey)
+    // 发射座：圆台 + 黄色警示环 + 导流槽。
+    cyl(lx, lz, TOP, mountTop, 2.6, 3.0, grey, 16)
+    cyl(lx, lz, mountTop - 0.05, mountTop, 2.7, 2.7, 0x555f69, 16)
+    flat(new THREE.RingGeometry(2.7, 3.2, 20), lx, mountTop + 0.02, lz, yellow)
+    box(lx, TOP + 0.04, lz - 1.5, 1.2, 0.08, lhz * 2 - 3, darkGrey)
+    for (const a of [0, Math.PI / 2, Math.PI, Math.PI * 1.5])
+      box(lx + Math.cos(a) * 2.2, mountTop + 0.5, lz + Math.sin(a) * 2.2, 0.3, 1.0, 0.3, red)
+    // 服务塔：格构，顶上一根旋转臂伸向火箭。
+    const tx = lx + 3.9
+    for (const sx of [-1, 1])
+      for (const sz of [-1, 1]) beam(v(tx + sx * 1.0, TOP, lz + sz * 1.0), v(tx + sx * 0.7, 22, lz + sz * 0.7), 0.26, red)
+    for (const y of [TOP + 0.4, 11.5, 15.8, 20]) {
+      const h = 1.0 - ((y - TOP) / 15) * 0.3
+      beam(v(tx - h, y, lz - h), v(tx + h, y, lz - h), 0.18, white)
+      beam(v(tx - h, y, lz + h), v(tx + h, y, lz + h), 0.18, white)
+      beam(v(tx - h, y, lz - h), v(tx - h, y, lz + h), 0.18, white)
+      beam(v(tx + h, y, lz - h), v(tx + h, y, lz + h), 0.18, white)
+    }
+    for (const y of [TOP + 0.4, 11.5, 15.8]) {
+      beam(v(tx - 0.9, y, lz - 0.9), v(tx + 0.7, y + 4.2, lz - 0.7), 0.12, orange)
+      beam(v(tx + 0.9, y, lz + 0.9), v(tx - 0.7, y + 4.2, lz + 0.7), 0.12, orange)
+    }
+    box(tx, 22.4, lz, 1.7, 0.8, 1.7, orange)
+    beam(v(tx - 0.9, 17.5, lz), v(lx + 1.1, 17.5, lz), 0.3, yellow)
+    beam(v(tx - 0.9, 12.5, lz), v(lx + 1.1, 12.5, lz), 0.3, yellow)
+    // 另一侧：燃料罐、小控制间和两只集装箱。
+    for (let i = 0; i < 2; i++) hcyl(lx - 3.4, TOP + 0.85 + i * 0.1, lz + 2.2 + i * 1.8, 0.8, 3, 'x', i ? orange : white)
+    box(lx - 3.2, TOP + 1.2, lz - 2.6, 2.6, 2.2, 2.4, white)
+    box(lx - 3.2, TOP + 0.55, lz - 2.6, 2.66, 0.35, 2.46, blue)
+    box(lx - 3.2, TOP + 1.6, lz - 1.37, 1.8, 0.4, 0.05, glass)
+    box(lx + 1.8, TOP + 0.7, lz + 3.6, 2.4, 1.3, 1.2, orange)
+    box(lx + 4.2, TOP + 0.7, lz + 3.6, 2.4, 1.3, 1.2, teal)
+  }
 
   // 水线一圈白沫（浮筒四周）。
   for (const z of [-4.4, 4.4]) flat(new THREE.RingGeometry(1.7, 1.85, 16), 0, 0.04, z, 0xe8f3f0)

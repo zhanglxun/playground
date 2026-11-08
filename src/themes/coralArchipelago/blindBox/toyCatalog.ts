@@ -6,6 +6,7 @@ import {
   PART_NAMES,
   ROBOT_NAMES,
   SERIES_NAMES,
+  SPACE_NAMES,
 } from './toyNames'
 
 /**
@@ -15,7 +16,8 @@ import {
  * 这一阶段的模型是占位的参数化低模（`toyModels.ts`）；精修建模、拼装台下一阶段做，**id 不会变**。
  */
 
-export type ToySeries = 'mecha' | 'car' | 'dino'
+export type ToySeries = 'mecha' | 'car' | 'dino' | 'space'
+export type SpaceKind = 'rocket' | 'heavy' | 'satellite' | 'astronaut' | 'rover' | 'station' | 'lander'
 export type ToyTier = 'common' | 'rare' | 'hidden'
 export type MechaPart = 'head' | 'torso' | 'arms' | 'legs'
 export type Faction = 'autobot' | 'decepticon'
@@ -122,6 +124,7 @@ export interface Toy {
   mecha?: { robot: MechaRobot; part: MechaPart }
   car?: { body: CarBody }
   dino?: { kind: DinoKind }
+  space?: { kind: SpaceKind }
 }
 
 const GOLD: ToyPalette = { primary: '#f3c54a', secondary: '#c98a1c', accent: '#fff2b0', trim: '#7a4b12' }
@@ -203,15 +206,48 @@ const DINO_TOYS: Toy[] = DINO_ROWS.map(([kind, tier, palette], i) => {
   }
 })
 
-/** 全部 46 件玩具，按系列排：机甲、赛车、恐龙。 */
-export const TOYS: readonly Toy[] = [...MECHA_TOYS, ...CAR_TOYS, ...DINO_TOYS]
+const SPACE_ROWS: readonly [SpaceKind, ToyTier, ToyPalette][] = [
+  ['rocket', 'common', { primary: '#f1f4f6', secondary: '#1d4f86', accent: '#f08a24', trim: '#d9473a' }],
+  ['satellite', 'common', { primary: '#c8a24a', secondary: '#e8e2d0', accent: '#2c4f9a', trim: '#6b7a86' }],
+  ['astronaut', 'common', { primary: '#2a6fb5', secondary: '#8d949b', accent: '#f08a24', trim: '#d9473a' }],
+  ['rover', 'common', { primary: '#d9d2c0', secondary: '#b9553a', accent: '#f2c230', trim: '#434d56' }],
+  ['heavy', 'rare', { primary: '#f1f4f6', secondary: '#2a2d33', accent: '#d9473a', trim: '#2a2d33' }],
+  ['station', 'rare', { primary: '#e9eef2', secondary: '#1fa39a', accent: '#f2c230', trim: '#d9473a' }],
+  ['lander', 'rare', { primary: '#c8a24a', secondary: '#e8e2d0', accent: '#2a6fb5', trim: '#434d56' }],
+  ['rocket', 'hidden', GOLD],
+]
 
-export const TOY_SERIES: readonly ToySeries[] = ['mecha', 'car', 'dino']
+const SPACE_TOYS: Toy[] = SPACE_ROWS.map(([kind, tier, palette], i) => {
+  const number = String(i + 1).padStart(2, '0')
+  const name = SPACE_NAMES[i]!
+  return {
+    id: tier === 'hidden' ? `space-${number}-gold` : `space-${number}`,
+    series: 'space' as const,
+    tier,
+    name,
+    palette,
+    emoji: '🚀',
+    hint:
+      tier === 'hidden'
+        ? '隐藏款！金光闪闪的登月火箭，很难从回收舱里开到。'
+        : `一件航天玩具：${name}。只在发射回收舱里开得到。`,
+    space: { kind },
+  }
+})
+
+/** 全部玩具：机甲 24 + 赛车 12 + 恐龙 10 = 46 件货轮盲盒玩具，再加 8 件航天（只从发射回收舱开出来）。 */
+export const TOYS: readonly Toy[] = [...MECHA_TOYS, ...CAR_TOYS, ...DINO_TOYS, ...SPACE_TOYS]
+
+/** 货轮盲盒里开得到的 46 件（不含航天）：集齐时间模拟、发射台开放条件按它算。 */
+export const BOX_TOYS: readonly Toy[] = TOYS.filter((toy) => toy.series !== 'space')
+
+export const TOY_SERIES: readonly ToySeries[] = ['mecha', 'car', 'dino', 'space']
 
 export const SERIES_EMOJI: Record<ToySeries | 'egg', string> = {
   mecha: '🤖',
   car: '🏎️',
   dino: '🦖',
+  space: '🚀',
   egg: '🎁',
 }
 

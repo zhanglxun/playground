@@ -144,6 +144,15 @@ export interface FishingGuide {
   z: number
 }
 
+/**
+ * 火箭发射台的现状（给小艇浮层的目标卡片显示）：等发射 / 倒计时 / 点火 / 升空。
+ * `seconds` 是离发射还差几秒（倒计时、等发射阶段）；点火和升空阶段没有。
+ */
+export interface LaunchStatus {
+  phase: 'waiting' | 'countdown' | 'ignition' | 'ascent'
+  seconds: number | null
+}
+
 export interface FishingCatch {
   /**
    * 记进哪本收集：鱼进图鉴，漂流瓶、旧靴子这些怪东西进「怪东西」那一页，贝壳、海玻璃这些
@@ -182,7 +191,7 @@ export interface BoxReveal {
   collection: 'toys' | 'boxeggs'
   name: string
   tier: BoxTier
-  series: 'mecha' | 'car' | 'dino' | 'egg'
+  series: 'mecha' | 'car' | 'dino' | 'space' | 'egg'
   /** 系列名（卡片上的小标）。 */
   seriesLabel: string
   emoji: string
@@ -209,8 +218,21 @@ export type BoxStage =
 /** 中央仪式的阶段（屏幕中央的覆盖层画；钓鱼面板不画）。 */
 export const CEREMONY_STAGES: readonly BoxStage[] = ['spin', 'burst', 'reveal', 'card']
 
-/** 货轮的汽笛：到了（装满货回来）/ 卸完货走了。 */
-export type FreighterHorn = 'arrive' | 'leave'
+/**
+ * 货轮的汽笛：到了（装满货回来）/ 卸完货走了；以及海上发射台的声音（规划 1.16.0 §4.4）：
+ * 倒计时开始的警报、整十秒的报时（`launch-mark`）、最后十秒的嘀（`launch-tick`，最后三秒
+ * `launch-tick-final` 更高更急）、点火前的低频隆隆（`launch-rumble`）、点火爆燃、升空轰鸣。
+ */
+export type FreighterHorn =
+  | 'arrive'
+  | 'leave'
+  | 'launch-warn'
+  | 'launch-mark'
+  | 'launch-tick'
+  | 'launch-tick-final'
+  | 'launch-rumble'
+  | 'launch-ignite'
+  | 'launch-liftoff'
 
 /** 没钓上来的那条鱼：结果卡片只给剪影和稀有度，不报名字（规划 1.13.0 T1）。 */
 export interface FishingEscape {
@@ -372,7 +394,7 @@ export const SHINY_COLLECTION = 'shiny'
 export interface ToyCatalogEntry {
   id: string
   name: string
-  series: 'mecha' | 'car' | 'dino' | 'egg'
+  series: 'mecha' | 'car' | 'dino' | 'space' | 'egg'
   tier: BoxTier
   emoji: string
   color: string
@@ -399,7 +421,7 @@ export interface ToyRobot {
 export interface ToyCatalog {
   label: string
   shelves: readonly {
-    id: 'mecha' | 'car' | 'dino' | 'egg'
+    id: 'mecha' | 'car' | 'dino' | 'space' | 'egg'
     label: string
     icon: string
     entries: readonly ToyCatalogEntry[]
@@ -453,6 +475,8 @@ export interface BoatFishing {
   takeDiscoveries?(): string[]
   /** 此刻该去哪儿；没有目标为 null。 */
   guideTarget?(): FishingGuide | null
+  /** 发射台的现状：没解锁或没平台时为 null。目标卡片用它显示火箭倒计时。 */
+  launchStatus?(): LaunchStatus | null
   /** 告诉会话图鉴里已有哪些玩具和彩蛋（没拿过的更容易开到，规划 1.15.0）。 */
   setCollectedToys?(ids: Iterable<string>): void
   /** 取走上一次以来开出来的东西（取走即清空）：记进 `toys` / `boxeggs`。 */

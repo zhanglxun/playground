@@ -1,3 +1,6 @@
+import { CORAL_BUDGET } from '../renderBudget'
+import { LAUNCH_UNLOCK_TOYS } from '../launchPad/launchSite'
+import { BOX_TOYS } from './toyCatalog'
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { summarizeSceneCost } from '../../../rendering/sceneCost'
@@ -83,9 +86,9 @@ describe('货轮接进世界（规划 1.15.0 F1）', () => {
       materials = Math.max(materials, cost.materials)
     }
     expect(fishing.freighter!.visible).toBe(true)
-    expect(draws).toBeLessThanOrEqual(120)
-    expect(tris).toBeLessThanOrEqual(400_000)
-    expect(materials).toBeLessThanOrEqual(28)
+    expect(draws).toBeLessThanOrEqual(CORAL_BUDGET.drawCalls)
+    expect(tris).toBeLessThanOrEqual(CORAL_BUDGET.triangles)
+    expect(materials).toBeLessThanOrEqual(CORAL_BUDGET.materials)
     world.dispose()
   })
 
@@ -159,10 +162,10 @@ describe('货轮接进世界（规划 1.15.0 F1）', () => {
     console.info('worst', JSON.stringify({ fishing: fishingPeak, both: peak }))
     // 发光湾的水面光不再按距离收（用户要它在地图任何位置都一直亮着，不能"有船经过就消失"），
     // 最坏情形多了一次绘制：上限 120→122（守门口径是不看镜头的下界，真实画面里画面外的不会提交）。
-    expect(fishingPeak.draws).toBeLessThanOrEqual(122)
-    expect(peak.draws).toBeLessThanOrEqual(122)
-    expect(peak.tris).toBeLessThanOrEqual(400_000)
-    expect(peak.materials).toBeLessThanOrEqual(28)
+    expect(fishingPeak.draws).toBeLessThanOrEqual(CORAL_BUDGET.worstDrawCalls)
+    expect(peak.draws).toBeLessThanOrEqual(CORAL_BUDGET.worstDrawCalls)
+    expect(peak.tris).toBeLessThanOrEqual(CORAL_BUDGET.triangles)
+    expect(peak.materials).toBeLessThanOrEqual(CORAL_BUDGET.materials)
     world.dispose()
   })
 
@@ -290,5 +293,100 @@ describe('货轮接进世界（规划 1.15.0 F1）', () => {
       }
       world.dispose()
     }
+  })
+
+  it('draws the helicopter and its parachute inside the freighter mesh, within the worst-case budget, and cleans up after itself', () => {
+    const { world, fishing } = openWorld(true)
+    const mesh = world.root.getObjectByName('Freighter · hull, containers, toy') as THREE.Mesh
+    const heli = fishing.rigHeli!
+    expect(heli).toBeDefined()
+    // 让它马上起飞（第一趟是观光圈，把计数拨到下一趟就是空投）。
+    ;(heli as unknown as { wait: number; flights: number }).wait = 0
+    ;(heli as unknown as { flights: number }).flights = 1
+    const pose = { x: 0, z: -9, heading: 0, speed: 0 }
+    let clock = 0
+    const tallest = { y: 0 }
+    let peakDraws = 0
+    let sawCrate = false
+    for (let t = 0; t < T.sailSeconds + 90; t += 0.1) {
+      fishing.update(0.1, pose, IDLE)
+      world.update((clock += 0.1))
+      tallest.y = Math.max(tallest.y, heli.state.position.y)
+      sawCrate ||= fishing.freighter!.cargo.boxes.some((box) => box.airdrop)
+      peakDraws = Math.max(peakDraws, summarizeSceneCost(world.root).drawCalls)
+    }
+    expect(heli.visible).toBe(true)
+    expect(mesh.visible).toBe(true)
+    expect(tallest.y).toBeGreaterThan(heli.state.position.y + 5)
+    expect(sawCrate).toBe(true)
+    expect(peakDraws).toBeLessThanOrEqual(CORAL_BUDGET.worstDrawCalls)
+    // 降落以后回到停机坪、旋翼停了。
+    for (let t = 0; t < 120 && heli.flying; t += 0.1) {
+      fishing.update(0.1, pose, IDLE)
+      world.update((clock += 0.1))
+    }
+    expect(heli.state.phase).toBe('parked')
+    expect(heli.state.rotor).toBe(0)
+    world.dispose()
+  })
+
+  it('only shows the helicopter once the oil rig is open', () => {
+    const world = CORAL_ARCHIPELAGO_THEME.createWorld(CORAL_ARCHIPELAGO_THEME.world)
+    const fishing = getBoatFishing(world.root) as unknown as FishingSession
+    const mesh = world.root.getObjectByName('Freighter · hull, containers, toy') as THREE.Mesh
+    const pose = { x: 0, z: -9, heading: 0, speed: 0 }
+    for (let t = 0; t < 2; t += 0.1) {
+      fishing.update(0.1, pose, IDLE)
+      world.update(t)
+    }
+    expect(fishing.rigHeli!.visible).toBe(false)
+    expect(mesh.visible).toBe(false)
+    fishing.setTreasureProgress(40, [...TREASURES, ...CHART_PIECES].map((item) => item.id))
+    for (let t = 2; t < 4; t += 0.1) {
+      fishing.update(0.1, pose, IDLE)
+      world.update(t)
+    }
+    expect(fishing.rigHeli!.visible).toBe(true)
+    expect(mesh.visible).toBe(true)
+    world.dispose()
+  })
+
+  it('keeps the launch closed until fifteen toys, then draws the whole launch (from the rig deck) inside the worst-case budget', () => {
+    const { world, fishing } = openWorld(true)
+    const pad = fishing.launchPad!
+    expect(pad).toBeDefined()
+    const poseAt = { x: pad.site.x + 50, z: pad.site.z - 30, heading: 0, speed: 0 }
+    let clock = 0
+    const tick = (seconds: number) => {
+      for (let t = 0; t < seconds; t += 0.1) {
+        fishing.update(0.1, poseAt, IDLE)
+        world.update((clock += 0.1))
+      }
+    }
+    tick(2)
+    expect(pad.visible).toBe(false)
+    fishing.setCollectedToys(BOX_TOYS.slice(0, LAUNCH_UNLOCK_TOYS).map((toy) => toy.id))
+    ;(pad as unknown as { wait: number }).wait = 0
+    let peak = 0
+    let peakTriangles = 0
+    let peakMaterials = 0
+    let sawFlight = false
+    for (let t = 0; t < 70; t += 0.5) {
+      tick(0.5)
+      const cost = summarizeSceneCost(world.root)
+      peak = Math.max(peak, cost.drawCalls)
+      peakTriangles = Math.max(peakTriangles, cost.triangles)
+      peakMaterials = Math.max(peakMaterials, cost.materials)
+      sawFlight ||= pad.phase === 'ascent' && pad.rocketRise > 20
+    }
+    expect(sawFlight).toBe(true)
+    // 发射甲板在钻井平台那张网格里，火箭 / 烟 / 焰都在已有的共用网格和柔光球里：最坏情形仍在预算内。
+    expect(peak).toBeLessThanOrEqual(CORAL_BUDGET.worstDrawCalls)
+    // §4.4：尾焰 / 烟柱的细圆点多了（柔光球实例数 256 → 448），面数、材质种类仍在预算内。
+    expect(peakTriangles).toBeLessThanOrEqual(CORAL_BUDGET.triangles)
+    expect(peakMaterials).toBeLessThanOrEqual(CORAL_BUDGET.materials)
+    // 火箭飞走以后，共用网格里不留残影；回收舱落在水里等着被捞。
+    expect(fishing.freighter!.cargo.boxes.some((box) => box.capsule)).toBe(true)
+    world.dispose()
   })
 })

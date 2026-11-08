@@ -26,7 +26,7 @@ export const BLIND_BOX_TUNING = {
    * 抽中某个稀有度以后，三个系列的权重（规划 §3.4：三系列等权）。某个系列没有这一档的玩具
    * （mecha 系列没有隐藏款）就在剩下的系列里分。
    */
-  seriesWeights: { mecha: 1, car: 1, dino: 1 } as Record<ToySeries, number>,
+  seriesWeights: { mecha: 1, car: 1, dino: 1, space: 0 } as Record<ToySeries, number>,
 
   // —— 货轮的掉箱限流（2026-11-06 用户决策 §12.1）——
   /** 货轮到达时水里漂着几只。 */
@@ -104,6 +104,10 @@ export const BLIND_BOX_TUNING = {
   },
   /** 甲板上的箱子滑出、落水的秒数。 */
   dropSeconds: 1.6,
+  /** 直升机空投的补给箱带伞下降的秒数（规划 1.16.0）。 */
+  airdropSeconds: 6,
+  /** 降落伞落到水面以后瘪下去、消失的秒数。 */
+  chuteCollapseSeconds: 4,
 
   // —— 跟船钓点 ——
   /** 跟船钓点有几个、每个几条鱼、钓空后多久补上。 */
@@ -159,6 +163,24 @@ export function drawBox(
   luck: BoxLuck,
   owned: ReadonlySet<string>,
   tuning: BlindBoxTuning = BLIND_BOX_TUNING,
+  /** 空投补给箱：保底不空，也不影响（不重置、不累加）连续空箱的计数。 */
+  guaranteed = false,
+): BoxDraw {
+  if (!guaranteed) return drawBoxInner(random, luck, owned, tuning)
+  const saved = luck.emptyStreak
+  luck.emptyStreak = Math.max(saved, tuning.pityEmpty)
+  try {
+    return drawBoxInner(random, luck, owned, tuning)
+  } finally {
+    luck.emptyStreak = saved
+  }
+}
+
+function drawBoxInner(
+  random: () => number,
+  luck: BoxLuck,
+  owned: ReadonlySet<string>,
+  tuning: BlindBoxTuning,
 ): BoxDraw {
   const tier = drawTier(random(), luck, tuning)
   const boost = (id: string) => (owned.has(id) ? 1 : tuning.unseenBoost)
@@ -178,3 +200,18 @@ export function drawBox(
 
 /** 一次开箱的结果交给界面和存档（`collection_entries`：玩具 `toys`，彩蛋 `boxeggs`）。 */
 export const drawTierOf = (draw: BoxDraw): BoxTier => (draw.kind === 'empty' ? 'empty' : draw.toy.tier)
+
+/** 发射回收舱里开出来的航天玩具（规划 1.16.0 R3）：保底不空，只在航天系列里抽，没拿过的权重乘 `unseenBoost`。 */
+export const CAPSULE_ODDS = { common: 0.6, rare: 0.32, hidden: 0.08 } as const
+
+export function drawCapsule(
+  random: () => number,
+  owned: ReadonlySet<string>,
+  tuning: Pick<BlindBoxTuning, 'unseenBoost'> = BLIND_BOX_TUNING,
+): BoxDraw {
+  const tiers = ['common', 'rare', 'hidden'] as const
+  const tier = pick(tiers, tiers.map((one) => CAPSULE_ODDS[one]), random())
+  const pool = TOYS.filter((toy) => toy.series === 'space' && toy.tier === tier)
+  const toy = pick(pool, pool.map((one) => (owned.has(one.id) ? 1 : tuning.unseenBoost)), random())
+  return { kind: 'toy', toy }
+}

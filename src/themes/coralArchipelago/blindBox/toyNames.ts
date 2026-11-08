@@ -10,6 +10,7 @@ export const SERIES_NAMES = {
   mecha: '变形金刚',
   car: '赛车',
   dino: '恐龙',
+  space: '航天',
   egg: '空箱彩蛋',
 } as const
 
@@ -63,6 +64,18 @@ export const DINO_NAMES = [
   '金蛋小恐龙',
 ] as const
 
+/** 航天：`space-01` … `space-07`，加一件隐藏款 `space-08-gold`；只从发射回收舱里开出来。 */
+export const SPACE_NAMES = [
+  '小火箭',
+  '探测卫星',
+  '小宇航员',
+  '月球车',
+  '重型火箭',
+  '太空站',
+  '登月舱',
+  '黄金登月火箭',
+] as const
+
 /** 空箱子里蹦出来的小彩蛋（逗乐为主，不让孩子沮丧）。 */
 export const EGG_NAMES = {
   crab: '小螃蟹',
@@ -101,3 +114,8 @@ export const BLIND_BOX_BOOK_LABEL = '盲盒'
 
 /** 目标条指向水里被留下的箱子时的叫法。 */
 export const BOX_LABEL = '漂着的集装箱'
+/** 直升机空投的补给箱（目标条上的名字）。 */
+export const AIRDROP_LABEL = '空投补给箱'
+/** 发射回收舱、发射台（目标条上的名字）。 */
+export const CAPSULE_LABEL = '回收舱'
+export const LAUNCH_LABEL = '海上发射台'

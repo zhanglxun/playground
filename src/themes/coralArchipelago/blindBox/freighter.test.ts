@@ -343,4 +343,42 @@ describe('货轮在海上（移动障碍）', () => {
     expect(cargo.phase).toBe('arriving')
     expect(Math.abs(freighter.distance - first)).toBeGreaterThan(8)
   })
+
+describe('直升机空投的补给箱（规划 1.16.0 H4）', () => {
+  const ship = { pose: { x: 0, z: 0, heading: 0 }, speed: 0, water: () => true }
+  const drop = (cargo: CargoStock) => cargo.airdrop({ x: 5, y: 15, z: 4 }, { x: 20, z: 12 })!
+
+  it('comes down under a parachute, can only be hooked after it has landed, and is not counted in the float cap', () => {
+    const cargo = new CargoStock(seededRandom(3))
+    cargo.arrive()
+    cargo.update(T.sailSeconds + 1, true, ship)
+    const before = cargo.inWater
+    const crate = drop(cargo)
+    expect(crate.airdrop).toBe(true)
+    expect(crate.descent?.seconds).toBe(T.airdropSeconds)
+    expect(cargo.available).not.toContain(crate)
+    expect(cargo.airdropAfloat).toBe(true)
+    // 下降期间不漂、不能捞；落水以后才能捞。
+    cargo.update(T.airdropSeconds - 0.5, true, ship)
+    expect(cargo.available).not.toContain(crate)
+    expect(crate.x).toBe(20)
+    cargo.update(1, true, ship)
+    expect(cargo.available).toContain(crate)
+    // 不占货轮水里的名额。
+    expect(cargo.inWater).toBe(before)
+  })
+
+  it('allows only one airdrop crate afloat at a time, and does not save it in the cargo state', () => {
+    const cargo = new CargoStock(seededRandom(3))
+    cargo.arrive()
+    cargo.update(T.sailSeconds + 1, true, ship)
+    const first = drop(cargo)
+    expect(cargo.airdrop({ x: 0, y: 15, z: 0 }, { x: 1, z: 1 })).toBeNull()
+    expect(cargo.exportState().boxes.every((box) => box.color !== first.color)).toBe(true)
+    // 沉了以后可以再放。
+    cargo.update(T.floatLifetime + T.sinkSeconds + 1, true, ship)
+    expect(cargo.airdropAfloat).toBe(false)
+    expect(cargo.airdrop({ x: 0, y: 15, z: 0 }, { x: 1, z: 1 })).not.toBeNull()
+  })
+})
 })

@@ -21,7 +21,11 @@ import { applySeabedShading, seabedColor } from './seabedShading'
 export { seabedColor }
 import { groundSites, groundSpotCandidates } from './fishing/fishingGrounds'
 import { createGroundScenery } from './fishing/groundScenery'
-import { RIG_LAMPS } from './fishing/rigGeometry'
+import { RIG_HELIDECK, RIG_HELIPAD_TOP, RIG_LAMPS } from './fishing/rigGeometry'
+import { RigHelicopter } from './rigHeli/heliFlight'
+import { LaunchPad } from './launchPad/launchSequence'
+import { launchSite } from './launchPad/launchSite'
+import { getHeliKits } from './rigHeli/heliModel'
 import { wreckLanternPoint } from './fishing/wreckGeometry'
 import { WRECK_HEADING } from './fishing/wreckShape'
 import { archipelagoFerries, ferryPose } from './archipelagoFerry'
@@ -381,7 +385,8 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
     } = {}
     const navigation = createArchipelagoNavigation(
       layout,
-      (x, z) => (obstacles.wreck?.(x, z) ?? false) || (obstacles.freighter?.blocks(x, z) ?? false),
+      (x, z) => (obstacles.wreck?.(x, z) ?? false) ||
+        (obstacles.freighter?.blocks(x, z) ?? false),
       (x, z, dt) => obstacles.freighter?.pushOut(x, z, dt) ?? null,
     )
     attachBoatNavigation(root, navigation)
@@ -395,6 +400,12 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
     // 漂流瓶指向的宝物点（规划 1.13.0 T6a）：五座布景岛边各一处。
     fishing.treasureSpots = treasureSpots(layout)
     fishing.groundSites = groundSites(layout)
+    // 海上发射台（规划 1.16.0）：钻井平台背面挑出去的发射甲板；起飞点跟着钻井平台走，占地算在平台里。
+    const launchAt = launchSite(fishing.groundSites)
+    if (launchAt) {
+      fishing.launchPad = new LaunchPad(launchAt, seededRandom(FISHING_SEED + 1117))
+      fishing.launchNeedsOpenRig = true
+    }
     // 漂流的货轮（规划 1.15.0 F1）：环线从地形推导；图鉴集齐 15 种鱼后才出现。
     // 落水的箱子只漂在可航行的水面上、软边界以内（碰到岛、边界就停住弹回）。
     fishing.freighter = new Freighter(
@@ -406,6 +417,21 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
         Math.hypot(x - SEA_CENTRE.x, z - SEA_CENTRE.z) < SOFT_BOUNDARY_RADIUS - 3,
     )
     fishing.freighterWater = (x, z) => isArchipelagoNavigable(layout, x, z)
+    // 钻井平台上的直升机（规划 1.16.0）：停在停机坪上，平台开放后定期起降、每隔一趟空投一只补给箱。
+    const heliSite = fishing.groundSites.find((site) => site.ground.id === 'rig')
+    if (heliSite)
+      fishing.rigHeli = new RigHelicopter({
+        pad: {
+          x: heliSite.x + RIG_HELIDECK.x,
+          y: RIG_HELIPAD_TOP + getHeliKits().skidDrop,
+          z: heliSite.z + RIG_HELIDECK.z,
+        },
+        rig: { x: heliSite.x, z: heliSite.z },
+        // 平台和停机坪底下的水面不投包裹。
+        rigClear: 18,
+        parkedHeading: Math.PI * 0.75,
+        random: seededRandom(FISHING_SEED + 1116),
+      })
     obstacles.freighter = fishing.freighter
     fishing.mapIslands = layout.islands.map((island) => ({
       x: island.center[0],
@@ -475,12 +501,15 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
       },
     )
     // 钓场的布景（沉船礁等）：钓场开放以后才显示，没开放时隐藏、不占预算。
+    // 场景编辑器会在建好的世界上设 `userData.sceneEditorShowAll`，把所有钓场、发射台都摆出来看位置。
+    const showAll = () => Boolean(root.userData.sceneEditorShowAll)
     const groundScenery = createGroundScenery(
       ctx,
       root,
       fishing.groundSites,
       (x, z) => archipelagoHeight(layout, x, z),
-      (ground) => fishing.openGrounds.some((open) => open.id === ground),
+      (ground) => showAll() || fishing.openGrounds.some((open) => open.id === ground),
+      showAll,
     )
     obstacles.wreck = groundScenery.blocks
     let boatPose = ARCHIPELAGO_CRUISE.poseAt(0, CRUISE_SPEED)
@@ -494,6 +523,8 @@ export function createCoralArchipelagoWorld(layout: ArchipelagoLayout) {
     const updates: ((t: number) => void)[] = []
     let angler: Angler | undefined
     for (const placement of definition.landmarks) {
+      // 钓场和发射台（`ground-*`）自己的布景带着 id（`groundScenery.ts`、下面的发射台网格），不另建空组。
+      if (placement.id.startsWith('ground-')) continue
       const group = new THREE.Group()
       group.name = placement.id
       group.userData.sceneElementId = placement.id

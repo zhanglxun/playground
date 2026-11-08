@@ -20,6 +20,11 @@ import {
  * - `Freighter`：在环线上的位置、暂停与避让、挡路的矩形、把重叠的小艇轻推出去、跟船钓点的位置。
  */
 
+/** 空投补给箱的颜色（红橙，和货轮上的集装箱区分开）。 */
+export const AIRDROP_COLOR = '#e8452c'
+/** 发射回收舱的颜色（白里透蓝，和红橙的补给箱区分开）。 */
+export const CAPSULE_COLOR = '#dfe8f0'
+
 /**
  * 漂在水里的一只箱子（第二轮：**世界坐标里的独立漂浮物**，和船分开）。落水时带一点往船外侧
  * 的初速度和一小部分船速，水阻很快把它刹住，之后只剩很慢的海流漂移和上下起伏；船开走了，
@@ -44,6 +49,12 @@ export interface FloatingBox {
   hooked: boolean
   /** 开始沉了几秒（0 = 还浮着）。 */
   sinking: number
+  /** 直升机空投的补给箱（规划 1.16.0）：带伞下降、保底不空、不占货轮的水里名额。 */
+  airdrop?: boolean
+  /** 发射回收舱（规划 1.16.0 R3）：也是带伞下降的空投箱，但开出来是航天玩具，不挡直升机的空投。 */
+  capsule?: boolean
+  /** 空投箱正在带伞下降：从哪个高度、哪个位置放下，下降多少秒（`age` < `seconds` 期间不能捞）。 */
+  descent?: { from: { x: number; y: number; z: number }; seconds: number }
 }
 
 /** 掉箱时要知道船在哪、往哪开、哪里是水（纯逻辑的模拟里没有船，就全在原点）。 */
@@ -97,9 +108,14 @@ export class CargoStock {
     this.horns.push('arrive')
   }
 
-  /** 水里浮着的（不算正在沉的）：`floatCap` 按它算。 */
+  /** 水里浮着的货轮箱子（不算正在沉的、不算空投箱）：`floatCap` 按它算。 */
   get inWater(): number {
-    return this.boxes.filter((box) => box.sinking === 0).length
+    return this.boxes.filter((box) => box.sinking === 0 && !box.airdrop).length
+  }
+
+  /** 有没有一只空投箱还在水里 / 天上（直升机这一趟就只飞观光圈）。 */
+  get airdropAfloat(): boolean {
+    return this.boxes.some((box) => box.airdrop && !box.capsule && box.sinking === 0)
   }
 
   /** 能捞的：浮着、落了水、没被钩住。货轮在不在场都行（箱子已经和船分开了）。 */
@@ -108,7 +124,8 @@ export class CargoStock {
       (box) =>
         !box.hooked &&
         box.sinking === 0 &&
-        (box.deckSlot === null || box.age >= this.tuning.dropSeconds),
+        (box.deckSlot === null || box.age >= this.tuning.dropSeconds) &&
+        (!box.descent || box.age >= box.descent.seconds),
     )
   }
 
@@ -176,6 +193,7 @@ export class CargoStock {
         continue
       }
       if (box.deckSlot !== null && box.age < t.dropSeconds) continue
+      if (box.descent && box.age < box.descent.seconds) continue
       box.vx *= drag
       box.vz *= drag
       const nx = box.x + (box.vx + box.driftX) * dt,
@@ -230,6 +248,41 @@ export class CargoStock {
     })
   }
 
+  /**
+   * 直升机空投一只补给箱：从 `from`（直升机的位置）带伞下降 `airdropSeconds` 秒，落在 `land`。
+   * 同一时间最多一只；已经有就不放。
+   */
+  airdrop(
+    from: { x: number; y: number; z: number },
+    land: { x: number; z: number },
+    options: { capsule?: boolean; seconds?: number; color?: string } = {},
+  ): FloatingBox | null {
+    if (!options.capsule && this.airdropAfloat) return null
+    const [slow, fast] = this.tuning.driftSpeed
+    const direction = this.random() * Math.PI * 2
+    const drift = slow + (fast - slow) * this.random()
+    const box: FloatingBox = {
+      id: this.nextId++,
+      color: options.color ?? (options.capsule ? CAPSULE_COLOR : AIRDROP_COLOR),
+      x: land.x,
+      z: land.z,
+      vx: 0,
+      vz: 0,
+      driftX: Math.cos(direction) * drift,
+      driftZ: Math.sin(direction) * drift,
+      age: 0,
+      deckSlot: null,
+      dropFrom: null,
+      hooked: false,
+      sinking: 0,
+      airdrop: true,
+      ...(options.capsule ? { capsule: true } : {}),
+      descent: { from: { ...from }, seconds: options.seconds ?? this.tuning.airdropSeconds },
+    }
+    this.boxes.push(box)
+    return box
+  }
+
   hook(id: number): boolean {
     const box = this.available.find((one) => one.id === id)
     if (!box) return false
@@ -267,7 +320,7 @@ export class CargoStock {
       dropTimer: this.dropTimer,
       pendingInitial: this.pendingInitial,
       boxes: this.boxes
-        .filter((box) => box.sinking === 0)
+        .filter((box) => box.sinking === 0 && !box.airdrop)
         .map((box) => ({ x: box.x, z: box.z, color: box.color, age: Math.max(box.age, t0(this.tuning)) })),
     }
   }

@@ -3,6 +3,7 @@ import { GUIDE_PING_SECONDS, type GuideBand } from '../themes/shared/guideArrow'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 
 import { AudioManager } from '../audio/AudioManager'
+import * as synth from '../audio/synthEffects'
 import { AUDIO_EFFECTS, getParkMusic } from '../audio/themeAudioCatalog'
 import { useGameStore } from '../store/gameStore'
 
@@ -230,7 +231,9 @@ export function AudioControls({ themeId, cityName }: AudioControlsProps) {
     })
   }, [manager])
 
-  // 货轮的汽笛（规划 1.15.0）：一声低沉的长鸣——同一段声音压低音调、叠两遍拉长。
+  // 货轮的汽笛、海上发射台的倒计时 / 点火 / 升空（规划 1.15.0、1.16.0）：合成音效（`synthEffects.ts`）。
+  // 货轮到了三声长鸣、走了两声；发射台：T-20 警报，T-10 双音报时，最后十秒每秒一声「嘀」（最后三秒更高），
+  // T-7 低频隆隆渐强，T-3 点火爆燃，T-0 升空持续轰鸣慢慢远去。
   useEffect(() => {
     let last = useGameStore.getState().horn?.id ?? 0
     return useGameStore.subscribe((state) => {
@@ -238,10 +241,35 @@ export function AudioControls({ themeId, cityName }: AudioControlsProps) {
       if (!horn || horn.id === last) return
       last = horn.id
       if (state.isPaused || document.hidden) return
-      manager.playEffect(AUDIO_EFFECTS.fishingNibbleLarge, 1, 0.32)
-      window.setTimeout(() => manager.playEffect(AUDIO_EFFECTS.fishingNibbleLarge, 0.9, 0.3), 260)
-      if (horn.kind === 'arrive')
-        window.setTimeout(() => manager.playEffect(AUDIO_EFFECTS.fishingNibbleLarge, 0.9, 0.32), 900)
+      switch (horn.kind) {
+        case 'arrive':
+          manager.playSynth(synth.horn, 1)
+          break
+        case 'leave':
+          manager.playSynth(synth.hornLeave, 0.9)
+          break
+        case 'launch-warn':
+          manager.playSynth(synth.launchWarning, 0.9)
+          break
+        case 'launch-mark':
+          manager.playSynth(synth.launchMark, 0.85)
+          break
+        case 'launch-tick':
+          manager.playSynth(synth.launchTick, 0.75)
+          break
+        case 'launch-tick-final':
+          manager.playSynth(synth.launchTickFinal, 0.9)
+          break
+        case 'launch-rumble':
+          manager.playSynth(synth.launchRumble, 1)
+          break
+        case 'launch-ignite':
+          manager.playSynth(synth.launchIgnite, 1)
+          break
+        case 'launch-liftoff':
+          manager.playSynth(synth.launchLiftoff, 1)
+          break
+      }
     })
   }, [manager])
 

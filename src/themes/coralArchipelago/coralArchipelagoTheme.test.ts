@@ -1,3 +1,4 @@
+import { CORAL_BUDGET } from './renderBudget'
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import {
@@ -164,9 +165,9 @@ describe('珊瑚群岛灰模', () => {
     // 两条渡轮各带一套尾浪/船头浪（+4），主岛入口牌坊（2026-10-28）：用到规划上限 120。
     // 面数上限 2026-11-05 从 35 万放宽到 40 万（规划 1.14.0 §10.6）：35 万当初是照翡翠孤峰的
     // 35.4 万抄来的「第一轮硬边界」，从没按显卡数据修订过；峰值已到 34.4～34.9 万，没有给新钓场留位置。
-    expect(cost.drawCalls).toBeLessThanOrEqual(120)
-    expect(cost.triangles).toBeLessThanOrEqual(400_000)
-    expect(cost.materials).toBeLessThanOrEqual(28)
+    expect(cost.drawCalls).toBeLessThanOrEqual(CORAL_BUDGET.drawCalls)
+    expect(cost.triangles).toBeLessThanOrEqual(CORAL_BUDGET.triangles)
+    expect(cost.materials).toBeLessThanOrEqual(CORAL_BUDGET.materials)
     // 动起来以后（钓点鱼群、渡轮尾浪、跃鱼水花）面数会涨：峰值也要在预算里。
     let peakTriangles = cost.triangles,
       peakDrawCalls = cost.drawCalls
@@ -183,8 +184,8 @@ describe('珊瑚群岛灰模', () => {
       peakTriangles = Math.max(peakTriangles, cost.triangles)
       peakDrawCalls = Math.max(peakDrawCalls, cost.drawCalls)
     }
-    expect(peakTriangles).toBeLessThanOrEqual(400_000)
-    expect(peakDrawCalls).toBeLessThanOrEqual(120)
+    expect(peakTriangles).toBeLessThanOrEqual(CORAL_BUDGET.triangles)
+    expect(peakDrawCalls).toBeLessThanOrEqual(CORAL_BUDGET.drawCalls)
     for (const placement of theme.world.landmarks) {
       const group = world.root.children.find((o) => o.userData.sceneElementId === placement.id)
       expect(group?.position.toArray()).toEqual([...placement.position])

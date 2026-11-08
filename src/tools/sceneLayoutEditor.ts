@@ -13,7 +13,7 @@ import { formatLandmarkModule } from './landmarkModuleFormat'
 import { frameOrthographicView } from './orthographicFraming'
 import { createSceneTerrainMode } from './sceneTerrainMode'
 import { TERRACE_STEP_HEIGHT } from '../themes/shared/terraceTerrain'
-import type { LandmarkPlacement, ThemePack } from '../themes/types'
+import type { EditorGuide, LandmarkPlacement, ThemePack } from '../themes/types'
 import '../styles/sceneLayoutEditor.css'
 
 /**
@@ -176,6 +176,8 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
     )
   }
   let gridHelper: THREE.LineSegments | undefined
+  let guideGroup: THREE.Group | undefined
+  let guides: readonly EditorGuide[] | undefined
   let entries: EditorLandmark[] = []
   let selectedId: string | null = null
   let elapsed = 0
@@ -235,6 +237,44 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
     return lines
   }
 
+  function disposeGuides(): void {
+    if (!guideGroup) return
+    scene.remove(guideGroup)
+    guideGroup.traverse((object) => {
+      const line = object as THREE.Line
+      if (!line.isLine) return
+      line.geometry.dispose()
+      ;(line.material as THREE.Material).dispose()
+    })
+    guideGroup = undefined
+  }
+
+  /** 参考线（航行边界、航线）：主题给了才画；勾选框控制显示。 */
+  function rebuildGuides(): void {
+    disposeGuides()
+    guideLegend.replaceChildren()
+    guides = theme.editorGuides?.()
+    guideRow.hidden = !guides
+    guideLegend.hidden = !guides
+    if (!guides) return
+    guideGroup = new THREE.Group()
+    guideGroup.name = 'Editor guides'
+    for (const guide of guides) {
+      const points = guide.points.map(([x, z]) => new THREE.Vector3(x, 0.4, z))
+      const geometry = new THREE.BufferGeometry().setFromPoints(points)
+      const material = new THREE.LineBasicMaterial({ color: guide.color, depthTest: false, transparent: true })
+      const line = guide.closed ? new THREE.LineLoop(geometry, material) : new THREE.Line(geometry, material)
+      line.renderOrder = 20
+      guideGroup.add(line)
+      const item = guideLegend.appendChild(el('div', 'scene-editor-legend-item'))
+      const swatch = item.appendChild(el('i'))
+      swatch.style.background = `#${guide.color.toString(16).padStart(6, '0')}`
+      item.appendChild(document.createTextNode(` ${guide.label}`))
+    }
+    guideGroup.visible = guideInput.checked
+    scene.add(guideGroup)
+  }
+
   function disposeGrid(): void {
     if (!gridHelper) return
     scene.remove(gridHelper)
@@ -268,6 +308,8 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
     }))
 
     world = theme.createWorld(theme.world)
+    // 把所有钓场、发射台都摆出来（游戏里要解锁才出现），好在这里看位置、挪位置。
+    world.root.userData.sceneEditorShowAll = true
     scene.add(world.root)
     buildPresetFacilities()
     world.root.updateMatrixWorld(true)
@@ -280,6 +322,7 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
     gridHelper = buildGrid()
     scene.add(gridHelper)
     gridHelper.visible = gridInput.checked
+    rebuildGuides()
 
     const { camera: config } = theme.world
     camera.position.set(...config.initialPosition)
@@ -404,6 +447,14 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
   gridInput.type = 'checkbox'
   gridInput.checked = true
   gridRow.appendChild(document.createTextNode(' 显示可建网格参照'))
+
+  // 参考线：航行边界（柔性 / 硬）、货轮航线、巡游航线、渡轮航线——摆位置时对着看。
+  const guideRow = panel.appendChild(el('label', 'scene-editor-check'))
+  const guideInput = guideRow.appendChild(el('input'))
+  guideInput.type = 'checkbox'
+  guideInput.checked = true
+  guideRow.appendChild(document.createTextNode(' 显示航行边界与航线（参考线）'))
+  const guideLegend = panel.appendChild(el('div', 'scene-editor-legend'))
 
   // 对应游戏 HUD 的「回到公园中心」和画廊的同名按钮：一键回到打开编辑器时的取景。
   const resetView = panel.appendChild(el('button', 'scene-editor-reset-view'))
@@ -796,6 +847,9 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
     hour = Number(hourInput.value)
     syncHourLabel()
     applyLighting()
+  })
+  guideInput.addEventListener('change', () => {
+    if (guideGroup) guideGroup.visible = guideInput.checked
   })
   gridInput.addEventListener('change', () => {
     if (gridHelper) gridHelper.visible = gridInput.checked

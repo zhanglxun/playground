@@ -505,3 +505,153 @@ export function foamPatchKit(variant: number): MeshKit {
   }
   return kit
 }
+
+/**
+ * 空投补给箱的降落伞（规划 1.16.0 H4）：原点在箱子中心。橙白相间的半球伞面（8 瓣、3 圈），
+ * 四根吊绳从伞边拉到箱顶四个角。不透明、顶点色，和别的东西共用一种材质；
+ * 落水后在水面上压扁（摆的时候把 y 缩小）。
+ */
+export function parachuteKit(): MeshKit {
+  const kit = new MeshKit()
+  const orange = '#f2762e',
+    white = '#fbf5ea',
+    rope = '#d8d2c4'
+  const rings: readonly (readonly [number, number])[] = [
+    [1.75, 2.55],
+    [1.42, 3.15],
+    [0.78, 3.62],
+  ]
+  const apex: V3 = [0, 3.8, 0]
+  const segments = 8
+  const at = (ring: number, i: number): V3 => {
+    const [r, y] = rings[ring]!
+    const a = (i / segments) * Math.PI * 2
+    return [Math.cos(a) * r, y, Math.sin(a) * r]
+  }
+  for (let i = 0; i < segments; i++) {
+    const color = i % 2 ? white : orange
+    for (let ring = 0; ring < rings.length - 1; ring++) {
+      kit.quad(at(ring, i), at(ring + 1, i), at(ring + 1, i + 1), at(ring, i + 1), color)
+      // 伞面里面也要看得见（箱子在下面往上看）。
+      kit.quad(at(ring, i + 1), at(ring + 1, i + 1), at(ring + 1, i), at(ring, i), color)
+    }
+    kit.tri(at(2, i), apex, at(2, i + 1), color)
+    kit.tri(at(2, i + 1), apex, at(2, i), color)
+  }
+  // 吊绳：伞边每隔 2 瓣一根，落到箱顶的四个角（细长的双面四边形）。
+  const corners: V3[] = [
+    [0.6, 0.75, 1.3],
+    [-0.6, 0.75, 1.3],
+    [-0.6, 0.75, -1.3],
+    [0.6, 0.75, -1.3],
+  ]
+  corners.forEach((corner, k) => {
+    const top = at(0, k * 2 + 1)
+    const w = 0.035
+    kit.quad([top[0] - w, top[1], top[2]], [corner[0] - w, corner[1], corner[2]], [corner[0] + w, corner[1], corner[2]], [top[0] + w, top[1], top[2]], rope)
+    kit.quad([top[0] + w, top[1], top[2]], [corner[0] + w, corner[1], corner[2]], [corner[0] - w, corner[1], corner[2]], [top[0] - w, top[1], top[2]], rope)
+  })
+  return kit
+}
+
+/**
+ * 发射回收舱（规划 1.16.0 R3，§4.4 重做）：原点在舱底防热罩的上沿（漂在水上时正好压在水线）。
+ *
+ * 钝头圆锥返回舱：烧焦的深褐色防热大底（略微凸出水下）→ 防热罩边沿 → 下半截被烧成米灰色 →
+ * 一圈橙红色回收标识环 → 白色锥身（两扇深蓝舷窗）→ 深色对接舱口 → 三只橙色扶正气囊、一根
+ * 信标桅杆（顶上黄色灯头；闪光由柔光球画）。约 300 个三角面，顶点色。
+ */
+export const CAPSULE_TOP = 1.42
+export const CAPSULE_BEACON: V3 = [0, 1.78, 0]
+
+export function capsuleKit(): MeshKit {
+  const k = new MeshKit()
+  const sides = 10
+  const ring = (y0: number, y1: number, rBottom: number, rTop: number, color: string, options: { cap?: string | null; bottomCap?: boolean } = {}) =>
+    k.cylinder([0, (y0 + y1) / 2, 0], rTop, rBottom, y1 - y0, sides, color, { cap: null, ...options })
+  // 防热大底（浅浅的碗）和边沿。
+  ring(-0.26, 0, 0.55, 0.98, '#5b4033', { bottomCap: true })
+  ring(0, 0.08, 0.98, 0.97, '#3b302a')
+  // 舱身：烧焦的下半截 → 橙红环 → 白色锥身 → 深色舱口。
+  ring(0.08, 0.5, 0.96, 0.82, '#b3a79c')
+  ring(0.5, 0.58, 0.82, 0.785, '#e8452c')
+  ring(0.58, 1.15, 0.785, 0.5, '#eef1f3')
+  ring(1.15, 1.32, 0.5, 0.42, '#3a3e45')
+  ring(1.32, CAPSULE_TOP, 0.3, 0.3, '#2d3036', { cap: '#8d949b' })
+  // 两扇舷窗：贴着锥面（锥面朝上斜约 26°）。
+  for (const a of [0.35, -0.35]) {
+    k.group([Math.sin(a) * 0.69, 0.84, Math.cos(a) * 0.69], [0, a, 0], () =>
+      k.box([0, 0, 0], [0.2, 0.16, 0.05], '#1b3a52', { rotation: [-0.45, 0, 0], skip: ['back'] }),
+    )
+  }
+  // 三只扶正气囊（橙色小球），围着舱口。
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + Math.PI / 3
+    k.sphere([Math.sin(a) * 0.36, 1.4, Math.cos(a) * 0.36], [0.17, 0.15, 0.17], '#f28a1e', 3, 6)
+  }
+  // 信标桅杆和灯头。
+  k.box([0, 1.58, 0], [0.04, 0.32, 0.04], '#8d949b', { skip: ['bottom'] })
+  k.box([CAPSULE_BEACON[0], CAPSULE_BEACON[1], CAPSULE_BEACON[2]], [0.1, 0.08, 0.1], '#ffcf3a')
+  return k
+}
+
+/** 回收舱主伞组里伞绳汇合的那一点（回收舱局部坐标）：下降时整组伞绕它摆、开伞时从它张开。 */
+export const CAPSULE_RISER: V3 = [0, 2.3, 0]
+
+/**
+ * 回收舱的主伞组：**三顶**红白相间的伞（每顶 6 瓣、两圈 + 伞顶），朝外斜着撑开，伞绳汇到一点
+ * 再一根吊带接到舱顶。原点同 `capsuleKit`。伞面双面（从下往上也看得见），不透明。
+ */
+export function capsuleChuteKit(): MeshKit {
+  const k = new MeshKit()
+  const red = '#e8452c',
+    white = '#fbf5ea',
+    rope = '#d8d2c4'
+  const segments = 6
+  const rings: readonly (readonly [number, number])[] = [
+    [1.3, 0],
+    [1.05, 0.48],
+    [0.52, 0.8],
+  ]
+  const apexY = 0.9
+  const local = (ringIndex: number, i: number): V3 => {
+    const [r, y] = rings[ringIndex]!
+    const a = (i / segments) * Math.PI * 2
+    return [Math.cos(a) * r, y, Math.sin(a) * r]
+  }
+  const riser = new THREE.Vector3(...CAPSULE_RISER)
+  const line = (a: THREE.Vector3, b: THREE.Vector3, w = 0.03) => {
+    k.quad([a.x - w, a.y, a.z], [b.x - w, b.y, b.z], [b.x + w, b.y, b.z], [a.x + w, a.y, a.z], rope)
+    k.quad([a.x + w, a.y, a.z], [b.x + w, b.y, b.z], [b.x - w, b.y, b.z], [a.x - w, a.y, a.z], rope)
+  }
+  for (let c = 0; c < 3; c++) {
+    const yaw = (c / 3) * Math.PI * 2
+    const centre = new THREE.Vector3(Math.sin(yaw) * 1.25, 5.3, Math.cos(yaw) * 1.25)
+    const matrix = new THREE.Matrix4().compose(
+      centre,
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(0.38, yaw, 0, 'YXZ')),
+      new THREE.Vector3(1, 1, 1),
+    )
+    k.group([centre.x, centre.y, centre.z], [0, yaw, 0], () =>
+      k.group([0, 0, 0], [0.38, 0, 0], () => {
+        for (let i = 0; i < segments; i++) {
+          const color = (i + c) % 2 ? white : red
+          for (let ring = 0; ring < rings.length - 1; ring++) {
+            k.quad(local(ring, i), local(ring + 1, i), local(ring + 1, i + 1), local(ring, i + 1), color)
+            k.quad(local(ring, i + 1), local(ring + 1, i + 1), local(ring + 1, i), local(ring, i), color)
+          }
+          k.tri(local(2, i), [0, apexY, 0], local(2, i + 1), color)
+          k.tri(local(2, i + 1), [0, apexY, 0], local(2, i), color)
+        }
+      }),
+    )
+    // 每顶伞两根伞绳（伞边对面两点）汇到一点。
+    for (const i of [0, 3]) {
+      const edge = new THREE.Vector3(...local(0, i)).applyMatrix4(matrix)
+      line(edge, riser)
+    }
+  }
+  // 汇合点到舱顶的吊带。
+  line(riser, new THREE.Vector3(0, CAPSULE_TOP, 0), 0.04)
+  return k
+}

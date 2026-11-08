@@ -2,7 +2,12 @@ import { createLoopRoute } from '../../shared/boatNavigation'
 import { shoreDistance, type ArchipelagoLayout } from '../archipelagoGeometry'
 import { archipelagoFerries } from '../archipelagoFerry'
 import { SEA_CENTRE, archipelagoBerths, isArchipelagoNavigable } from '../archipelagoNavigation'
-import type { GroundSite } from '../fishing/fishingGrounds'
+/** 货轮航线要避开的地方：钓场、发射台——只要位置和一个名字。 */
+export interface FreighterSite {
+  x: number
+  z: number
+  ground: { id: string }
+}
 import { BLIND_BOX_TUNING } from './blindBoxRules'
 import type { FreighterRoute } from './freighter'
 import { HULL_HALF_LENGTH, HULL_HALF_WIDTH, WATER_SLOTS, shipToWorld } from './freighterShape'
@@ -27,8 +32,8 @@ const ISLAND_CLEARANCE = 19
  * 船体、浮箱、跟船钓点离钓场中心至少这么远：钓场自己的钓点圈 + 钓点圈半径 3.5 + 余量
  * （沉船礁的圈 13.5，其他钓场 7）。
  */
-const groundClearance = (site: Pick<GroundSite, 'ground'>) =>
-  site.ground.id === 'wreck' || site.ground.id === 'rig' ? 17 : 14
+const groundClearance = (site: FreighterSite) =>
+  site.ground.id === 'rig' ? 22 : site.ground.id === 'wreck' ? 17 : 14
 const BERTH_CLEARANCE = 25
 const FERRY_CLEARANCE = 5
 
@@ -47,7 +52,7 @@ function segmentDistance(
 /** 货轮停在这个位姿时，船体、浮箱位、钓点是不是都放得下。 */
 export function freighterFits(
   layout: ArchipelagoLayout,
-  sites: readonly Pick<GroundSite, 'x' | 'z' | 'ground'>[],
+  sites: readonly FreighterSite[],
   pose: { x: number; z: number; heading: number },
   ferries = archipelagoFerries(layout),
   berths = archipelagoBerths(layout),
@@ -87,7 +92,7 @@ const cache = new WeakMap<ArchipelagoLayout, Map<string, ReturnType<typeof deriv
 
 export function freighterRoute(
   layout: ArchipelagoLayout,
-  sites: readonly Pick<GroundSite, 'x' | 'z' | 'ground'>[],
+  sites: readonly FreighterSite[],
 ): ReturnType<typeof deriveRoute> {
   const key = sites
     .map((site) => `${site.ground.id}:${site.x.toFixed(2)},${site.z.toFixed(2)}`)
@@ -101,7 +106,7 @@ export function freighterRoute(
 
 function deriveRoute(
   layout: ArchipelagoLayout,
-  sites: readonly Pick<GroundSite, 'x' | 'z' | 'ground'>[],
+  sites: readonly FreighterSite[],
 ) {
   const ferries = archipelagoFerries(layout)
   const berths = archipelagoBerths(layout)

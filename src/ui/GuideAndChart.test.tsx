@@ -17,6 +17,7 @@ const guide = (band: GuideArrow['band'], angle = 45): GuideArrow => ({
   emoji: '🥥',
   angle,
   band,
+  meters: 85,
 })
 
 describe('寻宝目标条（规划 1.14.0 N2）', () => {
@@ -27,6 +28,21 @@ describe('寻宝目标条（规划 1.14.0 N2）', () => {
     expect(html).toContain('rotate(135deg)')
     expect(html).toContain('boat-hud-guide is-near')
     expect(html).toContain('快到了')
+    expect(html).toContain('85 米')
+  })
+
+  it('merges the rocket countdown into the same card, and stands alone when there is no target', () => {
+    const merged = renderToStaticMarkup(<GuideChip guide={guide('far')} launch={{ phase: 'countdown', seconds: 8 }} />)
+    expect(merged).toContain('金椰子')
+    expect(merged).toContain('发射倒计时 8')
+    expect(merged).toContain('is-launching')
+    const alone = renderToStaticMarkup(<GuideChip guide={null} launch={{ phase: 'waiting', seconds: 95 }} />)
+    expect(alone).toContain('1:35 后发射')
+    expect(alone).not.toContain('➤')
+    // 离得还远、或没有火箭：不挂这一行。
+    expect(renderToStaticMarkup(<GuideChip guide={guide('far')} launch={{ phase: 'waiting', seconds: 300 }} />)).not.toContain('后发射')
+    expect(renderToStaticMarkup(<GuideChip guide={null} launch={null} />)).toBe('')
+    expect(renderToStaticMarkup(<GuideChip guide={null} launch={{ phase: 'ignition', seconds: null }} />)).toContain('点火')
   })
 
   it('has a wording for every distance', () => {

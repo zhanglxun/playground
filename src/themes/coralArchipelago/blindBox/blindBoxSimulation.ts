@@ -1,6 +1,6 @@
 import { BLIND_BOX_TUNING, drawBox, type BlindBoxTuning, type BoxLuck } from './blindBoxRules'
 import { CargoStock } from './freighter'
-import { TOYS } from './toyCatalog'
+import { BOX_TOYS as TOYS } from './toyCatalog'
 
 /**
  * S0 开箱数值模拟（规划 1.15.0 §7 S0、§12.1）：一个「看见箱子就开」的孩子，要开几只箱子、

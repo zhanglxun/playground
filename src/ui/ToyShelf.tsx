@@ -121,7 +121,7 @@ function ToyCard({ toy, entry, onSelect }: {
           <strong>{visible ? toy.name : '？？？'}</strong>
           <span className={`toy-tier is-${toy.tier}`}>{TIER_LABELS[toy.tier]}</span>
         </div>
-        <p className="fish-book-hint">{visible ? toy.hint : toy.tier === 'hidden' ? '隐藏款：开盲盒时可能遇见。' : '去大货轮边上开盲盒吧。'}</p>
+        <p className="fish-book-hint">{visible ? toy.hint : toy.series === 'space' ? '航天玩具只在发射回收舱里：去看火箭发射，再把落下来的回收舱捞起来。' : toy.tier === 'hidden' ? '隐藏款：开盲盒时可能遇见。' : '去大货轮边上开盲盒吧。'}</p>
         {entry && <span className="fish-book-card-record">开到 {entry.catchCount} 次<span>首次 {new Date(entry.firstCaughtAt).toLocaleDateString('zh-CN')}</span></span>}
       </button>
     </li>

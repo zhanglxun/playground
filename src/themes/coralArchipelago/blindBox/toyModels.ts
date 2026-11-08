@@ -3,6 +3,7 @@ import { MeshKit } from './meshKit'
 import { buildCar } from './carModels'
 import { buildRobotPart } from './robotModels'
 import { buildDinosaur } from './dinosaurModels'
+import { buildSpace } from './spaceModels'
 import { detailVehicle } from './vehicleDetails'
 import {
   type BoxEgg,
@@ -166,6 +167,7 @@ export function toyKit(toy: Toy): MeshKit {
   if (toy.mecha) buildRobotPart(kit, toy.mecha.robot, toy.mecha.part)
   else if (toy.car) buildCar(kit, toy.car.body, toy.palette)
   else if (toy.dino) buildDinosaur(kit, toy.dino.kind, toy.palette)
+  else if (toy.space) buildSpace(kit, toy.space.kind, toy.palette)
   return kit
 }
 

@@ -10,6 +10,7 @@ import {
   grappleHeadKit,
   markerKit,
   foamPatchKit,
+  parachuteKit,
 } from './freighterGeometry'
 import {
   CONTAINER_COLORS,
@@ -19,6 +20,10 @@ import {
   shipToWorld,
 } from './freighterShape'
 import { MeshKit, toyMaterialParameters } from './meshKit'
+import { getHeliKits } from '../rigHeli/heliModel'
+import { rocketKit } from '../launchPad/launchGeometry'
+import { launchGlows, rocketMatrix } from '../launchPad/launchEffects'
+import { CAPSULE_BEACON, CAPSULE_RISER, capsuleChuteKit, capsuleKit } from './freighterGeometry'
 import { bobberGeometry } from '../fishing/fishingVisuals'
 
 /**
@@ -42,7 +47,11 @@ export interface GlowPoint {
   stretch?: number
 }
 
-export const CEREMONY_GLOW_CAPACITY = 64
+/**
+ * 柔光球批次里留给这张网格的点数：开箱仪式 / 水花 / 气泡 + 一整场发射（`LAUNCH_GLOW_MAX`，约 330）。
+ * 只是实例数，不多一次绘制。
+ */
+export const CEREMONY_GLOW_CAPACITY = 448
 
 interface Chunk {
   offset: number
@@ -174,6 +183,94 @@ const TRAIL = 72
 const TRAIL_LIFE = 13
 const TRAIL_SPACING = 1.1
 
+const AXES = {
+  x: new THREE.Vector3(1, 0, 0),
+  y: new THREE.Vector3(0, 1, 0),
+  z: new THREE.Vector3(0, 0, 1),
+} as const
+
+/** 空投箱带伞下降到第 `age` 秒的位置：匀速往下，水平从放下的地方飘到落点，轻轻左右摆。 */
+function airdropFall(box: {
+  id: number
+  x: number
+  z: number
+  age: number
+  descent?: { from: { x: number; y: number; z: number }; seconds: number }
+}) {
+  const d = box.descent!
+  const k = Math.min(1, box.age / d.seconds)
+  const ease = k * k * (3 - 2 * k)
+  return {
+    x: d.from.x + (box.x - d.from.x) * ease,
+    z: d.from.z + (box.z - d.from.z) * ease,
+    y: d.from.y + (0.25 - d.from.y) * k,
+    sway: Math.sin(box.age * 1.9 + box.id) * 0.12 * (1 - k * 0.7),
+  }
+}
+
+/** 回收舱下降的节奏：前 `CAPSULE_DROGUE` 段时间只有减速伞，快速下坠掉 `CAPSULE_DROGUE_DROP` 的高度。 */
+const CAPSULE_DROGUE = 0.22
+const CAPSULE_DROGUE_DROP = 0.4
+/** 主伞从收拢到张满用的时间占比，以及张开那一下的回弹。 */
+const CAPSULE_INFLATE = 0.09
+const CAPSULE_SWING = 0.17
+
+const capsuleScratch = {
+  pivot: new THREE.Vector3(),
+  quaternion: new THREE.Quaternion(),
+  euler: new THREE.Euler(),
+  scale: new THREE.Vector3(),
+  back: new THREE.Matrix4(),
+}
+
+/**
+ * 回收舱带伞下降到第 `age` 秒的摆放（舱体、主伞组各一个矩阵）：
+ * - 高度：减速伞阶段先快速下坠（越来越快），主伞张开那一刻猛地减速，之后匀速飘下，最后落到水线。
+ * - 主伞：减速伞阶段收拢成细细一束，随后在 `CAPSULE_INFLATE` 里张满（带一点回弹）。
+ * - 摆动：整组绕伞绳汇合点摆（舱体是摆锤，伞面摆得小、方向相反）；开伞那一下摆得最大，之后慢慢收敛；
+ *   整组缓慢自转。
+ */
+function capsuleFall(box: {
+  id: number
+  x: number
+  z: number
+  age: number
+  descent?: { from: { x: number; y: number; z: number }; seconds: number }
+}) {
+  const d = box.descent!
+  const k = Math.min(1, box.age / d.seconds)
+  const height =
+    k < CAPSULE_DROGUE
+      ? CAPSULE_DROGUE_DROP * Math.pow(k / CAPSULE_DROGUE, 1.6)
+      : CAPSULE_DROGUE_DROP + (1 - CAPSULE_DROGUE_DROP) * ((k - CAPSULE_DROGUE) / (1 - CAPSULE_DROGUE))
+  const ease = k * k * (3 - 2 * k)
+  const x = d.from.x + (box.x - d.from.x) * ease,
+    z = d.from.z + (box.z - d.from.z) * ease,
+    y = d.from.y + (0.02 - d.from.y) * height
+  const opened = Math.max(0, Math.min(1, (k - CAPSULE_DROGUE) / CAPSULE_INFLATE))
+  const inflate = opened * opened * (3 - 2 * opened) + 0.12 * Math.sin(Math.PI * Math.min(1, opened * 1.6)) * (opened < 1 ? 1 : 0)
+  const sinceOpen = Math.max(0, box.age - CAPSULE_DROGUE * d.seconds)
+  const swing =
+    k < CAPSULE_DROGUE
+      ? 0.05 * Math.sin(box.age * 5 + box.id)
+      : CAPSULE_SWING * (0.45 + 0.55 * Math.exp(-sinceOpen * 0.5)) * Math.sin(sinceOpen * 2.2 + box.id) * (1 - k * 0.5)
+  const yaw = box.id * 1.3 + box.age * 0.25
+  const riser = CAPSULE_RISER
+  const assemble = (tilt: number, spread: number, stretch: number) => {
+    const s = capsuleScratch
+    s.pivot.set(x + riser[0], y + riser[1], z + riser[2])
+    s.quaternion.setFromEuler(s.euler.set(tilt, yaw, tilt * 0.6, 'YXZ'))
+    s.scale.set(spread, stretch, spread)
+    s.back.makeTranslation(-riser[0], -riser[1], -riser[2])
+    return new THREE.Matrix4().compose(s.pivot, s.quaternion, s.scale).multiply(s.back)
+  }
+  return {
+    capsule: assemble(swing, 1, 1),
+    // 减速伞阶段：主伞收拢成一束（横向很窄、竖向略短）；张开后满幅。
+    chute: assemble(-swing * 0.35, 0.14 + 0.86 * inflate, 0.6 + 0.4 * Math.min(1, inflate)),
+  }
+}
+
 export function createFreighterVisuals(
   ctx: LowPolyModelContext,
   root: THREE.Object3D,
@@ -211,6 +308,20 @@ export function createFreighterVisuals(
   const clawChunk = chunks.add(vertices(claw))
   const markerChunk = chunks.add(vertices(marker))
   const bobberChunk = chunks.add(vertices(bobber))
+  // 钻井平台的直升机（机身、两副旋翼）和空投箱的降落伞：并进同一张网格，不多绘制（规划 1.16.0）。
+  const heliKits = getHeliKits()
+  const heliBodyChunk = chunks.add(vertices(heliKits.body))
+  const heliMainChunk = chunks.add(vertices(heliKits.main.kit))
+  const heliTailChunk = chunks.add(vertices(heliKits.tail.kit))
+  const rocket = rocketKit()
+  const rocketChunk = chunks.add(vertices(rocket))
+  const chute = parachuteKit()
+  // 降落伞段：空投箱用单顶伞，回收舱用三顶的主伞组（按这一帧挂的是谁换几何）。
+  const capsuleChute = capsuleChuteKit()
+  const chuteChunks = [0, 1].map(() => chunks.add(Math.max(vertices(chute), vertices(capsuleChute))))
+  // 回收舱的舱体（规划 1.16.0 §4.4）：不再用白箱子，单独两段（同一时间水里最多一两只）。
+  const capsule = capsuleKit()
+  const capsuleChunks = [0, 1].map(() => chunks.add(vertices(capsule)))
   chunks.build()
   ctx.geometry(chunks.geometry)
   const mesh = new THREE.Mesh(chunks.geometry, material)
@@ -226,6 +337,12 @@ export function createFreighterVisuals(
   chunks.setKit(clawChunk, claw, 'claw')
   chunks.setKit(markerChunk, marker, 'marker')
   chunks.setKit(bobberChunk, bobber, 'bobber')
+  chunks.setKit(heliBodyChunk, heliKits.body, 'heli-body')
+  chunks.setKit(heliMainChunk, heliKits.main.kit, 'heli-main')
+  chunks.setKit(heliTailChunk, heliKits.tail.kit, 'heli-tail')
+  for (const index of chuteChunks) chunks.setKit(index, chute, 'chute')
+  for (const index of capsuleChunks) chunks.setKit(index, capsule, 'capsule')
+  chunks.setKit(rocketChunk, rocket, 'rocket')
   const kitsByColor = new Map<string, ReturnType<typeof containerKits>>()
   const kitsFor = (color: string) => {
     let kits = kitsByColor.get(color)
@@ -259,6 +376,8 @@ export function createFreighterVisuals(
   let lastTime = 0
   /** 平滑过的航速（单位/秒）：船头波、船尾白沫的大小跟着它，停下来慢慢收掉。 */
   let wakeSpeed = 0
+  let mainAngle = 0
+  let tailAngle = 0
   let trailTravel = 0
   let trailNext = 0
   let trailCount = 0
@@ -311,7 +430,11 @@ export function createFreighterVisuals(
       const freighter = session.freighter
       const cargo = freighter?.cargo
       chunks.place(bobberChunk, float ? compose(float.x, float.y, float.z, 0, 0, 0) : null)
-      const anything = Boolean(freighter?.visible || cargo?.boxes.length || hook || float)
+      const heli = session.rigHeli
+      const launch = session.launchPad
+      const anything = Boolean(
+        freighter?.visible || cargo?.boxes.length || hook || float || heli?.visible || launch?.visible,
+      )
       mesh.visible = anything
       if (!freighter || !cargo || !anything) {
         lastPose = null
@@ -417,6 +540,8 @@ export function createFreighterVisuals(
       // 水里的箱子：各漂各的（世界坐标），刚掉下来的先从甲板翻下去，沉的往下沉、冒泡。
       const scene = session.boxScene
       const pulled = scene && !scene.reveal ? scene.box : null
+      /** 这一帧回收舱的摆放（舱体段按顺序用）。 */
+      const capsules: THREE.Matrix4[] = []
       boxChunks.forEach((parts, index) => {
         const box = cargo.boxes[index]
         if (!box) {
@@ -434,15 +559,45 @@ export function createFreighterVisuals(
           placeBox(parts, box.color, compose(x, y, z, k * 0.9, yaw * k, k * 1.2))
           return
         }
+        if (box.descent && box.age < box.descent.seconds) {
+          if (box.capsule) {
+            // 回收舱：先减速伞下快速下坠，再三顶主伞张开，舱体吊在伞下来回摆（见 `capsuleFall`）。
+            placeBox(parts, box.color, null)
+            capsules.push(capsuleFall(box).capsule)
+            return
+          }
+          const fall = airdropFall(box)
+          placeBox(parts, box.color, compose(fall.x, fall.y, fall.z, fall.sway, yaw, fall.sway * 0.7))
+          return
+        }
         const sink = box.sinking / B.sinkSeconds
         const bob = box === pulled ? 0.22 + Math.sin(t * 9) * 0.05 : 0.18 + Math.sin(t * 1.3 + phase) * 0.08
         const heading = box === pulled && scene ? Math.atan2(scene.side.x - box.x, scene.side.z - box.z) : yaw
-        placeBox(
-          parts,
-          box.color,
-          compose(box.x, bob - sink * 1.6, box.z, Math.sin(t * 0.9 + phase) * 0.05 + sink * 0.5, heading, Math.sin(t * 1.1 + phase) * 0.06),
-          sink > 0.5 ? null : compose(box.x, 0.05, box.z, 0, heading, 0),
-        )
+        if (box.capsule) {
+          // 漂着的回收舱：防热大底压在水线下，晃得比箱子慢；信标一闪一闪，周围一圈绿色海水染色剂。
+          const roll = Math.sin(t * 0.8 + phase) * 0.07 + sink * 0.6
+          const pitch = Math.sin(t * 1.05 + phase) * 0.06
+          capsules.push(compose(box.x, bob - 0.2 - sink * 1.8, box.z, roll, heading + t * 0.05, pitch))
+          placeBox(parts, box.color, null, sink > 0.5 ? null : compose(box.x, 0.05, box.z, 0, heading, 0, 0.8))
+          if (sink === 0) {
+            const beacon = new THREE.Vector3(...CAPSULE_BEACON).applyMatrix4(capsules[capsules.length - 1]!)
+            const blink = (t * 1.1 + phase) % 1
+            if (blink < 0.12 || (blink > 0.22 && blink < 0.3))
+              glows.push({ x: beacon.x, y: beacon.y, z: beacon.z, color: session.conditions.night ? '#ff4a3a' : '#ffffff', size: 0.22 })
+            const dye = Math.min(1, box.age / 40)
+            for (let i = 0; i < 12; i++) {
+              const a = (i / 12) * Math.PI * 2 + hash(i + box.id) * 0.4
+              const r = 1.5 + dye * 2.2 + hash(i * 3 + box.id) * 0.8
+              glows.push({ x: box.x + Math.cos(a) * r, y: 0.08, z: box.z + Math.sin(a) * r, color: '#5ee8a0', size: 0.11 * (0.6 + 0.4 * dye) })
+            }
+          }
+        } else
+          placeBox(
+            parts,
+            box.color,
+            compose(box.x, bob - sink * 1.6, box.z, Math.sin(t * 0.9 + phase) * 0.05 + sink * 0.5, heading, Math.sin(t * 1.1 + phase) * 0.06),
+            sink > 0.5 ? null : compose(box.x, 0.05, box.z, 0, heading, 0),
+          )
         // 刚落水：一圈白色水花（细圆点）。
         if (box.deckSlot !== null && box.age < B.dropSeconds + 0.8) {
           const s = (box.age - B.dropSeconds) / 0.8
@@ -458,6 +613,22 @@ export function createFreighterVisuals(
             })
           }
         }
+        // 空投箱落水：一圈水花（比货轮箱子的大一点）。
+        if (box.descent) {
+          const s = (box.age - box.descent.seconds) / 0.9
+          if (s >= 0 && s < 1)
+            for (let i = 0; i < 16; i++) {
+              const a = (i / 16) * Math.PI * 2
+              const r = 0.8 + s * 2.4
+              glows.push({
+                x: box.x + Math.cos(a) * r,
+                y: 0.15 + Math.sin(Math.PI * s) * 1.1 * hash(i + 5),
+                z: box.z + Math.sin(a) * r,
+                color: '#ffffff',
+                size: 0.1 * (1 - s * 0.6),
+              })
+            }
+        }
         // 沉下去：冒一串细细的气泡。
         if (box.sinking > 0)
           for (let i = 0; i < 8; i++) {
@@ -471,6 +642,87 @@ export function createFreighterVisuals(
             })
           }
       })
+
+      capsuleChunks.forEach((chunk, index) => chunks.place(chunk, capsules[index] ?? null))
+
+      // 降落伞：下降时撑开在箱子上方；落水后盖在水面上慢慢瘪下去、消失。
+      const airdrops = cargo.boxes.filter((box) => box.airdrop && box.descent)
+      chuteChunks.forEach((chunk, index) => {
+        const box = airdrops[index]
+        if (!box || !box.descent) {
+          chunks.place(chunk, null)
+          return
+        }
+        if (box.capsule) chunks.setKit(chunk, capsuleChute, 'capsule-chute')
+        else chunks.setKit(chunk, chute, 'chute')
+        if (box.age < box.descent.seconds) {
+          if (box.capsule) {
+            chunks.place(chunk, capsuleFall(box).chute)
+            return
+          }
+          const fall = airdropFall(box)
+          chunks.place(chunk, compose(fall.x, fall.y, fall.z, fall.sway, box.id * 1.3, fall.sway * 0.7))
+          return
+        }
+        const gone = (box.age - box.descent.seconds) / B.chuteCollapseSeconds
+        if (gone >= 1 || box.sinking > 0) {
+          chunks.place(chunk, null)
+          return
+        }
+        // 瘪下去：压扁、铺开、贴在水面上，往箱子旁边飘一点。
+        const flat = 1 - gone
+        chunks.place(
+          chunk,
+          new THREE.Matrix4().compose(
+            new THREE.Vector3(box.x + 0.8 + gone * 1.2, 0.08, box.z + 0.3),
+            new THREE.Quaternion().setFromEuler(new THREE.Euler(0, box.id * 1.3 + gone, 0)),
+            new THREE.Vector3(1 + gone * 0.5, 0.1 * flat + 0.02, 1 + gone * 0.5),
+          ),
+        )
+        // 伞面是以箱子中心为原点画的（伞在上方 2.5～3.8）：压扁以后要把它放回水面。
+        // （y 缩到 0.1 以内，伞面离水面不到 0.4。）
+      })
+
+      // 钻井平台的直升机：机身按位置 / 航向 / 侧倾摆，两副旋翼绕自己的轴转；夜里信标闪、尾灯频闪。
+      if (heli?.visible) {
+        const state = heli.state
+        const body = compose(state.position.x, state.position.y, state.position.z, 0, state.heading, state.bank)
+        chunks.place(heliBodyChunk, body)
+        mainAngle = (mainAngle + heliKits.main.speed * state.rotor * dt) % (Math.PI * 2)
+        tailAngle = (tailAngle + heliKits.tail.speed * state.rotor * dt) % (Math.PI * 2)
+        const spin = (rotor: typeof heliKits.main, angle: number) =>
+          new THREE.Matrix4().multiplyMatrices(
+            body,
+            new THREE.Matrix4().compose(
+              new THREE.Vector3(...rotor.pivot),
+              new THREE.Quaternion().setFromAxisAngle(AXES[rotor.axis], angle),
+              new THREE.Vector3(1, 1, 1),
+            ),
+          )
+        chunks.place(heliMainChunk, spin(heliKits.main, mainAngle))
+        chunks.place(heliTailChunk, spin(heliKits.tail, tailAngle))
+        if (state.rotor > 0.05 && session.conditions.night) {
+          if (Math.sin(t * 6) > 0)
+            glows.push({ x: state.position.x, y: state.position.y + 0.55, z: state.position.z, color: '#ff4a3a', size: 0.5 })
+          if ((t * 0.9) % 1 < 0.12) {
+            const tail = new THREE.Vector3(0, 0.5, -1.7).applyMatrix4(body)
+            glows.push({ x: tail.x, y: tail.y, z: tail.z, color: '#ffffff', size: 0.4 })
+          }
+        }
+      } else {
+        chunks.place(heliBodyChunk, null)
+        chunks.place(heliMainChunk, null)
+        chunks.place(heliTailChunk, null)
+      }
+
+      // 海上发射台的火箭（规划 1.16.0 §4.4）：先严格垂直、先慢后快地离座，几秒后才慢慢倾向下游；
+      // 尾焰、冲击波环、地面水汽、烟柱、倒计时的警示圈都是细圆点（`launchEffects.ts`，走柔光球批次）。
+      if (launch?.visible) {
+        chunks.place(rocketChunk, launch.rocketVisible ? rocketMatrix(launch, t) : null)
+        launchGlows(launch, t, glows)
+      } else {
+        chunks.place(rocketChunk, null)
+      }
 
       // 抓钩的铁爪：在绳子那头（飞行中、钩着箱子时）。
       chunks.place(clawChunk, hook ? compose(hook.x, hook.y - 0.3, hook.z, Math.PI, t * 2, 0, 1.5) : null)

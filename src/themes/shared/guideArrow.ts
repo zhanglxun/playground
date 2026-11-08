@@ -17,6 +17,8 @@ export interface GuideArrow {
   /** 箭头角度（度）：0 指向画面右，顺时针增加（CSS `rotate` 直接用）。取整到 5 度，免得每帧都变。 */
   angle: number
   band: GuideBand
+  /** 离目标多远（世界单位，取整到 5，免得每帧都变）。 */
+  meters: number
 }
 
 /** 远近各档的距离（世界单位）。 */
@@ -55,6 +57,7 @@ export function guideArrow(
     emoji: guide.emoji,
     angle: (Math.round(degrees / 5) * 5 + 360) % 360,
     band: guideBand(Math.hypot(dx, dz)),
+    meters: Math.round(Math.hypot(dx, dz) / 5) * 5,
   }
 }
 
@@ -65,4 +68,5 @@ export const sameGuide = (a: GuideArrow | null, b: GuideArrow | null): boolean =
     a.id === b.id &&
     a.angle === b.angle &&
     a.band === b.band &&
+    a.meters === b.meters &&
     a.label === b.label)

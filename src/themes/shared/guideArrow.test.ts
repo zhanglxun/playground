@@ -46,7 +46,7 @@ describe('寻宝指路箭头（规划 1.14.0 N2）', () => {
   it('knows when nothing changed, so the store is not written every frame', () => {
     const a = guideArrow(guide(30, 30), { x: 0, z: 0 }, VIEW)
     expect(sameGuide(a, guideArrow(guide(30, 30), { x: 0, z: 0 }, VIEW))).toBe(true)
-    expect(sameGuide(a, guideArrow(guide(30, 31), { x: 0, z: 0 }, VIEW))).toBe(true)
+    expect(sameGuide(a, guideArrow(guide(30, 30.05), { x: 0, z: 0 }, VIEW))).toBe(true)
     expect(sameGuide(a, guideArrow(guide(30, 80), { x: 0, z: 0 }, VIEW))).toBe(false)
     expect(sameGuide(null, null)).toBe(true)
     expect(sameGuide(a, null)).toBe(false)

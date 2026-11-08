@@ -68,8 +68,9 @@ function glowBay(ctx: LowPolyModelContext): { mesh: THREE.Mesh; tick(time: numbe
   )
   const plane = new THREE.PlaneGeometry(GLOW_RADIUS * 2, GLOW_RADIUS * 2)
   plane.rotateX(-Math.PI / 2)
+  // 光面比水面高 0.05：抬在几何里，物体本身 y = 0（场景编辑器里钓场位置和地标数据一致）。
+  plane.translate(0, 0.05, 0)
   const mesh = new THREE.Mesh(ctx.geometry(plane), material)
-  mesh.position.y = 0.05
   mesh.renderOrder = 6
   return {
     mesh,
@@ -241,6 +242,8 @@ export function createGroundScenery(
   sites: readonly GroundSite[],
   floorAt: (x: number, z: number) => number,
   isOpen: (ground: GroundId) => boolean,
+  /** 场景编辑器里要把所有钓场都摆出来看位置：为真时不合并网格（合并后挪不动）。 */
+  showAll: () => boolean = () => false,
 ) {
   const material = ctx.material(
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, flatShading: true }),
@@ -329,11 +332,13 @@ export function createGroundScenery(
     }
     if (!object) continue
     object.name = `Ground · ${site.ground.name}`
+    // 场景编辑器按这个 id 找到它、挪它（位置存在 `coralArchipelagoLandmarks.ts` 的 `ground-<id>`）。
+    object.userData.sceneElementId = `ground-${site.ground.id}`
     object.position.x = site.x
     object.position.z = site.z
     object.visible = false
     object.frustumCulled = false
-    group.add(object)
+    root.add(object)
     pieces.push({ id: site.ground.id, object, tick, distant, x: site.x, z: site.z })
   }
   root.add(group)
@@ -399,7 +404,9 @@ export function createGroundScenery(
     update(time = 0, boat?: { x: number; z: number } | null) {
       const rig = pieces.find((piece) => piece.id === 'rig')
       const rigNearby = Boolean(boat && rig && isOpen('rig') && Math.hypot(boat.x - rig.x, boat.z - rig.z) < DISTANT_DETAIL_RANGE)
-      const merged = updateCombined()
+      const editing = showAll()
+      const merged = editing ? false : updateCombined()
+      if (editing && combined.mesh) combined.mesh.visible = false
       for (const piece of pieces) {
         piece.object.visible = isOpen(piece.id)
         if (piece.distant && piece.distant !== piece.object)

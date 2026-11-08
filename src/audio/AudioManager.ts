@@ -58,6 +58,7 @@ export class AudioManager {
   private currentMusic: ManagedAudioElement | null = null
   private fadingMusic: ManagedAudioElement | null = null
   private activated = false
+  private synthContext: AudioContext | null = null
   private transitionId = 0
   private animationFrame: number | null = null
 
@@ -160,6 +161,29 @@ export class AudioManager {
     return true
   }
 
+  /**
+   * 播一段合成音效（`synthEffects.ts`）。总音量 = 效果音量 × `gain`，经压缩器后输出（所以比
+   * 音频素材那条路更容易做响）。没有激活、关了音效、浏览器没有 Web Audio 都返回 false，不抛错。
+   */
+  playSynth(effect: (ctx: AudioContext, out: AudioNode) => void, gain = 1): boolean {
+    const { effectsEnabled, effectsVolume } = this.snapshot.preferences
+    if (!this.activated || !effectsEnabled || typeof AudioContext === 'undefined') return false
+    try {
+      const ctx = (this.synthContext ??= new AudioContext())
+      if (ctx.state === 'suspended') void ctx.resume()
+      const compressor = ctx.createDynamicsCompressor()
+      compressor.threshold.value = -14
+      compressor.ratio.value = 6
+      const master = ctx.createGain()
+      master.gain.value = Math.max(0, effectsVolume * gain) * 1.6
+      master.connect(compressor).connect(ctx.destination)
+      effect(ctx, master)
+      return true
+    } catch {
+      return false
+    }
+  }
+
   stopMusic(): void {
     this.targetMusicSource = null
     this.transitionId += 1
@@ -170,6 +194,8 @@ export class AudioManager {
 
   dispose(): void {
     this.stopMusic()
+    void this.synthContext?.close().catch(() => undefined)
+    this.synthContext = null
     for (const effect of this.effects) effect.pause()
     this.effects.clear()
   }

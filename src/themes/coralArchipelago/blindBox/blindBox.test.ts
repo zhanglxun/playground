@@ -3,10 +3,11 @@ import { join } from 'node:path'
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { seededRandom } from '../fishing/fishingSpots'
-import { BLIND_BOX_TUNING, drawBox, drawTier, type BoxLuck } from './blindBoxRules'
+import { BLIND_BOX_TUNING, drawBox, drawCapsule, drawTier, type BoxLuck } from './blindBoxRules'
 import { boxesToCollect, quantile, simulateCollection } from './blindBoxSimulation'
 import {
   BOX_EGGS,
+  BOX_TOYS,
   EGG_COLLECTION,
   FACTION_EMBLEMS,
   MECHA_PARTS,
@@ -24,14 +25,34 @@ const hue = (hex: string) => {
 }
 
 describe('玩具表（规划 1.15.0 B1）', () => {
-  it('is built at full size: 24 transformer parts, 12 cars, 10 dinosaurs = 46', () => {
-    expect(TOYS).toHaveLength(46)
+  it('is built at full size: 24 transformer parts, 12 cars, 10 dinosaurs = 46 from boxes, plus 8 space toys from capsules', () => {
+    expect(BOX_TOYS).toHaveLength(46)
+    expect(TOYS).toHaveLength(54)
     const count = (series: string, tier?: string) =>
       TOYS.filter((toy) => toy.series === series && (!tier || toy.tier === tier)).length
     expect(count('mecha')).toBe(24)
     expect([count('car', 'common'), count('car', 'rare'), count('car', 'hidden')]).toEqual([6, 4, 2])
     expect([count('dino', 'common'), count('dino', 'rare'), count('dino', 'hidden')]).toEqual([5, 4, 1])
     expect(count('mecha', 'hidden')).toBe(0)
+    expect([count('space', 'common'), count('space', 'rare'), count('space', 'hidden')]).toEqual([4, 3, 1])
+  })
+
+  it('never gives a space toy from an ordinary box, and a capsule always gives one', () => {
+    const random = seededRandom(21)
+    for (let i = 0; i < 3000; i++) {
+      const draw = drawBox(random, { emptyStreak: 0 }, new Set())
+      if (draw.kind === 'toy') expect(draw.toy.series).not.toBe('space')
+    }
+    const seen = new Set<string>()
+    for (let i = 0; i < 3000; i++) {
+      const draw = drawCapsule(random, seen)
+      expect(draw.kind).toBe('toy')
+      if (draw.kind === 'toy') {
+        expect(draw.toy.series).toBe('space')
+        seen.add(draw.toy.id)
+      }
+    }
+    expect(seen.size).toBe(8)
   })
 
   it('uses stable, storable ids (collection_entries entry_id) that never repeat', () => {
@@ -262,5 +283,16 @@ describe('S0：集齐 46 件要多久（规划 §12.1）', () => {
     // 「100 多只箱子」那一档，不会一晚集齐，也不会无穷远。
     expect(summary.boxesMedian).toBeGreaterThan(100)
     expect(summary.boxesMedian).toBeLessThan(400)
+  })
+
+  it('an airdrop crate is never empty and leaves the empty-streak untouched', () => {
+    for (const streak of [0, 1, 3]) {
+      for (let i = 0; i < 400; i++) {
+        const luck = { emptyStreak: streak }
+        const draw = drawBox(seededRandom(i + 1), luck, new Set(), BLIND_BOX_TUNING, true)
+        expect(draw.kind).toBe('toy')
+        expect(luck.emptyStreak).toBe(streak)
+      }
+    }
   })
 })

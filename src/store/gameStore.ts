@@ -1,4 +1,5 @@
 import type { GuideArrow } from '../themes/shared/guideArrow'
+import type { LaunchStatus } from '../themes/shared/boatFishing'
 import type { ParadeSnapshot } from '../rendering/parade/ParadeRenderer'
 import type { TimeOfDayLabel } from '../domain/weather/dayCycle'
 import { create } from 'zustand'
@@ -158,6 +159,8 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   boatHud: BoatHudState | null
   /** 寻宝指路：现在该去哪儿（规划 1.14.0 N2）；没有目标为 null。 */
   guide: GuideArrow | null
+  /** 火箭发射台的现状（目标卡片上的倒计时）。 */
+  launch: LaunchStatus | null
   /** 钓鱼面板；只有带钓鱼玩法的主题（珊瑚群岛）在钓点附近时才非空。 */
   fishing: FishingSnapshot | null
   /** 刚钓到的这条记进图鉴的结果：渔获卡片据此标「新物种」「尺寸纪录」。 */
@@ -217,6 +220,7 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   setFollowTarget: (target: { type: 'facility' | 'visitor'; id: string } | null) => void
   setBoatHud: (boatHud: BoatHudState | null) => void
   setGuide: (guide: GuideArrow | null) => void
+  setLaunch: (launch: LaunchStatus | null) => void
   setFishing: (fishing: FishingSnapshot | null) => void
   setCatchNote: (catchNote: CatchNote | null) => void
   setBoxNote: (boxNote: BoxNote | null) => void
@@ -288,6 +292,7 @@ export const useGameStore = create<GameUiState>((set) => ({
   followTarget: null,
   boatHud: null,
   guide: null,
+  launch: null,
   fishing: null,
   catchNote: null,
   boxNote: null,
@@ -383,6 +388,7 @@ export const useGameStore = create<GameUiState>((set) => ({
   setFollowTarget: (followTarget) => set({ followTarget }),
   setBoatHud: (boatHud) => set({ boatHud }),
   setGuide: (guide) => set({ guide }),
+  setLaunch: (launch) => set({ launch }),
   // 抛竿与收线时快照每帧都在变；空闲时是 null，不触发重渲染。
   setFishing: (fishing) =>
     set((state) => (state.fishing === null && fishing === null ? state : { fishing })),

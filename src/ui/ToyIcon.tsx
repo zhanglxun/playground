@@ -1,4 +1,4 @@
-import { MECHA_ROBOTS, toyById, type CarBody, type DinoKind, type MechaRobot, type ToyPalette } from '../themes/coralArchipelago/blindBox/toyCatalog'
+import { MECHA_ROBOTS, toyById, type CarBody, type DinoKind, type MechaRobot, type SpaceKind, type ToyPalette } from '../themes/coralArchipelago/blindBox/toyCatalog'
 
 /** 和鱼的 FishIcon 一样，从玩具目录读取造型和配色绘制 SVG。 */
 export function ToyIcon({ id }: { id: string }) {
@@ -8,6 +8,7 @@ export function ToyIcon({ id }: { id: string }) {
     <svg className="toy-thumbnail" viewBox="0 0 96 64" aria-hidden="true" data-toy-icon={id}>
       {toy?.car && <CarIcon body={toy.car.body} palette={toy.palette} />}
       {toy?.dino && <DinoIcon kind={toy.dino.kind} palette={toy.palette} />}
+      {toy?.space && <SpaceIcon kind={toy.space.kind} palette={toy.palette} />}
       {robot && <RobotIcon robot={robot} />}
     </svg>
   )
@@ -82,5 +83,47 @@ function RobotIcon({ robot }: { robot: MechaRobot }) {
     <path d="M36 40 H60 V45 H36 Z M36 45 H47 V57 H36 Z M49 45 H60 V57 H49 Z" fill={p.secondary}/>
     <path d="M35 56 H47 V60 H33 Z M49 56 H61 L63 60 H49 Z" fill="#263039"/>
     {form === 'ambulance' && <path d="M48 25 V33 M44 29 H52" stroke="#d42a2a" strokeWidth="2"/>}
+  </g>
+}
+
+function SpaceIcon({ kind, palette: p }: { kind: SpaceKind; palette: ToyPalette }) {
+  return <g>
+    {kind === 'rocket' || kind === 'heavy' ? <g>
+      {kind === 'heavy' && <path d="M26 54 V30 L31 20 L36 30 V54 Z M60 54 V30 L65 20 L70 30 V54 Z" fill={p.secondary} />}
+      <path d="M48 6 Q57 18 57 34 V50 H39 V34 Q39 18 48 6 Z" fill={p.primary} />
+      <path d="M48 6 Q54 14 55 24 H41 Q42 14 48 6 Z" fill={p.accent} />
+      <path d="M39 42 L30 54 H39 Z M57 42 L66 54 H57 Z" fill={p.trim} />
+      <circle cx="48" cy="30" r="4" fill="#9bd4df" /><path d="M41 38 H55 V42 H41 Z" fill={p.secondary} />
+      <path d="M42 50 H54 L51 58 H45 Z" fill="#2a2d33" />
+    </g> : null}
+    {kind === 'satellite' && <g>
+      <rect x="40" y="22" width="16" height="20" rx="2" fill={p.primary} /><rect x="40" y="29" width="16" height="5" fill={p.secondary} />
+      <rect x="8" y="26" width="28" height="12" fill="#2c4f9a" /><rect x="60" y="26" width="28" height="12" fill="#2c4f9a" />
+      <path d="M8 32 H36 M60 32 H88 M22 26 V38 M74 26 V38" stroke="#b8c0c8" strokeWidth="1" />
+      <path d="M48 22 V12" stroke="#b8c0c8" strokeWidth="2" /><circle cx="48" cy="11" r="3" fill={p.accent} />
+    </g>}
+    {kind === 'astronaut' && <g>
+      <rect x="37" y="26" width="22" height="22" rx="4" fill="#f4f1e6" /><rect x="33" y="28" width="6" height="14" rx="3" fill="#f4f1e6" /><rect x="57" y="28" width="6" height="14" rx="3" fill="#f4f1e6" />
+      <circle cx="48" cy="16" r="11" fill="#f4f1e6" /><ellipse cx="48" cy="17" rx="7" ry="6" fill="#243b55" />
+      <rect x="39" y="46" width="8" height="12" fill="#f4f1e6" /><rect x="49" y="46" width="8" height="12" fill="#f4f1e6" />
+      <rect x="44" y="30" width="8" height="6" fill={p.accent} />
+    </g>}
+    {kind === 'rover' && <g>
+      <rect x="22" y="30" width="52" height="12" rx="3" fill={p.primary} /><rect x="32" y="22" width="22" height="10" rx="2" fill={p.secondary} />
+      {[28, 48, 68].map((x) => <circle key={x} cx={x} cy="46" r="6" fill="#2a2d33" />)}
+      <path d="M62 30 V14" stroke="#b8c0c8" strokeWidth="2" /><circle cx="62" cy="12" r="4" fill={p.accent} />
+    </g>}
+    {kind === 'station' && <g>
+      <rect x="22" y="28" width="52" height="9" rx="3" fill={p.primary} /><rect x="42" y="14" width="12" height="36" rx="3" fill={p.accent} />
+      <circle cx="48" cy="32" r="7" fill="#f4f1e6" />
+      <rect x="4" y="16" width="14" height="32" fill="#2c4f9a" /><rect x="78" y="16" width="14" height="32" fill="#2c4f9a" />
+      <path d="M18 32 H22 M74 32 H78" stroke="#b8c0c8" strokeWidth="2" />
+    </g>}
+    {kind === 'lander' && <g>
+      <path d="M36 30 H60 L64 44 H32 Z" fill={p.primary} /><path d="M40 22 H56 L60 30 H36 Z" fill={p.secondary} />
+      <ellipse cx="48" cy="19" rx="8" ry="5" fill="#f4f1e6" /><rect x="44" y="34" width="8" height="6" fill="#9bd4df" />
+      <path d="M34 44 L24 58 M62 44 L72 58 M40 44 L36 58 M56 44 L60 58" stroke="#b8c0c8" strokeWidth="2" />
+      <path d="M20 58 H30 M68 58 H78 M32 58 H40 M56 58 H64" stroke={p.accent} strokeWidth="3" />
+    </g>}
   </g>
 }

@@ -4,6 +4,7 @@ import { GROUNDS, fishingZoneAt, type FishingGround } from './fishingRules'
 import type { FishingSpotCandidate } from './fishingSpots'
 import { RIG_SPOT_RING } from './rigGeometry'
 import { WRECK_HEADING, WRECK_SPOT_RING } from './wreckShape'
+import { CORAL_ARCHIPELAGO_LANDMARKS } from '../coralArchipelagoLandmarks'
 
 /**
  * 钓场的位置（规划 1.14.0 N1），从地形推导，不手写坐标：从群岛中心往钓场的 `bearing` 方向走，
@@ -29,6 +30,12 @@ export function groundSites(layout: ArchipelagoLayout): GroundSite[] {
   const berths = archipelagoBerths(layout)
   const sites: GroundSite[] = []
   for (const ground of GROUNDS) {
+    // 场景编辑器里摆好的位置（`ground-<id>`）优先：编辑器保存后就用它，不再从地形推导。
+    const placed = CORAL_ARCHIPELAGO_LANDMARKS.find((one) => one.id === `ground-${ground.id}`)
+    if (placed) {
+      sites.push({ ground, x: placed.position[0], z: placed.position[2] })
+      continue
+    }
     const ok = (x: number, z: number) => {
       if (!isArchipelagoNavigable(layout, x, z)) return false
       for (const reach of [spotRingOf(ground) + 3, ground.radius]) {

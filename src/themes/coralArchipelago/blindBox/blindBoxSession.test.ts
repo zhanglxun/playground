@@ -7,8 +7,14 @@ import { FISH_SPECIES, FREIGHTER_FISH } from '../fishing/fishingRules'
 import { FishingSession } from '../fishing/fishingSession'
 import { seededRandom } from '../fishing/fishingSpots'
 import { BLIND_BOX_TUNING as T } from './blindBoxRules'
+import { LAUNCH_TUNING } from '../launchPad/launchSequence'
 import { Freighter, type FloatingBox } from './freighter'
+import { BOX_TOYS } from './toyCatalog'
+import { LaunchPad } from '../launchPad/launchSequence'
+import { LAUNCH_UNLOCK_TOYS, launchSite } from '../launchPad/launchSite'
 import { freighterRoute } from './freighterRoute'
+import { HELI_TUNING, RigHelicopter } from '../rigHeli/heliFlight'
+import { CHART_PIECES, TREASURES } from '../fishing/fishingRules'
 
 const route = freighterRoute(layout, groundSites(layout))
 const IDLE: FishingInput = { action: false, actionPressed: false, cancelPressed: false }
@@ -403,5 +409,155 @@ describe('跟船鱼只用现有鱼种（规划 §12.4）', () => {
       expect(species, id).toBeDefined()
       expect(species!.zones.open + species!.zones.drop, id).toBeGreaterThan(0)
     }
+  })
+})
+
+describe('钻井平台的直升机空投（规划 1.16.0）', () => {
+  it('flies two sorties, drops one parcel on the second, and the guide arrow points at it once it has landed', () => {
+    const { session, freighter } = setup()
+    session.setTreasureProgress(40, [...TREASURES, ...CHART_PIECES].map((item) => item.id))
+    const rig = session.groundSites.length
+      ? session.groundSites.find((site) => site.ground.id === 'rig')!
+      : { x: 79, z: -60 }
+    const site = { x: rig.x, z: rig.z }
+    session.rigHeli = new RigHelicopter({
+      pad: { x: site.x + 6, y: 7.6, z: site.z + 7.6 },
+      rig: site,
+      rigClear: 16,
+      random: seededRandom(4),
+      tuning: { ...HELI_TUNING, firstFlightDelay: [0.1, 0.2], flightInterval: [0.5, 1] },
+    })
+    const pose = { x: site.x + 70, z: site.z - 70, heading: 0, speed: 0 }
+    let crate: FloatingBox | undefined
+    for (let t = 0; t < 400 && !crate; t += 0.1) {
+      session.update(0.1, pose, IDLE)
+      crate = freighter.cargo.boxes.find((box) => box.airdrop)
+    }
+    expect(crate).toBeDefined()
+    // 第二趟才空投；下降中不能捞，也不指路。
+    expect(session.rigHeli.state.position.y).toBeGreaterThan(7.6)
+    expect(freighter.cargo.available).not.toContain(crate!)
+    // 落水以后：能捞，目标条指向它。
+    run(session, pose, T.airdropSeconds + 0.5)
+    expect(freighter.cargo.available).toContain(crate!)
+    expect(session.guideTarget()).toMatchObject({ kind: 'freighter', emoji: '🪂', x: crate!.x, z: crate!.z })
+    // 水里有空投箱的时候，直升机不再放第二只。
+    run(session, pose, 60)
+    expect(freighter.cargo.boxes.filter((box) => box.airdrop && box.sinking === 0)).toHaveLength(1)
+  })
+
+  it('does nothing while the rig is not open', () => {
+    const { session, freighter } = setup()
+    session.rigHeli = new RigHelicopter({
+      pad: { x: 0, y: 7, z: 0 },
+      rig: { x: 0, z: 0 },
+      rigClear: 16,
+      random: seededRandom(4),
+      tuning: { ...HELI_TUNING, firstFlightDelay: [0.1, 0.2], flightInterval: [0.5, 1] },
+    })
+    run(session, { x: 0, z: 0, heading: 0, speed: 0 }, 120)
+    expect(session.rigHeli.visible).toBe(false)
+    expect(freighter.cargo.boxes.some((box) => box.airdrop)).toBe(false)
+  })
+})
+
+describe('海上发射台与回收舱（规划 1.16.0 R2、R3）', () => {
+  const sites = groundSites(layout)
+  const where = launchSite(sites)!
+  const tuned = { firstDelay: [0.1, 0.2], interval: [1, 2] } as const
+
+  it('stays closed until fifteen box toys are collected, then launches and drops a capsule', () => {
+    const { session, freighter } = setup()
+    session.launchPad = new LaunchPad(where, seededRandom(6), { ...LAUNCH_TUNING, ...tuned, countdownSeconds: 4, reloadSeconds: 8 })
+    const pose = { x: where.x + 60, z: where.z - 40, heading: 0, speed: 0 }
+    session.setCollectedToys(BOX_TOYS.slice(0, LAUNCH_UNLOCK_TOYS - 1).map((toy) => toy.id))
+    run(session, pose, 20)
+    expect(session.launchPad.visible).toBe(false)
+    expect(session.launchPad.phase).toBe('idle')
+    // 航天玩具不算数。
+    session.setCollectedToys(['space-01', 'space-02'])
+    run(session, pose, 5)
+    expect(session.launchPad.visible).toBe(false)
+    // 第十五件：开放，开始倒计时（汽笛响，目标条指向发射台）。
+    session.setCollectedToys([BOX_TOYS[LAUNCH_UNLOCK_TOYS - 1]!.id])
+    run(session, pose, 1)
+    expect(session.launchPad.visible).toBe(true)
+    expect(session.launchPad.phase).toBe('countdown')
+    expect(session.takeHorns()).toContain('launch-warn')
+    expect(session.guideTarget()).toMatchObject({ kind: 'ground', emoji: '🚀', x: where.x, z: where.z })
+    // 一直飞到放下回收舱。
+    let capsule: FloatingBox | undefined
+    for (let t = 0; t < 60 && !capsule; t += 0.1) {
+      session.update(0.1, pose, IDLE)
+      capsule = freighter.cargo.boxes.find((box) => box.capsule)
+    }
+    expect(capsule).toBeDefined()
+    expect(capsule!.airdrop).toBe(true)
+    expect(capsule!.descent?.seconds).toBe(LAUNCH_TUNING.capsuleSeconds)
+    // 不挡直升机的空投。
+    expect(freighter.cargo.airdropAfloat).toBe(false)
+  })
+
+  it('tells the HUD the launch status and plays the countdown sounds in order (§4.4)', () => {
+    const { session } = setup()
+    const pose = { x: where.x + 60, z: where.z - 40, heading: 0, speed: 0 }
+    expect(session.launchStatus()).toBeNull()
+    session.launchPad = new LaunchPad(where, seededRandom(6), { ...LAUNCH_TUNING, firstDelay: [30, 30] })
+    run(session, pose, 1)
+    // 没开放：null。
+    expect(session.launchStatus()).toBeNull()
+    session.setCollectedToys(BOX_TOYS.slice(0, LAUNCH_UNLOCK_TOYS).map((toy) => toy.id))
+    run(session, pose, 1)
+    const waiting = session.launchStatus()!
+    expect(waiting.phase).toBe('waiting')
+    // 下一次发射的预估 = 还要等的 + 倒计时。
+    expect(waiting.seconds!).toBeGreaterThan(LAUNCH_TUNING.countdownSeconds + 25)
+    expect(waiting.seconds!).toBeLessThanOrEqual(LAUNCH_TUNING.countdownSeconds + 30)
+    session.takeHorns()
+    const horns: string[] = []
+    const seen = new Set<string>()
+    for (let t = 0; t < 60; t += 0.05) {
+      session.update(0.05, pose, IDLE)
+      horns.push(...session.takeHorns())
+      const status = session.launchStatus()!
+      seen.add(status.phase)
+      if (status.phase === 'countdown') expect(status.seconds!).toBeLessThanOrEqual(LAUNCH_TUNING.countdownSeconds)
+      if (status.phase === 'ignition' || status.phase === 'ascent') expect(status.seconds).toBeNull()
+    }
+    expect([...seen]).toEqual(expect.arrayContaining(['waiting', 'countdown', 'ignition', 'ascent']))
+    const launch = horns.filter((horn) => horn.startsWith('launch-'))
+    // T-20 警报、T-10 报时、T-9/T-8 嘀、T-7 隆隆 + 嘀、T-6…T-4 嘀、T-3 点火 + 急嘀、T-2/T-1 急嘀、T-0 升空。
+    expect(launch).toEqual([
+      'launch-warn',
+      'launch-mark',
+      'launch-tick',
+      'launch-tick',
+      'launch-rumble',
+      'launch-tick',
+      'launch-tick',
+      'launch-tick',
+      'launch-tick',
+      'launch-ignite',
+      'launch-tick-final',
+      'launch-tick-final',
+      'launch-tick-final',
+      'launch-liftoff',
+    ])
+  })
+
+  it('opens a capsule into a space toy, never an empty box', () => {
+    const { session, freighter } = setup()
+    const drop = freighter.cargo.airdrop({ x: where.x, y: 55, z: where.z }, { x: where.x + 20, z: where.z + 10 }, { capsule: true, seconds: 2 })!
+    const pose0 = { x: drop.x + 14, z: drop.z, heading: 0, speed: 0 }
+    run(session, pose0, 2.5)
+    expect(freighter.cargo.available).toContain(drop)
+    press(session, pose0, { openPressed: true })
+    expect(session.boxScene?.box).toBe(drop)
+    untilDocked(session, () => pose0)
+    const opened = session.takeBoxOpenings()
+    expect(opened).toHaveLength(1)
+    expect(opened[0]!.series).toBe('space')
+    expect(opened[0]!.id).toMatch(/^space-0[1-8]/)
+    expect(opened[0]!.tier).not.toBe('empty')
   })
 })

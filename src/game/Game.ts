@@ -862,6 +862,11 @@ export class Game {
     const arrow = target ? guideArrow(target, pose, view) : null
     const store = useGameStore.getState()
     if (!sameGuide(store.guide, arrow)) store.setGuide(arrow)
+    // 火箭倒计时：秒数向上取整，每秒才变一次。
+    const raw = fishing.launchStatus?.() ?? null
+    const launch = raw && { phase: raw.phase, seconds: raw.seconds === null ? null : Math.ceil(raw.seconds) }
+    const was = store.launch
+    if (was?.phase !== launch?.phase || was?.seconds !== launch?.seconds) store.setLaunch(launch)
     const interval = arrow ? GUIDE_PING_SECONDS[arrow.band] : null
     const now = performance.now()
     if (
@@ -1571,6 +1576,7 @@ export class Game {
     for (const record of this.boatFishing?.takeCastRecords?.() ?? []) this.onFishingCast(record)
     useGameStore.getState().setBoatHud(null)
     useGameStore.getState().setGuide(null)
+    useGameStore.getState().setLaunch(null)
     if (import.meta.env.DEV) delete (window as unknown as Record<string, unknown>).__openFishingGrounds
     useGameStore.getState().setFishing(null)
     useGameStore.getState().setFishCatalog(null)

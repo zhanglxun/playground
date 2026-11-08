@@ -1353,6 +1353,25 @@ button:disabled {
   opacity: 0.85;
 }
 
+.boat-hud-guide-arrow.is-rocket {
+  font-size: 18px;
+  background: rgb(255 255 255 / 92%);
+}
+
+.boat-hud-guide-launch {
+  font-weight: 700;
+  color: #ffe39a;
+}
+
+.boat-hud-guide.is-launching {
+  border-color: #ff8f6b;
+  animation: boat-hud-guide-pulse 0.8s ease-in-out infinite;
+}
+
+.boat-hud-guide.is-launching .boat-hud-guide-launch {
+  color: #ffb199;
+}
+
 .boat-hud-guide.is-near {
   border-color: #ffe39a;
 }

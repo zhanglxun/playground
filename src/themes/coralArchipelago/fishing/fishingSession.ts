@@ -4,6 +4,7 @@ import type {
   BoxReveal,
   BoxStage,
   FreighterHorn,
+  LaunchStatus,
   FishingCastRecord,
   FishingCatch,
   FishingChart,
@@ -45,11 +46,15 @@ import {
 import { FishingSpots, type FishingSpot, type FishingSpotCandidate } from './fishingSpots'
 import type { TreasureSpot } from './fishingTreasures'
 import type { GroundSite } from './fishingGrounds'
-import { BLIND_BOX_TUNING as B, drawBox, type BoxLuck } from '../blindBox/blindBoxRules'
+import { BLIND_BOX_TUNING as B, drawBox, drawCapsule, type BoxLuck } from '../blindBox/blindBoxRules'
 import type { FloatingBox, Freighter } from '../blindBox/freighter'
 import { TOY_BOOK, boxReveal } from '../blindBox/toyBook'
-import { BOX_LABEL, FREIGHTER_NAME, FREIGHTER_SPOT_LABEL } from '../blindBox/toyNames'
+import { AIRDROP_LABEL, CAPSULE_LABEL, LAUNCH_LABEL, BOX_LABEL, FREIGHTER_NAME, FREIGHTER_SPOT_LABEL } from '../blindBox/toyNames'
 import type { CargoState } from '../blindBox/freighter'
+import type { RigHelicopter } from '../rigHeli/heliFlight'
+import { LAUNCH_UNLOCK_TOYS } from '../launchPad/launchSite'
+import { LAUNCH_TUNING, type LaunchPad } from '../launchPad/launchSequence'
+import { BOX_TOYS } from '../blindBox/toyCatalog'
 
 /** 本机存档里的盲盒状态（不进游戏存档、不上云）。 */
 export interface BlindBoxSave {
@@ -254,6 +259,10 @@ export class FishingSession implements BoatFishing {
    */
   freighter: Freighter | null = null
   freighterWater: (x: number, z: number) => boolean = () => true
+  /** 钻井平台上的直升机（规划 1.16.0）：平台开放后定期起降，每隔一趟空投一只补给箱。 */
+  rigHeli: RigHelicopter | null = null
+  /** 海上发射台（规划 1.16.0 R2）：货轮盲盒玩具收集够了才开放，定期发射，放下回收舱。 */
+  launchPad: LaunchPad | null = null
   /** 跟船钓点：跟着货轮走；钓空了 `freighterSpotRespawn` 秒后补上。 */
   private readonly freighterSpots: { spot: FishingSpot; respawn: number; shown: boolean }[] = []
   /** 已有的玩具和彩蛋（图鉴 + 这一局开到的）：没拿过的更容易开到。 */
@@ -313,6 +322,8 @@ export class FishingSession implements BoatFishing {
       this.engaged ? busy : null,
     )
     this.updateFreighter(dt, pose, busy)
+    this.updateHeli(dt, pose)
+    this.updateLaunch(dt)
     const settled = Math.abs(pose.speed) < T.readySpeed
     this.readySpot = settled ? this.nearestSpot(pose.x, pose.z) : null
     // 捞箱子（第二轮）：抓钩够得着的大圈里最近的一只；不要求停稳，只要别开太快。
@@ -394,6 +405,54 @@ export class FishingSession implements BoatFishing {
           this.phase = { kind: 'casting', spot: this.readySpot, elapsed: 0 }
         return
     }
+  }
+
+  /** 货轮盲盒里开到的玩具件数（航天系列不算）。 */
+  get boxToysOwned(): number {
+    let owned = 0
+    for (const toy of BOX_TOYS) if (this.ownedToys.has(toy.id)) owned += 1
+    return owned
+  }
+
+  /** 发射台是钻井平台的一块甲板：平台没开放（没拿全海图）时火箭也不能发射。世界里设成 true。 */
+  launchNeedsOpenRig = false
+
+  /** 发射台：收集够了才开放；汽笛响、点火时各鸣一声；起飞后放下回收舱（带伞，落在下游海面）。 */
+  private updateLaunch(dt: number): void {
+    const pad = this.launchPad
+    const freighter = this.freighter
+    if (!pad || !freighter) return
+    const events = pad.update(dt, {
+      unlocked:
+        this.boxToysOwned >= LAUNCH_UNLOCK_TOYS &&
+        (!this.launchNeedsOpenRig || this.openGrounds.some((ground) => ground.id === 'rig')),
+      water: freighter.water,
+    })
+    for (const event of events) {
+      if (event.type === 'warn') this.horns.push('launch-warn')
+      else if (event.type === 'tick')
+        // 整十秒（T-10）报时、T-9…T-4 普通的嘀、最后三秒更高更急。
+        this.horns.push(event.left % 10 === 0 ? 'launch-mark' : event.left <= 3 ? 'launch-tick-final' : 'launch-tick')
+      else if (event.type === 'rumble') this.horns.push('launch-rumble')
+      else if (event.type === 'ignite') this.horns.push('launch-ignite')
+      else if (event.type === 'liftoff') this.horns.push('launch-liftoff')
+      else if (event.type === 'capsule')
+        freighter.cargo.airdrop(event.from, event.land, { capsule: true, seconds: LAUNCH_TUNING.capsuleSeconds })
+    }
+  }
+
+  /** 直升机：平台开放才飞；放下的包裹交给货轮那套浮箱（带伞下降、落水后可捞）。 */
+  private updateHeli(dt: number, pose: BoatPose): void {
+    const heli = this.rigHeli
+    const freighter = this.freighter
+    if (!heli || !freighter) return
+    const events = heli.update(dt, {
+      open: this.openGrounds.some((ground) => ground.id === 'rig'),
+      boat: pose,
+      crateAfloat: freighter.cargo.airdropAfloat,
+      water: freighter.water,
+    })
+    for (const event of events) freighter.cargo.airdrop(event.from, event.land)
   }
 
   /**
@@ -620,7 +679,9 @@ export class FishingSession implements BoatFishing {
   /** 箱子靠泊了：水里少一只，抽结果、记进图鉴、开始冷却。 */
   private openBox(phase: Extract<Phase, { kind: 'box' }>): void {
     this.freighter?.cargo.consume(phase.box.id)
-    const draw = drawBox(this.random, this.luck, this.ownedToys)
+    const draw = phase.box.capsule
+      ? drawCapsule(this.random, this.ownedToys, B)
+      : drawBox(this.random, this.luck, this.ownedToys, B, phase.box.airdrop === true)
     const reveal = boxReveal(draw)
     this.ownedToys.add(reveal.id)
     phase.reveal = reveal
@@ -658,6 +719,18 @@ export class FishingSession implements BoatFishing {
 
   takeHorns(): FreighterHorn[] {
     return this.horns.splice(0)
+  }
+
+  /**
+   * 海上发射台的只读状态（目标卡片的火箭倒计时用）：没有发射台或还没开放为 null。
+   * 待命 / 装填都算「等发射」（`waiting`），`seconds` 是距离离座（T-0）的秒数（含小数）；
+   * 点火（T-3 → T-0）和升空没有秒数。更细的状态（T-几、装填）见 `launchPad.status`。
+   */
+  launchStatus(): LaunchStatus | null {
+    const status = this.launchPad?.status
+    if (!status || !status.unlocked) return null
+    const phase = status.phase === 'idle' || status.phase === 'reload' ? 'waiting' : status.phase
+    return { phase, seconds: phase === 'waiting' || phase === 'countdown' ? status.secondsToLaunch : null }
   }
 
   /** 开箱的画面要的东西（`freighterVisuals.ts` / `fishingVisuals.ts`）；不在开箱时为 null。 */
@@ -862,6 +935,14 @@ export class FishingSession implements BoatFishing {
         x: site.x,
         z: site.z,
       }
+    // 空投箱落了水还没捞走：目标条指向它（离得远才指，开到跟前就不再指）。
+    const crate = this.freighter?.cargo.available.find((box) => box.airdrop)
+    if (crate && Math.hypot(crate.x - this.pose.x, crate.z - this.pose.z) > B.guideReachedDistance)
+      return { id: `airdrop-${crate.id}`, kind: 'freighter', label: crate.capsule ? CAPSULE_LABEL : AIRDROP_LABEL, emoji: '🪂', x: crate.x, z: crate.z }
+    // 发射倒计时 / 升空 / 回收舱落水：目标条指向发射台或回收舱。
+    const launch = this.launchPad
+    if (launch?.visible && launch.phase !== 'idle' && launch.phase !== 'reload')
+      return { id: 'launch', kind: 'ground', label: LAUNCH_LABEL, emoji: '🚀', x: launch.site.x, z: launch.site.z }
     const freighter = this.freighter
     if (freighter?.visible && this.elapsedSeconds < this.freighterGuideUntil)
       return {

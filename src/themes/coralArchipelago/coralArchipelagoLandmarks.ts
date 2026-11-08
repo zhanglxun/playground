@@ -16,4 +16,7 @@ export const CORAL_ARCHIPELAGO_LANDMARKS = [
   { id: 'archipelago-reef-rocks', position: [72.5, 0, 9] },
   { id: 'archipelago-sandbar', position: [-78.6, 0, 41] },
   { id: 'archipelago-boat', position: [0, 0, 0] },
+  { id: 'ground-wreck', position: [72.15, 0, 72.596], rotationY: 1.24 },
+  { id: 'ground-glow', position: [-58.085, 0, -72.162] },
+  { id: 'ground-rig', position: [-109.21, 0, -22.17] },
 ] as const satisfies readonly LandmarkPlacement[]

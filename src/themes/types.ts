@@ -267,6 +267,19 @@ export type {
   ThemeExtensionDefinition,
 } from '../domain/extensions/ThemeExtensionTypes'
 
+/**
+ * 场景编辑器里的参考线（只在编辑器画，游戏里不画）：航行边界、航线这类「看位置要有个参照」的东西。
+ * `points` 是 (x, z) 的折线；`closed` 为真则首尾相连。
+ */
+export interface EditorGuide {
+  id: string
+  label: string
+  /** 0xRRGGBB。 */
+  color: number
+  closed: boolean
+  points: readonly (readonly [x: number, z: number])[]
+}
+
 export interface ThemePack {
   id: ThemeId
   version: number
@@ -274,6 +287,8 @@ export interface ThemePack {
   world: WorldDefinition
   scene: ThemeSceneDefinition
   createWorld: WorldFactory
+  /** 场景编辑器的参考线（边界、航线）。可选；算起来可能慢，所以是函数，编辑器要用才调。 */
+  editorGuides?: () => readonly EditorGuide[]
   facilities: ThemeFacilityCatalog
   models: ThemeModelCatalog
   missions: ThemeMissionSet

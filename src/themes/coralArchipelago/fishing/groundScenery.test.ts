@@ -346,8 +346,11 @@ describe('发光湾的布景（规划 1.14.0 A2）', () => {
     const bay = night.world.root.getObjectByName('Ground · 发光湾') as THREE.Mesh
     expect(bay.visible).toBe(true)
     // 贴着水面的一张平面，两个三角面，叠加发光。
-    expect(bay.position.y).toBeGreaterThan(0)
-    expect(bay.position.y).toBeLessThan(0.2)
+    // 物体本身 y = 0（编辑器里和地标数据一致），平面在几何里抬高了一点点。
+    expect(bay.position.y).toBe(0)
+    bay.geometry.computeBoundingBox()
+    expect(bay.geometry.boundingBox!.max.y).toBeGreaterThan(0)
+    expect(bay.geometry.boundingBox!.max.y).toBeLessThan(0.2)
     expect(triangles(bay.geometry)).toBeLessThanOrEqual(2)
     expect((bay.material as THREE.ShaderMaterial).blending).toBe(THREE.AdditiveBlending)
     expect((bay.material as THREE.ShaderMaterial).depthWrite).toBe(false)

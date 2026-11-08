@@ -19,6 +19,7 @@ import { CORAL_ARCHIPELAGO_LANDMARKS } from './coralArchipelagoLandmarks'
 import { archipelagoBuildFootprints } from './archipelagoScenery'
 import { archipelagoFerries, FERRY_ISLANDS } from './archipelagoFerry'
 import { jettyFor } from './archipelagoJetties'
+import { coralEditorGuides } from './coralEditorGuides'
 import { archipelagoEntrance, gateBlocks } from './archipelagoEntrance'
 import type { FerryLink } from '../../domain/world/RoadNetwork'
 
@@ -187,6 +188,9 @@ function createArchipelagoTheme(
         { id: 'archipelago-reef-rocks', name: '礁石滩：淡紫礁石与渔屋', kind: 'natural' },
         { id: 'archipelago-sandbar', name: '漂流沙洲：两棵倒伏椰树', kind: 'natural' },
         { id: 'archipelago-boat', name: '小艇与巡游航线', kind: 'infrastructure' },
+        { id: 'ground-wreck', name: '沉船礁（钓场）', kind: 'infrastructure' },
+        { id: 'ground-glow', name: '发光湾（钓场，夜里开放）', kind: 'infrastructure' },
+        { id: 'ground-rig', name: '废弃钻井平台（钓场、直升机、空投）', kind: 'infrastructure' },
       ],
       ambientElements: [
         { id: 'archipelago-seabed', name: '沙晕浅滩、礁坪与断崖', kind: 'promenade' },
@@ -196,6 +200,7 @@ function createArchipelagoTheme(
       protectedZones: [],
     },
     createWorld: createCoralArchipelagoWorld(layout),
+    editorGuides: () => coralEditorGuides(layout),
     facilities,
     models: {
       ...ATOLL_LAGOON_THEME.models,
