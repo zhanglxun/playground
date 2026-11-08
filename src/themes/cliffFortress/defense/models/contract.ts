@@ -21,3 +21,29 @@ export interface BoatModel {
   mast: Point
   wakeAnchor: Point
 }
+
+/** One waterline-centered ship; flag geometry is local to flagPivot. */
+export interface MothershipModel {
+  hull: BufferGeometry
+  rig: BufferGeometry
+  flag: BufferGeometry
+  flagPivot: Point
+  addons: readonly [null, BufferGeometry | null, BufferGeometry | null]
+  deckSlots: readonly Point[]
+  davits: readonly { pivot: Point; drop: Point }[]
+  bossDeck: Point
+  broadside: readonly Point[]
+  length: number
+  width: number
+  deckY: number
+}
+
+/** One model per upgrade tier; geometry belongs to the caller. */
+export interface TierModel {
+  base: BufferGeometry
+  head: BufferGeometry | null
+  headY: number
+  muzzle: Point | null
+  footprint: number
+  spin?: { pivot: Point; axis: 'y'; speed: number }
+}
