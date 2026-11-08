@@ -51,7 +51,7 @@ it('roadside fixtures stay inside their footprint, use at most three submissions
     }
   }
 })
-for (const theme of themeRegistry.list())
+for (const theme of themeRegistry.list().filter((item) => item.id !== 'cliff-fortress'))
   it(`${theme.id}: shared fixtures build/rotate/restore and rainbow skin preserves wheel motion`, () => {
     const grid = new MapGrid(theme.world.mapGrid)
     const occupancy = new MapOccupancy(grid)

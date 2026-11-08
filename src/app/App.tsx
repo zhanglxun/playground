@@ -62,6 +62,7 @@ import { ThemeSelectionScreen } from '../ui/ThemeSelectionScreen'
 import { evaluateThemeUnlock, type ThemeUnlockStats } from '../themes/themeUnlock'
 import { VisitorPanel } from '../ui/VisitorPanel'
 import { BoatHud } from '../ui/BoatHud'
+import { DefenseBuildMenu, DefenseHud } from '../ui/DefenseHud'
 import { FishBook } from '../ui/FishBook'
 import { FishingPanel } from '../ui/FishingPanel'
 import { BoxCeremony } from '../ui/BoxCeremony'
@@ -80,6 +81,7 @@ export function App() {
   const placingObject = useGameStore((state) =>
     Boolean(state.activeDefinitionId || state.activeDecorationDefinitionId),
   )
+  const defenseMode = useGameStore((state) => state.defense !== null)
   const decorations = useGameStore((state) => state.decorations)
   const formedZonePackIds = useGameStore((state) => state.formedZonePackIds)
   const activeFacilitySkinIds = useGameStore((state) => state.activeFacilitySkinIds)
@@ -307,13 +309,17 @@ export function App() {
     const canvas = canvasRef.current
     if (!canvas) return
     const theme = themeRegistry.get(activePark.themeId)
-    const stopWatchingContext = watchWebGLContext(canvas, () => {
-      console.warn('游戏画布的 WebGL 上下文已丢失，等待浏览器恢复')
-      setWebglLost(true)
-    }, () => {
-      console.info('游戏画布的 WebGL 上下文已恢复')
-      setWebglLost(false)
-    })
+    const stopWatchingContext = watchWebGLContext(
+      canvas,
+      () => {
+        console.warn('游戏画布的 WebGL 上下文已丢失，等待浏览器恢复')
+        setWebglLost(true)
+      },
+      () => {
+        console.info('游戏画布的 WebGL 上下文已恢复')
+        setWebglLost(false)
+      },
+    )
 
     let cancelled = false
     let writeLock: { release: () => void } | null = null
@@ -461,7 +467,9 @@ export function App() {
             // 已有的玩具和彩蛋：没拿过的更容易开到（规划 1.15.0）。
             game?.setCollectedToys(
               entries
-                .filter((entry) => entry.collectionId === 'toys' || entry.collectionId === 'boxeggs')
+                .filter(
+                  (entry) => entry.collectionId === 'toys' || entry.collectionId === 'boxeggs',
+                )
                 .map((entry) => entry.entryId),
             )
             game?.setTreasureProgress(
@@ -1096,6 +1104,7 @@ export function App() {
         />
         <AudioControls themeId={activeTheme.id} cityName={activeTheme.branding.cityName} />
         <BoatHud onRecall={() => gameRef.current?.recallBoat()} />
+        <DefenseHud onCommand={(command) => gameRef.current?.defenseCommand(command)} />
         <FishBook loadEntries={loadFishBook} />
         <GamepadNotice />
         <ControlsHelp />
@@ -1156,7 +1165,7 @@ export function App() {
             </button>
           </section>
         )}
-        {/* 抽屉打开时按钮也常驻：它是抽屉的开关，再点一次收起。 */}
+        {/* 抽屉打开时按钮也常驻：它是抽屉的开关，再点一次收起。海防主题的抽屉里是塔防工事。 */}
         <button
           className={buildDrawerOpen ? 'build-drawer-toggle is-open' : 'build-drawer-toggle'}
           type="button"
@@ -1174,25 +1183,34 @@ export function App() {
         onCancel={() => gameRef.current?.cancelBuilding()}
         onContinuous={(enabled) => gameRef.current?.setContinuousBuilding(enabled)}
       />
-      <BuildMenu
-        catalog={activeTheme.facilities}
-        content={activeTheme.content}
-        open={buildDrawerOpen}
-        onClose={() => setBuildDrawerOpen(false)}
-        onCancel={() => gameRef.current?.cancelBuilding()}
-        onRotate={() => gameRef.current?.rotateBuildPreview()}
-        onSelectFacility={(definitionId) => {
-          gameRef.current?.startBuilding(definitionId)
-          setBuildDrawerOpen(false)
-        }}
-        onSelectDecoration={(definitionId) => {
-          gameRef.current?.startBuildingDecoration(definitionId)
-          setBuildDrawerOpen(false)
-        }}
-        onSelectRoad={(styleId) => gameRef.current?.startBuildingRoad(styleId)}
-        onRemoveRoad={() => gameRef.current?.startRemovingRoad()}
-        onUndo={() => gameRef.current?.undoLastBuild()}
-      />
+      {defenseMode && (
+        <DefenseBuildMenu
+          open={buildDrawerOpen}
+          onClose={() => setBuildDrawerOpen(false)}
+          onCommand={(command) => gameRef.current?.defenseCommand(command)}
+        />
+      )}
+      {!defenseMode && (
+        <BuildMenu
+          catalog={activeTheme.facilities}
+          content={activeTheme.content}
+          open={buildDrawerOpen}
+          onClose={() => setBuildDrawerOpen(false)}
+          onCancel={() => gameRef.current?.cancelBuilding()}
+          onRotate={() => gameRef.current?.rotateBuildPreview()}
+          onSelectFacility={(definitionId) => {
+            gameRef.current?.startBuilding(definitionId)
+            setBuildDrawerOpen(false)
+          }}
+          onSelectDecoration={(definitionId) => {
+            gameRef.current?.startBuildingDecoration(definitionId)
+            setBuildDrawerOpen(false)
+          }}
+          onSelectRoad={(styleId) => gameRef.current?.startBuildingRoad(styleId)}
+          onRemoveRoad={() => gameRef.current?.startRemovingRoad()}
+          onUndo={() => gameRef.current?.undoLastBuild()}
+        />
+      )}
     </main>
   )
 }

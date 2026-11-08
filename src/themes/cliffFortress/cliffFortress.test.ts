@@ -117,7 +117,10 @@ describe('cliff fortress draft', () => {
 
   it('leaves the planned bay boat area and exit lane free of above-water geometry', async () => {
     const world = await buildWorld()
-    const solid = world.root.children.filter((o) => o.userData.sceneElementId !== 'cliff-water')
+    // 海防层（航线圆点、炮位贴花）是玩法标记，不算「海面上的几何」。
+    const solid = world.root.children.filter(
+      (o) => o.userData.sceneElementId !== 'cliff-water' && o.name !== '海防塔防',
+    )
     for (const [x, z] of [[3, 26], ...CLIFF_LAYOUT.bay.approachLane] as [number, number][]) {
       for (const [dx, dz] of [
         [0, 0],

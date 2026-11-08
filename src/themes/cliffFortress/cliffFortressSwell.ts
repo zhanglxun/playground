@@ -65,8 +65,33 @@ export interface Swell {
   dispose: () => void
 }
 
+/**
+ * 浪脊沿法线平移出去用的方向：法线沿岸做宽窗口平滑。
+ *
+ * 2 单位重采样的轮廓法线逐点抖动，平移到离岸 28 时相邻点的方向差被放大十几倍，
+ * 浪脊被扯成一扇扇三角、在凹岸处互相穿插，读成一块块斜切的菱形。
+ */
+export function smoothedRunNormals(
+  run: readonly CoastPoint[],
+  radius = 6,
+): Array<[number, number]> {
+  return run.map((_, k) => {
+    let nx = 0,
+      nz = 0
+    for (let o = -radius; o <= radius; o++) {
+      const p = run[Math.min(run.length - 1, Math.max(0, k + o))]!
+      const w = 1 - Math.abs(o) / (radius + 1)
+      nx += p.nx * w
+      nz += p.nz * w
+    }
+    const length = Math.hypot(nx, nz) || 1
+    return [nx / length, nz / length]
+  })
+}
+
 export function createSwell(): Swell {
   const runs = windwardCoast()
+  const normals = runs.map((run) => smoothedRunNormals(run))
   const points = runs.flat()
   // 每道浪、每个海岸点两个顶点（浪脊前沿与后沿）。
   const vertexCount = BANDS * points.length * 2
@@ -106,17 +131,24 @@ export function createSwell(): Swell {
     vertexShader: `attribute float swellStrength; varying vec2 vUv; varying float vStrength;
       void main(){ vUv=uv; vStrength=swellStrength; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
     fragmentShader: `uniform float time; uniform float light; varying vec2 vUv; varying float vStrength;
-      float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-      float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+      float hash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+      float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);
         return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
       void main(){
-        // 横截面：前沿（v=0）一道亮白的浪顶，往后拖一截渐淡的白沫。
-        float crest=exp(-pow((vUv.y-.3)/.24,2.));
-        float trail=(1.-smoothstep(.35,1.,vUv.y))*.5;
-        // 沿岸方向碎开：浪脊是一段一段的，不是一条连续的白线。
-        float broken=smoothstep(.42,.78,noise(vec2(vUv.x*.9,time*.12))+noise(vec2(vUv.x*4.,vUv.y*3.-time*.3))*.4);
-        float lace=smoothstep(.55,.8,noise(vec2(vUv.x*9.,vUv.y*6.+time*.2)));
-        float alpha=(crest*broken*.85+trail*lace*broken)*vStrength;
+        // 浪顶的位置与粗细沿岸随噪声起伏：一条细长、时宽时窄的线，不是等宽的带子。
+        float wobble=noise(vec2(vUv.x*.7+3.1,time*.05));
+        float centre=.26+(noise(vec2(vUv.x*.45,time*.04+5.))-.5)*.22;
+        float crestWidth=.07+.13*wobble;
+        float crest=exp(-pow((vUv.y-centre)/crestWidth,2.));
+        // 背后一截渐淡的碎沫，从浪顶往外海拖。
+        float trail=smoothstep(centre-.05,centre+.08,vUv.y)*(1.-smoothstep(centre+.1,1.,vUv.y))*.45;
+        // 沿岸方向断续、明暗起伏：长短不一的几段，接缝处软过渡。
+        float broken=smoothstep(.3,.75,noise(vec2(vUv.x*.6,time*.08))*.75+noise(vec2(vUv.x*1.9+7.,time*.15))*.35);
+        float shine=.55+.45*noise(vec2(vUv.x*1.3-2.,time*.1));
+        // 碎沫：沿岸、横向频率相近的噪声，斜着取样，格点不沿浪脊排成方块。
+        vec2 lp=vec2(vUv.x*3.2+vUv.y*1.4,vUv.y*2.6-vUv.x*1.1+time*.12);
+        float lace=smoothstep(.45,.8,noise(lp)*.65+noise(lp*2.3+4.)*.35);
+        float alpha=(crest*shine*.85+trail*lace)*broken*vStrength;
         if(alpha<.01)discard;
         // 不受光的材质：白沫的亮度随日照压下去，夜里不会是一道道雪白的线。
         gl_FragColor=vec4(vec3(.95,.98,.97)*light,alpha*(.35+.65*light));
@@ -141,17 +173,34 @@ export function createSwell(): Swell {
       // 远处淡入、近岸变亮、贴岸前淡出（交给贴岸冲刷带）。
       const life = smoothstep(progress, 0, 0.18) * (1 - smoothstep(progress, 0.82, 1))
       const brightness = life * (0.45 + 0.55 * progress)
-      for (const run of runs)
-        for (const point of run) {
-          // 离岸远时浪脊宽一些（涌），近岸窄而亮（将碎）。
-          const width = 4.2 - 2 * progress
+      // 离岸远时浪脊宽一些（涌），近岸窄而亮（将碎）。
+      const width = 4.2 - 2 * progress
+      runs.forEach((run, r) => {
+        const n = normals[r]!
+        const start = v
+        run.forEach((point, k) => {
           for (const back of [0, width]) {
             const d = distance + back
-            positions.set([point.x + point.nx * d, 0.08, point.z + point.nz * d], v * 3)
-            strength.setX(v, brightness * fade[v]!)
+            positions.set([point.x + n[k]![0] * d, 0.08, point.z + n[k]![1] * d], v * 3)
             v++
           }
-        }
+        })
+        // 凹岸处平移出去的浪脊会被挤短甚至对折：按前沿相邻段被压缩的程度淡出，
+        // 不让折叠的三角形露出来。
+        run.forEach((point, k) => {
+          const j = k < run.length - 1 ? k + 1 : k - 1
+          const ox = run[j]!.x - point.x,
+            oz = run[j]!.z - point.z
+          const a = start + k * 2,
+            b = start + j * 2
+          const px = positions[b * 3]! - positions[a * 3]!,
+            pz = positions[b * 3 + 2]! - positions[a * 3 + 2]!
+          const stretch = (px * ox + pz * oz) / (ox * ox + oz * oz || 1)
+          const unfolded = smoothstep(stretch, 0.25, 0.7)
+          strength.setX(a, brightness * fade[a]! * unfolded)
+          strength.setX(a + 1, brightness * fade[a + 1]! * unfolded)
+        })
+      })
     }
     position.needsUpdate = true
     strength.needsUpdate = true

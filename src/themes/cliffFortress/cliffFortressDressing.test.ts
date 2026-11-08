@@ -178,24 +178,25 @@ describe('湾头度假区与坡地村落', () => {
 })
 
 describe('要塞、石拱桥、岩柱、灯塔、崖顶岩盘', () => {
-  it('要塞整座落在礁岛上，门正对桥尾', async () => {
-    const { FORT_PLAN, fortToWorld, worldToFort } = await import('./cliffFortressFort')
+  it('六边形要塞整座落在礁岛上，门正对桥尾', async () => {
+    const { fortCorners, fortGateEdge, fortToWorld, worldToFort } =
+      await import('./cliffFortressFort')
     const fortIsland = ISLANDS.find((island) => island.id === 'fort')!
     const { containsPoint } = await import('../shared/polygonField')
-    // 四角棱堡（外沿再加半个棱堡宽）都在礁岛轮廓以内。
-    for (const [x, z] of [
-      [-FORT_PLAN.halfX, -FORT_PLAN.halfZ],
-      [FORT_PLAN.halfX, -FORT_PLAN.halfZ],
-      [FORT_PLAN.halfX, FORT_PLAN.halfZ],
-      [-FORT_PLAN.halfX, FORT_PLAN.halfZ],
-    ] as const) {
+    // 六个角上的棱堡都在礁岛轮廓以内。
+    for (const [x, z] of fortCorners()) {
       const [wx, wz] = fortToWorld(x, z)
       expect(containsPoint(wx, wz, fortIsland.outline), `${x},${z}`).toBe(true)
     }
-    // 桥尾落在西墙外侧 1 个单位以内。
+    // 桥尾离门所在那面墙的中点不超过 3 个单位。
+    const corners = fortCorners()
+    const k = fortGateEdge()
+    const a = corners[k]!,
+      b = corners[(k + 1) % 6]!
+    const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] as const
     const end = CLIFF_LAYOUT.bridge.at(-1)!
-    const [lx] = worldToFort(end[0]!, end[1]!)
-    expect(Math.abs(lx + FORT_PLAN.halfX)).toBeLessThan(1)
+    const [lx, lz] = worldToFort(end[0]!, end[1]!)
+    expect(Math.hypot(lx - mid[0], lz - mid[1])).toBeLessThan(3)
   })
 
   it('桥面与崖顶齐平，岩柱在桥旁而不挡桥', async () => {
@@ -282,6 +283,30 @@ describe('迎浪外岸的推进浪脊', () => {
     expect(a).not.toEqual(b)
     expect(b.every(Number.isFinite)).toBe(true)
     swell.dispose()
+  })
+
+  it('浪脊平移方向沿岸平滑：相邻点的方向差比原始法线小得多', async () => {
+    const { windwardCoast, smoothedRunNormals } = await import('./cliffFortressSwell')
+    let raw = 0,
+      smooth = 0
+    for (const run of windwardCoast()) {
+      const normals = smoothedRunNormals(run)
+      for (let k = 1; k < run.length; k++) {
+        raw = Math.max(
+          raw,
+          Math.abs(Math.atan2(run[k]!.nz, run[k]!.nx) - Math.atan2(run[k - 1]!.nz, run[k - 1]!.nx)),
+        )
+        smooth = Math.max(
+          smooth,
+          Math.abs(
+            Math.atan2(normals[k]![1], normals[k]![0]) -
+              Math.atan2(normals[k - 1]![1], normals[k - 1]![0]),
+          ),
+        )
+      }
+    }
+    expect(smooth).toBeLessThan(raw)
+    expect(smooth).toBeLessThan(0.2)
   })
 })
 

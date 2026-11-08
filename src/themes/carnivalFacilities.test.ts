@@ -23,7 +23,8 @@ import { MemoryGameSaveRepository } from '../save/GameSaveRepository'
 import { getThemeAutosaveSlot, loadThemeSave, migrateSaveForTheme } from '../save/ThemeSaveManager'
 import { validateThemePack } from './validateThemePack'
 
-for (const theme of themeRegistry.list()) {
+// 崖岛要塞是海防塔防主题：没有游乐设施，也不带装饰内容。
+for (const theme of themeRegistry.list().filter((item) => item.id !== 'cliff-fortress')) {
   it(`${theme.id}: all shared facilities build, operate, rotate and round-trip`, async () => {
     expect(() => validateThemePack(theme)).not.toThrow()
     const grid = new MapGrid(theme.world.mapGrid)

@@ -12,23 +12,13 @@ import { PILLAR, buildBridge, buildFort, pillarCap, pillarChunks } from './cliff
 import { buildLighthouse, createCliffLighthouseBeam } from './cliffFortressLighthouse'
 import { createSwell } from './cliffFortressSwell'
 import { readWorldAmbient } from '../shared/softMist'
-import {
-  BOATS,
-  HULLS,
-  beachOutline,
-  boatGeometry,
-  buildBeach,
-  palmGeometry,
-  palmSpots,
-  pierChunks,
-  umbrellaGeometry,
-  umbrellaSpots,
-} from './cliffFortressBay'
+import { beachOutline, buildBeach, pierChunks } from './cliffFortressBay'
 import { buildVillage } from './cliffFortressVillage'
 import { ISLANDS, buildIsland, cliffHeightAt, islandColumns } from './cliffFortressLand'
 import { buildRockWall } from './cliffFortressColumns'
 import { createBiplaneRunwayModel } from '../../rendering/facilities/facilityModels/biplaneRunwayModel'
 import { disposeFacilityModelParts } from '../../rendering/facilities/facilityModels/facilityModelCtx'
+import { attachDefense, createDefenseController } from './defense/defenseController'
 
 /**
  * 崖岛要塞的世界：0.9.0 起全部由代码生成、同步就位——地形是轮廓函数（`cliffFortressLand.ts`），
@@ -214,69 +204,13 @@ export function createCliffFortressWorld(definition: Readonly<WorldDefinition>):
   beach.receiveShadow = true
   geometries.push(beach.geometry)
   terrain.add(beach)
-  // 码头、小船、遮阳伞、棕榈挂在「沿海步道与观景配套」地标组下（组在原点，按世界坐标摆）。
+  // 码头挂在「沿海步道与观景配套」地标组下（组在原点，按世界坐标摆）。
   const amenities = groups.get('cliff-paths')!
   for (const mesh of buildRockWall(pierChunks(), rockWallMaterialFor(materials), '石砌码头')) {
     geometries.push(mesh.geometry)
     amenities.add(mesh)
   }
-  const place = (
-    geometry: THREE.BufferGeometry,
-    spots: ReadonlyArray<{ x: number; y: number; z: number; yaw: number; scale?: number }>,
-    name: string,
-  ) => {
-    const mesh = new THREE.InstancedMesh(geometry, bayMaterial, Math.max(1, spots.length))
-    mesh.count = spots.length
-    mesh.name = name
-    const matrix = new THREE.Matrix4()
-    spots.forEach((spot, i) =>
-      mesh.setMatrixAt(
-        i,
-        matrix.compose(
-          new THREE.Vector3(spot.x, spot.y, spot.z),
-          new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), spot.yaw),
-          new THREE.Vector3().setScalar(spot.scale ?? 1),
-        ),
-      ),
-    )
-    mesh.instanceMatrix.needsUpdate = true
-    mesh.castShadow = true
-    mesh.receiveShadow = true
-    geometries.push(geometry)
-    amenities.add(mesh)
-  }
-  HULLS.forEach((colour, hull) =>
-    place(
-      boatGeometry(colour),
-      BOATS.filter((boat) => boat.hull === hull).map((boat) => ({ ...boat, y: -0.12 })),
-      `小船/${hull}`,
-    ),
-  )
-  const umbrellas = umbrellaSpots()
-  for (const colour of new Set(umbrellas.map((spot) => spot.colour)))
-    place(
-      umbrellaGeometry(new THREE.Color(colour)),
-      umbrellas
-        .filter((spot) => spot.colour === colour)
-        .map((spot) => ({
-          x: spot.x,
-          y: cliffHeightAt(spot.x, spot.z) + 0.2,
-          z: spot.z,
-          yaw: spot.x,
-        })),
-      `遮阳伞/${colour.toString(16)}`,
-    )
-  place(
-    palmGeometry(),
-    palmSpots().map(([x, z], i) => ({
-      x,
-      y: cliffHeightAt(x, z),
-      z,
-      yaw: i * 1.7,
-      scale: 1.1 + (i % 3) * 0.12,
-    })),
-    '棕榈',
-  )
+  // 1.17.0：海湾里原来的度假小船、遮阳伞、棕榈撤掉——这里现在是海防前线，船只由海盗航线负责。
   for (const mesh of [
     ...buildRockWall(reefs.rocks, rockWallMaterialFor(materials), '礁岩'),
     ...buildRockWall(reefs.stacks, rockWallMaterialFor(materials), '海蚀柱'),
@@ -301,11 +235,21 @@ export function createCliffFortressWorld(definition: Readonly<WorldDefinition>):
   const beam = createCliffLighthouseBeam()
   lighthouseGroup.add(beam.root)
 
+  // 海防塔防：控制器挂在世界根上（Game 用 getDefense 找到它），逻辑步由世界的 update 驱动，
+  // 所以暂停与倍速都自动跟着游戏时钟走。
+  const defense = createDefenseController()
+  root.add(defense.root)
+  attachDefense(root, defense)
+  let lastTime: number | null = null
+
   let disposed = false
   return {
     root,
     update(time) {
       if (disposed || !Number.isFinite(time)) return
+      const dt = lastTime === null ? 0 : Math.min(1, Math.max(0, time - lastTime))
+      lastTime = time
+      defense.step(dt)
       water.update(time)
       swell.update(time, readWorldAmbient(root).daylight)
       beam.update(time, root)
@@ -316,6 +260,7 @@ export function createCliffFortressWorld(definition: Readonly<WorldDefinition>):
       water.dispose()
       swell.dispose()
       beam.dispose()
+      defense.dispose()
       groundMask.dispose()
       disposeFacilityModelParts(airfield)
       geometries.forEach((g) => g.dispose())

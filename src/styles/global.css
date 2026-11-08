@@ -4901,3 +4901,304 @@ button:disabled {
   box-shadow: 0 4px 20px #0003;
   font-size: 14px;
 }
+
+/* 海防塔防底部战况栏（崖岛要塞）：版式同钓鱼面板——底部居中的窄玻璃卡片，纵向分区
+   （标题行 / 防线耐久条 / 情境区 / 整宽主按钮），叠在操作提示条上方。 */
+.defense-hud,
+.defense-over {
+  position: absolute;
+  left: 50%;
+  z-index: 8;
+  display: flex;
+  box-sizing: border-box;
+  width: min(360px, calc(100% - 32px));
+  flex-direction: column;
+  transform: translateX(-50%);
+  background: var(--glass-regular-bg);
+  border: var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: var(--glass-regular-filter);
+  -webkit-backdrop-filter: var(--glass-regular-filter);
+  border-radius: var(--radius-panel);
+  color: #174a66;
+}
+
+.defense-hud {
+  bottom: 64px;
+  gap: 10px;
+  padding: 14px 16px 16px;
+}
+
+.defense-hud p {
+  margin: 0;
+}
+
+.defense-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.defense-title {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.defense-wave {
+  font-size: 1.15rem;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.defense-phase {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgb(23 74 102 / 10%);
+  font-size: 0.8rem;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.defense-phase.wave {
+  background: rgb(217 72 59 / 14%);
+  color: #a3352b;
+}
+
+.defense-phase.over {
+  background: rgb(217 72 59 / 18%);
+  color: #a3352b;
+}
+
+.defense-coins {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: #fff4d6;
+  color: #6b4a0c;
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+}
+
+.defense-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.defense-meter-label {
+  display: flex;
+  justify-content: space-between;
+  color: #4d6b7c;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.defense-meter-track,
+.defense-pad-track {
+  position: relative;
+  display: block;
+  height: 12px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e3ecee;
+}
+
+.defense-meter-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 999px;
+  background: #e0932e;
+  transition: width 0.25s ease-out;
+}
+
+.defense-meter.low .defense-meter-label {
+  color: #a3352b;
+  font-weight: 800;
+}
+
+.defense-meter.low .defense-meter-fill {
+  background: #d9483b;
+}
+
+/* 情境区：提示 / 已选工事 / 选中炮位 / 操作反馈轮换，留一个稳定的最小高度免得卡片上下跳。 */
+.defense-context {
+  display: flex;
+  min-height: 64px;
+  flex-direction: column;
+  justify-content: center;
+  font-size: 0.9rem;
+}
+
+.defense-tip {
+  color: #4d6b7c;
+  line-height: 1.45;
+}
+
+.defense-note {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgb(23 74 102 / 8%);
+  font-weight: 800;
+  line-height: 1.4;
+}
+
+.defense-armed,
+.defense-pad-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.defense-armed p,
+.defense-pad-head > div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.defense-armed small,
+.defense-pad-head small,
+.defense-pad-hint {
+  color: #4d6b7c;
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+
+.defense-pad {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.defense-pad-head strong {
+  font-size: 1rem;
+  font-weight: 850;
+}
+
+.defense-pad.ruin .defense-pad-head small {
+  color: #a3352b;
+}
+
+.defense-pad-hp {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #4d6b7c;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.defense-pad-hp .defense-pad-track {
+  height: 8px;
+  flex: 1;
+}
+
+.defense-pad-track i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: #2f8f6f;
+}
+
+.defense-pad-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.defense-pad-actions button {
+  flex: 1;
+}
+
+.defense-hud button,
+.defense-over button {
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: #e9f2f4;
+  color: #36586b;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.defense-hud button.defense-close {
+  width: 32px;
+  min-height: 32px;
+  flex: none;
+  padding: 0;
+}
+
+.defense-hud button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.defense-hud button.defense-primary,
+.defense-over button.defense-primary {
+  background: #e0932e;
+  color: #2a1a00;
+  font-weight: 850;
+}
+
+/* 整宽主按钮，同钓鱼面板的「按住收线」。 */
+.defense-hud button.defense-go {
+  display: inline-flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 12px;
+  background: #1f6b6b;
+  color: #fff;
+  font-weight: 850;
+}
+
+.defense-go-bonus {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 22%);
+  font-size: 0.82em;
+}
+
+.defense-over {
+  top: 38%;
+  z-index: 9;
+  width: min(320px, calc(100% - 32px));
+  align-items: stretch;
+  gap: 10px;
+  padding: 18px 16px 16px;
+  transform: translate(-50%, -50%);
+  text-align: center;
+}
+
+.defense-over strong {
+  font-size: 1.15rem;
+  font-weight: 900;
+  color: #a3352b;
+}
+
+.defense-over p {
+  margin: 0;
+  color: #4d6b7c;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.defense-over button.defense-primary {
+  min-height: 42px;
+  border-radius: 12px;
+}

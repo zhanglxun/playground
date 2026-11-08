@@ -11,6 +11,8 @@
  */
 export const LOCAL_ONLY_THEME_IDS: ReadonlySet<string> = new Set<string>([
   // 珊瑚群岛 2026-10-27 正式接入，已移出。
+  // 崖岛要塞 2026-11 转型海防塔防（1.17.0 计划），MVP 阶段只在开发环境、只存本机。
+  'cliff-fortress',
 ])
 
 export function isLocalOnlyTheme(themeId: string): boolean {

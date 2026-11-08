@@ -1,3 +1,4 @@
+import type { DefenseView } from '../themes/cliffFortress/defense/defenseController'
 import type { GuideArrow } from '../themes/shared/guideArrow'
 import type { LaunchStatus } from '../themes/shared/boatFishing'
 import type { ParadeSnapshot } from '../rendering/parade/ParadeRenderer'
@@ -157,6 +158,8 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   followTarget: { type: 'facility' | 'visitor'; id: string } | null
   /** 可驾驶小艇的浮层状态；只有开了镜头跟船的主题（珊瑚群岛）才非空。 */
   boatHud: BoatHudState | null
+  /** 海防塔防（崖岛要塞）的界面视图；其他主题为 null。 */
+  defense: DefenseView | null
   /** 寻宝指路：现在该去哪儿（规划 1.14.0 N2）；没有目标为 null。 */
   guide: GuideArrow | null
   /** 火箭发射台的现状（目标卡片上的倒计时）。 */
@@ -219,6 +222,7 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   setSpeed: (speed: GameSpeed) => void
   setFollowTarget: (target: { type: 'facility' | 'visitor'; id: string } | null) => void
   setBoatHud: (boatHud: BoatHudState | null) => void
+  setDefense: (defense: DefenseView | null) => void
   setGuide: (guide: GuideArrow | null) => void
   setLaunch: (launch: LaunchStatus | null) => void
   setFishing: (fishing: FishingSnapshot | null) => void
@@ -291,6 +295,7 @@ export const useGameStore = create<GameUiState>((set) => ({
   incomeFeedback: null,
   followTarget: null,
   boatHud: null,
+  defense: null,
   guide: null,
   launch: null,
   fishing: null,
@@ -387,6 +392,7 @@ export const useGameStore = create<GameUiState>((set) => ({
   setSpeed: (speed) => set({ speed }),
   setFollowTarget: (followTarget) => set({ followTarget }),
   setBoatHud: (boatHud) => set({ boatHud }),
+  setDefense: (defense) => set({ defense }),
   setGuide: (guide) => set({ guide }),
   setLaunch: (launch) => set({ launch }),
   // 抛竿与收线时快照每帧都在变；空闲时是 null，不触发重渲染。

@@ -3,7 +3,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 import { seedUnit } from '../shared/proceduralMath'
 import { COLUMN_FOOT_Y, ROCK_VARIANTS, type RockChunk } from './cliffFortressColumns'
+import type { LandmarkPlacement } from '../types'
 import { GROUND_Y } from './cliffFortressLand'
+import { CLIFF_FORTRESS_LANDMARKS } from './cliffFortressLandmarks'
 import { CLIFF_LAYOUT } from './cliffFortressTerrain'
 
 /**
@@ -24,8 +26,6 @@ import { CLIFF_LAYOUT } from './cliffFortressTerrain'
 const STONE = new THREE.Color(0xd6c29c)
 const STONE_DARK = new THREE.Color(0xb49d78)
 const STONE_CAP = new THREE.Color(0xe4d4b2)
-const PLASTER = new THREE.Color(0xf1ebdf)
-const ROOF = new THREE.Color(0xc0572f)
 const GATE = new THREE.Color(0x3b3029)
 const COURTYARD = new THREE.Color(0xcbb994)
 
@@ -61,26 +61,64 @@ function box(
 
 const BRIDGE: readonly (readonly number[])[] = CLIFF_LAYOUT.bridge
 
-/** 要塞平面：以礁岛主轴为长边的矩形，局部坐标（x 横、z 纵）。 */
-/** 礁岛主轴从西南 (44, 12) 斜向东北 (60, 40)，要塞沿它转 0.36 弧度。 */
-export const FORT_PLAN = { halfX: 5.6, halfZ: 8.2, yaw: 0.36, wall: 4.2, thickness: 1.3 }
+/**
+ * 要塞平面：正六边形（1.17.0：要塞改成海防工事区，六边形更贴"要塞塔"的形制，也方便把炮位
+ * 均匀摆在院里），局部坐标（x 横、z 纵）。六个角在极角 60°·k 处；整体绕礁岛主轴转 `yaw`。
+ */
+/**
+ * 要塞地标组在世界里的**实际**摆位。必须读场景编辑器写出的 `CLIFF_FORTRESS_LANDMARKS`
+ * （世界里 `placeLandmark` 用的就是它），不能读 `cliffFortressLayout.json` 里的初始值——
+ * 编辑器把要塞从 (53, 27) 挪到了 (53.58, 24.95)，炮位按旧原点算，六个全偏 2.1 个单位。
+ */
+const FORT_PLACEMENT: LandmarkPlacement = CLIFF_FORTRESS_LANDMARKS.find(
+  (landmark) => landmark.id === 'cliff-fort',
+)!
+const FORT_ORIGIN = FORT_PLACEMENT.position
+/** 地标组自带的转角与缩放（编辑器可改）。 */
+const GROUP_YAW = FORT_PLACEMENT.rotationY ?? 0
+const GROUP_SCALE = FORT_PLACEMENT.scale ?? 1
+/**
+ * 几何内的转角：让第 0 条边（极角 30° 的那面墙）在世界里正对桥尾，门就开在那一面。
+ * 地标组若自带转角，几何里先扣掉，世界朝向不变。
+ */
+const GATE_YAW =
+  Math.PI / 6 -
+  Math.atan2(BRIDGE.at(-1)![1]! - FORT_ORIGIN[2], BRIDGE.at(-1)![0]! - FORT_ORIGIN[0]) -
+  GROUP_YAW
+export const FORT_PLAN = { radius: 7.6, yaw: GATE_YAW, wall: 4.2, thickness: 1.3 }
 
-/** 局部坐标 → 世界坐标，给测试与植被避让用。 */
+/** 六个角的局部坐标。 */
+export function fortCorners(): [number, number][] {
+  return Array.from({ length: 6 }, (_, k) => [
+    FORT_PLAN.radius * Math.cos((Math.PI / 3) * k),
+    FORT_PLAN.radius * Math.sin((Math.PI / 3) * k),
+  ])
+}
+
+/**
+ * 局部坐标 → 世界坐标，给炮位、测试与植被避让用。与世界里的变换链一致：
+ * 几何 `rotateY(FORT_PLAN.yaw)` → 地标组 `rotation.y` / `scale` → 地标组 `position`。
+ */
 export function fortToWorld(x: number, z: number): [number, number] {
   const [ox, , oz] = FORT_ORIGIN
-  const cos = Math.cos(FORT_PLAN.yaw),
-    sin = Math.sin(FORT_PLAN.yaw)
-  return [ox! + x * cos + z * sin, oz! - x * sin + z * cos]
+  const yaw = FORT_PLAN.yaw + GROUP_YAW
+  const cos = Math.cos(yaw),
+    sin = Math.sin(yaw)
+  return [ox + GROUP_SCALE * (x * cos + z * sin), oz + GROUP_SCALE * (-x * sin + z * cos)]
 }
-const FORT_ORIGIN = CLIFF_LAYOUT.landmarks.find((landmark) => landmark.id === 'cliff-fort')!
-  .position as readonly number[]
+
+/** 要塞局部高度 → 相对崖顶 `GROUND_Y` 的高度（地标组的 y 与缩放都算进去）。 */
+export function fortLiftToWorld(y: number): number {
+  return FORT_ORIGIN[1] - GROUND_Y + GROUP_SCALE * y
+}
 
 /** 世界坐标 → 要塞局部坐标（`fortToWorld` 的逆）。 */
 export function worldToFort(x: number, z: number): [number, number] {
-  const dx = x - FORT_ORIGIN[0]!,
-    dz = z - FORT_ORIGIN[2]!
-  const cos = Math.cos(FORT_PLAN.yaw),
-    sin = Math.sin(FORT_PLAN.yaw)
+  const dx = (x - FORT_ORIGIN[0]) / GROUP_SCALE,
+    dz = (z - FORT_ORIGIN[2]) / GROUP_SCALE
+  const yaw = FORT_PLAN.yaw + GROUP_YAW
+  const cos = Math.cos(yaw),
+    sin = Math.sin(yaw)
   return [cos * dx - sin * dz, sin * dx + cos * dz]
 }
 
@@ -129,6 +167,34 @@ function crenellatedWall(
       [ax + ux * gateAt, 1.3, az + uz * gateAt],
       yaw,
     )
+    // 拱顶：过梁两面各露出一道暗色半圆，与门洞连成拱门的剪影。半圆柱的轴沿墙的法向，
+    // 比墙厚 0.06，两面各凸出 0.03（不共面，不闪）。
+    const arch = new THREE.CylinderGeometry(
+      half,
+      half,
+      thickness + 0.06,
+      8,
+      1,
+      false,
+      -Math.PI / 2,
+      Math.PI,
+    )
+    arch.rotateX(-Math.PI / 2)
+    arch.rotateY(Math.PI / 2)
+    arch.rotateY(yaw)
+    arch.translate(ax + ux * gateAt, 2.6, az + uz * gateAt)
+    parts.push(paint(arch, GATE))
+    // 门两侧的扶壁，让门脸比两边的墙厚一层。
+    for (const side of [-1, 1]) {
+      const t = gateAt + side * (half + 0.35)
+      box(
+        parts,
+        STONE_DARK,
+        [thickness + 0.5, height + 0.3, 0.7],
+        [ax + ux * t, (height + 0.3) / 2, az + uz * t],
+        yaw,
+      )
+    }
   }
   // 墙顶压顶与城垛。
   box(
@@ -155,66 +221,151 @@ function crenellatedWall(
   }
 }
 
-/** 角上的棱堡：比墙高一截的方塔，四边城垛。 */
-function bastion(parts: THREE.BufferGeometry[], x: number, z: number, height: number): void {
-  const size = 3.2
-  box(parts, STONE_DARK, [size + 0.5, 1.2, size + 0.5], [x, 0.6, z])
-  box(parts, STONE, [size, height, size], [x, height / 2, z])
-  box(parts, STONE_CAP, [size + 0.25, 0.24, size + 0.25], [x, height + 0.12, z])
-  for (const [dx, dz] of [
-    [-1, -1],
-    [1, -1],
-    [-1, 1],
-    [1, 1],
-    [0, -1],
-    [0, 1],
-    [-1, 0],
-    [1, 0],
-  ] as const)
-    box(
-      parts,
-      STONE_CAP,
-      [0.55, 0.62, 0.55],
-      [x + dx * (size / 2 - 0.3), height + 0.55, z + dz * (size / 2 - 0.3)],
-    )
+/**
+ * 圆形角楼的尺寸（局部单位）。`segments` 段的低多边形圆柱；顶盖半径 `cap`，城垛内缘
+ * `cap - 0.45` 以内是炮位台面，要能完整放下缩放后的炮座与贴花（见 `defensePads.ts`）。
+ */
+export const BASTION = {
+  segments: 10,
+  /** 塔身比墙高多少。 */
+  rise: 1.6,
+  body: 2.0,
+  plinth: 2.5,
+  corbel: 2.18,
+  cap: 2.22,
+  /** 顶盖厚度：顶盖上表面就是炮位台面。 */
+  capThickness: 0.24,
+  merlons: 10,
+} as const
+
+/** 角楼顶面比地面高多少（炮位台面，要塞局部高度）。 */
+export const BASTION_TOP = FORT_PLAN.wall + BASTION.rise + BASTION.capThickness
+
+/** 低多边形圆台：`segments` 段，第一个顶点落在 +z（与 `CylinderGeometry` 默认一致）。 */
+function drum(
+  parts: THREE.BufferGeometry[],
+  colour: THREE.Color,
+  top: number,
+  bottom: number,
+  height: number,
+  x: number,
+  y: number,
+  z: number,
+  segments: number = BASTION.segments,
+  openEnded = false,
+): void {
+  const g = new THREE.CylinderGeometry(top, bottom, height, segments, 1, openEnded)
+  g.translate(x, y, z)
+  parts.push(paint(g, colour))
 }
 
 /**
- * 要塞（局部坐标，地面 y = 0，整体按 `FORT_PLAN.yaw` 转）。
- * 门开在朝桥的西侧长墙上，院里一栋红瓦小楼、一根旗杆。
+ * 角上的圆形角楼：外扩的石基圆台（下宽上窄的护脚）、圆柱塔身、塔顶一圈出挑的托石带、
+ * 顶盖圆盘，盘沿一圈小垛口；朝外一侧开一道箭窗。墙的端头整根插进塔身（墙厚 1.3 < 塔径），
+ * 衔接处不露缝。
+ */
+function bastion(
+  parts: THREE.BufferGeometry[],
+  x: number,
+  z: number,
+  height: number,
+  outward: number,
+): void {
+  const { body, plinth, corbel, cap, capThickness, merlons } = BASTION
+  drum(parts, STONE_DARK, body + 0.12, plinth, 1.3, x, 0.65, z)
+  drum(parts, STONE, body, body + 0.04, height, x, height / 2, z, BASTION.segments, true)
+  drum(parts, STONE_DARK, corbel, body, 0.42, x, height - 0.21, z)
+  drum(parts, STONE_CAP, cap, cap, capThickness, x, height + capThickness / 2, z)
+  // 垛口：落在圆柱的顶点角上（极角 2πk/n，x = r·sinθ，z = r·cosθ），外缘不出顶盖的面。
+  const top = height + capThickness
+  for (let k = 0; k < merlons; k++) {
+    const theta = (Math.PI * 2 * k) / merlons
+    const r = cap - 0.3
+    box(
+      parts,
+      STONE_CAP,
+      [0.52, 0.56, 0.34],
+      [x + r * Math.sin(theta), top + 0.28, z + r * Math.cos(theta)],
+      theta,
+    )
+  }
+  // 朝外的箭窗：一道窄长的暗缝贴在塔身外表面。
+  const ox = Math.cos(outward),
+    oz = Math.sin(outward)
+  box(
+    parts,
+    GATE,
+    [0.3, 1.1, 0.12],
+    [x + ox * (body * 0.98), height * 0.58, z + oz * (body * 0.98)],
+    Math.atan2(ox, oz),
+  )
+}
+
+/** 朝桥尾那一面墙是第几条边（第 k 条边连接第 k 与 k+1 号角）。 */
+export function fortGateEdge(): number {
+  const end = BRIDGE.at(-1)!
+  const [lx, lz] = worldToFort(end[0]!, end[1]!)
+  const want = Math.atan2(lz, lx)
+  let best = 0,
+    bestDiff = Infinity
+  for (let k = 0; k < 6; k++) {
+    const mid = (Math.PI / 3) * k + Math.PI / 6
+    const diff = Math.abs(Math.atan2(Math.sin(mid - want), Math.cos(mid - want)))
+    if (diff < bestDiff) {
+      bestDiff = diff
+      best = k
+    }
+  }
+  return best
+}
+
+/** 六边形薄板：圆柱 6 段，转 90° 让顶点落在极角 0°、60°…… 与六个角对齐。 */
+function hexSlab(
+  parts: THREE.BufferGeometry[],
+  colour: THREE.Color,
+  radius: number,
+  height: number,
+  y: number,
+): void {
+  const g = new THREE.CylinderGeometry(radius, radius, height, 6)
+  g.rotateY(Math.PI / 2)
+  g.translate(0, y, 0)
+  parts.push(paint(g, colour))
+}
+
+/**
+ * 要塞（局部坐标，地面 y = 0，整体按 `FORT_PLAN.yaw` 转）：六边形城墙，六角各一座棱堡，
+ * 朝桥那面开门。**院里不再有红瓦小楼**——那块地是工事区：中央一座低矮的指挥台与旗杆，
+ * 六个角楼顶各是一个炮位（见 `defensePads.ts`）。
  */
 export function buildFort(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = []
-  const { halfX, halfZ, wall, thickness } = FORT_PLAN
-  const [, gateZ] = worldToFort(BRIDGE.at(-1)![0]!, BRIDGE.at(-1)![1]!)
-  // 院子地面：夯土色的一块，盖住礁岛顶上的草。
-  box(parts, COURTYARD, [halfX * 2 - 0.5, 0.12, halfZ * 2 - 0.5], [0, 0.06, 0])
-  // 墙体脚下一圈外扩的石基（连续裙摆）。
-  box(parts, STONE_DARK, [halfX * 2 + 1.1, 0.9, halfZ * 2 + 1.1], [0, 0.45, 0])
-  const corners = [
-    [-halfX, -halfZ],
-    [halfX, -halfZ],
-    [halfX, halfZ],
-    [-halfX, halfZ],
-  ] as const
-  for (let k = 0; k < 4; k++) {
+  const { radius, wall, thickness } = FORT_PLAN
+  const corners = fortCorners()
+  const gate = fortGateEdge()
+  // 院子地面与墙脚外扩的石基（连续裙摆）。
+  hexSlab(parts, COURTYARD, radius - 0.5, 0.12, 0.06)
+  hexSlab(parts, STONE_DARK, radius + 0.7, 0.9, 0.45)
+  for (let k = 0; k < 6; k++) {
     const [ax, az] = corners[k]!,
-      [bx, bz] = corners[(k + 1) % 4]!
-    // 西墙（-x 那条，k = 3：从 (-halfX, halfZ) 到 (-halfX, -halfZ)）开门，正对桥尾。
-    crenellatedWall(parts, ax, az, bx, bz, wall, thickness, k === 3 ? halfZ - gateZ : undefined)
+      [bx, bz] = corners[(k + 1) % 6]!
+    const length = Math.hypot(bx - ax, bz - az)
+    crenellatedWall(parts, ax, az, bx, bz, wall, thickness, k === gate ? length / 2 : undefined)
   }
-  for (const [x, z] of corners) bastion(parts, x, z, wall + 1.6)
-  // 院里的小楼：两层白墙、四坡红瓦。
-  box(parts, PLASTER, [4.2, 3, 3.4], [1.2, 1.5, 1.5])
-  const roof = new THREE.ConeGeometry(3.1, 1.3, 4)
-  roof.rotateY(Math.PI / 4)
-  roof.scale(1.05, 1, 0.86)
-  roof.translate(1.2, 3.65, 1.5)
-  parts.push(paint(roof, ROOF))
-  box(parts, GATE, [0.9, 1.5, 0.05], [1.2, 0.75, 3.22])
-  // 旗杆与旗。
-  box(parts, new THREE.Color(0xe8e2d6), [0.12, 5, 0.12], [-3.5, 2.5, -4.5])
-  box(parts, new THREE.Color(0xc2362d), [0.05, 0.9, 1.5], [-3.5, 4.5, -3.85])
+  corners.forEach(([x, z], k) => bastion(parts, x, z, wall + BASTION.rise, (Math.PI / 3) * k))
+  // 中央指挥台：两级六边形台座，台沿一圈矮石桩，中间旗杆与一面红底白条的旗。
+  hexSlab(parts, STONE_DARK, 2.5, 0.5, 0.25)
+  hexSlab(parts, STONE_CAP, 2.2, 0.12, 0.56)
+  hexSlab(parts, STONE, 1.3, 0.3, 0.77)
+  for (let k = 0; k < 6; k++) {
+    const a = (Math.PI / 3) * k + Math.PI / 6
+    box(parts, STONE_CAP, [0.3, 0.4, 0.3], [1.85 * Math.cos(a), 0.82, 1.85 * Math.sin(a)], -a)
+  }
+  const flagPole = new THREE.Color(0xe8e2d6)
+  drum(parts, flagPole, 0.06, 0.08, 5, 0, 3.4, 0, 6)
+  drum(parts, new THREE.Color(0xd9b04a), 0.13, 0.13, 0.16, 0, 5.98, 0, 6)
+  box(parts, new THREE.Color(0xc2362d), [0.05, 1.0, 1.6], [0, 5.3, 0.82])
+  box(parts, new THREE.Color(0xf1ead8), [0.1, 0.2, 1.6], [0, 5.3, 0.82])
   const merged = mergeGeometries(parts)!
   merged.rotateY(FORT_PLAN.yaw)
   return merged

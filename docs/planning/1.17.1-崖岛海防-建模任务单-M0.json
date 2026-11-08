@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "themeId": "cliff-fortress",
+  "intent": "崖岛海防 M0：把现有岸防炮与两种海盗小船迁入 models/ 契约，外观保持不变，建立建模线与核心线并行的接口。",
+  "prerequisite": "核心线完成 C0.2（models/ 目录、契约类型、注册表与契约测试）并在 1.17.1 分支就位后才能开工；此前不要动任何文件。",
+  "scope": {
+    "host": "standard-game",
+    "pipeline": "procedural-threejs",
+    "allowedPaths": [
+      "src/themes/cliffFortress/defense/models/**"
+    ],
+    "preserve": [
+      "现有岸防炮、划艇、武装渔船的外观与比例",
+      "契约测试通过",
+      "defenseData.ts 的全部数值与 id"
+    ],
+    "excluded": [
+      "defense/ 下除 models/ 以外的任何文件",
+      "cliffFortressFort.ts 与海面文件",
+      "src/themes/shared/**",
+      "第三方模型、贴图、新依赖",
+      "存档与数值改动"
+    ]
+  },
+  "contract": {
+    "doc": "docs/planning/1.17.1-崖岛海防-阶段拆分与分工.md §0",
+    "geometry": "合并、非索引，仅 position/normal/color，无 uv，不自带材质",
+    "axes": "朝向 +x，向上 +y；炮塔原点=炮座底面中心；海盗船原点=水线中心",
+    "tower": {
+      "parts": ["base", "head"],
+      "exports": ["muzzle:[x,y,z]（炮头局部坐标）", "footprint（炮座半径）"],
+      "levels": "levels[0..2]；M0 只交 levels[0]"
+    },
+    "boat": { "exports": ["length", "width", "mast:[x,y,z]", "wakeAnchor?"] },
+    "budget": { "towerTriangles": 1500, "boatTriangles": 900 }
+  },
+  "tasks": [
+    { "id": "M0.1", "model": "cannon", "do": "把 defenseRender.ts 里 towerBaseGeometry/towerHeadGeometry 的现有形状迁成契约版（拷贝形状，不要改渲染文件），补 muzzle 与 footprint。" },
+    { "id": "M0.2", "model": "skiff", "do": "迁入划艇，补 length/width/mast/wakeAnchor。" },
+    { "id": "M0.3", "model": "gunboat", "do": "迁入武装渔船，补同样导出。" },
+    { "id": "M0.4", "model": "all", "do": "为每个模型写单元测试（三角形数、包围盒、朝向、无 NaN），并注册到 models/index.ts。" }
+  ],
+  "acceptance": [
+    "npx tsc -b、eslint、prettier、npx vitest run src/themes/cliffFortress 全部通过",
+    "契约测试遍历注册表全部通过",
+    "未改动 models/ 以外任何文件（git diff --stat 可证）",
+    "汇报里列出每个模型的三角形数与包围盒"
+  ],
+  "unproven": ["视觉效果由用户在游戏内目测，不要开浏览器截图"]
+}

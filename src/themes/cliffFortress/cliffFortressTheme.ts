@@ -1,4 +1,5 @@
 import type { ThemePack, LandmarkDefinition } from '../types'
+import type { ThemeFacilityCatalog } from '../createThemeFacilityCatalog'
 import { ATOLL_LAGOON_THEME } from '../atollLagoon/atollLagoonTheme'
 import { CLIFF_LAYOUT, CLIFF_GRID, cliffTerrainOverrides } from './cliffFortressTerrain'
 import { CLIFF_FORTRESS_LANDMARKS } from './cliffFortressLandmarks'
@@ -6,15 +7,27 @@ import { createCliffFortressWorld } from './createCliffFortressWorld'
 import { MISSION_METRICS } from '../../domain/missions/TutorialMissionSystem'
 
 const entrance = { x: 27, y: 48 } // world (7,-15), inland after concept-coast fitting.
-/** Art-development draft only; not a playable or saveable catalogue entry. */
+/**
+ * 1.17.0 起这座岛是**海防塔防**主题：没有游乐设施、没有游客，建造菜单为空，
+ * 工事由 `defense/` 下的控制器自己管（炮位、波次、金币都在它里面）。
+ */
+const NO_FACILITIES: ThemeFacilityCatalog = {
+  definitions: {},
+  presentations: {},
+  menuItems: [],
+  categories: [],
+  sharedFacilityIds: [],
+  themeSpecificFacilityIds: [],
+}
+
 export const CLIFF_FORTRESS_THEME: ThemePack = {
   id: 'cliff-fortress',
   version: 1,
   branding: {
     cityName: '崖岛要塞',
-    gameTitle: '崖岛要塞 · 建模预览',
+    gameTitle: '崖岛要塞 · 海防战',
     sceneAriaLabel: '狭长海崖、折桥要塞与灯塔海湾',
-    tutorialCompleteMessage: '崖岛要塞仍在建模验证阶段。',
+    tutorialCompleteMessage: '守住要塞，迎接下一波海盗！',
   },
   world: {
     mapGrid: { ...CLIFF_GRID, terrainOverrides: cliffTerrainOverrides() },
@@ -31,8 +44,8 @@ export const CLIFF_FORTRESS_THEME: ThemePack = {
     },
     camera: {
       boundary: 125,
-      initialPosition: [130, 135, 165],
-      initialTarget: [8, 5, -18],
+      initialPosition: [146, 135, 199],
+      initialTarget: [24, 5, 16],
       viewHeight: 145,
       minPolarAngleDegrees: 24,
       maxPolarAngleDegrees: 75,
@@ -54,8 +67,8 @@ export const CLIFF_FORTRESS_THEME: ThemePack = {
     protectedZones: [],
   },
   createWorld: createCliffFortressWorld,
-  facilities: ATOLL_LAGOON_THEME.facilities,
-  models: ATOLL_LAGOON_THEME.models,
+  facilities: NO_FACILITIES,
+  models: { facilityModelKeys: [] },
   missions: {
     definitions: [
       {
@@ -66,14 +79,14 @@ export const CLIFF_FORTRESS_THEME: ThemePack = {
         objectives: [
           {
             id: 'cliff-camera',
-            label: '缩放镜头，观察灯塔、岩盘与折桥',
+            label: '缩放镜头，看看要塞、码头与海湾',
             metric: MISSION_METRICS.cameraZoomed,
             target: 1,
           },
         ],
       },
     ],
-    initialUnlockedFacilityIds: Object.keys(ATOLL_LAGOON_THEME.facilities.definitions),
+    initialUnlockedFacilityIds: [],
     referencedFacilityIds: [],
   },
   events: ATOLL_LAGOON_THEME.events,

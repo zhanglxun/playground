@@ -6,9 +6,15 @@ import {
   CLIFF_ABYSS_COLOUR,
   bayWeight,
   cliffSeaBedColour,
+  CLIFF_SEA_FIELD,
+  CLIFF_SURF_FAR,
+  bakeCoastDistanceTexture,
+  buildSurfSheet,
   cliffSeaDepth,
   createCliffSea,
 } from './cliffFortressSea'
+import { createCoastField } from '../shared/coastSea'
+import { islandAt } from './cliffFortressLand'
 import { CLIFF_LAYOUT } from './cliffFortressTerrain'
 import { createCliffFortressWorld } from './createCliffFortressWorld'
 
@@ -92,5 +98,61 @@ describe('崖岛要塞的海（0.9.0 R2）', () => {
     expect(box.max.x).toBeGreaterThan(64)
     world.update(12)
     world.dispose()
+  })
+
+  it('冲刷带：离岸距离在片元里查贴图（不按三角形插值），网格只铺崖脚一圈', () => {
+    const field = createCoastField({
+      isLand: (x, z) => islandAt(x, z) !== undefined,
+      ...CLIFF_SEA_FIELD,
+    })
+    const texture = bakeCoastDistanceTexture(field)
+    const { width, height, data } = texture.image as {
+      width: number
+      height: number
+      data: Uint8Array
+    }
+    expect(width).toBe(Math.round(CLIFF_SEA_FIELD.width))
+    expect(height).toBe(Math.round(CLIFF_SEA_FIELD.height))
+    // 纹素中心就是场采样点：贴图解码回来的距离与场一致（量化误差 1/16 以内）。
+    for (const [i, j] of [
+      [40, 60],
+      [70, 120],
+      [100, 200],
+      [150, 250],
+    ] as const) {
+      const d = field.distanceAt(CLIFF_SEA_FIELD.x0 + i + 0.5, CLIFF_SEA_FIELD.z0 + j + 0.5)
+      const decoded = (data[(j * width + i) * 4]! / 255) * 16
+      expect(Math.abs(decoded - Math.min(d, 16))).toBeLessThan(0.05)
+    }
+    texture.dispose()
+
+    const sheet = buildSurfSheet(field)
+    const position = sheet.getAttribute('position')
+    // 面数预算：顶点共用，整圈只有几千个点。
+    expect(position.count).toBeGreaterThan(100)
+    expect(position.count).toBeLessThan(6000)
+    for (let i = 0; i < position.count; i++) {
+      // 每个顶点离岸都不远（网格边长 4，对角线余量 2×4√2）。
+      expect(field.distanceAt(position.getX(i), position.getZ(i))).toBeLessThan(CLIFF_SURF_FAR + 12)
+    }
+    sheet.dispose()
+  })
+
+  it('冲刷带用崖岛自己的着色器：不含周期正弦条纹', () => {
+    const sea = createCliffSea()
+    const surf = sea.root.getObjectByName('岸线行进浪') as THREE.Mesh
+    const material = surf.material as THREE.MeshStandardMaterial
+    expect(material.customProgramCacheKey()).toBe('cliff-surf-v2')
+    const shader = {
+      uniforms: {} as Record<string, { value: unknown }>,
+      vertexShader: '#include <begin_vertex>',
+      fragmentShader: '#include <color_fragment>',
+    }
+    material.onBeforeCompile(shader as never, undefined as never)
+    expect(shader.uniforms.foamField!.value).toBeInstanceOf(THREE.DataTexture)
+    expect(shader.fragmentShader).not.toMatch(/sin\(/)
+    sea.update(3)
+    expect(shader.uniforms.seaTime!.value).toBe(3)
+    sea.dispose()
   })
 })

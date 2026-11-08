@@ -1,6 +1,11 @@
 import * as THREE from 'three'
 
-import { createCoastField, createCoastSea, type CoastSea } from '../shared/coastSea'
+import {
+  createCoastField,
+  createCoastSea,
+  type CoastField,
+  type CoastSea,
+} from '../shared/coastSea'
 import { containsPoint } from '../shared/polygonField'
 import { smoothstep } from '../shared/proceduralMath'
 import { GROUND_Y, islandAt } from './cliffFortressLand'
@@ -72,10 +77,12 @@ export function cliffSeaBedColour(
   out.lerp(COLOURS.deep, smoothstep(depth, 7.5, 10.2))
   // 浅台上的暗礁斑：概念图的青绿浅台里满是深色礁斑（湾口一带最多）。两个频率叠加，
   // 大块成片、小块成点；只在浅台上，深水里不画。
+  // 海床是 3 单位网格的逐顶点色：小块的波长必须远大于网格（这里约 16 单位），
+  // 原来约 10 单位的波长每个波只落三个顶点，礁斑被插值成一块块深色菱形。
   const broad =
     0.5 + 0.5 * Math.sin(x * 0.19 + Math.sin(z * 0.13) * 1.7) * Math.sin(z * 0.21 - x * 0.08)
   const fine =
-    0.5 + 0.5 * Math.sin(x * 0.61 + Math.sin(z * 0.47) * 1.3) * Math.sin(z * 0.57 - x * 0.21)
+    0.5 + 0.5 * Math.sin(x * 0.38 + Math.sin(z * 0.29) * 1.3) * Math.sin(z * 0.36 - x * 0.13)
   const patch = Math.max(broad - 0.5, fine - 0.62) * 2.2
   const shelfBand = smoothstep(depth, 1.2, 1.7) * (1 - smoothstep(depth, 3.4, 5))
   out.lerp(COLOURS.reef, Math.min(0.8, Math.max(0, patch)) * shelfBand)
@@ -145,11 +152,203 @@ export function createCliffSea(
     rippleFrequency: 3.2,
     rippleStrength: 0.55,
     surfaceRoughness: 0.5,
-    // 概念图的白沫只紧贴岸线与礁石：一条贴着崖脚的冲刷带，不要外圈破浪
-    // （在这个尺度下它读成满浅台的白色笔触）。
-    surf: [{ near: 0.3, far: 7.5, strength: 1.7, patchy: false }],
+    // 共用的冲刷带不用：它把离岸距离写在 3 单位网格的顶点上、按三角形线性插值，
+    // 窄浪顶在每条三角边上折一下，读成菱形/三角斜切块；碎沫又是世界坐标里的整齐
+    // 正弦条纹（百叶窗）。崖岛自己画一层，见 `createCliffSurf`。
+    surf: [],
   })
+  const surf = createCliffSurf(field)
+  sea.root.add(surf.mesh)
   sea.root.userData.sceneElementId = 'cliff-water'
   sea.root.name = '深海、浅台与湾'
-  return sea
+  return {
+    root: sea.root,
+    update(elapsedSeconds) {
+      sea.update(elapsedSeconds)
+      surf.time.value = elapsedSeconds
+    },
+    dispose() {
+      sea.dispose()
+      surf.dispose()
+    },
+  }
+}
+
+/** 冲刷带画到离岸这么远；再往外交给迎浪浪脊（`cliffFortressSwell.ts`）。 */
+export const CLIFF_SURF_FAR = 9
+/** 距离贴图的量程：0～16 编进一个字节，精度 1/16。 */
+const SURF_FIELD_RANGE = 16
+/** 冲刷带承载网格的边长。网格只负责"盖住"，距离在片元里查贴图，网格粗细不影响形状。 */
+const SURF_GRID = 4
+
+/**
+ * 把离岸距离场烘成一张贴图：每个场采样一个纹素，纹素中心正好落在场采样点上，
+ * 所以 `uv = (世界xz - 场原点) / 场尺寸`。GPU 双线性插值后，等距线在 1 单位的尺度上
+ * 是连续光滑的，不再随承载网格的三角形折弯。
+ */
+export function bakeCoastDistanceTexture(field: CoastField): THREE.DataTexture {
+  const columns = Math.round(field.width / field.step)
+  const rows = Math.round(field.height / field.step)
+  const data = new Uint8Array(columns * rows * 4)
+  for (let j = 0; j < rows; j++)
+    for (let i = 0; i < columns; i++) {
+      const d = field.distanceAt(
+        field.x0 + (i + 0.5) * field.step,
+        field.z0 + (j + 0.5) * field.step,
+      )
+      const value = Math.round(
+        (Math.min(Math.max(d, 0), SURF_FIELD_RANGE) / SURF_FIELD_RANGE) * 255,
+      )
+      data.fill(value, (j * columns + i) * 4, (j * columns + i) * 4 + 3)
+      data[(j * columns + i) * 4 + 3] = 255
+    }
+  const texture = new THREE.DataTexture(data, columns, rows, THREE.RGBAFormat)
+  texture.magFilter = THREE.LinearFilter
+  texture.minFilter = THREE.LinearFilter
+  texture.generateMipmaps = false
+  texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping
+  texture.needsUpdate = true
+  return texture
+}
+
+/** 承载冲刷带的平面网格：只铺离岸 `CLIFF_SURF_FAR` 以内（加一格余量）的格子，顶点共用。 */
+export function buildSurfSheet(field: CoastField): THREE.BufferGeometry {
+  const columns = Math.ceil(field.width / SURF_GRID)
+  const rows = Math.ceil(field.height / SURF_GRID)
+  const positions: number[] = []
+  const indices: number[] = []
+  const vertexAt = new Map<number, number>()
+  const vertex = (i: number, j: number) => {
+    const key = j * (columns + 1) + i
+    let index = vertexAt.get(key)
+    if (index === undefined) {
+      index = positions.length / 3
+      positions.push(field.x0 + i * SURF_GRID, CLIFF_WATER_Y + 0.055, field.z0 + j * SURF_GRID)
+      vertexAt.set(key, index)
+    }
+    return index
+  }
+  const reach = CLIFF_SURF_FAR + SURF_GRID * Math.SQRT2
+  for (let j = 0; j < rows; j++)
+    for (let i = 0; i < columns; i++) {
+      const xa = field.x0 + i * SURF_GRID,
+        za = field.z0 + j * SURF_GRID
+      const corners = [
+        field.distanceAt(xa, za),
+        field.distanceAt(xa + SURF_GRID, za),
+        field.distanceAt(xa, za + SURF_GRID),
+        field.distanceAt(xa + SURF_GRID, za + SURF_GRID),
+        field.distanceAt(xa + SURF_GRID / 2, za + SURF_GRID / 2),
+      ]
+      // 全在陆上（陆地板面盖着）或全在冲刷带以外：不铺。
+      if (Math.max(...corners) <= 0 || Math.min(...corners) >= reach) continue
+      const a = vertex(i, j),
+        b = vertex(i + 1, j),
+        c = vertex(i, j + 1),
+        d = vertex(i + 1, j + 1)
+      indices.push(a, c, d, a, d, b)
+    }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute(
+    'normal',
+    new THREE.Float32BufferAttribute(
+      Array.from({ length: positions.length / 3 }, () => [0, 1, 0]).flat(),
+      3,
+    ),
+  )
+  geometry.setIndex(indices)
+  return geometry
+}
+
+/**
+ * 崖脚的白沫与涌岸浪。
+ *
+ * - **贴岸白沫带**：宽度按岸段（低频噪声）在 0.7～2.4 之间起伏，每道浪到岸时涌宽、
+ *   之后慢慢退回；外缘被细噪声扭曲后柔和渐隐，内部是一团团花边而不是实心白条。
+ * - **涌岸浪**：一道浪峰沿等距线从离岸 7.5 推到崖脚，相位按岸段错开（相邻岸段不同时到）；
+ *   浪峰的宽窄、亮度、断续都由噪声决定，背后拖一截碎沫。
+ * - 噪声全是值噪声，每层坐标都转过一个角度，格点不会沿世界轴排成菱形；不用任何
+ *   周期正弦当纹理，不出整齐条纹。
+ */
+function createCliffSurf(field: CoastField): {
+  mesh: THREE.Mesh
+  time: { value: number }
+  dispose: () => void
+} {
+  const texture = bakeCoastDistanceTexture(field)
+  const geometry = buildSurfSheet(field)
+  const time = { value: 0 }
+  const rect = new THREE.Vector4(field.x0, field.z0, field.width, field.height)
+  const material = new THREE.MeshStandardMaterial({
+    color: 0xf1faf0,
+    roughness: 1,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  })
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.seaTime = time
+    shader.uniforms.foamField = { value: texture }
+    shader.uniforms.foamRect = { value: rect }
+    shader.uniforms.foamRange = { value: SURF_FIELD_RANGE }
+    shader.uniforms.foamFar = { value: CLIFF_SURF_FAR }
+    shader.vertexShader =
+      'varying vec2 foamWorld;\n' +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nfoamWorld=(modelMatrix*vec4(position,1.)).xz;',
+      )
+    shader.fragmentShader =
+      `uniform float seaTime; uniform sampler2D foamField; uniform vec4 foamRect;
+      uniform float foamRange; uniform float foamFar; varying vec2 foamWorld;
+      float foamHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+      float foamNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);
+        return mix(mix(foamHash(i),foamHash(i+vec2(1,0)),f.x),mix(foamHash(i+vec2(0,1)),foamHash(i+vec2(1,1)),f.x),f.y);}
+      const mat2 foamTurn=mat2(.8,.6,-.6,.8);
+      float foamFbm(vec2 p){float a=0.,w=.5;for(int k=0;k<3;k++){p=foamTurn*p*2.03+vec2(1.7,9.2);a+=w*foamNoise(p);w*=.5;}return a/.875;}
+      ` + shader.fragmentShader
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+      vec2 fw=foamTurn*foamWorld;
+      float d=texture2D(foamField,(foamWorld-foamRect.xy)/foamRect.zw).r*foamRange;
+      // 岸段：16 单位尺度的低频噪声，决定这一段的白沫宽窄与浪到岸的先后。
+      float reach=foamNoise(fw*.065+vec2(seaTime*.006,0.));
+      // 细节：慢慢漂移的碎沫纹理，同时扭曲距离，让白沫外缘不是岸线的平移。
+      float lace=foamFbm(fw*.42+vec2(seaTime*.05,-seaTime*.035));
+      float dw=d+(lace-.5)*1.6;
+      float phase=fract(seaTime/9.+reach*1.3);
+      // 到岸后的涌：浪到崖脚（phase≈.9）后白沫迅速涌宽，再在大半个周期里慢慢退回。
+      float surge=fract(phase+.1);
+      surge=smoothstep(0.,.12,surge)*(1.-smoothstep(.12,.75,surge));
+      float width=mix(.7,2.4,reach)+surge*1.3;
+      float shore=1.-smoothstep(width*.3,width,dw);
+      float holes=smoothstep(.2,.65,lace+.35*(1.-smoothstep(0.,width,d)));
+      float shoreFoam=shore*mix(.35,1.,holes);
+      // 涌岸浪：浪峰沿等距线推进，宽窄、亮度、断续都随噪声。
+      float front=mix(7.5,.4,phase);
+      float crestWidth=mix(.22,.6,foamNoise(fw*.17+vec2(3.7,-1.3)));
+      float crest=exp(-pow((dw-front)/crestWidth,2.));
+      float trail=exp(-pow((dw-front-1.1)/1.2,2.))*smoothstep(.3,.75,lace);
+      float runs=smoothstep(.25,.7,foamNoise(fw*.2+vec2(seaTime*.03,7.1)));
+      float life=smoothstep(0.,.18,phase)*(1.-smoothstep(.88,1.,phase));
+      float fronts=(crest*.85+trail*.45)*runs*life*(.45+.55*phase);
+      float fade=1.-smoothstep(foamFar-3.,foamFar,d);
+      diffuseColor.a*=clamp(max(shoreFoam*.95,fronts),0.,1.)*fade;
+      if(diffuseColor.a<.008)discard;`,
+    )
+  }
+  material.customProgramCacheKey = () => 'cliff-surf-v2'
+  const mesh = new THREE.Mesh(geometry, material)
+  mesh.name = '岸线行进浪'
+  mesh.userData.skipShadow = true
+  mesh.renderOrder = 4
+  return {
+    mesh,
+    time,
+    dispose() {
+      texture.dispose()
+    },
+  }
 }

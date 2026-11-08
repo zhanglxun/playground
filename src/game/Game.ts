@@ -125,6 +125,10 @@ export class Game {
   private readonly cameraController: ParkCameraController
   private readonly boatDriving?: BoatDrivingBinding
   private readonly boatNavigation?: BoatNavigation
+  /** 海防塔防主题（崖岛要塞）的控制器；其他主题为空。 */
+  private readonly defense?: DefenseController
+  private defenseUnsubscribe?: () => void
+  private defenseDetach?: () => void
   /** 镜头此刻是否由小艇驱动（与玩家主动跟随游客/设施互斥）。 */
   private boatFollowing = false
   private boatHudKey = ''
@@ -337,6 +341,20 @@ export class Game {
       },
       onFollowLost: () => useGameStore.getState().setFollowTarget(null),
     })
+    // 海防塔防：世界根上挂着控制器；它的数据推给界面，点击炮位走它自己的拾取。
+    const defense = this.sceneManager.scene.children.map(getDefense).find(Boolean)
+    if (defense) {
+      this.defense = defense
+      this.defenseUnsubscribe = defense.subscribe((view) =>
+        useGameStore.getState().setDefense(view),
+      )
+      this.defenseDetach = bindDefensePicking(
+        canvas,
+        () => this.cameraController.camera,
+        defense,
+        () => !this.clock.getSnapshot().isPaused,
+      )
+    }
     const boatNavigation = this.sceneManager.scene.children.map(getBoatNavigation).find(Boolean)
     if (boatNavigation) {
       this.boatNavigation = boatNavigation
@@ -751,6 +769,11 @@ export class Game {
    * 驾驶档 2.0：画幅 75 下 1.5 倍船身也只有四十来个像素；钓鱼要看清浮标和钓点圈，
    * 2.0（可见高度约 37）比珊瑚秘湾默认镜头（60）还近一些。
    */
+  /** 海防塔防的界面指令（建造 / 重建 / 拆除 / 提前出击 / 重开）。 */
+  defenseCommand(command: DefenseCommand): void {
+    this.defense?.command(command)
+  }
+
   recallBoat(): void {
     const navigation = this.boatNavigation
     if (!navigation?.followCamera || !this.boatDriving) return
@@ -835,7 +858,8 @@ export class Game {
   private updateFishingRumble(snapshot: FishingSnapshot | null, running: boolean): void {
     const store = useGameStore.getState()
     const pad = this.gamepadFrame?.pad ?? null
-    const wanted = running && store.gamepadPreferences.vibration && store.lastInputDevice === 'gamepad'
+    const wanted =
+      running && store.gamepadPreferences.vibration && store.lastInputDevice === 'gamepad'
     const { effects, stop } = this.fishingHaptics.step(
       this.hapticSnapshot,
       snapshot,
@@ -864,7 +888,10 @@ export class Game {
     if (!sameGuide(store.guide, arrow)) store.setGuide(arrow)
     // 火箭倒计时：秒数向上取整，每秒才变一次。
     const raw = fishing.launchStatus?.() ?? null
-    const launch = raw && { phase: raw.phase, seconds: raw.seconds === null ? null : Math.ceil(raw.seconds) }
+    const launch = raw && {
+      phase: raw.phase,
+      seconds: raw.seconds === null ? null : Math.ceil(raw.seconds),
+    }
     const was = store.launch
     if (was?.phase !== launch?.phase || was?.seconds !== launch?.seconds) store.setLaunch(launch)
     const interval = arrow ? GUIDE_PING_SECONDS[arrow.band] : null
@@ -1567,6 +1594,9 @@ export class Game {
     this.loop.stop()
     this.cancelBuilding()
     this.boatDriving?.dispose()
+    this.defenseDetach?.()
+    this.defenseUnsubscribe?.()
+    if (this.defense) useGameStore.getState().setDefense(null)
     this.boatFishingInput?.dispose()
     stopRumble(this.gamepadFrame?.pad ?? null)
     window.removeEventListener('keydown', this.markKeyboardInput)
@@ -1577,7 +1607,8 @@ export class Game {
     useGameStore.getState().setBoatHud(null)
     useGameStore.getState().setGuide(null)
     useGameStore.getState().setLaunch(null)
-    if (import.meta.env.DEV) delete (window as unknown as Record<string, unknown>).__openFishingGrounds
+    if (import.meta.env.DEV)
+      delete (window as unknown as Record<string, unknown>).__openFishingGrounds
     useGameStore.getState().setFishing(null)
     useGameStore.getState().setFishCatalog(null)
     this.resizeObserver.disconnect()
@@ -1729,6 +1760,7 @@ export class Game {
     this.settleCompletedParades()
     this.visitorRenderer.updateParadeAudience(this.paradeRenderer.getAudienceContext())
     this.publishParadeState()
+    this.defense?.frame(isPaused ? 0 : realDeltaSeconds * speed)
     this.boatDriving?.update()
     this.updateBoatFishing(isPaused || useGameStore.getState().fishBookOpen ? 0 : realDeltaSeconds)
     this.updateBoatCamera()
@@ -2328,6 +2360,12 @@ export class Game {
 import { bindBoatDriving, type BoatDrivingBinding } from '../themes/shared/bindBoatDriving'
 import { getBoatNavigation, type BoatNavigation } from '../themes/shared/boatNavigation'
 import {
+  getDefense,
+  type DefenseCommand,
+  type DefenseController,
+} from '../themes/cliffFortress/defense/defenseController'
+import { bindDefensePicking } from '../themes/cliffFortress/defense/bindDefensePicking'
+import {
   CATCH_PRESENTATION,
   getBoatFishing,
   type BoatFishing,
@@ -2343,11 +2381,7 @@ import {
   mergeFishingInput,
   type GamepadFrame,
 } from '../themes/shared/bindGamepad'
-import {
-  createFishingHaptics,
-  playRumble,
-  stopRumble,
-} from '../themes/shared/fishingHaptics'
+import { createFishingHaptics, playRumble, stopRumble } from '../themes/shared/fishingHaptics'
 import { Vector3 } from 'three'
 
 const BOAT_FOLLOW_ZOOM = 2
