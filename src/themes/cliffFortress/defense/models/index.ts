@@ -42,3 +42,6 @@ export function getBoatModel(id: string): BoatModel {
     wakeAnchor: [-1.5, 0, 0],
   }
 }
+
+/** Independent factory until the combat renderer adopts the new contract. */
+export { createMothershipModel as MOTHERSHIP_MODEL } from './mothership'

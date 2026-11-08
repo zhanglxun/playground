@@ -21,3 +21,19 @@ export interface BoatModel {
   mast: Point
   wakeAnchor: Point
 }
+
+/** One waterline-centered ship; flag geometry is local to flagPivot. */
+export interface MothershipModel {
+  hull: BufferGeometry
+  rig: BufferGeometry
+  flag: BufferGeometry
+  flagPivot: Point
+  addons: readonly [null, BufferGeometry | null, BufferGeometry | null]
+  deckSlots: readonly Point[]
+  davits: readonly { pivot: Point; drop: Point }[]
+  bossDeck: Point
+  broadside: readonly Point[]
+  length: number
+  width: number
+  deckY: number
+}
