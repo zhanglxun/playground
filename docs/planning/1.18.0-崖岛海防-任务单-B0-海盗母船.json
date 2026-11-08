@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "themeId": "cliff-fortress",
+  "intent": "P0-B0：海盗母船主体模型（以珊瑚群岛货轮 36×8、甲板高 2.4 为比例基准的经典三桅海盗大帆船），按 1.18.0 契约 MothershipModel 交付并注册，先不做加装与演出。",
+  "scope": {
+    "host": "standard-game",
+    "pipeline": "procedural-threejs",
+    "allowedPaths": [
+      "src/themes/cliffFortress/defense/models/**（新增 mothership.ts、在 contract.ts 加 MothershipModel、在 index.ts 加 MOTHERSHIP_MODEL，只做加法）",
+      "docs/planning/1.18.0-崖岛海防-任务单-B0-海盗母船.json 的状态回写"
+    ],
+    "preserve": [
+      "models/ 内既有 TOWER_MODELS、BOAT_MODELS 与其测试不变",
+      "灰盒回退仍可用"
+    ],
+    "excluded": [
+      "src/themes/cliffFortress/defense/** 中 models/ 以外的文件（Claude 所有）",
+      "src/ui/**、src/game/**、src/app/**、src/store/**、global.css",
+      "全局存档版本与云端 schema",
+      "第三方模型、贴图、新依赖、付费生成",
+      "src/themes/coralArchipelago/**（只读参照货轮比例，不改）",
+      "加装件、吊艇架动画、Boss 人物（属 B1）"
+    ]
+  },
+  "references": [
+    {
+      "source": "docs/planning/1.18.0-崖岛海防-海盗母船战役-顶层设计.md 与 docs/planning/1.18.0-崖岛海防-阶段拆分与分工.md（2026-11-08 用户定稿）",
+      "observed": [
+        "母船是海盗基地与 Boss，绕岛外缘环航",
+        "经典三桅大帆船：黑船身金饰线、破损黑帆、主桅大骷髅旗、高船尾楼（Boss 站位）、船首像、两舷炮窗、船尾吊艇架",
+        "货轮比例：长 36、宽 8、甲板高 2.4（freighterShape.ts）",
+        "第二、三幕加装铁甲/炮与直升机坪/雷达/导弹架（后续 B1/B2，本单只留 addons=[null,null,null]）"
+      ],
+      "unproven": [
+        "视觉与手感需用户在开发游戏内验收，执行方不开浏览器"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "mothership",
+      "kind": "watercraft",
+      "rootId": "defense-mothership",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "water-level",
+      "silhouette": "等距视角远看也一眼认出的海盗母船：三桅、黑帆、骷髅旗、高船尾楼、上翘船首与船首像",
+      "layers": [
+        "hull：船身（放样、有舷墙厚度、黑木+金饰线+红水线）、甲板、船尾楼（窗灯）、船首像、两舷炮窗",
+        "rig：三桅、横桁、破损黑帆（帆面带破口）",
+        "flag：主桅顶骷髅旗（单独几何，flagPivot 在旗杆根）",
+        "锚点：deckSlots ≥12（甲板中段码放小船）、davits ≥2（船尾两侧）、bossDeck、broadside（每舷 ≥4）"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "world"
+      },
+      "acceptance": [
+        "朝向 +x、向上 +y，原点在水线中心；length≈36、width≈8、deckY≈2.4（±10%）",
+        "hull+rig+flag ≤ 6000 三角形；合并非索引，仅 position/normal/color",
+        "所有锚点落在包围盒内且 deckSlots 在甲板面以上 0–0.3",
+        "单测：契约字段齐全、无 NaN、三角形预算、朝向（船首在 +x）、船底绕序朝下",
+        "汇报三角形数与包围盒；外观由用户在游戏内验收"
+      ]
+    }
+  ],
+  "budget": {
+    "scope": "world-subtree",
+    "drawCallsMax": 220,
+    "trianglesMax": 220000,
+    "materialsMax": 60,
+    "targetFps": 60,
+    "device": "用户本机 GPU",
+    "rationale": "母船同屏只有一艘，主体 ≤6000 面，接入后世界子树仍在 1.17.1 预算内。"
+  },
+  "verification": {
+    "commands": [
+      "npx tsc -b",
+      "npx vitest run src/themes/cliffFortress/defense/models",
+      "npx eslint src/themes/cliffFortress/defense/models",
+      "npm test"
+    ],
+    "captures": [
+      {
+        "id": "user-game-review",
+        "host": "standard-game",
+        "viewport": [
+          1440,
+          900
+        ],
+        "dpr": 1,
+        "camera": {
+          "position": [
+            146,
+            135,
+            199
+          ],
+          "target": [
+            24,
+            5,
+            16
+          ],
+          "zoom": 1
+        },
+        "weather": "晴天；待执行的用户验收条件，非已截图证据",
+        "hour": 12,
+        "elapsedSeconds": null,
+        "medium": "video"
+      }
+    ],
+    "status": {
+      "implementation": "planned",
+      "automated": "pending",
+      "visual": "pending"
+    },
+    "evidence": [],
+    "limitations": [
+      "不运行浏览器；截图与视觉验收由用户完成",
+      "只在本任务单 allowedPaths 内改动，越界先在分工文档登记"
+    ]
+  }
+}

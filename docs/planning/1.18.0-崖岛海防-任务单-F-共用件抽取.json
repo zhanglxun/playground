@@ -1,0 +1,198 @@
+{
+  "schemaVersion": 1,
+  "themeId": "cliff-fortress",
+  "intent": "P0-F：把珊瑚群岛的船首浪/船尾浪/泡沫、降落伞与下降曲线、火箭尾焰与烟柱、环线推导抽到 src/themes/shared/naval/，珊瑚群岛改为引用，画面与行为不变，供崖岛海防复用。",
+  "scope": {
+    "host": "standard-game",
+    "pipeline": "procedural-threejs",
+    "allowedPaths": [
+      "src/themes/shared/naval/**",
+      "src/themes/coralArchipelago/blindBox/freighterGeometry.ts（只把被抽出的 kit 改为从 shared/naval 引入/再导出）",
+      "src/themes/coralArchipelago/blindBox/freighterVisuals.ts（只改 import 与下降曲线函数的引用）",
+      "src/themes/coralArchipelago/blindBox/freighterRoute.ts（只把通用的方向×半径动态规划抽成带约束回调的函数）",
+      "src/themes/coralArchipelago/launchPad/launchEffects.ts（只抽尾焰/烟柱的纯函数，参数化尺度）",
+      "以上文件对应的测试，及新增 shared/naval 测试",
+      "docs/planning/1.18.0-崖岛海防-任务单-F-共用件抽取.json 的状态回写"
+    ],
+    "preserve": [
+      "珊瑚群岛货轮、空投箱、回收舱、火箭发射的几何与粒子逐字节一致（position/normal/color 数组相等、粒子位置序列相等）",
+      "珊瑚群岛全部既有测试不改断言即通过",
+      "shared/boatNavigation.ts 的 createLoopRoute 不改签名"
+    ],
+    "excluded": [
+      "src/themes/cliffFortress/defense/** 中 models/ 以外的文件（Claude 所有）",
+      "src/ui/**、src/game/**、src/app/**、src/store/**、global.css",
+      "全局存档版本与云端 schema",
+      "第三方模型、贴图、新依赖、付费生成",
+      "src/themes/cliffFortress/** 全部（接入由 Claude 做）",
+      "src/themes/shared/** 中 naval/ 以外的文件",
+      "任何画面调整"
+    ]
+  },
+  "references": [
+    {
+      "source": "docs/planning/1.18.0-崖岛海防-海盗母船战役-顶层设计.md 与 docs/planning/1.18.0-崖岛海防-阶段拆分与分工.md（2026-11-08 用户定稿）",
+      "observed": [
+        "bowWaveKit/sternWakeKit/foamKit/foamPatchKit/parachuteKit/capsuleKit/capsuleChuteKit 在 freighterGeometry.ts",
+        "空投箱/回收舱下降曲线在 freighterVisuals.ts",
+        "尾焰/烟柱/冲击环为细圆点粒子，在 launchEffects.ts",
+        "货轮环线：36 方向 × 半径动态规划 + createLoopRoute"
+      ],
+      "unproven": [
+        "视觉与手感需用户在开发游戏内验收，执行方不开浏览器"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "naval-wake",
+      "kind": "water-effect",
+      "rootId": "shared-naval-wake",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "water-level",
+      "silhouette": "船首浪、船尾浪、泡沫片，按船长/船宽/航速参数化",
+      "layers": [
+        "船首浪",
+        "船尾 V 形尾迹",
+        "泡沫斑"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 80,
+        "timeSource": "standard-game",
+        "space": "world"
+      },
+      "acceptance": [
+        "导出函数接受尺度参数；以货轮参数调用时与原几何逐字节一致",
+        "崖岛 36×8 母船与 3–7 长的小船都能取到合理尺度（单测量包围盒）"
+      ]
+    },
+    {
+      "id": "naval-chute",
+      "kind": "prop",
+      "rootId": "shared-naval-chute",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "water-level",
+      "silhouette": "单顶降落伞与三顶主伞组，及其下降/开伞/摆动曲线",
+      "layers": [
+        "伞面",
+        "伞绳",
+        "吊挂物锚点"
+      ],
+      "motion": {
+        "mode": "event",
+        "capacity": 8,
+        "timeSource": "standard-game",
+        "space": "world"
+      },
+      "acceptance": [
+        "下降曲线为纯函数，原参数输出与原实现逐帧相等"
+      ]
+    },
+    {
+      "id": "naval-rocket-fx",
+      "kind": "lighting",
+      "rootId": "shared-naval-rocket-fx",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "细圆点尾焰、烟柱、冲击环，按尺度缩放",
+      "layers": [
+        "尾焰多层",
+        "沿轨迹烟点",
+        "冲击环"
+      ],
+      "motion": {
+        "mode": "event",
+        "capacity": 32,
+        "timeSource": "standard-game",
+        "space": "world"
+      },
+      "acceptance": [
+        "粒子保持约 4px 细圆点，不拉长、不做光晕片",
+        "缩放到导弹（约 0.15 倍）时点数可配置上限"
+      ]
+    },
+    {
+      "id": "naval-loop-route",
+      "kind": "terrain",
+      "rootId": "shared-naval-loop-route",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "water-level",
+      "silhouette": "绕中心的方向×半径动态规划 + 闭合曲线，避让条件由回调给出",
+      "layers": [
+        "候选半径采样",
+        "动态规划选圈",
+        "createLoopRoute 平滑"
+      ],
+      "motion": {
+        "mode": "static",
+        "capacity": 0,
+        "timeSource": "none",
+        "space": "world"
+      },
+      "acceptance": [
+        "珊瑚群岛货轮环线结果与原实现点列相等",
+        "提供一个只用多边形陆地与最小离岸距离的示例测试（不接崖岛）"
+      ]
+    }
+  ],
+  "budget": {
+    "scope": "world-subtree",
+    "drawCallsMax": 220,
+    "trianglesMax": 220000,
+    "materialsMax": 60,
+    "targetFps": 60,
+    "device": "用户本机 GPU",
+    "rationale": "纯抽取，不得新增绘制、面数或材质；珊瑚群岛 renderBudget 测试不变。"
+  },
+  "verification": {
+    "commands": [
+      "npx tsc -b",
+      "npx vitest run src/themes/coralArchipelago src/themes/shared",
+      "npx eslint src/themes/shared/naval src/themes/coralArchipelago",
+      "npm test"
+    ],
+    "captures": [
+      {
+        "id": "user-game-review",
+        "host": "standard-game",
+        "viewport": [
+          1440,
+          900
+        ],
+        "dpr": 1,
+        "camera": {
+          "position": [
+            146,
+            135,
+            199
+          ],
+          "target": [
+            24,
+            5,
+            16
+          ],
+          "zoom": 1
+        },
+        "weather": "晴天；待执行的用户验收条件，非已截图证据",
+        "hour": 12,
+        "elapsedSeconds": null,
+        "medium": "video"
+      }
+    ],
+    "status": {
+      "implementation": "planned",
+      "automated": "pending",
+      "visual": "pending"
+    },
+    "evidence": [],
+    "limitations": [
+      "不运行浏览器；截图与视觉验收由用户完成",
+      "只在本任务单 allowedPaths 内改动，越界先在分工文档登记"
+    ]
+  }
+}

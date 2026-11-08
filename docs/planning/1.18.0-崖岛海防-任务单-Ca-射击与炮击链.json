@@ -1,0 +1,314 @@
+{
+  "schemaVersion": 1,
+  "themeId": "cliff-fortress",
+  "intent": "P0-C-a：射击链与炮击链 8 个链级模型（Q7：一级一个模型，无 ★），按 TierModel 契约注册到新表 TIER_MODELS（与旧 TOWER_MODELS 并存）。",
+  "scope": {
+    "host": "standard-game",
+    "pipeline": "procedural-threejs",
+    "allowedPaths": [
+      "src/themes/cliffFortress/defense/models/**（新增 tiers 文件、在 contract.ts 加 TierModel、在 index.ts 加 TIER_MODELS，只做加法）",
+      "docs/planning/1.18.0-崖岛海防-任务单-Ca-射击与炮击链.json 的状态回写"
+    ],
+    "preserve": [
+      "旧 TOWER_MODELS（三级）与 BOAT_MODELS 及其测试保持可用，直到 Claude 切换渲染层后另行通知删除",
+      "灰盒回退"
+    ],
+    "excluded": [
+      "src/themes/cliffFortress/defense/** 中 models/ 以外的文件（Claude 所有）",
+      "src/ui/**、src/game/**、src/app/**、src/store/**、global.css",
+      "全局存档版本与云端 schema",
+      "第三方模型、贴图、新依赖、付费生成",
+      "重击/防空/侦察/工事链（属 C-b/C-c）",
+      "数值（射程、伤害等由 Claude 定）"
+    ]
+  },
+  "references": [
+    {
+      "source": "docs/planning/1.18.0-崖岛海防-海盗母船战役-顶层设计.md 与 docs/planning/1.18.0-崖岛海防-阶段拆分与分工.md（2026-11-08 用户定稿）",
+      "observed": [
+        "射击链：箭塔→连弩楼→火枪塔→机枪阵地，定位单体高射速，剪影细高",
+        "炮击链：投石机→青铜炮台→岸防炮→火箭炮阵地，定位范围溅射，剪影粗矮带炮口",
+        "全景下四条攻击链要能一眼区分"
+      ],
+      "unproven": [
+        "视觉与手感需用户在开发游戏内验收，执行方不开浏览器"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "arrow",
+      "kind": "architecture",
+      "rootId": "defense-tier-arrow",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "射击链一级·箭塔：木脚瞭望箭塔+单弓弩",
+      "layers": [
+        "石基",
+        "木脚与平台",
+        "旋转弓弩"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "由现有模型改造：可沿用 1.17.1 该塔 L1 或 L3 形态，但必须符合 TierModel 单形态契约",
+        "契约 TierModel：base/head/headY/muzzle/footprint；朝向 +x、向上 +y",
+        "≤1500 三角形；合并非索引，仅 position/normal/color",
+        "footprint ≤ 2.2，且按 0.62 缩放后能放进角楼顶（垛口内缘半径 1.75）",
+        "同链四级底座语言一致、级越高越大越重越现代",
+        "单测：契约字段、无 NaN、预算、包围盒、muzzle 在 head 包围盒前端"
+      ]
+    },
+    {
+      "id": "repeater",
+      "kind": "architecture",
+      "rootId": "defense-tier-repeater",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "射击链二级·连弩楼：两层木楼+连发弩匣，比箭塔更高更宽",
+      "layers": [
+        "石基",
+        "双层木楼",
+        "连弩（head）"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "契约 TierModel：base/head/headY/muzzle/footprint；朝向 +x、向上 +y",
+        "≤1500 三角形；合并非索引，仅 position/normal/color",
+        "footprint ≤ 2.2，且按 0.62 缩放后能放进角楼顶（垛口内缘半径 1.75）",
+        "同链四级底座语言一致、级越高越大越重越现代",
+        "单测：契约字段、无 NaN、预算、包围盒、muzzle 在 head 包围盒前端"
+      ]
+    },
+    {
+      "id": "musket",
+      "kind": "architecture",
+      "rootId": "defense-tier-musket",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "射击链三级·火枪塔：砖石圆塔+枪眼+顶部火枪手掩体",
+      "layers": [
+        "砖基",
+        "圆塔与枪眼",
+        "顶部火枪架（head）"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "契约 TierModel：base/head/headY/muzzle/footprint；朝向 +x、向上 +y",
+        "≤1500 三角形；合并非索引，仅 position/normal/color",
+        "footprint ≤ 2.2，且按 0.62 缩放后能放进角楼顶（垛口内缘半径 1.75）",
+        "同链四级底座语言一致、级越高越大越重越现代",
+        "单测：契约字段、无 NaN、预算、包围盒、muzzle 在 head 包围盒前端"
+      ]
+    },
+    {
+      "id": "machinegun",
+      "kind": "architecture",
+      "rootId": "defense-tier-machinegun",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "射击链四级·机枪阵地：沙袋圈+旋转枪架+短粗枪管",
+      "layers": [
+        "沙袋圈",
+        "枪架底座",
+        "双联机枪（head）"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "由现有模型改造：可沿用 1.17.1 该塔 L1 或 L3 形态，但必须符合 TierModel 单形态契约",
+        "契约 TierModel：base/head/headY/muzzle/footprint；朝向 +x、向上 +y",
+        "≤1500 三角形；合并非索引，仅 position/normal/color",
+        "footprint ≤ 2.2，且按 0.62 缩放后能放进角楼顶（垛口内缘半径 1.75）",
+        "同链四级底座语言一致、级越高越大越重越现代",
+        "单测：契约字段、无 NaN、预算、包围盒、muzzle 在 head 包围盒前端"
+      ]
+    },
+    {
+      "id": "trebuchet",
+      "kind": "architecture",
+      "rootId": "defense-tier-trebuchet",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "炮击链一级·投石机：木框架+长抛臂+配重箱，炮口取抛臂顶端",
+      "layers": [
+        "木底盘",
+        "A 形支架",
+        "抛臂与配重（head）"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "契约 TierModel：base/head/headY/muzzle/footprint；朝向 +x、向上 +y",
+        "≤1500 三角形；合并非索引，仅 position/normal/color",
+        "footprint ≤ 2.2，且按 0.62 缩放后能放进角楼顶（垛口内缘半径 1.75）",
+        "同链四级底座语言一致、级越高越大越重越现代",
+        "单测：契约字段、无 NaN、预算、包围盒、muzzle 在 head 包围盒前端"
+      ]
+    },
+    {
+      "id": "bronze",
+      "kind": "architecture",
+      "rootId": "defense-tier-bronze",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "炮击链二级·青铜炮台：石砌炮台+青铜短炮+木炮架",
+      "layers": [
+        "石砌台",
+        "木炮架",
+        "青铜炮（head）"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "契约 TierModel：base/head/headY/muzzle/footprint；朝向 +x、向上 +y",
+        "≤1500 三角形；合并非索引，仅 position/normal/color",
+        "footprint ≤ 2.2，且按 0.62 缩放后能放进角楼顶（垛口内缘半径 1.75）",
+        "同链四级底座语言一致、级越高越大越重越现代",
+        "单测：契约字段、无 NaN、预算、包围盒、muzzle 在 head 包围盒前端"
+      ]
+    },
+    {
+      "id": "cannon",
+      "kind": "architecture",
+      "rootId": "defense-tier-cannon",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "炮击链三级·岸防炮：现岸防炮：护墙垛底座+炮盾+锥形炮管",
+      "layers": [
+        "护墙垛底座",
+        "铁转盘",
+        "炮头（head）"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "由现有模型改造：可沿用 1.17.1 该塔 L1 或 L3 形态，但必须符合 TierModel 单形态契约",
+        "契约 TierModel：base/head/headY/muzzle/footprint；朝向 +x、向上 +y",
+        "≤1500 三角形；合并非索引，仅 position/normal/color",
+        "footprint ≤ 2.2，且按 0.62 缩放后能放进角楼顶（垛口内缘半径 1.75）",
+        "同链四级底座语言一致、级越高越大越重越现代",
+        "单测：契约字段、无 NaN、预算、包围盒、muzzle 在 head 包围盒前端"
+      ]
+    },
+    {
+      "id": "rocket",
+      "kind": "architecture",
+      "rootId": "defense-tier-rocket",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "炮击链四级·火箭炮阵地：混凝土台+多联装火箭发射箱（仰角）",
+      "layers": [
+        "混凝土台",
+        "回转架",
+        "多联火箭箱（head）"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "契约 TierModel：base/head/headY/muzzle/footprint；朝向 +x、向上 +y",
+        "≤1500 三角形；合并非索引，仅 position/normal/color",
+        "footprint ≤ 2.2，且按 0.62 缩放后能放进角楼顶（垛口内缘半径 1.75）",
+        "同链四级底座语言一致、级越高越大越重越现代",
+        "单测：契约字段、无 NaN、预算、包围盒、muzzle 在 head 包围盒前端"
+      ]
+    }
+  ],
+  "budget": {
+    "scope": "world-subtree",
+    "drawCallsMax": 220,
+    "trianglesMax": 220000,
+    "materialsMax": 60,
+    "targetFps": 60,
+    "device": "用户本机 GPU",
+    "rationale": "每级 ≤1500 面；同屏约 20 座工事，沿用 1.17.1 海防子树守门 90 draw / 90000 面 / 25 材质。"
+  },
+  "verification": {
+    "commands": [
+      "npx tsc -b",
+      "npx vitest run src/themes/cliffFortress/defense/models",
+      "npx eslint src/themes/cliffFortress/defense/models",
+      "npm test"
+    ],
+    "captures": [
+      {
+        "id": "user-game-review",
+        "host": "standard-game",
+        "viewport": [
+          1440,
+          900
+        ],
+        "dpr": 1,
+        "camera": {
+          "position": [
+            146,
+            135,
+            199
+          ],
+          "target": [
+            24,
+            5,
+            16
+          ],
+          "zoom": 1
+        },
+        "weather": "晴天；待执行的用户验收条件，非已截图证据",
+        "hour": 12,
+        "elapsedSeconds": null,
+        "medium": "video"
+      }
+    ],
+    "status": {
+      "implementation": "planned",
+      "automated": "pending",
+      "visual": "pending"
+    },
+    "evidence": [],
+    "limitations": [
+      "不运行浏览器；截图与视觉验收由用户完成",
+      "只在本任务单 allowedPaths 内改动，越界先在分工文档登记"
+    ]
+  }
+}
