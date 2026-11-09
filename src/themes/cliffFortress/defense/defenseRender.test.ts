@@ -4,8 +4,11 @@ import { describe, expect, it } from 'vitest'
 import { ENEMIES, type EnemyKind } from './defenseData'
 import { seaMap } from './map/seaMap'
 import { buildRoute } from './routes'
+import type { DefenseSim } from './defenseSim'
 import {
+  CARGO_MAX,
   LANE_DASH,
+  UNIT_CAP,
   boatGeometry,
   laneDashes,
   towerBaseGeometry,
@@ -77,6 +80,138 @@ describe('海防渲染模型', () => {
   })
 })
 
+/** 把五类经济单位都塞到超过容量（用来验证批次钳位、预算与对象数）。 */
+function fillLogistics(sim: DefenseSim): void {
+  const L = sim.state.logistics
+  L.packs = Array.from({ length: UNIT_CAP.packs + 6 }, (_, i) => ({
+    id: i,
+    slot: i,
+    x: i * 3,
+    z: 5,
+    value: 20,
+    age: 65,
+  }))
+  L.cars = Array.from({ length: UNIT_CAP.cars + 4 }, (_, i) => ({
+    id: `car-${i}`,
+    padId: 'depot-1',
+    k: i,
+    mode: 'loop' as const,
+    x: i * 4,
+    z: 0,
+    dx: 1,
+    dz: 0,
+    s: i,
+    wait: 0,
+  }))
+  L.boats = Array.from({ length: UNIT_CAP.boats + 2 }, (_, i) => ({
+    id: `boat-${i}`,
+    padId: 'dock-1',
+    k: i,
+    mode: i % 2 ? ('collect' as const) : ('out' as const),
+    x: -30 + i * 5,
+    z: -40,
+    dx: 0,
+    dz: 1,
+    route: null,
+    s: 0,
+    target: null,
+    timer: 1,
+    cargo: Array.from({ length: CARGO_MAX + 2 }, () => 30),
+  }))
+  L.crates = Array.from({ length: UNIT_CAP.crates + 8 }, (_, i) => ({
+    id: i,
+    x: -40 + i * 2,
+    z: -60,
+    value: 30,
+    age: 70,
+    claimedBy: '',
+  }))
+  for (const w of L.wrecks) {
+    w.active = true
+    w.done = false
+  }
+}
+
+describe('经济单位灰盒几何', () => {
+  it('每种合并几何：非索引、仅 position/normal/color、三角形克制', async () => {
+    const m = await import('./defenseUnitModels')
+    const kinds = {
+      pack: m.packGeometry(),
+      car: m.carGeometry(),
+      boat: m.patrolBoatGeometry(),
+      crate: m.crateGeometry(),
+      wreck: m.wreckMarkerGeometry(),
+    }
+    for (const [name, g] of Object.entries(kinds)) {
+      expect(g.index, name).toBeNull()
+      expect(Object.keys(g.attributes).sort(), name).toEqual(['color', 'normal', 'position'])
+      const tris = g.getAttribute('position').count / 3
+      console.info('UNIT_TRIS', name, tris)
+      expect(tris, name).toBeLessThanOrEqual(600)
+      g.dispose()
+    }
+    const car = m.carGeometry()
+    car.computeBoundingBox()
+    expect(car.boundingBox!.max.x - car.boundingBox!.min.x).toBeCloseTo(3, 0)
+    const boat = m.patrolBoatGeometry()
+    boat.computeBoundingBox()
+    expect(boat.boundingBox!.max.x - boat.boundingBox!.min.x).toBeCloseTo(6, 0)
+    car.dispose()
+    boat.dispose()
+  })
+
+  it('塞满后实例数钳在容量内，换状态不新增场景对象，空批次不计绘制', async () => {
+    const { createDefenseRenderer } = await import('./defenseRender')
+    const { DefenseSim } = await import('./defenseSim')
+    const { PADS } = await import('./defensePads')
+    const { CLIFF_BUDGET } = await import('../renderBudget')
+    const { summarizeSceneCost } = await import('../../../rendering/sceneCost')
+    const renderer = createDefenseRenderer(),
+      sim = new DefenseSim(PADS)
+    renderer.update(sim, 0, 0.05, null, null)
+    const empty = summarizeSceneCost(renderer.root)
+    for (const name of ['补给包', '巡逻车', '巡逻艇', '战利品箱', '打捞点'])
+      expect(renderer.root.getObjectByName(name)!.visible, name).toBe(false)
+    fillLogistics(sim)
+    renderer.update(sim, 0, 0.05, null, null)
+    const full = summarizeSceneCost(renderer.root)
+    expect(full.objects).toBe(empty.objects)
+    expect(full.drawCalls - empty.drawCalls).toBe(5)
+    expect(full.materials).toBe(empty.materials)
+    expect(full.drawCalls).toBeLessThanOrEqual(CLIFF_BUDGET.defenseDrawCalls)
+    expect(full.triangles).toBeLessThanOrEqual(CLIFF_BUDGET.defenseTriangles)
+    const count = (name: string) =>
+      (renderer.root.getObjectByName(name) as THREE.InstancedMesh).count
+    expect(count('补给包')).toBe(UNIT_CAP.packs)
+    expect(count('巡逻车')).toBe(UNIT_CAP.cars)
+    expect(count('巡逻艇')).toBe(UNIT_CAP.boats)
+    expect(count('战利品箱')).toBe(UNIT_CAP.crates + UNIT_CAP.boats * CARGO_MAX)
+    expect(count('打捞点')).toBe(Math.min(sim.state.logistics.wrecks.length, UNIT_CAP.wrecks))
+    // 换状态：车回站里、艇靠港、打捞点全部捞完、包与箱清空 → 批次收空，对象数不变。
+    const L = sim.state.logistics
+    L.cars.forEach((c) => (c.mode = 'home'))
+    L.boats.forEach((b) => (b.mode = 'docked'))
+    L.wrecks.forEach((w) => (w.done = true))
+    L.packs.length = 0
+    L.crates.length = 0
+    renderer.update(sim, 0, 0.05, null, null)
+    const after = summarizeSceneCost(renderer.root)
+    expect(after.objects).toBe(empty.objects)
+    expect(after.drawCalls).toBe(empty.drawCalls)
+    expect(count('巡逻艇')).toBe(0)
+    // 收入事件（有位置的出细点、passive 无位置不画）不抛错。
+    renderer.pushEvents([
+      { type: 'income', source: 'pack', amount: 20, x: 0, z: 0 },
+      { type: 'income', source: 'salvage', amount: 80, x: 5, z: 5 },
+      { type: 'income', source: 'passive', amount: 3 },
+    ])
+    renderer.update(sim, 0, 0.05, null, null)
+    renderer.dispose()
+    renderer.dispose()
+    expect(renderer.root.children).toHaveLength(0)
+  })
+})
+
 describe('动态实例池与渲染预算', () => {
   it('80 艘混编船、25 座满级工事（含补给站与码头）、母船、128 发双向弹丸保持固定批次，模型等级接线正确', async () => {
     const { createDefenseRenderer } = await import('./defenseRender')
@@ -143,6 +278,7 @@ describe('动态实例池与渲染预算', () => {
         damage: 1,
         splash: 0,
       })
+    fillLogistics(sim)
     renderer.update(sim, 0, 0, PADS[0]!.id, null)
     const cost = summarizeSceneCost(renderer.root)
     console.info('DEFENSE_WORST_COST', JSON.stringify(cost))
