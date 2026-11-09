@@ -95,12 +95,14 @@ function fillLogistics(sim: DefenseSim): void {
     id: `car-${i}`,
     padId: 'depot-1',
     k: i,
-    mode: 'loop' as const,
+    mode: 'toPack' as const,
     x: i * 4,
     z: 0,
     dx: 1,
     dz: 0,
-    s: i,
+    target: 0,
+    path: [],
+    pathI: 0,
     wait: 0,
   }))
   L.boats = Array.from({ length: UNIT_CAP.boats + 2 }, (_, i) => ({

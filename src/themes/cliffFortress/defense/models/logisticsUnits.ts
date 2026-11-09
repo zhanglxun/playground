@@ -46,19 +46,32 @@ function patrolcar(): UnitModel {
   return unit(merge(parts))
 }
 
+/**
+ * 补给包：俯视角下要一眼认出来——木箱顶面一个红十字（白底），两道麻绳，
+ * 一角插小旗，旁边靠一只帆布粮袋。总高 ≈ 0.95，落在地面上。
+ */
 function pack(): UnitModel {
-  return unit(
-    merge([
-      box(1.12, 0.74, 1.12, 0, 0.37, 0, 0xdca83c),
-      box(1.16, 0.09, 1.16, 0, 0.76, 0, 0xf3c65f),
-      box(1.2, 0.81, 0.11, 0, 0.405, 0, 0x795e37),
-      box(0.11, 0.81, 1.2, 0, 0.405, 0, 0x795e37),
-      paint(
-        new THREE.IcosahedronGeometry(0.095, 0).scale(1.2, 0.7, 0.8).translate(0, 0.83, 0),
-        0xe6d19b,
-      ),
-    ]),
-  )
+  const parts = [
+    // 箱身与盖
+    box(1.0, 0.6, 1.0, 0, 0.3, 0, 0xc99a4a),
+    box(1.08, 0.08, 1.08, 0, 0.64, 0, 0xe0b560),
+    // 麻绳
+    box(1.04, 0.05, 0.07, 0, 0.45, 0, 0xcdb78a),
+    box(0.07, 0.05, 1.04, 0, 0.45, 0, 0xcdb78a),
+    // 盖面红十字（白底）
+    box(0.5, 0.03, 0.5, 0, 0.695, 0, 0xf4f0e2),
+    box(0.4, 0.04, 0.12, 0, 0.71, 0, 0xd2402f),
+    box(0.12, 0.04, 0.4, 0, 0.71, 0, 0xd2402f),
+    // 小旗
+    pole(0.025, 0.025, 0.36, 0.44, 0.82, -0.44, 0x5b4a30),
+    box(0.3, 0.16, 0.025, 0.6, 0.88, -0.44, 0xd2402f),
+    // 帆布粮袋
+    paint(
+      new THREE.IcosahedronGeometry(0.3, 0).scale(1, 0.8, 0.9).translate(-0.62, 0.24, 0.42),
+      0xd9cba2,
+    ),
+  ]
+  return unit(merge(parts))
 }
 
 function lootcrate(): UnitModel {

@@ -668,7 +668,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     shellSpeed: 0,
     splash: 0,
     hp: 140,
-    supply: { passive: 0.3, cars: 1, carSpeed: 6, packBonus: 0 },
+    supply: { passive: 0.3, cars: 1, carSpeed: 3, packBonus: 0 },
   },
   {
     id: 'warehouse',
@@ -686,7 +686,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     shellSpeed: 0,
     splash: 0,
     hp: 200,
-    supply: { passive: 0.5, cars: 2, carSpeed: 6, packBonus: 0.15 },
+    supply: { passive: 0.5, cars: 2, carSpeed: 3, packBonus: 0.15 },
   },
   {
     id: 'logistics',
@@ -704,7 +704,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     shellSpeed: 0,
     splash: 0,
     hp: 260,
-    supply: { passive: 0.8, cars: 2, carSpeed: 7, packBonus: 0.3 },
+    supply: { passive: 0.8, cars: 2, carSpeed: 3.5, packBonus: 0.3 },
   },
   // ---- 码头链（后勤）：巡逻艇下水点，战斗间隙出海打捞 ----
   {

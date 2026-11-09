@@ -89,6 +89,12 @@ export class WeatherSystem {
     return this.options.dayLengthSeconds
   }
 
+  /** 手动召唤彩虹，重复施法重新计时。 */
+  showRainbow(): void {
+    this.rainbowActive = true
+    this.rainbowRemainingSeconds = this.options.rainbowDurationSeconds
+  }
+
   /**
    * 正式玩法「天气魔法」：立即强制天气/风力/季节，并锁定 lockSeconds。
    * 锁定期跳过随机过渡，到期后重排下一次过渡自然恢复模拟。
@@ -182,8 +188,7 @@ export class WeatherSystem {
     const daylight = this.computeDaylightFor(this.computeEffectiveDayFraction())
     if (this.baseWeather === 'rain' && next !== 'rain' && daylight > 0.3) {
       if (normalizeRandom(this.random()) < this.options.rainbowChance) {
-        this.rainbowActive = true
-        this.rainbowRemainingSeconds = this.options.rainbowDurationSeconds
+        this.showRainbow()
       }
     }
 

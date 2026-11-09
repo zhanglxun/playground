@@ -697,6 +697,7 @@ export class Game {
       baseWeather?: BaseWeather
       windLevel?: WindLevel
       season?: Season
+      rainbow?: boolean
       /**
        * 把昼夜观感钉在某个时段，`null` 表示恢复跟随时钟。
        *
@@ -714,14 +715,22 @@ export class Game {
     if (chargeStars && !this.progressionSystem.spendHappyStars(1)) {
       return false
     }
-    this.weatherSystem.forceWeather(
-      {
-        baseWeather: overrides.baseWeather,
-        windLevel: overrides.windLevel,
-        season: overrides.season,
-      },
-      this.weatherSystem.dayLengthSeconds,
-    )
+    if (
+      overrides.baseWeather !== undefined ||
+      overrides.windLevel !== undefined ||
+      overrides.season !== undefined ||
+      overrides.pinnedTimeOfDay !== undefined
+    ) {
+      this.weatherSystem.forceWeather(
+        {
+          baseWeather: overrides.baseWeather,
+          windLevel: overrides.windLevel,
+          season: overrides.season,
+        },
+        this.weatherSystem.dayLengthSeconds,
+      )
+    }
+    if (overrides.rainbow) this.weatherSystem.showRainbow()
     if (overrides.pinnedTimeOfDay !== undefined) {
       this.weatherSystem.setPinnedTimeOfDay(overrides.pinnedTimeOfDay)
     }

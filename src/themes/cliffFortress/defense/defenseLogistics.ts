@@ -7,7 +7,8 @@ import {
   type TierDef,
   type XZ,
 } from './defenseData'
-import { packSlots, patrolLoop, type PackSlot } from './defenseSites'
+import { drivePath, pathLength } from './defenseRoads'
+import { packSlots, type PackSlot } from './defenseSites'
 import type { SeaMap } from './map/seaMap'
 import { buildRoute, routePose, type Route } from './routes'
 import { distanceToSegment } from '../../shared/polygonField'
@@ -36,7 +37,8 @@ export interface Pack {
   age: number
 }
 
-export type CarMode = 'home' | 'toLoop' | 'loop' | 'toHome'
+/** home：在站里；toPack：直奔某个补给包；toHome：回站。 */
+export type CarMode = 'home' | 'toPack' | 'toHome'
 export interface PatrolCar {
   id: string
   padId: string
@@ -48,8 +50,11 @@ export interface PatrolCar {
   /** 朝向（单位向量）。 */
   dx: number
   dz: number
-  /** 在巡逻路线上的弧长位置（`loop` 时有意义）。 */
-  s: number
+  /** toPack 时要去的补给包 id（0 = 没有）。 */
+  target: number
+  /** 当前行车折线与走到第几个点（toPack / toHome）。 */
+  path: XZ[]
+  pathI: number
   /** 在站里等多久才出发。 */
   wait: number
 }
@@ -158,8 +163,6 @@ export function freshLogistics(ground: LogisticsGround, act: ActId = 1): Logisti
     wreckAct: act,
   }
 }
-
-const wrapS = (s: number, L: number) => ((s % L) + L) % L
 
 // ---------- 地形 / 海图推导 ----------
 
@@ -331,63 +334,106 @@ function reconcileCars(st: LogisticsState, ctx: LogisticsContext): void {
         z: d.pad.z,
         dx: 1,
         dz: 0,
-        s: 0,
+        target: 0,
+        path: [],
+        pathI: 0,
         wait: d.k * ECONOMY.car.stagger,
       })
 }
 
-function drive(car: PatrolCar, tx: number, tz: number, speed: number, dt: number): boolean {
-  const d = Math.hypot(tx - car.x, tz - car.z)
-  if (d < 1e-6) return true
-  car.dx = (tx - car.x) / d
-  car.dz = (tz - car.z) / d
-  const step = Math.min(d, speed * dt)
-  car.x += car.dx * step
-  car.z += car.dz * step
-  return step >= d - 1e-9
+/** 沿折线前进 `speed × dt`：更新位置与朝向，到终点返回 true。 */
+function follow(car: PatrolCar, speed: number, dt: number): boolean {
+  let left = speed * dt
+  while (car.pathI < car.path.length) {
+    const [tx, tz] = car.path[car.pathI]!
+    const d = Math.hypot(tx - car.x, tz - car.z)
+    if (d > 1e-6) {
+      car.dx = (tx - car.x) / d
+      car.dz = (tz - car.z) / d
+    }
+    if (d > left) {
+      car.x += car.dx * left
+      car.z += car.dz * left
+      return false
+    }
+    car.x = tx
+    car.z = tz
+    left -= d
+    car.pathI++
+  }
+  return true
+}
+
+function setPath(car: PatrolCar, path: XZ[]): void {
+  car.path = path
+  car.pathI = 1
+}
+
+/** 挑一个没人认领、路最短的包，设好行车路线；没有可去的包返回 false。 */
+function pickTarget(car: PatrolCar, st: LogisticsState): boolean {
+  const claimed = new Set(st.cars.filter((c) => c !== car && c.target).map((c) => c.target))
+  let best: { pack: Pack; path: XZ[]; len: number } | null = null
+  for (const pack of st.packs) {
+    if (claimed.has(pack.id)) continue
+    // 先用直线距离粗筛，再对前几名算真实路长。
+    const path = drivePath([car.x, car.z], [pack.x, pack.z])
+    if (!path) continue
+    const len = pathLength(path)
+    if (!best || len < best.len - 1e-9) best = { pack, path, len }
+  }
+  if (!best) return false
+  car.target = best.pack.id
+  car.mode = 'toPack'
+  setPath(car, best.path)
+  return true
+}
+
+function sendHome(car: PatrolCar, depot: Station): void {
+  car.target = 0
+  const path = drivePath([car.x, car.z], [depot.pad.x, depot.pad.z])
+  if (path) {
+    car.mode = 'toHome'
+    setPath(car, path)
+  } else {
+    // 找不到路（不该发生）：直接回站，不画斜穿的假路。
+    car.mode = 'home'
+    car.wait = car.k * ECONOMY.car.stagger
+  }
 }
 
 function stepCars(st: LogisticsState, ctx: LogisticsContext, dt: number): void {
   reconcileCars(st, ctx)
-  const loop = patrolLoop()
-  const L = loop.route.length
   for (const car of st.cars) {
     const depot = ctx.depots.find((d) => d.pad.id === car.padId)!
-    const speed = depot.def.supply!.carSpeed
+    const supply = depot.def.supply!
     if (car.mode === 'home') {
       car.x = depot.pad.x
       car.z = depot.pad.z
       if (!ctx.calm) continue
       car.wait -= dt
-      if (car.wait <= 0) car.mode = 'toLoop'
+      // 等够了、而且岛上有包才出发——没有包就待在站里，不空跑。
+      if (car.wait <= 0 && pickTarget(car, st)) car.wait = 0
       continue
     }
-    if (!ctx.calm && (car.mode === 'toLoop' || car.mode === 'loop')) car.mode = 'toHome'
-    if (car.mode === 'toLoop') {
-      const access = loop.nearest(depot.pad.x, depot.pad.z)
-      if (drive(car, access.x, access.z, speed, dt)) {
-        car.mode = 'loop'
-        car.s = access.s
+    if (!ctx.calm && car.mode === 'toPack') sendHome(car, depot)
+    if (car.mode === 'toPack') {
+      const pack = st.packs.find((p) => p.id === car.target)
+      // 包被玩家点走 / 过期了：换一个，没有就回站。
+      if (!pack && !pickTarget(car, st)) sendHome(car, depot)
+      else if (follow(car, supply.carSpeed, dt)) {
+        const here = st.packs.find((p) => p.id === car.target)
+        if (here) {
+          st.packs.splice(st.packs.indexOf(here), 1)
+          ctx.pay('pack', Math.round(here.value * (1 + supply.packBonus)), here.x, here.z)
+        }
+        car.target = 0
+        if (!pickTarget(car, st)) sendHome(car, depot)
       }
-    } else if (car.mode === 'loop') {
-      car.s = wrapS(car.s + speed * dt, L)
-      const p = routePose(loop.route, car.s)
-      car.x = p.x
-      car.z = p.z
-      car.dx = p.dx
-      car.dz = p.dz
     } else if (car.mode === 'toHome') {
-      if (drive(car, depot.pad.x, depot.pad.z, speed, dt)) {
+      if (follow(car, supply.carSpeed, dt)) {
         car.mode = 'home'
+        car.target = 0
         car.wait = car.k * ECONOMY.car.stagger
-      }
-    }
-    if (car.mode === 'loop' || car.mode === 'toLoop') {
-      for (let i = st.packs.length - 1; i >= 0; i--) {
-        const pack = st.packs[i]!
-        if (Math.hypot(pack.x - car.x, pack.z - car.z) > ECONOMY.pack.carRadius) continue
-        st.packs.splice(i, 1)
-        ctx.pay('pack', Math.round(pack.value * (1 + depot.def.supply!.packBonus)), pack.x, pack.z)
       }
     }
   }

@@ -23,6 +23,19 @@ const palette: WeatherPalette = {
 }
 
 describe('WeatherSystem', () => {
+  it('手动召唤彩虹并重新计时，到期后消失', () => {
+    const system = new WeatherSystem(palette, () => 0.5)
+    system.showRainbow()
+    expect(system.getState().rainbowRemainingSeconds).toBe(40)
+    system.update(30, 30)
+    expect(system.getState().rainbowActive).toBe(true)
+    system.showRainbow()
+    expect(system.getState().rainbowRemainingSeconds).toBe(40)
+    system.update(40, 70)
+    expect(system.getState().rainbowActive).toBe(false)
+    expect(system.getState().rainbowRemainingSeconds).toBe(0)
+  })
+
   it('starts sunny/calm/spring and stays there without ticking', () => {
     const system = new WeatherSystem(palette, () => 0)
     const state = system.getState()

@@ -1,4 +1,5 @@
 import { ECONOMY, type PadDef, type XZ } from './defenseData'
+import { drivePath } from './defenseRoads'
 import { buildRoute, type Route } from './routes'
 import { distanceToSegment, outwardNormals } from '../../shared/polygonField'
 import { CLIFF_LAYOUT, containsPoint, shoreDistance, terrainAt } from '../cliffFortressTerrain'
@@ -140,13 +141,18 @@ export interface PackSlot {
 }
 
 const slotCache = new WeakMap<readonly PadDef[], readonly PackSlot[]>()
-/** 补给包位：巡逻路线 3.8 以内的可建造地面，离每个炮位 ≥ 5（地标周围本来就是保留区），间距 `ECONOMY.pack.spacing`。 */
+/** 补给包位：巡逻路线 3.8 以内、补给车开得到的可建造地面，离每个炮位 ≥ 5（地标周围本来就是保留区），间距 `ECONOMY.pack.spacing`。 */
 export function packSlots(pads: readonly PadDef[]): readonly PackSlot[] {
   const hit = slotCache.get(pads)
   if (hit) return hit
   const loop = patrolLoop()
+  // 车要开得到：每座补给站位都有行车路线才算（被跑道保留带 / 村落隔开的孤立地块不放包）。
+  const depots = pads.filter((p) => p.site === 'depot')
   const candidates = groundCandidates(
-    (x, z) => loop.distance(x, z) <= 3.8 && landmarkClearance(x, z) >= -6,
+    (x, z) =>
+      loop.distance(x, z) <= 3.8 &&
+      landmarkClearance(x, z) >= -6 &&
+      depots.every((d) => drivePath([d.x, d.z], [x, z]) !== null),
   )
   const picked = spreadPick(
     candidates,

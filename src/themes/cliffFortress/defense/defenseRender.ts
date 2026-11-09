@@ -33,7 +33,7 @@ import {
 } from './defenseUnitModels'
 import type { TierModel } from './models/contract'
 import { bowWaveKit, foamPatchKit } from '../../shared/naval/geometry'
-import { GROUND_Y } from '../cliffFortressLand'
+import { GROUND_Y, cliffHeightAt } from '../cliffFortressLand'
 
 /**
  * 海防塔防的渲染层：只读 `DefenseSim`，不回写。
@@ -779,7 +779,7 @@ export function createDefenseRenderer(): DefenseRenderer {
       unitQ.setFromAxisAngle(yAxis, v.yaw)
       unitP.set(
         v.x,
-        GROUND_Y + 0.02 + hop + Math.sin(time * 9 + n) * 0.02 * Math.min(1, v.speed),
+        cliffHeightAt(v.x, v.z) + 0.02 + hop + Math.sin(time * 9 + n) * 0.02 * Math.min(1, v.speed),
         v.z,
       )
       unitS.setScalar(1)

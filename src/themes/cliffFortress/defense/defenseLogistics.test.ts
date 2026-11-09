@@ -5,6 +5,7 @@ import { ECONOMY, ENEMIES, START_COINS, TIERS, type EnemyKind } from './defenseD
 import { createDefenseController } from './defenseController'
 import { dropLoot, freshLogistics, packValue, refreshWrecks, wreckValue } from './defenseLogistics'
 import { DEPOT_GUN_SPACING, DEPOT_PADS, DOCK_PADS, FORT_PADS, PADS } from './defensePads'
+import { drivePath, isDrivable } from './defenseRoads'
 import { landmarkClearance, packSlots, patrolLoop } from './defenseSites'
 import { DefenseSim, enemyPose, type DefenseEvent, type Enemy } from './defenseSim'
 import { buildRoute } from './routes'
@@ -71,9 +72,9 @@ describe('补给站位与码头位：从地形推导，落在陆地上', () => {
       expect(Math.hypot(gun.x - dock.x, gun.z - dock.z)).toBeGreaterThan(6)
   })
 
-  it('补给包位 ≥ 20 个：全在可建造地面与陆地上，离炮位够远、互相有间距，落在巡逻路线上', () => {
+  it('补给包位 ≥ 10 个（补给车开得到的）：全在可建造地面与陆地上，离炮位够远、互相有间距，落在巡逻路线上', () => {
     const slots = packSlots(PADS)
-    expect(slots.length).toBeGreaterThanOrEqual(20)
+    expect(slots.length).toBeGreaterThanOrEqual(10)
     const loop = patrolLoop()
     for (const s of slots) {
       expect(containsPoint(s.x, s.z, CLIFF_LAYOUT.main), `slot ${s.id}`).toBe(true)
@@ -208,37 +209,73 @@ describe('补给站与巡逻车', () => {
     expect(sim.state.logistics.cars).toHaveLength(0)
   })
 
-  it('巡逻车出站沿路线行驶（速度 ≈ 6），半径 4 内自动收包，价值按补给站等级加成', () => {
+  it('巡逻车直奔补给包（速度 ≈ 3），沿途一直在可通行地面上，到包处收走，价值按补给站等级加成', () => {
     const sim = startAct(new DefenseSim(PADS))
     place(sim, 'depot-2', 'warehouse')
     run(sim, 1)
+    const slots = packSlots(PADS)
+    const far = slots.reduce((a, b) => {
+      const d = (s: (typeof slots)[number]) =>
+        Math.hypot(s.x - DEPOT_PADS[1]!.x, s.z - DEPOT_PADS[1]!.z)
+      return d(b) > d(a) ? b : a
+    })
+    sim.state.logistics.packs.push({ id: 777, slot: far.id, x: far.x, z: far.z, value: 20, age: 0 })
     const car = sim.state.logistics.cars[0]!
-    // 在车前面的路线上放一个包：车路过就收走。
-    run(sim, 30, () => car.mode === 'loop')
-    expect(car.mode).toBe('loop')
-    const loop = patrolLoop()
-    const ahead = ((car.s + 20) % loop.route.length) as number
-    const pose = poseAt(loop.route, ahead)
-    sim.state.logistics.packs.push({ id: 777, slot: 0, x: pose.x, z: pose.z, value: 20, age: 0 })
-    const before = sim.state.coins
+    run(sim, 30, () => car.mode === 'toPack')
+    expect(car.mode).toBe('toPack')
+    expect(car.target).toBe(777)
     const x0 = car.x,
       z0 = car.z
     run(sim, 1)
-    expect(Math.hypot(car.x - x0, car.z - z0)).toBeGreaterThan(5)
-    expect(Math.hypot(car.x - x0, car.z - z0)).toBeLessThan(7)
-    const events = run(sim, 8)
+    const moved = Math.hypot(car.x - x0, car.z - z0)
+    expect(moved).toBeGreaterThan(2.5)
+    expect(moved).toBeLessThan(4)
+    const before = sim.state.coins
+    let events: ReturnType<typeof run> = []
+    for (let t = 0; t < 120 && sim.state.logistics.packs.some((p) => p.id === 777); t++) {
+      events = events.concat(run(sim, 1))
+      if (car.mode !== 'home') expect(isDrivable(car.x, car.z), `t=${t}`).toBe(true)
+    }
     expect(sim.state.logistics.packs.some((p) => p.id === 777)).toBe(false)
     expect(incomeOf(events, 'pack')).toContain(
       Math.round(20 * (1 + TIERS.warehouse.supply!.packBonus)),
     )
     expect(sim.state.coins).toBeGreaterThan(before)
+    // 没有别的包了：车回站，不空跑。
+    run(sim, 120, () => car.mode === 'home')
+    expect(car.mode).toBe('home')
+  })
+
+  it('补给站位到每个包位都有可通行的行车路线（不穿村落缓坡与跑道）', () => {
+    for (const depot of PADS.filter((p) => p.site === 'depot'))
+      for (const s of packSlots(PADS)) {
+        const path = drivePath([depot.x, depot.z], [s.x, s.z])
+        expect(path, `${depot.id}→slot ${s.id}`).not.toBeNull()
+        for (let i = 1; i < path!.length; i++) {
+          const a = path![i - 1]!,
+            b = path![i]!
+          const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.5)
+          for (let k = 0; k <= n; k++)
+            expect(isDrivable(a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n)).toBe(
+              true,
+            )
+        }
+      }
   })
 
   it('集结 / 出击阶段巡逻车回站，不出车；撤退后重新出站', () => {
     const sim = startAct(new DefenseSim(PADS))
     place(sim, 'depot-1', 'shed')
-    run(sim, 40, () => sim.state.logistics.cars[0]?.mode === 'loop')
-    expect(sim.state.logistics.cars[0]!.mode).toBe('loop')
+    sim.state.logistics.packs.push({
+      id: 778,
+      slot: 0,
+      x: packSlots(PADS)[0]!.x,
+      z: packSlots(PADS)[0]!.z,
+      value: 20,
+      age: 0,
+    })
+    run(sim, 40, () => sim.state.logistics.cars[0]?.mode === 'toPack')
+    expect(sim.state.logistics.cars[0]!.mode).toBe('toPack')
     sim.hurry()
     run(sim, 120, () => sim.state.commander.phase === 'muster')
     run(sim, 10)
@@ -669,14 +706,3 @@ describe('控制器：整备期、补给包命令与视图字段', () => {
     c.dispose()
   })
 })
-
-function poseAt(route: ReturnType<typeof patrolLoop>['route'], s: number) {
-  // 与 routePose 同口径：沿折线取弧长 s 处的点。
-  let i = 1
-  while (i < route.cumulative.length - 1 && route.cumulative[i]! < s) i++
-  const a = route.points[i - 1]!,
-    b = route.points[i]!
-  const seg = route.cumulative[i]! - route.cumulative[i - 1]! || 1
-  const t = Math.max(0, Math.min(1, (s - route.cumulative[i - 1]!) / seg))
-  return { x: a[0] + (b[0] - a[0]) * t, z: a[1] + (b[1] - a[1]) * t }
-}

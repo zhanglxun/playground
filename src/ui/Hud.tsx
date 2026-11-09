@@ -80,6 +80,7 @@ interface HudProps {
     baseWeather?: BaseWeather
     windLevel?: WindLevel
     season?: Season
+    rainbow?: boolean
   }) => void
   /** dev 环境：无视余额、始终可施法且不扣星 */
   weatherMagicUnlimited?: boolean
@@ -396,13 +397,19 @@ function WeatherMagicButton({
 }: {
   availableHappyStars: number
   unlimited: boolean
-  onCast: (overrides: { baseWeather?: BaseWeather; windLevel?: WindLevel; season?: Season }) => void
+  onCast: (overrides: {
+    baseWeather?: BaseWeather
+    windLevel?: WindLevel
+    season?: Season
+    rainbow?: boolean
+  }) => void
 }) {
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState<{
     baseWeather?: BaseWeather
     windLevel?: WindLevel
     season?: Season
+    rainbow?: boolean
   }>({})
 
   const canCast = unlimited || availableHappyStars >= 1
@@ -447,6 +454,22 @@ function WeatherMagicButton({
                 {WEATHER_LABELS[weather]}
               </button>
             ))}
+          </div>
+          <div className="debug-weather-row">
+            <span className="debug-weather-row-label">特效</span>
+            <button
+              type="button"
+              className={pending.rainbow ? 'debug-weather-button active' : 'debug-weather-button'}
+              aria-pressed={!!pending.rainbow}
+              onClick={() =>
+                setPending((p) => {
+                  const { rainbow, ...rest } = p
+                  return rainbow ? rest : { ...rest, rainbow: true }
+                })
+              }
+            >
+              🌈 彩虹
+            </button>
           </div>
           <div className="debug-weather-row">
             <span className="debug-weather-row-label">风力</span>
