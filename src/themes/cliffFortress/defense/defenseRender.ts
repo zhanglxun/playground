@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 import {
   CHAINS,
+  ECONOMY,
   ENEMIES,
   LIMITS,
   TIERS,
@@ -15,6 +16,7 @@ import {
   type PadDef,
 } from './defenseData'
 import { PADS } from './defensePads'
+import type { LogisticsState } from './defenseLogistics'
 import { enemyPose, type DefenseEvent, type DefenseSim } from './defenseSim'
 import { seaMap, type SeaMap } from './map/seaMap'
 import { buildRoute, routePose } from './routes'
@@ -22,6 +24,13 @@ import { COMMANDER } from './defenseData'
 import { paint } from './models/legacy'
 import { ESCORT_MODELS, MOTHERSHIP_MODELS, PIRATE_CREW, getBoatModel } from './models'
 import { getTierModel } from './tierModels'
+import {
+  carGeometry,
+  crateGeometry,
+  packGeometry,
+  patrolBoatGeometry,
+  wreckMarkerGeometry,
+} from './defenseUnitModels'
 import type { TierModel } from './models/contract'
 import { bowWaveKit, foamPatchKit } from '../../shared/naval/geometry'
 import { GROUND_Y } from '../cliffFortressLand'
@@ -191,6 +200,22 @@ const TRAIL = 120
 const TRAIL_LIFE = 13
 const TRAIL_SPACING = 1.1
 const ESCORT_TRAIL_SPACING = 1.8
+const BOAT_TRAIL_SPACING = 2.2
+
+/** 经济单位批次的实例容量（逻辑上限之上留余量）；艇上货物最多叠 5 个。 */
+export const UNIT_CAP = { packs: 12, cars: 12, boats: 8, crates: 24, wrecks: 16 } as const
+export const CARGO_MAX = 5
+/** 补给包寿命最后这么多秒开始闪烁；打捞点顶灯每秒闪几次。 */
+const PACK_BLINK = 12
+const WRECK_FLASH_HZ = 0.8
+/** 艇上货物的格位（艇局部坐标，缩小的小箱码在前甲板，第 5 个叠在上面）。 */
+const CARGO_SLOTS: readonly (readonly [number, number, number])[] = [
+  [1.7, 0.62, -0.32],
+  [1.7, 0.62, 0.32],
+  [1.15, 0.62, -0.32],
+  [1.15, 0.62, 0.32],
+  [1.42, 0.9, 0],
+]
 
 function ruinGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = []
@@ -506,6 +531,8 @@ export function createDefenseRenderer(): DefenseRenderer {
     free: plateMat(0x4fd6e4, 0.85),
     freeHigh: plateMat(0xb69cff, 0.85),
     freeBlock: plateMat(0xf2b04a, 0.85),
+    freeDepot: plateMat(0x3fd9a0, 0.85),
+    freeDock: plateMat(0x2f5fc8, 0.9),
     dim: plateMat(0x7f8a8c, 0.18),
     taken: plateMat(0xd8e2e4, 0.35),
     ruin: plateMat(0xff5a3c, 0.95),
@@ -529,20 +556,22 @@ export function createDefenseRenderer(): DefenseRenderer {
   emptyGeo.setAttribute('position', new THREE.Float32BufferAttribute([], 3))
   const ruinGeo = track(ruinGeometry())
   const barGeo = track(new THREE.BoxGeometry(3, 0.28, 0.1))
-  // 工事血条：一个实例化批次（受伤的才显示），不再每个炮位一份网格与材质。
-  const towerBars = new THREE.InstancedMesh(
+  // 血条（工事 + 海盗船）：一个实例化批次，工事的排在前面，受伤的才显示。
+  // 两类血条本来各占一次绘制，合并后给 1.18.0 E2 的经济单位腾出一次绘制。
+  const barCap = PADS.length + MAX_ENEMIES
+  const healthBars = new THREE.InstancedMesh(
     barGeo,
     track(new THREE.MeshBasicMaterial({ color: 0xffffff })),
-    PADS.length,
+    barCap,
   )
-  towerBars.count = 0
-  towerBars.frustumCulled = false
-  towerBars.instanceColor = new THREE.InstancedBufferAttribute(
-    new Float32Array(PADS.length * 3).fill(1),
+  healthBars.count = 0
+  healthBars.frustumCulled = false
+  healthBars.instanceColor = new THREE.InstancedBufferAttribute(
+    new Float32Array(barCap * 3).fill(1),
     3,
   )
-  towerBars.name = '工事血条'
-  root.add(towerBars)
+  healthBars.name = '血条'
+  root.add(healthBars)
   const nodes = new Map<string, TowerNode>()
   const ringRangeGeo = track(new THREE.RingGeometry(0.995, 1, 64).rotateX(-Math.PI / 2))
   const ringRangeMat = track(
@@ -600,19 +629,6 @@ export function createDefenseRenderer(): DefenseRenderer {
     enemyMeshes[kind] = mesh
     root.add(mesh)
   }
-  const enemyBars = new THREE.InstancedMesh(
-    barGeo,
-    track(new THREE.MeshBasicMaterial({ color: 0xffffff })),
-    MAX_ENEMIES,
-  )
-  enemyBars.count = 0
-  enemyBars.frustumCulled = false
-  enemyBars.instanceColor = new THREE.InstancedBufferAttribute(
-    new Float32Array(MAX_ENEMIES * 3).fill(1),
-    3,
-  )
-  enemyBars.name = '海盗血条'
-  root.add(enemyBars)
 
   // ---- 炮弹 ----
   const projectileMeshes = {} as Record<WeaponKind, THREE.InstancedMesh>
@@ -636,6 +652,217 @@ export function createDefenseRenderer(): DefenseRenderer {
     mesh.frustumCulled = false
     projectileMeshes[kind] = mesh
     root.add(mesh)
+  }
+
+  // ---- 经济单位（1.18.0 E2）：补给包 / 巡逻车 / 巡逻艇 / 战利品箱（含艇上货物）/ 打捞点，各一个实例化批次 ----
+  // 共用 vertexMat，不新增材质；没有实例的批次 visible=false（预算按可见网格算）。
+  const unitBatch = (geo: THREE.BufferGeometry, cap: number, name: string, shadow: boolean) => {
+    const mesh = new THREE.InstancedMesh(track(geo), vertexMat, cap)
+    mesh.count = 0
+    mesh.visible = false
+    mesh.frustumCulled = false
+    mesh.castShadow = shadow
+    mesh.name = name
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3)
+    root.add(mesh)
+    return mesh
+  }
+  const packMesh = unitBatch(packGeometry(), UNIT_CAP.packs, '补给包', false)
+  const carMesh = unitBatch(carGeometry(), UNIT_CAP.cars, '巡逻车', true)
+  const boatMesh = unitBatch(patrolBoatGeometry(), UNIT_CAP.boats, '巡逻艇', true)
+  const crateMesh = unitBatch(
+    crateGeometry(),
+    UNIT_CAP.crates + UNIT_CAP.boats * CARGO_MAX,
+    '战利品箱',
+    false,
+  )
+  const wreckMesh = unitBatch(wreckMarkerGeometry(), UNIT_CAP.wrecks, '打捞点', false)
+  interface UnitView {
+    x: number
+    z: number
+    yaw: number
+    speed: number
+    bounce: number
+    travel: number
+  }
+  const carViews = new Map<string, UnitView>()
+  const boatViews = new Map<string, UnitView>()
+  const hashYaw = (id: number) => {
+    const h = Math.sin(id * 91.7 + 3.1) * 43758.5453
+    return (h - Math.floor(h)) * Math.PI * 2
+  }
+  const smoothView = (
+    views: Map<string, UnitView>,
+    id: string,
+    x: number,
+    z: number,
+    dx: number,
+    dz: number,
+    dt: number,
+    turn: number,
+  ): UnitView => {
+    let v = views.get(id)
+    if (!v) {
+      v = { x, z, yaw: Math.atan2(-dz, dx), speed: 0, bounce: 0, travel: 0 }
+      views.set(id, v)
+      return v
+    }
+    const k = Math.min(1, dt * 10)
+    const nx = v.x + (x - v.x) * k,
+      nz = v.z + (z - v.z) * k
+    if (dt > 0) v.speed += (Math.hypot(nx - v.x, nz - v.z) / dt - v.speed) * Math.min(1, dt * 6)
+    v.x = nx
+    v.z = nz
+    if (Math.hypot(dx, dz) > 0.01) {
+      const want = Math.atan2(-dz, dx)
+      const d = Math.atan2(Math.sin(want - v.yaw), Math.cos(want - v.yaw))
+      v.yaw += d * Math.min(1, dt * turn)
+    }
+    v.bounce = Math.max(0, v.bounce - dt)
+    return v
+  }
+  const unitM = new THREE.Matrix4()
+  const unitLocal = new THREE.Matrix4()
+  const unitQ = new THREE.Quaternion()
+  const unitQ2 = new THREE.Quaternion()
+  const unitP = new THREE.Vector3()
+  const unitS = new THREE.Vector3()
+  const unitColor = new THREE.Color()
+  const xAxis = new THREE.Vector3(1, 0, 0)
+  const finishBatch = (mesh: THREE.InstancedMesh, count: number) => {
+    mesh.count = count
+    mesh.visible = count > 0
+    mesh.instanceMatrix.needsUpdate = true
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+  }
+  const updateLogistics = (L: Readonly<LogisticsState>, dt: number, time: number) => {
+    // 补给包：地上的小包；出现时弹出，寿命末段闪烁变暗并缩小。
+    let n = 0
+    for (const pack of L.packs) {
+      if (n >= UNIT_CAP.packs) break
+      const left = ECONOMY.pack.life - pack.age
+      const pop = Math.min(1, pack.age / 0.35)
+      let scale = 1 - (1 - pop) * (1 - pop)
+      let shade = 1
+      if (left < PACK_BLINK) {
+        const rate = 2.5 + (PACK_BLINK - left) * 0.5
+        shade = Math.sin(time * Math.PI * 2 * rate) > -0.2 ? 1 : 0.4
+        scale *= 0.85 + 0.15 * Math.max(0, left / PACK_BLINK)
+      }
+      unitQ.setFromAxisAngle(yAxis, hashYaw(pack.id))
+      unitP.set(pack.x, GROUND_Y + 0.02, pack.z)
+      unitS.setScalar(Math.max(0.001, scale))
+      packMesh.setMatrixAt(n, unitM.compose(unitP, unitQ, unitS))
+      packMesh.setColorAt(n, unitColor.setRGB(shade, shade, shade))
+      n++
+    }
+    finishBatch(packMesh, n)
+    // 巡逻车：在补给站里（home）不画；朝向跟着速度方向，收包时弹一下。
+    n = 0
+    const seenCars = new Set<string>()
+    for (const car of L.cars) {
+      if (car.mode === 'home') continue
+      if (n >= UNIT_CAP.cars) break
+      seenCars.add(car.id)
+      const v = smoothView(carViews, car.id, car.x, car.z, car.dx, car.dz, dt, 8)
+      const hop = v.bounce > 0 ? Math.abs(Math.sin((1 - v.bounce / 0.5) * Math.PI * 2)) * 0.25 : 0
+      unitQ.setFromAxisAngle(yAxis, v.yaw)
+      unitP.set(
+        v.x,
+        GROUND_Y + 0.02 + hop + Math.sin(time * 9 + n) * 0.02 * Math.min(1, v.speed),
+        v.z,
+      )
+      unitS.setScalar(1)
+      carMesh.setMatrixAt(n, unitM.compose(unitP, unitQ, unitS))
+      carMesh.setColorAt(n, unitColor.setRGB(1, 1, 1))
+      n++
+    }
+    for (const id of carViews.keys()) if (!seenCars.has(id)) carViews.delete(id)
+    finishBatch(carMesh, n)
+    // 战利品箱（先画水面上的，再接艇上的货物）：漂着、起伏；寿命最后 15% 下沉、变暗、缩小。
+    let crates = 0
+    for (const crate of L.crates) {
+      if (crates >= UNIT_CAP.crates) break
+      const u = Math.min(1, crate.age / ECONOMY.loot.life)
+      const sink = Math.max(0, (u - 0.85) / 0.15)
+      unitQ.setFromAxisAngle(yAxis, hashYaw(crate.id))
+      unitQ.multiply(unitQ2.setFromAxisAngle(zAxis, Math.sin(time * 1.3 + crate.id) * 0.08))
+      unitQ.multiply(unitQ2.setFromAxisAngle(xAxis, Math.sin(time * 1.1 + crate.id * 2) * 0.06))
+      unitP.set(
+        crate.x,
+        WATER_Y + 0.08 + Math.sin(time * 1.6 + crate.id * 1.3) * 0.09 - sink * 0.7,
+        crate.z,
+      )
+      unitS.setScalar(1 - sink * 0.3)
+      crateMesh.setMatrixAt(crates, unitM.compose(unitP, unitQ, unitS))
+      const shade = 1 - sink * 0.55
+      crateMesh.setColorAt(crates, unitColor.setRGB(shade, shade, shade))
+      crates++
+    }
+    // 巡逻艇 + 艇上货物（复用战利品箱几何、缩小后码在前甲板）。
+    n = 0
+    let total = crates
+    const seenBoats = new Set<string>()
+    for (const boat of L.boats) {
+      if (boat.mode === 'docked') continue
+      if (n >= UNIT_CAP.boats) break
+      seenBoats.add(boat.id)
+      const v = smoothView(boatViews, boat.id, boat.x, boat.z, boat.dx, boat.dz, dt, 3)
+      const collecting = boat.mode === 'collect'
+      // 收集时：船尾吊杆放下去捞——整船随节拍轻轻点头、横倾。
+      const pitch = collecting ? Math.sin(time * 3.2 + n) * 0.07 : Math.sin(time * 1.5 + n) * 0.02
+      const roll = collecting
+        ? Math.sin(time * 2.1 + n) * 0.05
+        : Math.sin(time * 1.1 + n * 2) * 0.015
+      unitQ.setFromAxisAngle(yAxis, v.yaw)
+      unitQ.multiply(unitQ2.setFromAxisAngle(zAxis, pitch))
+      unitQ.multiply(unitQ2.setFromAxisAngle(xAxis, roll))
+      unitP.set(v.x, WATER_Y + 0.1 + Math.sin(time * 1.7 + n * 2) * 0.05, v.z)
+      unitS.setScalar(1)
+      const hullM = unitM.compose(unitP, unitQ, unitS)
+      boatMesh.setMatrixAt(n, hullM)
+      boatMesh.setColorAt(n, unitColor.setRGB(1, 1, 1))
+      const cargo = Math.min(CARGO_MAX, boat.cargo.length)
+      for (let k = 0; k < cargo; k++) {
+        const slot = CARGO_SLOTS[k]!
+        unitLocal.compose(
+          unitP.set(slot[0], slot[1], slot[2]),
+          unitQ2.identity(),
+          unitS.setScalar(0.38),
+        )
+        crateMesh.setMatrixAt(total, unitLocal.premultiply(hullM))
+        crateMesh.setColorAt(total, unitColor.setRGB(1, 1, 1))
+        total++
+      }
+      // 尾浪：走起来才留沫（共用尾浪池）。
+      v.travel += v.speed * dt
+      if (v.speed > 0.8 && v.travel >= BOAT_TRAIL_SPACING) {
+        v.travel = 0
+        spawnFoam(v.x, v.z, v.yaw, -3, 0, 0.7, 0)
+        spawnFoam(v.x, v.z, v.yaw, -2.2, -0.9, 0.42, -0.25)
+        spawnFoam(v.x, v.z, v.yaw, -2.2, 0.9, 0.42, 0.25)
+      }
+      n++
+    }
+    for (const id of boatViews.keys()) if (!seenBoats.has(id)) boatViews.delete(id)
+    finishBatch(boatMesh, n)
+    finishBatch(crateMesh, total)
+    // 打捞点：激活的才画（浮标 + 断桅），顶灯按固定频率闪；已捞过的不画。
+    n = 0
+    for (const wreck of L.wrecks) {
+      if (!wreck.active || wreck.done) continue
+      if (n >= UNIT_CAP.wrecks) break
+      unitQ.setFromAxisAngle(yAxis, hashYaw(wreck.id + 7))
+      unitQ.multiply(unitQ2.setFromAxisAngle(zAxis, Math.sin(time * 1.2 + wreck.id) * 0.06))
+      unitP.set(wreck.x, WATER_Y + Math.sin(time * 1.4 + wreck.id) * 0.08, wreck.z)
+      unitS.setScalar(1)
+      wreckMesh.setMatrixAt(n, unitM.compose(unitP, unitQ, unitS))
+      const on = (time * WRECK_FLASH_HZ + wreck.id * 0.37) % 1 < 0.2
+      const lit = on ? 1.9 : 0.85
+      wreckMesh.setColorAt(n, unitColor.setRGB(lit, lit, lit))
+      n++
+    }
+    finishBatch(wreckMesh, n)
   }
 
   // ---- 特效点云（细圆点） ----
@@ -705,6 +932,29 @@ export function createDefenseRenderer(): DefenseRenderer {
     root,
     pushEvents(events) {
       for (const e of events) {
+        if (e.type === 'income') {
+          // 收入反馈：只在有位置的收入处给一小团细圆点（不拖尾、不加光晕）；passive 没有位置不画。
+          if (e.x === undefined || e.z === undefined) continue
+          const n = 6 + Math.min(8, Math.round(e.amount / 8))
+          if (e.source === 'pack') {
+            burst(e.x, GROUND_Y + 0.9, e.z, n, [1, 0.82, 0.3], 3.2, 1.6)
+            // 离得最近的巡逻车弹一下（收包动作）。
+            let best: UnitView | null = null,
+              bestD = 36
+            for (const v of carViews.values()) {
+              const d = (v.x - e.x) ** 2 + (v.z - e.z) ** 2
+              if (d < bestD) {
+                bestD = d
+                best = v
+              }
+            }
+            if (best) (best as UnitView).bounce = 0.5
+          } else if (e.source === 'salvage')
+            burst(e.x, WATER_Y + 1.1, e.z, n, [0.4, 0.9, 1], 3.4, 1.8)
+          else if (e.source === 'passive')
+            burst(e.x, GROUND_Y + 0.9, e.z, n, [0.55, 1, 0.5], 3, 1.4)
+          continue
+        }
         if (e.type === 'shot' && (e.weapon === 'shell' || e.weapon === 'bullet')) {
           burst(e.x, GROUND_Y + e.y, e.z, 8, [1, 0.85, 0.5], 4, 3)
           burst(e.x, GROUND_Y + e.y, e.z, 5, [0.75, 0.75, 0.75], 2, 1.4)
@@ -767,6 +1017,7 @@ export function createDefenseRenderer(): DefenseRenderer {
         c.prongs.map((p) => p.corridor),
       )
       const time = performance.now() / 1000
+      updateLogistics(state.logistics, dt, time)
       {
         const m = state.mothership
         const ahead = m.s + m.v * extra
@@ -906,7 +1157,7 @@ export function createDefenseRenderer(): DefenseRenderer {
       rangeRing.visible = false
       // 已选好工事、等着点空位时，空位贴花轻轻呼吸，提示"点这里落位"。
       if (armed) plateMats.armed.opacity = 0.7 + 0.3 * Math.sin(performance.now() / 260)
-      let hurtBars = 0
+      let bars = 0
       for (const pad of PADS) {
         const node = nodes.get(pad.id)!
         const tower = state.towers.get(pad.id)
@@ -916,7 +1167,11 @@ export function createDefenseRenderer(): DefenseRenderer {
             ? plateMats.freeBlock
             : pad.site === 'high'
               ? plateMats.freeHigh
-              : plateMats.free
+              : pad.site === 'depot'
+                ? plateMats.freeDepot
+                : pad.site === 'dock'
+                  ? plateMats.freeDock
+                  : plateMats.free
         node.padPlate.material = selected
           ? plateMats.selected
           : tower
@@ -954,9 +1209,9 @@ export function createDefenseRenderer(): DefenseRenderer {
           tmpQ.setFromAxisAngle(yAxis, Math.PI / 4)
           tmpP.set(pad.x, GROUND_Y + (pad.lift ?? 0) + 5.2 * scale, pad.z)
           tmpS.set(f * scale, scale, scale)
-          towerBars.setMatrixAt(hurtBars, m4.compose(tmpP, tmpQ, tmpS))
-          towerBars.setColorAt(hurtBars, color.setRGB(1 - f * 0.8, 0.25 + f * 0.65, 0.2))
-          hurtBars++
+          healthBars.setMatrixAt(bars, m4.compose(tmpP, tmpQ, tmpS))
+          healthBars.setColorAt(bars, color.setRGB(1 - f * 0.8, 0.25 + f * 0.65, 0.2))
+          bars++
         }
         if (selected) {
           rangeRing.visible = true
@@ -969,15 +1224,11 @@ export function createDefenseRenderer(): DefenseRenderer {
           rangeRing.position.set(pad.x, GROUND_Y + (pad.lift ?? 0) + 0.25, pad.z)
         }
       }
-      towerBars.count = hurtBars
-      towerBars.instanceMatrix.needsUpdate = true
-      if (towerBars.instanceColor) towerBars.instanceColor.needsUpdate = true
       // 敌人
       const counts = Object.fromEntries(Object.keys(ENEMIES).map((k) => [k, 0])) as Record<
         EnemyKind,
         number
       >
-      let bars = 0
       const t = performance.now() / 1000
       for (const enemy of state.enemies) {
         if (counts[enemy.kind] >= MAX_ENEMIES) continue
@@ -1008,12 +1259,12 @@ export function createDefenseRenderer(): DefenseRenderer {
           color.setRGB(1.35, 1.25, 0.55) // 侦察船：发黄，一眼认得出来
         else color.setRGB(1, 0.55 + hurtFrac * 0.45, 0.55 + hurtFrac * 0.45)
         mesh.setColorAt(i, color)
-        if (enemy.alive && hurtFrac < 0.999 && bars < MAX_ENEMIES) {
+        if (enemy.alive && hurtFrac < 0.999 && bars < barCap) {
           tmpQ.setFromAxisAngle(yAxis, Math.PI / 4)
           tmpP.set(pose.x, WATER_Y + boatModels.get(enemy.kind)!.mast[1], pose.z)
           tmpS.set(Math.max(0.05, hurtFrac) * 0.7, 1, 1)
-          enemyBars.setMatrixAt(bars, m4.compose(tmpP, tmpQ, tmpS))
-          enemyBars.setColorAt(bars, color.setRGB(1 - hurtFrac * 0.8, 0.25 + hurtFrac * 0.65, 0.2))
+          healthBars.setMatrixAt(bars, m4.compose(tmpP, tmpQ, tmpS))
+          healthBars.setColorAt(bars, color.setRGB(1 - hurtFrac * 0.8, 0.25 + hurtFrac * 0.65, 0.2))
           bars++
         }
       }
@@ -1023,9 +1274,9 @@ export function createDefenseRenderer(): DefenseRenderer {
         mesh.instanceMatrix.needsUpdate = true
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
       }
-      enemyBars.count = bars
-      enemyBars.instanceMatrix.needsUpdate = true
-      if (enemyBars.instanceColor) enemyBars.instanceColor.needsUpdate = true
+      healthBars.count = bars
+      healthBars.instanceMatrix.needsUpdate = true
+      if (healthBars.instanceColor) healthBars.instanceColor.needsUpdate = true
       // Both sides use bounded instance pools. Arrows/bolts follow the tangent of their arc.
       const projectileCounts: Record<WeaponKind, number> = {
         arrow: 0,
@@ -1098,9 +1349,9 @@ export function createDefenseRenderer(): DefenseRenderer {
       if (disposed) return
       disposed = true
       disposables.forEach((d) => d.dispose())
-      towerBars.dispose()
+      healthBars.dispose()
+      ;[packMesh, carMesh, boatMesh, crateMesh, wreckMesh].forEach((m) => m.dispose())
       for (const mesh of Object.values(enemyMeshes)) mesh.dispose()
-      enemyBars.dispose()
       dots.dispose()
       gateRings.dispose()
       for (const g of [ship.hull, ship.rig, ship.flag, escortModel.geometry]) g.dispose()
