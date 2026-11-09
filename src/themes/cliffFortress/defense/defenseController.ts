@@ -1,3 +1,5 @@
+import { getDefenseAudioSink } from './audio/defenseAudioBus'
+import type { SfxContext, SfxFrame, SfxUnit } from './audio/defenseSfx'
 import * as THREE from 'three'
 
 import {
@@ -18,6 +20,7 @@ import {
   type Era,
   type SiteKind,
   type TierDef,
+  type TierId,
 } from './defenseData'
 import {
   isClimax,
@@ -29,7 +32,15 @@ import {
 import { passiveRate, type LogisticsState } from './defenseLogistics'
 import { PADS } from './defensePads'
 import { createDefenseRenderer } from './defenseRender'
-import { DefenseSim, type CommandResult, type DefenseEvent } from './defenseSim'
+import { DefenseSim, enemyPose, type CommandResult, type DefenseEvent } from './defenseSim'
+import {
+  compareSync,
+  newRunMeta,
+  type DefenseCloudPort,
+  type DefenseCloudRaw,
+  type DefenseCloudRecord,
+  type DefenseSyncMeta,
+} from './defenseCloud'
 import { defenseStorageKey } from './defenseSave'
 import { GROUND_Y } from '../cliffFortressLand'
 
@@ -191,6 +202,11 @@ export interface DefenseController {
   command(command: DefenseCommand): void
   flushSave(): void
   configurePersistence(storage: Pick<Storage, 'getItem' | 'setItem'>, saveSlotId: string): void
+  /**
+   * 接上云同步（登录账号才有）：先拉云端，按「谁更新」决定用云端还是本机，之后每次存档变化节流推送。
+   * 必须在 `configurePersistence` 之后调用；失败只重试，不影响游戏。
+   */
+  configureCloud(port: DefenseCloudPort | null, saveId: string): void
   getView(): DefenseView
   subscribe(listener: (view: DefenseView) => void): () => void
   dispose(): void
@@ -246,17 +262,142 @@ export function createDefenseController(): DefenseController {
   let tutorialDone = false
   let testSpeed = 1
   let persistence: { storage: Pick<Storage, 'getItem' | 'setItem'>; key: string } | null = null
-  let lastSave = ''
+  // ---- 存档与云同步 ----
+  /** 本局的同步元数据：每次存档内容变化 seq+1；「重新开始」换新一局。 */
+  let sync: DefenseSyncMeta = newRunMeta()
+  /** 上一次落盘的存档内容（不含元数据），用来判断有没有变化。 */
+  let lastBody = ''
+  let localFailed = false
+  /** 本机启动时有没有存档（或玩家主动重新开始过）：没有就以云端为准，免得新设备的空局盖掉云端进度。 */
+  let hadLocal = false
+  let lastRecord: DefenseCloudRecord | null = null
+  let cloud: { port: DefenseCloudPort; saveId: string } | null = null
+  let cloudReady = false
+  let cloudDirty = false
+  let cloudBusy = false
+  /** 距离下一次允许推送 / 重试拉取还有多少秒。 */
+  let cloudWait = 0
+  let loadRetry = false
+  /** 云端更新、但此刻正在打仗，等到两次进攻之间再套用。 */
+  let pendingRemote: DefenseCloudRaw | null = null
+  const CLOUD_PUSH_INTERVAL = 8
+  const CLOUD_RETRY = 30
+  const betweenAttacks = () => {
+    const phase = sim.state.commander.phase
+    return sim.state.phase === 'play' && phase !== 'muster' && phase !== 'assault'
+  }
   const persist = () => {
+    if (!persistence && !cloud) return
+    const checkpoint = sim.save()
+    const body = JSON.stringify({ ...checkpoint, tutorialDone })
+    if (body === lastBody && !localFailed) return
+    if (body !== lastBody) {
+      sync = { ...sync, seq: sync.seq + 1, updatedAt: new Date().toISOString() }
+      lastBody = body
+      cloudDirty = true
+    }
+    lastRecord = { checkpoint, tutorialDone, sync }
     if (!persistence) return
-    const value = JSON.stringify({ ...sim.save(), tutorialDone })
-    if (value === lastSave) return
     try {
-      persistence.storage.setItem(persistence.key, value)
-      lastSave = value
+      persistence.storage.setItem(
+        persistence.key,
+        JSON.stringify({ ...checkpoint, tutorialDone, sync }),
+      )
+      localFailed = false
     } catch {
+      localFailed = true
       say('本机存档写入失败，请检查浏览器存储空间')
     }
+  }
+  const pushCloud = (force = false) => {
+    if (!cloud || !cloudReady || cloudBusy || pendingRemote || !lastRecord) return
+    if (!cloudDirty || (!force && cloudWait > 0)) return
+    const port = cloud
+    const record = lastRecord
+    cloudBusy = true
+    port.port
+      .push(port.saveId, record)
+      .then(({ remote, applied }) => {
+        cloudBusy = false
+        cloudWait = CLOUD_PUSH_INTERVAL
+        if (applied || compareSync(remote.sync, record.sync) <= 0) {
+          // 写进去了（或云端与我们一样新）：本机在这之后又变过就保持 dirty，下一轮再推。
+          if (lastRecord?.sync.seq === record.sync.seq) cloudDirty = false
+          return
+        }
+        cloudDirty = false
+        adoptRemote(remote)
+      })
+      .catch((error: unknown) => {
+        // 离线 / 乐园存档还没传上云端：稍后重试，本机存档不受影响。
+        cloudBusy = false
+        cloudWait = CLOUD_RETRY
+        console.warn('[海防云存档] 推送失败，30 秒后重试：', error)
+      })
+  }
+  /** 套用云端的海防存档。只在两次进攻之间做；打仗中先放着。 */
+  function adoptRemote(remote: DefenseCloudRaw): boolean {
+    if (!betweenAttacks()) {
+      pendingRemote = remote
+      return false
+    }
+    pendingRemote = null
+    if (!sim.restore(remote.checkpoint)) {
+      cloudReady = false
+      say('云端海防存档不兼容，继续使用本机进度')
+      return false
+    }
+    tutorialDone = remote.tutorialDone
+    sync = remote.sync
+    selected = null
+    armed = null
+    lastBody = JSON.stringify({ ...sim.save(), tutorialDone })
+    lastRecord = { checkpoint: sim.save(), tutorialDone, sync }
+    cloudDirty = false
+    localFailed = true // 强制把套用后的状态写回本机
+    persistLocalOnly()
+    say('已同步云端海防进度')
+    publish(true)
+    return true
+  }
+  const persistLocalOnly = () => {
+    if (!persistence || !lastRecord) return
+    try {
+      persistence.storage.setItem(
+        persistence.key,
+        JSON.stringify({ ...lastRecord.checkpoint, tutorialDone, sync }),
+      )
+      localFailed = false
+    } catch {
+      localFailed = true
+    }
+  }
+  const loadCloud = () => {
+    if (!cloud) return
+    const { port, saveId } = cloud
+    loadRetry = false
+    port
+      .load(saveId)
+      .then((remote) => {
+        console.info(
+          '[海防云存档] 已连接云端：',
+          remote ? `云端有存档（第 ${remote.sync.seq} 次写入）` : '云端还没有存档',
+        )
+        if (!remote) {
+          // 云端还没有：本机有进度就推上去。
+          cloudReady = true
+          if (hadLocal) cloudDirty = true
+          return
+        }
+        cloudReady = true
+        if (!hadLocal || compareSync(remote.sync, sync) > 0) adoptRemote(remote)
+        else if (compareSync(remote.sync, sync) < 0) cloudDirty = true
+      })
+      .catch((error: unknown) => {
+        loadRetry = true
+        cloudWait = CLOUD_RETRY
+        console.warn('[海防云存档] 读取云端失败（未读成功前不会推送），30 秒后重试：', error)
+      })
   }
 
   const say = (text: string) => {
@@ -508,8 +649,81 @@ export function createDefenseController(): DefenseController {
     listeners.forEach((l) => l(view))
   }
 
+  // ---- 音效桥（AudioControls 登记了出口才有；见 audio/defenseAudioBus.ts） ----
+  /**
+   * 镜头位置控制器拿不到：用全岛中心当听者，听觉半径取全岛尺度——声音随距离略减、
+   * 左右声像按世界 x 轴，够分出远近与方位，不随镜头平移。
+   */
+  const sfxContext = (): SfxContext => {
+    const towers: Record<string, { tier: TierId; x: number; z: number }> = {}
+    for (const t of sim.state.towers.values()) {
+      const pad = sim.getPad(t.padId)
+      if (pad) towers[t.padId] = { tier: t.kind, x: pad.x, z: pad.z }
+    }
+    return {
+      camera: { x: 14, z: 14 },
+      right: { x: 1, z: 0 },
+      range: 160,
+      act: sim.act,
+      towers,
+    }
+  }
+  let sfxClock = performance.now()
+  const sfxUpdate = (): void => {
+    const sfx = getDefenseAudioSink()
+    const now = performance.now()
+    const realDt = Math.min(0.25, (now - sfxClock) / 1000)
+    sfxClock = now
+    if (!sfx) return
+    const s = sim.state
+    const units: SfxUnit[] = []
+    for (const e of s.enemies) {
+      const p = enemyPose(e)
+      units.push({ id: `e${e.id}`, kind: 'enemy', x: p.x, z: p.z, speed: e.speed })
+    }
+    const ring = sim.map.ringPoint(s.mothership.s)
+    units.push({
+      id: 'mothership',
+      kind: 'mothership',
+      x: ring.x,
+      z: ring.z,
+      speed: s.mothership.v,
+    })
+    for (const b of s.logistics.boats)
+      if (b.mode !== 'docked')
+        units.push({
+          id: b.id,
+          kind: 'patrolboat',
+          x: b.x,
+          z: b.z,
+          speed: b.mode === 'collect' ? 0 : 8,
+        })
+    for (const c of s.logistics.cars)
+      if (c.mode !== 'home') units.push({ id: c.id, kind: 'patrolcar', x: c.x, z: c.z, speed: 3 })
+    const frame: SfxFrame = {
+      ...sfxContext(),
+      units,
+      combat: s.commander.phase === 'assault' || s.commander.phase === 'muster',
+    }
+    sfx.update(frame, realDt)
+  }
+  const sfxAction = (
+    action: Parameters<NonNullable<ReturnType<typeof getDefenseAudioSink>>['onAction']>[0],
+    padId?: string | null,
+  ): void => {
+    const sfx = getDefenseAudioSink()
+    if (!sfx) return
+    const pad = padId ? sim.getPad(padId) : undefined
+    sfx.onAction(action, sfxContext(), pad ? { x: pad.x, z: pad.z } : undefined)
+  }
+
   const handleEvents = (events: readonly DefenseEvent[]) => {
     renderer.pushEvents(events)
+    const sfx = getDefenseAudioSink()
+    if (sfx && events.length) {
+      const ctx = sfxContext()
+      for (const e of events) sfx.onEvent(e, ctx)
+    }
     for (const e of events) {
       if (e.type === 'assaultClear' && !e.climax) say(`打退了这次进攻！奖励 ${e.reward} 金币`)
       else if (e.type === 'actClear')
@@ -556,6 +770,12 @@ export function createDefenseController(): DefenseController {
         saveAccum = 0
         persist()
       }
+      if (cloud) {
+        cloudWait = Math.max(0, cloudWait - dt)
+        if (pendingRemote && betweenAttacks()) adoptRemote(pendingRemote)
+        else if (loadRetry && cloudWait <= 0) loadCloud()
+        else pushCloud()
+      }
       publishAccum += dt
       if (publishAccum >= 0.1) {
         publishAccum = 0
@@ -565,6 +785,7 @@ export function createDefenseController(): DefenseController {
     frame(dt) {
       extra = Math.min(0.1, extra + dt)
       renderer.update(sim, extra, dt, selected, armed)
+      sfxUpdate()
     },
     pickPad(ray) {
       let best: string | null = null,
@@ -602,28 +823,40 @@ export function createDefenseController(): DefenseController {
       // 建造栏里选中了工事：点空炮位直接落地，并保持选中方便连造。
       if (padId && armed && !sim.state.towers.has(padId)) {
         selected = padId
-        result(sim.build(padId, armed), `建好了${CHAINS[armed].tiers[0]!.name}`)
+        const built = sim.build(padId, armed)
+        if (built.ok) sfxAction('build', padId)
+        result(built, `建好了${CHAINS[armed].tiers[0]!.name}`)
         persist()
         publish(true)
         return
       }
+      if (padId && padId !== selected) sfxAction('select', padId)
       selected = padId
       publish(true)
     },
     command(command) {
       switch (command.type) {
         case 'build':
-          if (selected && armed)
-            result(sim.build(selected, armed), `建好了${CHAINS[armed].tiers[0]!.name}`)
+          if (selected && armed) {
+            const built = sim.build(selected, armed)
+            if (built.ok) sfxAction('build', selected)
+            result(built, `建好了${CHAINS[armed].tiers[0]!.name}`)
+          }
           break
         case 'upgrade':
           if (selected) {
             const to = sim.upgradeTarget(selected)
-            result(sim.upgrade(selected), `升级成${to?.name ?? ''}`)
+            const up = sim.upgrade(selected)
+            if (up.ok) sfxAction('upgrade', selected)
+            result(up, `升级成${to?.name ?? ''}`)
           }
           break
         case 'repair':
-          if (selected) result(sim.repair(selected), '修理完成')
+          if (selected) {
+            const r = sim.repair(selected)
+            if (r.ok) sfxAction('repair', selected)
+            result(r, '修理完成')
+          }
           break
         case 'retry':
           result(sim.retry(), '回到这次进攻之前，重新布防吧')
@@ -632,14 +865,26 @@ export function createDefenseController(): DefenseController {
           tutorialDone = true
           break
         case 'rebuild':
-          if (selected) result(sim.rebuild(selected), '重建完成')
+          if (selected) {
+            const r = sim.rebuild(selected)
+            if (r.ok) sfxAction('build', selected)
+            result(r, '重建完成')
+          }
           break
         case 'sell':
-          if (selected) result(sim.sell(selected), '已拆除，退回部分金币')
+          if (selected) {
+            const r = sim.sell(selected)
+            if (r.ok) sfxAction('demolish', selected)
+            result(r, '已拆除，退回部分金币')
+          }
           break
         case 'startAct':
           tutorialDone = true
-          result(sim.startAct(), `启航！${ACT_NAMES[sim.act]}开始`)
+          {
+            const r = sim.startAct()
+            if (r.ok) sfxAction('sail')
+            result(r, `启航！${ACT_NAMES[sim.act]}开始`)
+          }
           break
         case 'collectPack':
           result(sim.collectPack(command.id), '补给包入账')
@@ -650,6 +895,11 @@ export function createDefenseController(): DefenseController {
           break
         case 'restart':
           sim.restart()
+          // 新的一局：换运行标识，云端上它压过旧局（最远进度 best 仍保留）。
+          sync = newRunMeta()
+          lastBody = ''
+          hadLocal = true
+          pendingRemote = null
           selected = null
           armed = null
           say('重新开始，第一幕')
@@ -690,7 +940,10 @@ export function createDefenseController(): DefenseController {
       persist()
       publish(true)
     },
-    flushSave: persist,
+    flushSave() {
+      persist()
+      pushCloud(true)
+    },
     configurePersistence(storage, saveSlotId) {
       persistence = { storage, key: defenseStorageKey(saveSlotId) }
       try {
@@ -699,6 +952,19 @@ export function createDefenseController(): DefenseController {
           const save: unknown = JSON.parse(raw)
           if (sim.restore(save)) {
             tutorialDone = !!(save as { tutorialDone?: boolean }).tutorialDone
+            const saved = (save as { sync?: Partial<DefenseSyncMeta> }).sync
+            // 没有元数据的旧存档当作"很久以前开始的一局"：云端有存档时以云端为准，没有就推上去。
+            sync =
+              saved &&
+              typeof saved.runId === 'string' &&
+              typeof saved.runStartedAt === 'string' &&
+              typeof saved.updatedAt === 'string' &&
+              typeof saved.seq === 'number'
+                ? (saved as DefenseSyncMeta)
+                : newRunMeta(new Date(0))
+            hadLocal = true
+            lastBody = JSON.stringify({ ...sim.save(), tutorialDone })
+            lastRecord = { checkpoint: sim.save(), tutorialDone, sync }
             say('已恢复海防进度')
           } else say('海防存档不兼容，开始新的防守')
         }
@@ -706,6 +972,11 @@ export function createDefenseController(): DefenseController {
         say('本机存档暂不可用，本局仍可游玩')
       }
       publish(true)
+    },
+    configureCloud(port, saveId) {
+      cloud = port ? { port, saveId } : null
+      cloudReady = false
+      if (cloud) loadCloud()
     },
     getView,
     subscribe(listener) {
@@ -715,6 +986,7 @@ export function createDefenseController(): DefenseController {
     },
     dispose() {
       persist()
+      pushCloud(true)
       listeners.clear()
       renderer.dispose()
     },

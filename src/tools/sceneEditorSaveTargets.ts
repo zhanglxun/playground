@@ -46,3 +46,11 @@ export const LANDMARK_MODULE_MARKER = '// 本文件由「场景编辑器」'
 
 /** 台地区域模块的首行标记。与地标的不同，免得两种内容互相写错文件。 */
 export const TERRACE_MODULE_MARKER = '// 台地区域：本文件由「场景编辑器」'
+
+/** 海防布局：主题 id → 布局文件。只有崖岛要塞有。 */
+export const DEFENSE_LAYOUT_PATHS: Readonly<Record<string, string>> = {
+  'cliff-fortress': 'src/themes/cliffFortress/defense/defenseLayout.ts',
+}
+
+/** 海防布局文件的首行标记。 */
+export const DEFENSE_LAYOUT_FILE_MARKER = '// 海防布局：本文件由「场景编辑器」'

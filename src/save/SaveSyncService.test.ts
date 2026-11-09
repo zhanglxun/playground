@@ -11,7 +11,7 @@ import { makeSaveForSyncTest } from './SaveSyncTestFixture'
 
 // 「只存本机」的名单此刻是空的（珊瑚群岛已毕业）：用一个虚构的在建主题守住这套机制。
 vi.mock('./localOnlyThemes', () => ({
-  isLocalOnlyTheme: (themeId: string) => themeId === 'in-development-theme',
+  skipsCloudSync: (themeId: string) => themeId === 'in-development-theme',
 }))
 
 const USER_ID = 'd6429bb1-d0ca-4d75-b0af-f1a6c3b2163d'

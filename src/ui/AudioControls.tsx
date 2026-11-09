@@ -3,6 +3,8 @@ import { GUIDE_PING_SECONDS, type GuideBand } from '../themes/shared/guideArrow'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 
 import { AudioManager } from '../audio/AudioManager'
+import { setDefenseAudioSink } from '../themes/cliffFortress/defense/audio/defenseAudioBus'
+import { createDefenseSfx } from '../themes/cliffFortress/defense/audio/defenseSfx'
 import * as synth from '../audio/synthEffects'
 import { AUDIO_EFFECTS, getParkMusic } from '../audio/themeAudioCatalog'
 import { useGameStore } from '../store/gameStore'
@@ -112,6 +114,16 @@ export function AudioControls({ themeId, cityName }: AudioControlsProps) {
     return () => manager.dispose()
   }, [manager])
 
+  // 崖岛海防的战斗 / 后勤 / 环境音：控制器把事件与逐帧单位快照经 defenseAudioBus 送进来。
+  useEffect(() => {
+    const sfx = createDefenseSfx(manager)
+    setDefenseAudioSink(sfx)
+    return () => {
+      setDefenseAudioSink(null)
+      sfx.dispose()
+    }
+  }, [manager])
+
   useEffect(() => {
     if (incomeFeedback && incomeFeedback.id !== previousIncomeId.current) {
       manager.playEffect(AUDIO_EFFECTS.coin, 0.72)
@@ -199,7 +211,10 @@ export function AudioControls({ themeId, cityName }: AudioControlsProps) {
                   manager.playEffect(AUDIO_EFFECTS.fishingNibbleLarge, gain, rate)
               }, at * 1000),
             )
-          if (next.stage === 'burst' || (next.stage === 'card' && stage !== 'reveal' && stage !== 'burst')) {
+          if (
+            next.stage === 'burst' ||
+            (next.stage === 'card' && stage !== 'reveal' && stage !== 'burst')
+          ) {
             const tier = next.reveal?.tier
             manager.playEffect(
               tier === 'hidden' || tier === 'rare'

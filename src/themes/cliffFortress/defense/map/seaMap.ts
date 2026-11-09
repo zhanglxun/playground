@@ -1,22 +1,23 @@
 import { createLoopRoute } from '../../../shared/boatNavigation'
 import { containsPoint, distanceToPolygon, distanceToSegment } from '../../../shared/polygonField'
-import { PILLAR, fortToWorld } from '../../cliffFortressFort'
-import { ISLANDS } from '../../cliffFortressLand'
+import { PILLAR } from '../../cliffFortressFort'
+import { ISLANDS, cliffHeightAt, islandAt } from '../../cliffFortressLand'
 import { collectReefs, reefFootprints } from '../../cliffFortressReefs'
 import { CLIFF_LAYOUT } from '../../cliffFortressTerrain'
+import { DEFENSE_LAYOUT, type DefenseLayout } from '../defenseLayout'
 
 /**
  * 海防战役的海图（1.18.0 A0.2）：母船环线、登陆口、每个登陆口的接近走廊。
  *
- * **全部从地形推导，不手写坐标**（地形或要塞挪动后自动跟着变），纯几何、确定性、无 three.js。
+ * **走廊与母船环线从地形推导**（登陆口、环线控制点可在 `defenseLayout.ts` 里手摆），纯几何、确定性、无 three.js。
  *
  * - 「障碍」= 三座岛的轮廓 + 露出水面的礁石 + 桥中岩柱 + 石桥（小船不能从桥下穿过去，桥洞本身就是
  *   一个登陆口）。`clearance(x, z)` 是到最近障碍的距离。
  * - **母船环线**：从群岛中心每 5° 发一条射线，找「这个方向上离障碍还不到 `RING_OFFSET` 的最远点」，
  *   再往外让一点；半径沿圈平滑（只抬不降，保证离岸距离），最后用 `createLoopRoute` 画闭合曲线。
  *   这样环线贴着群岛最外缘走，凹进去的海湾被跨过去。
- * - **登陆口**：海湾沙滩、东岸浅滩、要塞城门下、灯塔下的小码头；都是能抢滩的浅水，位置由地标推出来，
- *   再往水里推到够船停的地方（渲染在每个登陆口画一片浅滩沙洲）。不在桥墩、桥洞下设登陆口。
+ * - **登陆口**：海湾沙滩、东岸浅滩、要塞城门下、灯塔下的小码头；位置在 `defenseLayout.ts`（编辑器里手摆），
+ *   渲染在每个登陆口画一片浅滩沙洲。不要摆在桥墩、桥洞下。
  * - **接近走廊**：在 2 单位的水面格网上，从每个登陆口做一次 Dijkstra（离岸越近代价越高，船会走水道中间），
  *   每个环线采样点都能顺着距离场走回登陆口；每个登陆口挑 3 条入口方向差得开的路，抽稀成折线。
  */
@@ -27,9 +28,15 @@ export type GateId = 'beach' | 'shoal' | 'fortGate' | 'lighthouse'
 export interface LandingGate {
   id: GateId
   name: string
-  /** 船停靠洗劫的位置（水面上）。 */
+  /** 船停靠洗劫的位置（水面上）。登陆口摆在陆地上时，是自动算出的泊位（见 `LOW_SHORE_Y`）。 */
   x: number
   z: number
+  /** 布局里摆的位置（人想登陆的地方）；摆在水里时与 `x, z` 相同。 */
+  objective: XZ
+  /** 泊位到这个登陆目标点是不是岸上（陆地）摆位：true = 目标在陆地，船停到别处的低岸。 */
+  inland: boolean
+  /** 泊位旁边的岸是不是低岸（海滩缓坡，人爬得上去）；false = 崖脚，海盗上不来。 */
+  lowShore: boolean
   /** 从第几幕起开放。 */
   act: 1 | 2 | 3
 }
@@ -71,8 +78,6 @@ export interface SeaMap {
 export const RING_OFFSET = 22
 /** 走廊上每一点离障碍至少这么远（小船半宽 + 余量）。 */
 export const CORRIDOR_CLEARANCE = 2.5
-/** 登陆口停船点离障碍的距离。 */
-const GATE_STANDOFF = 3
 const CELL = 2
 const CORRIDORS_PER_GATE = 3
 /** 同一个登陆口的走廊，入口方向（从群岛中心看）至少差这么多。 */
@@ -98,55 +103,52 @@ function obstacleField() {
   }
 }
 
-/** 从 `from` 沿 (dx, dz) 往外推，直到离障碍 ≥ standoff。 */
-function pushToWater(
-  clearance: (x: number, z: number) => number,
-  from: XZ,
-  dx: number,
-  dz: number,
-  standoff: number,
-): XZ {
-  const len = Math.hypot(dx, dz) || 1
-  for (let t = 0; t < 60; t += 0.25) {
-    const x = from[0] + (dx / len) * t,
-      z = from[1] + (dz / len) * t
-    if (clearance(x, z) >= standoff) return [x, z]
-  }
-  throw new Error('登陆口推不到水里')
-}
+/** 低于这个高度的岸才算能登陆（海滩缓坡约 0.7 到 3；平顶 12）。 */
+export const LOW_SHORE_Y = 4
 
-function buildGates(clearance: (x: number, z: number) => number): LandingGate[] {
-  const bridge = CLIFF_LAYOUT.bridge as readonly (readonly number[])[]
-  // 海湾沙滩：从沙滩内缘的中点朝湾口（+z）推。
-  const edge = CLIFF_LAYOUT.bay.beachInnerEdge as readonly (readonly number[])[]
-  const mid = edge[Math.floor(edge.length / 2)]!
-  const beach = pushToWater(clearance, [mid[0]!, mid[1]!], 0.4, 1, GATE_STANDOFF)
-  // 东岸浅滩：湾口南侧、东岸 1 号炮位脚下那段岸线（再往南岸边全是礁群，船进不去），朝东推。
-  const main = ISLANDS.find((i) => i.id === 'main')!.outline
-  let anchor: XZ = [-1, 41],
-    best = Infinity
-  for (const p of main) {
-    const d = Math.hypot(p[0]! - -1, p[p.length - 1]! - 41)
-    if (d < best) {
-      best = d
-      anchor = [p[0]!, p[p.length - 1]!]
+/** 一个水格旁边的岸是不是低岸：朝 8 个方向探到第一块陆地，看那里的地形高度。 */
+function lowShoreNear(clearance: (x: number, z: number) => number, x: number, z: number): boolean {
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2
+    for (let r = 1; r <= 9; r += 1) {
+      const px = x + Math.cos(a) * r,
+        pz = z + Math.sin(a) * r
+      if (clearance(px, pz) < 0) {
+        // 礁石、桥墩不算岸（人上不去）：只有岛的轮廓里才是能走的陆地。
+        if (islandAt(px, pz) && cliffHeightAt(px, pz) <= LOW_SHORE_Y) return true
+        break
+      }
     }
   }
-  const shoal = pushToWater(clearance, anchor, 1, 0, GATE_STANDOFF)
-  // 要塞城门下：从要塞中心朝桥尾方向推出礁岛。
-  const [fx, fz] = fortToWorld(0, 0)
-  const end = bridge[bridge.length - 1]!
-  // 城门正对桥，桥下不能停船，偏到城门南侧的崖脚。
-  const fortGate = pushToWater(clearance, [fx, fz], end[0]! - fx, end[1]! - fz + 6, GATE_STANDOFF)
-  // 灯塔小码头：灯塔正西方的崖脚。
-  const [lx, lz] = CLIFF_LAYOUT.lighthouse as readonly number[] as [number, number]
-  const lighthouse = pushToWater(clearance, [lx!, lz!], -1, 0.15, GATE_STANDOFF)
-  return [
-    { id: 'beach', name: '海湾沙滩', x: beach[0], z: beach[1], act: 1 },
-    { id: 'shoal', name: '东岸浅滩', x: shoal[0], z: shoal[1], act: 1 },
-    { id: 'fortGate', name: '要塞城门', x: fortGate[0], z: fortGate[1], act: 2 },
-    { id: 'lighthouse', name: '灯塔码头', x: lighthouse[0], z: lighthouse[1], act: 3 },
-  ]
+  return false
+}
+
+/** 登陆口的名字与代码里的固定顺序（位置与开放幕次来自 `DefenseLayout`，在编辑器里摆）。 */
+const GATE_NAMES: readonly (readonly [GateId, string])[] = [
+  ['beach', '海湾沙滩'],
+  ['shoal', '东岸浅滩'],
+  ['fortGate', '要塞城门'],
+  ['lighthouse', '灯塔码头'],
+]
+
+function buildGates(layout: DefenseLayout): LandingGate[] {
+  return GATE_NAMES.flatMap(([id, name]) => {
+    const g = layout.gates[id]
+    return g.act > 3
+      ? []
+      : [
+          {
+            id,
+            name,
+            x: g.x,
+            z: g.z,
+            objective: [g.x, g.z] as XZ,
+            inland: false,
+            lowShore: true,
+            act: g.act as 1 | 2 | 3,
+          },
+        ]
+  })
 }
 
 function islandCentre(): XZ {
@@ -164,7 +166,11 @@ function islandCentre(): XZ {
   return [(x0 + x1) / 2, (z0 + z1) / 2]
 }
 
-function buildRing(clearance: (x: number, z: number) => number, centre: XZ) {
+/** 从地形推导的环线路点（每 5° 一个）。 */
+export function derivedRingWaypoints(
+  clearance: (x: number, z: number) => number,
+  centre: XZ,
+): [number, number][] {
   const DIRS = 72
   const raw: number[] = []
   for (let i = 0; i < DIRS; i++) {
@@ -182,11 +188,18 @@ function buildRing(clearance: (x: number, z: number) => number, centre: XZ) {
     (_, i) => [-2, -1, 0, 1, 2].reduce((sum, k) => sum + lifted[(i + k + DIRS) % DIRS]!, 0) / 5,
   )
   const radii = smooth.map((r, i) => Math.max(r, raw[i]!))
-  const waypoints = radii.map((r, i) => {
+  return radii.map((r, i) => {
     const a = (i / DIRS) * Math.PI * 2
     return [centre[0] + Math.cos(a) * r, centre[1] + Math.sin(a) * r] as [number, number]
   })
-  return createLoopRoute(waypoints, 2)
+}
+
+function buildRing(
+  clearance: (x: number, z: number) => number,
+  centre: XZ,
+  layout: DefenseLayout,
+) {
+  return createLoopRoute(layout.ring ?? derivedRingWaypoints(clearance, centre), 2)
 }
 
 /** 小顶堆（按 cost）。 */
@@ -262,10 +275,17 @@ function simplify(points: XZ[], ok: (a: XZ, b: XZ) => boolean, tolerance = 1.5):
   return [...left.slice(0, -1), ...right]
 }
 
-export function buildSeaMap(): SeaMap {
+/** 编辑器要的：障碍场、群岛中心与推导出的环线路点（初始控制点）。 */
+export function seaMapTerrain() {
   const clearance = obstacleField()
   const centre = islandCentre()
-  const ring = buildRing(clearance, centre)
+  return { clearance, centre, ringWaypoints: derivedRingWaypoints(clearance, centre) }
+}
+
+export function buildSeaMap(layout: DefenseLayout = DEFENSE_LAYOUT): SeaMap {
+  const clearance = obstacleField()
+  const centre = islandCentre()
+  const ring = buildRing(clearance, centre, layout)
   const ringPts = ring.points
   const ringCum = [0]
   for (let i = 1; i < ringPts.length; i++)
@@ -296,7 +316,7 @@ export function buildSeaMap(): SeaMap {
     })
     return best
   }
-  const gates = buildGates(clearance)
+  const placed = buildGates(layout)
 
   // 水面格网：覆盖环线外包框。
   let x0 = Infinity,
@@ -328,6 +348,58 @@ export function buildSeaMap(): SeaMap {
     }
     return true
   }
+
+  // 登陆口摆在陆地（或贴岸不够停船）上时，船不能往岸上开：停到「离它最近、旁边是低岸、
+  // 且能走水路通到外海」的泊位。先从环线起点泛洪出连通的水格，再挑泊位。
+  const connected = new Uint8Array(cols * rows)
+  {
+    const open = [cellOf(ringPts[0]!.x, ringPts[0]!.z)]
+    connected[open[0]!] = 1
+    while (open.length) {
+      const i = open.pop()!
+      const c = i % cols
+      for (const j of [i + 1, i - 1, i + cols, i - cols]) {
+        if (j < 0 || j >= clear.length || connected[j] || clear[j]! < CORRIDOR_CLEARANCE) continue
+        if (Math.abs((j % cols) - c) > 1) continue
+        connected[j] = 1
+        open.push(j)
+      }
+    }
+  }
+  const lowCache = new Map<number, boolean>()
+  const lowAt = (i: number) => {
+    let v = lowCache.get(i)
+    if (v === undefined) {
+      v = lowShoreNear(clearance, cx(i), cz(i))
+      lowCache.set(i, v)
+    }
+    return v
+  }
+  const gates: LandingGate[] = placed.map((gate) => {
+    if (clearance(gate.x, gate.z) >= CORRIDOR_CLEARANCE) {
+      const near = cellOf(gate.x, gate.z)
+      return { ...gate, lowShore: lowShoreNear(clearance, gate.x, gate.z) || (near >= 0 && lowAt(near)) }
+    }
+    let best = -1,
+      bestD = Infinity,
+      fallback = -1,
+      fallbackD = Infinity
+    for (let i = 0; i < clear.length; i++) {
+      if (!connected[i] || clear[i]! > 8) continue
+      const d = Math.hypot(cx(i) - gate.x, cz(i) - gate.z)
+      if (d < fallbackD) {
+        fallbackD = d
+        fallback = i
+      }
+      if (d < bestD && lowAt(i)) {
+        bestD = d
+        best = i
+      }
+    }
+    const pick = best >= 0 ? best : fallback
+    if (pick < 0) return { ...gate, inland: true, lowShore: false }
+    return { ...gate, x: cx(pick), z: cz(pick), inland: true, lowShore: best >= 0 }
+  })
 
   const corridors: Corridor[] = []
   const step = [1, -1, cols, -cols, cols + 1, cols - 1, -cols + 1, -cols - 1]

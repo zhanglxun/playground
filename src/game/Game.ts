@@ -188,6 +188,7 @@ export class Game {
   private readonly onSavePersisted: (save: GameSave) => void | Promise<void>
   private readonly onFishCaught: (fish: FishingCatch) => void
   private readonly onFishingCast: (record: FishingCastRecord) => void
+  private readonly defenseCloud: { port: DefenseCloudPort; saveId: string } | null
   private readonly onTreasureFound: (treasureId: string) => void
   private readonly onBoxOpened: (reveal: BoxReveal) => void
   private readonly persistSave: (save: GameSave) => Promise<void>
@@ -218,6 +219,8 @@ export class Game {
       onFishingCast?: (record: FishingCastRecord) => void
       /** 开船找到漂流瓶指的宝物（记进「怪东西」那一页由外面做）。 */
       onTreasureFound?: (treasureId: string) => void
+      /** 海防云存档网关（登录账号才有；游客为空，只存本机）。 */
+      defenseCloud?: { port: DefenseCloudPort; saveId: string } | null
       /** 开了一只盲盒（规划 1.15.0）：玩具记进 `toys`、彩蛋记进 `boxeggs`，由外面做。 */
       onBoxOpened?: (reveal: BoxReveal) => void
     } = {},
@@ -231,6 +234,7 @@ export class Game {
     this.onSavePersisted = options.onSavePersisted ?? (() => undefined)
     this.onFishCaught = options.onFishCaught ?? (() => undefined)
     this.onFishingCast = options.onFishingCast ?? (() => undefined)
+    this.defenseCloud = options.defenseCloud ?? null
     this.onTreasureFound = options.onTreasureFound ?? (() => undefined)
     this.onBoxOpened = options.onBoxOpened ?? (() => undefined)
     this.persistSave =
@@ -347,6 +351,9 @@ export class Game {
       this.defense = defense
       if (typeof localStorage !== 'undefined')
         defense.configurePersistence(localStorage, this.saveSlotId)
+      // 云端海防存档按乐园存档槽的 id（= game_saves.id）存取。
+      if (this.defenseCloud)
+        defense.configureCloud(this.defenseCloud.port, this.defenseCloud.saveId)
       this.defenseUnsubscribe = defense.subscribe((view) =>
         useGameStore.getState().setDefense(view),
       )
@@ -1105,6 +1112,11 @@ export class Game {
   }
 
   /** Waits for an in-flight save and then persists one final, freshly captured snapshot. */
+  /** 页面切到后台时调用：海防存档落盘并立即推云端（来不及等下一次节流）。 */
+  flushDefenseSave(): void {
+    this.defense?.flushSave()
+  }
+
   async flushSaveGame(): Promise<boolean> {
     if (this.disposed) return false
     this.saveAgainRequested = true
@@ -2377,6 +2389,7 @@ import {
   type DefenseCommand,
   type DefenseController,
 } from '../themes/cliffFortress/defense/defenseController'
+import type { DefenseCloudPort } from '../themes/cliffFortress/defense/defenseCloud'
 import { bindDefensePicking } from '../themes/cliffFortress/defense/bindDefensePicking'
 import {
   CATCH_PRESENTATION,

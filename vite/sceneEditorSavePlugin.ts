@@ -3,6 +3,8 @@ import { resolve } from 'node:path'
 import type { Connect, Plugin, ViteDevServer } from 'vite'
 
 import {
+  DEFENSE_LAYOUT_FILE_MARKER,
+  DEFENSE_LAYOUT_PATHS,
   LANDMARK_MODULE_MARKER,
   LANDMARK_MODULE_PATHS,
   TERRACE_MODULE_MARKER,
@@ -22,6 +24,7 @@ interface SaveTarget {
 const TARGETS: Readonly<Record<string, SaveTarget>> = {
   landmarks: { label: '地标模块', paths: LANDMARK_MODULE_PATHS, marker: LANDMARK_MODULE_MARKER },
   terrain: { label: '台地区域模块', paths: TERRACE_MODULE_PATHS, marker: TERRACE_MODULE_MARKER },
+  defense: { label: '海防布局', paths: DEFENSE_LAYOUT_PATHS, marker: DEFENSE_LAYOUT_FILE_MARKER },
 }
 
 function createHandler(server: ViteDevServer, target: SaveTarget): Connect.NextHandleFunction {

@@ -16,7 +16,7 @@ function storage() {
   }
 }
 
-describe('海防检查点（v3）', () => {
+describe('海防检查点（v4）', () => {
   it('幕、进攻次数、金币、三级工事和废墟往返；数据副本互不污染', () => {
     const a = new DefenseSim(PADS)
     a.state.commander.act = 3
@@ -38,7 +38,7 @@ describe('海防检查点（v3）', () => {
     a.state.best = 32
     const save = a.save(),
       b = new DefenseSim(PADS)
-    expect(save.version).toBe(3)
+    expect(save.version).toBe(4)
     expect(b.restore(save)).toBe(true)
     expect(b.save()).toEqual(save)
     expect(b.state.commander).toMatchObject({ act: 3, assault: 2, phase: 'cruise' })

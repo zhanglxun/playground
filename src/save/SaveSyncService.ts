@@ -1,4 +1,4 @@
-import { isLocalOnlyTheme } from './localOnlyThemes'
+import { skipsCloudSync } from './localOnlyThemes'
 import type { GameSaveRepository } from './GameSaveRepository'
 import { hashGameSave, hashGameSaveContent } from './GameSaveHash'
 import {
@@ -84,7 +84,7 @@ export class SaveSyncService {
    * park back to the theme list).
    */
   async downloadNewRemoteSlots(ownerScope: string, themeId: string): Promise<void> {
-    if (isLocalOnlyTheme(themeId)) return
+    if (skipsCloudSync(themeId)) return
     const remoteSlots = await this.cloud.list(themeId)
     await this.downloadRemoteOnly(ownerScope, remoteSlots)
   }
@@ -96,7 +96,7 @@ export class SaveSyncService {
    */
   async refreshThemeMetadata(ownerScope: string, userId: string, themeId: string): Promise<void> {
     this.assertOwner(ownerScope, userId)
-    if (isLocalOnlyTheme(themeId)) return
+    if (skipsCloudSync(themeId)) return
     const remoteSlots = await this.cloud.list(themeId)
     await this.downloadRemoteOnly(ownerScope, remoteSlots)
     for (const remote of remoteSlots) {
@@ -134,7 +134,7 @@ export class SaveSyncService {
     this.assertOwner(ownerScope, userId)
     // 仅本地的在建主题：不上传、不拉取，存档原样留在本机（见 `localOnlyThemes.ts`）。
     const local = await this.localSlots.get(ownerScope, slotId)
-    if (local && isLocalOnlyTheme(local.themeId)) return { status: 'skipped', slot: local }
+    if (local && skipsCloudSync(local.themeId)) return { status: 'skipped', slot: local }
     const slot = await this.localSlots.update(ownerScope, slotId, (current) => ({
       ...current,
       syncState: 'syncing',

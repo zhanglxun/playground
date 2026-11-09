@@ -11,6 +11,7 @@ import { themeRegistry } from '../themes'
 import { listThemesForTools } from '../themes/drafts'
 import { formatLandmarkModule } from './landmarkModuleFormat'
 import { frameOrthographicView } from './orthographicFraming'
+import { createSceneDefenseMode } from './sceneDefenseMode'
 import { createSceneTerrainMode } from './sceneTerrainMode'
 import { TERRACE_STEP_HEIGHT } from '../themes/shared/terraceTerrain'
 import type { EditorGuide, LandmarkPlacement, ThemePack } from '../themes/types'
@@ -334,6 +335,9 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
     renderList()
     renderDetail()
     terrain.setTheme(theme)
+    defense.setTheme(theme)
+    defenseMode.disabled = !defense.supports(theme)
+    if (mode === 'defense' && !defense.supports(theme)) setMode('landmark')
   }
 
   /**
@@ -421,6 +425,10 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
   const terrainMode = modeList.appendChild(el('button', 'scene-editor-mode'))
   terrainMode.type = 'button'
   terrainMode.textContent = '⛰ 地形（台地）'
+  const defenseMode = modeList.appendChild(el('button', 'scene-editor-mode'))
+  defenseMode.type = 'button'
+  defenseMode.disabled = true
+  defenseMode.textContent = '⚓ 海防布局（仅崖岛要塞）'
   const layoutMode = modeList.appendChild(el('button', 'scene-editor-mode'))
   layoutMode.type = 'button'
   layoutMode.disabled = true
@@ -494,27 +502,58 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
   panel.appendChild(terrain.panelSection)
   detail.appendChild(terrain.detailSection)
 
-  type EditorMode = 'landmark' | 'terrain'
+  const defense = createSceneDefenseMode({
+    scene,
+    camera,
+    controls,
+    domElement: renderer.domElement,
+    canSave: () => canSave,
+    pickGround: (ray) => {
+      if (!world) return null
+      const hit = ray.intersectObject(world.root, true).find((h) => h.object.visible)
+      return hit ? hit.point : null
+    },
+  })
+  panel.appendChild(defense.panelSection)
+  detail.appendChild(defense.detailSection)
+
+  type EditorMode = 'landmark' | 'terrain' | 'defense'
   let mode: EditorMode = 'landmark'
 
   function setMode(next: EditorMode): void {
     mode = next
     landmarkMode.classList.toggle('is-active', next === 'landmark')
+    defenseMode.classList.toggle('is-active', next === 'defense')
     terrainMode.classList.toggle('is-active', next === 'terrain')
     landmarkSection.hidden = next !== 'landmark'
     landmarkDetail.hidden = next !== 'landmark'
     selectionBox.visible = next === 'landmark' && selectionBox.visible
     terrain.setActive(next === 'terrain')
+    defense.setActive(next === 'defense')
+    // 海防布局模式要看见世界（崖岛地貌）才能判断位置，所以不收起世界。
     resetViewForMode()
   }
 
   landmarkMode.addEventListener('click', () => setMode('landmark'))
   terrainMode.addEventListener('click', () => setMode('terrain'))
+  defenseMode.addEventListener('click', () => setMode('defense'))
 
   /** 地形模式下"回到画面中心"要装下整张地图，而不是几个地标。 */
   function resetViewForMode(): void {
     if (mode === 'landmark') {
       frameLandmarks()
+      return
+    }
+    if (mode === 'defense') {
+      frameOrthographicView({
+        camera,
+        controls,
+        boxes: defense.frameBoxes(),
+        canvasWidth: container.clientWidth || window.innerWidth,
+        insetLeftPx: LEFT_PANEL_PX,
+        insetRightPx: RIGHT_PANEL_PX,
+        maxZoom: 1,
+      })
       return
     }
     const { width, height, cellSize, originWorldX, originWorldZ } = theme.world.mapGrid
@@ -786,6 +825,7 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
   }
 
   function onPointerDown(event: PointerEvent): void {
+    if (mode !== 'landmark') return
     if (event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey) return
     setPointer(event)
     const hit = pickLandmark()
@@ -937,6 +977,7 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
       renderer.dispose()
       panel.remove()
       terrain.dispose()
+      defense.dispose()
       detail.remove()
       renderer.domElement.remove()
       container.classList.remove('scene-editor-mount')

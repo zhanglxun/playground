@@ -6,6 +6,8 @@
  * 设计：docs/planning/1.18.0-崖岛海防-海盗母船战役-顶层设计.md
  */
 
+import { DEFENSE_LAYOUT } from './defenseLayout'
+
 /** 航线 id：海图走廊的 id，或者母船临时拼出来的航线 id。 */
 export type LaneId = string
 export type EnemyKind = 'skiff' | 'longboat' | 'gunboat' | 'raider' | 'transport' | 'fireship'
@@ -916,27 +918,11 @@ export interface PadDef {
 }
 
 /**
- * 岸上的炮位：主岛东岸沿海一线（`coast`）与海湾西岸（`bay`）。
+ * 岸上的炮位与拦截位：主岛东岸沿海一线（`coast`）与海湾西岸（`bay`）。位置在 `defenseLayout.ts`
+ * （场景编辑器「海防布局」模式里摆放并保存）。
  * 要塞六个角楼顶的炮位在 `defensePads.ts` 里按六边形要塞算出。
  */
-export const SHORE_PADS: readonly PadDef[] = [
-  { id: 'bay-1', zone: 'bay', site: 'tower', label: '湾岸 1 号', x: -11, z: 24 },
-  { id: 'bay-2', zone: 'bay', site: 'tower', label: '湾岸 2 号', x: -11, z: 15 },
-  { id: 'bay-3', zone: 'bay', site: 'tower', label: '湾岸 3 号', x: -14, z: 31 },
-  { id: 'coast-1', zone: 'coast', site: 'tower', label: '东岸 1 号', x: -5, z: 41 },
-  { id: 'coast-2', zone: 'coast', site: 'tower', label: '东岸 2 号', x: 1, z: 51 },
-  { id: 'coast-3', zone: 'coast', site: 'tower', label: '东岸 3 号', x: 6.5, z: 58 },
-  { id: 'coast-4', zone: 'coast', site: 'tower', label: '东岸 4 号', x: 13, z: 65 },
-  { id: 'coast-5', zone: 'coast', site: 'high', label: '岬角 1 号', x: 19, z: 72 },
-  { id: 'coast-6', zone: 'coast', site: 'high', label: '岬角 2 号', x: 23, z: 79 },
-  // 第二幕开放灯塔码头登陆口：灯塔南北各一个炮位（离登陆口约 14）。
-  { id: 'cape-1', zone: 'coast', site: 'high', label: '灯塔南', x: -17, z: 42 },
-  { id: 'cape-2', zone: 'coast', site: 'high', label: '灯塔北', x: -14, z: 57 },
-  // 拦截位：登陆口前的岸边，只能建工事链（木栅、石墙、碉堡、堡垒）。
-  { id: 'block-1', zone: 'bay', site: 'block', label: '沙滩拦截位', x: -5, z: 15 },
-  { id: 'block-2', zone: 'coast', site: 'block', label: '浅滩拦截位·北', x: -7.7, z: 35 },
-  { id: 'block-3', zone: 'coast', site: 'block', label: '浅滩拦截位·南', x: -3.7, z: 47 },
-]
+export const SHORE_PADS: readonly PadDef[] = DEFENSE_LAYOUT.pads.map((p) => ({ ...p }))
 
 export const CORE = { maxHp: 30 }
 export const START_COINS = 300

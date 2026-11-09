@@ -15,6 +15,19 @@ export const LOCAL_ONLY_THEME_IDS: ReadonlySet<string> = new Set<string>([
   'cliff-fortress',
 ])
 
+/**
+ * 仍在开发、但允许试同步云端的主题（不算毕业：目录、解锁条件、正式数量都还按"在建"算）。
+ * 崖岛要塞 2026-11-09 起：要测海防云存档（`defense_checkpoints`），而它挂在云端主存档
+ * （`game_saves`）下面——主存档不上云，海防推送就会被 RPC 以 `active save not found` 拒绝。
+ * 试同步结束、主题毕业时，连同 `LOCAL_ONLY_THEME_IDS` 里的条目一起删。
+ */
+export const CLOUD_SYNC_TRIAL_THEME_IDS: ReadonlySet<string> = new Set<string>(['cliff-fortress'])
+
+/** 云同步要不要跳过这个主题的存档：只存本机、且不在试同步名单里。 */
+export function skipsCloudSync(themeId: string): boolean {
+  return LOCAL_ONLY_THEME_IDS.has(themeId) && !CLOUD_SYNC_TRIAL_THEME_IDS.has(themeId)
+}
+
 export function isLocalOnlyTheme(themeId: string): boolean {
   return LOCAL_ONLY_THEME_IDS.has(themeId)
 }

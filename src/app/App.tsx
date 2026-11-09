@@ -66,6 +66,7 @@ import {
   copyDefenseCheckpoint,
   deleteDefenseCheckpoint,
 } from '../themes/cliffFortress/defense/defenseSave'
+import { CloudDefenseCheckpointGateway } from '../themes/cliffFortress/defense/defenseCloud'
 import { DefenseBuildMenu, DefenseHud } from '../ui/DefenseHud'
 import { DefenseTestEntry } from '../ui/DefenseTestBench'
 import { FishBook } from '../ui/FishBook'
@@ -137,6 +138,12 @@ export function App() {
       client ? new CloudFishingCastGateway(client) : null,
     )
   })
+  // 海防云存档（`defense_checkpoints`）：只在登录后启用。
+  const [defenseCloudGateway] = useState(() => {
+    const client = getSupabaseClient()
+    return client ? new CloudDefenseCheckpointGateway(client) : null
+  })
+  const defenseCloudPort = auth.session ? defenseCloudGateway : null
   const [guestOwnerScope] = useState(() => {
     const scope = getGuestOwnerScope()
     migrateLegacyPlayerProfile(localStorage, scope)
@@ -341,6 +348,7 @@ export function App() {
     const flushWhenHidden = () => {
       if (!document.hidden) return
       flushCastLog()
+      game?.flushDefenseSave()
       if (game) saveBlindBox(ownerScope, activePark.slotId, game.saveBlindBox())
     }
     document.addEventListener('visibilitychange', flushWhenHidden)
@@ -362,6 +370,10 @@ export function App() {
         game = new Game(canvas, theme, {
           saveRepository,
           saveSlotId: activePark.saveStorageKey,
+          // 海防云存档：只有登录账号才有；游客只存本机。
+          defenseCloud: defenseCloudPort
+            ? { port: defenseCloudPort, saveId: activePark.slotId }
+            : null,
           loadExistingSave: activePark.loadExistingSave,
           persistSave: async (save) => {
             await localSavePersistence.commitGameSave({
@@ -527,6 +539,7 @@ export function App() {
     ownerScope,
     collectionService,
     fishingCastLog,
+    defenseCloudPort,
     saveRepository,
     localSavePersistence,
     syncService,

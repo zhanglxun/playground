@@ -576,7 +576,13 @@ export class DefenseSim {
       return structuredClone({ ...this.checkpoint, best: s.best })
     const salvaged = s.logistics.wrecks.filter((w) => w.done).map((w) => w.id)
     return {
-      version: 3,
+      version: 4,
+      commander: {
+        actTactics: [...c.actTactics],
+        lastTactic: c.lastTactic,
+        lastHurt: c.lastHurt,
+      },
+      income: { ...s.income },
       ...(c.phase === 'prep' ? { prep: true as const } : {}),
       ...(salvaged.length ? { salvaged } : {}),
       act: c.act,
@@ -613,7 +619,9 @@ export class DefenseSim {
       totalAssaults: save.totalAssaults,
       tension: save.tension,
       timer: save.prep ? 0 : COMMANDER.cruise[1],
+      ...(save.commander ?? {}),
     })
+    if (save.income) Object.assign(s.income, save.income)
     // 包、车、艇、箱子不存档，读档后重新生成；已打捞的沉船点按幕记录。
     s.logistics.wreckAct = save.act
     for (const w of s.logistics.wrecks) w.done = !!save.salvaged?.includes(w.id)
