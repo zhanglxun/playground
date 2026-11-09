@@ -5146,27 +5146,44 @@ button:disabled {
   font-weight: 850;
 }
 
-.defense-tabs {
-  display: flex;
-  gap: 6px;
-  margin: 8px 0;
-  overflow-x: auto;
+/* 建造抽屉的分类与卡片沿用游乐场建造菜单（.menu-category-tab / .facility-card）的样式；
+   `.defense-scope button` 的通用底色会盖掉它们，这里按原样还回去。 */
+.defense-scope button.menu-category-tab {
+  min-height: 0;
+  padding: 7px 10px;
+  border: 2px solid #d9e7e3;
+  border-radius: 14px;
+  background: #fff;
+  color: #174a66;
+  font-size: 0.82rem;
+  font-weight: 800;
 }
 
-.defense-tab {
-  flex: 0 0 auto;
-  min-height: 32px;
-  padding: 2px 10px;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 10%);
-  color: inherit;
-  font-size: 0.8rem;
-  white-space: nowrap;
-}
-
-.defense-tab.active {
-  background: #1f6b6b;
+.defense-scope button.menu-category-tab.active {
+  border-color: #174a66;
+  background: #174a66;
   color: #fff;
+}
+
+.defense-scope button.facility-card {
+  min-height: 0;
+  padding: 9px 12px;
+  border: 3px solid #e6d7b3;
+  border-radius: 18px;
+  background: #fff8ea;
+  color: #174a66;
+  font-weight: inherit;
+}
+
+.defense-scope button.facility-card:hover,
+.defense-scope button.facility-card.selected {
+  border-color: #174a66;
+  background: #eafaf3;
+}
+
+.defense-scope button.facility-card:disabled:hover {
+  border-color: #e6d7b3;
+  background: #fff8ea;
 }
 
 .defense-test {
@@ -5226,94 +5243,73 @@ button:disabled {
   color: #2a1a00;
 }
 
-/* 左侧「母船动向」块：版式同火箭发射条的小玻璃卡片，放在 hud-left 顶部。 */
-.fleet-card {
+/* 母船动向：左下角胶囊栈，版式全部沿用 .boat-hud / .boat-hud-guide（深青底白边）。 */
+.defense-fleet {
+  bottom: 66px;
+}
+
+.defense-scope.defense-fleet button,
+.defense-scope.defense-fleet button.defense-go {
+  min-height: 38px;
+  padding: 0 14px;
+  border: 2px solid rgb(255 255 255 / 78%);
+  border-radius: 14px;
+  background: rgb(23 74 102 / 88%);
+  color: #fff;
+  font-weight: 850;
+}
+
+.defense-scope.defense-fleet button.defense-start {
+  border-color: #ffd9a0;
+  background: #e0932e;
+  color: #2a1a00;
+}
+
+.defense-fleet .boat-hud-guide-text b,
+.defense-fleet .boat-hud-guide-text small {
+  white-space: nowrap;
+}
+
+.defense-fleet-detail {
   display: flex;
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border: var(--glass-border);
-  border-radius: var(--radius-panel);
-  background: var(--glass-regular-bg);
-  box-shadow: var(--glass-shadow);
-  backdrop-filter: var(--glass-regular-filter);
-  -webkit-backdrop-filter: var(--glass-regular-filter);
-  color: #174a66;
-  font-size: 0.85rem;
-  font-weight: 750;
-  line-height: 1.3;
-}
-
-.fleet-card-icon {
-  flex: none;
-}
-
-.fleet-card-text {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.fleet-card.is-urgent {
-  color: #a3352b;
-}
-
-/* 母船动向卡的高度会随按钮和详情变化：任务卡改为可收缩，收起把手挪到左栏底部，不再与它重叠。 */
-.hud-left.has-fleet .mission-card {
-  flex-shrink: 1;
-  max-height: none;
-}
-
-.hud-left.has-fleet .mission-card-expand {
-  top: auto;
-  bottom: 0;
-}
-
-.fleet-card {
+  max-width: 300px;
   flex-direction: column;
   align-items: stretch;
-}
-
-.fleet-card-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.fleet-card button.defense-go {
-  display: inline-flex;
-  width: 100%;
-}
-
-.fleet-card button.fleet-card-more {
-  min-height: 26px;
-  background: transparent;
-  color: #4d6b7c;
-  font-size: 0.76rem;
-}
-
-.fleet-card-detail {
-  display: flex;
-  flex-direction: column;
   gap: 4px;
+  padding: 8px 14px;
   font-size: 0.78rem;
   font-weight: 650;
-  color: #36586b;
 }
 
-.fleet-card-detail p {
+.defense-scope.defense-fleet p {
   margin: 0;
+  color: #fff;
 }
 
-.defense-tutorial {
-  display: flex;
-  align-items: center;
+.defense-scope.defense-fleet p.defense-logistics {
+  color: #cfe6ee;
+}
+
+.defense-go-bonus {
+  margin-left: 6px;
+}
+
+.defense-fleet .defense-tutorial {
+  max-width: 300px;
+  padding: 4px 8px 4px 14px;
+  border: 2px solid rgb(255 255 255 / 78%);
+  border-radius: 14px;
+  background: rgb(23 74 102 / 88%);
   justify-content: space-between;
   gap: 8px;
   font-size: 0.78rem;
+}
+
+.defense-scope.defense-fleet .defense-tutorial button {
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: 0.74rem;
 }
 
 /* 底部居中的防线耐久条：只显示，不含任何操作。 */
@@ -5324,12 +5320,13 @@ button:disabled {
   z-index: 8;
   display: flex;
   box-sizing: border-box;
-  width: min(280px, calc(100% - 32px));
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
+  width: min(420px, calc(100% - 32px));
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  padding: 8px 14px;
   border: var(--glass-border);
-  border-radius: 999px;
+  border-radius: 18px;
   background: var(--glass-regular-bg);
   box-shadow: var(--glass-shadow);
   backdrop-filter: var(--glass-regular-filter);
@@ -5340,6 +5337,28 @@ button:disabled {
   font-weight: 800;
   transform: translateX(-50%);
   pointer-events: none;
+}
+
+.defense-corebar-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.defense-corebar-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.defense-corebar-chips span {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgb(23 74 102 / 10%);
+  white-space: nowrap;
 }
 
 .defense-corebar-track {
@@ -5444,16 +5463,16 @@ button:disabled {
   flex-direction: column;
 }
 
-/* 测试台：右下角的独立浮动入口，与正式界面分开。 */
+/* 测试台：左下角、「主题选择」按钮右侧的独立浮动入口（右下是建造/声音按钮），与正式界面分开。 */
 .defense-test-fab {
   position: absolute;
-  right: 16px;
-  bottom: 16px;
+  left: 172px;
+  bottom: 18px;
   z-index: 12;
   display: flex;
   width: min(300px, calc(100% - 32px));
-  flex-direction: column;
-  align-items: flex-end;
+  flex-direction: column-reverse;
+  align-items: flex-start;
   gap: 6px;
 }
 

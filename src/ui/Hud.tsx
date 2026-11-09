@@ -225,15 +225,10 @@ export function Hud({
       )}
 
       <div
-        className={[
-          'hud-left',
-          missionCardCollapsed ? 'is-collapsed' : '',
-          defense && defense.phase === 'play' ? 'has-fleet' : '',
-        ]
+        className={['hud-left', missionCardCollapsed ? 'is-collapsed' : '']
           .filter(Boolean)
           .join(' ')}
       >
-        <FleetStatusCard view={defense} onCommand={onDefenseCommand} />
         {/* 收起后只在屏幕左缘留一枚把手，想看全屏时卡片不再挡画面。 */}
         <button
           className="mission-card-expand"
@@ -344,6 +339,8 @@ export function Hud({
           </div>
         </aside>
       </div>
+      {/* 母船动向放在左下角的胶囊栈里（同小艇的火箭/寻宝条），不占教程任务面板的位置。 */}
+      <FleetStatusCard view={defense} onCommand={onDefenseCommand} />
       <TutorialSpotlight />
 
       {import.meta.env.DEV && (

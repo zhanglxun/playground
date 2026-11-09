@@ -300,6 +300,22 @@ describe('母船动向块', () => {
   })
 })
 
+describe('防线条信息与胶囊栈布局', () => {
+  it('防线条带进攻进度与来袭数', () => {
+    const html = render({ commander: 'assault', canHurry: false, enemiesLeft: 4 })
+    expect(html).toContain('第一幕 · 第 2/4 次进攻')
+    expect(html).toContain('来袭剩 4 艘')
+  })
+  it('母船动向复用左下角胶囊栈，建造栏分类复用游乐场样式', () => {
+    expect(card({})).toContain('boat-hud defense-fleet')
+    const drawer = renderToStaticMarkup(
+      <DefenseBuildMenuView view={base} open onClose={noop} onCommand={noop} />,
+    )
+    expect(drawer).toContain('menu-category-tabs')
+    expect(drawer).not.toContain('defense-tab')
+  })
+})
+
 describe('建造栏后勤分类', () => {
   it('显示后勤分类与位类型文案', () => {
     const logistics: DefenseView['categories'][number] = {

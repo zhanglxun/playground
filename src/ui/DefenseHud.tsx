@@ -1,6 +1,7 @@
 import { useState } from 'react'
 
 import { useGameStore } from '../store/gameStore'
+import { coreSummary } from './defenseHudText'
 import type { DefenseCommand, DefenseView } from '../themes/cliffFortress/defense/defenseController'
 
 interface DefenseHudProps {
@@ -35,6 +36,7 @@ export function DefenseHudView({
   const corePercent = clampPercent(view.coreHp, view.coreMax)
   const coreLow = view.coreHp * 3 < view.coreMax
   const playing = view.phase === 'play'
+  const summary = coreSummary(view)
   const toast = view.message ? (
     <p className="defense-note">{view.message}</p>
   ) : view.armed ? (
@@ -57,15 +59,22 @@ export function DefenseHudView({
             coreLow ? 'defense-corebar defense-scope low' : 'defense-corebar defense-scope'
           }
           role="img"
-          aria-label={`防线耐久 ${view.coreHp} / ${view.coreMax}`}
+          aria-label={`防线耐久 ${view.coreHp} / ${view.coreMax}。${summary.join('，')}`}
         >
-          <span aria-hidden="true">🏰 {coreLow ? '告急' : '防线'}</span>
-          <span className="defense-corebar-track" aria-hidden="true">
-            <span className="defense-corebar-fill" style={{ width: `${corePercent}%` }} />
-          </span>
-          <span aria-hidden="true">
-            {view.coreHp}/{view.coreMax}
-          </span>
+          <div className="defense-corebar-main" aria-hidden="true">
+            <span>🏰 {coreLow ? '告急' : '防线'}</span>
+            <span className="defense-corebar-track">
+              <span className="defense-corebar-fill" style={{ width: `${corePercent}%` }} />
+            </span>
+            <span>
+              {view.coreHp}/{view.coreMax}
+            </span>
+          </div>
+          <div className="defense-corebar-chips" aria-hidden="true">
+            {summary.map((text) => (
+              <span key={text}>{text}</span>
+            ))}
+          </div>
         </div>
       )}
       {playing && toast && (
@@ -167,17 +176,20 @@ export function DefenseBuildMenuView({
                 ×
               </button>
             </div>
-            <div className="defense-tabs" role="tablist" aria-label="工事分类">
+            <div className="menu-category-tabs" role="tablist" aria-label="工事分类">
               {view.categories.map((cat) => (
                 <button
                   key={cat.id}
                   type="button"
                   role="tab"
                   aria-selected={category?.id === cat.id}
-                  className={category?.id === cat.id ? 'defense-tab active' : 'defense-tab'}
+                  className={
+                    category?.id === cat.id ? 'menu-category-tab active' : 'menu-category-tab'
+                  }
                   onClick={() => setTab(cat.id)}
                 >
-                  <span aria-hidden="true">{cat.icon}</span> {cat.label}
+                  <span aria-hidden="true">{cat.icon}</span>
+                  {cat.label}
                 </button>
               ))}
             </div>
@@ -204,15 +216,11 @@ export function DefenseBuildMenuView({
                         {item.chainName} · {item.name}
                       </strong>
                       <small>
-                        🪙 {item.cost}
-                        {item.range > 0 && ` · 射程 ${item.range}`} · 建在{item.sites}
-                      </small>
-                      <small>
                         {item.locked
-                          ? `${['', '第一幕', '第二幕', '第三幕'][item.unlockAct]}解锁`
-                          : item.blurb}
+                          ? `🔒 ${['', '第一幕', '第二幕', '第三幕'][item.unlockAct]}解锁`
+                          : `🪙 ${item.cost}${item.range > 0 ? ` · 射程 ${item.range}` : ''} · 建在${item.sites}`}
                       </small>
-                      <small>升级路线：{item.path}</small>
+                      {!item.locked && <small>{item.blurb}</small>}
                     </span>
                   </button>
                 )

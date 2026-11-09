@@ -29,3 +29,20 @@ export function logisticsSummary(l: DefenseView['logistics']): string | null {
   if (l.wrecks > 0) parts.push(`打捞点 ${l.wrecks}`)
   return parts.length > 0 ? parts.join(' · ') : null
 }
+
+/** 底部防线条下一行的小结：进攻进度、来袭数、母船甲板、目标登陆口、被动收入。 */
+export function coreSummary(view: DefenseView): string[] {
+  const parts = [
+    `${view.actName} · ${view.climax ? '幕末高潮' : `第 ${view.assault}/${view.assaults} 次进攻`}`,
+  ]
+  if (view.commander === 'assault') parts.push(`⚔ 来袭剩 ${view.enemiesLeft} 艘`)
+  else if (view.prep) parts.push('⚓ 整备中')
+  else parts.push(`🚢 甲板 ${view.mothershipStock}/${view.mothershipStockMax}`)
+  const gates =
+    view.targetGates.length > 0 ? view.targetGates : view.targetGate ? [view.targetGate] : []
+  if (gates.length > 0 && !view.prep) parts.push(`🎯 ${gates.join('、')}`)
+  if (view.tactic) parts.push(`🔥 ${view.tactic}`)
+  if (view.logistics.passivePerSec > 0)
+    parts.push(`🪙 +${Number(view.logistics.passivePerSec.toFixed(2))}/秒`)
+  return parts
+}
