@@ -15,13 +15,14 @@ import { CLIFF_LAYOUT } from '../../cliffFortressTerrain'
  * - **母船环线**：从群岛中心每 5° 发一条射线，找「这个方向上离障碍还不到 `RING_OFFSET` 的最远点」，
  *   再往外让一点；半径沿圈平滑（只抬不降，保证离岸距离），最后用 `createLoopRoute` 画闭合曲线。
  *   这样环线贴着群岛最外缘走，凹进去的海湾被跨过去。
- * - **登陆口**：海湾沙滩、桥洞、要塞城门下、灯塔下的小码头；位置由地标推出来，再往水里推到够船停的地方。
+ * - **登陆口**：海湾沙滩、东岸浅滩、要塞城门下、灯塔下的小码头；都是能抢滩的浅水，位置由地标推出来，
+ *   再往水里推到够船停的地方（渲染在每个登陆口画一片浅滩沙洲）。不在桥墩、桥洞下设登陆口。
  * - **接近走廊**：在 2 单位的水面格网上，从每个登陆口做一次 Dijkstra（离岸越近代价越高，船会走水道中间），
  *   每个环线采样点都能顺着距离场走回登陆口；每个登陆口挑 3 条入口方向差得开的路，抽稀成折线。
  */
 
 export type XZ = readonly [number, number]
-export type GateId = 'beach' | 'bridge' | 'fortGate' | 'lighthouse'
+export type GateId = 'beach' | 'shoal' | 'fortGate' | 'lighthouse'
 
 export interface LandingGate {
   id: GateId
@@ -54,8 +55,8 @@ export interface SeaMap {
   nearestRingS(x: number, z: number): number
 }
 
-/** 母船中心离障碍至少这么远（半船长 18 + 余量）。 */
-export const RING_OFFSET = 26
+/** 母船中心离障碍至少这么远（半船长 18 + 余量）：环线尽量贴着群岛最外缘。 */
+export const RING_OFFSET = 22
 /** 走廊上每一点离障碍至少这么远（小船半宽 + 余量）。 */
 export const CORRIDOR_CLEARANCE = 2.5
 /** 登陆口停船点离障碍的距离。 */
@@ -108,16 +109,18 @@ function buildGates(clearance: (x: number, z: number) => number): LandingGate[] 
   const edge = CLIFF_LAYOUT.bay.beachInnerEdge as readonly (readonly number[])[]
   const mid = edge[Math.floor(edge.length / 2)]!
   const beach = pushToWater(clearance, [mid[0]!, mid[1]!], 0.4, 1, GATE_STANDOFF)
-  // 桥洞：最长的那段桥（通往要塞）的中点，往外海一侧（+z）推。
-  const a = bridge[bridge.length - 2]!,
-    b = bridge[bridge.length - 1]!
-  const bridgeGate = pushToWater(
-    clearance,
-    [(a[0]! + b[0]!) / 2, (a[1]! + b[1]!) / 2],
-    -(b[1]! - a[1]!),
-    b[0]! - a[0]!,
-    GATE_STANDOFF,
-  )
+  // 东岸浅滩：湾口南侧、东岸 1 号炮位脚下那段岸线（再往南岸边全是礁群，船进不去），朝东推。
+  const main = ISLANDS.find((i) => i.id === 'main')!.outline
+  let anchor: XZ = [-1, 41],
+    best = Infinity
+  for (const p of main) {
+    const d = Math.hypot(p[0]! - -1, p[p.length - 1]! - 41)
+    if (d < best) {
+      best = d
+      anchor = [p[0]!, p[p.length - 1]!]
+    }
+  }
+  const shoal = pushToWater(clearance, anchor, 1, 0, GATE_STANDOFF)
   // 要塞城门下：从要塞中心朝桥尾方向推出礁岛。
   const [fx, fz] = fortToWorld(0, 0)
   const end = bridge[bridge.length - 1]!
@@ -128,7 +131,7 @@ function buildGates(clearance: (x: number, z: number) => number): LandingGate[] 
   const lighthouse = pushToWater(clearance, [lx!, lz!], -1, 0.15, GATE_STANDOFF)
   return [
     { id: 'beach', name: '海湾沙滩', x: beach[0], z: beach[1], act: 1 },
-    { id: 'bridge', name: '石桥桥洞', x: bridgeGate[0], z: bridgeGate[1], act: 1 },
+    { id: 'shoal', name: '东岸浅滩', x: shoal[0], z: shoal[1], act: 1 },
     { id: 'fortGate', name: '要塞城门', x: fortGate[0], z: fortGate[1], act: 2 },
     { id: 'lighthouse', name: '灯塔码头', x: lighthouse[0], z: lighthouse[1], act: 3 },
   ]
@@ -317,7 +320,9 @@ export function buildSeaMap(): SeaMap {
   const corridors: Corridor[] = []
   const step = [1, -1, cols, -cols, cols + 1, cols - 1, -cols + 1, -cols - 1]
   for (const gate of gates) {
-    const dist = new Float32Array(cols * rows).fill(Infinity)
+    // 必须是 Float64：存成 Float32 会把代价舍入得比入堆时小，出堆时 `c > dist[i]` 误判为过期，
+    // 那一格就永远不展开——海湾整片被「封死」过一次。
+    const dist = new Float64Array(cols * rows).fill(Infinity)
     const from = new Int32Array(cols * rows).fill(-1)
     // 起点：离登陆口最近、本身够宽的格子（登陆口贴着崖脚，四舍五入的那一格可能太窄）。
     let start = cellOf(gate.x, gate.z),

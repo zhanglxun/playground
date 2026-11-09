@@ -6,6 +6,7 @@ import {
   TOWER_LIST,
   LIMITS,
   towerStats,
+  type ActId,
   type WeaponKind,
   type EnemyKind,
   type PadDef,
@@ -17,7 +18,7 @@ import { buildRoute, routePose } from './routes'
 import { COMMANDER } from './defenseData'
 import { paint } from './models/legacy'
 import { MOTHERSHIP_MODEL, getBoatModel, getTowerModel } from './models'
-import { bowWaveKit, sternWakeKit } from '../../shared/naval/geometry'
+import { bowWaveKit, foamPatchKit } from '../../shared/naval/geometry'
 import { GROUND_Y } from '../cliffFortressLand'
 
 /**
@@ -129,6 +130,69 @@ export function mothershipDeckSlots(
     return [x, y + Math.floor(i / slots.length) * 0.6, z] as const
   })
 }
+
+/** 护卫舰暂用的船模（按时代）与放大倍数；Codex 交付专门的护卫舰模型后换掉。 */
+export const ESCORT_LOOK: Readonly<Record<ActId, { kind: EnemyKind; scale: number }>> = {
+  1: { kind: 'longboat', scale: 1.7 },
+  2: { kind: 'gunboat', scale: 1.5 },
+  3: { kind: 'transport', scale: 1.3 },
+}
+
+/** 登陆口外的浅滩沙洲：一块中间略高出水面、四周没入水下的低平沙丘（水面把边缘自然切出岸线）。 */
+export function shoalGeometry(map: SeaMap): THREE.BufferGeometry {
+  const positions: number[] = []
+  const colors: number[] = []
+  const c = new THREE.Color()
+  const push = (x: number, y: number, z: number, hex: number) => {
+    positions.push(x, y, z)
+    c.setHex(hex)
+    colors.push(c.r, c.g, c.b)
+  }
+  const N = 16
+  for (const gate of map.gates) {
+    if (gate.id === 'beach') continue // 海湾沙滩本来就是沙滩
+    // 朝陆地的方向（离障碍距离下降最快的方向）：沙洲往岸边那一侧偏，连着崖脚。
+    const e = 0.5
+    const gx = map.clearance(gate.x + e, gate.z) - map.clearance(gate.x - e, gate.z)
+    const gz = map.clearance(gate.x, gate.z + e) - map.clearance(gate.x, gate.z - e)
+    const gl = Math.hypot(gx, gz) || 1
+    const cx = gate.x - (gx / gl) * 1.6,
+      cz = gate.z - (gz / gl) * 1.6
+    const ring = (k: number, f: number) => {
+      const a = (k / N) * Math.PI * 2
+      const wobble = 0.82 + 0.3 * Math.abs(Math.sin(k * 2.7 + gate.x))
+      const r = 5 * wobble * f
+      return [cx + Math.cos(a) * r, cz + Math.sin(a) * r * 0.8] as const
+    }
+    for (let k = 0; k < N; k++) {
+      const [ax, az] = ring(k, 0.5),
+        [bx, bz] = ring(k + 1, 0.5)
+      const [Ax, Az] = ring(k, 1),
+        [Bx, Bz] = ring(k + 1, 1)
+      // 顶面（朝上绕序）：中心 → 内圈；内圈 → 外圈（没入水下）。
+      push(cx, 0.24, cz, 0xe8d8a6)
+      push(bx, 0.14, bz, 0xdcc994)
+      push(ax, 0.14, az, 0xdcc994)
+      push(ax, 0.14, az, 0xd2bf8a)
+      push(Bx, -0.45, Bz, 0x8fb7a2)
+      push(Ax, -0.45, Az, 0x8fb7a2)
+      push(ax, 0.14, az, 0xd2bf8a)
+      push(bx, 0.14, bz, 0xd2bf8a)
+      push(Bx, -0.45, Bz, 0x8fb7a2)
+    }
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  g.computeVertexNormals()
+  return g
+}
+
+/** 留在水面上的碎白沫：池子大小、每丛活几秒、母船每航行多远留一批（与珊瑚群岛货轮一致）。 */
+const TRAIL = 120
+const TRAIL_LIFE = 13
+const TRAIL_SPACING = 1.1
+const ESCORT_TRAIL_SPACING = 1.8
 
 function ruinGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = []
@@ -258,8 +322,13 @@ export function createDefenseRenderer(): DefenseRenderer {
     })
     dots.instanceMatrix.needsUpdate = true
     if (dots.instanceColor) dots.instanceColor.needsUpdate = true
-    for (const [id, ring] of gateRings)
-      ring.visible = map.gates.find((g) => g.id === id)!.act <= act
+    map.gates.forEach((gate, i) =>
+      gateRings.setMatrixAt(
+        i,
+        gate.act <= act ? m4.makeTranslation(gate.x, WATER_Y + 0.4, gate.z) : zero,
+      ),
+    )
+    gateRings.instanceMatrix.needsUpdate = true
   }
   root.add(dots)
   const ringGeo = track(
@@ -276,14 +345,15 @@ export function createDefenseRenderer(): DefenseRenderer {
       depthWrite: false,
     }),
   )
-  const gateRings = new Map<string, THREE.Mesh>()
-  for (const gate of map.gates) {
-    const ring = new THREE.Mesh(ringGeo, ringMat)
-    ring.position.set(gate.x, WATER_Y + 0.4, gate.z)
-    ring.name = `登陆口 ${gate.name}`
-    root.add(ring)
-    gateRings.set(gate.id, ring)
-  }
+  // 登陆口的细双环：一个实例化批次，按幕显示开放的那几个。
+  const gateRings = new THREE.InstancedMesh(ringGeo, ringMat, map.gates.length)
+  gateRings.frustumCulled = false
+  gateRings.name = '登陆口'
+  root.add(gateRings)
+  const shoals = new THREE.Mesh(track(shoalGeometry(map)), vertexMat)
+  shoals.receiveShadow = true
+  shoals.name = '登陆口浅滩'
+  root.add(shoals)
 
   // ---- 海盗母船（Codex B0 模型）、甲板上的待放小船、船首浪与船尾浪 ----
   const ship = MOTHERSHIP_MODEL()
@@ -319,38 +389,75 @@ export function createDefenseRenderer(): DefenseRenderer {
     )
     deckBoats.instanceMatrix.needsUpdate = true
   }
-  // 浪：共用件是 +z 朝前的单位浪，转到 +x 朝前；只有母船在走的时候才有。
-  const wakeMat = track(
-    new THREE.MeshBasicMaterial({
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.75,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    }),
-  )
-  const wake = (geometry: THREE.BufferGeometry, x: number, name: string) => {
-    const mesh = new THREE.Mesh(track(geometry.rotateY(Math.PI / 2)), wakeMat)
-    mesh.position.set(x, WATER_Y + 0.06 - mothership.position.y, 0)
-    mesh.name = name
-    mesh.renderOrder = 1
-    mothership.add(mesh)
-    return mesh
+  // 船首浪：共用件是 +z 朝前的单位浪，套一层转 90° 的枢轴变成 +x 朝前；按航速伸缩，停下就收掉。
+  const bowPivot = new THREE.Group()
+  bowPivot.rotation.y = Math.PI / 2
+  mothership.add(bowPivot)
+  const bowWave = new THREE.Mesh(track(bowWaveKit().build()), vertexMat)
+  bowWave.name = '母船船首浪'
+  bowPivot.add(bowWave)
+  // 尾浪：和珊瑚群岛货轮同一个做法——每航行一小段，在船尾和船舷边「留」下几丛碎白沫，
+  // 留在世界坐标里慢慢散开、缩小、消失，而不是一块粘在船尾的硬板。
+  const trailMesh = new THREE.InstancedMesh(track(foamPatchKit(0).build()), vertexMat, TRAIL)
+  trailMesh.count = TRAIL
+  trailMesh.frustumCulled = false
+  trailMesh.name = '尾浪白沫'
+  root.add(trailMesh)
+  const trail = Array.from({ length: TRAIL }, () => ({
+    on: false,
+    x: 0,
+    z: 0,
+    vx: 0,
+    vz: 0,
+    yaw: 0,
+    size: 1,
+    age: 0,
+  }))
+  let trailNext = 0
+  let trailCount = 0
+  let trailTravel = 0
+  let wakeSpeed = 0
+  const halfL = ship.length / 2,
+    halfW = ship.width / 2
+  const spawnFoam = (
+    x: number,
+    z: number,
+    yaw: number,
+    along: number,
+    across: number,
+    size: number,
+    outward: number,
+  ) => {
+    const fx = Math.cos(yaw),
+      fz = -Math.sin(yaw)
+    const rx = Math.sin(yaw),
+      rz = Math.cos(yaw)
+    const slot = trail[trailNext]!
+    trailNext = (trailNext + 1) % TRAIL
+    slot.x = x + fx * along + rx * across
+    slot.z = z + fz * along + rz * across
+    slot.vx = rx * outward
+    slot.vz = rz * outward
+    const h = Math.sin(trailCount * 127.1 + 311.7) * 43758.5453
+    slot.yaw = (h - Math.floor(h)) * Math.PI * 2
+    slot.size = size
+    slot.age = 0
+    slot.on = true
+    trailCount++
   }
-  const sternWake = wake(
-    sternWakeKit(0, { width: ship.width * 0.6, length: ship.length * 0.7 }).build(),
-    -ship.length / 2,
-    '母船船尾浪',
-  )
-  const bowWave = wake(
-    bowWaveKit({ width: ship.width * 0.7, length: ship.length * 0.25 }).build(),
-    ship.length / 2 - 1,
-    '母船船首浪',
-  )
-  let wakeScale = 0
-  let shipSpeed = 0
-  const lastShip = { x: NaN, z: NaN }
-  let shipYaw = 0
+  let shipYaw = NaN
+  // ---- 护卫舰：一个小批次，按时代换船模几何（同一时间只有一种） ----
+  const escortGeos = new Map<EnemyKind, THREE.BufferGeometry>()
+  for (const look of Object.values(ESCORT_LOOK))
+    if (!escortGeos.has(look.kind))
+      escortGeos.set(look.kind, track(getBoatModel(look.kind).geometry))
+  const emesh = new THREE.InstancedMesh(escortGeos.get(ESCORT_LOOK[1].kind)!, vertexMat, 4)
+  emesh.count = 0
+  emesh.castShadow = true
+  emesh.frustumCulled = false
+  emesh.name = '护卫舰'
+  root.add(emesh)
+  const escortView: { yaw: number; lat: number; travel: number }[] = []
 
   // ---- 炮位与工事 ----
   const plateGeo = track(padDecalGeometry(PAD_DECAL.radius, PAD_DECAL.rim))
@@ -607,38 +714,111 @@ export function createDefenseRenderer(): DefenseRenderer {
     update(sim, extra, dt, selectedPad, armed) {
       const state = sim.state
       const c = state.commander
-      refreshDashes(c.act, c.phase === 'retreat' ? [] : [c.targetCorridor, c.secondCorridor])
+      refreshDashes(
+        c.act,
+        c.prongs.map((p) => p.corridor),
+      )
+      const time = performance.now() / 1000
       {
         const m = state.mothership
-        const ahead = c.phase === 'retreat' ? m.s + m.dir * COMMANDER.retreatSpeed * extra : m.s
+        const ahead = m.s + m.v * extra
         const a = map.ringPoint(ahead),
-          b = map.ringPoint(ahead + m.dir * 2)
+          b = map.ringPoint(ahead + 2)
         const target = Math.atan2(-(b.z - a.z), b.x - a.x)
-        // 掉头时慢慢转过来，不瞬间翻转。
+        // 环线是平滑闭合曲线、只朝前开，船头跟着切线慢慢转（大船转向慢）。
+        if (!Number.isFinite(shipYaw)) shipYaw = target
         const diff = Math.atan2(Math.sin(target - shipYaw), Math.cos(target - shipYaw))
-        shipYaw += diff * Math.min(1, dt * 1.5)
-        const bob = Math.sin((performance.now() / 1000) * 0.8) * 0.08
+        shipYaw += diff * Math.min(1, dt * 0.9)
+        const bob = Math.sin(time * 0.6) * 0.06
         mothership.position.set(a.x, WATER_Y + bob, a.z)
-        const time = performance.now() / 1000
-        mothership.rotation.set(0, shipYaw, Math.sin(time * 0.6) * 0.012)
+        mothership.rotation.set(
+          Math.sin(time * 0.45) * 0.008,
+          shipYaw,
+          Math.sin(time * 0.37) * 0.014,
+        )
         rig.rotation.x = Math.sin(time * 0.7) * 0.012
         flag.rotation.y = Math.sin(time * 2.1) * 0.25
         deckBoats.count = Math.min(m.stock, deckSlots.length)
-        // 母船在走（巡航赶路、撤退）才拖浪；停泊集结、放船时浪慢慢收掉。
-        // 用这一帧母船真实挪了多远估航速（逻辑 20Hz、渲染 60Hz，所以做平滑）。
-        if (dt > 0 && Number.isFinite(lastShip.x)) {
-          const moved = Math.hypot(a.x - lastShip.x, a.z - lastShip.z) / dt
-          shipSpeed += (Math.min(moved, 20) - shipSpeed) * Math.min(1, dt * 3)
+        // 浪的大小跟着平滑过的真实航速（模拟里的 v），停下来慢慢收掉。
+        if (dt > 0) wakeSpeed += (m.v - wakeSpeed) * (1 - Math.exp(-dt * 1.5))
+        const ratio = Math.min(1.6, wakeSpeed / COMMANDER.cruiseSpeed)
+        trailTravel += wakeSpeed * dt
+        if (ratio > 0.12 && trailTravel >= TRAIL_SPACING) {
+          trailTravel = 0
+          const k = 0.6 + 0.5 * Math.min(1, ratio)
+          const jitter = Math.sin(trailCount * 1.7) * 0.6
+          spawnFoam(a.x, a.z, shipYaw, -halfL + 0.2, -1.4, 1.15 * k, -0.18)
+          spawnFoam(a.x, a.z, shipYaw, -halfL + 0.2, 1.4, 1.15 * k, 0.18)
+          spawnFoam(a.x, a.z, shipYaw, -halfL - 1.2, jitter, 1.4 * k, 0)
+          spawnFoam(a.x, a.z, shipYaw, halfL * 0.45, -halfW - 0.4, 0.8 * k, -0.3)
+          spawnFoam(a.x, a.z, shipYaw, halfL * 0.45, halfW + 0.4, 0.8 * k, 0.3)
         }
-        lastShip.x = a.x
-        lastShip.z = a.z
-        const target01 = Math.min(1, shipSpeed / COMMANDER.cruiseSpeed)
-        wakeScale += (target01 - wakeScale) * Math.min(1, dt * 0.8)
-        for (const w of [sternWake, bowWave]) {
-          w.visible = wakeScale > 0.03
-          w.scale.set(wakeScale, 1, 0.6 + 0.4 * wakeScale)
-          w.position.y = -bob + 0.06
+        bowWave.visible = ratio > 0.04
+        if (bowWave.visible) {
+          const pulse = 1 + 0.06 * Math.sin(time * 2.3)
+          bowPivot.position.y = -bob
+          bowWave.position.set(0, 0.06, halfL + 0.9)
+          bowWave.scale.set((5 + ratio * 2) * pulse, 1, 5 + 7 * Math.min(1, ratio))
         }
+
+        // 护卫舰：编队时在母船后面左右错开，脱离编队后走中线；船头跟着航向慢慢转。
+        const look = ESCORT_LOOK[c.act]
+        emesh.geometry = escortGeos.get(look.kind)!
+        emesh.count = 0
+        m.escorts.forEach((e, k) => {
+          const view = (escortView[k] ??= { yaw: NaN, lat: 0, travel: 0 })
+          const es = e.s + (e.mode === 'station' ? 0 : e.dir * e.v * extra)
+          const p = map.ringPoint(es),
+            q = map.ringPoint(es + e.dir * 2)
+          const want = Math.atan2(-(q.z - p.z), q.x - p.x)
+          if (!Number.isFinite(view.yaw)) view.yaw = want
+          if (e.v > 0.05 || e.mode === 'follow') {
+            const d = Math.atan2(Math.sin(want - view.yaw), Math.cos(want - view.yaw))
+            view.yaw += d * Math.min(1, dt * 1.4)
+          }
+          const latTarget = e.mode === 'follow' ? (k % 2 ? -7 : 7) : 0
+          view.lat += (latTarget - view.lat) * Math.min(1, dt * 0.4)
+          const tx = (q.x - p.x) / 2,
+            tz = (q.z - p.z) / 2
+          const x = p.x - tz * view.lat * e.dir,
+            z = p.z + tx * view.lat * e.dir
+          tmpQ.setFromAxisAngle(yAxis, view.yaw)
+          tmpP.set(x, WATER_Y + 0.1 + Math.sin(time * 1.6 + k * 2.1) * 0.07, z)
+          tmpS.setScalar(look.scale)
+          emesh.setMatrixAt(emesh.count++, m4.compose(tmpP, tmpQ, tmpS))
+          view.travel += e.v * dt
+          if (e.v > 0.4 && view.travel >= ESCORT_TRAIL_SPACING) {
+            view.travel = 0
+            const L = ENEMIES[look.kind].length * look.scale
+            spawnFoam(x, z, view.yaw, -L * 0.5, 0, 0.75, 0)
+            spawnFoam(x, z, view.yaw, L * 0.25, -1.2 * look.scale, 0.45, -0.25)
+            spawnFoam(x, z, view.yaw, L * 0.25, 1.2 * look.scale, 0.45, 0.25)
+          }
+        })
+        emesh.instanceMatrix.needsUpdate = true
+
+        // 留在水面上的白沫：慢慢散开、缩小，到寿命就收掉。
+        trail.forEach((slot, i) => {
+          if (!slot.on) {
+            trailMesh.setMatrixAt(i, zero)
+            return
+          }
+          slot.age += dt
+          const u = slot.age / TRAIL_LIFE
+          if (u >= 1) {
+            slot.on = false
+            trailMesh.setMatrixAt(i, zero)
+            return
+          }
+          slot.x += slot.vx * dt
+          slot.z += slot.vz * dt
+          const sc = slot.size * (0.55 + 1.1 * Math.sqrt(u)) * (1 - u * u)
+          tmpQ.setFromAxisAngle(yAxis, slot.yaw + slot.age * 0.1)
+          tmpP.set(slot.x, WATER_Y + 0.04 + (i % 6) * 0.004, slot.z)
+          tmpS.setScalar(sc)
+          trailMesh.setMatrixAt(i, m4.compose(tmpP, tmpQ, tmpS))
+        })
+        trailMesh.instanceMatrix.needsUpdate = true
       }
       // 炮位 / 工事
       rangeRing.visible = false
@@ -703,7 +883,7 @@ export function createDefenseRenderer(): DefenseRenderer {
         if (counts[enemy.kind] >= MAX_ENEMIES) continue
         const def = ENEMIES[enemy.kind]
         const ahead =
-          enemy.alive && !enemy.landed
+          enemy.alive && !enemy.landed && enemy.wait <= 0
             ? Math.min(enemy.route.length, enemy.s + enemy.speed * extra)
             : enemy.s
         const pose = enemyPose(enemy, ahead)
@@ -724,6 +904,8 @@ export function createDefenseRenderer(): DefenseRenderer {
         mesh.setMatrixAt(i, m4.compose(tmpP, tmpQ, tmpS))
         const hurtFrac = enemy.hp / enemy.maxHp
         if (enemy.flash > 0) color.setRGB(2.2, 1.6, 1.1)
+        else if (enemy.role === 'scout')
+          color.setRGB(1.35, 1.25, 0.55) // 侦察船：发黄，一眼认得出来
         else color.setRGB(1, 0.55 + hurtFrac * 0.45, 0.55 + hurtFrac * 0.45)
         mesh.setColorAt(i, color)
         if (enemy.alive && hurtFrac < 0.999 && bars < MAX_ENEMIES) {
@@ -820,6 +1002,9 @@ export function createDefenseRenderer(): DefenseRenderer {
       for (const mesh of Object.values(enemyMeshes)) mesh.dispose()
       enemyBars.dispose()
       dots.dispose()
+      gateRings.dispose()
+      trailMesh.dispose()
+      emesh.dispose()
       Object.values(projectileMeshes).forEach((m) => m.dispose())
       root.removeFromParent()
       root.clear()

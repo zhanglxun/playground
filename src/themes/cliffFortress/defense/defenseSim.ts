@@ -28,6 +28,8 @@ import {
   freshCommander,
   freshMothership,
   isClimax,
+  resetEscorts,
+  rushMainCorridor,
   stepCommander,
   type CommanderHost,
   type CommanderPhase,
@@ -62,6 +64,12 @@ export interface Enemy {
   lat: number
   /** 摇摆相位。 */
   phase: number
+  /** 进攻船 / 侦察船（侦察船不登陆、不开火，走完航线就回母船报信）。 */
+  role: 'assault' | 'scout'
+  /** 第几路（侦察船为 -1）。 */
+  prong: number
+  /** 在船舷边排队还要等几秒才出发（`Infinity` = 等出击命令）。 */
+  wait: number
   /** 已经靠岸登陆：停在终点洗劫，直到被击沉。 */
   landed: boolean
   landTimer: number
@@ -114,7 +122,8 @@ export type DefenseEvent =
   | { type: 'towerHit'; padId: string }
   | { type: 'towerDown'; padId: string }
   | { type: 'commander'; phase: CommanderPhase; gate: string | null; act: ActId }
-  | { type: 'launch'; x: number; z: number; kind: EnemyKind }
+  | { type: 'launch'; x: number; z: number; kind: EnemyKind; role: 'assault' | 'scout' }
+  | { type: 'scout'; result: 'back' | 'lost'; gate: string | null }
   | { type: 'assaultClear'; act: ActId; climax: boolean; reward: number }
   | { type: 'actClear'; act: ActId; reward: number }
   | { type: 'victory' }
@@ -137,6 +146,8 @@ export interface DefenseState {
 export type CommandResult = { ok: true } | { ok: false; reason: string }
 
 const SUBSTEP = 1 / 20
+/** 测试台跳幕时金币至少补到这么多（够在这一幕摆出像样的防线）。 */
+const DEBUG_COINS: Readonly<Record<ActId, number>> = { 1: 400, 2: 1200, 3: 2600 }
 const SINK_SECONDS = 1.2
 
 /** 无随机数的确定性散列（0–1）：同一艘船永远得到同样的偏移与速度。 */
@@ -168,6 +179,8 @@ export class DefenseSim {
   private nextId = 1
   private accumulator = 0
   private checkpoint: DefenseCheckpoint | null = null
+  /** 测试台：防线耐久不会掉到 0。 */
+  debugInvincible = false
   readonly map: SeaMap
   private readonly host: CommanderHost
 
@@ -178,8 +191,9 @@ export class DefenseSim {
     this.host = {
       map,
       defenseScore: (corridor) => this.defenseScore(corridor),
-      enemiesAlive: () => this.state.enemies.filter((e) => e.alive).length,
-      dispatch: (kind, route) => this.spawn(kind, route),
+      enemiesAlive: () => this.state.enemies.filter((e) => e.alive && e.role === 'assault').length,
+      dispatch: (kind, route, opts) => this.spawn(kind, route, opts),
+      release: () => this.release(),
       onPhase: (phase, c) => {
         if (phase === 'muster') this.checkpoint = this.save()
         this.events.push({ type: 'commander', phase, gate: c.targetGate, act: c.act })
@@ -383,6 +397,8 @@ export class DefenseSim {
     if (c.timer <= 0) return { ok: false, reason: '母船正在赶往集结点' }
     this.state.coins += this.hurryBonus()
     c.timer = 0
+    // 母船改去朝前最近的那条主攻走廊，不再绕远路。
+    rushMainCorridor(c, this.state.mothership, this.map)
     return { ok: true }
   }
 
@@ -438,6 +454,8 @@ export class DefenseSim {
       timer: COMMANDER.cruise[1],
     })
     s.mothership.s = save.mothershipS % this.map.ring.length
+    s.mothership.v = 0
+    resetEscorts(s.mothership, save.act, this.map.ring.length)
     if (isClimax(s.commander)) s.mothership.stockMax = COMMANDER.climaxStockMax
     s.mothership.stock = s.mothership.stockMax
     this.checkpoint = structuredClone(save)
@@ -451,6 +469,67 @@ export class DefenseSim {
     this.restore(this.checkpoint)
     this.state.best = best
     return { ok: true }
+  }
+
+  // ---------- 测试台（开发版 / ?defenseTest=1） ----------
+
+  /**
+   * 直接跳到某一幕的某次进攻（`assault` = 本幕常规次数时是幕末总攻），清场后从短巡航开始；
+   * 金币至少补到这一幕的测试预算，已建的工事保留。
+   */
+  debugJump(act: ActId, assault = 0): void {
+    const s = this.state
+    if (s.phase !== 'play') this.restart()
+    const c = s.commander
+    s.enemies = []
+    s.shells = []
+    Object.assign(c, freshCommander(), {
+      act,
+      assault: Math.min(assault, ACTS[act].assaults),
+      totalAssaults: c.totalAssaults,
+      tension: c.tension,
+      timer: 8,
+    })
+    s.mothership.v = 0
+    resetEscorts(s.mothership, act, this.map.ring.length)
+    s.mothership.stockMax = isClimax(c) ? COMMANDER.climaxStockMax : COMMANDER.stockMax
+    s.mothership.stock = s.mothership.stockMax
+    s.coins = Math.max(s.coins, DEBUG_COINS[act])
+    s.coreHp = s.coreMax
+    this.checkpoint = null
+  }
+
+  /** 跳过等待：巡航计时清零、母船直接停到主攻走廊入口、侦察算回报，马上进入集结。 */
+  debugAssaultNow(): void {
+    const s = this.state
+    const c = s.commander
+    if (s.phase !== 'play' || c.phase === 'assault') return
+    if (c.phase === 'retreat') {
+      c.phase = 'cruise'
+      c.timer = 0
+      return
+    }
+    if (c.phase === 'cruise') {
+      c.timer = 0
+      if (!c.prongs.length) stepCommander(c, s.mothership, this.host, 0)
+      const main = this.map.corridors.find((k) => k.id === c.targetCorridor)
+      if (main) {
+        s.mothership.s = main.ringS
+        s.mothership.v = 0
+      }
+      for (const e of s.mothership.escorts) {
+        const prong = c.prongs.find((p) => s.mothership.escorts.indexOf(e) === p.source)
+        const k = prong && this.map.corridors.find((x) => x.id === prong.corridor)
+        if (k) {
+          e.s = k.ringS
+          e.v = 0
+          e.mode = 'station'
+        }
+      }
+      for (const e of s.enemies) if (e.role === 'scout') e.alive = false
+      s.enemies = s.enemies.filter((e) => e.alive)
+      if (c.scout === 'none' || c.scout === 'out') c.scout = 'back'
+    } else if (c.phase === 'muster') c.timer = Math.min(c.timer, 3)
   }
 
   // ---------- 推进 ----------
@@ -477,6 +556,7 @@ export class DefenseSim {
     this.updateTowers(dt)
     this.updateShells(dt)
     this.settleSinking(dt)
+    if (this.debugInvincible && s.coreHp < 1) s.coreHp = 1
     if (s.coreHp <= 0) {
       s.coreHp = 0
       s.phase = 'over'
@@ -484,13 +564,18 @@ export class DefenseSim {
     }
   }
 
-  private spawn(kind: EnemyKind, route: Route): void {
-    if (this.state.enemies.length >= LIMITS.enemies) return
+  private spawn(
+    kind: EnemyKind,
+    route: Route,
+    opts: { wait: number; prong: number; role: 'assault' | 'scout' },
+  ): boolean {
+    if (this.state.enemies.length >= LIMITS.enemies) return false
     const def = ENEMIES[kind]
+    const scout = opts.role === 'scout'
     const hp = Math.round(def.hp * hpMultiplier(this.state.commander.totalAssaults))
     const id = this.nextId++
     const start = routePose(route, 0)
-    this.events.push({ type: 'launch', x: start.x, z: start.z, kind })
+    this.events.push({ type: 'launch', x: start.x, z: start.z, kind, role: opts.role })
     this.state.enemies.push({
       id,
       kind,
@@ -498,9 +583,13 @@ export class DefenseSim {
       s: 0,
       hp,
       maxHp: hp,
-      speed: def.speed * (0.82 + unit(id, 2) * 0.36),
-      lat: (unit(id, 1) - 0.5) * 5,
+      speed: scout ? def.speed * COMMANDER.scoutSpeed : def.speed * (0.82 + unit(id, 2) * 0.36),
+      // 侦察船走中线（原路往返）；进攻船各走各的偏移。
+      lat: scout ? 0 : (unit(id, 1) - 0.5) * 5,
       phase: unit(id, 3) * Math.PI * 2,
+      role: opts.role,
+      prong: opts.prong,
+      wait: opts.wait,
       landed: false,
       landTimer: 0,
       flash: 0,
@@ -508,6 +597,18 @@ export class DefenseSim {
       sink: 0,
       gunCooldown: 1,
     })
+    return true
+  }
+
+  /** 出击命令：各路排队等着的船按吊下水的顺序，一艘接一艘出发。 */
+  private release(): void {
+    const rank = new Map<number, number>()
+    for (const e of this.state.enemies) {
+      if (!e.alive || e.wait !== Infinity) continue
+      const k = rank.get(e.prong) ?? 0
+      rank.set(e.prong, k + 1)
+      e.wait = k * COMMANDER.dispatchGap
+    }
   }
 
   private moveEnemies(dt: number): void {
@@ -516,10 +617,25 @@ export class DefenseSim {
       if (!enemy.alive) continue
       const def = ENEMIES[enemy.kind]
       enemy.flash = Math.max(0, enemy.flash - dt * 5)
+      if (enemy.wait > 0) {
+        // 在船舷边排队：不走、不开火。
+        enemy.wait = Math.max(0, enemy.wait - dt)
+        continue
+      }
       if (!enemy.landed) {
         enemy.s = Math.min(enemy.route.length, enemy.s + enemy.speed * dt)
       }
       const pose = enemyPose(enemy)
+      if (enemy.role === 'scout') {
+        if (enemy.s >= enemy.route.length) {
+          // 回到母船：报信，收起来。
+          enemy.alive = false
+          enemy.sink = 1
+          s.commander.scout = 'back'
+          this.events.push({ type: 'scout', result: 'back', gate: s.commander.targetGate })
+        }
+        continue
+      }
       if (def.gun) {
         enemy.gunCooldown -= dt
         if (enemy.gunCooldown <= 0) {
@@ -688,14 +804,19 @@ export class DefenseSim {
         if (enemy.hp <= 0) {
           enemy.alive = false
           enemy.sink = 0.001
-          s.coins += def.bounty
+          const bounty = enemy.role === 'scout' ? COMMANDER.scoutBounty : def.bounty
+          s.coins += bounty
           this.events.push({
             type: 'kill',
             x: pose.x,
             z: pose.z,
             kind: enemy.kind,
-            bounty: def.bounty,
+            bounty,
           })
+          if (enemy.role === 'scout') {
+            s.commander.scout = 'lost'
+            this.events.push({ type: 'scout', result: 'lost', gate: s.commander.targetGate })
+          }
         }
       }
       this.events.push({

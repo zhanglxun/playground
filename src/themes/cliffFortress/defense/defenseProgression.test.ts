@@ -36,6 +36,9 @@ function stationary(kind: Enemy['kind'], id = 990): Enemy {
     alive: true,
     sink: 0,
     gunCooldown: 0,
+    role: 'assault',
+    prong: 0,
+    wait: 0,
   }
 }
 

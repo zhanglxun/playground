@@ -15,8 +15,13 @@ const base: DefenseView = {
   climax: false,
   commander: 'cruise',
   commanderSeconds: 12,
-  targetGate: '石桥桥洞',
-  status: '母船巡航中，正驶向石桥桥洞 · 12 秒后集结',
+  targetGate: '东岸浅滩',
+  targetGates: ['东岸浅滩'],
+  scout: 'none',
+  escorts: 1,
+  mechanism: '第一幕：4 次常规进攻 + 幕末总攻，打退总攻进入第二幕 · 这次 1 路',
+  test: { speed: 1, invincible: false },
+  status: '母船巡航中，主攻东岸浅滩 · 12 秒后集结',
   mothershipStock: 9,
   mothershipStockMax: 12,
   hurryBonus: 6,
@@ -48,7 +53,7 @@ const base: DefenseView = {
   armed: null,
   rebuildCost: 40,
   sellRefund: 63,
-  gateNames: ['海湾沙滩', '石桥桥洞'],
+  gateNames: ['海湾沙滩', '东岸浅滩'],
   enemyNames: ['弓手划艇'],
   selected: null,
   message: null,
@@ -62,13 +67,13 @@ describe('海防战况卡', () => {
     expect(html).toContain('aria-label="海防战况"')
     expect(html).toContain('第一幕')
     expect(html).toContain('第 2/4 次进攻')
-    expect(html).toContain('母船巡航中，正驶向石桥桥洞')
+    expect(html).toContain('母船巡航中，主攻东岸浅滩')
     expect(html).toContain('母船甲板 <b>9</b> 艘')
     expect(html).toContain('aria-label="金币 240"')
     expect(html).toContain('防线耐久 24 / 24')
     expect(html).toContain('迎战')
     expect(html).toContain('+6 🪙')
-    expect(html).toContain('海湾沙滩、石桥桥洞')
+    expect(html).toContain('海湾沙滩、东岸浅滩')
     expect(html).not.toContain('defense-meter low')
   })
 

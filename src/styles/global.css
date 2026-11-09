@@ -5167,6 +5167,44 @@ button:disabled {
   font-weight: 850;
 }
 
+.defense-test {
+  border-top: 1px dashed rgb(255 255 255 / 22%);
+  padding-top: 6px;
+  font-size: 0.8rem;
+}
+
+.defense-test summary {
+  cursor: pointer;
+  opacity: 0.8;
+}
+
+.defense-test-note {
+  margin: 6px 0;
+  opacity: 0.85;
+}
+
+.defense-test-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.defense-test-row button {
+  flex: 1 1 auto;
+  min-height: 30px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 12%);
+  color: inherit;
+  font-size: 0.78rem;
+}
+
+.defense-test-row button[aria-pressed='true'] {
+  background: #1f6b6b;
+  color: #fff;
+}
+
 .defense-go-bonus {
   padding: 1px 6px;
   border-radius: 6px;

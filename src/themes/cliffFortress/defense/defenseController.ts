@@ -14,7 +14,7 @@ import {
   type ActId,
   type Era,
 } from './defenseData'
-import { isClimax, type CommanderPhase } from './pirateCommander'
+import { isClimax, prongCount, type CommanderPhase, type ScoutState } from './pirateCommander'
 import { PADS } from './defensePads'
 import { createDefenseRenderer } from './defenseRender'
 import { DefenseSim, type CommandResult, type DefenseEvent } from './defenseSim'
@@ -34,8 +34,18 @@ export interface DefenseView {
   /** 海盗指挥官此刻在做什么，以及剩余秒数（巡航/集结/撤退时有意义）。 */
   commander: CommanderPhase
   commanderSeconds: number
-  /** 母船要去打的登陆口名字。 */
+  /** 母船要去打的登陆口名字（主攻）。 */
   targetGate: string | null
+  /** 这次进攻的所有登陆口（多路时不止一个，主攻在前）。 */
+  targetGates: string[]
+  /** 侦察船：没放 / 在外面 / 回去报信了 / 被击沉。 */
+  scout: ScoutState
+  /** 护卫舰数量。 */
+  escorts: number
+  /** 一句话讲清这一幕怎么推进（测试台与引导用）。 */
+  mechanism: string
+  /** 测试台状态。 */
+  test: { speed: number; invincible: boolean }
   /** 一句话战况（HUD 直接显示）。 */
   status: string
   mothershipStock: number
@@ -98,6 +108,15 @@ export type DefenseCommand =
   | { type: 'restart' }
   | { type: 'deselect' }
   | { type: 'arm'; tower: string | null }
+  | { type: 'test'; action: TestAction }
+
+/** 测试台指令（开发版或网址带 `?defenseTest=1` 时 HUD 才显示）。 */
+export type TestAction =
+  | { kind: 'jump'; act: ActId; climax?: boolean }
+  | { kind: 'assaultNow' }
+  | { kind: 'coins'; amount: number }
+  | { kind: 'invincible' }
+  | { kind: 'speed'; speed: number }
 
 export interface DefenseController {
   readonly root: THREE.Group
@@ -138,6 +157,7 @@ export function createDefenseController(): DefenseController {
   let publishAccum = 0
   let saveAccum = 0
   let tutorialDone = false
+  let testSpeed = 1
   let persistence: { storage: Pick<Storage, 'getItem' | 'setItem'>; key: string } | null = null
   let lastSave = ''
   const persist = () => {
@@ -166,23 +186,44 @@ export function createDefenseController(): DefenseController {
       : `${ACT_NAMES[act]} · 第 ${n + 1} 次进攻`
   }
 
+  const targetGates = () => sim.state.commander.prongs.map((p) => gateName(p.gate) ?? p.gate)
+
   const statusLine = (): string => {
     const s = sim.state
     const c = s.commander
     if (s.phase === 'victory') return '海盗母船败退，崖岛守住了！'
     if (s.phase === 'over') return '防线失守'
-    const gate = gateName(c.targetGate) ?? '海岸'
+    const gates = targetGates()
+    const gate = gates[0] ?? '海岸'
+    const others = gates.slice(1)
+    const split = others.length ? `，护卫舰分兵去${others.join('、')}` : ''
     const sec = Math.max(0, Math.ceil(c.timer))
     switch (c.phase) {
       case 'cruise':
-        return c.timer > 0 ? `母船巡航中，正驶向${gate} · ${sec} 秒后集结` : `母船正赶往${gate}外海`
+        if (c.scout === 'out') return `侦察船正摸向${gate}——击沉它，海盗就摸不清你的布防`
+        return c.timer > 0
+          ? `母船巡航中，主攻${gate}${split} · ${sec} 秒后集结`
+          : `母船正赶往${gate}外海${split}`
       case 'muster':
-        return `⚠ 海盗在${gate}外集结！${sec} 秒后进攻`
+        return `⚠ 海盗在${gates.join('、')}外集结，正放船下水！${sec} 秒后进攻`
       case 'assault':
-        return isClimax(c) ? `幕末总攻！守住${gate}` : `海盗来袭：${gate}`
+        if (isClimax(c))
+          return gates.length >= 4
+            ? '全面总攻！四个登陆口同时来袭'
+            : `幕末总攻！${gates.length} 路：${gates.join('、')}`
+        return `海盗来袭：${gates.join('、')}`
       case 'retreat':
         return '母船撤退补给中 · 抓紧修补工事'
     }
+  }
+
+  const mechanism = (): string => {
+    const c = sim.state.commander
+    const def = ACTS[c.act]
+    const n = prongCount(c)
+    return `${ACT_NAMES[c.act]}：${def.assaults} 次常规进攻 + 幕末总攻，打退总攻进入${
+      c.act < 3 ? ACT_NAMES[(c.act + 1) as ActId] : '胜利'
+    } · 这次 ${n} 路${n > 1 ? '（护卫舰分兵）' : ''}`
   }
 
   const getView = (): DefenseView => {
@@ -205,6 +246,11 @@ export function createDefenseController(): DefenseController {
       commander: c.phase,
       commanderSeconds: Math.max(0, Math.ceil(c.timer)),
       targetGate: gateName(c.targetGate),
+      targetGates: targetGates(),
+      scout: c.scout,
+      escorts: s.mothership.escorts.length,
+      mechanism: mechanism(),
+      test: { speed: testSpeed, invincible: sim.debugInvincible },
       status: statusLine(),
       mothershipStock: s.mothership.stock,
       mothershipStockMax: s.mothership.stockMax,
@@ -225,7 +271,7 @@ export function createDefenseController(): DefenseController {
       coreHp: s.coreHp,
       coreMax: s.coreMax,
       bestLabel: progressLabel(Math.max(s.best, sim.progress())),
-      enemiesLeft: s.enemies.filter((e) => e.alive).length,
+      enemiesLeft: s.enemies.filter((e) => e.alive && e.role === 'assault').length,
       towerName: def.name,
       towerCost: def.cost,
       towerRange: def.range,
@@ -278,7 +324,13 @@ export function createDefenseController(): DefenseController {
             : '海盗母船败退！',
         )
       else if (e.type === 'commander' && e.phase === 'muster')
-        say(`海盗在${gateName(e.gate) ?? '海岸'}外集结！`)
+        say(`海盗在${targetGates().join('、') || '海岸'}外集结！`)
+      else if (e.type === 'scout')
+        say(
+          e.result === 'lost'
+            ? '击沉侦察船！海盗这次摸不清布防，兵力减弱'
+            : `侦察船回到母船：海盗摸清了${gateName(e.gate) ?? '海岸'}的布防`,
+        )
       else if (e.type === 'towerDown') say('有工事被打垮了，点它的废墟可以重建')
       else if (e.type === 'over') say('要塞失守了…')
     }
@@ -292,7 +344,7 @@ export function createDefenseController(): DefenseController {
     root: renderer.root,
     sim,
     step(dt) {
-      sim.step(dt)
+      sim.step(dt * testSpeed)
       extra = 0
       handleEvents(sim.drainEvents())
       messageLeft -= dt
@@ -389,6 +441,23 @@ export function createDefenseController(): DefenseController {
           armed = command.tower
           if (armed) selected = null
           break
+        case 'test': {
+          const a = command.action
+          tutorialDone = true
+          if (a.kind === 'jump') {
+            sim.debugJump(a.act, a.climax ? ACTS[a.act].assaults : 0)
+            say(`测试：跳到${ACT_NAMES[a.act]}${a.climax ? '幕末总攻' : '开头'}`)
+          } else if (a.kind === 'assaultNow') {
+            sim.debugAssaultNow()
+            say('测试：海盗马上集结出击')
+          } else if (a.kind === 'coins') {
+            sim.state.coins += a.amount
+          } else if (a.kind === 'invincible') {
+            sim.debugInvincible = !sim.debugInvincible
+            say(sim.debugInvincible ? '测试：防线不会失守' : '测试：恢复正常耐久')
+          } else if (a.kind === 'speed') testSpeed = Math.max(1, Math.min(10, a.speed))
+          break
+        }
       }
       persist()
       publish(true)

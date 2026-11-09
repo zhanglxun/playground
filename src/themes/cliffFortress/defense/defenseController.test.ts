@@ -39,7 +39,7 @@ describe('海防控制器', () => {
     expect(c.getView().status).toMatch(/母船巡航中/)
     expect(c.getView().canHurry).toBe(true)
     c.command({ type: 'hurry' })
-    for (let i = 0; i < 20 * 200 && c.getView().enemiesLeft === 0; i++) {
+    for (let i = 0; i < 20 * 400 && c.getView().commander !== 'assault'; i++) {
       c.step(0.05)
       c.frame(1 / 60)
     }

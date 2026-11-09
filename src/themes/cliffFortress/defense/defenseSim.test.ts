@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ARROW, CORE, START_COINS, TOWERS, type TowerKind } from './defenseData'
+import { ACTS, ARROW, COMMANDER, CORE, START_COINS, TOWERS, type TowerKind } from './defenseData'
 import { CORE_POSITION, PADS } from './defensePads'
 import { DefenseSim, enemyPose, type Enemy } from './defenseSim'
 import { buildRoute } from './routes'
@@ -32,18 +32,20 @@ function playCampaign(strategy: 'none' | 'arrows' | 'smart', limitSeconds = 3600
       for (const tower of sim.state.towers.values())
         if (tower.state === 'ruin') sim.rebuild(tower.padId)
       const count = (gid: string) => near(gid).filter((p) => sim.state.towers.has(p.id)).length
+      const targets = new Set(c.prongs.map((p) => p.gate))
       const order = sim.map.gates
         .filter((g) => g.act <= sim.act)
         .sort(
           (a, b) =>
-            (a.id === c.targetGate ? -100 : count(a.id)) -
-            (b.id === c.targetGate ? -100 : count(b.id)),
+            (targets.has(a.id) ? -100 : 0) +
+            count(a.id) -
+            ((targets.has(b.id) ? -100 : 0) + count(b.id)),
         )
       let built = false
       for (const g of order) {
         const free = near(g.id).find((p) => !sim.state.towers.has(p.id))
         if (!free) continue
-        if (strategy === 'smart' && count(g.id) >= 3 && g.id !== c.targetGate) continue
+        if (strategy === 'smart' && count(g.id) >= 3 && !targets.has(g.id)) continue
         for (const k of kinds)
           if (sim.build(free.id, k).ok) {
             built = true
@@ -51,9 +53,9 @@ function playCampaign(strategy: 'none' | 'arrows' | 'smart', limitSeconds = 3600
           }
         break
       }
-      if (!built && strategy === 'smart' && c.targetGate)
-        for (const p of near(c.targetGate))
-          if (sim.state.towers.has(p.id) && sim.upgrade(p.id).ok) break
+      if (!built && strategy === 'smart')
+        for (const gid of targets)
+          for (const p of near(gid)) if (sim.state.towers.has(p.id) && sim.upgrade(p.id).ok) break
     }
     sim.step(0.05)
   }
@@ -151,30 +153,91 @@ describe('母船战役流程', () => {
     expect(sim.state.coreHp).toBeLessThanOrEqual(CORE.maxHp)
   })
 
-  it('小船从母船出发，沿各自的偏移航线走，一直在水上', () => {
+  it('侦察船从母船出发、原路回到母船；进攻船从船舷边排队出发，各走偏移航线，一直在水上', () => {
     const sim = new DefenseSim(PADS)
     sim.hurry()
     const lats = new Set<number>()
-    let first: Enemy | undefined
-    let shipAtLaunch: { x: number; z: number } | undefined
-    for (let i = 0; i < 20 * 90; i++) {
+    let scout: Enemy | undefined
+    let shipAtScout: { x: number; z: number } | undefined
+    let boat: Enemy | undefined
+    let shipAtMuster: { x: number; z: number } | undefined
+    let scoutBack = false
+    for (let i = 0; i < 20 * 300 && sim.state.commander.phase !== 'retreat'; i++) {
       sim.step(0.05)
-      if (!first && sim.state.enemies.length) {
-        first = sim.state.enemies[0]
-        shipAtLaunch = sim.map.ringPoint(sim.state.mothership.s)
+      for (const ev of sim.drainEvents())
+        if (ev.type === 'scout' && ev.result === 'back') scoutBack = true
+      if (!scout) {
+        scout = sim.state.enemies.find((e) => e.role === 'scout')
+        if (scout) shipAtScout = sim.map.ringPoint(sim.state.mothership.s)
+      }
+      if (!boat) {
+        boat = sim.state.enemies.find((e) => e.role === 'assault')
+        if (boat) shipAtMuster = sim.map.ringPoint(sim.state.mothership.s)
       }
       for (const e of sim.state.enemies) {
-        lats.add(Math.round(e.lat * 10))
+        if (e.role === 'assault') lats.add(Math.round(e.lat * 10))
         const p = enemyPose(e)
         const land =
           containsPoint(p.x, p.z, CLIFF_LAYOUT.main) || containsPoint(p.x, p.z, CLIFF_LAYOUT.fort)
         expect(land, `enemy ${e.id}`).toBe(false)
       }
+      // 没有工事：让船自己登陆后清场，好走完一次进攻。
+      if (sim.state.commander.phase === 'assault')
+        for (const e of sim.state.enemies) if (e.landed) e.hp = 0
+      for (const e of sim.state.enemies)
+        if (e.alive && e.hp <= 0) {
+          e.alive = false
+          e.sink = 1
+        }
     }
+    expect(scout).toBeDefined()
+    expect(scoutBack).toBe(true)
+    const start = scout!.route.points[0]!
+    expect(Math.hypot(start[0] - shipAtScout!.x, start[1] - shipAtScout!.z)).toBeLessThan(1)
+    expect(boat).toBeDefined()
+    const b0 = boat!.route.points[0]!
+    expect(Math.hypot(b0[0] - shipAtMuster!.x, b0[1] - shipAtMuster!.z)).toBeLessThan(16)
     expect(lats.size).toBeGreaterThan(2)
-    expect(first).toBeDefined()
-    const start = first!.route.points[0]!
-    expect(Math.hypot(start[0] - shipAtLaunch!.x, start[1] - shipAtLaunch!.z)).toBeLessThan(1)
+  })
+
+  it('击沉侦察船：拿赏金，这次进攻兵力减弱', () => {
+    const sim = new DefenseSim(PADS)
+    sim.hurry()
+    for (let i = 0; i < 20 * 200 && !sim.state.enemies.some((e) => e.role === 'scout'); i++)
+      sim.step(0.05)
+    const scout = sim.state.enemies.find((e) => e.role === 'scout')!
+    const coins = sim.state.coins
+    // 模拟一发炮弹正中侦察船。
+    sim.state.shells.push({
+      id: 9999,
+      weapon: 'shell',
+      damage: 9999,
+      splash: 0,
+      targetEnemy: scout.id,
+      ey: 0,
+      sx: 0,
+      sy: 0,
+      sz: 0,
+      ...((p) => ({ ex: p.x, ez: p.z }))(enemyPose(scout)),
+      t: 0,
+      duration: 0.01,
+    })
+    sim.step(0.1)
+    expect(sim.state.commander.scout).toBe('lost')
+    expect(sim.state.coins).toBe(coins + COMMANDER.scoutBounty)
+    expect(sim.drainEvents().some((e) => e.type === 'scout' && e.result === 'lost')).toBe(true)
+  })
+
+  it('测试台：跳到第三幕总攻，立即出击，四路同时来袭', () => {
+    const sim = new DefenseSim(PADS)
+    sim.debugJump(3, ACTS[3].assaults)
+    expect(sim.act).toBe(3)
+    expect(sim.state.coins).toBeGreaterThanOrEqual(2600)
+    expect(sim.state.mothership.escorts).toHaveLength(3)
+    sim.debugAssaultNow()
+    for (let i = 0; i < 20 * 120 && sim.state.commander.phase !== 'assault'; i++) sim.step(0.05)
+    expect(sim.state.commander.phase).toBe('assault')
+    expect(new Set(sim.state.commander.prongs.map((p) => p.gate)).size).toBe(4)
   })
 
   it('登陆成功的海盗留在岸上洗劫：扣防线耐久、抢金币，直到被击沉；击沉前这次进攻不算完', () => {
@@ -222,6 +285,9 @@ describe('母船战役流程', () => {
       alive: true,
       sink: 0,
       gunCooldown: 0,
+      role: 'assault',
+      prong: 0,
+      wait: 0,
     } satisfies Enemy)
     for (let i = 0; i < 20; i++) sim.step(0.05)
     expect(tower.state).toBe('ruin')

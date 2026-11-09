@@ -114,6 +114,9 @@ describe('动态实例池与渲染预算', () => {
         alive: true,
         sink: 0,
         gunCooldown: 0,
+        role: 'assault',
+        prong: 0,
+        wait: 0,
       })
     for (let i = 0; i < LIMITS.projectiles; i++)
       sim.state.shells.push({

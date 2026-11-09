@@ -1,0 +1,250 @@
+{
+  "schemaVersion": 1,
+  "themeId": "cliff-fortress",
+  "intent": "P0-B0.1（试玩第一轮返修）：母船按三幕的时代各做一艘（古代福船式 / 火药时代西式风帆炮舰 / 近现代改装货轮），帆不再全黑、只有骷髅旗表明海盗身份；甲板上要有海盗船员；三个时代各一艘护卫舰；顺手清理现有母船船身上明显的切割线。只交模型与注册，接线由 Claude 做。",
+  "scope": {
+    "host": "standard-game",
+    "pipeline": "procedural-threejs",
+    "allowedPaths": [
+      "src/themes/cliffFortress/defense/models/**（新增 crew.ts、escorts.ts、motherships/ 子目录或同级文件；contract.ts 与 index.ts 只做加法；mothership.ts 可改，但 MOTHERSHIP_MODEL 导出必须保留）",
+      "docs/planning/1.18.0-崖岛海防-任务单-B0.1-时代母船与船员.json 的状态回写"
+    ],
+    "preserve": [
+      "models/ 内既有 TOWER_MODELS、BOAT_MODELS、TIER_MODELS、MOTHERSHIP_MODEL 及其测试保持可用（MOTHERSHIP_MODEL 可改成返回第二幕那艘）",
+      "所有模型 +x 朝前、+y 朝上、原点在水线中心；顶点色、非索引、仅 position/normal/color"
+    ],
+    "excluded": [
+      "src/themes/cliffFortress/defense/** 中 models/ 以外的文件（Claude 所有：模拟、渲染、尾浪、护卫舰航行、船员动画都在 Claude 那边）",
+      "src/themes/shared/naval/**（本单不改共用件）",
+      "src/ui/**、src/game/**、src/app/**、src/store/**、global.css",
+      "全局存档版本与云端 schema",
+      "第三方模型、贴图、新依赖、付费生成",
+      "src/themes/coralArchipelago/**（只读参照货轮比例与外形，不改）",
+      "吊艇架动画、Boss 人物、第二幕加装（仍属 B1）"
+    ]
+  },
+  "references": [
+    {
+      "source": "用户 2026-11-09 试玩反馈（docs/planning/1.18.0-崖岛海防-阶段拆分与分工.md §7）",
+      "observed": [
+        "母船上没有海盗，只看到一堆小船",
+        "第一幕是古代，母船造型不像那个年代；帆全是黑的也不对——按时代打造整船外观，只是飘一面海盗旗",
+        "母船边缘有很多切割很明显的线（船身面片接缝/细长三角/水线处共面）"
+      ],
+      "unproven": [
+        "视觉与手感需用户在开发游戏内验收，执行方不开浏览器"
+      ]
+    },
+    {
+      "source": "src/themes/coralArchipelago/blindBox/freighterShape.ts、freighterGeometry.ts（只读）",
+      "observed": [
+        "货轮半长 18、半宽 4、甲板高 2.4：三艘母船都按这个尺度（长 36±10%、宽 8±10%）",
+        "第三幕的近现代母船可以借货轮的船身轮廓再改装，但要另写一份，不 import 珊瑚群岛的文件"
+      ],
+      "unproven": []
+    },
+    {
+      "source": "本单接口约定（contract.ts / index.ts 只做加法）",
+      "observed": [
+        "export interface CrewSlot { at: Point; facing: number; pose: number }  // facing = 绕 y 的弧度（0 = 朝 +x）；pose = PIRATE_CREW().figures 的下标",
+        "MothershipModel 加可选字段 crewSlots?: readonly CrewSlot[]（≥10 个，站在甲板、船尾楼、船首；不与 deckSlots/davits 重叠）",
+        "export interface CrewModel { figures: readonly BufferGeometry[]; height: number }  // 原点在脚底中心，朝 +x",
+        "export const MOTHERSHIP_MODELS: Record<1 | 2 | 3, () => MothershipModel>  // 1 古代、2 火药、3 近现代",
+        "export const PIRATE_CREW: () => CrewModel",
+        "export const ESCORT_MODELS: Record<1 | 2 | 3, () => BoatModel>"
+      ],
+      "unproven": []
+    },
+    {
+      "source": "本单附带清理项",
+      "observed": [
+        "现有母船「边缘很多切割很明显的线」：检查并消除共面重叠面（z-fighting）、细长裂缝三角、船身与甲板/舷墙之间的缝；船身要延伸到水线以下（y ≤ -0.6），水线附近不要有恰好在 y = 0 的面",
+        "三艘新母船都按同样标准自查"
+      ],
+      "unproven": []
+    }
+  ],
+  "assets": [
+    {
+      "id": "mothership-act1-junk",
+      "kind": "watercraft",
+      "rootId": "defense-mothership-1",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "water-level",
+      "silhouette": "明代福船/广船式的大型木帆船：船首船尾高高翘起、方艉高船尾楼、两到三桅竹篾硬帆（扇形撑条，米黄/赭石色，不是黑色）、船首彩绘船眼、舷边挡板；只在主桅顶挂一面黑底骷髅旗",
+      "layers": [
+        "hull：木色船身（棕、赭、深红腰板）、甲板、船尾楼、船眼、舷边挡板",
+        "rig：桅杆、撑条硬帆、缆绳（少量）",
+        "flag：骷髅旗（flagPivot 在旗杆根）",
+        "锚点：deckSlots ≥8、davits ≥2、bossDeck、broadside、crewSlots ≥10"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "world"
+      },
+      "acceptance": [
+        "与现有 MothershipModel 字段完全一致（addons 仍为 [null, null, null]）",
+        "hull+rig+flag ≤ 6000 三角形",
+        "等距远看一眼认出是中国古代大帆船 + 海盗旗",
+        "单测：三艘母船：契约字段齐全、无 NaN、三角形预算、+x 朝前、船底绕序朝下、长宽在 36×8 ±10%、船身最低点 ≤ -0.6",
+        "单测：crewSlots 都在甲板面以上 0–0.3（船尾楼上的按船尾楼面）、在包围盒内",
+        "单测：PIRATE_CREW：三种姿势、每个 ≤160 三角形、脚底在 y=0",
+        "单测：ESCORT_MODELS：三艘、BoatModel 字段齐全、长 11–13"
+      ]
+    },
+    {
+      "id": "mothership-act2-galleon",
+      "kind": "watercraft",
+      "rootId": "defense-mothership-2",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "water-level",
+      "silhouette": "17–18 世纪西式三桅风帆炮舰：深色木船身 + 黄色腰线、两层炮窗、船首斜桅与船首像、高船尾楼；帆是旧帆布的米白/灰白色（可带补丁、破口），不要全黑；主桅顶骷髅旗",
+      "layers": [
+        "hull",
+        "rig",
+        "flag",
+        "锚点同上，crewSlots ≥10"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "world"
+      },
+      "acceptance": [
+        "可在现有 mothership.ts 基础上改：帆色、船身配色、清掉切割线",
+        "hull+rig+flag ≤ 6000 三角形"
+      ]
+    },
+    {
+      "id": "mothership-act3-freighter",
+      "kind": "watercraft",
+      "rootId": "defense-mothership-3",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "water-level",
+      "silhouette": "近现代海盗改装货轮：钢壳带锈斑、船尾上层建筑与烟囱、甲板上集装箱掩体、两舷吊艇架、船首一门甲板炮；没有帆，骷髅旗挂在雷达桅上",
+      "layers": [
+        "hull",
+        "rig（桅杆、吊臂、雷达等上层件）",
+        "flag",
+        "锚点同上，crewSlots ≥10"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 1,
+        "timeSource": "standard-game",
+        "space": "world"
+      },
+      "acceptance": [
+        "尺度与珊瑚群岛货轮一致（长 36、宽 8、甲板高 2.4，±10%）",
+        "hull+rig+flag ≤ 6000 三角形"
+      ]
+    },
+    {
+      "id": "pirate-crew",
+      "kind": "prop",
+      "rootId": "defense-pirate-crew",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "低多边形海盗小人，高约 1.7：头巾或三角帽、宽松上衣、腰带；三种姿势——站岗瞭望、举刀、拉缆/搬东西",
+      "layers": [
+        "figures[0..2]：三种姿势各一份几何"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 40,
+        "timeSource": "standard-game",
+        "space": "world"
+      },
+      "acceptance": [
+        "每个姿势 ≤ 160 三角形（实例化绘制，同屏最多约 40 个）",
+        "原点在脚底中心、朝 +x；height 字段给出头顶高度",
+        "动画（转身、摆动）由 Claude 在渲染里做，模型不带骨骼"
+      ]
+    },
+    {
+      "id": "escorts",
+      "kind": "watercraft",
+      "rootId": "defense-escorts",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "water-level",
+      "silhouette": "三个时代各一艘护卫舰，长约 11–13：1 古代小福船/哨船（单桅篾帆）、2 双桅纵帆炮船、3 武装拖网渔船/巡逻快艇；都挂小骷髅旗",
+      "layers": [
+        "每艘一份 BoatModel（geometry、length、width、mast、wakeAnchor）"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 3,
+        "timeSource": "standard-game",
+        "space": "world"
+      },
+      "acceptance": [
+        "BoatModel 契约字段齐全；每艘 ≤ 1500 三角形",
+        "比 BOAT_MODELS 里的进攻小船明显大一号，比母船小得多"
+      ]
+    }
+  ],
+  "budget": {
+    "scope": "world-subtree",
+    "drawCallsMax": 220,
+    "trianglesMax": 220000,
+    "materialsMax": 60,
+    "targetFps": 60,
+    "device": "用户本机 GPU",
+    "rationale": "同一时间只显示一艘母船、最多 3 艘护卫舰、约 40 个船员实例；接线时 Claude 只换几何，不加材质。"
+  },
+  "verification": {
+    "commands": [
+      "npx tsc -b",
+      "npx vitest run src/themes/cliffFortress/defense/models",
+      "npx eslint src/themes/cliffFortress/defense/models",
+      "npm test"
+    ],
+    "status": {
+      "implementation": "planned",
+      "automated": "pending",
+      "visual": "pending"
+    },
+    "evidence": [],
+    "limitations": [
+      "不运行浏览器；截图与视觉验收由用户完成",
+      "只在本任务单 allowedPaths 内改动，越界先在分工文档登记",
+      "开工前先把工作区更新到 1.18.0 分支最新（含 Claude 的试玩返修提交）"
+    ],
+    "captures": [
+      {
+        "id": "user-game-review",
+        "host": "standard-game",
+        "viewport": [
+          1440,
+          900
+        ],
+        "dpr": 1,
+        "camera": {
+          "position": [
+            146,
+            135,
+            199
+          ],
+          "target": [
+            24,
+            5,
+            16
+          ],
+          "zoom": 1
+        },
+        "weather": "晴天；待执行的用户验收条件，非已截图证据",
+        "hour": 12,
+        "elapsedSeconds": null,
+        "medium": "video"
+      }
+    ]
+  }
+}

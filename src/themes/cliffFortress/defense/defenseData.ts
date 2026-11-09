@@ -285,6 +285,11 @@ export interface ActDef {
   budget: readonly [base: number, perAssault: number]
   climax: number
   enemies: readonly EnemyKind[]
+  /**
+   * 每次进攻分几路（下标 = 本幕第几次进攻，最后一项是幕末总攻）。主攻由母船带，其余各路由护卫舰带；
+   * 护卫舰数 = 本幕最多路数 - 1。
+   */
+  prongs: readonly number[]
   /** 通关这一幕的奖励金币。 */
   reward: number
 }
@@ -295,6 +300,7 @@ export const ACTS: Readonly<Record<ActId, ActDef>> = {
     budget: [10, 4],
     climax: 2,
     enemies: ['skiff', 'longboat'],
+    prongs: [1, 1, 1, 1, 2],
     reward: 180,
   },
   2: {
@@ -303,6 +309,7 @@ export const ACTS: Readonly<Record<ActId, ActDef>> = {
     budget: [24, 5],
     climax: 2,
     enemies: ['skiff', 'longboat', 'gunboat', 'transport'],
+    prongs: [1, 1, 2, 1, 2, 3],
     reward: 160,
   },
   3: {
@@ -311,27 +318,52 @@ export const ACTS: Readonly<Record<ActId, ActDef>> = {
     budget: [44, 7],
     climax: 2.2,
     enemies: ['longboat', 'gunboat', 'transport', 'raider'],
+    // 第三幕：常规进攻就两路起步，总攻四个登陆口一起打（全面战争）。
+    prongs: [2, 2, 3, 2, 3, 4],
     reward: 0,
   },
 }
 
-/** 海盗指挥官与母船的节奏参数（秒、单位/秒）。 */
+/** 海盗指挥官与舰队的节奏参数（秒、单位/秒）。 */
 export const COMMANDER = {
   /** 开局第一次巡航（给玩家布防的时间）。 */
   firstCruise: 40,
-  /** 常规巡航时长：紧张度 0 → 1 时从长到短。 */
-  cruise: [55, 28] as const,
-  muster: 12,
-  retreat: 22,
-  /** 同一次出击里相邻两艘船下水的间隔。 */
+  /** 常规巡航时长：紧张度 0 → 1 时从长到短（母船还得真的开到位，所以这是下限）。 */
+  cruise: [42, 22] as const,
+  /** 集结：母船停稳后把小船一艘艘吊下水、在船舷边排好。 */
+  muster: 14,
+  /** 撤退：母船重新起步离开的时长，之后进入下一次巡航。 */
+  retreat: 15,
+  /** 出击时同一路相邻两艘船出发的间隔。 */
   dispatchGap: 1.8,
+  /** 集结时吊一艘船下水的间隔。 */
+  lowerGap: 0.9,
+  /** 出击后才到位的护卫舰：放下的船等几秒就走。 */
+  lateLaunch: 1.2,
   /** 母船补一艘小船要几秒。 */
   restockEvery: 4,
   stockMax: 12,
-  /** 幕末高潮前母船满载的上限。 */
+  /** 幕末总攻前母船满载的上限。 */
   climaxStockMax: 24,
-  cruiseSpeed: 4,
-  retreatSpeed: 7,
+  /** 母船航速（与珊瑚群岛货轮同量级）、起步加速度、刹车减速度。 */
+  cruiseSpeed: 2.6,
+  /** 离集结点还远、按巡航速度赶不上时张满帆。 */
+  fullSail: 3.4,
+  accel: 0.22,
+  brake: 0.3,
+  /** 选目标时，母船每多开 1 秒折算成多少防守分（≈ 一座箭塔抵 200 秒航程）。 */
+  travelWeight: 0.5,
+  /** 护卫舰：编队里前后间距（环线弧长）、脱离编队时的航速。 */
+  escortGap: 15,
+  escortSpeed: 4.8,
+  /** 吊下水的船在带队船朝岛一侧排队：离船中线多远。 */
+  formationSide: 7,
+  /** 母船离主攻走廊入口还有多远时放侦察船；侦察船沿走廊摸进多深（占走廊全长的比例）。 */
+  scoutLead: 70,
+  scoutDepth: 0.6,
+  /** 侦察船速度倍数（相对弓手划艇）、被击沉的赏金。 */
+  scoutSpeed: 1.5,
+  scoutBounty: 10,
   /** 玩家提前迎战：剩余秒数 × 这个数给金币。 */
   hurryBonus: 0.5,
   /** 打退一次进攻的奖励 = base + perAct × 幕序号。 */

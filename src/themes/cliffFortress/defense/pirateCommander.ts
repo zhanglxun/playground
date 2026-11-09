@@ -3,58 +3,96 @@ import type { Corridor, GateId, SeaMap } from './map/seaMap'
 import { buildRoute, type Route } from './routes'
 
 /**
- * 海盗指挥官与母船（1.18.0 A1）：纯逻辑、确定性。
+ * 海盗指挥官与海盗舰队（1.18.0 A1，试玩第一轮修订）：纯逻辑、确定性。
  *
- * 母船沿海图环线绕岛航行，指挥官按状态机推进节奏：
+ * **舰队** = 母船 + 护卫舰（第一幕 1 艘、第二幕 2 艘、第三幕 3 艘）。母船**只朝一个方向**绕群岛最外圈航行，
+ * 起步慢慢加速、到点慢慢刹停，从不掉头；护卫舰平时在母船后面列队跟着。
  *
- *   巡航（选目标、驶过去、补船）→ 集结（停下、甲板满）→ 出击（一艘艘放下水）→ 撤退（驶离、补船）→ 巡航…
+ * 每次进攻的节奏（玩家在海上都看得见）：
  *
+ *   巡航（选目标，母船朝目标走廊的入口开）→ 侦察（快到时放一艘侦察船去摸登陆口的布防，回来报信）
+ *   → 集结（母船刹停，小船一艘艘吊下水，在船舷边排好）→ 出击（排好的船一艘接一艘冲向登陆口）
+ *   → 撤退（母船重新起步离开，补船）→ 巡航…
+ *
+ * - **多路进攻**：每次进攻几路由 `ACTS[act].prongs` 定。主攻由母船带；另外几路由护卫舰各自脱离编队，
+ *   开到别的登陆口外面放船（第三幕总攻四路齐发 = 全面战争）。
+ * - **侦察**：侦察船平安回去，这次进攻兵力 +10%；被击沉，兵力 -10% 并有赏金。
  * - **紧张度** 0–1：玩家守得稳就升（巡航变短、兵力变多），被登陆、被拆工事就降（给喘息）。
- * - **选目标**：开放的登陆口里，火力覆盖最弱的那个（玩家看母船往哪开，就知道要守哪边）。
- * - **幕**：每幕若干次常规进攻，之后一次「幕末高潮」（兵力翻倍、分两路）；打退高潮进入下一幕；
- *   第三幕的高潮打退 = 通关（P3 会换成母船决战）。
+ * - **幕**：每幕若干次常规进攻，之后一次「幕末总攻」；打退总攻进入下一幕；第三幕总攻打退 = 通关。
  */
 
 export type CommanderPhase = 'cruise' | 'muster' | 'assault' | 'retreat'
+export type ScoutState = 'none' | 'out' | 'back' | 'lost'
+export type EscortMode = 'follow' | 'detach' | 'station' | 'rejoin'
+
+export interface EscortState {
+  /** 在环线上的弧长位置。 */
+  s: number
+  /** 此刻的速度（≥ 0），方向见 `dir`。 */
+  v: number
+  dir: 1 | -1
+  mode: EscortMode
+  /** 脱离编队时要开到的环线位置。 */
+  targetS: number
+}
 
 export interface MothershipState {
-  /** 环线弧长位置。 */
+  /** 环线弧长位置（只增不减，取模）。 */
   s: number
-  /** 上一次移动的方向（撤退时沿用）。 */
-  dir: 1 | -1
+  /** 此刻的航速（≥ 0）：起步加速、到点刹车。 */
+  v: number
   /** 甲板上待放的小船。 */
   stock: number
   stockMax: number
   restockTimer: number
+  escorts: EscortState[]
 }
 
-export interface SquadOrder {
-  kind: EnemyKind
+/** 一路进攻：打哪个登陆口、走哪条走廊、谁带队（-1 = 母船，k = 第 k 艘护卫舰）。 */
+export interface Prong {
+  gate: GateId
   corridor: string
+  source: number
+  /** 还没吊下水的船。 */
+  queue: EnemyKind[]
+  lowered: number
+  lowerTimer: number
 }
 
 export interface CommanderState {
   phase: CommanderPhase
   timer: number
   act: ActId
-  /** 本幕第几次进攻（从 0 数）；等于本幕常规次数时就是幕末高潮。 */
+  /** 本幕第几次进攻（从 0 数）；等于本幕常规次数时就是幕末总攻。 */
   assault: number
   /** 全局累计进攻次数（耐久倍率用）。 */
   totalAssaults: number
   tension: number
+  /** 主攻登陆口与走廊（HUD、虚线高亮用）。 */
   targetGate: GateId | null
   targetCorridor: string | null
-  /** 高潮时第二路的走廊。 */
-  secondCorridor: string | null
-  queue: SquadOrder[]
-  dispatchTimer: number
+  /** 这次进攻的所有路（含主攻）。 */
+  prongs: Prong[]
+  scout: ScoutState
   /** 本次进攻里登陆成功、被拆工事的次数（结算紧张度）。 */
   landings: number
   towersLost: number
 }
 
-export function freshMothership(map: SeaMap): MothershipState {
-  // 开局停在离两个第一幕登陆口都远的地方（环线上离它们最远的那一点附近）。
+export const escortsFor = (act: ActId): number => Math.max(...ACTS[act].prongs) - 1
+
+function freshEscorts(count: number, motherS: number, ringLength: number): EscortState[] {
+  return Array.from({ length: count }, (_, k) => ({
+    s: wrap(motherS - COMMANDER.escortGap * (k + 1), ringLength),
+    v: 0,
+    dir: 1 as const,
+    mode: 'follow' as const,
+    targetS: 0,
+  }))
+}
+
+export function freshMothership(map: SeaMap, act: ActId = 1): MothershipState {
+  // 开局停在离第一幕登陆口都远的地方（环线上离它们最远的那一点附近）。
   const gates = map.gates.filter((g) => g.act === 1)
   let bestS = 0,
     bestD = -Infinity
@@ -68,11 +106,17 @@ export function freshMothership(map: SeaMap): MothershipState {
   }
   return {
     s: bestS,
-    dir: 1,
+    v: 0,
     stock: COMMANDER.stockMax,
     stockMax: COMMANDER.stockMax,
     restockTimer: 0,
+    escorts: freshEscorts(escortsFor(act), bestS, map.ring.length),
   }
+}
+
+/** 换幕或读档时把护卫舰补到这一幕的数量，全部回到编队。 */
+export function resetEscorts(m: MothershipState, act: ActId, ringLength: number): void {
+  m.escorts = freshEscorts(escortsFor(act), m.s, ringLength)
 }
 
 export function freshCommander(): CommanderState {
@@ -85,9 +129,8 @@ export function freshCommander(): CommanderState {
     tension: COMMANDER.tension,
     targetGate: null,
     targetCorridor: null,
-    secondCorridor: null,
-    queue: [],
-    dispatchTimer: 0,
+    prongs: [],
+    scout: 'none',
     landings: 0,
     towersLost: 0,
   }
@@ -96,19 +139,33 @@ export function freshCommander(): CommanderState {
 export const isClimax = (c: Pick<CommanderState, 'act' | 'assault'>): boolean =>
   c.assault >= ACTS[c.act].assaults
 
+/** 这次进攻分几路。 */
+export const prongCount = (c: Pick<CommanderState, 'act' | 'assault'>): number => {
+  const table = ACTS[c.act].prongs
+  return table[Math.min(c.assault, table.length - 1)]!
+}
+
+const wrap = (s: number, L: number) => ((s % L) + L) % L
+
 /** 环线上从 a 到 b 的有符号最短弧长。 */
 export function ringDelta(map: SeaMap, a: number, b: number): number {
   const L = map.ring.length
-  let d = (((b - a) % L) + L) % L
+  let d = wrap(b - a, L)
   if (d > L / 2) d -= L
   return d
 }
 
-/** 本次进攻的兵力预算（威胁点数）。 */
+/** 环线上从 a 顺航向（+s）走到 b 的距离，[0, L)。 */
+export function ringAhead(map: SeaMap, a: number, b: number): number {
+  return wrap(b - a, map.ring.length)
+}
+
+/** 本次进攻的兵力预算（威胁点数）：侦察回报 +10%，侦察船被击沉 -10%。 */
 export function assaultBudget(c: CommanderState): number {
   const act = ACTS[c.act]
   const base = act.budget[0] + act.budget[1] * Math.min(c.assault, act.assaults)
-  const mult = (0.85 + 0.3 * c.tension) * (isClimax(c) ? act.climax : 1)
+  const intel = c.scout === 'back' ? 1.1 : c.scout === 'lost' ? 0.9 : 1
+  const mult = (0.85 + 0.3 * c.tension) * (isClimax(c) ? act.climax : 1) * intel
   return Math.round(base * mult)
 }
 
@@ -130,51 +187,120 @@ export function composeSquad(c: CommanderState, budget: number, maxBoats: number
   return out
 }
 
-/** 选目标：开放登陆口里防守分最低的；同分时按进攻次数轮换。返回登陆口与离母船最近的那条走廊。 */
-export function pickTarget(
+/**
+ * 选目标：开放登陆口按防守分从低到高排（同分按进攻次数轮换），取前 `count` 个。
+ * 新一幕刚开放的登陆口，这一幕的第一次进攻不打它：给玩家一个回合去布防。
+ */
+export function rankGates(
   map: SeaMap,
-  c: CommanderState,
-  mothershipS: number,
+  c: Pick<CommanderState, 'act' | 'assault' | 'totalAssaults'>,
   defenseScore: (corridor: Corridor) => number,
-  exclude?: GateId,
-): { gate: GateId; corridor: Corridor } | null {
-  // 新一幕刚开放的登陆口，这一幕的第一次进攻不打它：给玩家一个回合去布防（HUD 会提示新登陆口）。
+  /** 额外代价（比如母船开过去要多久），与防守分相加后排序。 */
+  penalty: (gate: GateId) => number = () => 0,
+): GateId[] {
   const fresh = (g: { act: number }) => c.act > 1 && g.act === c.act && c.assault === 0
-  const open = map.gates.filter((g) => g.act <= c.act && g.id !== exclude && !fresh(g))
-  if (!open.length) return null
-  const scored = open.map((g, i) => {
-    const own = map.corridors.filter((k) => k.gate === g.id)
-    const score = own.length ? Math.min(...own.map(defenseScore)) : Infinity
-    return { g, own, score, order: (i + c.totalAssaults) % open.length }
-  })
-  scored.sort((a, b) => a.score - b.score || a.order - b.order)
-  for (const { g, own } of scored) {
-    if (!own.length) continue
-    const corridor = [...own].sort(
-      (a, b) =>
-        Math.abs(ringDelta(map, mothershipS, a.ringS)) -
-          Math.abs(ringDelta(map, mothershipS, b.ringS)) || a.id.localeCompare(b.id),
-    )[0]!
-    return { gate: g.id, corridor }
-  }
-  return null
+  const open = map.gates.filter(
+    (g) => g.act <= c.act && !fresh(g) && map.corridors.some((k) => k.gate === g.id),
+  )
+  return open
+    .map((g, i) => ({
+      id: g.id,
+      score:
+        Math.min(...map.corridors.filter((k) => k.gate === g.id).map(defenseScore)) + penalty(g.id),
+      order: (i + c.totalAssaults) % open.length,
+    }))
+    .sort((a, b) => a.score - b.score || a.order - b.order)
+    .map((g) => g.id)
 }
 
-/** 小船的航线：母船所在处 → 沿环线（短的那边）→ 走廊入口 → 走廊 → 登陆口。 */
-export function dispatchRoute(
+/**
+ * 母船去哪条走廊：只朝前开，挑「开到那里的时间」最接近剩余巡航时间的那条（宁晚勿早——早到了要下锚干等）。
+ */
+export function mainCorridor(
   map: SeaMap,
-  mothershipS: number,
-  corridor: Corridor,
-  id: string,
-): Route {
+  gate: GateId,
+  shipS: number,
+  seconds: number,
+): Corridor | null {
+  let best: Corridor | null = null,
+    bestCost = Infinity
+  for (const k of map.corridors) {
+    if (k.gate !== gate) continue
+    const travel = ringAhead(map, shipS, k.ringS) / COMMANDER.cruiseSpeed
+    const cost = travel < seconds ? (seconds - travel) * 0.6 : travel - seconds
+    if (cost < bestCost - 1e-9) {
+      bestCost = cost
+      best = k
+    }
+  }
+  return best
+}
+
+/** 护卫舰去哪条走廊：离它最近的那条（两个方向都可以开）。 */
+export function escortCorridor(map: SeaMap, gate: GateId, escortS: number): Corridor | null {
+  let best: Corridor | null = null,
+    bestD = Infinity
+  for (const k of map.corridors) {
+    if (k.gate !== gate) continue
+    const d = Math.abs(ringDelta(map, escortS, k.ringS))
+    if (d < bestD - 1e-9) {
+      bestD = d
+      best = k
+    }
+  }
+  return best
+}
+
+/**
+ * 吊下水的船在带队船舷边排队的位置：朝岛的那一侧，每排 5 艘、排距 3。
+ * 带队船停在走廊入口（`corridor.points[0]`），「朝岛」= 走廊第二个点的方向。
+ */
+export function formationSlot(map: SeaMap, corridor: Corridor, index: number): XZ {
+  const [ex, ez] = corridor.points[0]!
+  const a = map.ringPoint(corridor.ringS - 1),
+    b = map.ringPoint(corridor.ringS + 1)
+  const tl = Math.hypot(b.x - a.x, b.z - a.z) || 1
+  const tx = (b.x - a.x) / tl,
+    tz = (b.z - a.z) / tl
+  const next = corridor.points[1] ?? corridor.points[0]!
+  // 法向取指向走廊下一个点的那一侧。
+  const side = Math.sign(-tz * (next[0] - ex) + tx * (next[1] - ez)) || 1
+  const nx = -tz * side,
+    nz = tx * side
+  const row = Math.floor(index / 5),
+    col = (index % 5) - 2
+  const out = COMMANDER.formationSide + row * 3
+  return [ex + nx * out + tx * col * 4, ez + nz * out + tz * col * 4]
+}
+
+/** 吊下水的船的航线：船舷边的排队位置 → 走廊（跳过入口点，那是带队船自己）→ 登陆口。 */
+export function boatRoute(map: SeaMap, corridor: Corridor, index: number, id: string): Route {
+  return buildRoute(id, [formationSlot(map, corridor, index), ...corridor.points.slice(1)])
+}
+
+/** 侦察船的航线：母船所在处 → 走廊入口 → 沿走廊摸到 `SCOUT_DEPTH` → 原路回到走廊入口（母船停在那儿）。 */
+export function scoutRoute(map: SeaMap, shipS: number, corridor: Corridor, id: string): Route {
   const points: XZ[] = []
-  const d = ringDelta(map, mothershipS, corridor.ringS)
-  const n = Math.max(1, Math.ceil(Math.abs(d) / 6))
+  const ahead = ringAhead(map, shipS, corridor.ringS)
+  const n = Math.max(1, Math.ceil(ahead / 6))
   for (let k = 0; k < n; k++) {
-    const p = map.ringPoint(mothershipS + (d * k) / n)
+    const p = map.ringPoint(shipS + (ahead * k) / n)
     points.push([p.x, p.z])
   }
-  points.push(...corridor.points)
+  const out = buildRoute('scout-out', corridor.points)
+  const depth = out.length * COMMANDER.scoutDepth
+  const there: XZ[] = []
+  for (let i = 0; i < out.points.length && out.cumulative[i]! < depth; i++)
+    there.push(out.points[i]!)
+  // 截到 depth 处。
+  const i = there.length
+  if (i < out.points.length) {
+    const a = out.points[i - 1]!,
+      b = out.points[i]!
+    const t = (depth - out.cumulative[i - 1]!) / (out.cumulative[i]! - out.cumulative[i - 1]!)
+    there.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])
+  }
+  points.push(...there, ...[...there].reverse().slice(1))
   return buildRoute(id, points)
 }
 
@@ -182,16 +308,185 @@ export function dispatchRoute(
 export interface CommanderHost {
   map: SeaMap
   defenseScore(corridor: Corridor): number
-  /** 还活着（含已登陆）的海盗船数。 */
+  /** 还活着（含已登陆）的进攻船数（不含侦察船）。 */
   enemiesAlive(): number
-  dispatch(kind: EnemyKind, route: Route): void
+  /**
+   * 放一艘船下水。`wait`：在排队位置等几秒再出发（`Infinity` = 等出击命令）；`prong`：第几路。
+   * 返回 false 表示没放成（实例池满了）。
+   */
+  dispatch(
+    kind: EnemyKind,
+    route: Route,
+    opts: { wait: number; prong: number; role: 'assault' | 'scout' },
+  ): boolean
+  /** 出击：排队等命令的船按各路的顺序一艘接一艘出发。 */
+  release(): void
   onPhase(phase: CommanderPhase, c: CommanderState): void
-  /** 一次进攻被打退。返回 true 表示整局结束（第三幕高潮打退 = 通关）。 */
+  /** 一次进攻被打退。返回 true 表示整局结束（第三幕总攻打退 = 通关）。 */
   onAssaultCleared(c: CommanderState, climax: boolean): boolean
 }
 
 const cruiseSeconds = (tension: number) =>
   COMMANDER.cruise[0] + (COMMANDER.cruise[1] - COMMANDER.cruise[0]) * tension
+
+/** 速度朝目标加减（加速度有上限），返回新速度。 */
+const approach = (v: number, target: number, dt: number) =>
+  v + Math.max(-COMMANDER.brake * dt, Math.min(COMMANDER.accel * dt, target - v))
+
+/** 剩 d 的距离要刹停，最多还能开多快。 */
+const brakeSpeed = (d: number) => Math.sqrt(2 * COMMANDER.brake * Math.max(0, d))
+
+/**
+ * 母船朝前开到 `target`（undefined = 一直开），返回是否已经停在那里。
+ * `late`：按巡航速度赶不上集结时间了，张满帆（`fullSail`）。
+ */
+function sailMothership(
+  map: SeaMap,
+  m: MothershipState,
+  target: number | undefined,
+  dt: number,
+  late = false,
+) {
+  const L = map.ring.length
+  if (target === undefined) {
+    m.v = approach(m.v, COMMANDER.cruiseSpeed, dt)
+    m.s = wrap(m.s + m.v * dt, L)
+    return false
+  }
+  const d = ringAhead(map, m.s, target)
+  // 已经到了（或者刚好越过一点点）：停住。
+  if (d < 0.05 || d > L - 0.5) {
+    m.v = approach(m.v, 0, dt)
+    return m.v === 0
+  }
+  // 刹车曲线到最后一点点时留个蠕行速度，免得无限逼近到不了。
+  const top = late ? COMMANDER.fullSail : COMMANDER.cruiseSpeed
+  m.v = approach(m.v, Math.min(top, Math.max(0.25, brakeSpeed(d))), dt)
+  m.s = wrap(m.s + Math.min(d, m.v * dt), L)
+  return false
+}
+
+function sailEscorts(map: SeaMap, m: MothershipState, dt: number) {
+  const L = map.ring.length
+  m.escorts.forEach((e, k) => {
+    if (e.mode === 'follow') {
+      // 跟在母船后面：速度 = 母船速度 + 追位修正。
+      const slot = wrap(m.s - COMMANDER.escortGap * (k + 1), L)
+      const gap = ringDelta(map, e.s, slot)
+      e.v = Math.max(0, m.v + Math.max(-1.2, Math.min(1.2, gap * 0.4)))
+      e.dir = 1
+      e.s = wrap(e.s + e.v * dt, L)
+      return
+    }
+    if (e.mode === 'station') {
+      e.v = approach(e.v, 0, dt)
+      return
+    }
+    // detach / rejoin：沿近的那边开过去，到点刹停。
+    const goal = e.mode === 'rejoin' ? wrap(m.s - COMMANDER.escortGap * (k + 1), L) : e.targetS
+    const d = ringDelta(map, e.s, goal)
+    if (Math.abs(d) < 0.3) {
+      if (e.mode === 'rejoin') e.mode = 'follow'
+      else {
+        e.mode = 'station'
+        e.v = 0
+      }
+      return
+    }
+    const dir = d > 0 ? 1 : -1
+    if (dir !== e.dir) {
+      // 掉头前先减速（小船转弯半径小，渲染里慢慢转过来）。
+      e.v = approach(e.v, 0, dt)
+      if (e.v > 0.05) {
+        e.s = wrap(e.s + e.dir * e.v * dt, L)
+        return
+      }
+      e.dir = dir
+    }
+    const top = e.mode === 'rejoin' ? COMMANDER.escortSpeed * 1.25 : COMMANDER.escortSpeed
+    e.v = approach(e.v, Math.min(top, brakeSpeed(Math.abs(d)) + 0.3), dt)
+    e.s = wrap(e.s + dir * Math.min(Math.abs(d), e.v * dt), L)
+  })
+}
+
+/** 这一路的带队船停好了没有（母船：集结后就算；护卫舰：开到位）。 */
+function sourceReady(c: CommanderState, m: MothershipState, prong: Prong): boolean {
+  if (prong.source < 0) return c.phase === 'muster' || c.phase === 'assault'
+  const e = m.escorts[prong.source]
+  return !!e && e.mode === 'station' && (c.phase === 'muster' || c.phase === 'assault')
+}
+
+/** 选好这次进攻：各路的登陆口、走廊、带队船；护卫舰脱离编队开过去。 */
+function planAssault(c: CommanderState, m: MothershipState, host: CommanderHost) {
+  const map = host.map
+  // 防守分 + 母船开过去的时间折算：差不多弱的两个口，打顺路的那个（玩家看母船往哪开就知道守哪边）。
+  const travel = (gate: GateId) => {
+    const k = mainCorridor(map, gate, m.s, c.timer)
+    return k ? ringAhead(map, m.s, k.ringS) / COMMANDER.cruiseSpeed : 0
+  }
+  const ranked = rankGates(
+    map,
+    c,
+    host.defenseScore,
+    (gate) => travel(gate) * COMMANDER.travelWeight,
+  )
+  const n = Math.min(prongCount(c), ranked.length, m.escorts.length + 1)
+  c.prongs = []
+  const [first, ...rest] = ranked.slice(0, n)
+  const main = first ? mainCorridor(map, first, m.s, c.timer) : null
+  if (!first || !main) return
+  c.prongs.push({
+    gate: first,
+    corridor: main.id,
+    source: -1,
+    queue: [],
+    lowered: 0,
+    lowerTimer: 0,
+  })
+  // 其余各路：按目标顺序，每路挑离它最近的那艘空闲护卫舰（贪心，确定性）。
+  const free = new Set(m.escorts.map((_, k) => k))
+  for (const gate of rest) {
+    let pick = -1,
+      pickCorridor: Corridor | null = null,
+      pickD = Infinity
+    for (const k of free) {
+      const corridor = escortCorridor(map, gate, m.escorts[k]!.s)
+      if (!corridor) continue
+      const d = Math.abs(ringDelta(map, m.escorts[k]!.s, corridor.ringS))
+      if (d < pickD - 1e-9) {
+        pickD = d
+        pick = k
+        pickCorridor = corridor
+      }
+    }
+    if (pick < 0 || !pickCorridor) continue
+    free.delete(pick)
+    c.prongs.push({
+      gate,
+      corridor: pickCorridor.id,
+      source: pick,
+      queue: [],
+      lowered: 0,
+      lowerTimer: 0,
+    })
+    const e = m.escorts[pick]!
+    e.mode = 'detach'
+    e.targetS = pickCorridor.ringS
+  }
+  c.targetGate = c.prongs[0]?.gate ?? null
+  c.targetCorridor = c.prongs[0]?.corridor ?? null
+  c.scout = 'none'
+}
+
+/** 玩家提前迎战：母船改去最近的（朝前）那条主攻走廊。 */
+export function rushMainCorridor(c: CommanderState, m: MothershipState, map: SeaMap): void {
+  const main = c.prongs[0]
+  if (!main || c.phase !== 'cruise') return
+  const k = mainCorridor(map, main.gate, m.s, 0)
+  if (!k) return
+  main.corridor = k.id
+  c.targetCorridor = k.id
+}
 
 /** 推进一个子步。 */
 export function stepCommander(
@@ -201,6 +496,7 @@ export function stepCommander(
   dt: number,
 ): void {
   const map = host.map
+  const corridor = (id: string | null) => map.corridors.find((k) => k.id === id) ?? null
   // 补船：除了出击中，一直在补。
   if (c.phase !== 'assault' && m.stock < m.stockMax) {
     m.restockTimer += dt
@@ -209,69 +505,86 @@ export function stepCommander(
       m.stock++
     }
   }
-  const moveToward = (target: number, speed: number) => {
-    const d = ringDelta(map, m.s, target)
-    if (Math.abs(d) < 1e-3) return true
-    const stepLen = Math.min(Math.abs(d), speed * dt)
-    m.dir = d > 0 ? 1 : -1
-    m.s = (((m.s + m.dir * stepLen) % map.ring.length) + map.ring.length) % map.ring.length
-    return Math.abs(d) - stepLen < 1e-3
+  sailEscorts(map, m, dt)
+
+  // 集结、出击时，各路带队船停好了就一艘艘往下放船。
+  const lowerBoats = () => {
+    c.prongs.forEach((prong, index) => {
+      if (!prong.queue.length || !sourceReady(c, m, prong)) return
+      prong.lowerTimer -= dt
+      if (prong.lowerTimer > 0) return
+      const k = corridor(prong.corridor)
+      const kind = prong.queue.shift()!
+      if (!k || m.stock <= 0) {
+        prong.queue.length = 0
+        return
+      }
+      const ok = host.dispatch(
+        kind,
+        boatRoute(map, k, prong.lowered, `${k.id}#${c.totalAssaults}.${prong.lowered}`),
+        {
+          // 集结时放下的船排队等出击；出击后才到位的（护卫舰晚到）放下就走。
+          wait: c.phase === 'muster' ? Infinity : COMMANDER.lateLaunch,
+          prong: index,
+          role: 'assault',
+        },
+      )
+      if (ok) m.stock--
+      prong.lowered++
+      prong.lowerTimer = c.phase === 'muster' ? COMMANDER.lowerGap : COMMANDER.dispatchGap
+    })
   }
-  const corridor = (id: string | null) => map.corridors.find((k) => k.id === id) ?? null
 
   switch (c.phase) {
     case 'cruise': {
-      if (!c.targetCorridor) {
-        const climax = isClimax(c)
-        if (climax) m.stockMax = COMMANDER.climaxStockMax
-        const pick = pickTarget(map, c, m.s, host.defenseScore)
-        c.targetGate = pick?.gate ?? null
-        c.targetCorridor = pick?.corridor.id ?? null
-        c.secondCorridor = null
-        if (climax && pick) {
-          const second = pickTarget(map, c, m.s, host.defenseScore, pick.gate)
-          c.secondCorridor = second?.corridor.id ?? null
-        }
+      if (!c.prongs.length) {
+        if (isClimax(c)) m.stockMax = COMMANDER.climaxStockMax
+        planAssault(c, m, host)
         host.onPhase('cruise', c)
       }
       c.timer -= dt
-      const target = corridor(c.targetCorridor)
-      const arrived = target ? moveToward(target.ringS, COMMANDER.cruiseSpeed) : true
-      if (c.timer <= 0 && arrived) {
+      const main = corridor(c.targetCorridor)
+      const late = !!main && ringAhead(map, m.s, main.ringS) / COMMANDER.cruiseSpeed > c.timer + 20
+      const arrived = main ? sailMothership(map, m, main.ringS, dt, late) : true
+      // 侦察：母船离主攻走廊入口不远了（或者已经到了），放一艘侦察船去摸布防。
+      if (main && c.scout === 'none') {
+        const ahead = ringAhead(map, m.s, main.ringS)
+        if (arrived || ahead < COMMANDER.scoutLead) {
+          c.scout = 'out'
+          const ok = host.dispatch(
+            'skiff',
+            scoutRoute(map, m.s, main, `scout#${c.totalAssaults}`),
+            { wait: 0, prong: -1, role: 'scout' },
+          )
+          if (!ok) c.scout = 'back'
+        }
+      }
+      const scouted = c.scout === 'back' || c.scout === 'lost' || !main
+      if (c.timer <= 0 && arrived && scouted) {
         c.phase = 'muster'
         c.timer = COMMANDER.muster
+        const kinds = composeSquad(c, assaultBudget(c), m.stock)
+        kinds.forEach((kind, i) => c.prongs[i % c.prongs.length]?.queue.push(kind))
+        c.landings = 0
+        c.towersLost = 0
         host.onPhase('muster', c)
       }
       break
     }
     case 'muster': {
       c.timer -= dt
+      lowerBoats()
       if (c.timer <= 0) {
-        const kinds = composeSquad(c, assaultBudget(c), m.stock)
-        c.queue = kinds.map((kind, i) => ({
-          kind,
-          corridor: c.secondCorridor && i % 2 === 1 ? c.secondCorridor : (c.targetCorridor ?? ''),
-        }))
-        c.dispatchTimer = 0
-        c.landings = 0
-        c.towersLost = 0
         c.phase = 'assault'
+        host.release()
         host.onPhase('assault', c)
       }
       break
     }
     case 'assault': {
-      c.dispatchTimer -= dt
-      while (c.queue.length && c.dispatchTimer <= 0) {
-        const order = c.queue.shift()!
-        const k = corridor(order.corridor)
-        if (k && m.stock > 0) {
-          m.stock--
-          host.dispatch(order.kind, dispatchRoute(map, m.s, k, `${k.id}#${c.totalAssaults}`))
-        }
-        c.dispatchTimer += COMMANDER.dispatchGap
-      }
-      if (!c.queue.length && host.enemiesAlive() === 0) {
+      lowerBoats()
+      const pending = c.prongs.some((p) => p.queue.length)
+      if (!pending && host.enemiesAlive() === 0) {
         const climax = isClimax(c)
         // 紧张度：被登陆/被拆就降，守得干净就升。
         if (c.landings > 0 || c.towersLost > 0)
@@ -284,10 +597,21 @@ export function stepCommander(
           c.act = Math.min(3, c.act + 1) as ActId
           c.assault = 0
           m.stockMax = COMMANDER.stockMax
+          // 新的一幕多一艘护卫舰：从母船后面跟上来。
+          while (m.escorts.length < escortsFor(c.act))
+            m.escorts.push({
+              s: wrap(m.s - COMMANDER.escortGap * (m.escorts.length + 1), map.ring.length),
+              v: 0,
+              dir: 1,
+              mode: 'rejoin',
+              targetS: 0,
+            })
         } else c.assault++
+        for (const e of m.escorts) if (e.mode !== 'follow') e.mode = 'rejoin'
+        c.prongs = []
         c.targetCorridor = null
         c.targetGate = null
-        c.secondCorridor = null
+        c.scout = 'none'
         c.phase = 'retreat'
         c.timer = COMMANDER.retreat
         host.onPhase('retreat', c)
@@ -296,9 +620,7 @@ export function stepCommander(
     }
     case 'retreat': {
       c.timer -= dt
-      m.s =
-        (((m.s + m.dir * COMMANDER.retreatSpeed * dt) % map.ring.length) + map.ring.length) %
-        map.ring.length
+      sailMothership(map, m, undefined, dt)
       if (c.timer <= 0) {
         c.phase = 'cruise'
         c.timer = cruiseSeconds(c.tension)
@@ -306,4 +628,5 @@ export function stepCommander(
       break
     }
   }
+  if (c.phase === 'muster' || c.phase === 'assault') m.v = approach(m.v, 0, dt)
 }

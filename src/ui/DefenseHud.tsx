@@ -19,6 +19,11 @@ export function DefenseHud({ onCommand }: DefenseHudProps) {
 const clampPercent = (value: number, max: number) =>
   max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0
 
+/** 测试台：开发版，或网址带 `?defenseTest=1`（给试玩验收用）。 */
+const TEST_MODE =
+  import.meta.env.DEV ||
+  (typeof location !== 'undefined' && new URLSearchParams(location.search).has('defenseTest'))
+
 const COMMANDER_TAGS = {
   cruise: { label: '母船巡航', tone: 'prep' },
   muster: { label: '集结中', tone: 'warn' },
@@ -68,7 +73,8 @@ export function DefenseHudView({
           {view.status}
         </p>
         <p className="defense-preview">
-          母船甲板 <b>{view.mothershipStock}</b> 艘 · 会出：{view.enemyNames.join('、')}
+          母船甲板 <b>{view.mothershipStock}</b> 艘
+          {view.escorts > 0 && <> · 护卫舰 {view.escorts}</>} · 会出：{view.enemyNames.join('、')}
         </p>
         {view.tutorial && (
           <div className="defense-tutorial">
@@ -127,6 +133,7 @@ export function DefenseHudView({
             {view.hurryBonus > 0 && <span className="defense-go-bonus">+{view.hurryBonus} 🪙</span>}
           </button>
         )}
+        {TEST_MODE && <DefenseTestBench view={view} onCommand={onCommand} />}
       </section>
       {view.phase === 'over' && (
         <div className="defense-over" role="alertdialog" aria-label="防线失守">
@@ -327,5 +334,63 @@ export function DefenseBuildMenu({
         )}
       </div>
     </section>
+  )
+}
+
+/**
+ * 测试台：直接跳到某一幕、某一幕的总攻，跳过等待，补金币，防线无敌，海防倍速。
+ * 只改海防模拟，不碰全局存档版本（跳幕后的进度照常写进海防自己的存档）。
+ */
+function DefenseTestBench({
+  view,
+  onCommand,
+}: {
+  view: DefenseView
+  onCommand: DefenseHudProps['onCommand']
+}) {
+  const test = (action: Extract<DefenseCommand, { type: 'test' }>['action']) =>
+    onCommand({ type: 'test', action })
+  return (
+    <details className="defense-test">
+      <summary>🧪 测试台</summary>
+      <p className="defense-test-note">{view.mechanism}</p>
+      <div className="defense-test-row">
+        {([1, 2, 3] as const).map((act) => (
+          <button key={act} type="button" onClick={() => test({ kind: 'jump', act })}>
+            第{'一二三'[act - 1]}幕
+          </button>
+        ))}
+        <button type="button" onClick={() => test({ kind: 'jump', act: view.act, climax: true })}>
+          本幕总攻
+        </button>
+      </div>
+      <div className="defense-test-row">
+        <button type="button" onClick={() => test({ kind: 'assaultNow' })}>
+          立即出击
+        </button>
+        <button type="button" onClick={() => test({ kind: 'coins', amount: 500 })}>
+          +500 🪙
+        </button>
+        <button
+          type="button"
+          aria-pressed={view.test.invincible}
+          onClick={() => test({ kind: 'invincible' })}
+        >
+          {view.test.invincible ? '无敌 ✓' : '无敌'}
+        </button>
+      </div>
+      <div className="defense-test-row">
+        {[1, 3, 6, 10].map((speed) => (
+          <button
+            key={speed}
+            type="button"
+            aria-pressed={view.test.speed === speed}
+            onClick={() => test({ kind: 'speed', speed })}
+          >
+            {speed}×
+          </button>
+        ))}
+      </div>
+    </details>
   )
 }
