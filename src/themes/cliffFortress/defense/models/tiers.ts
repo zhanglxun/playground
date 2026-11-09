@@ -3,6 +3,7 @@ import { barrel, box, boxYaw, paint, pole } from './legacy'
 import { createTowerModel, merge } from './towers'
 import type { TierModel, TowerLevel } from './contract'
 import { CB_BUILDERS, type CbTierId } from './tiersCb'
+import { CC_BUILDERS, type CcTierId } from './tiersCc'
 
 export type TierId =
   | 'arrow'
@@ -14,6 +15,7 @@ export type TierId =
   | 'cannon'
   | 'rocket'
   | CbTierId
+  | CcTierId
 
 /** Reuse one existing level while releasing every unselected geometry. */
 function oldLevel(kind: 'arrow' | 'cannon' | 'machinegun', level: 0 | 1 | 2): TowerLevel {
@@ -179,5 +181,6 @@ const BUILDERS: Record<TierId, () => TierModel> = {
   cannon,
   rocket,
   ...CB_BUILDERS,
+  ...CC_BUILDERS,
 }
 export const createTierModel = (id: TierId): TierModel => BUILDERS[id]()

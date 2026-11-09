@@ -5,7 +5,7 @@ import { getTierModel } from '../tierModels'
 import { TIER_MODELS } from './index'
 import { CB_BUILDERS, type CbTierId } from './tiersCb'
 
-/** 原 23 级（射击/炮击/重击/防空/侦察/工事）；后勤两条链（补给站、码头）的 6 级由 C-c 交付后再并入。 */
+/** 重击/防空/侦察/工事四条链归 Cb；后勤两条链的模型在 tiersCc / logistics.test 里验证。 */
 const ORIGINAL = TIER_LIST.filter((t) => !['supply', 'harbor'].includes(t.chain))
 const expected = ORIGINAL.filter((t) => ['heavy', 'air', 'recon', 'works'].includes(t.chain))
 const firing = new Set(expected.filter((t) => t.weapon !== null).map((t) => t.id))
@@ -25,10 +25,10 @@ function inspect(g: THREE.BufferGeometry) {
 }
 
 describe('Cb 重击防空侦察工事链', () => {
-  it('补齐 TIER_LIST 的全部 23 级，防空链不虚构二级', () => {
+  it('补齐 TIER_LIST 全部各级（含后勤 6 级）的注册，防空链不虚构二级', () => {
     expect(expected).toHaveLength(15)
     expect(Object.keys(CB_BUILDERS).sort()).toEqual(expected.map((t) => t.id).sort())
-    expect(Object.keys(TIER_MODELS).sort()).toEqual(ORIGINAL.map((t) => t.id).sort())
+    expect(Object.keys(TIER_MODELS)).toEqual(expect.arrayContaining(TIER_LIST.map((t) => t.id)))
     expect(expected.filter((t) => t.chain === 'air').map((t) => t.tier)).toEqual([1, 3, 4])
   })
 
