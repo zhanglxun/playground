@@ -27,6 +27,7 @@ const TEST_MODE =
   (typeof location !== 'undefined' && new URLSearchParams(location.search).has('defenseTest'))
 
 const COMMANDER_TAGS = {
+  prep: { label: '整备中', tone: 'prep' },
   cruise: { label: '母船巡航', tone: 'prep' },
   muster: { label: '集结中', tone: 'warn' },
   assault: { label: '来袭', tone: 'wave' },

@@ -3,17 +3,19 @@ import { ACTS, COMMANDER, CORE, START_COINS, TIERS } from './defenseData'
 import { CORE_POSITION, PADS } from './defensePads'
 import { DefenseSim, enemyPose, type Enemy } from './defenseSim'
 import { buildRoute } from './routes'
-import { playCampaign } from './defenseTestKit'
+import { incomeShares, playCampaign, startAct } from './defenseTestKit'
 import { CLIFF_LAYOUT, containsPoint, shoreDistance } from '../cliffFortressTerrain'
 
 describe('炮位数据', () => {
-  it('20 个位（塔位 13 含 6 个角楼、高地位 4、拦截位 3），id 不重复，全部落在陆地上', () => {
-    expect(PADS).toHaveLength(20)
+  it('25 个位（塔位 13 含 6 个角楼、高地位 4、拦截位 3、补给站位 4、码头位 1），id 不重复，全部落在陆地上', () => {
+    expect(PADS).toHaveLength(25)
     expect(PADS.filter((p) => p.zone === 'fort')).toHaveLength(6)
-    expect(new Set(PADS.map((p) => p.id)).size).toBe(20)
+    expect(new Set(PADS.map((p) => p.id)).size).toBe(25)
     expect(PADS.filter((p) => p.site === 'tower')).toHaveLength(13)
     expect(PADS.filter((p) => p.site === 'high')).toHaveLength(4)
     expect(PADS.filter((p) => p.site === 'block')).toHaveLength(3)
+    expect(PADS.filter((p) => p.site === 'depot')).toHaveLength(4)
+    expect(PADS.filter((p) => p.site === 'dock')).toHaveLength(1)
     for (const pad of PADS) {
       const onLand =
         containsPoint(pad.x, pad.z, CLIFF_LAYOUT.main) ||
@@ -53,8 +55,10 @@ describe('指令与经济', () => {
     expect(sim.build('nope').ok).toBe(false)
   })
 
-  it('拆除按累计投入退 70%；巡航时迎战按剩余秒数给金币，之后不能再迎战', () => {
+  it('拆除按累计投入退 70%；巡航时迎战按剩余秒数给金币，之后不能再迎战；整备期不能迎战', () => {
     const sim = new DefenseSim(PADS)
+    expect(sim.hurry()).toMatchObject({ ok: false })
+    startAct(sim)
     sim.build('bay-1')
     const before = sim.state.coins
     sim.sell('bay-1')
@@ -103,14 +107,39 @@ describe('母船战役流程', () => {
     expect(sim.progress()).toBeGreaterThanOrEqual(30)
     const kinds = new Set([...sim.state.towers.values()].map((t) => TIERS[t.kind].chain))
     expect([...kinds]).toEqual(['shot'])
+    // 认真布防（下一条用例）通关；只走射击链到不了。
+    expect(sim.state.phase).toBe('over')
   })
 
-  it('认真布防能打穿三幕通关，整局 20–45 分钟', () => {
+  it('只造后勤不造炮必败：后勤链不是刷钱机', () => {
+    const { sim } = playCampaign('logisticsOnly')
+    expect(sim.state.phase).toBe('over')
+    expect(sim.progress()).toBeLessThan(20)
+    expect(
+      [...sim.state.towers.values()].every((t) =>
+        ['supply', 'harbor'].includes(TIERS[t.kind].chain),
+      ),
+    ).toBe(true)
+  })
+
+  it('认真布防（含后勤）能打穿三幕通关：整局 25–42 分钟，防线剩余 ≥ 10', () => {
     const { sim, seconds } = playCampaign('smart')
     expect(sim.state.phase).toBe('victory')
-    expect(seconds / 60).toBeGreaterThan(20)
-    expect(seconds / 60).toBeLessThan(45)
+    expect(seconds / 60).toBeGreaterThan(25)
+    expect(seconds / 60).toBeLessThan(42)
+    expect(sim.state.coreHp).toBeGreaterThanOrEqual(10)
     expect(sim.state.coreHp).toBeLessThanOrEqual(CORE.maxHp)
+  })
+
+  it('认真布防一局的收入结构：战斗 55–60%、被动 + 补给包 ≈ 20%、打捞 ≈ 20–25%（各 ±5 个百分点）', () => {
+    const { sim } = playCampaign('smart')
+    const share = incomeShares(sim)
+    expect(share.combat).toBeGreaterThanOrEqual(0.5)
+    expect(share.combat).toBeLessThanOrEqual(0.65)
+    expect(share.passiveAndPack).toBeGreaterThanOrEqual(0.15)
+    expect(share.passiveAndPack).toBeLessThanOrEqual(0.25)
+    expect(share.salvage).toBeGreaterThanOrEqual(0.15)
+    expect(share.salvage).toBeLessThanOrEqual(0.3)
   })
 
   it('认真布防整局：第一幕全是蜂群，第二幕三种战术各出现，第三幕有混用；母船舷炮只掉工事耐久', () => {
@@ -122,11 +151,13 @@ describe('母船战役流程', () => {
     expect([...act2].sort()).toEqual(['feint', 'fireship', 'suppress'])
     expect(tactics.some((t) => t.act === 3 && t.tactics.length >= 2)).toBe(true)
     expect(events.some((e) => e.type === 'broadside')).toBe(true)
-    expect(events.some((e) => e.type === 'blast')).toBe(true)
+    // 认真布防会在火船靠近前就把它们击沉；防线薄的玩家才会吃到自爆。
+    const weak = playCampaign('arrows').sim.drainEvents()
+    expect(weak.some((e) => e.type === 'blast')).toBe(true)
   })
 
   it('侦察船从母船出发、原路回到母船；进攻船从船舷边排队出发，各走偏移航线，一直在水上', () => {
-    const sim = new DefenseSim(PADS)
+    const sim = startAct(new DefenseSim(PADS))
     sim.hurry()
     const lats = new Set<number>()
     let scout: Enemy | undefined
@@ -173,7 +204,7 @@ describe('母船战役流程', () => {
   })
 
   it('击沉侦察船：拿赏金，这次进攻兵力减弱', () => {
-    const sim = new DefenseSim(PADS)
+    const sim = startAct(new DefenseSim(PADS))
     sim.hurry()
     for (let i = 0; i < 20 * 200 && !sim.state.enemies.some((e) => e.role === 'scout'); i++)
       sim.step(0.05)
@@ -213,7 +244,7 @@ describe('母船战役流程', () => {
   })
 
   it('登陆成功的海盗留在岸上洗劫：扣防线耐久、抢金币，直到被击沉；击沉前这次进攻不算完', () => {
-    const sim = new DefenseSim(PADS)
+    const sim = startAct(new DefenseSim(PADS))
     sim.hurry()
     let landed: Enemy | undefined
     for (let i = 0; i < 20 * 200 && !landed; i++) {

@@ -10,7 +10,16 @@
 export type LaneId = string
 export type EnemyKind = 'skiff' | 'longboat' | 'gunboat' | 'raider' | 'transport' | 'fireship'
 /** 六条升级链：射击 / 炮击 / 重击 / 防空 / 侦察（支援）/ 工事（拦截）。 */
-export type ChainId = 'shot' | 'artillery' | 'heavy' | 'air' | 'recon' | 'works'
+export type ChainId =
+  | 'shot'
+  | 'artillery'
+  | 'heavy'
+  | 'air'
+  | 'recon'
+  | 'works'
+  /** 后勤：补给站链、码头链（经济系统，见 docs/planning 经济系统与打捞设计）。 */
+  | 'supply'
+  | 'harbor'
 /** 链上每一级的 id（一级一个模型，没有 ★）。 */
 export type TierId =
   | 'arrow'
@@ -36,10 +45,19 @@ export type TierId =
   | 'stonewall'
   | 'bunker'
   | 'fortress'
-/** 位类型：塔位（地面炮位 / 角楼顶）、高地位（灯塔与岬角）、拦截位（登陆口前的岸边）。 */
-export type SiteKind = 'tower' | 'high' | 'block'
+  | 'shed'
+  | 'warehouse'
+  | 'logistics'
+  | 'pier'
+  | 'shipyard'
+  | 'portoffice'
+/**
+ * 位类型：塔位（地面炮位 / 角楼顶）、高地位（灯塔与岬角）、拦截位（登陆口前的岸边）、
+ * 补给站位（岛内空地）、码头位（出海口）。
+ */
+export type SiteKind = 'tower' | 'high' | 'block' | 'depot' | 'dock'
 /** 建造面板的分类标签。 */
-export type BuildCategory = 'towers' | 'air' | 'works' | 'support'
+export type BuildCategory = 'towers' | 'air' | 'works' | 'support' | 'logistics'
 export type WeaponKind = 'arrow' | 'bolt' | 'shell' | 'bullet'
 export type ActId = 1 | 2 | 3
 export type Era = '古代海防' | '火药海战' | '近现代海战'
@@ -209,6 +227,10 @@ export interface TierDef {
   aura?: { radius: number; range: number }
   /** 工事链：半径内敌船航速降低 `slow`，登陆后洗劫间隔延长 `guard`（比例）；船会优先打它们。 */
   block?: { radius: number; slow: number; guard: number }
+  /** 补给站链：被动产出（金币/秒）、派出的巡逻车数与车速、补给包收益加成。 */
+  supply?: { passive: number; cars: number; carSpeed: number; packBonus: number }
+  /** 码头链：巡逻艇数、艇速、一次载货件数。 */
+  harbor?: { boats: number; speed: number; capacity: number }
   /** 拆除退款比例。 */
   refundRate: number
   /** 被摧毁后重建的价格比例。 */
@@ -219,7 +241,7 @@ type TierSpec = Omit<TierDef, 'refundRate' | 'rebuildRate'>
 const tiers = (list: readonly TierSpec[]): readonly TierDef[] =>
   list.map((t) => ({ ...t, refundRate: 0.7, rebuildRate: 0.6 }))
 
-/** 全部 23 级。数值集中在这里；链内一级比一级强、一级比一级贵，升级总比拆掉重造划算。 */
+/** 全部 29 级。数值集中在这里；链内一级比一级强、一级比一级贵，升级总比拆掉重造划算。 */
 export const TIER_LIST: readonly TierDef[] = tiers([
   // ---- 射击链：单体高射速，克小船与快艇 ----
   {
@@ -629,6 +651,116 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     hp: 900,
     block: { radius: 13, slow: 0.5, guard: 0.9 },
   },
+  // ---- 补给站链（后勤）：被动金币 + 派巡逻车收补给包，第二幕起车更多 ----
+  {
+    id: 'shed',
+    chain: 'supply',
+    tier: 1,
+    unlockAct: 1,
+    name: '补给棚',
+    icon: '📦',
+    blurb: '后勤 · 平静期缓慢产金币，派一辆巡逻车收补给包',
+    cost: 100,
+    weapon: null,
+    range: 0,
+    damage: 0,
+    interval: 1,
+    shellSpeed: 0,
+    splash: 0,
+    hp: 140,
+    supply: { passive: 0.3, cars: 1, carSpeed: 6, packBonus: 0 },
+  },
+  {
+    id: 'warehouse',
+    chain: 'supply',
+    tier: 2,
+    unlockAct: 2,
+    name: '仓库',
+    icon: '📦',
+    blurb: '后勤 · 产出更多，两辆巡逻车，补给包多收 15%',
+    cost: 150,
+    weapon: null,
+    range: 0,
+    damage: 0,
+    interval: 1,
+    shellSpeed: 0,
+    splash: 0,
+    hp: 200,
+    supply: { passive: 0.5, cars: 2, carSpeed: 6, packBonus: 0.15 },
+  },
+  {
+    id: 'logistics',
+    chain: 'supply',
+    tier: 3,
+    unlockAct: 3,
+    name: '物流站',
+    icon: '📦',
+    blurb: '后勤 · 产出最高，巡逻车更快，补给包多收 30%',
+    cost: 220,
+    weapon: null,
+    range: 0,
+    damage: 0,
+    interval: 1,
+    shellSpeed: 0,
+    splash: 0,
+    hp: 260,
+    supply: { passive: 0.8, cars: 2, carSpeed: 7, packBonus: 0.3 },
+  },
+  // ---- 码头链（后勤）：巡逻艇下水点，战斗间隙出海打捞 ----
+  {
+    id: 'pier',
+    chain: 'harbor',
+    tier: 1,
+    unlockAct: 1,
+    name: '小码头',
+    icon: '⚓',
+    blurb: '后勤 · 一艘巡逻艇，战斗间隙出海捞战利品与沉船',
+    cost: 90,
+    weapon: null,
+    range: 0,
+    damage: 0,
+    interval: 1,
+    shellSpeed: 0,
+    splash: 0,
+    hp: 150,
+    harbor: { boats: 1, speed: 8, capacity: 3 },
+  },
+  {
+    id: 'shipyard',
+    chain: 'harbor',
+    tier: 2,
+    unlockAct: 2,
+    name: '船坞',
+    icon: '⚓',
+    blurb: '后勤 · 两艘巡逻艇，更快，一次多载一件',
+    cost: 130,
+    weapon: null,
+    range: 0,
+    damage: 0,
+    interval: 1,
+    shellSpeed: 0,
+    splash: 0,
+    hp: 210,
+    harbor: { boats: 2, speed: 9, capacity: 4 },
+  },
+  {
+    id: 'portoffice',
+    chain: 'harbor',
+    tier: 3,
+    unlockAct: 3,
+    name: '港务站',
+    icon: '⚓',
+    blurb: '后勤 · 三艘巡逻艇，最快，一次载五件',
+    cost: 190,
+    weapon: null,
+    range: 0,
+    damage: 0,
+    interval: 1,
+    shellSpeed: 0,
+    splash: 0,
+    hp: 270,
+    harbor: { boats: 3, speed: 10, capacity: 5 },
+  },
 ])
 
 export const TIERS = Object.fromEntries(TIER_LIST.map((t) => [t.id, t])) as Record<TierId, TierDef>
@@ -702,6 +834,22 @@ export const CHAINS: Readonly<Record<ChainId, ChainDef>> = {
     sites: ['block'],
     tiers: chainTiers('works'),
   },
+  supply: {
+    id: 'supply',
+    name: '补给站链',
+    icon: '📦',
+    category: 'logistics',
+    sites: ['depot'],
+    tiers: chainTiers('supply'),
+  },
+  harbor: {
+    id: 'harbor',
+    name: '码头链',
+    icon: '⚓',
+    category: 'logistics',
+    sites: ['dock'],
+    tiers: chainTiers('harbor'),
+  },
 }
 export const CHAIN_LIST: readonly ChainDef[] = Object.values(CHAINS)
 export const isChainId = (id: unknown): id is ChainId =>
@@ -712,6 +860,7 @@ export const CATEGORIES: readonly { id: BuildCategory; label: string; icon: stri
   { id: 'air', label: '防空', icon: '🛩' },
   { id: 'works', label: '工事', icon: '🧱' },
   { id: 'support', label: '侦察支援', icon: '🔭' },
+  { id: 'logistics', label: '后勤', icon: '📦' },
 ]
 
 /** 这一级升上去的下一级（链顶或下一级尚未解锁时仍返回下一级，是否能升由调用方按幕判断）。 */
@@ -754,7 +903,7 @@ export const LIMITS = { enemies: 80, projectiles: 128, particles: 600 }
 
 export interface PadDef {
   id: string
-  zone: 'bay' | 'coast' | 'fort'
+  zone: 'bay' | 'coast' | 'fort' | 'inland' | 'dock'
   /** 位类型：决定能建哪些链（塔位 / 高地位 / 拦截位）。 */
   site: SiteKind
   label: string
@@ -964,3 +1113,70 @@ export const COMMANDER = {
 
 /** 耐久倍率：随全局进攻次数缓慢增长。 */
 export const hpMultiplier = (assaultsSoFar: number): number => 1 + 0.04 * assaultsSoFar
+
+/** 金币的来源（`income` 事件与机器人统计用）。战斗 = bounty / assault / act / zeroLanding / hurry。 */
+export type IncomeSource =
+  'bounty' | 'assault' | 'act' | 'zeroLanding' | 'hurry' | 'passive' | 'pack' | 'salvage'
+export const INCOME_SOURCES: readonly IncomeSource[] = [
+  'bounty',
+  'assault',
+  'act',
+  'zeroLanding',
+  'hurry',
+  'passive',
+  'pack',
+  'salvage',
+]
+
+/**
+ * 经济系统数值（1.18.0 E1，设计见 docs/planning/1.18.0-崖岛海防-经济系统与打捞设计.md）。
+ * 秒、单位/秒；全部确定性（散列，无随机数）。
+ */
+export const ECONOMY = {
+  /** 整备期点「启航」后的巡航计时（母船还得真的开到位，所以这只是下限）。 */
+  startCruise: 12,
+  /** 零登陆加成：本次进攻没有一艘船登上岸 → base + perAct × 幕序号（计入战斗来源）。 */
+  zeroLanding: [10, 6] as const,
+  /** 被动收入累计到这么多才整数入账一次（钱包恒为整数，存档要求）。 */
+  passiveBatch: 3,
+  pack: {
+    /** 非战斗阶段每隔多少秒刷一个包、同时最多几个、存活秒数。 */
+    interval: 40,
+    max: 6,
+    life: 70,
+    /** 价值 = base + (幕 - 1) × perAct + 散列(0..spread)，即 12–30 随幕增加。 */
+    base: 12,
+    perAct: 6,
+    spread: 6,
+    /** 玩家点包的判定半径、巡逻车自动收包的半径。 */
+    pickRadius: 3,
+    carRadius: 4,
+    /** 包位的最小间距（地形推导）。 */
+    spacing: 4.5,
+  },
+  car: {
+    /** 同一座补给站的第 k 辆车晚多少秒出发。 */
+    stagger: 8,
+    /** 岛轮廓内缩多远得到巡逻路线。 */
+    inset: 7,
+  },
+  loot: {
+    /** 战利品箱漂多久消失；出箱概率（运输船 / 炮艇 / 其余）；价值 = 赏金 × [lo, hi]。 */
+    life: 75,
+    chance: { transport: 1, gunboat: 0.6, other: 0.25 },
+    share: [0.4, 0.6] as const,
+  },
+  wreck: {
+    /** 沉船打捞点：价值区间、每次巡航刷新几个（2–3）、至少几个点。 */
+    value: [50, 110] as const,
+    perCruise: [2, 3] as const,
+    minSites: 6,
+    /** 打捞点离码头的水路长度上限（艇速 7 → 单程约 20 秒）：来回要赶在一个巡航窗口里。 */
+    maxTrip: 140,
+  },
+  boat: {
+    /** 到点收集停留秒数；离预计集结还剩这么久就返航。 */
+    dwell: 2,
+    recall: 8,
+  },
+}

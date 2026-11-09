@@ -17,6 +17,10 @@ import type { Tower } from './defenseSim'
  */
 export interface DefenseCheckpoint {
   version: 3
+  /** 存档时在整备期（开局 / 过幕后）：读回来仍回整备期。缺省 = 两次进攻之间，从短巡航重开。 */
+  prep?: true
+  /** 本幕已打捞过的沉船点 id（包、车、艇、箱子不存，读档后重新生成）。 */
+  salvaged?: number[]
   act: ActId
   /** 本幕已打退的常规进攻次数。 */
   assault: number
@@ -90,8 +94,16 @@ export function parseCheckpoint(
       angle: finite(t.angle, -Math.PI, Math.PI) ? t.angle : 0,
     })
   }
+  const salvaged =
+    Array.isArray(value.salvaged) &&
+    value.salvaged.length <= 64 &&
+    value.salvaged.every((n) => integer(n, 0, 1000))
+      ? (value.salvaged as number[])
+      : undefined
   return {
     version: 3,
+    ...(value.prep === true ? { prep: true as const } : {}),
+    ...(salvaged?.length ? { salvaged } : {}),
     act: value.act as ActId,
     assault: value.assault,
     totalAssaults: value.totalAssaults,

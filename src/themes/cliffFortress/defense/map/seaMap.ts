@@ -53,6 +53,18 @@ export interface SeaMap {
   ringPoint(s: number): { x: number; z: number }
   /** 离 (x, z) 最近的环线弧长。 */
   nearestRingS(x: number, z: number): number
+  /** 离 (x, z) 最近的、净空够小船走的水格中心（`maxDist` 内没有则 null）。巡逻艇从码头下水用。 */
+  nearestWater(x: number, z: number, maxDist?: number): XZ | null
+  /**
+   * 水面寻路（与走廊同一张格网与代价）：`from`、`to` 各自吸附到最近的水格，返回拉直后的折线（首点 = 吸附后的起点）；
+   * 两点不连通或附近没有水格时为 null。结果带缓存，确定性。
+   */
+  waterPath(from: XZ, to: XZ): XZ[] | null
+  /**
+   * 从 `from` 出发的水路距离场（只算几何距离，不加离岸代价，一次 Dijkstra）：返回「到 (x, z) 的水路长度」，
+   * 不连通为 null。选址时批量判断可达与远近用，比逐点 `waterPath` 快两个数量级。
+   */
+  waterReach(from: XZ): (x: number, z: number) => number | null
 }
 
 /** 母船中心离障碍至少这么远（半船长 18 + 余量）：环线尽量贴着群岛最外缘。 */
@@ -397,7 +409,126 @@ export function buildSeaMap(): SeaMap {
     })
   }
 
-  return { ring, gates, corridors, clearance, ringPoint, nearestRingS }
+  const nearestWater = (x: number, z: number, maxDist = 14): XZ | null => {
+    let best = -1,
+      bestD = maxDist
+    const r = Math.ceil(maxDist / CELL)
+    const c0 = Math.round((x - x0) / CELL),
+      r0 = Math.round((z - z0) / CELL)
+    for (let dr = -r; dr <= r; dr++)
+      for (let dc = -r; dc <= r; dc++) {
+        const col = c0 + dc,
+          row = r0 + dr
+        if (col < 0 || col >= cols || row < 0 || row >= rows) continue
+        const i = row * cols + col
+        if (clear[i]! < CORRIDOR_CLEARANCE) continue
+        const d = Math.hypot(cx(i) - x, cz(i) - z)
+        if (d < bestD - 1e-9) {
+          bestD = d
+          best = i
+        }
+      }
+    return best < 0 ? null : [cx(best), cz(best)]
+  }
+
+  const pathCache = new Map<string, XZ[] | null>()
+  const waterPath = (from: XZ, to: XZ): XZ[] | null => {
+    const a = nearestWater(from[0], from[1], 12),
+      b = nearestWater(to[0], to[1], 12)
+    if (!a || !b) return null
+    const start = cellOf(a[0], a[1]),
+      goal = cellOf(b[0], b[1])
+    const key = `${start}>${goal}`
+    if (pathCache.has(key)) {
+      const hit = pathCache.get(key)
+      return hit ? hit.map((p) => [p[0], p[1]] as XZ) : null
+    }
+    let result: XZ[] | null = null
+    if (start === goal) result = [a, b]
+    else {
+      // A*：代价与走廊 Dijkstra 相同（离岸越近越贵），启发函数取直线距离（代价 ≥ 距离，所以可采纳）。
+      const g = new Float64Array(cols * rows).fill(Infinity)
+      const prev = new Int32Array(cols * rows).fill(-1)
+      const heap = new Heap()
+      const h = (i: number) => Math.hypot(cx(i) - cx(goal), cz(i) - cz(goal))
+      g[start] = 0
+      heap.push(start, h(start))
+      while (heap.size) {
+        const { i, c } = heap.pop()
+        if (i === goal) break
+        if (c > g[i]! + h(i) + 1e-6) continue
+        const col = i % cols
+        for (const d of step) {
+          const j = i + d
+          if (j < 0 || j >= g.length) continue
+          const jc = j % cols
+          if (Math.abs(jc - col) > 1) continue
+          if (clear[j]! < CORRIDOR_CLEARANCE) continue
+          const w = Math.hypot(jc - col, Math.floor(j / cols) - Math.floor(i / cols)) * CELL
+          const nc = g[i]! + w * (1 + 6 / Math.max(1, clear[j]!))
+          if (nc < g[j]!) {
+            g[j] = nc
+            prev[j] = i
+            heap.push(j, nc + h(j))
+          }
+        }
+      }
+      if (prev[goal] !== -1) {
+        const raw: XZ[] = []
+        for (let i = goal; i !== -1; i = prev[i]!) raw.push([cx(i), cz(i)])
+        raw.reverse()
+        result = stringPull(raw, segmentClear)
+      }
+    }
+    pathCache.set(key, result)
+    return result ? result.map((p) => [p[0], p[1]] as XZ) : null
+  }
+
+  const waterReach = (from: XZ) => {
+    const a = nearestWater(from[0], from[1], 12)
+    const dist = new Float64Array(cols * rows).fill(Infinity)
+    if (a) {
+      const heap = new Heap()
+      const start = cellOf(a[0], a[1])
+      dist[start] = 0
+      heap.push(start, 0)
+      while (heap.size) {
+        const { i, c } = heap.pop()
+        if (c > dist[i]!) continue
+        const col = i % cols
+        for (const d of step) {
+          const j = i + d
+          if (j < 0 || j >= dist.length) continue
+          const jc = j % cols
+          if (Math.abs(jc - col) > 1) continue
+          if (clear[j]! < CORRIDOR_CLEARANCE) continue
+          const nc = c + Math.hypot(jc - col, Math.floor(j / cols) - Math.floor(i / cols)) * CELL
+          if (nc < dist[j]!) {
+            dist[j] = nc
+            heap.push(j, nc)
+          }
+        }
+      }
+    }
+    return (x: number, z: number): number | null => {
+      const b = nearestWater(x, z, 12)
+      if (!b) return null
+      const d = dist[cellOf(b[0], b[1])]!
+      return d < Infinity ? d : null
+    }
+  }
+
+  return {
+    ring,
+    gates,
+    corridors,
+    clearance,
+    ringPoint,
+    nearestRingS,
+    nearestWater,
+    waterPath,
+    waterReach,
+  }
 }
 
 let cached: SeaMap | null = null

@@ -28,7 +28,7 @@ describe('海防控制器', () => {
     c.command({ type: 'sell' })
     expect(c.getView().selected?.status).toBe('empty')
     c.command({ type: 'restart' })
-    expect(c.getView()).toMatchObject({ act: 1, commander: 'cruise', selected: null })
+    expect(c.getView()).toMatchObject({ act: 1, commander: 'prep', selected: null })
     c.dispose()
   })
 
@@ -36,6 +36,10 @@ describe('海防控制器', () => {
     const c = createDefenseController()
     const seen: number[] = []
     const off = c.subscribe((v) => seen.push(v.coins))
+    // 开局是整备期：母船待命，不能迎战，点「启航」才开始巡航。
+    expect(c.getView()).toMatchObject({ prep: true, canStart: true, canHurry: false })
+    expect(c.getView().status).toMatch(/整备中/)
+    c.command({ type: 'startAct' })
     expect(c.getView().status).toMatch(/母船巡航中/)
     expect(c.getView().canHurry).toBe(true)
     c.command({ type: 'hurry' })

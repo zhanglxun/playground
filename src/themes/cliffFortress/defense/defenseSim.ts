@@ -4,6 +4,8 @@ import {
   BROADSIDE,
   CHAINS,
   COMMANDER,
+  ECONOMY,
+  INCOME_SOURCES,
   TIERS,
   LIMITS,
   canBuildOn,
@@ -21,10 +23,23 @@ import {
   START_COINS,
   hpMultiplier,
   type EnemyKind,
+  type IncomeSource,
   type PadDef,
   type TacticId,
 } from './defenseData'
 
+import {
+  collectPackById,
+  dropLoot,
+  freshLogistics,
+  logisticsGround,
+  refreshWrecks,
+  stepLogistics,
+  type LogisticsContext,
+  type LogisticsGround,
+  type LogisticsState,
+  type Station,
+} from './defenseLogistics'
 import { tierAnchor } from './tierModels'
 import { parseCheckpoint, type DefenseCheckpoint } from './defenseSave'
 import { seaMap, type Corridor, type SeaMap } from './map/seaMap'
@@ -32,6 +47,7 @@ import {
   freshCommander,
   freshMothership,
   isClimax,
+  ringAhead,
   resetEscorts,
   rushMainCorridor,
   stepCommander,
@@ -145,6 +161,8 @@ export type DefenseEvent =
   | { type: 'actClear'; act: ActId; reward: number }
   | { type: 'victory' }
   | { type: 'over'; act: ActId }
+  /** 进账：`source` 是来源，`(x, z)` 是飘字位置（拿不到位置的来源为 undefined）。 */
+  | { type: 'income'; source: IncomeSource; amount: number; x?: number; z?: number }
 
 export interface DefenseState {
   phase: Phase
@@ -158,6 +176,10 @@ export interface DefenseState {
   enemies: Enemy[]
   towers: Map<string, Tower>
   shells: Shell[]
+  /** 本局各来源的累计进账（机器人统计与界面用；不含拆除退款）。 */
+  income: Record<IncomeSource, number>
+  /** 补给包、巡逻车、巡逻艇、战利品箱、沉船点（渲染逐帧读；不进存档）。 */
+  logistics: LogisticsState
 }
 
 export type CommandResult = { ok: true } | { ok: false; reason: string }
@@ -196,12 +218,15 @@ export class DefenseSim {
   private nextId = 1
   private accumulator = 0
   private checkpoint: DefenseCheckpoint | null = null
+  private readonly padList: readonly PadDef[]
+  private groundCache: LogisticsGround | null = null
   /** 测试台：防线耐久不会掉到 0。 */
   debugInvincible = false
   readonly map: SeaMap
   private readonly host: CommanderHost
 
   constructor(pads: readonly PadDef[], map: SeaMap = seaMap()) {
+    this.padList = pads
     this.pads = new Map(pads.map((pad) => [pad.id, pad]))
     this.map = map
     this.state = this.freshState(0)
@@ -213,6 +238,7 @@ export class DefenseSim {
       release: () => this.release(),
       onPhase: (phase, c) => {
         if (phase === 'muster') this.checkpoint = this.save()
+        if (phase === 'cruise') refreshWrecks(this.state.logistics, c.act, c.totalAssaults)
         this.events.push({ type: 'commander', phase, gate: c.targetGate, act: c.act })
       },
       onTactic: (tactics, c) =>
@@ -226,6 +252,11 @@ export class DefenseSim {
     return this.state.commander.act
   }
 
+  /** 地形与海图推导出来的静态数据（包位、沉船点、码头下水点），按需算一次。 */
+  get ground(): LogisticsGround {
+    return (this.groundCache ??= logisticsGround(this.map, this.padList))
+  }
+
   private freshState(best: number): DefenseState {
     return {
       phase: 'play',
@@ -233,12 +264,22 @@ export class DefenseSim {
       coreHp: CORE.maxHp,
       coreMax: CORE.maxHp,
       best,
-      commander: freshCommander(),
+      commander: freshCommander('prep'),
       mothership: freshMothership(this.map),
       enemies: [],
       towers: new Map(),
       shells: [],
+      income: Object.fromEntries(INCOME_SOURCES.map((k) => [k, 0])) as Record<IncomeSource, number>,
+      logistics: freshLogistics(this.ground),
     }
+  }
+
+  /** 唯一的进账入口：加钱、记账、发 `income` 事件。 */
+  private income(source: IncomeSource, amount: number, x?: number, z?: number): void {
+    if (!(amount > 0)) return
+    this.state.coins += amount
+    this.state.income[source] += amount
+    this.events.push({ type: 'income', source, amount, x, z })
   }
 
   /** 进度编码：幕 × 10 + 本幕已打退的进攻次数。 */
@@ -272,7 +313,10 @@ export class DefenseSim {
   private assaultCleared(c: CommanderState, climax: boolean): boolean {
     const s = this.state
     const reward = COMMANDER.assaultReward[0] + COMMANDER.assaultReward[1] * c.act
-    s.coins += reward
+    this.income('assault', reward)
+    // 零登陆：一艘都没让登岸，守得干净额外有奖（战斗来源）。
+    if (c.landings === 0)
+      this.income('zeroLanding', ECONOMY.zeroLanding[0] + ECONOMY.zeroLanding[1] * c.act)
     s.coreHp = Math.min(s.coreMax, s.coreHp + 2)
     // 受损但没被摧毁的工事，进攻间隙回复 25% 耐久。
     for (const tower of s.towers.values())
@@ -281,7 +325,7 @@ export class DefenseSim {
     s.best = Math.max(s.best, c.act * 10 + c.assault + 1)
     if (climax) {
       const actReward = ACTS[c.act].reward
-      s.coins += actReward
+      this.income('act', actReward)
       this.events.push({ type: 'actClear', act: c.act, reward: actReward })
       if (c.act === 3) {
         s.phase = 'victory'
@@ -443,13 +487,71 @@ export class DefenseSim {
     return { ok: true }
   }
 
+  /** 整备期点「启航」：开始本幕的第一次巡航（只有开局与过幕之后才有整备期）。 */
+  startAct(): CommandResult {
+    const c = this.state.commander
+    if (this.state.phase !== 'play' || c.phase !== 'prep')
+      return { ok: false, reason: '现在不在整备期' }
+    c.phase = 'cruise'
+    c.timer = ECONOMY.startCruise
+    c.prongs = []
+    // 整备期里母船有的是时间补给：启航时甲板是满的。
+    this.state.mothership.stock = this.state.mothership.stockMax
+    return { ok: true }
+  }
+
+  /** 玩家点补给包：随时可收（整备期里没有新包，但已有的包还能收）。 */
+  collectPack(id: number): CommandResult {
+    if (this.state.phase !== 'play') return { ok: false, reason: '本局已经结束' }
+    const got = collectPackById(this.state.logistics, id, this.logisticsContext(false))
+    return got > 0 ? { ok: true } : { ok: false, reason: '这个补给包已经没了' }
+  }
+
+  /** 按母船此刻的状态估计离集结还有多久：巡航里取「倒计时」与「开到入口的航程」中较长的。 */
+  musterEta(): number {
+    const c = this.state.commander
+    if (c.phase !== 'cruise') return c.phase === 'retreat' ? Infinity : 0
+    const main = this.map.corridors.find((k) => k.id === c.targetCorridor)
+    const travel = main
+      ? ringAhead(this.map, this.state.mothership.s, main.ringS) / COMMANDER.cruiseSpeed
+      : 0
+    return Math.max(c.timer, travel)
+  }
+
+  private stations(chain: 'supply' | 'harbor'): Station[] {
+    const out: Station[] = []
+    for (const tower of this.state.towers.values()) {
+      const def = TIERS[tower.kind]
+      if (tower.state === 'ok' && def.chain === chain)
+        out.push({ pad: this.pads.get(tower.padId)!, def })
+    }
+    return out
+  }
+
+  private logisticsContext(live = true): LogisticsContext {
+    const c = this.state.commander
+    const calm =
+      live && this.state.phase === 'play' && (c.phase === 'cruise' || c.phase === 'retreat')
+    return {
+      map: this.map,
+      ground: this.ground,
+      act: c.act,
+      calm,
+      aging: this.state.phase === 'play' && c.phase !== 'prep',
+      boatsMayGo: calm && this.musterEta() > ECONOMY.boat.recall,
+      depots: this.stations('supply'),
+      docks: this.stations('harbor'),
+      pay: (source, amount, x, z) => this.income(source, amount, x, z),
+    }
+  }
+
   /** 巡航/集结时玩家主动迎战：跳过剩余等待，剩余秒数 × 0.5 换金币。母船还没到位就等它到位。 */
   hurry(): CommandResult {
     const c = this.state.commander
     if (this.state.phase !== 'play' || (c.phase !== 'cruise' && c.phase !== 'muster'))
       return { ok: false, reason: '海盗正在进攻或撤退' }
     if (c.timer <= 0) return { ok: false, reason: '母船正在赶往集结点' }
-    this.state.coins += this.hurryBonus()
+    this.income('hurry', this.hurryBonus())
     c.timer = 0
     // 母船改去朝前最近的那条主攻走廊，不再绕远路。
     rushMainCorridor(c, this.state.mothership, this.map)
@@ -472,8 +574,11 @@ export class DefenseSim {
     const c = s.commander
     if ((c.phase === 'assault' || c.phase === 'muster' || s.phase === 'over') && this.checkpoint)
       return structuredClone({ ...this.checkpoint, best: s.best })
+    const salvaged = s.logistics.wrecks.filter((w) => w.done).map((w) => w.id)
     return {
       version: 3,
+      ...(c.phase === 'prep' ? { prep: true as const } : {}),
+      ...(salvaged.length ? { salvaged } : {}),
       act: c.act,
       assault: c.assault,
       totalAssaults: c.totalAssaults,
@@ -500,13 +605,18 @@ export class DefenseSim {
       best: Math.max(s.best, save.best),
       towers: new Map(save.towers.map((t) => [t.padId, { ...t, cooldown: 0.5, recoil: 0 }])),
     })
+    // 读档回到「两次进攻之间」：从短巡航重新开始；只有存档时就在整备期，才回整备期。
     Object.assign(s.commander, freshCommander(), {
+      phase: save.prep ? 'prep' : 'cruise',
       act: save.act,
       assault: save.assault,
       totalAssaults: save.totalAssaults,
       tension: save.tension,
-      timer: COMMANDER.cruise[1],
+      timer: save.prep ? 0 : COMMANDER.cruise[1],
     })
+    // 包、车、艇、箱子不存档，读档后重新生成；已打捞的沉船点按幕记录。
+    s.logistics.wreckAct = save.act
+    for (const w of s.logistics.wrecks) w.done = !!save.salvaged?.includes(w.id)
     s.mothership.s = save.mothershipS % this.map.ring.length
     s.mothership.v = 0
     resetEscorts(s.mothership, save.act, this.map.ring.length)
@@ -538,6 +648,7 @@ export class DefenseSim {
     s.enemies = []
     s.shells = []
     Object.assign(c, freshCommander(), {
+      phase: 'cruise',
       act,
       assault: Math.min(assault, ACTS[act].assaults),
       totalAssaults: c.totalAssaults,
@@ -558,6 +669,7 @@ export class DefenseSim {
     const s = this.state
     const c = s.commander
     if (s.phase !== 'play' || c.phase === 'assault') return
+    if (c.phase === 'prep') this.startAct()
     if (c.phase === 'retreat') {
       c.phase = 'cruise'
       c.timer = 0
@@ -606,6 +718,7 @@ export class DefenseSim {
     }
     stepCommander(s.commander, s.mothership, this.host, dt)
     if (s.phase !== 'play') return
+    stepLogistics(s.logistics, this.logisticsContext(), dt)
     this.moveEnemies(dt)
     this.updateTowers(dt)
     this.updateShells(dt)
@@ -957,7 +1070,9 @@ export class DefenseSim {
           enemy.alive = false
           enemy.sink = 0.001
           const bounty = enemy.role === 'scout' ? COMMANDER.scoutBounty : def.bounty
-          s.coins += bounty
+          this.income('bounty', bounty, pose.x, pose.z)
+          if (enemy.role !== 'scout')
+            dropLoot(s.logistics, enemy.id, enemy.kind, bounty, pose.x, pose.z)
           this.events.push({
             type: 'kill',
             x: pose.x,

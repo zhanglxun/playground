@@ -78,7 +78,7 @@ describe('海防渲染模型', () => {
 })
 
 describe('动态实例池与渲染预算', () => {
-  it('80 艘混编船、20 座满级工事、母船、128 发双向弹丸保持固定批次，模型等级接线正确', async () => {
+  it('80 艘混编船、25 座满级工事（含补给站与码头）、母船、128 发双向弹丸保持固定批次，模型等级接线正确', async () => {
     const { createDefenseRenderer } = await import('./defenseRender')
     const { DefenseSim } = await import('./defenseSim')
     const { PADS } = await import('./defensePads')
@@ -92,7 +92,14 @@ describe('动态实例池与渲染预算', () => {
     const route = buildRoute('test', seaMap().corridors[0]!.points)
     const attackChains = ['shot', 'artillery', 'heavy'] as const
     PADS.forEach((pad, i) => {
-      const chain = pad.site === 'block' ? 'works' : attackChains[i % attackChains.length]!
+      const chain =
+        pad.site === 'block'
+          ? 'works'
+          : pad.site === 'depot'
+            ? 'supply'
+            : pad.site === 'dock'
+              ? 'harbor'
+              : attackChains[i % attackChains.length]!
       expect(canBuildOn(chain, pad.site)).toBe(true)
       sim.build(pad.id, chain)
       for (let k = 0; k < 3; k++) sim.upgrade(pad.id)

@@ -23,6 +23,8 @@ const CHAIN_COLOR: Record<ChainId, number> = {
   air: 0x6d7f6a,
   recon: 0xb88d4a,
   works: 0x8a8378,
+  supply: 0x7d8f5a,
+  harbor: 0x4f7186,
 }
 
 function box(w: number, h: number, d: number, x: number, y: number, z: number, hex: number) {
@@ -77,6 +79,27 @@ function placeholder(id: TierId): TierModel {
       muzzle: hasGun ? [0.9, 0.25, 0] : null,
       footprint: r * 1.2,
     }
+  }
+  if (def.chain === 'supply') {
+    // 补给站：矮仓房 + 屋顶，越高级越宽（灰盒，Codex 的正式模型交付后自动替换）。
+    const w = r * (1.5 + 0.2 * k)
+    const base = merge([
+      box(w * 1.6, 0.4, w * 1.3, 0, 0.2, 0, 0x76716a),
+      box(w * 1.3, 0.9 + 0.2 * k, w * 1.0, 0, 0.85 + 0.1 * k, 0, hex),
+      box(w * 1.5, 0.25, w * 1.2, 0, 1.45 + 0.2 * k, 0, 0x5a4a3a),
+    ])
+    return { base, head: null, headY: 1.6 + 0.2 * k, muzzle: null, footprint: r * 1.2 }
+  }
+  if (def.chain === 'harbor') {
+    // 码头：木栈板 + 系缆桩，越高级越长。
+    const l = r * (1.6 + 0.3 * k)
+    const base = merge([
+      box(l * 1.5, 0.35, r * 0.9, 0, 0.18, 0, hex),
+      box(0.35, 0.9, 0.35, -l * 0.65, 0.5, 0.3, 0x6b4f33),
+      box(0.35, 0.9, 0.35, l * 0.65, 0.5, 0.3, 0x6b4f33),
+      box(1.0 + 0.3 * k, 0.8 + 0.3 * k, 0.9, -l * 0.3, 0.75 + 0.15 * k, -0.2, 0x9c8a6a),
+    ])
+    return { base, head: null, headY: 1.2, muzzle: null, footprint: l * 0.8 }
   }
   if (def.chain === 'recon') {
     // 桅杆 + 顶上的光源/天线：越高级越高。
