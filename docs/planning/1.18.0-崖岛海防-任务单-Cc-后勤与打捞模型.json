@@ -1,0 +1,329 @@
+{
+  "schemaVersion": 1,
+  "themeId": "cliff-fortress",
+  "intent": "P2-Cc：经济系统（补给站与出海打捞）所需的模型——补给站 3 级、码头 3 级、巡逻车、巡逻艇、补给包、战利品箱、打捞点浮标。链级模型按 TierModel 注册进 TIER_MODELS；新增 UnitModel 契约与 UNIT_MODELS 注册表放单位与道具。Claude 侧 tierModels.ts 已有灰盒占位，注册后自动替换。",
+  "scope": {
+    "host": "standard-game",
+    "pipeline": "procedural-threejs",
+    "allowedPaths": [
+      "src/themes/cliffFortress/defense/models/**（tiers 相关的 TierId 联合类型与 BUILDERS 可以扩充；contract.ts 与 index.ts 只做加法；既有模型不改）",
+      "docs/planning/1.18.0-崖岛海防-任务单-Cc-后勤与打捞模型.json 的状态回写"
+    ],
+    "preserve": [
+      "旧 TOWER_MODELS（三级）与 BOAT_MODELS 及其测试保持可用，直到 Claude 切换渲染层后另行通知删除",
+      "灰盒回退"
+    ],
+    "excluded": [
+      "src/themes/cliffFortress/defense/** 中 models/ 以外的文件（Claude 所有）",
+      "src/ui/**、src/game/**、src/app/**、src/store/**、global.css",
+      "全局存档版本与云端 schema",
+      "第三方模型、贴图、新依赖、付费生成",
+      "重击/防空/侦察/工事链（属 C-b/C-c）",
+      "数值（射程、伤害等由 Claude 定）",
+      "注意：src/themes/cliffFortress/defense/tierModels.ts、defenseData.ts、defenseRender.ts 是 Claude 的文件，不要改；级与单位的 id、名字以本单为准"
+    ]
+  },
+  "references": [
+    {
+      "source": "docs/planning/1.18.0-崖岛海防-经济系统与打捞设计.md §3–§5；src/themes/cliffFortress/defense/defenseData.ts 的链/级数据（E1 任务进行中，id 以本单为准）",
+      "observed": [
+        "链级 id 固定：补给站链 shed → warehouse → logistics；码头链 pier → shipyard → portoffice（models/tiers.ts 的 TierId 需要扩充这 6 个）",
+        "单位与道具 id 固定：patrolcar、patrolboat、pack、lootcrate、buoy；注册到新的 UNIT_MODELS: Record<'patrolcar'|'pack'|'lootcrate'|'buoy', () => UnitModel>；巡逻艇走既有 BoatModel（注册到 BOAT_MODELS 的 'patrolboat'；注意 models 里的契约测试 Object.keys(BOAT_MODELS) 的断言要一起更新）",
+        "UnitModel 契约（加到 contract.ts）：{ geometry: BufferGeometry; length: number; width: number; height: number }，朝向 +x、向上 +y、原点在地面（或水线）中心",
+        "补给站放在岛内空地（'depot' 位），码头放在主岛西北岸（'dock' 位），码头模型朝 +x 伸向水面",
+        "三个时代审美：一级古代、二级过渡、三级近现代；补给棚/仓库偏木石、物流站/港务站偏钢与混凝土",
+        "渲染走实例化批次，同屏最多：补给包 6、巡逻车 2、战利品箱 8、浮标 3、巡逻艇 3",
+        "第三方模型与 Polyfork：本单不使用第三方资产，全部程序化"
+      ],
+      "unproven": ["视觉由用户在游戏内验收；执行方不开浏览器"]
+    }
+  ],
+  "assets": [
+    {
+      "id": "shed",
+      "kind": "architecture",
+      "rootId": "defense-shed",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "补给站一级·补给棚：木架顶棚下堆着木箱和麻袋，旁有一面小旗",
+      "layers": ["木架顶棚", "货堆"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "符合 TierModel 单形态契约：base/head/headY/muzzle/footprint；朝向 +x、向上 +y；不开火 → head 与 muzzle 为 null，可带 spin",
+        "≤1500 三角形；合并非索引，仅 position/normal/color；footprint ≤ 2.6（岛内空地，不需要进角楼顶）",
+        "同链三级底座语言一致，级越高越大越重",
+        "单测：契约字段、无 NaN、预算、包围盒"
+      ]
+    },
+    {
+      "id": "warehouse",
+      "kind": "architecture",
+      "rootId": "defense-warehouse",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "补给站二级·仓库：夯土/石砌的矮仓库，坡屋顶、双开门，门口码着箱子",
+      "layers": ["仓库主体", "货堆"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "符合 TierModel 单形态契约：base/head/headY/muzzle/footprint；朝向 +x、向上 +y；不开火 → head 与 muzzle 为 null，可带 spin",
+        "≤1500 三角形；合并非索引，仅 position/normal/color；footprint ≤ 2.6（岛内空地，不需要进角楼顶）",
+        "同链三级底座语言一致，级越高越大越重",
+        "单测：契约字段、无 NaN、预算、包围盒"
+      ]
+    },
+    {
+      "id": "logistics",
+      "kind": "architecture",
+      "rootId": "defense-logistics",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "补给站三级·物流站：钢结构仓棚+小吊车+集装箱，近现代",
+      "layers": ["仓棚", "吊车", "集装箱"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "符合 TierModel 单形态契约：base/head/headY/muzzle/footprint；朝向 +x、向上 +y；不开火 → head 与 muzzle 为 null，可带 spin",
+        "≤1500 三角形；合并非索引，仅 position/normal/color；footprint ≤ 2.6（岛内空地，不需要进角楼顶）",
+        "同链三级底座语言一致，级越高越大越重",
+        "单测：契约字段、无 NaN、预算、包围盒",
+        "吊车臂可作 spin（缓慢摆动）或固定"
+      ]
+    },
+    {
+      "id": "pier",
+      "kind": "architecture",
+      "rootId": "defense-pier",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "码头链一级·小码头：伸入水里的木栈桥+系缆桩，尽头有一间小屋；栈桥朝 +x 伸出，末端为小艇下水点",
+      "layers": ["木栈桥", "小屋"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "符合 TierModel 单形态契约：base/head/headY/muzzle/footprint；朝向 +x、向上 +y；不开火 → head 与 muzzle 为 null，可带 spin",
+        "≤1500 三角形；合并非索引，仅 position/normal/color；footprint ≤ 2.6（岛内空地，不需要进角楼顶）",
+        "同链三级底座语言一致，级越高越大越重",
+        "单测：契约字段、无 NaN、预算、包围盒",
+        "栈桥前端（+x 方向）离原点约 4–6，stub 水面以上；footprint 以陆上部分计，不超过 2.6，栈桥可伸出 footprint 之外"
+      ]
+    },
+    {
+      "id": "shipyard",
+      "kind": "architecture",
+      "rootId": "defense-shipyard",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "码头链二级·船坞：石砌码头+龙门架+船台，一艘在修的小船",
+      "layers": ["石码头", "龙门架"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "符合 TierModel 单形态契约：base/head/headY/muzzle/footprint；朝向 +x、向上 +y；不开火 → head 与 muzzle 为 null，可带 spin",
+        "≤1500 三角形；合并非索引，仅 position/normal/color；footprint ≤ 2.6（岛内空地，不需要进角楼顶）",
+        "同链三级底座语言一致，级越高越大越重",
+        "单测：契约字段、无 NaN、预算、包围盒",
+        "同样朝 +x 伸向水面"
+      ]
+    },
+    {
+      "id": "portoffice",
+      "kind": "architecture",
+      "rootId": "defense-portoffice",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "码头链三级·港务站：混凝土码头+调度楼+起重机+探照灯，近现代",
+      "layers": ["混凝土码头", "调度楼", "起重机"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "符合 TierModel 单形态契约：base/head/headY/muzzle/footprint；朝向 +x、向上 +y；不开火 → head 与 muzzle 为 null，可带 spin",
+        "≤1500 三角形；合并非索引，仅 position/normal/color；footprint ≤ 2.6（岛内空地，不需要进角楼顶）",
+        "同链三级底座语言一致，级越高越大越重",
+        "单测：契约字段、无 NaN、预算、包围盒",
+        "同样朝 +x 伸向水面；起重机臂可作 spin"
+      ]
+    },
+    {
+      "id": "patrolcar",
+      "kind": "prop",
+      "rootId": "defense-patrolcar",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "岛上巡逻车：低多边形敞篷吉普/马车随时代都可，本轮只做一辆通用小车：车身、四轮、车顶一面小旗；长约 3、宽 1.6",
+      "layers": ["车身", "车轮"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "符合 UnitModel 契约（见 references）：朝向 +x、向上 +y、原点在地面/水线中心，几何非索引仅 position/normal/color，几何归调用方",
+        "≤600 三角形（小件 ≤150）；单测：契约字段、无 NaN、预算、包围盒、车轮/船底朝向",
+        "车轮可以是独立小方块；长 ≈3、宽 ≈1.6、高 ≈1.4 ±15%"
+      ]
+    },
+    {
+      "id": "patrolboat",
+      "kind": "watercraft",
+      "rootId": "defense-patrolboat",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "water-level",
+      "silhouette": "巡逻艇：尖头快艇，驾驶台+尾部小吊杆（打捞用）+船头小旗；长约 6、宽 2；原点在水线中心，船底在水线以下",
+      "layers": ["船体", "驾驶台", "吊杆"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "world"
+      },
+      "acceptance": [
+        "符合 UnitModel 契约（见 references）：朝向 +x、向上 +y、原点在地面/水线中心，几何非索引仅 position/normal/color，几何归调用方",
+        "≤600 三角形（小件 ≤150）；单测：契约字段、无 NaN、预算、包围盒、车轮/船底朝向",
+        "BoatModel 契约（geometry、length、width、mast、wakeAnchor）；wakeAnchor 在船尾水线；长 ≈6、宽 ≈2"
+      ]
+    },
+    {
+      "id": "pack",
+      "kind": "prop",
+      "rootId": "defense-pack",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "补给包：一个帆布包/小木箱+绳结，漂亮的黄色或橙色，一眼能在草地上看到；约 1.2 见方",
+      "layers": ["箱体", "绳结"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "符合 UnitModel 契约（见 references）：朝向 +x、向上 +y、原点在地面/水线中心，几何非索引仅 position/normal/color，几何归调用方",
+        "≤600 三角形（小件 ≤150）；单测：契约字段、无 NaN、预算、包围盒、车轮/船底朝向",
+        "≤150 三角形；高约 0.9；放在地面上（原点在底面中心）"
+      ]
+    },
+    {
+      "id": "lootcrate",
+      "kind": "prop",
+      "rootId": "defense-lootcrate",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "water-level",
+      "silhouette": "漂浮战利品箱：一只木箱绑着两个浮筒，半浸在水里，箱口露出金币；约 1.6 见方",
+      "layers": ["箱体", "浮筒", "金币"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "符合 UnitModel 契约（见 references）：朝向 +x、向上 +y、原点在地面/水线中心，几何非索引仅 position/normal/color，几何归调用方",
+        "≤600 三角形（小件 ≤150）；单测：契约字段、无 NaN、预算、包围盒、车轮/船底朝向",
+        "≤200 三角形；原点在水线，吃水约 0.3"
+      ]
+    },
+    {
+      "id": "buoy",
+      "kind": "prop",
+      "rootId": "defense-buoy",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "water-level",
+      "silhouette": "沉船打捞点浮标：红白相间的锥形浮标+顶灯小球，立在水面上，旁边露出一小段沉船桅杆；高约 3",
+      "layers": ["浮标", "桅杆"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "符合 UnitModel 契约（见 references）：朝向 +x、向上 +y、原点在地面/水线中心，几何非索引仅 position/normal/color，几何归调用方",
+        "≤600 三角形（小件 ≤150）；单测：契约字段、无 NaN、预算、包围盒、车轮/船底朝向",
+        "≤200 三角形；原点在水线，吃水约 0.5；顶灯可做成独立小球便于 Claude 做闪烁"
+      ]
+    }
+  ],
+  "budget": {
+    "scope": "world-subtree",
+    "drawCallsMax": 220,
+    "trianglesMax": 220000,
+    "materialsMax": 60,
+    "targetFps": 60,
+    "device": "用户本机 GPU",
+    "rationale": "每级 ≤1500 面；同屏约 20 座工事，沿用 1.17.1 海防子树守门 90 draw / 90000 面 / 25 材质。"
+  },
+  "verification": {
+    "commands": [
+      "npx tsc -b",
+      "npx vitest run src/themes/cliffFortress/defense/models",
+      "npx eslint src/themes/cliffFortress/defense/models",
+      "npm test"
+    ],
+    "captures": [
+      {
+        "id": "user-game-review",
+        "host": "standard-game",
+        "viewport": [1440, 900],
+        "dpr": 1,
+        "camera": {
+          "position": [146, 135, 199],
+          "target": [24, 5, 16],
+          "zoom": 1
+        },
+        "weather": "晴天；待执行的用户验收条件，非已截图证据",
+        "hour": 12,
+        "elapsedSeconds": null,
+        "medium": "video"
+      }
+    ],
+    "status": {
+      "implementation": "planned",
+      "automated": "pending",
+      "visual": "pending"
+    },
+    "evidence": [],
+    "limitations": [
+      "不运行浏览器；截图与视觉验收由用户完成",
+      "只在本任务单 allowedPaths 内改动，越界先在分工文档登记",
+      "开工前先把工作区更新到 1.18.0 分支最新（含 E1 经济任务合入后的提交；若 E1 尚未合入，先按本单 id 交付，Claude 合并时对接）"
+    ]
+  }
+}
