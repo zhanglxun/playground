@@ -5,6 +5,7 @@ import { createTierModel } from './tiers'
 import * as THREE from 'three'
 import { createTowerModel } from './towers'
 import { createBoatModel } from './boats'
+import { createFireshipModel } from './fireship'
 import { paint } from './legacy'
 import type { BoatModel, TowerModel } from './contract'
 
@@ -20,6 +21,7 @@ export const BOAT_MODELS: Record<string, () => BoatModel> = {
   gunboat: () => createBoatModel('gunboat'),
   raider: () => createBoatModel('raider'),
   transport: () => createBoatModel('transport'),
+  fireship: createFireshipModel,
 }
 /** Fallbacks keep a newly registered gameplay id runnable before its geometry is delivered. */
 export function getTowerModel(id: string): TowerModel {

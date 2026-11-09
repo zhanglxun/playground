@@ -20,8 +20,7 @@ import { seaMap, type SeaMap } from './map/seaMap'
 import { buildRoute, routePose } from './routes'
 import { COMMANDER } from './defenseData'
 import { paint } from './models/legacy'
-import { getEnemyBoatModel } from './fireshipModel'
-import { MOTHERSHIP_MODEL, getBoatModel } from './models'
+import { ESCORT_MODELS, MOTHERSHIP_MODELS, PIRATE_CREW, getBoatModel } from './models'
 import { getTierModel } from './tierModels'
 import type { TierModel } from './models/contract'
 import { bowWaveKit, foamPatchKit } from '../../shared/naval/geometry'
@@ -42,7 +41,7 @@ const WATER_Y = 0
 // Compatibility exports retained for the existing MVP geometry checks.
 export { towerBaseGeometry, towerHeadGeometry } from './models/legacy'
 export function boatGeometry(kind: EnemyKind): THREE.BufferGeometry {
-  return getEnemyBoatModel(kind).geometry
+  return getBoatModel(kind).geometry
 }
 
 /**
@@ -135,13 +134,6 @@ export function mothershipDeckSlots(
     const [x, y, z] = slots[i % slots.length]!
     return [x, y + Math.floor(i / slots.length) * 0.6, z] as const
   })
-}
-
-/** 护卫舰暂用的船模（按时代）与放大倍数；Codex 交付专门的护卫舰模型后换掉。 */
-export const ESCORT_LOOK: Readonly<Record<ActId, { kind: EnemyKind; scale: number }>> = {
-  1: { kind: 'longboat', scale: 1.7 },
-  2: { kind: 'gunboat', scale: 1.5 },
-  3: { kind: 'transport', scale: 1.3 },
 }
 
 /** 登陆口外的浅滩沙洲：一块中间略高出水面、四周没入水下的低平沙丘（水面把边缘自然切出岸线）。 */
@@ -361,31 +353,35 @@ export function createDefenseRenderer(): DefenseRenderer {
   root.add(shoals)
 
   // ---- 海盗母船（Codex B0 模型）、甲板上的待放小船、船首浪与船尾浪 ----
-  const ship = MOTHERSHIP_MODEL()
+  // 母船按幕换船：第一幕古代福船式、第二幕西式风帆炮舰、第三幕改装货轮（Codex B0.1 三艘）。
+  let era: ActId = 1
+  let ship = MOTHERSHIP_MODELS[1]()
   const mothership = new THREE.Group()
   mothership.name = '海盗母船'
   root.add(mothership)
-  const hull = new THREE.Mesh(track(ship.hull), vertexMat)
+  const hull = new THREE.Mesh(ship.hull, vertexMat)
   hull.castShadow = true
   hull.name = '母船船身'
-  const rig = new THREE.Mesh(track(ship.rig), vertexMat)
+  const rig = new THREE.Mesh(ship.rig, vertexMat)
   rig.castShadow = true
   rig.name = '母船帆索'
-  const flag = new THREE.Mesh(track(ship.flag), vertexMat)
+  const flag = new THREE.Mesh(ship.flag, vertexMat)
   flag.position.set(...ship.flagPivot)
   flag.name = '骷髅旗'
   mothership.add(hull, rig, flag)
-  const deckSlots = mothershipDeckSlots(ship.deckSlots, COMMANDER.climaxStockMax)
+  let halfL = ship.length / 2,
+    halfW = ship.width / 2
+  let deckSlots = mothershipDeckSlots(ship.deckSlots, COMMANDER.climaxStockMax)
   const deckBoats = new THREE.InstancedMesh(
     track(getBoatModel('skiff').geometry),
     vertexMat,
-    deckSlots.length,
+    COMMANDER.climaxStockMax,
   )
   deckBoats.count = 0
   deckBoats.frustumCulled = false
   deckBoats.name = '母船甲板小船'
   mothership.add(deckBoats)
-  {
+  const placeDeckBoats = () => {
     const q = new THREE.Quaternion()
     const scale = new THREE.Vector3(0.8, 0.8, 0.8)
     const p = new THREE.Vector3()
@@ -393,6 +389,34 @@ export function createDefenseRenderer(): DefenseRenderer {
       deckBoats.setMatrixAt(i, m4.compose(p.set(x, y, z), q, scale)),
     )
     deckBoats.instanceMatrix.needsUpdate = true
+  }
+  placeDeckBoats()
+  // 甲板上的海盗船员：三种姿势各一批实例（站岗瞭望 / 举刀 / 拉缆），站位由母船模型给；动画在这里做。
+  const crew = PIRATE_CREW()
+  const crewMeshes = crew.figures.map((geometry, i) => {
+    const mesh = new THREE.InstancedMesh(track(geometry), vertexMat, 16)
+    mesh.count = 0
+    mesh.castShadow = true
+    mesh.frustumCulled = false
+    mesh.name = `海盗船员/${i}`
+    mothership.add(mesh)
+    return mesh
+  })
+  const CREW_SCALE = 1.5
+  /** 换幕时换一艘船：旧几何释放，新几何、旗位、甲板格位、船长船宽一起换。 */
+  const setEra = (act: ActId) => {
+    const next = MOTHERSHIP_MODELS[act]()
+    for (const g of [ship.hull, ship.rig, ship.flag]) g.dispose()
+    ship = next
+    era = act
+    hull.geometry = ship.hull
+    rig.geometry = ship.rig
+    flag.geometry = ship.flag
+    flag.position.set(...ship.flagPivot)
+    halfL = ship.length / 2
+    halfW = ship.width / 2
+    deckSlots = mothershipDeckSlots(ship.deckSlots, COMMANDER.climaxStockMax)
+    placeDeckBoats()
   }
   // 船首浪：共用件是 +z 朝前的单位浪，套一层转 90° 的枢轴变成 +x 朝前；按航速伸缩，停下就收掉。
   const bowPivot = new THREE.Group()
@@ -422,8 +446,6 @@ export function createDefenseRenderer(): DefenseRenderer {
   let trailCount = 0
   let trailTravel = 0
   let wakeSpeed = 0
-  const halfL = ship.length / 2,
-    halfW = ship.width / 2
   const spawnFoam = (
     x: number,
     z: number,
@@ -451,12 +473,10 @@ export function createDefenseRenderer(): DefenseRenderer {
     trailCount++
   }
   let shipYaw = NaN
-  // ---- 护卫舰：一个小批次，按时代换船模几何（同一时间只有一种） ----
-  const escortGeos = new Map<EnemyKind, THREE.BufferGeometry>()
-  for (const look of Object.values(ESCORT_LOOK))
-    if (!escortGeos.has(look.kind))
-      escortGeos.set(look.kind, track(getEnemyBoatModel(look.kind).geometry))
-  const emesh = new THREE.InstancedMesh(escortGeos.get(ESCORT_LOOK[1].kind)!, vertexMat, 4)
+  // ---- 护卫舰：一个小批次，按时代换船模（Codex B0.1：古代哨船 / 双桅炮船 / 武装渔船） ----
+  let escortModel = ESCORT_MODELS[1]()
+  let escortEra: ActId = 1
+  const emesh = new THREE.InstancedMesh(escortModel.geometry, vertexMat, 4)
   emesh.count = 0
   emesh.castShadow = true
   emesh.frustumCulled = false
@@ -563,7 +583,7 @@ export function createDefenseRenderer(): DefenseRenderer {
 
   // ---- 敌人：每种一个实例化批次，外加一批血条 ----
   const boatModels = new Map(
-    (Object.keys(ENEMIES) as EnemyKind[]).map((id) => [id, getEnemyBoatModel(id)]),
+    (Object.keys(ENEMIES) as EnemyKind[]).map((id) => [id, getBoatModel(id)]),
   )
   const enemyMeshes = {} as Record<EnemyKind, THREE.InstancedMesh>
   for (const kind of Object.keys(ENEMIES) as EnemyKind[]) {
@@ -770,7 +790,33 @@ export function createDefenseRenderer(): DefenseRenderer {
         )
         rig.rotation.x = Math.sin(time * 0.7) * 0.012
         flag.rotation.y = Math.sin(time * 2.1) * 0.25
+        if (era !== c.act) setEra(c.act)
         deckBoats.count = Math.min(m.stock, deckSlots.length)
+        // 船员：各站各的位，轻轻晃动；集结与出击时更忙（举刀的挥动、拉缆的前后）。
+        {
+          const busy = c.phase === 'muster' || c.phase === 'assault' ? 1 : 0.35
+          const counts = crewMeshes.map(() => 0)
+          const slots = ship.crewSlots ?? []
+          slots.forEach((slot, i) => {
+            const pose = Math.min(slot.pose, crewMeshes.length - 1)
+            const mesh = crewMeshes[pose]!
+            if (counts[pose]! >= 16) return
+            const swing = Math.sin(time * (1.4 + (i % 3) * 0.4) + i * 1.7)
+            const turn = pose === 0 ? Math.sin(time * 0.35 + i) * 0.5 : swing * 0.18 * busy
+            tmpQ.setFromAxisAngle(yAxis, slot.facing + turn)
+            tmpP.set(
+              slot.at[0],
+              slot.at[1] + (pose === 1 ? Math.abs(swing) * 0.12 * busy : 0),
+              slot.at[2],
+            )
+            tmpS.setScalar(CREW_SCALE)
+            mesh.setMatrixAt(counts[pose]!++, m4.compose(tmpP, tmpQ, tmpS))
+          })
+          crewMeshes.forEach((mesh, i) => {
+            mesh.count = counts[i]!
+            mesh.instanceMatrix.needsUpdate = true
+          })
+        }
         // 浪的大小跟着平滑过的真实航速（模拟里的 v），停下来慢慢收掉。
         if (dt > 0) wakeSpeed += (m.v - wakeSpeed) * (1 - Math.exp(-dt * 1.5))
         const ratio = Math.min(1.6, wakeSpeed / COMMANDER.cruiseSpeed)
@@ -794,8 +840,12 @@ export function createDefenseRenderer(): DefenseRenderer {
         }
 
         // 护卫舰：编队时在母船后面左右错开，脱离编队后走中线；船头跟着航向慢慢转。
-        const look = ESCORT_LOOK[c.act]
-        emesh.geometry = escortGeos.get(look.kind)!
+        if (escortEra !== c.act) {
+          escortModel.geometry.dispose()
+          escortModel = ESCORT_MODELS[c.act]()
+          emesh.geometry = escortModel.geometry
+          escortEra = c.act
+        }
         emesh.count = 0
         m.escorts.forEach((e, k) => {
           const view = (escortView[k] ??= { yaw: NaN, lat: 0, travel: 0 })
@@ -816,15 +866,15 @@ export function createDefenseRenderer(): DefenseRenderer {
             z = p.z + tx * view.lat * e.dir
           tmpQ.setFromAxisAngle(yAxis, view.yaw)
           tmpP.set(x, WATER_Y + 0.1 + Math.sin(time * 1.6 + k * 2.1) * 0.07, z)
-          tmpS.setScalar(look.scale)
+          tmpS.setScalar(1)
           emesh.setMatrixAt(emesh.count++, m4.compose(tmpP, tmpQ, tmpS))
           view.travel += e.v * dt
           if (e.v > 0.4 && view.travel >= ESCORT_TRAIL_SPACING) {
             view.travel = 0
-            const L = ENEMIES[look.kind].length * look.scale
+            const L = escortModel.length
             spawnFoam(x, z, view.yaw, -L * 0.5, 0, 0.75, 0)
-            spawnFoam(x, z, view.yaw, L * 0.25, -1.2 * look.scale, 0.45, -0.25)
-            spawnFoam(x, z, view.yaw, L * 0.25, 1.2 * look.scale, 0.45, 0.25)
+            spawnFoam(x, z, view.yaw, L * 0.25, -escortModel.width * 0.4, 0.45, -0.25)
+            spawnFoam(x, z, view.yaw, L * 0.25, escortModel.width * 0.4, 0.45, 0.25)
           }
         })
         emesh.instanceMatrix.needsUpdate = true
@@ -1053,6 +1103,8 @@ export function createDefenseRenderer(): DefenseRenderer {
       enemyBars.dispose()
       dots.dispose()
       gateRings.dispose()
+      for (const g of [ship.hull, ship.rig, ship.flag, escortModel.geometry]) g.dispose()
+      crewMeshes.forEach((m) => m.dispose())
       trailMesh.dispose()
       emesh.dispose()
       Object.values(projectileMeshes).forEach((m) => m.dispose())
