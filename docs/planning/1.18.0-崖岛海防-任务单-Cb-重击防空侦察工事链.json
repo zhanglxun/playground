@@ -1,0 +1,466 @@
+{
+  "schemaVersion": 1,
+  "themeId": "cliff-fortress",
+  "intent": "P1-Cb：补齐剩余 15 个链级模型——重击链 4（含床弩改造）、防空链 3、侦察链 4、工事链 4；按 TierModel 契约交付并注册到 TIER_MODELS，Claude 侧 tierModels.ts 会自动改用，不用再接线。",
+  "scope": {
+    "host": "standard-game",
+    "pipeline": "procedural-threejs",
+    "allowedPaths": [
+      "src/themes/cliffFortress/defense/models/**（tiers.ts 的 TierId 联合类型与 BUILDERS 可以扩充、新增文件均可；contract.ts 与 index.ts 只做加法；既有 8 个级的模型不改）",
+      "docs/planning/1.18.0-崖岛海防-任务单-Cb-重击防空侦察工事链.json 的状态回写"
+    ],
+    "preserve": [
+      "旧 TOWER_MODELS（三级）与 BOAT_MODELS 及其测试保持可用，直到 Claude 切换渲染层后另行通知删除",
+      "灰盒回退"
+    ],
+    "excluded": [
+      "src/themes/cliffFortress/defense/** 中 models/ 以外的文件（Claude 所有）",
+      "src/ui/**、src/game/**、src/app/**、src/store/**、global.css",
+      "全局存档版本与云端 schema",
+      "第三方模型、贴图、新依赖、付费生成",
+      "重击/防空/侦察/工事链（属 C-b/C-c）",
+      "数值（射程、伤害等由 Claude 定）",
+      "注意：src/themes/cliffFortress/defense/tierModels.ts 与 defenseData.ts 是 Claude 的文件，不要改；级的 id、名字、数值以 defenseData.ts 的 TIER_LIST 为准"
+    ]
+  },
+  "references": [
+    {
+      "source": "docs/planning/1.18.0-崖岛海防-阶段拆分与分工.md §5.1；src/themes/cliffFortress/defense/defenseData.ts 的 TIER_LIST（A2 已合入）",
+      "observed": [
+        "每一级一个模型，id 必须与 TierId 完全一致：ballista mortar coastal asm / watch flak sam / beacon lamp signal radar / palisade stonewall bunker fortress",
+        "tierModels.ts 现在给这些 id 用灰盒占位（按链配色、级越高越大）；你在 TIER_MODELS 里注册同名工厂后会自动替换",
+        "同链各级底座语言一致；全景下四条攻击链要一眼区分：射击=细高、炮击=粗矮带炮口、重击=长管/斜架、防空=仰角朝天；支援与工事链不开火（head 为 null）",
+        "拦截位在登陆口前的岸边：木栅/石墙是横向展开的矮件，碉堡与堡垒带枪（head 会转）",
+        "模型会放在塔位、高地位或拦截位上；塔位含要塞角楼顶（缩放 0.62，垛口内缘半径 1.75）"
+      ],
+      "unproven": ["视觉由用户在游戏内验收；执行方不开浏览器"]
+    }
+  ],
+  "assets": [
+    {
+      "id": "ballista",
+      "kind": "architecture",
+      "rootId": "defense-tier-ballista",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "重击链一级·床弩（现重弩塔改造成 TierModel）：长管/斜架的轮廓",
+      "layers": ["石基", "木架", "大弩臂"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "新做（或在 1.17.1 旧模型上改造）；符合 TierModel 单形态契约",
+        "契约 TierModel：base/head/headY/muzzle/footprint；朝向 +x、向上 +y",
+        "≤1500 三角形；合并非索引，仅 position/normal/color",
+        "footprint ≤ 2.2，且按 0.62 缩放后能放进角楼顶（垛口内缘半径 1.75）",
+        "同链四级底座语言一致、级越高越大越重越现代",
+        "单测：契约字段、无 NaN、预算、包围盒、muzzle 在 head 包围盒前端",
+        "开火的一级：head 是会转的炮头，muzzle 在 head 局部坐标且在炮管前端"
+      ]
+    },
+    {
+      "id": "mortar",
+      "kind": "architecture",
+      "rootId": "defense-tier-mortar",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "重击链二级·重型臼炮：粗短厚重炮身高仰角、青铜或铸铁色，古代末",
+      "layers": ["炮座", "高仰角臼炮"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "新做（或在 1.17.1 旧模型上改造）；符合 TierModel 单形态契约",
+        "契约 TierModel：base/head/headY/muzzle/footprint；朝向 +x、向上 +y",
+        "≤1500 三角形；合并非索引，仅 position/normal/color",
+        "footprint ≤ 2.2，且按 0.62 缩放后能放进角楼顶（垛口内缘半径 1.75）",
+        "同链四级底座语言一致、级越高越大越重越现代",
+        "单测：契约字段、无 NaN、预算、包围盒、muzzle 在 head 包围盒前端",
+        "开火的一级：head 是会转的炮头，muzzle 在 head 局部坐标且在炮管前端"
+      ]
+    },
+    {
+      "id": "coastal",
+      "kind": "architecture",
+      "rootId": "defense-tier-coastal",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "重击链三级·加农岸炮：长管重炮、护墙炮位，火药时代",
+      "layers": ["护墙底座", "长炮管"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "新做（或在 1.17.1 旧模型上改造）；符合 TierModel 单形态契约",
+        "契约 TierModel：base/head/headY/muzzle/footprint；朝向 +x、向上 +y",
+        "≤1500 三角形；合并非索引，仅 position/normal/color",
+        "footprint ≤ 2.2，且按 0.62 缩放后能放进角楼顶（垛口内缘半径 1.75）",
+        "同链四级底座语言一致、级越高越大越重越现代",
+        "单测：契约字段、无 NaN、预算、包围盒、muzzle 在 head 包围盒前端",
+        "开火的一级：head 是会转的炮头，muzzle 在 head 局部坐标且在炮管前端"
+      ]
+    },
+    {
+      "id": "asm",
+      "kind": "architecture",
+      "rootId": "defense-tier-asm",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "重击链四级·反舰导弹：双联/四联斜置发射架，近现代",
+      "layers": ["混凝土座", "发射架"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "新做（或在 1.17.1 旧模型上改造）；符合 TierModel 单形态契约",
+        "契约 TierModel：base/head/headY/muzzle/footprint；朝向 +x、向上 +y",
+        "≤1500 三角形；合并非索引，仅 position/normal/color",
+        "footprint ≤ 2.2，且按 0.62 缩放后能放进角楼顶（垛口内缘半径 1.75）",
+        "同链四级底座语言一致、级越高越大越重越现代",
+        "单测：契约字段、无 NaN、预算、包围盒、muzzle 在 head 包围盒前端",
+        "开火的一级：head 是会转的炮头，muzzle 在 head 局部坐标且在炮管前端",
+        "按 0.62 缩放后仍放得进角楼顶"
+      ]
+    },
+    {
+      "id": "watch",
+      "kind": "architecture",
+      "rootId": "defense-tier-watch",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "防空链一级·瞭望台：高脚木塔+遮棚，没有武器（第三幕前先立起来）",
+      "layers": ["木脚", "平台遮棚"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "新做（或在 1.17.1 旧模型上改造）；符合 TierModel 单形态契约",
+        "契约 TierModel：base/head/headY/muzzle/footprint；朝向 +x、向上 +y",
+        "≤1500 三角形；合并非索引，仅 position/normal/color",
+        "footprint ≤ 2.2，且按 0.62 缩放后能放进角楼顶（垛口内缘半径 1.75）",
+        "同链四级底座语言一致、级越高越大越重越现代",
+        "单测：契约字段、无 NaN、预算、包围盒、muzzle 在 head 包围盒前端",
+        "不开火的一级：head 为 null、muzzle 为 null；可带 spin（常转件）"
+      ]
+    },
+    {
+      "id": "flak",
+      "kind": "architecture",
+      "rootId": "defense-tier-flak",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "防空链三级·高射炮：炮管仰角约 60°，圆形沙包围墙，近现代",
+      "layers": ["沙包炮位", "高射炮头"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "新做（或在 1.17.1 旧模型上改造）；符合 TierModel 单形态契约",
+        "契约 TierModel：base/head/headY/muzzle/footprint；朝向 +x、向上 +y",
+        "≤1500 三角形；合并非索引，仅 position/normal/color",
+        "footprint ≤ 2.2，且按 0.62 缩放后能放进角楼顶（垛口内缘半径 1.75）",
+        "同链四级底座语言一致、级越高越大越重越现代",
+        "单测：契约字段、无 NaN、预算、包围盒、muzzle 在 head 包围盒前端",
+        "开火的一级：head 是会转的炮头，muzzle 在 head 局部坐标且在炮管前端",
+        "防空：炮管明显仰角朝天"
+      ]
+    },
+    {
+      "id": "sam",
+      "kind": "architecture",
+      "rootId": "defense-tier-sam",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "防空链四级·防空导弹：竖向斜立发射筒组，近现代",
+      "layers": ["混凝土座", "发射筒"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "新做（或在 1.17.1 旧模型上改造）；符合 TierModel 单形态契约",
+        "契约 TierModel：base/head/headY/muzzle/footprint；朝向 +x、向上 +y",
+        "≤1500 三角形；合并非索引，仅 position/normal/color",
+        "footprint ≤ 2.2，且按 0.62 缩放后能放进角楼顶（垛口内缘半径 1.75）",
+        "同链四级底座语言一致、级越高越大越重越现代",
+        "单测：契约字段、无 NaN、预算、包围盒、muzzle 在 head 包围盒前端",
+        "开火的一级：head 是会转的炮头，muzzle 在 head 局部坐标且在炮管前端",
+        "防空：炮管明显仰角朝天"
+      ]
+    },
+    {
+      "id": "beacon",
+      "kind": "architecture",
+      "rootId": "defense-tier-beacon",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "侦察链一级·烽火台：夯土高台+顶上火盆，古代",
+      "layers": ["夯土台", "火盆"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "新做（或在 1.17.1 旧模型上改造）；符合 TierModel 单形态契约",
+        "契约 TierModel：base/head/headY/muzzle/footprint；朝向 +x、向上 +y",
+        "≤1500 三角形；合并非索引，仅 position/normal/color",
+        "footprint ≤ 2.2，且按 0.62 缩放后能放进角楼顶（垛口内缘半径 1.75）",
+        "同链四级底座语言一致、级越高越大越重越现代",
+        "单测：契约字段、无 NaN、预算、包围盒、muzzle 在 head 包围盒前端",
+        "不开火的一级：head 为 null、muzzle 为 null；可带 spin（常转件）"
+      ]
+    },
+    {
+      "id": "lamp",
+      "kind": "architecture",
+      "rootId": "defense-tier-lamp",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "侦察链二级·灯塔：细高塔身+顶部灯室（可带缓慢旋转的灯头 spin）",
+      "layers": ["塔身", "灯室"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "新做（或在 1.17.1 旧模型上改造）；符合 TierModel 单形态契约",
+        "契约 TierModel：base/head/headY/muzzle/footprint；朝向 +x、向上 +y",
+        "≤1500 三角形；合并非索引，仅 position/normal/color",
+        "footprint ≤ 2.2，且按 0.62 缩放后能放进角楼顶（垛口内缘半径 1.75）",
+        "同链四级底座语言一致、级越高越大越重越现代",
+        "单测：契约字段、无 NaN、预算、包围盒、muzzle 在 head 包围盒前端",
+        "不开火的一级：head 为 null、muzzle 为 null；可带 spin（常转件）"
+      ]
+    },
+    {
+      "id": "signal",
+      "kind": "architecture",
+      "rootId": "defense-tier-signal",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "侦察链三级·信号塔：钢桁架塔+信号旗/信号灯，火药时代末",
+      "layers": ["桁架塔", "信号灯"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "新做（或在 1.17.1 旧模型上改造）；符合 TierModel 单形态契约",
+        "契约 TierModel：base/head/headY/muzzle/footprint；朝向 +x、向上 +y",
+        "≤1500 三角形；合并非索引，仅 position/normal/color",
+        "footprint ≤ 2.2，且按 0.62 缩放后能放进角楼顶（垛口内缘半径 1.75）",
+        "同链四级底座语言一致、级越高越大越重越现代",
+        "单测：契约字段、无 NaN、预算、包围盒、muzzle 在 head 包围盒前端",
+        "不开火的一级：head 为 null、muzzle 为 null；可带 spin（常转件）"
+      ]
+    },
+    {
+      "id": "radar",
+      "kind": "architecture",
+      "rootId": "defense-tier-radar",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "侦察链四级·雷达站：基座+转动的雷达天线（用 spin 表示，speed 合理）",
+      "layers": ["基座", "天线"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "新做（或在 1.17.1 旧模型上改造）；符合 TierModel 单形态契约",
+        "契约 TierModel：base/head/headY/muzzle/footprint；朝向 +x、向上 +y",
+        "≤1500 三角形；合并非索引，仅 position/normal/color",
+        "footprint ≤ 2.2，且按 0.62 缩放后能放进角楼顶（垛口内缘半径 1.75）",
+        "同链四级底座语言一致、级越高越大越重越现代",
+        "单测：契约字段、无 NaN、预算、包围盒、muzzle 在 head 包围盒前端",
+        "不开火的一级：head 为 null、muzzle 为 null；可带 spin（常转件）"
+      ]
+    },
+    {
+      "id": "palisade",
+      "kind": "architecture",
+      "rootId": "defense-tier-palisade",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "工事链一级·木栅：一排削尖原木，横向展开约 4–5 宽，矮",
+      "layers": ["原木栅"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "新做（或在 1.17.1 旧模型上改造）；符合 TierModel 单形态契约",
+        "契约 TierModel：base/head/headY/muzzle/footprint；朝向 +x、向上 +y",
+        "≤1500 三角形；合并非索引，仅 position/normal/color",
+        "footprint ≤ 2.2，且按 0.62 缩放后能放进角楼顶（垛口内缘半径 1.75）",
+        "同链四级底座语言一致、级越高越大越重越现代",
+        "单测：契约字段、无 NaN、预算、包围盒、muzzle 在 head 包围盒前端",
+        "不开火的一级：head 为 null、muzzle 为 null；可带 spin（常转件）",
+        "footprint 以横向半宽计，不超过 2.6"
+      ]
+    },
+    {
+      "id": "stonewall",
+      "kind": "architecture",
+      "rootId": "defense-tier-stonewall",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "工事链二级·石墙：垛口石墙，更厚更高",
+      "layers": ["石墙"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "新做（或在 1.17.1 旧模型上改造）；符合 TierModel 单形态契约",
+        "契约 TierModel：base/head/headY/muzzle/footprint；朝向 +x、向上 +y",
+        "≤1500 三角形；合并非索引，仅 position/normal/color",
+        "footprint ≤ 2.2，且按 0.62 缩放后能放进角楼顶（垛口内缘半径 1.75）",
+        "同链四级底座语言一致、级越高越大越重越现代",
+        "单测：契约字段、无 NaN、预算、包围盒、muzzle 在 head 包围盒前端",
+        "不开火的一级：head 为 null、muzzle 为 null；可带 spin（常转件）",
+        "footprint 不超过 2.6"
+      ]
+    },
+    {
+      "id": "bunker",
+      "kind": "architecture",
+      "rootId": "defense-tier-bunker",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "工事链三级·碉堡：混凝土半圆碉堡+射孔，头部是一挺架在射孔上的枪",
+      "layers": ["碉堡座", "射孔机枪"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "新做（或在 1.17.1 旧模型上改造）；符合 TierModel 单形态契约",
+        "契约 TierModel：base/head/headY/muzzle/footprint；朝向 +x、向上 +y",
+        "≤1500 三角形；合并非索引，仅 position/normal/color",
+        "footprint ≤ 2.2，且按 0.62 缩放后能放进角楼顶（垛口内缘半径 1.75）",
+        "同链四级底座语言一致、级越高越大越重越现代",
+        "单测：契约字段、无 NaN、预算、包围盒、muzzle 在 head 包围盒前端",
+        "开火的一级：head 是会转的炮头，muzzle 在 head 局部坐标且在炮管前端"
+      ]
+    },
+    {
+      "id": "fortress",
+      "kind": "architecture",
+      "rootId": "defense-tier-fortress",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "工事链四级·混凝土堡垒：多层堡垒+重机枪塔，几乎打不垮的样子",
+      "layers": ["堡垒座", "机枪塔"],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "新做（或在 1.17.1 旧模型上改造）；符合 TierModel 单形态契约",
+        "契约 TierModel：base/head/headY/muzzle/footprint；朝向 +x、向上 +y",
+        "≤1500 三角形；合并非索引，仅 position/normal/color",
+        "footprint ≤ 2.2，且按 0.62 缩放后能放进角楼顶（垛口内缘半径 1.75）",
+        "同链四级底座语言一致、级越高越大越重越现代",
+        "单测：契约字段、无 NaN、预算、包围盒、muzzle 在 head 包围盒前端",
+        "开火的一级：head 是会转的炮头，muzzle 在 head 局部坐标且在炮管前端"
+      ]
+    }
+  ],
+  "budget": {
+    "scope": "world-subtree",
+    "drawCallsMax": 220,
+    "trianglesMax": 220000,
+    "materialsMax": 60,
+    "targetFps": 60,
+    "device": "用户本机 GPU",
+    "rationale": "每级 ≤1500 面；同屏约 20 座工事，沿用 1.17.1 海防子树守门 90 draw / 90000 面 / 25 材质。"
+  },
+  "verification": {
+    "commands": [
+      "npx tsc -b",
+      "npx vitest run src/themes/cliffFortress/defense/models",
+      "npx eslint src/themes/cliffFortress/defense/models",
+      "npm test"
+    ],
+    "captures": [
+      {
+        "id": "user-game-review",
+        "host": "standard-game",
+        "viewport": [1440, 900],
+        "dpr": 1,
+        "camera": {
+          "position": [146, 135, 199],
+          "target": [24, 5, 16],
+          "zoom": 1
+        },
+        "weather": "晴天；待执行的用户验收条件，非已截图证据",
+        "hour": 12,
+        "elapsedSeconds": null,
+        "medium": "video"
+      }
+    ],
+    "status": {
+      "implementation": "planned",
+      "automated": "pending",
+      "visual": "pending"
+    },
+    "evidence": [],
+    "limitations": [
+      "不运行浏览器；截图与视觉验收由用户完成",
+      "只在本任务单 allowedPaths 内改动，越界先在分工文档登记",
+      "开工前先把工作区更新到 1.18.0 分支最新（含 A2 的提交 4ab2ebe）"
+    ]
+  }
+}

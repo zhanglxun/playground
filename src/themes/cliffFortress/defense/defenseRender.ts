@@ -2,10 +2,13 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 import {
+  CHAINS,
   ENEMIES,
-  TOWER_LIST,
   LIMITS,
-  towerStats,
+  TIERS,
+  canBuildOn,
+  type ChainId,
+  type TierId,
   type ActId,
   type WeaponKind,
   type EnemyKind,
@@ -17,7 +20,9 @@ import { seaMap, type SeaMap } from './map/seaMap'
 import { buildRoute, routePose } from './routes'
 import { COMMANDER } from './defenseData'
 import { paint } from './models/legacy'
-import { MOTHERSHIP_MODEL, getBoatModel, getTowerModel } from './models'
+import { MOTHERSHIP_MODEL, getBoatModel } from './models'
+import { getTierModel } from './tierModels'
+import type { TierModel } from './models/contract'
 import { bowWaveKit, foamPatchKit } from '../../shared/naval/geometry'
 import { GROUND_Y } from '../cliffFortressLand'
 
@@ -218,7 +223,6 @@ interface TowerNode {
   group: THREE.Group
   head: THREE.Mesh
   ruin: THREE.Mesh
-  bar: THREE.Mesh
   padPlate: THREE.Mesh
   base: THREE.Mesh
 }
@@ -245,7 +249,7 @@ export interface DefenseRenderer {
     extra: number,
     dt: number,
     selectedPad: string | null,
-    armed: string | null,
+    armed: ChainId | null,
   ): void
   pushEvents(events: readonly DefenseEvent[]): void
   dispose(): void
@@ -475,31 +479,49 @@ export function createDefenseRenderer(): DefenseRenderer {
         polygonOffsetUnits: -2,
       }),
     )
-  // 状态靠色相区分：空位青、已占灰白（只剩描边，炮台压在上面）、废墟红、选中金、
-  // 已选好工事待落位绿（呼吸）。
+  // 状态靠色相区分：空位按位类型着色（塔位青、高地位紫、拦截位琥珀）、已占灰白（只剩描边，
+  // 炮台压在上面）、废墟红、选中金、已选好工事待落位绿（呼吸）；选了工事后不能建的位变暗。
   const plateMats = {
     free: plateMat(0x4fd6e4, 0.85),
+    freeHigh: plateMat(0xb69cff, 0.85),
+    freeBlock: plateMat(0xf2b04a, 0.85),
+    dim: plateMat(0x7f8a8c, 0.18),
     taken: plateMat(0xd8e2e4, 0.35),
     ruin: plateMat(0xff5a3c, 0.95),
     selected: plateMat(0xffe27a, 1),
     armed: plateMat(0x7dffa0, 1),
   }
-  const towerModels = new Map(
-    TOWER_LIST.map((def) => {
-      const model = getTowerModel(def.id)
-      for (const level of model.levels) {
-        track(level.base)
-        track(level.head)
-      }
-      return [def.id, model] as const
-    }),
-  )
-  const defaultModel = towerModels.get('arrow')!.levels[0]
-  const baseGeo = defaultModel.base
-  const headGeo = defaultModel.head
+  // 链级模型按需取（缺的是灰盒占位，Codex 在注册表里交付后自动换成正式模型）。
+  const towerModels = new Map<TierId, TierModel>()
+  const modelOf = (id: TierId): TierModel => {
+    let m = towerModels.get(id)
+    if (!m) {
+      m = getTierModel(id)
+      track(m.base)
+      if (m.head) track(m.head)
+      towerModels.set(id, m)
+    }
+    return m
+  }
+  // 还没放工事的炮位用的空几何（必须带 position 属性，否则遍历场景的检查会读到 undefined）。
+  const emptyGeo = track(new THREE.BufferGeometry())
+  emptyGeo.setAttribute('position', new THREE.Float32BufferAttribute([], 3))
   const ruinGeo = track(ruinGeometry())
   const barGeo = track(new THREE.BoxGeometry(3, 0.28, 0.1))
-  const barMat = track(new THREE.MeshBasicMaterial({ color: 0xffffff }))
+  // 工事血条：一个实例化批次（受伤的才显示），不再每个炮位一份网格与材质。
+  const towerBars = new THREE.InstancedMesh(
+    barGeo,
+    track(new THREE.MeshBasicMaterial({ color: 0xffffff })),
+    PADS.length,
+  )
+  towerBars.count = 0
+  towerBars.frustumCulled = false
+  towerBars.instanceColor = new THREE.InstancedBufferAttribute(
+    new Float32Array(PADS.length * 3).fill(1),
+    3,
+  )
+  towerBars.name = '工事血条'
+  root.add(towerBars)
   const nodes = new Map<string, TowerNode>()
   const ringRangeGeo = track(new THREE.RingGeometry(0.995, 1, 64).rotateX(-Math.PI / 2))
   const ringRangeMat = track(
@@ -522,24 +544,19 @@ export function createDefenseRenderer(): DefenseRenderer {
     const padPlate = new THREE.Mesh(plateGeo, plateMats.free)
     padPlate.position.y = PAD_DECAL.lift
     group.add(padPlate)
-    const base = new THREE.Mesh(baseGeo, vertexMat)
+    const base = new THREE.Mesh(emptyGeo, vertexMat)
     base.castShadow = true
     base.receiveShadow = true
     group.add(base)
-    const head = new THREE.Mesh(headGeo, vertexMat)
-    head.position.y = defaultModel.headY
+    const head = new THREE.Mesh(emptyGeo, vertexMat)
     head.castShadow = true
     group.add(head)
     const ruin = new THREE.Mesh(ruinGeo, vertexMat)
     ruin.position.y = 0.1
     ruin.castShadow = true
     group.add(ruin)
-    const bar = new THREE.Mesh(barGeo, barMat.clone())
-    bar.position.y = 5.2
-    bar.rotation.y = Math.PI / 4
-    group.add(bar)
     root.add(group)
-    return { group, head, ruin, bar, padPlate, base }
+    return { group, head, ruin, padPlate, base }
   }
   for (const pad of PADS) nodes.set(pad.id, makeNode(pad))
 
@@ -824,10 +841,17 @@ export function createDefenseRenderer(): DefenseRenderer {
       rangeRing.visible = false
       // 已选好工事、等着点空位时，空位贴花轻轻呼吸，提示"点这里落位"。
       if (armed) plateMats.armed.opacity = 0.7 + 0.3 * Math.sin(performance.now() / 260)
+      let hurtBars = 0
       for (const pad of PADS) {
         const node = nodes.get(pad.id)!
         const tower = state.towers.get(pad.id)
         const selected = selectedPad === pad.id
+        const free =
+          pad.site === 'block'
+            ? plateMats.freeBlock
+            : pad.site === 'high'
+              ? plateMats.freeHigh
+              : plateMats.free
         node.padPlate.material = selected
           ? plateMats.selected
           : tower
@@ -835,43 +859,54 @@ export function createDefenseRenderer(): DefenseRenderer {
               ? plateMats.ruin
               : plateMats.taken
             : armed
-              ? plateMats.armed
-              : plateMats.free
+              ? canBuildOn(armed, pad.site)
+                ? plateMats.armed
+                : plateMats.dim
+              : free
         const alive = tower?.state === 'ok'
         node.base.visible = alive === true
-        node.head.visible = alive === true
         node.ruin.visible = tower?.state === 'ruin'
+        node.head.visible = false
         if (alive && tower) {
-          const model = towerModels.get(tower.kind)!.levels[tower.level - 1]!
+          const model = modelOf(tower.kind)
           node.base.geometry = model.base
-          node.head.geometry = model.head
-          node.head.rotation.y = -tower.angle
-          // 后坐力：炮头沿炮管反方向缩一点。
-          const back = tower.recoil * 0.35
-          node.head.position.set(
-            -Math.cos(tower.angle) * back,
-            model.headY,
-            -Math.sin(tower.angle) * back,
-          )
+          if (model.head) {
+            node.head.visible = true
+            node.head.geometry = model.head
+            node.head.rotation.y = -tower.angle
+            // 后坐力：炮头沿炮管反方向缩一点。
+            const back = tower.recoil * 0.35
+            node.head.position.set(
+              -Math.cos(tower.angle) * back,
+              model.headY,
+              -Math.sin(tower.angle) * back,
+            )
+          }
         }
-        const hurt = tower && tower.state === 'ok' && tower.hp < tower.maxHp
-        node.bar.visible = !!hurt
-        if (hurt && tower) {
+        if (tower && tower.state === 'ok' && tower.hp < tower.maxHp) {
           const f = Math.max(0.02, tower.hp / tower.maxHp)
-          node.bar.scale.x = f
-          ;(node.bar.material as THREE.MeshBasicMaterial).color.setRGB(
-            1 - f * 0.8,
-            0.25 + f * 0.65,
-            0.2,
-          )
+          const scale = pad.scale ?? 1
+          tmpQ.setFromAxisAngle(yAxis, Math.PI / 4)
+          tmpP.set(pad.x, GROUND_Y + (pad.lift ?? 0) + 5.2 * scale, pad.z)
+          tmpS.set(f * scale, scale, scale)
+          towerBars.setMatrixAt(hurtBars, m4.compose(tmpP, tmpQ, tmpS))
+          towerBars.setColorAt(hurtBars, color.setRGB(1 - f * 0.8, 0.25 + f * 0.65, 0.2))
+          hurtBars++
         }
         if (selected) {
           rangeRing.visible = true
-          const kind = tower?.kind ?? TOWER_LIST.find((t) => t.id === armed)?.id ?? 'arrow'
-          rangeRing.scale.setScalar(towerStats(kind, tower?.level ?? 1).range)
+          const range = tower
+            ? sim.statsOf(tower).range
+            : armed
+              ? CHAINS[armed].tiers[0]!.range
+              : TIERS.arrow.range
+          rangeRing.scale.setScalar(Math.max(1, range))
           rangeRing.position.set(pad.x, GROUND_Y + (pad.lift ?? 0) + 0.25, pad.z)
         }
       }
+      towerBars.count = hurtBars
+      towerBars.instanceMatrix.needsUpdate = true
+      if (towerBars.instanceColor) towerBars.instanceColor.needsUpdate = true
       // 敌人
       const counts = Object.fromEntries(Object.keys(ENEMIES).map((k) => [k, 0])) as Record<
         EnemyKind,
@@ -998,7 +1033,7 @@ export function createDefenseRenderer(): DefenseRenderer {
       if (disposed) return
       disposed = true
       disposables.forEach((d) => d.dispose())
-      for (const node of nodes.values()) (node.bar.material as THREE.Material).dispose()
+      towerBars.dispose()
       for (const mesh of Object.values(enemyMeshes)) mesh.dispose()
       enemyBars.dispose()
       dots.dispose()

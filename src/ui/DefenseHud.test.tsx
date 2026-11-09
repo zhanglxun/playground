@@ -28,29 +28,57 @@ const base: DefenseView = {
   canHurry: true,
   nextUnlock: '第二幕解锁岸防炮',
   tutorial: null,
-  upgradeCost: 65,
   repairCost: 0,
   coins: 240,
   coreHp: 24,
   coreMax: 24,
   bestLabel: '第一幕 · 第 2 次进攻',
   enemiesLeft: 0,
-  towerName: '岸防炮',
-  towerCost: 80,
-  towerRange: 9,
-  towers: [
+  categories: [
     {
-      id: 'cannon',
-      name: '岸防炮',
-      icon: '💣',
-      blurb: '打得远',
-      cost: 80,
-      range: 9,
-      unlockAct: 2,
-      locked: true,
+      id: 'towers',
+      label: '防御塔',
+      icon: '🏹',
+      items: [
+        {
+          chain: 'artillery',
+          name: '投石机',
+          chainName: '炮击链',
+          icon: '🪨',
+          blurb: '抛射巨石，范围溅射',
+          cost: 90,
+          range: 24,
+          unlockAct: 1,
+          locked: false,
+          sites: '塔位 / 高地位',
+          path: '投石机 → 青铜炮台 → 岸防炮 → 火箭炮阵地',
+        },
+      ],
+    },
+    {
+      id: 'works',
+      label: '工事',
+      icon: '🧱',
+      items: [
+        {
+          chain: 'works',
+          name: '木栅',
+          chainName: '工事链',
+          icon: '🧱',
+          blurb: '拖慢近岸敌船',
+          cost: 40,
+          range: 0,
+          unlockAct: 1,
+          locked: false,
+          sites: '拦截位',
+          path: '木栅 → 石墙 → 碉堡 → 混凝土堡垒',
+        },
+      ],
     },
   ],
   armed: null,
+  armedName: '',
+  armedCost: 0,
   rebuildCost: 40,
   sellRefund: 63,
   gateNames: ['海湾沙滩', '东岸浅滩'],
@@ -58,6 +86,24 @@ const base: DefenseView = {
   selected: null,
   message: null,
 }
+const padOf = (
+  status: 'ok' | 'ruin',
+  patch: Partial<NonNullable<DefenseView['selected']>> = {},
+): NonNullable<DefenseView['selected']> => ({
+  padId: 'p6',
+  label: '塔位',
+  site: '塔位',
+  status,
+  hp: 100,
+  maxHp: 120,
+  kindName: '岸防炮',
+  chainName: '炮击链',
+  blurb: '抛射炮弹，会预判航向，范围溅射',
+  tier: 3,
+  tiers: 4,
+  upgrade: { name: '火箭炮阵地', cost: 230, locked: true, reason: '第三幕解锁' },
+  ...patch,
+})
 const render = (patch: Partial<DefenseView>) =>
   renderToStaticMarkup(<DefenseHudView view={{ ...base, ...patch }} onCommand={noop} />)
 
@@ -88,10 +134,11 @@ describe('海防战况卡', () => {
   it('选中炮位：炮位名、工事名、耐久与拆除按钮', () => {
     const html = render({
       commander: 'assault',
-      selected: { padId: 'p6', label: '角楼 6 号', status: 'ok', hp: 90, maxHp: 120, level: 1 },
+      selected: padOf('ok', { label: '角楼 6 号', hp: 90, maxHp: 120 }),
     })
     expect(html).toContain('角楼 6 号')
-    expect(html).toContain('岸防炮')
+    expect(html).toContain('岸防炮 · 炮击链 3/4')
+    expect(html).toContain('升级 火箭炮阵地 · 第三幕解锁')
     expect(html).toContain('耐久 90/120')
     expect(html).toContain('拆除 +63 🪙')
     expect(html).toContain('aria-label="关闭"')
@@ -99,7 +146,7 @@ describe('海防战况卡', () => {
 
   it('被打垮的炮位：重建与清理', () => {
     const html = render({
-      selected: { padId: 'p2', label: '码头 2 号', status: 'ruin', hp: 0, maxHp: 120, level: 1 },
+      selected: padOf('ruin', { padId: 'p2', label: '码头 2 号', hp: 0, maxHp: 120 }),
     })
     expect(html).toContain('被打垮了')
     expect(html).toContain('重建 40 🪙')
@@ -107,16 +154,16 @@ describe('海防战况卡', () => {
   })
 
   it('已选工事：提示点炮位并可取消', () => {
-    const html = render({ armed: 'cannon' })
-    expect(html).toContain('已选 <b>岸防炮</b>')
-    expect(html).toContain('点一个发亮的炮位建造')
+    const html = render({ armed: 'artillery', armedName: '投石机', armedCost: 90 })
+    expect(html).toContain('已选 <b>投石机</b>')
+    expect(html).toContain('点一个发亮的位建造')
     expect(html).toContain('取消')
   })
 
   it('操作反馈优先显示', () => {
-    const html = render({ message: '金币不够', armed: 'cannon' })
+    const html = render({ message: '金币不够', armed: 'artillery', armedName: '投石机' })
     expect(html).toContain('金币不够')
-    expect(html).not.toContain('点一个发亮的炮位建造')
+    expect(html).not.toContain('点一个发亮的位建造')
   })
 
   it('失守：弹出重开卡', () => {
@@ -143,13 +190,13 @@ describe('海防成长信息', () => {
     const html = render({
       tutorial: '① 先建箭塔',
       repairCost: 12,
-      selected: { padId: 'p2', label: '码头', status: 'ok', hp: 90, maxHp: 120, level: 1 },
+      selected: padOf('ok', { padId: 'p2', label: '码头', hp: 90, maxHp: 120 }),
     })
     for (const text of [
       '古代海防',
       '会出：弓手划艇',
       '跳过引导',
-      '升级 Lv.2',
+      '升级 火箭炮阵地',
       '修理 12',
       '第二幕解锁岸防炮',
     ])
@@ -158,9 +205,9 @@ describe('海防成长信息', () => {
   it('三级工事不再显示升级按钮，失守提供本波重试', () => {
     expect(
       render({
-        selected: { padId: 'p2', label: '码头', status: 'ok', hp: 270, maxHp: 270, level: 3 },
+        selected: padOf('ok', { padId: 'p2', label: '码头', hp: 270, maxHp: 270, upgrade: null }),
       }),
-    ).not.toContain('升级 Lv.')
+    ).not.toContain('升级 ')
     expect(render({ phase: 'over' })).toContain('重试这次进攻')
   })
 })

@@ -1,16 +1,18 @@
 import {
-  ARROW,
   ACT_NAMES,
   ACTS,
+  CHAINS,
   COMMANDER,
-  TOWERS,
+  TIERS,
   LIMITS,
-  isTowerKind,
-  towerStats,
-  upgradePrice,
+  canBuildOn,
+  isChainId,
+  nextTier,
   totalInvestment,
   type ActId,
-  type TowerKind,
+  type ChainId,
+  type TierDef,
+  type TierId,
   type WeaponKind,
   CORE,
   ENEMIES,
@@ -21,7 +23,7 @@ import {
   type PadDef,
 } from './defenseData'
 
-import { TOWER_ANCHORS } from './models/anchors'
+import { tierAnchor } from './tierModels'
 import { parseCheckpoint, type DefenseCheckpoint } from './defenseSave'
 import { seaMap, type Corridor, type SeaMap } from './map/seaMap'
 import {
@@ -82,8 +84,8 @@ export interface Enemy {
 }
 
 export interface Tower {
-  kind: TowerKind
-  level: number
+  /** 当前这一级的 id；链与级数从数据表 `TIERS[kind]` 推出。 */
+  kind: TierId
   padId: string
   hp: number
   maxHp: number
@@ -239,8 +241,11 @@ export class DefenseSim {
       for (const tower of this.state.towers.values()) {
         if (tower.state !== 'ok') continue
         const pad = this.pads.get(tower.padId)!
-        const def = towerStats(tower.kind, tower.level)
-        if (Math.hypot(pad.x - p.x, pad.z - p.z) <= def.range) score += def.damage / def.interval
+        const def = this.statsOf(tower)
+        const d = Math.hypot(pad.x - p.x, pad.z - p.z)
+        if (def.weapon && !def.airOnly && d <= def.range) score += def.damage / def.interval
+        // 工事链：拖慢近岸敌船，折成防守分（一道木栅 ≈ 半座箭塔）。
+        if (def.block && d <= def.block.radius) score += def.block.slow * 40
       }
     }
     return score
@@ -292,21 +297,43 @@ export class DefenseSim {
 
   // ---------- 指令 ----------
 
-  build(padId: string, kind: TowerKind = 'arrow'): CommandResult {
-    if (!isTowerKind(kind)) return { ok: false, reason: '未知工事' }
-    const def = TOWERS[kind]
+  /** 一座工事此刻的有效数据：当前级的数据表 + 侦察链光环给的射程加成。 */
+  statsOf(tower: Tower): TierDef {
+    const def = TIERS[tower.kind]
+    if (!def.weapon) return def
+    const pad = this.pads.get(tower.padId)!
+    let bonus = 0
+    for (const other of this.state.towers.values()) {
+      const aura = TIERS[other.kind].aura
+      if (!aura || other.state !== 'ok') continue
+      const at = this.pads.get(other.padId)!
+      if (Math.hypot(at.x - pad.x, at.z - pad.z) <= aura.radius) bonus = Math.max(bonus, aura.range)
+    }
+    return bonus > 0 ? { ...def, range: def.range * (1 + bonus) } : def
+  }
+
+  /** 这个位能建哪些链（按位类型）。 */
+  canBuildHere(padId: string, chain: ChainId): boolean {
+    const pad = this.pads.get(padId)
+    return !!pad && canBuildOn(chain, pad.site)
+  }
+
+  /** 建一条链的一级。 */
+  build(padId: string, chain: ChainId = 'shot'): CommandResult {
+    if (!isChainId(chain)) return { ok: false, reason: '未知工事' }
+    const def = CHAINS[chain].tiers[0]!
     if (this.act < def.unlockAct)
       return { ok: false, reason: `${ACT_NAMES[def.unlockAct]}解锁${def.name}` }
     const pad = this.pads.get(padId)
     if (!pad) return { ok: false, reason: '没有这个炮位' }
     if (this.state.phase !== 'play') return { ok: false, reason: '本局已经结束' }
     if (this.state.towers.has(padId)) return { ok: false, reason: '这里已经有工事了' }
+    if (!canBuildOn(chain, pad.site)) return { ok: false, reason: '这类工事不能建在这个位上' }
     if (this.state.coins < def.cost) return { ok: false, reason: '金币不够' }
     this.state.coins -= def.cost
     this.state.towers.set(padId, {
       padId,
-      kind,
-      level: 1,
+      kind: def.id,
       hp: def.hp,
       maxHp: def.hp,
       state: 'ok',
@@ -321,29 +348,38 @@ export class DefenseSim {
     const tower = padId ? this.state.towers.get(padId) : undefined
     return Math.round(
       tower
-        ? totalInvestment(tower.kind, tower.level) * TOWERS[tower.kind].rebuildRate
-        : ARROW.cost * ARROW.rebuildRate,
+        ? totalInvestment(tower.kind) * TIERS[tower.kind].rebuildRate
+        : TIERS.arrow.cost * TIERS.arrow.rebuildRate,
     )
+  }
+
+  /** 这座工事升一级会升成什么（链顶为 null）。 */
+  upgradeTarget(padId: string): TierDef | null {
+    const tower = this.state.towers.get(padId)
+    return tower ? nextTier(tower.kind) : null
   }
 
   upgrade(padId: string): CommandResult {
     const tower = this.state.towers.get(padId)
-    if (!tower || tower.state !== 'ok' || tower.level >= 3 || this.state.phase !== 'play')
+    if (!tower || tower.state !== 'ok' || this.state.phase !== 'play')
       return { ok: false, reason: '当前无法升级' }
-    const price = upgradePrice(tower.kind, tower.level)
-    if (this.state.coins < price) return { ok: false, reason: '金币不够' }
-    this.state.coins -= price
+    const next = nextTier(tower.kind)
+    if (!next) return { ok: false, reason: '已经是这条链的顶级' }
+    if (this.act < next.unlockAct)
+      return { ok: false, reason: `${ACT_NAMES[next.unlockAct]}解锁${next.name}` }
+    if (this.state.coins < next.cost) return { ok: false, reason: '金币不够' }
+    this.state.coins -= next.cost
     const missing = tower.maxHp - tower.hp
-    tower.level++
-    tower.maxHp = towerStats(tower.kind, tower.level).hp
-    tower.hp = tower.maxHp - missing
+    tower.kind = next.id
+    tower.maxHp = next.hp
+    tower.hp = Math.max(1, next.hp - missing)
     return { ok: true }
   }
 
   repairCost(padId: string): number {
     const t = this.state.towers.get(padId)
     return t && t.state === 'ok'
-      ? Math.ceil((1 - t.hp / t.maxHp) * totalInvestment(t.kind, t.level) * 0.3)
+      ? Math.ceil((1 - t.hp / t.maxHp) * totalInvestment(t.kind) * 0.3)
       : 0
   }
 
@@ -375,8 +411,8 @@ export class DefenseSim {
     const t = padId ? this.state.towers.get(padId) : undefined
     return Math.round(
       t
-        ? totalInvestment(t.kind, t.level) * TOWERS[t.kind].refundRate
-        : ARROW.cost * ARROW.refundRate,
+        ? totalInvestment(t.kind) * TIERS[t.kind].refundRate
+        : TIERS.arrow.cost * TIERS.arrow.refundRate,
     )
   }
 
@@ -419,7 +455,7 @@ export class DefenseSim {
     if ((c.phase === 'assault' || c.phase === 'muster' || s.phase === 'over') && this.checkpoint)
       return structuredClone({ ...this.checkpoint, best: s.best })
     return {
-      version: 2,
+      version: 3,
       act: c.act,
       assault: c.assault,
       totalAssaults: c.totalAssaults,
@@ -623,7 +659,9 @@ export class DefenseSim {
         continue
       }
       if (!enemy.landed) {
-        enemy.s = Math.min(enemy.route.length, enemy.s + enemy.speed * dt)
+        // 工事链的拦截：近岸时被木栅 / 石墙 / 碉堡拖慢（取最强的一个）。
+        const slow = enemy.role === 'scout' ? 0 : this.blockAt(enemyPose(enemy)).slow
+        enemy.s = Math.min(enemy.route.length, enemy.s + enemy.speed * (1 - slow) * dt)
       }
       const pose = enemyPose(enemy)
       if (enemy.role === 'scout') {
@@ -674,7 +712,8 @@ export class DefenseSim {
       if (enemy.landed) {
         enemy.landTimer -= dt
         if (enemy.landTimer <= 0) {
-          enemy.landTimer = LANDING.interval
+          // 工事链挡着，洗劫的间隔更长。
+          enemy.landTimer = LANDING.interval * (1 + this.blockAt(pose).guard)
           const stolen = Math.min(s.coins, def.steal)
           s.coins -= stolen
           s.coreHp -= def.landDamage
@@ -689,6 +728,21 @@ export class DefenseSim {
         }
       }
     }
+  }
+
+  /** (x, z) 处受工事链拦截的程度：航速降低比例、洗劫间隔延长比例（各取半径内最强的）。 */
+  private blockAt(at: { x: number; z: number }): { slow: number; guard: number } {
+    let slow = 0,
+      guard = 0
+    for (const tower of this.state.towers.values()) {
+      const block = TIERS[tower.kind].block
+      if (!block || tower.state !== 'ok') continue
+      const pad = this.pads.get(tower.padId)!
+      if (Math.hypot(pad.x - at.x, pad.z - at.z) > block.radius) continue
+      slow = Math.max(slow, block.slow)
+      guard = Math.max(guard, block.guard)
+    }
+    return { slow, guard }
   }
 
   private nearestTower(x: number, z: number, range: number): Tower | null {
@@ -711,7 +765,9 @@ export class DefenseSim {
       tower.recoil = Math.max(0, tower.recoil - dt * 4)
       if (tower.state !== 'ok') continue
       tower.cooldown -= dt
-      const def = towerStats(tower.kind, tower.level)
+      const def = this.statsOf(tower)
+      // 不开火的（木栅、烽火台、瞭望台）与只打空中的（高射炮：空中敌人第三幕才有）不找目标。
+      if (!def.weapon || def.airOnly) continue
       const pad = this.pads.get(tower.padId)!
       // 目标：射程内沿航线走得最远的那艘（最前）。
       let target: Enemy | null = null
@@ -736,9 +792,9 @@ export class DefenseSim {
       tower.cooldown = def.interval
       tower.recoil = 1
       tower.angle = Math.atan2(aim.z - pad.z, aim.x - pad.x)
-      const anchor = TOWER_ANCHORS[tower.kind]
+      const anchor = tierAnchor(tower.kind)
       const scale = pad.scale ?? 1
-      const muzzle = anchor.muzzle
+      const muzzle = anchor.muzzle ?? ([1.5, 0.5, 0] as const)
       const sx =
         pad.x + (Math.cos(tower.angle) * muzzle[0] - Math.sin(tower.angle) * muzzle[2]) * scale
       const sz =

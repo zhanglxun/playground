@@ -9,7 +9,37 @@
 /** 航线 id：海图走廊的 id，或者母船临时拼出来的航线 id。 */
 export type LaneId = string
 export type EnemyKind = 'skiff' | 'longboat' | 'gunboat' | 'raider' | 'transport'
-export type TowerKind = 'arrow' | 'ballista' | 'cannon' | 'machinegun'
+/** 六条升级链：射击 / 炮击 / 重击 / 防空 / 侦察（支援）/ 工事（拦截）。 */
+export type ChainId = 'shot' | 'artillery' | 'heavy' | 'air' | 'recon' | 'works'
+/** 链上每一级的 id（一级一个模型，没有 ★）。 */
+export type TierId =
+  | 'arrow'
+  | 'repeater'
+  | 'musket'
+  | 'machinegun'
+  | 'trebuchet'
+  | 'bronze'
+  | 'cannon'
+  | 'rocket'
+  | 'ballista'
+  | 'mortar'
+  | 'coastal'
+  | 'asm'
+  | 'watch'
+  | 'flak'
+  | 'sam'
+  | 'beacon'
+  | 'lamp'
+  | 'signal'
+  | 'radar'
+  | 'palisade'
+  | 'stonewall'
+  | 'bunker'
+  | 'fortress'
+/** 位类型：塔位（地面炮位 / 角楼顶）、高地位（灯塔与岬角）、拦截位（登陆口前的岸边）。 */
+export type SiteKind = 'tower' | 'high' | 'block'
+/** 建造面板的分类标签。 */
+export type BuildCategory = 'towers' | 'air' | 'works' | 'support'
 export type WeaponKind = 'arrow' | 'bolt' | 'shell' | 'bullet'
 export type ActId = 1 | 2 | 3
 export type Era = '古代海防' | '火药海战' | '近现代海战'
@@ -126,15 +156,19 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
   },
 }
 
-export interface TowerDef {
-  id: TowerKind
-  weapon: WeaponKind
-  /** 从第几幕起能造。 */
+/** 链上一级的数据。`cost` = 建造（一级）或从上一级升到这一级的价格。 */
+export interface TierDef {
+  id: TierId
+  chain: ChainId
+  tier: 1 | 2 | 3 | 4
+  /** 从第几幕起能造 / 能升到这一级。 */
   unlockAct: ActId
   name: string
   icon: string
   blurb: string
   cost: number
+  /** 不开火的工事（木栅、石墙、烽火台……）为 null。 */
+  weapon: WeaponKind | null
   range: number
   damage: number
   interval: number
@@ -143,107 +177,560 @@ export interface TowerDef {
   /** 落点溅射半径。 */
   splash: number
   hp: number
+  /** 只打空中目标（防空炮、防空导弹）。 */
+  airOnly?: boolean
+  /** 侦察链：半径内的攻击型工事射程提高 `range`（比例），多个取最大。 */
+  aura?: { radius: number; range: number }
+  /** 工事链：半径内敌船航速降低 `slow`，登陆后洗劫间隔延长 `guard`（比例）；船会优先打它们。 */
+  block?: { radius: number; slow: number; guard: number }
   /** 拆除退款比例。 */
   refundRate: number
   /** 被摧毁后重建的价格比例。 */
   rebuildRate: number
 }
 
-export const CANNON: TowerDef = {
-  id: 'cannon',
-  weapon: 'shell',
-  unlockAct: 2,
-  name: '岸防炮',
-  icon: '💣',
-  blurb: '抛射炮弹，会预判航向，范围溅射',
-  cost: 90,
-  range: 24,
-  damage: 22,
-  interval: 1.6,
-  shellSpeed: 30,
-  splash: 2.4,
-  hp: 120,
-  refundRate: 0.7,
-  rebuildRate: 0.6,
-}
+type TierSpec = Omit<TierDef, 'refundRate' | 'rebuildRate'>
+const tiers = (list: readonly TierSpec[]): readonly TierDef[] =>
+  list.map((t) => ({ ...t, refundRate: 0.7, rebuildRate: 0.6 }))
 
-/** 四种工事都保留独立用途；升级不跨时代变成另一种武器。 */
-export const ARROW: TowerDef = {
-  id: 'arrow',
-  name: '箭塔',
-  icon: '🏹',
-  blurb: '古代 · 单体快射，适合拦截划艇',
-  weapon: 'arrow',
-  unlockAct: 1,
-  cost: 65,
-  range: 24,
-  damage: 12,
-  interval: 0.85,
-  shellSpeed: 38,
-  splash: 0,
-  hp: 120,
-  refundRate: 0.7,
-  rebuildRate: 0.6,
+/** 全部 23 级。数值集中在这里；链内一级比一级强、一级比一级贵，升级总比拆掉重造划算。 */
+export const TIER_LIST: readonly TierDef[] = tiers([
+  // ---- 射击链：单体高射速，克小船与快艇 ----
+  {
+    id: 'arrow',
+    chain: 'shot',
+    tier: 1,
+    unlockAct: 1,
+    name: '箭塔',
+    icon: '🏹',
+    blurb: '古代 · 单体快射，适合拦截划艇',
+    cost: 65,
+    weapon: 'arrow',
+    range: 24,
+    damage: 12,
+    interval: 0.85,
+    shellSpeed: 38,
+    splash: 0,
+    hp: 120,
+  },
+  {
+    id: 'repeater',
+    chain: 'shot',
+    tier: 2,
+    unlockAct: 1,
+    name: '连弩楼',
+    icon: '🏹',
+    blurb: '古代 · 连发弩箭，射速翻倍',
+    cost: 85,
+    weapon: 'arrow',
+    range: 26,
+    damage: 11,
+    interval: 0.5,
+    shellSpeed: 42,
+    splash: 0,
+    hp: 160,
+  },
+  {
+    id: 'musket',
+    chain: 'shot',
+    tier: 3,
+    unlockAct: 2,
+    name: '火枪塔',
+    icon: '🔫',
+    blurb: '火药 · 一枪一个，能打穿轻甲',
+    cost: 140,
+    weapon: 'bullet',
+    range: 28,
+    damage: 28,
+    interval: 0.9,
+    shellSpeed: 80,
+    splash: 0,
+    hp: 200,
+  },
+  {
+    id: 'machinegun',
+    chain: 'shot',
+    tier: 4,
+    unlockAct: 3,
+    name: '机枪阵地',
+    icon: '🛡️',
+    blurb: '近现代 · 短程连射克快艇，难击穿装甲',
+    cost: 200,
+    weapon: 'bullet',
+    range: 27,
+    damage: 9,
+    interval: 0.2,
+    shellSpeed: 90,
+    splash: 0,
+    hp: 240,
+  },
+  // ---- 炮击链：范围溅射，克蜂群 ----
+  {
+    id: 'trebuchet',
+    chain: 'artillery',
+    tier: 1,
+    unlockAct: 1,
+    name: '投石机',
+    icon: '🪨',
+    blurb: '古代 · 抛射巨石，范围溅射',
+    cost: 90,
+    weapon: 'shell',
+    range: 24,
+    damage: 20,
+    interval: 2.4,
+    shellSpeed: 22,
+    splash: 2.8,
+    hp: 130,
+  },
+  {
+    id: 'bronze',
+    chain: 'artillery',
+    tier: 2,
+    unlockAct: 1,
+    name: '青铜炮台',
+    icon: '💣',
+    blurb: '古代末 · 青铜炮，射得更快更准',
+    cost: 110,
+    weapon: 'shell',
+    range: 25,
+    damage: 26,
+    interval: 2.0,
+    shellSpeed: 28,
+    splash: 3.0,
+    hp: 170,
+  },
+  {
+    id: 'cannon',
+    chain: 'artillery',
+    tier: 3,
+    unlockAct: 2,
+    name: '岸防炮',
+    icon: '💣',
+    blurb: '火药 · 抛射炮弹，会预判航向，范围溅射',
+    cost: 160,
+    weapon: 'shell',
+    range: 26,
+    damage: 36,
+    interval: 1.6,
+    shellSpeed: 32,
+    splash: 3.2,
+    hp: 210,
+  },
+  {
+    id: 'rocket',
+    chain: 'artillery',
+    tier: 4,
+    unlockAct: 3,
+    name: '火箭炮阵地',
+    icon: '🚀',
+    blurb: '近现代 · 齐射火箭，大范围覆盖',
+    cost: 230,
+    weapon: 'shell',
+    range: 28,
+    damage: 44,
+    interval: 1.2,
+    shellSpeed: 40,
+    splash: 3.8,
+    hp: 240,
+  },
+  // ---- 重击链：远程破甲，克炮艇、运输船与 Boss ----
+  {
+    id: 'ballista',
+    chain: 'heavy',
+    tier: 1,
+    unlockAct: 1,
+    name: '重弩塔',
+    icon: '⚒️',
+    blurb: '古代 · 重弩破甲，射速慢，优先对付盾牌弓船',
+    cost: 110,
+    weapon: 'bolt',
+    range: 29,
+    damage: 38,
+    interval: 2.2,
+    shellSpeed: 42,
+    splash: 0,
+    hp: 160,
+  },
+  {
+    id: 'mortar',
+    chain: 'heavy',
+    tier: 2,
+    unlockAct: 1,
+    name: '重型臼炮',
+    icon: '💥',
+    blurb: '古代末 · 高抛重弹，射程远',
+    cost: 130,
+    weapon: 'shell',
+    range: 31,
+    damage: 56,
+    interval: 2.8,
+    shellSpeed: 30,
+    splash: 1.8,
+    hp: 190,
+  },
+  {
+    id: 'coastal',
+    chain: 'heavy',
+    tier: 3,
+    unlockAct: 2,
+    name: '加农岸炮',
+    icon: '🎯',
+    blurb: '火药 · 长管重炮，一炮重创装甲船',
+    cost: 190,
+    weapon: 'shell',
+    range: 34,
+    damage: 92,
+    interval: 3.0,
+    shellSpeed: 50,
+    splash: 1.2,
+    hp: 230,
+  },
+  {
+    id: 'asm',
+    chain: 'heavy',
+    tier: 4,
+    unlockAct: 3,
+    name: '反舰导弹',
+    icon: '🎯',
+    blurb: '近现代 · 超远射程，专克大船与母船',
+    cost: 280,
+    weapon: 'shell',
+    range: 40,
+    damage: 180,
+    interval: 4.0,
+    shellSpeed: 60,
+    splash: 1.5,
+    hp: 250,
+  },
+  // ---- 防空链：只打空中（空中敌人第三幕起出现；之前是摆设与瞭望） ----
+  {
+    id: 'watch',
+    chain: 'air',
+    tier: 1,
+    unlockAct: 3,
+    name: '瞭望台',
+    icon: '🔭',
+    blurb: '防空链起点 · 第三幕敌机出现前先立起来',
+    cost: 60,
+    weapon: null,
+    range: 0,
+    damage: 0,
+    interval: 1,
+    shellSpeed: 0,
+    splash: 0,
+    hp: 110,
+    airOnly: true,
+  },
+  {
+    id: 'flak',
+    chain: 'air',
+    tier: 3,
+    unlockAct: 3,
+    name: '高射炮',
+    icon: '🔫',
+    blurb: '近现代 · 只打空中，对飞机范围杀伤',
+    cost: 170,
+    weapon: 'shell',
+    range: 30,
+    damage: 30,
+    interval: 0.8,
+    shellSpeed: 60,
+    splash: 3,
+    hp: 200,
+    airOnly: true,
+  },
+  {
+    id: 'sam',
+    chain: 'air',
+    tier: 4,
+    unlockAct: 3,
+    name: '防空导弹',
+    icon: '🚀',
+    blurb: '近现代 · 只打空中，自动锁定',
+    cost: 260,
+    weapon: 'shell',
+    range: 38,
+    damage: 80,
+    interval: 1.4,
+    shellSpeed: 70,
+    splash: 2,
+    hp: 230,
+    airOnly: true,
+  },
+  // ---- 侦察链（支援）：光环扩大附近攻击型工事的射程 ----
+  {
+    id: 'beacon',
+    chain: 'recon',
+    tier: 1,
+    unlockAct: 1,
+    name: '烽火台',
+    icon: '🔥',
+    blurb: '古代 · 附近工事射程 +8%',
+    cost: 70,
+    weapon: null,
+    range: 0,
+    damage: 0,
+    interval: 1,
+    shellSpeed: 0,
+    splash: 0,
+    hp: 110,
+    aura: { radius: 22, range: 0.08 },
+  },
+  {
+    id: 'lamp',
+    chain: 'recon',
+    tier: 2,
+    unlockAct: 1,
+    name: '灯塔',
+    icon: '🏮',
+    blurb: '古代末 · 附近工事射程 +14%',
+    cost: 100,
+    weapon: null,
+    range: 0,
+    damage: 0,
+    interval: 1,
+    shellSpeed: 0,
+    splash: 0,
+    hp: 140,
+    aura: { radius: 24, range: 0.14 },
+  },
+  {
+    id: 'signal',
+    chain: 'recon',
+    tier: 3,
+    unlockAct: 2,
+    name: '信号塔',
+    icon: '📡',
+    blurb: '火药 · 附近工事射程 +20%',
+    cost: 150,
+    weapon: null,
+    range: 0,
+    damage: 0,
+    interval: 1,
+    shellSpeed: 0,
+    splash: 0,
+    hp: 170,
+    aura: { radius: 26, range: 0.2 },
+  },
+  {
+    id: 'radar',
+    chain: 'recon',
+    tier: 4,
+    unlockAct: 3,
+    name: '雷达站',
+    icon: '📡',
+    blurb: '近现代 · 附近工事射程 +28%，覆盖更广',
+    cost: 210,
+    weapon: null,
+    range: 0,
+    damage: 0,
+    interval: 1,
+    shellSpeed: 0,
+    splash: 0,
+    hp: 200,
+    aura: { radius: 30, range: 0.28 },
+  },
+  // ---- 工事链（拦截）：拖慢靠岸的船、拖慢登陆后的洗劫，还吸引敌船火力 ----
+  {
+    id: 'palisade',
+    chain: 'works',
+    tier: 1,
+    unlockAct: 1,
+    name: '木栅',
+    icon: '🧱',
+    blurb: '古代 · 拖慢近岸敌船 25%，洗劫间隔 +30%',
+    cost: 40,
+    weapon: null,
+    range: 0,
+    damage: 0,
+    interval: 1,
+    shellSpeed: 0,
+    splash: 0,
+    hp: 260,
+    block: { radius: 10, slow: 0.25, guard: 0.3 },
+  },
+  {
+    id: 'stonewall',
+    chain: 'works',
+    tier: 2,
+    unlockAct: 1,
+    name: '石墙',
+    icon: '🧱',
+    blurb: '古代末 · 拖慢 35%，洗劫间隔 +50%，更耐打',
+    cost: 70,
+    weapon: null,
+    range: 0,
+    damage: 0,
+    interval: 1,
+    shellSpeed: 0,
+    splash: 0,
+    hp: 420,
+    block: { radius: 11, slow: 0.35, guard: 0.5 },
+  },
+  {
+    id: 'bunker',
+    chain: 'works',
+    tier: 3,
+    unlockAct: 2,
+    name: '碉堡',
+    icon: '🏯',
+    blurb: '火药 · 拖慢 40%，射孔里架着枪',
+    cost: 130,
+    weapon: 'bullet',
+    range: 18,
+    damage: 8,
+    interval: 0.5,
+    shellSpeed: 80,
+    splash: 0,
+    hp: 620,
+    block: { radius: 12, slow: 0.4, guard: 0.7 },
+  },
+  {
+    id: 'fortress',
+    chain: 'works',
+    tier: 4,
+    unlockAct: 3,
+    name: '混凝土堡垒',
+    icon: '🏰',
+    blurb: '近现代 · 拖慢 50%，重机枪火力，几乎打不垮',
+    cost: 210,
+    weapon: 'bullet',
+    range: 20,
+    damage: 14,
+    interval: 0.4,
+    shellSpeed: 90,
+    splash: 0,
+    hp: 900,
+    block: { radius: 13, slow: 0.5, guard: 0.9 },
+  },
+])
+
+export const TIERS = Object.fromEntries(TIER_LIST.map((t) => [t.id, t])) as Record<TierId, TierDef>
+/**
+ * 兼容导出：1.17.1 的四种工事（箭塔 / 重弩 / 岸防炮 / 机枪）。`models/` 里的契约测试（Codex 所有）
+ * 按这四个 id 遍历 `TOWER_MODELS`，所以保留；玩法代码一律用 `TIER_LIST` / `CHAINS`。
+ */
+export const TOWER_LIST: readonly TierDef[] = (
+  ['arrow', 'ballista', 'cannon', 'machinegun'] as const
+).map((id) => TIERS[id])
+export const isTierId = (id: unknown): id is TierId =>
+  typeof id === 'string' && Object.hasOwn(TIERS, id)
+
+export interface ChainDef {
+  id: ChainId
+  name: string
+  icon: string
+  category: BuildCategory
+  /** 这条链能建在哪些位上。 */
+  sites: readonly SiteKind[]
+  /** 链上各级（按级数从低到高；防空链没有二级）。 */
+  tiers: readonly TierDef[]
 }
-export const BALLISTA: TowerDef = {
-  ...ARROW,
-  id: 'ballista',
-  name: '重弩塔',
-  icon: '⚒️',
-  blurb: '古代 · 重弩破甲，射速慢，优先对付盾牌弓船',
-  weapon: 'bolt',
-  unlockAct: 1,
-  cost: 110,
-  range: 29,
-  damage: 38,
-  interval: 2.2,
-  shellSpeed: 42,
-  hp: 160,
+const chainTiers = (chain: ChainId) => TIER_LIST.filter((t) => t.chain === chain)
+export const CHAINS: Readonly<Record<ChainId, ChainDef>> = {
+  shot: {
+    id: 'shot',
+    name: '射击链',
+    icon: '🏹',
+    category: 'towers',
+    sites: ['tower', 'high'],
+    tiers: chainTiers('shot'),
+  },
+  artillery: {
+    id: 'artillery',
+    name: '炮击链',
+    icon: '💣',
+    category: 'towers',
+    sites: ['tower', 'high'],
+    tiers: chainTiers('artillery'),
+  },
+  heavy: {
+    id: 'heavy',
+    name: '重击链',
+    icon: '⚒️',
+    category: 'towers',
+    sites: ['tower', 'high'],
+    tiers: chainTiers('heavy'),
+  },
+  air: {
+    id: 'air',
+    name: '防空链',
+    icon: '🔭',
+    category: 'air',
+    sites: ['tower', 'high'],
+    tiers: chainTiers('air'),
+  },
+  recon: {
+    id: 'recon',
+    name: '侦察链',
+    icon: '📡',
+    category: 'support',
+    sites: ['high'],
+    tiers: chainTiers('recon'),
+  },
+  works: {
+    id: 'works',
+    name: '工事链',
+    icon: '🧱',
+    category: 'works',
+    sites: ['block'],
+    tiers: chainTiers('works'),
+  },
 }
-export const MACHINEGUN: TowerDef = {
-  ...ARROW,
-  id: 'machinegun',
-  name: '机枪阵地',
-  icon: '🛡️',
-  blurb: '近现代 · 短程连射克快艇，难以击穿装甲',
-  weapon: 'bullet',
-  unlockAct: 3,
-  cost: 145,
-  range: 23,
-  damage: 7,
-  interval: 0.22,
-  shellSpeed: 90,
-  hp: 180,
+export const CHAIN_LIST: readonly ChainDef[] = Object.values(CHAINS)
+export const isChainId = (id: unknown): id is ChainId =>
+  typeof id === 'string' && Object.hasOwn(CHAINS, id)
+
+export const CATEGORIES: readonly { id: BuildCategory; label: string; icon: string }[] = [
+  { id: 'towers', label: '防御塔', icon: '🏹' },
+  { id: 'air', label: '防空', icon: '🛩' },
+  { id: 'works', label: '工事', icon: '🧱' },
+  { id: 'support', label: '侦察支援', icon: '🔭' },
+]
+
+/** 这一级升上去的下一级（链顶或下一级尚未解锁时仍返回下一级，是否能升由调用方按幕判断）。 */
+export const nextTier = (id: TierId): TierDef | null => {
+  const t = TIERS[id]
+  return CHAINS[t.chain].tiers.find((x) => x.tier > t.tier) ?? null
 }
-export const TOWER_LIST: readonly TowerDef[] = [ARROW, BALLISTA, CANNON, MACHINEGUN]
-export const TOWERS = Object.fromEntries(TOWER_LIST.map((t) => [t.id, t])) as Record<
-  TowerKind,
-  TowerDef
->
-export const isTowerKind = (id: unknown): id is TowerKind =>
-  typeof id === 'string' && Object.hasOwn(TOWERS, id)
-export const towerStats = (kind: TowerKind, level: number): TowerDef => {
-  const def = TOWERS[kind]
-  const n = Math.max(0, Math.min(2, level - 1))
-  return {
-    ...def,
-    damage: Math.round(def.damage * 1.5 ** n),
-    hp: Math.round(def.hp * 1.5 ** n),
-    range: def.range * (1 + n * 0.1),
-    interval: def.interval / (1 + n * 0.08),
+/** 退一级（链底为 null）。 */
+export const prevTier = (id: TierId): TierDef | null => {
+  const t = TIERS[id]
+  return [...CHAINS[t.chain].tiers].reverse().find((x) => x.tier < t.tier) ?? null
+}
+export const canBuildOn = (chain: ChainId, site: SiteKind): boolean =>
+  CHAINS[chain].sites.includes(site)
+/** 累计投入：从一级升到这一级花的总钱（拆除退款与重建价按它算）。 */
+export const totalInvestment = (id: TierId): number => {
+  const t = TIERS[id]
+  return CHAINS[t.chain].tiers.filter((x) => x.tier <= t.tier).reduce((n, x) => n + x.cost, 0)
+}
+/** 旧存档（v2）的工事种类与等级 → 链级：箭塔 / 重弩 / 岸防炮 / 机枪，同塔每升一级沿链上走一级。 */
+export function migrateLegacyTower(kind: unknown, level: unknown): TierId | null {
+  const base: Record<string, TierId> = {
+    arrow: 'arrow',
+    ballista: 'ballista',
+    cannon: 'cannon',
+    machinegun: 'machinegun',
   }
+  const id = typeof kind === 'string' ? base[kind] : undefined
+  if (!id) return null
+  let t: TierDef = TIERS[id]
+  const steps = typeof level === 'number' && level >= 2 ? Math.floor(level) - 1 : 0
+  for (let i = 0; i < steps; i++) {
+    const n = nextTier(t.id)
+    if (!n) break
+    t = n
+  }
+  return t.id
 }
-export const upgradePrice = (kind: TowerKind, level: number): number =>
-  Math.round(TOWERS[kind].cost * (level === 1 ? 1 : 1.6))
-export const totalInvestment = (kind: TowerKind, level: number): number =>
-  TOWERS[kind].cost +
-  (level >= 2 ? upgradePrice(kind, 1) : 0) +
-  (level >= 3 ? upgradePrice(kind, 2) : 0)
 export const LIMITS = { enemies: 80, projectiles: 128, particles: 600 }
 
 export interface PadDef {
   id: string
   zone: 'bay' | 'coast' | 'fort'
+  /** 位类型：决定能建哪些链（塔位 / 高地位 / 拦截位）。 */
+  site: SiteKind
   label: string
   x: number
   z: number
@@ -258,18 +745,22 @@ export interface PadDef {
  * 要塞六个角楼顶的炮位在 `defensePads.ts` 里按六边形要塞算出。
  */
 export const SHORE_PADS: readonly PadDef[] = [
-  { id: 'bay-1', zone: 'bay', label: '湾岸 1 号', x: -11, z: 24 },
-  { id: 'bay-2', zone: 'bay', label: '湾岸 2 号', x: -11, z: 15 },
-  { id: 'bay-3', zone: 'bay', label: '湾岸 3 号', x: -14, z: 31 },
-  { id: 'coast-1', zone: 'coast', label: '东岸 1 号', x: -5, z: 41 },
-  { id: 'coast-2', zone: 'coast', label: '东岸 2 号', x: 1, z: 51 },
-  { id: 'coast-3', zone: 'coast', label: '东岸 3 号', x: 6.5, z: 58 },
-  { id: 'coast-4', zone: 'coast', label: '东岸 4 号', x: 13, z: 65 },
-  { id: 'coast-5', zone: 'coast', label: '岬角 1 号', x: 19, z: 72 },
-  { id: 'coast-6', zone: 'coast', label: '岬角 2 号', x: 23, z: 79 },
+  { id: 'bay-1', zone: 'bay', site: 'tower', label: '湾岸 1 号', x: -11, z: 24 },
+  { id: 'bay-2', zone: 'bay', site: 'tower', label: '湾岸 2 号', x: -11, z: 15 },
+  { id: 'bay-3', zone: 'bay', site: 'tower', label: '湾岸 3 号', x: -14, z: 31 },
+  { id: 'coast-1', zone: 'coast', site: 'tower', label: '东岸 1 号', x: -5, z: 41 },
+  { id: 'coast-2', zone: 'coast', site: 'tower', label: '东岸 2 号', x: 1, z: 51 },
+  { id: 'coast-3', zone: 'coast', site: 'tower', label: '东岸 3 号', x: 6.5, z: 58 },
+  { id: 'coast-4', zone: 'coast', site: 'tower', label: '东岸 4 号', x: 13, z: 65 },
+  { id: 'coast-5', zone: 'coast', site: 'high', label: '岬角 1 号', x: 19, z: 72 },
+  { id: 'coast-6', zone: 'coast', site: 'high', label: '岬角 2 号', x: 23, z: 79 },
   // 第二幕开放灯塔码头登陆口：灯塔南北各一个炮位（离登陆口约 14）。
-  { id: 'cape-1', zone: 'coast', label: '灯塔南', x: -17, z: 42 },
-  { id: 'cape-2', zone: 'coast', label: '灯塔北', x: -14, z: 57 },
+  { id: 'cape-1', zone: 'coast', site: 'high', label: '灯塔南', x: -17, z: 42 },
+  { id: 'cape-2', zone: 'coast', site: 'high', label: '灯塔北', x: -14, z: 57 },
+  // 拦截位：登陆口前的岸边，只能建工事链（木栅、石墙、碉堡、堡垒）。
+  { id: 'block-1', zone: 'bay', site: 'block', label: '沙滩拦截位', x: -5, z: 15 },
+  { id: 'block-2', zone: 'coast', site: 'block', label: '浅滩拦截位·北', x: -7.7, z: 35 },
+  { id: 'block-3', zone: 'coast', site: 'block', label: '浅滩拦截位·南', x: -3.7, z: 47 },
 ]
 
 export const CORE = { maxHp: 30 }

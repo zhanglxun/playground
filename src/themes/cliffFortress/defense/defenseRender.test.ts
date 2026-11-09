@@ -78,11 +78,11 @@ describe('海防渲染模型', () => {
 })
 
 describe('动态实例池与渲染预算', () => {
-  it('80 艘混编船、17 座三级工事、母船、128 发双向弹丸保持固定批次，模型等级接线正确', async () => {
+  it('80 艘混编船、20 座满级工事、母船、128 发双向弹丸保持固定批次，模型等级接线正确', async () => {
     const { createDefenseRenderer } = await import('./defenseRender')
     const { DefenseSim } = await import('./defenseSim')
     const { PADS } = await import('./defensePads')
-    const { LIMITS, TOWER_LIST, towerStats } = await import('./defenseData')
+    const { LIMITS, CHAINS, TIERS, canBuildOn } = await import('./defenseData')
     const { CLIFF_BUDGET } = await import('../renderBudget')
     const { summarizeSceneCost } = await import('../../../rendering/sceneCost')
     const renderer = createDefenseRenderer(),
@@ -90,10 +90,12 @@ describe('动态实例池与渲染预算', () => {
     sim.state.commander.act = 3
     sim.state.coins = 100000
     const route = buildRoute('test', seaMap().corridors[0]!.points)
+    const attackChains = ['shot', 'artillery', 'heavy'] as const
     PADS.forEach((pad, i) => {
-      sim.build(pad.id, TOWER_LIST[i % TOWER_LIST.length]!.id)
-      sim.upgrade(pad.id)
-      sim.upgrade(pad.id)
+      const chain = pad.site === 'block' ? 'works' : attackChains[i % attackChains.length]!
+      expect(canBuildOn(chain, pad.site)).toBe(true)
+      sim.build(pad.id, chain)
+      for (let k = 0; k < 3; k++) sim.upgrade(pad.id)
       sim.state.towers.get(pad.id)!.hp *= 0.5
     })
     const kinds = Object.keys(ENEMIES) as EnemyKind[]
@@ -150,9 +152,11 @@ describe('动态实例池与渲染预算', () => {
     expect(shots).toBe(LIMITS.projectiles)
     const ring = renderer.root.getObjectByName('射程圈')!
     const tower = sim.state.towers.get(PADS[0]!.id)!
-    expect(ring.scale.x).toBe(towerStats(tower.kind, tower.level).range)
+    expect(ring.scale.x).toBe(sim.statsOf(tower).range)
+    expect(TIERS[tower.kind].chain).toBe(CHAINS.shot.id)
     const model = renderer.root.getObjectByName(`炮位 ${PADS[0]!.id}`)!
-    expect((model.children[2] as THREE.Mesh).position.y).toBe(3.4)
+    const { tierAnchor } = await import('./tierModels')
+    expect((model.children[2] as THREE.Mesh).position.y).toBe(tierAnchor(tower.kind).headY)
     // More enemies fill existing batches rather than adding scene objects or materials.
     const objects = cost.objects
     sim.state.enemies.length = 1

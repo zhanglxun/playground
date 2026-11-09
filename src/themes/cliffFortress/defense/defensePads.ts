@@ -14,6 +14,7 @@ export const FORT_PADS: readonly PadDef[] = fortCorners().map(([lx, lz], i) => {
   return {
     id: `fort-${i + 1}`,
     zone: 'fort',
+    site: 'tower',
     label: `角楼 ${i + 1} 号`,
     x,
     z,
