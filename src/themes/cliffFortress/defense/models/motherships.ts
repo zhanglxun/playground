@@ -3,6 +3,7 @@ import { barrel, box, paint, pole } from './legacy'
 import { merge } from './towers'
 import { beam, cabin, cleanHull, mast, sail, skullFlag } from './shipGeometry'
 import type { CrewSlot, MothershipModel, Point } from './contract'
+import { createPolyforkMothership } from './polyforkMothership'
 
 const DECK = 2.4
 const GOLD = 0xb59251
@@ -149,7 +150,8 @@ function shipRig(act: 1 | 2 | 3): { rig: THREE.BufferGeometry; flagPivot: Point 
   }
   return { rig: merge(parts), flagPivot: [0, 17.5, 0] }
 }
-export function createEraMothership(act: 1 | 2 | 3): MothershipModel {
+/** Original lightweight models remain available for future distant LODs. */
+export function createProceduralEraMothership(act: 1 | 2 | 3): MothershipModel {
   const anchor = slots(),
     { rig, flagPivot } = shipRig(act)
   if (act === 3)
@@ -168,4 +170,8 @@ export function createEraMothership(act: 1 | 2 | 3): MothershipModel {
     width: 8,
     deckY: DECK,
   }
+}
+
+export function createEraMothership(act: 1 | 2 | 3): MothershipModel {
+  return act === 2 ? createPolyforkMothership() : createProceduralEraMothership(act)
 }

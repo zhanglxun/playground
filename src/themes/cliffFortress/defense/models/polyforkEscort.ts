@@ -1,0 +1,38 @@
+import { barrel, box, pole } from './legacy'
+import { merge } from './towers'
+import { skullFlag } from './shipGeometry'
+import { bakedGeometry } from './polyfork/geometry'
+import source from './polyfork/fishing.json'
+import type { BoatModel } from './contract'
+
+/** Hanga Roa Fishing Boat by Polyfork, CC BY 4.0, simplified and armed. */
+export function createPolyforkEscort(): BoatModel {
+  const flagX = -2,
+    flagY = 4.5
+  const flag = skullFlag(0.7).translate(flagX, flagY, 0)
+  const geometry = merge([
+    bakedGeometry(source.meshes['boat-body'], source),
+    bakedGeometry(source.meshes['outboard-mesh'], source),
+    // Keep the fishing-boat silhouette; the bow gun and radar identify its conversion.
+    pole(0.055, 0.055, 1.95, flagX, 3.525, 0, 0x515d5b),
+    box(0.1, 0.1, 1.4, flagX, 4.15, 0, 0xb2b9ae),
+    pole(0.22, 0.28, 0.55, 3.35, 0.9, 0, 0x586859),
+    barrel(0.09, 0.14, 1.05, 3.85, 1.27, 0, 0x303a37),
+    flag,
+  ])
+  geometry.userData.asset = {
+    credit: source.credit,
+    license: source.license,
+    sourceUrl: source.sourceUrl,
+    sha256: source.sha256,
+  }
+  geometry.computeBoundingBox()
+  const b = geometry.boundingBox!
+  return {
+    geometry,
+    length: 2 * Math.max(Math.abs(b.min.x), Math.abs(b.max.x)),
+    width: 2 * Math.max(Math.abs(b.min.z), Math.abs(b.max.z)),
+    mast: [flagX, b.max.y + 0.2, 0],
+    wakeAnchor: [b.min.x, 0, 0],
+  }
+}

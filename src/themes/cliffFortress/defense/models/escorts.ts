@@ -3,8 +3,9 @@ import { barrel, box, pole } from './legacy'
 import { merge } from './towers'
 import { beam, cabin, cleanHull, mast, sail, skullFlag } from './shipGeometry'
 import type { BoatModel } from './contract'
+import { createPolyforkEscort } from './polyforkEscort'
 
-export function createEscort(act: 1 | 2 | 3): BoatModel {
+export function createProceduralEscort(act: 1 | 2 | 3): BoatModel {
   const kind = act === 1 ? 'junk' : act === 2 ? 'galleon' : 'freighter'
   const parts: THREE.BufferGeometry[] = [cleanHull(11.5, 3.4, kind)]
   const deck = (2.4 * 11.5) / 36
@@ -59,4 +60,8 @@ export function createEscort(act: 1 | 2 | 3): BoatModel {
     mast: [flagX, b.max.y + 0.2, 0],
     wakeAnchor: [b.min.x, 0, 0],
   }
+}
+
+export function createEscort(act: 1 | 2 | 3): BoatModel {
+  return act === 3 ? createPolyforkEscort() : createProceduralEscort(act)
 }
