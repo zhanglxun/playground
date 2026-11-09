@@ -1,13 +1,22 @@
-import { CORE, TOWERS, isTowerKind, towerStats, type ActId } from './defenseData'
+import {
+  CORE,
+  TIERS,
+  canBuildOn,
+  isTierId,
+  migrateLegacyTower,
+  prevTier,
+  type ActId,
+} from './defenseData'
 import type { PadDef } from './defenseData'
 import type { Tower } from './defenseSim'
 
 /**
- * 海防检查点 v2（1.18.0 母船战役）：只存两次进攻之间的状态。
- * 这是海防自己的版本号，与全局存档版本无关；v1（按波次）存档读到时视为不兼容，从第一幕开始。
+ * 海防检查点 v3（1.18.0 升级链）：只存两次进攻之间的状态。
+ * 这是海防自己的版本号，与全局存档版本无关；v1（按波次）存档读到时视为不兼容，从第一幕开始；
+ * v2（同塔 1–3 级）读到时按「链上走几级」迁移成链级，不丢进度。
  */
 export interface DefenseCheckpoint {
-  version: 2
+  version: 3
   act: ActId
   /** 本幕已打退的常规进攻次数。 */
   assault: number
@@ -32,7 +41,7 @@ export function parseCheckpoint(
 ): DefenseCheckpoint | null {
   if (
     !object(value) ||
-    value.version !== 2 ||
+    (value.version !== 2 && value.version !== 3) ||
     !integer(value.act, 1, 3) ||
     !integer(value.assault, 0, 20) ||
     !integer(value.totalAssaults, 0, 1000) ||
@@ -48,26 +57,33 @@ export function parseCheckpoint(
   const towers: Tower[] = []
   const seen = new Set<string>()
   for (const t of value.towers) {
+    if (!object(t) || typeof t.padId !== 'string' || !pads.has(t.padId) || seen.has(t.padId))
+      return null
+    let kind = value.version === 2 ? migrateLegacyTower(t.kind, t.level) : t.kind
+    // 旧存档的三级塔可能迁到当幕还没解锁的级：退回到当幕允许的最高级。
+    if (value.version === 2)
+      while (isTierId(kind) && TIERS[kind].unlockAct > (value.act as number)) {
+        const prev = prevTier(kind)
+        if (!prev) break
+        kind = prev.id
+      }
     if (
-      !object(t) ||
-      typeof t.padId !== 'string' ||
-      !pads.has(t.padId) ||
-      seen.has(t.padId) ||
-      !isTowerKind(t.kind) ||
-      TOWERS[t.kind].unlockAct > (value.act as number) ||
-      !integer(t.level, 1, 3) ||
+      !isTierId(kind) ||
+      // 位类型要对得上这条链（旧存档的塔都在塔位 / 高地位上，天然满足）。
+      !canBuildOn(TIERS[kind].chain, pads.get(t.padId)!.site) ||
+      TIERS[kind].unlockAct > (value.act as number) ||
       (t.state !== 'ok' && t.state !== 'ruin') ||
-      !finite(t.hp, 0, towerStats(t.kind, t.level).hp) ||
+      !finite(t.hp, 0, 1e5) ||
       (t.state === 'ok' ? t.hp <= 0 : t.hp !== 0)
     )
       return null
     seen.add(t.padId)
     towers.push({
       padId: t.padId,
-      kind: t.kind,
-      level: t.level,
-      hp: t.hp,
-      maxHp: towerStats(t.kind, t.level).hp,
+      kind,
+      // 迁移后的链级耐久可能比旧塔低：夹到新上限。
+      hp: Math.min(t.hp, TIERS[kind].hp),
+      maxHp: TIERS[kind].hp,
       state: t.state,
       cooldown: 0.5,
       recoil: 0,
@@ -75,7 +91,7 @@ export function parseCheckpoint(
     })
   }
   return {
-    version: 2,
+    version: 3,
     act: value.act as ActId,
     assault: value.assault,
     totalAssaults: value.totalAssaults,

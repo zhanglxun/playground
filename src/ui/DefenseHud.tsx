@@ -1,3 +1,5 @@
+import { useState } from 'react'
+
 import { useGameStore } from '../store/gameStore'
 import type { DefenseCommand, DefenseView } from '../themes/cliffFortress/defense/defenseController'
 
@@ -42,7 +44,6 @@ export function DefenseHudView({
   const corePercent = clampPercent(view.coreHp, view.coreMax)
   const coreLow = view.coreHp * 3 < view.coreMax
   const sel = view.selected
-  const armedTower = view.towers.find((t) => t.id === view.armed)
   const tag = COMMANDER_TAGS[view.commander]
   const playing = view.phase === 'play'
   return (
@@ -105,16 +106,16 @@ export function DefenseHudView({
             <p className="defense-note">{view.message}</p>
           ) : sel ? (
             <SelectedPad view={view} onCommand={onCommand} />
-          ) : armedTower ? (
+          ) : view.armed ? (
             <div className="defense-armed">
               <p>
-                已选 <b>{armedTower.name}</b>
-                <small>点一个发亮的炮位建造 · {armedTower.cost} 🪙</small>
+                已选 <b>{view.armedName}</b>
+                <small>点一个发亮的位建造 · {view.armedCost} 🪙</small>
               </p>
               <button
                 type="button"
                 className="defense-ghost"
-                onClick={() => onCommand({ type: 'arm', tower: null })}
+                onClick={() => onCommand({ type: 'arm', chain: null })}
               >
                 取消
               </button>
@@ -185,9 +186,9 @@ function SelectedPad({
   const over = view.phase === 'over'
   const subtitle =
     sel.status === 'empty'
-      ? '空炮位'
+      ? `空${sel.site}`
       : sel.status === 'ok'
-        ? `${view.towerName} · Lv.${sel.level}`
+        ? `${sel.kindName} · ${sel.chainName} ${sel.tier}/${sel.tiers}`
         : '被打垮了'
   return (
     <div className={`defense-pad ${sel.status}`}>
@@ -210,6 +211,7 @@ function SelectedPad({
       {sel.status === 'empty' && !over && (
         <p className="defense-pad-hint">请在右下角「🔨 建造」里选工事</p>
       )}
+      {sel.status === 'ok' && <p className="defense-pad-hint">{sel.blurb}</p>}
       {sel.status === 'ok' && (
         <div className="defense-pad-hp" role="img" aria-label={`耐久 ${sel.hp}/${sel.maxHp}`}>
           <span className="defense-pad-track" aria-hidden="true">
@@ -222,13 +224,14 @@ function SelectedPad({
       )}
       {!over && sel.status === 'ok' && (
         <div className="defense-pad-actions">
-          {sel.level < 3 && (
+          {sel.upgrade && (
             <button
               type="button"
-              disabled={view.coins < view.upgradeCost}
+              disabled={sel.upgrade.locked || view.coins < sel.upgrade.cost}
               onClick={() => onCommand({ type: 'upgrade' })}
             >
-              升级 Lv.{sel.level + 1} · {view.upgradeCost} 🪙
+              升级 {sel.upgrade.name} ·{' '}
+              {sel.upgrade.locked ? sel.upgrade.reason : `${sel.upgrade.cost} 🪙`}
             </button>
           )}
           {view.repairCost > 0 && (
@@ -275,47 +278,67 @@ export function DefenseBuildMenu({
   onCommand: DefenseHudProps['onCommand']
 }) {
   const view = useGameStore((state) => state.defense)
+  const [tab, setTab] = useState<string>('towers')
   if (!view) return null
+  const category = view.categories.find((c) => c.id === tab) ?? view.categories[0]
   return (
     <section className={open ? 'build-drawer open' : 'build-drawer'} aria-label="建造菜单">
       <div className="build-drawer-inner" inert={!open}>
         <div className="build-drawer-header">
           <div>
             <span className="panel-label">海防工事</span>
-            <strong>{view.armed ? '点亮着的炮位建造' : '选择要建的工事'}</strong>
+            <strong>{view.armed ? '点亮着的位建造' : '选择要建的工事'}</strong>
           </div>
           <button className="icon-button" type="button" aria-label="收起建造菜单" onClick={onClose}>
             ×
           </button>
         </div>
+        <div className="defense-tabs" role="tablist" aria-label="工事分类">
+          {view.categories.map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              role="tab"
+              aria-selected={category?.id === cat.id}
+              className={category?.id === cat.id ? 'defense-tab active' : 'defense-tab'}
+              onClick={() => setTab(cat.id)}
+            >
+              <span aria-hidden="true">{cat.icon}</span> {cat.label}
+            </button>
+          ))}
+        </div>
         <div className="facility-cards">
-          {view.towers.map((tower) => {
-            const selected = view.armed === tower.id
+          {category?.items.map((item) => {
+            const selected = view.armed === item.chain
             return (
               <button
-                key={tower.id}
+                key={item.chain}
                 type="button"
                 className={selected ? 'facility-card selected' : 'facility-card'}
                 aria-pressed={selected}
-                disabled={tower.locked || (view.coins < tower.cost && !selected)}
+                disabled={item.locked || (view.coins < item.cost && !selected)}
                 onClick={() => {
-                  onCommand({ type: 'arm', tower: selected ? null : tower.id })
+                  onCommand({ type: 'arm', chain: selected ? null : item.chain })
                   onClose()
                 }}
               >
                 <span className="facility-icon" aria-hidden="true">
-                  {tower.icon}
+                  {item.icon}
                 </span>
                 <span>
-                  <strong>{tower.name}</strong>
+                  <strong>
+                    {item.chainName} · {item.name}
+                  </strong>
                   <small>
-                    🪙 {tower.cost} · 射程 {tower.range}
+                    🪙 {item.cost}
+                    {item.range > 0 && ` · 射程 ${item.range}`} · 建在{item.sites}
                   </small>
                   <small>
-                    {tower.locked
-                      ? `${['', '第一幕', '第二幕', '第三幕'][tower.unlockAct]}解锁`
-                      : tower.blurb}
+                    {item.locked
+                      ? `${['', '第一幕', '第二幕', '第三幕'][item.unlockAct]}解锁`
+                      : item.blurb}
                   </small>
+                  <small>升级路线：{item.path}</small>
                 </span>
               </button>
             )
@@ -326,7 +349,7 @@ export function DefenseBuildMenu({
             <button
               className="cancel-button"
               type="button"
-              onClick={() => onCommand({ type: 'arm', tower: null })}
+              onClick={() => onCommand({ type: 'arm', chain: null })}
             >
               取消
             </button>

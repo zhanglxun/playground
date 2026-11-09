@@ -1,72 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { ACTS, ARROW, COMMANDER, CORE, START_COINS, TOWERS, type TowerKind } from './defenseData'
+import { ACTS, COMMANDER, CORE, START_COINS, TIERS } from './defenseData'
 import { CORE_POSITION, PADS } from './defensePads'
 import { DefenseSim, enemyPose, type Enemy } from './defenseSim'
 import { buildRoute } from './routes'
+import { playCampaign } from './defenseTestKit'
 import { CLIFF_LAYOUT, containsPoint, shoreDistance } from '../cliffFortressTerrain'
 
-/**
- * 三种「玩家」跑完整战役（无头、确定性）：
- * - none：一座都不建。
- * - arrows：只造箭塔，按登陆口轮流铺，不升级。
- * - smart：看母船的目标登陆口布防，按时代挑最强工事，钱多了升级，废墟先重建。
- */
-function playCampaign(strategy: 'none' | 'arrows' | 'smart', limitSeconds = 3600) {
-  const sim = new DefenseSim(PADS)
-  const near = (gid: string) => {
-    const g = sim.map.gates.find((x) => x.id === gid)!
-    return PADS.filter((p) => Math.hypot(g.x - p.x, g.z - p.z) < 26).sort(
-      (a, b) => Math.hypot(g.x - a.x, g.z - a.z) - Math.hypot(g.x - b.x, g.z - b.z),
-    )
-  }
-  let t = 0
-  for (; t < limitSeconds && sim.state.phase === 'play'; t += 0.05) {
-    if (strategy !== 'none') {
-      const c = sim.state.commander
-      const kinds: TowerKind[] =
-        strategy === 'smart'
-          ? (['cannon', 'ballista', 'arrow'] as TowerKind[]).filter(
-              (k) => TOWERS[k].unlockAct <= sim.act,
-            )
-          : ['arrow']
-      for (const tower of sim.state.towers.values())
-        if (tower.state === 'ruin') sim.rebuild(tower.padId)
-      const count = (gid: string) => near(gid).filter((p) => sim.state.towers.has(p.id)).length
-      const targets = new Set(c.prongs.map((p) => p.gate))
-      const order = sim.map.gates
-        .filter((g) => g.act <= sim.act)
-        .sort(
-          (a, b) =>
-            (targets.has(a.id) ? -100 : 0) +
-            count(a.id) -
-            ((targets.has(b.id) ? -100 : 0) + count(b.id)),
-        )
-      let built = false
-      for (const g of order) {
-        const free = near(g.id).find((p) => !sim.state.towers.has(p.id))
-        if (!free) continue
-        if (strategy === 'smart' && count(g.id) >= 3 && !targets.has(g.id)) continue
-        for (const k of kinds)
-          if (sim.build(free.id, k).ok) {
-            built = true
-            break
-          }
-        break
-      }
-      if (!built && strategy === 'smart')
-        for (const gid of targets)
-          for (const p of near(gid)) if (sim.state.towers.has(p.id) && sim.upgrade(p.id).ok) break
-    }
-    sim.step(0.05)
-  }
-  return { sim, seconds: t }
-}
-
 describe('炮位数据', () => {
-  it('17 个炮位（湾岸 3、东岸 6、灯塔 2、要塞六角楼 6），id 不重复，全部落在陆地上', () => {
-    expect(PADS).toHaveLength(17)
+  it('20 个位（塔位 13 含 6 个角楼、高地位 4、拦截位 3），id 不重复，全部落在陆地上', () => {
+    expect(PADS).toHaveLength(20)
     expect(PADS.filter((p) => p.zone === 'fort')).toHaveLength(6)
-    expect(new Set(PADS.map((p) => p.id)).size).toBe(17)
+    expect(new Set(PADS.map((p) => p.id)).size).toBe(20)
+    expect(PADS.filter((p) => p.site === 'tower')).toHaveLength(13)
+    expect(PADS.filter((p) => p.site === 'high')).toHaveLength(4)
+    expect(PADS.filter((p) => p.site === 'block')).toHaveLength(3)
     for (const pad of PADS) {
       const onLand =
         containsPoint(pad.x, pad.z, CLIFF_LAYOUT.main) ||
@@ -82,7 +29,7 @@ describe('炮位数据', () => {
   it('每个登陆口都有至少两个炮位够得着（箭塔射程）', () => {
     const sim = new DefenseSim(PADS)
     for (const g of sim.map.gates) {
-      const reach = PADS.filter((p) => Math.hypot(p.x - g.x, p.z - g.z) <= ARROW.range)
+      const reach = PADS.filter((p) => Math.hypot(p.x - g.x, p.z - g.z) <= TIERS.arrow.range)
       expect(reach.length, g.id).toBeGreaterThanOrEqual(2)
     }
   })
@@ -92,9 +39,15 @@ describe('指令与经济', () => {
   it('建造扣钱、重复建造、钱不够、没解锁都被拒绝', () => {
     const sim = new DefenseSim(PADS)
     expect(sim.build('bay-1')).toEqual({ ok: true })
-    expect(sim.state.coins).toBe(START_COINS - ARROW.cost)
+    expect(sim.state.coins).toBe(START_COINS - TIERS.arrow.cost)
     expect(sim.build('bay-1').ok).toBe(false)
-    expect(sim.build('bay-2', 'cannon')).toMatchObject({ ok: false, reason: '第二幕解锁岸防炮' })
+    expect(sim.build('bay-2', 'air')).toMatchObject({ ok: false, reason: '第三幕解锁瞭望台' })
+    expect(sim.build('bay-2', 'works')).toMatchObject({
+      ok: false,
+      reason: '这类工事不能建在这个位上',
+    })
+    expect(sim.build('block-1', 'shot')).toMatchObject({ ok: false })
+    expect(sim.build('bay-2', 'recon')).toMatchObject({ ok: false })
     sim.state.coins = 10
     expect(sim.build('bay-3').ok).toBe(false)
     expect(sim.build('nope').ok).toBe(false)
@@ -105,7 +58,7 @@ describe('指令与经济', () => {
     sim.build('bay-1')
     const before = sim.state.coins
     sim.sell('bay-1')
-    expect(sim.state.coins).toBe(before + Math.round(ARROW.cost * 0.7))
+    expect(sim.state.coins).toBe(before + Math.round(TIERS.arrow.cost * 0.7))
     const coins = sim.state.coins
     const bonus = sim.hurryBonus()
     expect(bonus).toBeGreaterThan(0)
@@ -143,6 +96,13 @@ describe('母船战役流程', () => {
     expect(sim.state.phase).toBe('over')
     expect(sim.act).toBeGreaterThanOrEqual(2)
     expect(sim.progress()).toBeLessThan(35)
+  })
+
+  it('只走一条链（射击链建塔 + 升级）也能撑过第二幕，但不会比认真布防更从容', () => {
+    const { sim } = playCampaign('oneChain')
+    expect(sim.progress()).toBeGreaterThanOrEqual(30)
+    const kinds = new Set([...sim.state.towers.values()].map((t) => TIERS[t.kind].chain))
+    expect([...kinds]).toEqual(['shot'])
   })
 
   it('认真布防能打穿三幕通关，整局 20–45 分钟', () => {
@@ -294,7 +254,7 @@ describe('母船战役流程', () => {
     expect(sim.drainEvents().some((e) => e.type === 'towerDown')).toBe(true)
     sim.state.coins = 100
     expect(sim.rebuild(pad.id)).toEqual({ ok: true })
-    expect(sim.state.coins).toBe(100 - Math.round(ARROW.cost * 0.6))
+    expect(sim.state.coins).toBe(100 - Math.round(TIERS.arrow.cost * 0.6))
     expect(tower.state).toBe('ok')
   })
 

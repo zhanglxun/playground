@@ -1,18 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import {
   ACTS,
-  ARROW,
+  CHAINS,
+  CHAIN_LIST,
   ENEMIES,
   LIMITS,
-  TOWERS,
+  TIERS,
+  canBuildOn,
   eraOf,
-  towerStats,
+  totalInvestment,
   type ActId,
-  type TowerKind,
+  type TierId,
 } from './defenseData'
 import { PADS } from './defensePads'
 import { DefenseSim, type Enemy } from './defenseSim'
 import { buildRoute } from './routes'
+import { place } from './defenseTestKit'
 
 /** 停在 bay-1 射程内、不动的靶船。 */
 function stationary(kind: Enemy['kind'], id = 990): Enemy {
@@ -42,8 +45,10 @@ function stationary(kind: Enemy['kind'], id = 990): Enemy {
   }
 }
 
+const SITE_PAD = { tower: 'bay-1', high: 'cape-1', block: 'block-1' } as const
+
 describe('分时代战斗与成长', () => {
-  it('第一幕只有弓弩：建造指令与每幕出的船都不能绕过时代门槛', () => {
+  it('建造指令按幕与位类型把关：第一级没解锁的链、不对口的位都建不了；每幕出的船也不能绕过时代', () => {
     const sim = new DefenseSim(PADS)
     for (const act of [1, 2, 3] as ActId[]) {
       sim.state.commander.act = act
@@ -51,38 +56,77 @@ describe('分时代战斗与成长', () => {
         expect(ENEMIES[kind].unlockAct).toBeLessThanOrEqual(act)
         if (act === 1) expect(['arrow', 'bolt']).toContain(ENEMIES[kind].weapon)
       }
-      for (const kind of Object.keys(TOWERS) as TowerKind[]) {
-        sim.state.coins = 1000
-        sim.sell('bay-1')
-        expect(sim.build('bay-1', kind).ok).toBe(TOWERS[kind].unlockAct <= act)
-      }
+      for (const chain of CHAIN_LIST)
+        for (const site of ['tower', 'high', 'block'] as const) {
+          sim.state.coins = 1000
+          sim.sell(SITE_PAD[site])
+          const ok = sim.build(SITE_PAD[site], chain.id).ok
+          expect(ok, `${act} ${chain.id} ${site}`).toBe(
+            chain.tiers[0]!.unlockAct <= act && canBuildOn(chain.id, site),
+          )
+        }
     }
     expect([eraOf(1), eraOf(2), eraOf(3)]).toEqual(['古代海防', '火药海战', '近现代海战'])
   })
 
-  it('升级最多三级、按累计投入退款，毁坏重建保留等级，修理不白送', () => {
+  it('每条链：一级比一级强、一级比一级贵；升级总比拆掉重造划算', () => {
+    for (const chain of CHAIN_LIST) {
+      const list = chain.tiers
+      for (let i = 1; i < list.length; i++) {
+        const a = list[i - 1]!,
+          b = list[i]!
+        expect(b.tier, chain.id).toBeGreaterThan(a.tier)
+        expect(b.cost, `${a.id}→${b.id}`).toBeGreaterThan(a.cost)
+        expect(b.hp, `${a.id}→${b.id}`).toBeGreaterThanOrEqual(a.hp)
+        expect(b.unlockAct).toBeGreaterThanOrEqual(a.unlockAct)
+        if (a.weapon && b.weapon && !a.airOnly)
+          expect(b.damage / b.interval, `${a.id}→${b.id}`).toBeGreaterThan(a.damage / a.interval)
+      }
+    }
+    expect(CHAINS.air.tiers.map((t) => t.tier)).toEqual([1, 3, 4])
+  })
+
+  it('沿射击链升到顶：每级受幕数限制，按下一级价格扣钱，累计投入退款，毁坏重建保留这一级', () => {
     const sim = new DefenseSim(PADS)
-    sim.state.coins = 1000
+    sim.state.coins = 2000
     sim.build('bay-1')
     const t = sim.state.towers.get('bay-1')!
-    sim.upgrade('bay-1')
-    sim.upgrade('bay-1')
-    expect(t.level).toBe(3)
-    expect(t.maxHp).toBe(towerStats('arrow', 3).hp)
-    expect(sim.upgrade('bay-1').ok).toBe(false)
-    const investment = ARROW.cost + 65 + 104
+    expect(sim.upgrade('bay-1').ok).toBe(true)
+    expect(t.kind).toBe('repeater')
+    // 火枪塔第二幕才解锁。
+    expect(sim.upgrade('bay-1')).toMatchObject({ ok: false, reason: '第二幕解锁火枪塔' })
+    sim.state.commander.act = 3
+    const coins = sim.state.coins
+    expect(sim.upgrade('bay-1').ok).toBe(true)
+    expect(sim.state.coins).toBe(coins - TIERS.musket.cost)
+    expect(sim.upgrade('bay-1').ok).toBe(true)
+    expect(t.kind).toBe('machinegun')
+    expect(t.maxHp).toBe(TIERS.machinegun.hp)
+    expect(sim.upgrade('bay-1')).toMatchObject({ ok: false, reason: '已经是这条链的顶级' })
+    const investment = totalInvestment('machinegun')
+    expect(investment).toBe(65 + 85 + 140 + 200)
     expect(sim.sellRefund('bay-1')).toBe(Math.round(investment * 0.7))
     t.hp -= 90
     const cost = sim.repairCost('bay-1'),
-      coins = sim.state.coins
+      before = sim.state.coins
     expect(cost).toBeGreaterThan(0)
     expect(sim.repair('bay-1').ok).toBe(true)
-    expect(sim.state.coins).toBe(coins - cost)
+    expect(sim.state.coins).toBe(before - cost)
     t.state = 'ruin'
     t.hp = 0
     expect(sim.rebuildCost('bay-1')).toBe(Math.round(investment * 0.6))
     sim.rebuild('bay-1')
-    expect(t).toMatchObject({ level: 3, hp: t.maxHp, state: 'ok' })
+    expect(t).toMatchObject({ kind: 'machinegun', hp: t.maxHp, state: 'ok' })
+  })
+
+  it('防空链没有二级：瞭望台直接升高射炮', () => {
+    const sim = new DefenseSim(PADS)
+    sim.state.commander.act = 3
+    sim.state.coins = 1000
+    sim.build('bay-1', 'air')
+    expect(sim.upgradeTarget('bay-1')?.id).toBe('flak')
+    sim.upgrade('bay-1')
+    expect(sim.upgradeTarget('bay-1')?.id).toBe('sam')
   })
 
   it('小艇会射箭，伤害在弹道到达后结算；箭塔不会放炮或溅射邻船', () => {
@@ -104,19 +148,19 @@ describe('分时代战斗与成长', () => {
     expect(b!.hp).toBe(1e5)
   })
 
-  it('护甲逐次抵消伤害，快射机枪难打装甲船', () => {
-    const run = (kind: TowerKind) => {
+  it('护甲逐次抵消伤害，快射机枪难打装甲船；重击链专克装甲', () => {
+    const run = (kind: TierId) => {
       const sim = new DefenseSim(PADS)
       sim.state.commander.act = 3
-      sim.state.coins = 1000
-      sim.build('bay-1', kind)
-      sim.state.towers.get('bay-1')!.cooldown = 0
+      place(sim, 'bay-1', kind)
       const e = stationary('transport')
       sim.state.enemies.push(e)
       for (let i = 0; i < 60; i++) sim.step(0.05)
       return 1e5 - e.hp
     }
     expect(run('cannon')).toBeGreaterThan(run('machinegun'))
+    expect(run('coastal')).toBeGreaterThan(run('cannon') * 0.8)
+    expect(run('asm')).toBeGreaterThan(run('machinegun') * 3)
   })
 
   it('同屏敌船与弹丸不超过实例池上限', () => {
@@ -125,8 +169,7 @@ describe('分时代战斗与成长', () => {
     sim.state.commander.assault = ACTS[3].assaults
     sim.state.mothership.stock = 99
     sim.state.mothership.stockMax = 99
-    sim.state.coins = 5000
-    for (const pad of PADS) sim.build(pad.id, 'machinegun')
+    for (const pad of PADS) place(sim, pad.id, pad.site === 'block' ? 'fortress' : 'machinegun')
     let peakEnemies = 0,
       peakShells = 0
     sim.hurry()

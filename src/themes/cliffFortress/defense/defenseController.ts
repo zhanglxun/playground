@@ -3,16 +3,18 @@ import * as THREE from 'three'
 import {
   ACTS,
   ACT_NAMES,
-  ARROW,
+  CATEGORIES,
+  CHAINS,
+  CHAIN_LIST,
   ENEMIES,
-  TOWER_LIST,
-  TOWERS,
+  TIERS,
   eraOf,
-  isTowerKind,
-  towerStats,
-  upgradePrice,
+  isChainId,
   type ActId,
+  type BuildCategory,
+  type ChainId,
   type Era,
+  type SiteKind,
 } from './defenseData'
 import { isClimax, prongCount, type CommanderPhase, type ScoutState } from './pirateCommander'
 import { PADS } from './defensePads'
@@ -55,7 +57,6 @@ export interface DefenseView {
   canHurry: boolean
   nextUnlock: string
   tutorial: string | null
-  upgradeCost: number
   repairCost: number
   coins: number
   coreHp: number
@@ -63,22 +64,31 @@ export interface DefenseView {
   /** 打到过的最远进度文字，如「第二幕 · 第 3 次进攻」。 */
   bestLabel: string
   enemiesLeft: number
-  towerName: string
-  towerCost: number
-  towerRange: number
-  /** 建造栏的工事清单。 */
-  towers: {
-    id: string
-    name: string
+  /** 建造栏：按分类分组的升级链（每条链显示它的一级，升级在选中炮位后进行）。 */
+  categories: {
+    id: BuildCategory
+    label: string
     icon: string
-    blurb: string
-    cost: number
-    range: number
-    unlockAct: ActId
-    locked: boolean
+    items: {
+      chain: ChainId
+      name: string
+      chainName: string
+      icon: string
+      blurb: string
+      cost: number
+      range: number
+      unlockAct: ActId
+      locked: boolean
+      /** 能建在哪类位上，如「塔位 / 高地位」。 */
+      sites: string
+      /** 这条链最高第几级，如「箭塔 → 连弩楼 → 火枪塔 → 机枪阵地」。 */
+      path: string
+    }[]
   }[]
-  /** 已在建造栏里选中、等着点炮位落地的工事 id。 */
-  armed: string | null
+  /** 已在建造栏里选中、等着点炮位落地的链。 */
+  armed: ChainId | null
+  armedName: string
+  armedCost: number
   rebuildCost: number
   sellRefund: number
   /** 这一幕开放的登陆口。 */
@@ -88,10 +98,19 @@ export interface DefenseView {
   selected: null | {
     padId: string
     label: string
+    /** 位类型的中文名（塔位 / 高地位 / 拦截位）。 */
+    site: string
     status: 'empty' | 'ok' | 'ruin'
     hp: number
     maxHp: number
-    level: number
+    /** 当前这一级的名字与链名、第几级、这条链最高第几级（空位为空字符串 / 0）。 */
+    kindName: string
+    chainName: string
+    blurb: string
+    tier: number
+    tiers: number
+    /** 升到下一级：名字、价格、是否还没到幕数；链顶为 null。 */
+    upgrade: null | { name: string; cost: number; locked: boolean; reason: string }
   }
   message: string | null
 }
@@ -107,7 +126,7 @@ export type DefenseCommand =
   | { type: 'hurry' }
   | { type: 'restart' }
   | { type: 'deselect' }
-  | { type: 'arm'; tower: string | null }
+  | { type: 'arm'; chain: ChainId | null }
   | { type: 'test'; action: TestAction }
 
 /** 测试台指令（开发版或网址带 `?defenseTest=1` 时 HUD 才显示）。 */
@@ -136,6 +155,7 @@ export interface DefenseController {
   dispose(): void
 }
 
+const SITE_NAMES: Record<SiteKind, string> = { tower: '塔位', high: '高地位', block: '拦截位' }
 const PICK_RADIUS = 3.4
 const MESSAGE_SECONDS = 2.4
 const KEY = 'cliffDefense'
@@ -149,7 +169,7 @@ export function createDefenseController(): DefenseController {
   const renderer = createDefenseRenderer()
   const listeners = new Set<(view: DefenseView) => void>()
   let selected: string | null = null
-  let armed: string | null = null
+  let armed: ChainId | null = null
   let message: string | null = null
   let messageLeft = 0
   let extra = 0
@@ -231,8 +251,21 @@ export function createDefenseController(): DefenseController {
     const c = s.commander
     const pad = selected ? sim.getPad(selected) : undefined
     const tower = selected ? s.towers.get(selected) : undefined
-    const def = tower ? towerStats(tower.kind, tower.level) : ARROW
-    const next = TOWER_LIST.find((t) => t.unlockAct > c.act)
+    const def = tower ? TIERS[tower.kind] : undefined
+    const next = CHAIN_LIST.flatMap((ch) => ch.tiers).find((t) => t.unlockAct === c.act + 1)
+    const upgrade = (() => {
+      if (!tower || tower.state !== 'ok') return null
+      const n = sim.upgradeTarget(tower.padId)
+      return n
+        ? {
+            name: n.name,
+            cost: n.cost,
+            locked: c.act < n.unlockAct,
+            reason: c.act < n.unlockAct ? `${ACT_NAMES[n.unlockAct]}解锁` : '',
+          }
+        : null
+    })()
+    const armedDef = armed ? CHAINS[armed].tiers[0]! : null
     const actDef = ACTS[c.act]
     const bonus = sim.hurryBonus()
     return {
@@ -265,27 +298,34 @@ export function createDefenseController(): DefenseController {
             : s.towers.size < 2
               ? '② 看母船往哪开：它会攻打火力最弱的登陆口。'
               : '③ 布好了就点「迎战」，不用干等母船。',
-      upgradeCost: tower && tower.level < 3 ? upgradePrice(tower.kind, tower.level) : 0,
       repairCost: selected ? sim.repairCost(selected) : 0,
       coins: s.coins,
       coreHp: s.coreHp,
       coreMax: s.coreMax,
       bestLabel: progressLabel(Math.max(s.best, sim.progress())),
       enemiesLeft: s.enemies.filter((e) => e.alive && e.role === 'assault').length,
-      towerName: def.name,
-      towerCost: def.cost,
-      towerRange: def.range,
-      towers: TOWER_LIST.map((t) => ({
-        id: t.id,
-        name: t.name,
-        icon: t.icon,
-        blurb: t.blurb,
-        cost: t.cost,
-        range: t.range,
-        unlockAct: t.unlockAct,
-        locked: c.act < t.unlockAct,
-      })),
+      categories: CATEGORIES.map((cat) => ({
+        ...cat,
+        items: CHAIN_LIST.filter((ch) => ch.category === cat.id).map((ch) => {
+          const t1 = ch.tiers[0]!
+          return {
+            chain: ch.id,
+            name: t1.name,
+            chainName: ch.name,
+            icon: t1.icon,
+            blurb: t1.blurb,
+            cost: t1.cost,
+            range: t1.range,
+            unlockAct: t1.unlockAct,
+            locked: c.act < t1.unlockAct,
+            sites: ch.sites.map((x) => SITE_NAMES[x]).join(' / '),
+            path: ch.tiers.map((t) => t.name).join(' → '),
+          }
+        }),
+      })).filter((cat) => cat.items.length > 0),
       armed,
+      armedName: armedDef?.name ?? '',
+      armedCost: armedDef?.cost ?? 0,
       rebuildCost: sim.rebuildCost(selected ?? undefined),
       sellRefund: sim.sellRefund(selected ?? undefined),
       gateNames: sim.map.gates.filter((g) => g.act <= c.act).map((g) => g.name),
@@ -295,10 +335,16 @@ export function createDefenseController(): DefenseController {
           ? {
               padId: selected,
               label: pad.label,
+              site: SITE_NAMES[pad.site],
               status: tower ? tower.state : 'empty',
               hp: Math.round(tower?.hp ?? 0),
-              maxHp: tower?.maxHp ?? def.hp,
-              level: tower?.level ?? 0,
+              maxHp: tower?.maxHp ?? 0,
+              kindName: def?.name ?? '',
+              chainName: def ? CHAINS[def.chain].name : '',
+              blurb: def?.blurb ?? '',
+              tier: def?.tier ?? 0,
+              tiers: def ? CHAINS[def.chain].tiers.at(-1)!.tier : 0,
+              upgrade,
             }
           : null,
       message,
@@ -382,9 +428,9 @@ export function createDefenseController(): DefenseController {
     },
     select(padId) {
       // 建造栏里选中了工事：点空炮位直接落地，并保持选中方便连造。
-      if (padId && isTowerKind(armed) && !sim.state.towers.has(padId)) {
+      if (padId && armed && !sim.state.towers.has(padId)) {
         selected = padId
-        result(sim.build(padId, armed), `建好了${TOWERS[armed].name}`)
+        result(sim.build(padId, armed), `建好了${CHAINS[armed].tiers[0]!.name}`)
         persist()
         publish(true)
         return
@@ -395,11 +441,14 @@ export function createDefenseController(): DefenseController {
     command(command) {
       switch (command.type) {
         case 'build':
-          if (selected && isTowerKind(armed))
-            result(sim.build(selected, armed), `建好了${TOWERS[armed].name}`)
+          if (selected && armed)
+            result(sim.build(selected, armed), `建好了${CHAINS[armed].tiers[0]!.name}`)
           break
         case 'upgrade':
-          if (selected) result(sim.upgrade(selected), '工事升级完成')
+          if (selected) {
+            const to = sim.upgradeTarget(selected)
+            result(sim.upgrade(selected), `升级成${to?.name ?? ''}`)
+          }
           break
         case 'repair':
           if (selected) result(sim.repair(selected), '修理完成')
@@ -432,13 +481,13 @@ export function createDefenseController(): DefenseController {
           break
         case 'arm':
           if (
-            command.tower !== null &&
-            (!isTowerKind(command.tower) || TOWERS[command.tower].unlockAct > sim.act)
+            command.chain !== null &&
+            (!isChainId(command.chain) || CHAINS[command.chain].tiers[0]!.unlockAct > sim.act)
           ) {
             say('这个时代还没有解锁该工事')
             break
           }
-          armed = command.tower
+          armed = command.chain
           if (armed) selected = null
           break
         case 'test': {
