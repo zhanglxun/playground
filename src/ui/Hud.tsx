@@ -11,6 +11,7 @@ import type { GameSpeed } from '../game/GameClock'
 import { GAME_SPEEDS } from '../game/GameClock'
 import { useGameStore } from '../store/gameStore'
 import type { ThemeBranding } from '../themes/types'
+import { DefenseWallet, FleetStatusCard } from './DefenseWallet'
 import { formatStars } from './parkRatingFormat'
 import { TaskBoard } from './TaskBoard'
 import { TutorialSpotlight } from './TutorialSpotlight'
@@ -159,7 +160,11 @@ export function Hud({
         </div>
 
         <div className="resource-list" aria-label="公园资源">
-          <span className="resource-coins">🪙 {defense?.coins ?? coins}</span>
+          {defense ? (
+            <DefenseWallet coins={defense.coins} />
+          ) : (
+            <span className="resource-coins">🪙 {coins}</span>
+          )}
           {!defense && <span className="resource-visitors">👨‍👩‍👧 {visitorCount}</span>}
           <span className="resource-stars">⭐ {availableHappyStars}</span>
           {onCastWeatherMagic && (
@@ -218,7 +223,16 @@ export function Hud({
         </div>
       )}
 
-      <div className={missionCardCollapsed ? 'hud-left is-collapsed' : 'hud-left'}>
+      <div
+        className={[
+          'hud-left',
+          missionCardCollapsed ? 'is-collapsed' : '',
+          defense && defense.phase === 'play' ? 'has-fleet' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+      >
+        <FleetStatusCard view={defense} />
         {/* 收起后只在屏幕左缘留一枚把手，想看全屏时卡片不再挡画面。 */}
         <button
           className="mission-card-expand"

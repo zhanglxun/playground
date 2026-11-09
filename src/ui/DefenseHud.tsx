@@ -1,6 +1,7 @@
 import { useState } from 'react'
 
 import { useGameStore } from '../store/gameStore'
+import { logisticsSummary } from './defenseHudText'
 import type { DefenseCommand, DefenseView } from '../themes/cliffFortress/defense/defenseController'
 
 interface DefenseHudProps {
@@ -47,6 +48,7 @@ export function DefenseHudView({
   const sel = view.selected
   const tag = COMMANDER_TAGS[view.commander]
   const playing = view.phase === 'play'
+  const logistics = logisticsSummary(view.logistics)
   return (
     <>
       <section className="defense-hud" aria-label="海防战况">
@@ -61,9 +63,6 @@ export function DefenseHudView({
             {view.phase === 'over' && <span className="defense-phase over">失守</span>}
             {view.phase === 'victory' && <span className="defense-phase prep">胜利</span>}
           </div>
-          <span className="defense-coins" aria-label={`金币 ${view.coins}`}>
-            <span aria-hidden="true">🪙</span> <b>{view.coins}</b>
-          </span>
         </header>
 
         <p className="defense-era">
@@ -78,6 +77,11 @@ export function DefenseHudView({
           母船甲板 <b>{view.mothershipStock}</b> 艘
           {view.escorts > 0 && <> · 护卫舰 {view.escorts}</>} · 会出：{view.enemyNames.join('、')}
         </p>
+        {logistics && (
+          <p className="defense-logistics" aria-label={`后勤：${logistics}`}>
+            🚚 {logistics}
+          </p>
+        )}
         {view.tutorial && (
           <div className="defense-tutorial">
             <span>{view.tutorial}</span>
@@ -129,7 +133,16 @@ export function DefenseHudView({
           )}
         </div>
 
-        {view.canHurry && (
+        {view.prep && view.canStart && (
+          <button
+            type="button"
+            className="defense-go defense-start"
+            onClick={() => onCommand({ type: 'startAct' })}
+          >
+            {view.startLabel}
+          </button>
+        )}
+        {!view.prep && view.canHurry && (
           <button type="button" className="defense-go" onClick={() => onCommand({ type: 'hurry' })}>
             ⚔ 迎战
             {view.hurryBonus > 0 && <span className="defense-go-bonus">+{view.hurryBonus} 🪙</span>}
@@ -279,8 +292,23 @@ export function DefenseBuildMenu({
   onCommand: DefenseHudProps['onCommand']
 }) {
   const view = useGameStore((state) => state.defense)
-  const [tab, setTab] = useState<string>('towers')
   if (!view) return null
+  return <DefenseBuildMenuView view={view} open={open} onClose={onClose} onCommand={onCommand} />
+}
+
+/** 导出给测试直接渲染。 */
+export function DefenseBuildMenuView({
+  view,
+  open,
+  onClose,
+  onCommand,
+}: {
+  view: DefenseView
+  open: boolean
+  onClose: () => void
+  onCommand: DefenseHudProps['onCommand']
+}) {
+  const [tab, setTab] = useState<string>('towers')
   const category = view.categories.find((c) => c.id === tab) ?? view.categories[0]
   return (
     <section className={open ? 'build-drawer open' : 'build-drawer'} aria-label="建造菜单">

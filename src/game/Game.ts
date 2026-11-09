@@ -355,6 +355,7 @@ export class Game {
         () => this.cameraController.camera,
         defense,
         () => !this.clock.getSnapshot().isPaused,
+        (id) => this.defenseCommand({ type: 'collectPack', id }),
       )
     }
     const boatNavigation = this.sceneManager.scene.children.map(getBoatNavigation).find(Boolean)

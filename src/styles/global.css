@@ -4973,20 +4973,6 @@ button:disabled {
   color: #a3352b;
 }
 
-.defense-coins {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  min-height: 32px;
-  padding: 0 12px;
-  border-radius: 999px;
-  background: #fff4d6;
-  color: #6b4a0c;
-  font-weight: 850;
-  font-variant-numeric: tabular-nums;
-}
-
 .defense-meter {
   display: flex;
   flex-direction: column;
@@ -5233,6 +5219,127 @@ button:disabled {
   border-radius: 6px;
   background: rgb(255 255 255 / 22%);
   font-size: 0.82em;
+}
+
+/* 后勤概况：一行紧凑小字，没有后勤时整行不渲染。 */
+.defense-hud p.defense-logistics {
+  font-size: 0.76rem;
+  line-height: 1.4;
+  color: #4d6b7c;
+  overflow-wrap: anywhere;
+}
+
+.defense-hud button.defense-start {
+  background: #e0932e;
+  color: #2a1a00;
+}
+
+/* 左上角海防钱包：金额变动时数字短暂闪色并浮出 +N / −N，0.8 秒内淡出，不加光晕与拖尾。 */
+.resource-list .defense-wallet {
+  position: relative;
+  font-variant-numeric: tabular-nums;
+}
+
+.resource-list .defense-wallet.is-gain {
+  animation: defense-wallet-gain 0.8s ease-out;
+}
+
+.resource-list .defense-wallet.is-spend {
+  animation: defense-wallet-spend 0.8s ease-out;
+}
+
+.defense-wallet-delta {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  padding: 0 !important;
+  border: 0 !important;
+  background: none !important;
+  font-weight: 850;
+  pointer-events: none;
+  transform: translateX(-50%);
+  animation: defense-wallet-delta 0.8s ease-out forwards;
+}
+
+.defense-wallet-delta.gain {
+  color: #1d7a4d;
+}
+
+.defense-wallet-delta.spend {
+  color: #b5372b;
+}
+
+@keyframes defense-wallet-gain {
+  0% {
+    color: #1d7a4d;
+  }
+  100% {
+    color: #174a66;
+  }
+}
+
+@keyframes defense-wallet-spend {
+  0% {
+    color: #b5372b;
+  }
+  100% {
+    color: #174a66;
+  }
+}
+
+@keyframes defense-wallet-delta {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+}
+
+/* 左侧「母船动向」块：版式同火箭发射条的小玻璃卡片，放在 hud-left 顶部。 */
+.fleet-card {
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: var(--glass-border);
+  border-radius: var(--radius-panel);
+  background: var(--glass-regular-bg);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: var(--glass-regular-filter);
+  -webkit-backdrop-filter: var(--glass-regular-filter);
+  color: #174a66;
+  font-size: 0.85rem;
+  font-weight: 750;
+  line-height: 1.3;
+}
+
+.fleet-card-icon {
+  flex: none;
+}
+
+.fleet-card-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.fleet-card.is-urgent {
+  color: #a3352b;
+}
+
+/* 母船动向块占了左栏顶部：任务卡让出高度，收起把手顺延到它下面。 */
+.hud-left.has-fleet .mission-card {
+  max-height: calc(100% - 72px);
+}
+
+.hud-left.has-fleet .mission-card-expand {
+  top: 72px;
 }
 
 .defense-over {

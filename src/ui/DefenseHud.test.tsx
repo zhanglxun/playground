@@ -2,7 +2,9 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
 import type { DefenseView } from '../themes/cliffFortress/defense/defenseController'
-import { DefenseHudView } from './DefenseHud'
+import { DefenseBuildMenuView, DefenseHudView } from './DefenseHud'
+import { DefenseWallet, FleetStatusCard } from './DefenseWallet'
+import { fleetLine, formatWalletDelta, logisticsSummary, mergeWalletDelta } from './defenseHudText'
 
 const noop = () => undefined
 const base: DefenseView = {
@@ -130,7 +132,8 @@ describe('海防战况卡', () => {
     expect(html).toContain('第 2/4 次进攻')
     expect(html).toContain('母船巡航中，主攻东岸浅滩')
     expect(html).toContain('母船甲板 <b>9</b> 艘')
-    expect(html).toContain('aria-label="金币 240"')
+    expect(html).not.toContain('defense-coins')
+    expect(html).not.toContain('aria-label="金币')
     expect(html).toContain('防线耐久 24 / 24')
     expect(html).toContain('迎战')
     expect(html).toContain('+6 🪙')
@@ -224,5 +227,117 @@ describe('海防成长信息', () => {
       }),
     ).not.toContain('升级 ')
     expect(render({ phase: 'over' })).toContain('重试这次进攻')
+  })
+})
+
+describe('整备期启航', () => {
+  const prep = {
+    prep: true,
+    canStart: true,
+    canHurry: false,
+    commander: 'prep' as const,
+    startLabel: '启航 · 开始第二幕',
+    status: '整备中，建好工事再启航',
+  }
+  it('显示整宽启航按钮与状态行，不显示迎战', () => {
+    const html = render(prep)
+    expect(html).toContain('defense-go defense-start')
+    expect(html).toContain('启航 · 开始第二幕')
+    expect(html).toContain('整备中，建好工事再启航')
+    expect(html).not.toContain('迎战')
+  })
+  it('非整备期没有启航按钮', () => {
+    expect(render({})).not.toContain('defense-start')
+  })
+})
+
+describe('后勤概况行', () => {
+  const empty = base.logistics
+  it('没有后勤建筑时不显示', () => {
+    expect(logisticsSummary(empty)).toBeNull()
+    expect(render({})).not.toContain('defense-logistics')
+  })
+  it('有后勤时一行写清补给站、被动收入、车艇与场上物件', () => {
+    const logistics = {
+      ...empty,
+      depots: 2,
+      passivePerSec: 0.55,
+      cars: 1,
+      boats: 1,
+      packs: 3,
+      crates: 1,
+      wrecks: 2,
+    }
+    expect(logisticsSummary(logistics)).toBe(
+      '补给站 2 · +0.55/秒 · 车 1 艇 1 · 补给包 3 · 战利品箱 1 · 打捞点 2',
+    )
+    const html = render({ logistics })
+    expect(html).toContain('defense-logistics')
+    expect(html).toContain('补给站 2')
+  })
+})
+
+describe('母船动向块', () => {
+  const line = (patch: Partial<DefenseView>) => fleetLine({ ...base, ...patch }).text
+  it('各阶段文案', () => {
+    expect(line({ prep: true, commander: 'prep' })).toBe('待命 · 点启航开始')
+    expect(line({})).toBe('母船 → 东岸浅滩 · 距离 40 · 12 秒后集结')
+    expect(line({ commander: 'muster' })).toBe('⚠ 集结中 · 东岸浅滩')
+    expect(line({ commander: 'assault', enemiesLeft: 5 })).toBe('来袭 · 剩 5 艘')
+    expect(line({ commander: 'retreat' })).toBe('撤退补给')
+  })
+  it('带 aria-live 与无障碍文字；没有海防或已结束时不出现', () => {
+    const html = renderToStaticMarkup(<FleetStatusCard view={base} />)
+    expect(html).toContain('aria-live="polite"')
+    expect(html).toContain('aria-label="母船动向：母船 → 东岸浅滩')
+    expect(renderToStaticMarkup(<FleetStatusCard view={null} />)).toBe('')
+    expect(renderToStaticMarkup(<FleetStatusCard view={{ ...base, phase: 'over' }} />)).toBe('')
+  })
+})
+
+describe('钱包变动提示', () => {
+  it('多次变动合并，正负号用 + 与 −', () => {
+    expect(formatWalletDelta(12)).toBe('+12')
+    expect(formatWalletDelta(-30)).toBe('−30')
+    expect(mergeWalletDelta(mergeWalletDelta(0, 10), -4)).toBe(6)
+  })
+})
+
+describe('建造栏后勤分类', () => {
+  it('显示后勤分类与位类型文案', () => {
+    const logistics: DefenseView['categories'][number] = {
+      id: 'logistics',
+      label: '后勤',
+      icon: '📦',
+      items: [
+        {
+          chain: 'supply',
+          name: '补给棚',
+          chainName: '补给站',
+          icon: '📦',
+          blurb: '被动产出金币',
+          cost: 60,
+          range: 0,
+          unlockAct: 1,
+          locked: false,
+          sites: '补给站位',
+          path: '补给棚 → 仓库 → 物流站',
+        },
+      ],
+    }
+    const view = { ...base, categories: [...base.categories, logistics] }
+    const html = renderToStaticMarkup(
+      <DefenseBuildMenuView view={view} open onClose={noop} onCommand={noop} />,
+    )
+    expect(html).toContain('后勤')
+    expect(html).toContain('防御塔')
+  })
+})
+
+describe('左上角主金额位', () => {
+  it('有海防时显示海防钱包', () => {
+    const html = renderToStaticMarkup(<DefenseWallet coins={321} />)
+    expect(html).toContain('aria-label="海防金币 321"')
+    expect(html).toContain('🪙 321')
   })
 })
