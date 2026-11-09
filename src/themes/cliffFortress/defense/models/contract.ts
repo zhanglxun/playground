@@ -59,3 +59,11 @@ export interface CrewModel {
   figures: readonly BufferGeometry[]
   height: number
 }
+
+/** Caller-owned logistics unit/prop geometry; +x forward, ground/waterline centered. */
+export interface UnitModel {
+  geometry: BufferGeometry
+  length: number
+  width: number
+  height: number
+}

@@ -111,6 +111,7 @@ describe('B0 海盗母船模型契约', () => {
       'fireship',
       'gunboat',
       'longboat',
+      'patrolboat',
       'raider',
       'skiff',
       'transport',

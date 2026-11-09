@@ -6,6 +6,7 @@ import * as THREE from 'three'
 import { createTowerModel } from './towers'
 import { createBoatModel } from './boats'
 import { createFireshipModel } from './fireship'
+import { createPatrolBoat, LOGISTICS_UNIT_BUILDERS } from './logisticsUnits'
 import { paint } from './legacy'
 import type { BoatModel, TowerModel } from './contract'
 
@@ -22,6 +23,7 @@ export const BOAT_MODELS: Record<string, () => BoatModel> = {
   raider: () => createBoatModel('raider'),
   transport: () => createBoatModel('transport'),
   fireship: createFireshipModel,
+  patrolboat: createPatrolBoat,
 }
 /** Fallbacks keep a newly registered gameplay id runnable before its geometry is delivered. */
 export function getTowerModel(id: string): TowerModel {
@@ -77,6 +79,12 @@ export const TIER_MODELS: Record<import('./tiers').TierId, () => import('./contr
   stonewall: () => createTierModel('stonewall'),
   bunker: () => createTierModel('bunker'),
   fortress: () => createTierModel('fortress'),
+  shed: () => createTierModel('shed'),
+  warehouse: () => createTierModel('warehouse'),
+  logistics: () => createTierModel('logistics'),
+  pier: () => createTierModel('pier'),
+  shipyard: () => createTierModel('shipyard'),
+  portoffice: () => createTierModel('portoffice'),
 }
 
 /** B0.1 era-specific assets. Animation and era selection are owned by the renderer. */
@@ -86,6 +94,8 @@ export const MOTHERSHIP_MODELS: Record<1 | 2 | 3, () => import('./contract').Mot
   3: () => createEraMothership(3),
 }
 export const PIRATE_CREW = createPirateCrew
+/** Cc: ground units and salvage props. Patrol boats use BOAT_MODELS instead. */
+export const UNIT_MODELS = LOGISTICS_UNIT_BUILDERS
 export const ESCORT_MODELS: Record<1 | 2 | 3, () => import('./contract').BoatModel> = {
   1: () => createEscort(1),
   2: () => createEscort(2),

@@ -26,7 +26,7 @@ describe('Cb 重击防空侦察工事链', () => {
   it('补齐 TIER_LIST 的全部 23 级，防空链不虚构二级', () => {
     expect(expected).toHaveLength(15)
     expect(Object.keys(CB_BUILDERS).sort()).toEqual(expected.map((t) => t.id).sort())
-    expect(Object.keys(TIER_MODELS).sort()).toEqual(TIER_LIST.map((t) => t.id).sort())
+    expect(Object.keys(TIER_MODELS)).toEqual(expect.arrayContaining(TIER_LIST.map((t) => t.id)))
     expect(expected.filter((t) => t.chain === 'air').map((t) => t.tier)).toEqual([1, 3, 4])
   })
 

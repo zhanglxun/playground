@@ -21,6 +21,7 @@ describe('Ca 链级模型契约', () => {
       'fireship',
       'gunboat',
       'longboat',
+      'patrolboat',
       'raider',
       'skiff',
       'transport',
