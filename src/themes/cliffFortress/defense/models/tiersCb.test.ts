@@ -5,7 +5,9 @@ import { getTierModel } from '../tierModels'
 import { TIER_MODELS } from './index'
 import { CB_BUILDERS, type CbTierId } from './tiersCb'
 
-const expected = TIER_LIST.filter((t) => ['heavy', 'air', 'recon', 'works'].includes(t.chain))
+/** 原 23 级（射击/炮击/重击/防空/侦察/工事）；后勤两条链（补给站、码头）的 6 级由 C-c 交付后再并入。 */
+const ORIGINAL = TIER_LIST.filter((t) => !['supply', 'harbor'].includes(t.chain))
+const expected = ORIGINAL.filter((t) => ['heavy', 'air', 'recon', 'works'].includes(t.chain))
 const firing = new Set(expected.filter((t) => t.weapon !== null).map((t) => t.id))
 
 function inspect(g: THREE.BufferGeometry) {
@@ -26,12 +28,12 @@ describe('Cb 重击防空侦察工事链', () => {
   it('补齐 TIER_LIST 的全部 23 级，防空链不虚构二级', () => {
     expect(expected).toHaveLength(15)
     expect(Object.keys(CB_BUILDERS).sort()).toEqual(expected.map((t) => t.id).sort())
-    expect(Object.keys(TIER_MODELS).sort()).toEqual(TIER_LIST.map((t) => t.id).sort())
+    expect(Object.keys(TIER_MODELS).sort()).toEqual(ORIGINAL.map((t) => t.id).sort())
     expect(expected.filter((t) => t.chain === 'air').map((t) => t.tier)).toEqual([1, 3, 4])
   })
 
   it.each(expected)('$id $name：契约、底面、角楼占地、炮口与预算', (def) => {
-    const m = TIER_MODELS[def.id](),
+    const m = TIER_MODELS[def.id as CbTierId](),
       base = inspect(m.base)
     expect(base.min.y).toBeGreaterThanOrEqual(-1e-5)
     expect(Math.abs(base.min.y)).toBeLessThan(1e-5)
@@ -93,7 +95,7 @@ describe('Cb 重击防空侦察工事链', () => {
 
   it('Claude 现有取用口直接返回注册模型而非灰盒，无需修改接线', () => {
     for (const def of expected) {
-      const registered = TIER_MODELS[def.id](),
+      const registered = TIER_MODELS[def.id as CbTierId](),
         used = getTierModel(def.id)
       expect(used.base.getAttribute('position').array).toEqual(
         registered.base.getAttribute('position').array,
