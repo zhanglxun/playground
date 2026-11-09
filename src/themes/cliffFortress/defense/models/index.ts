@@ -1,3 +1,6 @@
+import { createEraMothership } from './motherships'
+import { createPirateCrew } from './crew'
+import { createEscort } from './escorts'
 import { createTierModel } from './tiers'
 import * as THREE from 'three'
 import { createTowerModel } from './towers'
@@ -57,4 +60,17 @@ export const TIER_MODELS: Record<import('./tiers').TierId, () => import('./contr
   bronze: () => createTierModel('bronze'),
   cannon: () => createTierModel('cannon'),
   rocket: () => createTierModel('rocket'),
+}
+
+/** B0.1 era-specific assets. Animation and era selection are owned by the renderer. */
+export const MOTHERSHIP_MODELS: Record<1 | 2 | 3, () => import('./contract').MothershipModel> = {
+  1: () => createEraMothership(1),
+  2: () => createEraMothership(2),
+  3: () => createEraMothership(3),
+}
+export const PIRATE_CREW = createPirateCrew
+export const ESCORT_MODELS: Record<1 | 2 | 3, () => import('./contract').BoatModel> = {
+  1: () => createEscort(1),
+  2: () => createEscort(2),
+  3: () => createEscort(3),
 }

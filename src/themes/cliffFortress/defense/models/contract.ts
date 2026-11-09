@@ -33,6 +33,7 @@ export interface MothershipModel {
   davits: readonly { pivot: Point; drop: Point }[]
   bossDeck: Point
   broadside: readonly Point[]
+  crewSlots?: readonly CrewSlot[]
   length: number
   width: number
   deckY: number
@@ -46,4 +47,15 @@ export interface TierModel {
   muzzle: Point | null
   footprint: number
   spin?: { pivot: Point; axis: 'y'; speed: number }
+}
+
+/** Crew position in ship-local coordinates; pose is an index into CrewModel.figures. */
+export interface CrewSlot {
+  at: Point
+  facing: number
+  pose: number
+}
+export interface CrewModel {
+  figures: readonly BufferGeometry[]
+  height: number
 }
