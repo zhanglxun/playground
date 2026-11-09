@@ -540,6 +540,16 @@ export function createDefenseRenderer(): DefenseRenderer {
     armed: plateMat(0x7dffa0, 1),
   }
   // 链级模型按需取（缺的是灰盒占位，Codex 在注册表里交付后自动换成正式模型）。
+  const dockYaws = new Map<string, number>()
+  const dockYaw = (sim: DefenseSim, pad: (typeof PADS)[number]): number => {
+    let yaw = dockYaws.get(pad.id)
+    if (yaw === undefined) {
+      const water = sim.map.nearestWater(pad.x, pad.z, 14)
+      yaw = water ? Math.atan2(-(water[1] - pad.z), water[0] - pad.x) : 0
+      dockYaws.set(pad.id, yaw)
+    }
+    return yaw
+  }
   const towerModels = new Map<TierId, TierModel>()
   const modelOf = (id: TierId): TierModel => {
     let m = towerModels.get(id)
@@ -1190,6 +1200,8 @@ export function createDefenseRenderer(): DefenseRenderer {
         if (alive && tower) {
           const model = modelOf(tower.kind)
           node.base.geometry = model.base
+          // 码头（Codex 的 C-c 模型，栈桥沿 +x 伸出）：转到朝最近的水面，按位置算一次。
+          if (pad.site === 'dock') node.base.rotation.y = dockYaw(sim, pad)
           if (model.head) {
             node.head.visible = true
             node.head.geometry = model.head

@@ -132,7 +132,7 @@ function fillLogistics(sim: DefenseSim): void {
   }
 }
 
-describe('经济单位灰盒几何', () => {
+describe('经济单位几何（Codex C-c 模型）', () => {
   it('每种合并几何：非索引、仅 position/normal/color、三角形克制', async () => {
     const m = await import('./defenseUnitModels')
     const kinds = {
