@@ -1,6 +1,7 @@
 import {
   ACT_NAMES,
   ACTS,
+  BROADSIDE,
   CHAINS,
   COMMANDER,
   TIERS,
@@ -21,6 +22,7 @@ import {
   hpMultiplier,
   type EnemyKind,
   type PadDef,
+  type TacticId,
 } from './defenseData'
 
 import { tierAnchor } from './tierModels'
@@ -77,6 +79,12 @@ export interface Enemy {
   landTimer: number
   /** 刚被命中的闪光 1→0，渲染用。 */
   flash: number
+  /** 放行命令后额外的出发延迟（秒，佯攻的主攻一路）；只在放行那一刻用。 */
+  delay?: number
+  /** 掩护突击的炮艇：走到航线 `s` 处停下，压制 `seconds` 秒（走到之后才开始倒计时）。 */
+  hold?: { s: number; seconds: number }
+  /** 掩护突击的运输船等：同一路的炮艇都到位之后，再等这么久才冲。 */
+  suppressLead?: number
   alive: boolean
   /** 被击沉后的下沉进度 0→1；活着时为 0。 */
   sink: number
@@ -103,6 +111,8 @@ export interface Shell {
   splash: number
   targetEnemy?: number
   targetPad?: string
+  /** 母船舷炮的炮弹：只掉耐久，不会把工事打成废墟。 */
+  nonLethal?: boolean
   ey: number
   id: number
   sx: number
@@ -125,6 +135,11 @@ export type DefenseEvent =
   | { type: 'towerDown'; padId: string }
   | { type: 'commander'; phase: CommanderPhase; gate: string | null; act: ActId }
   | { type: 'launch'; x: number; z: number; kind: EnemyKind; role: 'assault' | 'scout' }
+  | { type: 'tactic'; tactics: TacticId[]; act: ActId }
+  /** 火船自爆：`padId` 是被直接命中的工事（射程内没有工事时为 null）。 */
+  | { type: 'blast'; x: number; z: number; padId: string | null; radius: number }
+  /** 母船舷炮开火：从 (x, z) 朝 `padId` 那座工事。 */
+  | { type: 'broadside'; x: number; z: number; padId: string }
   | { type: 'scout'; result: 'back' | 'lost'; gate: string | null }
   | { type: 'assaultClear'; act: ActId; climax: boolean; reward: number }
   | { type: 'actClear'; act: ActId; reward: number }
@@ -200,6 +215,9 @@ export class DefenseSim {
         if (phase === 'muster') this.checkpoint = this.save()
         this.events.push({ type: 'commander', phase, gate: c.targetGate, act: c.act })
       },
+      onTactic: (tactics, c) =>
+        this.events.push({ type: 'tactic', tactics: [...tactics], act: c.act }),
+      fireBroadside: (from, range, damage) => this.fireBroadside(from, range, damage),
       onAssaultCleared: (c, climax) => this.assaultCleared(c, climax),
     }
   }
@@ -603,7 +621,7 @@ export class DefenseSim {
   private spawn(
     kind: EnemyKind,
     route: Route,
-    opts: { wait: number; prong: number; role: 'assault' | 'scout' },
+    opts: Parameters<CommanderHost['dispatch']>[2],
   ): boolean {
     if (this.state.enemies.length >= LIMITS.enemies) return false
     const def = ENEMIES[kind]
@@ -626,6 +644,11 @@ export class DefenseSim {
       role: opts.role,
       prong: opts.prong,
       wait: opts.wait,
+      delay: opts.delay,
+      hold: opts.hold
+        ? { s: Math.max(0, route.length - opts.hold.back), seconds: opts.hold.seconds }
+        : undefined,
+      suppressLead: opts.suppressLead,
       landed: false,
       landTimer: 0,
       flash: 0,
@@ -643,7 +666,7 @@ export class DefenseSim {
       if (!e.alive || e.wait !== Infinity) continue
       const k = rank.get(e.prong) ?? 0
       rank.set(e.prong, k + 1)
-      e.wait = k * COMMANDER.dispatchGap
+      e.wait = k * COMMANDER.dispatchGap + (e.delay ?? 0)
     }
   }
 
@@ -658,10 +681,26 @@ export class DefenseSim {
         enemy.wait = Math.max(0, enemy.wait - dt)
         continue
       }
+      if (enemy.suppressLead !== undefined && !enemy.landed) {
+        // 掩护突击：同一路的炮艇还在赶往压制位置就先等着；都到位（或被击沉）后再等 lead 秒。
+        const pending = s.enemies.some(
+          (o) => o.alive && o.prong === enemy.prong && o.hold && o.s < o.hold.s - 0.5,
+        )
+        if (pending) continue
+        enemy.suppressLead = Math.max(0, enemy.suppressLead - dt)
+        if (enemy.suppressLead > 0) continue
+      }
       if (!enemy.landed) {
+        // 压制中的炮艇停在压制位置，倒计时结束才继续前进。
+        const hold = enemy.hold
+        let limit = enemy.route.length
+        if (hold && hold.seconds > 0) {
+          limit = Math.min(limit, hold.s)
+          if (enemy.s >= hold.s - 1e-6) hold.seconds = Math.max(0, hold.seconds - dt)
+        }
         // 工事链的拦截：近岸时被木栅 / 石墙 / 碉堡拖慢（取最强的一个）。
         const slow = enemy.role === 'scout' ? 0 : this.blockAt(enemyPose(enemy)).slow
-        enemy.s = Math.min(enemy.route.length, enemy.s + enemy.speed * (1 - slow) * dt)
+        enemy.s = Math.min(limit, enemy.s + enemy.speed * (1 - slow) * dt)
       }
       const pose = enemyPose(enemy)
       if (enemy.role === 'scout') {
@@ -672,6 +711,12 @@ export class DefenseSim {
           s.commander.scout = 'back'
           this.events.push({ type: 'scout', result: 'back', gate: s.commander.targetGate })
         }
+        continue
+      }
+      if (def.suicide) {
+        // 火船：不开火、不登陆；离最近的工事够近，或者已经开到航线终点，就自爆。
+        const near = this.nearestTower(pose.x, pose.z, def.suicide.trigger)
+        if (near || enemy.s >= enemy.route.length) this.detonate(enemy, pose)
         continue
       }
       if (def.gun) {
@@ -728,6 +773,66 @@ export class DefenseSim {
         }
       }
     }
+  }
+
+  /** 工事受伤：耐久归零变废墟（`lethal` 为 false 时最多打到 1 点耐久）。只动工事，从不碰防线。 */
+  private damageTower(padId: string, damage: number, lethal = true): void {
+    const tower = this.state.towers.get(padId)
+    if (!tower || tower.state !== 'ok') return
+    tower.hp = Math.max(lethal ? 0 : 1, tower.hp - damage)
+    this.events.push({ type: 'towerHit', padId })
+    if (tower.hp === 0) {
+      tower.state = 'ruin'
+      this.state.commander.towersLost++
+      this.events.push({ type: 'towerDown', padId })
+    }
+  }
+
+  /** 火船自爆：最近的工事吃全额伤害，爆炸半径内的其余工事按比例受伤；火船自毁（不给赏金、不算登陆）。 */
+  private detonate(enemy: Enemy, at: { x: number; z: number }): void {
+    const def = ENEMIES[enemy.kind].suicide!
+    const target = this.nearestTower(at.x, at.z, def.radius)
+    for (const tower of [...this.state.towers.values()]) {
+      if (tower.state !== 'ok') continue
+      const pad = this.pads.get(tower.padId)!
+      if (Math.hypot(pad.x - at.x, pad.z - at.z) > def.radius) continue
+      this.damageTower(tower.padId, tower === target ? def.damage : def.damage * def.splash)
+    }
+    enemy.alive = false
+    enemy.sink = 0.001
+    this.events.push({
+      type: 'blast',
+      x: at.x,
+      z: at.z,
+      padId: target?.padId ?? null,
+      radius: def.radius,
+    })
+  }
+
+  /** 母船舷炮：朝射程内最近的工事打一发（只掉耐久）。 */
+  private fireBroadside(from: readonly [number, number], range: number, damage: number): boolean {
+    const target = this.nearestTower(from[0], from[1], range)
+    if (!target || this.state.shells.length >= LIMITS.projectiles) return false
+    const pad = this.pads.get(target.padId)!
+    const dist = Math.hypot(from[0] - pad.x, from[1] - pad.z)
+    this.state.shells.push({
+      id: this.nextId++,
+      sx: from[0],
+      sy: 4,
+      sz: from[1],
+      ex: pad.x,
+      ez: pad.z,
+      ey: (pad.lift ?? 0) + 1.8 * (pad.scale ?? 1),
+      t: 0,
+      duration: Math.max(0.5, dist / BROADSIDE.speed),
+      weapon: 'shell',
+      damage,
+      splash: 0,
+      targetPad: target.padId,
+      nonLethal: true,
+    })
+    this.events.push({ type: 'broadside', x: from[0], z: from[1], padId: target.padId })
+    return true
   }
 
   /** (x, z) 处受工事链拦截的程度：航速降低比例、洗劫间隔延长比例（各取半径内最强的）。 */
@@ -836,16 +941,7 @@ export class DefenseSim {
         continue
       }
       if (shell.targetPad) {
-        const target = s.towers.get(shell.targetPad)
-        if (target?.state === 'ok') {
-          target.hp = Math.max(0, target.hp - shell.damage)
-          this.events.push({ type: 'towerHit', padId: target.padId })
-          if (target.hp === 0) {
-            target.state = 'ruin'
-            s.commander.towersLost++
-            this.events.push({ type: 'towerDown', padId: target.padId })
-          }
-        }
+        this.damageTower(shell.targetPad, shell.damage, !shell.nonLethal)
         continue
       }
       let hitAny = false

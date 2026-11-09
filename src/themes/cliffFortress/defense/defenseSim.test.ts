@@ -113,6 +113,18 @@ describe('母船战役流程', () => {
     expect(sim.state.coreHp).toBeLessThanOrEqual(CORE.maxHp)
   })
 
+  it('认真布防整局：第一幕全是蜂群，第二幕三种战术各出现，第三幕有混用；母船舷炮只掉工事耐久', () => {
+    const { sim } = playCampaign('smart')
+    const events = sim.drainEvents()
+    const tactics = events.flatMap((e) => (e.type === 'tactic' ? [e] : []))
+    for (const e of tactics.filter((t) => t.act === 1)) expect(e.tactics).toEqual(['swarm'])
+    const act2 = new Set(tactics.filter((t) => t.act === 2).flatMap((t) => t.tactics))
+    expect([...act2].sort()).toEqual(['feint', 'fireship', 'suppress'])
+    expect(tactics.some((t) => t.act === 3 && t.tactics.length >= 2)).toBe(true)
+    expect(events.some((e) => e.type === 'broadside')).toBe(true)
+    expect(events.some((e) => e.type === 'blast')).toBe(true)
+  })
+
   it('侦察船从母船出发、原路回到母船；进攻船从船舷边排队出发，各走偏移航线，一直在水上', () => {
     const sim = new DefenseSim(PADS)
     sim.hurry()
