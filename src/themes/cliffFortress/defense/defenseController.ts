@@ -6,6 +6,7 @@ import {
   CATEGORIES,
   CHAINS,
   CHAIN_LIST,
+  ECONOMY,
   ENEMIES,
   TACTICS,
   TIERS,
@@ -17,7 +18,14 @@ import {
   type Era,
   type SiteKind,
 } from './defenseData'
-import { isClimax, prongCount, type CommanderPhase, type ScoutState } from './pirateCommander'
+import {
+  isClimax,
+  prongCount,
+  ringAhead,
+  type CommanderPhase,
+  type ScoutState,
+} from './pirateCommander'
+import { passiveRate, type LogisticsState } from './defenseLogistics'
 import { PADS } from './defensePads'
 import { createDefenseRenderer } from './defenseRender'
 import { DefenseSim, type CommandResult, type DefenseEvent } from './defenseSim'
@@ -60,6 +68,26 @@ export interface DefenseView {
   hurryBonus: number
   canHurry: boolean
   nextUnlock: string
+  /** 整备期（开局与过幕之后）：没有倒计时，等玩家「启航」；可以建造/升级/拆除/重建/修理，但被动收入、刷包、打捞暂停。 */
+  prep: boolean
+  /** 能不能点「启航」（= 整备期且还在进行中）与按钮文案，如「启航 · 开始第二幕」。 */
+  canStart: boolean
+  startLabel: string
+  /** 左侧「母船动向」块：阶段名、目标登陆口名、离集结点的距离（5 一档，整备期与非巡航为 0）、倒计时秒数。 */
+  fleet: { phaseName: string; gate: string | null; distance: number; seconds: number }
+  /** 后勤概况（都是低频变化的整数 / 两位小数，位置类的东西在 `getLogistics()` 里逐帧取）。 */
+  logistics: {
+    depots: number
+    passivePerSec: number
+    cars: number
+    boats: number
+    packs: number
+    crates: number
+    /** 此刻挂着的沉船打捞点数。 */
+    wrecks: number
+    /** 本局各来源累计进账（金币）。 */
+    income: Record<string, number>
+  }
   tutorial: string | null
   repairCost: number
   coins: number
@@ -128,6 +156,10 @@ export type DefenseCommand =
   | { type: 'dismissTutorial' }
   | { type: 'sell' }
   | { type: 'hurry' }
+  /** 整备期启航：开始本幕的第一次巡航。 */
+  | { type: 'startAct' }
+  /** 点收补给包（任何时候、没有补给站也能收）。 */
+  | { type: 'collectPack'; id: number }
   | { type: 'restart' }
   | { type: 'deselect' }
   | { type: 'arm'; chain: ChainId | null }
@@ -150,6 +182,10 @@ export interface DefenseController {
   frame(dt: number): void
   /** 屏幕射线最近的炮位（按各炮位自己的台面高度求交），没有则 null。 */
   pickPad(ray: THREE.Ray): string | null
+  /** 屏幕射线最近的补给包 id（半径 `ECONOMY.pack.pickRadius`），没有则 null。 */
+  pickPack(ray: THREE.Ray): number | null
+  /** 补给包 / 巡逻车 / 巡逻艇 / 战利品箱 / 沉船点：渲染逐帧读（不进 `getView` 的发布比较，免得每帧发布）。 */
+  getLogistics(): Readonly<LogisticsState>
   select(padId: string | null): void
   command(command: DefenseCommand): void
   flushSave(): void
@@ -159,7 +195,20 @@ export interface DefenseController {
   dispose(): void
 }
 
-const SITE_NAMES: Record<SiteKind, string> = { tower: '塔位', high: '高地位', block: '拦截位' }
+const SITE_NAMES: Record<SiteKind, string> = {
+  tower: '塔位',
+  high: '高地位',
+  block: '拦截位',
+  depot: '补给站位',
+  dock: '码头位',
+}
+const PHASE_NAMES: Record<CommanderPhase, string> = {
+  prep: '待命',
+  cruise: '巡航',
+  muster: '集结',
+  assault: '来袭',
+  retreat: '撤退补给',
+}
 const PICK_RADIUS = 3.4
 const MESSAGE_SECONDS = 2.4
 const KEY = 'cliffDefense'
@@ -247,6 +296,8 @@ export function createDefenseController(): DefenseController {
     const split = others.length ? `，护卫舰分兵去${others.join('、')}` : ''
     const sec = Math.max(0, Math.ceil(c.timer))
     switch (c.phase) {
+      case 'prep':
+        return `整备中 · 母船在海上待命 · 布好防线点「启航」开始${ACT_NAMES[c.act]}`
       case 'cruise':
         if (c.scout === 'out') return `侦察船正摸向${gate}——击沉它，海盗就摸不清你的布防`
         return c.timer > 0
@@ -282,6 +333,19 @@ export function createDefenseController(): DefenseController {
     return `${ACT_NAMES[c.act]}：${def.assaults} 次常规进攻 + 幕末总攻，打退总攻进入${
       c.act < 3 ? ACT_NAMES[(c.act + 1) as ActId] : '胜利'
     } · 这次 ${n} 路${n > 1 ? '（护卫舰分兵）' : ''}`
+  }
+
+  /** 母船离主攻走廊入口的距离（只在巡航里有意义，5 一档）。 */
+  const fleetDistance = (): number => {
+    const c = sim.state.commander
+    const main = sim.map.corridors.find((k) => k.id === c.targetCorridor)
+    if (c.phase !== 'cruise' || !main) return 0
+    return Math.round(ringAhead(sim.map, sim.state.mothership.s, main.ringS) / 5) * 5
+  }
+  const fleetSeconds = (): number => {
+    const c = sim.state.commander
+    if (c.phase === 'prep' || c.phase === 'assault') return 0
+    return Math.max(0, Math.ceil(c.phase === 'cruise' ? sim.musterEta() : c.timer))
   }
 
   const getView = (): DefenseView => {
@@ -328,6 +392,35 @@ export function createDefenseController(): DefenseController {
       mothershipStockMax: s.mothership.stockMax,
       hurryBonus: bonus,
       canHurry: s.phase === 'play' && (c.phase === 'cruise' || c.phase === 'muster') && c.timer > 0,
+      prep: c.phase === 'prep',
+      canStart: s.phase === 'play' && c.phase === 'prep',
+      startLabel: `启航 · 开始${ACT_NAMES[c.act]}`,
+      fleet: {
+        phaseName: PHASE_NAMES[c.phase],
+        gate: gateName(c.targetGate),
+        distance: fleetDistance(),
+        seconds: fleetSeconds(),
+      },
+      logistics: (() => {
+        const l = s.logistics
+        const supply = [...s.towers.values()].filter(
+          (t) => t.state === 'ok' && TIERS[t.kind].chain === 'supply',
+        )
+        return {
+          depots: supply.length,
+          passivePerSec:
+            Math.round(
+              passiveRate(supply.map((t) => ({ pad: sim.getPad(t.padId)!, def: TIERS[t.kind] }))) *
+                100,
+            ) / 100,
+          cars: l.cars.length,
+          boats: l.boats.length,
+          packs: l.packs.length,
+          crates: l.crates.length,
+          wrecks: l.wrecks.filter((w) => w.active && !w.done).length,
+          income: { ...s.income },
+        }
+      })(),
       nextUnlock: next ? `${ACT_NAMES[next.unlockAct]}解锁${next.name}` : '全部工事已解锁',
       tutorial:
         tutorialDone || c.totalAssaults > 0
@@ -336,7 +429,9 @@ export function createDefenseController(): DefenseController {
             ? '① 右下角打开建造，选择箭塔，再点发亮的工位。'
             : s.towers.size < 2
               ? '② 看母船往哪开：它会攻打火力最弱的登陆口。'
-              : '③ 布好了就点「迎战」，不用干等母船。',
+              : c.phase === 'prep'
+                ? '③ 布好了就点「启航」，母船才会出发。'
+                : '③ 布好了就点「迎战」，不用干等母船。',
       repairCost: selected ? sim.repairCost(selected) : 0,
       coins: s.coins,
       coreHp: s.coreHp,
@@ -421,6 +516,8 @@ export function createDefenseController(): DefenseController {
             ? '击沉侦察船！海盗这次摸不清布防，兵力减弱'
             : `侦察船回到母船：海盗摸清了${gateName(e.gate) ?? '海岸'}的布防`,
         )
+      else if (e.type === 'income' && e.source === 'salvage')
+        say(`巡逻艇打捞回港，入账 ${e.amount} 金币`)
       else if (e.type === 'towerDown') say('有工事被打垮了，点它的废墟可以重建')
       else if (e.type === 'over') say('要塞失守了…')
     }
@@ -470,6 +567,22 @@ export function createDefenseController(): DefenseController {
       }
       return best
     },
+    pickPack(ray) {
+      let best: number | null = null,
+        bestDist = ECONOMY.pack.pickRadius
+      const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(GROUND_Y + 0.5))
+      const hit = new THREE.Vector3()
+      if (!ray.intersectPlane(plane, hit)) return null
+      for (const pack of sim.state.logistics.packs) {
+        const d = Math.hypot(pack.x - hit.x, pack.z - hit.z)
+        if (d < bestDist) {
+          bestDist = d
+          best = pack.id
+        }
+      }
+      return best
+    },
+    getLogistics: () => sim.state.logistics,
     select(padId) {
       // 建造栏里选中了工事：点空炮位直接落地，并保持选中方便连造。
       if (padId && armed && !sim.state.towers.has(padId)) {
@@ -508,6 +621,13 @@ export function createDefenseController(): DefenseController {
           break
         case 'sell':
           if (selected) result(sim.sell(selected), '已拆除，退回部分金币')
+          break
+        case 'startAct':
+          tutorialDone = true
+          result(sim.startAct(), `启航！${ACT_NAMES[sim.act]}开始`)
+          break
+        case 'collectPack':
+          result(sim.collectPack(command.id), '补给包入账')
           break
         case 'hurry':
           tutorialDone = true

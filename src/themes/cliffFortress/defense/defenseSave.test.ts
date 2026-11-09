@@ -3,6 +3,7 @@ import { DefenseSim } from './defenseSim'
 import { createDefenseController } from './defenseController'
 import { PADS } from './defensePads'
 import { defenseStorageKey } from './defenseSave'
+import { startAct } from './defenseTestKit'
 
 function storage() {
   const values = new Map<string, string>()
@@ -23,6 +24,7 @@ describe('海防检查点（v3）', () => {
     a.state.commander.totalAssaults = 13
     a.state.commander.tension = 0.3
     a.state.coins = 2000
+    startAct(a)
     a.build('bay-1', 'artillery')
     a.upgrade('bay-1')
     a.upgrade('bay-1')
@@ -45,7 +47,7 @@ describe('海防检查点（v3）', () => {
   })
 
   it('进攻中退出与失守重试，都回到这次集结之前；迎战奖励不重复发', () => {
-    const a = new DefenseSim(PADS)
+    const a = startAct(new DefenseSim(PADS))
     a.build('bay-1')
     a.hurry()
     for (let i = 0; i < 20 * 200 && a.state.commander.phase !== 'assault'; i++) a.step(0.05)
@@ -61,6 +63,54 @@ describe('海防检查点（v3）', () => {
     expect(a.retry().ok).toBe(true)
     expect(a.save()).toEqual(checkpoint)
     expect(a.state.commander.phase).toBe('cruise')
+  })
+
+  it('整备期（开局 / 过幕后）存的档读回来仍是整备期；两次进攻之间的档读回来不进整备期', () => {
+    const a = new DefenseSim(PADS)
+    expect(a.state.commander.phase).toBe('prep')
+    const prepSave = a.save()
+    expect(prepSave.prep).toBe(true)
+    const b = new DefenseSim(PADS)
+    expect(b.restore(JSON.parse(JSON.stringify(prepSave)))).toBe(true)
+    expect(b.state.commander).toMatchObject({ phase: 'prep', act: 1 })
+    startAct(b)
+    const between = b.save()
+    expect(between.prep).toBeUndefined()
+    const c = new DefenseSim(PADS)
+    expect(c.restore(between)).toBe(true)
+    expect(c.state.commander.phase).toBe('cruise')
+  })
+
+  it('过幕之后进入整备期：母船待命、没有倒计时，启航才开始下一幕；包、车、艇不存档', () => {
+    const a = startAct(new DefenseSim(PADS))
+    a.state.commander.assault = 5
+    a.state.commander.phase = 'assault'
+    a.state.commander.prongs = []
+    a.step(0.1)
+    expect(a.state.commander).toMatchObject({ phase: 'prep', act: 2, assault: 0 })
+    a.step(30)
+    expect(a.state.commander.phase).toBe('prep')
+    expect(Object.keys(a.save())).not.toContain('packs')
+    expect(a.startAct().ok).toBe(true)
+    expect(a.state.commander.phase).toBe('cruise')
+  })
+
+  it('旧 v3 存档（没有 prep / salvaged 字段）照常可读；打捞记录按幕往返', () => {
+    const a = startAct(new DefenseSim(PADS))
+    a.state.logistics.wrecks[0]!.done = true
+    a.state.logistics.wrecks[2]!.done = true
+    const save = a.save()
+    expect(save.salvaged).toEqual([0, 2])
+    const b = new DefenseSim(PADS)
+    expect(b.restore(JSON.parse(JSON.stringify(save)))).toBe(true)
+    expect(b.state.logistics.wrecks.filter((w) => w.done).map((w) => w.id)).toEqual([0, 2])
+    const { salvaged: _s, prep: _p, ...legacy } = save as typeof save & { prep?: true }
+    void _s
+    void _p
+    const c = new DefenseSim(PADS)
+    expect(c.restore(legacy)).toBe(true)
+    expect(c.state.logistics.wrecks.every((w) => !w.done)).toBe(true)
+    expect(c.restore({ ...legacy, salvaged: ['x'] })).toBe(true)
   })
 
   it('v1（按波次）的旧存档视为不兼容，不覆盖当前局', () => {
@@ -156,6 +206,7 @@ describe('海防检查点（v3）', () => {
     other.dispose()
     const auto = createDefenseController()
     auto.configurePersistence(disk, 'auto')
+    auto.command({ type: 'startAct' })
     auto.command({ type: 'hurry' })
     for (let i = 0; i < 20 * 200 && auto.getView().commander !== 'assault'; i++) auto.step(0.05)
     expect(auto.getView().commander).toBe('assault')

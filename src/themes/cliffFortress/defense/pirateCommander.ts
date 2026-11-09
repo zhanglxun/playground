@@ -37,7 +37,11 @@ import { buildRoute, type Route } from './routes'
  * - **幕**：每幕若干次常规进攻，之后一次「幕末总攻」；打退总攻进入下一幕；第三幕总攻打退 = 通关。
  */
 
-export type CommanderPhase = 'cruise' | 'muster' | 'assault' | 'retreat'
+/**
+ * 整备期（`prep`）：游戏开局与每次过幕之后。母船停在海上待命，没有倒计时，等玩家「启航」才进入该幕巡航；
+ * 期间可以建造、升级、拆除、重建、修理，但被动收入、刷包、打捞全部暂停（防止无限刷钱）。
+ */
+export type CommanderPhase = 'prep' | 'cruise' | 'muster' | 'assault' | 'retreat'
 export type ScoutState = 'none' | 'out' | 'back' | 'lost'
 export type EscortMode = 'follow' | 'detach' | 'station' | 'rejoin'
 
@@ -152,10 +156,11 @@ export function resetEscorts(m: MothershipState, act: ActId, ringLength: number)
   m.escorts = freshEscorts(escortsFor(act), m.s, ringLength)
 }
 
-export function freshCommander(): CommanderState {
+/** 默认从巡航开始（测试与读档用）；新开局由 `DefenseSim` 传 `'prep'` 进整备期。 */
+export function freshCommander(phase: 'prep' | 'cruise' = 'cruise'): CommanderState {
   return {
-    phase: 'cruise',
-    timer: COMMANDER.firstCruise,
+    phase,
+    timer: phase === 'prep' ? 0 : COMMANDER.firstCruise,
     act: 1,
     assault: 0,
     totalAssaults: 0,
@@ -830,12 +835,16 @@ export function stepCommander(
         c.targetGate = null
         c.tactics = ['swarm']
         c.scout = 'none'
-        c.phase = 'retreat'
-        c.timer = COMMANDER.retreat
-        host.onPhase('retreat', c)
+        // 过幕：进整备期等玩家启航；幕内的进攻之后是撤退补给。
+        c.phase = climax ? 'prep' : 'retreat'
+        c.timer = climax ? 0 : COMMANDER.retreat
+        host.onPhase(c.phase, c)
       }
       break
     }
+    case 'prep':
+      // 母船待命：慢慢刹停，不倒计时。
+      break
     case 'retreat': {
       c.timer -= dt
       sailMothership(map, m, undefined, dt)
@@ -846,7 +855,8 @@ export function stepCommander(
       break
     }
   }
-  if (c.phase === 'muster' || c.phase === 'assault') m.v = approach(m.v, 0, dt)
+  if (c.phase === 'prep' || c.phase === 'muster' || c.phase === 'assault')
+    m.v = approach(m.v, 0, dt)
   stepBroadside(c, m, host, dt)
 }
 

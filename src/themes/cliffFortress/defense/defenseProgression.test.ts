@@ -15,7 +15,7 @@ import {
 import { PADS } from './defensePads'
 import { DefenseSim, type Enemy } from './defenseSim'
 import { buildRoute } from './routes'
-import { place } from './defenseTestKit'
+import { place, startAct } from './defenseTestKit'
 
 /** 停在 bay-1 射程内、不动的靶船。 */
 function stationary(kind: Enemy['kind'], id = 990): Enemy {
@@ -45,7 +45,13 @@ function stationary(kind: Enemy['kind'], id = 990): Enemy {
   }
 }
 
-const SITE_PAD = { tower: 'bay-1', high: 'cape-1', block: 'block-1' } as const
+const SITE_PAD = {
+  tower: 'bay-1',
+  high: 'cape-1',
+  block: 'block-1',
+  depot: 'depot-1',
+  dock: 'dock-1',
+} as const
 
 describe('分时代战斗与成长', () => {
   it('建造指令按幕与位类型把关：第一级没解锁的链、不对口的位都建不了；每幕出的船也不能绕过时代', () => {
@@ -57,7 +63,7 @@ describe('分时代战斗与成长', () => {
         if (act === 1) expect(['arrow', 'bolt']).toContain(ENEMIES[kind].weapon)
       }
       for (const chain of CHAIN_LIST)
-        for (const site of ['tower', 'high', 'block'] as const) {
+        for (const site of ['tower', 'high', 'block', 'depot', 'dock'] as const) {
           sim.state.coins = 1000
           sim.sell(SITE_PAD[site])
           const ok = sim.build(SITE_PAD[site], chain.id).ok
@@ -169,7 +175,10 @@ describe('分时代战斗与成长', () => {
     sim.state.commander.assault = ACTS[3].assaults
     sim.state.mothership.stock = 99
     sim.state.mothership.stockMax = 99
-    for (const pad of PADS) place(sim, pad.id, pad.site === 'block' ? 'fortress' : 'machinegun')
+    startAct(sim)
+    for (const pad of PADS)
+      if (['tower', 'high', 'block'].includes(pad.site))
+        place(sim, pad.id, pad.site === 'block' ? 'fortress' : 'machinegun')
     let peakEnemies = 0,
       peakShells = 0
     sim.hurry()
