@@ -2,9 +2,18 @@ import * as THREE from 'three'
 import { barrel, box, boxYaw, paint, pole } from './legacy'
 import { createTowerModel, merge } from './towers'
 import type { TierModel, TowerLevel } from './contract'
+import { CB_BUILDERS, type CbTierId } from './tiersCb'
 
 export type TierId =
-  'arrow' | 'repeater' | 'musket' | 'machinegun' | 'trebuchet' | 'bronze' | 'cannon' | 'rocket'
+  | 'arrow'
+  | 'repeater'
+  | 'musket'
+  | 'machinegun'
+  | 'trebuchet'
+  | 'bronze'
+  | 'cannon'
+  | 'rocket'
+  | CbTierId
 
 /** Reuse one existing level while releasing every unselected geometry. */
 function oldLevel(kind: 'arrow' | 'cannon' | 'machinegun', level: 0 | 1 | 2): TowerLevel {
@@ -169,5 +178,6 @@ const BUILDERS: Record<TierId, () => TierModel> = {
   bronze,
   cannon,
   rocket,
+  ...CB_BUILDERS,
 }
 export const createTierModel = (id: TierId): TierModel => BUILDERS[id]()

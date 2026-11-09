@@ -60,6 +60,21 @@ export const TIER_MODELS: Record<import('./tiers').TierId, () => import('./contr
   bronze: () => createTierModel('bronze'),
   cannon: () => createTierModel('cannon'),
   rocket: () => createTierModel('rocket'),
+  ballista: () => createTierModel('ballista'),
+  mortar: () => createTierModel('mortar'),
+  coastal: () => createTierModel('coastal'),
+  asm: () => createTierModel('asm'),
+  watch: () => createTierModel('watch'),
+  flak: () => createTierModel('flak'),
+  sam: () => createTierModel('sam'),
+  beacon: () => createTierModel('beacon'),
+  lamp: () => createTierModel('lamp'),
+  signal: () => createTierModel('signal'),
+  radar: () => createTierModel('radar'),
+  palisade: () => createTierModel('palisade'),
+  stonewall: () => createTierModel('stonewall'),
+  bunker: () => createTierModel('bunker'),
+  fortress: () => createTierModel('fortress'),
 }
 
 /** B0.1 era-specific assets. Animation and era selection are owned by the renderer. */

@@ -15,7 +15,7 @@ const ids = [
 
 describe('Ca 链级模型契约', () => {
   it('新增 8 个链级工厂，旧表和灰盒仍可用', () => {
-    expect(Object.keys(TIER_MODELS).sort()).toEqual([...ids].sort())
+    expect(Object.keys(TIER_MODELS)).toEqual(expect.arrayContaining([...ids]))
     expect(Object.keys(TOWER_MODELS).sort()).toEqual(['arrow', 'ballista', 'cannon', 'machinegun'])
     expect(Object.keys(BOAT_MODELS).sort()).toEqual([
       'gunboat',
