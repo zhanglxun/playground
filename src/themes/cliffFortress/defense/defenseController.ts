@@ -17,6 +17,7 @@ import {
   type ChainId,
   type Era,
   type SiteKind,
+  type TierDef,
 } from './defenseData'
 import {
   isClimax,
@@ -142,7 +143,7 @@ export interface DefenseView {
     tier: number
     tiers: number
     /** 升到下一级：名字、价格、是否还没到幕数；链顶为 null。 */
-    upgrade: null | { name: string; cost: number; locked: boolean; reason: string }
+    upgrade: null | { name: string; cost: number; locked: boolean; reason: string; gain: string }
   }
   message: string | null
 }
@@ -193,6 +194,19 @@ export interface DefenseController {
   getView(): DefenseView
   subscribe(listener: (view: DefenseView) => void): () => void
   dispose(): void
+}
+
+/** 升级前后的数值对比，如「射程 24→30 · 伤害 12→20 · 耐久 100→140」；没变的项不列。 */
+function upgradeGain(from: TierDef, to: TierDef): string {
+  const rows: [string, number, number][] = [
+    ['射程', from.range, to.range],
+    ['伤害', from.damage, to.damage],
+    ['耐久', from.hp, to.hp],
+  ]
+  return rows
+    .filter(([, a, b]) => b > 0 && a !== b)
+    .map(([label, a, b]) => `${label} ${a}→${b}`)
+    .join(' · ')
 }
 
 const SITE_NAMES: Record<SiteKind, string> = {
@@ -364,6 +378,7 @@ export function createDefenseController(): DefenseController {
             cost: n.cost,
             locked: c.act < n.unlockAct,
             reason: c.act < n.unlockAct ? `${ACT_NAMES[n.unlockAct]}解锁` : '',
+            gain: def ? upgradeGain(def, n) : '',
           }
         : null
     })()

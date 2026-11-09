@@ -4904,7 +4904,6 @@ button:disabled {
 
 /* 海防塔防底部战况栏（崖岛要塞）：版式同钓鱼面板——底部居中的窄玻璃卡片，纵向分区
    （标题行 / 防线耐久条 / 情境区 / 整宽主按钮），叠在操作提示条上方。 */
-.defense-hud,
 .defense-over {
   position: absolute;
   left: 50%;
@@ -4923,13 +4922,7 @@ button:disabled {
   color: #174a66;
 }
 
-.defense-hud {
-  bottom: 64px;
-  gap: 10px;
-  padding: 14px 16px 16px;
-}
-
-.defense-hud p {
+.defense-scope p {
   margin: 0;
 }
 
@@ -5108,7 +5101,7 @@ button:disabled {
   flex: 1;
 }
 
-.defense-hud button,
+.defense-scope button,
 .defense-over button {
   min-width: 0;
   min-height: 34px;
@@ -5121,19 +5114,19 @@ button:disabled {
   cursor: pointer;
 }
 
-.defense-hud button.defense-close {
+.defense-scope button.defense-close {
   width: 32px;
   min-height: 32px;
   flex: none;
   padding: 0;
 }
 
-.defense-hud button:disabled {
+.defense-scope button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
 
-.defense-hud button.defense-primary,
+.defense-scope button.defense-primary,
 .defense-over button.defense-primary {
   background: #e0932e;
   color: #2a1a00;
@@ -5141,7 +5134,7 @@ button:disabled {
 }
 
 /* 整宽主按钮，同钓鱼面板的「按住收线」。 */
-.defense-hud button.defense-go {
+.defense-scope button.defense-go {
   display: inline-flex;
   min-height: 42px;
   align-items: center;
@@ -5177,8 +5170,7 @@ button:disabled {
 }
 
 .defense-test {
-  border-top: 1px dashed rgb(255 255 255 / 22%);
-  padding-top: 6px;
+  padding-top: 0;
   font-size: 0.8rem;
 }
 
@@ -5222,80 +5214,16 @@ button:disabled {
 }
 
 /* 后勤概况：一行紧凑小字，没有后勤时整行不渲染。 */
-.defense-hud p.defense-logistics {
+.defense-scope p.defense-logistics {
   font-size: 0.76rem;
   line-height: 1.4;
   color: #4d6b7c;
   overflow-wrap: anywhere;
 }
 
-.defense-hud button.defense-start {
+.defense-scope button.defense-start {
   background: #e0932e;
   color: #2a1a00;
-}
-
-/* 左上角海防钱包：金额变动时数字短暂闪色并浮出 +N / −N，0.8 秒内淡出，不加光晕与拖尾。 */
-.resource-list .defense-wallet {
-  position: relative;
-  font-variant-numeric: tabular-nums;
-}
-
-.resource-list .defense-wallet.is-gain {
-  animation: defense-wallet-gain 0.8s ease-out;
-}
-
-.resource-list .defense-wallet.is-spend {
-  animation: defense-wallet-spend 0.8s ease-out;
-}
-
-.defense-wallet-delta {
-  position: absolute;
-  top: 100%;
-  left: 50%;
-  padding: 0 !important;
-  border: 0 !important;
-  background: none !important;
-  font-weight: 850;
-  pointer-events: none;
-  transform: translateX(-50%);
-  animation: defense-wallet-delta 0.8s ease-out forwards;
-}
-
-.defense-wallet-delta.gain {
-  color: #1d7a4d;
-}
-
-.defense-wallet-delta.spend {
-  color: #b5372b;
-}
-
-@keyframes defense-wallet-gain {
-  0% {
-    color: #1d7a4d;
-  }
-  100% {
-    color: #174a66;
-  }
-}
-
-@keyframes defense-wallet-spend {
-  0% {
-    color: #b5372b;
-  }
-  100% {
-    color: #174a66;
-  }
-}
-
-@keyframes defense-wallet-delta {
-  0% {
-    opacity: 1;
-    transform: translate(-50%, 0);
-  }
-  100% {
-    opacity: 0;
-    transform: translate(-50%, 8px);
-  }
 }
 
 /* 左侧「母船动向」块：版式同火箭发射条的小玻璃卡片，放在 hud-left 顶部。 */
@@ -5333,13 +5261,221 @@ button:disabled {
   color: #a3352b;
 }
 
-/* 母船动向块占了左栏顶部：任务卡让出高度，收起把手顺延到它下面。 */
+/* 母船动向卡的高度会随按钮和详情变化：任务卡改为可收缩，收起把手挪到左栏底部，不再与它重叠。 */
 .hud-left.has-fleet .mission-card {
-  max-height: calc(100% - 72px);
+  flex-shrink: 1;
+  max-height: none;
 }
 
 .hud-left.has-fleet .mission-card-expand {
-  top: 72px;
+  top: auto;
+  bottom: 0;
+}
+
+.fleet-card {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.fleet-card-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fleet-card button.defense-go {
+  display: inline-flex;
+  width: 100%;
+}
+
+.fleet-card button.fleet-card-more {
+  min-height: 26px;
+  background: transparent;
+  color: #4d6b7c;
+  font-size: 0.76rem;
+}
+
+.fleet-card-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.78rem;
+  font-weight: 650;
+  color: #36586b;
+}
+
+.fleet-card-detail p {
+  margin: 0;
+}
+
+.defense-tutorial {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+}
+
+/* 底部居中的防线耐久条：只显示，不含任何操作。 */
+.defense-corebar {
+  position: absolute;
+  bottom: 64px;
+  left: 50%;
+  z-index: 8;
+  display: flex;
+  box-sizing: border-box;
+  width: min(280px, calc(100% - 32px));
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border: var(--glass-border);
+  border-radius: 999px;
+  background: var(--glass-regular-bg);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: var(--glass-regular-filter);
+  -webkit-backdrop-filter: var(--glass-regular-filter);
+  color: #174a66;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.defense-corebar-track {
+  height: 8px;
+  flex: 1;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(23 74 102 / 14%);
+}
+
+.defense-corebar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: #2f8f6f;
+}
+
+.defense-corebar.low {
+  color: #a3352b;
+}
+
+.defense-corebar.low .defense-corebar-fill {
+  background: #d9483b;
+}
+
+/* 顶部居中的短提示：操作反馈 / 已选工事。 */
+.defense-toast {
+  position: absolute;
+  top: 84px;
+  left: 50%;
+  z-index: 8;
+  display: flex;
+  max-width: min(420px, calc(100% - 32px));
+  align-items: center;
+  padding: 6px 14px;
+  border: var(--glass-border);
+  border-radius: 999px;
+  background: var(--glass-regular-bg);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: var(--glass-regular-filter);
+  -webkit-backdrop-filter: var(--glass-regular-filter);
+  color: #174a66;
+  font-size: 0.85rem;
+  font-weight: 750;
+  transform: translateX(-50%);
+}
+
+.defense-toast p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+/* 右抽屉里的工事详情。 */
+.defense-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 4px;
+}
+
+.defense-route {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.78rem;
+}
+
+.defense-route li {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgb(23 74 102 / 8%);
+  color: #4d6b7c;
+}
+
+.defense-route li.done {
+  background: rgb(47 143 111 / 16%);
+}
+
+.defense-route li.current {
+  background: #1f6b6b;
+  color: #fff;
+  font-weight: 800;
+}
+
+.defense-next {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+}
+
+.defense-next small {
+  color: #4d6b7c;
+}
+
+.defense-detail .defense-pad-actions {
+  flex-direction: column;
+}
+
+/* 测试台：右下角的独立浮动入口，与正式界面分开。 */
+.defense-test-fab {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 12;
+  display: flex;
+  width: min(300px, calc(100% - 32px));
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.defense-test-fab .defense-test {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px;
+  border: var(--glass-border);
+  border-radius: var(--radius-panel);
+  background: var(--glass-thick-bg);
+  box-shadow: var(--glass-shadow);
+  color: #174a66;
+}
+
+.defense-test-fab .defense-test-row button {
+  background: #e9f2f4;
+  color: #36586b;
+}
+
+.defense-test-fab .defense-test-row button[aria-pressed='true'] {
+  background: #1f6b6b;
+  color: #fff;
 }
 
 .defense-over {
@@ -5411,4 +5547,8 @@ button:disabled {
 
 .defense-pad-actions {
   flex-wrap: wrap;
+}
+
+.defense-scope {
+  color: #174a66;
 }

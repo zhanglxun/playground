@@ -11,7 +11,8 @@ import type { GameSpeed } from '../game/GameClock'
 import { GAME_SPEEDS } from '../game/GameClock'
 import { useGameStore } from '../store/gameStore'
 import type { ThemeBranding } from '../themes/types'
-import { DefenseWallet, FleetStatusCard } from './DefenseWallet'
+import type { DefenseCommand } from '../themes/cliffFortress/defense/defenseController'
+import { FleetStatusCard } from './DefenseFleetCard'
 import { formatStars } from './parkRatingFormat'
 import { TaskBoard } from './TaskBoard'
 import { TutorialSpotlight } from './TutorialSpotlight'
@@ -73,6 +74,8 @@ interface HudProps {
   onSkipTutorial: () => void
   onSpeedChange: (speed: GameSpeed) => void
   onSave: () => void
+  /** 海防主题：左侧母船动向卡上的启航 / 迎战。 */
+  onDefenseCommand?: (command: DefenseCommand) => void
   onCastWeatherMagic?: (overrides: {
     baseWeather?: BaseWeather
     windLevel?: WindLevel
@@ -105,6 +108,7 @@ export function Hud({
   onSkipTutorial,
   onSpeedChange,
   onSave,
+  onDefenseCommand,
   onCastWeatherMagic,
   weatherMagicUnlimited,
   onPinTimeOfDay,
@@ -160,11 +164,8 @@ export function Hud({
         </div>
 
         <div className="resource-list" aria-label="公园资源">
-          {defense ? (
-            <DefenseWallet coins={defense.coins} />
-          ) : (
-            <span className="resource-coins">🪙 {coins}</span>
-          )}
+          {/* 海防主题沿用同一个金币位，数据换成海防钱包。 */}
+          <span className="resource-coins">🪙 {defense ? defense.coins : coins}</span>
           {!defense && <span className="resource-visitors">👨‍👩‍👧 {visitorCount}</span>}
           <span className="resource-stars">⭐ {availableHappyStars}</span>
           {onCastWeatherMagic && (
@@ -232,7 +233,7 @@ export function Hud({
           .filter(Boolean)
           .join(' ')}
       >
-        <FleetStatusCard view={defense} />
+        <FleetStatusCard view={defense} onCommand={onDefenseCommand} />
         {/* 收起后只在屏幕左缘留一枚把手，想看全屏时卡片不再挡画面。 */}
         <button
           className="mission-card-expand"

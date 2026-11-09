@@ -67,6 +67,7 @@ import {
   deleteDefenseCheckpoint,
 } from '../themes/cliffFortress/defense/defenseSave'
 import { DefenseBuildMenu, DefenseHud } from '../ui/DefenseHud'
+import { DefenseTestEntry } from '../ui/DefenseTestBench'
 import { FishBook } from '../ui/FishBook'
 import { FishingPanel } from '../ui/FishingPanel'
 import { BoxCeremony } from '../ui/BoxCeremony'
@@ -1096,6 +1097,7 @@ export function App() {
           onPauseChange={(paused) => gameRef.current?.setPaused(paused)}
           onResetCamera={() => gameRef.current?.resetCamera()}
           onSkipTutorial={() => gameRef.current?.skipTutorial()}
+          onDefenseCommand={(command) => gameRef.current?.defenseCommand(command)}
           onSave={() => {
             void saveAndSyncCurrentPark()
           }}
@@ -1115,6 +1117,7 @@ export function App() {
         <AudioControls themeId={activeTheme.id} cityName={activeTheme.branding.cityName} />
         <BoatHud onRecall={() => gameRef.current?.recallBoat()} />
         <DefenseHud onCommand={(command) => gameRef.current?.defenseCommand(command)} />
+        <DefenseTestEntry onCommand={(command) => gameRef.current?.defenseCommand(command)} />
         <FishBook loadEntries={loadFishBook} />
         <GamepadNotice />
         <ControlsHelp />
