@@ -7,6 +7,7 @@ import {
   CHAINS,
   CHAIN_LIST,
   ENEMIES,
+  TACTICS,
   TIERS,
   eraOf,
   isChainId,
@@ -42,6 +43,9 @@ export interface DefenseView {
   targetGates: string[]
   /** 侦察船：没放 / 在外面 / 回去报信了 / 被击沉。 */
   scout: ScoutState
+  /** 这次进攻的战术名（「火船」「掩护突击」「佯攻」，两种混用时用「 + 」连接；蜂群也算）。
+   * 侦察船回来报信之后、集结与出击时才显示，其余时候为 null。 */
+  tactic: string | null
   /** 护卫舰数量。 */
   escorts: number
   /** 一句话讲清这一幕怎么推进（测试台与引导用）。 */
@@ -206,6 +210,30 @@ export function createDefenseController(): DefenseController {
       : `${ACT_NAMES[act]} · 第 ${n + 1} 次进攻`
   }
 
+  /** 战术对玩家揭晓了没有：侦察船回来报信，或者已经集结/出击。 */
+  const tacticRevealed = () => {
+    const c = sim.state.commander
+    return (
+      c.phase === 'muster' || c.phase === 'assault' || (c.phase === 'cruise' && c.scout === 'back')
+    )
+  }
+  const tacticName = (): string | null => {
+    const c = sim.state.commander
+    return tacticRevealed() && c.prongs.length
+      ? c.tactics.map((t) => TACTICS[t].name).join(' + ')
+      : null
+  }
+  /** 佯攻的说明：护卫舰在哪里佯攻，主攻在哪里。 */
+  const feintText = (): string | null => {
+    const c = sim.state.commander
+    if (!c.tactics.includes('feint')) return null
+    const decoys = c.prongs.filter((p) => p.decoy).map((p) => gateName(p.gate) ?? p.gate)
+    const main = c.prongs.find((p) => !p.decoy)
+    return decoys.length && main
+      ? `护卫舰在${decoys.join('、')}佯攻，主攻在${gateName(main.gate) ?? main.gate}`
+      : null
+  }
+
   const targetGates = () => sim.state.commander.prongs.map((p) => gateName(p.gate) ?? p.gate)
 
   const statusLine = (): string => {
@@ -224,14 +252,24 @@ export function createDefenseController(): DefenseController {
         return c.timer > 0
           ? `母船巡航中，主攻${gate}${split} · ${sec} 秒后集结`
           : `母船正赶往${gate}外海${split}`
-      case 'muster':
-        return `⚠ 海盗在${gates.join('、')}外集结，正放船下水！${sec} 秒后进攻`
-      case 'assault':
+      case 'muster': {
+        const tactic = tacticName()
+        const feint = feintText()
+        return `⚠ 海盗在${gates.join('、')}外集结，正放船下水！${sec} 秒后进攻${
+          tactic && c.act >= 2 ? ` · 战术：${tactic}` : ''
+        }${feint ? `（${feint}）` : ''}`
+      }
+      case 'assault': {
+        const feint = feintText()
+        if (feint) return `佯攻！${feint} · 战术：${tacticName()}`
+        if (c.act >= 2 && c.tactics[0] !== 'swarm')
+          return `${isClimax(c) ? '幕末总攻' : '海盗来袭'}：${gates.join('、')} · 战术：${tacticName()}`
         if (isClimax(c))
           return gates.length >= 4
             ? '全面总攻！四个登陆口同时来袭'
             : `幕末总攻！${gates.length} 路：${gates.join('、')}`
         return `海盗来袭：${gates.join('、')}`
+      }
       case 'retreat':
         return '母船撤退补给中 · 抓紧修补工事'
     }
@@ -281,6 +319,7 @@ export function createDefenseController(): DefenseController {
       targetGate: gateName(c.targetGate),
       targetGates: targetGates(),
       scout: c.scout,
+      tactic: tacticName(),
       escorts: s.mothership.escorts.length,
       mechanism: mechanism(),
       test: { speed: testSpeed, invincible: sim.debugInvincible },
@@ -370,7 +409,12 @@ export function createDefenseController(): DefenseController {
             : '海盗母船败退！',
         )
       else if (e.type === 'commander' && e.phase === 'muster')
-        say(`海盗在${targetGates().join('、') || '海岸'}外集结！`)
+        say(
+          `海盗在${targetGates().join('、') || '海岸'}外集结！${
+            sim.act >= 2 && tacticName() ? `战术：${tacticName()}` : ''
+          }`,
+        )
+      else if (e.type === 'blast') say('火船自爆了！检查受损的工事')
       else if (e.type === 'scout')
         say(
           e.result === 'lost'

@@ -1,4 +1,16 @@
-import { ACTS, COMMANDER, ENEMIES, type ActId, type EnemyKind, type XZ } from './defenseData'
+import {
+  ACTS,
+  BROADSIDE,
+  COMMANDER,
+  ENEMIES,
+  TACTICS,
+  TACTIC_POOL,
+  TACTIC_TUNING,
+  type ActId,
+  type EnemyKind,
+  type TacticId,
+  type XZ,
+} from './defenseData'
 import type { Corridor, GateId, SeaMap } from './map/seaMap'
 import { buildRoute, type Route } from './routes'
 
@@ -18,6 +30,10 @@ import { buildRoute, type Route } from './routes'
  *   开到别的登陆口外面放船（第三幕总攻四路齐发 = 全面战争）。
  * - **侦察**：侦察船平安回去，这次进攻兵力 +10%；被击沉，兵力 -10% 并有赏金。
  * - **紧张度** 0–1：玩家守得稳就升（巡航变短、兵力变多），被登陆、被拆工事就降（给喘息）。
+ * - **战术**（1.18.0 A2.5，第二幕起）：每次进攻开始巡航时选一种或两种（见 `pickTactics`）——
+ *   掩护突击（炮艇先停在射程外压制，运输船等压制开始后再冲）、佯攻（护卫舰那一路先放小股船，母船主攻晚几秒）、
+ *   火船（不开火、直冲最近的工事自爆）。第一幕永远是「蜂群」，行为与此前完全一致。
+ * - **舷炮**：第二幕起母船集结时朝岸边靠近一些，周期性炮击射程内最近的工事（只掉耐久，不会打死、不碰防线）。
  * - **幕**：每幕若干次常规进攻，之后一次「幕末总攻」；打退总攻进入下一幕；第三幕总攻打退 = 通关。
  */
 
@@ -46,6 +62,10 @@ export interface MothershipState {
   stockMax: number
   restockTimer: number
   escorts: EscortState[]
+  /** 舷炮：母船朝岸边靠近了多远（米，0 = 停在环线上）、靠近的方向（单位向量）、下一炮的倒计时。 */
+  inshore: number
+  inshoreDir: XZ
+  broadsideTimer: number
 }
 
 /** 一路进攻：打哪个登陆口、走哪条走廊、谁带队（-1 = 母船，k = 第 k 艘护卫舰）。 */
@@ -57,6 +77,10 @@ export interface Prong {
   queue: EnemyKind[]
   lowered: number
   lowerTimer: number
+  /** 佯攻：这一路是佯攻（小股、先出）。 */
+  decoy?: boolean
+  /** 佯攻：这一路比放行命令晚几秒出发（母船主攻那一路）。 */
+  delay?: number
 }
 
 export interface CommanderState {
@@ -77,6 +101,12 @@ export interface CommanderState {
   /** 本次进攻里登陆成功、被拆工事的次数（结算紧张度）。 */
   landings: number
   towersLost: number
+  /** 这次进攻的战术（第一幕恒为蜂群；第三幕可能是两种混用，第一个是主战术）。 */
+  tactics: TacticId[]
+  /** 本幕已经用过的主战术（保证第二幕三种战术各出现一次）、上一次进攻的主战术与它有没有得手。 */
+  actTactics: TacticId[]
+  lastTactic: TacticId | null
+  lastHurt: boolean
 }
 
 export const escortsFor = (act: ActId): number => Math.max(...ACTS[act].prongs) - 1
@@ -111,6 +141,9 @@ export function freshMothership(map: SeaMap, act: ActId = 1): MothershipState {
     stockMax: COMMANDER.stockMax,
     restockTimer: 0,
     escorts: freshEscorts(escortsFor(act), bestS, map.ring.length),
+    inshore: 0,
+    inshoreDir: [0, 0],
+    broadsideTimer: BROADSIDE.firstDelay,
   }
 }
 
@@ -133,6 +166,10 @@ export function freshCommander(): CommanderState {
     scout: 'none',
     landings: 0,
     towersLost: 0,
+    tactics: ['swarm'],
+    actTactics: [],
+    lastTactic: null,
+    lastHurt: false,
   }
 }
 
@@ -171,7 +208,10 @@ export function assaultBudget(c: CommanderState): number {
 
 /** 按预算编队：大多是本幕最便宜的船，每第三艘挑买得起的最贵的。确定性。 */
 export function composeSquad(c: CommanderState, budget: number, maxBoats: number): EnemyKind[] {
-  const pool = [...ACTS[c.act].enemies].sort((a, b) => ENEMIES[a].threat - ENEMIES[b].threat)
+  // 火船不进常规编队：它只通过「火船」战术出场。
+  const pool = ACTS[c.act].enemies
+    .filter((k) => !ENEMIES[k].suicide)
+    .sort((a, b) => ENEMIES[a].threat - ENEMIES[b].threat)
   const out: EnemyKind[] = []
   let left = budget
   for (let i = 0; out.length < maxBoats; i++) {
@@ -185,6 +225,132 @@ export function composeSquad(c: CommanderState, budget: number, maxBoats: number
     left -= ENEMIES[kind].threat
   }
   return out
+}
+
+// ---------- 战术（第二幕起） ----------
+
+const canFeint = (act: ActId, index: number) => {
+  const table = ACTS[act].prongs
+  return table[Math.min(index, table.length - 1)]! >= 2
+}
+
+/**
+ * 指挥官选战术：纯函数、确定性。
+ * - 第一幕：蜂群。
+ * - 第二幕：常规进攻在「掩护突击 / 火船 / 佯攻」里轮换——本幕没用过的优先；快没机会的（比如佯攻要多路、
+ *   剩下的进攻次数里没有多路的了）强制选；其余按紧张度（高 → 火船、炮艇；低 → 佯攻）与上一轮结果
+ *   （得手就再来一次，没得手就换）打分。保证本幕每种至少出现一次。幕末总攻：第二幕佯攻 + 火船，第三幕三种齐上。
+ * - 第三幕：常规进攻主战术同上，再混入一种次战术。
+ * `prongs`：这次进攻实际有几路（佯攻至少要两路）。
+ */
+export function pickTactics(
+  c: Pick<CommanderState, 'act' | 'assault' | 'tension' | 'actTactics' | 'lastTactic' | 'lastHurt'>,
+  prongs: number,
+): TacticId[] {
+  if (c.act < 2) return ['swarm']
+  const open = TACTIC_POOL.filter((t) => TACTICS[t].unlockAct <= c.act)
+  const can = (t: TacticId) => t !== 'feint' || prongs >= 2
+  if (isClimax(c)) {
+    const all = (['feint', 'suppress', 'fireship'] as TacticId[]).filter(
+      (t) => open.includes(t) && can(t),
+    )
+    return c.act >= 3 ? all : all.filter((t) => t !== 'suppress')
+  }
+  const used = c.actTactics
+  const unused = open.filter((t) => !used.includes(t))
+  const left = ACTS[c.act].assaults - c.assault
+  const laterSlot = (t: TacticId) => {
+    for (let i = c.assault + 1; i < ACTS[c.act].assaults; i++)
+      if (t !== 'feint' || canFeint(c.act, i)) return true
+    return false
+  }
+  const score = (t: TacticId) => {
+    let sc = used.includes(t) ? 0 : 3
+    if (c.lastTactic === t) sc += c.lastHurt ? 1 : -3
+    if (c.tension >= 0.55) sc += t === 'fireship' ? 1 : t === 'suppress' ? 0.5 : 0
+    else if (c.tension < 0.35) sc += t === 'feint' ? 1 : 0
+    return sc
+  }
+  const best = (list: TacticId[]) =>
+    list.reduce((a, b) => (score(b) > score(a) + 1e-9 ? b : a), list[0]!)
+  const forced = unused.filter((t) => can(t) && !laterSlot(t))
+  let primary: TacticId
+  if (forced.length) primary = forced[0]!
+  else {
+    const urgent = unused.filter(can)
+    primary = best(unused.length >= left && urgent.length ? urgent : open.filter(can))
+  }
+  if (c.act < 3 || c.assault === 0) return [primary]
+  const others = open.filter((t) => t !== primary && can(t))
+  return others.length ? [primary, best(others)] : [primary]
+}
+
+/**
+ * 按战术编队：火船打头、炮艇（掩护突击）紧随，再是运输船，最后用余下的预算按常规配比补足。
+ * 战术只有蜂群 / 佯攻时与 `composeSquad` 完全一致。
+ */
+export function composeTacticSquad(
+  c: CommanderState,
+  budget: number,
+  maxBoats: number,
+  tactics: readonly TacticId[],
+): EnemyKind[] {
+  const out: EnemyKind[] = []
+  let left = budget
+  const enemies = ACTS[c.act].enemies
+  const room = () => Math.max(0, maxBoats - out.length)
+  const take = (kind: EnemyKind, want: number) => {
+    const n = Math.max(0, Math.min(room(), Math.floor(left / ENEMIES[kind].threat), want))
+    for (let i = 0; i < n; i++) out.push(kind)
+    left -= n * ENEMIES[kind].threat
+  }
+  if (tactics.includes('fireship') && enemies.includes('fireship')) {
+    const t = TACTIC_TUNING.fireship
+    take('fireship', Math.max(t.minCount, Math.round((left * t.share) / ENEMIES.fireship.threat)))
+  }
+  if (tactics.includes('suppress') && enemies.includes('gunboat')) {
+    const t = TACTIC_TUNING.suppress
+    take('gunboat', Math.max(1, Math.floor((left * t.gunboatShare) / ENEMIES.gunboat.threat)))
+    if (enemies.includes('transport')) take('transport', 3)
+  }
+  out.push(...composeSquad(c, left, room()))
+  return out
+}
+
+/** 集结时把编队分到各路的队列里，并按战术给各路定出发延迟（佯攻）。 */
+function fillQueues(c: CommanderState, stock: number): void {
+  let budget = assaultBudget(c)
+  let boats = stock
+  let body = c.prongs
+  for (const p of c.prongs) {
+    p.decoy = false
+    p.delay = 0
+  }
+  if (c.tactics.includes('feint') && c.prongs.length >= 2) {
+    const t = TACTIC_TUNING.feint
+    const cheapest = ACTS[c.act].enemies
+      .filter((k) => !ENEMIES[k].suicide)
+      .sort((a, b) => ENEMIES[a].threat - ENEMIES[b].threat)[0]!
+    const decoys = c.prongs.slice(1)
+    const each = Math.max(
+      1,
+      Math.min(
+        t.decoyBoats,
+        Math.floor((budget * t.decoyShare) / decoys.length / ENEMIES[cheapest].threat),
+      ),
+    )
+    for (const p of decoys) {
+      p.decoy = true
+      for (let i = 0; i < each && boats > 0; i++, boats--) {
+        p.queue.push(cheapest)
+        budget -= ENEMIES[cheapest].threat
+      }
+    }
+    c.prongs[0]!.delay = t.mainDelay
+    body = [c.prongs[0]!]
+  }
+  const kinds = composeTacticSquad(c, Math.max(0, budget), boats, c.tactics)
+  kinds.forEach((kind, i) => body[i % body.length]!.queue.push(kind))
 }
 
 /**
@@ -255,7 +421,17 @@ export function escortCorridor(map: SeaMap, gate: GateId, escortS: number): Corr
  * 吊下水的船在带队船舷边排队的位置：朝岛的那一侧，每排 5 艘、排距 3。
  * 带队船停在走廊入口（`corridor.points[0]`），「朝岛」= 走廊第二个点的方向。
  */
-export function formationSlot(map: SeaMap, corridor: Corridor, index: number): XZ {
+export function formationSlot(map: SeaMap, corridor: Corridor, index: number, extra = 0): XZ {
+  const [ex, ez] = corridor.points[0]!
+  const { tx, tz, nx, nz } = formationFrame(map, corridor)
+  const row = Math.floor(index / 5),
+    col = (index % 5) - 2
+  const out = COMMANDER.formationSide + extra + row * 3
+  return [ex + nx * out + tx * col * 4, ez + nz * out + tz * col * 4]
+}
+
+/** 走廊入口处的切向（沿环线）与法向（指向走廊下一个点的那一侧，即朝岛）。 */
+function formationFrame(map: SeaMap, corridor: Corridor) {
   const [ex, ez] = corridor.points[0]!
   const a = map.ringPoint(corridor.ringS - 1),
     b = map.ringPoint(corridor.ringS + 1)
@@ -263,19 +439,25 @@ export function formationSlot(map: SeaMap, corridor: Corridor, index: number): X
   const tx = (b.x - a.x) / tl,
     tz = (b.z - a.z) / tl
   const next = corridor.points[1] ?? corridor.points[0]!
-  // 法向取指向走廊下一个点的那一侧。
   const side = Math.sign(-tz * (next[0] - ex) + tx * (next[1] - ez)) || 1
-  const nx = -tz * side,
-    nz = tx * side
-  const row = Math.floor(index / 5),
-    col = (index % 5) - 2
-  const out = COMMANDER.formationSide + row * 3
-  return [ex + nx * out + tx * col * 4, ez + nz * out + tz * col * 4]
+  return { tx, tz, nx: -tz * side, nz: tx * side }
+}
+
+/** 母船此刻的世界位置：环线位置 + 舷炮靠岸的偏移（渲染与舷炮都用它）。 */
+export function mothershipPosition(map: SeaMap, m: MothershipState): { x: number; z: number } {
+  const p = map.ringPoint(m.s)
+  return { x: p.x + m.inshoreDir[0] * m.inshore, z: p.z + m.inshoreDir[1] * m.inshore }
 }
 
 /** 吊下水的船的航线：船舷边的排队位置 → 走廊（跳过入口点，那是带队船自己）→ 登陆口。 */
-export function boatRoute(map: SeaMap, corridor: Corridor, index: number, id: string): Route {
-  return buildRoute(id, [formationSlot(map, corridor, index), ...corridor.points.slice(1)])
+export function boatRoute(
+  map: SeaMap,
+  corridor: Corridor,
+  index: number,
+  id: string,
+  extra = 0,
+): Route {
+  return buildRoute(id, [formationSlot(map, corridor, index, extra), ...corridor.points.slice(1)])
 }
 
 /** 侦察船的航线：母船所在处 → 走廊入口 → 沿走廊摸到 `SCOUT_DEPTH` → 原路回到走廊入口（母船停在那儿）。 */
@@ -317,11 +499,25 @@ export interface CommanderHost {
   dispatch(
     kind: EnemyKind,
     route: Route,
-    opts: { wait: number; prong: number; role: 'assault' | 'scout' },
+    opts: {
+      wait: number
+      prong: number
+      role: 'assault' | 'scout'
+      /** 放行命令后再晚几秒出发（佯攻的母船主攻那一路）。 */
+      delay?: number
+      /** 掩护突击的炮艇：开到离航线终点 `back` 米处停下压制 `seconds` 秒。 */
+      hold?: { back: number; seconds: number }
+      /** 掩护突击的运输船等：同一路的炮艇都到位压制之后，再等这么久才冲。 */
+      suppressLead?: number
+    },
   ): boolean
   /** 出击：排队等命令的船按各路的顺序一艘接一艘出发。 */
   release(): void
   onPhase(phase: CommanderPhase, c: CommanderState): void
+  /** 这次进攻的战术选好了。 */
+  onTactic?(tactics: readonly TacticId[], c: CommanderState): void
+  /** 母船从 `from` 朝射程内最近的工事开一炮；返回 false = 射程内没有工事。 */
+  fireBroadside?(from: XZ, range: number, damage: number): boolean
   /** 一次进攻被打退。返回 true 表示整局结束（第三幕总攻打退 = 通关）。 */
   onAssaultCleared(c: CommanderState, climax: boolean): boolean
 }
@@ -476,6 +672,9 @@ function planAssault(c: CommanderState, m: MothershipState, host: CommanderHost)
   c.targetGate = c.prongs[0]?.gate ?? null
   c.targetCorridor = c.prongs[0]?.corridor ?? null
   c.scout = 'none'
+  c.tactics = pickTactics(c, c.prongs.length)
+  if (c.act >= 2 && !isClimax(c)) c.actTactics.push(c.tactics[0]!)
+  host.onTactic?.(c.tactics, c)
 }
 
 /** 玩家提前迎战：母船改去最近的（朝前）那条主攻走廊。 */
@@ -519,14 +718,29 @@ export function stepCommander(
         prong.queue.length = 0
         return
       }
+      const suppress = c.tactics.includes('suppress')
+      const delay = prong.delay ?? 0
+      const gun = suppress && kind === 'gunboat'
+      const follow = suppress && kind !== 'gunboat' && kind !== 'fireship'
       const ok = host.dispatch(
         kind,
-        boatRoute(map, k, prong.lowered, `${k.id}#${c.totalAssaults}.${prong.lowered}`),
+        boatRoute(
+          map,
+          k,
+          prong.lowered,
+          `${k.id}#${c.totalAssaults}.${prong.lowered}`,
+          prong.source < 0 && c.act >= BROADSIDE.fromAct ? BROADSIDE.advance : 0,
+        ),
         {
           // 集结时放下的船排队等出击；出击后才到位的（护卫舰晚到）放下就走。
-          wait: c.phase === 'muster' ? Infinity : COMMANDER.lateLaunch,
+          wait: c.phase === 'muster' ? Infinity : COMMANDER.lateLaunch + delay,
           prong: index,
           role: 'assault',
+          delay,
+          hold: gun
+            ? { back: TACTIC_TUNING.suppress.standoff, seconds: TACTIC_TUNING.suppress.holdSeconds }
+            : undefined,
+          suppressLead: follow ? TACTIC_TUNING.suppress.lead : undefined,
         },
       )
       if (ok) m.stock--
@@ -563,8 +777,8 @@ export function stepCommander(
       if (c.timer <= 0 && arrived && scouted) {
         c.phase = 'muster'
         c.timer = COMMANDER.muster
-        const kinds = composeSquad(c, assaultBudget(c), m.stock)
-        kinds.forEach((kind, i) => c.prongs[i % c.prongs.length]?.queue.push(kind))
+        if (c.prongs.length) fillQueues(c, m.stock)
+        m.broadsideTimer = BROADSIDE.firstDelay
         c.landings = 0
         c.towersLost = 0
         host.onPhase('muster', c)
@@ -591,11 +805,14 @@ export function stepCommander(
           c.tension = Math.max(0, c.tension - 0.12 * c.landings - 0.08 * c.towersLost)
         else c.tension = Math.min(1, c.tension + 0.12)
         c.totalAssaults++
+        c.lastTactic = c.tactics[0] ?? null
+        c.lastHurt = c.landings > 0 || c.towersLost > 0
         const over = host.onAssaultCleared(c, climax)
         if (over) return
         if (climax) {
           c.act = Math.min(3, c.act + 1) as ActId
           c.assault = 0
+          c.actTactics = []
           m.stockMax = COMMANDER.stockMax
           // 新的一幕多一艘护卫舰：从母船后面跟上来。
           while (m.escorts.length < escortsFor(c.act))
@@ -611,6 +828,7 @@ export function stepCommander(
         c.prongs = []
         c.targetCorridor = null
         c.targetGate = null
+        c.tactics = ['swarm']
         c.scout = 'none'
         c.phase = 'retreat'
         c.timer = COMMANDER.retreat
@@ -629,4 +847,30 @@ export function stepCommander(
     }
   }
   if (c.phase === 'muster' || c.phase === 'assault') m.v = approach(m.v, 0, dt)
+  stepBroadside(c, m, host, dt)
+}
+
+/** 舷炮：第二幕起，集结/出击时母船朝岸边靠近，停稳后周期性炮击射程内最近的工事；其余时候退回环线。 */
+function stepBroadside(c: CommanderState, m: MothershipState, host: CommanderHost, dt: number) {
+  const k = host.map.corridors.find((x) => x.id === c.targetCorridor)
+  const on =
+    c.act >= BROADSIDE.fromAct &&
+    (c.phase === 'muster' || c.phase === 'assault') &&
+    !!k &&
+    m.v < 0.05
+  if (on) {
+    const { nx, nz } = formationFrame(host.map, k)
+    m.inshoreDir = [nx, nz]
+  }
+  const goal = on ? BROADSIDE.advance : 0
+  const step = BROADSIDE.advanceSpeed * dt
+  m.inshore += Math.max(-step, Math.min(step, goal - m.inshore))
+  if (!on || m.inshore < BROADSIDE.advance - 0.5) return
+  m.broadsideTimer -= dt
+  if (m.broadsideTimer > 0) return
+  const at = mothershipPosition(host.map, m)
+  // 射程内没有工事就过几秒再看（玩家可能刚建）。
+  m.broadsideTimer = host.fireBroadside?.([at.x, at.z], BROADSIDE.range, BROADSIDE.damage)
+    ? BROADSIDE.interval
+    : 3
 }

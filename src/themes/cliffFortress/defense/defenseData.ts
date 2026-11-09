@@ -8,7 +8,7 @@
 
 /** 航线 id：海图走廊的 id，或者母船临时拼出来的航线 id。 */
 export type LaneId = string
-export type EnemyKind = 'skiff' | 'longboat' | 'gunboat' | 'raider' | 'transport'
+export type EnemyKind = 'skiff' | 'longboat' | 'gunboat' | 'raider' | 'transport' | 'fireship'
 /** 六条升级链：射击 / 炮击 / 重击 / 防空 / 侦察（支援）/ 工事（拦截）。 */
 export type ChainId = 'shot' | 'artillery' | 'heavy' | 'air' | 'recon' | 'works'
 /** 链上每一级的 id（一级一个模型，没有 ★）。 */
@@ -67,6 +67,16 @@ export interface EnemyDef {
   bounty: number
   /** 武装渔船会边走边打工事。 */
   gun?: { range: number; damage: number; interval: number }
+  /** 火船：不开火，抵达最近的工事（或航线终点）时自爆，对工事造成伤害，自己随即沉没。 */
+  suicide?: {
+    /** 离最近的工事不到这么远就引爆。 */
+    trigger: number
+    /** 爆炸半径：半径内的工事都受伤。 */
+    radius: number
+    /** 最近的那座工事受到的伤害；半径内其余工事按 `splash` 比例受伤。 */
+    damage: number
+    splash: number
+  }
   /** 命中判定半径（炮弹落点溅射用）。 */
   radius: number
   /** 船长，渲染与溅射用。 */
@@ -137,6 +147,22 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
     radius: 2.5,
     length: 7,
     gun: { range: 22, damage: 10, interval: 2.8 },
+  },
+  fireship: {
+    kind: 'fireship',
+    name: '火船',
+    hp: 80,
+    armor: 0,
+    threat: 7,
+    unlockAct: 2,
+    weapon: 'bolt',
+    speed: 3.4,
+    landDamage: 0,
+    steal: 0,
+    bounty: 14,
+    suicide: { trigger: 10, radius: 12, damage: 70, splash: 0.4 },
+    radius: 1.6,
+    length: 4,
   },
   gunboat: {
     kind: 'gunboat',
@@ -799,7 +825,7 @@ export const ACTS: Readonly<Record<ActId, ActDef>> = {
     assaults: 5,
     budget: [24, 5],
     climax: 2,
-    enemies: ['skiff', 'longboat', 'gunboat', 'transport'],
+    enemies: ['skiff', 'longboat', 'gunboat', 'transport', 'fireship'],
     prongs: [1, 1, 2, 1, 2, 3],
     reward: 160,
   },
@@ -808,11 +834,84 @@ export const ACTS: Readonly<Record<ActId, ActDef>> = {
     assaults: 5,
     budget: [44, 7],
     climax: 2.2,
-    enemies: ['longboat', 'gunboat', 'transport', 'raider'],
+    enemies: ['longboat', 'gunboat', 'transport', 'raider', 'fireship'],
     // 第三幕：常规进攻就两路起步，总攻四个登陆口一起打（全面战争）。
     prongs: [2, 2, 3, 2, 3, 4],
     reward: 0,
   },
+}
+
+/** 战术：蜂群 = 第一幕的默认打法（行为与 1.18.0 之前一致），其余三种第二幕起由指挥官挑选。 */
+export type TacticId = 'swarm' | 'suppress' | 'feint' | 'fireship'
+export interface TacticDef {
+  id: TacticId
+  name: string
+  unlockAct: ActId
+  /** 一句话讲清它是什么、该怎么应对（HUD 与文档用）。 */
+  blurb: string
+}
+export const TACTICS: Readonly<Record<TacticId, TacticDef>> = {
+  swarm: { id: 'swarm', name: '蜂群', unlockAct: 1, blurb: '大量小船同时冲登陆口：用溅射' },
+  suppress: {
+    id: 'suppress',
+    name: '掩护突击',
+    unlockAct: 2,
+    blurb: '炮艇先在射程外压制工事，运输船等压制开始后再冲：重击链远程点掉炮艇',
+  },
+  feint: {
+    id: 'feint',
+    name: '佯攻',
+    unlockAct: 2,
+    blurb: '护卫舰那一路先出小股船吸火，母船主攻那一路晚几秒才放：侦察链看穿主攻方向',
+  },
+  fireship: {
+    id: 'fireship',
+    name: '火船',
+    unlockAct: 2,
+    blurb: '点燃的空船直冲最近的工事自爆：在走廊前段击沉它们',
+  },
+}
+/** 第二幕起指挥官在这三种之间轮换（蜂群只在第一幕）。 */
+export const TACTIC_POOL: readonly TacticId[] = ['suppress', 'fireship', 'feint']
+
+/** 战术数值（秒、米）。 */
+export const TACTIC_TUNING = {
+  suppress: {
+    /** 炮艇在离登陆口这么远的航线上停下来压制（比箭塔射程外，在炮艇自己的射程内）。 */
+    standoff: 24,
+    /** 炮艇停下压制多久才继续前进。 */
+    holdSeconds: 10,
+    /** 运输船等非炮艇：比放行命令晚这么久才出发（炮艇已经到位压制）。 */
+    lead: 5,
+    /** 进攻预算里分给炮艇的比例。 */
+    gunboatShare: 0.4,
+  },
+  feint: {
+    /** 每一路佯攻出几艘小船，占预算的上限比例。 */
+    decoyBoats: 3,
+    decoyShare: 0.25,
+    /** 母船主攻那一路比放行命令晚几秒。 */
+    mainDelay: 8,
+  },
+  fireship: {
+    /** 进攻预算里分给火船的比例，以及至少几艘。 */
+    share: 0.4,
+    minCount: 2,
+  },
+} as const
+
+/** 母船舷炮（第二幕加装后）：集结/出击时往岸边靠近一些，周期性炮击射程内最近的工事（只掉耐久，不会打死、不碰防线）。 */
+export const BROADSIDE = {
+  fromAct: 2 as ActId,
+  /** 集结时朝岛方向靠近走廊入口多少米（吊下水的小船排位同步外移）、靠近的速度。 */
+  advance: 12,
+  advanceSpeed: 1.5,
+  range: 46,
+  damage: 6,
+  interval: 9,
+  /** 靠岸停稳后第一炮的等待。 */
+  firstDelay: 4,
+  speed: 30,
 }
 
 /** 海盗指挥官与舰队的节奏参数（秒、单位/秒）。 */

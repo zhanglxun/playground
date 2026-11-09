@@ -20,6 +20,7 @@ import { seaMap, type SeaMap } from './map/seaMap'
 import { buildRoute, routePose } from './routes'
 import { COMMANDER } from './defenseData'
 import { paint } from './models/legacy'
+import { getEnemyBoatModel } from './fireshipModel'
 import { MOTHERSHIP_MODEL, getBoatModel } from './models'
 import { getTierModel } from './tierModels'
 import type { TierModel } from './models/contract'
@@ -41,7 +42,7 @@ const WATER_Y = 0
 // Compatibility exports retained for the existing MVP geometry checks.
 export { towerBaseGeometry, towerHeadGeometry } from './models/legacy'
 export function boatGeometry(kind: EnemyKind): THREE.BufferGeometry {
-  return getBoatModel(kind).geometry
+  return getEnemyBoatModel(kind).geometry
 }
 
 /**
@@ -454,7 +455,7 @@ export function createDefenseRenderer(): DefenseRenderer {
   const escortGeos = new Map<EnemyKind, THREE.BufferGeometry>()
   for (const look of Object.values(ESCORT_LOOK))
     if (!escortGeos.has(look.kind))
-      escortGeos.set(look.kind, track(getBoatModel(look.kind).geometry))
+      escortGeos.set(look.kind, track(getEnemyBoatModel(look.kind).geometry))
   const emesh = new THREE.InstancedMesh(escortGeos.get(ESCORT_LOOK[1].kind)!, vertexMat, 4)
   emesh.count = 0
   emesh.castShadow = true
@@ -561,7 +562,9 @@ export function createDefenseRenderer(): DefenseRenderer {
   for (const pad of PADS) nodes.set(pad.id, makeNode(pad))
 
   // ---- 敌人：每种一个实例化批次，外加一批血条 ----
-  const boatModels = new Map(Object.keys(ENEMIES).map((id) => [id, getBoatModel(id)]))
+  const boatModels = new Map(
+    (Object.keys(ENEMIES) as EnemyKind[]).map((id) => [id, getEnemyBoatModel(id)]),
+  )
   const enemyMeshes = {} as Record<EnemyKind, THREE.InstancedMesh>
   for (const kind of Object.keys(ENEMIES) as EnemyKind[]) {
     const geo = track(boatModels.get(kind)!.geometry)
@@ -687,6 +690,14 @@ export function createDefenseRenderer(): DefenseRenderer {
           burst(e.x, GROUND_Y + e.y, e.z, 5, [0.75, 0.75, 0.75], 2, 1.4)
         } else if (e.type === 'enemyShot') {
           burst(e.x, 1.2, e.z, 4, e.weapon === 'shell' ? [1, 0.65, 0.2] : [0.9, 0.8, 0.55], 1, 0.5)
+        } else if (e.type === 'broadside') {
+          // 舷炮：母船舷侧一团细小的火光与烟（保持细圆点，不拖尾）。
+          burst(e.x, 3, e.z, 8, [1, 0.8, 0.45], 3, 2)
+          burst(e.x, 3, e.z, 5, [0.7, 0.7, 0.7], 1.6, 1.4)
+        } else if (e.type === 'blast') {
+          // 火船自爆：火球 + 黑烟，范围比炮弹命中大。
+          burst(e.x, WATER_Y + 1.2, e.z, 22, [1, 0.55, 0.15], 8, 3.6)
+          burst(e.x, WATER_Y + 1.6, e.z, 14, [0.26, 0.25, 0.24], 4, 2)
         } else if (e.type === 'splash') {
           if (e.weapon !== 'shell') {
             burst(e.x, WATER_Y + 0.5, e.z, 5, e.hit ? [0.8, 0.65, 0.4] : [0.7, 0.9, 1], 2, 1)
@@ -747,7 +758,11 @@ export function createDefenseRenderer(): DefenseRenderer {
         const diff = Math.atan2(Math.sin(target - shipYaw), Math.cos(target - shipYaw))
         shipYaw += diff * Math.min(1, dt * 0.9)
         const bob = Math.sin(time * 0.6) * 0.06
-        mothership.position.set(a.x, WATER_Y + bob, a.z)
+        mothership.position.set(
+          a.x + m.inshoreDir[0] * m.inshore,
+          WATER_Y + bob,
+          a.z + m.inshoreDir[1] * m.inshore,
+        )
         mothership.rotation.set(
           Math.sin(time * 0.45) * 0.008,
           shipYaw,

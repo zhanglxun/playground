@@ -1,13 +1,24 @@
 import { describe, expect, it } from 'vitest'
-import { ACTS, COMMANDER, ENEMIES, type ActId, type EnemyKind } from './defenseData'
+import {
+  ACTS,
+  BROADSIDE,
+  COMMANDER,
+  ENEMIES,
+  TACTIC_TUNING,
+  type ActId,
+  type EnemyKind,
+  type TacticId,
+} from './defenseData'
 import { seaMap } from './map/seaMap'
 import {
   assaultBudget,
   composeSquad,
+  composeTacticSquad,
   escortsFor,
   formationSlot,
   freshCommander,
   freshMothership,
+  pickTactics,
   rankGates,
   ringAhead,
   ringDelta,
@@ -29,6 +40,9 @@ interface Launch {
   wait: number
   prong: number
   role: 'assault' | 'scout'
+  delay?: number
+  hold?: { back: number; seconds: number }
+  suppressLead?: number
 }
 
 /** 假宿主：放下的船都算活着，直到 `kill()`；侦察船一放出去就算回报（模拟里由船自己回去报信）。 */
@@ -267,5 +281,192 @@ describe('选目标与多路进攻', () => {
     }
     expect(run(0)).toBeGreaterThan(COMMANDER.tension)
     expect(run(2)).toBeLessThan(COMMANDER.tension)
+  })
+})
+
+describe('指挥官的战术（第二幕起）', () => {
+  const pickAll = (act: ActId, tension: number, hurt: boolean) => {
+    const c = { ...freshCommander(), act, tension }
+    const picks: TacticId[][] = []
+    for (let i = 0; i < ACTS[act].assaults; i++) {
+      c.assault = i
+      const table = ACTS[act].prongs
+      const tactics = pickTactics(c, table[Math.min(i, table.length - 1)]!)
+      picks.push(tactics)
+      c.actTactics.push(tactics[0]!)
+      c.lastTactic = tactics[0]!
+      c.lastHurt = hurt
+    }
+    return picks
+  }
+
+  it('第一幕永远是蜂群，编队与此前完全一致', () => {
+    expect(pickTactics(freshCommander(), 1)).toEqual(['swarm'])
+    const c = { ...freshCommander(), act: 2 as ActId }
+    for (const budget of [10, 24, 40])
+      expect(composeTacticSquad(c, budget, 99, ['swarm'])).toEqual(composeSquad(c, budget, 99))
+  })
+
+  it('第二幕的常规进攻里，三种战术各至少出现一次（不论紧张度与上一轮结果）', () => {
+    for (const tension of [0, 0.3, 0.5, 0.7, 1])
+      for (const hurt of [false, true]) {
+        const primaries = pickAll(2, tension, hurt).map((t) => t[0])
+        for (const t of ['suppress', 'feint', 'fireship'] as const)
+          expect(primaries, `tension ${tension} hurt ${hurt}`).toContain(t)
+        // 佯攻只会出现在多路进攻里。
+        primaries.forEach((t, i) => {
+          if (t === 'feint') expect(ACTS[2].prongs[i]).toBeGreaterThanOrEqual(2)
+        })
+      }
+  })
+
+  it('选战术是确定性的：同样的状态选出同样的战术；没得手就换，得手可以再来', () => {
+    const base = {
+      ...freshCommander(),
+      act: 2 as ActId,
+      assault: 3,
+      actTactics: ['suppress', 'fireship', 'feint'] as TacticId[],
+    }
+    const a = pickTactics({ ...base, lastTactic: 'feint', lastHurt: false }, 1)
+    expect(pickTactics({ ...base, lastTactic: 'feint', lastHurt: false }, 1)).toEqual(a)
+    expect(pickTactics({ ...base, lastTactic: 'fireship', lastHurt: false }, 1)[0]).not.toBe(
+      'fireship',
+    )
+    expect(pickTactics({ ...base, lastTactic: 'fireship', lastHurt: true }, 1)[0]).toBe('fireship')
+  })
+
+  it('第三幕常规进攻混用两种战术；总攻：第二幕佯攻 + 火船，第三幕三种齐上', () => {
+    const c = { ...freshCommander(), act: 3 as ActId, assault: 2 }
+    const mix = pickTactics(c, 3)
+    expect(mix).toHaveLength(2)
+    expect(new Set(mix).size).toBe(2)
+    expect(pickTactics({ ...c, assault: ACTS[3].assaults }, 4).sort()).toEqual([
+      'feint',
+      'fireship',
+      'suppress',
+    ])
+    expect(pickTactics({ ...c, act: 2, assault: ACTS[2].assaults }, 3).sort()).toEqual([
+      'feint',
+      'fireship',
+    ])
+  })
+
+  it('火船不进常规编队，只在火船战术里出场并排在最前', () => {
+    for (const act of [2, 3] as const) {
+      const c = { ...freshCommander(), act, assault: 1 }
+      expect(composeSquad(c, 60, 99)).not.toContain('fireship')
+      const squad = composeTacticSquad(c, 40, 99, ['fireship'])
+      expect(squad.slice(0, 2)).toEqual(['fireship', 'fireship'])
+      expect(squad.reduce((s, k) => s + ENEMIES[k].threat, 0)).toBeLessThanOrEqual(40)
+    }
+    const suppress = composeTacticSquad({ ...freshCommander(), act: 2 as ActId }, 40, 99, [
+      'suppress',
+    ])
+    expect(suppress[0]).toBe('gunboat')
+    expect(suppress).toContain('transport')
+  })
+
+  /** 打到集结，返回指挥官放出来的进攻船（按出场顺序）。 */
+  const muster = (over: Partial<CommanderState>) => {
+    const c = { ...freshCommander(), act: 2 as ActId, timer: 0, ...over }
+    const m = freshMothership(map, 2)
+    const tactics: TacticId[][] = []
+    const h = host(c, { onTactic: (t) => tactics.push([...t]) })
+    runUntil(c, m, h, () => c.phase === 'assault', 900)
+    runUntil(c, m, h, () => !c.prongs.some((p) => p.queue.length), 300)
+    return { c, m, h, tactics }
+  }
+
+  it('掩护突击：炮艇带压制命令，运输船等压制开始后才冲；选中的战术进入状态并发出事件', () => {
+    const { c, h, tactics } = muster({ assault: 0 })
+    expect(c.tactics).toEqual(['suppress'])
+    expect(tactics).toEqual([['suppress']])
+    const boats = h.launched.filter((l) => l.role === 'assault')
+    const guns = boats.filter((b) => b.kind === 'gunboat')
+    const rest = boats.filter((b) => b.kind !== 'gunboat')
+    expect(guns.length).toBeGreaterThan(0)
+    expect(rest.some((b) => b.kind === 'transport')).toBe(true)
+    for (const g of guns)
+      expect(g.hold).toEqual({
+        back: TACTIC_TUNING.suppress.standoff,
+        seconds: TACTIC_TUNING.suppress.holdSeconds,
+      })
+    for (const r of rest) expect(r.suppressLead).toBe(TACTIC_TUNING.suppress.lead)
+    // 炮艇排在队列前面（先吊下水、先出发）。
+    expect(boats.indexOf(guns[0]!)).toBeLessThan(boats.indexOf(rest[0]!))
+  })
+
+  it('佯攻：护卫舰那一路先出小股小船、不延迟；母船主攻那一路晚几秒才放', () => {
+    const { c, h } = muster({ assault: 2, actTactics: ['suppress', 'fireship'] })
+    expect(c.tactics).toEqual(['feint'])
+    expect(c.prongs).toHaveLength(2)
+    expect(c.prongs[0]!.source).toBe(-1)
+    expect(c.prongs[1]!.decoy).toBe(true)
+    expect(c.prongs[0]!.decoy).toBe(false)
+    const boats = h.launched.filter((l) => l.role === 'assault')
+    const decoy = boats.filter((b) => b.prong === 1)
+    const main = boats.filter((b) => b.prong === 0)
+    expect(decoy.length).toBeGreaterThan(0)
+    expect(decoy.length).toBeLessThanOrEqual(TACTIC_TUNING.feint.decoyBoats)
+    expect(decoy.every((b) => b.kind === 'skiff' && !b.delay)).toBe(true)
+    expect(main.length).toBeGreaterThan(decoy.length)
+    expect(main.every((b) => b.delay === TACTIC_TUNING.feint.mainDelay)).toBe(true)
+  })
+
+  it('火船战术：火船打头出场，不带压制命令', () => {
+    const { c, h } = muster({ assault: 1, actTactics: ['suppress'], lastTactic: 'suppress' })
+    expect(c.tactics).toEqual(['fireship'])
+    const boats = h.launched.filter((l) => l.role === 'assault')
+    expect(boats[0]!.kind).toBe('fireship')
+    expect(boats.filter((b) => b.kind === 'fireship').length).toBeGreaterThanOrEqual(2)
+    for (const b of boats.filter((b) => b.kind === 'fireship')) {
+      expect(b.hold).toBeUndefined()
+      expect(b.suppressLead).toBeUndefined()
+    }
+  })
+})
+
+describe('母船舷炮', () => {
+  const run = (act: ActId) => {
+    const c = { ...freshCommander(), act, timer: 0 }
+    const m = freshMothership(map, act)
+    const shots: { from: readonly [number, number]; range: number; damage: number }[] = []
+    const h = host(c, {
+      fireBroadside: (from, range, damage) => {
+        shots.push({ from, range, damage })
+        return true
+      },
+    })
+    runUntil(c, m, h, () => c.phase === 'assault', 900)
+    const settled: number[] = []
+    for (let i = 0; i < 40 / DT; i++) {
+      stepCommander(c, m, h, DT)
+      if (i % 20 === 0) settled.push(m.inshore)
+    }
+    return { c, m, shots, settled }
+  }
+
+  it('第一幕不开炮、也不靠岸', () => {
+    const { shots, m } = run(1)
+    expect(shots).toHaveLength(0)
+    expect(m.inshore).toBe(0)
+  })
+
+  it('第二幕起集结时朝岸边靠近，停稳后按固定间隔开炮', () => {
+    const { shots, m, c, settled } = run(2)
+    expect(m.inshore).toBeCloseTo(BROADSIDE.advance, 1)
+    // 平滑靠近：相邻采样不超过速度上限。
+    for (let i = 1; i < settled.length; i++)
+      expect(settled[i]! - settled[i - 1]!).toBeLessThanOrEqual(BROADSIDE.advanceSpeed + 1e-6)
+    expect(shots.length).toBeGreaterThanOrEqual(2)
+    expect(shots[0]!.damage).toBe(BROADSIDE.damage)
+    expect(shots[0]!.range).toBe(BROADSIDE.range)
+    // 开炮位置 = 环线位置朝岛偏出去的那一截。
+    const ring = map.ringPoint(m.s)
+    expect(Math.hypot(shots[0]!.from[0] - ring.x, shots[0]!.from[1] - ring.z)).toBeCloseTo(
+      BROADSIDE.advance,
+      1,
+    )
+    expect(c.phase).toBe('assault')
   })
 })
