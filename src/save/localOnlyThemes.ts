@@ -11,8 +11,7 @@
  */
 export const LOCAL_ONLY_THEME_IDS: ReadonlySet<string> = new Set<string>([
   // 珊瑚群岛 2026-10-27 正式接入，已移出。
-  // 崖岛要塞 2026-11 转型海防塔防（1.17.0 计划），MVP 阶段只在开发环境、只存本机。
-  'cliff-fortress',
+  // 崖岛要塞 2026-11-10 正式接入，已移出。
 ])
 
 /**
@@ -21,7 +20,7 @@ export const LOCAL_ONLY_THEME_IDS: ReadonlySet<string> = new Set<string>([
  * （`game_saves`）下面——主存档不上云，海防推送就会被 RPC 以 `active save not found` 拒绝。
  * 试同步结束、主题毕业时，连同 `LOCAL_ONLY_THEME_IDS` 里的条目一起删。
  */
-export const CLOUD_SYNC_TRIAL_THEME_IDS: ReadonlySet<string> = new Set<string>(['cliff-fortress'])
+export const CLOUD_SYNC_TRIAL_THEME_IDS: ReadonlySet<string> = new Set<string>([])
 
 /** 云同步要不要跳过这个主题的存档：只存本机、且不在试同步名单里。 */
 export function skipsCloudSync(themeId: string): boolean {

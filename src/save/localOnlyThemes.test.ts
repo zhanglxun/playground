@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { isLocalOnlyTheme, skipsCloudSync } from './localOnlyThemes'
 
 describe('只存本机名单与试同步名单', () => {
-  it('崖岛要塞仍算在建主题，但允许试同步云端（海防云存档依赖云端主存档）', () => {
-    expect(isLocalOnlyTheme('cliff-fortress')).toBe(true)
+  it('崖岛要塞 2026-11-10 已毕业：不再只存本机，存档照常上云', () => {
+    expect(isLocalOnlyTheme('cliff-fortress')).toBe(false)
     expect(skipsCloudSync('cliff-fortress')).toBe(false)
   })
   it('已毕业的主题不跳过', () => {

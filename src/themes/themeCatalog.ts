@@ -23,9 +23,9 @@ const CLIFF_FORTRESS_ENTRY: ThemeCatalogEntry = {
   title: '崖岛要塞 · 海防战',
   description: '海盗从海上来！在要塞与海湾架起岸防炮，守住码头和六边形要塞，一波比一波更猛。',
   icon: '🏰',
-  // MVP（2026-11）：只有一种工事、两条航线，只在开发环境出现；条件之后按正式主题再定。
+  // 2026-11-10 正式接入，按新主题的标准带条件开放。
   availability: 'playable',
-  unlock: { kind: 'always' },
+  unlock: { kind: 'themes-visited', count: 3 },
 }
 
 export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
@@ -147,8 +147,8 @@ export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
     availability: 'playable',
     unlock: { kind: 'themes-visited', count: 3 },
   },
-  // 崖岛要塞 MVP：只在开发环境出现（和注册表保持一致）。
-  ...(import.meta.env.DEV ? [CLIFF_FORTRESS_ENTRY] : []),
+  // 崖岛要塞：2026-11-10 正式接入（和注册表保持一致）。
+  CLIFF_FORTRESS_ENTRY,
   {
     id: 'golden-peak-lake',
     cityName: '金峰镜湖',
