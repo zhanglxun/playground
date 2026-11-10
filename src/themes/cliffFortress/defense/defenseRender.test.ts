@@ -25,7 +25,7 @@ function faceNormal(g: THREE.BufferGeometry, i: number): THREE.Vector3 {
 }
 
 describe('海防渲染模型', () => {
-  it.each(Object.keys(ENEMIES) as EnemyKind[])('%s：船首朝 +x、船底朝下、面数克制', (kind) => {
+  it.each((Object.keys(ENEMIES) as EnemyKind[]).filter((k) => !ENEMIES[k].ground))('%s：船首朝 +x、船底朝下、面数克制', (kind) => {
     const g = boatGeometry(kind)
     g.computeBoundingBox()
     const box = g.boundingBox!

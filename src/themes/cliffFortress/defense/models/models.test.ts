@@ -23,7 +23,9 @@ function inspect(g: THREE.BufferGeometry, budget: number) {
 describe('海防模型契约', () => {
   it('每个玩法 id 都有模型，灰盒仅给未交付的 id 使用', () => {
     for (const def of TOWER_LIST) expect(TOWER_MODELS[def.id]).toBeTypeOf('function')
-    for (const id of Object.keys(ENEMIES)) expect(BOAT_MODELS[id]).toBeTypeOf('function')
+    // 登陆兵（`ground`）不是船，用甲板船员小人绘制，没有船模型。
+    for (const [id, def] of Object.entries(ENEMIES))
+      if (!def.ground) expect(BOAT_MODELS[id]).toBeTypeOf('function')
   })
   it.each(Object.keys(TOWER_MODELS))(
     '%s：三级形态、局部炮口、炮座占地、有限顶点与三角形预算',

@@ -52,7 +52,8 @@ describe('补给站位与码头位：从地形推导，落在陆地上', () => {
       for (let j = i + 1; j < DEPOT_PADS.length; j++)
         expect(
           Math.hypot(DEPOT_PADS[i]!.x - DEPOT_PADS[j]!.x, DEPOT_PADS[i]!.z - DEPOT_PADS[j]!.z),
-        ).toBeGreaterThan(15)
+        // 桥头炮位占了北部平顶的一部分，补给站位在剩下的可建地面里仍要拉开（> 10）。
+        ).toBeGreaterThan(10)
   })
 
   it('码头位：水侧最近净空 ≥ 2.5 的水格 ≤ 8，水路通母船环线，离登陆口远', () => {
@@ -72,9 +73,9 @@ describe('补给站位与码头位：从地形推导，落在陆地上', () => {
       expect(Math.hypot(gun.x - dock.x, gun.z - dock.z)).toBeGreaterThan(6)
   })
 
-  it('补给包位 ≥ 10 个（补给车开得到的）：全在可建造地面与陆地上，离炮位够远、互相有间距，落在巡逻路线上', () => {
+  it('补给包位 ≥ 8 个（补给车开得到的；同时最多刷 6 个，够轮换）：全在可建造地面与陆地上，离炮位够远、互相有间距，落在巡逻路线上', () => {
     const slots = packSlots(PADS)
-    expect(slots.length).toBeGreaterThanOrEqual(10)
+    expect(slots.length).toBeGreaterThanOrEqual(ECONOMY.pack.max + 2)
     const loop = patrolLoop()
     for (const s of slots) {
       expect(containsPoint(s.x, s.z, CLIFF_LAYOUT.main), `slot ${s.id}`).toBe(true)

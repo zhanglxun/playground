@@ -12,22 +12,23 @@ export function formatDefenseLayout(layout: DefenseLayout, header: string): stri
     const g = layout.gates[id]
     return `    ${id}: { x: ${n(g.x)}, z: ${n(g.z)}, act: ${g.act} },`
   }).join('\n')
-  const pads = layout.pads
-    .map(
-      (p) =>
-        `    { id: '${p.id}', site: '${p.site}', zone: '${p.zone}', label: '${p.label}', x: ${n(p.x)}, z: ${n(p.z)} },`,
-    )
-    .join('\n')
   const ring = layout.ring
     ? `[\n${layout.ring.map(([x, z]) => `    [${n(x)}, ${n(z)}],`).join('\n')}\n  ]`
     : 'null'
+  const march = GATE_ORDER.map((id) => {
+    const pts = layout.march[id]
+    return pts.length === 0
+      ? `    ${id}: [],`
+      : `    ${id}: [\n${pts.map(([x, z]) => `      [${n(x)}, ${n(z)}],`).join('\n')}\n    ],`
+  }).join('\n')
   return `${header}export const DEFENSE_LAYOUT: DefenseLayout = {
   gates: {
 ${gates}
   },
-  pads: [
-${pads}
-  ],
+  hq: [${n(layout.hq[0])}, ${n(layout.hq[1])}],
+  march: {
+${march}
+  },
   ring: ${ring},
 }
 `

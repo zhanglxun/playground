@@ -30,7 +30,7 @@ import {
   type ScoutState,
 } from './pirateCommander'
 import { passiveRate, type LogisticsState } from './defenseLogistics'
-import { PADS } from './defensePads'
+import { PADS, groundPadAt } from './defensePads'
 import { createDefenseRenderer } from './defenseRender'
 import { DefenseSim, enemyPose, type CommandResult, type DefenseEvent } from './defenseSim'
 import {
@@ -226,10 +226,8 @@ function upgradeGain(from: TierDef, to: TierDef): string {
 }
 
 const SITE_NAMES: Record<SiteKind, string> = {
-  tower: '塔位',
-  high: '高地位',
-  block: '拦截位',
-  depot: '补给站位',
+  tower: '角楼位',
+  ground: '空地',
   dock: '码头位',
 }
 const PHASE_NAMES: Record<CommanderPhase, string> = {
@@ -444,7 +442,7 @@ export function createDefenseController(): DefenseController {
     const s = sim.state
     const c = s.commander
     if (s.phase === 'victory') return '海盗母船败退，崖岛守住了！'
-    if (s.phase === 'over') return '防线失守'
+    if (s.phase === 'over') return '总部失守'
     const gates = targetGates()
     const gate = gates[0] ?? '海岸'
     const others = gates.slice(1)
@@ -471,9 +469,9 @@ export function createDefenseController(): DefenseController {
         if (c.act >= 2 && c.tactics[0] !== 'swarm')
           return `${isClimax(c) ? '幕末总攻' : '海盗来袭'}：${gates.join('、')} · 战术：${tacticName()}`
         if (isClimax(c))
-          return gates.length >= 4
-            ? '全面总攻！四个登陆口同时来袭'
-            : `幕末总攻！${gates.length} 路：${gates.join('、')}`
+          return gates.length >= 2
+            ? `全面总攻！${gates.join('、')}同时来袭，登陆兵直扑总部`
+            : `幕末总攻！${gates.join('、')}`
         return `海盗来袭：${gates.join('、')}`
       }
       case 'retreat':
@@ -584,7 +582,7 @@ export function createDefenseController(): DefenseController {
           : !s.towers.size
             ? '① 右下角打开建造，选择箭塔，再点发亮的工位。'
             : s.towers.size < 2
-              ? '② 看母船往哪开：它会攻打火力最弱的登陆口。'
+              ? '② 看母船往哪开：船在滩头抢金币，放出的登陆兵沿陆路直扑总部，要在路上截住它们。'
               : c.phase === 'prep'
                 ? '③ 布好了就点「启航」，母船才会出发。'
                 : '③ 布好了就点「迎战」，不用干等母船。',
@@ -792,7 +790,9 @@ export function createDefenseController(): DefenseController {
         bestDist = PICK_RADIUS
       const plane = new THREE.Plane()
       const hit = new THREE.Vector3()
-      for (const pad of PADS) {
+      // 先认固定位（角楼、码头）与已经建了工事的地面位：工事有高度，按台面上方一点的平面求交。
+      const known = [...PADS, ...[...sim.state.towers.keys()].flatMap((id) => sim.getPad(id) ?? [])]
+      for (const pad of known) {
         plane.set(new THREE.Vector3(0, 1, 0), -(GROUND_Y + (pad.lift ?? 0) + 1))
         if (!ray.intersectPlane(plane, hit)) continue
         const d = Math.hypot(pad.x - hit.x, pad.z - hit.z)
@@ -801,7 +801,11 @@ export function createDefenseController(): DefenseController {
           best = pad.id
         }
       }
-      return best
+      if (best) return best
+      // 没点中已有的：点的是地面上的哪一格（只认可建格）。
+      plane.set(new THREE.Vector3(0, 1, 0), -GROUND_Y)
+      if (!ray.intersectPlane(plane, hit)) return null
+      return groundPadAt(hit.x, hit.z)?.id ?? null
     },
     pickPack(ray) {
       let best: number | null = null,

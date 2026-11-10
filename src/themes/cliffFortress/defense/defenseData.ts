@@ -6,11 +6,17 @@
  * 设计：docs/planning/1.18.0-崖岛海防-海盗母船战役-顶层设计.md
  */
 
-import { DEFENSE_LAYOUT } from './defenseLayout'
-
 /** 航线 id：海图走廊的 id，或者母船临时拼出来的航线 id。 */
 export type LaneId = string
-export type EnemyKind = 'skiff' | 'longboat' | 'gunboat' | 'raider' | 'transport' | 'fireship'
+export type EnemyKind =
+  | 'skiff'
+  | 'longboat'
+  | 'gunboat'
+  | 'raider'
+  | 'transport'
+  | 'fireship'
+  /** 登陆兵：船靠岸后放出来，沿陆路行军去攻占总部（不由指挥官直接派出）。 */
+  | 'marine'
 /** 六条升级链：射击 / 炮击 / 重击 / 防空 / 侦察（支援）/ 工事（拦截）。 */
 export type ChainId =
   | 'shot'
@@ -54,10 +60,10 @@ export type TierId =
   | 'shipyard'
   | 'portoffice'
 /**
- * 位类型：塔位（地面炮位 / 角楼顶）、高地位（灯塔与岬角）、拦截位（登陆口前的岸边）、
- * 补给站位（岛内空地）、码头位（出海口）。
+ * 位类型：塔位（要塞六角楼顶的固定位，只能建炮）、地面位（全图可建格上任意一格，除码头外什么都能建）、
+ * 码头位（出海口的固定位，只能建码头链）。
  */
-export type SiteKind = 'tower' | 'high' | 'block' | 'depot' | 'dock'
+export type SiteKind = 'tower' | 'ground' | 'dock'
 /** 建造面板的分类标签。 */
 export type BuildCategory = 'towers' | 'air' | 'works' | 'support' | 'logistics'
 export type WeaponKind = 'arrow' | 'bolt' | 'shell' | 'bullet'
@@ -79,7 +85,7 @@ export interface EnemyDef {
   weapon: WeaponKind
   /** 沿航线的速度，单位/秒。 */
   speed: number
-  /** 登陆成功后每次“洗劫”造成的防线耐久损失。 */
+  /** 登陆兵到了总部后，每次攻击对总部造成的耐久损失（船本身不扣总部耐久，只在滩头抢金币）。 */
   landDamage: number
   /** 登陆成功后每次“洗劫”抢走的金币。 */
   steal: number
@@ -97,6 +103,10 @@ export interface EnemyDef {
     damage: number
     splash: number
   }
+  /** 船靠岸登陆后放出多少名登陆兵（0 或省略 = 不放）。 */
+  marines?: number
+  /** 陆上单位（登陆兵）：走陆路，到总部后攻击总部；不是船。 */
+  ground?: boolean
   /** 命中判定半径（炮弹落点溅射用）。 */
   radius: number
   /** 船长，渲染与溅射用。 */
@@ -117,6 +127,7 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
     landDamage: 1,
     steal: 6,
     bounty: 6,
+    marines: 1,
     radius: 1.4,
     length: 3,
   },
@@ -132,6 +143,7 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
     landDamage: 2,
     steal: 10,
     bounty: 15,
+    marines: 2,
     radius: 1.8,
     length: 4.6,
     gun: { range: 23, damage: 7, interval: 2.1 },
@@ -148,6 +160,7 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
     landDamage: 2,
     steal: 12,
     bounty: 18,
+    marines: 2,
     radius: 1.3,
     length: 3.4,
     gun: { range: 18, damage: 3, interval: 0.45 },
@@ -164,6 +177,7 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
     landDamage: 4,
     steal: 24,
     bounty: 45,
+    marines: 5,
     radius: 2.5,
     length: 7,
     gun: { range: 22, damage: 10, interval: 2.8 },
@@ -196,9 +210,27 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
     landDamage: 2,
     steal: 14,
     bounty: 18,
+    marines: 2,
     radius: 2.2,
     length: 5,
     gun: { range: 26, damage: 12, interval: 2.8 },
+  },
+  marine: {
+    kind: 'marine',
+    name: '登陆兵',
+    hp: 38,
+    armor: 0,
+    threat: 0,
+    unlockAct: 1,
+    weapon: 'arrow',
+    speed: 3.6,
+    // 登陆兵到了总部，每次攻击对总部造成的伤害；不抢金币（抢金币是船在滩头干的）。
+    landDamage: 1,
+    steal: 0,
+    bounty: 3,
+    ground: true,
+    radius: 0.9,
+    length: 1,
   },
 }
 
@@ -793,7 +825,7 @@ export const CHAINS: Readonly<Record<ChainId, ChainDef>> = {
     name: '射击链',
     icon: '🏹',
     category: 'towers',
-    sites: ['tower', 'high'],
+    sites: ['tower', 'ground'],
     tiers: chainTiers('shot'),
   },
   artillery: {
@@ -801,7 +833,7 @@ export const CHAINS: Readonly<Record<ChainId, ChainDef>> = {
     name: '炮击链',
     icon: '💣',
     category: 'towers',
-    sites: ['tower', 'high'],
+    sites: ['tower', 'ground'],
     tiers: chainTiers('artillery'),
   },
   heavy: {
@@ -809,7 +841,7 @@ export const CHAINS: Readonly<Record<ChainId, ChainDef>> = {
     name: '重击链',
     icon: '⚒️',
     category: 'towers',
-    sites: ['tower', 'high'],
+    sites: ['tower', 'ground'],
     tiers: chainTiers('heavy'),
   },
   air: {
@@ -817,7 +849,7 @@ export const CHAINS: Readonly<Record<ChainId, ChainDef>> = {
     name: '防空链',
     icon: '🔭',
     category: 'air',
-    sites: ['tower', 'high'],
+    sites: ['tower', 'ground'],
     tiers: chainTiers('air'),
   },
   recon: {
@@ -825,7 +857,7 @@ export const CHAINS: Readonly<Record<ChainId, ChainDef>> = {
     name: '侦察链',
     icon: '📡',
     category: 'support',
-    sites: ['high'],
+    sites: ['ground'],
     tiers: chainTiers('recon'),
   },
   works: {
@@ -833,7 +865,7 @@ export const CHAINS: Readonly<Record<ChainId, ChainDef>> = {
     name: '工事链',
     icon: '🧱',
     category: 'works',
-    sites: ['block'],
+    sites: ['ground'],
     tiers: chainTiers('works'),
   },
   supply: {
@@ -841,7 +873,7 @@ export const CHAINS: Readonly<Record<ChainId, ChainDef>> = {
     name: '补给站链',
     icon: '📦',
     category: 'logistics',
-    sites: ['depot'],
+    sites: ['ground'],
     tiers: chainTiers('supply'),
   },
   harbor: {
@@ -901,7 +933,7 @@ export function migrateLegacyTower(kind: unknown, level: unknown): TierId | null
   }
   return t.id
 }
-export const LIMITS = { enemies: 80, projectiles: 128, particles: 600 }
+export const LIMITS = { enemies: 80, projectiles: 128, particles: 600, towers: 120 }
 
 export interface PadDef {
   id: string
@@ -917,18 +949,31 @@ export interface PadDef {
   scale?: number
 }
 
-/**
- * 岸上的炮位与拦截位：主岛东岸沿海一线（`coast`）与海湾西岸（`bay`）。位置在 `defenseLayout.ts`
- * （场景编辑器「海防布局」模式里摆放并保存）。
- * 要塞六个角楼顶的炮位在 `defensePads.ts` 里按六边形要塞算出。
- */
-export const SHORE_PADS: readonly PadDef[] = DEFENSE_LAYOUT.pads.map((p) => ({ ...p }))
-
 export const CORE = { maxHp: 30 }
 export const START_COINS = 300
 
-/** 登陆成功的海盗留在原地洗劫：每隔 `interval` 秒扣防线耐久并抢金币，直到被击沉。 */
-export const LANDING = { interval: 3, firstDelay: 4 }
+/** 登陆成功的海盗船留在泊位洗劫：每隔 `interval` 秒抢金币，直到被击沉；它放出的登陆兵去攻总部。 */
+export const LANDING = {
+  interval: 3,
+  firstDelay: 4,
+  /** 登陆兵到了总部后相邻两次攻击的间隔；放出时一名接一名的间隔。 */
+  hqInterval: 2,
+  marineGap: 0.7,
+}
+
+/**
+ * 登陆兵随时代变强（古代 → 火药 → 近现代）：耐久倍率、护甲、每艘船额外多带几个兵。
+ * 兵是攻占总部的唯一手段，所以它们的强度就是总部这条防线的难度。
+ */
+export const MARINE_ACT: Readonly<
+  Record<ActId, { hp: number; armor: number; extra: number }>
+> = {
+  // 数值经整局机器人扫参定下（认真布防通关且总部满血、只走射击链第三幕败、只造箭塔第三幕败）：
+  // 护甲对射击链最狠，重击 / 炮击链单发伤害高、几乎不受影响。
+  1: { hp: 1, armor: 1, extra: 1 },
+  2: { hp: 1.9, armor: 3, extra: 2 },
+  3: { hp: 3.3, armor: 7, extra: 3 },
+}
 
 /** 三幕的脚本：每幕几次常规进攻、兵力预算（基数 + 每次递增）、幕末高潮的倍数、这一幕会出的船。 */
 export interface ActDef {
@@ -961,7 +1006,7 @@ export const ACTS: Readonly<Record<ActId, ActDef>> = {
     budget: [24, 5],
     climax: 2,
     enemies: ['skiff', 'longboat', 'gunboat', 'transport', 'fireship'],
-    prongs: [1, 1, 2, 1, 2, 3],
+    prongs: [1, 1, 2, 1, 2, 2],
     reward: 160,
   },
   3: {
@@ -970,8 +1015,8 @@ export const ACTS: Readonly<Record<ActId, ActDef>> = {
     budget: [44, 7],
     climax: 2.2,
     enemies: ['longboat', 'gunboat', 'transport', 'raider', 'fireship'],
-    // 第三幕：常规进攻就两路起步，总攻四个登陆口一起打（全面战争）。
-    prongs: [2, 2, 3, 2, 3, 4],
+    // 第三幕：只有两个登陆口（海湾沙滩 + 要塞岸），常规进攻与总攻都是两路齐发。
+    prongs: [2, 2, 2, 2, 2, 2],
     reward: 0,
   },
 }

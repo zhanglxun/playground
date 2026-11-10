@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ACTS, COMMANDER, CORE, START_COINS, TIERS } from './defenseData'
+import { ACTS, COMMANDER, CORE, ENEMIES, START_COINS, TIERS } from './defenseData'
 import { CORE_POSITION, PADS } from './defensePads'
 import { DefenseSim, enemyPose, type Enemy } from './defenseSim'
 import { buildRoute } from './routes'
@@ -7,15 +7,15 @@ import { incomeShares, playCampaign, startAct } from './defenseTestKit'
 import { CLIFF_LAYOUT, containsPoint, shoreDistance } from '../cliffFortressTerrain'
 
 describe('炮位数据', () => {
-  it('25 个位（塔位 13 含 6 个角楼、高地位 4、拦截位 3、补给站位 4、码头位 1），id 不重复，全部落在陆地上', () => {
-    expect(PADS).toHaveLength(25)
+  it('炮位数据：6 个角楼、4 个补给站位、1 个码头位固定；岸上炮位与拦截位在编辑器里自由摆；id 不重复，全部落在陆地上', () => {
     expect(PADS.filter((p) => p.zone === 'fort')).toHaveLength(6)
-    expect(new Set(PADS.map((p) => p.id)).size).toBe(25)
-    expect(PADS.filter((p) => p.site === 'tower')).toHaveLength(13)
-    expect(PADS.filter((p) => p.site === 'high')).toHaveLength(4)
-    expect(PADS.filter((p) => p.site === 'block')).toHaveLength(3)
+    expect(new Set(PADS.map((p) => p.id)).size).toBe(PADS.length)
     expect(PADS.filter((p) => p.site === 'depot')).toHaveLength(4)
     expect(PADS.filter((p) => p.site === 'dock')).toHaveLength(1)
+    // 岸上摆位数量由海防布局决定，这里只守住「三类位都有、够布防」的底线。
+    expect(PADS.filter((p) => p.site === 'tower').length).toBeGreaterThanOrEqual(13)
+    expect(PADS.filter((p) => p.site === 'high').length).toBeGreaterThanOrEqual(3)
+    expect(PADS.filter((p) => p.site === 'block').length).toBeGreaterThanOrEqual(3)
     for (const pad of PADS) {
       const onLand =
         containsPoint(pad.x, pad.z, CLIFF_LAYOUT.main) ||
@@ -151,9 +151,8 @@ describe('母船战役流程', () => {
     expect([...act2].sort()).toEqual(['feint', 'fireship', 'suppress'])
     expect(tactics.some((t) => t.act === 3 && t.tactics.length >= 2)).toBe(true)
     expect(events.some((e) => e.type === 'broadside')).toBe(true)
-    // 认真布防会在火船靠近前就把它们击沉；防线薄的玩家才会吃到自爆。
-    const weak = playCampaign('arrows').sim.drainEvents()
-    expect(weak.some((e) => e.type === 'blast')).toBe(true)
+    // 火船自爆（认真布防在火船靠近前就击沉它们）见 defenseTactics.test.ts；这里不再拿一级箭塔的玩家去赌它——
+    // 总部改版后登陆兵护甲让箭塔在第三幕失效，但第二幕的火船仍会被箭塔全数击沉。
   })
 
   it('侦察船从母船出发、原路回到母船；进攻船从船舷边排队出发，各走偏移航线，一直在水上', () => {
@@ -182,11 +181,12 @@ describe('母船战役流程', () => {
         const p = enemyPose(e)
         const land =
           containsPoint(p.x, p.z, CLIFF_LAYOUT.main) || containsPoint(p.x, p.z, CLIFF_LAYOUT.fort)
-        expect(land, `enemy ${e.id}`).toBe(false)
+        // 登陆兵在陆上行军，只有船必须一直在水上。
+        if (!ENEMIES[e.kind].ground) expect(land, `enemy ${e.id}`).toBe(false)
       }
       // 没有工事：让船自己登陆后清场，好走完一次进攻。
       if (sim.state.commander.phase === 'assault')
-        for (const e of sim.state.enemies) if (e.landed) e.hp = 0
+        for (const e of sim.state.enemies) if (e.landed || ENEMIES[e.kind].ground) e.hp = 0
       for (const e of sim.state.enemies)
         if (e.alive && e.hp <= 0) {
           e.alive = false
@@ -231,34 +231,42 @@ describe('母船战役流程', () => {
     expect(sim.drainEvents().some((e) => e.type === 'scout' && e.result === 'lost')).toBe(true)
   })
 
-  it('测试台：跳到第三幕总攻，立即出击，四路同时来袭', () => {
+  it('测试台：跳到第三幕总攻，立即出击，两路同时来袭', () => {
     const sim = new DefenseSim(PADS)
     sim.debugJump(3, ACTS[3].assaults)
     expect(sim.act).toBe(3)
     expect(sim.state.coins).toBeGreaterThanOrEqual(2600)
-    expect(sim.state.mothership.escorts).toHaveLength(3)
+    expect(sim.state.mothership.escorts).toHaveLength(1)
     sim.debugAssaultNow()
     for (let i = 0; i < 20 * 120 && sim.state.commander.phase !== 'assault'; i++) sim.step(0.05)
     expect(sim.state.commander.phase).toBe('assault')
-    expect(new Set(sim.state.commander.prongs.map((p) => p.gate)).size).toBe(4)
+    expect(new Set(sim.state.commander.prongs.map((p) => p.gate)).size).toBe(2)
   })
 
-  it('登陆成功的海盗留在岸上洗劫：扣防线耐久、抢金币，直到被击沉；击沉前这次进攻不算完', () => {
+  it('船靠岸：留在泊位抢金币、不扣总部耐久，同时放出登陆兵；兵沿陆路走到总部才扣耐久；击沉前这次进攻不算完', () => {
     const sim = startAct(new DefenseSim(PADS))
     sim.hurry()
-    let landed: Enemy | undefined
-    for (let i = 0; i < 20 * 200 && !landed; i++) {
+    let ship: Enemy | undefined
+    for (let i = 0; i < 20 * 200 && !ship; i++) {
       sim.step(0.05)
-      landed = sim.state.enemies.find((e) => e.landed)
+      ship = sim.state.enemies.find((e) => e.landed && !ENEMIES[e.kind].ground)
     }
-    expect(landed).toBeDefined()
+    expect(ship).toBeDefined()
     const coins = sim.state.coins
     const hp = sim.state.coreHp
+    // 船在滩头洗劫：抢金币；总部耐久不动（兵还在路上）。
     for (let i = 0; i < 20 * 8; i++) sim.step(0.05)
-    expect(sim.state.coreHp).toBeLessThan(hp)
     expect(sim.state.coins).toBeLessThan(coins)
-    expect(sim.drainEvents().some((e) => e.type === 'raid')).toBe(true)
-    expect(landed!.alive).toBe(true)
+    expect(sim.state.coreHp).toBe(hp)
+    const marines = sim.state.enemies.filter((e) => e.kind === 'marine')
+    expect(marines.length).toBeGreaterThanOrEqual(ENEMIES[ship!.kind].marines ?? 1)
+    // 没有炮塔拦截：兵走完行军路线，到总部开始攻击。
+    for (let i = 0; i < 20 * 150 && sim.state.coreHp === hp; i++) sim.step(0.05)
+    expect(sim.state.coreHp).toBeLessThan(hp)
+    const events = sim.drainEvents()
+    expect(events.some((e) => e.type === 'raid' && e.hq === true)).toBe(true)
+    expect(events.some((e) => e.type === 'raid' && !e.hq && e.stolen > 0)).toBe(true)
+    expect(ship!.alive).toBe(true)
     expect(sim.state.commander.phase).toBe('assault')
   })
 

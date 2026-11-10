@@ -2,6 +2,7 @@ import {
   CORE,
   INCOME_SOURCES,
   TACTICS,
+  LIMITS,
   TIERS,
   canBuildOn,
   isTierId,
@@ -75,7 +76,8 @@ function parseIncome(v: unknown): Record<IncomeSource, number> | undefined {
 /** Reject malformed or cross-era saves atomically; never partially overwrite a running game. */
 export function parseCheckpoint(
   value: unknown,
-  pads: ReadonlyMap<string, PadDef>,
+  /** 按 id 取位（固定位 + 地面位）；取不到说明存档里有不存在的位。 */
+  padOf: (id: string) => PadDef | undefined,
 ): DefenseCheckpoint | null {
   if (
     !object(value) ||
@@ -89,13 +91,13 @@ export function parseCheckpoint(
     !finite(value.coreHp, 1, CORE.maxHp) ||
     !integer(value.best, 0, 1000) ||
     !Array.isArray(value.towers) ||
-    value.towers.length > pads.size
+    value.towers.length > LIMITS.towers
   )
     return null
   const towers: Tower[] = []
   const seen = new Set<string>()
   for (const t of value.towers) {
-    if (!object(t) || typeof t.padId !== 'string' || !pads.has(t.padId) || seen.has(t.padId))
+    if (!object(t) || typeof t.padId !== 'string' || !padOf(t.padId) || seen.has(t.padId))
       return null
     let kind = value.version === 2 ? migrateLegacyTower(t.kind, t.level) : t.kind
     // 旧存档的三级塔可能迁到当幕还没解锁的级：退回到当幕允许的最高级。
@@ -108,7 +110,7 @@ export function parseCheckpoint(
     if (
       !isTierId(kind) ||
       // 位类型要对得上这条链（旧存档的塔都在塔位 / 高地位上，天然满足）。
-      !canBuildOn(TIERS[kind].chain, pads.get(t.padId)!.site) ||
+      !canBuildOn(TIERS[kind].chain, padOf(t.padId)!.site) ||
       TIERS[kind].unlockAct > (value.act as number) ||
       (t.state !== 'ok' && t.state !== 'ruin') ||
       !finite(t.hp, 0, 1e5) ||

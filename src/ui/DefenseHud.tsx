@@ -10,7 +10,7 @@ interface DefenseHudProps {
 
 /**
  * 海防塔防的常驻显示（崖岛要塞）——只做显示，不放控制：
- * - 底部居中一条窄的防线耐久条；
+ * - 底部居中一条窄的总部耐久条；
  * - 顶部居中一行短提示（操作反馈 / 已选工事，等着点炮位）；
  * - 失守 / 胜利时居中的弹窗。
  * 幕与母船动向、启航/迎战在左侧 `FleetStatusCard`；建造与选中工事的升级/维修/拆除在右侧抽屉
@@ -59,10 +59,10 @@ export function DefenseHudView({
             coreLow ? 'defense-corebar defense-scope low' : 'defense-corebar defense-scope'
           }
           role="img"
-          aria-label={`防线耐久 ${view.coreHp} / ${view.coreMax}。${summary.join('，')}`}
+          aria-label={`总部耐久 ${view.coreHp} / ${view.coreMax}。${summary.join('，')}`}
         >
           <div className="defense-corebar-main" aria-hidden="true">
-            <span>🏰 {coreLow ? '告急' : '防线'}</span>
+            <span>🏰 {coreLow ? '总部告急' : '总部'}</span>
             <span className="defense-corebar-track">
               <span className="defense-corebar-fill" style={{ width: `${corePercent}%` }} />
             </span>
@@ -83,10 +83,10 @@ export function DefenseHudView({
         </div>
       )}
       {view.phase === 'over' && (
-        <div className="defense-over" role="alertdialog" aria-label="防线失守">
-          <strong>防线失守了</strong>
+        <div className="defense-over" role="alertdialog" aria-label="总部失守">
+          <strong>总部失守了</strong>
           <p>
-            最远守到：<b>{view.bestLabel}</b>。看母船往哪开，提前在那个登陆口布防。
+            最远守到：<b>{view.bestLabel}</b>。看母船往哪开，守住登陆兵去总部的必经之路（海滩、折桥、要塞门口）。
           </p>
           <button
             type="button"

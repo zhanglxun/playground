@@ -105,23 +105,24 @@ describe('工事链：拖慢、拖住洗劫、吸引火力', () => {
 
   it('武装敌船优先打最近的工事：木栅能挡下本来打向炮塔的火力', () => {
     const sim = new DefenseSim(PADS)
-    place(sim, 'block-1', 'stonewall')
+    place(sim, 'block-5', 'stonewall')
     place(sim, 'bay-2', 'arrow')
-    const p = pad('block-1')
+    const p = pad('block-5')
     const e = boat(3, [p.x + 12, p.z], [p.x + 13, p.z], 0)
     e.kind = 'gunboat'
     e.gunCooldown = 0
     sim.state.enemies.push(e)
     sim.state.commander.timer = 1e6
     sim.step(0.05)
-    expect(sim.state.shells.some((s) => s.targetPad === 'block-1')).toBe(true)
+    expect(sim.state.shells.some((s) => s.targetPad === 'block-5')).toBe(true)
   })
 
   it('防守分把工事链的拖慢算进去：只有木栅的登陆口比什么都没有的得分高', () => {
     const sim = new DefenseSim(PADS)
     const corridor = (id: string) => sim.map.corridors.find((k) => k.gate === id)!
     const bare = sim.defenseScore(corridor('beach'))
-    place(sim, 'block-1', 'stonewall')
+    // 村口拦截位压在登陆兵的行军路线上：木栅拖慢兵，折进这个口的防守分。
+    place(sim, 'block-5', 'stonewall')
     expect(sim.defenseScore(corridor('beach'))).toBeGreaterThan(bare)
   })
 })

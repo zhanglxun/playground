@@ -17,7 +17,7 @@ import {
   seaMapTerrain,
   type SeaMap,
 } from '../themes/cliffFortress/defense/map/seaMap'
-import { cliffHeightAt } from '../themes/cliffFortress/cliffFortressLand'
+import { cliffHeightAt, islandAt, nearBridge } from '../themes/cliffFortress/cliffFortressLand'
 import type { ThemePack } from '../themes/types'
 import { defenseLayoutHeader, formatDefenseLayout } from './defenseLayoutFormat'
 
@@ -70,11 +70,15 @@ type Selection =
   | { kind: 'gate'; id: LayoutGateId }
   | { kind: 'pad'; id: string }
   | { kind: 'ring'; index: number }
+  | { kind: 'hq' }
+  | { kind: 'march'; gate: LayoutGateId; index: number }
 
 interface Draft {
   gates: Record<LayoutGateId, LayoutGate>
   pads: LayoutPad[]
   ring: [number, number][] | null
+  hq: [number, number]
+  march: Record<LayoutGateId, [number, number][]>
 }
 
 function cloneLayout(layout: DefenseLayout): Draft {
@@ -84,6 +88,10 @@ function cloneLayout(layout: DefenseLayout): Draft {
     ) as Record<LayoutGateId, LayoutGate>,
     pads: layout.pads.map((p) => ({ ...p })),
     ring: layout.ring ? layout.ring.map(([x, z]) => [x, z] as [number, number]) : null,
+    hq: [layout.hq[0], layout.hq[1]],
+    march: Object.fromEntries(
+      GATE_IDS.map((id) => [id, layout.march[id].map(([x, z]) => [x, z] as [number, number])]),
+    ) as Record<LayoutGateId, [number, number][]>,
   }
 }
 
@@ -174,12 +182,21 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
   const groundAt = (x: number, z: number) => heightAt(x, z) - 0.4
 
   function keyOf(sel: Selection): string {
-    return sel.kind === 'gate' ? `gate:${sel.id}` : sel.kind === 'pad' ? `pad:${sel.id}` : `ring:${sel.index}`
+    if (sel.kind === 'gate') return `gate:${sel.id}`
+    if (sel.kind === 'pad') return `pad:${sel.id}`
+    if (sel.kind === 'hq') return 'hq:0'
+    if (sel.kind === 'march') return `march:${sel.gate}:${sel.index}`
+    return `ring:${sel.index}`
   }
 
   function positionOf(sel: Selection): { x: number; z: number } | null {
     if (sel.kind === 'gate') return draft.gates[sel.id]
     if (sel.kind === 'pad') return draft.pads.find((p) => p.id === sel.id) ?? null
+    if (sel.kind === 'hq') return { x: draft.hq[0], z: draft.hq[1] }
+    if (sel.kind === 'march') {
+      const q = draft.march[sel.gate][sel.index]
+      return q ? { x: q[0], z: q[1] } : null
+    }
     const p = draft.ring?.[sel.index]
     return p ? { x: p[0], z: p[1] } : null
   }
@@ -196,11 +213,14 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
         p.x = x
         p.z = z
       }
+    } else if (sel.kind === 'hq') draft.hq = [x, z]
+    else if (sel.kind === 'march') {
+      if (draft.march[sel.gate][sel.index]) draft.march[sel.gate][sel.index] = [x, z]
     } else if (draft.ring?.[sel.index]) draft.ring[sel.index] = [x, z]
   }
 
   function layoutNow(): DefenseLayout {
-    return { gates: draft.gates, pads: draft.pads, ring: draft.ring }
+    return { gates: draft.gates, pads: draft.pads, ring: draft.ring, hq: draft.hq, march: draft.march }
   }
 
   function isDirty(): boolean {
@@ -352,6 +372,31 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
       if (p.zone === 'bay' || p.zone === 'coast') continue
       makeMarker(`derived:${p.id}`, p.x, p.z, groundAt(p.x, p.z) + (p.lift ?? 0), padBody(DERIVED_COLOR, 0.7), p.id, DERIVED_COLOR, 4.2, false)
     }
+    // 总部：金色的台座 + 立柱 + 旗，比炮位大一圈。
+    {
+      const body = new THREE.Group()
+      const gold = solid(0xf5c542)
+      const dais = new THREE.Mesh(geo(new THREE.CylinderGeometry(3.4, 3.8, 0.9, 6)), gold)
+      dais.position.y = 0.45
+      const keep = new THREE.Mesh(geo(new THREE.CylinderGeometry(1.7, 2.0, 3.6, 6)), solid(0xe6d3a0))
+      keep.position.y = 2.7
+      const roof = new THREE.Mesh(geo(new THREE.ConeGeometry(2.3, 1.6, 6)), solid(0xb5402f))
+      roof.position.y = 5.3
+      const pole = new THREE.Mesh(geo(new THREE.CylinderGeometry(0.1, 0.1, 3, 8)), solid(0xe8e2d4))
+      pole.position.y = 7.6
+      const flag = new THREE.Mesh(geo(new THREE.PlaneGeometry(2.2, 1.3)), flat(0xd8402f, { side: THREE.DoubleSide }))
+      flag.position.set(1.2, 8.5, 0)
+      body.add(dais, keep, roof, pole, flag)
+      makeMarker('hq:0', draft.hq[0], draft.hq[1], groundAt(draft.hq[0], draft.hq[1]), body, '总部基地', 0xf5c542, 10.8)
+    }
+    for (const id of GATE_IDS) {
+      if (draft.gates[id].act > 3) continue
+      draft.march[id].forEach(([x, z], i) => {
+        const dot = new THREE.Mesh(geo(new THREE.SphereGeometry(0.95, 14, 10)), solid(GATE_COLORS[id]))
+        dot.position.y = 0.95
+        makeMarker(`march:${id}:${i}`, x, z, groundAt(x, z), dot, String(i + 1), GATE_COLORS[id], 2.8)
+      })
+    }
     draft.ring?.forEach(([x, z], i) => {
       const ball = new THREE.Mesh(geo(new THREE.SphereGeometry(1.4, 16, 12)), solid(RING_COLOR))
       ball.position.y = 1.4
@@ -413,6 +458,15 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
       lineGroup.add(line)
     }
     poly(map.ring.points, RING_COLOR, true)
+    // 登陆兵行军路线：船泊位 → 路点 … → 总部。
+    for (const g of map.gates) {
+      const pts = [
+        { x: g.x, z: g.z },
+        ...draft.march[g.id as LayoutGateId].map(([x, z]) => ({ x, z })),
+        { x: draft.hq[0], z: draft.hq[1] },
+      ]
+      poly(pts, GATE_COLORS[g.id as LayoutGateId], false, 12.6)
+    }
     // 陆地上的登陆口：船停到泊位（水面小圈），虚线连回目标点——海盗从泊位上岸。
     for (const g of map.gates) {
       if (!g.inland) continue
@@ -506,6 +560,24 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
       if (placing === site) b.classList.add('is-active')
       b.addEventListener('click', () => setPlacing(site))
     }
+    const hl = group('总部基地')
+    item(hl, '总部基地', '要塞中央指挥台', { kind: 'hq' })
+    for (const id of GATE_IDS) {
+      if (draft.gates[id].act > 3) continue
+      const ml = group(`行军路线 · ${GATE_NAMES[id]}`)
+      draft.march[id].forEach((_, i) => item(ml, `路点 ${i + 1}`, '', { kind: 'march', gate: id, index: i }))
+      const addPoint = ml.appendChild(el('button', 'scene-editor-reset'))
+      addPoint.type = 'button'
+      addPoint.textContent = '＋ 在路线末尾加一个路点'
+      addPoint.addEventListener('click', () => {
+        const list = draft.march[id]
+        const last = list.at(-1) ?? [draft.gates[id].x, draft.gates[id].z]
+        list.push([round3((last[0] + draft.hq[0]) / 2), round3((last[1] + draft.hq[1]) / 2)])
+        rebuildMarkers()
+        select({ kind: 'march', gate: id, index: list.length - 1 })
+        scheduleRebuild()
+      })
+    }
     const rl = group('母船环线')
     const ringNote = rl.appendChild(el('p', 'scene-editor-note'))
     ringNote.textContent = draft.ring
@@ -590,7 +662,11 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
     setPosition(sel, x, z)
     const marker = markers.get(keyOf(sel))
     if (marker) {
-      marker.position.set(round3(x), sel.kind === 'pad' ? groundAt(x, z) : heightAt(x, z), round3(z))
+      marker.position.set(
+        round3(x),
+        sel.kind === 'ring' || sel.kind === 'gate' ? heightAt(x, z) : groundAt(x, z),
+        round3(z),
+      )
       marker.updateMatrixWorld(true)
       selectionBox.setFromObject(marker.userData.body as THREE.Object3D)
     }
@@ -615,6 +691,27 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
       if (p.site !== 'block' && map.clearance(p.x, p.z) > 0.5)
         out.push(`${p.id}（${p.label}）：落在水里（离岸 ${map.clearance(p.x, p.z).toFixed(1)}），塔位要摆在陆地上`)
     }
+    // 行军路线必须走在陆地或桥上（第一段是从船泊位涉水上岸，不检查）。
+    for (const g of map.gates) {
+      const pts: [number, number][] = [
+        [g.x, g.z],
+        ...draft.march[g.id as LayoutGateId],
+        [draft.hq[0], draft.hq[1]],
+      ]
+      for (let i = 1; i < pts.length - 1; i++) {
+        const a = pts[i]!,
+          b = pts[i + 1]!
+        const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1])))
+        let bad = 0
+        for (let k = 0; k <= n; k++) {
+          const x = a[0] + ((b[0] - a[0]) * k) / n,
+            z = a[1] + ((b[1] - a[1]) * k) / n
+          if (!islandAt(x, z) && !nearBridge(x, z, 1.6)) bad++
+        }
+        if (bad > 1)
+          out.push(`${g.name}：行军路线第 ${i} 到 ${i + 1} 个路点之间有 ${bad} 米落在水里、不在桥上，士兵会掉进海里`)
+      }
+    }
     // 环线离障碍的最小距离（母船半船长 18）。
     let worst = Infinity
     for (const p of map.ring.points) worst = Math.min(worst, map.clearance(p.x, p.z))
@@ -633,7 +730,11 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
           ? (draft.pads.find((p) => p.id === (selection as { id: string }).id)?.label ?? '')
           : selection?.kind === 'ring'
             ? `环线控制点 ${selection.index + 1}`
-            : '未选中'
+            : selection?.kind === 'hq'
+              ? '总部基地'
+              : selection?.kind === 'march'
+                ? `${GATE_NAMES[selection.gate]} · 行军路点 ${selection.index + 1}`
+                : '未选中'
     heading.appendChild(el('h2')).textContent = selName
 
     if (selection) {
@@ -716,6 +817,38 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
           detailSection.appendChild(el('p', 'scene-editor-note')).textContent =
             '删除或改类型会让已经建在这个位上的旧存档塔失效（存档按位 id 记录）。'
         }
+      }
+      if (selection.kind === 'hq')
+        detailSection.appendChild(el('p', 'scene-editor-note')).textContent =
+          '海盗唯一的军事目标：登陆兵走完行军路线后攻击这里，耐久归零即失败。默认在要塞中央的指挥台。'
+      if (selection.kind === 'march') {
+        const { gate: mg, index: mi } = selection
+        const row = detailSection.appendChild(el('div', 'scene-editor-row'))
+        const ins = row.appendChild(el('button', 'scene-editor-reset'))
+        ins.type = 'button'
+        ins.textContent = '＋ 在它后面插入一点'
+        ins.addEventListener('click', () => {
+          const list = draft.march[mg]
+          const a = list[mi]!
+          const b = list[mi + 1] ?? draft.hq
+          list.splice(mi + 1, 0, [round3((a[0] + b[0]) / 2), round3((a[1] + b[1]) / 2)])
+          rebuildMarkers()
+          select({ kind: 'march', gate: mg, index: mi + 1 })
+          scheduleRebuild()
+        })
+        const del = row.appendChild(el('button', 'scene-editor-reset'))
+        del.type = 'button'
+        del.textContent = '🗑 删除此点'
+        del.addEventListener('click', () => {
+          draft.march[mg].splice(mi, 1)
+          selection = null
+          rebuildMarkers()
+          renderPanel()
+          renderDetail()
+          scheduleRebuild()
+        })
+        detailSection.appendChild(el('p', 'scene-editor-note')).textContent =
+          '路线要走在能走的地方：陆地（岛的轮廓内）或桥上。从船泊位到第一个路点那一段是涉水上岸，不检查。'
       }
       if (selection.kind === 'ring' && draft.ring) {
         const i = selection.index
@@ -853,9 +986,11 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
   }
 
   function selectionOfKey(key: string): Selection {
-    const [kind, id] = key.split(':') as [string, string]
+    const [kind, id, index] = key.split(':') as [string, string, string]
     if (kind === 'gate') return { kind: 'gate', id: id as LayoutGateId }
     if (kind === 'pad') return { kind: 'pad', id }
+    if (kind === 'hq') return { kind: 'hq' }
+    if (kind === 'march') return { kind: 'march', gate: id as LayoutGateId, index: Number(index) }
     return { kind: 'ring', index: Number(id) }
   }
 
@@ -933,6 +1068,7 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
     const pts: [number, number][] = [
       ...draft.pads.map((p) => [p.x, p.z] as [number, number]),
       ...GATE_IDS.map((id) => [draft.gates[id].x, draft.gates[id].z] as [number, number]),
+      [draft.hq[0], draft.hq[1]],
     ]
     for (const [x, z] of pts) box.expandByPoint(new THREE.Vector3(x, 0, z))
     box.expandByVector(new THREE.Vector3(30, 8, 30))

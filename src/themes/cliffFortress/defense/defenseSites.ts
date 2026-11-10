@@ -141,18 +141,14 @@ export interface PackSlot {
 }
 
 const slotCache = new WeakMap<readonly PadDef[], readonly PackSlot[]>()
-/** 补给包位：巡逻路线 3.8 以内、补给车开得到的可建造地面，离每个炮位 ≥ 5（地标周围本来就是保留区），间距 `ECONOMY.pack.spacing`。 */
+/** 补给包位：巡逻路线 3.8 以内的可建造地面，离每个固定位 ≥ 5（地标周围本来就是保留区），间距 `ECONOMY.pack.spacing`。 */
 export function packSlots(pads: readonly PadDef[]): readonly PackSlot[] {
   const hit = slotCache.get(pads)
   if (hit) return hit
   const loop = patrolLoop()
-  // 车要开得到：每座补给站位都有行车路线才算（被跑道保留带 / 村落隔开的孤立地块不放包）。
-  const depots = pads.filter((p) => p.site === 'depot')
+  // 补给站现在是玩家随便建的，包位不再按某座站的可达性挑：只要在巡逻路线旁的可建地面上。
   const candidates = groundCandidates(
-    (x, z) =>
-      loop.distance(x, z) <= 3.8 &&
-      landmarkClearance(x, z) >= -6 &&
-      depots.every((d) => drivePath([d.x, d.z], [x, z]) !== null),
+    (x, z) => loop.distance(x, z) <= 3.8 && landmarkClearance(x, z) >= -6,
   )
   const picked = spreadPick(
     candidates,

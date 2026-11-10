@@ -7,6 +7,8 @@ import {
   type TierId,
 } from './defenseData'
 import { PADS } from './defensePads'
+import { marchRoute } from './defenseMarch'
+import { routePose } from './routes'
 import { DefenseSim } from './defenseSim'
 
 /** 直接把一座某级的工事放到位上（绕过建造流程，测数值用）。 */
@@ -84,11 +86,31 @@ export function playCampaign(
   probe?: (sim: DefenseSim, seconds: number) => void,
 ) {
   const sim = new DefenseSim(PADS)
+  /**
+   * 这个登陆口「守得到」的位（离船泊位或登陆兵行军路线 ≤ 24）：泊位一侧（要把滩头的船打掉）与行军路线一侧
+   * （要把登陆兵截在去总部的路上）交替排——认真的玩家两头都守。
+   */
+  const nearCache = new Map<string, typeof PADS[number][]>()
   const near = (gid: string) => {
+    const cached = nearCache.get(gid)
+    if (cached) return cached
     const g = sim.map.gates.find((x) => x.id === gid)!
-    return PADS.filter((p) => Math.hypot(g.x - p.x, g.z - p.z) < 26).sort(
-      (a, b) => Math.hypot(g.x - a.x, g.z - a.z) - Math.hypot(g.x - b.x, g.z - b.z),
-    )
+    const route = marchRoute(g)
+    const pts: [number, number][] = []
+    for (let d = 0; d <= route.length; d += 3) {
+      const p = routePose(route, d)
+      pts.push([p.x, p.z])
+    }
+    const toMooring = (p: { x: number; z: number }) => Math.hypot(g.x - p.x, g.z - p.z)
+    const toRoute = (p: { x: number; z: number }) =>
+      Math.min(...pts.map(([x, z]) => Math.hypot(x - p.x, z - p.z)))
+    const mooring = PADS.filter((p) => toMooring(p) <= 24).sort((a, b) => toMooring(a) - toMooring(b))
+    const march = PADS.filter((p) => toRoute(p) <= 24).sort((a, b) => toRoute(a) - toRoute(b))
+    const out: typeof PADS[number][] = []
+    for (let i = 0; i < Math.max(mooring.length, march.length); i++)
+      for (const p of [mooring[i], march[i]]) if (p && !out.includes(p)) out.push(p)
+    nearCache.set(gid, out)
+    return out
   }
   const gunSite = (p: { site: string }) => p.site === 'tower' || p.site === 'high'
   const careful = strategy === 'smart' || strategy === 'gunsOnly'

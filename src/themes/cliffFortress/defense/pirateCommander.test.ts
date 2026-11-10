@@ -213,7 +213,6 @@ describe('选目标与多路进攻', () => {
   it('火力最弱的开放登陆口排最前；第一幕不打第二幕才开放的口', () => {
     const c = freshCommander()
     const weak = (gid: string) => (k: { gate: string }) => (k.gate === gid ? 0 : 100)
-    expect(rankGates(map, c, weak('shoal'))[0]).toBe('shoal')
     expect(rankGates(map, c, weak('beach'))[0]).toBe('beach')
     expect(rankGates(map, c, weak('fortGate'))).not.toContain('fortGate')
   })
@@ -244,23 +243,23 @@ describe('选目标与多路进攻', () => {
     expect(assaultBudget({ ...c, scout: 'lost' })).toBeLessThan(base)
   })
 
-  it('第三幕总攻四路齐发：四个登陆口各一路，护卫舰各自开到自己的走廊入口放船', () => {
+  it('第三幕总攻两路齐发：两个登陆口各一路，护卫舰开到自己的走廊入口放船', () => {
     const c = { ...freshCommander(), act: 3 as ActId, assault: ACTS[3].assaults, timer: 0 }
     const m = freshMothership(map, 3)
     const h = host(c)
     runUntil(c, m, h, () => c.phase === 'assault', 900)
     expect(c.phase).toBe('assault')
-    expect(c.prongs).toHaveLength(4)
-    expect(new Set(c.prongs.map((p) => p.gate)).size).toBe(4)
+    expect(c.prongs).toHaveLength(2)
+    expect(new Set(c.prongs.map((p) => p.gate)).size).toBe(2)
     expect(m.stockMax).toBe(COMMANDER.climaxStockMax)
-    // 护卫舰开到位以后，四路都放了船。
+    // 护卫舰开到位以后，两路都放了船。
     runUntil(c, m, h, () => !c.prongs.some((p) => p.queue.length), 600)
     for (const p of c.prongs) {
       if (p.source < 0) continue
       const k = map.corridors.find((x) => x.id === p.corridor)!
       expect(Math.abs(ringDelta(map, m.escorts[p.source]!.s, k.ringS))).toBeLessThan(0.5)
     }
-    expect(new Set(h.launched.filter((l) => l.role === 'assault').map((l) => l.prong)).size).toBe(4)
+    expect(new Set(h.launched.filter((l) => l.role === 'assault').map((l) => l.prong)).size).toBe(2)
     // 打完：护卫舰回编队。
     h.kill()
     stepCommander(c, m, h, DT)

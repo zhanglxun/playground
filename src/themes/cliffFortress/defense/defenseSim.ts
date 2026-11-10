@@ -20,6 +20,7 @@ import {
   CORE,
   ENEMIES,
   LANDING,
+  MARINE_ACT,
   START_COINS,
   hpMultiplier,
   type EnemyKind,
@@ -40,6 +41,8 @@ import {
   type LogisticsState,
   type Station,
 } from './defenseLogistics'
+import { marchRoute } from './defenseMarch'
+import { GROUND_SPACING, groundPadById } from './defensePads'
 import { tierAnchor } from './tierModels'
 import { parseCheckpoint, type DefenseCheckpoint } from './defenseSave'
 import { seaMap, type Corridor, type SeaMap } from './map/seaMap'
@@ -90,8 +93,12 @@ export interface Enemy {
   prong: number
   /** 在船舷边排队还要等几秒才出发（`Infinity` = 等出击命令）。 */
   wait: number
-  /** 已经靠岸登陆：停在终点洗劫，直到被击沉。 */
+  /** 已经靠岸登陆：船停在泊位洗劫金币（登陆兵到了总部则攻击总部），直到被击沉。 */
   landed: boolean
+  /** 这艘船的登陆兵已经放出（只放一次）。 */
+  unloaded?: boolean
+  /** 覆盖数据表里的护甲（登陆兵按幕变强）。 */
+  armor?: number
   landTimer: number
   /** 刚被命中的闪光 1→0，渲染用。 */
   flash: number
@@ -146,7 +153,16 @@ export type DefenseEvent =
   | { type: 'enemyShot'; x: number; z: number; weapon: WeaponKind }
   | { type: 'kill'; x: number; z: number; kind: EnemyKind; bounty: number }
   | { type: 'landed'; kind: EnemyKind; x: number; z: number }
-  | { type: 'raid'; kind: EnemyKind; x: number; z: number; damage: number; stolen: number }
+  /** 洗劫：船在滩头抢金币（`damage` 为 0）；登陆兵在总部攻击（`damage` > 0、`stolen` 为 0、`hq` 为 true）。 */
+  | {
+      type: 'raid'
+      kind: EnemyKind
+      x: number
+      z: number
+      damage: number
+      stolen: number
+      hq?: boolean
+    }
   | { type: 'towerHit'; padId: string }
   | { type: 'towerDown'; padId: string }
   | { type: 'commander'; phase: CommanderPhase; gate: string | null; act: ActId }
@@ -213,7 +229,10 @@ export function enemyPose(
 
 export class DefenseSim {
   readonly state: DefenseState
-  private readonly pads: ReadonlyMap<string, PadDef>
+  /** 固定位 + 已经建了工事的地面位（地面位按需登记，见 `getPad`）。 */
+  private readonly pads: Map<string, PadDef>
+  /** 解析过的地面位缓存（选中但没建的格子也在这里）。 */
+  private readonly groundPads = new Map<string, PadDef>()
   private events: DefenseEvent[] = []
   private nextId = 1
   private accumulator = 0
@@ -307,6 +326,26 @@ export class DefenseSim {
         if (def.block && d <= def.block.radius) score += def.block.slow * 40
       }
     }
+    // 登陆兵的行军路线：整条路上的平均火力（折成与走廊末段相当的 11 个采样点），所以长路线不吃亏。
+    const gate = this.map.gates.find((g) => g.id === corridor.gate)
+    if (gate) {
+      const march = marchRoute(gate)
+      let sum = 0,
+        n = 0
+      for (let d = 0; d <= march.length; d += 4) {
+        const p = routePose(march, d)
+        n++
+        for (const tower of this.state.towers.values()) {
+          if (tower.state !== 'ok') continue
+          const pad = this.pads.get(tower.padId)!
+          const def = this.statsOf(tower)
+          const dist = Math.hypot(pad.x - p.x, pad.z - p.z)
+          if (def.weapon && !def.airOnly && dist <= def.range) sum += def.damage / def.interval
+          if (def.block && dist <= def.block.radius) sum += def.block.slow * 40
+        }
+      }
+      score += n > 0 ? (sum / n) * 11 : 0
+    }
     return score
   }
 
@@ -337,7 +376,28 @@ export class DefenseSim {
   }
 
   getPad(id: string): PadDef | undefined {
-    return this.pads.get(id)
+    const known = this.pads.get(id)
+    if (known) return known
+    let ground = this.groundPads.get(id)
+    if (!ground) {
+      ground = groundPadById(id) ?? undefined
+      if (ground) this.groundPads.set(id, ground)
+    }
+    return ground
+  }
+
+  /** 这个位现在不能建的原因（能建则 null）：地面位要离其它工事够远。 */
+  placementProblem(padId: string): string | null {
+    const pad = this.getPad(padId)
+    if (!pad) return '这里不能建造'
+    if (this.state.towers.has(padId)) return '这里已经有工事了'
+    if (pad.site === 'ground')
+      for (const tower of this.state.towers.values()) {
+        const at = this.pads.get(tower.padId)
+        if (at && Math.hypot(at.x - pad.x, at.z - pad.z) < GROUND_SPACING - 1e-6)
+          return '离旁边的工事太近'
+      }
+    return null
   }
 
   /** 渲染取走自上次以来的一次性事件。 */
@@ -355,6 +415,9 @@ export class DefenseSim {
     this.nextId = 1
     this.checkpoint = null
     this.events = []
+    // 地面位登记回到只剩固定位（新一局还没建任何地面工事）。
+    this.pads.clear()
+    for (const pad of this.padList) this.pads.set(pad.id, pad)
   }
 
   // ---------- 指令 ----------
@@ -376,7 +439,7 @@ export class DefenseSim {
 
   /** 这个位能建哪些链（按位类型）。 */
   canBuildHere(padId: string, chain: ChainId): boolean {
-    const pad = this.pads.get(padId)
+    const pad = this.getPad(padId)
     return !!pad && canBuildOn(chain, pad.site)
   }
 
@@ -386,13 +449,17 @@ export class DefenseSim {
     const def = CHAINS[chain].tiers[0]!
     if (this.act < def.unlockAct)
       return { ok: false, reason: `${ACT_NAMES[def.unlockAct]}解锁${def.name}` }
-    const pad = this.pads.get(padId)
-    if (!pad) return { ok: false, reason: '没有这个炮位' }
+    const pad = this.getPad(padId)
+    if (!pad) return { ok: false, reason: '这里不能建造' }
     if (this.state.phase !== 'play') return { ok: false, reason: '本局已经结束' }
     if (this.state.towers.has(padId)) return { ok: false, reason: '这里已经有工事了' }
     if (!canBuildOn(chain, pad.site)) return { ok: false, reason: '这类工事不能建在这个位上' }
+    const problem = this.placementProblem(padId)
+    if (problem) return { ok: false, reason: problem }
+    if (this.state.towers.size >= LIMITS.towers) return { ok: false, reason: '工事数量到上限了' }
     if (this.state.coins < def.cost) return { ok: false, reason: '金币不够' }
     this.state.coins -= def.cost
+    this.pads.set(padId, pad)
     this.state.towers.set(padId, {
       padId,
       kind: def.id,
@@ -599,9 +666,10 @@ export class DefenseSim {
   }
 
   restore(value: unknown): boolean {
-    const save = parseCheckpoint(value, this.pads)
+    const save = parseCheckpoint(value, (id) => this.getPad(id))
     if (!save) return false
     this.restart()
+    for (const t of save.towers) this.pads.set(t.padId, this.getPad(t.padId)!)
     const s = this.state
     Object.assign(s, {
       phase: 'play',
@@ -871,28 +939,97 @@ export class DefenseSim {
       }
       if (!enemy.landed && enemy.s >= enemy.route.length) {
         enemy.landed = true
-        s.commander.landings++
-        enemy.landTimer = LANDING.firstDelay
-        this.events.push({ type: 'landed', kind: enemy.kind, x: pose.x, z: pose.z })
+        enemy.landTimer = def.ground ? LANDING.hqInterval : LANDING.firstDelay
+        if (!def.ground) {
+          s.commander.landings++
+          this.events.push({ type: 'landed', kind: enemy.kind, x: pose.x, z: pose.z })
+          this.unloadMarines(enemy, pose)
+        }
       }
       if (enemy.landed) {
         enemy.landTimer -= dt
         if (enemy.landTimer <= 0) {
-          // 工事链挡着，洗劫的间隔更长。
-          enemy.landTimer = LANDING.interval * (1 + this.blockAt(pose).guard)
-          const stolen = Math.min(s.coins, def.steal)
-          s.coins -= stolen
-          s.coreHp -= def.landDamage
-          this.events.push({
-            type: 'raid',
-            kind: enemy.kind,
-            x: pose.x,
-            z: pose.z,
-            damage: def.landDamage,
-            stolen,
-          })
+          // 工事链挡着，洗劫 / 攻击的间隔更长。
+          const guard = 1 + this.blockAt(pose).guard
+          if (def.ground) {
+            // 登陆兵到了总部：攻击总部（唯一会扣总部耐久的来源）。
+            enemy.landTimer = LANDING.hqInterval * guard
+            s.coreHp -= def.landDamage
+            this.events.push({
+              type: 'raid',
+              kind: enemy.kind,
+              x: pose.x,
+              z: pose.z,
+              damage: def.landDamage,
+              stolen: 0,
+              hq: true,
+            })
+          } else {
+            // 船在滩头洗劫：只抢金币。
+            enemy.landTimer = LANDING.interval * guard
+            const stolen = Math.min(s.coins, def.steal)
+            s.coins -= stolen
+            this.events.push({
+              type: 'raid',
+              kind: enemy.kind,
+              x: pose.x,
+              z: pose.z,
+              damage: 0,
+              stolen,
+            })
+          }
         }
       }
+    }
+  }
+
+  /** 船靠岸：放出登陆兵，沿这个登陆口的陆路行军路线去攻占总部。 */
+  private unloadMarines(ship: Enemy, at: { x: number; z: number }): void {
+    const def = ENEMIES[ship.kind]
+    if (ship.unloaded || !def.marines) return
+    ship.unloaded = true
+    // 船停在哪个登陆口的泊位上，就走哪条路线。
+    let gate = this.map.gates[0]
+    let best = Infinity
+    for (const g of this.map.gates) {
+      const d = Math.hypot(g.x - at.x, g.z - at.z)
+      if (d < best) {
+        best = d
+        gate = g
+      }
+    }
+    if (!gate) return
+    const route = marchRoute(gate)
+    const mdef = ENEMIES.marine
+    const strength = MARINE_ACT[this.state.commander.act]
+    for (let k = 0; k < def.marines + strength.extra; k++) {
+      if (this.state.enemies.length >= LIMITS.enemies) return
+      const hp = Math.round(
+        mdef.hp * strength.hp * hpMultiplier(this.state.commander.totalAssaults),
+      )
+      const id = this.nextId++
+      this.state.enemies.push({
+        id,
+        kind: 'marine',
+        armor: strength.armor,
+        route,
+        s: 0,
+        hp,
+        maxHp: hp,
+        speed: mdef.speed * (0.9 + unit(id, 2) * 0.2),
+        // 士兵并排走，不排成一条线。
+        lat: (unit(id, 1) - 0.5) * 1.6,
+        phase: unit(id, 3) * Math.PI * 2,
+        role: 'assault',
+        prong: ship.prong,
+        wait: k * LANDING.marineGap,
+        landed: false,
+        landTimer: 0,
+        flash: 0,
+        alive: true,
+        sink: 0,
+        gunCooldown: 1,
+      })
     }
   }
 
@@ -998,7 +1135,7 @@ export class DefenseSim {
       // 目标：射程内沿航线走得最远的那艘（最前）。
       let target: Enemy | null = null
       for (const enemy of this.state.enemies) {
-        if (!enemy.alive) continue
+        if (!enemy.alive || (enemy.wait > 0 && ENEMIES[enemy.kind].ground)) continue
         const pose = enemyPose(enemy)
         if (Math.hypot(pose.x - pad.x, pose.z - pad.z) > def.range) continue
         if (!target || enemy.s > target.s) target = enemy
@@ -1031,7 +1168,7 @@ export class DefenseSim {
         damage: def.damage,
         splash: def.splash,
         targetEnemy: target.id,
-        ey: -11.6,
+        ey: ENEMIES[target.kind].ground ? 0.9 : -11.6,
         id: this.nextId++,
         sx,
         sy,
@@ -1070,16 +1207,17 @@ export class DefenseSim {
         if (!enemy.alive || (shell.splash === 0 && enemy.id !== shell.targetEnemy)) continue
         const pose = enemyPose(enemy)
         const def = ENEMIES[enemy.kind]
+        if (def.ground && enemy.wait > 0) continue
         if (Math.hypot(pose.x - shell.ex, pose.z - shell.ez) > shell.splash + def.radius) continue
         hitAny = true
         enemy.flash = 1
-        enemy.hp -= Math.max(1, shell.damage - def.armor)
+        enemy.hp -= Math.max(1, shell.damage - (enemy.armor ?? def.armor))
         if (enemy.hp <= 0) {
           enemy.alive = false
           enemy.sink = 0.001
           const bounty = enemy.role === 'scout' ? COMMANDER.scoutBounty : def.bounty
           this.income('bounty', bounty, pose.x, pose.z)
-          if (enemy.role !== 'scout')
+          if (enemy.role !== 'scout' && !def.ground)
             dropLoot(s.logistics, enemy.id, enemy.kind, bounty, pose.x, pose.z)
           this.events.push({
             type: 'kill',

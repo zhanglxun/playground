@@ -19,9 +19,9 @@ describe('海防海图（1.18.0 A0.2）', () => {
     expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeLessThan(1e-6)
   })
 
-  it('四个登陆口都在浅水上、贴着各自的地标，没有一个落在桥墩或桥下', () => {
+  it('两个登陆口（海湾沙滩、要塞岸）都在浅水上，没有一个落在桥墩或桥下', () => {
     const at = Object.fromEntries(map.gates.map((g) => [g.id, g]))
-    expect(Object.keys(at).sort()).toEqual(['beach', 'fortGate', 'lighthouse', 'shoal'])
+    expect(Object.keys(at).sort()).toEqual(['beach', 'fortGate'])
     const bridge = CLIFF_LAYOUT.bridge
     for (const g of map.gates)
       for (let i = 0; i < bridge.length - 1; i++)
@@ -33,14 +33,12 @@ describe('海防海图（1.18.0 A0.2）', () => {
       expect(map.clearance(g.x, g.z), g.id).toBeGreaterThanOrEqual(2.5)
       expect(map.clearance(g.x, g.z), g.id).toBeLessThan(6)
     }
-    const [lx, lz] = CLIFF_LAYOUT.lighthouse as number[]
-    expect(Math.hypot(at.lighthouse!.x - lx!, at.lighthouse!.z - lz!)).toBeLessThan(16)
     const end = CLIFF_LAYOUT.bridge.at(-1)!
     expect(Math.hypot(at.fortGate!.x - end[0]!, at.fortGate!.z - end[1]!)).toBeLessThan(12)
     expect(at.beach!.act).toBe(1)
-    expect(at.shoal!.act).toBe(1)
-    // 东岸浅滩与海湾沙滩分得开（守它们的是两批炮位）。
-    expect(Math.hypot(at.shoal!.x - at.beach!.x, at.shoal!.z - at.beach!.z)).toBeGreaterThan(15)
+    expect(at.fortGate!.act).toBe(2)
+    // 要塞岸与海湾沙滩分得开（一个是主攻、一个是直插总部的奇袭）。
+    expect(Math.hypot(at.fortGate!.x - at.beach!.x, at.fortGate!.z - at.beach!.z)).toBeGreaterThan(15)
   })
 
   it('每个登陆口至少 3 条走廊：起点在环线上、终点是登陆口、整条离障碍够远、入口方向分得开', () => {

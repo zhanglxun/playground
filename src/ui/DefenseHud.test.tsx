@@ -145,7 +145,7 @@ const card = (patch: Partial<DefenseView>) =>
 describe('底部防线条与顶部提示（只显示，不含操作）', () => {
   it('只有耐久条：没有迎战/启航/升级/测试台', () => {
     const html = render({})
-    expect(html).toContain('防线耐久 24 / 24')
+    expect(html).toContain('总部耐久 24 / 24')
     for (const text of ['迎战', '启航', '升级', '拆除', '测试台', 'defense-hud'])
       expect(html).not.toContain(text)
     expect(html).not.toContain('defense-corebar defense-scope low')
@@ -170,7 +170,7 @@ describe('底部防线条与顶部提示（只显示，不含操作）', () => {
   it('失守：弹出重开卡；胜利：弹出再来一局', () => {
     const html = render({ phase: 'over', coreHp: 0, canHurry: false })
     expect(html).toContain('role="alertdialog"')
-    expect(html).toContain('防线失守了')
+    expect(html).toContain('总部失守了')
     expect(html).toContain('重新开始')
     expect(html).toContain('重试这次进攻')
     expect(html).toContain('第一幕 · 第 2 次进攻')

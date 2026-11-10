@@ -1,7 +1,7 @@
 import { BASTION_TOP, fortCorners, fortLiftToWorld, fortToWorld } from '../cliffFortressFort'
-import { SHORE_PADS, type PadDef, type XZ } from './defenseData'
-import { farthestPick, groundCandidates, landmarkClearance, patrolLoop } from './defenseSites'
-import { shoreDistance } from '../cliffFortressTerrain'
+import type { PadDef } from './defenseData'
+import { HQ_POSITION, ROAD_CLEARANCE, marchRoadDistance } from './defenseMarch'
+import { CLIFF_GRID, terrainAt } from '../cliffFortressTerrain'
 
 /** 角楼顶上的炮位整体缩放：炮座与贴花都要落在圆形角楼的垛口圈以内。 */
 export const FORT_PAD_SCALE = 0.62
@@ -33,39 +33,60 @@ export const DOCK_PADS: readonly PadDef[] = [
   { id: 'dock-1', zone: 'dock', site: 'dock', label: '西北码头', x: -24.5, z: -33.5 },
 ]
 
-/** 补给站位到炮位（含码头）的最小间距。 */
-export const DEPOT_GUN_SPACING = 8
-/** 补给站位数量。 */
-export const DEPOT_COUNT = 4
+/** 固定位：要塞六个角楼顶 + 码头位。其余全部是「地面位」（见下面的 `groundPadAt`）。 */
+export const PADS: readonly PadDef[] = [...FORT_PADS, ...DOCK_PADS]
 
-/**
- * 补给站位：由可建造地面推导——离岸 ≥ 5.5、离巡逻路线 ≤ 9（车好出站）、离炮位 / 码头 ≥ 8、离地标够远，
- * 再用最远点采样撒开（起点取最北的候选）。
- */
-function depotPads(): PadDef[] {
-  const guns = [...SHORE_PADS, ...FORT_PADS, ...DOCK_PADS].map((p) => [p.x, p.z] as XZ)
-  const loop = patrolLoop()
-  const candidates = groundCandidates(
-    (x, z) =>
-      shoreDistance(x, z) >= 5.5 &&
-      loop.distance(x, z) <= 9 &&
-      landmarkClearance(x, z) >= 0 &&
-      guns.every((g) => Math.hypot(g[0] - x, g[1] - z) >= DEPOT_GUN_SPACING),
-  )
-  const first = candidates.reduce((a, b) => (b[1] < a[1] ? b : a))
-  return farthestPick(candidates, DEPOT_COUNT, first).map(([x, z], i) => ({
-    id: `depot-${i + 1}`,
-    zone: 'inland' as const,
-    site: 'depot' as const,
-    label: `补给站 ${i + 1} 号`,
-    x,
-    z,
-  }))
+// ---------------------------------------------------------------------------------------------
+// 地面位：全图可建格上的任意一格（与乐园一样全地图可建），按需即时生成，不是写死的清单。
+// ---------------------------------------------------------------------------------------------
+
+/** 两座地面工事中心的最小间距（2×2 格的炮座，隔一格才放得下）。 */
+export const GROUND_SPACING = 4
+
+const GROUND_ID = /^g(\d+)_(\d+)$/
+export const isGroundPadId = (id: string): boolean => GROUND_ID.test(id)
+
+/** 一格是不是能建：地形分类 `buildable`，且不压在登陆兵的行军路上。 */
+function cellBuildable(x: number, z: number): boolean {
+  return terrainAt(x, z) === 'buildable' && marchRoadDistance(x, z) > ROAD_CLEARANCE
 }
-export const DEPOT_PADS: readonly PadDef[] = depotPads()
 
-/** 全部位：炮位、补给站位、码头位。 */
-export const PADS: readonly PadDef[] = [...SHORE_PADS, ...FORT_PADS, ...DEPOT_PADS, ...DOCK_PADS]
+function groundPad(ix: number, iz: number): PadDef | null {
+  const { width, height, cellSize, originWorldX, originWorldZ } = CLIFF_GRID
+  if (ix < 0 || iz < 0 || ix >= width || iz >= height) return null
+  const x = originWorldX + (ix + 0.5) * cellSize
+  const z = originWorldZ + (iz + 0.5) * cellSize
+  if (!cellBuildable(x, z)) return null
+  return { id: `g${ix}_${iz}`, zone: 'inland', site: 'ground', label: '空地', x, z }
+}
 
-/** 要塞核心（指挥台）的世界坐标。 */
-export const CORE_POSITION: readonly [number, number] = fortToWorld(0, 0)
+/** 按 id 取地面位；id 不是地面位、或那一格不能建则 null。 */
+export function groundPadById(id: string): PadDef | null {
+  const m = GROUND_ID.exec(id)
+  return m ? groundPad(Number(m[1]), Number(m[2])) : null
+}
+
+/** 世界坐标所在的那一格（吸附到格心）；不能建则 null。 */
+export function groundPadAt(x: number, z: number): PadDef | null {
+  const { cellSize, originWorldX, originWorldZ } = CLIFF_GRID
+  return groundPad(
+    Math.floor((x - originWorldX) / cellSize),
+    Math.floor((z - originWorldZ) / cellSize),
+  )
+}
+
+let cells: readonly PadDef[] | null = null
+/** 全图所有可建格（缓存；渲染可建区域覆盖层、机器人选址、测试用）。 */
+export function buildableCells(): readonly PadDef[] {
+  if (cells) return cells
+  const out: PadDef[] = []
+  for (let iz = 0; iz < CLIFF_GRID.height; iz++)
+    for (let ix = 0; ix < CLIFF_GRID.width; ix++) {
+      const pad = groundPad(ix, iz)
+      if (pad) out.push(pad)
+    }
+  return (cells = out)
+}
+
+/** 总部（要塞中央的指挥台）的世界坐标：来自海防布局（编辑器里可调），默认就是要塞中心。 */
+export const CORE_POSITION: readonly [number, number] = HQ_POSITION

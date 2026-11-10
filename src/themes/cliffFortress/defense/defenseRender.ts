@@ -17,6 +17,8 @@ import {
 } from './defenseData'
 import { PADS } from './defensePads'
 import type { LogisticsState } from './defenseLogistics'
+import { HQ_POSITION, walkY } from './defenseMarch'
+import { GROUND_SPACING, buildableCells } from './defensePads'
 import { enemyPose, type DefenseEvent, type DefenseSim } from './defenseSim'
 import { seaMap, type SeaMap } from './map/seaMap'
 import { buildRoute, routePose } from './routes'
@@ -568,7 +570,7 @@ export function createDefenseRenderer(): DefenseRenderer {
   const barGeo = track(new THREE.BoxGeometry(3, 0.28, 0.1))
   // 血条（工事 + 海盗船）：一个实例化批次，工事的排在前面，受伤的才显示。
   // 两类血条本来各占一次绘制，合并后给 1.18.0 E2 的经济单位腾出一次绘制。
-  const barCap = PADS.length + MAX_ENEMIES
+  const barCap = PADS.length + MAX_ENEMIES + 1
   const healthBars = new THREE.InstancedMesh(
     barGeo,
     track(new THREE.MeshBasicMaterial({ color: 0xffffff })),
@@ -620,12 +622,46 @@ export function createDefenseRenderer(): DefenseRenderer {
   }
   for (const pad of PADS) nodes.set(pad.id, makeNode(pad))
 
-  // ---- 敌人：每种一个实例化批次，外加一批血条 ----
-  const boatModels = new Map(
-    (Object.keys(ENEMIES) as EnemyKind[]).map((id) => [id, getBoatModel(id)]),
+  // ---- 可建区域：选了工事之后，所有还能落位的格子铺一层淡绿（一个实例化批次） ----
+  const cellList = buildableCells()
+  const cellGeo = track(new THREE.PlaneGeometry(1.7, 1.7).rotateX(-Math.PI / 2))
+  const cellMat = track(
+    new THREE.MeshBasicMaterial({
+      color: 0x7dffa0,
+      transparent: true,
+      opacity: 0.2,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    }),
   )
+  const cellMesh = new THREE.InstancedMesh(cellGeo, cellMat, Math.max(1, cellList.length))
+  cellMesh.name = '可建区域'
+  cellMesh.count = 0
+  cellMesh.visible = false
+  cellMesh.frustumCulled = false
+  root.add(cellMesh)
+  let cellKey = ''
+  const refreshCells = (towerPads: readonly { x: number; z: number }[], key: string) => {
+    if (key === cellKey) return
+    cellKey = key
+    let n = 0
+    for (const cell of cellList) {
+      if (towerPads.some((t) => Math.hypot(t.x - cell.x, t.z - cell.z) < GROUND_SPACING - 1e-6))
+        continue
+      cellMesh.setMatrixAt(n++, m4.compose(tmpP.set(cell.x, GROUND_Y + 0.12, cell.z), tmpQ.identity(), tmpS.setScalar(1)))
+    }
+    cellMesh.count = n
+    cellMesh.instanceMatrix.needsUpdate = true
+  }
+
+  // ---- 敌人：每种一个实例化批次，外加一批血条 ----
+  // 船才有船模型；登陆兵（`ground`）单独用船员小人，见下面的 `marineMesh`。
+  const boatKinds = (Object.keys(ENEMIES) as EnemyKind[]).filter((k) => !ENEMIES[k].ground)
+  const boatModels = new Map(boatKinds.map((id) => [id, getBoatModel(id)]))
   const enemyMeshes = {} as Record<EnemyKind, THREE.InstancedMesh>
-  for (const kind of Object.keys(ENEMIES) as EnemyKind[]) {
+  for (const kind of boatKinds) {
     const geo = track(boatModels.get(kind)!.geometry)
     const mesh = new THREE.InstancedMesh(geo, vertexMat, MAX_ENEMIES)
     mesh.count = 0
@@ -639,6 +675,19 @@ export function createDefenseRenderer(): DefenseRenderer {
     enemyMeshes[kind] = mesh
     root.add(mesh)
   }
+
+  // 登陆兵：甲板船员的举刀小人（姿势 1），一个实例化批次。
+  const marineMesh = new THREE.InstancedMesh(crew.figures[1]!, vertexMat, MAX_ENEMIES)
+  marineMesh.count = 0
+  marineMesh.frustumCulled = false
+  marineMesh.castShadow = true
+  marineMesh.name = '海盗/登陆兵'
+  marineMesh.instanceColor = new THREE.InstancedBufferAttribute(
+    new Float32Array(MAX_ENEMIES * 3).fill(1),
+    3,
+  )
+  root.add(marineMesh)
+  const MARINE_SCALE = 1.25
 
   // ---- 炮弹 ----
   const projectileMeshes = {} as Record<WeaponKind, THREE.InstancedMesh>
@@ -991,7 +1040,10 @@ export function createDefenseRenderer(): DefenseRenderer {
           burst(e.x, WATER_Y + 0.5, e.z, 18, [0.7, 0.88, 1], 5, 2.4)
           burst(e.x, WATER_Y + 0.6, e.z, 14, [0.55, 0.38, 0.22], 6, 3.4)
         } else if (e.type === 'landed') burst(e.x, WATER_Y + 1, e.z, 14, [1, 0.35, 0.3], 4, 3)
-        else if (e.type === 'raid') burst(e.x, WATER_Y + 3, e.z, 16, [1, 0.8, 0.25], 6, 3)
+        else if (e.type === 'raid')
+          // 总部被攻击：红色火星溅在总部台座上；船在滩头洗劫：金色。
+          if (e.hq) burst(e.x, GROUND_Y + 2, e.z, 12, [1, 0.3, 0.2], 5, 3)
+          else burst(e.x, WATER_Y + 3, e.z, 16, [1, 0.8, 0.25], 6, 3)
         else if (e.type === 'towerHit') {
           const node = nodes.get(e.padId)
           if (node)
@@ -1168,20 +1220,32 @@ export function createDefenseRenderer(): DefenseRenderer {
       // 已选好工事、等着点空位时，空位贴花轻轻呼吸，提示"点这里落位"。
       if (armed) plateMats.armed.opacity = 0.7 + 0.3 * Math.sin(performance.now() / 260)
       let bars = 0
-      for (const pad of PADS) {
-        const node = nodes.get(pad.id)!
+      // 要画的位：固定位 + 已经建了工事的地面位 + 当前选中的格子；其它地面位的节点不留。
+      const present = new Set<string>(PADS.map((p) => p.id))
+      for (const id of state.towers.keys()) present.add(id)
+      if (selectedPad) present.add(selectedPad)
+      for (const [id, node] of nodes)
+        if (!present.has(id)) {
+          root.remove(node.group)
+          nodes.delete(id)
+        }
+      // 可建区域覆盖层：只在选了工事等着落位时显示；已建工事周围放不下的格子不画。
+      cellMesh.visible = !!armed
+      if (armed) {
+        const taken = [...state.towers.keys()].flatMap((id) => sim.getPad(id) ?? [])
+        refreshCells(taken, [...state.towers.keys()].join('|'))
+      }
+      for (const id of present) {
+        const pad = sim.getPad(id)
+        if (!pad) continue
+        let node = nodes.get(id)
+        if (!node) {
+          node = makeNode(pad)
+          nodes.set(id, node)
+        }
         const tower = state.towers.get(pad.id)
         const selected = selectedPad === pad.id
-        const free =
-          pad.site === 'block'
-            ? plateMats.freeBlock
-            : pad.site === 'high'
-              ? plateMats.freeHigh
-              : pad.site === 'depot'
-                ? plateMats.freeDepot
-                : pad.site === 'dock'
-                  ? plateMats.freeDock
-                  : plateMats.free
+        const free = pad.site === 'dock' ? plateMats.freeDock : plateMats.free
         node.padPlate.material = selected
           ? plateMats.selected
           : tower
@@ -1241,10 +1305,39 @@ export function createDefenseRenderer(): DefenseRenderer {
         EnemyKind,
         number
       >
+      let marines = 0
       const t = performance.now() / 1000
       for (const enemy of state.enemies) {
-        if (counts[enemy.kind] >= MAX_ENEMIES) continue
         const def = ENEMIES[enemy.kind]
+        if (def.ground) {
+          // 登陆兵：还没下船（排队中）的不画；走路带轻微起伏，死了就倒下。
+          if (marines >= MAX_ENEMIES || (enemy.alive && enemy.wait > 0)) continue
+          const walking = enemy.alive && !enemy.landed
+          const ahead = walking ? Math.min(enemy.route.length, enemy.s + enemy.speed * extra) : enemy.s
+          const pose = enemyPose(enemy, ahead)
+          const sink = enemy.alive ? 0 : enemy.sink
+          tmpQ.setFromAxisAngle(yAxis, Math.atan2(-pose.dz, pose.dx))
+          if (sink > 0) tmpQ.multiply(new THREE.Quaternion().setFromAxisAngle(zAxis, sink * 1.45))
+          const hop = walking ? Math.abs(Math.sin(t * 9 + enemy.id * 1.3)) * 0.18 : 0
+          tmpP.set(pose.x, walkY(pose.x, pose.z) + hop - sink * 0.5, pose.z)
+          tmpS.setScalar(MARINE_SCALE)
+          marineMesh.setMatrixAt(marines, m4.compose(tmpP, tmpQ, tmpS))
+          const frac = enemy.hp / enemy.maxHp
+          if (enemy.flash > 0) color.setRGB(2.2, 1.6, 1.1)
+          else color.setRGB(1, 0.6 + frac * 0.4, 0.6 + frac * 0.4)
+          marineMesh.setColorAt(marines, color)
+          marines++
+          if (enemy.alive && frac < 0.999 && bars < barCap) {
+            tmpQ.setFromAxisAngle(yAxis, Math.PI / 4)
+            tmpP.set(pose.x, walkY(pose.x, pose.z) + 2.3, pose.z)
+            tmpS.set(Math.max(0.05, frac) * 0.45, 1, 1)
+            healthBars.setMatrixAt(bars, m4.compose(tmpP, tmpQ, tmpS))
+            healthBars.setColorAt(bars, color.setRGB(1 - frac * 0.8, 0.25 + frac * 0.65, 0.2))
+            bars++
+          }
+          continue
+        }
+        if (counts[enemy.kind] >= MAX_ENEMIES) continue
         const ahead =
           enemy.alive && !enemy.landed && enemy.wait <= 0
             ? Math.min(enemy.route.length, enemy.s + enemy.speed * extra)
@@ -1286,6 +1379,19 @@ export function createDefenseRenderer(): DefenseRenderer {
         mesh.instanceMatrix.needsUpdate = true
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
       }
+      // 总部耐久条：挂在要塞中央指挥台上方，掉血了才出现。
+      if (state.coreHp < state.coreMax && bars < barCap) {
+        const frac = Math.max(0.02, state.coreHp / state.coreMax)
+        tmpQ.setFromAxisAngle(yAxis, Math.PI / 4)
+        tmpP.set(HQ_POSITION[0], GROUND_Y + 9, HQ_POSITION[1])
+        tmpS.set(frac * 1.6, 1.6, 1.6)
+        healthBars.setMatrixAt(bars, m4.compose(tmpP, tmpQ, tmpS))
+        healthBars.setColorAt(bars, color.setRGB(1 - frac * 0.8, 0.25 + frac * 0.65, 0.2))
+        bars++
+      }
+      marineMesh.count = marines
+      marineMesh.instanceMatrix.needsUpdate = true
+      if (marineMesh.instanceColor) marineMesh.instanceColor.needsUpdate = true
       healthBars.count = bars
       healthBars.instanceMatrix.needsUpdate = true
       if (healthBars.instanceColor) healthBars.instanceColor.needsUpdate = true
