@@ -32,6 +32,12 @@ const OLD_BRIDGE_CHANNEL: readonly (readonly number[])[] = [
   [47.6, 28.3],
 ]
 
+/** 机场陆地颈（拱洞）下的海峡中线。 */
+const NORTH_CHANNEL: readonly (readonly number[])[] = [
+  CLIFF_LAYOUT.neckNorth.from,
+  CLIFF_LAYOUT.neckNorth.to,
+]
+
 const WET = [0x7d7061, 0x8a7a68, 0x716659, 0x93826a].map((c) => new THREE.Color(c))
 const STACK = [0xc9a57a, 0xbf9d77, 0xd2b58e].map((c) => new THREE.Color(c))
 
@@ -74,6 +80,8 @@ function clearWater(x: number, z: number, radius: number): boolean {
   if (nearPolyline(x, z, BRIDGE, 5 + radius)) return false
   // 原石拱桥那条水道（村落东侧到要塞西侧）：桥撤了，这片水面保持干净，不长零碎礁石。
   if (nearPolyline(x, z, OLD_BRIDGE_CHANNEL, 7 + radius)) return false
+  // 机场陆地颈的拱下海峡：同样留干净，礁石会挡在拱洞里。
+  if (nearPolyline(x, z, NORTH_CHANNEL, 8 + radius)) return false
   return true
 }
 

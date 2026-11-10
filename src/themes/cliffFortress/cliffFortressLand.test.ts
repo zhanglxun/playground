@@ -16,6 +16,9 @@ import {
   cliffFaceColour,
   cliffHeightAt,
   islandAt,
+  NECK_ARCHES,
+  archCeiling,
+  buildNeckArches,
 } from './cliffFortressLand'
 import { CLIFF_GRID, CLIFF_LAYOUT, terrainAt } from './cliffFortressTerrain'
 import { createCliffFortressWorld } from './createCliffFortressWorld'
@@ -43,15 +46,39 @@ describe('崖岛要塞陆地（0.9.0 R1 地形骨架）', () => {
     }
   })
 
-  it('外伸岬岛是离岛：海峡宽 10 以上，海峡中线全是水', () => {
-    const main = ISLANDS.find((island) => island.id === 'main')!.outline
-    const outer = ISLANDS.find((island) => island.id === 'outer')!.outline
-    let gap = Infinity
-    for (const [x, z] of outer) gap = Math.min(gap, distanceToPolygon(x!, z!, main))
-    expect(gap).toBeGreaterThan(10)
-    for (let x = -14; x <= 10; x += 2) {
+  it('外岬（机场）经陆地颈与主岛相连：颈上全是陆地，颈两侧的海峡仍是水', () => {
+    // 颈（宽 8，中线 x = -3）：整条是平顶，士兵能一路走到机场。
+    for (let z = -78; z <= -58; z += 2) {
+      expect(islandAt(-3, z), `neck z=${z}`).toBeDefined()
+      expect(cliffHeightAt(-3, z)).toBeCloseTo(GROUND_Y, 6)
+    }
+    // 颈两侧的海峡：宽度 10 以上、全是水。
+    for (const x of [-14, -12, 7, 9]) {
       expect(islandAt(x, -69.5), `strait at x=${x}`).toBeUndefined()
       expect(terrainAt(x, -69.5)).toBe('water')
+    }
+    // 机场整块不可建。
+    expect(terrainAt(CLIFF_LAYOUT.runway[0]!, CLIFF_LAYOUT.runway[1]!)).toBe('background')
+  })
+
+  it('两条陆地颈都有大拱洞：顶上是路、底下海水穿过（要塞颈有一小片沙滩，机场颈没有）', () => {
+    // 拱洞净跨：要塞颈 ≥ 18、机场颈 ≥ 11（盖住整条海峡），拱顶离水面 ≥ 9。
+    expect(NECK_ARCHES[0]!.half * 2).toBeGreaterThanOrEqual(18)
+    expect(NECK_ARCHES[1]!.half * 2).toBeGreaterThanOrEqual(11)
+    for (const arch of NECK_ARCHES) expect(arch.crown).toBeGreaterThanOrEqual(9)
+    // 机场颈：海峡（z −75…−64）正中拱洞很高，路面（平顶）照样连通。
+    expect(archCeiling(-3, -69.5)).toBeGreaterThan(9)
+    expect(archCeiling(-3, -60)).toBe(-Infinity)
+    for (let z = -78; z <= -58; z += 2) expect(cliffHeightAt(-3, z)).toBeCloseTo(GROUND_Y, 6)
+    // 要塞颈中点同理。
+    expect(archCeiling(30.75, 2)).toBeGreaterThan(9)
+    const arches = buildNeckArches()
+    expect(arches).toHaveLength(2)
+    expect(arches[0]!.beach).not.toBeNull()
+    expect(arches[1]!.beach).toBeNull()
+    for (const arch of arches) {
+      arch.vault.dispose()
+      arch.beach?.dispose()
     }
   })
 

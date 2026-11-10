@@ -23,9 +23,13 @@ export function inFort(x: number, z: number, margin = 0): boolean {
     (margin > 0 && distanceToPolygon(x, z, layout.fort) < margin)
   )
 }
+/** 外岬（机场）的范围（`layout.outer`）：地面上与主岛经陆地颈连成一块，但整块是机场，不可建。 */
+export function inOuter(x: number, z: number): boolean {
+  return containsPoint(x, z, layout.outer)
+}
 export function shoreDistance(x: number, z: number): number {
   let distance = Infinity
-  for (const polygon of [layout.waterMain, layout.outer])
+  for (const polygon of [layout.waterMain])
     distance = Math.min(distance, distanceToPolygon(x, z, polygon))
   return distance
 }
@@ -56,7 +60,9 @@ export function isGrove(x: number, z: number): boolean {
  */
 export function terrainAt(x: number, z: number): CellTerrain {
   const inland = containsPoint(x, z, layout.main)
-  if (!inland) return containsPoint(x, z, layout.outer) ? 'background' : 'water'
+  if (!inland) return 'water'
+  // 机场：外岬整块是机场（跑道、机坪、机库），防空火力走固定炮位，不开放自由建造。
+  if (inOuter(x, z)) return 'background'
   // 要塞礁岛：整座是总部，不可建（只有角楼顶的 6 个固定位）；陆地颈接到它的那一头也让开一圈。
   if (inFort(x, z, 2.5)) return 'background'
   if (shoreDistance(x, z) < RIM_BAND) return 'background'

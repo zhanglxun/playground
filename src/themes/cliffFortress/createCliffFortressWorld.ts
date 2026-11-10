@@ -17,7 +17,7 @@ import { buildVillage } from './cliffFortressVillage'
 import {
   ISLANDS,
   buildIsland,
-  buildNeckArch,
+  buildNeckArches,
   cliffHeightAt,
   islandColumns,
 } from './cliffFortressLand'
@@ -121,20 +121,21 @@ export function createCliffFortressWorld(definition: Readonly<WorldDefinition>):
     geometries.push(mesh.geometry)
     terrain.add(mesh)
   }
-  // 陆地颈中段的天然石拱：拱顶内壁与拱下沙滩（与崖面同材质：顶点色、平直着色）。
-  const arch = buildNeckArch()
-  for (const [name, geometry] of [
-    ['陆地颈石拱', arch.vault],
-    ['石拱下沙滩', arch.beach],
-  ] as const) {
-    geometries.push(geometry)
-    const mesh = new THREE.Mesh(geometry, rockMaterial)
-    mesh.name = name
-    mesh.castShadow = name === '陆地颈石拱'
-    mesh.receiveShadow = true
-    // 放进原「石拱桥」地标组：两岛之间的连接仍是这个地标（组原点在世界原点，几何按世界坐标）。
-    groups.get('cliff-bridge')!.add(mesh)
-  }
+  // 陆地颈中段的天然石拱：拱顶内壁与（要塞那条颈的）拱下沙滩（与崖面同材质：顶点色、平直着色）。
+  for (const arch of buildNeckArches())
+    for (const [name, geometry] of [
+      ['陆地颈石拱', arch.vault],
+      ['石拱下沙滩', arch.beach],
+    ] as const) {
+      if (!geometry) continue
+      geometries.push(geometry)
+      const mesh = new THREE.Mesh(geometry, rockMaterial)
+      mesh.name = name
+      mesh.castShadow = name === '陆地颈石拱'
+      mesh.receiveShadow = true
+      // 放进原「石拱桥」地标组：两岛之间的连接仍是这个地标（组原点在世界原点，几何按世界坐标）。
+      groups.get('cliff-bridge')!.add(mesh)
+    }
   // 各岛的零件已经并进三批，原件释放。
   for (const part of islandParts)
     for (const geometry of [part.top, part.slope, part.cliff]) geometry.dispose()

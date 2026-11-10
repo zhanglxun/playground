@@ -36,8 +36,8 @@ export const GROUND_Y = CLIFF_LAYOUT.groundY
 /** 崖面扫到水下多深为止；海床在岸边约 -1.2，这里要埋过它。 */
 export const CLIFF_FOOT_Y = -3
 
-/** 主岛（含陆地颈和要塞礁岛：三者在地面上连成一块）与北边的外岬（隔着海峡，仍是另一座岛）。 */
-export type IslandId = 'main' | 'outer'
+/** 主岛：含通向要塞的陆地颈、通向外岬机场的陆地颈，三块在地面上连成一整座岛。 */
+export type IslandId = 'main'
 
 export interface Island {
   id: IslandId
@@ -45,10 +45,7 @@ export interface Island {
   outline: Polygon
 }
 
-export const ISLANDS: readonly Island[] = [
-  { id: 'main', outline: CLIFF_LAYOUT.main },
-  { id: 'outer', outline: CLIFF_LAYOUT.outer },
-]
+export const ISLANDS: readonly Island[] = [{ id: 'main', outline: CLIFF_LAYOUT.main }]
 
 /** 轮廓重采样间距：崖面一列一个间距，R3 的石柱宽度要在这之上分块。 */
 const OUTLINE_SPACING = 1.2
@@ -252,7 +249,7 @@ export interface IslandGeometry {
   cliff: THREE.BufferGeometry
 }
 
-const ISLAND_SALT: Record<IslandId, number> = { main: 11, outer: 5_311 }
+const ISLAND_SALT: Record<IslandId, number> = { main: 11 }
 
 /** 某块岛的石柱布局（给测试与后续区块读）。 */
 export function islandColumns(island: Island): Column[] {
@@ -281,20 +278,43 @@ export function islandColumns(island: Island): Column[] {
 const BRIDGE_LINE: readonly (readonly number[])[] = CLIFF_LAYOUT.bridge
 
 /**
- * 陆地颈中段的天然石拱：颈顶与平顶齐平（能走、能建），颈下掏出一个横穿的拱洞，拱下是一片碎石沙滩，
- * 两侧海面在拱下连着（用户 2026-11-10 选的「顶上连通，底下是海滩」）。
- * `half` 是拱洞沿颈方向的半宽，`crown` 是拱顶离水面的高度（颈顶 12，拱顶以上留 ~3.8 的石层）。
+ * 陆地颈中段的天然石拱：颈顶与平顶齐平（能走、能建），颈下掏出一个横穿的大拱洞，海水从洞下穿过——
+ * 路面上连通，海面与底下仍是两座分开的岛（用户 2026-11-10：尽量保留自然形态，拱洞要大）。
+ * `half` 是拱洞沿颈方向的半宽，`crown` 是拱顶离水面的高度（颈顶 12，拱顶以上留 ~3 的石层）。
+ * `beach`：拱下是否有一小片碎石沙滩（要塞那条颈保留，机场那条是纯海峡，不放）。
  */
-const NECK = CLIFF_LAYOUT.neck as { from: number[]; to: number[]; width: number }
-export const NECK_ARCH = { half: 4.8, crown: 8.2 }
+interface NeckDef {
+  from: [number, number]
+  to: [number, number]
+  width: number
+  half: number
+  crown: number
+  beach: boolean
+}
+const NECKS: readonly NeckDef[] = [
+  {
+    ...(CLIFF_LAYOUT.neck as unknown as Omit<NeckDef, 'half' | 'crown' | 'beach'>),
+    half: 9.5,
+    crown: 9.2,
+    beach: true,
+  },
+  {
+    ...(CLIFF_LAYOUT.neckNorth as unknown as Omit<NeckDef, 'half' | 'crown' | 'beach'>),
+    half: 6.2,
+    crown: 9.4,
+    beach: false,
+  },
+]
+export const NECK_ARCHES = NECKS.map(({ half, crown, beach }) => ({ half, crown, beach }))
 
 /** 点在颈的局部坐标里的位置：`s` 沿颈（以颈中点为 0），`lat` 横穿颈。 */
 export function neckFrame(
   x: number,
   z: number,
+  neck: NeckDef = NECKS[0]!,
 ): { s: number; lat: number; dx: number; dz: number; mx: number; mz: number } {
-  const [ax, az] = NECK.from as [number, number],
-    [bx, bz] = NECK.to as [number, number]
+  const [ax, az] = neck.from,
+    [bx, bz] = neck.to
   const length = Math.hypot(bx - ax, bz - az)
   const dx = (bx - ax) / length,
     dz = (bz - az) / length
@@ -303,33 +323,49 @@ export function neckFrame(
   return { s: (x - mx) * dx + (z - mz) * dz, lat: -(x - mx) * dz + (z - mz) * dx, dx, dz, mx, mz }
 }
 
+function neckCeiling(x: number, z: number, neck: NeckDef): number {
+  const { s, lat } = neckFrame(x, z, neck)
+  if (Math.abs(s) >= neck.half || Math.abs(lat) > neck.width / 2 + 2.5) return -Infinity
+  return neck.crown * Math.sqrt(1 - (s / neck.half) ** 2)
+}
+
 /** 拱洞顶在 (x, z) 处的高度：颈中段两侧崖壁与崖面石块只留在这条线以上；拱外为 -Infinity。 */
 export function archCeiling(x: number, z: number): number {
-  const { s, lat } = neckFrame(x, z)
-  if (Math.abs(s) >= NECK_ARCH.half || Math.abs(lat) > NECK.width / 2 + 2.5) return -Infinity
-  return NECK_ARCH.crown * Math.sqrt(1 - (s / NECK_ARCH.half) ** 2)
+  let ceiling = -Infinity
+  for (const neck of NECKS) ceiling = Math.max(ceiling, neckCeiling(x, z, neck))
+  return ceiling
 }
 
 /**
- * 拱洞的内壁（拱顶下表面，横穿整条颈）与拱下的沙滩。两面都画（从两侧都看得见拱顶）。
+ * 每条颈的拱洞内壁（拱顶下表面，横穿整条颈）与拱下沙滩（没有沙滩的颈 `beach` 为 null）。两面都画（从两侧都看得见拱顶）。
  */
-export function buildNeckArch(): { vault: THREE.BufferGeometry; beach: THREE.BufferGeometry } {
-  const { dx, dz, mx, mz } = neckFrame(0, 0)
+export function buildNeckArches(): {
+  vault: THREE.BufferGeometry
+  beach: THREE.BufferGeometry | null
+}[] {
+  return NECKS.map((neck) => buildNeckArch(neck))
+}
+
+function buildNeckArch(neck: NeckDef): {
+  vault: THREE.BufferGeometry
+  beach: THREE.BufferGeometry | null
+} {
+  const { dx, dz, mx, mz } = neckFrame(0, 0, neck)
   const nx = -dz,
     nz = dx
   const toWorld = (s: number, lat: number): [number, number] => [
     mx + dx * s + nx * lat,
     mz + dz * s + nz * lat,
   ]
-  const halfLat = NECK.width / 2 + 0.8
-  const S = 16,
+  const halfLat = neck.width / 2 + 0.8
+  const S = 28,
     U = 6
   const positions: number[] = []
   const colors: number[] = []
   const tint = new THREE.Color()
   for (let i = 0; i <= S; i++) {
-    const s = -NECK_ARCH.half + (2 * NECK_ARCH.half * i) / S
-    const y = NECK_ARCH.crown * Math.sqrt(Math.max(0, 1 - (s / NECK_ARCH.half) ** 2))
+    const s = -neck.half + (2 * neck.half * i) / S
+    const y = neck.crown * Math.sqrt(Math.max(0, 1 - (s / neck.half) ** 2))
     for (let j = 0; j <= U; j++) {
       const lat = -halfLat + (2 * halfLat * j) / U
       const [x, z] = toWorld(s, lat)
@@ -353,14 +389,15 @@ export function buildNeckArch(): { vault: THREE.BufferGeometry; beach: THREE.Buf
   vault.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
   vault.setIndex(indices)
   vault.computeVertexNormals()
-  // 拱下沙滩：横穿颈的椭圆，中间略高出水面，两头没进水里（两侧读成两片小沙嘴）。
+  if (!neck.beach) return { vault, beach: null }
+  // 拱下沙滩：横穿颈的小椭圆，中间略高出水面，两头没进水里（两侧读成两片小沙嘴）；只占拱洞的一部分，海水从两侧穿过。
   const sand = [0xd9c59b, 0xcfb98c, 0xc4ad80].map((c) => new THREE.Color(c))
   const beachPos: number[] = []
   const beachCol: number[] = []
   const R = 14,
     rings = 4
-  const along = NECK_ARCH.half * 0.95,
-    across = NECK.width / 2 + 5
+  const along = neck.half * 0.5,
+    across = neck.width / 2 + 4
   beachPos.push(mx, 0.38, mz)
   beachCol.push(sand[0]!.r, sand[0]!.g, sand[0]!.b)
   for (let r = 1; r <= rings; r++)
