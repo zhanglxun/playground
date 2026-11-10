@@ -132,8 +132,10 @@ export interface LogisticsContext {
   act: ActId
   /** 巡航 / 撤退：非战斗且非整备。 */
   calm: boolean
-  /** 包与箱子的寿命是否流逝。 */
+  /** 补给包的寿命是否流逝。 */
   aging: boolean
+  /** 战利品箱的寿命是否流逝：只在非战斗阶段（巡航 / 撤退）。战斗中箱子停着不老，打赢之后再去捞。 */
+  crateAging: boolean
   /** 巡逻艇是否可以出海（calm 且离集结还有 ≥ 8 秒）。 */
   boatsMayGo: boolean
   depots: readonly Station[]
@@ -312,6 +314,16 @@ export function collectPackById(st: LogisticsState, id: number, ctx: LogisticsCo
   st.packs.splice(i, 1)
   ctx.pay('pack', pack.value, pack.x, pack.z)
   return pack.value
+}
+
+/** 玩家点战利品箱：返回收益（0 = 没有这只箱子）。艇已经认领也照收，艇下一次选目标时自然跳过。 */
+export function collectCrateById(st: LogisticsState, id: number, ctx: LogisticsContext): number {
+  const i = st.crates.findIndex((c) => c.id === id)
+  if (i < 0) return 0
+  const crate = st.crates[i]!
+  st.crates.splice(i, 1)
+  ctx.pay('salvage', crate.value, crate.x, crate.z)
+  return crate.value
 }
 
 // ---------- 巡逻车 ----------
@@ -506,6 +518,10 @@ export function refreshWrecks(st: LogisticsState, act: ActId, totalAssaults: num
 function age(st: LogisticsState, dt: number): void {
   for (const p of st.packs) p.age += dt
   st.packs = st.packs.filter((p) => p.age < ECONOMY.pack.life)
+}
+
+/** 战利品箱的寿命（只在 `crateAging` 时流逝）。 */
+function ageCrates(st: LogisticsState, dt: number): void {
   for (const c of st.crates) c.age += dt
   st.crates = st.crates.filter((c) => c.age < ECONOMY.loot.life)
 }
@@ -675,6 +691,7 @@ function stepBoats(st: LogisticsState, ctx: LogisticsContext, dt: number): void 
 /** 一个子步：刷包 → 寿命 → 补给站被动收入 → 巡逻车 → 巡逻艇。 */
 export function stepLogistics(st: LogisticsState, ctx: LogisticsContext, dt: number): void {
   if (ctx.aging) age(st, dt)
+  if (ctx.crateAging) ageCrates(st, dt)
   spawnPacks(st, ctx, dt)
   stepPassive(st, ctx, dt)
   stepCars(st, ctx, dt)

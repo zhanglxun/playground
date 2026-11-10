@@ -8,7 +8,13 @@ import { GROUND_Y } from '../cliffFortressLand'
 import { CLIFF_FORTRESS_THEME as theme } from '../cliffFortressTheme'
 import { createCliffFortressWorld } from '../createCliffFortressWorld'
 import { PAD_DECAL } from './defenseRender'
-import { FORT_PADS, FORT_PAD_SCALE } from './defensePads'
+import { DOCK_PADS, FORT_PADS, FORT_PAD_SCALE, GROUND_SPACING, buildableCells } from './defensePads'
+import { HARBOR, PIER_TOP_Y, harborLocal, pierChunks } from '../cliffFortressBay'
+import { ISLANDS, islandColumns } from '../cliffFortressLand'
+import { rockChunkGeometry } from '../cliffFortressColumns'
+import { collectReefs } from '../cliffFortressReefs'
+import { seaMap } from './map/seaMap'
+import { TIER_MODELS } from './models/index'
 
 /**
  * 角楼炮位必须正好坐在角楼顶面正中心。
@@ -91,5 +97,110 @@ describe('要塞角楼炮位', () => {
     expect(2.2 * FORT_PAD_SCALE).toBeLessThan(merlonInner)
     expect(PAD_DECAL.radius * FORT_PAD_SCALE).toBeLessThan(merlonInner)
     for (const pad of FORT_PADS) expect(pad.scale).toBe(FORT_PAD_SCALE)
+  })
+})
+
+/**
+ * 码头位（2026-11-10 挪到湾头东角的石砌码头台）：台面、朝向、码头模型、崖脚石块与礁石、
+ * 可建格、水路之间的接缝。台子与码头模型分属两个模块（`cliffFortressBay.ts` / `models/harborDock.ts`），
+ * 这里逐条交叉核对，任何一边改了尺寸都会在这里报出来。
+ */
+describe('码头位与湾头码头台', () => {
+  const dock = DOCK_PADS[0]!
+  const models = (['pier', 'shipyard', 'portoffice'] as const).map((id) => TIER_MODELS[id]())
+
+  it('码头位坐在码头台正中，台面高（GROUND_Y + lift）正好等于台顶', () => {
+    expect(DOCK_PADS).toHaveLength(1)
+    expect(dock.x).toBe(HARBOR.x)
+    expect(dock.z).toBe(HARBOR.z)
+    expect(GROUND_Y + (dock.lift ?? 0)).toBeCloseTo(PIER_TOP_Y, 6)
+    // 贴花（半径 PAD_DECAL.radius）落在台面里，最多在正面探出 0.25。
+    expect(HARBOR.back).toBeGreaterThan(PAD_DECAL.radius)
+    expect(HARBOR.half).toBeGreaterThan(PAD_DECAL.radius)
+    expect(HARBOR.front).toBeGreaterThan(PAD_DECAL.radius - 0.25)
+  })
+
+  it('码头模型的台边、水面与码头台对得上：陆上部分全在台面上，栈桥从台边接出去', () => {
+    for (const m of models) {
+      const d = m.base.userData.dock
+      expect(d.quayEdge).toBeCloseTo(HARBOR.front, 6)
+      // 海面 y = 0：模型局部的水面 = 0 - 台顶。
+      expect(d.waterline).toBeCloseTo(-PIER_TOP_Y, 6)
+      const p = m.base.getAttribute('position')
+      for (let i = 0; i < d.landVertexCount; i++) {
+        expect(p.getX(i)).toBeLessThanOrEqual(HARBOR.front + 1e-5)
+        expect(Math.abs(p.getZ(i))).toBeLessThanOrEqual(HARBOR.half + 1e-5)
+        expect(p.getX(i)).toBeGreaterThanOrEqual(-HARBOR.back)
+      }
+      expect(m.footprint).toBeLessThan(Math.min(HARBOR.back, HARBOR.half))
+    }
+  })
+
+  it('渲染器把栈桥转向海图上的下水点；码头台的朝向与它一致，下水点在栈桥尽头外', () => {
+    const map = seaMap()
+    const water = map.nearestWater(dock.x, dock.z, 14)!
+    // 与 `defenseRender.ts` 的 `dockYaw` 同一个公式：局部 +x 指向下水点。
+    const yaw = Math.atan2(-(water[1] - dock.z), water[0] - dock.x)
+    const harborYaw = Math.atan2(-HARBOR.heading[1], HARBOR.heading[0])
+    expect(Math.abs(yaw - harborYaw)).toBeLessThan(0.03)
+    const reach = Math.hypot(water[0] - dock.x, water[1] - dock.z)
+    for (const m of models) expect(m.base.userData.dock.launch[0]).toBeLessThan(reach)
+    // 艇从下水点出发，水路通母船环线；路上不穿过码头台。
+    const ring = map.ringPoint(0)
+    const path = map.waterPath(water, [ring.x, ring.z])!
+    expect(path).not.toBeNull()
+    for (let i = 1; i < path.length; i++)
+      for (let t = 0; t <= 1; t += 0.1) {
+        const x = path[i - 1]![0] + (path[i]![0] - path[i - 1]![0]) * t,
+          z = path[i - 1]![1] + (path[i]![1] - path[i - 1]![1]) * t
+        const [u, v] = harborLocal(x, z)
+        const insideQuay = u > -HARBOR.back && u < HARBOR.front && Math.abs(v) < HARBOR.half
+        expect(insideQuay, `${x.toFixed(1)},${z.toFixed(1)}`).toBe(false)
+      }
+  })
+
+  it('不穿模：崖脚石块、礁石、护脚乱石不冒进码头位的占地圈与栈桥', () => {
+    const chunks = [
+      ...islandColumns(ISLANDS[0]!).flatMap((c) => c.chunks),
+      ...collectReefs().rocks,
+      ...collectReefs().stacks,
+      ...pierChunks(),
+    ].filter((c) => Math.hypot(c.position[0] - dock.x, c.position[2] - dock.z) < 16)
+    const templates = new Map<number, THREE.BufferGeometry>()
+    const m4 = new THREE.Matrix4()
+    const v = new THREE.Vector3()
+    // 栈桥范围：台边往外到最长那级的尽头（含吊臂），最宽的 T 形头部半宽 1.9。
+    let jettyEnd = 0
+    for (const m of models) {
+      m.base.computeBoundingBox()
+      jettyEnd = Math.max(jettyEnd, m.base.boundingBox!.max.x)
+    }
+    const keepOut = Math.max(PAD_DECAL.radius, ...models.map((m) => m.footprint)) + 0.15
+    for (const c of chunks) {
+      let g = templates.get(c.variant)
+      if (!g) templates.set(c.variant, (g = rockChunkGeometry(c.variant)))
+      m4.compose(
+        new THREE.Vector3(...c.position),
+        new THREE.Quaternion(...c.quaternion),
+        new THREE.Vector3(...c.size),
+      )
+      const p = g.getAttribute('position')
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i).applyMatrix4(m4)
+        const [u, w] = harborLocal(v.x, v.z)
+        // 台面以上：离码头位中心至少 keepOut（贴花、底座、房子都在这个圈里）。
+        if (v.y > PIER_TOP_Y)
+          expect(Math.hypot(v.x - dock.x, v.z - dock.z), 'rock above quay').toBeGreaterThan(keepOut)
+        // 水面以上：栈桥那一条（台边 → 尽头，|v| ≤ 1.9）里没有石头。
+        if (v.y > 0 && u > HARBOR.front - 0.3 && u < jettyEnd + 0.3)
+          expect(Math.abs(w), 'rock on jetty').toBeGreaterThan(1.9)
+      }
+    }
+    templates.forEach((g) => g.dispose())
+  })
+
+  it('码头位不压任何地面可建格（地面位与固定位之间至少隔一个工事间距）', () => {
+    for (const cell of buildableCells())
+      expect(Math.hypot(cell.x - dock.x, cell.z - dock.z), cell.id).toBeGreaterThan(GROUND_SPACING + 2.6)
   })
 })

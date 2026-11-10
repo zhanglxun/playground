@@ -12,7 +12,7 @@ import { buildFort } from './cliffFortressFort'
 import { buildLighthouse, createCliffLighthouseBeam } from './cliffFortressLighthouse'
 import { createSwell } from './cliffFortressSwell'
 import { readWorldAmbient } from '../shared/softMist'
-import { beachOutline, buildBeach, pierChunks } from './cliffFortressBay'
+import { beachOutline, buildBeach, buildQuay, harborObstacles, pierChunks } from './cliffFortressBay'
 import { buildVillage } from './cliffFortressVillage'
 import {
   ISLANDS,
@@ -180,7 +180,8 @@ export function createCliffFortressWorld(definition: Readonly<WorldDefinition>):
 
   // 礁石带：露出水面的礁岩与海蚀柱并进海岸距离场，泡沫绕着它们转。
   const reefs = collectReefs()
-  const water = createCliffSea(reefFootprints(reefs), beachOutline())
+  // 湾头码头台（与护脚乱石）也进距离场：泡沫绕台子一圈。
+  const water = createCliffSea([...reefFootprints(reefs), ...harborObstacles()], beachOutline())
 
   // 礁岛要塞（地标组局部坐标）、石拱桥与岩柱（原点组，世界坐标）。
   const fortMaterial = new THREE.MeshStandardMaterial({
@@ -211,8 +212,15 @@ export function createCliffFortressWorld(definition: Readonly<WorldDefinition>):
   beach.receiveShadow = true
   geometries.push(beach.geometry)
   terrain.add(beach)
-  // 码头挂在「沿海步道与观景配套」地标组下（组在原点，按世界坐标摆）。
+  // 码头台挂在「沿海步道与观景配套」地标组下（组在原点，按世界坐标摆）：海防的打捞码头
+  // （码头位 dock-1）就坐在它的平顶上，台脚是几块护脚乱石。
   const amenities = groups.get('cliff-paths')!
+  const quay = new THREE.Mesh(buildQuay(), bayMaterial)
+  quay.name = '石砌码头台'
+  quay.castShadow = true
+  quay.receiveShadow = true
+  geometries.push(quay.geometry)
+  amenities.add(quay)
   for (const mesh of buildRockWall(pierChunks(), rockWallMaterialFor(materials), '石砌码头')) {
     geometries.push(mesh.geometry)
     amenities.add(mesh)

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { box, paint, pole, hullGeometry, barrel } from './legacy'
+import { box, paint, pole, hullGeometry } from './legacy'
 import { merge } from './towers'
 import { beam } from './tiersCbGeometry'
 import { unit } from './logisticsGeometry'
@@ -47,53 +47,66 @@ function patrolcar(): UnitModel {
 }
 
 /**
- * 补给包：俯视角下要一眼认出来——木箱顶面一个红十字（白底），两道麻绳，
- * 一角插小旗，旁边靠一只帆布粮袋。总高 ≈ 0.95，落在地面上。
+ * 一只波纹集装箱（长边沿 x，门在 +x 端）：八道竖肋、四根角柱、顶面一条亮带，
+ * 俯视角和斜 45° 下都比旧木箱大一圈、轮廓长条形，一眼认出是“货”。
+ * `cy` 是箱体中心高度，`color` 箱色，`band` 顶面亮带 / 门框色。
+ */
+function containerParts(
+  length: number,
+  width: number,
+  height: number,
+  cy: number,
+  color: number,
+  band: number,
+) {
+  const shade = (hex: number, k: number) => {
+    const c = new THREE.Color(hex).multiplyScalar(k)
+    return c.getHex()
+  }
+  const dark = shade(color, 0.72)
+  const parts = [
+    box(length, height, width, 0, cy, 0, color),
+    // 顶面亮带：从上往下看，一条亮色长带是最强的识别特征。
+    box(length * 0.82, 0.04, width * 0.46, 0, cy + height / 2 + 0.01, 0, band),
+  ]
+  // 三道竖肋（两侧）+ 门：够在斜 45° 下读出“波纹集装箱”，又守得住小件面数预算。
+  for (const x of [-0.7, 0, 0.7].map((k) => k * (length / 2.4)))
+    for (const side of [-1, 1])
+      parts.push(box(0.12, height - 0.16, 0.05, x, cy, side * (width / 2 + 0.01), dark))
+  parts.push(
+    box(0.04, height - 0.14, width - 0.14, length / 2 + 0.01, cy, 0, dark),
+    box(0.05, height - 0.1, 0.04, length / 2 + 0.03, cy, 0, band),
+  )
+  return parts
+}
+
+/**
+ * 补给包：地面上的橙色集装箱（≈ 2.4 × 1.0 × 0.98），顶面一条奶白亮带，一角立小旗。
+ * 落在地面上，总高 ≈ 1.0。
  */
 function pack(): UnitModel {
   const parts = [
-    // 箱身与盖
-    box(1.0, 0.6, 1.0, 0, 0.3, 0, 0xc99a4a),
-    box(1.08, 0.08, 1.08, 0, 0.64, 0, 0xe0b560),
-    // 麻绳
-    box(1.04, 0.05, 0.07, 0, 0.45, 0, 0xcdb78a),
-    box(0.07, 0.05, 1.04, 0, 0.45, 0, 0xcdb78a),
-    // 盖面红十字（白底）
-    box(0.5, 0.03, 0.5, 0, 0.695, 0, 0xf4f0e2),
-    box(0.4, 0.04, 0.12, 0, 0.71, 0, 0xd2402f),
-    box(0.12, 0.04, 0.4, 0, 0.71, 0, 0xd2402f),
-    // 小旗
-    pole(0.025, 0.025, 0.36, 0.44, 0.82, -0.44, 0x5b4a30),
-    box(0.3, 0.16, 0.025, 0.6, 0.88, -0.44, 0xd2402f),
-    // 帆布粮袋
-    paint(
-      new THREE.IcosahedronGeometry(0.3, 0).scale(1, 0.8, 0.9).translate(-0.62, 0.24, 0.42),
-      0xd9cba2,
-    ),
+    ...containerParts(2.4, 1.0, 0.94, 0.47, 0xe0822c, 0xf6edd2),
+    // 顶角小旗：俯视角下也有个亮点。
+    pole(0.025, 0.025, 0.26, -0.95, 0.9, -0.34, 0x5b4a30),
   ]
   return unit(merge(parts))
 }
 
+/**
+ * 战利品箱：半沉在水里的红色集装箱（吃水 0.3，露出 0.6），顶面黄带 + 一枚金币，
+ * 箱头插一面橙旗方便在浪里找。艇上货物复用（缩小后码在前甲板）。
+ */
 function lootcrate(): UnitModel {
-  const parts = [box(1.1, 0.12, 1, 0, -0.04, 0, 0x7e623c)]
-  for (const side of [-1, 1]) {
-    parts.push(
-      box(0.12, 0.55, 1, side * 0.5, 0.22, 0, 0xa78043),
-      box(1.1, 0.55, 0.12, 0, 0.22, side * 0.44, 0xb18a4f),
-      barrel(0.25, 0.25, 1.6, 0, -0.05, side * 0.58, 0x517f80, 4),
-    )
-  }
-  parts.push(
-    box(0.12, 0.05, 1.68, 0, 0.05, 0, 0x71583a),
+  const parts = [
+    ...containerParts(2.4, 1.0, 0.9, 0.15, 0xc23f33, 0xf2c84b),
     paint(
-      new THREE.IcosahedronGeometry(0.4, 0).scale(1, 0.5, 0.8).translate(-0.08, 0.37, 0),
-      0xc9a041,
-    ),
-    paint(
-      new THREE.CylinderGeometry(0.22, 0.22, 0.06, 6).rotateZ(0.15).translate(0.12, 0.55, 0.05),
+      new THREE.CylinderGeometry(0.22, 0.22, 0.05, 8).rotateZ(0.12).translate(0.1, 0.64, 0),
       0xf1c850,
     ),
-  )
+    pole(0.025, 0.025, 0.8, -1.05, 0.8, 0.3, 0x5b4a30),
+    box(0.34, 0.2, 0.025, -0.88, 1.08, 0.3, 0xf28b2a),
+  ]
   return unit(merge(parts))
 }
 

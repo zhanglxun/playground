@@ -173,6 +173,8 @@ export type DefenseCommand =
   | { type: 'startAct' }
   /** 点收补给包（任何时候、没有补给站也能收）。 */
   | { type: 'collectPack'; id: number }
+  /** 点收海上的战利品箱（只在非战斗阶段）。 */
+  | { type: 'collectCrate'; id: number }
   | { type: 'restart' }
   | { type: 'deselect' }
   | { type: 'arm'; chain: ChainId | null }
@@ -200,6 +202,10 @@ export interface DefenseController {
   pickPad(ray: THREE.Ray): string | null
   /** 屏幕射线最近的补给包 id（半径 `ECONOMY.pack.pickRadius`），没有则 null。 */
   pickPack(ray: THREE.Ray): number | null
+  /** 屏幕射线（水面）最近的战利品箱 id，没有则 null。 */
+  pickCrate(ray: THREE.Ray): number | null
+  /** 现在点箱子能不能收（非战斗阶段）：光标变手型、箱子上显示提示圈。 */
+  canCollectCrates(): boolean
   /** 补给包 / 巡逻车 / 巡逻艇 / 战利品箱 / 沉船点：渲染逐帧读（不进 `getView` 的发布比较，免得每帧发布）。 */
   getLogistics(): Readonly<LogisticsState>
   select(padId: string | null): void
@@ -250,7 +256,7 @@ export function getDefense(root: THREE.Object3D): DefenseController | undefined 
 }
 
 export function createDefenseController(): DefenseController {
-  const sim = new DefenseSim(PADS)
+  const sim = new DefenseSim(PADS, undefined, { starterShed: true })
   const renderer = createDefenseRenderer()
   const listeners = new Set<(view: DefenseView) => void>()
   let selected: string | null = null
@@ -262,6 +268,8 @@ export function createDefenseController(): DefenseController {
   let publishAccum = 0
   let saveAccum = 0
   let tutorialDone = false
+  /** 本次会话里第一次见到战利品箱时提示过没有（不存档，每次打开提示一次就够）。 */
+  let lootHinted = false
   let testSpeed = 1
   let persistence: { storage: Pick<Storage, 'getItem' | 'setItem'>; key: string } | null = null
   // ---- 存档与云同步 ----
@@ -508,6 +516,8 @@ export function createDefenseController(): DefenseController {
   const getView = (): DefenseView => {
     const s = sim.state
     const c = s.commander
+    // 教程只数“有武器的工事”：开局送的补给棚不算布防。
+    const guns = [...s.towers.values()].filter((t) => TIERS[t.kind].weapon).length
     const pad = selected ? sim.getPad(selected) : undefined
     const tower = selected ? s.towers.get(selected) : undefined
     const def = tower ? TIERS[tower.kind] : undefined
@@ -583,9 +593,9 @@ export function createDefenseController(): DefenseController {
       tutorial:
         tutorialDone || c.totalAssaults > 0
           ? null
-          : !s.towers.size
-            ? '① 右下角打开建造，选择箭塔，再点发亮的工位。'
-            : s.towers.size < 2
+          : !guns
+            ? '① 岛上已经送你一座补给棚（会自动产金币、派车收集装箱）。右下角打开建造，选箭塔，再点发亮的工位。'
+            : guns < 2
               ? '② 看母船往哪开：船在滩头抢金币，放出的登陆兵沿陆路直扑总部，要在路上截住它们。'
               : c.phase === 'prep'
                 ? '③ 布好了就点「启航」，母船才会出发。'
@@ -784,7 +794,11 @@ export function createDefenseController(): DefenseController {
         )
       else if (e.type === 'income' && e.source === 'salvage')
         say(`巡逻艇打捞回港，入账 ${e.amount} 金币`)
-      else if (e.type === 'towerDown') say('有工事被打垮了，点它的废墟可以重建')
+      else if (e.type === 'fled')
+        say(e.looted > 0 ? `海盗船抢了 ${e.looted} 金币，掉头跑了！` : '海盗船什么也没抢到，掉头跑了')
+      else if (e.type === 'relief') {
+        if (e.on) say('村民凑钱支援：先把防线立起来！')
+      } else if (e.type === 'towerDown') say('有工事被打垮了，点它的废墟可以重建')
       else if (e.type === 'over') say('要塞失守了…')
     }
   }
@@ -800,6 +814,10 @@ export function createDefenseController(): DefenseController {
       sim.step(dt * testSpeed)
       extra = 0
       handleEvents(sim.drainEvents())
+      if (!lootHinted && sim.state.logistics.crates.length > 0) {
+        lootHinted = true
+        say('海上漂来战利品箱：打退进攻后点它就能打捞，码头的巡逻艇也会去捞')
+      }
       messageLeft -= dt
       if (messageLeft <= 0) message = null
       saveAccum += dt
@@ -862,6 +880,23 @@ export function createDefenseController(): DefenseController {
       }
       return best
     },
+    pickCrate(ray) {
+      let best: number | null = null,
+        bestDist = ECONOMY.loot.pickRadius
+      // 箱子漂在水面（y ≈ 0）：射线与水面求交，找最近的箱子。
+      const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.3)
+      const hit = new THREE.Vector3()
+      if (!ray.intersectPlane(plane, hit)) return null
+      for (const crate of sim.state.logistics.crates) {
+        const d = Math.hypot(crate.x - hit.x, crate.z - hit.z)
+        if (d < bestDist) {
+          bestDist = d
+          best = crate.id
+        }
+      }
+      return best
+    },
+    canCollectCrates: () => sim.canCollectCrates(),
     getLogistics: () => sim.state.logistics,
     select(padId) {
       // 建造栏里选中了工事：点空炮位直接落地，并保持选中方便连造。
@@ -932,6 +967,9 @@ export function createDefenseController(): DefenseController {
           break
         case 'collectPack':
           result(sim.collectPack(command.id), '补给包入账')
+          break
+        case 'collectCrate':
+          result(sim.collectCrate(command.id), '战利品入账')
           break
         case 'hurry':
           tutorialDone = true

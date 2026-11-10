@@ -2,6 +2,7 @@ import * as THREE from 'three'
 
 import { distanceToPolygon, outwardNormals, resamplePolygon } from '../shared/polygonField'
 import { seedUnit, smoothstep } from '../shared/proceduralMath'
+import { harborReserveDistance } from './cliffFortressBay'
 import { COLUMN_FOOT_Y, ROCK_VARIANTS, type RockChunk } from './cliffFortressColumns'
 import { ISLANDS, islandAt } from './cliffFortressLand'
 import { CLIFF_LAYOUT } from './cliffFortressTerrain'
@@ -82,6 +83,8 @@ function clearWater(x: number, z: number, radius: number): boolean {
   if (nearPolyline(x, z, OLD_BRIDGE_CHANNEL, 7 + radius)) return false
   // 机场陆地颈的拱下海峡：同样留干净，礁石会挡在拱洞里。
   if (nearPolyline(x, z, NORTH_CHANNEL, 8 + radius)) return false
+  // 湾头东角的打捞码头：码头台、栈桥与下水点那片水留干净（礁石会顶穿台面、堵住栈桥）。
+  if (harborReserveDistance(x, z) < radius + 0.6) return false
   return true
 }
 

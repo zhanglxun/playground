@@ -228,6 +228,12 @@ export function eventCue(e: DefenseEvent, ctx: SfxContext): Cue | null {
         e.source === 'salvage' ? 0.85 : 1,
         at,
       )
+    case 'fled':
+      // 临时借用出击的号子，压低 6 dB：海盗带着赃款掉头跑。等人耳评审再定专属音。
+      return voice('fled', EVENT_VOICES.launchAssault, at, -6)
+    case 'relief':
+      // 村民集资开始时给一声轻轻的金币声；结束不响。
+      return e.on ? file('relief', AUDIO_EFFECTS.coin, 0.008, 1) : null
     default: {
       const exhaustive: never = e
       return exhaustive

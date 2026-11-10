@@ -736,6 +736,23 @@ export function createDefenseRenderer(): DefenseRenderer {
     false,
   )
   const wreckMesh = unitBatch(wreckMarkerGeometry(), UNIT_CAP.wrecks, '打捞点', false)
+  // 「可以点」的提示圈：非战斗阶段，每只漂着的战利品箱外面一圈缓缓呼吸的金色细环。
+  const crateRingMesh = new THREE.InstancedMesh(
+    track(new THREE.RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2)),
+    track(
+      new THREE.MeshBasicMaterial({
+        color: 0xffe27a,
+        transparent: true,
+        opacity: 0.75,
+        depthWrite: false,
+      }),
+    ),
+    UNIT_CAP.crates,
+  )
+  crateRingMesh.frustumCulled = false
+  crateRingMesh.count = 0
+  crateRingMesh.name = '可打捞提示'
+  root.add(crateRingMesh)
   interface UnitView {
     x: number
     z: number
@@ -794,7 +811,12 @@ export function createDefenseRenderer(): DefenseRenderer {
     mesh.instanceMatrix.needsUpdate = true
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
   }
-  const updateLogistics = (L: Readonly<LogisticsState>, dt: number, time: number) => {
+  const updateLogistics = (
+    L: Readonly<LogisticsState>,
+    dt: number,
+    time: number,
+    collectable: boolean,
+  ) => {
     // 补给包：地上的小包；出现时弹出，寿命末段闪烁变暗并缩小。
     let n = 0
     for (const pack of L.packs) {
@@ -840,6 +862,7 @@ export function createDefenseRenderer(): DefenseRenderer {
     finishBatch(carMesh, n)
     // 战利品箱（先画水面上的，再接艇上的货物）：漂着、起伏；寿命最后 15% 下沉、变暗、缩小。
     let crates = 0
+    let rings = 0
     for (const crate of L.crates) {
       if (crates >= UNIT_CAP.crates) break
       const u = Math.min(1, crate.age / ECONOMY.loot.life)
@@ -854,10 +877,18 @@ export function createDefenseRenderer(): DefenseRenderer {
       )
       unitS.setScalar(1 - sink * 0.3)
       crateMesh.setMatrixAt(crates, unitM.compose(unitP, unitQ, unitS))
+      if (collectable && sink < 0.5) {
+        // 提示圈：贴水面，随呼吸微微放大缩小；箱子快沉时不再提示。
+        unitP.set(crate.x, WATER_Y + 0.2, crate.z)
+        unitS.setScalar(2.05 + Math.sin(time * 3 + crate.id) * 0.16)
+        crateRingMesh.setMatrixAt(rings++, unitM.compose(unitP, unitQ2.identity(), unitS))
+      }
       const shade = 1 - sink * 0.55
       crateMesh.setColorAt(crates, unitColor.setRGB(shade, shade, shade))
       crates++
     }
+    crateRingMesh.count = rings
+    crateRingMesh.instanceMatrix.needsUpdate = true
     // 巡逻艇 + 艇上货物（复用战利品箱几何、缩小后码在前甲板）。
     n = 0
     let total = crates
@@ -1079,7 +1110,7 @@ export function createDefenseRenderer(): DefenseRenderer {
         c.prongs.map((p) => p.corridor),
       )
       const time = performance.now() / 1000
-      updateLogistics(state.logistics, dt, time)
+      updateLogistics(state.logistics, dt, time, sim.canCollectCrates())
       {
         const m = state.mothership
         const ahead = m.s + m.v * extra
@@ -1339,11 +1370,14 @@ export function createDefenseRenderer(): DefenseRenderer {
         }
         if (counts[enemy.kind] >= MAX_ENEMIES) continue
         const ahead =
-          enemy.alive && !enemy.landed && enemy.wait <= 0
-            ? Math.min(enemy.route.length, enemy.s + enemy.speed * extra)
-            : enemy.s
+          enemy.alive && enemy.fleeing
+            ? Math.max(0, enemy.s - enemy.speed * extra)
+            : enemy.alive && !enemy.landed && enemy.wait <= 0
+              ? Math.min(enemy.route.length, enemy.s + enemy.speed * extra)
+              : enemy.s
         const pose = enemyPose(enemy, ahead)
-        const yaw = Math.atan2(-pose.dz, pose.dx)
+        // 抢够了掉头的船是倒着沿航线走，船头要朝着退去的方向。
+        const yaw = enemy.fleeing ? Math.atan2(pose.dz, -pose.dx) : Math.atan2(-pose.dz, pose.dx)
         const bob = Math.sin(t * 2.2 + enemy.id * 1.7) * 0.07
         const sink = enemy.alive ? 0 : enemy.sink
         tmpQ.setFromAxisAngle(yAxis, yaw)
@@ -1468,7 +1502,7 @@ export function createDefenseRenderer(): DefenseRenderer {
       disposed = true
       disposables.forEach((d) => d.dispose())
       healthBars.dispose()
-      ;[packMesh, carMesh, boatMesh, crateMesh, wreckMesh].forEach((m) => m.dispose())
+      ;[packMesh, carMesh, boatMesh, crateMesh, wreckMesh, crateRingMesh].forEach((m) => m.dispose())
       for (const mesh of Object.values(enemyMeshes)) mesh.dispose()
       dots.dispose()
       gateRings.dispose()

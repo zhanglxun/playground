@@ -2,6 +2,8 @@ import { BASTION_TOP, fortCorners, fortLiftToWorld, fortToWorld } from '../cliff
 import type { PadDef } from './defenseData'
 import { HQ_POSITION, ROAD_CLEARANCE, marchRoadDistance } from './defenseMarch'
 import { CLIFF_GRID, terrainAt } from '../cliffFortressTerrain'
+import { HARBOR } from '../cliffFortressBay'
+import { GROUND_Y } from '../cliffFortressLand'
 
 /** 角楼顶上的炮位整体缩放：炮座与贴花都要落在圆形角楼的垛口圈以内。 */
 export const FORT_PAD_SCALE = 0.62
@@ -26,11 +28,24 @@ export const FORT_PADS: readonly PadDef[] = fortCorners().map(([lx, lz], i) => {
 })
 
 /**
- * 码头位：主岛西北岸（群岛西北，战斗都在东南，离四个登陆口 ≥ 40）。位置在设计稿 §5 的候选里，
- * 经 `defensePads.test.ts` 校验：落在陆地、离岸 > 1.5、水侧最近净空 ≥ 2.5 的水格 ≤ 8 且水路通母船环线。
+ * 码头位：湾头东角的石砌码头台（`cliffFortressBay.ts` 的 `HARBOR`）正中。2026-11-10 用户决定从
+ * 主岛西北岸挪过来——全图只有湾头这一段岸线既贴着海面、又放得下码头，其余都是十几米高的崖；
+ * 原先的西北岸码头位在崖顶上，栈桥悬在离水 12 的半空里。
+ *
+ * 码头位坐在台面上：`lift` 让台面高（`GROUND_Y + lift`）正好等于台顶 `PIER_TOP_Y`。代价是它离
+ * 海湾沙滩登陆口的泊位只有 ~10：敌船靠岸洗劫时码头在射程内（见设计稿 §5 的位置变更记录）。
+ * `defensePads.test.ts` 校验：台面高度契约、朝向与海图下水点一致、离可建格与炮位的间距、水路通母船环线。
  */
 export const DOCK_PADS: readonly PadDef[] = [
-  { id: 'dock-1', zone: 'dock', site: 'dock', label: '西北码头', x: -24.5, z: -33.5 },
+  {
+    id: 'dock-1',
+    zone: 'dock',
+    site: 'dock',
+    label: '海湾码头',
+    x: HARBOR.x,
+    z: HARBOR.z,
+    lift: HARBOR.top - GROUND_Y,
+  },
 ]
 
 /** 固定位：要塞六个角楼顶 + 码头位。其余全部是「地面位」（见下面的 `groundPadAt`）。 */

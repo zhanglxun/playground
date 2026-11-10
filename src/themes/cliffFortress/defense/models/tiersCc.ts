@@ -1,5 +1,6 @@
 import * as THREE from 'three'
-import { box, paint, pole, hullGeometry } from './legacy'
+import { box, paint, pole } from './legacy'
+import { harborDock } from './harborDock'
 import { merge } from './towers'
 import { beam } from './tiersCbGeometry'
 import { crate, roof, radius, gables } from './logisticsGeometry'
@@ -85,109 +86,12 @@ function logistics(): TierModel {
   return passive(merge(parts))
 }
 
-/** Water-side geometry is contiguous after the land pad, so footprint excludes only the jetty. */
-function dock(stage: 0 | 1 | 2): TierModel {
-  const end = 4.8 + stage * 0.45,
-    width = 1.3 + stage * 0.3
-  const land = merge(foundation(2.6 + stage * 0.35, 2.5 + stage * 0.35, stage === 2))
-  const landVertexCount = land.getAttribute('position').count
-  const footprint = radius(land)
-  const parts = [land]
-  if (stage === 0) {
-    for (let i = 0; i < 12; i++) {
-      const step = (end - 0.7) / 12
-      parts.push(
-        box(step, 0.16, width, 0.7 + (i + 0.5) * step, 0.4, 0, i % 2 ? 0xa48756 : 0x96794e),
-      )
-    }
-    parts.push(
-      box(1.25, 1.3, 1.06, 3.72, 1.13, 0, 0xb09968),
-      roof(1.55, 1.3, 3.72, 2.07, 0, 0x7b6546),
-      gables(1.25, 1.06, 3.72, 1.74, 2.03, 0xb09968),
-      box(0.06, 0.8, 0.46, 4.375, 0.98, 0, 0x5f5340),
-    )
-  } else {
-    parts.push(box(end - 0.7, 0.32, width, (end + 0.7) / 2, 0.4, 0, stage === 1 ? STONE : 0x8e9b8d))
-    for (const z of [-width / 2, width / 2])
-      parts.push(
-        box(end - 0.7, 0.13, 0.14, (end + 0.7) / 2, 0.62, z, stage === 1 ? 0x746c56 : STEEL),
-      )
-  }
-  for (const x of [1.1, 2.8, end - 0.2])
-    for (const side of [-1, 1]) {
-      parts.push(
-        pole(
-          0.09,
-          0.11,
-          1.45,
-          x,
-          0.075,
-          side * (width / 2 - 0.12),
-          stage === 0 ? TIMBER : 0x687a71,
-        ),
-      )
-      parts.push(pole(0.12, 0.12, 0.22, x, 0.89, side * (width / 2 - 0.12), 0x5a685b))
-    }
-  if (stage === 1) {
-    for (const z of [-1.05, 1.05]) {
-      parts.push(
-        box(0.2, 3.0, 0.2, 2.65, 2.06, z, TIMBER),
-        beam([1.8, 0.6, z], [2.65, 2.9, z], 0.09, 0xad9162),
-      )
-    }
-    parts.push(
-      box(0.24, 0.2, 2.6, 2.65, 3.65, 0, 0x9e7d50),
-      pole(0.03, 0.03, 1.4, 2.65, 2.85, 0, 0x544d3c),
-    )
-    parts.push(box(2.8, 0.2, 1.2, 2.8, 0.72, 0, 0x6e6956))
-    const boat = hullGeometry(
-      2.7,
-      0.48,
-      [
-        { u: 0, w: 0.75, sheer: 0.35, keel: -0.12 },
-        { u: 0.25, w: 1, sheer: 0.4, keel: -0.22 },
-        { u: 0.7, w: 0.85, sheer: 0.42, keel: -0.2 },
-        { u: 1, w: 0, sheer: 0.6, keel: 0.12 },
-      ],
-      0.1,
-      { hull: 0x8c6845, bottom: 0x61563e, trim: 0xc2a56d, deck: 0xb49a6f, inner: 0x90734e },
-    )
-    parts.push(boat.translate(2.8, 1.04, 0))
-  }
-  if (stage === 2) {
-    parts.push(
-      box(1.55, 2.4, 1.9, 1.4, 1.76, 0, 0x8a9c94),
-      box(1.8, 0.18, 2.1, 1.4, 3.05, 0, 0x56736d),
-    )
-    for (const z of [-0.97, 0.97]) parts.push(box(1.3, 0.7, 0.055, 1.4, 2.35, z, 0x527d82))
-    parts.push(
-      box(0.055, 0.7, 1.55, 2.2, 2.35, 0, 0x6a9a9c),
-      pole(0.12, 0.17, 3.3, 3.65, 2.1, -0.65, 0xb7a65b),
-      beam([3.65, 3.73, -0.65], [5.1, 4.2, -0.65], 0.1, 0xc7b86b),
-      pole(0.025, 0.025, 1.5, 5.1, 3.45, -0.65, 0x52675d),
-      pole(0.055, 0.055, 0.5, 1.45, 3.4, 0, STEEL),
-      paint(
-        new THREE.CylinderGeometry(0.24, 0.28, 0.45, 8)
-          .rotateZ(-Math.PI / 2)
-          .translate(1.55, 3.7, 0),
-        0x54695e,
-      ),
-      paint(
-        new THREE.CircleGeometry(0.2, 8).rotateY(Math.PI / 2).translate(1.78, 3.7, 0),
-        0xeee0a5,
-      ),
-    )
-  }
-  const base = merge(parts)
-  base.userData.dock = { landVertexCount, launch: [end, 0, 0], deckY: stage === 0 ? 0.48 : 0.56 }
-  return { base, head: null, headY: 0, muzzle: null, footprint }
-}
-
 export const CC_BUILDERS: Record<CcTierId, () => TierModel> = {
   shed,
   warehouse,
   logistics,
-  pier: () => dock(0),
-  shipyard: () => dock(1),
-  portoffice: () => dock(2),
+  // 码头链三级在 `harborDock.ts`（湾头东角码头台上的小码头 → 船坞 → 港务站）。
+  pier: () => harborDock(0),
+  shipyard: () => harborDock(1),
+  portoffice: () => harborDock(2),
 }

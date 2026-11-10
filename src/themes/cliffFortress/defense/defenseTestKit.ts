@@ -87,7 +87,7 @@ export function playCampaign(
   /** 每个子步之后调用（调参时打印时间线用）。 */
   probe?: (sim: DefenseSim, seconds: number) => void,
 ) {
-  const sim = new DefenseSim(PADS)
+  const sim = new DefenseSim(PADS, undefined, { starterShed: true })
   /**
    * 这个登陆口「守得到」的位：离船泊位或登陆兵行军路线 ≤ 24 的固定位 + 地面位。地面位是全图可建格，
    * 机器人按固定的规矩选址（确定性）：泊位一侧与行军路线一侧交替，按离目标远近排，

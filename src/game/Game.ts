@@ -363,6 +363,7 @@ export class Game {
         defense,
         () => !this.clock.getSnapshot().isPaused,
         (id) => this.defenseCommand({ type: 'collectPack', id }),
+        (id) => this.defenseCommand({ type: 'collectCrate', id }),
       )
     }
     const boatNavigation = this.sceneManager.scene.children.map(getBoatNavigation).find(Boolean)

@@ -2,6 +2,8 @@ import { TP } from './defenseTestPads'
 import { describe, expect, it } from 'vitest'
 
 import { CLIFF_LAYOUT, containsPoint, shoreDistance, terrainAt } from '../cliffFortressTerrain'
+import { HARBOR, PIER_TOP_Y, harborLocal } from '../cliffFortressBay'
+import { GROUND_Y } from '../cliffFortressLand'
 import { ECONOMY, ENEMIES, START_COINS, TIERS, type EnemyKind } from './defenseData'
 import { createDefenseController } from './defenseController'
 import { dropLoot, freshLogistics, packValue, refreshWrecks, wreckValue } from './defenseLogistics'
@@ -34,9 +36,18 @@ describe('补给站位与码头位：从地形推导，落在陆地上', () => {
     expect(DEPOT_PADS.length).toBeGreaterThanOrEqual(4)
     expect(DOCK_PADS.length).toBeGreaterThanOrEqual(1)
     for (const pad of [...DEPOT_PADS, ...DOCK_PADS]) {
-      expect(containsPoint(pad.x, pad.z, CLIFF_LAYOUT.main), pad.id).toBe(true)
-      expect(shoreDistance(pad.x, pad.z), pad.id).toBeGreaterThan(1.5)
-      expect(pad.lift ?? 0).toBe(0)
+      if (pad.site === 'dock') {
+        // 码头位不在岛轮廓里：它坐在湾头东角的石砌码头台正中，台面高 = GROUND_Y + lift。
+        const [u, v] = harborLocal(pad.x, pad.z)
+        expect(u, pad.id).toBeGreaterThan(-HARBOR.back + 2.6)
+        expect(u, pad.id).toBeLessThan(HARBOR.front)
+        expect(Math.abs(v), pad.id).toBeLessThan(HARBOR.half - 2.5)
+        expect(GROUND_Y + (pad.lift ?? 0), pad.id).toBeCloseTo(PIER_TOP_Y, 6)
+      } else {
+        expect(containsPoint(pad.x, pad.z, CLIFF_LAYOUT.main), pad.id).toBe(true)
+        expect(shoreDistance(pad.x, pad.z), pad.id).toBeGreaterThan(1.5)
+        expect(pad.lift ?? 0).toBe(0)
+      }
       expect(landmarkClearance(pad.x, pad.z), `${pad.id} 离地标`).toBeGreaterThanOrEqual(-6)
       for (const gun of GUN_PADS)
         expect(
@@ -58,7 +69,7 @@ describe('补给站位与码头位：从地形推导，落在陆地上', () => {
         ).toBeGreaterThan(10)
   })
 
-  it('码头位：水侧最近净空 ≥ 2.5 的水格 ≤ 8，水路通母船环线，离登陆口远', () => {
+  it('码头位：水侧最近净空 ≥ 2.5 的水格 ≤ 8，水路通母船环线，不压登陆泊位与敌船航线', () => {
     const sim = new DefenseSim(PADS)
     const dock = DOCK_PADS[0]!
     const water = sim.map.nearestWater(dock.x, dock.z, 14)
@@ -68,8 +79,25 @@ describe('补给站位与码头位：从地形推导，落在陆地上', () => {
     const ring = sim.map.ringPoint(0)
     const path = sim.map.waterPath(water!, [ring.x, ring.z])
     expect(path).not.toBeNull()
-    for (const g of sim.map.gates)
-      expect(Math.hypot(g.x - dock.x, g.z - dock.z), g.id).toBeGreaterThan(40)
+    // 2026-11-10 码头挪到湾头东角（全图唯一贴着海面的岸线），离海湾沙滩泊位只有 ~10——
+    // 不再要求「离登陆口 > 40」，改成：码头位与下水点都不压敌船靠岸洗劫的泊位、不压航线。
+    for (const g of sim.map.gates) {
+      expect(Math.hypot(g.x - dock.x, g.z - dock.z), g.id).toBeGreaterThan(9)
+      expect(Math.hypot(g.x - water![0], g.z - water![1]), g.id).toBeGreaterThan(9)
+    }
+    const toSegment = (p: readonly number[], a: readonly number[], b: readonly number[]) => {
+      const dx = b[0]! - a[0]!,
+        dz = b[1]! - a[1]!
+      const t = Math.max(0, Math.min(1, ((p[0]! - a[0]!) * dx + (p[1]! - a[1]!) * dz) / (dx * dx + dz * dz)))
+      return Math.hypot(p[0]! - a[0]! - dx * t, p[1]! - a[1]! - dz * t)
+    }
+    for (const k of sim.map.corridors)
+      for (let i = 1; i < k.points.length; i++) {
+        // 敌船船身半宽 ~1.5 + 巡逻艇半宽 1 + 余量：停着的艇不会被航线上的船擦到。
+        expect(toSegment(water!, k.points[i - 1]!, k.points[i]!), k.id).toBeGreaterThan(4)
+        // 码头台（台心到台边 ≤ 4.9）不压航线。
+        expect(toSegment([dock.x, dock.z], k.points[i - 1]!, k.points[i]!), k.id).toBeGreaterThan(7)
+      }
     // 最近的炮位也不挤在码头边上。
     for (const gun of GUN_PADS)
       expect(Math.hypot(gun.x - dock.x, gun.z - dock.z)).toBeGreaterThan(6)
@@ -677,6 +705,8 @@ describe('控制器：整备期、补给包命令与视图字段', () => {
 
   it('补给棚能建在任意地面位，码头只能建在码头位；选错位类型被拒绝', () => {
     const c = createDefenseController()
+    // 开局赠送的补给棚和小码头先拿掉，这条测的是“空位上建什么、选错位类型”。
+    c.sim.state.towers.clear()
     c.command({ type: 'arm', chain: 'supply' })
     c.select(TP['depot-1'])
     expect(c.getView().selected).toMatchObject({

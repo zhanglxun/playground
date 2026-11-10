@@ -114,7 +114,7 @@ describe('Cc 后勤建筑与打捞单位', () => {
 
   it.each(units)('%s：小件预算、完整尺寸、接地或吃水', (id) => {
     const m = UNIT_MODELS[id](),
-      b = inspect(m.geometry, id === 'patrolcar' ? 600 : 150)
+      b = inspect(m.geometry, id === 'patrolcar' ? 600 : id === 'pack' || id === 'lootcrate' ? 220 : 150)
     expect(m.length).toBeCloseTo(b.max.x - b.min.x, 5)
     expect(m.width).toBeCloseTo(b.max.z - b.min.z, 5)
     expect(m.height).toBeCloseTo(b.max.y - b.min.y, 5)

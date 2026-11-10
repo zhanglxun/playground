@@ -132,12 +132,38 @@ describe('湾头度假区与坡地村落', () => {
     geometry.dispose()
   })
 
-  it('码头块顶齐平、略高于水面；小船避开停船处与航道', async () => {
-    const { BOATS, PIER_TOP_Y, pierChunks } = await import('./cliffFortressBay')
+  it('码头台平顶正好在 PIER_TOP_Y、台壁朝外；护脚乱石压在台面以下；小船避开停船处与航道', async () => {
+    const { BOATS, HARBOR, PIER_TOP_Y, buildQuay, harborLocal, pierChunks } = await import(
+      './cliffFortressBay'
+    )
+    const quay = buildQuay()
+    const p = quay.getAttribute('position')
+    const n = quay.getAttribute('normal')
+    let top = 0,
+      maxY = -Infinity
+    for (let i = 0; i < p.count; i++) {
+      maxY = Math.max(maxY, p.getY(i))
+      if (n.getY(i) > 0.9) {
+        top++
+        // 朝上的面全部精确在台顶（码头位的台面契约：可见顶面 = 台面高）。
+        expect(p.getY(i)).toBeCloseTo(PIER_TOP_Y, 6)
+      } else if (Math.abs(n.getY(i)) < 0.5) {
+        // 台壁法线朝外（背离台心）。
+        const [u, v] = harborLocal(p.getX(i), p.getZ(i))
+        const [nu, nv] = harborLocal(HARBOR.x + n.getX(i), HARBOR.z + n.getZ(i))
+        expect(nu * u + nv * v).toBeGreaterThan(0)
+      }
+    }
+    expect(top).toBeGreaterThan(30)
+    expect(maxY).toBeCloseTo(PIER_TOP_Y, 6)
+    quay.dispose()
     const chunks = pierChunks()
-    expect(chunks.length).toBeGreaterThan(5)
-    for (const chunk of chunks)
-      expect(chunk.position[1] + chunk.size[1] / 2).toBeCloseTo(PIER_TOP_Y, 5)
+    expect(chunks.length).toBeGreaterThanOrEqual(5)
+    for (const chunk of chunks) {
+      // 石块模板的面上鼓包最多冒出半个尺寸的 5%：按 0.55 倍高算顶，也要低于台面。
+      expect(chunk.position[1] + chunk.size[1] * 0.55).toBeLessThan(PIER_TOP_Y - 0.1)
+      expect(chunk.position[1] + chunk.size[1] / 2).toBeGreaterThan(0.1)
+    }
     const [bx, bz] = CLIFF_LAYOUT.bay.boatWaterCenter as number[]
     for (const boat of BOATS) {
       expect(Math.hypot(boat.x - bx!, boat.z - bz!)).toBeGreaterThan(2.5)

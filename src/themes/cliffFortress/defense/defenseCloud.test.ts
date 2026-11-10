@@ -90,7 +90,9 @@ describe('线上格式', () => {
       p_seq: raw.sync.seq,
     })
     const payload = params.p_payload as { towers: { padId: string }[]; flags: unknown }
-    expect(payload.towers.map((t) => t.padId)).toEqual([TP['bay-1']])
+    // 控制器开局送一座补给棚，所以存档里是「赠送的棚和码头 + 玩家建的箭塔」。
+    expect(payload.towers.map((t) => t.padId)).toHaveLength(3)
+    expect(payload.towers.map((t) => t.padId)).toContain(TP['bay-1'])
     expect(payload.flags).toEqual({ tutorialDone: true })
     expect(JSON.stringify(payload).length).toBeLessThan(65536)
     const back = fromRow({

@@ -2027,20 +2027,20 @@
         13.141092793255128
       ]
     ],
-    "pier": [
-      [
-        10.3,
-        12.5
+    "harbor": {
+      "note": "2026-11-10 user decision: the salvage dock (defense pad dock-1) moves from the north-west plateau rim to the bay's east horn. The old free-standing boulder pier is replaced by a dressed-stone quay tucked under the horn cliff; the dock models sit on it and their jetty runs along `heading` into the bay.",
+      "centre": [
+        14.0,
+        17.3
       ],
-      [
-        11.0,
-        21.5
+      "heading": [
+        0.447,
+        5.63
       ],
-      [
-        15.5,
-        23
-      ]
-    ],
+      "back": 4.9,
+      "front": 2.4,
+      "half": 2.9
+    },
     "boatWaterCenter": [
       3,
       26

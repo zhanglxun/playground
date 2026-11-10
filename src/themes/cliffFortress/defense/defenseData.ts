@@ -959,6 +959,13 @@ export const LANDING = {
   /** 登陆兵到了总部后相邻两次攻击的间隔；放出时一名接一名的间隔。 */
   hqInterval: 2,
   marineGap: 0.7,
+  /**
+   * 洗劫的两道刹车（2026-11-10，试玩发现金币被抽到 0 后无建无赚的死局）：
+   * - 保底：钱包只剩这么多时抢不动，永远留一件便宜工事的本钱（含 `reliefFloor` 以下不再被抢）；
+   * - 抢够就走：一艘船最多洗劫这么多回，就带着赃款掉头驶离（沿原航线退回，路上仍可被击沉）。
+   */
+  coinFloor: 35,
+  plunderTrips: 8,
 }
 
 /**
@@ -1147,7 +1154,7 @@ export const hpMultiplier = (assaultsSoFar: number): number => 1 + 0.04 * assaul
 
 /** 金币的来源（`income` 事件与机器人统计用）。战斗 = bounty / assault / act / zeroLanding / hurry。 */
 export type IncomeSource =
-  'bounty' | 'assault' | 'act' | 'zeroLanding' | 'hurry' | 'passive' | 'pack' | 'salvage'
+  'bounty' | 'assault' | 'act' | 'zeroLanding' | 'hurry' | 'passive' | 'pack' | 'salvage' | 'relief'
 export const INCOME_SOURCES: readonly IncomeSource[] = [
   'bounty',
   'assault',
@@ -1157,6 +1164,7 @@ export const INCOME_SOURCES: readonly IncomeSource[] = [
   'passive',
   'pack',
   'salvage',
+  'relief',
 ]
 
 /**
@@ -1164,6 +1172,13 @@ export const INCOME_SOURCES: readonly IncomeSource[] = [
  * 秒、单位/秒；全部确定性（散列，无随机数）。
  */
 export const ECONOMY = {
+  /**
+   * 村民集资（兜底）：钱包低于最便宜工事的价格、且已经这么多秒没有任何进账时，
+   * 每秒进账 `rate`，补到够造一座一级箭塔为止（只补到门槛，不会越补越多）；每一幕最多补 `perAct`（约两座箭塔），
+   * 只够翻身，不够当收入来源。
+   * 防止「被抢光 → 建不了 → 没有进账」的死局。
+   */
+  relief: { grace: 25, rate: 2, perAct: 130 },
   /** 整备期点「启航」后的巡航计时（母船还得真的开到位，所以这只是下限）。 */
   startCruise: 12,
   /** 零登陆加成：本次进攻没有一艘船登上岸 → base + perAct × 幕序号（计入战斗来源）。 */
@@ -1194,6 +1209,8 @@ export const ECONOMY = {
   loot: {
     /** 战利品箱漂多久消失；出箱概率（运输船 / 炮艇 / 其余）；价值 = 赏金 × [lo, hi]。 */
     life: 75,
+    /** 玩家点箱子的判定半径（箱子是 2.4 长的集装箱，比补给包好点）。 */
+    pickRadius: 3.4,
     chance: { transport: 1, gunboat: 0.6, other: 0.25 },
     share: [0.4, 0.6] as const,
   },

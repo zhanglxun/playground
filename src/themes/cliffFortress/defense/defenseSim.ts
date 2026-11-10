@@ -28,8 +28,11 @@ import {
   type PadDef,
   type TacticId,
 } from './defenseData'
+// shedSpots 虽然住在 defenseTestPads（机器人与测试共用的选址），逻辑是正式的：开局赠送的补给棚也用它。
+import { shedSpots } from './defenseTestPads'
 
 import {
+  collectCrateById,
   collectPackById,
   dropLoot,
   freshLogistics,
@@ -108,6 +111,10 @@ export interface Enemy {
   hold?: { s: number; seconds: number }
   /** 掩护突击的运输船等：同一路的炮艇都到位之后，再等这么久才冲。 */
   suppressLead?: number
+  /** 已经抢到手的金币（洗劫累计）与洗劫次数；抢够次数就掉头逃离。 */
+  looted?: number
+  trips?: number
+  fleeing?: boolean
   alive: boolean
   /** 被击沉后的下沉进度 0→1；活着时为 0。 */
   sink: number
@@ -177,6 +184,10 @@ export type DefenseEvent =
       stolen: number
       hq?: boolean
     }
+  /** 洗劫够了：船带着赃款（`looted`，可能为 0）掉头离开。 */
+  | { type: 'fled'; kind: EnemyKind; x: number; z: number; looted: number }
+  /** 村民集资开始 / 结束（金币归零、无力建造时的兜底救济）。 */
+  | { type: 'relief'; on: boolean }
   /** 工事受伤：`cause` 是来袭的弹种，火船爆炸波及为 'blast'。 */
   | { type: 'towerHit'; padId: string; cause: WeaponKind | 'blast' }
   | { type: 'towerDown'; padId: string }
@@ -259,7 +270,15 @@ export class DefenseSim {
   readonly map: SeaMap
   private readonly host: CommanderHost
 
-  constructor(pads: readonly PadDef[], map: SeaMap = seaMap()) {
+  /** 开局送一座补给棚（正式游戏开；旧测试 / 机器人默认空手起步）。 */
+  private readonly starterShed: boolean
+
+  constructor(
+    pads: readonly PadDef[],
+    map: SeaMap = seaMap(),
+    options: { starterShed?: boolean } = {},
+  ) {
+    this.starterShed = options.starterShed ?? false
     this.padList = pads
     this.pads = new Map(pads.map((pad) => [pad.id, pad]))
     this.map = map
@@ -301,11 +320,39 @@ export class DefenseSim {
       commander: freshCommander('prep'),
       mothership: freshMothership(this.map),
       enemies: [],
-      towers: new Map(),
+      towers: this.starterTowers(),
       shells: [],
       income: Object.fromEntries(INCOME_SOURCES.map((k) => [k, 0])) as Record<IncomeSource, number>,
       logistics: freshLogistics(this.ground),
     }
+  }
+
+  /**
+   * 开局赠送两座后勤工事（不花钱）：
+   * - 补给棚：立在最北、离岸远、通到巡逻环线的那块安全空地上（`shedSpots()[0]`），一开局就有被动进账，
+   *   并能亲眼看到巡逻车出去收集装箱；
+   * - 小码头：立在码头位上，巡逻艇平时停在港里，**海上有战利品箱时才出海**去捞（战斗间隙），
+   *   让“海上漂来的箱子可以由艇打捞”从第一幕起就看得见，而不是要自己摸索的隐藏玩法。
+   */
+  private starterTowers(): Map<string, Tower> {
+    const towers = new Map<string, Tower>()
+    if (!this.starterShed) return towers
+    const add = (padId: string, def: TierDef) =>
+      towers.set(padId, {
+        padId,
+        kind: def.id,
+        hp: def.hp,
+        maxHp: def.hp,
+        state: 'ok',
+        cooldown: 0,
+        angle: 0,
+        recoil: 0,
+      })
+    const shed = shedSpots()[0]
+    if (shed) add(shed.id, TIERS.shed)
+    const dock = this.padList.find((p) => p.site === 'dock')
+    if (dock) add(dock.id, TIERS.pier)
+    return towers
   }
 
   /** 唯一的进账入口：加钱、记账、发 `income` 事件。 */
@@ -313,6 +360,7 @@ export class DefenseSim {
     if (!(amount > 0)) return
     this.state.coins += amount
     this.state.income[source] += amount
+    if (source !== 'relief') this.sinceIncome = 0
     this.events.push({ type: 'income', source, amount, x, z })
   }
 
@@ -427,12 +475,20 @@ export class DefenseSim {
     const best = this.state.best
     Object.assign(this.state, this.freshState(best))
     this.accumulator = 0
+    this.sinceIncome = 0
+    this.reliefAcc = 0
+    this.reliefSpent = 0
+    this.reliefOn = false
     this.nextId = 1
     this.checkpoint = null
     this.events = []
     // 地面位登记回到只剩固定位（新一局还没建任何地面工事）。
     this.pads.clear()
     for (const pad of this.padList) this.pads.set(pad.id, pad)
+    for (const padId of this.state.towers.keys()) {
+      const pad = this.getPad(padId)
+      if (pad) this.pads.set(padId, pad)
+    }
   }
 
   // ---------- 指令 ----------
@@ -582,6 +638,23 @@ export class DefenseSim {
     return { ok: true }
   }
 
+  /** 现在能不能点海上的战利品箱：只在非战斗阶段（整备 / 巡航 / 撤退）。 */
+  canCollectCrates(): boolean {
+    const c = this.state.commander
+    return (
+      this.state.phase === 'play' &&
+      (c.phase === 'prep' || c.phase === 'cruise' || c.phase === 'retreat')
+    )
+  }
+
+  /** 玩家点海上的战利品箱：只在非战斗阶段，打仗时顾不上。 */
+  collectCrate(id: number): CommandResult {
+    if (this.state.phase !== 'play') return { ok: false, reason: '本局已经结束' }
+    if (!this.canCollectCrates()) return { ok: false, reason: '海盗还在进攻，等打退了再去捞' }
+    const got = collectCrateById(this.state.logistics, id, this.logisticsContext(false))
+    return got > 0 ? { ok: true } : { ok: false, reason: '这只箱子已经沉了' }
+  }
+
   /** 玩家点补给包：随时可收（整备期里没有新包，但已有的包还能收）。 */
   collectPack(id: number): CommandResult {
     if (this.state.phase !== 'play') return { ok: false, reason: '本局已经结束' }
@@ -620,6 +693,7 @@ export class DefenseSim {
       act: c.act,
       calm,
       aging: this.state.phase === 'play' && c.phase !== 'prep',
+      crateAging: this.state.phase === 'play' && (c.phase === 'cruise' || c.phase === 'retreat'),
       boatsMayGo: calm && this.musterEta() > ECONOMY.boat.recall,
       depots: this.stations('supply'),
       docks: this.stations('harbor'),
@@ -810,6 +884,7 @@ export class DefenseSim {
     stepCommander(s.commander, s.mothership, this.host, dt)
     if (s.phase !== 'play') return
     stepLogistics(s.logistics, this.logisticsContext(), dt)
+    this.stepRelief(dt)
     this.moveEnemies(dt)
     this.updateTowers(dt)
     this.updateShells(dt)
@@ -819,6 +894,54 @@ export class DefenseSim {
       s.coreHp = 0
       s.phase = 'over'
       this.events.push({ type: 'over', act: s.commander.act })
+    }
+  }
+
+  /** 距上一笔（非集资）进账过了多少秒：集资只在“真的卡死”——没钱且一直没有任何进账——时才开。 */
+  private sinceIncome = 0
+  private reliefAcc = 0
+  /** 这一幕已经集资补了多少（每幕上限 `ECONOMY.relief.perAct`）。 */
+  private reliefSpent = 0
+  private reliefAct: ActId = 1
+  private reliefOn = false
+
+  /**
+   * 村民集资：钱包低于「最便宜的一级工事」，**并且已经 `grace` 秒没有任何其他进账**（击沉赏金、补给、打捞都算）
+   * 才开：每秒进账一点、补到够造一座箭塔为止。正常对局里钱总在流动，不会触发；只有“被抢光、
+   * 又没有火力去赚钱”的死局才会。只补到门槛，不会攒出更多；钱够了立刻停。
+   */
+  private stepRelief(dt: number): void {
+    const s = this.state
+    const need = TIERS.arrow.cost
+    this.sinceIncome += dt
+    if (s.coins >= need) {
+      this.reliefAcc = 0
+      if (this.reliefOn) {
+        this.reliefOn = false
+        this.events.push({ type: 'relief', on: false })
+      }
+      return
+    }
+    if (this.sinceIncome < ECONOMY.relief.grace) {
+      this.reliefAcc = 0
+      return
+    }
+    if (!this.reliefOn) {
+      this.reliefOn = true
+      this.events.push({ type: 'relief', on: true })
+    }
+    if (this.reliefAct !== s.commander.act) {
+      this.reliefAct = s.commander.act
+      this.reliefSpent = 0
+    }
+    const left = ECONOMY.relief.perAct - this.reliefSpent
+    if (left < 1) return
+    this.reliefAcc += ECONOMY.relief.rate * dt
+    const whole = Math.min(Math.floor(this.reliefAcc), need - s.coins, left)
+    if (whole >= 1) {
+      this.reliefAcc -= whole
+      this.reliefSpent += whole
+      this.income('relief', whole)
     }
   }
 
@@ -883,6 +1006,15 @@ export class DefenseSim {
       if (enemy.wait > 0) {
         // 在船舷边排队：不走、不开火。
         enemy.wait = Math.max(0, enemy.wait - dt)
+        continue
+      }
+      if (enemy.fleeing) {
+        // 抢够了：沿原航线倒退着驶离（渲染按倒车转向），退到起点就消失；路上仍然可以被击沉。
+        enemy.s = Math.max(0, enemy.s - enemy.speed * dt)
+        if (enemy.s <= 0) {
+          enemy.alive = false
+          enemy.sink = 1
+        }
         continue
       }
       if (enemy.suppressLead !== undefined && !enemy.landed) {
@@ -982,8 +1114,11 @@ export class DefenseSim {
           } else {
             // 船在滩头洗劫：只抢金币。
             enemy.landTimer = LANDING.interval * guard
-            const stolen = Math.min(s.coins, def.steal)
+            // 保底线以下抢不动：玩家永远留得下一件便宜工事的本钱。
+            const stolen = Math.min(Math.max(0, s.coins - LANDING.coinFloor), def.steal)
             s.coins -= stolen
+            enemy.looted = (enemy.looted ?? 0) + stolen
+            enemy.trips = (enemy.trips ?? 0) + 1
             this.events.push({
               type: 'raid',
               kind: enemy.kind,
@@ -992,6 +1127,17 @@ export class DefenseSim {
               damage: 0,
               stolen,
             })
+            // 抢够了回数就掉头走（不论抢到多少），洗劫不再是无底洞，船也不会赖着不走。
+            if (enemy.trips >= LANDING.plunderTrips) {
+              enemy.fleeing = true
+              this.events.push({
+                type: 'fled',
+                kind: enemy.kind,
+                x: pose.x,
+                z: pose.z,
+                looted: enemy.looted,
+              })
+            }
           }
         }
       }

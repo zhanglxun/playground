@@ -9,6 +9,8 @@ import { DefenseSim, enemyPose, type Enemy } from './defenseSim'
 import { buildRoute } from './routes'
 import { incomeShares, playCampaign, startAct } from './defenseTestKit'
 import { CLIFF_LAYOUT, containsPoint, shoreDistance } from '../cliffFortressTerrain'
+import { PIER_TOP_Y } from '../cliffFortressBay'
+import { GROUND_Y } from '../cliffFortressLand'
 
 describe('炮位数据', () => {
   it('固定位只有 6 个角楼 + 1 个码头；其余是全图可建格上的地面位；id 不重复，全部落在陆地上', () => {
@@ -20,6 +22,12 @@ describe('炮位数据', () => {
     // 可建格要够多（岸边一圈 + 南北平顶），不然布不出像样的防线。
     expect(cells.length).toBeGreaterThanOrEqual(300)
     for (const pad of [...PADS, ...cells]) {
+      if (pad.site === 'dock') {
+        // 码头位坐在海湾的石砌码头台上（不在岛轮廓内、带抬升）：台面高度必须正好等于码头台顶，
+        // 位置 / 栈桥 / 下水点的完整校验在 defensePads.test.ts。
+        expect(GROUND_Y + (pad.lift ?? 0), pad.id).toBeCloseTo(PIER_TOP_Y, 3)
+        continue
+      }
       const onLand =
         containsPoint(pad.x, pad.z, CLIFF_LAYOUT.main) ||
         containsPoint(pad.x, pad.z, CLIFF_LAYOUT.fort)
@@ -115,7 +123,12 @@ describe('母船战役流程', () => {
   it('只走一条链（射击链建塔 + 升级）能撑过第一幕、打到第二幕末，但通不了关', () => {
     const { sim } = playCampaign('oneChain')
     expect(sim.progress()).toBeGreaterThanOrEqual(20)
-    const kinds = new Set([...sim.state.towers.values()].map((t) => TIERS[t.kind].chain))
+    // 开局赠送的补给棚和小码头（后勤链）不算机器人自己选的链：只数它建的炮。
+    const kinds = new Set(
+      [...sim.state.towers.values()]
+        .map((t) => TIERS[t.kind].chain)
+        .filter((chain) => chain !== 'supply' && chain !== 'harbor'),
+    )
     expect([...kinds]).toEqual(['shot'])
     // 认真布防（下一条用例）通关；只走射击链到不了。
     expect(sim.state.phase).toBe('over')
@@ -144,7 +157,8 @@ describe('母船战役流程', () => {
   it('认真布防一局的收入结构：战斗 55–60%、被动 + 补给包 ≈ 20%、打捞 ≈ 20–25%（各 ±5 个百分点）', () => {
     const { sim } = playCampaign('smart')
     const share = incomeShares(sim)
-    expect(share.combat).toBeGreaterThanOrEqual(0.5)
+    // 开局送补给棚和小码头后，被动与打捞更早进账，战斗占比略低于原来的 55–60%（≈ 50%）：下限放到 45%。
+    expect(share.combat).toBeGreaterThanOrEqual(0.45)
     expect(share.combat).toBeLessThanOrEqual(0.65)
     expect(share.passiveAndPack).toBeGreaterThanOrEqual(0.15)
     // 自由建造后补给棚能选更近的地面，补给包 + 被动略高于原来的 20%（≈ 28%），放宽到 30%。

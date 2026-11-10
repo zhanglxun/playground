@@ -1,6 +1,7 @@
 import { createLoopRoute } from '../../../shared/boatNavigation'
 import { containsPoint, distanceToPolygon, distanceToSegment } from '../../../shared/polygonField'
 import { ISLANDS, cliffHeightAt, islandAt } from '../../cliffFortressLand'
+import { harborObstacles } from '../../cliffFortressBay'
 import { collectReefs, reefFootprints } from '../../cliffFortressReefs'
 import { CLIFF_LAYOUT } from '../../cliffFortressTerrain'
 import { DEFENSE_LAYOUT, type DefenseLayout } from '../defenseLayout'
@@ -54,6 +55,7 @@ export interface SeaMap {
   ring: { points: readonly { x: number; z: number }[]; length: number }
   gates: readonly LandingGate[]
   corridors: readonly Corridor[]
+  /** 到最近障碍的距离（含湾头码头台：巡逻艇与打捞选址用；海盗走廊用的是不含码头台的场）。 */
   clearance(x: number, z: number): number
   /** 环线上弧长 s 处的位置（s 可越界，按圈取模）。 */
   ringPoint(s: number): { x: number; z: number }
@@ -84,9 +86,14 @@ const MIN_ENTRY_SPREAD = (40 * Math.PI) / 180
 
 type Disc = readonly [number, number, number]
 
-function obstacleField() {
+/**
+ * 障碍场（到最近障碍的距离，陆地里为负）。`harbor` 为 true 时再加上湾头码头台与护脚乱石：
+ * 巡逻艇寻路（下水点、水路）要绕开台子；海盗的环线、登陆泊位与走廊用不含码头台的场——
+ * 台子离走廊都在 7 以外，不让它改动敌船航线。
+ */
+function obstacleField(harbor = false) {
   const reefs: Disc[] = reefFootprints(collectReefs())
-  const discs: Disc[] = [...reefs]
+  const discs: Disc[] = harbor ? [...reefs, ...harborObstacles()] : [...reefs]
   const bridge = CLIFF_LAYOUT.bridge as readonly (readonly number[])[]
   return (x: number, z: number): number => {
     let d = Infinity
@@ -282,7 +289,9 @@ export function seaMapTerrain() {
 }
 
 export function buildSeaMap(layout: DefenseLayout = DEFENSE_LAYOUT): SeaMap {
+  // 海盗航线（环线、泊位、走廊）用 `clearance`；巡逻艇（下水点、水路、对外的 `clearance`）用 `boatClearance`。
   const clearance = obstacleField()
+  const boatClearance = obstacleField(true)
   const centre = islandCentre()
   const ring = buildRing(clearance, centre, layout)
   const ringPts = ring.points
@@ -336,17 +345,21 @@ export function buildSeaMap(layout: DefenseLayout = DEFENSE_LAYOUT): SeaMap {
   const cz = (i: number) => z0 + Math.floor(i / cols) * CELL
   const clear = new Float32Array(cols * rows)
   for (let i = 0; i < clear.length; i++) clear[i] = clearance(cx(i), cz(i))
+  const boatClear = new Float32Array(cols * rows)
+  for (let i = 0; i < boatClear.length; i++) boatClear[i] = boatClearance(cx(i), cz(i))
   const cellOf = (x: number, z: number) =>
     Math.round((z - z0) / CELL) * cols + Math.round((x - x0) / CELL)
-  const segmentClear = (a: XZ, b: XZ) => {
+  const segmentClearIn = (field: (x: number, z: number) => number) => (a: XZ, b: XZ) => {
     const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.5))
     for (let k = 0; k <= n; k++) {
       const t = k / n
-      if (clearance(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t) < CORRIDOR_CLEARANCE)
+      if (field(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t) < CORRIDOR_CLEARANCE)
         return false
     }
     return true
   }
+  const segmentClear = segmentClearIn(clearance)
+  const boatSegmentClear = segmentClearIn(boatClearance)
 
   // 登陆口摆在陆地（或贴岸不够停船）上时，船不能往岸上开：停到「离它最近、旁边是低岸、
   // 且能走水路通到外海」的泊位。先从环线起点泛洪出连通的水格，再挑泊位。
@@ -492,7 +505,7 @@ export function buildSeaMap(layout: DefenseLayout = DEFENSE_LAYOUT): SeaMap {
           row = r0 + dr
         if (col < 0 || col >= cols || row < 0 || row >= rows) continue
         const i = row * cols + col
-        if (clear[i]! < CORRIDOR_CLEARANCE) continue
+        if (boatClear[i]! < CORRIDOR_CLEARANCE) continue
         const d = Math.hypot(cx(i) - x, cz(i) - z)
         if (d < bestD - 1e-9) {
           bestD = d
@@ -534,9 +547,9 @@ export function buildSeaMap(layout: DefenseLayout = DEFENSE_LAYOUT): SeaMap {
           if (j < 0 || j >= g.length) continue
           const jc = j % cols
           if (Math.abs(jc - col) > 1) continue
-          if (clear[j]! < CORRIDOR_CLEARANCE) continue
+          if (boatClear[j]! < CORRIDOR_CLEARANCE) continue
           const w = Math.hypot(jc - col, Math.floor(j / cols) - Math.floor(i / cols)) * CELL
-          const nc = g[i]! + w * (1 + 6 / Math.max(1, clear[j]!))
+          const nc = g[i]! + w * (1 + 6 / Math.max(1, boatClear[j]!))
           if (nc < g[j]!) {
             g[j] = nc
             prev[j] = i
@@ -548,7 +561,7 @@ export function buildSeaMap(layout: DefenseLayout = DEFENSE_LAYOUT): SeaMap {
         const raw: XZ[] = []
         for (let i = goal; i !== -1; i = prev[i]!) raw.push([cx(i), cz(i)])
         raw.reverse()
-        result = stringPull(raw, segmentClear)
+        result = stringPull(raw, boatSegmentClear)
       }
     }
     pathCache.set(key, result)
@@ -572,7 +585,7 @@ export function buildSeaMap(layout: DefenseLayout = DEFENSE_LAYOUT): SeaMap {
           if (j < 0 || j >= dist.length) continue
           const jc = j % cols
           if (Math.abs(jc - col) > 1) continue
-          if (clear[j]! < CORRIDOR_CLEARANCE) continue
+          if (boatClear[j]! < CORRIDOR_CLEARANCE) continue
           const nc = c + Math.hypot(jc - col, Math.floor(j / cols) - Math.floor(i / cols)) * CELL
           if (nc < dist[j]!) {
             dist[j] = nc
@@ -593,7 +606,7 @@ export function buildSeaMap(layout: DefenseLayout = DEFENSE_LAYOUT): SeaMap {
     ring,
     gates,
     corridors,
-    clearance,
+    clearance: boatClearance,
     ringPoint,
     nearestRingS,
     nearestWater,
