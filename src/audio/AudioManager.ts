@@ -59,6 +59,8 @@ export class AudioManager {
   private fadingMusic: ManagedAudioElement | null = null
   private activated = false
   private synthContext: AudioContext | null = null
+  private limiter: DynamicsCompressorNode | null = null
+  private limiterContext: AudioContext | null = null
   private transitionId = 0
   private animationFrame: number | null = null
 
@@ -165,23 +167,59 @@ export class AudioManager {
    * 播一段合成音效（`synthEffects.ts`）。总音量 = 效果音量 × `gain`，经压缩器后输出（所以比
    * 音频素材那条路更容易做响）。没有激活、关了音效、浏览器没有 Web Audio 都返回 false，不抛错。
    */
-  playSynth(effect: (ctx: AudioContext, out: AudioNode) => void, gain = 1): boolean {
+  playSynth(
+    effect: (ctx: AudioContext, out: AudioNode) => void,
+    gain = 1,
+    options: { compress?: boolean } = {},
+  ): boolean {
     const { effectsEnabled, effectsVolume } = this.snapshot.preferences
     if (!this.activated || !effectsEnabled || typeof AudioContext === 'undefined') return false
     try {
       const ctx = (this.synthContext ??= new AudioContext())
       if (ctx.state === 'suspended') void ctx.resume()
-      const compressor = ctx.createDynamicsCompressor()
-      compressor.threshold.value = -14
-      compressor.ratio.value = 6
       const master = ctx.createGain()
       master.gain.value = Math.max(0, effectsVolume * gain) * 1.6
-      master.connect(compressor).connect(ctx.destination)
+      // `compress: false`：保留声音自身的动态（崖岛海防的战斗音效），只经过共享限幅器。
+      if (options.compress === false) master.connect(this.synthLimiter(ctx))
+      else {
+        const compressor = ctx.createDynamicsCompressor()
+        compressor.threshold.value = -14
+        compressor.ratio.value = 6
+        master.connect(compressor).connect(this.synthLimiter(ctx))
+      }
       effect(ctx, master)
       return true
     } catch {
       return false
     }
+  }
+
+  /** 当前音效音量（关掉音效时为 0）。持续声（循环）据此跟随音量设置。 */
+  readonly effectsLevel = (): number => {
+    const { effectsEnabled, effectsVolume } = this.snapshot.preferences
+    return effectsEnabled ? effectsVolume : 0
+  }
+
+  /**
+   * 所有合成音的共享限幅器：多声同时出现时总和不超过约 -1 dBFS（逐声压缩器管不了叠加）。
+   * 只在峰值接近满幅时动作，平常不改变声音。
+   */
+  private synthLimiter(ctx: AudioContext): AudioNode {
+    if (this.limiter && this.limiterContext === ctx) return this.limiter
+    const limiter = ctx.createDynamicsCompressor()
+    limiter.threshold.value = -2
+    limiter.knee.value = 0
+    limiter.ratio.value = 20
+    limiter.attack.value = 0.001
+    limiter.release.value = 0.12
+    // 压缩器起音再快也会漏过瞬态：其后接软削波，-3 dBFS 以下完全线性，以上平滑趋近满幅，永不硬削波。
+    const shaper = ctx.createWaveShaper()
+    shaper.curve = softClipCurve()
+    shaper.oversample = '2x'
+    limiter.connect(shaper).connect(ctx.destination)
+    this.limiter = limiter
+    this.limiterContext = ctx
+    return limiter
   }
 
   stopMusic(): void {
@@ -196,6 +234,7 @@ export class AudioManager {
     this.stopMusic()
     void this.synthContext?.close().catch(() => undefined)
     this.synthContext = null
+    this.limiter = null
     for (const effect of this.effects) effect.pause()
     this.effects.clear()
   }
@@ -276,4 +315,18 @@ export class AudioManager {
     this.snapshot = { ...this.snapshot, ...update }
     for (const listener of this.listeners) listener()
   }
+}
+
+/**
+ * 软削波曲线（WaveShaper 把曲线铺在输入 -1…1 上，超出的输入取端点值）：
+ * |x| ≤ 0.7 原样输出，以上按 tanh 平滑压向 0.93，所以输出永不触及满幅。
+ */
+export function softClipCurve(points = 4097): Float32Array<ArrayBuffer> {
+  const curve = new Float32Array(points)
+  for (let i = 0; i < points; i++) {
+    const x = (i / (points - 1)) * 2 - 1
+    const a = Math.abs(x)
+    curve[i] = Math.sign(x) * (a <= 0.7 ? a : 0.7 + 0.3 * Math.tanh((a - 0.7) / 0.3))
+  }
+  return curve
 }

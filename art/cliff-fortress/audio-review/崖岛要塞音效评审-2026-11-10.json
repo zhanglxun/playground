@@ -1,0 +1,738 @@
+[
+  {
+    "id": "shot-arrow",
+    "title": "箭塔 · 开火",
+    "method": "程序合成：Karplus–Strong 拨弦（92 Hz）+ 弦击腕噪声 + 带通扫频破空 + 木质模态。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "shot-repeater",
+    "title": "连弩楼 · 开火",
+    "method": "程序合成：木质模态 + 规则棘轮颗粒 + 拨弦（120 Hz）+ 破空。旧版每次 3 连音头与 1 发弹体不符，已改。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "shot-musket",
+    "title": "火枪塔 · 开火",
+    "method": "程序合成：金属小模态（击锤）+ 带通闪燃 + 宽带爆响低通下扫 + 低频 + 延迟回声。无实录。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "shot-machinegun",
+    "title": "机枪阵地 · 开火",
+    "method": "程序合成：每个事件 2 发（间隔 0.1 s；塔 0.2 s 一个事件 → 连续 10 发/秒），每发高通爆裂 + 低通爆响 + 低频 + 枪机金属。",
+    "status": "通过",
+    "score": "5",
+    "note": ""
+  },
+  {
+    "id": "shot-trebuchet",
+    "title": "投石机 · 开火",
+    "method": "程序合成：带通绳啸 + 粘滑颗粒（吱嘎）+ 低频重木模态（抛臂撞击）+ 暗噪破空。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "shot-bronze",
+    "title": "青铜炮台 · 开火",
+    "method": "录音 + 合成：qubodup《Tiny Naval Battle Sounds Set》v2（CC0） 的炮声（变速 1.15，口径小一号）+ 火门嘶声 + 火药爆裂 + 低频 + 烟尾。",
+    "status": "通过",
+    "score": "5",
+    "note": ""
+  },
+  {
+    "id": "shot-cannon",
+    "title": "岸防炮 · 开火",
+    "method": "录音 + 合成：qubodup《Tiny Naval Battle Sounds Set》v2（CC0） 的炮声（原速）+ 爆裂层 + 低频 + 暗噪尾音。",
+    "status": "通过",
+    "score": "5",
+    "note": ""
+  },
+  {
+    "id": "shot-rocket",
+    "title": "火箭炮阵地 · 开火",
+    "method": "程序合成：点火爆裂 + 带通推进器轰鸣（中心频率下滑模拟远去）+ 高频嘶声 + 低频隆隆。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "shot-ballista",
+    "title": "重弩塔 · 开火",
+    "method": "程序合成：低频拨弦（55 Hz）+ 重木模态 + 低通拍击 + 低频破空。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "shot-mortar",
+    "title": "重型臼炮 · 开火",
+    "method": "合成为主：低频下扫 + 暗噪 + qubodup《Tiny Naval Battle Sounds Set》v2（CC0） 炮声（低通 700 Hz、只取 0.8 s）+ 管体模态。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "shot-coastal",
+    "title": "加农岸炮 · 开火",
+    "method": "录音 + 合成：qubodup《Tiny Naval Battle Sounds Set》v2（CC0） 炮声（变速 0.86）+ 爆裂 + 42 Hz 次低频 + 长尾 + 0.45 s 后低通回声。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "shot-asm",
+    "title": "反舰导弹 · 开火",
+    "method": "程序合成：助推爆燃（低通噪声 + 低频）+ 长推进轰鸣 + 嘶声。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "shot-flak",
+    "title": "高射炮 · 开火",
+    "method": "程序合成：爆裂 + 爆响 + 低频 + 金属板模态（装填）。旧版 4 连音头与 1 发弹体不符，已改为 1 发。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "shot-sam",
+    "title": "防空导弹 · 开火",
+    "method": "程序合成：点火 + 上扫带通推进 + 高频嘶声。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "shot-bunker",
+    "title": "碉堡 · 开火",
+    "method": "程序合成：高通爆裂 + 低通爆响 + 低频 + 混凝土模态（射孔共鸣）。旧版碉堡开火完全无声，已补上。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "shot-fortress",
+    "title": "混凝土堡垒 · 开火",
+    "method": "程序合成：每事件 3 发（间隔 0.085 s），加重版机枪发声单元。旧版堡垒开火完全无声，已补上。",
+    "status": "通过",
+    "score": "5",
+    "note": ""
+  },
+  {
+    "id": "impact-arrow-wood",
+    "title": "箭 · 木船",
+    "method": "程序合成：木质模态 + 短低频。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "impact-arrow-metal",
+    "title": "箭 · 铁船",
+    "method": "程序合成：小金属模态。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "impact-arrow-flesh",
+    "title": "箭 · 登陆兵",
+    "method": "程序合成：低通噪声 + 低频。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "impact-arrow-water",
+    "title": "箭 · 落水",
+    "method": "程序合成：气泡模型（3 个）+ 高频水沫。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "impact-arrow-ground",
+    "title": "箭 · 落在岸上",
+    "method": "程序合成：低通噪声 + 细颗粒。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "impact-bolt-wood",
+    "title": "弩矢 · 木船",
+    "method": "程序合成：重木模态 + 木屑颗粒。",
+    "status": "通过",
+    "score": "5",
+    "note": ""
+  },
+  {
+    "id": "impact-bolt-metal",
+    "title": "弩矢 · 铁船",
+    "method": "程序合成：金属板模态（短）。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "impact-bolt-flesh",
+    "title": "弩矢 · 登陆兵",
+    "method": "程序合成：低通噪声 + 低频。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "impact-bolt-water",
+    "title": "弩矢 · 落水",
+    "method": "程序合成：气泡（5 个）+ 水沫 + 低频入水。",
+    "status": "通过",
+    "score": "3",
+    "note": ""
+  },
+  {
+    "id": "impact-bolt-ground",
+    "title": "弩矢 · 落在岸上",
+    "method": "程序合成：低通噪声 + 颗粒。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "impact-bullet-wood",
+    "title": "子弹 · 木船",
+    "method": "程序合成：木屑颗粒 + 短木质模态。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "impact-bullet-metal",
+    "title": "子弹 · 铁船",
+    "method": "程序合成：小金属模态 + 下滑哨音。",
+    "status": "通过",
+    "score": "3",
+    "note": ""
+  },
+  {
+    "id": "impact-bullet-flesh",
+    "title": "子弹 · 登陆兵",
+    "method": "程序合成：低通噪声。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "impact-bullet-water",
+    "title": "子弹 · 落水",
+    "method": "程序合成：高通水沫 + 2 个小气泡。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "impact-bullet-ground",
+    "title": "子弹 · 落在岸上",
+    "method": "程序合成：低通噪声 + 颗粒。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "impact-shell-wood",
+    "title": "炮弹 · 木船",
+    "method": "程序合成：爆炸（低通噪声下扫 + 低频）+ 重木模态 + 木屑颗粒 + 碎片落水。",
+    "status": "不通过",
+    "score": "4",
+    "note": "声音太大了，降低音量，500 Hz 左右"
+  },
+  {
+    "id": "impact-shell-metal",
+    "title": "炮弹 · 铁船",
+    "method": "录音 + 合成：qubodup《Tiny Naval Battle Sounds Set》v2（CC0） 金属爆炸 + 低频 + 金属碎片颗粒。",
+    "status": "不通过",
+    "score": "4",
+    "note": "声音太大了，降低音量，500 Hz 左右"
+  },
+  {
+    "id": "impact-shell-flesh",
+    "title": "炮弹 · 登陆兵",
+    "method": "程序合成：爆炸 + 泥土颗粒。",
+    "status": "通过",
+    "score": "3",
+    "note": ""
+  },
+  {
+    "id": "impact-shell-water",
+    "title": "炮弹 · 落水",
+    "method": "录音：qubodup《Tiny Naval Battle Sounds Set》v2（CC0） 水面爆炸（4 条不同录音轮换）+ 入水低频。",
+    "status": "通过",
+    "score": "3",
+    "note": ""
+  },
+  {
+    "id": "impact-shell-ground",
+    "title": "炮弹 · 落在岸上",
+    "method": "程序合成：爆炸 + 泥土颗粒。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "impact-stone-wood",
+    "title": "投石机石弹 · 木船",
+    "method": "程序合成：低频重木模态 + 大量木屑颗粒 + 碎片落水。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "impact-stone-metal",
+    "title": "投石机石弹 · 铁船",
+    "method": "程序合成：金属板模态 + 低频。",
+    "status": "通过",
+    "score": "3",
+    "note": ""
+  },
+  {
+    "id": "impact-stone-water",
+    "title": "投石机石弹 · 落水",
+    "method": "程序合成：低频入水 + 大气泡群 + 水花噪声。",
+    "status": "通过",
+    "score": "3",
+    "note": ""
+  },
+  {
+    "id": "impact-stone-ground",
+    "title": "投石机石弹 · 落在岸上",
+    "method": "程序合成：低频 + 碎石颗粒。",
+    "status": "通过",
+    "score": "3",
+    "note": ""
+  },
+  {
+    "id": "enemy-arrow",
+    "title": "敌方开火 · 箭",
+    "method": "程序合成：拨弦 + 破空。",
+    "status": "通过",
+    "score": "3",
+    "note": ""
+  },
+  {
+    "id": "enemy-bolt",
+    "title": "敌方开火 · 弩矢",
+    "method": "程序合成：低频拨弦 + 低频破空。",
+    "status": "通过",
+    "score": "3",
+    "note": ""
+  },
+  {
+    "id": "enemy-bullet",
+    "title": "敌方开火 · 子弹",
+    "method": "程序合成：两发机枪发声单元（间隔 0.09 s）。",
+    "status": "通过",
+    "score": "5",
+    "note": ""
+  },
+  {
+    "id": "enemy-shell",
+    "title": "敌方开火 · 炮弹",
+    "method": "录音 + 合成：qubodup《Tiny Naval Battle Sounds Set》v2（CC0） 炮声（变速 1.08、低通 1.8 kHz）+ 低频。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "sink-small",
+    "title": "击沉 · 弓手划艇（划艇 / 弓船 / 火船）",
+    "method": "程序合成：重木模态 + 木屑 + 水花 + 40 个气泡 + 低频水涌。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "sink-light",
+    "title": "击沉 · 快艇突袭艇",
+    "method": "程序合成：短金属板模态 + 水花 + 气泡 + 水涌。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "sink-large",
+    "title": "击沉 · 武装渔船（武装渔船 / 运输船）",
+    "method": "程序合成：低频粘滑颗粒（金属呻吟）+ 低频水涌 + 60 个大气泡 + 带通水流。",
+    "status": "通过",
+    "score": "3",
+    "note": ""
+  },
+  {
+    "id": "sink-marine",
+    "title": "击倒 · 登陆兵",
+    "method": "程序合成：低通倒地声 + 低频 + 装备金属颗粒。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "blast",
+    "title": "火船自爆",
+    "method": "录音 + 合成：qubodup《Tiny Naval Battle Sounds Set》v2（CC0） 金属爆炸 + 水面爆炸 + 爆炸噪声 + 次低频 + 木屑 + 火焰呼啸。",
+    "status": "不通过",
+    "score": "5",
+    "note": "声音太大了，降低音量，300 Hz 左右"
+  },
+  {
+    "id": "broadside",
+    "title": "母船舷炮",
+    "method": "录音 + 合成：qubodup《Tiny Naval Battle Sounds Set》v2（CC0） 炮声（变速 0.92、低通 2.5 kHz）+ 次低频 + 0.38 s 后水面回声。旧版 4 连音头与 1 发炮弹不符，已改。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "launch-assault",
+    "title": "母船放下进攻小船",
+    "method": "程序合成：规则棘轮颗粒 + 拍水 + 气泡 + 水沫。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "launch-scout",
+    "title": "母船放下侦察小艇",
+    "method": "程序合成：短棘轮 + 轻拍水 + 气泡。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "landed",
+    "title": "敌船冲上滩",
+    "method": "程序合成：密集砂石颗粒 + 暗噪摩擦 + 重木模态。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "raid",
+    "title": "滩头洗劫",
+    "method": "程序合成：小木模态（撬箱）+ 高 Q 金属颗粒（钱币）。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "raid-hq",
+    "title": "登陆兵攻击总部",
+    "method": "程序合成：两次重木模态 + 金属板模态。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "hit-wood-arrow",
+    "title": "木结构工事受击 · 箭",
+    "method": "程序合成：材质模态 + 少量碎屑。",
+    "status": "通过",
+    "score": "3",
+    "note": ""
+  },
+  {
+    "id": "hit-wood-bullet",
+    "title": "木结构工事受击 · 子弹",
+    "method": "程序合成：碎屑颗粒 + 短模态。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "hit-wood-shell",
+    "title": "木结构工事受击 · 炮弹",
+    "method": "程序合成：爆炸 + 材质模态 + 碎屑颗粒。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "hit-wood-blast",
+    "title": "木结构工事受击 · 火船波及",
+    "method": "程序合成：材质模态 + 碎屑颗粒。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "down-wood",
+    "title": "木结构工事倒塌",
+    "method": "程序合成：重木模态 + 粘滑吱嘎 + 低频木料撞击颗粒 + 木屑 + 尘土噪声。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "hit-stone-arrow",
+    "title": "石砌工事受击 · 箭",
+    "method": "程序合成：材质模态 + 少量碎屑。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "hit-stone-bullet",
+    "title": "石砌工事受击 · 子弹",
+    "method": "程序合成：碎屑颗粒 + 短模态。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "hit-stone-shell",
+    "title": "石砌工事受击 · 炮弹",
+    "method": "程序合成：爆炸 + 材质模态 + 碎屑颗粒。",
+    "status": "",
+    "score": "",
+    "note": ""
+  },
+  {
+    "id": "hit-stone-blast",
+    "title": "石砌工事受击 · 火船波及",
+    "method": "程序合成：材质模态 + 碎屑颗粒。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "down-stone",
+    "title": "石砌工事倒塌",
+    "method": "程序合成：开裂噪声 + 暗噪轰隆 + 碎石颗粒 + 大石块颗粒。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "hit-concrete-arrow",
+    "title": "混凝土工事受击 · 箭",
+    "method": "程序合成：材质模态 + 少量碎屑。",
+    "status": "",
+    "score": "",
+    "note": ""
+  },
+  {
+    "id": "hit-concrete-bullet",
+    "title": "混凝土工事受击 · 子弹",
+    "method": "程序合成：碎屑颗粒 + 短模态。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "hit-concrete-shell",
+    "title": "混凝土工事受击 · 炮弹",
+    "method": "程序合成：爆炸 + 材质模态 + 碎屑颗粒。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "hit-concrete-blast",
+    "title": "混凝土工事受击 · 火船波及",
+    "method": "程序合成：材质模态 + 碎屑颗粒。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "down-concrete",
+    "title": "混凝土工事倒塌",
+    "method": "程序合成：开裂噪声 + 暗噪轰隆 + 碎块颗粒 + 钢筋小金属模态。",
+    "status": "通过",
+    "score": "5",
+    "note": ""
+  },
+  {
+    "id": "move-rowboat",
+    "title": "敌方木船航行",
+    "method": "程序合成（6 秒无缝循环）：低通水声随不规则拍水节奏起伏 + 带通船头破浪。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "move-motorboat",
+    "title": "快艇突袭艇航行",
+    "method": "程序合成（3 秒无缝循环）：42 Hz 点火脉冲串低通 1.2 kHz + 高通水声；变速 = 转速。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "move-steamship",
+    "title": "武装渔船 / 运输船航行",
+    "method": "程序合成（4 秒无缝循环）：18 Hz 脉冲串低通 350 Hz + 低通水声。",
+    "status": "通过",
+    "score": "5",
+    "note": ""
+  },
+  {
+    "id": "move-mothership",
+    "title": "海盗母船航行",
+    "method": "录音：qubodup《Tiny Naval Battle Sounds Set》v2（CC0） 战舰航行环境声（交叉淡化为 9.4 秒无缝循环）。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "move-patrolboat",
+    "title": "我方巡逻艇航行",
+    "method": "程序合成（3 秒无缝循环）：42 Hz 点火脉冲串低通 1.2 kHz + 高通水声；变速 = 转速。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "move-patrolcar",
+    "title": "我方巡逻车行驶",
+    "method": "程序合成（3 秒无缝循环）：30 Hz 脉冲串低通 500 Hz + 暗噪胎噪。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "move-marine",
+    "title": "登陆兵行军",
+    "method": "程序合成（4.4 秒无缝循环）：按 0.55 秒步伐节奏的低通脚步颗粒 + 高频装备颗粒。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "surf",
+    "title": "海浪（平静期）",
+    "method": "程序合成（12 秒无缝循环）：暗噪床 + 随慢速起伏调制的低通涌浪 + 浪峰高频泡沫。旧版是每 1.1 秒重触发的短片段。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "horn-1",
+    "title": "第 1 幕集结号",
+    "method": "程序合成：233 Hz 正弦 + 2、3 次谐波 + 颤音 + 带通气声。",
+    "status": "通过",
+    "score": "5",
+    "note": ""
+  },
+  {
+    "id": "horn-2",
+    "title": "第 2 幕集结号",
+    "method": "程序合成：147 + 220 Hz 锯齿波五度和声，低通 1.4 kHz，缓起。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "horn-3",
+    "title": "第 3 幕集结号",
+    "method": "程序合成：185/233/277 Hz 锯齿和弦低通 2.5 kHz + 蒸汽带通噪声。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "scout-back",
+    "title": "侦察船返航",
+    "method": "程序合成：两个正弦音上行。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "scout-lost",
+    "title": "侦察船被击沉",
+    "method": "程序合成：两个正弦音下行。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "victory",
+    "title": "最终胜利",
+    "method": "程序合成：大三和弦琶音。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "over",
+    "title": "失败",
+    "method": "程序合成：下行三音。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "assault-clear",
+    "title": "打退一次进攻",
+    "method": "复用项目已有 mission-complete.mp3（正弦波原型素材，待替换）。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "income",
+    "title": "金币进账",
+    "method": "复用项目已有 coin.mp3（正弦波原型素材，待替换）。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "salvage",
+    "title": "打捞进账（含水声）",
+    "method": "程序合成：水沫 + 气泡。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "action-build",
+    "title": "建造 / 升级 / 维修 / 拆除",
+    "method": "复用 build-complete.mp3（正弦波原型素材，四种操作只变速，待替换）。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "action-boatCollect",
+    "title": "巡逻艇捞起战利品",
+    "method": "程序合成：木质模态 + 水沫 + 气泡。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "gull",
+    "title": "海鸥",
+    "method": "程序合成：带通锯齿波快速下滑 + 颤音，两声。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  },
+  {
+    "id": "melee",
+    "title": "4 秒混战（机枪 ×20、箭塔 ×5、岸防炮 ×3、加农岸炮、火箭、弹着、击沉、舷炮、火船自爆）",
+    "method": "真实总线回放一段脚本事件（机枪在左、炮在右）；与游戏内同一套并发上限与节流。",
+    "status": "通过",
+    "score": "4",
+    "note": ""
+  }
+]

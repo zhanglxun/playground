@@ -36,7 +36,8 @@ export const GROUND_Y = CLIFF_LAYOUT.groundY
 /** 崖面扫到水下多深为止；海床在岸边约 -1.2，这里要埋过它。 */
 export const CLIFF_FOOT_Y = -3
 
-export type IslandId = 'main' | 'outer' | 'fort'
+/** 主岛（含陆地颈和要塞礁岛：三者在地面上连成一块）与北边的外岬（隔着海峡，仍是另一座岛）。 */
+export type IslandId = 'main' | 'outer'
 
 export interface Island {
   id: IslandId
@@ -47,7 +48,6 @@ export interface Island {
 export const ISLANDS: readonly Island[] = [
   { id: 'main', outline: CLIFF_LAYOUT.main },
   { id: 'outer', outline: CLIFF_LAYOUT.outer },
-  { id: 'fort', outline: CLIFF_LAYOUT.fort },
 ]
 
 /** 轮廓重采样间距：崖面一列一个间距，R3 的石柱宽度要在这之上分块。 */
@@ -252,7 +252,7 @@ export interface IslandGeometry {
   cliff: THREE.BufferGeometry
 }
 
-const ISLAND_SALT: Record<IslandId, number> = { main: 11, outer: 5_311, fort: 9_733 }
+const ISLAND_SALT: Record<IslandId, number> = { main: 11, outer: 5_311 }
 
 /** 某块岛的石柱布局（给测试与后续区块读）。 */
 export function islandColumns(island: Island): Column[] {
@@ -260,13 +260,143 @@ export function islandColumns(island: Island): Column[] {
   const normals = outwardNormals(outline)
   const weights = headWeights(island, outline)
   const rims = weights.map((weight) => GROUND_Y - (GROUND_Y - BEACH_TOP_Y) * weight)
-  return layoutColumns(outline, normals, rims, weights, ISLAND_SALT[island.id], (x, z) =>
-    // 桥跨过崖沿的那一段：石块堆顶压到桥面底下，不然会从桥面里顶出来。
-    nearBridge(x, z, 3.2) ? GROUND_Y - 1 : Infinity,
+  const columns = layoutColumns(
+    outline,
+    normals,
+    rims,
+    weights,
+    ISLAND_SALT[island.id],
+    () => Infinity,
+  )
+  // 颈中段的拱洞：拱两侧崖壁不堆石块堆（石块都是从水线往上堆的，会把拱洞堵死），只留崖面本身。
+  return columns.filter(
+    (column) =>
+      archCeiling(
+        (column.site.a[0] + column.site.b[0]) / 2,
+        (column.site.a[1] + column.site.b[1]) / 2,
+      ) === -Infinity,
   )
 }
 
 const BRIDGE_LINE: readonly (readonly number[])[] = CLIFF_LAYOUT.bridge
+
+/**
+ * 陆地颈中段的天然石拱：颈顶与平顶齐平（能走、能建），颈下掏出一个横穿的拱洞，拱下是一片碎石沙滩，
+ * 两侧海面在拱下连着（用户 2026-11-10 选的「顶上连通，底下是海滩」）。
+ * `half` 是拱洞沿颈方向的半宽，`crown` 是拱顶离水面的高度（颈顶 12，拱顶以上留 ~3.8 的石层）。
+ */
+const NECK = CLIFF_LAYOUT.neck as { from: number[]; to: number[]; width: number }
+export const NECK_ARCH = { half: 4.8, crown: 8.2 }
+
+/** 点在颈的局部坐标里的位置：`s` 沿颈（以颈中点为 0），`lat` 横穿颈。 */
+export function neckFrame(
+  x: number,
+  z: number,
+): { s: number; lat: number; dx: number; dz: number; mx: number; mz: number } {
+  const [ax, az] = NECK.from as [number, number],
+    [bx, bz] = NECK.to as [number, number]
+  const length = Math.hypot(bx - ax, bz - az)
+  const dx = (bx - ax) / length,
+    dz = (bz - az) / length
+  const mx = (ax + bx) / 2,
+    mz = (az + bz) / 2
+  return { s: (x - mx) * dx + (z - mz) * dz, lat: -(x - mx) * dz + (z - mz) * dx, dx, dz, mx, mz }
+}
+
+/** 拱洞顶在 (x, z) 处的高度：颈中段两侧崖壁与崖面石块只留在这条线以上；拱外为 -Infinity。 */
+export function archCeiling(x: number, z: number): number {
+  const { s, lat } = neckFrame(x, z)
+  if (Math.abs(s) >= NECK_ARCH.half || Math.abs(lat) > NECK.width / 2 + 2.5) return -Infinity
+  return NECK_ARCH.crown * Math.sqrt(1 - (s / NECK_ARCH.half) ** 2)
+}
+
+/**
+ * 拱洞的内壁（拱顶下表面，横穿整条颈）与拱下的沙滩。两面都画（从两侧都看得见拱顶）。
+ */
+export function buildNeckArch(): { vault: THREE.BufferGeometry; beach: THREE.BufferGeometry } {
+  const { dx, dz, mx, mz } = neckFrame(0, 0)
+  const nx = -dz,
+    nz = dx
+  const toWorld = (s: number, lat: number): [number, number] => [
+    mx + dx * s + nx * lat,
+    mz + dz * s + nz * lat,
+  ]
+  const halfLat = NECK.width / 2 + 0.8
+  const S = 16,
+    U = 6
+  const positions: number[] = []
+  const colors: number[] = []
+  const tint = new THREE.Color()
+  for (let i = 0; i <= S; i++) {
+    const s = -NECK_ARCH.half + (2 * NECK_ARCH.half * i) / S
+    const y = NECK_ARCH.crown * Math.sqrt(Math.max(0, 1 - (s / NECK_ARCH.half) ** 2))
+    for (let j = 0; j <= U; j++) {
+      const lat = -halfLat + (2 * halfLat * j) / U
+      const [x, z] = toWorld(s, lat)
+      const jitter = (seedUnit(x * 3.1 + z * 1.7) - 0.5) * 0.35
+      positions.push(x, Math.max(0, y + jitter * (y > 0.5 ? 1 : 0)), z)
+      cliffFaceColour(y * 0.6, x, z, tint)
+      colors.push(tint.r, tint.g, tint.b)
+    }
+  }
+  const indices: number[] = []
+  for (let i = 0; i < S; i++)
+    for (let j = 0; j < U; j++) {
+      const a = i * (U + 1) + j,
+        b = (i + 1) * (U + 1) + j,
+        c = a + 1,
+        d = b + 1
+      indices.push(a, b, d, a, d, c, a, d, b, a, c, d)
+    }
+  const vault = new THREE.BufferGeometry()
+  vault.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  vault.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  vault.setIndex(indices)
+  vault.computeVertexNormals()
+  // 拱下沙滩：横穿颈的椭圆，中间略高出水面，两头没进水里（两侧读成两片小沙嘴）。
+  const sand = [0xd9c59b, 0xcfb98c, 0xc4ad80].map((c) => new THREE.Color(c))
+  const beachPos: number[] = []
+  const beachCol: number[] = []
+  const R = 14,
+    rings = 4
+  const along = NECK_ARCH.half * 0.95,
+    across = NECK.width / 2 + 5
+  beachPos.push(mx, 0.38, mz)
+  beachCol.push(sand[0]!.r, sand[0]!.g, sand[0]!.b)
+  for (let r = 1; r <= rings; r++)
+    for (let k = 0; k < R; k++) {
+      const t = (k / R) * Math.PI * 2
+      const f = r / rings
+      const wob = 1 + (seedUnit(k * 7.3 + r) - 0.5) * 0.18
+      const [x, z] = toWorld(Math.cos(t) * along * f * wob, Math.sin(t) * across * f * wob)
+      beachPos.push(x, 0.38 - 0.6 * f * f, z)
+      const c = sand[(k + r) % sand.length]!
+      beachCol.push(c.r, c.g, c.b)
+    }
+  const beachIdx: number[] = []
+  for (let k = 0; k < R; k++) beachIdx.push(0, 1 + ((k + 1) % R), 1 + k)
+  for (let r = 1; r < rings; r++)
+    for (let k = 0; k < R; k++) {
+      const a = 1 + (r - 1) * R + k,
+        b = 1 + (r - 1) * R + ((k + 1) % R),
+        c = 1 + r * R + k,
+        d = 1 + r * R + ((k + 1) % R)
+      beachIdx.push(a, b, d, a, d, c)
+    }
+  const beach = new THREE.BufferGeometry()
+  beach.setAttribute('position', new THREE.Float32BufferAttribute(beachPos, 3))
+  beach.setAttribute('color', new THREE.Float32BufferAttribute(beachCol, 3))
+  beach.setIndex(beachIdx)
+  beach.computeVertexNormals()
+  // 法线朝上（从上方看得见）：第一个三角形朝下就整体翻面。
+  if (beach.getAttribute('normal').getY(0) < 0) {
+    for (let i = 0; i < beachIdx.length; i += 3)
+      [beachIdx[i + 1], beachIdx[i + 2]] = [beachIdx[i + 2]!, beachIdx[i + 1]!]
+    beach.setIndex(beachIdx)
+    beach.computeVertexNormals()
+  }
+  return { vault, beach }
+}
 
 /** 点离石拱桥中心线是否在 `radius` 以内（植被、岩盘、石块堆都要让开桥）。 */
 export function nearBridge(x: number, z: number, radius: number): boolean {
@@ -407,7 +537,8 @@ function buildCliff(
       const reach = (out + faceJitter(x, z, row)) * Math.max(squash, 0.5)
       const px = x + nx * reach
       const pz = z + nz * reach
-      const py = rim + dy * squash
+      // 颈中段的拱洞：崖壁只到拱线为止，拱下是空的。
+      const py = Math.max(rim + dy * squash, Math.min(rim, archCeiling(x, z)))
       positions.push(px, py, pz)
       // 唇口那一排染成草色：草读成一直长到崖边，不再有一条褐色的"马路牙子"。
       if (row === 0 && rim >= GROUND_Y - 0.01) tint.copy(GRASS_LIP)

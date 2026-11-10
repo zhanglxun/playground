@@ -1,3 +1,4 @@
+import { TP } from './defenseTestPads'
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
@@ -93,7 +94,7 @@ function fillLogistics(sim: DefenseSim): void {
   }))
   L.cars = Array.from({ length: UNIT_CAP.cars + 4 }, (_, i) => ({
     id: `car-${i}`,
-    padId: 'depot-1',
+    padId: TP['depot-1'],
     k: i,
     mode: 'toPack' as const,
     x: i * 4,
@@ -215,7 +216,7 @@ describe('经济单位几何（Codex C-c 模型）', () => {
 })
 
 describe('动态实例池与渲染预算', () => {
-  it('80 艘混编船、25 座满级工事（含补给站与码头）、母船、128 发双向弹丸保持固定批次，模型等级接线正确', async () => {
+  it('80 艘混编船、57 座满级工事（6 角楼 + 码头 + 50 个地面位，含工事与补给站）、母船、128 发双向弹丸保持固定批次，模型等级接线正确', async () => {
     const { createDefenseRenderer } = await import('./defenseRender')
     const { DefenseSim } = await import('./defenseSim')
     const { PADS } = await import('./defensePads')
@@ -228,14 +229,17 @@ describe('动态实例池与渲染预算', () => {
     sim.state.coins = 100000
     const route = buildRoute('test', seaMap().corridors[0]!.points)
     const attackChains = ['shot', 'artillery', 'heavy'] as const
-    PADS.forEach((pad, i) => {
+    // 固定位（6 角楼 + 码头）+ 50 个地面位（全图可建，位数不再受清单限制）：每位 4 个网格，这是预算的上限情形。
+    const { cellsNear } = await import('./defenseTestPads')
+    const all = [...PADS, ...cellsNear(0, 0, 50, PADS)]
+    all.forEach((pad, i) => {
       const chain =
-        pad.site === 'block'
-          ? 'works'
-          : pad.site === 'depot'
-            ? 'supply'
-            : pad.site === 'dock'
-              ? 'harbor'
+        pad.site === 'dock'
+          ? 'harbor'
+          : pad.site === 'ground' && i % 7 === 3
+            ? 'works'
+            : pad.site === 'ground' && i % 7 === 6
+              ? 'supply'
               : attackChains[i % attackChains.length]!
       expect(canBuildOn(chain, pad.site)).toBe(true)
       sim.build(pad.id, chain)

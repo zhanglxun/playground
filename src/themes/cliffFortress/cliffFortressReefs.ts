@@ -24,8 +24,13 @@ const WINDWARD = new THREE.Vector2(0.8, -0.6).normalize()
 const BAY: readonly number[] = CLIFF_LAYOUT.bay.boatWaterCenter
 const LANE: readonly (readonly number[])[] = CLIFF_LAYOUT.bay.approachLane
 const BRIDGE: readonly (readonly number[])[] = CLIFF_LAYOUT.bridge
-/** 与 `cliffFortressFort.ts` 的 `PILLAR` 同位（那边依赖本模块的石块类型，这里不反向引用）。 */
-const PILLAR_AT = [33.4, 23.0] as const
+/** 原石拱桥的走向（桥与岩柱 2026-11-10 撤掉，两岛改由陆地颈连通）。 */
+const OLD_BRIDGE_CHANNEL: readonly (readonly number[])[] = [
+  [15, -12.5],
+  [22.5, 12],
+  [30.8, 27],
+  [47.6, 28.3],
+]
 
 const WET = [0x7d7061, 0x8a7a68, 0x716659, 0x93826a].map((c) => new THREE.Color(c))
 const STACK = [0xc9a57a, 0xbf9d77, 0xd2b58e].map((c) => new THREE.Color(c))
@@ -67,8 +72,8 @@ function clearWater(x: number, z: number, radius: number): boolean {
   if (nearPolyline(x, z, LANE, 4 + radius)) return false
   // 桥下水道留干净：礁石落在桥身与崖壁的双重阴影里会读成一个黑块。
   if (nearPolyline(x, z, BRIDGE, 5 + radius)) return false
-  // 桥中岩柱四周：礁石会落进桥和岩柱的阴影里，读成一个黑洞。
-  if (Math.hypot(x - PILLAR_AT[0], z - PILLAR_AT[1]) < 6 + radius) return false
+  // 原石拱桥那条水道（村落东侧到要塞西侧）：桥撤了，这片水面保持干净，不长零碎礁石。
+  if (nearPolyline(x, z, OLD_BRIDGE_CHANNEL, 7 + radius)) return false
   return true
 }
 

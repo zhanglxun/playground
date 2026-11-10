@@ -1,6 +1,5 @@
 import { createLoopRoute } from '../../../shared/boatNavigation'
 import { containsPoint, distanceToPolygon, distanceToSegment } from '../../../shared/polygonField'
-import { PILLAR } from '../../cliffFortressFort'
 import { ISLANDS, cliffHeightAt, islandAt } from '../../cliffFortressLand'
 import { collectReefs, reefFootprints } from '../../cliffFortressReefs'
 import { CLIFF_LAYOUT } from '../../cliffFortressTerrain'
@@ -87,7 +86,7 @@ type Disc = readonly [number, number, number]
 
 function obstacleField() {
   const reefs: Disc[] = reefFootprints(collectReefs())
-  const discs: Disc[] = [...reefs, [PILLAR.x, PILLAR.z, PILLAR.radius]]
+  const discs: Disc[] = [...reefs]
   const bridge = CLIFF_LAYOUT.bridge as readonly (readonly number[])[]
   return (x: number, z: number): number => {
     let d = Infinity

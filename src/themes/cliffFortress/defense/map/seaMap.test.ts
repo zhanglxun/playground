@@ -33,8 +33,8 @@ describe('海防海图（1.18.0 A0.2）', () => {
       expect(map.clearance(g.x, g.z), g.id).toBeGreaterThanOrEqual(2.5)
       expect(map.clearance(g.x, g.z), g.id).toBeLessThan(6)
     }
-    const end = CLIFF_LAYOUT.bridge.at(-1)!
-    expect(Math.hypot(at.fortGate!.x - end[0]!, at.fortGate!.z - end[1]!)).toBeLessThan(12)
+    // 要塞岸离要塞（总部）不远：它是直插总部的奇袭口。
+    expect(Math.hypot(at.fortGate!.x - 53.6, at.fortGate!.z - 24.9)).toBeLessThan(25)
     expect(at.beach!.act).toBe(1)
     expect(at.fortGate!.act).toBe(2)
     // 要塞岸与海湾沙滩分得开（一个是主攻、一个是直插总部的奇袭）。

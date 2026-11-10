@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { outwardNormals, resamplePolygon } from '../shared/polygonField'
 import { smoothstep } from '../shared/proceduralMath'
 import { ISLANDS } from './cliffFortressLand'
+import { inFort } from './cliffFortressTerrain'
 
 /**
  * 迎浪外岸的推进浪脊。
@@ -37,7 +38,6 @@ interface CoastPoint {
 export function windwardCoast(): CoastPoint[][] {
   const runs: CoastPoint[][] = []
   for (const island of ISLANDS) {
-    if (island.id === 'fort') continue
     const outline = resamplePolygon(island.outline, 2)
     const normals = outwardNormals(outline)
     let run: CoastPoint[] = []
@@ -46,7 +46,10 @@ export function windwardCoast(): CoastPoint[][] {
       const [nx, nz] = normals[i]!
       // 湾口以南（主岛 z > 4）朝着的是湾与湾外的静水，概念图里那边没有浪脊。
       const open = island.id === 'main' ? 1 - smoothstep(z, -2, 6) : 1
-      const exposure = smoothstep(nx * WINDWARD.x + nz * WINDWARD.y, 0.5, 0.9) * open
+      // 要塞礁岛一带的海岸不起浪脊（原来它是单独的岛、整座跳过；现在并进了主岛轮廓）。
+      const exposure = inFort(x, z, 3)
+        ? 0
+        : smoothstep(nx * WINDWARD.x + nz * WINDWARD.y, 0.5, 0.9) * open
       if (i > 0) along += Math.hypot(x - outline[i - 1]![0], z - outline[i - 1]![1])
       if (exposure > 0.05) run.push({ x, z, nx, nz, exposure, along })
       else if (run.length) {

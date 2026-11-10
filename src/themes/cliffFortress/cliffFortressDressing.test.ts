@@ -181,12 +181,13 @@ describe('要塞、石拱桥、岩柱、灯塔、崖顶岩盘', () => {
   it('六边形要塞整座落在礁岛上，门正对桥尾', async () => {
     const { fortCorners, fortGateEdge, fortToWorld, worldToFort } =
       await import('./cliffFortressFort')
-    const fortIsland = ISLANDS.find((island) => island.id === 'fort')!
+    // 要塞礁岛现在并进主岛轮廓；礁岛自己的轮廓留作「要塞范围」。
+    const fortOutline = CLIFF_LAYOUT.fort
     const { containsPoint } = await import('../shared/polygonField')
     // 六个角上的棱堡都在礁岛轮廓以内。
     for (const [x, z] of fortCorners()) {
       const [wx, wz] = fortToWorld(x, z)
-      expect(containsPoint(wx, wz, fortIsland.outline), `${x},${z}`).toBe(true)
+      expect(containsPoint(wx, wz, fortOutline), `${x},${z}`).toBe(true)
     }
     // 桥尾离门所在那面墙的中点不超过 3 个单位。
     const corners = fortCorners()
@@ -321,21 +322,31 @@ describe('看图后的修正（2026-10-01）：桥头、村落、植被', () => 
     for (const house of villageLayout()) expect(nearBridge(house.x, house.z, 3)).toBe(false)
   })
 
-  it('桥跨过崖沿那一段，石块堆顶压在桥面以下', async () => {
-    const { islandColumns, nearBridge } = await import('./cliffFortressLand')
-    const main = ISLANDS.find((island) => island.id === 'main')!
-    const under = islandColumns(main).filter((column) =>
-      nearBridge(
-        (column.site.a[0] + column.site.b[0]) / 2,
-        (column.site.a[1] + column.site.b[1]) / 2,
-        3,
-      ),
-    )
-    expect(under.length).toBeGreaterThan(0)
-    for (const column of under) {
-      for (const chunk of column.chunks.filter((c) => !c.debris))
-        expect(chunk.position[1] + chunk.size[1] / 2, 'under the deck').toBeLessThan(GROUND_Y - 0.4)
+  it('陆地颈：沿颈中线每一米都在主岛轮廓内、与平顶齐平；颈两侧是水（颈宽 < 12），不是整片陆地', async () => {
+    const { cliffHeightAt } = await import('./cliffFortressLand')
+    const line = CLIFF_LAYOUT.bridge
+    let covered = 0
+    for (let i = 0; i < line.length - 1; i++) {
+      const [ax, az] = line[i]!,
+        [bx, bz] = line[i + 1]!
+      const length = Math.hypot(bx! - ax!, bz! - az!)
+      const n = Math.ceil(length)
+      const nx = -(bz! - az!) / length,
+        nz = (bx! - ax!) / length
+      for (let k = 0; k <= n; k++) {
+        const x = ax! + ((bx! - ax!) * k) / n,
+          z = az! + ((bz! - az!) * k) / n
+        expect(islandAt(x, z)?.id, `neck ${x.toFixed(1)},${z.toFixed(1)}`).toBe('main')
+        expect(cliffHeightAt(x, z)).toBe(GROUND_Y)
+        // 颈中段（第 2 段全程 + 第 3 段前 60%，离两头的岛都远）两侧各 6 处必须是水。
+        if (i === 1 || (i === 2 && k <= n * 0.6)) {
+          expect(islandAt(x + nx * 6, z + nz * 6), 'side +').toBeUndefined()
+          expect(islandAt(x - nx * 6, z - nz * 6), 'side -').toBeUndefined()
+          covered++
+        }
+      }
     }
+    expect(covered).toBeGreaterThan(20)
   })
 
   it('村子紧凑：三道弧都在离沙滩 10 以内', async () => {

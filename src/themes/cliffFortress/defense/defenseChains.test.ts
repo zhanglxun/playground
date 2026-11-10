@@ -1,6 +1,7 @@
+import { TP, cellAtDistance, cellsNear } from './defenseTestPads'
 import { describe, expect, it } from 'vitest'
 import { CHAINS, TIERS } from './defenseData'
-import { PADS } from './defensePads'
+import { PADS, groundPadById } from './defensePads'
 import { place } from './defenseTestKit'
 import { DefenseSim, type Enemy } from './defenseSim'
 import { buildRoute } from './routes'
@@ -29,37 +30,40 @@ function boat(id: number, from: [number, number], to: [number, number], speed = 
   }
 }
 
-const pad = (id: string) => PADS.find((p) => p.id === id)!
+const pad = (id: string) => (groundPadById(id) ?? PADS.find((p) => p.id === id))!
 
 describe('侦察链：光环扩大附近攻击型工事的射程', () => {
   it('烽火台把半径内箭塔的射程提高 8%，半径外不变；多个光环取最大，不叠加', () => {
     const sim = new DefenseSim(PADS)
-    place(sim, 'bay-1', 'arrow')
+    const a = cellsNear(-12, 22, 1)[0]!
+    const near = cellAtDistance(a, 15, 20, [a]) // 烽火台半径 22 以内
+    const far = cellAtDistance(a, 31, 40, [a, near]) // 雷达半径 30 以外
+    place(sim, a.id, 'arrow')
     const base = TIERS.arrow.range
-    expect(sim.statsOf(sim.state.towers.get('bay-1')!).range).toBe(base)
-    place(sim, 'cape-1', 'beacon') // 离 bay-1 约 19
-    expect(sim.statsOf(sim.state.towers.get('bay-1')!).range).toBeCloseTo(base * 1.08)
-    place(sim, 'cape-2', 'radar') // 离 bay-1 约 33，超出半径 30
-    expect(sim.statsOf(sim.state.towers.get('bay-1')!).range).toBeCloseTo(base * 1.08)
-    place(sim, 'cape-1', 'radar')
-    expect(sim.statsOf(sim.state.towers.get('bay-1')!).range).toBeCloseTo(base * 1.28)
+    expect(sim.statsOf(sim.state.towers.get(a.id)!).range).toBe(base)
+    place(sim, near.id, 'beacon')
+    expect(sim.statsOf(sim.state.towers.get(a.id)!).range).toBeCloseTo(base * 1.08)
+    place(sim, far.id, 'radar') // 超出半径，不影响
+    expect(sim.statsOf(sim.state.towers.get(a.id)!).range).toBeCloseTo(base * 1.08)
+    place(sim, near.id, 'radar')
+    expect(sim.statsOf(sim.state.towers.get(a.id)!).range).toBeCloseTo(base * 1.28)
     // 光环塔被打垮就没了。
-    sim.state.towers.get('cape-1')!.state = 'ruin'
-    expect(sim.statsOf(sim.state.towers.get('bay-1')!).range).toBe(base)
+    sim.state.towers.get(near.id)!.state = 'ruin'
+    expect(sim.statsOf(sim.state.towers.get(a.id)!).range).toBe(base)
   })
 
-  it('侦察链只能建在高地位', () => {
+  it('侦察链能建在地面位，但不能建在角楼顶和码头位', () => {
     const sim = new DefenseSim(PADS)
     sim.state.coins = 500
-    expect(sim.build('cape-1', 'recon').ok).toBe(true)
-    expect(sim.build('bay-1', 'recon').ok).toBe(false)
-    expect(sim.build('block-1', 'recon').ok).toBe(false)
+    expect(sim.build(TP['cape-1'], 'recon').ok).toBe(true)
+    expect(sim.build('fort-1', 'recon').ok).toBe(false)
+    expect(sim.build('dock-1', 'recon').ok).toBe(false)
   })
 })
 
 describe('工事链：拖慢、拖住洗劫、吸引火力', () => {
   const lane = (): [[number, number], [number, number]] => {
-    const p = pad('block-1')
+    const p = pad(TP['block-1'])
     return [
       [p.x + 8, p.z + 30],
       [p.x + 8, p.z - 30],
@@ -69,7 +73,7 @@ describe('工事链：拖慢、拖住洗劫、吸引火力', () => {
   it('近岸敌船被拦截位上的工事拖慢，离开半径就恢复', () => {
     const run = (kind?: 'palisade' | 'bunker') => {
       const sim = new DefenseSim(PADS)
-      if (kind) place(sim, 'block-1', kind)
+      if (kind) place(sim, TP['block-1'], kind)
       const [a, b] = lane()
       const e = boat(1, a, b, 4)
       sim.state.enemies.push(e)
@@ -89,8 +93,8 @@ describe('工事链：拖慢、拖住洗劫、吸引火力', () => {
   it('登陆后洗劫的间隔被工事拖长；侦察船不受影响', () => {
     const run = (kind?: 'stonewall') => {
       const sim = new DefenseSim(PADS)
-      if (kind) place(sim, 'block-1', kind)
-      const p = pad('block-1')
+      if (kind) place(sim, TP['block-1'], kind)
+      const p = pad(TP['block-1'])
       const e = boat(2, [p.x + 6, p.z], [p.x + 6.5, p.z], 4)
       e.s = e.route.length
       e.landed = true
@@ -105,24 +109,25 @@ describe('工事链：拖慢、拖住洗劫、吸引火力', () => {
 
   it('武装敌船优先打最近的工事：木栅能挡下本来打向炮塔的火力', () => {
     const sim = new DefenseSim(PADS)
-    place(sim, 'block-5', 'stonewall')
-    place(sim, 'bay-2', 'arrow')
-    const p = pad('block-5')
+    place(sim, TP['block-5'], 'stonewall')
+    place(sim, TP['bay-2'], 'arrow')
+    const p = pad(TP['block-5'])
     const e = boat(3, [p.x + 12, p.z], [p.x + 13, p.z], 0)
     e.kind = 'gunboat'
     e.gunCooldown = 0
     sim.state.enemies.push(e)
     sim.state.commander.timer = 1e6
     sim.step(0.05)
-    expect(sim.state.shells.some((s) => s.targetPad === 'block-5')).toBe(true)
+    expect(sim.state.shells.some((s) => s.targetPad === TP['block-5'])).toBe(true)
   })
 
   it('防守分把工事链的拖慢算进去：只有木栅的登陆口比什么都没有的得分高', () => {
     const sim = new DefenseSim(PADS)
     const corridor = (id: string) => sim.map.corridors.find((k) => k.gate === id)!
     const bare = sim.defenseScore(corridor('beach'))
-    // 村口拦截位压在登陆兵的行军路线上：木栅拖慢兵，折进这个口的防守分。
-    place(sim, 'block-5', 'stonewall')
+    // 桥头拦截位压在登陆兵的行军路线上：木栅拖慢兵，折进这个口的防守分。
+    // 路过桥头的行军路线（12, -9）旁边的一格：木栅的拖慢半径罩得住路线。
+    place(sim, cellAtDistance({ x: 12, z: -9 }, 3, 9).id, 'stonewall')
     expect(sim.defenseScore(corridor('beach'))).toBeGreaterThan(bare)
   })
 })

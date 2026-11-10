@@ -1,7 +1,9 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
-import { BASTION, FORT_PLAN } from '../cliffFortressFort'
+import { BASTION, FORT_PLAN, fortToWorld } from '../cliffFortressFort'
+
+const fortWorldCentre = fortToWorld(0, 0)
 import { GROUND_Y } from '../cliffFortressLand'
 import { CLIFF_FORTRESS_THEME as theme } from '../cliffFortressTheme'
 import { createCliffFortressWorld } from '../createCliffFortressWorld'
@@ -54,6 +56,11 @@ describe('要塞角楼炮位', () => {
     const towers = clusters
       .map((c) => new THREE.Box3().setFromPoints(c))
       .filter((b) => b.max.x - b.min.x > 3 && b.max.z - b.min.z > 3)
+      // 院子正中的总部塔楼（红顶比城墙高）不是角楼。
+      .filter((b) => {
+        const c = b.getCenter(new THREE.Vector3())
+        return Math.hypot(c.x - fortWorldCentre[0], c.z - fortWorldCentre[1]) > 3
+      })
     expect(towers).toHaveLength(6)
     const matched = new Set<string>()
     for (const bounds of towers) {

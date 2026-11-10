@@ -508,11 +508,6 @@ export function mountSceneLayoutEditor(container: HTMLElement): SceneLayoutEdito
     controls,
     domElement: renderer.domElement,
     canSave: () => canSave,
-    pickGround: (ray) => {
-      if (!world) return null
-      const hit = ray.intersectObject(world.root, true).find((h) => h.object.visible)
-      return hit ? hit.point : null
-    },
   })
   panel.appendChild(defense.panelSection)
   detail.appendChild(defense.detailSection)

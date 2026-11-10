@@ -1,3 +1,4 @@
+import { cellAtDistance, cellsNear } from './defenseTestPads'
 import { describe, expect, it } from 'vitest'
 
 import { BROADSIDE, COMMANDER, CORE, ENEMIES, TACTIC_TUNING, TIERS } from './defenseData'
@@ -54,13 +55,10 @@ describe('火船', () => {
   /** 找一对相距不到爆炸半径的炮位，再找一个远处的。 */
   const pads = (() => {
     const radius = ENEMIES.fireship.suicide!.radius
-    for (const a of PADS)
-      for (const b of PADS) {
-        if (a === b || Math.hypot(a.x - b.x, a.z - b.z) > radius * 0.6) continue
-        const far = PADS.find((p) => Math.hypot(p.x - a.x, p.z - a.z) > radius + 8)!
-        return { a, b, far }
-      }
-    throw new Error('没有相邻的炮位')
+    const a = cellsNear(-12, 22, 1)[0]!
+    const b = cellAtDistance(a, 4, radius * 0.6, [])
+    const far = cellAtDistance(a, radius + 8, radius + 30, [a, b])
+    return { a, b, far }
   })()
 
   it('不开火；抵达最近的工事时自爆：它吃全额伤害，半径内其余工事按比例受伤，半径外不受影响；火船自毁、没有赏金', () => {

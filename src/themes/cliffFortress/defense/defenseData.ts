@@ -933,7 +933,7 @@ export function migrateLegacyTower(kind: unknown, level: unknown): TierId | null
   }
   return t.id
 }
-export const LIMITS = { enemies: 80, projectiles: 128, particles: 600, towers: 120 }
+export const LIMITS = { enemies: 80, projectiles: 128, particles: 600, towers: 60 }
 
 export interface PadDef {
   id: string

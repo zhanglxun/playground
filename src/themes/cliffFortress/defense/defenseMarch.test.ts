@@ -1,3 +1,4 @@
+import { TP } from './defenseTestPads'
 import { describe, expect, it } from 'vitest'
 import { ENEMIES, TIERS } from './defenseData'
 import { DEFENSE_LAYOUT } from './defenseLayout'
@@ -81,9 +82,9 @@ describe('总部与登陆兵行军路线', () => {
   it('炮塔能在行军路上截住登陆兵：兵死在路上，总部不掉血，击杀有赏金', () => {
     const s = new DefenseSim(PADS)
     const gate = s.map.gates[0]!
-    for (const id of ['bridge-1', 'bridge-2', 'bridge-3']) place(s, id, 'musket')
-    place(s, 'bay-1', 'musket')
-    place(s, 'bay-2', 'musket')
+    for (const id of [TP['bridge-1'], TP['bridge-2'], TP['bridge-3']]) place(s, id, 'musket')
+    place(s, TP['bay-1'], 'musket')
+    place(s, TP['bay-2'], 'musket')
     const coins = s.state.coins
     s.state.enemies.push({
       id: 901,

@@ -1785,7 +1785,7 @@ export class Game {
     this.settleCompletedParades()
     this.visitorRenderer.updateParadeAudience(this.paradeRenderer.getAudienceContext())
     this.publishParadeState()
-    this.defense?.frame(isPaused ? 0 : realDeltaSeconds * speed)
+    this.defense?.frame(isPaused ? 0 : realDeltaSeconds * speed, this.cameraController.camera)
     this.boatDriving?.update()
     this.updateBoatFishing(isPaused || useGameStore.getState().fishBookOpen ? 0 : realDeltaSeconds)
     this.updateBoatCamera()

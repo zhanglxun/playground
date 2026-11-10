@@ -11,8 +11,8 @@ import { terrainAt } from '../cliffFortressTerrain'
  * 寻路：8 邻接 A*（不切角），再做视线拉直。结果带缓存，确定性。
  */
 
-const X0 = -30
-const Z0 = -64
+const X0 = -29
+const Z0 = -63
 const STEP = 2
 const COLS = 33
 const ROWS = 83
@@ -67,6 +67,59 @@ function lineClear(a: XZ, b: XZ): boolean {
     if (!isDrivable(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)) return false
   }
   return true
+}
+
+let mainRegion: Uint8Array | null = null
+/**
+ * 最大的一块连通可通行地面（8 邻接）。跑道保留带、湾头、林地把岛切成几块，补给车只能在自己那一块里开；
+ * 补给包位与默认的补给站选址都只用这一块，保证站和包是通的。
+ */
+function mainComponent(): Uint8Array {
+  if (mainRegion) return mainRegion
+  const g = grid()
+  const label = new Int32Array(COLS * ROWS)
+  let best = 0,
+    bestSize = 0,
+    next = 0
+  for (let start = 0; start < g.length; start++) {
+    if (!g[start] || label[start]) continue
+    const id = ++next
+    const stack = [start]
+    label[start] = id
+    let size = 0
+    while (stack.length) {
+      const i = stack.pop()!
+      size++
+      const c = i % COLS,
+        r = Math.floor(i / COLS)
+      for (let dr = -1; dr <= 1; dr++)
+        for (let dc = -1; dc <= 1; dc++) {
+          const nc = c + dc,
+            nr = r + dr
+          if (!inGrid(nc, nr)) continue
+          // 与寻路同一条规矩：斜着走要求两个相邻的正向格都能走（不切角）。
+          if (dr !== 0 && dc !== 0 && (!g[r * COLS + nc] || !g[nr * COLS + c])) continue
+          const j = nr * COLS + nc
+          if (g[j] && !label[j]) {
+            label[j] = id
+            stack.push(j)
+          }
+        }
+    }
+    if (size > bestSize) {
+      bestSize = size
+      best = id
+    }
+  }
+  mainRegion = new Uint8Array(COLS * ROWS)
+  for (let i = 0; i < label.length; i++) mainRegion[i] = label[i] === best ? 1 : 0
+  return mainRegion
+}
+
+/** 这一点在不在最大的那块连通可通行地面上（吸附到最近的可通行格再判断）。 */
+export function inMainRegion(x: number, z: number): boolean {
+  const cell = snap(x, z)
+  return cell !== null && mainComponent()[cell] === 1
 }
 
 const cache = new Map<string, XZ[] | null>()

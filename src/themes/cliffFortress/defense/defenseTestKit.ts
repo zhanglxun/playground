@@ -1,13 +1,15 @@
 import {
   INCOME_SOURCES,
+  type PadDef,
   TIERS,
   canBuildOn,
   type ChainId,
   type IncomeSource,
   type TierId,
 } from './defenseData'
-import { PADS } from './defensePads'
-import { marchRoute } from './defenseMarch'
+import { GROUND_SPACING, PADS, buildableCells } from './defensePads'
+import { shedSpots as shedSpotsShared } from './defenseTestPads'
+import { marchRoadDistance, marchRoute } from './defenseMarch'
 import { routePose } from './routes'
 import { DefenseSim } from './defenseSim'
 
@@ -87,10 +89,11 @@ export function playCampaign(
 ) {
   const sim = new DefenseSim(PADS)
   /**
-   * 这个登陆口「守得到」的位（离船泊位或登陆兵行军路线 ≤ 24）：泊位一侧（要把滩头的船打掉）与行军路线一侧
-   * （要把登陆兵截在去总部的路上）交替排——认真的玩家两头都守。
+   * 这个登陆口「守得到」的位：离船泊位或登陆兵行军路线 ≤ 24 的固定位 + 地面位。地面位是全图可建格，
+   * 机器人按固定的规矩选址（确定性）：泊位一侧与行军路线一侧交替，按离目标远近排，
+   * 并互相拉开 `GROUND_SPACING`（排成一份有限的清单，免得每次都扫几百格）。
    */
-  const nearCache = new Map<string, typeof PADS[number][]>()
+  const nearCache = new Map<string, PadDef[]>()
   const near = (gid: string) => {
     const cached = nearCache.get(gid)
     if (cached) return cached
@@ -104,15 +107,25 @@ export function playCampaign(
     const toMooring = (p: { x: number; z: number }) => Math.hypot(g.x - p.x, g.z - p.z)
     const toRoute = (p: { x: number; z: number }) =>
       Math.min(...pts.map(([x, z]) => Math.hypot(x - p.x, z - p.z)))
-    const mooring = PADS.filter((p) => toMooring(p) <= 24).sort((a, b) => toMooring(a) - toMooring(b))
-    const march = PADS.filter((p) => toRoute(p) <= 24).sort((a, b) => toRoute(a) - toRoute(b))
-    const out: typeof PADS[number][] = []
+    const cells = buildableCells()
+    const spaced = (list: readonly PadDef[], key: (p: PadDef) => number, max: number) => {
+      const sorted = list.filter((p) => key(p) <= 24).sort((a, b) => key(a) - key(b))
+      const out: PadDef[] = []
+      for (const p of sorted) {
+        if (out.length >= max) break
+        if (out.every((q) => Math.hypot(q.x - p.x, q.z - p.z) >= GROUND_SPACING + 0.5)) out.push(p)
+      }
+      return out
+    }
+    const mooring = spaced([...PADS, ...cells], toMooring, 24)
+    const march = spaced([...PADS, ...cells], toRoute, 24)
+    const out: PadDef[] = []
     for (let i = 0; i < Math.max(mooring.length, march.length); i++)
       for (const p of [mooring[i], march[i]]) if (p && !out.includes(p)) out.push(p)
     nearCache.set(gid, out)
     return out
   }
-  const gunSite = (p: { site: string }) => p.site === 'tower' || p.site === 'high'
+  const gunSite = (p: { site: string }) => p.site === 'tower' || p.site === 'ground'
   const careful = strategy === 'smart' || strategy === 'gunsOnly'
   const chains: ChainId[] = careful ? ['artillery', 'heavy', 'shot'] : ['shot']
   const upgrades = careful || strategy === 'oneChain'
@@ -124,6 +137,8 @@ export function playCampaign(
   /** 每个已开放的登陆口都有 ≥ 3 座炮：认真的玩家先把口子守住，再考虑后勤。 */
   const gatesCovered = () =>
     sim.map.gates.filter((g) => g.act <= sim.act).every((g) => attack(g.id) >= 3)
+
+  const shedSpots = shedSpotsShared
 
   const ownedOf = (chain: ChainId) =>
     [...sim.state.towers.values()].filter((t) => TIERS[t.kind].chain === chain)
@@ -139,7 +154,7 @@ export function playCampaign(
     const wantSheds = g >= 14 ? 4 : g >= 12 ? 3 : g >= 9 ? 2 : g >= 6 ? 1 : 0
     const wantPier = g >= 6
     const reserve = strategy === 'logisticsOnly' ? 0 : 40
-    const sheds = PADS.filter((p) => p.site === 'depot')
+    const sheds = shedSpots()
     const owned = sheds.filter((p) => sim.state.towers.has(p.id)).length
     if (owned < wantSheds) {
       const free = sheds.find((p) => !sim.state.towers.has(p.id))
@@ -196,7 +211,10 @@ export function playCampaign(
       for (let k = 0; k < chains.length; k++) {
         const chain = chains[(round + k) % chains.length]!
         const free = near(g.id).find(
-          (p) => !sim.state.towers.has(p.id) && canBuildOn(chain, p.site),
+          (p) =>
+            !sim.state.towers.has(p.id) &&
+            canBuildOn(chain, p.site) &&
+            sim.placementProblem(p.id) === null,
         )
         if (!free) continue
         if (sim.build(free.id, chain).ok) {
@@ -216,7 +234,14 @@ export function playCampaign(
     }
     if (careful && sim.state.coins > 120)
       for (const g of sim.map.gates) {
-        const free = near(g.id).find((p) => p.site === 'block' && !sim.state.towers.has(p.id))
+        // 木栅 / 石墙压在行军路旁：离路最近的空地面位。
+        const free = near(g.id).find(
+          (p) =>
+            p.site === 'ground' &&
+            !sim.state.towers.has(p.id) &&
+            sim.placementProblem(p.id) === null &&
+            marchRoadDistance(p.x, p.z) < 7,
+        )
         if (free && attack(g.id) >= 2 && sim.build(free.id, 'works').ok) return true
       }
     if (upgrades)

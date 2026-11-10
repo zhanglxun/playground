@@ -1,16 +1,14 @@
 import * as THREE from 'three'
 
-import { gateCoverage, COVERAGE_RANGE, BLOCK_REACH } from '../themes/cliffFortress/defense/defenseCoverage'
+import { gateCoverage, COVERAGE_RANGE } from '../themes/cliffFortress/defense/defenseCoverage'
 import {
   DEFENSE_LAYOUT,
   type DefenseLayout,
   type LayoutGate,
   type LayoutGateId,
-  type LayoutPad,
-  type LayoutPadSite,
 } from '../themes/cliffFortress/defense/defenseLayout'
 import defenseLayoutSource from '../themes/cliffFortress/defense/defenseLayout.ts?raw'
-import { PADS } from '../themes/cliffFortress/defense/defensePads'
+import { PADS, buildableCells } from '../themes/cliffFortress/defense/defensePads'
 import {
   RING_OFFSET,
   buildSeaMap,
@@ -51,16 +49,6 @@ const GATE_COLORS: Readonly<Record<LayoutGateId, number>> = {
   fortGate: 0xd9a6ff,
   lighthouse: 0x59c8ff,
 }
-const SITE_NAMES: Readonly<Record<LayoutPadSite, string>> = {
-  tower: '塔位',
-  high: '高地位（可建侦察链）',
-  block: '拦截位（只能建工事链）',
-}
-const SITE_COLORS: Readonly<Record<LayoutPadSite, number>> = {
-  tower: 0xffb347,
-  high: 0xb77cff,
-  block: 0x6bd36b,
-}
 const DERIVED_COLOR = 0x8a949b
 const RING_COLOR = 0xffe14a
 /** 选中框：与地标的选中框同一个橙色方框。 */
@@ -68,14 +56,12 @@ const SELECTION_COLOR = 0xffb347
 
 type Selection =
   | { kind: 'gate'; id: LayoutGateId }
-  | { kind: 'pad'; id: string }
   | { kind: 'ring'; index: number }
   | { kind: 'hq' }
   | { kind: 'march'; gate: LayoutGateId; index: number }
 
 interface Draft {
   gates: Record<LayoutGateId, LayoutGate>
-  pads: LayoutPad[]
   ring: [number, number][] | null
   hq: [number, number]
   march: Record<LayoutGateId, [number, number][]>
@@ -86,7 +72,6 @@ function cloneLayout(layout: DefenseLayout): Draft {
     gates: Object.fromEntries(
       GATE_IDS.map((id) => [id, { ...layout.gates[id] }]),
     ) as Record<LayoutGateId, LayoutGate>,
-    pads: layout.pads.map((p) => ({ ...p })),
     ring: layout.ring ? layout.ring.map(([x, z]) => [x, z] as [number, number]) : null,
     hq: [layout.hq[0], layout.hq[1]],
     march: Object.fromEntries(
@@ -115,8 +100,6 @@ interface Options {
   controls: { enabled: boolean }
   domElement: HTMLElement
   canSave(): boolean
-  /** 射线打到的地面点（放置新炮位用）；没打中返回 null。 */
-  pickGround(raycaster: THREE.Raycaster): THREE.Vector3 | null
 }
 
 export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle {
@@ -144,6 +127,27 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
   const rangeGroup = new THREE.Group()
   root.add(lineGroup, rangeGroup, markerGroup)
 
+  // 可建区域：全图能直接建塔的格子（淡绿）——摆登陆口 / 行军路线时对着看，哪里守得住一目了然。
+  const cellGeometry = new THREE.PlaneGeometry(1.8, 1.8).rotateX(-Math.PI / 2)
+  const cellMaterial = new THREE.MeshBasicMaterial({
+    color: 0x7dffa0,
+    transparent: true,
+    opacity: 0.22,
+    depthWrite: false,
+  })
+  const cellList = buildableCells()
+  const cellOverlay = new THREE.InstancedMesh(cellGeometry, cellMaterial, Math.max(1, cellList.length))
+  cellOverlay.name = '可建区域'
+  cellOverlay.frustumCulled = false
+  cellOverlay.renderOrder = 5
+  {
+    const m4 = new THREE.Matrix4()
+    cellList.forEach((c, i) => cellOverlay.setMatrixAt(i, m4.makeTranslation(c.x, 12.15, c.z)))
+    cellOverlay.count = cellList.length
+    cellOverlay.instanceMatrix.needsUpdate = true
+  }
+  root.add(cellOverlay)
+
   const markers = new Map<string, THREE.Group>()
   const geometries: THREE.BufferGeometry[] = []
   const geo = <T extends THREE.BufferGeometry>(g: T): T => {
@@ -170,7 +174,6 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
   const selectionBox = new THREE.BoxHelper(new THREE.Object3D(), SELECTION_COLOR)
   selectionBox.visible = false
   root.add(selectionBox)
-  let placing: LayoutPadSite | null = null
 
   // ------------------------------------------------------------ 几何辅助
 
@@ -183,7 +186,6 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
 
   function keyOf(sel: Selection): string {
     if (sel.kind === 'gate') return `gate:${sel.id}`
-    if (sel.kind === 'pad') return `pad:${sel.id}`
     if (sel.kind === 'hq') return 'hq:0'
     if (sel.kind === 'march') return `march:${sel.gate}:${sel.index}`
     return `ring:${sel.index}`
@@ -191,7 +193,6 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
 
   function positionOf(sel: Selection): { x: number; z: number } | null {
     if (sel.kind === 'gate') return draft.gates[sel.id]
-    if (sel.kind === 'pad') return draft.pads.find((p) => p.id === sel.id) ?? null
     if (sel.kind === 'hq') return { x: draft.hq[0], z: draft.hq[1] }
     if (sel.kind === 'march') {
       const q = draft.march[sel.gate][sel.index]
@@ -207,12 +208,6 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
     if (sel.kind === 'gate') {
       draft.gates[sel.id].x = x
       draft.gates[sel.id].z = z
-    } else if (sel.kind === 'pad') {
-      const p = draft.pads.find((q) => q.id === sel.id)
-      if (p) {
-        p.x = x
-        p.z = z
-      }
     } else if (sel.kind === 'hq') draft.hq = [x, z]
     else if (sel.kind === 'march') {
       if (draft.march[sel.gate][sel.index]) draft.march[sel.gate][sel.index] = [x, z]
@@ -220,7 +215,7 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
   }
 
   function layoutNow(): DefenseLayout {
-    return { gates: draft.gates, pads: draft.pads, ring: draft.ring, hq: draft.hq, march: draft.march }
+    return { gates: draft.gates, ring: draft.ring, hq: draft.hq, march: draft.march }
   }
 
   function isDirty(): boolean {
@@ -364,12 +359,8 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
       if (g.act > 3) continue
       makeMarker(`gate:${id}`, g.x, g.z, heightAt(g.x, g.z), gateBody(GATE_COLORS[id]), `${GATE_NAMES[id]}·第${g.act}幕`, GATE_COLORS[id], 8)
     }
-    for (const p of draft.pads) {
-      makeMarker(`pad:${p.id}`, p.x, p.z, groundAt(p.x, p.z), padBody(SITE_COLORS[p.site]), p.id, SITE_COLORS[p.site], 5.6)
-    }
-    // 只读的推导位：灰色小柱，不进 `markers`（不可选、不可拖）。
+    // 固定位（要塞六角楼、码头）：灰色小柱，只读，不进 `markers`（不可选、不可拖）。
     for (const p of PADS) {
-      if (p.zone === 'bay' || p.zone === 'coast') continue
       makeMarker(`derived:${p.id}`, p.x, p.z, groundAt(p.x, p.z) + (p.lift ?? 0), padBody(DERIVED_COLOR, 0.7), p.id, DERIVED_COLOR, 4.2, false)
     }
     // 总部：金色的台座 + 立柱 + 旗，比炮位大一圈。
@@ -439,11 +430,6 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
     if (!pos) return
     if (selection.kind === 'gate') {
       rangeGroup.add(circle(pos.x, pos.z, COVERAGE_RANGE, 0xffffff))
-      rangeGroup.add(circle(pos.x, pos.z, BLOCK_REACH, 0x6bd36b))
-    } else if (selection.kind === 'pad') {
-      const padId = selection.id
-      const pad = draft.pads.find((p) => p.id === padId)
-      if (pad) rangeGroup.add(circle(pad.x, pad.z, pad.site === 'block' ? BLOCK_REACH : COVERAGE_RANGE, SITE_COLORS[pad.site]))
     }
   }
 
@@ -548,18 +534,6 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
       const g = draft.gates[id]
       item(gl, GATE_NAMES[id], g.act > 3 ? '已关闭' : `第 ${g.act} 幕开放`, { kind: 'gate', id }, g.act > 3)
     }
-    const pl = group('炮位 / 拦截位')
-    for (const p of draft.pads) item(pl, p.label, `${p.id} · ${SITE_NAMES[p.site].split('（')[0]}`, { kind: 'pad', id: p.id })
-    const add = panelSection.appendChild(el('div', 'scene-editor-row'))
-    add.style.flexWrap = 'wrap'
-    if (placing) panelSection.appendChild(el('p', 'scene-editor-note')).textContent = '放置模式：在场景里点一下就落一个炮位（点在地面上；可连续放），Esc 结束。落下后随时可拖动调整。'
-    for (const site of ['tower', 'high', 'block'] as const) {
-      const b = add.appendChild(el('button', 'scene-editor-reset'))
-      b.type = 'button'
-      b.textContent = placing === site ? `✓ 放置中：${SITE_NAMES[site].split('（')[0]}` : `＋ ${SITE_NAMES[site].split('（')[0]}`
-      if (placing === site) b.classList.add('is-active')
-      b.addEventListener('click', () => setPlacing(site))
-    }
     const hl = group('总部基地')
     item(hl, '总部基地', '要塞中央指挥台', { kind: 'hq' })
     for (const id of GATE_IDS) {
@@ -609,41 +583,6 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
     orbit.update?.()
   }
 
-  function newPadId(site: LayoutPadSite): string {
-    const prefix = site === 'block' ? 'block' : site === 'high' ? 'high' : 'tower'
-    let n = 1
-    while (draft.pads.some((p) => p.id === `${prefix}-${n}`)) n++
-    return `${prefix}-${n}`
-  }
-
-  function createPad(site: LayoutPadSite, x: number, z: number, label?: string): string {
-    const id = newPadId(site)
-    draft.pads.push({
-      id,
-      site,
-      zone: 'coast',
-      label: label ?? `${site === 'block' ? '拦截位' : site === 'high' ? '高地位' : '塔位'} ${id}`,
-      x: round3(x),
-      z: round3(z),
-    })
-    rebuildMarkers()
-    select({ kind: 'pad', id })
-    scheduleRebuild()
-    return id
-  }
-
-  /** 点「＋」进入放置模式：之后每点一下场景就落一个，Esc 或再点一次按钮结束。 */
-  function setPlacing(site: LayoutPadSite | null): void {
-    placing = placing === site ? null : site
-    domElement.style.cursor = placing ? 'crosshair' : ''
-    renderPanel()
-  }
-
-  function onKeyDown(event: KeyboardEvent): void {
-    if (active && placing && event.key === 'Escape') setPlacing(null)
-  }
-  window.addEventListener('keydown', onKeyDown)
-
   function numberField(label: string, value: number, onChange: (v: number) => void): HTMLElement {
     const field = el('div', 'scene-editor-field')
     field.appendChild(el('label', 'scene-editor-label')).textContent = label
@@ -687,10 +626,6 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
       else if (!g.lowShore)
         out.push(`${g.name}：停船点旁边是崖脚（崖高约 12），海盗上不来；挪到海滩缓坡，或摆到岛上让船自动去海滩`)
     }
-    for (const p of draft.pads) {
-      if (p.site !== 'block' && map.clearance(p.x, p.z) > 0.5)
-        out.push(`${p.id}（${p.label}）：落在水里（离岸 ${map.clearance(p.x, p.z).toFixed(1)}），塔位要摆在陆地上`)
-    }
     // 行军路线必须走在陆地或桥上（第一段是从船泊位涉水上岸，不检查）。
     for (const g of map.gates) {
       const pts: [number, number][] = [
@@ -726,9 +661,7 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
     const selName =
       selection?.kind === 'gate'
         ? GATE_NAMES[selection.id]
-        : selection?.kind === 'pad'
-          ? (draft.pads.find((p) => p.id === (selection as { id: string }).id)?.label ?? '')
-          : selection?.kind === 'ring'
+        : selection?.kind === 'ring'
             ? `环线控制点 ${selection.index + 1}`
             : selection?.kind === 'hq'
               ? '总部基地'
@@ -768,55 +701,6 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
           renderDetail()
           scheduleRebuild()
         })
-      }
-      if (selection.kind === 'pad') {
-        const padId = selection.id
-        const pad = draft.pads.find((p) => p.id === padId)
-        if (pad) {
-          const f = detailSection.appendChild(el('div', 'scene-editor-field'))
-          f.appendChild(el('label', 'scene-editor-label')).textContent = '类型'
-          const siteSel = f.appendChild(el('select'))
-          for (const site of ['tower', 'high', 'block'] as const) {
-            const o = siteSel.appendChild(el('option'))
-            o.value = site
-            o.textContent = SITE_NAMES[site]
-          }
-          siteSel.value = pad.site
-          siteSel.addEventListener('change', () => {
-            pad.site = siteSel.value as LayoutPadSite
-            rebuildMarkers()
-            renderPanel()
-            renderDetail()
-            scheduleRebuild()
-          })
-          const nameField = detailSection.appendChild(el('div', 'scene-editor-field'))
-          nameField.appendChild(el('label', 'scene-editor-label')).textContent = `名称（id：${pad.id}，不可改）`
-          const nameBox = nameField.appendChild(el('input'))
-          nameBox.type = 'text'
-          nameBox.value = pad.label
-          nameBox.addEventListener('change', () => {
-            pad.label = nameBox.value.replace(/['\\\n]/g, '').trim() || pad.id
-            renderPanel()
-            renderExport()
-          })
-          const dup = detailSection.appendChild(el('button', 'scene-editor-reset'))
-          dup.type = 'button'
-          dup.textContent = '⧉ 复制这个位'
-          dup.addEventListener('click', () => createPad(pad.site, pad.x + 3, pad.z + 3, pad.label))
-          const del = detailSection.appendChild(el('button', 'scene-editor-reset'))
-          del.type = 'button'
-          del.textContent = '🗑 删除这个位'
-          del.addEventListener('click', () => {
-            draft.pads = draft.pads.filter((p) => p.id !== pad.id)
-            selection = null
-            rebuildMarkers()
-            renderPanel()
-            renderDetail()
-            scheduleRebuild()
-          })
-          detailSection.appendChild(el('p', 'scene-editor-note')).textContent =
-            '删除或改类型会让已经建在这个位上的旧存档塔失效（存档按位 id 记录）。'
-        }
       }
       if (selection.kind === 'hq')
         detailSection.appendChild(el('p', 'scene-editor-note')).textContent =
@@ -884,27 +768,21 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
         '点一个标记或左侧列表项开始编辑。'
     }
 
-    // ---- 覆盖度读数
+    // ---- 可建覆盖读数
     detailSection.appendChild(el('hr'))
     detailSection.appendChild(el('p', 'scene-editor-label')).textContent =
-      `火力覆盖（炮位按 ${COVERAGE_RANGE} 射程、拦截位按 ${BLOCK_REACH} 内计，不看崖高与视线）`
+      `可建覆盖（泊位 ${COVERAGE_RANGE} 内的可建格数；走廊末段 40 米的覆盖率×平均可建格数。全图可建格都能直接建塔，不看崖高与视线）`
     if (map) {
-      const all = [
-        ...draft.pads.map((p) => ({ id: p.id, site: p.site, x: p.x, z: p.z })),
-        ...PADS.filter((p) => p.zone !== 'bay' && p.zone !== 'coast' && (p.site === 'tower' || p.site === 'high')),
-      ]
       for (const gate of map.gates) {
-        const cov = gateCoverage(map, gate, all)
+        const cov = gateCoverage(map, gate, buildableCells())
         const weakTail = cov.corridors.some((c) => c.tailCovered < 1)
-        const bad = cov.guns < 6 || cov.blocks < 1 || weakTail
+        const bad = cov.cells < 20 || weakTail
         const p = detailSection.appendChild(el('p', 'scene-editor-note'))
         p.style.color = bad ? '#ffb347' : ''
         p.textContent =
-          `${bad ? '⚠ ' : '✓ '}${gate.name}（第${gate.act}幕）· 炮位 ${cov.guns} · 拦截位 ${cov.blocks} · 走廊末段 ` +
-          cov.corridors.map((c) => `${Math.round(c.tailCovered * 100)}%×${c.tailAverage.toFixed(1)}`).join(' / ')
+          `${bad ? '⚠ ' : '✓ '}${gate.name}（第${gate.act}幕）· 泊位附近可建格 ${cov.cells} · 走廊末段 ` +
+          cov.corridors.map((c) => `${Math.round(c.tailCovered * 100)}%×${c.tailAverage.toFixed(0)}`).join(' / ')
       }
-      detailSection.appendChild(el('p', 'scene-editor-note')).textContent =
-        '参考线：每个开放登陆口建议 ≥ 6 个炮位、≥ 1 个拦截位，三条走廊末段 40 米 100% 被覆盖（`defenseCoverage.test.ts` 同一标准）。末尾「覆盖率×平均炮数」。'
     }
     const warnings = warningsFor()
     if (warnings.length) {
@@ -988,7 +866,6 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
   function selectionOfKey(key: string): Selection {
     const [kind, id, index] = key.split(':') as [string, string, string]
     if (kind === 'gate') return { kind: 'gate', id: id as LayoutGateId }
-    if (kind === 'pad') return { kind: 'pad', id }
     if (kind === 'hq') return { kind: 'hq' }
     if (kind === 'march') return { kind: 'march', gate: id as LayoutGateId, index: Number(index) }
     return { kind: 'ring', index: Number(id) }
@@ -998,15 +875,6 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
     if (!active || event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey) return
     setPointer(event)
     raycaster.setFromCamera(pointer, camera)
-    if (placing) {
-      const point = options.pickGround(raycaster)
-      if (point) {
-        createPad(placing, point.x, point.z)
-        renderPanel()
-      }
-      event.preventDefault()
-      return
-    }
     const hits = raycaster.intersectObjects([...markers.values()], true)
     let marker: THREE.Object3D | null = hits[0]?.object ?? null
     while (marker && marker.userData.key === undefined) marker = marker.parent
@@ -1066,7 +934,6 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
   function frameBoxes(): THREE.Box3[] {
     const box = new THREE.Box3()
     const pts: [number, number][] = [
-      ...draft.pads.map((p) => [p.x, p.z] as [number, number]),
       ...GATE_IDS.map((id) => [draft.gates[id].x, draft.gates[id].z] as [number, number]),
       [draft.hq[0], draft.hq[1]],
     ]
@@ -1107,11 +974,13 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
       clearGroup(markerGroup)
       clearGroup(lineGroup)
       clearGroup(rangeGroup)
-      window.removeEventListener('keydown', onKeyDown)
       for (const t of labelCache.values()) t.dispose()
       for (const m of materials) m.dispose()
       for (const g of geometries) g.dispose()
       selectionBox.dispose()
+      cellGeometry.dispose()
+      cellMaterial.dispose()
+      cellOverlay.dispose()
       scene.remove(root)
       panelSection.remove()
       detailSection.remove()

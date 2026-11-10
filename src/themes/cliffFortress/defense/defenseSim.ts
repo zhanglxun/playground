@@ -136,6 +136,8 @@ export interface Shell {
   targetPad?: string
   /** 母船舷炮的炮弹：只掉耐久，不会把工事打成废墟。 */
   nonLethal?: boolean
+  /** 我方工事打出的弹：开火的等级（音效按它区分石弹与炮弹口径）。 */
+  tier?: TierId
   ey: number
   id: number
   sx: number
@@ -149,7 +151,19 @@ export interface Shell {
 
 export type DefenseEvent =
   | { type: 'shot'; padId: string; x: number; y: number; z: number; weapon: WeaponKind }
-  | { type: 'splash'; x: number; z: number; hit: boolean; weapon: WeaponKind }
+  /**
+   * 弹着：`target` 是先被命中的敌人种类，没命中时按落点是水面还是岸上（音效按它选材质）；
+   * `tier` 是我方开火工事的等级（敌方弹为 undefined）。
+   */
+  | {
+      type: 'splash'
+      x: number
+      z: number
+      hit: boolean
+      weapon: WeaponKind
+      target: EnemyKind | 'water' | 'ground'
+      tier?: TierId
+    }
   | { type: 'enemyShot'; x: number; z: number; weapon: WeaponKind }
   | { type: 'kill'; x: number; z: number; kind: EnemyKind; bounty: number }
   | { type: 'landed'; kind: EnemyKind; x: number; z: number }
@@ -163,7 +177,8 @@ export type DefenseEvent =
       stolen: number
       hq?: boolean
     }
-  | { type: 'towerHit'; padId: string }
+  /** 工事受伤：`cause` 是来袭的弹种，火船爆炸波及为 'blast'。 */
+  | { type: 'towerHit'; padId: string; cause: WeaponKind | 'blast' }
   | { type: 'towerDown'; padId: string }
   | { type: 'commander'; phase: CommanderPhase; gate: string | null; act: ActId }
   | { type: 'launch'; x: number; z: number; kind: EnemyKind; role: 'assault' | 'scout' }
@@ -318,7 +333,7 @@ export class DefenseSim {
       const p = routePose(route, d)
       for (const tower of this.state.towers.values()) {
         if (tower.state !== 'ok') continue
-        const pad = this.pads.get(tower.padId)!
+        const pad = this.getPad(tower.padId)!
         const def = this.statsOf(tower)
         const d = Math.hypot(pad.x - p.x, pad.z - p.z)
         if (def.weapon && !def.airOnly && d <= def.range) score += def.damage / def.interval
@@ -337,7 +352,7 @@ export class DefenseSim {
         n++
         for (const tower of this.state.towers.values()) {
           if (tower.state !== 'ok') continue
-          const pad = this.pads.get(tower.padId)!
+          const pad = this.getPad(tower.padId)!
           const def = this.statsOf(tower)
           const dist = Math.hypot(pad.x - p.x, pad.z - p.z)
           if (def.weapon && !def.airOnly && dist <= def.range) sum += def.damage / def.interval
@@ -393,7 +408,7 @@ export class DefenseSim {
     if (this.state.towers.has(padId)) return '这里已经有工事了'
     if (pad.site === 'ground')
       for (const tower of this.state.towers.values()) {
-        const at = this.pads.get(tower.padId)
+        const at = this.getPad(tower.padId)
         if (at && Math.hypot(at.x - pad.x, at.z - pad.z) < GROUND_SPACING - 1e-6)
           return '离旁边的工事太近'
       }
@@ -426,12 +441,12 @@ export class DefenseSim {
   statsOf(tower: Tower): TierDef {
     const def = TIERS[tower.kind]
     if (!def.weapon) return def
-    const pad = this.pads.get(tower.padId)!
+    const pad = this.getPad(tower.padId)!
     let bonus = 0
     for (const other of this.state.towers.values()) {
       const aura = TIERS[other.kind].aura
       if (!aura || other.state !== 'ok') continue
-      const at = this.pads.get(other.padId)!
+      const at = this.getPad(other.padId)!
       if (Math.hypot(at.x - pad.x, at.z - pad.z) <= aura.radius) bonus = Math.max(bonus, aura.range)
     }
     return bonus > 0 ? { ...def, range: def.range * (1 + bonus) } : def
@@ -590,7 +605,7 @@ export class DefenseSim {
     for (const tower of this.state.towers.values()) {
       const def = TIERS[tower.kind]
       if (tower.state === 'ok' && def.chain === chain)
-        out.push({ pad: this.pads.get(tower.padId)!, def })
+        out.push({ pad: this.getPad(tower.padId)!, def })
     }
     return out
   }
@@ -915,7 +930,7 @@ export class DefenseSim {
           if (target) {
             if (s.shells.length < LIMITS.projectiles) {
               enemy.gunCooldown = def.gun.interval
-              const pad = this.pads.get(target.padId)!
+              const pad = this.getPad(target.padId)!
               const dist = Math.hypot(pose.x - pad.x, pose.z - pad.z)
               s.shells.push({
                 id: this.nextId++,
@@ -1034,11 +1049,16 @@ export class DefenseSim {
   }
 
   /** 工事受伤：耐久归零变废墟（`lethal` 为 false 时最多打到 1 点耐久）。只动工事，从不碰防线。 */
-  private damageTower(padId: string, damage: number, lethal = true): void {
+  private damageTower(
+    padId: string,
+    damage: number,
+    lethal = true,
+    cause: WeaponKind | 'blast' = 'shell',
+  ): void {
     const tower = this.state.towers.get(padId)
     if (!tower || tower.state !== 'ok') return
     tower.hp = Math.max(lethal ? 0 : 1, tower.hp - damage)
-    this.events.push({ type: 'towerHit', padId })
+    this.events.push({ type: 'towerHit', padId, cause })
     if (tower.hp === 0) {
       tower.state = 'ruin'
       this.state.commander.towersLost++
@@ -1052,9 +1072,14 @@ export class DefenseSim {
     const target = this.nearestTower(at.x, at.z, def.radius)
     for (const tower of [...this.state.towers.values()]) {
       if (tower.state !== 'ok') continue
-      const pad = this.pads.get(tower.padId)!
+      const pad = this.getPad(tower.padId)!
       if (Math.hypot(pad.x - at.x, pad.z - at.z) > def.radius) continue
-      this.damageTower(tower.padId, tower === target ? def.damage : def.damage * def.splash)
+      this.damageTower(
+        tower.padId,
+        tower === target ? def.damage : def.damage * def.splash,
+        true,
+        'blast',
+      )
     }
     enemy.alive = false
     enemy.sink = 0.001
@@ -1071,7 +1096,7 @@ export class DefenseSim {
   private fireBroadside(from: readonly [number, number], range: number, damage: number): boolean {
     const target = this.nearestTower(from[0], from[1], range)
     if (!target || this.state.shells.length >= LIMITS.projectiles) return false
-    const pad = this.pads.get(target.padId)!
+    const pad = this.getPad(target.padId)!
     const dist = Math.hypot(from[0] - pad.x, from[1] - pad.z)
     this.state.shells.push({
       id: this.nextId++,
@@ -1100,7 +1125,7 @@ export class DefenseSim {
     for (const tower of this.state.towers.values()) {
       const block = TIERS[tower.kind].block
       if (!block || tower.state !== 'ok') continue
-      const pad = this.pads.get(tower.padId)!
+      const pad = this.getPad(tower.padId)!
       if (Math.hypot(pad.x - at.x, pad.z - at.z) > block.radius) continue
       slow = Math.max(slow, block.slow)
       guard = Math.max(guard, block.guard)
@@ -1113,7 +1138,7 @@ export class DefenseSim {
       bestDist = range
     for (const tower of this.state.towers.values()) {
       if (tower.state !== 'ok') continue
-      const pad = this.pads.get(tower.padId)!
+      const pad = this.getPad(tower.padId)!
       const dist = Math.hypot(pad.x - x, pad.z - z)
       if (dist <= bestDist) {
         bestDist = dist
@@ -1131,7 +1156,7 @@ export class DefenseSim {
       const def = this.statsOf(tower)
       // 不开火的（木栅、烽火台、瞭望台）与只打空中的（高射炮：空中敌人第三幕才有）不找目标。
       if (!def.weapon || def.airOnly) continue
-      const pad = this.pads.get(tower.padId)!
+      const pad = this.getPad(tower.padId)!
       // 目标：射程内沿航线走得最远的那艘（最前）。
       let target: Enemy | null = null
       for (const enemy of this.state.enemies) {
@@ -1168,6 +1193,7 @@ export class DefenseSim {
         damage: def.damage,
         splash: def.splash,
         targetEnemy: target.id,
+        tier: tower.kind,
         ey: ENEMIES[target.kind].ground ? 0.9 : -11.6,
         id: this.nextId++,
         sx,
@@ -1199,10 +1225,11 @@ export class DefenseSim {
         continue
       }
       if (shell.targetPad) {
-        this.damageTower(shell.targetPad, shell.damage, !shell.nonLethal)
+        this.damageTower(shell.targetPad, shell.damage, !shell.nonLethal, shell.weapon)
         continue
       }
       let hitAny = false
+      let firstHit: EnemyKind | null = null
       for (const enemy of s.enemies) {
         if (!enemy.alive || (shell.splash === 0 && enemy.id !== shell.targetEnemy)) continue
         const pose = enemyPose(enemy)
@@ -1210,6 +1237,7 @@ export class DefenseSim {
         if (def.ground && enemy.wait > 0) continue
         if (Math.hypot(pose.x - shell.ex, pose.z - shell.ez) > shell.splash + def.radius) continue
         hitAny = true
+        firstHit ??= enemy.kind
         enemy.flash = 1
         enemy.hp -= Math.max(1, shell.damage - (enemy.armor ?? def.armor))
         if (enemy.hp <= 0) {
@@ -1238,6 +1266,8 @@ export class DefenseSim {
         z: shell.ez,
         hit: hitAny,
         weapon: shell.weapon,
+        target: firstHit ?? (shell.ey > 0 ? 'ground' : 'water'),
+        tier: shell.tier,
       })
     }
     s.shells = alive

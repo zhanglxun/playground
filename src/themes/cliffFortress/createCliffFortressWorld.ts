@@ -8,13 +8,19 @@ import { buildPlants, collectPlants } from './cliffFortressFlora'
 import { collectReefs, reefFootprints } from './cliffFortressReefs'
 import { collectShelves } from './cliffFortressShelves'
 import { GROUND_MASK_RECT, createGroundMask } from './cliffFortressGround'
-import { PILLAR, buildBridge, buildFort, pillarCap, pillarChunks } from './cliffFortressFort'
+import { buildFort } from './cliffFortressFort'
 import { buildLighthouse, createCliffLighthouseBeam } from './cliffFortressLighthouse'
 import { createSwell } from './cliffFortressSwell'
 import { readWorldAmbient } from '../shared/softMist'
 import { beachOutline, buildBeach, pierChunks } from './cliffFortressBay'
 import { buildVillage } from './cliffFortressVillage'
-import { ISLANDS, buildIsland, cliffHeightAt, islandColumns } from './cliffFortressLand'
+import {
+  ISLANDS,
+  buildIsland,
+  buildNeckArch,
+  cliffHeightAt,
+  islandColumns,
+} from './cliffFortressLand'
 import { buildRockWall } from './cliffFortressColumns'
 import { createBiplaneRunwayModel } from '../../rendering/facilities/facilityModels/biplaneRunwayModel'
 import { disposeFacilityModelParts } from '../../rendering/facilities/facilityModels/facilityModelCtx'
@@ -115,6 +121,20 @@ export function createCliffFortressWorld(definition: Readonly<WorldDefinition>):
     geometries.push(mesh.geometry)
     terrain.add(mesh)
   }
+  // 陆地颈中段的天然石拱：拱顶内壁与拱下沙滩（与崖面同材质：顶点色、平直着色）。
+  const arch = buildNeckArch()
+  for (const [name, geometry] of [
+    ['陆地颈石拱', arch.vault],
+    ['石拱下沙滩', arch.beach],
+  ] as const) {
+    geometries.push(geometry)
+    const mesh = new THREE.Mesh(geometry, rockMaterial)
+    mesh.name = name
+    mesh.castShadow = name === '陆地颈石拱'
+    mesh.receiveShadow = true
+    // 放进原「石拱桥」地标组：两岛之间的连接仍是这个地标（组原点在世界原点，几何按世界坐标）。
+    groups.get('cliff-bridge')!.add(mesh)
+  }
   // 各岛的零件已经并进三批，原件释放。
   for (const part of islandParts)
     for (const geometry of [part.top, part.slope, part.cliff]) geometry.dispose()
@@ -143,7 +163,7 @@ export function createCliffFortressWorld(definition: Readonly<WorldDefinition>):
     villageGroup.add(mesh)
   }
 
-  const airfield = createBiplaneRunwayModel({ worldWidth: 44, worldDepth: 10, flightRange: 0 })
+  const airfield = createBiplaneRunwayModel({ worldWidth: 28, worldDepth: 8, flightRange: 0 })
   const runway = new THREE.Group()
   runway.name = '共享双翼机 · 静态停机样板'
   // Parked aircraft and hangar face the village end of the island.
@@ -159,10 +179,7 @@ export function createCliffFortressWorld(definition: Readonly<WorldDefinition>):
 
   // 礁石带：露出水面的礁岩与海蚀柱并进海岸距离场，泡沫绕着它们转。
   const reefs = collectReefs()
-  const water = createCliffSea(
-    [...reefFootprints(reefs), [PILLAR.x, PILLAR.z, PILLAR.radius * 1.05]],
-    beachOutline(),
-  )
+  const water = createCliffSea(reefFootprints(reefs), beachOutline())
 
   // 礁岛要塞（地标组局部坐标）、石拱桥与岩柱（原点组，世界坐标）。
   const fortMaterial = new THREE.MeshStandardMaterial({
@@ -177,20 +194,9 @@ export function createCliffFortressWorld(definition: Readonly<WorldDefinition>):
   fort.receiveShadow = true
   geometries.push(fort.geometry)
   groups.get('cliff-fort')!.add(fort)
-  const bridge = new THREE.Mesh(buildBridge(), fortMaterial)
-  bridge.name = '绕岩柱石拱桥'
-  bridge.castShadow = true
-  bridge.receiveShadow = true
-  geometries.push(bridge.geometry)
-  groups.get('cliff-bridge')!.add(bridge)
-  const pillarTop = new THREE.Mesh(pillarCap(), fortMaterial)
-  pillarTop.name = '岩柱顶草'
-  geometries.push(pillarTop.geometry)
-  groups.get('cliff-bridge')!.add(pillarTop)
-  for (const mesh of buildRockWall(pillarChunks(), rockWallMaterialFor(materials), '桥中岩柱')) {
-    geometries.push(mesh.geometry)
-    groups.get('cliff-bridge')!.add(mesh)
-  }
+  // 石拱桥撤了：两座岛现在在地面上由陆地颈连成一块（颈就是主岛轮廓的一部分，见 layout.json 的 `neck`），
+  // 颈的中线仍存在 `bridge` 里，给要塞开门朝向、行军路线与植被让路用。岩柱留作海里的礁柱。
+  // 桥中岩柱随石拱桥一起撤掉（用户 2026-11-10：原桥一带的石头清理干净）。
 
   // 湾头度假区：沙滩、石砌码头、小船、遮阳伞、棕榈（见 `cliffFortressBay.ts`）。
   const bayMaterial = new THREE.MeshStandardMaterial({

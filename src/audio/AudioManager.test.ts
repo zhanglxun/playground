@@ -168,7 +168,11 @@ describe('AudioManager 合成音效', () => {
       close = vi.fn(async () => undefined)
       createDynamicsCompressor() {
         created.push('compressor')
-        return { threshold: { value: 0 }, ratio: { value: 0 }, ...nodes }
+        return { threshold: { value: 0 }, ratio: { value: 0 }, knee: { value: 0 }, attack: { value: 0 }, release: { value: 0 }, ...nodes }
+      }
+      createWaveShaper() {
+        created.push('shaper')
+        return { curve: null, oversample: 'none', ...nodes }
       }
       createGain() {
         created.push('gain')
@@ -184,12 +188,18 @@ describe('AudioManager 合成音效', () => {
       await manager.activate()
       expect(manager.playSynth(effect, 0.5)).toBe(true)
       expect(effect).toHaveBeenCalledTimes(1)
-      expect(created).toEqual(['compressor', 'gain'])
+      // 总音量节点 → 逐声压缩器 → 共享限幅器 + 软削波（只建一次）。
+      expect(created).toEqual(['gain', 'compressor', 'compressor', 'shaper'])
+      created.length = 0
+      // 不压缩的通道：只有总音量节点，直接接共享限幅器。
+      expect(manager.playSynth(effect, 0.5, { compress: false })).toBe(true)
+      expect(created).toEqual(['gain'])
       // 总音量 = 效果音量 × gain × 1.6。
       expect(gainNode.gain.value).toBeCloseTo(manager.getSnapshot().preferences.effectsVolume * 0.5 * 1.6, 5)
       manager.setPreferences({ effectsEnabled: false })
       expect(manager.playSynth(effect)).toBe(false)
-      expect(effect).toHaveBeenCalledTimes(1)
+      expect(effect).toHaveBeenCalledTimes(2)
+      expect(manager.effectsLevel()).toBe(0)
     } finally {
       vi.unstubAllGlobals()
     }
@@ -204,5 +214,17 @@ describe('AudioManager 合成音效', () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+})
+
+describe('softClipCurve', () => {
+  it('is linear below -3 dBFS and never reaches full scale', async () => {
+    const { softClipCurve } = await import('./AudioManager')
+    const c = softClipCurve(2001)
+    const at = (x: number) => c[Math.round(((x + 1) / 2) * 2000)]!
+    expect(at(0.5)).toBeCloseTo(0.5, 3)
+    expect(at(-0.7)).toBeCloseTo(-0.7, 3)
+    expect(Math.max(...c.map(Math.abs))).toBeLessThan(0.95)
+    for (let i = 1; i < c.length; i++) expect(c[i]!).toBeGreaterThanOrEqual(c[i - 1]!)
   })
 })

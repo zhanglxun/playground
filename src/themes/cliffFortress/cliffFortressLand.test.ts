@@ -23,7 +23,7 @@ import { createCliffFortressWorld } from './createCliffFortressWorld'
 const brightness = (colour: THREE.Color) => (colour.r + colour.g + colour.b) / 3
 
 describe('崖岛要塞陆地（0.9.0 R1 地形骨架）', () => {
-  it('地面高度契约：三块岛的平顶每个顶点都正好在 groundSurfaceY', () => {
+  it('地面高度契约：两块岛（主岛含陆地颈与要塞礁岛、外岬）的平顶每个顶点都正好在 groundSurfaceY', () => {
     expect(GROUND_Y).toBe(theme.world.environment.groundSurfaceY)
     for (const island of ISLANDS) {
       const { top, cliff } = buildIsland(island)
@@ -34,7 +34,10 @@ describe('崖岛要塞陆地（0.9.0 R1 地形骨架）', () => {
       const normal = top.getAttribute('normal')
       const used = new Set(top.getIndex()!.array)
       expect(used.size).toBeGreaterThan(20)
-      for (const i of used) expect(normal.getY(i)).toBeGreaterThan(0.99)
+      // 三角化偶尔会留下一个零面积的退化三角形（共线点），它的顶点法线为 0、不出像素，不算数。
+      for (const i of used)
+        if (Math.hypot(normal.getX(i), normal.getY(i), normal.getZ(i)) > 0.5)
+          expect(normal.getY(i)).toBeGreaterThan(0.99)
       top.dispose()
       cliff.dispose()
     }
@@ -182,9 +185,32 @@ describe('崖岛要塞陆地（0.9.0 R1 地形骨架）', () => {
     Object.values(parts).forEach((geometry) => geometry.dispose())
   })
 
-  it('轮廓数据：切海峡后仍是简单多边形，灯塔、跑道、村落锚点都在主岛上', () => {
-    for (const [x, z] of [CLIFF_LAYOUT.lighthouse, CLIFF_LAYOUT.runway, [7, -15]] as const)
+  it('机场在外岛上：跑道与机坪的整块占地离崖沿 ≥ 1，主岛上不再有跑道保留带', () => {
+    const [rx, rz] = CLIFF_LAYOUT.runway as unknown as readonly [number, number]
+    for (const dx of [-4.5, 0, 4.5])
+      for (const dz of [-14, -7, 0, 7, 14, 16]) {
+        expect(containsPoint(rx + dx, rz + dz, CLIFF_LAYOUT.outer), `${dx},${dz}`).toBe(true)
+        expect(
+          distanceToPolygon(rx + dx, rz + dz, CLIFF_LAYOUT.outer),
+          `${dx},${dz}`,
+        ).toBeGreaterThan(1)
+      }
+    // 原来跑道所在的那条带（x = -13.5，z −53…−9）：不再整条被保留，大部分是可建造地面。
+    let buildable = 0,
+      total = 0
+    for (let z = -53; z <= -9; z += 2) {
+      total++
+      if (terrainAt(-13.5, z) === 'buildable') buildable++
+    }
+    expect(buildable / total).toBeGreaterThan(0.5)
+  })
+
+  it('轮廓数据：切海峡后仍是简单多边形，灯塔、村落锚点在主岛上，跑道在外岛上', () => {
+    for (const [x, z] of [CLIFF_LAYOUT.lighthouse, [7, -15]] as const)
       expect(containsPoint(x!, z!, CLIFF_LAYOUT.main)).toBe(true)
+    expect(
+      containsPoint(CLIFF_LAYOUT.runway[0]!, CLIFF_LAYOUT.runway[1]!, CLIFF_LAYOUT.outer),
+    ).toBe(true)
     for (const island of ISLANDS) {
       // 外法线在轮廓各点都真的指向外面——轮廓自交会让这条不成立。
       const normals = outwardNormals(island.outline)

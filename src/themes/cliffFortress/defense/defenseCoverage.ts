@@ -1,48 +1,33 @@
-import { CHAINS, TIER_LIST, type SiteKind } from './defenseData'
 import type { Corridor, LandingGate, SeaMap } from './map/seaMap'
 
 /**
- * 登陆口的火力覆盖度：编辑器里摆位时的实时读数，也是 `defenseCoverage.test.ts` 的守底依据。
- * 纯几何（射程圆，不看崖高与视线）——它回答「这个口有没有可能被守住」，不是「守得有多好」。
+ * 登陆口的「可建覆盖」：编辑器里摆登陆口 / 行军路线时的实时读数，也是 `defenseCoverage.test.ts` 的守底依据。
+ * 全图可建格都能建塔，所以问题变成「这个口附近有没有足够的可建地面」——纯几何（射程圈，不看崖高与视线）。
  */
 
-export interface CoveragePad {
-  id: string
-  site: SiteKind
+export interface CoverageCell {
   x: number
   z: number
 }
 
-/** 某类位置上能装的、非防空武器的最远射程（取全链顶级）。拦截位用工事链顶级的火力。 */
-export function maxGunRange(site: SiteKind): number {
-  let best = 0
-  for (const t of TIER_LIST)
-    if (CHAINS[t.chain].sites.includes(site) && t.weapon && !t.airOnly) best = Math.max(best, t.range)
-  return best
-}
-
-/** 判断「这个登陆口算被守住」用的射程：取炮位里常规的上限，避免把导弹的 40 当成日常。 */
+/** 判断「够得着」用的射程：取常规炮位的上限，避免把导弹的 40 当成日常。 */
 export const COVERAGE_RANGE = 28
-/** 拦截位（木栅 / 石墙）离登陆口多远内才真能拖住船（工事链顶级半径 13 + 余量）。 */
-export const BLOCK_REACH = 14
 /** 走廊末段按多少米算「最后一段」。 */
 export const TAIL_LENGTH = 40
 
 export interface CorridorCoverage {
   id: string
   length: number
-  /** 末 40 米上（每 2 米一采样点）至少被一座炮位覆盖的比例，0 到 1。 */
+  /** 末 40 米上（每 2 米一采样点）至少有一块可建格够得着的比例，0 到 1。 */
   tailCovered: number
-  /** 末 40 米上平均有几座炮位同时覆盖。 */
+  /** 末 40 米上平均有几块可建格够得着。 */
   tailAverage: number
 }
 
 export interface GateCoverage {
   gate: string
-  /** 登陆口本身 `COVERAGE_RANGE` 内的炮位数（塔位 + 高地位）。 */
-  guns: number
-  /** `BLOCK_REACH` 内的拦截位数。 */
-  blocks: number
+  /** 登陆口泊位 `COVERAGE_RANGE` 内的可建格数。 */
+  cells: number
   corridors: CorridorCoverage[]
 }
 
@@ -65,14 +50,12 @@ function densify(points: Corridor['points']): { x: number; z: number; s: number 
 export function gateCoverage(
   map: SeaMap,
   gate: LandingGate,
-  pads: readonly CoveragePad[],
+  cells: readonly CoverageCell[],
 ): GateCoverage {
-  const guns = pads.filter((p) => p.site !== 'block')
-  const within = (x: number, z: number, p: CoveragePad) => Math.hypot(p.x - x, p.z - z)
+  const within = (x: number, z: number, c: CoverageCell) => Math.hypot(c.x - x, c.z - z)
   return {
     gate: gate.id,
-    guns: guns.filter((p) => within(gate.x, gate.z, p) <= COVERAGE_RANGE).length,
-    blocks: pads.filter((p) => p.site === 'block' && within(gate.x, gate.z, p) <= BLOCK_REACH).length,
+    cells: cells.filter((c) => within(gate.x, gate.z, c) <= COVERAGE_RANGE).length,
     corridors: map.corridors
       .filter((c) => c.gate === gate.id)
       .map((c) => {
@@ -82,7 +65,7 @@ export function gateCoverage(
         let covered = 0,
           sum = 0
         for (const d of tail) {
-          const n = guns.filter((p) => within(d.x, d.z, p) <= COVERAGE_RANGE).length
+          const n = cells.filter((cell) => within(d.x, d.z, cell) <= COVERAGE_RANGE).length
           if (n > 0) covered++
           sum += n
         }

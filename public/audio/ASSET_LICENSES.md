@@ -8,7 +8,8 @@
 | `themes/coral-archipelago/day.mp3` | Original score and sample-free synthesis by `tools/generateCoralArchipelagoMusic.py` | Project-generated composition | Created for this project; no third-party recordings, samples or sound banks; no third-party attribution required |
 | `effects/fishing-{cast,catch-common,catch-uncommon,catch-rare,nibble-small,nibble-medium,nibble-large}.wav` | Original sample-free synthesis using `tools/generateFishingEffects.py` | Project-generated | Created for this project; no third-party recordings or samples |
 | `effects/fishing-water-{catch,struggle,thrash}.wav` | Mixkit Sound Effects: "Swimming in calm water" (1308, two excerpts), "Fish moving in water" (2921); trimmed and converted to mono wav from the preview mp3 | Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree) | Free for commercial use without attribution per Mixkit; the files must not be redistributed on their own. Licence text could not be fetched automatically — confirm before public release |
-| `effects/*.mp3` | Generated locally by `tools/generateDemoAudio.sh` from sine waves | Project-generated | Internal prototype; may be replaced without attribution |
+| `effects/cliff-defense/{gun-heavy,metal-explosion,water-blast-1..4}.mp3`, `effects/cliff-defense/mothership-loop.wav` | Iwan Gabovitch (qubodup), "Tiny Naval Battle Sounds Set" **version 2** — https://opengameart.org/content/tiny-naval-battle-sounds-set (originals kept in `art/cliff-fortress/audio-candidates/qubodup-naval/` with the author's README). Processed by `tools/buildCliffDefenseAudio.py`: mono downmix, peak normalise, tail trim; the ship ambience cross-faded into a seamless loop. Source files used: GunShotGverb, ExplosionMetal, WaterSurfaceExplosion01/02/04/06, BattleShipMovementAmbient | Iwan Gabovitch, made from US-military and other public-domain recordings (per author README) | CC0 1.0 — public-domain dedication; commercial use and redistribution in the game allowed, no attribution required. Version 1's ExplosionMetal had a copyright doubt; the author replaced it in v2 (based on freesound.org/people/qubodup/sounds/67474), which is the version used here |
+| `effects/*.mp3` (top level only) | Generated locally by `tools/generateDemoAudio.sh` from sine waves | Project-generated | Internal prototype; may be replaced without attribution |
 
 The General MIDI tracks and short effects are prototypes for validating playback,
 volume controls and event hooks. The Jade Peak and parade scores are separate
@@ -38,3 +39,9 @@ third-party samples, sound banks, vocals, or melody from “It's a Small World�
 32 bars, 4/4, 116 BPM, 66.207 seconds of musical content; stereo MP3 at 128 kbps.
 Reverb tails wrap into the start for looping. The generator requires Python/numpy
 and ffmpeg; the game only loads the resulting MP3.
+
+## 崖岛海防 · 战斗音效
+
+All other cliff-fortress defense sounds are synthesised at runtime in the browser
+(`src/themes/cliffFortress/defense/audio/defenseSounds.ts`, designs in `defenseVoices.ts`):
+no third-party recordings or samples beyond the CC0 qubodup files listed above.

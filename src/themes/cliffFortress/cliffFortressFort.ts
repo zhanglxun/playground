@@ -353,19 +353,35 @@ export function buildFort(): THREE.BufferGeometry {
     crenellatedWall(parts, ax, az, bx, bz, wall, thickness, k === gate ? length / 2 : undefined)
   }
   corners.forEach(([x, z], k) => bastion(parts, x, z, wall + BASTION.rise, (Math.PI / 3) * k))
-  // 中央指挥台：两级六边形台座，台沿一圈矮石桩，中间旗杆与一面红底白条的旗。
-  hexSlab(parts, STONE_DARK, 2.5, 0.5, 0.25)
-  hexSlab(parts, STONE_CAP, 2.2, 0.12, 0.56)
-  hexSlab(parts, STONE, 1.3, 0.3, 0.77)
+  // 总部：院子正中的指挥塔楼（海盗唯一的军事目标）。六边形石台基 → 两层塔身（门朝要塞大门，
+  // 一圈窄窗）→ 挑出的垛口檐 → 红瓦六角攒尖顶 → 顶上旗杆与红底白条旗。比城墙（4.2）高一截，
+  // 远远就能认出来；台基半径 2.8，离六个角楼的炮位都有一圈空地。
+  hexSlab(parts, STONE_DARK, 2.9, 0.6, 0.3)
+  hexSlab(parts, STONE_CAP, 2.6, 0.14, 0.67)
+  drum(parts, STONE, 1.85, 2.05, 3.8, 0, 0.74 + 1.9, 0, 6)
+  drum(parts, STONE_DARK, 2.08, 2.08, 0.18, 0, 2.3, 0, 6)
+  drum(parts, STONE_CAP, 2.3, 2.1, 0.4, 0, 4.74, 0, 6)
   for (let k = 0; k < 6; k++) {
     const a = (Math.PI / 3) * k + Math.PI / 6
-    box(parts, STONE_CAP, [0.3, 0.4, 0.3], [1.85 * Math.cos(a), 0.82, 1.85 * Math.sin(a)], -a)
+    box(parts, STONE_CAP, [0.42, 0.45, 0.42], [2.12 * Math.cos(a), 5.16, 2.12 * Math.sin(a)], -a)
+    // 窄窗：上下两层。
+    if (k !== gate)
+      for (const y of [1.7, 3.5])
+        box(parts, GATE, [0.12, 0.7, 0.36], [1.93 * Math.cos(a), y, 1.93 * Math.sin(a)], -a)
   }
+  {
+    const a = (Math.PI / 3) * gate + Math.PI / 6
+    box(parts, GATE, [0.14, 1.5, 0.9], [2.0 * Math.cos(a), 1.5, 2.0 * Math.sin(a)], -a)
+    box(parts, STONE_CAP, [0.3, 0.18, 1.2], [2.05 * Math.cos(a), 2.32, 2.05 * Math.sin(a)], -a)
+  }
+  const roof = new THREE.ConeGeometry(2.0, 1.9, 6)
+  roof.translate(0, 4.94 + 0.95, 0)
+  parts.push(paint(roof, new THREE.Color(0xb5402f)))
   const flagPole = new THREE.Color(0xe8e2d6)
-  drum(parts, flagPole, 0.06, 0.08, 5, 0, 3.4, 0, 6)
-  drum(parts, new THREE.Color(0xd9b04a), 0.13, 0.13, 0.16, 0, 5.98, 0, 6)
-  box(parts, new THREE.Color(0xc2362d), [0.05, 1.0, 1.6], [0, 5.3, 0.82])
-  box(parts, new THREE.Color(0xf1ead8), [0.1, 0.2, 1.6], [0, 5.3, 0.82])
+  drum(parts, flagPole, 0.06, 0.08, 3.2, 0, 6.8 + 1.6, 0, 6)
+  drum(parts, new THREE.Color(0xd9b04a), 0.13, 0.13, 0.16, 0, 10.06, 0, 6)
+  box(parts, new THREE.Color(0xc2362d), [0.05, 1.0, 1.6], [0, 9.4, 0.82])
+  box(parts, new THREE.Color(0xf1ead8), [0.1, 0.2, 1.6], [0, 9.4, 0.82])
   const merged = mergeGeometries(parts)!
   merged.rotateY(FORT_PLAN.yaw)
   return merged

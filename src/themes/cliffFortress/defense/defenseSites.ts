@@ -1,7 +1,7 @@
 import { ECONOMY, type PadDef, type XZ } from './defenseData'
-import { drivePath } from './defenseRoads'
+import { inMainRegion } from './defenseRoads'
 import { buildRoute, type Route } from './routes'
-import { distanceToSegment, outwardNormals } from '../../shared/polygonField'
+import { outwardNormals } from '../../shared/polygonField'
 import { CLIFF_LAYOUT, containsPoint, shoreDistance, terrainAt } from '../cliffFortressTerrain'
 
 /**
@@ -16,14 +16,12 @@ import { CLIFF_LAYOUT, containsPoint, shoreDistance, terrainAt } from '../cliffF
 const MAIN = CLIFF_LAYOUT.main as readonly (readonly number[])[]
 const LIGHTHOUSE = CLIFF_LAYOUT.lighthouse as readonly number[]
 const VILLAGE = CLIFF_LAYOUT.village as readonly number[]
-const RUNWAY = CLIFF_LAYOUT.runway as readonly number[]
 
 /** 要避开的地标：到点的距离门槛。跑道是一条线段（与 `terrainAt` 的保留区同一段）。 */
 export function landmarkClearance(x: number, z: number): number {
   return Math.min(
     Math.hypot(x - LIGHTHOUSE[0]!, z - LIGHTHOUSE[1]!) - 12,
     Math.hypot(x - VILLAGE[0]!, z - VILLAGE[1]!) - 14,
-    distanceToSegment(x, z, [RUNWAY[0]!, RUNWAY[1]! - 22], [RUNWAY[0]!, RUNWAY[1]! + 22]) - 8,
   )
 }
 
@@ -86,8 +84,8 @@ export function patrolLoop(): PatrolLoop {
 /** 可建造地面（2×2 格心）上的候选点，按 (x, z) 扫描顺序。 */
 export function groundCandidates(filter: (x: number, z: number) => boolean): XZ[] {
   const out: XZ[] = []
-  for (let x = -30; x < 34; x += 2)
-    for (let z = -64; z < 100; z += 2)
+  for (let x = -29; x < 34; x += 2)
+    for (let z = -63; z < 100; z += 2)
       if (terrainAt(x, z) === 'buildable' && filter(x, z)) out.push([x, z])
   return out
 }
@@ -148,7 +146,7 @@ export function packSlots(pads: readonly PadDef[]): readonly PackSlot[] {
   const loop = patrolLoop()
   // 补给站现在是玩家随便建的，包位不再按某座站的可达性挑：只要在巡逻路线旁的可建地面上。
   const candidates = groundCandidates(
-    (x, z) => loop.distance(x, z) <= 3.8 && landmarkClearance(x, z) >= -6,
+    (x, z) => loop.distance(x, z) <= 3.8 && landmarkClearance(x, z) >= -6 && inMainRegion(x, z),
   )
   const picked = spreadPick(
     candidates,

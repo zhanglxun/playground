@@ -1,5 +1,5 @@
 import { getDefenseAudioSink } from './audio/defenseAudioBus'
-import type { SfxContext, SfxFrame, SfxUnit } from './audio/defenseSfx'
+import type { SfxContext, SfxFrame, SfxUnit, SfxUnitKind } from './audio/defenseSfx'
 import * as THREE from 'three'
 
 import {
@@ -17,6 +17,7 @@ import {
   type ActId,
   type BuildCategory,
   type ChainId,
+  type EnemyKind,
   type Era,
   type SiteKind,
   type TierDef,
@@ -190,8 +191,11 @@ export interface DefenseController {
   readonly sim: DefenseSim
   /** 世界每个逻辑步调用一次（`dt` = 游戏秒数，暂停时为 0）。 */
   step(dt: number): void
-  /** 每个渲染帧调用一次（`dt` = 本帧游戏秒数，暂停时为 0）。 */
-  frame(dt: number): void
+  /**
+   * 每个渲染帧调用一次（`dt` = 本帧游戏秒数，暂停时为 0）。`camera` 给音效当听者：
+   * 镜头焦点决定远近，镜头朝向决定左右声像。
+   */
+  frame(dt: number, camera?: THREE.Camera): void
   /** 屏幕射线最近的炮位（按各炮位自己的台面高度求交），没有则 null。 */
   pickPad(ray: THREE.Ray): string | null
   /** 屏幕射线最近的补给包 id（半径 `ECONOMY.pack.pickRadius`），没有则 null。 */
@@ -648,10 +652,36 @@ export function createDefenseController(): DefenseController {
   }
 
   // ---- 音效桥（AudioControls 登记了出口才有；见 audio/defenseAudioBus.ts） ----
-  /**
-   * 镜头位置控制器拿不到：用全岛中心当听者，听觉半径取全岛尺度——声音随距离略减、
-   * 左右声像按世界 x 轴，够分出远近与方位，不随镜头平移。
-   */
+  /** 听者：镜头视线与海面的交点、屏幕向右在世界里的方向、听觉半径（约 0.8 个屏宽）。 */
+  const listener = { x: 14, z: 14, rx: 1, rz: 0, range: 160 }
+  const SFX_UNIT: Readonly<Record<EnemyKind, SfxUnitKind>> = {
+    skiff: 'rowboat',
+    longboat: 'rowboat',
+    fireship: 'rowboat',
+    raider: 'motorboat',
+    transport: 'steamship',
+    gunboat: 'steamship',
+    marine: 'marine',
+  }
+  const camDir = new THREE.Vector3()
+  const camRight = new THREE.Vector3()
+  const updateListener = (camera: THREE.Camera): void => {
+    camera.getWorldDirection(camDir)
+    camRight.setFromMatrixColumn(camera.matrixWorld, 0)
+    const p = camera.position
+    if (camDir.y < -0.05) {
+      const t = (GROUND_Y - p.y) / camDir.y
+      listener.x = p.x + camDir.x * t
+      listener.z = p.z + camDir.z * t
+    }
+    const len = Math.hypot(camRight.x, camRight.z)
+    if (len > 1e-3) {
+      listener.rx = camRight.x / len
+      listener.rz = camRight.z / len
+    }
+    if (camera instanceof THREE.OrthographicCamera)
+      listener.range = Math.max(40, ((camera.right - camera.left) / Math.max(camera.zoom, 0.01)) * 0.8)
+  }
   const sfxContext = (): SfxContext => {
     const towers: Record<string, { tier: TierId; x: number; z: number }> = {}
     for (const t of sim.state.towers.values()) {
@@ -659,15 +689,16 @@ export function createDefenseController(): DefenseController {
       if (pad) towers[t.padId] = { tier: t.kind, x: pad.x, z: pad.z }
     }
     return {
-      camera: { x: 14, z: 14 },
-      right: { x: 1, z: 0 },
-      range: 160,
+      camera: { x: listener.x, z: listener.z },
+      right: { x: listener.rx, z: listener.rz },
+      range: listener.range,
       act: sim.act,
       towers,
     }
   }
   let sfxClock = performance.now()
-  const sfxUpdate = (): void => {
+  const boatCargo = new Map<string, number>()
+  const sfxUpdate = (paused: boolean): void => {
     const sfx = getDefenseAudioSink()
     const now = performance.now()
     const realDt = Math.min(0.25, (now - sfxClock) / 1000)
@@ -676,17 +707,24 @@ export function createDefenseController(): DefenseController {
     const s = sim.state
     const units: SfxUnit[] = []
     for (const e of s.enemies) {
+      if (!e.alive || e.landed) continue
+      const def = ENEMIES[e.kind]
+      if (def.ground && e.wait > 0) continue
       const p = enemyPose(e)
-      units.push({ id: `e${e.id}`, kind: 'enemy', x: p.x, z: p.z, speed: e.speed })
+      units.push({ id: `e${e.id}`, kind: SFX_UNIT[e.kind], x: p.x, z: p.z, speed: e.speed })
     }
     const ring = sim.map.ringPoint(s.mothership.s)
-    units.push({
-      id: 'mothership',
-      kind: 'mothership',
-      x: ring.x,
-      z: ring.z,
-      speed: s.mothership.v,
+    units.push({ id: 'mothership', kind: 'mothership', x: ring.x, z: ring.z, speed: s.mothership.v })
+    s.mothership.escorts.forEach((e, k) => {
+      const p = sim.map.ringPoint(e.s)
+      units.push({ id: `escort${k}`, kind: 'escort', x: p.x, z: p.z, speed: e.v })
     })
+    // 巡逻艇在海上捞起战利品 / 沉船：模拟器没有事件，按货舱件数变多来判断。
+    for (const b of s.logistics.boats) {
+      const had = boatCargo.get(b.id) ?? 0
+      if (b.cargo.length > had) sfx.onAction('boatCollect', sfxContext(), { x: b.x, z: b.z })
+      boatCargo.set(b.id, b.cargo.length)
+    }
     for (const b of s.logistics.boats)
       if (b.mode !== 'docked')
         units.push({
@@ -702,6 +740,7 @@ export function createDefenseController(): DefenseController {
       ...sfxContext(),
       units,
       combat: s.commander.phase === 'assault' || s.commander.phase === 'muster',
+      paused,
     }
     sfx.update(frame, realDt)
   }
@@ -780,10 +819,11 @@ export function createDefenseController(): DefenseController {
         publish()
       }
     },
-    frame(dt) {
+    frame(dt, camera) {
       extra = Math.min(0.1, extra + dt)
       renderer.update(sim, extra, dt, selected, armed)
-      sfxUpdate()
+      if (camera) updateListener(camera)
+      sfxUpdate(dt === 0)
     },
     pickPad(ray) {
       let best: string | null = null,
@@ -989,6 +1029,7 @@ export function createDefenseController(): DefenseController {
       return () => listeners.delete(listener)
     },
     dispose() {
+      getDefenseAudioSink()?.silence()
       persist()
       pushCloud(true)
       listeners.clear()

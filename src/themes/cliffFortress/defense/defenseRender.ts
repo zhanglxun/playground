@@ -1383,7 +1383,7 @@ export function createDefenseRenderer(): DefenseRenderer {
       if (state.coreHp < state.coreMax && bars < barCap) {
         const frac = Math.max(0.02, state.coreHp / state.coreMax)
         tmpQ.setFromAxisAngle(yAxis, Math.PI / 4)
-        tmpP.set(HQ_POSITION[0], GROUND_Y + 9, HQ_POSITION[1])
+        tmpP.set(HQ_POSITION[0], GROUND_Y + 11.5, HQ_POSITION[1])
         tmpS.set(frac * 1.6, 1.6, 1.6)
         healthBars.setMatrixAt(bars, m4.compose(tmpP, tmpQ, tmpS))
         healthBars.setColorAt(bars, color.setRGB(1 - frac * 0.8, 0.25 + frac * 0.65, 0.2))

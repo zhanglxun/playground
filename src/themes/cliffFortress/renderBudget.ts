@@ -7,7 +7,9 @@ export const CLIFF_BUDGET = {
   drawCalls: 275,
   triangles: 220_000,
   materials: 60,
-  defenseDrawCalls: 135,
+  // 自由建造：工事最多 60 座（`LIMITS.towers`），每座最多 3 个可见网格（贴花 / 底座 / 炮头），最坏情形 ≈ 215；
+  // 要放开数量上限，先把贴花 / 底座 / 炮头改成按级别的实例批次。
+  defenseDrawCalls: 225,
   defenseTriangles: 90_000,
   // 1.18.0：炮位 15 → 17（灯塔南北），每个炮位的血条各一份材质。
   defenseMaterials: 27,

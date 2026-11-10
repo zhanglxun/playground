@@ -1,3 +1,4 @@
+import { TP } from './defenseTestPads'
 import { describe, expect, it } from 'vitest'
 
 import { createDefenseController } from './defenseController'
@@ -71,7 +72,7 @@ describe('线上格式', () => {
     const a = createDefenseController()
     a.configurePersistence(disk, 'slot')
     a.command({ type: 'arm', chain: 'shot' })
-    a.select('bay-1')
+    a.select(TP['bay-1'])
     a.command({ type: 'dismissTutorial' })
     a.flushSave()
     const raw = JSON.parse(disk.getItem('cliff-defense:v2:slot')!)
@@ -89,7 +90,7 @@ describe('线上格式', () => {
       p_seq: raw.sync.seq,
     })
     const payload = params.p_payload as { towers: { padId: string }[]; flags: unknown }
-    expect(payload.towers.map((t) => t.padId)).toEqual(['bay-1'])
+    expect(payload.towers.map((t) => t.padId)).toEqual([TP['bay-1']])
     expect(payload.flags).toEqual({ tutorialDone: true })
     expect(JSON.stringify(payload).length).toBeLessThan(65536)
     const back = fromRow({
@@ -114,7 +115,7 @@ describe('线上格式', () => {
     b.configureCloud(fakeCloud(back).port, 'save-1')
     await flush()
     expect(b.getView().coins).toBe(a.getView().coins)
-    b.select('bay-1')
+    b.select(TP['bay-1'])
     expect(b.getView().selected?.status).toBe('ok')
     a.dispose()
     b.dispose()
@@ -162,7 +163,7 @@ describe('控制器的云同步', () => {
     seed.configureCloud(cloud.port, 'save')
     await flush()
     seed.command({ type: 'arm', chain: 'shot' })
-    seed.select('bay-1')
+    seed.select(TP['bay-1'])
     seed.flushSave()
     await flush()
     expect(cloud.state.row).not.toBeNull()
@@ -184,7 +185,7 @@ describe('控制器的云同步', () => {
     a.configureCloud(cloud.port, 'save')
     await flush()
     a.command({ type: 'arm', chain: 'shot' })
-    a.select('bay-1')
+    a.select(TP['bay-1'])
     a.flushSave()
     await flush()
     const pushed = cloud.state.row!.sync.seq
@@ -194,7 +195,7 @@ describe('控制器的云同步', () => {
     b.configurePersistence(storage(), 'b')
     b.configureCloud(cloud.port, 'save')
     await flush()
-    b.select('bay-1')
+    b.select(TP['bay-1'])
     b.command({ type: 'sell' })
     b.flushSave()
     await flush()
@@ -217,7 +218,7 @@ describe('控制器的云同步', () => {
     a.configureCloud(cloud.port, 'save')
     await flush()
     a.command({ type: 'arm', chain: 'shot' })
-    a.select('bay-1')
+    a.select(TP['bay-1'])
     a.flushSave()
     await flush()
     // 云端被另一台设备推得更新。
@@ -239,7 +240,7 @@ describe('控制器的云同步', () => {
     a.configureCloud(cloud.port, 'save')
     await flush()
     a.command({ type: 'arm', chain: 'shot' })
-    a.select('bay-1')
+    a.select(TP['bay-1'])
     a.flushSave()
     await flush()
     const oldRun = cloud.state.row!.sync.runId
@@ -260,7 +261,7 @@ describe('控制器的云同步', () => {
     a.configureCloud(cloud.port, 'save')
     await flush()
     a.command({ type: 'arm', chain: 'shot' })
-    a.select('bay-1')
+    a.select(TP['bay-1'])
     a.flushSave()
     expect(a.getView().selected?.status).toBe('ok')
     expect(disk.getItem('cliff-defense:v2:a')).toContain('"sync"')
@@ -273,7 +274,7 @@ describe('控制器的云同步', () => {
     const disk = storage()
     seed.configurePersistence(disk, 'a')
     seed.command({ type: 'arm', chain: 'shot' })
-    seed.select('bay-1')
+    seed.select(TP['bay-1'])
     seed.flushSave()
     const legacy = JSON.parse(disk.getItem('cliff-defense:v2:a')!)
     delete legacy.sync

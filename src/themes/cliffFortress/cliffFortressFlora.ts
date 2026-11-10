@@ -7,7 +7,7 @@ import { trailStrength } from './cliffFortressGround'
 import { collectShelves } from './cliffFortressShelves'
 import { villageGardens, villageLayout } from './cliffFortressVillage'
 import { ISLANDS, baySlopeHeight, cliffHeightAt, islandAt, nearBridge } from './cliffFortressLand'
-import { CLIFF_LAYOUT, terrainAt } from './cliffFortressTerrain'
+import { CLIFF_LAYOUT, inFort, isGrove, terrainAt } from './cliffFortressTerrain'
 
 /**
  * 崖顶植被：海风灌木与少量伞冠小树。
@@ -102,9 +102,9 @@ export function collectPlants(): Plant[] {
       )
         continue
       // 要塞礁岛：内院是要塞，只在礁岛边缘一圈长灌木。
-      if (island.id === 'fort' && rim > FORT_KEEP) continue
+      if (inFort(px, pz) && rim > FORT_KEEP) continue
       // 跑道两侧：跑道本体与机坪之外才长。
-      if (Math.abs(px - CLIFF_LAYOUT.runway[0]!) < 7 && Math.abs(pz - CLIFF_LAYOUT.runway[1]!) < 25)
+      if (Math.abs(px - CLIFF_LAYOUT.runway[0]!) < 7 && Math.abs(pz - CLIFF_LAYOUT.runway[1]!) < 19)
         continue
       // 岩盘上不长灌木（缝里可以，所以只让开石块中心一圈）。
       if (
@@ -118,10 +118,13 @@ export function collectPlants(): Plant[] {
       if (nearBridge(px, pz, 2.6)) continue
       // 土路上不长灌木。
       if (trailStrength(px, pz) > 0.25) continue
+      // 内陆林地（不可建的团块，见 `isGrove`）：成片的灌木与小树，是岛上植被的主体；
+      // 崖沿一带是防守的建造带，只剩贴着崖沿的一线灌木。
+      const grove = isGrove(px, pz)
       const rimBoost = 1 - smoothstep(rim, 1.2, 7)
-      const density = (0.26 + 0.78 * rimBoost) * smoothstep(clump(px, pz), 0.2, 0.62)
+      const density = grove ? 0.85 : (0.26 + 0.78 * rimBoost) * smoothstep(clump(px, pz), 0.2, 0.62)
       if (seedUnit(seed + 3.1) > density) continue
-      const tree = rim > 4 && seedUnit(seed + 4.3) > 0.9
+      const tree = grove ? seedUnit(seed + 4.3) > 0.55 : rim > 4 && seedUnit(seed + 4.3) > 0.9
       // 湾头缓坡（村子与村子上方）：以橄榄为主、夹几棵柏树，而不是崖顶的灌木丛。
       if (baySlopeHeight(px, pz) !== undefined && seedUnit(seed + 4.9) < 0.55) {
         const cypress = seedUnit(seed + 5.1) < 0.25

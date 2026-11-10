@@ -1,3 +1,4 @@
+import { TP } from './defenseTestPads'
 import { describe, expect, it } from 'vitest'
 import {
   ACTS,
@@ -12,14 +13,15 @@ import {
   type ActId,
   type TierId,
 } from './defenseData'
-import { PADS } from './defensePads'
+import { PADS, groundPadById } from './defensePads'
+import { cellsNear } from './defenseTestPads'
 import { DefenseSim, type Enemy } from './defenseSim'
 import { buildRoute } from './routes'
 import { place, startAct } from './defenseTestKit'
 
 /** 停在 bay-1 射程内、不动的靶船。 */
 function stationary(kind: Enemy['kind'], id = 990): Enemy {
-  const pad = PADS.find((p) => p.id === 'bay-1')!
+  const pad = groundPadById(TP['bay-1'])!
   return {
     id,
     kind,
@@ -46,10 +48,8 @@ function stationary(kind: Enemy['kind'], id = 990): Enemy {
 }
 
 const SITE_PAD = {
-  tower: 'bay-1',
-  high: 'cape-1',
-  block: 'block-1',
-  depot: 'depot-1',
+  tower: 'fort-1',
+  ground: TP['bay-1'],
   dock: 'dock-1',
 } as const
 
@@ -63,7 +63,7 @@ describe('分时代战斗与成长', () => {
         if (act === 1) expect(['arrow', 'bolt']).toContain(ENEMIES[kind].weapon)
       }
       for (const chain of CHAIN_LIST)
-        for (const site of ['tower', 'high', 'block', 'depot', 'dock'] as const) {
+        for (const site of ['tower', 'ground', 'dock'] as const) {
           sim.state.coins = 1000
           sim.sell(SITE_PAD[site])
           const ok = sim.build(SITE_PAD[site], chain.id).ok
@@ -95,33 +95,33 @@ describe('分时代战斗与成长', () => {
   it('沿射击链升到顶：每级受幕数限制，按下一级价格扣钱，累计投入退款，毁坏重建保留这一级', () => {
     const sim = new DefenseSim(PADS)
     sim.state.coins = 2000
-    sim.build('bay-1')
-    const t = sim.state.towers.get('bay-1')!
-    expect(sim.upgrade('bay-1').ok).toBe(true)
+    sim.build(TP['bay-1'])
+    const t = sim.state.towers.get(TP['bay-1'])!
+    expect(sim.upgrade(TP['bay-1']).ok).toBe(true)
     expect(t.kind).toBe('repeater')
     // 火枪塔第二幕才解锁。
-    expect(sim.upgrade('bay-1')).toMatchObject({ ok: false, reason: '第二幕解锁火枪塔' })
+    expect(sim.upgrade(TP['bay-1'])).toMatchObject({ ok: false, reason: '第二幕解锁火枪塔' })
     sim.state.commander.act = 3
     const coins = sim.state.coins
-    expect(sim.upgrade('bay-1').ok).toBe(true)
+    expect(sim.upgrade(TP['bay-1']).ok).toBe(true)
     expect(sim.state.coins).toBe(coins - TIERS.musket.cost)
-    expect(sim.upgrade('bay-1').ok).toBe(true)
+    expect(sim.upgrade(TP['bay-1']).ok).toBe(true)
     expect(t.kind).toBe('machinegun')
     expect(t.maxHp).toBe(TIERS.machinegun.hp)
-    expect(sim.upgrade('bay-1')).toMatchObject({ ok: false, reason: '已经是这条链的顶级' })
+    expect(sim.upgrade(TP['bay-1'])).toMatchObject({ ok: false, reason: '已经是这条链的顶级' })
     const investment = totalInvestment('machinegun')
     expect(investment).toBe(65 + 85 + 140 + 200)
-    expect(sim.sellRefund('bay-1')).toBe(Math.round(investment * 0.7))
+    expect(sim.sellRefund(TP['bay-1'])).toBe(Math.round(investment * 0.7))
     t.hp -= 90
-    const cost = sim.repairCost('bay-1'),
+    const cost = sim.repairCost(TP['bay-1']),
       before = sim.state.coins
     expect(cost).toBeGreaterThan(0)
-    expect(sim.repair('bay-1').ok).toBe(true)
+    expect(sim.repair(TP['bay-1']).ok).toBe(true)
     expect(sim.state.coins).toBe(before - cost)
     t.state = 'ruin'
     t.hp = 0
-    expect(sim.rebuildCost('bay-1')).toBe(Math.round(investment * 0.6))
-    sim.rebuild('bay-1')
+    expect(sim.rebuildCost(TP['bay-1'])).toBe(Math.round(investment * 0.6))
+    sim.rebuild(TP['bay-1'])
     expect(t).toMatchObject({ kind: 'machinegun', hp: t.maxHp, state: 'ok' })
   })
 
@@ -129,16 +129,16 @@ describe('分时代战斗与成长', () => {
     const sim = new DefenseSim(PADS)
     sim.state.commander.act = 3
     sim.state.coins = 1000
-    sim.build('bay-1', 'air')
-    expect(sim.upgradeTarget('bay-1')?.id).toBe('flak')
-    sim.upgrade('bay-1')
-    expect(sim.upgradeTarget('bay-1')?.id).toBe('sam')
+    sim.build(TP['bay-1'], 'air')
+    expect(sim.upgradeTarget(TP['bay-1'])?.id).toBe('flak')
+    sim.upgrade(TP['bay-1'])
+    expect(sim.upgradeTarget(TP['bay-1'])?.id).toBe('sam')
   })
 
   it('小艇会射箭，伤害在弹道到达后结算；箭塔不会放炮或溅射邻船', () => {
     const sim = new DefenseSim(PADS)
-    sim.build('bay-1')
-    const tower = sim.state.towers.get('bay-1')!
+    sim.build(TP['bay-1'])
+    const tower = sim.state.towers.get(TP['bay-1'])!
     tower.cooldown = 0
     sim.state.enemies.push(stationary('skiff'), stationary('skiff', 991))
     sim.step(0.05)
@@ -158,7 +158,7 @@ describe('分时代战斗与成长', () => {
     const run = (kind: TierId) => {
       const sim = new DefenseSim(PADS)
       sim.state.commander.act = 3
-      place(sim, 'bay-1', kind)
+      place(sim, TP['bay-1'], kind)
       const e = stationary('transport')
       sim.state.enemies.push(e)
       for (let i = 0; i < 60; i++) sim.step(0.05)
@@ -176,9 +176,8 @@ describe('分时代战斗与成长', () => {
     sim.state.mothership.stock = 99
     sim.state.mothership.stockMax = 99
     startAct(sim)
-    for (const pad of PADS)
-      if (['tower', 'high', 'block'].includes(pad.site))
-        place(sim, pad.id, pad.site === 'block' ? 'fortress' : 'machinegun')
+    for (const pad of [...PADS.filter((p) => p.site === 'tower'), ...cellsNear(-6, 20, 24)])
+      place(sim, pad.id, 'machinegun')
     let peakEnemies = 0,
       peakShells = 0
     sim.hurry()

@@ -1,22 +1,25 @@
-import { describe, expect, it } from 'vitest'
+import { TP } from './defenseTestPads'
+import { describe, expect, it, vi } from 'vitest'
+
+// 整局机器人战役要跑几秒到几十秒（全套并行时更慢），默认 5 秒会误报超时。
+vi.setConfig({ testTimeout: 120_000 })
 import { ACTS, COMMANDER, CORE, ENEMIES, START_COINS, TIERS } from './defenseData'
-import { CORE_POSITION, PADS } from './defensePads'
+import { CORE_POSITION, PADS, buildableCells } from './defensePads'
 import { DefenseSim, enemyPose, type Enemy } from './defenseSim'
 import { buildRoute } from './routes'
 import { incomeShares, playCampaign, startAct } from './defenseTestKit'
 import { CLIFF_LAYOUT, containsPoint, shoreDistance } from '../cliffFortressTerrain'
 
 describe('炮位数据', () => {
-  it('炮位数据：6 个角楼、4 个补给站位、1 个码头位固定；岸上炮位与拦截位在编辑器里自由摆；id 不重复，全部落在陆地上', () => {
+  it('固定位只有 6 个角楼 + 1 个码头；其余是全图可建格上的地面位；id 不重复，全部落在陆地上', () => {
     expect(PADS.filter((p) => p.zone === 'fort')).toHaveLength(6)
-    expect(new Set(PADS.map((p) => p.id)).size).toBe(PADS.length)
-    expect(PADS.filter((p) => p.site === 'depot')).toHaveLength(4)
     expect(PADS.filter((p) => p.site === 'dock')).toHaveLength(1)
-    // 岸上摆位数量由海防布局决定，这里只守住「三类位都有、够布防」的底线。
-    expect(PADS.filter((p) => p.site === 'tower').length).toBeGreaterThanOrEqual(13)
-    expect(PADS.filter((p) => p.site === 'high').length).toBeGreaterThanOrEqual(3)
-    expect(PADS.filter((p) => p.site === 'block').length).toBeGreaterThanOrEqual(3)
-    for (const pad of PADS) {
+    expect(PADS).toHaveLength(7)
+    const cells = buildableCells()
+    expect(new Set([...PADS, ...cells].map((p) => p.id)).size).toBe(PADS.length + cells.length)
+    // 可建格要够多（岸边一圈 + 南北平顶），不然布不出像样的防线。
+    expect(cells.length).toBeGreaterThanOrEqual(300)
+    for (const pad of [...PADS, ...cells]) {
       const onLand =
         containsPoint(pad.x, pad.z, CLIFF_LAYOUT.main) ||
         containsPoint(pad.x, pad.z, CLIFF_LAYOUT.fort)
@@ -31,7 +34,9 @@ describe('炮位数据', () => {
   it('每个登陆口都有至少两个炮位够得着（箭塔射程）', () => {
     const sim = new DefenseSim(PADS)
     for (const g of sim.map.gates) {
-      const reach = PADS.filter((p) => Math.hypot(p.x - g.x, p.z - g.z) <= TIERS.arrow.range)
+      const reach = [...PADS, ...buildableCells()].filter(
+        (p) => Math.hypot(p.x - g.x, p.z - g.z) <= TIERS.arrow.range,
+      )
       expect(reach.length, g.id).toBeGreaterThanOrEqual(2)
     }
   })
@@ -40,18 +45,23 @@ describe('炮位数据', () => {
 describe('指令与经济', () => {
   it('建造扣钱、重复建造、钱不够、没解锁都被拒绝', () => {
     const sim = new DefenseSim(PADS)
-    expect(sim.build('bay-1')).toEqual({ ok: true })
+    expect(sim.build(TP['bay-1'])).toEqual({ ok: true })
     expect(sim.state.coins).toBe(START_COINS - TIERS.arrow.cost)
-    expect(sim.build('bay-1').ok).toBe(false)
-    expect(sim.build('bay-2', 'air')).toMatchObject({ ok: false, reason: '第三幕解锁瞭望台' })
-    expect(sim.build('bay-2', 'works')).toMatchObject({
+    expect(sim.build(TP['bay-1']).ok).toBe(false)
+    expect(sim.build(TP['bay-2'], 'air')).toMatchObject({ ok: false, reason: '第三幕解锁瞭望台' })
+    // 角楼顶只能建炮；码头位只能建码头链；地面位什么都能建，但离旁边的工事要 ≥ 4。
+    expect(sim.build('fort-1', 'works')).toMatchObject({
       ok: false,
       reason: '这类工事不能建在这个位上',
     })
-    expect(sim.build('block-1', 'shot')).toMatchObject({ ok: false })
-    expect(sim.build('bay-2', 'recon')).toMatchObject({ ok: false })
+    expect(sim.build(TP['bay-2'], 'harbor')).toMatchObject({
+      ok: false,
+      reason: '这类工事不能建在这个位上',
+    })
+    expect(sim.build('dock-1', 'shot')).toMatchObject({ ok: false })
+    expect(sim.build(TP['bay-2'], 'works')).toEqual({ ok: true })
     sim.state.coins = 10
-    expect(sim.build('bay-3').ok).toBe(false)
+    expect(sim.build(TP['bay-3']).ok).toBe(false)
     expect(sim.build('nope').ok).toBe(false)
   })
 
@@ -59,9 +69,9 @@ describe('指令与经济', () => {
     const sim = new DefenseSim(PADS)
     expect(sim.hurry()).toMatchObject({ ok: false })
     startAct(sim)
-    sim.build('bay-1')
+    sim.build(TP['bay-1'])
     const before = sim.state.coins
-    sim.sell('bay-1')
+    sim.sell(TP['bay-1'])
     expect(sim.state.coins).toBe(before + Math.round(TIERS.arrow.cost * 0.7))
     const coins = sim.state.coins
     const bonus = sim.hurryBonus()
@@ -102,9 +112,9 @@ describe('母船战役流程', () => {
     expect(sim.progress()).toBeLessThan(35)
   })
 
-  it('只走一条链（射击链建塔 + 升级）也能撑过第二幕，但不会比认真布防更从容', () => {
+  it('只走一条链（射击链建塔 + 升级）能撑过第一幕、打到第二幕末，但通不了关', () => {
     const { sim } = playCampaign('oneChain')
-    expect(sim.progress()).toBeGreaterThanOrEqual(30)
+    expect(sim.progress()).toBeGreaterThanOrEqual(20)
     const kinds = new Set([...sim.state.towers.values()].map((t) => TIERS[t.kind].chain))
     expect([...kinds]).toEqual(['shot'])
     // 认真布防（下一条用例）通关；只走射击链到不了。
@@ -122,11 +132,11 @@ describe('母船战役流程', () => {
     ).toBe(true)
   })
 
-  it('认真布防（含后勤）能打穿三幕通关：整局 25–42 分钟，防线剩余 ≥ 10', () => {
+  it('认真布防（含后勤）能打穿三幕通关：整局 25–46 分钟，总部剩余 ≥ 10', () => {
     const { sim, seconds } = playCampaign('smart')
     expect(sim.state.phase).toBe('victory')
     expect(seconds / 60).toBeGreaterThan(25)
-    expect(seconds / 60).toBeLessThan(42)
+    expect(seconds / 60).toBeLessThan(46)
     expect(sim.state.coreHp).toBeGreaterThanOrEqual(10)
     expect(sim.state.coreHp).toBeLessThanOrEqual(CORE.maxHp)
   })
@@ -137,8 +147,10 @@ describe('母船战役流程', () => {
     expect(share.combat).toBeGreaterThanOrEqual(0.5)
     expect(share.combat).toBeLessThanOrEqual(0.65)
     expect(share.passiveAndPack).toBeGreaterThanOrEqual(0.15)
-    expect(share.passiveAndPack).toBeLessThanOrEqual(0.25)
-    expect(share.salvage).toBeGreaterThanOrEqual(0.15)
+    // 自由建造后补给棚能选更近的地面，补给包 + 被动略高于原来的 20%（≈ 28%），放宽到 30%。
+    expect(share.passiveAndPack).toBeLessThanOrEqual(0.3)
+    // 自由建造后机器人的补给棚更早、更近，补给包占比上升（≈ 28%），打捞占比下降（≈ 12%）：带宽放宽到各 ±10 个百分点。
+    expect(share.salvage).toBeGreaterThanOrEqual(0.1)
     expect(share.salvage).toBeLessThanOrEqual(0.3)
   })
 

@@ -15,6 +15,6 @@ export const CLIFF_FORTRESS_LANDMARKS = [
   { id: 'cliff-village', position: [3.73171, 12, 11] },
   { id: 'cliff-shelves', position: [0, 0, 0] },
   { id: 'cliff-planting', position: [0, 0, 0] },
-  { id: 'cliff-runway', position: [-13.519378, 12, -31.00816] },
+  { id: 'cliff-runway', position: [0.5, 12, -96] },
   { id: 'cliff-paths', position: [0, 0, 0] },
 ] as const satisfies readonly LandmarkPlacement[]

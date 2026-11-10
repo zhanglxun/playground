@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>崖岛音效复审台</title>
+    <style>
+      :root {
+        --bg: #f4f1ea;
+        --panel: #fffdf8;
+        --line: #d9d2c3;
+        --text: #22262a;
+        --muted: #5f666b;
+        --accent: #1f6f63;
+        --warn: #9a5b12;
+        --pass: #2e7d4f;
+        --fail: #b23a32;
+        font-family: system-ui, -apple-system, 'PingFang SC', sans-serif;
+        color: var(--text);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme='light']) {
+          --bg: #11191c;
+          --panel: #18252a;
+          --line: #2c3f42;
+          --text: #e6ece9;
+          --muted: #9db0ac;
+          --accent: #79c6b3;
+          --warn: #e2b46d;
+          --pass: #7fcf9b;
+          --fail: #ef8a80;
+        }
+      }
+      body { margin: 0; background: var(--bg); }
+      header, main { max-width: 1120px; margin: auto; padding: 24px 16px; }
+      header { padding-bottom: 0; }
+      .eyebrow { color: var(--accent); letter-spacing: 0.18em; font-size: 12px; }
+      h1 { font-size: 28px; margin: 6px 0 10px; }
+      h2 { margin: 30px 0 10px; font-size: 19px; }
+      h3 { margin: 0 0 6px; font-size: 16px; }
+      p { line-height: 1.65; color: var(--muted); margin: 4px 0; }
+      .notice { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--warn); padding: 12px 16px; border-radius: 8px; }
+      .notice b { color: var(--text); }
+      .toolbar { position: sticky; top: 0; z-index: 2; background: var(--bg); display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+      #count { color: var(--accent); font-weight: 600; }
+      #audio-status { color: var(--muted); font-size: 13px; flex-basis: 100%; }
+      button, select, textarea, input { font: inherit; color: var(--text); }
+      button, select { background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 6px 10px; cursor: pointer; }
+      button:hover { border-color: var(--accent); }
+      button.play { background: var(--accent); color: var(--bg); border-color: var(--accent); font-weight: 600; }
+      button.play.playing { outline: 3px solid color-mix(in srgb, var(--accent) 40%, transparent); }
+      label.file { cursor: pointer; border: 1px solid var(--line); border-radius: 7px; padding: 6px 10px; background: var(--panel); }
+      label.file input { display: none; }
+      .item { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'info controls' 'note note'; gap: 10px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin: 8px 0; }
+      .item[data-status='通过'] { border-left: 4px solid var(--pass); }
+      .item[data-status='不通过'] { border-left: 4px solid var(--fail); }
+      .info { grid-area: info; min-width: 0; }
+      .info p { font-size: 14px; }
+      .info b { color: var(--text); font-weight: 600; }
+      .ai { font-size: 12.5px !important; }
+      .badge { display: inline-block; font-size: 12px; color: var(--warn); border: 1px solid var(--warn); border-radius: 999px; padding: 0 8px; margin-right: 4px; }
+      .controls { grid-area: controls; display: flex; flex-direction: column; gap: 8px; align-items: stretch; min-width: 120px; }
+      textarea { grid-area: note; width: 100%; box-sizing: border-box; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 8px; resize: vertical; }
+      @media (max-width: 640px) {
+        .item { grid-template-columns: 1fr; grid-template-areas: 'info' 'controls' 'note'; }
+        .controls { flex-direction: row; flex-wrap: wrap; }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="eyebrow">CLIFF FORTRESS · AUDIO REVIEW</div>
+      <h1>崖岛要塞 · 战斗音效复审台</h1>
+      <p class="notice">
+        <b>第 1 轮（2026-11-10）已由你听完</b>：结果归档在 <code>art/cliff-fortress/audio-review/评审结果.md</code>，第 2 轮复听 5 条已全部通过。第 3 轮：接入核查时补进 3 条游戏里会响但之前没列出的声音（选择炮位、启航、雷达），勾“只看待复听”即可只听这 3 条。<br />
+        <b>没有任何一条经过 AI 听评。</b>Claude 与 Codex 都无法听音，只做了声音设计、事件接线与客观测量（电平、时长、频谱、混战削波）。每条下面写着测量值，它们只说明“响度与频谱落在设计目标内”，不说明“听起来像”。
+        <b>所以这一轮你是唯一的听评人</b>：请按 1–5 分评，并标“通过 / 不通过”，不通过的写下听感。
+      </p>
+      <p>
+        播放走的是游戏里同一条代码路径（AudioManager → 海防音效总线 → 设计表）。差别：这里听者正对声源、无其他声音；游戏里有距离衰减与变闷、左右声像、同类 80 ms 节流、16 声并发上限和海浪底噪。最后一组“混战片段”最接近实战。建议戴耳机。
+      </p>
+    </header>
+    <main>
+      <div class="toolbar">
+        <span id="count"></span>
+        <label>音效音量 <input id="volume" type="range" min="0.05" max="1" step="0.05" value="0.5" /></label>
+        <label><input id="core-only" type="checkbox" /> 只看战斗核心</label>
+        <label><input id="retest-only" type="checkbox" /> 只看待复听</label>
+        <button id="stop">■ 停止</button>
+        <button id="export">导出评审 JSON</button>
+        <label class="file">导入 JSON<input id="import" type="file" accept="application/json" /></label>
+        <button id="reset">清空评分</button>
+        <span id="audio-status" role="status">点击任意“试听”启用音频（首次会先加载录音素材）</span>
+      </div>
+      <div id="list"></div>
+      <p>评分和备注保存在本浏览器的 localStorage（键 cliff-audio-review-v2）；导出的 JSON 可以交回给我继续改。</p>
+    </main>
+    <script type="module" src="/src/tools/cliffAudioReview.ts"></script>
+  </body>
+</html>

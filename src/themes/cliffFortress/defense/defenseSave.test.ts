@@ -1,3 +1,4 @@
+import { TP } from './defenseTestPads'
 import { describe, expect, it } from 'vitest'
 import { DefenseSim } from './defenseSim'
 import { createDefenseController } from './defenseController'
@@ -25,10 +26,10 @@ describe('海防检查点（v4）', () => {
     a.state.commander.tension = 0.3
     a.state.coins = 2000
     startAct(a)
-    a.build('bay-1', 'artillery')
-    a.upgrade('bay-1')
-    a.upgrade('bay-1')
-    a.upgrade('bay-1')
+    a.build(TP['bay-1'], 'artillery')
+    a.upgrade(TP['bay-1'])
+    a.upgrade(TP['bay-1'])
+    a.upgrade(TP['bay-1'])
     a.build('fort-1', 'shot')
     a.upgrade('fort-1')
     a.upgrade('fort-1')
@@ -43,12 +44,12 @@ describe('海防检查点（v4）', () => {
     expect(b.save()).toEqual(save)
     expect(b.state.commander).toMatchObject({ act: 3, assault: 2, phase: 'cruise' })
     save.towers[0]!.hp = 1
-    expect(b.state.towers.get('bay-1')!.hp).toBeGreaterThan(1)
+    expect(b.state.towers.get(TP['bay-1'])!.hp).toBeGreaterThan(1)
   })
 
   it('进攻中退出与失守重试，都回到这次集结之前；迎战奖励不重复发', () => {
     const a = startAct(new DefenseSim(PADS))
-    a.build('bay-1')
+    a.build(TP['bay-1'])
     a.hurry()
     for (let i = 0; i < 20 * 200 && a.state.commander.phase !== 'assault'; i++) a.step(0.05)
     const checkpoint = a.save()
@@ -128,7 +129,7 @@ describe('海防检查点（v4）', () => {
   })
 
   it('v2（同塔 1–3 级）存档按链级迁移：三级箭塔在第二幕是火枪塔，第一幕退到连弩楼', () => {
-    const v2 = (act: number, kind: string, level: number, padId = 'bay-1') => ({
+    const v2 = (act: number, kind: string, level: number, padId = TP['bay-1']) => ({
       version: 2,
       act,
       assault: 0,
@@ -155,7 +156,7 @@ describe('海防检查点（v4）', () => {
     const load = (value: unknown) => {
       const sim = new DefenseSim(PADS)
       expect(sim.restore(value)).toBe(true)
-      return sim.state.towers.get('bay-1')!.kind
+      return sim.state.towers.get(TP['bay-1'])!.kind
     }
     expect(load(v2(2, 'arrow', 3))).toBe('musket')
     expect(load(v2(1, 'arrow', 3))).toBe('repeater')
@@ -166,7 +167,7 @@ describe('海防检查点（v4）', () => {
 
   it('缺省/损坏/NaN/重复炮位/跨时代工事不覆盖当前局', () => {
     const sim = new DefenseSim(PADS)
-    sim.build('bay-1')
+    sim.build(TP['bay-1'])
     const before = sim.save()
     for (const value of [
       undefined,
@@ -189,17 +190,17 @@ describe('海防检查点（v4）', () => {
     const a = createDefenseController()
     a.configurePersistence(disk, 'user:alice:slot-a')
     a.command({ type: 'arm', chain: 'shot' })
-    a.select('bay-1')
+    a.select(TP['bay-1'])
     const coins = a.getView().coins
     a.dispose()
     const b = createDefenseController()
     b.configurePersistence(disk, 'user:alice:slot-a')
     expect(b.getView()).toMatchObject({ phase: 'play', act: 1, coins })
-    b.select('bay-1')
+    b.select(TP['bay-1'])
     expect(b.getView().selected?.status).toBe('ok')
     const other = createDefenseController()
     other.configurePersistence(disk, 'user:bob:slot-a')
-    other.select('bay-1')
+    other.select(TP['bay-1'])
     expect(other.getView().selected?.status).toBe('empty')
     expect(defenseStorageKey('user:alice:slot-a')).not.toBe(defenseStorageKey('user:bob:slot-a'))
     b.dispose()
@@ -230,7 +231,7 @@ describe('海防检查点（v4）', () => {
     )
     expect(() => {
       c.command({ type: 'arm', chain: 'shot' })
-      c.select('bay-1')
+      c.select(TP['bay-1'])
       c.command({ type: 'hurry' })
       c.step(0.5)
       c.dispose()

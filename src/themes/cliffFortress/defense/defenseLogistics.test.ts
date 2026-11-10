@@ -1,18 +1,20 @@
+import { TP } from './defenseTestPads'
 import { describe, expect, it } from 'vitest'
 
 import { CLIFF_LAYOUT, containsPoint, shoreDistance, terrainAt } from '../cliffFortressTerrain'
 import { ECONOMY, ENEMIES, START_COINS, TIERS, type EnemyKind } from './defenseData'
 import { createDefenseController } from './defenseController'
 import { dropLoot, freshLogistics, packValue, refreshWrecks, wreckValue } from './defenseLogistics'
-import { DEPOT_GUN_SPACING, DEPOT_PADS, DOCK_PADS, FORT_PADS, PADS } from './defensePads'
+import { DOCK_PADS, FORT_PADS, PADS } from './defensePads'
+import { shedSpots } from './defenseTestPads'
 import { drivePath, isDrivable } from './defenseRoads'
 import { landmarkClearance, packSlots, patrolLoop } from './defenseSites'
 import { DefenseSim, enemyPose, type DefenseEvent, type Enemy } from './defenseSim'
 import { buildRoute } from './routes'
 import { place, startAct } from './defenseTestKit'
-import { SHORE_PADS } from './defenseData'
-
-const GUN_PADS = [...SHORE_PADS, ...FORT_PADS]
+const GUN_PADS = [...FORT_PADS]
+const DEPOT_PADS = shedSpots()
+const DEPOT_GUN_SPACING = 8
 
 /** 推进 `seconds` 秒（可提前结束），返回期间发出的事件。 */
 function run(sim: DefenseSim, seconds: number, until?: () => boolean): DefenseEvent[] {
@@ -196,23 +198,23 @@ describe('补给包', () => {
 describe('补给站与巡逻车', () => {
   it('每座补给站每级派出一辆车（一级 1 辆，二级起 2 辆），打垮 / 拆除后车消失', () => {
     const sim = startAct(new DefenseSim(PADS))
-    place(sim, 'depot-1', 'shed')
-    place(sim, 'depot-2', 'warehouse')
+    place(sim, TP['depot-1'], 'shed')
+    place(sim, TP['depot-2'], 'warehouse')
     run(sim, 1)
-    expect(sim.state.logistics.cars.filter((c) => c.padId === 'depot-1')).toHaveLength(1)
-    expect(sim.state.logistics.cars.filter((c) => c.padId === 'depot-2')).toHaveLength(2)
-    sim.state.towers.get('depot-2')!.state = 'ruin'
-    sim.state.towers.get('depot-2')!.hp = 0
+    expect(sim.state.logistics.cars.filter((c) => c.padId === TP['depot-1'])).toHaveLength(1)
+    expect(sim.state.logistics.cars.filter((c) => c.padId === TP['depot-2'])).toHaveLength(2)
+    sim.state.towers.get(TP['depot-2'])!.state = 'ruin'
+    sim.state.towers.get(TP['depot-2'])!.hp = 0
     run(sim, 0.1)
-    expect(sim.state.logistics.cars.every((c) => c.padId === 'depot-1')).toBe(true)
-    expect(sim.sell('depot-1').ok).toBe(true)
+    expect(sim.state.logistics.cars.every((c) => c.padId === TP['depot-1'])).toBe(true)
+    expect(sim.sell(TP['depot-1']).ok).toBe(true)
     run(sim, 0.1)
     expect(sim.state.logistics.cars).toHaveLength(0)
   })
 
   it('巡逻车直奔补给包（速度 ≈ 3），沿途一直在可通行地面上，到包处收走，价值按补给站等级加成', () => {
     const sim = startAct(new DefenseSim(PADS))
-    place(sim, 'depot-2', 'warehouse')
+    place(sim, TP['depot-2'], 'warehouse')
     run(sim, 1)
     const slots = packSlots(PADS)
     const far = slots.reduce((a, b) => {
@@ -248,14 +250,14 @@ describe('补给站与巡逻车', () => {
   })
 
   it('补给站位到每个包位都有可通行的行车路线（不穿村落缓坡与跑道）', () => {
-    for (const depot of PADS.filter((p) => p.site === 'depot'))
+    for (const depot of shedSpots())
       for (const s of packSlots(PADS)) {
         const path = drivePath([depot.x, depot.z], [s.x, s.z])
         expect(path, `${depot.id}→slot ${s.id}`).not.toBeNull()
         for (let i = 1; i < path!.length; i++) {
           const a = path![i - 1]!,
             b = path![i]!
-          const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.5)
+          const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.5))
           for (let k = 0; k <= n; k++)
             expect(isDrivable(a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n)).toBe(
               true,
@@ -266,7 +268,7 @@ describe('补给站与巡逻车', () => {
 
   it('集结 / 出击阶段巡逻车回站，不出车；撤退后重新出站', () => {
     const sim = startAct(new DefenseSim(PADS))
-    place(sim, 'depot-1', 'shed')
+    place(sim, TP['depot-1'], 'shed')
     sim.state.logistics.packs.push({
       id: 778,
       slot: 0,
@@ -289,8 +291,8 @@ describe('补给站与巡逻车', () => {
 
   it('被动收入只在非战斗且非整备阶段累计：整备期 / 集结 / 出击都不涨', () => {
     const sim = new DefenseSim(PADS)
-    place(sim, 'depot-1', 'logistics')
-    place(sim, 'depot-2', 'logistics')
+    place(sim, TP['depot-1'], 'logistics')
+    place(sim, TP['depot-2'], 'logistics')
     sim.state.commander.act = 3
     // 整备期：不累计。
     let events = run(sim, 60)
@@ -313,14 +315,14 @@ describe('补给站与巡逻车', () => {
 
   it('补给站被打垮就停产（被动收入不再累计），重建后恢复', () => {
     const sim = startAct(new DefenseSim(PADS))
-    place(sim, 'depot-1', 'shed')
-    const tower = sim.state.towers.get('depot-1')!
+    place(sim, TP['depot-1'], 'shed')
+    const tower = sim.state.towers.get(TP['depot-1'])!
     tower.state = 'ruin'
     tower.hp = 0
     run(sim, 30)
     expect(sim.state.income.passive).toBe(0)
     sim.state.coins = 500
-    expect(sim.rebuild('depot-1').ok).toBe(true)
+    expect(sim.rebuild(TP['depot-1']).ok).toBe(true)
     run(sim, 40)
     expect(sim.state.income.passive).toBeGreaterThan(0)
   })
@@ -335,11 +337,11 @@ describe('整备期', () => {
     expect(sim.state.commander.phase).toBe('prep')
     expect(sim.state.commander.timer).toBe(0)
     expect(sim.state.mothership.s).toBe(m.s)
-    expect(sim.build('bay-1').ok).toBe(true)
-    expect(sim.upgrade('bay-1').ok).toBe(true)
-    sim.state.towers.get('bay-1')!.hp -= 20
-    expect(sim.repair('bay-1').ok).toBe(true)
-    expect(sim.sell('bay-1').ok).toBe(true)
+    expect(sim.build(TP['bay-1']).ok).toBe(true)
+    expect(sim.upgrade(TP['bay-1']).ok).toBe(true)
+    sim.state.towers.get(TP['bay-1'])!.hp -= 20
+    expect(sim.repair(TP['bay-1']).ok).toBe(true)
+    expect(sim.sell(TP['bay-1']).ok).toBe(true)
     expect(sim.hurry().ok).toBe(false)
     expect(sim.startAct().ok).toBe(true)
     expect(sim.state.commander).toMatchObject({ phase: 'cruise', timer: ECONOMY.startCruise })
@@ -366,7 +368,7 @@ describe('整备期', () => {
 
   it('整备期暂停收入、刷包、打捞：有补给站与码头也没有进账', () => {
     const sim = new DefenseSim(PADS)
-    place(sim, 'depot-1', 'shed')
+    place(sim, TP['depot-1'], 'shed')
     place(sim, 'dock-1', 'pier')
     const coins = sim.state.coins
     run(sim, 200)
@@ -591,10 +593,10 @@ describe('收入记账', () => {
       const before = sim.state.coins
       if (sim.build(pad, chain).ok) spent += before - sim.state.coins
     }
-    buy('bay-1', 'shot')
-    buy('bay-2', 'artillery')
-    buy('coast-1', 'shot')
-    buy('depot-1', 'supply')
+    buy(TP['bay-1'], 'shot')
+    buy(TP['bay-2'], 'artillery')
+    buy(TP['coast-1'], 'shot')
+    buy(TP['depot-1'], 'supply')
     buy('dock-1', 'harbor')
     sim.hurry()
     let stolen = 0
@@ -673,21 +675,21 @@ describe('控制器：整备期、补给包命令与视图字段', () => {
     c.dispose()
   })
 
-  it('补给站位与码头位能在建造栏里选「后勤」链落地；选错位类型被拒绝', () => {
+  it('补给棚能建在任意地面位，码头只能建在码头位；选错位类型被拒绝', () => {
     const c = createDefenseController()
     c.command({ type: 'arm', chain: 'supply' })
-    c.select('depot-1')
+    c.select(TP['depot-1'])
     expect(c.getView().selected).toMatchObject({
       status: 'ok',
       kindName: '补给棚',
-      site: '补给站位',
+      site: '空地',
     })
-    c.select('dock-1')
+    c.select('dock-1') // 补给棚不能建在码头位上
     expect(c.getView().selected?.status).toBe('empty')
     c.command({ type: 'arm', chain: 'harbor' })
     c.select('dock-1')
     expect(c.getView().selected).toMatchObject({ status: 'ok', kindName: '小码头', site: '码头位' })
-    c.select('bay-1')
+    c.select(TP['bay-1'])
     expect(c.getView().selected?.status).toBe('empty')
     c.dispose()
   })
@@ -697,7 +699,7 @@ describe('控制器：整备期、补给包命令与视图字段', () => {
     c.command({ type: 'startAct' })
     // 放个补给站让车跑起来（车位置每子步都在变）。
     c.command({ type: 'arm', chain: 'supply' })
-    c.select('depot-1')
+    c.select(TP['depot-1'])
     let published = 0
     c.subscribe(() => published++)
     published = 0
