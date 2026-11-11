@@ -1,0 +1,9 @@
+import { describe, expect, it } from 'vitest'
+import * as THREE from 'three'
+import { BOAT_MODELS, SOLDIER_MODELS, TIER_MODELS } from './index'
+function check(g:THREE.BufferGeometry,limit:number){expect(g.index).toBeNull();expect(Object.keys(g.attributes).sort()).toEqual(['color','normal','position']);for(const a of Object.values(g.attributes))for(const x of a.array)expect(Number.isFinite(x)).toBe(true);const n=g.getAttribute('position').count/3;expect(n).toBeLessThanOrEqual(limit);g.computeBoundingBox();return n}
+describe('M-R5',()=>{
+ it.each(['guardboat','gunsloop','torpedoboat'] as const)('%s boat',id=>{const m=BOAT_MODELS[id]!(),n=check(m.geometry,900),b=m.geometry.boundingBox!;expect(b.min.y).toBeLessThan(0);expect(b.max.y).toBeGreaterThan(0);expect(m.mast[1]).toBeGreaterThan(b.max.y);expect(m.wakeAnchor[0]).toBe(b.min.x);expect(Math.max(Math.abs(b.min.x),Math.abs(b.max.x))*2).toBeCloseTo(m.length);expect(Math.max(Math.abs(b.min.z),Math.abs(b.max.z))*2).toBeCloseTo(m.width);if(id!=='guardboat'){expect(m.guns!.length).toBeGreaterThan(0);for(const p of m.guns!)expect(b.clone().expandByScalar(.01).containsPoint(new THREE.Vector3(...p))).toBe(true)}console.info('DEFENSE_MR5_COST',id,n);m.geometry.dispose()})
+ it.each(['militia','musketeers','mgsquad','workshop','engineers','sappercamp'] as const)('%s camp',id=>{const m=TIER_MODELS[id](),n=check(m.base,1500);expect(m.head).toBeNull();expect(m.muzzle).toBeNull();expect(m.footprint).toBeLessThanOrEqual(2.6);console.info('DEFENSE_MR5_COST',id,n);m.base.dispose()})
+ it.each(['guard1','guard2','guard3','shieldman','engineer','heavy'] as const)('%s poses',id=>{const m=SOLDIER_MODELS[id]!();expect(m.figures).toHaveLength(3);expect(m.height).toBe(1.62);for(const [i,g] of m.figures.entries()){const n=check(g,250);expect(g.boundingBox!.min.y).toBeCloseTo(0);console.info('DEFENSE_MR5_COST',id,i,n);g.dispose()}})
+})

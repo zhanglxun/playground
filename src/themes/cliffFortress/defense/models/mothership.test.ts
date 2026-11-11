@@ -110,7 +110,9 @@ describe('B0 海盗母船模型契约', () => {
     expect(Object.keys(BOAT_MODELS).sort()).toEqual([
       'bombketch',
       'fireship',
+      'guardboat',
       'gunboat',
+      'gunsloop',
       'longboat',
       'patrolboat',
       'raider',
@@ -118,6 +120,7 @@ describe('B0 海盗母船模型契约', () => {
       'sapper',
       'skiff',
       'smokeboat',
+      'torpedoboat',
       'transport',
     ])
     const tower = getTowerModel('future'),
