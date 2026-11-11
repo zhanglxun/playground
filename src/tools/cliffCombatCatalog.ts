@@ -92,8 +92,9 @@ const activeBoats = new Set([
   'gunsloop',
   'torpedoboat',
   'patrolboat',
+  'lander',
 ])
-const activeAir = new Set(['kite', 'bomballoon'])
+const activeAir = new Set(['kite', 'bomballoon', 'ourbiplane', 'ourheli', 'gunheli', 'seabomber'])
 const catalog: CombatItem[] = []
 for (const [id, build] of Object.entries(TIER_MODELS)) {
   const def = TIERS[id as keyof typeof TIERS]
