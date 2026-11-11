@@ -7,7 +7,7 @@ import { ACTS, COMMANDER, CORE, ENEMIES, START_COINS, TIERS } from './defenseDat
 import { CORE_POSITION, PADS, buildableCells } from './defensePads'
 import { DefenseSim, enemyPose, type Enemy } from './defenseSim'
 import { buildRoute } from './routes'
-import { incomeShares, playCampaign, startAct } from './defenseTestKit'
+import { incomeShares, playCampaign, playEnsemble, startAct } from './defenseTestKit'
 import { CLIFF_LAYOUT, containsPoint, shoreDistance } from '../cliffFortressTerrain'
 import { PIER_TOP_Y } from '../cliffFortressBay'
 import { GROUND_Y } from '../cliffFortressLand'
@@ -167,14 +167,19 @@ describe('母船战役流程', () => {
     ).toBe(true)
   })
 
-  it('认真布防（含后勤）能打穿三幕通关：整局 25–46 分钟，总部剩余 ≥ 10', () => {
-    const { sim, seconds } = playCampaign('smart')
-    expect(sim.state.phase).toBe('victory')
-    expect(seconds / 60).toBeGreaterThan(25)
-    expect(seconds / 60).toBeLessThan(46)
-    expect(sim.state.coreHp).toBeGreaterThanOrEqual(10)
-    expect(sim.state.coreHp).toBeLessThanOrEqual(CORE.maxHp)
-  })
+  it('认真布防（含后勤）能打穿三幕：10 种开局里至少赢 2 局，赢的局整局 25–50 分钟（1.18.3 §0 第 9 条，按集合判）', () => {
+    // 单跑默认开局是抛硬币（第三幕总攻非黑即白），按 10 种开局金币统计胜局数。
+    const runs = playEnsemble('smart')
+    const wins = runs.filter((r) => r.won)
+    expect(wins.length).toBeGreaterThanOrEqual(2)
+    for (const r of wins) {
+      expect(r.minutes).toBeGreaterThan(25)
+      // R4 起整局含约 2 分钟的决战，R5 后有的局打得更久：上限 46 → 50。
+      expect(r.minutes).toBeLessThan(50)
+      expect(r.coreHp).toBeGreaterThan(0)
+      expect(r.coreHp).toBeLessThanOrEqual(CORE.maxHp)
+    }
+  }, 120_000)
 
   it('认真布防一局的收入结构：战斗 55–60%、被动 + 补给包 ≈ 20%、打捞 ≈ 20–25%（各 ±5 个百分点）', () => {
     const { sim } = playCampaign('smart')

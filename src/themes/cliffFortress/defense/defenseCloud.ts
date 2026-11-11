@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import type { DefenseCheckpoint } from './defenseSave'
+import { toReportRow, type DefenseReportPort, type ReportUpload } from './defenseReportCloud'
 
 /**
  * 海防检查点的云同步（表 `public.defense_checkpoints` 与 RPC `upsert_defense_checkpoint`，
@@ -35,7 +36,7 @@ export interface DefenseCloudRaw {
   sync: DefenseSyncMeta
 }
 
-export interface DefenseCloudPort {
+export interface DefenseCloudPort extends Partial<DefenseReportPort> {
   /** 这份乐园存档对应的云端海防存档；没有返回 null。 */
   load(saveId: string): Promise<DefenseCloudRaw | null>
   /** 条件写入：云端更新时不覆盖，`applied=false` 并把云端当前行返回。 */
@@ -188,5 +189,20 @@ export class CloudDefenseCheckpointGateway implements DefenseCloudPort {
     const remote = isObject(first) ? fromRow(first.checkpoint) : null
     if (!remote || !isObject(first)) throw new Error('defense-push-failed: 云端返回格式不对')
     return { remote, applied: first.applied === true }
+  }
+
+  /** 战报（表 `defense_battle_reports`）：一份一行，只追加；重复的 id 跳过。 */
+  async insertReports(saveId: string, uploads: readonly ReportUpload[]): Promise<void> {
+    if (uploads.length === 0) return
+    const { data, error: authError } = await this.client.auth.getSession()
+    const userId = data.session?.user.id
+    if (authError || !userId) throw new Error('auth: 未登录，战报留在本机')
+    const { error } = await this.client
+      .from('defense_battle_reports')
+      .upsert(
+        uploads.map((u) => toReportRow({ ...u, saveId }, userId)),
+        { onConflict: 'id', ignoreDuplicates: true },
+      )
+    if (error) throw new Error(`${error.code ?? 'defense-report-insert-failed'}: ${error.message}`)
   }
 }

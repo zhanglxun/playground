@@ -24,7 +24,7 @@ const base: DefenseView = {
   tactic: null,
   escorts: 1,
   mechanism: '第一幕：4 次常规进攻 + 幕末总攻，打退总攻进入第二幕 · 这次 1 路',
-  test: { speed: 1, invincible: false },
+  test: { speed: 1, invincible: false, reports: 0, runs: 0, upload: null },
   status: '母船巡航中，主攻东岸浅滩 · 12 秒后集结',
   mothershipStock: 9,
   mothershipStockMax: 12,

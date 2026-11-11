@@ -5229,6 +5229,12 @@ button:disabled {
   color: #fff;
 }
 
+.defense-test-note {
+  flex: 1 1 100%;
+  font-size: 0.72rem;
+  opacity: 0.8;
+}
+
 .defense-go-bonus {
   padding: 1px 6px;
   border-radius: 6px;

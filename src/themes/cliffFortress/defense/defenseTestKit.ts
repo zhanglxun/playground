@@ -91,8 +91,11 @@ export function playCampaign(
   limitSeconds = 3600,
   /** 每个子步之后调用（调参时打印时间线用）。 */
   probe?: (sim: DefenseSim, seconds: number) => void,
+  /** 开局金币（缺省 = `START_COINS`）：集合统计时换不同的开局，看胜负是不是抛硬币。 */
+  opts: { startCoins?: number } = {},
 ) {
   const sim = new DefenseSim(PADS, undefined, { starterShed: true })
+  if (opts.startCoins !== undefined) sim.state.coins = opts.startCoins
   /**
    * 这个登陆口「守得到」的位：离船泊位或登陆兵行军路线 ≤ 24 的固定位 + 地面位。地面位是全图可建格，
    * 机器人按固定的规矩选址（确定性）：泊位一侧与行军路线一侧交替，按离目标远近排，
@@ -461,4 +464,22 @@ export function playCampaign(
     probe?.(sim, t)
   }
   return { sim, seconds: t }
+}
+
+/**
+ * 10 种开局金币（260–350）的集合（1.18.3 §0 第 9 条）：单跑默认开局的胜负基本是抛硬币
+ * （第三幕总攻非黑即白），基线按这 10 局里赢了几局判。结果按策略缓存（同一个测试文件里只跑一次）。
+ */
+export const ENSEMBLE_COINS: readonly number[] = [260, 270, 280, 290, 300, 310, 320, 330, 340, 350]
+const ensembleCache = new Map<Strategy, { won: boolean; minutes: number; coreHp: number; sim: DefenseSim }[]>()
+export function playEnsemble(strategy: Strategy) {
+  let runs = ensembleCache.get(strategy)
+  if (!runs) {
+    runs = ENSEMBLE_COINS.map((startCoins) => {
+      const { sim, seconds } = playCampaign(strategy, 5400, undefined, { startCoins })
+      return { won: sim.state.phase === 'victory', minutes: seconds / 60, coreHp: sim.state.coreHp, sim }
+    })
+    ensembleCache.set(strategy, runs)
+  }
+  return runs
 }

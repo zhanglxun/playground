@@ -34,6 +34,14 @@ import {
   type TacticId,
   type TierId,
 } from './defenseData'
+import { clearRuns, exportFileName, exportPayload, loadRuns, reportCount, saveRun } from './defenseReportStore'
+import {
+  PERMANENT_ERRORS,
+  loadPending,
+  savePending,
+  uploadable,
+  type ReportUpload,
+} from './defenseReportCloud'
 import {
   isClimax,
   mothershipPosition,
@@ -84,7 +92,14 @@ export interface DefenseView {
   /** 一句话讲清这一幕怎么推进（测试台与引导用）。 */
   mechanism: string
   /** 测试台状态。 */
-  test: { speed: number; invincible: boolean }
+  test: {
+    speed: number
+    invincible: boolean
+    reports: number
+    runs: number
+    /** 战报上云：未登录 / 没配云端时为 null。`sent` 是本次打开以来传成功的份数。 */
+    upload: { pending: number; sent: number; error: string | null } | null
+  }
   /** 一句话战况（HUD 直接显示）。 */
   status: string
   mothershipStock: number
@@ -211,6 +226,9 @@ export type TestAction =
   | { kind: 'coins'; amount: number }
   | { kind: 'invincible' }
   | { kind: 'speed'; speed: number }
+  /** 战报（1.18.3 战报 v1）：把本地攒的战报下载成 JSON；清空本地战报。 */
+  | { kind: 'exportReports' }
+  | { kind: 'clearReports' }
 
 export interface DefenseController {
   readonly root: THREE.Group
@@ -286,6 +304,80 @@ export function getDefense(root: THREE.Object3D): DefenseController | undefined 
 export function createDefenseController(): DefenseController {
   const sim = new DefenseSim(PADS, undefined, { starterShed: true })
   const renderer = createDefenseRenderer()
+  // 战报（1.18.3 战报 v1）：每写完一份就存进浏览器本地（localStorage 不可用就只留在内存里）。
+  const reportStorage = (() => {
+    try {
+      return globalThis.localStorage ?? null
+    } catch {
+      return null
+    }
+  })()
+  let storedRuns = reportStorage ? loadRuns(reportStorage) : []
+  // 战报上云（`defense_battle_reports`）：登录后写完的每一份进本机待传队列，按存档位批量传；
+  // 游客的、本次打开前就写好的不补传。失败安静地留着下次再传；约束 / 权限拒绝的直接丢掉。
+  let reportQueue: ReportUpload[] = loadPending(reportStorage)
+  const reportSeen = new Set<string>([
+    ...storedRuns.flatMap((r) => r.reports.map((x) => x.id)),
+    ...reportQueue.map((u) => u.report.id),
+  ])
+  let reportBusy = false
+  let reportWait = 0
+  let reportsUploaded = 0
+  let reportError: string | null = null
+  sim.recorder.onChange = (run) => {
+    if (reportStorage) {
+      saveRun(reportStorage, run)
+      storedRuns = loadRuns(reportStorage)
+    } else storedRuns = [...storedRuns.filter((r) => r.runId !== run.runId), structuredClone(run)]
+    let queued = false
+    for (const report of run.reports) {
+      if (reportSeen.has(report.id)) continue
+      reportSeen.add(report.id)
+      if (!cloud?.port.insertReports || !uploadable(run, report)) continue
+      reportQueue.push({
+        saveId: cloud.saveId,
+        reportedAt: new Date().toISOString(),
+        resumed: run.resumed,
+        testTools: [...run.testTools],
+        report: structuredClone(report),
+      })
+      queued = true
+    }
+    if (queued) {
+      savePending(reportStorage, reportQueue)
+      reportWait = 0
+    }
+  }
+  /** 把当前存档位攒下的战报传上去（一次最多 20 份）。 */
+  const flushReports = () => {
+    const insert = cloud?.port.insertReports
+    if (!cloud || !insert || reportBusy || reportWait > 0) return
+    const saveId = cloud.saveId
+    const batch = reportQueue.filter((u) => u.saveId === saveId).slice(0, 20)
+    if (!batch.length) return
+    reportBusy = true
+    const ids = new Set(batch.map((u) => u.report.id))
+    const drop = () => {
+      reportQueue = reportQueue.filter((u) => !ids.has(u.report.id))
+      savePending(reportStorage, reportQueue)
+    }
+    insert
+      .call(cloud.port, saveId, batch)
+      .then(() => {
+        drop()
+        reportsUploaded += batch.length
+        reportError = null
+      })
+      .catch((err: unknown) => {
+        const text = err instanceof Error ? err.message : String(err)
+        reportError = text.slice(0, 80)
+        if (PERMANENT_ERRORS.has(text.split(':')[0]!.trim())) drop()
+        reportWait = CLOUD_RETRY
+      })
+      .finally(() => {
+        reportBusy = false
+      })
+  }
   const listeners = new Set<(view: DefenseView) => void>()
   let selected: string | null = null
   let armed: ChainId | null = null
@@ -650,7 +742,19 @@ export function createDefenseController(): DefenseController {
       tactic: tacticName(),
       escorts: s.mothership.escorts.filter((e) => !e.sunk).length,
       mechanism: mechanism(),
-      test: { speed: testSpeed, invincible: sim.debugInvincible },
+      test: {
+        speed: testSpeed,
+        invincible: sim.debugInvincible,
+        reports: reportCount(storedRuns),
+        runs: storedRuns.length,
+        upload: cloud?.port.insertReports
+          ? {
+              pending: reportQueue.filter((u) => u.saveId === cloud!.saveId).length,
+              sent: reportsUploaded,
+              error: reportError,
+            }
+          : null,
+      },
       status: statusLine(),
       mothershipStock: s.mothership.stock,
       mothershipStockMax: s.mothership.stockMax,
@@ -1003,6 +1107,8 @@ export function createDefenseController(): DefenseController {
         if (pendingRemote && betweenAttacks()) adoptRemote(pendingRemote)
         else if (loadRetry && cloudWait <= 0) loadCloud()
         else pushCloud()
+        reportWait = Math.max(0, reportWait - dt)
+        flushReports()
       }
       publishAccum += dt
       if (publishAccum >= 0.1) {
@@ -1192,7 +1298,25 @@ export function createDefenseController(): DefenseController {
         case 'test': {
           const a = command.action
           tutorialDone = true
-          if (a.kind === 'jump') {
+          // 战报：用了会改变局面的测试台功能，记在这一局上（分析时剔除）；倍速与导出不算。
+          if (a.kind !== 'speed' && a.kind !== 'exportReports' && a.kind !== 'clearReports')
+            sim.recorder.testTool(a.kind)
+          if (a.kind === 'exportReports') {
+            const text = exportPayload(storedRuns)
+            if (typeof document !== 'undefined' && typeof URL.createObjectURL === 'function') {
+              const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
+              const link = document.createElement('a')
+              link.href = url
+              link.download = exportFileName()
+              link.click()
+              setTimeout(() => URL.revokeObjectURL(url), 1000)
+            }
+            say(`已导出 ${storedRuns.length} 局、${reportCount(storedRuns)} 份战报`)
+          } else if (a.kind === 'clearReports') {
+            if (reportStorage) clearRuns(reportStorage)
+            storedRuns = []
+            say('本地战报已清空')
+          } else if (a.kind === 'jump') {
             sim.debugJump(a.act, a.climax ? ACTS[a.act].assaults : 0)
             say(`测试：跳到${ACT_NAMES[a.act]}${a.climax ? '幕末总攻' : '开头'}`)
           } else if (a.kind === 'assaultNow') {

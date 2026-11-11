@@ -83,6 +83,23 @@ function DefenseTestBench({
         </button>
       </div>
       <div className="defense-test-row">
+        {/* 战报（1.18.3 战报 v1）：本地攒的每次进攻汇总，导出成 JSON 交给分析；用过跳幕 / 金币 / 无敌的局会标出来。 */}
+        <button type="button" onClick={() => test({ kind: 'exportReports' })}>
+          导出战报（{view.test.runs} 局 / {view.test.reports} 份）
+        </button>
+        <button type="button" onClick={() => test({ kind: 'clearReports' })}>
+          清空战报
+        </button>
+        {/* 战报上云：登录后每份战报自动传到 defense_battle_reports；这里看传了没有。 */}
+        <span className="defense-test-note">
+          {view.test.upload
+            ? `云端：已传 ${view.test.upload.sent} 份，待传 ${view.test.upload.pending} 份${
+                view.test.upload.error ? `（上次失败：${view.test.upload.error}）` : ''
+              }`
+            : '云端：未登录，只存本机'}
+        </span>
+      </div>
+      <div className="defense-test-row">
         {[1, 3, 6, 10].map((speed) => (
           <button
             key={speed}

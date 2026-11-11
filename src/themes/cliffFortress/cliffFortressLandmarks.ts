@@ -9,7 +9,7 @@
 import type { LandmarkPlacement } from '../types'
 
 export const CLIFF_FORTRESS_LANDMARKS = [
-  { id: 'cliff-lighthouse', position: [-14.952665, 12, 49.6611] },
+  { id: 'cliff-lighthouse', position: [22.373, 12, 100.664] },
   { id: 'cliff-fort', position: [53.581, 12, 24.947] },
   { id: 'cliff-bridge', position: [0, 0, 0] },
   { id: 'cliff-village', position: [3.73171, 12, 11] },

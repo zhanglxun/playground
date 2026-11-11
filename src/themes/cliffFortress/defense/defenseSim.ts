@@ -4,6 +4,7 @@ import {
   BROADSIDE,
   CHAINS,
   COMMANDER,
+  DEFENSE_BALANCE_REVISION,
   ECONOMY,
   ESCORT,
   FLEET,
@@ -92,6 +93,7 @@ import {
 } from './pirateCommander'
 import { buildRoute, routePose, type Route } from './routes'
 import { seaPads, type SeaPadDef } from './defenseSeaPads'
+import { BattleRecorder, type CommandType, type DamageSource } from './defenseReport'
 
 /**
  * 海防塔防模拟（纯逻辑，不碰 three.js）。
@@ -136,6 +138,9 @@ export interface Enemy {
   burning?: number
   /** 1.18.3 R3：点燃的每秒伤害（按火对护甲的倍率结算）。 */
   burnDps?: number
+  /** 战报：点着它的是谁（燃烧伤害算到它头上）、最后一下是谁打的（击杀算给它）。 */
+  burnBy?: DamageSource
+  lastHit?: DamageSource
   /** 1.18.3 R3：这个烟幕船已经放过烟（只放一次）。 */
   smoked?: boolean
   /** 覆盖数据表里的护甲类型（登陆兵按幕变强）。 */
@@ -263,6 +268,8 @@ export interface Shell {
   targetShip?: number
   /** 1.18.3 R5：海盗打我方战斗艇的弹（单位编号）。 */
   targetUnit?: number
+  /** 战报：谁打的（缺省取 `tier`）。 */
+  source?: DamageSource
   /** 1.18.3 R4.3：反舰导弹的远程骚扰——命中削掉母船甲板上最多这么多艘小船。 */
   harass?: number
   /** 只掉耐久、不会把工事打成废墟（R4.5 之后舷炮也能打垮工事，目前没有弹用它）。 */
@@ -296,7 +303,15 @@ export type DefenseEvent =
       tier?: TierId
     }
   | { type: 'enemyShot'; x: number; z: number; weapon: WeaponKind }
-  | { type: 'kill'; x: number; z: number; kind: EnemyKind; bounty: number }
+  | {
+      type: 'kill'
+      x: number
+      z: number
+      kind: EnemyKind
+      bounty: number
+      /** 战报：最后一下是谁打的。 */
+      by?: DamageSource
+    }
   | { type: 'landed'; kind: EnemyKind; x: number; z: number }
   /** 洗劫：船在滩头抢金币（`damage` 为 0）；登陆兵在总部攻击（`damage` > 0、`stolen` 为 0、`hq` 为 true）。 */
   | {
@@ -428,6 +443,11 @@ export class DefenseSim {
   readonly map: SeaMap
   private readonly host: CommanderHost
 
+  /** 战报记录器（1.18.3 战报 v1）：纯旁听，不进存档、不影响模拟。 */
+  readonly recorder = new BattleRecorder(DEFENSE_BALANCE_REVISION)
+  /** 本局开始后的模拟秒数（战报的时间轴）。 */
+  clock = 0
+
   /** 1.18.3 R3：海位（海障链的建造位），由走廊推导。 */
   readonly seaPads: readonly SeaPadDef[]
   private readonly seaPadById: ReadonlyMap<string, SeaPadDef>
@@ -479,6 +499,7 @@ export class DefenseSim {
       },
       onPhase: (phase, c) => {
         if (phase === 'muster') this.checkpoint = this.save()
+        if (phase === 'muster' || phase === 'decisive') this.beginReport()
         // 决战开始时存一次：决战里退出或失守，从决战开头重来（不用再打一遍第三幕总攻）。
         if (phase === 'decisive') this.checkpoint = this.snapshot()
         if (phase === 'cruise') refreshWrecks(this.state.logistics, c.act, c.totalAssaults)
@@ -725,6 +746,8 @@ export class DefenseSim {
 
   /** 重新开一局（保留最高波数记录）。 */
   restart(): void {
+    this.recorder.startRun(false, this.clock)
+    this.clock = 0
     const best = this.state.best
     Object.assign(this.state, this.freshState(best))
     this.accumulator = 0
@@ -851,6 +874,10 @@ export class DefenseSim {
 
   /** 建一条链的一级。 */
   build(padId: string, chain: ChainId = 'shot'): CommandResult {
+    return this.logged('build', padId, () => this.buildRaw(padId, chain))
+  }
+
+  private buildRaw(padId: string, chain: ChainId = 'shot'): CommandResult {
     if (!isChainId(chain)) return { ok: false, reason: '未知工事' }
     // 1.18.3 R3：海障链建在海位上，不进炮与工事那套（见 `buildObstacle`）。
     if (chain === 'obstacle') return this.buildObstacle(padId)
@@ -903,6 +930,10 @@ export class DefenseSim {
   }
 
   upgrade(padId: string): CommandResult {
+    return this.logged('upgrade', padId, () => this.upgradeRaw(padId))
+  }
+
+  private upgradeRaw(padId: string): CommandResult {
     // 1.18.3 R3：海障链走自己的升级路径（换一种障碍）。
     if (this.state.obstacles.has(padId)) return this.upgradeObstacle(padId)
     const tower = this.state.towers.get(padId)
@@ -934,6 +965,10 @@ export class DefenseSim {
   }
 
   repair(padId: string): CommandResult {
+    return this.logged('repair', padId, () => this.repairRaw(padId))
+  }
+
+  private repairRaw(padId: string): CommandResult {
     const o = this.state.obstacles.get(padId)
     if (o) {
       if (o.broken || o.hp >= o.maxHp || this.state.phase !== 'play')
@@ -955,6 +990,10 @@ export class DefenseSim {
   }
 
   rebuild(padId: string): CommandResult {
+    return this.logged('rebuild', padId, () => this.rebuildRaw(padId))
+  }
+
+  private rebuildRaw(padId: string): CommandResult {
     const obstacle = this.state.obstacles.get(padId)
     if (obstacle) {
       if (!obstacle.broken) return { ok: false, reason: '这里没有废墟' }
@@ -990,6 +1029,10 @@ export class DefenseSim {
   }
 
   sell(padId: string): CommandResult {
+    return this.logged('sell', padId, () => this.sellRaw(padId))
+  }
+
+  private sellRaw(padId: string): CommandResult {
     if (this.state.obstacles.has(padId)) return this.sellObstacle(padId)
     const tower = this.state.towers.get(padId)
     if (!tower) return { ok: false, reason: '这里没有工事' }
@@ -1001,6 +1044,10 @@ export class DefenseSim {
 
   /** 整备期点「启航」：开始本幕的第一次巡航（只有开局与过幕之后才有整备期）。 */
   startAct(): CommandResult {
+    return this.logged('startAct', undefined, () => this.startActRaw())
+  }
+
+  private startActRaw(): CommandResult {
     const c = this.state.commander
     if (this.state.phase !== 'play' || c.phase !== 'prep')
       return { ok: false, reason: '现在不在整备期' }
@@ -1023,6 +1070,10 @@ export class DefenseSim {
 
   /** 玩家点海上的战利品箱：只在非战斗阶段，打仗时顾不上。 */
   collectCrate(id: number): CommandResult {
+    return this.logged('collectCrate', undefined, () => this.collectCrateRaw(id))
+  }
+
+  private collectCrateRaw(id: number): CommandResult {
     if (this.state.phase !== 'play') return { ok: false, reason: '本局已经结束' }
     if (!this.canCollectCrates()) return { ok: false, reason: '海盗还在进攻，等打退了再去捞' }
     const got = collectCrateById(this.state.logistics, id, this.logisticsContext(false))
@@ -1031,6 +1082,10 @@ export class DefenseSim {
 
   /** 玩家点补给包：随时可收（整备期里没有新包，但已有的包还能收）。 */
   collectPack(id: number): CommandResult {
+    return this.logged('collectPack', undefined, () => this.collectPackRaw(id))
+  }
+
+  private collectPackRaw(id: number): CommandResult {
     if (this.state.phase !== 'play') return { ok: false, reason: '本局已经结束' }
     const got = collectPackById(this.state.logistics, id, this.logisticsContext(false))
     return got > 0 ? { ok: true } : { ok: false, reason: '这个补给包已经没了' }
@@ -1077,6 +1132,10 @@ export class DefenseSim {
 
   /** 巡航/集结时玩家主动迎战：跳过剩余等待，剩余秒数 × 0.5 换金币。母船还没到位就等它到位。 */
   hurry(): CommandResult {
+    return this.logged('hurry', undefined, () => this.hurryRaw())
+  }
+
+  private hurryRaw(): CommandResult {
     const c = this.state.commander
     if (this.state.phase !== 'play' || (c.phase !== 'cruise' && c.phase !== 'muster'))
       return { ok: false, reason: '海盗正在进攻或撤退' }
@@ -1160,6 +1219,8 @@ export class DefenseSim {
     const save = parseCheckpoint(value, (id) => this.getPad(id))
     if (!save) return false
     this.restart()
+    // 读档：战报按一局新的、接着打的记。
+    this.recorder.startRun(true, this.clock)
     for (const t of save.towers) this.pads.set(t.padId, this.getPad(t.padId)!)
     const s = this.state
     Object.assign(s, {
@@ -1290,6 +1351,151 @@ export class DefenseSim {
   }
 
   private tick(dt: number): void {
+    const mark = this.events.length
+    const playing = this.state.phase === 'play'
+    this.tickInner(dt)
+    if (playing) this.clock += dt
+    this.feedRecorder(mark)
+  }
+
+  /**
+   * 战报（1.18.3 战报 v1）：把这一步新出的事件喂给记录器——上岸、打总部、收入、丢工事、
+   * 自动重建、海障被砸、机动单位倒下、护卫舰沉没、导弹骚扰、舷炮、派船、击杀、开火；
+   * 一次进攻打完 / 失守 / 通关时收尾。伤害没有事件，在各处直接记（见 `hitEnemy`）。
+   */
+  private feedRecorder(from: number): void {
+    const rec = this.recorder
+    const s = this.state
+    for (let i = from; i < this.events.length; i++) {
+      const e = this.events[i]!
+      switch (e.type) {
+        case 'launch':
+          if (e.role === 'assault') rec.sent(e.kind)
+          break
+        case 'landed':
+          rec.landed(e.kind)
+          break
+        case 'raid':
+          if (e.hq) rec.hq(e.kind, e.damage)
+          break
+        case 'income':
+          rec.income(e.source, e.amount)
+          break
+        case 'kill':
+          rec.kill(e.by, e.kind)
+          break
+        case 'shot': {
+          const t = s.towers.get(e.padId)
+          const fleet = t ? HARBOR_FLEET[t.kind] : undefined
+          rec.shot(fleet ? `boat:${fleet}` : (t?.kind ?? 'unknown'))
+          break
+        }
+        case 'towerDown':
+          rec.loss('towersLost')
+          break
+        case 'autoRebuild':
+          rec.loss('autoRebuilt')
+          rec.spend('autoRebuild', e.cost)
+          break
+        case 'obstacleBroken':
+          rec.loss('obstaclesBroken')
+          break
+        case 'unitDown':
+          rec.loss(e.role === 'boat' ? 'boatDowns' : 'soldierDowns')
+          break
+        case 'shipSunk':
+          if (!e.mother) rec.ship('escortsSunk')
+          break
+        case 'harass':
+          rec.ship('harassHits')
+          break
+        case 'broadside':
+          if (!e.small) rec.ship('broadsides')
+          break
+        case 'assaultClear':
+          this.endReport('cleared')
+          break
+        case 'victory':
+          this.endReport('victory')
+          rec.finish('victory', s.commander.act, s.commander.assault, this.clock)
+          break
+        case 'over':
+          this.endReport('lost')
+          rec.finish('over', s.commander.act, s.commander.assault, this.clock)
+          break
+        default:
+          break
+      }
+    }
+  }
+
+  private endReport(outcome: 'cleared' | 'lost' | 'victory'): void {
+    const s = this.state
+    this.recorder.end(outcome, this.clock, {
+      core: s.coreHp,
+      coins: s.coins,
+      hull: s.mothership.hp,
+      sails: s.mothership.sails,
+    })
+  }
+
+  /** 一次进攻开始（集结 / 决战）：开一份战报，记下此刻的布防与数字。 */
+  private beginReport(): void {
+    const s = this.state
+    const c = s.commander
+    const build: Record<string, number> = {}
+    const counts: Record<string, number> = {}
+    for (const t of s.towers.values()) {
+      if (t.state !== 'ok') continue
+      build[t.kind] = (build[t.kind] ?? 0) + 1
+      counts[t.kind] = (counts[t.kind] ?? 0) + 1
+    }
+    for (const o of s.obstacles.values()) if (!o.broken) build[o.kind] = (build[o.kind] ?? 0) + 1
+    for (const u of s.units) {
+      const key = u.role === 'boat' ? `boat:${u.type}` : `soldier:${u.type}`
+      counts[key] = (counts[key] ?? 0) + 1
+    }
+    this.recorder.begin(
+      {
+        act: c.act,
+        assault: c.assault,
+        totalAssaults: c.totalAssaults,
+        climax: isClimax(c),
+        decisive: c.phase === 'decisive',
+        tactics: c.tactics,
+        reason: c.reason ?? null,
+        prongs: c.prongs.length,
+        gates: c.prongs.map((p) => p.gate),
+        intel: this.intelLevel(),
+        core: s.coreHp,
+        coreMax: s.coreMax,
+        coins: s.coins,
+        hull: s.mothership.hp,
+        hullMax: s.mothership.maxHp,
+        build,
+        counts,
+      },
+      this.clock,
+    )
+  }
+
+  /** 战报：记一次操作（`cost` = 这一下花的钱，退款为负）。 */
+  private logged<T extends CommandResult>(type: CommandType, pad: string | undefined, run: () => T): T {
+    const before = this.state.coins
+    const was = pad ? (this.state.towers.get(pad)?.kind ?? this.state.obstacles.get(pad)?.kind) : undefined
+    const result = run()
+    if (!result.ok) return result
+    const cost = before - this.state.coins
+    // 拆除之后位上就空了：记拆掉的是什么。
+    const kind = pad ? (this.state.towers.get(pad)?.kind ?? this.state.obstacles.get(pad)?.kind ?? was) : undefined
+    this.recorder.command({ t: Math.round(this.clock * 10) / 10, type, ...(pad ? { pad } : {}), ...(kind ? { kind } : {}), cost })
+    if (type === 'build' || type === 'upgrade' || type === 'repair' || type === 'rebuild')
+      this.recorder.spend(type, cost)
+    else if (type === 'sell') this.recorder.spend('sell', cost)
+    return result
+  }
+
+  private tickInner(dt: number): void {
     const s = this.state
     if (s.phase !== 'play') {
       this.settleSinking(dt)
@@ -1513,7 +1719,8 @@ export class DefenseSim {
           } else if (!immune) {
             if (spec.slow) slow = Math.max(slow, spec.slow)
             // 暗桩的轻伤：按穿刺结算（小艇最吃亏，铁甲几乎无伤）。
-            if (spec.dps) enemy.hp -= spec.dps * dt * damageMultiplier('pierce', this.armorOf(enemy))
+            if (spec.dps)
+              this.hitEnemy(enemy, spec.dps * dt * damageMultiplier('pierce', this.armorOf(enemy)), `obstacle:${ob.kind}`)
             if (spec.blocksBig && def.big) {
               // 大船撞在铁索上：停下来啃它（啃断为止，进攻不会被永久卡住）。
               held = true
@@ -1536,7 +1743,7 @@ export class DefenseSim {
       if (enemy.burning) {
         enemy.burning = Math.max(0, enemy.burning - dt)
         const dps = enemy.burnDps ?? 0
-        enemy.hp -= dps * dt * damageMultiplier('fire', this.armorOf(enemy))
+        this.hitEnemy(enemy, dps * dt * damageMultiplier('fire', this.armorOf(enemy)), enemy.burnBy ?? 'burn')
         enemy.flash = 1
         if (enemy.hp <= 0) {
           this.sinkEnemy(enemy, pose)
@@ -1810,6 +2017,7 @@ export class DefenseSim {
         }
       }
       placed[kind]++
+      this.recorder.sent(kind)
       const gdef = ENEMIES[kind]
       const hp = Math.round(
         gdef.hp * strength.hp * hpMultiplier(this.state.commander.totalAssaults),
@@ -2014,7 +2222,8 @@ export class DefenseSim {
     u.yaw = Math.atan2(-(p.z - u.z), p.x - u.x)
     if (u.cooldown > 0) return
     u.cooldown = g.interval
-    target.hp -= Math.max(1, g.damage * damageMultiplier(g.dtype, this.armorOf(target)))
+    this.hitEnemy(target, Math.max(1, g.damage * damageMultiplier(g.dtype, this.armorOf(target))), `soldier:${u.type}`)
+    this.recorder.shot(`soldier:${u.type}`)
     target.flash = 1
     if (target.hp <= 0) this.sinkEnemy(target, p)
   }
@@ -2081,6 +2290,7 @@ export class DefenseSim {
       damage: def.damage,
       splash: def.splash,
       targetEnemy: target.id,
+      source: `boat:${u.type}`,
       sx: u.x,
       sy: -10.5,
       sz: u.z,
@@ -2182,6 +2392,14 @@ export class DefenseSim {
     }
   }
 
+  /** 打海盗一下：掉血、记下最后一下是谁打的（击杀算给它）、记进战报。死没死由调用方判。 */
+  private hitEnemy(enemy: Enemy, amount: number, by: DamageSource): void {
+    // 战报只记打进去的部分（溢出的不算），各链的伤害才加得起来、比得了。
+    this.recorder.damage(by, Math.min(amount, Math.max(0, enemy.hp)))
+    enemy.hp -= amount
+    enemy.lastHit = by
+  }
+
   /** 敌人当前的护甲类型（登陆兵按幕覆盖数据表）。 */
   private armorOf(enemy: Enemy): ArmorClass {
     return enemy.armorClass ?? ENEMIES[enemy.kind].armorClass
@@ -2232,7 +2450,7 @@ export class DefenseSim {
       const pose = enemyPose(enemy)
       if (Math.hypot(pose.x - x, pose.z - z) > Math.max(blast.splash, OBSTACLES[obstacle.kind].radius))
         continue
-      enemy.hp -= blast.damage * damageMultiplier('ap', this.armorOf(enemy))
+      this.hitEnemy(enemy, blast.damage * damageMultiplier('ap', this.armorOf(enemy)), `obstacle:${obstacle.kind}`)
       enemy.flash = 1
       if (enemy.hp <= 0) this.sinkEnemy(enemy, pose)
     }
@@ -2337,7 +2555,7 @@ export class DefenseSim {
     this.income('bounty', bounty, pose.x, pose.z)
     if (enemy.role !== 'scout' && def.domain === 'surface')
       dropLoot(this.state.logistics, enemy.id, enemy.kind, bounty, pose.x, pose.z)
-    this.events.push({ type: 'kill', x: pose.x, z: pose.z, kind: enemy.kind, bounty })
+    this.events.push({ type: 'kill', x: pose.x, z: pose.z, kind: enemy.kind, bounty, by: enemy.lastHit })
     if (enemy.role === 'scout') {
       this.state.commander.scout = 'lost'
       this.events.push({ type: 'scout', result: 'lost', gate: this.state.commander.targetGate })
@@ -2760,13 +2978,12 @@ export class DefenseSim {
         enemy.flash = 1
         // 克制结算（1.18.3 §3.2）：伤害 × 伤害类型对护甲类型的倍率，最低 1 点。
         const armor = enemy.armorClass ?? def.armorClass
-        enemy.hp -= Math.max(
-          1,
-          shell.damage * (shell.dtype ? damageMultiplier(shell.dtype, armor) : 1),
-        )
+        const by = shell.source ?? shell.tier ?? 'unknown'
+        this.hitEnemy(enemy, Math.max(1, shell.damage * (shell.dtype ? damageMultiplier(shell.dtype, armor) : 1)), by)
         // 1.18.3 R3：火攻链的点燃——挨着的船开始持续掉血（按火对护甲的倍率）。
         if (shell.ignite) {
           enemy.burning = Math.max(enemy.burning ?? 0, shell.ignite.seconds)
+          enemy.burnBy = by
           enemy.burnDps = Math.max(enemy.burnDps ?? 0, shell.ignite.dps)
         }
         if (enemy.hp <= 0) this.sinkEnemy(enemy, pose)

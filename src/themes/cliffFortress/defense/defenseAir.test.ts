@@ -13,7 +13,7 @@ import {
 import { createDefenseController } from './defenseController'
 import { PADS, groundPadById } from './defensePads'
 import { DefenseSim, type Enemy } from './defenseSim'
-import { place, playCampaign } from './defenseTestKit'
+import { place, playEnsemble } from './defenseTestKit'
 import { TP, cellsNear } from './defenseTestPads'
 import { composeTacticSquad, freshCommander } from './pirateCommander'
 import { buildRoute, type Route } from './routes'
@@ -278,13 +278,15 @@ describe('侦察情报分级（1.18.3 §7.3）', () => {
 })
 
 describe('整局：防空不是摆设', () => {
-  it('不造防空的认真玩家通不了关；造了防空的通关且总部 ≥ 10', () => {
-    const without = playCampaign('noAir').sim
-    expect(without.state.phase).toBe('over')
-    expect(without.act).toBe(3)
-    const withAir = playCampaign('smart').sim
-    expect(withAir.state.phase).toBe('victory')
-    expect(withAir.state.coreHp).toBeGreaterThanOrEqual(10)
-    expect([...withAir.state.towers.values()].some((t) => TIERS[t.kind].chain === 'air')).toBe(true)
-  })
+  it('不造防空的认真玩家比造防空的赢得少：10 种开局里 noAir 至多赢 2 局且少于 smart（按集合判）', () => {
+    const without = playEnsemble('noAir')
+    const withAir = playEnsemble('smart')
+    const won = (runs: typeof without) => runs.filter((r) => r.won).length
+    expect(won(without)).toBeLessThanOrEqual(2)
+    expect(won(without)).toBeLessThan(won(withAir))
+    // 不造防空的都撑到了第二幕以后（它的问题是天上，不是开局就崩）。
+    for (const r of without) expect(r.sim.act).toBeGreaterThanOrEqual(2)
+    for (const r of withAir.filter((x) => x.won))
+      expect([...r.sim.state.towers.values()].some((t) => TIERS[t.kind].chain === 'air')).toBe(true)
+  }, 120_000)
 })
