@@ -51,7 +51,7 @@ describe('B0.1 三时代母船', () => {
     const hull = geometry(ship.hull, 6000),
       rig = geometry(ship.rig, 6000),
       flag = geometry(ship.flag, 6000)
-    const tris = [ship.hull, ship.rig, ship.flag].reduce(
+    const tris = [ship.hull, ship.rig, ...(ship.sails ? [ship.sails] : []), ship.flag].reduce(
       (n, g) => n + g.getAttribute('position').count / 3,
       0,
     )
@@ -64,6 +64,7 @@ describe('B0.1 三时代母船', () => {
       .clone()
       .union(rig)
       .union(flag.clone().translate(new THREE.Vector3(...ship.flagPivot)))
+    if (ship.sails) bounds.union(geometry(ship.sails, 6000))
     const size = bounds.getSize(new THREE.Vector3())
     expect(size.x).toBeGreaterThanOrEqual(32.4)
     expect(size.x).toBeLessThanOrEqual(39.6)
@@ -147,6 +148,7 @@ describe('B0.1 三时代母船', () => {
     )
     ship.hull.dispose()
     ship.rig.dispose()
+    ship.sails?.dispose()
     ship.flag.dispose()
   })
   it('旧母船入口仍与第二幕一致；原注册表均保留', () => {

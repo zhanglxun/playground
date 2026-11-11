@@ -99,8 +99,9 @@ function shipHull(act: 1 | 2 | 3): THREE.BufferGeometry {
   return merge(parts)
 }
 
-function shipRig(act: 1 | 2 | 3): { rig: THREE.BufferGeometry; flagPivot: Point } {
+function shipRig(act: 1 | 2 | 3): { rig: THREE.BufferGeometry; sails?: THREE.BufferGeometry; flagPivot: Point } {
   const parts: THREE.BufferGeometry[] = []
+  const sails: THREE.BufferGeometry[] = []
   if (act === 3) {
     parts.push(box(2.1, 2.8, 1.8, -15, 7.2, 0, 0x414b4c))
     parts.push(box(2.2, 0.4, 1.9, -15, 8.8, 0, 0x2f3334))
@@ -120,7 +121,7 @@ function shipRig(act: 1 | 2 | 3): { rig: THREE.BufferGeometry; flagPivot: Point 
   ]
   for (const [x, top, bottom, width] of masts) {
     parts.push(mast(x, top, DECK))
-    parts.push(
+    sails.push(
       sail(
         x + 0.1,
         bottom,
@@ -148,12 +149,12 @@ function shipRig(act: 1 | 2 | 3): { rig: THREE.BufferGeometry; flagPivot: Point 
     for (const side of [-1, 1])
       parts.push(beam([x, top - 1, 0], [x + 1.4, 2.9, side * 3.3], 0.035, 0xa4916f))
   }
-  return { rig: merge(parts), flagPivot: [0, 17.5, 0] }
+  return { rig: merge(parts), sails: merge(sails), flagPivot: [0, 17.5, 0] }
 }
 /** Original lightweight models remain available for future distant LODs. */
 export function createProceduralEraMothership(act: 1 | 2 | 3): MothershipModel {
   const anchor = slots(),
-    { rig, flagPivot } = shipRig(act)
+    { rig, sails, flagPivot } = shipRig(act)
   if (act === 3)
     for (const crew of anchor.crewSlots) {
       if (crew.at[0] === -14) crew.at = [crew.at[0], 6.08, crew.at[2]]
@@ -161,6 +162,8 @@ export function createProceduralEraMothership(act: 1 | 2 | 3): MothershipModel {
   return {
     hull: shipHull(act),
     rig,
+    sails,
+    missiles: act === 3 ? [[10.8, 5.1, -0.55], [10.8, 5.1, 0.55]] : undefined,
     flag: skullFlag(2.3),
     flagPivot,
     addons: [null, null, null],

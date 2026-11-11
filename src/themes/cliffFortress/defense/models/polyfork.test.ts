@@ -100,7 +100,7 @@ describe('Polyfork 离线资产适配', () => {
     const mother = createProceduralEraMothership(2),
       escort = createProceduralEscort(3)
     expect(
-      [mother.hull, mother.rig, mother.flag].reduce(
+      [mother.hull, mother.rig, mother.sails!, mother.flag].reduce(
         (sum, g) => sum + g.getAttribute('position').count / 3,
         0,
       ),
@@ -108,6 +108,7 @@ describe('Polyfork 离线资产适配', () => {
     expect(escort.geometry.getAttribute('position').count / 3).toBe(316)
     mother.hull.dispose()
     mother.rig.dispose()
+    mother.sails?.dispose()
     mother.flag.dispose()
     escort.geometry.dispose()
   })

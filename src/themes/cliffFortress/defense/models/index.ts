@@ -1,3 +1,6 @@
+import { autocannon, howitzer, torpedo } from './tierBranches'
+import { horn, commandpost, opscenter, jammer, obsballoon, airstrip, helipad, ourbiplane, ourheli, gunheli, seabomber, lander, rocketboat, jamship, submarine } from './modernForces'
+import { guardboat, gunsloop, torpedoboat, militia, musketeers, mgsquad, workshop, engineers, sappercamp, SOLDIERS } from './mobileForces'
 import { firearrow, naphtha, hotshot, incendiary, stakes, chain, mine, smartmine, ram, sapper, smokeboat } from './fireObstacles'
 import { kite, bomballoon, bombketch, volley, barrage } from './airRemote'
 import { createEraMothership } from './motherships'
@@ -20,7 +23,7 @@ export const TOWER_MODELS: Record<string, () => TowerModel> = {
 }
 export const BOAT_MODELS: Record<string, () => BoatModel> = {
   bombketch,
-  ram, sapper, smokeboat,
+  ram, sapper, smokeboat, guardboat, gunsloop, torpedoboat, lander, rocketboat, jamship, submarine,
   skiff: () => createBoatModel('skiff'),
   longboat: () => createBoatModel('longboat'),
   gunboat: () => createBoatModel('gunboat'),
@@ -59,10 +62,11 @@ export function getBoatModel(id: string): BoatModel {
 export { createMothershipModel as MOTHERSHIP_MODEL } from './mothership'
 
 /** P0-Ca: a distinct factory for each upgrade tier; old registries stay available. */
-export const TIER_MODELS: Record<import('./tiers').TierId | 'volley' | 'barrage' | 'firearrow' | 'naphtha' | 'hotshot' | 'incendiary', () => import('./contract').TierModel> = {
+export const TIER_MODELS: Record<import('./tiers').TierId | 'volley' | 'barrage' | 'firearrow' | 'naphtha' | 'hotshot' | 'incendiary' | 'militia' | 'musketeers' | 'mgsquad' | 'workshop' | 'engineers' | 'sappercamp' | 'horn' | 'commandpost' | 'opscenter' | 'jammer' | 'obsballoon' | 'airstrip' | 'helipad' | 'autocannon' | 'howitzer' | 'torpedo', () => import('./contract').TierModel> = {
   volley,
   barrage,
-  firearrow, naphtha, hotshot, incendiary,
+  autocannon, howitzer, torpedo,
+  firearrow, naphtha, hotshot, incendiary, militia, musketeers, mgsquad, workshop, engineers, sappercamp, horn, commandpost, opscenter, jammer, obsballoon, airstrip, helipad,
   arrow: () => createTierModel('arrow'),
   repeater: () => createTierModel('repeater'),
   musket: () => createTierModel('musket'),
@@ -109,6 +113,6 @@ export const ESCORT_MODELS: Record<1 | 2 | 3, () => import('./contract').BoatMod
   3: () => createEscort(3),
 }
 
-export const AIR_MODELS: Record<string, () => import('./contract').AirUnitModel> = { kite, bomballoon }
+export const AIR_MODELS: Record<string, () => import('./contract').AirUnitModel> = { kite, bomballoon, ourbiplane, ourheli, gunheli, seabomber }
 export const OBSTACLE_MODELS: Record<string, () => import('./contract').SeaObstacleModel> = { stakes, chain, mine, smartmine }
-export const SOLDIER_MODELS: Record<string, () => import('./contract').CrewModel> = {}
+export const SOLDIER_MODELS: Record<string, () => import('./contract').CrewModel> = SOLDIERS

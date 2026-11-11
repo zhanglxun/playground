@@ -28,19 +28,26 @@ describe('Cc 后勤建筑与打捞单位', () => {
   it('任务单六级、四个单位和巡逻艇注册准确；旧级仍在', () => {
     expect(Object.keys(UNIT_MODELS).sort()).toEqual([...units].sort())
     expect(Object.keys(TIER_MODELS).sort()).toEqual(
-      [...new Set([...TIER_LIST.map((t) => t.id), ...buildings, 'volley', 'barrage', 'firearrow', 'naphtha', 'hotshot', 'incendiary'])].sort(),
+      [...new Set([...TIER_LIST.map((t) => t.id), ...buildings, 'volley', 'barrage', 'firearrow', 'naphtha', 'hotshot', 'incendiary', 'militia', 'musketeers', 'mgsquad', 'workshop', 'engineers', 'sappercamp', 'horn', 'commandpost', 'opscenter', 'jammer', 'obsballoon', 'airstrip', 'helipad', 'autocannon', 'howitzer', 'torpedo'])].sort(),
     )
     expect(Object.keys(BOAT_MODELS).sort()).toEqual([
       'bombketch',
       'fireship',
+      'guardboat',
       'gunboat',
+      'gunsloop',
+      'jamship',
+      'lander',
       'longboat',
       'patrolboat',
       'raider',
       'ram',
+      'rocketboat',
       'sapper',
       'skiff',
       'smokeboat',
+      'submarine',
+      'torpedoboat',
       'transport',
     ])
   })

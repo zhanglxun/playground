@@ -28,6 +28,8 @@ export interface BoatModel {
 export interface MothershipModel {
   hull: BufferGeometry
   rig: BufferGeometry
+  sails?: BufferGeometry
+  missiles?: readonly Point[]
   flag: BufferGeometry
   flagPivot: Point
   addons: readonly [null, BufferGeometry | null, BufferGeometry | null]
