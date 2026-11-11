@@ -693,6 +693,11 @@ export interface TierDef {
   /** 工事链：半径内敌船航速降低 `slow`，登陆后洗劫间隔延长 `guard`（比例）；船会优先打它们。 */
   block?: { radius: number; slow: number; guard: number }
   /**
+   * 反舰导弹骚扰母船（1.18.0 Q4 / 1.18.3 R4.3）：母船在 `range` 米内就每 `interval` 秒远程打它一发，
+   * 削掉甲板上最多 `boats` 艘待放的小船，船体掉 `damage`（穿甲，按巨构倍率；决战前船体保底 60%）。
+   */
+  harass?: { range: number; interval: number; damage: number; boats: number }
+  /**
    * 火攻链：命中后点燃目标（每秒掉血、持续 `seconds` 秒）。对木构工事还会让它停火。
    */
   ignite?: { dps: number; seconds: number }
@@ -961,7 +966,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     unlockAct: 3,
     name: '反舰导弹',
     icon: '🎯',
-    blurb: '近现代 · 穿甲导弹，超远射程，专克铁甲与巨构；只打海面',
+    blurb: '近现代 · 穿甲导弹，超远射程，专克铁甲与巨构；只打海面。母船进入 120 米内就远程骚扰它（削甲板小船）',
     cost: 280,
     weapon: 'shell',
     range: 40,
@@ -970,6 +975,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     shellSpeed: 60,
     splash: 1.5,
     hp: 250,
+    harass: { range: 120, interval: 18, damage: 60, boats: 2 },
   },
   // ---- 防空链：破片，只打空中。第一幕末有火焰风筝，第二幕起有投弹气球（1.18.3 R2） ----
   {
@@ -1812,15 +1818,72 @@ export const TACTIC_TUNING = {
   gap: { air: 12, plate: 20, weight: { 1: 0, 2: 1.5, 3: 3 } as Readonly<Record<ActId, number>> },
 } as const
 
-/** 母船舷炮（第二幕加装后）：集结/出击时往岸边靠近一些，周期性炮击射程内最近的工事（只掉耐久，不会打死、不碰防线）。 */
+/**
+ * 母船实体化（1.18.3 R4 §7.2）：三条伤损线——
+ * - 船体 `hull`：所有伤害都扣（按巨构倍率），决战前保底 `floor`，决战里归零就沉、通关；
+ * - 帆 `sails`：火焰伤害另外烧帆，帆越破母船开得越慢（帆全毁时航速 × `sailSlow`）；
+ * - 甲板：爆破伤害另外炸甲板，每攒够 `deckPerBoat` 炸掉一艘待放的小船。
+ * 三种伤害各有用处，决战不会变成只堆反舰导弹。
+ */
+export const MOTHERSHIP = {
+  hull: 3600,
+  floor: 0.6,
+  sails: 500,
+  sailSlow: 0.55,
+  deckPerBoat: 160,
+  /** 命中判定半径（母船长约 36 米）。 */
+  radius: 10,
+}
+
+/** 护卫舰（1.18.3 R4.2）：巨构护甲、可击沉；第二幕起有舷炮（能打垮工事）。击沉后本幕少一路，下一幕补回。 */
+export const ESCORT = {
+  hp: { 1: 420, 2: 700, 3: 1000 } as Readonly<Record<ActId, number>>,
+  radius: 4,
+  guns: { fromAct: 2 as ActId, range: 34, damage: 8, interval: 7 },
+}
+
+/** 打沉一艘护卫舰的赏金。 */
+export const ESCORT_BOUNTY = 60
+
+/**
+ * 第三幕决战（1.18.3 R4.4）：总攻打退后母船不走，轮流开进各登陆口的决战泊位
+ * （登陆口那几条走廊里水够深、离登陆口最近的点），停 `hold` 秒：舷炮压制、导弹点名、放一波登陆船，再退出去换下一个口。
+ * 船体归零才通关。每一波登陆船比上一波多 `wave[1]` 点，守不住的防线迟早被压垮——一定有结局。
+ */
+export const DECISIVE = {
+  /** 泊位要求的离障碍距离（米）：母船块头大，窄水道进不去；开得进 `minDepth` 米以上的走廊才算泊位。 */
+  clearance: 12,
+  minDepth: 20,
+  /** 在泊位停多久（秒）、进出泊位的航速。 */
+  hold: 45,
+  speed: 2.2,
+  /** 停稳后多久放这一波、每一波的预算（基数, 每波递增）。 */
+  waveDelay: 6,
+  wave: [12, 6] as const,
+  /** 导弹（第三幕母船的导弹架）：射程、间隔、伤害（穿甲）。 */
+  missile: { range: 90, interval: 11, damage: 70 },
+  /** 决战里母船补船更快。 */
+  restockEvery: 2.5,
+}
+
+/**
+ * 母船舷炮（第二幕加装后）：集结/出击时往岸边靠近一些，周期性炮击射程内最近的工事。
+ * 1.18.3 R4.5：能打垮工事；每一炮之前 `warn` 秒发预备事件（炮口冒烟、音效），玩家看得见要挨炮。
+ */
 export const BROADSIDE = {
   fromAct: 2 as ActId,
   /** 集结时朝岛方向靠近走廊入口多少米（吊下水的小船排位同步外移）、靠近的速度。 */
   advance: 12,
   advanceSpeed: 1.5,
   range: 46,
-  damage: 6,
+  /**
+   * 爆破伤害：按材质结算，石构 ×1.25。一次进攻 7–10 炮，够拆掉一座没人修的一级工事（设计稿 §7.4 的量级）。
+   * 2026-11-11 扫参：28 时认真布防按 10 种开局 0/10 通关，12 时 2/10，8 时 5/10（R3 是 7/10）。
+   */
+  damage: 8,
   interval: 9,
+  /** 开炮前多少秒发预备事件（`broadsideReady`）。 */
+  warn: 2.5,
   /** 靠岸停稳后第一炮的等待。 */
   firstDelay: 4,
   speed: 30,
@@ -1897,6 +1960,8 @@ export const INCOME_SOURCES: readonly IncomeSource[] = [
  * 秒、单位/秒；全部确定性（散列，无随机数）。
  */
 export const ECONOMY = {
+  /** 每次进攻打退后，受损的工事回复这么多比例的耐久（1.18.3 R4.5：25% → 10%，以后由修理所补）。 */
+  assaultHeal: 0.1,
   /**
    * 村民集资（兜底）：钱包低于最便宜工事的价格、且已经这么多秒没有任何进账时，
    * 每秒进账 `rate`，补到够造一座一级箭塔为止（只补到门槛，不会越补越多）；每一幕最多补 `perAct`（约两座箭塔），

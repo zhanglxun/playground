@@ -5,6 +5,7 @@ import {
   BROADSIDE,
   COMMANDER,
   CORE,
+  ECONOMY,
   ENEMIES,
   IGNITE,
   TACTIC_TUNING,
@@ -220,38 +221,42 @@ describe('佯攻', () => {
 })
 
 describe('母船炮击', () => {
-  it('第二幕集结时母船靠岸开炮：只掉工事耐久、不会打成废墟、不碰防线耐久与金币', () => {
+  it('第二幕集结时母船靠岸开炮：每一炮前先发预备事件；能把工事打成废墟；不碰总部耐久（1.18.3 R4.5）', () => {
     const sim = new DefenseSim(PADS)
     sim.debugJump(2, 0)
     for (const pad of PADS) place(sim, pad.id, 'arrow')
     sim.debugAssaultNow()
-    const hp = (id: string) => sim.state.towers.get(id)!.hp
     let target = ''
-    const events = until(
-      sim,
-      () => {
-        const shot = sim.state.shells.find((s) => s.nonLethal)
-        if (shot && !target) {
-          target = shot.targetPad!
-          // 让这座工事只剩 3 点耐久：舷炮也只能把它打到 1。
+    let readyAt = -1
+    let firedAt = -1
+    let time = 0
+    for (let i = 0; i < 20 * 120 && !(target && sim.state.shells.every((x) => x.targetPad !== target)); i++) {
+      sim.step(0.05)
+      time += 0.05
+      for (const e of sim.drainEvents()) {
+        if (e.type === 'broadsideReady' && readyAt < 0) readyAt = time
+        if (e.type === 'broadside' && !e.small && !target) {
+          firedAt = time
+          target = e.padId
+          // 只剩 3 点耐久：舷炮这一发就把它打成废墟（R4.5 之前只能打到 1）。
           sim.state.towers.get(target)!.hp = 3
         }
-        return !!target && sim.state.shells.length === 0
-      },
-      120,
-    )
-    expect(events.some((e) => e.type === 'broadside' && e.padId === target)).toBe(true)
-    expect(sim.state.commander.phase).not.toBe('cruise')
-    expect(sim.state.towers.get(target)!.state).toBe('ok')
-    expect(hp(target)).toBe(1)
+      }
+    }
+    expect(target).not.toBe('')
+    expect(readyAt).toBeGreaterThan(0)
+    expect(firedAt - readyAt).toBeCloseTo(BROADSIDE.warn, 0)
+    expect(sim.state.towers.get(target)!.state).toBe('ruin')
     expect(sim.state.coreHp).toBe(CORE.maxHp)
     expect(sim.state.mothership.inshore).toBeGreaterThan(BROADSIDE.advance - 1)
   })
 
-  it('间隔长、伤害低：一次进攻里的炮击总量远不足以拆掉一座一级工事', () => {
-    expect(BROADSIDE.damage * Math.ceil(COMMANDER.muster / BROADSIDE.interval + 3)).toBeLessThan(
-      TIERS.arrow.hp / 2,
-    )
+  it('炮击量：一次进攻约十炮，打不垮一座满血的一级木构工事，两次不修就垮（设计稿 §7.4 的量级）', () => {
+    const shots = Math.ceil((COMMANDER.muster + 75) / BROADSIDE.interval)
+    const perAssault = BROADSIDE.damage * structureMultiplier('blast', TIERS.arrow.material) * shots
+    expect(perAssault).toBeLessThan(TIERS.arrow.hp)
+    // 进攻之间只回 10%（R4.5）：第二次进攻打完已经不够。
+    expect(perAssault * 2).toBeGreaterThan(TIERS.arrow.hp * (1 + ECONOMY.assaultHeal))
   })
 
   it('第一幕母船不开炮', () => {

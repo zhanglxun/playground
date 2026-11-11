@@ -241,8 +241,23 @@ export function eventCue(e: DefenseEvent, ctx: SfxContext): Cue | null {
     // 1.18.3 R3：海障被砸坏——木头断裂与铁索崩开的闷响（暂借火船自爆声，待听评）。
     case 'obstacleBroken':
       return voice('obstacleBroken', EVENT_VOICES.blast, at, -4)
+    // 1.18.3 R4：护卫舰的小舷炮轻一些，决战里母船的导弹借同一声（待听评）。
     case 'broadside':
-      return voice('broadside', EVENT_VOICES.broadside, at)
+      return voice(
+        e.missile ? 'broadside:missile' : e.small ? 'broadside:small' : 'broadside',
+        EVENT_VOICES.broadside,
+        at,
+        e.small ? -6 : e.missile ? -2 : 0,
+      )
+    // 1.18.3 R4.5：舷炮预备——借炮声的远处回声，压低 10 dB 当"装填、瞄准"（待听评）。
+    case 'broadsideReady':
+      return voice('broadsideReady', EVENT_VOICES.broadside, at, -10)
+    // 1.18.3 R4.3：反舰导弹骚扰命中母船（借火船自爆声，待听评）。
+    case 'harass':
+      return voice('harass', EVENT_VOICES.blast, at, -3)
+    // 1.18.3 R4：护卫舰 / 母船沉没（借大船沉没声，待听评）。
+    case 'shipSunk':
+      return voice(e.mother ? 'shipSunk:mother' : 'shipSunk', SINK.large, at, e.mother ? 3 : 0)
     case 'scout':
       return voice(
         `scout:${e.result}`,

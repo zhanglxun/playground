@@ -3,17 +3,22 @@ import {
   ACTS,
   BROADSIDE,
   COMMANDER,
+  DECISIVE,
   ENEMIES,
+  ESCORT,
+  MOTHERSHIP,
+  damageMultiplier,
   TACTICS,
   TACTIC_POOL,
   TACTIC_TUNING,
   type ActId,
+  type DamageType,
   type EnemyKind,
   type TacticId,
   type XZ,
 } from './defenseData'
 import type { Corridor, GateId, SeaMap } from './map/seaMap'
-import { buildRoute, type Route } from './routes'
+import { buildRoute, routePose, type Route } from './routes'
 
 /**
  * 海盗指挥官与海盗舰队（1.18.0 A1，试玩第一轮修订）：纯逻辑、确定性。
@@ -42,11 +47,22 @@ import { buildRoute, type Route } from './routes'
  * 整备期（`prep`）：游戏开局与每次过幕之后。母船停在海上待命，没有倒计时，等玩家「启航」才进入该幕巡航；
  * 期间可以建造、升级、拆除、重建、修理，但被动收入、刷包、打捞全部暂停（防止无限刷钱）。
  */
-export type CommanderPhase = 'prep' | 'cruise' | 'muster' | 'assault' | 'retreat'
+/** `decisive`：第三幕总攻打退之后的决战（1.18.3 R4.4），母船船体归零才通关。 */
+export type CommanderPhase = 'prep' | 'cruise' | 'muster' | 'assault' | 'retreat' | 'decisive'
 export type ScoutState = 'none' | 'out' | 'back' | 'lost'
 export type EscortMode = 'follow' | 'detach' | 'station' | 'rejoin'
 
 export interface EscortState {
+  /** 编号（被击沉后数组下标不变，炮弹按编号认船）。 */
+  uid: number
+  /** 耐久（1.18.3 R4.2：巨构护甲，可击沉）。 */
+  hp: number
+  maxHp: number
+  /** 被击沉了：本幕不再带队，下一幕补回；`sink` 是下沉动画进度 0→1。 */
+  sunk: boolean
+  sink: number
+  /** 舷炮的倒计时（第二幕起）。 */
+  gunTimer: number
   /** 在环线上的弧长位置。 */
   s: number
   /** 此刻的速度（≥ 0），方向见 `dir`。 */
@@ -71,6 +87,46 @@ export interface MothershipState {
   inshore: number
   inshoreDir: XZ
   broadsideTimer: number
+  /** 这一炮的预备事件发过了没有（R4.5）。 */
+  broadsideWarned: boolean
+  /** 船体耐久（1.18.3 R4.1）：决战前保底 `MOTHERSHIP.floor`。 */
+  hp: number
+  maxHp: number
+  /** 帆的完好度 0–1：火烧掉，越低开得越慢。 */
+  sails: number
+  /** 甲板攒下的爆破伤害（每攒够 `MOTHERSHIP.deckPerBoat` 炸掉一艘待放的小船）。 */
+  deck: number
+  /** 挨了反舰导弹骚扰后张满帆躲开的剩余秒数。 */
+  evade: number
+  /** 决战：开进某个登陆口的泊位（沿走廊 `corridor` 走到 `d` 米处）；null = 在环线上。 */
+  berth: { corridor: string; d: number } | null
+  /** 决战的进度。 */
+  decisive: DecisiveState | null
+  /** 下一艘护卫舰的编号。 */
+  escortSeq: number
+  /** 沿环线的航向：平时只朝前（+1）；决战里可以掉头走近路（-1）。 */
+  dir: 1 | -1
+}
+
+/** 决战（1.18.3 R4.4）：轮流开进各登陆口的泊位，停一阵，退出来换下一个口。 */
+export interface DecisiveState {
+  /** 这一轮去的泊位（`decisiveBerths` 的下标；-1 = 还没挑）、上一个去过的泊位。 */
+  index: number
+  last?: number
+  stage: 'sail' | 'in' | 'hold' | 'out'
+  timer: number
+  /** 已经放过几波登陆船（每波递增预算）；本次停泊的这一波放了没有。 */
+  waves: number
+  waved: boolean
+  missileTimer: number
+}
+
+/** 决战泊位：哪个登陆口、沿哪条走廊、开进去多少米。 */
+export interface Berth {
+  gate: GateId
+  corridor: string
+  d: number
+  toGate: number
 }
 
 /** 一路进攻：打哪个登陆口、走哪条走廊、谁带队（-1 = 母船，k = 第 k 艘护卫舰）。 */
@@ -116,8 +172,20 @@ export interface CommanderState {
 
 export const escortsFor = (act: ActId): number => Math.max(...ACTS[act].prongs) - 1
 
-function freshEscorts(count: number, motherS: number, ringLength: number): EscortState[] {
+function newEscort(uid: number, act: ActId): Omit<EscortState, 's' | 'v' | 'dir' | 'mode' | 'targetS'> {
+  return {
+    uid,
+    hp: ESCORT.hp[act],
+    maxHp: ESCORT.hp[act],
+    sunk: false,
+    sink: 0,
+    gunTimer: ESCORT.guns.interval,
+  }
+}
+
+function freshEscorts(count: number, motherS: number, ringLength: number, act: ActId): EscortState[] {
   return Array.from({ length: count }, (_, k) => ({
+    ...newEscort(k + 1, act),
     s: wrap(motherS - COMMANDER.escortGap * (k + 1), ringLength),
     v: 0,
     dir: 1 as const,
@@ -145,16 +213,115 @@ export function freshMothership(map: SeaMap, act: ActId = 1): MothershipState {
     stock: COMMANDER.stockMax,
     stockMax: COMMANDER.stockMax,
     restockTimer: 0,
-    escorts: freshEscorts(escortsFor(act), bestS, map.ring.length),
+    escorts: freshEscorts(escortsFor(act), bestS, map.ring.length, act),
     inshore: 0,
     inshoreDir: [0, 0],
     broadsideTimer: BROADSIDE.firstDelay,
+    broadsideWarned: false,
+    hp: MOTHERSHIP.hull,
+    maxHp: MOTHERSHIP.hull,
+    sails: 1,
+    deck: 0,
+    evade: 0,
+    berth: null,
+    decisive: null,
+    escortSeq: escortsFor(act) + 1,
+    dir: 1,
   }
 }
 
-/** 换幕或读档时把护卫舰补到这一幕的数量，全部回到编队。 */
-export function resetEscorts(m: MothershipState, act: ActId, ringLength: number): void {
-  m.escorts = freshEscorts(escortsFor(act), m.s, ringLength)
+/** 换幕或读档时把护卫舰补到这一幕的数量，全部回到编队（读档时 `sunk` 艘按存档标成已击沉）。 */
+export function resetEscorts(m: MothershipState, act: ActId, ringLength: number, sunk = 0): void {
+  m.escorts = freshEscorts(escortsFor(act), m.s, ringLength, act)
+  m.escortSeq = m.escorts.length + 1
+  for (const e of m.escorts.slice(m.escorts.length - Math.min(sunk, m.escorts.length))) {
+    e.sunk = true
+    e.sink = 1
+    e.hp = 0
+  }
+}
+
+/** 还能带队的护卫舰（没被击沉的）。 */
+export const liveEscorts = (m: MothershipState): EscortState[] => m.escorts.filter((e) => !e.sunk)
+
+/** 帆破了开得慢：航速倍率。 */
+export const sailFactor = (m: MothershipState): number =>
+  1 - (1 - m.sails) * (1 - MOTHERSHIP.sailSlow)
+
+/**
+ * 母船挨打（1.18.3 R4.1）：船体按巨构倍率掉耐久（决战前保底 60%）；火焰另外烧帆，爆破另外炸甲板上的小船。
+ * 返回炸掉了几艘小船、船沉没沉（只有决战里会沉）。
+ */
+export function damageMothership(
+  m: MothershipState,
+  amount: number,
+  dtype: DamageType | undefined,
+  decisive: boolean,
+): { boats: number; sunk: boolean } {
+  const hit = amount * (dtype ? damageMultiplier(dtype, 'colossus') : 1)
+  m.hp = Math.max(decisive ? 0 : m.maxHp * MOTHERSHIP.floor, Math.min(m.hp, m.hp - hit))
+  if (dtype === 'fire') m.sails = Math.max(0, m.sails - amount / MOTHERSHIP.sails)
+  let boats = 0
+  if (dtype === 'blast') {
+    m.deck += amount
+    while (m.deck >= MOTHERSHIP.deckPerBoat) {
+      m.deck -= MOTHERSHIP.deckPerBoat
+      if (m.stock > 0) {
+        m.stock--
+        boats++
+      }
+    }
+  }
+  return { boats, sunk: decisive && m.hp <= 0 }
+}
+
+/** 护卫舰挨打：巨构倍率，耐久归零就沉（返回是否这一下打沉的）。 */
+export function damageEscort(e: EscortState, amount: number, dtype: DamageType | undefined): boolean {
+  if (e.sunk) return false
+  e.hp -= amount * (dtype ? damageMultiplier(dtype, 'colossus') : 1)
+  if (e.hp > 0) return false
+  e.hp = 0
+  e.sunk = true
+  e.sink = 0.001
+  return true
+}
+
+/** 护卫舰此刻的世界位置（编队时在母船后面左右错开的那点偏移只是渲染效果，这里不算）。 */
+export function escortPosition(map: SeaMap, e: EscortState): { x: number; z: number } {
+  return map.ringPoint(e.s)
+}
+
+const berthCache = new WeakMap<SeaMap, Berth[]>()
+/**
+ * 决战泊位（1.18.3 R4.4）：每条走廊从环线入口往里走，一路离障碍 ≥ `DECISIVE.clearance` 能走到的最深处；
+ * 能开进 `DECISIVE.minDepth` 米以上的走廊才算。母船块头大，窄水道进不去，所以停在这里——这里进了岸炮射程。
+ * `toGate`：泊位离登陆口多远（挑泊位时越近越好）。
+ */
+export function decisiveBerths(map: SeaMap): Berth[] {
+  let list = berthCache.get(map)
+  if (list) return list
+  list = []
+  for (const corridor of map.corridors) {
+    const gate = map.gates.find((g) => g.id === corridor.gate)
+    if (!gate) continue
+    const route = buildRoute(corridor.id, corridor.points)
+    let depth = 0
+    for (let d = 0; d <= route.length; d += 1) {
+      const p = routePose(route, d)
+      if (map.clearance(p.x, p.z) < DECISIVE.clearance) break
+      depth = d
+    }
+    if (depth < DECISIVE.minDepth) continue
+    const p = routePose(route, depth)
+    list.push({
+      gate: gate.id,
+      corridor: corridor.id,
+      d: depth,
+      toGate: Math.hypot(p.x - gate.x, p.z - gate.z),
+    })
+  }
+  berthCache.set(map, list)
+  return list
 }
 
 /** 默认从巡航开始（测试与读档用）；新开局由 `DefenseSim` 传 `'prep'` 进整备期。 */
@@ -508,6 +675,13 @@ function formationFrame(map: SeaMap, corridor: Corridor) {
 
 /** 母船此刻的世界位置：环线位置 + 舷炮靠岸的偏移（渲染与舷炮都用它）。 */
 export function mothershipPosition(map: SeaMap, m: MothershipState): { x: number; z: number } {
+  if (m.berth) {
+    const k = map.corridors.find((x) => x.id === m.berth!.corridor)
+    if (k) {
+      const p = routePose(buildRoute(k.id, k.points), m.berth.d)
+      return { x: p.x, z: p.z }
+    }
+  }
   const p = map.ringPoint(m.s)
   return { x: p.x + m.inshoreDir[0] * m.inshore, z: p.z + m.inshoreDir[1] * m.inshore }
 }
@@ -581,8 +755,12 @@ export interface CommanderHost {
   tacticGap?(c: CommanderState): Partial<Record<TacticId, number>>
   /** 这次进攻的战术选好了。 */
   onTactic?(tactics: readonly TacticId[], c: CommanderState): void
-  /** 母船从 `from` 朝射程内最近的工事开一炮；返回 false = 射程内没有工事。 */
-  fireBroadside?(from: XZ, range: number, damage: number): boolean
+  /** 母船从 `from` 朝射程内最近的工事开一炮；返回 false = 射程内没有工事。护卫舰的舷炮也走这里（`small`）。 */
+  fireBroadside?(from: XZ, range: number, damage: number, small?: boolean): boolean
+  /** 母船舷炮再过几秒就开火（预备动作，1.18.3 R4.5）。 */
+  onBroadsideReady?(from: XZ): void
+  /** 决战：母船的导弹打射程内最值钱的工事；返回 false = 射程内没有工事。 */
+  fireMissile?(from: XZ, range: number, damage: number): boolean
   /** 一次进攻被打退。返回 true 表示整局结束（第三幕总攻打退 = 通关）。 */
   onAssaultCleared(c: CommanderState, climax: boolean): boolean
 }
@@ -609,8 +787,11 @@ function sailMothership(
   late = false,
 ) {
   const L = map.ring.length
+  // 帆被烧破开得慢；挨了导弹骚扰张满帆躲开（1.18.3 R4.1 / R4.3）。
+  const slow = sailFactor(m)
+  if (m.evade > 0) late = true
   if (target === undefined) {
-    m.v = approach(m.v, COMMANDER.cruiseSpeed, dt)
+    m.v = approach(m.v, (late ? COMMANDER.fullSail : COMMANDER.cruiseSpeed) * slow, dt)
     m.s = wrap(m.s + m.v * dt, L)
     return false
   }
@@ -621,7 +802,7 @@ function sailMothership(
     return m.v === 0
   }
   // 刹车曲线到最后一点点时留个蠕行速度，免得无限逼近到不了。
-  const top = late ? COMMANDER.fullSail : COMMANDER.cruiseSpeed
+  const top = (late ? COMMANDER.fullSail : COMMANDER.cruiseSpeed) * slow
   m.v = approach(m.v, Math.min(top, Math.max(0.25, brakeSpeed(d))), dt)
   m.s = wrap(m.s + Math.min(d, m.v * dt), L)
   return false
@@ -630,6 +811,10 @@ function sailMothership(
 function sailEscorts(map: SeaMap, m: MothershipState, dt: number) {
   const L = map.ring.length
   m.escorts.forEach((e, k) => {
+    if (e.sunk) {
+      e.sink = Math.min(1, e.sink + dt / 4)
+      return
+    }
     if (e.mode === 'follow') {
       // 跟在母船后面：速度 = 母船速度 + 追位修正。
       const slot = wrap(m.s - COMMANDER.escortGap * (k + 1), L)
@@ -674,7 +859,7 @@ function sailEscorts(map: SeaMap, m: MothershipState, dt: number) {
 function sourceReady(c: CommanderState, m: MothershipState, prong: Prong): boolean {
   if (prong.source < 0) return c.phase === 'muster' || c.phase === 'assault'
   const e = m.escorts[prong.source]
-  return !!e && e.mode === 'station' && (c.phase === 'muster' || c.phase === 'assault')
+  return !!e && !e.sunk && e.mode === 'station' && (c.phase === 'muster' || c.phase === 'assault')
 }
 
 /** 选好这次进攻：各路的登陆口、走廊、带队船；护卫舰脱离编队开过去。 */
@@ -691,7 +876,8 @@ function planAssault(c: CommanderState, m: MothershipState, host: CommanderHost)
     host.defenseScore,
     (gate) => travel(gate) * COMMANDER.travelWeight,
   )
-  const n = Math.min(prongCount(c), ranked.length, m.escorts.length + 1)
+  // 被击沉的护卫舰本幕不再带队：少一路（1.18.3 R4.2）。
+  const n = Math.min(prongCount(c), ranked.length, liveEscorts(m).length + 1)
   c.prongs = []
   const [first, ...rest] = ranked.slice(0, n)
   const main = first ? mainCorridor(map, first, m.s, c.timer) : null
@@ -705,7 +891,7 @@ function planAssault(c: CommanderState, m: MothershipState, host: CommanderHost)
     lowerTimer: 0,
   })
   // 其余各路：按目标顺序，每路挑离它最近的那艘空闲护卫舰（贪心，确定性）。
-  const free = new Set(m.escorts.map((_, k) => k))
+  const free = new Set(m.escorts.flatMap((e, k) => (e.sunk ? [] : [k])))
   for (const gate of rest) {
     let pick = -1,
       pickCorridor: Corridor | null = null,
@@ -764,17 +950,22 @@ export function stepCommander(
   const corridor = (id: string | null) => map.corridors.find((k) => k.id === id) ?? null
   // 补船：除了出击中，一直在补。
   if (c.phase !== 'assault' && m.stock < m.stockMax) {
+    const every = c.phase === 'decisive' ? DECISIVE.restockEvery : COMMANDER.restockEvery
     m.restockTimer += dt
-    while (m.restockTimer >= COMMANDER.restockEvery && m.stock < m.stockMax) {
-      m.restockTimer -= COMMANDER.restockEvery
+    while (m.restockTimer >= every && m.stock < m.stockMax) {
+      m.restockTimer -= every
       m.stock++
     }
   }
+  m.evade = Math.max(0, m.evade - dt)
   sailEscorts(map, m, dt)
+  stepEscortGuns(c, m, host, dt)
 
   // 集结、出击时，各路带队船停好了就一艘艘往下放船。
   const lowerBoats = () => {
     c.prongs.forEach((prong, index) => {
+      // 带队的护卫舰半路被击沉：这一路还没吊下水的船跟着沉了。
+      if (prong.source >= 0 && m.escorts[prong.source]?.sunk) prong.queue.length = 0
       if (!prong.queue.length || !sourceReady(c, m, prong)) return
       prong.lowerTimer -= dt
       if (prong.lowerTimer > 0) return
@@ -885,14 +1076,32 @@ export function stepCommander(
         c.lastHurt = c.landings > 0 || c.towersLost > 0
         const over = host.onAssaultCleared(c, climax)
         if (over) return
+        if (climax && c.act === 3) {
+          // 第三幕总攻打退：决战（1.18.3 R4.4）。母船不走了，轮流开进各登陆口的泊位，船体归零才通关。
+          for (const e of m.escorts) if (e.mode !== 'follow') e.mode = 'rejoin'
+          c.prongs = []
+          c.targetCorridor = null
+          c.targetGate = null
+          c.tactics = ['swarm']
+          c.scout = 'none'
+          c.phase = 'decisive'
+          c.timer = 0
+          m.stockMax = COMMANDER.climaxStockMax
+          m.decisive = { index: -1, stage: 'sail', timer: 0, waves: 0, waved: false, missileTimer: 0 }
+          host.onPhase('decisive', c)
+          return
+        }
         if (climax) {
           c.act = Math.min(3, c.act + 1) as ActId
           c.assault = 0
           c.actTactics = []
           m.stockMax = COMMANDER.stockMax
-          // 新的一幕多一艘护卫舰：从母船后面跟上来。
+          // 新的一幕：被击沉的护卫舰补回来，再多一艘，都从母船后面跟上来（1.18.3 R4.2）。
+          m.escorts = m.escorts.filter((e) => !e.sunk)
+          for (const e of m.escorts) e.hp = e.maxHp = ESCORT.hp[c.act]
           while (m.escorts.length < escortsFor(c.act))
             m.escorts.push({
+              ...newEscort(m.escortSeq++, c.act),
               s: wrap(m.s - COMMANDER.escortGap * (m.escorts.length + 1), map.ring.length),
               v: 0,
               dir: 1,
@@ -916,6 +1125,9 @@ export function stepCommander(
     case 'prep':
       // 母船待命：慢慢刹停，不倒计时。
       break
+    case 'decisive':
+      stepDecisive(c, m, host, dt)
+      break
     case 'retreat': {
       c.timer -= dt
       sailMothership(map, m, undefined, dt)
@@ -931,10 +1143,148 @@ export function stepCommander(
   stepBroadside(c, m, host, dt)
 }
 
+/**
+ * 决战（1.18.3 R4.4）：开到下一个泊位所在走廊的入口 → 沿走廊开进去 → 停 `DECISIVE.hold` 秒
+ * （舷炮照常、导弹点名、放一波登陆船）→ 退回环线 → 换下一个登陆口。
+ */
+function stepDecisive(c: CommanderState, m: MothershipState, host: CommanderHost, dt: number) {
+  const map = host.map
+  const d = m.decisive
+  const berths = decisiveBerths(map)
+  if (!d || !berths.length) return
+  // 挑泊位：顺航向的距离 + 3 × 泊位离登陆口的距离，越小越好；不连着去同一个登陆口（两个口轮流压）。
+  // 母船只朝一个方向开，只按登陆口挑的话常常要绕大半圈（实测 215 秒才开到第一个泊位）。
+  if (d.index < 0 || d.index >= berths.length) {
+    const lastGate = d.last !== undefined ? berths[d.last]?.gate : undefined
+    const others = berths.some((b) => b.gate !== lastGate)
+    let pick = 0
+    let best = Infinity
+    berths.forEach((b, i) => {
+      if (others && b.gate === lastGate) return
+      const k = map.corridors.find((x) => x.id === b.corridor)
+      const score = (k ? Math.abs(ringDelta(map, m.s, k.ringS)) : Infinity) + 3 * b.toGate
+      if (score < best) {
+        best = score
+        pick = i
+      }
+    })
+    d.index = pick
+  }
+  const berth = berths[d.index]!
+  const corridor = map.corridors.find((k) => k.id === berth.corridor)
+  if (!corridor) return
+  const speed = DECISIVE.speed * sailFactor(m)
+  switch (d.stage) {
+    case 'sail':
+      m.inshore = Math.max(0, m.inshore - BROADSIDE.advanceSpeed * dt)
+      if (sailShortWay(map, m, corridor.ringS, dt) && m.inshore <= 0) {
+        m.dir = 1
+        d.stage = 'in'
+        m.berth = { corridor: corridor.id, d: 0 }
+      }
+      break
+    case 'in':
+      m.v = 0
+      m.berth = { corridor: corridor.id, d: Math.min(berth.d, (m.berth?.d ?? 0) + speed * dt) }
+      if (m.berth.d >= berth.d - 1e-6) {
+        d.stage = 'hold'
+        d.timer = DECISIVE.hold
+        d.waved = false
+        d.missileTimer = DECISIVE.missile.interval / 2
+        m.broadsideTimer = BROADSIDE.firstDelay
+        m.broadsideWarned = false
+      }
+      break
+    case 'hold': {
+      m.v = 0
+      d.timer -= dt
+      const at = mothershipPosition(map, m)
+      // 放一波登陆船：沿泊位所在的走廊冲登陆口；一波比一波多。
+      if (!d.waved && d.timer <= DECISIVE.hold - DECISIVE.waveDelay) {
+        d.waved = true
+        const budget = DECISIVE.wave[0] + DECISIVE.wave[1] * d.waves
+        d.waves++
+        const squad = composeSquad({ ...c, assault: ACTS[3].assaults }, budget, m.stock)
+        squad.forEach((kind, i) => {
+          if (m.stock <= 0) return
+          const ok = host.dispatch(
+            kind,
+            boatRoute(map, corridor, i, `${corridor.id}#决战${d.waves}.${i}`),
+            { wait: COMMANDER.lateLaunch + i * COMMANDER.dispatchGap, prong: 0, role: 'assault' },
+          )
+          if (ok) m.stock--
+        })
+      }
+      // 导弹：第三幕母船的导弹架，点射程内最值钱的工事。
+      d.missileTimer -= dt
+      if (d.missileTimer <= 0)
+        d.missileTimer = host.fireMissile?.([at.x, at.z], DECISIVE.missile.range, DECISIVE.missile.damage)
+          ? DECISIVE.missile.interval
+          : 3
+      if (d.timer <= 0) d.stage = 'out'
+      break
+    }
+    case 'out':
+      m.v = 0
+      m.berth = { corridor: corridor.id, d: Math.max(0, (m.berth?.d ?? 0) - speed * dt) }
+      if (m.berth.d <= 0) {
+        m.berth = null
+        d.stage = 'sail'
+        d.last = d.index
+        d.index = -1
+      }
+      break
+  }
+}
+
+/**
+ * 决战里母船走近路：沿环线朝近的那一边开（必要时掉头），张满帆（帆破了照样慢），到点刹停。
+ * 平时母船只朝前开（1.18.0 试玩反馈），只有决战放开——绕大半圈才到泊位，决战会拖到四分钟以上。
+ */
+function sailShortWay(map: SeaMap, m: MothershipState, target: number, dt: number): boolean {
+  const L = map.ring.length
+  const delta = ringDelta(map, m.s, target)
+  if (Math.abs(delta) < 0.3) {
+    m.v = approach(m.v, 0, dt)
+    return m.v < 0.05
+  }
+  const dir = delta > 0 ? 1 : -1
+  if (dir !== m.dir) {
+    // 掉头：先刹停，再换方向（渲染里船头跟着航向慢慢转过来）。
+    m.v = approach(m.v, 0, dt)
+    if (m.v > 0.05) {
+      m.s = wrap(m.s + m.dir * m.v * dt, L)
+      return false
+    }
+    m.dir = dir
+  }
+  const top = COMMANDER.fullSail * sailFactor(m)
+  m.v = approach(m.v, Math.min(top, Math.max(0.25, brakeSpeed(Math.abs(delta)))), dt)
+  m.s = wrap(m.s + dir * Math.min(Math.abs(delta), m.v * dt), L)
+  return false
+}
+
+/** 护卫舰的舷炮（1.18.3 R4.2，第二幕起）：停在走廊入口带队时，打射程内最近的工事。 */
+function stepEscortGuns(c: CommanderState, m: MothershipState, host: CommanderHost, dt: number) {
+  if (c.act < ESCORT.guns.fromAct) return
+  for (const e of m.escorts) {
+    if (e.sunk || e.mode !== 'station') continue
+    e.gunTimer -= dt
+    if (e.gunTimer > 0) continue
+    const at = escortPosition(host.map, e)
+    e.gunTimer = host.fireBroadside?.([at.x, at.z], ESCORT.guns.range, ESCORT.guns.damage, true)
+      ? ESCORT.guns.interval
+      : 3
+  }
+}
+
 /** 舷炮：第二幕起，集结/出击时母船朝岸边靠近，停稳后周期性炮击射程内最近的工事；其余时候退回环线。 */
 function stepBroadside(c: CommanderState, m: MothershipState, host: CommanderHost, dt: number) {
+  // 决战里停在泊位上的时候照样开舷炮（泊位已经贴近登陆口，不用再往岸边靠）。
+  const berthed = c.phase === 'decisive' && m.decisive?.stage === 'hold'
   const k = host.map.corridors.find((x) => x.id === c.targetCorridor)
   const on =
+    !berthed &&
     c.act >= BROADSIDE.fromAct &&
     (c.phase === 'muster' || c.phase === 'assault') &&
     !!k &&
@@ -943,13 +1293,21 @@ function stepBroadside(c: CommanderState, m: MothershipState, host: CommanderHos
     const { nx, nz } = formationFrame(host.map, k)
     m.inshoreDir = [nx, nz]
   }
-  const goal = on ? BROADSIDE.advance : 0
-  const step = BROADSIDE.advanceSpeed * dt
-  m.inshore += Math.max(-step, Math.min(step, goal - m.inshore))
-  if (!on || m.inshore < BROADSIDE.advance - 0.5) return
+  if (c.phase !== 'decisive') {
+    const goal = on ? BROADSIDE.advance : 0
+    const step = BROADSIDE.advanceSpeed * dt
+    m.inshore += Math.max(-step, Math.min(step, goal - m.inshore))
+  }
+  if (!berthed && (!on || m.inshore < BROADSIDE.advance - 0.5)) return
   m.broadsideTimer -= dt
-  if (m.broadsideTimer > 0) return
   const at = mothershipPosition(host.map, m)
+  // 预备动作（R4.5）：开炮前 `warn` 秒先发事件，炮口冒烟、音效，玩家看得见要挨炮。
+  if (!m.broadsideWarned && m.broadsideTimer <= BROADSIDE.warn) {
+    m.broadsideWarned = true
+    host.onBroadsideReady?.([at.x, at.z])
+  }
+  if (m.broadsideTimer > 0) return
+  m.broadsideWarned = false
   // 射程内没有工事就过几秒再看（玩家可能刚建）。
   m.broadsideTimer = host.fireBroadside?.([at.x, at.z], BROADSIDE.range, BROADSIDE.damage)
     ? BROADSIDE.interval

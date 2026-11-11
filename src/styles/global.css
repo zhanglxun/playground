@@ -5386,6 +5386,11 @@ button:disabled {
   color: #a3352b;
 }
 
+/* 1.18.3 R4：母船船体（受过伤或决战时才显示），暗红填充与总部的绿区分开。 */
+.defense-corebar-main.ship .defense-corebar-fill {
+  background: #8c2f2b;
+}
+
 .defense-corebar.low .defense-corebar-fill {
   background: #d9483b;
 }

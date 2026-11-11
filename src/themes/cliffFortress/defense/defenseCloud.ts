@@ -84,6 +84,10 @@ export function toPayload(
     salvaged: checkpoint.salvaged ?? [],
     // 1.18.3 R3：海障进 payload（jsonb），不动表结构；旧客户端读到多出来的键会忽略。
     ...(checkpoint.obstacles?.length ? { obstacles: checkpoint.obstacles } : {}),
+    // 1.18.3 R4：母船伤损、被击沉的护卫舰、决战中——也只进 payload。
+    ...(checkpoint.mothership ? { mothership: checkpoint.mothership } : {}),
+    ...(checkpoint.escortsSunk ? { escortsSunk: checkpoint.escortsSunk } : {}),
+    ...(checkpoint.decisive ? { decisive: true } : {}),
     ...(checkpoint.commander ? { commander: checkpoint.commander } : {}),
     ...(checkpoint.income ? { income: checkpoint.income } : {}),
     flags: { tutorialDone },
@@ -144,6 +148,9 @@ export function fromRow(row: unknown): DefenseCloudRaw | null {
       commander: p.commander,
       income: p.income,
       obstacles: p.obstacles,
+      mothership: p.mothership,
+      escortsSunk: p.escortsSunk,
+      decisive: p.decisive,
     },
     tutorialDone: flags.tutorialDone === true,
     sync: {

@@ -70,6 +70,24 @@ export function DefenseHudView({
               {view.coreHp}/{view.coreMax}
             </span>
           </div>
+          {view.mothershipHull && (
+            <div
+              className="defense-corebar-main ship"
+              aria-label={`海盗母船船体 ${view.mothershipHull.hull}%`}
+            >
+              <span>🏴 {view.mothershipHull.decisive ? '决战 · 母船' : '母船'}</span>
+              <span className="defense-corebar-track">
+                <span
+                  className="defense-corebar-fill"
+                  style={{ width: `${view.mothershipHull.hull}%` }}
+                />
+              </span>
+              <span>
+                {view.mothershipHull.hull}%
+                {view.mothershipHull.sails < 100 ? ` · 帆 ${view.mothershipHull.sails}%` : ''}
+              </span>
+            </div>
+          )}
           <div className="defense-corebar-chips" aria-hidden="true">
             {summary.map((text) => (
               <span key={text}>{text}</span>

@@ -209,6 +209,14 @@ export function playCampaign(
     for (const tower of sim.state.towers.values())
       if (tower.state === 'ruin' && sim.rebuild(tower.padId).ok) rebuilt = true
     if (rebuilt) return true
+    // 1.18.3 R4.5：舷炮能打垮工事、进攻后只回 10% 耐久——认真的玩家把掉到一半以下的工事修好（最伤的先修）。
+    if (careful) {
+      const hurt = [...sim.state.towers.values()]
+        .filter((t) => t.state === 'ok' && t.hp < t.maxHp * 0.5)
+        .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)
+      for (const t of hurt)
+        if (sim.state.coins >= sim.repairCost(t.padId) + 80 && sim.repair(t.padId).ok) return true
+    }
     if (strategy === 'logisticsOnly') return buildLogistics()
     const targets = new Set(c.prongs.map((p) => p.gate))
     // 第三幕两个口都开着，幕末总攻打哪个口事先不知道：认真的玩家两边均衡布防（弱的口先补），

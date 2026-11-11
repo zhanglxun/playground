@@ -183,7 +183,8 @@ describe('simulation events → sounds (real act-3 fights)', () => {
     // 音色映射另有单测（defenseSfx.test.ts）。
     for (const family of ['shot:fortress', 'shot:bunker', 'shot:machinegun', 'shot:musket', 'shot:arrow', 'shot:coastal', 'shot:mortar', 'shot:cannon', 'shot:trebuchet', 'shot:asm', 'impact:shell', 'impact:bullet', 'impact:arrow', 'stone:ground', 'enemy:shell', 'enemy:arrow', 'sink:small', 'sink:large', 'sink:marine', 'towerHit:wood', 'towerHit:stone', 'towerHit:concrete', 'towerDown:wood', 'towerDown:concrete', 'launch:assault', 'landed', 'raidHq', 'broadside', 'horn:3'])
       expect(keys, family).toContain(family)
-  })
+    // 里面跑了一整局机器人（§0 第 6 条：整局测试给 120 秒），全仓并行时 5 秒默认超时会偶发超时。
+  }, 120_000)
 
   it('anti-air towers have a sound but cannot fire until air units exist', () => {
     for (const tier of ['flak', 'sam'] as const) {

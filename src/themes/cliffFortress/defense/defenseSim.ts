@@ -5,6 +5,9 @@ import {
   CHAINS,
   COMMANDER,
   ECONOMY,
+  ESCORT,
+  ESCORT_BOUNTY,
+  MOTHERSHIP,
   INCOME_SOURCES,
   IGNITE,
   OBSTACLE,
@@ -66,9 +69,13 @@ import { tierAnchor } from './tierModels'
 import { parseCheckpoint, type DefenseCheckpoint } from './defenseSave'
 import { seaMap, type Corridor, type SeaMap } from './map/seaMap'
 import {
+  damageEscort,
+  damageMothership,
+  escortPosition,
   freshCommander,
   freshMothership,
   isClimax,
+  mothershipPosition,
   ringAhead,
   resetEscorts,
   rushMainCorridor,
@@ -191,6 +198,8 @@ export interface Tower {
   recoil: number
   /** 1.18.3 R3：被点燃的剩余秒数（木构被火打中后停火几秒）。 */
   burning?: number
+  /** 1.18.3 R4.3：反舰导弹骚扰母船的倒计时（运行时状态，不存档）。 */
+  harassCd?: number
 }
 
 /**
@@ -216,7 +225,11 @@ export interface Shell {
   splash: number
   targetEnemy?: number
   targetPad?: string
-  /** 母船舷炮的炮弹：只掉耐久，不会把工事打成废墟。 */
+  /** 1.18.3 R4：打母船（0）或护卫舰（编号 `uid`）的弹。 */
+  targetShip?: number
+  /** 1.18.3 R4.3：反舰导弹的远程骚扰——命中削掉母船甲板上最多这么多艘小船。 */
+  harass?: number
+  /** 只掉耐久、不会把工事打成废墟（R4.5 之后舷炮也能打垮工事，目前没有弹用它）。 */
   nonLethal?: boolean
   /** 我方工事打出的弹：开火的等级（音效按它区分石弹与炮弹口径）。 */
   tier?: TierId
@@ -282,7 +295,21 @@ export type DefenseEvent =
   /** 1.18.3 R3：海障被撞角船 / 破障艇砸坏了。 */
   | { type: 'obstacleBroken'; padId: string; x: number; z: number }
   /** 母船舷炮开火：从 (x, z) 朝 `padId` 那座工事。 */
-  | { type: 'broadside'; x: number; z: number; padId: string }
+  | {
+      type: 'broadside'
+      x: number
+      z: number
+      padId: string
+      /** 护卫舰的小舷炮（R4.2）；`missile` = 决战里母船的导弹（R4.4）。 */
+      small?: boolean
+      missile?: boolean
+    }
+  /** 1.18.3 R4.5：母船舷炮再过几秒就开火（预备动作：炮口冒烟、音效）。 */
+  | { type: 'broadsideReady'; x: number; z: number }
+  /** 1.18.3 R4.3：反舰导弹骚扰命中母船，甲板上的小船被炸掉 `boats` 艘。 */
+  | { type: 'harass'; x: number; z: number; boats: number }
+  /** 1.18.3 R4：护卫舰被击沉（`mother` = 决战里母船被击沉）。 */
+  | { type: 'shipSunk'; x: number; z: number; mother: boolean }
   | { type: 'scout'; result: 'back' | 'lost'; gate: string | null }
   | { type: 'assaultClear'; act: ActId; climax: boolean; reward: number }
   | { type: 'actClear'; act: ActId; reward: number }
@@ -410,12 +437,16 @@ export class DefenseSim {
       },
       onPhase: (phase, c) => {
         if (phase === 'muster') this.checkpoint = this.save()
+        // 决战开始时存一次：决战里退出或失守，从决战开头重来（不用再打一遍第三幕总攻）。
+        if (phase === 'decisive') this.checkpoint = this.snapshot()
         if (phase === 'cruise') refreshWrecks(this.state.logistics, c.act, c.totalAssaults)
         this.events.push({ type: 'commander', phase, gate: c.targetGate, act: c.act })
       },
       onTactic: (tactics, c) =>
         this.events.push({ type: 'tactic', tactics: [...tactics], act: c.act }),
-      fireBroadside: (from, range, damage) => this.fireBroadside(from, range, damage),
+      fireBroadside: (from, range, damage, small) => this.fireBroadside(from, range, damage, small),
+      onBroadsideReady: (from) => this.events.push({ type: 'broadsideReady', x: from[0], z: from[1] }),
+      fireMissile: (from, range, damage) => this.fireMissile(from, range, damage),
       onAssaultCleared: (c, climax) => this.assaultCleared(c, climax),
     }
   }
@@ -543,20 +574,17 @@ export class DefenseSim {
     if (c.landings === 0)
       this.income('zeroLanding', ECONOMY.zeroLanding[0] + ECONOMY.zeroLanding[1] * c.act)
     s.coreHp = Math.min(s.coreMax, s.coreHp + 2)
-    // 受损但没被摧毁的工事，进攻间隙回复 25% 耐久。
+    // 受损但没被摧毁的工事，进攻间隙回复一点耐久（1.18.3 R4.5：25% → 10%，以后由修理所补）。
     for (const tower of s.towers.values())
-      if (tower.state === 'ok') tower.hp = Math.min(tower.maxHp, tower.hp + tower.maxHp * 0.25)
+      if (tower.state === 'ok')
+        tower.hp = Math.min(tower.maxHp, tower.hp + tower.maxHp * ECONOMY.assaultHeal)
     this.events.push({ type: 'assaultClear', act: c.act, climax, reward })
     s.best = Math.max(s.best, c.act * 10 + c.assault + 1)
     if (climax) {
       const actReward = ACTS[c.act].reward
       this.income('act', actReward)
       this.events.push({ type: 'actClear', act: c.act, reward: actReward })
-      if (c.act === 3) {
-        s.phase = 'victory'
-        this.events.push({ type: 'victory' })
-        return true
-      }
+      // 第三幕总攻打退不再直接通关：进决战，母船船体归零才通关（1.18.3 R4.4，见 `sinkMothership`）。
     }
     return false
   }
@@ -1030,8 +1058,20 @@ export class DefenseSim {
   save(): DefenseCheckpoint {
     const s = this.state
     const c = s.commander
-    if ((c.phase === 'assault' || c.phase === 'muster' || s.phase === 'over') && this.checkpoint)
+    if (
+      (c.phase === 'assault' || c.phase === 'muster' || c.phase === 'decisive' || s.phase === 'over') &&
+      this.checkpoint
+    )
       return structuredClone({ ...this.checkpoint, best: s.best })
+    return this.snapshot()
+  }
+
+  /** 此刻的检查点（不管在不在两次进攻之间）：`save` 与决战开头的存档点用。 */
+  private snapshot(): DefenseCheckpoint {
+    const s = this.state
+    const c = s.commander
+    const m = s.mothership
+    const escortsSunk = m.escorts.filter((e) => e.sunk).length
     const salvaged = s.logistics.wrecks.filter((w) => w.done).map((w) => w.id)
     const obstacles = [...s.obstacles.values()].map((o) => ({
       padId: o.padId,
@@ -1050,6 +1090,10 @@ export class DefenseSim {
       ...(c.phase === 'prep' ? { prep: true as const } : {}),
       ...(salvaged.length ? { salvaged } : {}),
       ...(obstacles.length ? { obstacles } : {}),
+      // 1.18.3 R4：母船伤损、本幕被击沉的护卫舰、决战中（都是可选字段，不提版本号）。
+      ...(m.hp < m.maxHp || m.sails < 1 ? { mothership: { hp: m.hp, sails: m.sails } } : {}),
+      ...(escortsSunk ? { escortsSunk } : {}),
+      ...(c.phase === 'decisive' ? { decisive: true as const } : {}),
       act: c.act,
       assault: c.assault,
       totalAssaults: c.totalAssaults,
@@ -1088,9 +1132,9 @@ export class DefenseSim {
         ]),
       ),
     })
-    // 读档回到「两次进攻之间」：从短巡航重新开始；只有存档时就在整备期，才回整备期。
+    // 读档回到「两次进攻之间」：从短巡航重新开始；只有存档时就在整备期，才回整备期；决战存档回到决战开头。
     Object.assign(s.commander, freshCommander(), {
-      phase: save.prep ? 'prep' : 'cruise',
+      phase: save.decisive ? 'decisive' : save.prep ? 'prep' : 'cruise',
       act: save.act,
       assault: save.assault,
       totalAssaults: save.totalAssaults,
@@ -1102,11 +1146,18 @@ export class DefenseSim {
     // 包、车、艇、箱子不存档，读档后重新生成；已打捞的沉船点按幕记录。
     s.logistics.wreckAct = save.act
     for (const w of s.logistics.wrecks) w.done = !!save.salvaged?.includes(w.id)
-    s.mothership.s = save.mothershipS % this.map.ring.length
-    s.mothership.v = 0
-    resetEscorts(s.mothership, save.act, this.map.ring.length)
-    if (isClimax(s.commander)) s.mothership.stockMax = COMMANDER.climaxStockMax
-    s.mothership.stock = s.mothership.stockMax
+    const m = s.mothership
+    m.s = save.mothershipS % this.map.ring.length
+    m.v = 0
+    resetEscorts(m, save.act, this.map.ring.length, save.escortsSunk ?? 0)
+    if (save.mothership) {
+      m.hp = Math.min(m.maxHp, save.mothership.hp)
+      m.sails = save.mothership.sails
+    }
+    if (isClimax(s.commander)) m.stockMax = COMMANDER.climaxStockMax
+    m.stock = m.stockMax
+    if (save.decisive)
+      m.decisive = { index: -1, stage: 'sail', timer: 0, waves: 0, waved: false, missileTimer: 0 }
     this.checkpoint = structuredClone(save)
     return true
   }
@@ -1914,7 +1965,12 @@ export class DefenseSim {
   }
 
   /** 母船舷炮：朝射程内最近的工事打一发（只掉耐久）。 */
-  private fireBroadside(from: readonly [number, number], range: number, damage: number): boolean {
+  private fireBroadside(
+    from: readonly [number, number],
+    range: number,
+    damage: number,
+    small = false,
+  ): boolean {
     const target = this.nearestTower(from[0], from[1], range)
     if (!target || this.state.shells.length >= LIMITS.projectiles) return false
     const pad = this.getPad(target.padId)!
@@ -1934,10 +1990,163 @@ export class DefenseSim {
       damage,
       splash: 0,
       targetPad: target.padId,
-      nonLethal: true,
     })
-    this.events.push({ type: 'broadside', x: from[0], z: from[1], padId: target.padId })
+    this.events.push({
+      type: 'broadside',
+      x: from[0],
+      z: from[1],
+      padId: target.padId,
+      ...(small ? { small: true } : {}),
+    })
     return true
+  }
+
+  /**
+   * 决战里母船的导弹（1.18.3 R4.4）：点射程内**最值钱**的开火工事（累计投入最高），穿甲、能打垮。
+   * 舷炮打最近的、导弹打最贵的——两样轮流压，玩家不能只靠把重炮藏在后排。
+   */
+  private fireMissile(from: readonly [number, number], range: number, damage: number): boolean {
+    if (this.state.shells.length >= LIMITS.projectiles) return false
+    let best: Tower | null = null
+    let bestValue = -1
+    for (const tower of this.state.towers.values()) {
+      if (tower.state !== 'ok' || !TIERS[tower.kind].weapon) continue
+      const pad = this.getPad(tower.padId)!
+      if (Math.hypot(pad.x - from[0], pad.z - from[1]) > range) continue
+      const value = totalInvestment(tower.kind)
+      if (value > bestValue) {
+        bestValue = value
+        best = tower
+      }
+    }
+    if (!best) return false
+    const pad = this.getPad(best.padId)!
+    const dist = Math.hypot(from[0] - pad.x, from[1] - pad.z)
+    this.state.shells.push({
+      id: this.nextId++,
+      sx: from[0],
+      sy: 6,
+      sz: from[1],
+      ex: pad.x,
+      ez: pad.z,
+      ey: (pad.lift ?? 0) + 1.8 * (pad.scale ?? 1),
+      t: 0,
+      duration: Math.max(0.6, dist / 45),
+      weapon: 'shell',
+      dtype: 'ap',
+      damage,
+      splash: 0,
+      targetPad: best.padId,
+    })
+    this.events.push({ type: 'broadside', x: from[0], z: from[1], padId: best.padId, missile: true })
+    return true
+  }
+
+  /**
+   * 工事能打的大船（1.18.3 R4）：射程内最近的护卫舰或母船，按 `prefer` 里「巨构」的位置排名；
+   * 排名比现有目标好（数字更小）才换。决战之外母船船体到了保底就不算目标。返回目标位置与编号（0 = 母船）。
+   */
+  private shipTarget(
+    def: TierDef,
+    pad: PadDef,
+    rankToBeat: number,
+  ): { x: number; z: number; id: number } | null {
+    // 小船优先：护卫舰和决战之外的母船只在射程内没有别的船可打时才打（排在所有小船之后）；
+    // 决战里的母船按「巨构」在 `prefer` 里的位置排（重击链仅次于铁甲）。
+    // 实测：让重炮在总攻时优先打停在走廊口的护卫舰，炮弹全耗在 1000 血的大船上，登陆船趁机冲上来。
+    const decisive = this.state.commander.phase === 'decisive'
+    const at = def.prefer.indexOf('colossus')
+    const rank = decisive && at >= 0 ? at : def.prefer.length + 1
+    if (rank >= rankToBeat) return null
+    const m = this.state.mothership
+    let best: { x: number; z: number; id: number } | null = null
+    let bestD = Infinity
+    const floor = this.state.commander.phase !== 'decisive' && m.hp <= m.maxHp * MOTHERSHIP.floor + 1e-6
+    if (!floor) {
+      const p = mothershipPosition(this.map, m)
+      const d = Math.hypot(p.x - pad.x, p.z - pad.z)
+      if (d <= def.range + MOTHERSHIP.radius) {
+        best = { ...p, id: 0 }
+        bestD = d
+      }
+    }
+    for (const e of m.escorts) {
+      if (e.sunk || (decisive && best)) continue
+      const p = escortPosition(this.map, e)
+      const d = Math.hypot(p.x - pad.x, p.z - pad.z)
+      if (d <= def.range + ESCORT.radius && d < bestD) {
+        best = { ...p, id: e.uid }
+        bestD = d
+      }
+    }
+    return best
+  }
+
+  /** 反舰导弹骚扰（1.18.0 Q4 / 1.18.3 R4.3）：母船进了超远射程就慢慢装填、打一发，命中削甲板小船。 */
+  private stepHarass(
+    tower: Tower,
+    harass: NonNullable<TierDef['harass']>,
+    pad: PadDef,
+    dt: number,
+  ): void {
+    const at = mothershipPosition(this.map, this.state.mothership)
+    const d = Math.hypot(at.x - pad.x, at.z - pad.z)
+    if (d > harass.range) return
+    tower.harassCd = (tower.harassCd ?? harass.interval / 2) - dt
+    if (tower.harassCd > 0 || this.state.shells.length >= LIMITS.projectiles) return
+    tower.harassCd = harass.interval
+    const sy = (pad.lift ?? 0) + 2
+    this.state.shells.push({
+      id: this.nextId++,
+      weapon: 'shell',
+      dtype: 'ap',
+      damage: harass.damage,
+      splash: 0,
+      targetShip: 0,
+      harass: harass.boats,
+      tier: tower.kind,
+      sx: pad.x,
+      sy,
+      sz: pad.z,
+      ex: at.x,
+      ez: at.z,
+      ey: -9,
+      t: 0,
+      duration: Math.max(0.8, d / 60),
+    })
+    this.events.push({ type: 'shot', weapon: 'shell', padId: tower.padId, x: pad.x, y: sy, z: pad.z })
+  }
+
+  /** 母船挨了一发（1.18.3 R4.1）：三条伤损线结算；决战里船体归零 = 通关。 */
+  private hitMothership(damage: number, dtype: DamageType | undefined, harass = 0): void {
+    const s = this.state
+    const m = s.mothership
+    const decisive = s.commander.phase === 'decisive'
+    const at = mothershipPosition(this.map, m)
+    const result = damageMothership(m, damage, dtype, decisive)
+    let boats = result.boats
+    if (harass > 0) {
+      // 反舰导弹骚扰（1.18.0 Q4）：削掉甲板上待放的小船，母船张满帆躲开这一段（R4.3）。
+      const n = Math.min(m.stock, harass)
+      m.stock -= n
+      boats += n
+      m.evade = 12
+      this.events.push({ type: 'harass', x: at.x, z: at.z, boats })
+    }
+    if (result.sunk && s.phase === 'play') {
+      s.phase = 'victory'
+      this.events.push({ type: 'shipSunk', x: at.x, z: at.z, mother: true })
+      this.events.push({ type: 'victory' })
+    }
+  }
+
+  /** 护卫舰挨了一发（1.18.3 R4.2）：打沉了有赏金，本幕少一路。 */
+  private hitEscort(uid: number, damage: number, dtype: DamageType | undefined): void {
+    const e = this.state.mothership.escorts.find((x) => x.uid === uid)
+    if (!e || !damageEscort(e, damage, dtype)) return
+    const at = escortPosition(this.map, e)
+    this.income('bounty', ESCORT_BOUNTY, at.x, at.z)
+    this.events.push({ type: 'shipSunk', x: at.x, z: at.z, mother: false })
   }
 
   /** (x, z) 处受工事链拦截的程度：航速降低比例、洗劫间隔延长比例（各取半径内最强的）。 */
@@ -1985,6 +2194,7 @@ export class DefenseSim {
       // 不开火的（木栅、烽火台、瞭望台）与只打空中的（高射炮：空中敌人第三幕才有）不找目标。
       if (!def.weapon || def.targets.length === 0) continue
       const pad = this.getPad(tower.padId)!
+      if (def.harass) this.stepHarass(tower, def.harass, pad, dt)
       // 目标：只找够得着的作战域；先挑自己克制的护甲类型（`prefer` 靠前的优先），同档里打沿航线走得最远的。
       let target: Enemy | null = null
       let targetRank = Infinity
@@ -2003,18 +2213,23 @@ export class DefenseSim {
           targetRank = rank
         }
       }
-      if (!target) continue
-      const now = enemyPose(target)
+      // 1.18.3 R4：母船与护卫舰（巨构）也是目标。重击链优先打它们（仅次于铁甲），别的链只在没有船可打时才打。
+      // 决战之外母船船体到了保底就不再浪费炮弹。
+      const ship =
+        def.targets.includes('surface') ? this.shipTarget(def, pad, target ? targetRank : Infinity) : null
+      if (!target && !ship) continue
+      const now = ship ?? enemyPose(target!)
       tower.angle = Math.atan2(now.z - pad.z, now.x - pad.x)
       if (tower.cooldown > 0) continue
       if (this.state.shells.length >= LIMITS.projectiles) continue
-      // 提前量：迭代求炮弹到达时目标会在哪儿。
+      // 提前量：迭代求炮弹到达时目标会在哪儿（大船慢，打船不算提前量）。
       let t = Math.hypot(now.x - pad.x, now.z - pad.z) / def.shellSpeed
       let aim = now
-      for (let i = 0; i < 3; i++) {
-        aim = target.landed ? now : enemyPose(target, target.s + target.speed * t)
-        t = Math.hypot(aim.x - pad.x, aim.z - pad.z) / def.shellSpeed
-      }
+      if (!ship)
+        for (let i = 0; i < 3; i++) {
+          aim = target!.landed ? now : enemyPose(target!, target!.s + target!.speed * t)
+          t = Math.hypot(aim.x - pad.x, aim.z - pad.z) / def.shellSpeed
+        }
       tower.cooldown = def.interval
       tower.recoil = 1
       tower.angle = Math.atan2(aim.z - pad.z, aim.x - pad.x)
@@ -2031,10 +2246,12 @@ export class DefenseSim {
         dtype: def.damageType ?? undefined,
         ignite: def.ignite,
         damage: def.damage,
-        splash: def.splash,
-        targetEnemy: target.id,
+        splash: ship ? 0 : def.splash,
+        ...(ship ? { targetShip: ship.id } : { targetEnemy: target!.id }),
         tier: tower.kind,
-        ey: ENEMIES[target.kind].altitude ?? (ENEMIES[target.kind].ground ? 0.9 : -11.6),
+        ey: ship
+          ? -9
+          : (ENEMIES[target!.kind].altitude ?? (ENEMIES[target!.kind].ground ? 0.9 : -11.6)),
         id: this.nextId++,
         sx,
         sy,
@@ -2066,6 +2283,21 @@ export class DefenseSim {
       }
       if (shell.targetPad) {
         this.damageTower(shell.targetPad, shell.damage, !shell.nonLethal, shell.weapon, shell.dtype)
+        continue
+      }
+      if (shell.targetShip !== undefined) {
+        // 打母船 / 护卫舰：船大，不会落空。
+        if (shell.targetShip === 0) this.hitMothership(shell.damage, shell.dtype, shell.harass ?? 0)
+        else this.hitEscort(shell.targetShip, shell.damage, shell.dtype)
+        this.events.push({
+          type: 'splash',
+          x: shell.ex,
+          z: shell.ez,
+          hit: true,
+          weapon: shell.weapon,
+          target: 'water',
+          tier: shell.tier,
+        })
         continue
       }
       let hitAny = false

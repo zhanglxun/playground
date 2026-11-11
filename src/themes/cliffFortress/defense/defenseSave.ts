@@ -3,6 +3,7 @@ import {
   INCOME_SOURCES,
   TACTICS,
   LIMITS,
+  MOTHERSHIP,
   OBSTACLES,
   TIERS,
   canBuildOn,
@@ -36,6 +37,12 @@ export interface DefenseCheckpoint {
   salvaged?: number[]
   /** 1.18.3 R3：海位上的海障（可选字段，旧存档没有 = 没建海障；不提版本号）。 */
   obstacles?: SavedObstacle[]
+  /** 1.18.3 R4：母船伤损（船体耐久、帆的完好度 0–1）；缺省 = 完好。 */
+  mothership?: { hp: number; sails: number }
+  /** 1.18.3 R4：本幕被击沉的护卫舰数（下一幕补回）。 */
+  escortsSunk?: number
+  /** 1.18.3 R4：存档时在第三幕决战里（读回来从决战开头重来）。 */
+  decisive?: true
   act: ActId
   /** 本幕已打退的常规进攻次数。 */
   assault: number
@@ -177,6 +184,14 @@ export function parseCheckpoint(
   const commander = parseCommanderMemory(value.commander)
   const income = parseIncome(value.income)
   const obstacles = parseObstacles(value.obstacles, value.act as number, padOf)
+  // 可选字段：不对就当没有（不让整份存档作废）。
+  const ms = object(value.mothership) ? value.mothership : null
+  const mothership =
+    ms && finite(ms.hp, 1, MOTHERSHIP.hull) && finite(ms.sails, 0, 1)
+      ? { hp: ms.hp, sails: ms.sails }
+      : undefined
+  const escortsSunk = integer(value.escortsSunk, 1, 3) ? value.escortsSunk : undefined
+  const decisive = value.decisive === true && value.act === 3
   return {
     version: 4,
     ...(commander ? { commander } : {}),
@@ -184,6 +199,9 @@ export function parseCheckpoint(
     ...(value.prep === true ? { prep: true as const } : {}),
     ...(salvaged?.length ? { salvaged } : {}),
     ...(obstacles?.length ? { obstacles } : {}),
+    ...(mothership ? { mothership } : {}),
+    ...(escortsSunk ? { escortsSunk } : {}),
+    ...(decisive ? { decisive: true as const } : {}),
     act: value.act as ActId,
     assault: value.assault,
     totalAssaults: value.totalAssaults,

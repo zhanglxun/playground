@@ -407,6 +407,23 @@ export function createDefenseRenderer(): DefenseRenderer {
   flag.position.set(...ship.flagPivot)
   flag.name = '骷髅旗'
   mothership.add(hull, rig, flag)
+  // 帆（1.18.3 R4 / M-R4）：模型把帆从 `rig` 里分出来时单独一个网格，帆烧光时藏起来；契约里是可选字段，没给就没有这个网格。
+  type WithSails = typeof ship & { sails?: THREE.BufferGeometry }
+  let sailMesh: THREE.Mesh | null = null
+  const fitSails = () => {
+    if (sailMesh) mothership.remove(sailMesh)
+    sailMesh = null
+    const g = (ship as WithSails).sails
+    if (!g) return
+    sailMesh = new THREE.Mesh(g, vertexMat)
+    sailMesh.castShadow = true
+    sailMesh.name = '母船帆'
+    mothership.add(sailMesh)
+  }
+  fitSails()
+  let motherSink = 0
+  /** 这一帧要画血条的大船（母船、护卫舰）：w 是血条宽度倍数。 */
+  const shipBars: { x: number; z: number; y: number; f: number; w: number }[] = []
   let halfL = ship.length / 2,
     halfW = ship.width / 2
   let deckSlots = mothershipDeckSlots(ship.deckSlots, COMMANDER.climaxStockMax)
@@ -444,8 +461,9 @@ export function createDefenseRenderer(): DefenseRenderer {
   /** 换幕时换一艘船：旧几何释放，新几何、旗位、甲板格位、船长船宽一起换。 */
   const setEra = (act: ActId) => {
     const next = MOTHERSHIP_MODELS[act]()
-    for (const g of [ship.hull, ship.rig, ship.flag]) g.dispose()
+    for (const g of [ship.hull, ship.rig, ship.flag, (ship as WithSails).sails]) g?.dispose()
     ship = next
+    fitSails()
     era = act
     hull.geometry = ship.hull
     rig.geometry = ship.rig
@@ -1195,6 +1213,18 @@ export function createDefenseRenderer(): DefenseRenderer {
         else if (e.type === 'towerHit') {
           const node = padSpots.get(e.padId)
           if (node) burst(node.x, node.y + 2.2, node.z, 10, [1, 0.6, 0.25], 3, 2)
+        } else if (e.type === 'broadsideReady') {
+          // 舷炮预备（R4.5）：舷侧先冒一小团灰烟，提示"要开炮了"。
+          burst(e.x, 3, e.z, 10, [0.62, 0.62, 0.6], 1.2, 1.6)
+        } else if (e.type === 'harass') {
+          // 反舰导弹骚扰命中母船（R4.3）：火光 + 甲板碎片。
+          burst(e.x, 4, e.z, 18, [1, 0.6, 0.2], 6, 3)
+          burst(e.x, 4.5, e.z, 10, [0.45, 0.33, 0.22], 5, 2.6)
+        } else if (e.type === 'shipSunk') {
+          // 护卫舰 / 母船沉没（R4）：大团水花与浓烟，母船更大。
+          const k = e.mother ? 2.2 : 1
+          burst(e.x, WATER_Y + 1, e.z, Math.round(24 * k), [0.75, 0.9, 1], 6 * k, 3.4 * k)
+          burst(e.x, WATER_Y + 2, e.z, Math.round(16 * k), [0.3, 0.29, 0.28], 4, 2.4 * k)
         } else if (e.type === 'obstacleBroken') {
           // 海障被砸开：木屑与水花（细圆点）。
           burst(e.x, WATER_Y + 0.8, e.z, 16, [0.55, 0.4, 0.24], 4, 3)
@@ -1217,25 +1247,53 @@ export function createDefenseRenderer(): DefenseRenderer {
       updateLogistics(state.logistics, dt, time, sim.canCollectCrates())
       {
         const m = state.mothership
-        const ahead = m.s + m.v * extra
-        const a = map.ringPoint(ahead),
-          b = map.ringPoint(ahead + 2)
+        // 决战里母船可能掉头走近路（`dir = -1`）：船头朝航向。
+        const ahead = m.s + m.dir * m.v * extra
+        let a = map.ringPoint(ahead),
+          b = map.ringPoint(ahead + 2 * m.dir)
+        // 决战（1.18.3 R4.4）：开进登陆口的泊位时沿走廊走，船头一直朝里（退出来是倒车）。
+        let inshore = m.inshore
+        if (m.berth) {
+          const k = map.corridors.find((x) => x.id === m.berth!.corridor)
+          if (k) {
+            const route = buildRoute(k.id, k.points)
+            const p = routePose(route, m.berth.d)
+            const q = routePose(route, Math.min(route.length, m.berth.d + 2))
+            a = { x: p.x, z: p.z }
+            b = q.x === p.x && q.z === p.z ? { x: p.x + Math.cos(shipYaw), z: p.z - Math.sin(shipYaw) } : q
+            inshore = 0
+          }
+        }
         const target = Math.atan2(-(b.z - a.z), b.x - a.x)
         // 环线是平滑闭合曲线、只朝前开，船头跟着切线慢慢转（大船转向慢）。
         if (!Number.isFinite(shipYaw)) shipYaw = target
         const diff = Math.atan2(Math.sin(target - shipYaw), Math.cos(target - shipYaw))
         shipYaw += diff * Math.min(1, dt * 0.9)
         const bob = Math.sin(time * 0.6) * 0.06
+        // 决战里船体打到零：慢慢侧倾下沉（R4.4）。
+        if (state.phase === 'victory' && m.hp <= 0) motherSink = Math.min(1, motherSink + dt / 6)
+        else motherSink = 0
         mothership.position.set(
-          a.x + m.inshoreDir[0] * m.inshore,
-          WATER_Y + bob,
-          a.z + m.inshoreDir[1] * m.inshore,
+          a.x + m.inshoreDir[0] * inshore,
+          WATER_Y + bob - motherSink * 9,
+          a.z + m.inshoreDir[1] * inshore,
         )
         mothership.rotation.set(
-          Math.sin(time * 0.45) * 0.008,
+          Math.sin(time * 0.45) * 0.008 + motherSink * 0.5,
           shipYaw,
-          Math.sin(time * 0.37) * 0.014,
+          Math.sin(time * 0.37) * 0.014 + motherSink * 0.15,
         )
+        // 帆被烧光（R4.1）：模型把帆单独给出时藏起来；没给就维持原样（契约里是可选字段）。
+        if (sailMesh) sailMesh.visible = m.sails > 0.02
+        shipBars.length = 0
+        if (m.hp < m.maxHp && m.hp > 0)
+          shipBars.push({
+            x: mothership.position.x,
+            z: mothership.position.z,
+            y: 15,
+            f: m.hp / m.maxHp,
+            w: 3,
+          })
         rig.rotation.x = Math.sin(time * 0.7) * 0.012
         flag.rotation.y = Math.sin(time * 2.1) * 0.25
         if (era !== c.act) setEra(c.act)
@@ -1296,6 +1354,8 @@ export function createDefenseRenderer(): DefenseRenderer {
         }
         emesh.count = 0
         m.escorts.forEach((e, k) => {
+          // 被击沉的护卫舰（R4.2）：下沉动画放完就不画。
+          if (e.sunk && e.sink >= 1) return
           const view = (escortView[k] ??= { yaw: NaN, lat: 0, travel: 0 })
           const es = e.s + (e.mode === 'station' ? 0 : e.dir * e.v * extra)
           const p = map.ringPoint(es),
@@ -1313,9 +1373,10 @@ export function createDefenseRenderer(): DefenseRenderer {
           const x = p.x - tz * view.lat * e.dir,
             z = p.z + tx * view.lat * e.dir
           tmpQ.setFromAxisAngle(yAxis, view.yaw)
-          tmpP.set(x, WATER_Y + 0.1 + Math.sin(time * 1.6 + k * 2.1) * 0.07, z)
+          tmpP.set(x, WATER_Y + 0.1 + Math.sin(time * 1.6 + k * 2.1) * 0.07 - e.sink * 4, z)
           tmpS.setScalar(1)
           emesh.setMatrixAt(emesh.count++, m4.compose(tmpP, tmpQ, tmpS))
+          if (!e.sunk && e.hp < e.maxHp) shipBars.push({ x, z, y: 6, f: e.hp / e.maxHp, w: 1 })
           view.travel += e.v * dt
           if (e.v > 0.4 && view.travel >= ESCORT_TRAIL_SPACING) {
             view.travel = 0
@@ -1580,6 +1641,16 @@ export function createDefenseRenderer(): DefenseRenderer {
       marineMesh.count = marines
       marineMesh.instanceMatrix.needsUpdate = true
       if (marineMesh.instanceColor) marineMesh.instanceColor.needsUpdate = true
+      // 母船、护卫舰的血条（1.18.3 R4）：画在船的上空，母船的宽一些。
+      for (const b of shipBars) {
+        if (bars >= barCap) break
+        tmpQ.setFromAxisAngle(yAxis, Math.PI / 4)
+        tmpP.set(b.x, WATER_Y + b.y, b.z)
+        tmpS.set(Math.max(0.03, b.f) * b.w, b.w > 1 ? 1.6 : 1, 1)
+        healthBars.setMatrixAt(bars, m4.compose(tmpP, tmpQ, tmpS))
+        healthBars.setColorAt(bars, color.setRGB(0.75, 0.2 + b.f * 0.3, 0.2))
+        bars++
+      }
       healthBars.count = bars
       healthBars.instanceMatrix.needsUpdate = true
       if (healthBars.instanceColor) healthBars.instanceColor.needsUpdate = true
@@ -1701,7 +1772,8 @@ export function createDefenseRenderer(): DefenseRenderer {
       for (const mesh of Object.values(enemyMeshes)) mesh.dispose()
       dots.dispose()
       gateRings.dispose()
-      for (const g of [ship.hull, ship.rig, ship.flag, escortModel.geometry]) g.dispose()
+      for (const g of [ship.hull, ship.rig, ship.flag, (ship as WithSails).sails, escortModel.geometry])
+        g?.dispose()
       crewMeshes.forEach((m) => m.dispose())
       trailMesh.dispose()
       emesh.dispose()

@@ -28,6 +28,7 @@ const base: DefenseView = {
   status: '母船巡航中，主攻东岸浅滩 · 12 秒后集结',
   mothershipStock: 9,
   mothershipStockMax: 12,
+  mothershipHull: null,
   hurryBonus: 6,
   canHurry: true,
   nextUnlock: '第二幕解锁岸防炮',

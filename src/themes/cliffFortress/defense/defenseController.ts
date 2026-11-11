@@ -15,6 +15,7 @@ import {
   CHAIN_LIST,
   ECONOMY,
   ENEMIES,
+  MOTHERSHIP,
   OBSTACLE_CHAIN,
   OBSTACLES,
   TACTICS,
@@ -33,6 +34,7 @@ import {
 } from './defenseData'
 import {
   isClimax,
+  mothershipPosition,
   prongCount,
   ringAhead,
   type CommanderPhase,
@@ -85,6 +87,11 @@ export interface DefenseView {
   status: string
   mothershipStock: number
   mothershipStockMax: number
+  /**
+   * 1.18.3 R4：母船船体（百分比 0–100）与帆的完好度（0–100）；只在受过伤或决战时给，没有就不显示。
+   * `floor`：决战前船体打不到这个百分比以下（保底）。
+   */
+  mothershipHull: { hull: number; sails: number; floor: number; decisive: boolean } | null
   /** 现在迎战能拿多少金币；0 表示不能迎战。 */
   hurryBonus: number
   canHurry: boolean
@@ -262,6 +269,7 @@ const PHASE_NAMES: Record<CommanderPhase, string> = {
   muster: '集结',
   assault: '来袭',
   retreat: '撤退补给',
+  decisive: '决战',
 }
 const PICK_RADIUS = 3.4
 /** 1.18.3 R3：海位在水面上，点中的容差比地面位宽一些（海面没有台面参照）。 */
@@ -533,6 +541,14 @@ export function createDefenseController(): DefenseController {
       }
       case 'retreat':
         return '母船撤退补给中 · 抓紧修补工事'
+      case 'decisive': {
+        // 1.18.3 R4.4：决战——母船轮流开进各登陆口的泊位，船体打到零才通关。
+        const m = s.mothership
+        const hull = Math.round((m.hp / m.maxHp) * 100)
+        return `决战！母船逼近海岸 · 船体 ${hull}% · 用重炮和反舰导弹击沉它${
+          m.decisive?.stage === 'hold' ? ' · 舷炮与导弹正在压制登陆口' : ''
+        }`
+      }
     }
   }
 
@@ -616,12 +632,21 @@ export function createDefenseController(): DefenseController {
       targetGates: targetGates(),
       scout: c.scout,
       tactic: tacticName(),
-      escorts: s.mothership.escorts.length,
+      escorts: s.mothership.escorts.filter((e) => !e.sunk).length,
       mechanism: mechanism(),
       test: { speed: testSpeed, invincible: sim.debugInvincible },
       status: statusLine(),
       mothershipStock: s.mothership.stock,
       mothershipStockMax: s.mothership.stockMax,
+      mothershipHull:
+        c.phase === 'decisive' || s.mothership.hp < s.mothership.maxHp || s.mothership.sails < 1
+          ? {
+              hull: Math.round((s.mothership.hp / s.mothership.maxHp) * 100),
+              sails: Math.round(s.mothership.sails * 100),
+              floor: Math.round(MOTHERSHIP.floor * 100),
+              decisive: c.phase === 'decisive',
+            }
+          : null,
       hurryBonus: bonus,
       canHurry: s.phase === 'play' && (c.phase === 'cruise' || c.phase === 'muster') && c.timer > 0,
       prep: c.phase === 'prep',
@@ -841,7 +866,7 @@ export function createDefenseController(): DefenseController {
       const p = enemyPose(e)
       units.push({ id: `e${e.id}`, kind: SFX_UNIT[e.kind], x: p.x, z: p.z, speed: e.speed })
     }
-    const ring = sim.map.ringPoint(s.mothership.s)
+    const ring = mothershipPosition(sim.map, s.mothership)
     units.push({
       id: 'mothership',
       kind: 'mothership',
@@ -850,6 +875,7 @@ export function createDefenseController(): DefenseController {
       speed: s.mothership.v,
     })
     s.mothership.escorts.forEach((e, k) => {
+      if (e.sunk) return
       const p = sim.map.ringPoint(e.s)
       units.push({ id: `escort${k}`, kind: 'escort', x: p.x, z: p.z, speed: e.v })
     })
