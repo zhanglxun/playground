@@ -52,8 +52,8 @@ export const workshop=()=>camp('workshop');export const engineers=()=>camp('engi
 type Soldier='guard1'|'guard2'|'guard3'|'shieldman'|'engineer'|'heavy'
 function soldierFigure(id:Soldier,pose:0|1|2):THREE.BufferGeometry {
   const friendly=id.startsWith('guard'), uniform=friendly?cyan:id==='heavy'?0x4b5150:0x7e3b30, skin=0xc89170
-  const parts=[box(0.3,0.34,0.2,pose===1?0.09:0,0.17,-0.15,iron),box(0.3,0.34,0.2,pose===1?-0.09:0,0.17,0.15,iron),box(0.4,0.55,0.52,0,0.73,0,uniform),box(0.34,0.4,0.36,0,1.22,0,skin),box(0.42,0.13,0.46,0,1.48,0,friendly?ivory:iron)]
-  for(const z of [-0.34,0.34])parts.push(box(0.16,0.45,0.16,pose===2?0.2:0,0.93,z,uniform).rotateZ(pose===2?-0.4:0))
+  const parts=[box(0.3,0.34,0.2,pose===1?0.09:0,0.17,-0.15,iron),box(0.3,0.34,0.2,pose===1?-0.09:0,0.17,0.15,iron),box(0.4,0.55,0.52,0,0.73,0,uniform),box(0.34,0.4,0.36,0,1.22,0,skin),box(0.42,0.13,0.46,0,1.555,0,friendly?ivory:iron)]
+  for(const z of [-0.34,0.34])parts.push(box(0.16,0.45,0.16,0,0,0,uniform).rotateZ(pose===2?-0.4:0).translate(pose===2?0.2:0,0.93,z))
   if(id==='shieldman')parts.push(box(0.12,0.8,0.65,0.35,0.75,-0.35,0x8e7952))
   else if(id==='engineer')parts.push(paint(new THREE.CylinderGeometry(0.24,0.24,0.7,6).translate(-0.35,0.85,0),0x845d3c))
   else if(id==='heavy')parts.push(box(0.54,0.58,0.66,0,0.79,0,0x68716d))

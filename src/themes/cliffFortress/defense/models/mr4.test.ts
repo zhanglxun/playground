@@ -5,6 +5,7 @@ import { ESCORT_MODELS, MOTHERSHIP_MODELS } from './index'
 describe('M-R4 舰队锚点和分段', () => {
   it.each([1,2,3] as const)('第 %i 幕护卫舰炮位', act => {
     const ship=ESCORT_MODELS[act](); ship.geometry.computeBoundingBox()
+    expect(ship.geometry.getAttribute('position').count / 3).toBeLessThanOrEqual(900)
     expect(ship.guns).toHaveLength(2)
     for(const point of ship.guns!) {
       expect(point.every(Number.isFinite)).toBe(true)
