@@ -82,6 +82,8 @@ export function toPayload(
       angle: t.angle,
     })),
     salvaged: checkpoint.salvaged ?? [],
+    // 1.18.3 R3：海障进 payload（jsonb），不动表结构；旧客户端读到多出来的键会忽略。
+    ...(checkpoint.obstacles?.length ? { obstacles: checkpoint.obstacles } : {}),
     ...(checkpoint.commander ? { commander: checkpoint.commander } : {}),
     ...(checkpoint.income ? { income: checkpoint.income } : {}),
     flags: { tutorialDone },
@@ -141,6 +143,7 @@ export function fromRow(row: unknown): DefenseCloudRaw | null {
       salvaged: Array.isArray(p.salvaged) && p.salvaged.length > 0 ? p.salvaged : undefined,
       commander: p.commander,
       income: p.income,
+      obstacles: p.obstacles,
     },
     tutorialDone: flags.tutorialDone === true,
     sync: {

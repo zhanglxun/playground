@@ -324,7 +324,16 @@ describe('指挥官的战术（第二幕起）', () => {
       ...freshCommander(),
       act: 2 as ActId,
       assault: 3,
-      actTactics: ['suppress', 'fireship', 'feint', 'airRaid', 'bombard'] as TacticId[],
+      // 1.18.3 R3：池子里七种都用过了，下面的比较才有意义（还有没用过的战术时优先用没见过的）。
+      actTactics: [
+        'suppress',
+        'fireship',
+        'feint',
+        'airRaid',
+        'bombard',
+        'smoke',
+        'breach',
+      ] as TacticId[],
     }
     const a = pickTactics({ ...base, lastTactic: 'feint', lastHurt: false }, 1)
     expect(pickTactics({ ...base, lastTactic: 'feint', lastHurt: false }, 1)).toEqual(a)
@@ -334,11 +343,12 @@ describe('指挥官的战术（第二幕起）', () => {
     expect(pickTactics({ ...base, lastTactic: 'fireship', lastHurt: true }, 1)[0]).toBe('fireship')
   })
 
-  it('第三幕常规进攻混用两种战术；总攻：第二幕佯攻 + 火船 + 空袭，第三幕五种齐上；第一幕末带风筝；按缺口加分', () => {
+  it('第三幕常规进攻混用两种战术；总攻：第二幕佯攻 + 火船 + 空袭，第三幕五种齐上（烟幕、破桩不进总攻）；第一幕末带风筝；按缺口加分', () => {
     const c = { ...freshCommander(), act: 3 as ActId, assault: 2 }
     const mix = pickTactics(c, 3)
     expect(mix).toHaveLength(2)
     expect(new Set(mix).size).toBe(2)
+    // 1.18.3 R3：烟幕突击与破桩只进常规轮换，总攻构成与 R2 相同（见 pickTactics 的注释）。
     expect(pickTactics({ ...c, assault: ACTS[3].assaults }, 4).sort()).toEqual([
       'airRaid',
       'bombard',
@@ -351,7 +361,7 @@ describe('指挥官的战术（第二幕起）', () => {
       'feint',
       'fireship',
     ])
-    // 第一幕：常规进攻只有蜂群，幕末总攻带一批火焰风筝。
+    // 第一幕：蜂群与破桩轮换，幕末总攻带一批火焰风筝。
     expect(pickTactics({ ...c, act: 1, assault: 0 }, 1)).toEqual(['swarm'])
     expect(pickTactics({ ...c, act: 1, assault: ACTS[1].assaults }, 2)).toEqual([
       'swarm',

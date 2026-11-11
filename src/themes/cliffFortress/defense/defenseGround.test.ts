@@ -48,11 +48,16 @@ describe('全图自由建造：地面位', () => {
     expect(cells.filter((c) => shoreDistance(c.x, c.z) < 4).length).toBeGreaterThan(60)
   })
 
-  it('建造：除码头外什么链都能建在地面位；角楼顶只能建炮；码头位只能建码头链', () => {
+  it('建造：除码头外什么链都能建在地面位；角楼顶只能建炮；码头位只能建码头链；海障链只建在海位上', () => {
     for (const chain of Object.values(CHAINS)) {
-      expect(canBuildOn(chain.id, 'ground'), `${chain.id} 地面位`).toBe(chain.id !== 'harbor')
+      // 1.18.3 R3：海障链建在水面上的海位，不占地面位也不占码头位。
+      const seaOnly = chain.id === 'obstacle'
+      expect(canBuildOn(chain.id, 'ground'), `${chain.id} 地面位`).toBe(
+        chain.id !== 'harbor' && !seaOnly,
+      )
       expect(canBuildOn(chain.id, 'dock'), `${chain.id} 码头位`).toBe(chain.id === 'harbor')
     }
+    expect(canBuildOn('obstacle', 'sea')).toBe(true)
     expect(canBuildOn('shot', 'tower')).toBe(true)
     expect(canBuildOn('works', 'tower')).toBe(false)
     expect(canBuildOn('supply', 'tower')).toBe(false)

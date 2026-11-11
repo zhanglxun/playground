@@ -37,19 +37,21 @@ describe('海防渲染模型', () => {
       // 船首（含上翘的船头/斜桅）在 +x，船长与数据一致。
       expect(box.max.x).toBeGreaterThan(L * 0.45)
       expect(box.min.x).toBeGreaterThan(-L * 0.6)
-      // 吃水线附近以下、接近水平的面只可能是船底，绕序要朝下（单面材质才不会看穿）。
+      // 吃水线附近以下、接近水平的大面片只可能是船底，绕序要朝下（单面材质才不会看穿）。
+      // 只看大面片：桨、橹这类细圆柱穿过吃水线时，侧面的法线朝上是对的（那是桨叶，不是船底）。
       const p = g.getAttribute('position')
-      let bottom = 0
+      const wet: { i: number; n: THREE.Vector3; area: number }[] = []
       for (let i = 0; i < p.count / 3; i++) {
         const n = faceNormal(g, i)
         if (n.length() < 1e-6) continue
         const cy = (p.getY(i * 3) + p.getY(i * 3 + 1) + p.getY(i * 3 + 2)) / 3
-        if (cy < 0.05 && Math.abs(n.clone().normalize().y) > 0.5) {
-          bottom++
-          expect(n.y, `tri ${i}`).toBeLessThan(0)
-        }
+        if (cy < 0.05 && Math.abs(n.clone().normalize().y) > 0.5)
+          wet.push({ i, n, area: n.length() / 2 })
       }
-      expect(bottom).toBeGreaterThan(0)
+      const maxArea = Math.max(...wet.map((f) => f.area), 0)
+      const bottom = wet.filter((f) => f.area >= maxArea * 0.05)
+      for (const f of bottom) expect(f.n.y, `tri ${f.i}`).toBeLessThan(0)
+      expect(bottom.length).toBeGreaterThan(0)
       // 实例化绘制、最多 80 艘：单艘控制在 600 个三角形以内。
       expect(p.count / 3).toBeLessThan(600)
       g.dispose()
@@ -220,7 +222,7 @@ describe('经济单位几何（Codex C-c 模型）', () => {
 })
 
 describe('动态实例池与渲染预算', () => {
-  it('80 艘混编船、57 座满级工事（6 角楼 + 码头 + 50 个地面位，含工事与补给站）、母船、128 发双向弹丸保持固定批次，模型等级接线正确', async () => {
+  it('80 艘混编船、57 座满级工事（6 角楼 + 码头 + 50 个地面位，含工事与补给站）、母船、128 发双向弹丸、海位全铺海障加两片烟保持固定批次，模型等级接线正确', async () => {
     const { createDefenseRenderer } = await import('./defenseRender')
     const { DefenseSim } = await import('./defenseSim')
     const { PADS } = await import('./defensePads')
@@ -232,7 +234,8 @@ describe('动态实例池与渲染预算', () => {
     sim.state.commander.act = 3
     sim.state.coins = 100000
     const route = buildRoute('test', seaMap().corridors[0]!.points)
-    const attackChains = ['shot', 'artillery', 'heavy'] as const
+    // 1.18.3 R3：火攻链也在（四条火力链都满级）。
+    const attackChains = ['shot', 'artillery', 'heavy', 'flame'] as const
     // 固定位（6 角楼 + 码头）+ 50 个地面位（全图可建，位数不再受清单限制）：每位 4 个网格，这是预算的上限情形。
     const { cellsNear } = await import('./defenseTestPads')
     const all = [...PADS, ...cellsNear(0, 0, 50, PADS)]
@@ -289,6 +292,17 @@ describe('动态实例池与渲染预算', () => {
         splash: 0,
       })
     fillLogistics(sim)
+    // 1.18.3 R3：海位全铺海障——四种轮着摆、半血（出血条），多出来的位放砸坏的（断桩 / 断索）；再加两片烟。
+    const { OBSTACLE_CHAIN, OBSTACLES } = await import('./defenseData')
+    sim.seaPads.forEach((pad, i) => {
+      const kind = OBSTACLE_CHAIN[i % OBSTACLE_CHAIN.length]!
+      const broken = i >= OBSTACLE_CHAIN.length
+      const maxHp = OBSTACLES[kind].hp
+      sim.state.obstacles.set(pad.id, { padId: pad.id, kind, hp: broken ? 0 : maxHp / 2, maxHp, broken })
+    })
+    expect(sim.state.obstacles.size).toBeGreaterThan(OBSTACLE_CHAIN.length)
+    for (const pad of sim.seaPads.slice(0, 2))
+      sim.state.smokes.push({ x: pad.x, z: pad.z, radius: 14, life: 20, revealed: false })
     renderer.update(sim, 0, 0, PADS[0]!.id, null)
     const cost = summarizeSceneCost(renderer.root)
     console.info('DEFENSE_WORST_COST', JSON.stringify(cost))
@@ -303,6 +317,18 @@ describe('动态实例池与渲染预算', () => {
     })
     expect(boats).toBe(LIMITS.enemies)
     expect(shots).toBe(LIMITS.projectiles)
+    // 海障：每种完好的一个批次、砸坏的按种类再一个批次（水雷炸了没有残骸，不画）。
+    let obstacleDraws = 0,
+      obstacleInstances = 0
+    renderer.root.traverseVisible((o) => {
+      if (o instanceof THREE.InstancedMesh && o.name.startsWith('海障/')) {
+        obstacleDraws++
+        obstacleInstances += o.count
+      }
+    })
+    console.info('DEFENSE_OBSTACLE_BATCHES', obstacleDraws, obstacleInstances)
+    expect(obstacleInstances).toBe(sim.seaPads.length)
+    expect(obstacleDraws).toBeLessThanOrEqual(8)
     const ring = renderer.root.getObjectByName('射程圈')!
     const tower = sim.state.towers.get(PADS[0]!.id)!
     expect(ring.scale.x).toBe(sim.statsOf(tower).range)

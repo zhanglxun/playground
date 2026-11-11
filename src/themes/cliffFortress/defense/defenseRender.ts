@@ -6,9 +6,11 @@ import {
   ECONOMY,
   ENEMIES,
   LIMITS,
+  OBSTACLES,
   TIERS,
   canBuildOn,
   type ChainId,
+  type ObstacleKind,
   type TierId,
   type ActId,
   type WeaponKind,
@@ -23,7 +25,14 @@ import { seaMap, type SeaMap } from './map/seaMap'
 import { buildRoute, routePose } from './routes'
 import { COMMANDER } from './defenseData'
 import { paint } from './models/legacy'
-import { AIR_MODELS, ESCORT_MODELS, MOTHERSHIP_MODELS, PIRATE_CREW, getBoatModel } from './models'
+import {
+  AIR_MODELS,
+  ESCORT_MODELS,
+  MOTHERSHIP_MODELS,
+  OBSTACLE_MODELS,
+  PIRATE_CREW,
+  getBoatModel,
+} from './models'
 import { getTierModel } from './tierModels'
 import {
   carGeometry,
@@ -32,7 +41,7 @@ import {
   patrolBoatGeometry,
   wreckMarkerGeometry,
 } from './defenseUnitModels'
-import type { TierModel } from './models/contract'
+import type { SeaObstacleModel, TierModel } from './models/contract'
 import { bowWaveKit, foamPatchKit } from '../../shared/naval/geometry'
 import { GROUND_Y, cliffHeightAt } from '../cliffFortressLand'
 
@@ -259,6 +268,8 @@ interface Fx {
   r: number
   g: number
   b: number
+  /** 重力（向下为正）；缺省 14。烟是负的（慢慢往上飘）。 */
+  grav?: number
 }
 
 export interface DefenseRenderer {
@@ -570,7 +581,8 @@ export function createDefenseRenderer(): DefenseRenderer {
   const barGeo = track(new THREE.BoxGeometry(3, 0.28, 0.1))
   // 血条（工事 + 海盗船）：一个实例化批次，工事的排在前面，受伤的才显示。
   // 两类血条本来各占一次绘制，合并后给 1.18.0 E2 的经济单位腾出一次绘制。
-  const barCap = PADS.length + MAX_ENEMIES + 1
+  // 末尾留 32 格给海障（1.18.3 R3：每个海位一条血条）。
+  const barCap = PADS.length + MAX_ENEMIES + 33
   const healthBars = new THREE.InstancedMesh(
     barGeo,
     track(new THREE.MeshBasicMaterial({ color: 0xffffff })),
@@ -644,11 +656,46 @@ export function createDefenseRenderer(): DefenseRenderer {
     if (mesh.count >= TOWER_BATCH_CAP) return
     mesh.setMatrixAt(mesh.count++, m4.compose(tmpP, tmpQ, tmpS))
   }
+  /**
+   * 海障（1.18.3 R3）：每种 × 完好 / 砸坏各一个批次，用到才创建；模型走 Codex 的 `OBSTACLE_MODELS`
+   * （水线 y = 0、沿 +x 横向展开），转到海位的 `yaw` 横跨走廊。没注册的种类用一段灰盒。
+   */
+  const obstacleModels = new Map<ObstacleKind, SeaObstacleModel>()
+  const obstacleModel = (kind: ObstacleKind): SeaObstacleModel => {
+    let m = obstacleModels.get(kind)
+    if (!m) {
+      const build = Object.hasOwn(OBSTACLE_MODELS, kind) ? OBSTACLE_MODELS[kind] : undefined
+      if (build) m = build()
+      else {
+        const geometry = paint(new THREE.BoxGeometry(6, 0.8, 0.6).translate(0, 0.2, 0), 0x6b7d8c)
+        m = { geometry, broken: null, length: 6, width: 0.6, height: 0.6 }
+      }
+      track(m.geometry)
+      if (m.broken) track(m.broken)
+      obstacleModels.set(kind, m)
+    }
+    return m
+  }
+  const obstacleBatches = new Map<string, THREE.InstancedMesh>()
+  const obstacleBatch = (kind: ObstacleKind, broken: boolean): THREE.InstancedMesh | null => {
+    const key = `${kind}/${broken ? '砸坏' : '完好'}`
+    let mesh = obstacleBatches.get(key)
+    if (!mesh) {
+      const model = obstacleModel(kind)
+      const geo = broken ? model.broken : model.geometry
+      // 砸坏后没有残骸模型（水雷炸了就没了）：不画。
+      if (!geo) return null
+      mesh = batch(geo, vertexMat, `海障/${key}`, false)
+      obstacleBatches.set(key, mesh)
+    }
+    return mesh
+  }
   const towerBatches = () => [
     ...Object.values(plateBatches),
     ruinBatch,
     ...baseBatches.values(),
     ...headBatches.values(),
+    ...obstacleBatches.values(),
   ]
 
   // ---- 可建区域：选了工事之后，所有还能落位的格子铺一层淡绿（一个实例化批次） ----
@@ -1065,6 +1112,22 @@ export function createDefenseRenderer(): DefenseRenderer {
     }
   }
 
+  let smokeAcc = 0
+  const ember = (x: number, y: number, z: number): Fx => ({
+    x: x + (Math.random() - 0.5) * 1.2,
+    y,
+    z: z + (Math.random() - 0.5) * 1.2,
+    vx: (Math.random() - 0.5) * 0.8,
+    vy: 1.6 + Math.random() * 1.4,
+    vz: (Math.random() - 0.5) * 0.8,
+    life: 0,
+    max: 0.6 + Math.random() * 0.4,
+    r: 1,
+    g: 0.42 + Math.random() * 0.25,
+    b: 0.12,
+    grav: 1.5,
+  })
+
   const tmpQ = new THREE.Quaternion()
   const tmpS = new THREE.Vector3()
   const tmpP = new THREE.Vector3()
@@ -1132,6 +1195,10 @@ export function createDefenseRenderer(): DefenseRenderer {
         else if (e.type === 'towerHit') {
           const node = padSpots.get(e.padId)
           if (node) burst(node.x, node.y + 2.2, node.z, 10, [1, 0.6, 0.25], 3, 2)
+        } else if (e.type === 'obstacleBroken') {
+          // 海障被砸开：木屑与水花（细圆点）。
+          burst(e.x, WATER_Y + 0.8, e.z, 16, [0.55, 0.4, 0.24], 4, 3)
+          burst(e.x, WATER_Y + 0.4, e.z, 10, [0.85, 0.95, 1], 5, 2)
         } else if (e.type === 'towerDown') {
           const node = padSpots.get(e.padId)
           if (node) burst(node.x, node.y + 1.6, node.z, 28, [0.35, 0.33, 0.3], 5, 3)
@@ -1295,14 +1362,16 @@ export function createDefenseRenderer(): DefenseRenderer {
       padSpots.clear()
       for (const mesh of towerBatches()) mesh.count = 0
       // 可建区域覆盖层：只在选了工事等着落位时显示；已建工事周围放不下的格子不画。
-      cellMesh.visible = !!armed
-      if (armed) {
+      // 海障链建在海位上，不铺地面的可建格。
+      cellMesh.visible = !!armed && armed !== 'obstacle'
+      if (cellMesh.visible) {
         const taken = [...state.towers.keys()].flatMap((id) => sim.getPad(id) ?? [])
         refreshCells(taken, [...state.towers.keys()].join('|'))
       }
       for (const id of present) {
         const pad = sim.getPad(id)
-        if (!pad) continue
+        // 海位在下面单独画（贴在水面上）。
+        if (!pad || pad.site === 'sea') continue
         const scale = pad.scale ?? 1
         const y = GROUND_Y + (pad.lift ?? 0)
         padSpots.set(id, { x: pad.x, y, z: pad.z })
@@ -1361,10 +1430,49 @@ export function createDefenseRenderer(): DefenseRenderer {
           const range = tower
             ? sim.statsOf(tower).range
             : armed
-              ? CHAINS[armed].tiers[0]!.range
+              ? armed === 'obstacle'
+                ? 0
+                : CHAINS[armed].tiers[0]!.range
               : TIERS.arrow.range
           rangeRing.scale.setScalar(Math.max(1, range))
           rangeRing.position.set(pad.x, GROUND_Y + (pad.lift ?? 0) + 0.25, pad.z)
+        }
+      }
+      // 海位与海障（1.18.3 R3）：空海位只在选了海障链时提示（平时海面上不铺一片圈）；
+      // 砸坏的留着断桩 / 断索和红色贴花，提示"这里要修"。
+      for (const pad of sim.seaPads) {
+        const ob = state.obstacles.get(pad.id)
+        const selected = selectedPad === pad.id
+        padSpots.set(pad.id, { x: pad.x, y: WATER_Y, z: pad.z })
+        tmpS.setScalar(1)
+        tmpQ.identity()
+        if (selected || ob?.broken || (armed === 'obstacle' && !ob)) {
+          const plate: PlateState = selected ? 'selected' : ob ? 'ruin' : 'armed'
+          tmpP.set(pad.x, WATER_Y + 0.12, pad.z)
+          put(plateBatches[plate])
+        }
+        if (ob) {
+          const mesh = obstacleBatch(ob.kind, ob.broken)
+          if (mesh) {
+            tmpQ.setFromAxisAngle(yAxis, pad.yaw)
+            tmpP.set(pad.x, WATER_Y + Math.sin(time * 0.9 + pad.x * 0.3) * 0.04, pad.z)
+            put(mesh)
+          }
+          if (!ob.broken && ob.hp < ob.maxHp && bars < barCap) {
+            const f = Math.max(0.02, ob.hp / ob.maxHp)
+            tmpQ.setFromAxisAngle(yAxis, Math.PI / 4)
+            tmpP.set(pad.x, WATER_Y + 2.6, pad.z)
+            tmpS.set(f, 1, 1)
+            healthBars.setMatrixAt(bars, m4.compose(tmpP, tmpQ, tmpS))
+            healthBars.setColorAt(bars, color.setRGB(1 - f * 0.8, 0.25 + f * 0.65, 0.2))
+            bars++
+          }
+        }
+        if (selected) {
+          // 选中海位：圈出海障的作用范围（暗桩减速、铁索拦船、水雷触发都按它）。
+          rangeRing.visible = true
+          rangeRing.scale.setScalar(OBSTACLES[ob?.kind ?? 'stakes'].radius)
+          rangeRing.position.set(pad.x, WATER_Y + 0.25, pad.z)
         }
       }
       for (const mesh of towerBatches()) {
@@ -1515,6 +1623,45 @@ export function createDefenseRenderer(): DefenseRenderer {
         mesh.instanceMatrix.needsUpdate = true
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
       }
+      // 烟幕与燃烧（1.18.3 R3）：都是细圆点（约 4 像素），靠数量撑出一团，不做拖尾和光晕片。
+      // 烟：灰白点在烟圈里慢慢往上飘；被侦察看穿的烟偏淡、带一点青，提示"已经看穿"。
+      smokeAcc += dt * 36 * state.smokes.length
+      while (smokeAcc >= 1 && fx.length < MAX_FX) {
+        smokeAcc -= 1
+        const smoke = state.smokes[Math.floor(Math.random() * state.smokes.length)]!
+        const a = Math.random() * Math.PI * 2
+        const r = Math.sqrt(Math.random()) * smoke.radius
+        const shade = smoke.revealed ? [0.62, 0.74, 0.78] : [0.72, 0.72, 0.7]
+        const k = 0.85 + Math.random() * 0.3
+        fx.push({
+          x: smoke.x + Math.cos(a) * r,
+          y: WATER_Y + 0.4 + Math.random() * 2.4,
+          z: smoke.z + Math.sin(a) * r,
+          vx: (Math.random() - 0.5) * 0.6,
+          vy: 0.3 + Math.random() * 0.4,
+          vz: (Math.random() - 0.5) * 0.6,
+          life: 0,
+          max: 2.2 + Math.random() * 1.2,
+          r: shade[0]! * k,
+          g: shade[1]! * k,
+          b: shade[2]! * k,
+          grav: -0.2,
+        })
+      }
+      if (smokeAcc > 4) smokeAcc = 0
+      // 燃烧：被火攻链点着的船、被海盗点着的木构工事，冒橙红火星。
+      for (const enemy of state.enemies) {
+        if (!enemy.alive || !enemy.burning || fx.length >= MAX_FX) continue
+        if (Math.random() > dt * 12) continue
+        const p = enemyPose(enemy)
+        fx.push(ember(p.x, WATER_Y + 0.9, p.z))
+      }
+      for (const tower of state.towers.values()) {
+        if (!tower.burning || tower.state !== 'ok' || fx.length >= MAX_FX) continue
+        if (Math.random() > dt * 10) continue
+        const spot = padSpots.get(tower.padId)
+        if (spot) fx.push(ember(spot.x, spot.y + 1.6, spot.z))
+      }
       // 特效
       let n = 0
       for (let i = fx.length - 1; i >= 0; i--) {
@@ -1524,7 +1671,7 @@ export function createDefenseRenderer(): DefenseRenderer {
           fx.splice(i, 1)
           continue
         }
-        f.vy -= 14 * dt
+        f.vy -= (f.grav ?? 14) * dt
         f.x += f.vx * dt
         f.y += f.vy * dt
         f.z += f.vz * dt

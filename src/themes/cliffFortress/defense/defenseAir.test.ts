@@ -3,6 +3,7 @@ import {
   ACTS,
   CORE,
   ENEMIES,
+  IGNITE,
   STRUCTURE_MATRIX,
   TACTIC_TUNING,
   TIERS,
@@ -69,9 +70,11 @@ describe('空中单位（1.18.3 R2）', () => {
     expect(kite.route.length).toBeCloseTo(30, 0)
     run(sim, 20, () => !kite.alive)
     expect(kite.alive).toBe(false)
-    expect(tower.hp).toBeCloseTo(
-      TIERS.arrow.hp - ENEMIES.kite.bomb!.damage * STRUCTURE_MATRIX.fire.wood,
-    )
+    // 1.18.3 R3：火还点着了木构箭塔——命中这一步已经烧掉一点（至多一步的燃烧）。
+    const hitHp = TIERS.arrow.hp - ENEMIES.kite.bomb!.damage * STRUCTURE_MATRIX.fire.wood
+    expect(tower.hp).toBeLessThanOrEqual(hitHp)
+    expect(tower.hp).toBeGreaterThan(hitHp - IGNITE.towerDps * 0.25)
+    expect(tower.burning).toBeGreaterThan(0)
     expect(sim.state.coins).toBe(coins)
     expect(sim.state.commander.landings).toBe(0)
     expect(sim.drainEvents().some((e) => e.type === 'blast' && e.bomb)).toBe(true)

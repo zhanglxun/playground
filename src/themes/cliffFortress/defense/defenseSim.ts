@@ -6,6 +6,13 @@ import {
   COMMANDER,
   ECONOMY,
   INCOME_SOURCES,
+  IGNITE,
+  OBSTACLE,
+  OBSTACLE_RATES,
+  OBSTACLES,
+  obstacleInvestment,
+  SMOKE_DROP,
+  nextObstacle,
   TIERS,
   LIMITS,
   canBuildOn,
@@ -14,6 +21,9 @@ import {
   totalInvestment,
   type ActId,
   type ChainId,
+  type EnemyDef,
+  type ObstacleDef,
+  type ObstacleKind,
   type TierDef,
   type TierId,
   type WeaponKind,
@@ -32,7 +42,6 @@ import {
   structureMultiplier,
   type ArmorClass,
   type DamageType,
-  type EnemyDef,
   type XZ,
 } from './defenseData'
 // shedSpots 虽然住在 defenseTestPads（机器人与测试共用的选址），逻辑是正式的：开局赠送的补给棚也用它。
@@ -70,6 +79,7 @@ import {
   type MothershipState,
 } from './pirateCommander'
 import { buildRoute, routePose, type Route } from './routes'
+import { seaPads, type SeaPadDef } from './defenseSeaPads'
 
 /**
  * 海防塔防模拟（纯逻辑，不碰 three.js）。
@@ -110,6 +120,12 @@ export interface Enemy {
   /** 空中单位：要去炸的工事（`null` = 岛上没有工事，改炸总部）；还剩几枚炸弹。 */
   targetPad?: string | null
   bombs?: number
+  /** 1.18.3 R3：被点燃的剩余秒数（燃烧中持续掉血）。 */
+  burning?: number
+  /** 1.18.3 R3：点燃的每秒伤害（按火对护甲的倍率结算）。 */
+  burnDps?: number
+  /** 1.18.3 R3：这个烟幕船已经放过烟（只放一次）。 */
+  smoked?: boolean
   /** 覆盖数据表里的护甲类型（登陆兵按幕变强）。 */
   armorClass?: ArmorClass
   landTimer: number
@@ -129,6 +145,20 @@ export interface Enemy {
   /** 被击沉后的下沉进度 0→1；活着时为 0。 */
   sink: number
   gunCooldown: number
+}
+
+/**
+ * 烟幕（1.18.3 R3 §3.3 遮蔽）：一片烟，云里的船不能被索敌，除非侦察链揭示。
+ * 烟幕船在走廊中段放烟后掉头离开——烟留在原地，船队跟着从烟里过。
+ */
+export interface Smoke {
+  x: number
+  z: number
+  radius: number
+  /** 剩下的秒数（到 0 就散）。 */
+  life: number
+  /** 被我方侦察链看穿（每步按侦察光环重算）：看穿的烟不遮蔽。 */
+  revealed: boolean
 }
 
 /** 一个登陆口按维度分开的防守强度，见 `DefenseSim.defenseProfile`。 */
@@ -159,12 +189,29 @@ export interface Tower {
   angle: number
   /** 刚开过火的后坐力 1→0，渲染用。 */
   recoil: number
+  /** 1.18.3 R3：被点燃的剩余秒数（木构被火打中后停火几秒）。 */
+  burning?: number
+}
+
+/**
+ * 海障（1.18.3 R3）：建在海位上的海上障碍。它不开火，靠阻挡与伤害起作用；
+ * 被撞角船 / 破障艇砸坏后就没了（`broken`），玩家可以重造。
+ */
+export interface SeaObstacle {
+  padId: string
+  kind: ObstacleKind
+  hp: number
+  maxHp: number
+  /** 被砸坏（血尽）。 */
+  broken: boolean
 }
 
 export interface Shell {
   weapon: WeaponKind
   /** 伤害类型：打海盗查 `DAMAGE_MATRIX`，打工事查 `STRUCTURE_MATRIX`；缺省 = 不乘倍率。 */
   dtype?: DamageType
+  /** 1.18.3 R3：火攻链的点燃参数——命中后目标开始持续掉血。 */
+  ignite?: { dps: number; seconds: number }
   damage: number
   splash: number
   targetEnemy?: number
@@ -232,6 +279,8 @@ export type DefenseEvent =
       /** 空袭的炸弹（缺省 = 火船自爆）。 */
       bomb?: boolean
     }
+  /** 1.18.3 R3：海障被撞角船 / 破障艇砸坏了。 */
+  | { type: 'obstacleBroken'; padId: string; x: number; z: number }
   /** 母船舷炮开火：从 (x, z) 朝 `padId` 那座工事。 */
   | { type: 'broadside'; x: number; z: number; padId: string }
   | { type: 'scout'; result: 'back' | 'lost'; gate: string | null }
@@ -253,6 +302,10 @@ export interface DefenseState {
   mothership: MothershipState
   enemies: Enemy[]
   towers: Map<string, Tower>
+  /** 1.18.3 R3：建在海位上的海障（按海位 id 索引）。 */
+  obstacles: Map<string, SeaObstacle>
+  /** 1.18.3 R3：海面上的烟幕（烟里的船不能被索敌，除非侦察链揭示）。 */
+  smokes: Smoke[]
   shells: Shell[]
   /** 本局各来源的累计进账（机器人统计与界面用；不含拆除退款）。 */
   income: Record<IncomeSource, number>
@@ -306,6 +359,10 @@ export class DefenseSim {
   readonly map: SeaMap
   private readonly host: CommanderHost
 
+  /** 1.18.3 R3：海位（海障链的建造位），由走廊推导。 */
+  readonly seaPads: readonly SeaPadDef[]
+  private readonly seaPadById: ReadonlyMap<string, SeaPadDef>
+
   /** 开局送一座补给棚（正式游戏开；旧测试 / 机器人默认空手起步）。 */
   private readonly starterShed: boolean
 
@@ -318,6 +375,8 @@ export class DefenseSim {
     this.padList = pads
     this.pads = new Map(pads.map((pad) => [pad.id, pad]))
     this.map = map
+    this.seaPads = seaPads(map)
+    this.seaPadById = new Map(this.seaPads.map((pad) => [pad.id, pad]))
     this.state = this.freshState(0)
     this.host = {
       map,
@@ -325,16 +384,28 @@ export class DefenseSim {
       enemiesAlive: () => this.state.enemies.filter((e) => e.alive && e.role === 'assault').length,
       dispatch: (kind, route, opts) => this.spawn(kind, route, opts),
       release: () => this.release(),
-      // 按缺口选战术：主攻登陆口对空火力不足 → 空袭加分；对铁甲（重炮）不足 → 炮击压制加分。第一幕不针对。
+      // 按缺口选战术：主攻登陆口对空火力不足 → 空袭加分；对铁甲（重炮）不足 → 炮击压制加分；
+      // 1.18.3 R3：没有看得穿这个口放烟点的侦察 → 烟幕突击加分；这个口的海位上有完好的海障 → 破桩加分
+      // （没有海障时撞角船无事可做，破桩只在第一幕教学轮换里出现）。第一幕不针对。
       tacticGap: (c) => {
         const gate = c.prongs[0]?.gate ?? c.targetGate
         const corridor = this.map.corridors.find((k) => k.gate === gate)
         const w = TACTIC_TUNING.gap.weight[c.act]
-        if (!corridor || w <= 0) return {}
+        if (!corridor || !gate || w <= 0) return {}
         const p = this.defenseProfile(corridor)
+        const blind = this.smokeDrops(gate).some(
+          (at) => !this.smokeRevealed({ ...at, radius: 0, life: 1, revealed: false }),
+        )
+        const barred = this.seaPads.some(
+          (pad) => pad.gate === gate && this.state.obstacles.get(pad.id)?.broken === false,
+        )
         return {
           airRaid: p.air < TACTIC_TUNING.gap.air ? w : 0,
           bombard: p.plate < TACTIC_TUNING.gap.plate ? w : 0,
+          // 烟幕、破桩只给一半分：缺防空、缺重炮是更要命的口子，指挥官先打那里（实测给满分时，
+          // 不造防空的玩家反而因为烟幕挤掉了空袭而 6/10 通关）。
+          smoke: blind ? w * 0.5 : 0,
+          breach: barred ? w * 0.5 : 0,
         }
       },
       onPhase: (phase, c) => {
@@ -369,6 +440,8 @@ export class DefenseSim {
       mothership: freshMothership(this.map),
       enemies: [],
       towers: this.starterTowers(),
+      obstacles: new Map(),
+      smokes: [],
       shells: [],
       income: Object.fromEntries(INCOME_SOURCES.map((k) => [k, 0])) as Record<IncomeSource, number>,
       logistics: freshLogistics(this.ground),
@@ -491,12 +564,70 @@ export class DefenseSim {
   getPad(id: string): PadDef | undefined {
     const known = this.pads.get(id)
     if (known) return known
+    const sea = this.seaPadById.get(id)
+    if (sea) return sea
     let ground = this.groundPads.get(id)
     if (!ground) {
       ground = groundPadById(id) ?? undefined
       if (ground) this.groundPads.set(id, ground)
     }
     return ground
+  }
+
+  /**
+   * 在海位上建一个海障（1.18.3 R3）。海障链不是炮：它不开火，靠阻挡与伤害起作用。
+   * 一级是暗桩，往上是铁索 / 水雷 / 感应水雷（换一种障碍，不是叠加）。
+   */
+  buildObstacle(padId: string): CommandResult {
+    if (this.state.phase !== 'play') return { ok: false, reason: '本局已经结束' }
+    if (!this.seaPadById.has(padId)) return { ok: false, reason: '这里不能建海障' }
+    if (this.state.obstacles.has(padId)) return { ok: false, reason: '这里已经有海障了' }
+    const def = OBSTACLES.stakes
+    if (this.act < def.unlockAct) return { ok: false, reason: `${actPhrase(def.unlockAct)}解锁${def.name}` }
+    if (this.state.coins < def.cost) return { ok: false, reason: '金币不够' }
+    this.state.coins -= def.cost
+    this.state.obstacles.set(padId, {
+      padId,
+      kind: def.id,
+      hp: def.hp,
+      maxHp: def.hp,
+      broken: false,
+    })
+    return { ok: true }
+  }
+
+  /** 海障升级：换成下一级障碍（暗桩 → 铁索 → 水雷 → 感应水雷）。 */
+  upgradeObstacle(padId: string): CommandResult {
+    const obstacle = this.state.obstacles.get(padId)
+    if (!obstacle) return { ok: false, reason: '这里没有海障' }
+    if (this.state.phase !== 'play') return { ok: false, reason: '本局已经结束' }
+    const next = nextObstacle(obstacle.kind)
+    if (!next) return { ok: false, reason: '已经是这条链的顶级' }
+    if (this.act < next.unlockAct)
+      return { ok: false, reason: `${actPhrase(next.unlockAct)}解锁${next.name}` }
+    if (this.state.coins < next.cost) return { ok: false, reason: '金币不够' }
+    this.state.coins -= next.cost
+    obstacle.kind = next.id
+    obstacle.maxHp = next.hp
+    obstacle.hp = next.hp
+    obstacle.broken = false
+    return { ok: true }
+  }
+
+  /** 拆除海障：完好的按累计投入退 70%，砸坏的不退钱（与工事废墟一致）。 */
+  sellObstacle(padId: string): CommandResult {
+    const obstacle = this.state.obstacles.get(padId)
+    if (!obstacle) return { ok: false, reason: '这里没有海障' }
+    if (this.state.phase !== 'play') return { ok: false, reason: '本局已经结束' }
+    if (!obstacle.broken) this.state.coins += this.sellRefund(padId)
+    this.state.obstacles.delete(padId)
+    return { ok: true }
+  }
+
+  /** 海障的下一级（界面显示用）。 */
+  obstacleUpgradeTarget(padId: string): ObstacleDef | null {
+    const obstacle = this.state.obstacles.get(padId)
+    return obstacle ? nextObstacle(obstacle.kind) : null
   }
 
   /** 这个位现在不能建的原因（能建则 null）：地面位要离其它工事够远。 */
@@ -649,6 +780,8 @@ export class DefenseSim {
   /** 建一条链的一级。 */
   build(padId: string, chain: ChainId = 'shot'): CommandResult {
     if (!isChainId(chain)) return { ok: false, reason: '未知工事' }
+    // 1.18.3 R3：海障链建在海位上，不进炮与工事那套（见 `buildObstacle`）。
+    if (chain === 'obstacle') return this.buildObstacle(padId)
     const def = CHAINS[chain].tiers[0]!
     if (this.act < def.unlockAct)
       return { ok: false, reason: `${actPhrase(def.unlockAct)}解锁${def.name}` }
@@ -677,6 +810,12 @@ export class DefenseSim {
   }
 
   rebuildCost(padId?: string): number {
+    const obstacle = padId ? this.state.obstacles.get(padId) : undefined
+    if (obstacle) {
+      const spec = OBSTACLES[obstacle.kind]
+      const base = spec.blast ? spec.cost : obstacleInvestment(obstacle.kind)
+      return Math.round(base * OBSTACLE_RATES.rebuild)
+    }
     const tower = padId ? this.state.towers.get(padId) : undefined
     return Math.round(
       tower
@@ -692,6 +831,8 @@ export class DefenseSim {
   }
 
   upgrade(padId: string): CommandResult {
+    // 1.18.3 R3：海障链走自己的升级路径（换一种障碍）。
+    if (this.state.obstacles.has(padId)) return this.upgradeObstacle(padId)
     const tower = this.state.towers.get(padId)
     if (!tower || tower.state !== 'ok' || this.state.phase !== 'play')
       return { ok: false, reason: '当前无法升级' }
@@ -709,6 +850,11 @@ export class DefenseSim {
   }
 
   repairCost(padId: string): number {
+    const o = this.state.obstacles.get(padId)
+    if (o)
+      return o.broken
+        ? 0
+        : Math.ceil((1 - o.hp / o.maxHp) * obstacleInvestment(o.kind) * OBSTACLE_RATES.repair)
     const t = this.state.towers.get(padId)
     return t && t.state === 'ok'
       ? Math.ceil((1 - t.hp / t.maxHp) * totalInvestment(t.kind) * 0.3)
@@ -716,6 +862,16 @@ export class DefenseSim {
   }
 
   repair(padId: string): CommandResult {
+    const o = this.state.obstacles.get(padId)
+    if (o) {
+      if (o.broken || o.hp >= o.maxHp || this.state.phase !== 'play')
+        return { ok: false, reason: '无需修理' }
+      const cost = this.repairCost(padId)
+      if (this.state.coins < cost) return { ok: false, reason: '金币不够' }
+      this.state.coins -= cost
+      o.hp = o.maxHp
+      return { ok: true }
+    }
     const t = this.state.towers.get(padId)
     if (!t || t.state !== 'ok' || t.hp >= t.maxHp || this.state.phase !== 'play')
       return { ok: false, reason: '无需修理' }
@@ -727,6 +883,17 @@ export class DefenseSim {
   }
 
   rebuild(padId: string): CommandResult {
+    const obstacle = this.state.obstacles.get(padId)
+    if (obstacle) {
+      if (!obstacle.broken) return { ok: false, reason: '这里没有废墟' }
+      if (this.state.phase !== 'play') return { ok: false, reason: '本局已经结束' }
+      const cost = this.rebuildCost(padId)
+      if (this.state.coins < cost) return { ok: false, reason: '金币不够' }
+      this.state.coins -= cost
+      obstacle.broken = false
+      obstacle.hp = obstacle.maxHp
+      return { ok: true }
+    }
     const tower = this.state.towers.get(padId)
     if (!tower || tower.state !== 'ruin') return { ok: false, reason: '这里没有废墟' }
     if (this.state.phase !== 'play') return { ok: false, reason: '本局已经结束' }
@@ -740,6 +907,8 @@ export class DefenseSim {
   }
 
   sellRefund(padId?: string): number {
+    const o = padId ? this.state.obstacles.get(padId) : undefined
+    if (o) return Math.round(obstacleInvestment(o.kind) * OBSTACLE_RATES.refund)
     const t = padId ? this.state.towers.get(padId) : undefined
     return Math.round(
       t
@@ -749,6 +918,7 @@ export class DefenseSim {
   }
 
   sell(padId: string): CommandResult {
+    if (this.state.obstacles.has(padId)) return this.sellObstacle(padId)
     const tower = this.state.towers.get(padId)
     if (!tower) return { ok: false, reason: '这里没有工事' }
     if (this.state.phase !== 'play') return { ok: false, reason: '本局已经结束' }
@@ -863,6 +1033,12 @@ export class DefenseSim {
     if ((c.phase === 'assault' || c.phase === 'muster' || s.phase === 'over') && this.checkpoint)
       return structuredClone({ ...this.checkpoint, best: s.best })
     const salvaged = s.logistics.wrecks.filter((w) => w.done).map((w) => w.id)
+    const obstacles = [...s.obstacles.values()].map((o) => ({
+      padId: o.padId,
+      kind: o.kind,
+      hp: o.hp,
+      broken: o.broken,
+    }))
     return {
       version: 4,
       commander: {
@@ -873,6 +1049,7 @@ export class DefenseSim {
       income: { ...s.income },
       ...(c.phase === 'prep' ? { prep: true as const } : {}),
       ...(salvaged.length ? { salvaged } : {}),
+      ...(obstacles.length ? { obstacles } : {}),
       act: c.act,
       assault: c.assault,
       totalAssaults: c.totalAssaults,
@@ -882,7 +1059,12 @@ export class DefenseSim {
       coreHp: s.coreHp,
       best: s.best,
       // 冷却与后坐力是运行时状态，存档里统一归位（读回来也是这样），存档才可比较。
-      towers: [...s.towers.values()].map((t) => ({ ...t, cooldown: 0.5, recoil: 0 })),
+      // 燃烧也是运行时状态（存档只在两次进攻之间，不会有火），不进存档。
+      towers: [...s.towers.values()].map((t) => {
+        const copy = { ...t, cooldown: 0.5, recoil: 0 }
+        delete copy.burning
+        return copy
+      }),
     }
   }
 
@@ -899,6 +1081,12 @@ export class DefenseSim {
       coreMax: CORE.maxHp,
       best: Math.max(s.best, save.best),
       towers: new Map(save.towers.map((t) => [t.padId, { ...t, cooldown: 0.5, recoil: 0 }])),
+      obstacles: new Map(
+        (save.obstacles ?? []).map((o) => [
+          o.padId,
+          { ...o, maxHp: OBSTACLES[o.kind].hp },
+        ]),
+      ),
     })
     // 读档回到「两次进攻之间」：从短巡航重新开始；只有存档时就在整备期，才回整备期。
     Object.assign(s.commander, freshCommander(), {
@@ -1017,6 +1205,7 @@ export class DefenseSim {
     if (s.phase !== 'play') return
     stepLogistics(s.logistics, this.logisticsContext(), dt)
     this.stepRelief(dt)
+    this.stepSmokes(dt)
     this.moveEnemies(dt)
     this.updateTowers(dt)
     this.updateShells(dt)
@@ -1177,6 +1366,8 @@ export class DefenseSim {
         enemy.suppressLead = Math.max(0, enemy.suppressLead - dt)
         if (enemy.suppressLead > 0) continue
       }
+      // 移动前的位置：放烟、破障、海障判定用；移动之后（开炮、登陆、洗劫）用新位置，见下面的 `pose`。
+      const here = enemyPose(enemy)
       if (!enemy.landed) {
         // 压制中的炮艇停在压制位置，倒计时结束才继续前进。
         const hold = enemy.hold
@@ -1185,10 +1376,54 @@ export class DefenseSim {
           limit = Math.min(limit, hold.s)
           if (enemy.s >= hold.s - 1e-6) hold.seconds = Math.max(0, hold.seconds - dt)
         }
+        // 烟幕船：开到走廊靠岸的一段就停下放烟（它不上岸，也不参与抢滩），放完掉头走；
+        // 烟留在原地，等 `linger` 秒后散——船队跟在它后面从烟里过。
+        if (def.smoke) {
+          const stop = enemy.route.length * SMOKE_DROP
+          if (enemy.s < stop) {
+            enemy.s = Math.min(stop, enemy.s + enemy.speed * dt)
+            continue
+          }
+          enemy.s = stop
+          if (!enemy.smoked) {
+            enemy.smoked = true
+            this.state.smokes.push({
+              x: here.x,
+              z: here.z,
+              radius: def.smoke.radius,
+              life: def.smoke.linger,
+              revealed: false,
+            })
+          }
+          enemy.fleeing = true
+          continue
+        }
+        // 破障单位（撞角船 / 破障艇）：航线上够得着自己那类海障就停下来砸（它停着也照样挨打、照样烧）。
+        let held = def.breaker ? this.stepBreaker(enemy, here, dt) : false
         // 工事链的拦截：近岸时被木栅 / 石墙 / 碉堡拖慢（取最强的一个）。
-        const slow =
-          enemy.role === 'scout' || def.domain === 'air' ? 0 : this.blockAt(enemyPose(enemy)).slow
-        enemy.s = Math.min(limit, enemy.s + enemy.speed * (1 - slow) * dt)
+        let slow = enemy.role === 'scout' || def.domain === 'air' ? 0 : this.blockAt(here).slow
+        // 海障（1.18.3 R3）只管海面上的船：暗桩减速并轻伤、铁索拦大船、水雷碰上就炸。
+        const ob = def.domain === 'surface' ? this.obstacleAt(here) : null
+        if (ob) {
+          const spec = OBSTACLES[ob.kind]
+          // 破障艇排雷：它专拆的那类障碍对它不起作用（不然排雷艇一靠近就被炸）。
+          const immune = def.breaker?.kinds?.includes(ob.kind) ?? false
+          if (spec.blast && !immune && (!spec.blast.big || def.big)) {
+            this.detonateObstacle(ob, here)
+          } else if (!immune) {
+            if (spec.slow) slow = Math.max(slow, spec.slow)
+            // 暗桩的轻伤：按穿刺结算（小艇最吃亏，铁甲几乎无伤）。
+            if (spec.dps) enemy.hp -= spec.dps * dt * damageMultiplier('pierce', this.armorOf(enemy))
+            if (spec.blocksBig && def.big) {
+              // 大船撞在铁索上：停下来啃它（啃断为止，进攻不会被永久卡住）。
+              held = true
+              this.damageObstacle(ob.padId, OBSTACLE.chainGnaw * dt)
+            }
+          }
+          if (enemy.alive && enemy.hp <= 0) this.sinkEnemy(enemy, here)
+          if (!enemy.alive) continue
+        }
+        if (!held) enemy.s = Math.min(limit, enemy.s + enemy.speed * (1 - slow) * dt)
         // 远程炮船打完了就掉头驶离（不靠岸）。
         if (def.standoff && hold && hold.seconds <= 0) enemy.fleeing = true
       }
@@ -1196,6 +1431,17 @@ export class DefenseSim {
       if (def.bomb) {
         this.stepAir(enemy, pose, dt)
         continue
+      }
+      // 1.18.3 R3：燃烧（持续掉血）。被点燃的船继续开，但每秒掉血。
+      if (enemy.burning) {
+        enemy.burning = Math.max(0, enemy.burning - dt)
+        const dps = enemy.burnDps ?? 0
+        enemy.hp -= dps * dt * damageMultiplier('fire', this.armorOf(enemy))
+        enemy.flash = 1
+        if (enemy.hp <= 0) {
+          this.sinkEnemy(enemy, pose)
+          continue
+        }
       }
       if (enemy.role === 'scout') {
         if (enemy.s >= enemy.route.length) {
@@ -1244,6 +1490,11 @@ export class DefenseSim {
         }
       }
       if (!enemy.landed && enemy.s >= enemy.route.length) {
+        // 1.18.3 R3：破障单位（撞角船 / 破障艇）不上岸——它们只拆海障与码头，砸完掉头走。
+        if (def.breaker) {
+          enemy.fleeing = true
+          continue
+        }
         enemy.landed = true
         enemy.landTimer = def.ground ? LANDING.hqInterval : LANDING.firstDelay
         if (!def.ground) {
@@ -1449,6 +1700,168 @@ export class DefenseSim {
     }
   }
 
+  /** 敌人当前的护甲类型（登陆兵按幕覆盖数据表）。 */
+  private armorOf(enemy: Enemy): ArmorClass {
+    return enemy.armorClass ?? ENEMIES[enemy.kind].armorClass
+  }
+
+  /**
+   * 1.18.3 R3：这个位置在哪个海障的作用范围里（还没被砸坏的、最近的一个）。
+   * 每条走廊一个海位，所以一艘船同一时刻最多碰到一两个。
+   */
+  private obstacleAt(at: { x: number; z: number }): SeaObstacle | null {
+    let best: SeaObstacle | null = null
+    let bestD = Infinity
+    for (const obstacle of this.state.obstacles.values()) {
+      if (obstacle.broken) continue
+      const pad = this.seaPadById.get(obstacle.padId)
+      if (!pad) continue
+      const d = Math.hypot(pad.x - at.x, pad.z - at.z)
+      if (d <= OBSTACLES[obstacle.kind].radius && d < bestD) {
+        bestD = d
+        best = obstacle
+      }
+    }
+    return best
+  }
+
+  /** 海障掉血：砸到 0 就报废（`broken`，渲染换成断桩 / 断索）；玩家可以花钱修。 */
+  private damageObstacle(padId: string, damage: number): void {
+    const obstacle = this.state.obstacles.get(padId)
+    if (!obstacle || obstacle.broken) return
+    obstacle.hp -= damage
+    if (obstacle.hp > 0) return
+    obstacle.hp = 0
+    obstacle.broken = true
+    const pad = this.seaPadById.get(padId)
+    this.events.push({ type: 'obstacleBroken', padId, x: pad?.x ?? 0, z: pad?.z ?? 0 })
+  }
+
+  /** 水雷引爆：溅射范围内的海面船吃穿甲伤害，水雷自己报废（一次性）。 */
+  private detonateObstacle(obstacle: SeaObstacle, at: { x: number; z: number }): void {
+    const blast = OBSTACLES[obstacle.kind].blast!
+    const pad = this.seaPadById.get(obstacle.padId)
+    const x = pad?.x ?? at.x
+    const z = pad?.z ?? at.z
+    // 先报废再结算：被炸沉的船不会在同一步再触发一次。
+    this.damageObstacle(obstacle.padId, obstacle.hp)
+    for (const enemy of this.state.enemies) {
+      if (!enemy.alive || ENEMIES[enemy.kind].domain !== 'surface') continue
+      const pose = enemyPose(enemy)
+      if (Math.hypot(pose.x - x, pose.z - z) > Math.max(blast.splash, OBSTACLES[obstacle.kind].radius))
+        continue
+      enemy.hp -= blast.damage * damageMultiplier('ap', this.armorOf(enemy))
+      enemy.flash = 1
+      if (enemy.hp <= 0) this.sinkEnemy(enemy, pose)
+    }
+    this.events.push({ type: 'blast', x, z, padId: obstacle.padId, radius: blast.splash })
+  }
+
+  /**
+   * 破障单位（撞角船 / 破障艇）：沿自己的航线走，够得着（`OBSTACLE.reach`）自己会拆的那类海障就停下来砸；
+   * 撞角船还顺路撞码头。砸开一个缺口就掉头走——它的活干完了，后面的船队从缺口过。
+   * 返回 true = 这一步它停着砸（不前进）。
+   */
+  private stepBreaker(enemy: Enemy, pose: { x: number; z: number }, dt: number): boolean {
+    const breaker = ENEMIES[enemy.kind].breaker!
+    let target: SeaObstacle | null = null
+    let bestD = OBSTACLE.reach
+    for (const obstacle of this.state.obstacles.values()) {
+      if (obstacle.broken) continue
+      if (breaker.kinds && !breaker.kinds.includes(obstacle.kind)) continue
+      const pad = this.seaPadById.get(obstacle.padId)
+      if (!pad) continue
+      const d = Math.hypot(pad.x - pose.x, pad.z - pose.z)
+      if (d <= bestD) {
+        bestD = d
+        target = obstacle
+      }
+    }
+    if (target) {
+      this.damageObstacle(target.padId, breaker.damage * dt)
+      if (target.broken) enemy.fleeing = true
+      return true
+    }
+    if (!breaker.docks) return false
+    for (const tower of this.state.towers.values()) {
+      if (tower.state !== 'ok' || TIERS[tower.kind].chain !== 'harbor') continue
+      const pad = this.getPad(tower.padId)
+      if (!pad || Math.hypot(pad.x - pose.x, pad.z - pose.z) > OBSTACLE.reach) continue
+      this.damageTower(tower.padId, breaker.damage * dt, true, 'blast', ENEMIES[enemy.kind].damageType)
+      if ((tower.state as Tower['state']) === 'ruin') enemy.fleeing = true
+      return true
+    }
+    return false
+  }
+
+  /** 每个登陆口各条走廊的放烟点（烟幕船停下放烟的位置，`SMOKE_DROP`），指挥官按缺口选战术用。 */
+  private smokeDrops(gate: string): readonly { x: number; z: number }[] {
+    let list = this.smokeDropCache.get(gate)
+    if (!list) {
+      list = this.map.corridors
+        .filter((k) => k.gate === gate)
+        .map((k) => {
+          const route = buildRoute(k.id, k.points)
+          const p = routePose(route, route.length * SMOKE_DROP)
+          return { x: p.x, z: p.z }
+        })
+      this.smokeDropCache.set(gate, list)
+    }
+    return list
+  }
+  private readonly smokeDropCache = new Map<string, { x: number; z: number }[]>()
+
+  /** 烟幕消散：每步走一次，寿命到 0 的烟拿掉。 */
+  private stepSmokes(dt: number): void {
+    const s = this.state
+    if (!s.smokes.length) return
+    for (const smoke of s.smokes) smoke.life -= dt
+    s.smokes = s.smokes.filter((smoke) => smoke.life > 0)
+    for (const smoke of s.smokes) smoke.revealed = this.smokeRevealed(smoke)
+  }
+
+  /**
+   * 1.18.3 R3：这片烟有没有被侦察链看穿（1.18.3 §3.3 遮蔽：谁解 = 我方侦察链）。
+   * 烟幕中心在某座侦察工事的看穿距离（`reveal`，烽火台 55 米 … 雷达站 80 米）内就看穿整片烟——
+   * 侦察要建在登陆口这一侧才有用，不是造一座就全岛免疫。
+   */
+  smokeRevealed(smoke: Smoke): boolean {
+    for (const tower of this.state.towers.values()) {
+      if (tower.state !== 'ok') continue
+      const reveal = TIERS[tower.kind].reveal
+      if (!reveal) continue
+      const pad = this.getPad(tower.padId)
+      if (pad && Math.hypot(pad.x - smoke.x, pad.z - smoke.z) <= reveal) return true
+    }
+    return false
+  }
+
+  /** 这个位置被没看穿的烟盖住了吗（烟里的海面船不能被索敌）。 */
+  private concealedAt(x: number, z: number): boolean {
+    for (const smoke of this.state.smokes) {
+      if (smoke.revealed) continue
+      if (Math.hypot(smoke.x - x, smoke.z - z) <= smoke.radius) return true
+    }
+    return false
+  }
+
+  /** 击沉一艘船（结算赏金、掉战利品、发事件）。燃烧与水雷都走这里。 */
+  private sinkEnemy(enemy: Enemy, pose: { x: number; z: number }): void {
+    if (!enemy.alive) return
+    enemy.alive = false
+    enemy.sink = 0.001
+    const def = ENEMIES[enemy.kind]
+    const bounty = enemy.role === 'scout' ? COMMANDER.scoutBounty : def.bounty
+    this.income('bounty', bounty, pose.x, pose.z)
+    if (enemy.role !== 'scout' && def.domain === 'surface')
+      dropLoot(this.state.logistics, enemy.id, enemy.kind, bounty, pose.x, pose.z)
+    this.events.push({ type: 'kill', x: pose.x, z: pose.z, kind: enemy.kind, bounty })
+    if (enemy.role === 'scout') {
+      this.state.commander.scout = 'lost'
+      this.events.push({ type: 'scout', result: 'lost', gate: this.state.commander.targetGate })
+    }
+  }
+
   /** 工事受伤：耐久归零变废墟（`lethal` 为 false 时最多打到 1 点耐久）。只动工事，从不碰防线。 */
   private damageTower(
     padId: string,
@@ -1462,6 +1875,9 @@ export class DefenseSim {
     // 海盗打工事按材质结算（1.18.3 §3.4）：火克木构、爆破克石构、穿甲克钢混，箭与枪弹对建筑都打折。
     const hit = dtype ? damage * structureMultiplier(dtype, TIERS[tower.kind].material) : damage
     tower.hp = Math.max(lethal ? 0 : 1, tower.hp - hit)
+    // 1.18.3 §3.3 点燃：海盗的火（火船、风筝、火矢）点着木构工事，烧着的这几秒停火并缓慢掉耐久；石构以上不吃。
+    if (dtype === 'fire' && TIERS[tower.kind].material === 'wood' && tower.hp > 0)
+      tower.burning = Math.max(tower.burning ?? 0, IGNITE.towerSeconds)
     this.events.push({ type: 'towerHit', padId, cause })
     if (tower.hp === 0) {
       tower.state = 'ruin'
@@ -1558,6 +1974,12 @@ export class DefenseSim {
     for (const tower of this.state.towers.values()) {
       tower.recoil = Math.max(0, tower.recoil - dt * 4)
       if (tower.state !== 'ok') continue
+      // 1.18.3 R3：被点燃的木构工事停火几秒（火克木构，也逼玩家换石构）。
+      if (tower.burning) {
+        tower.burning = Math.max(0, tower.burning - dt)
+        tower.hp = Math.max(1, tower.hp - IGNITE.towerDps * dt)
+        continue
+      }
       tower.cooldown -= dt
       const def = this.statsOf(tower)
       // 不开火的（木栅、烽火台、瞭望台）与只打空中的（高射炮：空中敌人第三幕才有）不找目标。
@@ -1572,6 +1994,8 @@ export class DefenseSim {
         if (!this.reaches(def, edef)) continue
         const pose = enemyPose(enemy)
         if (Math.hypot(pose.x - pad.x, pose.z - pad.z) > def.range) continue
+        // 1.18.3 R3：烟幕里的船不能被索敌（除非侦察链揭示了烟）。
+        if (edef.domain === 'surface' && this.concealedAt(pose.x, pose.z)) continue
         const at = def.prefer.indexOf(enemy.armorClass ?? edef.armorClass)
         const rank = at < 0 ? def.prefer.length : at
         if (!target || rank < targetRank || (rank === targetRank && enemy.s > target.s)) {
@@ -1605,6 +2029,7 @@ export class DefenseSim {
       this.state.shells.push({
         weapon: def.weapon,
         dtype: def.damageType ?? undefined,
+        ignite: def.ignite,
         damage: def.damage,
         splash: def.splash,
         targetEnemy: target.id,
@@ -1663,25 +2088,12 @@ export class DefenseSim {
           1,
           shell.damage * (shell.dtype ? damageMultiplier(shell.dtype, armor) : 1),
         )
-        if (enemy.hp <= 0) {
-          enemy.alive = false
-          enemy.sink = 0.001
-          const bounty = enemy.role === 'scout' ? COMMANDER.scoutBounty : def.bounty
-          this.income('bounty', bounty, pose.x, pose.z)
-          if (enemy.role !== 'scout' && def.domain === 'surface')
-            dropLoot(s.logistics, enemy.id, enemy.kind, bounty, pose.x, pose.z)
-          this.events.push({
-            type: 'kill',
-            x: pose.x,
-            z: pose.z,
-            kind: enemy.kind,
-            bounty,
-          })
-          if (enemy.role === 'scout') {
-            s.commander.scout = 'lost'
-            this.events.push({ type: 'scout', result: 'lost', gate: s.commander.targetGate })
-          }
+        // 1.18.3 R3：火攻链的点燃——挨着的船开始持续掉血（按火对护甲的倍率）。
+        if (shell.ignite) {
+          enemy.burning = Math.max(enemy.burning ?? 0, shell.ignite.seconds)
+          enemy.burnDps = Math.max(enemy.burnDps ?? 0, shell.ignite.dps)
         }
+        if (enemy.hp <= 0) this.sinkEnemy(enemy, pose)
       }
       this.events.push({
         type: 'splash',

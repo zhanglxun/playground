@@ -136,6 +136,12 @@ export const TIER_SFX: Record<TierId, VoiceDef | null> = {
   pier: null,
   shipyard: null,
   portoffice: null,
+  // 1.18.3 R3 火攻链：火矢台借弓弦声，猛火油柜借青铜炮，红热弹炉炮借岸防炮，燃烧火箭借火箭炮。
+  // （待听评：这一组还没有专门的合成音。）
+  firearrow: FIRE.arrow!,
+  naphtha: FIRE.bronze!,
+  hotshot: FIRE.cannon!,
+  incendiary: FIRE.rocket!,
 }
 const FALLBACK: Record<WeaponKind, VoiceDef> = {
   arrow: FIRE.arrow!,
@@ -232,6 +238,9 @@ export function eventCue(e: DefenseEvent, ctx: SfxContext): Cue | null {
       return null
     case 'blast':
       return voice('blast', EVENT_VOICES.blast, at)
+    // 1.18.3 R3：海障被砸坏——木头断裂与铁索崩开的闷响（暂借火船自爆声，待听评）。
+    case 'obstacleBroken':
+      return voice('obstacleBroken', EVENT_VOICES.blast, at, -4)
     case 'broadside':
       return voice('broadside', EVENT_VOICES.broadside, at)
     case 'scout':

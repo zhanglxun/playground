@@ -8,6 +8,11 @@
 
 /** 航线 id：海图走廊的 id，或者母船临时拼出来的航线 id。 */
 export type LaneId = string
+/**
+ * 海障的四种（1.18.3 R3）：暗桩 → 拦海铁索 → 水雷 → 感应水雷。
+ * 它们不是炮（不开火），单独一张表 `OBSTACLES`，模型走 `OBSTACLE_MODELS`。
+ */
+export type ObstacleKind = 'stakes' | 'chain' | 'mine' | 'smartmine'
 export type EnemyKind =
   | 'skiff'
   | 'longboat'
@@ -19,6 +24,13 @@ export type EnemyKind =
   | 'kite'
   | 'bomballoon'
   | 'bombketch'
+  /**
+   * 1.18.3 R3：撞角船（撞海障与码头）、破障艇（剪铁索、排水雷）、烟幕船（放烟遮蔽）。
+   * 三种都只由战术带出场（见 `TACTICS`），不进常规编队，常规进攻的构成不变。
+   */
+  | 'ram'
+  | 'sapper'
+  | 'smokeboat'
   /** 登陆兵：船靠岸后放出来，沿陆路行军去攻占总部（不由指挥官直接派出）。 */
   | 'marine'
 /** 六条升级链：射击 / 炮击 / 重击 / 防空 / 侦察（支援）/ 工事（拦截）。 */
@@ -29,6 +41,9 @@ export type ChainId =
   | 'air'
   | 'recon'
   | 'works'
+  /** 1.18.3 R3：火攻链（火焰，克木盾与帆船）与海障链（建在海位上拦海）。 */
+  | 'flame'
+  | 'obstacle'
   /** 后勤：补给站链、码头链（经济系统，见 docs/planning 经济系统与打捞设计）。 */
   | 'supply'
   | 'harbor'
@@ -58,6 +73,11 @@ export type TierId =
   | 'stonewall'
   | 'bunker'
   | 'fortress'
+  /** 1.18.3 R3：火攻链四级（火焰，克木盾与帆船）。 */
+  | 'firearrow'
+  | 'naphtha'
+  | 'hotshot'
+  | 'incendiary'
   | 'shed'
   | 'warehouse'
   | 'logistics'
@@ -66,9 +86,9 @@ export type TierId =
   | 'portoffice'
 /**
  * 位类型：塔位（要塞六角楼顶的固定位，只能建炮）、地面位（全图可建格上任意一格，除码头外什么都能建）、
- * 码头位（出海口的固定位，只能建码头链）。
+ * 码头位（出海口的固定位，只能建码头链）、海位（走廊上的固定浮台，只能建海障链）。
  */
-export type SiteKind = 'tower' | 'ground' | 'dock'
+export type SiteKind = 'tower' | 'ground' | 'dock' | 'sea'
 /** 建造面板的分类标签。 */
 /**
  * 六大类目（1.18.3 §4.1）：岸防火力 / 防空 / 工事障碍 / 侦察指挥 / 机动部队 / 后勤工程。
@@ -233,6 +253,34 @@ export interface EnemyDef {
   standoff?: { back: number; seconds: number }
   /** 同时在场的上限（重型空中单位面数多，见 1.18.3 §14.3）。 */
   cap?: number
+  /**
+   * 1.18.3 R3：特种单位的行为。
+   * - `breaker`：撞角船 / 破障艇——航线上够得着 `kinds` 里的海障就停下猛砸，砸开就撤（不登陆）；
+   *   `kinds` 里的障碍对它不起作用（破障艇排雷不会被雷炸）。
+   * - `smoke`：烟幕船——在走廊靠岸的一段放烟，烟里的船不能被索敌。
+   * - `big`：大船（拦海铁索拦得住的：装甲运输船、武装渔船）。
+   */
+  breaker?: {
+    /** 每秒对目标造成的伤害。 */
+    damage: number
+    /** 只拆这些海障（缺省 = 都拆）；这些海障对它也不起作用。 */
+    kinds?: readonly ObstacleKind[]
+    /** 也拆码头链的工事（撞角船冲码头）。 */
+    docks?: boolean
+  }
+  smoke?: {
+    /** 烟幕半径（米）：烟里的船不能被索敌。 */
+    radius: number
+    /** 烟散以后的余留时间（秒）。 */
+    linger: number
+  }
+  big?: boolean
+  /**
+   * 特种单位：不占母船甲板的小船位（额外点数来的，也不登陆、不抢滩）。
+   * 空袭的风筝气球、破桩的撞角船破障艇、烟幕突击的烟幕船都属于这一类——
+   * 它们从主预算里扣就会让登陆兵力变少、整局反而变容易（2026-11-11 机器人实测）。
+   */
+  noSlot?: boolean
   /** 命中判定半径（炮弹落点溅射用）。 */
   radius: number
   /** 船长，渲染与溅射用。 */
@@ -315,6 +363,8 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
     radius: 2.5,
     length: 7,
     gun: { range: 22, damage: 10, interval: 2.8 },
+    // 大船：装甲最厚，拦海铁索拦的就是它。
+    big: true,
   },
   fireship: {
     kind: 'fireship',
@@ -352,6 +402,8 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
     radius: 2.2,
     length: 5,
     gun: { range: 26, damage: 12, interval: 2.8 },
+    // 大船：拦海铁索拦得住的就是它和装甲运输船。
+    big: true,
   },
   kite: {
     kind: 'kite',
@@ -432,6 +484,170 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
     radius: 0.9,
     length: 1,
   },
+  ram: {
+    kind: 'ram',
+    name: '撞角船',
+    hp: 120,
+    domain: 'surface',
+    armorClass: 'shield',
+    damageType: 'blast',
+    threat: 5,
+    unlockAct: 1,
+    weapon: 'shell',
+    speed: 3.6,
+    landDamage: 0,
+    steal: 0,
+    bounty: 12,
+    // 撞角船不进滩头：它直冲海障，撞开一个缺口就撤（`breach` 战术）。
+    radius: 1.6,
+    length: 5.6,
+    // 撞角船撞暗桩和铁索（撞不了水雷——碰上照样炸），也顺路撞码头链的工事。
+    breaker: { damage: 45, kinds: ['stakes', 'chain'], docks: true },
+    noSlot: true,
+  },
+  sapper: {
+    kind: 'sapper',
+    name: '破障艇',
+    hp: 70,
+    domain: 'surface',
+    armorClass: 'light',
+    damageType: 'pierce',
+    threat: 4,
+    unlockAct: 1,
+    weapon: 'arrow',
+    speed: 4.4,
+    landDamage: 0,
+    steal: 0,
+    bounty: 10,
+    // 破障艇专剪铁索、排水雷：轻型，射击链优先打它。
+    radius: 1.2,
+    length: 3.6,
+    breaker: { damage: 30, kinds: ['chain', 'mine', 'smartmine'] },
+    noSlot: true,
+  },
+  smokeboat: {
+    kind: 'smokeboat',
+    name: '烟幕船',
+    hp: 85,
+    domain: 'surface',
+    armorClass: 'light',
+    damageType: 'pierce',
+    threat: 4,
+    unlockAct: 1,
+    weapon: 'arrow',
+    speed: 3.2,
+    landDamage: 0,
+    steal: 0,
+    bounty: 11,
+    // 烟幕船在走廊靠岸的一段放烟：烟里的船不能被索敌（除非被侦察链揭示）。它自己不上岸。
+    radius: 1.4,
+    length: 4,
+    smoke: { radius: 14, linger: 22 },
+    noSlot: true,
+  },
+}
+
+/**
+ * 海障链（1.18.3 R3）：建在**海位**上的海上障碍。
+ *
+ * 海障不是炮：它不开火，靠阻挡与伤害起作用，所以不进 `TIER_LIST`（那是炮与工事的表），
+ * 单独一张表。模型走 `OBSTACLE_MODELS`（海面的一段，水线在 y=0，横跨走廊）。
+ */
+export interface ObstacleDef {
+  id: ObstacleKind
+  /** 链上的级数（1–4），决定升级路径。 */
+  tier: 1 | 2 | 3 | 4
+  unlockAct: ActId
+  name: string
+  icon: string
+  blurb: string
+  /** 建造（一级）或从上一级升到这一级的价格。 */
+  cost: number
+  /** 耐久：被撞角船 / 破障艇砸到 0 就报废。 */
+  hp: number
+  /** 触发半径（米）。 */
+  radius: number
+  /** 减速比例（0–1）：范围内的船被拖慢。 */
+  slow?: number
+  /** 每秒伤害（范围内的船持续掉血）。 */
+  dps?: number
+  /** 拦大船（大船被拦住，会啃它）。 */
+  blocksBig?: boolean
+  /** 一次性爆炸：触发后障碍报废。`big` = 只对大船触发。 */
+  blast?: { damage: number; splash: number; big?: boolean }
+}
+export const OBSTACLES: Readonly<Record<ObstacleKind, ObstacleDef>> = {
+  stakes: {
+    id: 'stakes',
+    tier: 1,
+    unlockAct: 1,
+    name: '暗桩',
+    icon: '🪵',
+    blurb: '古代 · 海位上的斜木桩：经过的船减速并被轻伤（小艇最吃亏）',
+    cost: 40,
+    hp: 220,
+    // 半径只比走廊（船的横向偏移 ±2.5）宽一点：几条走廊在靠岸段很近，圈太大会一个位拦三条线。
+    radius: 7,
+    slow: 0.45,
+    // 轻伤：一艘弓手划艇穿过整段大约掉一半血（不能单靠暗桩守口）。
+    dps: 3,
+  },
+  chain: {
+    id: 'chain',
+    tier: 2,
+    unlockAct: 2,
+    name: '拦海铁索',
+    icon: '⛓️',
+    blurb: '火药 · 横在海面上的铁索：大船过不去（要破障艇来剪），小船照样钻过去',
+    cost: 85,
+    hp: 320,
+    radius: 5,
+    blocksBig: true,
+  },
+  mine: {
+    id: 'mine',
+    tier: 3,
+    unlockAct: 2,
+    name: '水雷',
+    icon: '💣',
+    blurb: '火药 · 锚在海底的球雷：撞上一次就炸，高伤穿甲，之后报废',
+    cost: 110,
+    hp: 90,
+    radius: 5,
+    blast: { damage: 95, splash: 5 },
+  },
+  smartmine: {
+    id: 'smartmine',
+    tier: 4,
+    unlockAct: 3,
+    name: '感应水雷',
+    icon: '💣',
+    blurb: '近现代 · 只认大船的感应雷：小艇压过去没事，大船一碰就吃满伤害',
+    cost: 175,
+    hp: 110,
+    radius: 6,
+    blast: { damage: 150, splash: 7, big: true },
+  },
+}
+
+/** 海障链的升级路径（暗桩 → 拦海铁索 → 水雷 → 感应水雷）。 */
+export const OBSTACLE_CHAIN: readonly ObstacleKind[] = ['stakes', 'chain', 'mine', 'smartmine']
+/** 走到这一级海障的累计投入（退款、修理、重建都按它算，与工事同一套比例）。 */
+export const obstacleInvestment = (id: ObstacleKind): number =>
+  OBSTACLE_CHAIN.slice(0, OBSTACLE_CHAIN.indexOf(id) + 1).reduce((n, k) => n + OBSTACLES[k].cost, 0)
+/**
+ * 海障的退款与重建比例（与工事一致）。水雷是一次性的：重新布雷只按这一级自己的价钱算
+ * （不然每次进攻后补一颗雷要付暗桩 + 铁索 + 水雷的六成，比它炸掉的船还贵）。
+ */
+export const OBSTACLE_RATES = { refund: 0.7, rebuild: 0.6, repair: 0.3 } as const
+/** 一条链"一级"的名字（海障链的一级在 `OBSTACLES` 里，不在 `tiers` 里）。 */
+export const chainFirstName = (chain: ChainId): string =>
+  chain === 'obstacle' ? OBSTACLES.stakes.name : CHAINS[chain].tiers[0]!.name
+/** 这一级海障的下一级（链顶为 null）。 */
+export const nextObstacle = (id: ObstacleKind): ObstacleDef | null => {
+  const i = OBSTACLE_CHAIN.indexOf(id)
+  const next = OBSTACLE_CHAIN[i + 1]
+  return next ? OBSTACLES[next] : null
 }
 
 /** 链上一级的数据。`cost` = 建造（一级）或从上一级升到这一级的价格。 */
@@ -469,8 +685,17 @@ export interface TierDef {
   material: Material
   /** 侦察链：半径内的攻击型工事射程提高 `range`（比例），多个取最大。 */
   aura?: { radius: number; range: number }
+  /**
+   * 侦察链（1.18.3 R3 §3.3 遮蔽）：烟幕中心离这座工事不超过 `reveal` 米就被看穿（烟里的船可以索敌）。
+   * 比射程光环远：烟放在走廊靠岸的一段，侦察站在岸上，光环那点距离够不着海面（实测光环判定看穿率 0%）。
+   */
+  reveal?: number
   /** 工事链：半径内敌船航速降低 `slow`，登陆后洗劫间隔延长 `guard`（比例）；船会优先打它们。 */
   block?: { radius: number; slow: number; guard: number }
+  /**
+   * 火攻链：命中后点燃目标（每秒掉血、持续 `seconds` 秒）。对木构工事还会让它停火。
+   */
+  ignite?: { dps: number; seconds: number }
   /** 补给站链：被动产出（金币/秒）、派出的巡逻车数与车速、补给包收益加成。 */
   supply?: { passive: number; cars: number; carSpeed: number; packBonus: number }
   /** 码头链：巡逻艇数、艇速、一次载货件数。 */
@@ -502,6 +727,10 @@ export const CHAIN_COMBAT: Readonly<
   recon: { damageType: null, targets: [], prefer: [] },
   // 碉堡、堡垒的射孔机枪。
   works: { damageType: 'pierce', targets: ['surface', 'ground'], prefer: ['light'] },
+  // 1.18.3 R3 火攻链：火焰克木盾与帆船，对铁甲差；持续伤害。
+  flame: { damageType: 'fire', targets: ['surface', 'ground'], prefer: ['shield'] },
+  // 海障链：不开火，作用在海面上的海上障碍（由 `OBSTACLES` 描述）。
+  obstacle: { damageType: null, targets: [], prefer: [] },
   supply: { damageType: null, targets: [], prefer: [] },
   harbor: { damageType: null, targets: [], prefer: [] },
 }
@@ -823,7 +1052,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     unlockAct: 1,
     name: '烽火台',
     icon: '🔥',
-    blurb: '古代 · 附近工事射程 +8%',
+    blurb: '古代 · 附近工事射程 +8%；看得穿 55 米内的烟幕',
     cost: 70,
     weapon: null,
     range: 0,
@@ -833,6 +1062,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     splash: 0,
     hp: 110,
     aura: { radius: 22, range: 0.08 },
+    reveal: 55,
   },
   {
     id: 'lamp',
@@ -841,7 +1071,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     unlockAct: 1,
     name: '灯塔',
     icon: '🏮',
-    blurb: '古代 · 附近工事射程 +14%',
+    blurb: '古代 · 附近工事射程 +14%；看得穿 60 米内的烟幕',
     cost: 100,
     weapon: null,
     range: 0,
@@ -851,6 +1081,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     splash: 0,
     hp: 140,
     aura: { radius: 24, range: 0.14 },
+    reveal: 60,
   },
   {
     id: 'signal',
@@ -859,7 +1090,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     unlockAct: 2,
     name: '信号塔',
     icon: '📡',
-    blurb: '火药 · 附近工事射程 +20%',
+    blurb: '火药 · 附近工事射程 +20%；看得穿 66 米内的烟幕',
     cost: 150,
     weapon: null,
     range: 0,
@@ -869,6 +1100,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     splash: 0,
     hp: 170,
     aura: { radius: 26, range: 0.2 },
+    reveal: 66,
   },
   {
     id: 'radar',
@@ -877,7 +1109,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     unlockAct: 3,
     name: '雷达站',
     icon: '📡',
-    blurb: '近现代 · 附近工事射程 +28%，覆盖更广',
+    blurb: '近现代 · 附近工事射程 +28%，覆盖更广；看得穿 80 米内的烟幕',
     cost: 210,
     weapon: null,
     range: 0,
@@ -887,6 +1119,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     splash: 0,
     hp: 200,
     aura: { radius: 30, range: 0.28 },
+    reveal: 80,
   },
   // ---- 工事链（拦截）：拖慢靠岸的船、拖慢登陆后的洗劫，还吸引敌船火力 ----
   {
@@ -960,6 +1193,79 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     splash: 0,
     hp: 900,
     block: { radius: 13, slow: 0.5, guard: 0.9 },
+  },
+  // ---- 火攻链（1.18.3 R3）：火焰，克木盾与帆船；对铁甲差；命中后点燃（持续掉血） ----
+  {
+    id: 'firearrow',
+    chain: 'flame',
+    tier: 1,
+    unlockAct: 1,
+    name: '火矢台',
+    icon: '🔥',
+    blurb: '古代 · 火箭匣喷火矢：克木盾与帆船，点燃后持续掉血；对铁甲很差',
+    cost: 75,
+    weapon: 'arrow',
+    range: 23,
+    damage: 11,
+    interval: 0.8,
+    shellSpeed: 38,
+    splash: 0,
+    hp: 120,
+    ignite: { dps: 6, seconds: 4 },
+  },
+  {
+    id: 'naphtha',
+    chain: 'flame',
+    tier: 2,
+    unlockAct: 1,
+    name: '猛火油柜',
+    icon: '🔥',
+    blurb: '古代 · 青铜油柜喷火油：小范围溅射，点燃更久',
+    cost: 105,
+    weapon: 'shell',
+    range: 25,
+    damage: 24,
+    interval: 1.6,
+    shellSpeed: 24,
+    splash: 1.8,
+    hp: 150,
+    ignite: { dps: 9, seconds: 5 },
+  },
+  {
+    id: 'hotshot',
+    chain: 'flame',
+    tier: 3,
+    unlockAct: 2,
+    name: '红热弹炉炮',
+    icon: '🔥',
+    blurb: '火药 · 炉口烧红的短管炮：溅射与点燃都强',
+    cost: 165,
+    weapon: 'shell',
+    range: 27,
+    damage: 36,
+    interval: 1.5,
+    shellSpeed: 30,
+    splash: 2.4,
+    hp: 200,
+    ignite: { dps: 14, seconds: 5 },
+  },
+  {
+    id: 'incendiary',
+    chain: 'flame',
+    tier: 4,
+    unlockAct: 3,
+    name: '燃烧火箭',
+    icon: '🔥',
+    blurb: '近现代 · 多管火箭齐射：整片点燃，铁甲也扛不住',
+    cost: 235,
+    weapon: 'shell',
+    range: 29,
+    damage: 52,
+    interval: 1.2,
+    shellSpeed: 36,
+    splash: 3,
+    hp: 240,
+    ignite: { dps: 20, seconds: 6 },
   },
   // ---- 补给站链（后勤）：被动金币 + 派巡逻车收补给包，第二幕起车更多 ----
   {
@@ -1136,6 +1442,23 @@ export const CHAINS: Readonly<Record<ChainId, ChainDef>> = {
     sites: ['ground'],
     tiers: chainTiers('recon'),
   },
+  // 1.18.3 R3 火攻链：火焰，克木盾与帆船；海障链：建在海位上的海上障碍。
+  flame: {
+    id: 'flame',
+    name: '火攻链',
+    icon: '🔥',
+    category: 'fire',
+    sites: ['tower', 'ground'],
+    tiers: chainTiers('flame'),
+  },
+  obstacle: {
+    id: 'obstacle',
+    name: '海障链',
+    icon: '⛓️',
+    category: 'works',
+    sites: ['sea'],
+    tiers: [],
+  },
   works: {
     id: 'works',
     name: '工事链',
@@ -1220,8 +1543,8 @@ export const LIMITS = { enemies: 80, projectiles: 128, particles: 600, towers: 6
 
 export interface PadDef {
   id: string
-  zone: 'bay' | 'coast' | 'fort' | 'inland' | 'dock'
-  /** 位类型：决定能建哪些链（塔位 / 高地位 / 拦截位）。 */
+  zone: 'bay' | 'coast' | 'fort' | 'inland' | 'dock' | 'sea'
+  /** 位类型：决定能建哪些链（塔位 / 高地位 / 拦截位 / 海位）。 */
   site: SiteKind
   label: string
   x: number
@@ -1230,10 +1553,36 @@ export interface PadDef {
   lift?: number
   /** 炮位整体缩放（角楼顶比较小）。默认 1。 */
   scale?: number
+  /** 朝向（弧度）：海位上的障碍段要横跨走廊，渲染时用。 */
+  yaw?: number
 }
 
 export const CORE = { maxHp: 30 }
 export const START_COINS = 300
+
+/** 点燃（1.18.3 §3.3）：火焰伤害留下燃烧，持续掉血。 */
+/**
+ * 我方火攻链点燃敌船的每秒伤害与秒数由各级自己的 `ignite` 字段给；这里是海盗的火点燃我方工事：
+ * 火船、风筝这类火焰伤害打中**木构**工事，它停火 `towerSeconds` 秒并每秒掉 `towerDps` 耐久（烧不到 1 以下）；石构以上不吃。
+ */
+export const IGNITE = {
+  towerSeconds: 3,
+  towerDps: 6,
+}
+
+/** 海障与破障（1.18.3 §3.6 克制环 4）。 */
+export const OBSTACLE = {
+  /** 拦海铁索拦住大船时，大船每秒啃它的伤害（链子终究会被啃断，不会把进攻永久卡死）。 */
+  chainGnaw: 18,
+  /** 破障单位（撞角船 / 破障艇）停下开打的距离（米）：只砸自己航线上够得着的。 */
+  reach: 8,
+}
+
+/**
+ * 烟幕船在走廊的哪一段放烟（0 = 环线入口，1 = 登陆口）。
+ * 放在靠岸的一段：烟要盖住工事的开火范围才有用，放太靠外等于没放。
+ */
+export const SMOKE_DROP = 0.78
 
 /** 登陆成功的海盗船留在泊位洗劫：每隔 `interval` 秒抢金币，直到被击沉；它放出的登陆兵去攻总部。 */
 export const LANDING = {
@@ -1272,7 +1621,7 @@ export interface ActDef {
   budget: readonly [base: number, perAssault: number]
   climax: number
   enemies: readonly EnemyKind[]
-  /** 只通过战术出场的特种单位（空袭的风筝 / 气球、炮击压制的臼炮船）：不进常规编队。 */
+  /** 只通过战术出场的特种单位（空袭的风筝 / 气球、炮击压制的臼炮船、破桩的撞角船与破障艇、烟幕突击的烟幕船）：不进常规编队。 */
   raiders: readonly EnemyKind[]
   /**
    * 每次进攻分几路（下标 = 本幕第几次进攻，最后一项是幕末总攻）。主攻由母船带，其余各路由护卫舰带；
@@ -1289,8 +1638,8 @@ export const ACTS: Readonly<Record<ActId, ActDef>> = {
     budget: [10, 4],
     climax: 2,
     enemies: ['skiff', 'longboat'],
-    // 第一幕只在幕末总攻里放风筝：第一次看见「天上也来」。
-    raiders: ['kite'],
+    // 第一幕只在幕末总攻里放风筝：第一次看见「天上也来」。撞角船第一幕就有（破桩战术）。
+    raiders: ['kite', 'ram'],
     prongs: [1, 1, 1, 1, 2],
     reward: 180,
   },
@@ -1300,7 +1649,7 @@ export const ACTS: Readonly<Record<ActId, ActDef>> = {
     budget: [24, 5],
     climax: 2,
     enemies: ['skiff', 'longboat', 'gunboat', 'transport', 'fireship'],
-    raiders: ['kite', 'bomballoon', 'bombketch'],
+    raiders: ['kite', 'bomballoon', 'bombketch', 'ram', 'sapper', 'smokeboat'],
     prongs: [1, 1, 2, 1, 2, 2],
     reward: 160,
   },
@@ -1310,15 +1659,24 @@ export const ACTS: Readonly<Record<ActId, ActDef>> = {
     budget: [44, 7],
     climax: 2.2,
     enemies: ['longboat', 'gunboat', 'transport', 'raider', 'fireship'],
-    raiders: ['kite', 'bomballoon', 'bombketch'],
+    raiders: ['kite', 'bomballoon', 'bombketch', 'ram', 'sapper', 'smokeboat'],
     // 第三幕：只有两个登陆口（海湾沙滩 + 要塞岸），常规进攻与总攻都是两路齐发。
     prongs: [2, 2, 2, 2, 2, 2],
     reward: 0,
   },
 }
 
-/** 战术：蜂群 = 第一幕的默认打法（行为与 1.18.0 之前一致），其余三种第二幕起由指挥官挑选。 */
-export type TacticId = 'swarm' | 'suppress' | 'feint' | 'fireship' | 'airRaid' | 'bombard'
+/** 战术：蜂群 = 第一幕的默认打法（行为与 1.18.0 之前一致），其余几种第二幕起由指挥官挑选。 */
+export type TacticId =
+  | 'swarm'
+  | 'suppress'
+  | 'feint'
+  | 'fireship'
+  | 'airRaid'
+  | 'bombard'
+  /** 1.18.3 R3：破桩（撞角船开路 + 蜂群）、烟幕突击（烟幕船放烟掩护登陆）。 */
+  | 'breach'
+  | 'smoke'
 export interface TacticDef {
   id: TacticId
   name: string
@@ -1358,15 +1716,35 @@ export const TACTICS: Readonly<Record<TacticId, TacticDef>> = {
     unlockAct: 2,
     blurb: '臼炮船停在外海抛射，不靠岸：重击链远程点掉，否则只能挨打到它打完驶离',
   },
+  breach: {
+    id: 'breach',
+    name: '破桩',
+    unlockAct: 1,
+    blurb: '撞角船在前头撞开暗桩与铁索，蜂群跟在后面冲滩：射击链优先打掉撞角船',
+  },
+  smoke: {
+    id: 'smoke',
+    name: '烟幕突击',
+    unlockAct: 2,
+    blurb: '烟幕船在走廊靠岸处放烟，烟里的船不能被索敌：侦察链揭示烟幕，或先打掉烟幕船',
+  },
 }
-/** 第二幕起指挥官在这五种之间轮换（蜂群只在第一幕；第一幕幕末总攻另带一批风筝）。 */
+/**
+ * 第二幕起指挥官在这几种之间轮换（蜂群只在第一幕；第一幕幕末总攻另带一批风筝）。
+ * 1.18.3 R3：破桩（撞角船开路）是第一幕解锁的战术，但后面几幕还会用——海障链一直在，
+ * 没有船来撞它，那条链就白建了；烟幕突击第二幕起。
+ */
 export const TACTIC_POOL: readonly TacticId[] = [
   'suppress',
   'fireship',
   'feint',
   'airRaid',
   'bombard',
+  'smoke',
+  'breach',
 ]
+/** 第一幕的战术池：蜂群与破桩（撞角船开路 + 蜂群冲滩）。 */
+export const ACT1_TACTIC_POOL: readonly TacticId[] = ['swarm', 'breach']
 
 /** 战术数值（秒、米）。 */
 export const TACTIC_TUNING = {
@@ -1406,6 +1784,27 @@ export const TACTIC_TUNING = {
     share: 0.25,
     minCount: 1,
     maxCount: 3,
+  },
+  breach: {
+    /**
+     * 破桩：撞角船在前头撞开暗桩与铁索，常规船队跟在后面冲滩。
+     * 撞角船与破障艇从本次进攻的预算里出（`share` 是占比），不占甲板小船位；它们砸完海障就撤，不登陆。
+     */
+    share: 0.15,
+    minCount: 1,
+    maxCount: 2,
+    /** 破障艇（剪铁索、排水雷）跟着来的比例；第一幕不放（铁索第二幕才有）。 */
+    sapperShare: 0.1,
+    sapperCount: 1,
+  },
+  smoke: {
+    /**
+     * 烟幕突击：烟幕船在走廊靠岸处放烟，烟里的船不能被索敌，登陆兵照样上岸。
+     * 烟幕船也从本次进攻的预算里出（不登陆、不抢金币），换来给船队的掩护。
+     */
+    share: 0.12,
+    minCount: 1,
+    maxCount: 1,
   },
   /** 幕末总攻里特种单位额外点数的折扣。 */
   climaxExtra: 0.3,

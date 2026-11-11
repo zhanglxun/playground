@@ -1,4 +1,5 @@
 import {
+  ACT1_TACTIC_POOL,
   ACTS,
   BROADSIDE,
   COMMANDER,
@@ -254,15 +255,21 @@ export function pickTactics(
   /** 防守缺口给各战术的加分（1.18.3 §7.1：玩家缺防空就多来空袭，缺重炮就多来炮击）；不给 = 不针对。 */
   gap: Partial<Record<TacticId, number>> = {},
 ): TacticId[] {
-  // 第一幕：蜂群；幕末总攻另带一批火焰风筝——第一次看见「天上也来」。
-  if (c.act < 2) return isClimax(c) ? ['swarm', 'airRaid'] : ['swarm']
+  // 第一幕：蜂群与破桩轮换（撞角船开路 + 蜂群冲滩）；幕末另带一批风筝。
+  if (c.act < 2) {
+    const unused = ACT1_TACTIC_POOL.filter((t) => !c.actTactics.includes(t))
+    const primary = unused.length ? unused[0]! : 'swarm'
+    return isClimax(c) ? [primary, 'airRaid'] : [primary]
+  }
   const open = TACTIC_POOL.filter((t) => TACTICS[t].unlockAct <= c.act)
   const can = (t: TacticId) => t !== 'feint' || prongs >= 2
   if (isClimax(c)) {
+    // 总攻的构成与 1.18.3 R2 相同：第二幕佯攻 + 火船 + 空袭，第三幕五种齐上。
+    // 烟幕突击与破桩只进常规轮换：它们带来的撞角船、烟幕船不攻总部却吸走炮火，
+    // 放进总攻会把本来就是悬崖的幕末总攻再推一把（2026-11-11 机器人实测：认真布防第三幕总攻后总部 30 → 4）。
     const all = (['feint', 'suppress', 'fireship', 'airRaid', 'bombard'] as TacticId[]).filter(
       (t) => open.includes(t) && can(t),
     )
-    // 第二幕总攻：佯攻 + 火船 + 空袭；第三幕五种齐上。
     return c.act >= 3 ? all : all.filter((t) => t !== 'suppress' && t !== 'bombard')
   }
   const used = c.actTactics
@@ -308,8 +315,9 @@ export function composeTacticSquad(
   let left = budget
   const enemies = ACTS[c.act].enemies
   const raiders = ACTS[c.act].raiders
-  // 空中单位不占小船位。
-  const room = () => Math.max(0, maxBoats - out.filter((k) => ENEMIES[k].domain !== 'air').length)
+  // 空中单位与特种单位（撞角船、破障艇、烟幕船）不占小船位。
+  const room = () =>
+    Math.max(0, maxBoats - out.filter((k) => !ENEMIES[k].noSlot && ENEMIES[k].domain !== 'air').length)
   const take = (kind: EnemyKind, want: number) => {
     const n = Math.max(0, Math.min(room(), Math.floor(left / ENEMIES[kind].threat), want))
     for (let i = 0; i < n; i++) out.push(kind)
@@ -321,6 +329,15 @@ export function composeTacticSquad(
     const n = Math.max(min, Math.min(max, Math.floor(points / ENEMIES[kind].threat)))
     for (let i = 0; i < n; i++) out.push(kind)
     return n * ENEMIES[kind].threat
+  }
+  // 1.18.3 R3 的特种船（撞角船、破障艇、烟幕船）从**本次进攻的预算**里出（设计稿 §6：总预算不变、只改构成）。
+  // 和空中单位不同：它们是给登陆船队开路、掩护的，不是另加的一波；用额外点数时它们只吸炮火、
+  // 第三幕整体胜率明显下降（2026-11-11 机器人按 5 种开局金币实测：认真布防 3/5 → 1/5）。也不占甲板的小船位。
+  const carve = (kind: EnemyKind, points: number, min: number, max: number) => {
+    const want = Math.max(min, Math.min(max, Math.floor(points / ENEMIES[kind].threat)))
+    const n = Math.min(want, Math.floor(left / ENEMIES[kind].threat))
+    for (let i = 0; i < n; i++) out.push(kind)
+    left -= n * ENEMIES[kind].threat
   }
   // 幕末总攻本身预算就翻倍、几种战术齐上：特种单位的额外点数打折，免得一次把防线炸穿。
   const pile = isClimax(c) && c.act >= 2 ? TACTIC_TUNING.climaxExtra : 1
@@ -337,6 +354,18 @@ export function composeTacticSquad(
   if (tactics.includes('bombard') && raiders.includes('bombketch')) {
     const t = TACTIC_TUNING.bombard
     extra('bombketch', budget * t.share * pile, t.minCount, t.maxCount)
+  }
+  // 破桩：撞角船在前头撞开暗桩与铁索，破障艇剪铁索、排水雷。
+  if (tactics.includes('breach')) {
+    const t = TACTIC_TUNING.breach
+    if (raiders.includes('ram')) carve('ram', budget * t.share, t.minCount, t.maxCount)
+    if (raiders.includes('sapper'))
+      carve('sapper', budget * t.sapperShare, t.sapperCount, t.sapperCount)
+  }
+  // 烟幕突击：烟幕船在走廊靠岸段放烟，烟里的船不能被索敌（除非侦察链看穿）。
+  if (tactics.includes('smoke') && raiders.includes('smokeboat')) {
+    const t = TACTIC_TUNING.smoke
+    carve('smokeboat', budget * t.share, t.minCount, t.maxCount)
   }
   if (tactics.includes('fireship') && enemies.includes('fireship')) {
     const t = TACTIC_TUNING.fireship
@@ -709,7 +738,8 @@ function planAssault(c: CommanderState, m: MothershipState, host: CommanderHost)
   c.targetCorridor = c.prongs[0]?.corridor ?? null
   c.scout = 'none'
   c.tactics = pickTactics(c, c.prongs.length, host.tacticGap?.(c))
-  if (c.act >= 2 && !isClimax(c)) c.actTactics.push(c.tactics[0]!)
+  // 1.18.3 R3：第一幕也记战术（蜂群与破桩轮换），第二幕起照旧。
+  if (!isClimax(c)) c.actTactics.push(c.tactics[0]!)
   host.onTactic?.(c.tactics, c)
 }
 
@@ -750,8 +780,8 @@ export function stepCommander(
       if (prong.lowerTimer > 0) return
       const k = corridor(prong.corridor)
       const kind = prong.queue.shift()!
-      // 空中单位不是小船：不占甲板库存，库存放完了也照样起飞。
-      const flyer = ENEMIES[kind].domain === 'air'
+      // 空中单位与特种单位不是小船：不占母船甲板库存，库存放完了也照样出发。
+      const flyer = ENEMIES[kind].domain === 'air' || ENEMIES[kind].noSlot === true
       if (!k || (m.stock <= 0 && !flyer)) {
         prong.queue.length = 0
         return
@@ -766,6 +796,7 @@ export function stepCommander(
         kind !== 'gunboat' &&
         kind !== 'fireship' &&
         ENEMIES[kind].domain === 'surface' &&
+        !ENEMIES[kind].noSlot &&
         !ENEMIES[kind].standoff
       const ok = host.dispatch(
         kind,

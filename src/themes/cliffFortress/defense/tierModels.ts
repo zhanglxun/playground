@@ -23,6 +23,8 @@ const CHAIN_COLOR: Record<ChainId, number> = {
   air: 0x6d7f6a,
   recon: 0xb88d4a,
   works: 0x8a8378,
+  flame: 0xb5642c,
+  obstacle: 0x6b7d8c,
   supply: 0x7d8f5a,
   harbor: 0x4f7186,
 }

@@ -23,6 +23,11 @@ export interface DefenseLayout {
    * 不含起点（船泊位，自动算）与终点（总部）。
    */
   march: Readonly<Record<LayoutGateId, readonly LayoutPoint[]>>
+  /**
+   * 海位（1.18.3 R3）：每个登陆口前的海上固定位——海障链建在这里。
+   * 空数组 = 按走廊推导（每条走廊一个，见 `defenseSeaPads.ts`）；给了点就用手摆的点（编辑器里"转为手摆海位"后拖动的结果）。
+   */
+  sea: Readonly<Record<LayoutGateId, readonly LayoutPoint[]>>
   /** 母船环线的控制点（闭合曲线）；null = 由地形推导。 */
   ring: readonly (readonly [number, number])[] | null
 }
@@ -47,6 +52,12 @@ export const DEFENSE_LAYOUT: DefenseLayout = {
       [44, 15],
       [48.2, 19.3],
     ],
+    shoal: [],
+    fortGate: [],
+    lighthouse: [],
+  },
+  sea: {
+    beach: [],
     shoal: [],
     fortGate: [],
     lighthouse: [],

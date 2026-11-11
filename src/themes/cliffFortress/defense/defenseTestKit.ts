@@ -1,5 +1,7 @@
 import {
   INCOME_SOURCES,
+  OBSTACLES,
+  SMOKE_DROP,
   type PadDef,
   TIERS,
   canBuildOn,
@@ -10,7 +12,7 @@ import {
 import { GROUND_SPACING, PADS, buildableCells } from './defensePads'
 import { shedSpots as shedSpotsShared } from './defenseTestPads'
 import { marchRoadDistance, marchRoute } from './defenseMarch'
-import { routePose } from './routes'
+import { buildRoute, routePose } from './routes'
 import { DefenseSim } from './defenseSim'
 
 /** 直接把一座某级的工事放到位上（绕过建造流程，测数值用）。 */
@@ -141,8 +143,9 @@ export function playCampaign(
   }
   const gunSite = (p: { site: string }) => p.site === 'tower' || p.site === 'ground'
   const careful = strategy === 'smart' || strategy === 'gunsOnly' || strategy === 'noAir'
+  // 1.18.3 R3：认真玩家把四条火力链都铺开（火攻链克木盾与帆船——第二、三幕的船多是木盾）。
   const chains: ChainId[] = careful
-    ? ['artillery', 'heavy', 'shot']
+    ? ['artillery', 'heavy', 'shot', 'flame']
     : strategy === 'heavyOnly'
       ? ['heavy']
       : ['shot']
@@ -208,14 +211,15 @@ export function playCampaign(
     if (rebuilt) return true
     if (strategy === 'logisticsOnly') return buildLogistics()
     const targets = new Set(c.prongs.map((p) => p.gate))
+    // 第三幕两个口都开着，幕末总攻打哪个口事先不知道：认真的玩家两边均衡布防（弱的口先补），
+    // 目标口只稍微优先。以前一律先建目标口，结果火力全堆在第一幕的沙滩，总攻碰巧打要塞岸就 10 秒丢掉总部——
+    // 整局胜负成了抛硬币（2026-11-11 实测：HEAD 上 smart 按 10 种开局金币只赢 4 局）。
+    const balance = careful && sim.act >= 3
+    const weight = (g: (typeof sim.map.gates)[number]) =>
+      (targets.has(g.id) ? (balance ? -3 : -100) : 0) + attack(g.id)
     const order = sim.map.gates
       .filter((g) => g.act <= sim.act)
-      .sort(
-        (a, b) =>
-          (targets.has(a.id) ? -100 : 0) +
-          attack(a.id) -
-          ((targets.has(b.id) ? -100 : 0) + attack(b.id)),
-      )
+      .sort((a, b) => weight(a) - weight(b))
     // 防空：第一幕第三次进攻起每个登陆口一座（幕末有风筝），第三幕两座（气球多了）；
     // 建在登陆口附近，重炮挨炸之前把来袭的打下来。
     if (careful && strategy !== 'noAir' && gatesCovered()) {
@@ -237,8 +241,62 @@ export function playCampaign(
         if (free && sim.build(free.id, 'air').ok) return true
       }
     }
+    // 1.18.3 R3：侦察链——烟幕突击的烟要靠侦察链看穿（克制环 5）。每个登陆口一座，
+    // 建在离这个口各条走廊"放烟点"（`SMOKE_DROP`）最近的可建位上：建在内陆就够不着海面上的烟。
+    if (careful && gatesCovered()) {
+      for (const g of order) {
+        const drops = sim.map.corridors
+          .filter((k) => k.gate === g.id)
+          .map((k) => {
+            const r = buildRoute(k.id, k.points)
+            return routePose(r, r.length * SMOKE_DROP)
+          })
+        const far = (p: PadDef) => Math.max(...drops.map((d) => Math.hypot(d.x - p.x, d.z - p.z)))
+        const have = airSpots(g.id).some((p) => {
+          const t = sim.state.towers.get(p.id)
+          return t && TIERS[t.kind].chain === 'recon' && t.state === 'ok'
+        })
+        if (have) continue
+        const free = airSpots(g.id)
+          .filter(
+            (p) =>
+              !sim.state.towers.has(p.id) &&
+              canBuildOn('recon', p.site) &&
+              sim.placementProblem(p.id) === null,
+          )
+          .sort((a, b) => far(a) - far(b))[0]
+        if (free && sim.state.coins >= TIERS.beacon.cost + 40 && sim.build(free.id, 'recon').ok)
+          return true
+      }
+    }
     // 后勤排在防空之后：空袭会炸掉重炮，先把天上的口子堵上再攒钱。
     if (logistics && buildLogistics()) return true
+    // 1.18.3 R3：海障链——暗桩拖慢冲滩的船，铁索拦大船，水雷炸一次。炮铺到 6 座以后，
+    // 在目标登陆口的海位上布暗桩（第一幕每口 1 个、第二幕 2 个、第三幕铺满），每口挑 1 个升到当幕最高级。
+    // 只花"升级预留"之外的余钱：机器人实测，拿攒着升级炮的钱去铺、去补海障，整局胜率从 4/10 掉到 0/10；
+    // 海障免费时胜率反而升到 8/10——海障值得建，但不能挤掉炮的升级。
+    if (careful && guns() >= 6) {
+      const reserve = 220
+      const want = sim.act === 1 ? 1 : sim.act === 2 ? 2 : 4
+      for (const gid of targets) {
+        const pads = sim.seaPads.filter((p) => p.gate === gid)
+        const owned = pads.filter((p) => sim.state.obstacles.has(p.id))
+        for (const pad of owned) {
+          const o = sim.state.obstacles.get(pad.id)!
+          if (o.broken && sim.state.coins >= sim.rebuildCost(pad.id) + reserve && sim.rebuild(pad.id).ok)
+            return true
+        }
+        if (owned.length < want) {
+          const free = pads.find((p) => !sim.state.obstacles.has(p.id))
+          if (free && sim.state.coins >= OBSTACLES.stakes.cost + reserve && sim.build(free.id, 'obstacle').ok)
+            return true
+        }
+        const lead = owned[0]
+        const next = lead ? sim.obstacleUpgradeTarget(lead.id) : null
+        if (lead && next && sim.state.coins >= next.cost + reserve * 1.5 && sim.upgrade(lead.id).ok)
+          return true
+      }
+    }
     // 铺得差不多了（塔位够三座）就先升级再扩建：升级比新建划算，也不会把炮位铺得太薄。
     const total = guns()
     if (careful && total >= 5 && sim.state.coins > 100)
@@ -246,7 +304,7 @@ export function playCampaign(
         for (const p of near(gid))
           if (gunSite(p) && sim.state.towers.has(p.id) && sim.upgrade(p.id).ok) return true
     for (const g of order) {
-      if (careful && attack(g.id) >= 3 && !targets.has(g.id)) continue
+      if (careful && !balance && attack(g.id) >= 3 && !targets.has(g.id)) continue
       // 轮着挑链：每次建造换一条，三条链都铺开。
       for (let k = 0; k < chains.length; k++) {
         const chain = chains[(round + k) % chains.length]!

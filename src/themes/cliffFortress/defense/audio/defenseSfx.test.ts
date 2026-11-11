@@ -8,7 +8,7 @@ import {
   type LoopHandle,
 } from './defenseSounds'
 import { FIRE, IMPACT, LOOPS, STONE_IMPACT, TOWER_DOWN, towerHitVoice } from './defenseVoices'
-import { TIERS, type TierId } from '../defenseData'
+import { TIER_LIST, TIERS, type TierId } from '../defenseData'
 import type { DefenseEvent } from '../defenseSim'
 
 const frame: SfxFrame = {
@@ -28,7 +28,8 @@ afterEach(() => vi.useRealTimers())
 
 describe('defense sound bus', () => {
   it('covers every tier; every tier with a weapon has a firing sound', () => {
-    expect(Object.keys(TIER_SFX)).toHaveLength(30)
+    // 1.18.3 R3：火攻链加了四级（30 → 34）。
+    expect(Object.keys(TIER_SFX)).toHaveLength(TIER_LIST.length)
     for (const tier of Object.keys(TIER_SFX) as TierId[])
       expect(TIER_SFX[tier] !== null, tier).toBe(TIERS[tier].weapon !== null)
   })

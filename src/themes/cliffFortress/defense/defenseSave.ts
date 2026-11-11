@@ -3,6 +3,7 @@ import {
   INCOME_SOURCES,
   TACTICS,
   LIMITS,
+  OBSTACLES,
   TIERS,
   canBuildOn,
   isTierId,
@@ -10,6 +11,7 @@ import {
   prevTier,
   type ActId,
   type IncomeSource,
+  type ObstacleKind,
   type TacticId,
 } from './defenseData'
 import type { PadDef } from './defenseData'
@@ -32,6 +34,8 @@ export interface DefenseCheckpoint {
   prep?: true
   /** 本幕已打捞过的沉船点 id（包、车、艇、箱子不存，读档后重新生成）。 */
   salvaged?: number[]
+  /** 1.18.3 R3：海位上的海障（可选字段，旧存档没有 = 没建海障；不提版本号）。 */
+  obstacles?: SavedObstacle[]
   act: ActId
   /** 本幕已打退的常规进攻次数。 */
   assault: number
@@ -43,6 +47,14 @@ export interface DefenseCheckpoint {
   best: number
   towers: Tower[]
 }
+export interface SavedObstacle {
+  padId: string
+  kind: ObstacleKind
+  hp: number
+  /** 被砸坏（hp 为 0）。 */
+  broken: boolean
+}
+
 const finite = (n: unknown, lo: number, hi: number): n is number =>
   typeof n === 'number' && Number.isFinite(n) && n >= lo && n <= hi
 const integer = (n: unknown, lo: number, hi: number): n is number =>
@@ -60,6 +72,32 @@ function parseCommanderMemory(v: unknown): DefenseCheckpoint['commander'] | unde
     lastTactic: v.lastTactic as TacticId | null,
     lastHurt: v.lastHurt === true,
   }
+}
+
+/**
+ * 海障：任一项不对就整项丢掉（可选字段，丢了只是少了海障，不让整份存档作废）。
+ * 位必须是海位、种类必须当幕已解锁、耐久与是否砸坏要对得上。
+ */
+function parseObstacles(
+  v: unknown,
+  act: number,
+  padOf: (id: string) => PadDef | undefined,
+): SavedObstacle[] | undefined {
+  if (!Array.isArray(v) || v.length > 32) return undefined
+  const out: SavedObstacle[] = []
+  const seen = new Set<string>()
+  for (const o of v) {
+    if (!object(o) || typeof o.padId !== 'string' || seen.has(o.padId)) return undefined
+    if (padOf(o.padId)?.site !== 'sea') return undefined
+    if (typeof o.kind !== 'string' || !Object.hasOwn(OBSTACLES, o.kind)) return undefined
+    const def = OBSTACLES[o.kind as ObstacleKind]
+    if (def.unlockAct > act || !finite(o.hp, 0, def.hp)) return undefined
+    const broken = o.broken === true
+    if (broken ? o.hp !== 0 : o.hp <= 0) return undefined
+    seen.add(o.padId)
+    out.push({ padId: o.padId, kind: def.id, hp: o.hp, broken })
+  }
+  return out
 }
 
 function parseIncome(v: unknown): Record<IncomeSource, number> | undefined {
@@ -138,12 +176,14 @@ export function parseCheckpoint(
       : undefined
   const commander = parseCommanderMemory(value.commander)
   const income = parseIncome(value.income)
+  const obstacles = parseObstacles(value.obstacles, value.act as number, padOf)
   return {
     version: 4,
     ...(commander ? { commander } : {}),
     ...(income ? { income } : {}),
     ...(value.prep === true ? { prep: true as const } : {}),
     ...(salvaged?.length ? { salvaged } : {}),
+    ...(obstacles?.length ? { obstacles } : {}),
     act: value.act as ActId,
     assault: value.assault,
     totalAssaults: value.totalAssaults,

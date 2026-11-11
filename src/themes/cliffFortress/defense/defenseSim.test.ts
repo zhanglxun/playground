@@ -190,16 +190,24 @@ describe('母船战役流程', () => {
     expect(share.salvage).toBeLessThanOrEqual(0.3)
   })
 
-  it('认真布防整局：第一幕蜂群（幕末带风筝），第二幕五种战术各出现，第三幕有混用；母船舷炮只掉工事耐久', () => {
+  it('认真布防整局：第一幕蜂群与破桩（幕末带风筝），第二幕战术不重样、总攻同 R2，第三幕有混用；母船舷炮只掉工事耐久', () => {
     const { sim } = playCampaign('smart')
     const events = sim.drainEvents()
     const tactics = events.flatMap((e) => (e.type === 'tactic' ? [e] : []))
-    // 第一幕：常规进攻全是蜂群，只有幕末总攻带一批火焰风筝。
+    // 第一幕：常规进攻是蜂群，第二次换成破桩（撞角船开路，1.18.3 R3）；幕末总攻带一批火焰风筝。
     const act1 = tactics.filter((t) => t.act === 1)
-    for (const e of act1.slice(0, -1)) expect(e.tactics).toEqual(['swarm'])
+    expect(act1.slice(0, -1).map((e) => e.tactics)).toEqual([
+      ['swarm'],
+      ['breach'],
+      ...act1.slice(2, -1).map(() => ['swarm']),
+    ])
     expect(act1.at(-1)!.tactics).toEqual(['swarm', 'airRaid'])
-    const act2 = new Set(tactics.filter((t) => t.act === 2).flatMap((t) => t.tactics))
-    expect([...act2].sort()).toEqual(['airRaid', 'bombard', 'feint', 'fireship', 'suppress'])
+    // 第二幕：5 次常规进攻从 7 种里轮换（每次都换没用过的；烟幕、破桩按缺口加分才会排上），
+    // 总攻与 R2 相同 = 佯攻 + 火船 + 空袭（烟幕、破桩不进总攻）。
+    const act2 = tactics.filter((t) => t.act === 2)
+    const regular2 = act2.slice(0, -1).map((t) => t.tactics[0]!)
+    expect(new Set(regular2).size).toBe(regular2.length)
+    expect([...act2.at(-1)!.tactics].sort()).toEqual(['airRaid', 'feint', 'fireship'])
     expect(tactics.some((t) => t.act === 3 && t.tactics.length >= 2)).toBe(true)
     expect(events.some((e) => e.type === 'broadside')).toBe(true)
     // 火船自爆（认真布防在火船靠近前就击沉它们）见 defenseTactics.test.ts；这里不再拿一级箭塔的玩家去赌它——

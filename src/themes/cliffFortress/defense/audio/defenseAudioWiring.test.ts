@@ -159,7 +159,8 @@ function fight(kinds: readonly TierId[], seconds: number, lowHpEvery = 0, shore 
 describe('simulation events → sounds (real act-3 fights)', () => {
   it('every reviewed battle sound family is triggered by the real fight', () => {
     // 强防线：我方各种武器都开火；弱防线：敌方开火、舷炮、工事受击与倒塌。
-    const strong = fight(['fortress', 'bunker', 'machinegun', 'musket', 'arrow', 'repeater', 'ballista', 'trebuchet', 'bronze', 'cannon', 'mortar', 'coastal', 'rocket', 'asm'], 600)
+    // 岸防炮排在前面（离航线近的位）：1.18.3 R3 后整局机器人把钱分给了火攻链，不再升到岸防炮，这一声只能靠固定摆法覆盖。
+    const strong = fight(['fortress', 'cannon', 'bunker', 'machinegun', 'musket', 'arrow', 'repeater', 'ballista', 'trebuchet', 'bronze', 'mortar', 'coastal', 'rocket', 'asm'], 600)
     const weak = fight(['bunker', 'palisade', 'stonewall', 'arrow', 'palisade', 'stonewall'], 600, 2, true)
     // 整局机器人战役（smart：三条炮链 + 后勤）：第一、二幕的敌方弓箭、母船舷炮、石砌工事受击。
     const campaign = new Set<string>()

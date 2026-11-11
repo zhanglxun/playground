@@ -21,6 +21,12 @@ export function formatDefenseLayout(layout: DefenseLayout, header: string): stri
       ? `    ${id}: [],`
       : `    ${id}: [\n${pts.map(([x, z]) => `      [${n(x)}, ${n(z)}],`).join('\n')}\n    ],`
   }).join('\n')
+  const sea = GATE_ORDER.map((id) => {
+    const pts = layout.sea[id]
+    return pts.length === 0
+      ? `    ${id}: [],`
+      : `    ${id}: [\n${pts.map(([x, z]) => `      [${n(x)}, ${n(z)}],`).join('\n')}\n    ],`
+  }).join('\n')
   return `${header}export const DEFENSE_LAYOUT: DefenseLayout = {
   gates: {
 ${gates}
@@ -28,6 +34,9 @@ ${gates}
   hq: [${n(layout.hq[0])}, ${n(layout.hq[1])}],
   march: {
 ${march}
+  },
+  sea: {
+${sea}
   },
   ring: ${ring},
 }

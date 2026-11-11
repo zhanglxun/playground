@@ -6,6 +6,7 @@ import {
   COMMANDER,
   CORE,
   ENEMIES,
+  IGNITE,
   TACTIC_TUNING,
   TIERS,
   structureMultiplier,
@@ -82,10 +83,14 @@ describe('火船', () => {
     // 火焰打木构工事 ×1.5（1.18.3 §3.4）。
     const burn = structureMultiplier('fire', arrow.material)
     expect(burn).toBe(1.5)
-    expect(sim.state.towers.get(pads.a.id)!.hp).toBe(arrow.hp - def.damage * burn)
-    expect(sim.state.towers.get(pads.b.id)!.hp).toBeCloseTo(
-      arrow.hp - def.damage * def.splash * burn,
-    )
+    // 1.18.3 R3：火还点着了木构箭塔——自爆这一步已经烧掉一点（至多一步的燃烧）。
+    const near = (hp: number, hit: number) => {
+      expect(hp).toBeLessThanOrEqual(hit + 1e-9)
+      expect(hp).toBeGreaterThan(hit - IGNITE.towerDps * 0.25)
+    }
+    near(sim.state.towers.get(pads.a.id)!.hp, arrow.hp - def.damage * burn)
+    near(sim.state.towers.get(pads.b.id)!.hp, arrow.hp - def.damage * def.splash * burn)
+    expect(sim.state.towers.get(pads.a.id)!.burning).toBeGreaterThan(0)
     expect(sim.state.towers.get(pads.far.id)!.hp).toBe(arrow.hp)
     const blast = events.find((e) => e.type === 'blast')
     expect(blast).toMatchObject({ type: 'blast', padId: pads.a.id, radius: def.radius })
@@ -118,8 +123,9 @@ describe('掩护突击', () => {
   it('炮艇先开到射程外压制位置停下，运输船等炮艇到位压制开始后再冲；压制到时间炮艇才继续', () => {
     const sim = new DefenseSim(PADS)
     sim.debugJump(2, 0)
-    // 空袭与炮击压制当作已经用过：这次进攻轮到掩护突击。
-    sim.state.commander.actTactics = ['airRaid', 'bombard']
+    // 空袭、炮击压制、烟幕突击当作已经用过：这次进攻轮到掩护突击
+    // （1.18.3 R3：没有侦察时烟幕突击按缺口加分，不标成用过会先轮到它）。
+    sim.state.commander.actTactics = ['airRaid', 'bombard', 'smoke']
     sim.debugAssaultNow()
     const t = TACTIC_TUNING.suppress
     let time = 0

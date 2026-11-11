@@ -6,6 +6,7 @@ import {
   CHAIN_LIST,
   ENEMIES,
   LIMITS,
+  OBSTACLES,
   TIERS,
   canBuildOn,
   eraOf,
@@ -67,10 +68,24 @@ describe('分时代战斗与成长', () => {
           sim.state.coins = 1000
           sim.sell(SITE_PAD[site])
           const ok = sim.build(SITE_PAD[site], chain.id).ok
+          // 1.18.3 R3：海障链没有炮位（它建在海位上），单独在下面验。
+          const first = chain.tiers[0]
           expect(ok, `${act} ${chain.id} ${site}`).toBe(
-            chain.tiers[0]!.unlockAct <= act && canBuildOn(chain.id, site),
+            chain.id !== 'obstacle' &&
+              !!first &&
+              first.unlockAct <= act &&
+              canBuildOn(chain.id, site),
           )
         }
+    }
+    // 1.18.3 R3：海障链只建在海位上（不在炮位的清单里）。
+    for (const act of [1, 2, 3] as ActId[]) {
+      sim.state.commander.act = act
+      sim.state.coins = 1000
+      const pad = sim.seaPads[0]!
+      sim.sell(pad.id)
+      expect(sim.build(pad.id, 'obstacle').ok).toBe(OBSTACLES.stakes.unlockAct <= act)
+      expect(sim.build(SITE_PAD.ground, 'obstacle').ok).toBe(false)
     }
     expect([eraOf(1), eraOf(2), eraOf(3)]).toEqual(['古代', '火药', '近现代'])
   })

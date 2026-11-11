@@ -9,6 +9,7 @@ import {
 } from '../themes/cliffFortress/defense/defenseLayout'
 import defenseLayoutSource from '../themes/cliffFortress/defense/defenseLayout.ts?raw'
 import { PADS, buildableCells } from '../themes/cliffFortress/defense/defensePads'
+import { deriveSeaSpots } from '../themes/cliffFortress/defense/defenseSeaPads'
 import {
   RING_OFFSET,
   buildSeaMap,
@@ -51,6 +52,8 @@ const GATE_COLORS: Readonly<Record<LayoutGateId, number>> = {
 }
 const DERIVED_COLOR = 0x8a949b
 const RING_COLOR = 0xffe14a
+/** 海位标记的颜色（1.18.3 R3）。 */
+const SEA_COLOR = 0x5fb8d8
 /** 选中框：与地标的选中框同一个橙色方框。 */
 const SELECTION_COLOR = 0xffb347
 
@@ -59,12 +62,14 @@ type Selection =
   | { kind: 'ring'; index: number }
   | { kind: 'hq' }
   | { kind: 'march'; gate: LayoutGateId; index: number }
+  | { kind: 'sea'; gate: LayoutGateId; index: number }
 
 interface Draft {
   gates: Record<LayoutGateId, LayoutGate>
   ring: [number, number][] | null
   hq: [number, number]
   march: Record<LayoutGateId, [number, number][]>
+  sea: Record<LayoutGateId, [number, number][]>
 }
 
 function cloneLayout(layout: DefenseLayout): Draft {
@@ -76,6 +81,9 @@ function cloneLayout(layout: DefenseLayout): Draft {
     hq: [layout.hq[0], layout.hq[1]],
     march: Object.fromEntries(
       GATE_IDS.map((id) => [id, layout.march[id].map(([x, z]) => [x, z] as [number, number])]),
+    ) as Record<LayoutGateId, [number, number][]>,
+    sea: Object.fromEntries(
+      GATE_IDS.map((id) => [id, layout.sea[id].map(([x, z]) => [x, z] as [number, number])]),
     ) as Record<LayoutGateId, [number, number][]>,
   }
 }
@@ -188,6 +196,7 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
     if (sel.kind === 'gate') return `gate:${sel.id}`
     if (sel.kind === 'hq') return 'hq:0'
     if (sel.kind === 'march') return `march:${sel.gate}:${sel.index}`
+    if (sel.kind === 'sea') return `sea:${sel.gate}:${sel.index}`
     return `ring:${sel.index}`
   }
 
@@ -196,6 +205,10 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
     if (sel.kind === 'hq') return { x: draft.hq[0], z: draft.hq[1] }
     if (sel.kind === 'march') {
       const q = draft.march[sel.gate][sel.index]
+      return q ? { x: q[0], z: q[1] } : null
+    }
+    if (sel.kind === 'sea') {
+      const q = draft.sea[sel.gate][sel.index]
       return q ? { x: q[0], z: q[1] } : null
     }
     const p = draft.ring?.[sel.index]
@@ -211,11 +224,19 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
     } else if (sel.kind === 'hq') draft.hq = [x, z]
     else if (sel.kind === 'march') {
       if (draft.march[sel.gate][sel.index]) draft.march[sel.gate][sel.index] = [x, z]
+    } else if (sel.kind === 'sea') {
+      if (draft.sea[sel.gate][sel.index]) draft.sea[sel.gate][sel.index] = [x, z]
     } else if (draft.ring?.[sel.index]) draft.ring[sel.index] = [x, z]
   }
 
   function layoutNow(): DefenseLayout {
-    return { gates: draft.gates, ring: draft.ring, hq: draft.hq, march: draft.march }
+    return {
+      gates: draft.gates,
+      ring: draft.ring,
+      hq: draft.hq,
+      march: draft.march,
+      sea: draft.sea,
+    }
   }
 
   function isDirty(): boolean {
@@ -387,6 +408,24 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
         dot.position.y = 0.95
         makeMarker(`march:${id}:${i}`, x, z, groundAt(x, z), dot, String(i + 1), GATE_COLORS[id], 2.8)
       })
+      // 海位（1.18.3 R3）：海障链的建造位，画在水面上。没有手摆的点时画走廊推导出的位（灰色，只读）。
+      if (draft.sea[id].length === 0 && map)
+        (deriveSeaSpots(map)[id] ?? []).forEach(([x, z], i) => {
+          const ring = new THREE.Mesh(
+            geo(new THREE.TorusGeometry(1.5, 0.22, 8, 24)),
+            flat(DERIVED_COLOR, { opacity: 0.7 }),
+          )
+          ring.rotation.x = Math.PI / 2
+          makeMarker(`derivedSea:${id}:${i}`, x, z, 0.35, ring, `推导海位 ${i + 1}`, DERIVED_COLOR, 2.6, false)
+        })
+      draft.sea[id].forEach(([x, z], i) => {
+        const ring = new THREE.Mesh(
+          geo(new THREE.TorusGeometry(1.5, 0.22, 8, 24)),
+          flat(SEA_COLOR, { opacity: 0.85 }),
+        )
+        ring.rotation.x = Math.PI / 2
+        makeMarker(`sea:${id}:${i}`, x, z, 0.35, ring, `海位 ${i + 1}`, SEA_COLOR, 2.6)
+      })
     }
     draft.ring?.forEach(([x, z], i) => {
       const ball = new THREE.Mesh(geo(new THREE.SphereGeometry(1.4, 16, 12)), solid(RING_COLOR))
@@ -551,6 +590,43 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
         select({ kind: 'march', gate: id, index: list.length - 1 })
         scheduleRebuild()
       })
+      // 海位（1.18.3 R3）：海障链的建造位。
+      // 空列表 = 按走廊推导（每条走廊一个，灰圈）；转成手摆后才能拖、加、删。
+      const sl = group(`海位 · ${GATE_NAMES[id]}`)
+      const manual = draft.sea[id].length > 0
+      const derived = map ? (deriveSeaSpots(map)[id] ?? []) : []
+      sl.appendChild(el('p', 'scene-editor-note')).textContent = manual
+        ? `手摆：${draft.sea[id].length} 个海位（点击选中、拖动）`
+        : `按走廊推导：${derived.length} 个（灰圈）。要微调请转为手摆。`
+      draft.sea[id].forEach((_, i) =>
+        item(sl, `海位 ${i + 1}`, '', { kind: 'sea', gate: id, index: i }),
+      )
+      const toggleSea = sl.appendChild(el('button', 'scene-editor-reset'))
+      toggleSea.type = 'button'
+      toggleSea.textContent = manual ? '↺ 还原为走廊推导' : '✎ 转为手摆海位'
+      toggleSea.disabled = !manual && derived.length === 0
+      toggleSea.addEventListener('click', () => {
+        draft.sea[id] = manual
+          ? []
+          : derived.map(([x, z]) => [round3(x), round3(z)] as [number, number])
+        selection = null
+        rebuildMarkers()
+        renderPanel()
+        scheduleRebuild()
+      })
+      if (manual) {
+        const addSea = sl.appendChild(el('button', 'scene-editor-reset'))
+        addSea.type = 'button'
+        addSea.textContent = '＋ 加一个海位'
+        addSea.addEventListener('click', () => {
+          const list = draft.sea[id]
+          const last = list.at(-1)!
+          list.push([round3(last[0] + 6), round3(last[1] + 6)])
+          rebuildMarkers()
+          select({ kind: 'sea', gate: id, index: list.length - 1 })
+          scheduleRebuild()
+        })
+      }
     }
     const rl = group('母船环线')
     const ringNote = rl.appendChild(el('p', 'scene-editor-note'))
@@ -603,7 +679,7 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
     if (marker) {
       marker.position.set(
         round3(x),
-        sel.kind === 'ring' || sel.kind === 'gate' ? heightAt(x, z) : groundAt(x, z),
+        sel.kind === 'ring' || sel.kind === 'gate' ? heightAt(x, z) : sel.kind === 'sea' ? 0.35 : groundAt(x, z),
         round3(z),
       )
       marker.updateMatrixWorld(true)
@@ -667,7 +743,9 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
               ? '总部基地'
               : selection?.kind === 'march'
                 ? `${GATE_NAMES[selection.gate]} · 行军路点 ${selection.index + 1}`
-                : '未选中'
+                : selection?.kind === 'sea'
+                  ? `${GATE_NAMES[selection.gate]} · 海位 ${selection.index + 1}`
+                  : '未选中'
     heading.appendChild(el('h2')).textContent = selName
 
     if (selection) {
@@ -733,6 +811,24 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
         })
         detailSection.appendChild(el('p', 'scene-editor-note')).textContent =
           '路线要走在能走的地方：陆地（岛的轮廓内）或桥上。从船泊位到第一个路点那一段是涉水上岸，不检查。'
+      }
+      if (selection.kind === 'sea') {
+        const sg = selection.gate
+        const si = selection.index
+        const row = detailSection.appendChild(el('div', 'scene-editor-row'))
+        const del = row.appendChild(el('button', 'scene-editor-reset'))
+        del.type = 'button'
+        del.textContent = '🗑 删除这个海位'
+        del.addEventListener('click', () => {
+          draft.sea[sg].splice(si, 1)
+          selection = null
+          rebuildMarkers()
+          renderPanel()
+          renderDetail()
+          scheduleRebuild()
+        })
+        detailSection.appendChild(el('p', 'scene-editor-note')).textContent =
+          '海位要落在水面上（海障链建在这里）。位置由走廊推导，在编辑器里可以微调。'
       }
       if (selection.kind === 'ring' && draft.ring) {
         const i = selection.index
@@ -868,6 +964,7 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
     if (kind === 'gate') return { kind: 'gate', id: id as LayoutGateId }
     if (kind === 'hq') return { kind: 'hq' }
     if (kind === 'march') return { kind: 'march', gate: id as LayoutGateId, index: Number(index) }
+    if (kind === 'sea') return { kind: 'sea', gate: id as LayoutGateId, index: Number(index) }
     return { kind: 'ring', index: Number(id) }
   }
 
@@ -954,9 +1051,10 @@ export function createSceneDefenseMode(options: Options): SceneDefenseModeHandle
       const terrain = seaMapTerrain()
       // 环线推导路点每 5° 一个（72 个），手摆起点取每 3 个一个（24 个），够拖也够平滑。
       derivedRing = terrain.ringWaypoints.filter((_, i) => i % 3 === 0)
+      // 先建海图：推导海位要用它（灰圈与面板里的个数）。
+      rebuildMap()
       rebuildMarkers()
       renderPanel()
-      rebuildMap()
     },
     setActive(next) {
       active = next && !!theme && supports(theme)

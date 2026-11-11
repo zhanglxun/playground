@@ -15,7 +15,10 @@ import {
   CHAIN_LIST,
   ECONOMY,
   ENEMIES,
+  OBSTACLE_CHAIN,
+  OBSTACLES,
   TACTICS,
+  chainFirstName,
   TIERS,
   eraOf,
   isChainId,
@@ -251,6 +254,7 @@ const SITE_NAMES: Record<SiteKind, string> = {
   tower: '角楼位',
   ground: '空地',
   dock: '码头位',
+  sea: '海位',
 }
 const PHASE_NAMES: Record<CommanderPhase, string> = {
   prep: '待命',
@@ -260,6 +264,8 @@ const PHASE_NAMES: Record<CommanderPhase, string> = {
   retreat: '撤退补给',
 }
 const PICK_RADIUS = 3.4
+/** 1.18.3 R3：海位在水面上，点中的容差比地面位宽一些（海面没有台面参照）。 */
+const SEA_PICK_RADIUS = 5
 const MESSAGE_SECONDS = 2.4
 const KEY = 'cliffDefense'
 
@@ -560,8 +566,23 @@ export function createDefenseController(): DefenseController {
     const pad = selected ? sim.getPad(selected) : undefined
     const tower = selected ? s.towers.get(selected) : undefined
     const def = tower ? TIERS[tower.kind] : undefined
+    // 1.18.3 R3：海障不是炮，它有自己的一级与升级路径。
+    const obstacle = selected ? s.obstacles.get(selected) : undefined
+    const obstacleDef = obstacle ? OBSTACLES[obstacle.kind] : undefined
     const next = CHAIN_LIST.flatMap((ch) => ch.tiers).find((t) => t.unlockAct === c.act + 1)
     const upgrade = (() => {
+      if (obstacle && !obstacle.broken) {
+        const n = sim.obstacleUpgradeTarget(obstacle.padId)
+        return n
+          ? {
+              name: n.name,
+              cost: n.cost,
+              locked: c.act < n.unlockAct,
+              reason: c.act < n.unlockAct ? `${actPhrase(n.unlockAct)}解锁` : '',
+              gain: '',
+            }
+          : null
+      }
       if (!tower || tower.state !== 'ok') return null
       const n = sim.upgradeTarget(tower.padId)
       return n
@@ -574,7 +595,11 @@ export function createDefenseController(): DefenseController {
           }
         : null
     })()
-    const armedDef = armed ? CHAINS[armed].tiers[0]! : null
+    const armedDef = armed
+      ? armed === 'obstacle'
+        ? null
+        : CHAINS[armed].tiers[0]!
+      : null
     const actDef = ACTS[c.act]
     const bonus = sim.hurryBonus()
     return {
@@ -648,6 +673,25 @@ export function createDefenseController(): DefenseController {
       categories: CATEGORIES.map((cat) => ({
         ...cat,
         items: CHAIN_LIST.filter((ch) => ch.category === cat.id).map((ch) => {
+          // 1.18.3 R3：海障链不是炮（不开火），它的"一级"是暗桩，单独取自 OBSTACLES。
+          if (ch.id === 'obstacle') {
+            const o1 = OBSTACLES.stakes
+            return {
+              chain: ch.id,
+              name: o1.name,
+              chainName: ch.name,
+              icon: o1.icon,
+              blurb: o1.blurb,
+              combat: '',
+              unlockLabel: `${actPhrase(o1.unlockAct)}解锁`,
+              cost: o1.cost,
+              range: 0,
+              unlockAct: o1.unlockAct,
+              locked: c.act < o1.unlockAct,
+              sites: ch.sites.map((x) => SITE_NAMES[x]).join(' / '),
+              path: OBSTACLE_CHAIN.map((k) => OBSTACLES[k].name).join(' → '),
+            }
+          }
           const t1 = ch.tiers[0]!
           return {
             chain: ch.id,
@@ -678,22 +722,39 @@ export function createDefenseController(): DefenseController {
       ),
       selected:
         pad && selected
-          ? {
-              padId: selected,
-              label: pad.label,
-              site: SITE_NAMES[pad.site],
-              status: tower ? tower.state : 'empty',
-              hp: Math.round(tower?.hp ?? 0),
-              maxHp: tower?.maxHp ?? 0,
-              kindName: def?.name ?? '',
-              chainName: def ? CHAINS[def.chain].name : '',
-              blurb: def?.blurb ?? '',
-              combat: def?.damageType ? counterText(def.damageType) : '',
-              material: def ? materialText(def.material) : '',
-              tier: def?.tier ?? 0,
-              tiers: def ? CHAINS[def.chain].tiers.at(-1)!.tier : 0,
-              upgrade,
-            }
+          ? obstacle
+            ? {
+                padId: selected,
+                label: pad.label,
+                site: SITE_NAMES[pad.site],
+                status: obstacle.broken ? ('ruin' as const) : ('ok' as const),
+                hp: Math.round(obstacle.hp),
+                maxHp: Math.round(obstacle.maxHp),
+                kindName: obstacleDef?.name ?? '',
+                chainName: '海障链',
+                blurb: obstacleDef?.blurb ?? '',
+                combat: '',
+                material: '',
+                tier: obstacleDef?.tier ?? 0,
+                tiers: 4,
+                upgrade,
+              }
+            : {
+                padId: selected,
+                label: pad.label,
+                site: SITE_NAMES[pad.site],
+                status: tower ? tower.state : 'empty',
+                hp: Math.round(tower?.hp ?? 0),
+                maxHp: Math.round(tower?.maxHp ?? 0),
+                kindName: def?.name ?? '',
+                chainName: def ? CHAINS[def.chain].name : '',
+                blurb: def?.blurb ?? '',
+                combat: def?.damageType ? counterText(def.damageType) : '',
+                material: def ? materialText(def.material) : '',
+                tier: def?.tier ?? 0,
+                tiers: def ? CHAINS[def.chain].tiers.at(-1)!.tier : 0,
+                upgrade,
+              }
           : null,
       message,
     }
@@ -722,6 +783,10 @@ export function createDefenseController(): DefenseController {
     kite: 'rowboat',
     bomballoon: 'rowboat',
     bombketch: 'rowboat',
+    // 1.18.3 R3：撞角船按铁壳机动艇，破障艇与烟幕船按小木艇。
+    ram: 'motorboat',
+    sapper: 'rowboat',
+    smokeboat: 'rowboat',
   }
   const camDir = new THREE.Vector3()
   const camRight = new THREE.Vector3()
@@ -922,6 +987,20 @@ export function createDefenseController(): DefenseController {
         }
       }
       if (best) return best
+      // 1.18.3 R3：海位在���面上（y = 0），用水平面求交找最近的一个。
+      plane.set(new THREE.Vector3(0, 1, 0), 0)
+      if (ray.intersectPlane(plane, hit)) {
+        let seaBest: string | null = null
+        let seaDist = SEA_PICK_RADIUS
+        for (const pad of sim.seaPads) {
+          const d = Math.hypot(pad.x - hit.x, pad.z - hit.z)
+          if (d < seaDist) {
+            seaDist = d
+            seaBest = pad.id
+          }
+        }
+        if (seaBest) return seaBest
+      }
       // 没点中已有的：点的是地面上的哪一格（只认可建格）。
       plane.set(new THREE.Vector3(0, 1, 0), -GROUND_Y)
       if (!ray.intersectPlane(plane, hit)) return null
@@ -962,11 +1041,11 @@ export function createDefenseController(): DefenseController {
     getLogistics: () => sim.state.logistics,
     select(padId) {
       // 建造栏里选中了工事：点空炮位直接落地，并保持选中方便连造。
-      if (padId && armed && !sim.state.towers.has(padId)) {
+      if (padId && armed && !sim.state.towers.has(padId) && !sim.state.obstacles.has(padId)) {
         selected = padId
         const built = sim.build(padId, armed)
         if (built.ok) sfxAction('build', padId)
-        result(built, `建好了${CHAINS[armed].tiers[0]!.name}`)
+        result(built, `建好了${chainFirstName(armed)}`)
         persist()
         publish(true)
         return
@@ -981,7 +1060,7 @@ export function createDefenseController(): DefenseController {
           if (selected && armed) {
             const built = sim.build(selected, armed)
             if (built.ok) sfxAction('build', selected)
-            result(built, `建好了${CHAINS[armed].tiers[0]!.name}`)
+            result(built, `建好了${chainFirstName(armed)}`)
           }
           break
         case 'upgrade':
