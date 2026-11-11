@@ -22,9 +22,9 @@ export function kite(): AirUnitModel {
 export function bomballoon(): AirUnitModel {
   // The original facility's envelope profile is retained, sampled for the defense budget.
   const profile = buildBalloonEnvelopeProfile(2,3.6).filter((_,i,a)=>i%3===0 || i===a.length-1)
-  const parts = [paint(new THREE.LatheGeometry(profile,12).translate(0,2.1,0),0x292526),
+  const parts = [paint(new THREE.LatheGeometry(profile,12).translate(0,2.1,0),0x91463d),
     paint(new THREE.CylinderGeometry(0.46,0.38,0.6,8).translate(0,0.9,0),0x8b704b),
-    paint(new THREE.SphereGeometry(0.24,6,4).translate(0,0.25,0),0x242426)]
+    paint(new THREE.SphereGeometry(0.24,6,4).translate(0,0.25,0),0xc28a43)]
   for(const x of [-0.32,0.32]) for(const z of [-0.32,0.32]) parts.push(beam([x,1.2,z],[x*1.4,2.25,z*1.4],0.035,0xb9a47c))
   parts.push(box(0.06,0.45,0.65,1.87,4.05,0,0xd9d0ad), box(0.06,0.1,0.4,1.91,3.75,0,0xd9d0ad), box(0.07,0.1,0.1,1.92,4.1,-0.16,0x242426), box(0.07,0.1,0.1,1.92,4.1,0.16,0x242426))
   return air(parts,[0,0.6,0])

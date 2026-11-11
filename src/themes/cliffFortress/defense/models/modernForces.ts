@@ -47,17 +47,17 @@ export const ourbiplane=()=>plane(false);export const seabomber=()=>plane(true)
 type Station='horn'|'commandpost'|'opscenter'|'jammer'|'obsballoon'|'airstrip'|'helipad'
 function station(id:Station):TierModel {
   if(id==='obsballoon'){
-    const base=merge([box(1.8,0.25,1.5,0,0.125,0,0x8f8d7c),box(0.8,0.5,0.7,0,0.5,0,wood),beam([0,.75,0],[0,5.3,0],.035,0xc6b69b)])
+    const base=merge([box(1.8,0.25,1.5,0,0.125,0,0x8f8d7c),box(0.8,0.5,0.7,0,0.5,0,wood),beam([0,.75,0],[0,3.75,0],.035,0xc6b69b)])
     const profile=buildBalloonEnvelopeProfile(1,2).filter((_,i,a)=>i%3===0||i===a.length-1)
-    const head=merge([paint(new THREE.LatheGeometry(profile,10).translate(0,-.8,0),white),box(.05,.2,.8,.9,.35,0,cyan)])
+    const head=merge([paint(new THREE.LatheGeometry(profile,10).translate(0,-.8,0),white),box(.05,.2,.8,.9,.35,0,cyan),box(.5,.4,.5,0,-1.35,0,0x9a8057),...[-1,1].flatMap(x=>[-1,1].map(z=>beam([x*.18,-1.15,z*.18],[x*.3,-.75,z*.3],.025,0xc6b69b)))])
     return {base,head,headY:5.3,muzzle:null,footprint:1.2}
   }
   const p=[box(2.5,.2,2.3,0,.1,0,id==='airstrip'?0x82936c:0x8e9180)]
   if(id==='horn'){p.push(box(1.2,.6,1,0,.5,0,wood),paint(new THREE.ConeGeometry(.45,1.2,8).rotateZ(-Math.PI/2).translate(.6,1.2,0),0xb79856),drum(.3,.4,.4,red))}
-  if(id==='commandpost'||id==='opscenter'){p.push(box(1.7,1.1,1.5,0,.75,0,id==='commandpost'?0x9e8b79:0x77867a),box(1.9,.15,1.7,0,1.35,0,olive));for(const z of [-.55,.55])p.push(beam([-.6,1.4,z],[-.6,2.2,z],.035,dark));p.push(box(.7,.35,.04,-.2,1.9,-.55,cyan))}
-  if(id==='jammer'){p.push(box(1.1,.6,1.1,0,.4,0,olive));const head=merge([beam([0,0,0],[0,1.3,0],.08,dark),box(.1,.8,1.5,0,1.35,0,0x90a096)]);return {...complete(merge(p),head,.7),spin:{pivot:[0,0,0],axis:'y',speed:1}}}
+  if(id==='commandpost'||id==='opscenter'){p.push(box(1.7,1.1,1.5,0,.75,0,id==='commandpost'?0x9e8b79:0x77867a),box(1.9,.15,1.7,0,1.35,0,olive));for(const z of [-.55,.55])p.push(beam([-.6,1.4,z],[-.6,2.2,z],.035,dark));p.push(box(.7,.35,.04,-.2,1.9,-.55,cyan));if(id==='opscenter')p.push(beam([.45,1.4,.25],[.45,1.9,.25],.06,dark),paint(new THREE.CylinderGeometry(.22,.22,.35,8).rotateZ(-Math.PI/2).translate(.6,1.95,.25),0xd1cd9c))}
+  if(id==='jammer'){p.push(box(1.1,.6,1.1,0,.4,0,olive));const grid=[beam([0,0,0],[0,1.3,0],.08,dark)];for(const z of [-.7,-.35,0,.35,.7])grid.push(box(.06,.8,.04,0,1.35,z,0x90a096));for(const y of [.97,1.35,1.73])grid.push(box(.06,.04,1.45,0,y,0,0x90a096));const head=merge(grid);return {...complete(merge(p),head,.7),spin:{pivot:[0,0,0],axis:'y',speed:1}}}
   if(id==='airstrip'){p.push(box(2.2,.04,.7,0,.22,0,0xb4b69c),box(.9,.9,.7,-.65,.66,-.65,olive),beam([.9,.2,.7],[.9,1.6,.7],.035,dark),box(.55,.2,.2,.65,1.5,.7,red))}
-  if(id==='helipad'){p.push(drum(1,.07,.235,0x596b61),box(.12,.03,1.1,0,.28,0,white),box(.8,.03,.12,0,.28,0,white),box(.5,.7,.5,-.9,.55,-.7,olive));for(const z of [-.7,.7])p.push(box(.12,.12,.12,.9,.3,z,0xe8c76e))}
+  if(id==='helipad'){p.push(drum(1,.07,.235,0x596b61),box(.12,.03,1.1,-.38,.28,0,white),box(.12,.03,1.1,.38,.28,0,white),box(.8,.03,.12,0,.28,0,white),box(.5,.7,.5,-.9,.55,-.7,olive));for(const z of [-.7,.7])p.push(box(.12,.12,.12,.9,.3,z,0xe8c76e))}
   return complete(merge(p))
 }
 export const horn=()=>station('horn');export const commandpost=()=>station('commandpost');export const opscenter=()=>station('opscenter');export const jammer=()=>station('jammer');export const obsballoon=()=>station('obsballoon');export const airstrip=()=>station('airstrip');export const helipad=()=>station('helipad')

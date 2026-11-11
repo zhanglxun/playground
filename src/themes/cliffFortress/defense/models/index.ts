@@ -1,3 +1,4 @@
+import { createWreckage } from './wreckage'
 import { autocannon, howitzer, torpedo } from './tierBranches'
 import { horn, commandpost, opscenter, jammer, obsballoon, airstrip, helipad, ourbiplane, ourheli, gunheli, seabomber, lander, rocketboat, jamship, submarine } from './modernForces'
 import { guardboat, gunsloop, torpedoboat, militia, musketeers, mgsquad, workshop, engineers, sappercamp, SOLDIERS } from './mobileForces'
@@ -106,7 +107,7 @@ export const MOTHERSHIP_MODELS: Record<1 | 2 | 3, () => import('./contract').Mot
 }
 export const PIRATE_CREW = createPirateCrew
 /** Cc: ground units and salvage props. Patrol boats use BOAT_MODELS instead. */
-export const UNIT_MODELS = LOGISTICS_UNIT_BUILDERS
+export const UNIT_MODELS = { ...LOGISTICS_UNIT_BUILDERS, wreckage: createWreckage }
 export const ESCORT_MODELS: Record<1 | 2 | 3, () => import('./contract').BoatModel> = {
   1: () => createEscort(1),
   2: () => createEscort(2),

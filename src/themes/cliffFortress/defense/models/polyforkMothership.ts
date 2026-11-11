@@ -1,9 +1,39 @@
+import * as THREE from 'three'
 import { box } from './legacy'
 import { merge } from './towers'
 import { beam, skullFlag } from './shipGeometry'
 import { bakedGeometry } from './polyfork/geometry'
 import source from './polyfork/galleon.json'
 import type { CrewSlot, MothershipModel, Point } from './contract'
+
+/** Split only complete canvas-coloured triangles, preserving positions, normals and colors. */
+function splitMast(mesh: Parameters<typeof bakedGeometry>[0]) {
+  const g = bakedGeometry(mesh, source)
+  const canvas = new THREE.Color(0xf0e6ce)
+  const groups: Record<'rig' | 'sails', Record<'position' | 'normal' | 'color', number[]>> = {
+    rig: { position: [], normal: [], color: [] },
+    sails: { position: [], normal: [], color: [] },
+  }
+  const colors = g.getAttribute('color')
+  for (let i = 0; i < colors.count; i += 3) {
+    const match = (v: number) => Math.abs(colors.getX(v) - canvas.r) < 1e-6 && Math.abs(colors.getY(v) - canvas.g) < 1e-6 && Math.abs(colors.getZ(v) - canvas.b) < 1e-6
+    const isCanvas = match(i)
+    if (match(i + 1) !== isCanvas || match(i + 2) !== isCanvas) throw new Error('Mixed sail palette in mast triangle')
+    const dst = groups[isCanvas ? 'sails' : 'rig']
+    for (const name of ['position', 'normal', 'color'] as const) {
+      const attr = g.getAttribute(name)
+      for (let vertex = i; vertex < i + 3; vertex++) dst[name].push(attr.getX(vertex), attr.getY(vertex), attr.getZ(vertex))
+    }
+  }
+  g.dispose()
+  const build = (key: 'rig' | 'sails') => {
+    const geometry = new THREE.BufferGeometry()
+    for (const name of ['position', 'normal', 'color'] as const)
+      geometry.setAttribute(name, new THREE.Float32BufferAttribute(groups[key][name], 3))
+    return geometry
+  }
+  return { rig: build('rig'), sails: build('sails') }
+}
 
 /** Pirate Galleon by Polyfork, CC BY 4.0; see the asset reuse guide for modifications. */
 export function createPolyforkMothership(): MothershipModel {
@@ -55,13 +85,11 @@ export function createPolyforkMothership(): MothershipModel {
     sourceUrl: source.sourceUrl,
     sha256: source.sha256,
   }
+  const mastParts = [meshes['mast-fore-mesh'], meshes['mast-main-mesh'], meshes['mast-mizzen-mesh']].map(splitMast)
   return {
     hull,
-    rig: merge([
-      bakedGeometry(meshes['mast-fore-mesh'], source),
-      bakedGeometry(meshes['mast-main-mesh'], source),
-      bakedGeometry(meshes['mast-mizzen-mesh'], source),
-    ]),
+    rig: merge(mastParts.map(part => part.rig)),
+    sails: merge(mastParts.map(part => part.sails)),
     flag: skullFlag(2.3),
     flagPivot: [-3.85724, 14.45, 0],
     addons: [null, null, null],
