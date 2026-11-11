@@ -408,12 +408,11 @@ export function createDefenseRenderer(): DefenseRenderer {
   flag.name = '骷髅旗'
   mothership.add(hull, rig, flag)
   // 帆（1.18.3 R4 / M-R4）：模型把帆从 `rig` 里分出来时单独一个网格，帆烧光时藏起来；契约里是可选字段，没给就没有这个网格。
-  type WithSails = typeof ship & { sails?: THREE.BufferGeometry }
   let sailMesh: THREE.Mesh | null = null
   const fitSails = () => {
     if (sailMesh) mothership.remove(sailMesh)
     sailMesh = null
-    const g = (ship as WithSails).sails
+    const g = ship.sails
     if (!g) return
     sailMesh = new THREE.Mesh(g, vertexMat)
     sailMesh.castShadow = true
@@ -422,6 +421,34 @@ export function createDefenseRenderer(): DefenseRenderer {
   }
   fitSails()
   let motherSink = 0
+  /** 护卫舰上一帧的位置与朝向（开火特效找炮口用）。 */
+  const escortPoses: { x: number; z: number; yaw: number }[] = []
+  /** 一次开火的炮口世界坐标：护卫舰按最近一艘的 `guns`，导弹按母船的 `missiles`；没给就用事件的位置。 */
+  const muzzlePoints = (x: number, z: number, missile: boolean): { x: number; y: number; z: number }[] => {
+    if (missile) {
+      if (!ship.missiles?.length) return [{ x, y: 6, z }]
+      mothership.updateMatrixWorld(true)
+      return ship.missiles.map(([px, py, pz]) => mothership.localToWorld(new THREE.Vector3(px, py, pz)))
+    }
+    let pose: (typeof escortPoses)[number] | undefined
+    let best = Infinity
+    for (const p of escortPoses) {
+      const d = Math.hypot(p.x - x, p.z - z)
+      if (d < best) {
+        best = d
+        pose = p
+      }
+    }
+    if (!pose || best > 12 || !escortModel.guns?.length) return [{ x, y: 2, z }]
+    const c = Math.cos(pose.yaw),
+      sn = Math.sin(pose.yaw)
+    // 绕 Y 转 yaw：x' = x·cos + z·sin，z' = −x·sin + z·cos（与 Object3D.rotation.y 一致）。
+    return escortModel.guns.map(([gx, gy, gz]) => ({
+      x: pose.x + gx * c + gz * sn,
+      y: WATER_Y + gy,
+      z: pose.z - gx * sn + gz * c,
+    }))
+  }
   /** 这一帧要画血条的大船（母船、护卫舰）：w 是血条宽度倍数。 */
   const shipBars: { x: number; z: number; y: number; f: number; w: number }[] = []
   let halfL = ship.length / 2,
@@ -461,7 +488,7 @@ export function createDefenseRenderer(): DefenseRenderer {
   /** 换幕时换一艘船：旧几何释放，新几何、旗位、甲板格位、船长船宽一起换。 */
   const setEra = (act: ActId) => {
     const next = MOTHERSHIP_MODELS[act]()
-    for (const g of [ship.hull, ship.rig, ship.flag, (ship as WithSails).sails]) g?.dispose()
+    for (const g of [ship.hull, ship.rig, ship.flag, ship.sails]) g?.dispose()
     ship = next
     fitSails()
     era = act
@@ -1185,6 +1212,10 @@ export function createDefenseRenderer(): DefenseRenderer {
           burst(e.x, GROUND_Y + e.y, e.z, 5, [0.75, 0.75, 0.75], 2, 1.4)
         } else if (e.type === 'enemyShot') {
           burst(e.x, 1.2, e.z, 4, e.weapon === 'shell' ? [1, 0.65, 0.2] : [0.9, 0.8, 0.55], 1, 0.5)
+        } else if (e.type === 'broadside' && (e.small || e.missile)) {
+          // 1.18.3 R4 / M-R4：护卫舰的小舷炮从两舷炮位冒火光，决战导弹从第三幕母船的导弹点冒（模型没给就从船中心）。
+          for (const p of muzzlePoints(e.x, e.z, !!e.missile))
+            burst(p.x, p.y, p.z, e.missile ? 8 : 5, e.missile ? [1, 0.55, 0.2] : [1, 0.8, 0.45], 3, 1.2)
         } else if (e.type === 'broadside') {
           // 舷炮：母船舷侧一团细小的火光与烟（保持细圆点，不拖尾）。
           burst(e.x, 3, e.z, 8, [1, 0.8, 0.45], 3, 2)
@@ -1377,6 +1408,7 @@ export function createDefenseRenderer(): DefenseRenderer {
           tmpS.setScalar(1)
           emesh.setMatrixAt(emesh.count++, m4.compose(tmpP, tmpQ, tmpS))
           if (!e.sunk && e.hp < e.maxHp) shipBars.push({ x, z, y: 6, f: e.hp / e.maxHp, w: 1 })
+          escortPoses[k] = { x, z, yaw: view.yaw }
           view.travel += e.v * dt
           if (e.v > 0.4 && view.travel >= ESCORT_TRAIL_SPACING) {
             view.travel = 0
@@ -1772,7 +1804,7 @@ export function createDefenseRenderer(): DefenseRenderer {
       for (const mesh of Object.values(enemyMeshes)) mesh.dispose()
       dots.dispose()
       gateRings.dispose()
-      for (const g of [ship.hull, ship.rig, ship.flag, (ship as WithSails).sails, escortModel.geometry])
+      for (const g of [ship.hull, ship.rig, ship.flag, ship.sails, escortModel.geometry])
         g?.dispose()
       crewMeshes.forEach((m) => m.dispose())
       trailMesh.dispose()
