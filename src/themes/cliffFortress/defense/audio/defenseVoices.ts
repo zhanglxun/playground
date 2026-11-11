@@ -65,7 +65,7 @@ export type Material = 'wood' | 'stone' | 'concrete' | 'metal' | 'flesh'
 export const TIER_MATERIAL: Record<TierId, Exclude<Material, 'flesh' | 'metal'>> = {
   arrow: 'wood', repeater: 'wood', trebuchet: 'wood', ballista: 'wood', watch: 'wood', beacon: 'wood',
   palisade: 'wood', shed: 'wood', pier: 'wood', shipyard: 'wood',
-  musket: 'stone', bronze: 'stone', cannon: 'stone', mortar: 'stone', coastal: 'stone', lamp: 'stone',
+  musket: 'stone', volley: 'stone', bronze: 'stone', cannon: 'stone', mortar: 'stone', coastal: 'stone', lamp: 'stone',
   signal: 'stone', stonewall: 'stone', warehouse: 'stone', portoffice: 'stone',
   machinegun: 'concrete', rocket: 'concrete', asm: 'concrete', flak: 'concrete', sam: 'concrete',
   radar: 'concrete', bunker: 'concrete', fortress: 'concrete', logistics: 'concrete',
@@ -73,6 +73,8 @@ export const TIER_MATERIAL: Record<TierId, Exclude<Material, 'flesh' | 'metal'>>
 /** 敌方单位材质：决定被命中的声音。 */
 export const ENEMY_MATERIAL: Record<EnemyKind, Material> = {
   skiff: 'wood', longboat: 'wood', fireship: 'wood', raider: 'metal', transport: 'metal', gunboat: 'metal', marine: 'flesh',
+  // 1.18.3 R2：风筝、气球、臼炮船都是木与帆布（暂用木质受击声，待听评）。
+  kite: 'wood', bomballoon: 'wood', bombketch: 'wood',
 }
 
 // ---- 开火 ----
@@ -400,6 +402,7 @@ export const SINK: Record<'small' | 'light' | 'large' | 'marine', VoiceDef> = {
 }
 export const SINK_CLASS: Record<EnemyKind, keyof typeof SINK> = {
   skiff: 'small', longboat: 'small', fireship: 'small', raider: 'light', transport: 'large', gunboat: 'large', marine: 'marine',
+  kite: 'small', bomballoon: 'light', bombketch: 'large',
 }
 
 // ---- 其他战斗事件 ----

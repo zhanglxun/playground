@@ -20,6 +20,8 @@ export interface BoatModel {
   width: number
   mast: Point
   wakeAnchor: Point
+  guns?: readonly Point[]
+  emitter?: Point
 }
 
 /** One waterline-centered ship; flag geometry is local to flagPivot. */
@@ -63,6 +65,24 @@ export interface CrewModel {
 /** Caller-owned logistics unit/prop geometry; +x forward, ground/waterline centered. */
 export interface UnitModel {
   geometry: BufferGeometry
+  length: number
+  width: number
+  height: number
+}
+
+export interface AirUnitModel {
+  body: BufferGeometry
+  rotor: BufferGeometry | null
+  rotorPivot: Point | null
+  rotorAxis: 'x' | 'y'
+  hardpoint: Point
+  length: number
+  width: number
+  height: number
+}
+export interface SeaObstacleModel {
+  geometry: BufferGeometry
+  broken: BufferGeometry | null
   length: number
   width: number
   height: number

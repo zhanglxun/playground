@@ -201,6 +201,8 @@ describe('码头位与湾头码头台', () => {
 
   it('码头位不压任何地面可建格（地面位与固定位之间至少隔一个工事间距）', () => {
     for (const cell of buildableCells())
-      expect(Math.hypot(cell.x - dock.x, cell.z - dock.z), cell.id).toBeGreaterThan(GROUND_SPACING + 2.6)
+      expect(Math.hypot(cell.x - dock.x, cell.z - dock.z), cell.id).toBeGreaterThan(
+        GROUND_SPACING + 2.6,
+      )
   })
 })

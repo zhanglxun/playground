@@ -18,12 +18,16 @@ describe('Ca 链级模型契约', () => {
     expect(Object.keys(TIER_MODELS)).toEqual(expect.arrayContaining([...ids]))
     expect(Object.keys(TOWER_MODELS).sort()).toEqual(['arrow', 'ballista', 'cannon', 'machinegun'])
     expect(Object.keys(BOAT_MODELS).sort()).toEqual([
+      'bombketch',
       'fireship',
       'gunboat',
       'longboat',
       'patrolboat',
       'raider',
+      'ram',
+      'sapper',
       'skiff',
+      'smokeboat',
       'transport',
     ])
     const tower = getTowerModel('missing'),

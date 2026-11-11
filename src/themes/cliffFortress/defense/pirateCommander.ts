@@ -251,15 +251,19 @@ const canFeint = (act: ActId, index: number) => {
 export function pickTactics(
   c: Pick<CommanderState, 'act' | 'assault' | 'tension' | 'actTactics' | 'lastTactic' | 'lastHurt'>,
   prongs: number,
+  /** 防守缺口给各战术的加分（1.18.3 §7.1：玩家缺防空就多来空袭，缺重炮就多来炮击）；不给 = 不针对。 */
+  gap: Partial<Record<TacticId, number>> = {},
 ): TacticId[] {
-  if (c.act < 2) return ['swarm']
+  // 第一幕：蜂群；幕末总攻另带一批火焰风筝——第一次看见「天上也来」。
+  if (c.act < 2) return isClimax(c) ? ['swarm', 'airRaid'] : ['swarm']
   const open = TACTIC_POOL.filter((t) => TACTICS[t].unlockAct <= c.act)
   const can = (t: TacticId) => t !== 'feint' || prongs >= 2
   if (isClimax(c)) {
-    const all = (['feint', 'suppress', 'fireship'] as TacticId[]).filter(
+    const all = (['feint', 'suppress', 'fireship', 'airRaid', 'bombard'] as TacticId[]).filter(
       (t) => open.includes(t) && can(t),
     )
-    return c.act >= 3 ? all : all.filter((t) => t !== 'suppress')
+    // 第二幕总攻：佯攻 + 火船 + 空袭；第三幕五种齐上。
+    return c.act >= 3 ? all : all.filter((t) => t !== 'suppress' && t !== 'bombard')
   }
   const used = c.actTactics
   const unused = open.filter((t) => !used.includes(t))
@@ -274,7 +278,7 @@ export function pickTactics(
     if (c.lastTactic === t) sc += c.lastHurt ? 1 : -3
     if (c.tension >= 0.55) sc += t === 'fireship' ? 1 : t === 'suppress' ? 0.5 : 0
     else if (c.tension < 0.35) sc += t === 'feint' ? 1 : 0
-    return sc
+    return sc + (gap[t] ?? 0)
   }
   const best = (list: TacticId[]) =>
     list.reduce((a, b) => (score(b) > score(a) + 1e-9 ? b : a), list[0]!)
@@ -303,11 +307,36 @@ export function composeTacticSquad(
   const out: EnemyKind[] = []
   let left = budget
   const enemies = ACTS[c.act].enemies
-  const room = () => Math.max(0, maxBoats - out.length)
+  const raiders = ACTS[c.act].raiders
+  // 空中单位不占小船位。
+  const room = () => Math.max(0, maxBoats - out.filter((k) => ENEMIES[k].domain !== 'air').length)
   const take = (kind: EnemyKind, want: number) => {
     const n = Math.max(0, Math.min(room(), Math.floor(left / ENEMIES[kind].threat), want))
     for (let i = 0; i < n; i++) out.push(kind)
     left -= n * ENEMIES[kind].threat
+  }
+  // 特种单位（空袭、炮击压制）用**额外**的预算，不从登陆兵力里扣：它们不攻总部，
+  // 如果从主预算里扣，来袭的登陆兵反而变少、整局变容易（2026-11-11 机器人实测：只走重击链都能通关）。
+  const extra = (kind: EnemyKind, points: number, min: number, max: number) => {
+    const n = Math.max(min, Math.min(max, Math.floor(points / ENEMIES[kind].threat)))
+    for (let i = 0; i < n; i++) out.push(kind)
+    return n * ENEMIES[kind].threat
+  }
+  // 幕末总攻本身预算就翻倍、几种战术齐上：特种单位的额外点数打折，免得一次把防线炸穿。
+  const pile = isClimax(c) && c.act >= 2 ? TACTIC_TUNING.climaxExtra : 1
+  // 空袭：气球（第二幕起）占空中预算的大头，其余给风筝；空中单位排在队首，先于船队飞到。它们不占甲板的小船位。
+  if (tactics.includes('airRaid') && raiders.includes('kite')) {
+    const t = TACTIC_TUNING.airRaid
+    const air = budget * (c.act < 2 ? t.act1Share : t.share) * pile
+    const spent = raiders.includes('bomballoon')
+      ? extra('bomballoon', air * t.balloonShare, 1, ENEMIES.bomballoon.cap ?? 6)
+      : 0
+    extra('kite', air - spent, t.minKites, t.maxKites)
+  }
+  // 炮击压制：臼炮船停在外海抛射（占小船位）。
+  if (tactics.includes('bombard') && raiders.includes('bombketch')) {
+    const t = TACTIC_TUNING.bombard
+    extra('bombketch', budget * t.share * pile, t.minCount, t.maxCount)
   }
   if (tactics.includes('fireship') && enemies.includes('fireship')) {
     const t = TACTIC_TUNING.fireship
@@ -519,6 +548,8 @@ export interface CommanderHost {
   /** 出击：排队等命令的船按各路的顺序一艘接一艘出发。 */
   release(): void
   onPhase(phase: CommanderPhase, c: CommanderState): void
+  /** 主攻登陆口的防守缺口给各战术的加分（见 `pickTactics`）。 */
+  tacticGap?(c: CommanderState): Partial<Record<TacticId, number>>
   /** 这次进攻的战术选好了。 */
   onTactic?(tactics: readonly TacticId[], c: CommanderState): void
   /** 母船从 `from` 朝射程内最近的工事开一炮；返回 false = 射程内没有工事。 */
@@ -677,7 +708,7 @@ function planAssault(c: CommanderState, m: MothershipState, host: CommanderHost)
   c.targetGate = c.prongs[0]?.gate ?? null
   c.targetCorridor = c.prongs[0]?.corridor ?? null
   c.scout = 'none'
-  c.tactics = pickTactics(c, c.prongs.length)
+  c.tactics = pickTactics(c, c.prongs.length, host.tacticGap?.(c))
   if (c.act >= 2 && !isClimax(c)) c.actTactics.push(c.tactics[0]!)
   host.onTactic?.(c.tactics, c)
 }
@@ -719,14 +750,23 @@ export function stepCommander(
       if (prong.lowerTimer > 0) return
       const k = corridor(prong.corridor)
       const kind = prong.queue.shift()!
-      if (!k || m.stock <= 0) {
+      // 空中单位不是小船：不占甲板库存，库存放完了也照样起飞。
+      const flyer = ENEMIES[kind].domain === 'air'
+      if (!k || (m.stock <= 0 && !flyer)) {
         prong.queue.length = 0
         return
       }
       const suppress = c.tactics.includes('suppress')
       const delay = prong.delay ?? 0
       const gun = suppress && kind === 'gunboat'
-      const follow = suppress && kind !== 'gunboat' && kind !== 'fireship'
+      // 等炮艇压制开始再冲的只有登陆的船；空中单位、远程炮船各走各的（它们自己也有停驻点，
+      // 让它们等「同路有停驻点的船到位」会互相等死）。
+      const follow =
+        suppress &&
+        kind !== 'gunboat' &&
+        kind !== 'fireship' &&
+        ENEMIES[kind].domain === 'surface' &&
+        !ENEMIES[kind].standoff
       const ok = host.dispatch(
         kind,
         boatRoute(
@@ -748,7 +788,7 @@ export function stepCommander(
           suppressLead: follow ? TACTIC_TUNING.suppress.lead : undefined,
         },
       )
-      if (ok) m.stock--
+      if (ok && !flyer) m.stock--
       prong.lowered++
       prong.lowerTimer = c.phase === 'muster' ? COMMANDER.lowerGap : COMMANDER.dispatchGap
     })

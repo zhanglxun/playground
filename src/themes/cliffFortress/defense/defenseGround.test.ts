@@ -1,11 +1,25 @@
 import { describe, expect, it } from 'vitest'
 
 import { CHAINS, LIMITS, canBuildOn } from './defenseData'
-import { GROUND_SPACING, PADS, buildableCells, groundPadAt, groundPadById, isGroundPadId } from './defensePads'
+import {
+  GROUND_SPACING,
+  PADS,
+  buildableCells,
+  groundPadAt,
+  groundPadById,
+  isGroundPadId,
+} from './defensePads'
 import { marchRoadDistance, ROAD_CLEARANCE } from './defenseMarch'
 import { DefenseSim } from './defenseSim'
 import { cellsNear } from './defenseTestPads'
-import { CLIFF_GRID, RIM_BAND, inFort, isGrove, shoreDistance, terrainAt } from '../cliffFortressTerrain'
+import {
+  CLIFF_GRID,
+  RIM_BAND,
+  inFort,
+  isGrove,
+  shoreDistance,
+  terrainAt,
+} from '../cliffFortressTerrain'
 
 describe('全图自由建造：地面位', () => {
   it('按格取位：id 与坐标互相还原；不能建的格子（水、林地、要塞、崖沿带）取不到', () => {

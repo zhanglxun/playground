@@ -24,6 +24,10 @@ const GROUND_Y = CLIFF_LAYOUT.groundY
  * - **颜色**：暖砂岩为主，间以灰白、橙色地衣；只有最底一块压暗，水线附近是湿岩。
  *
  * 全岛几百块石头只用几次绘制：每种形变一个 `InstancedMesh`，颜色走实例色。
+ *
+ * 1.18.3（2026-11-11，用户要求）：**块更大、层更少、数量更少**——槽位从 2.2～4.6 放宽到 3.2～6.0，
+ * 每层高度从 2.4～3.8 加到 3.6～5.2（整面崖从四五层减到两三层），一层最多拆两块（原来最多三块），
+ * 零碎小石减半。全岛石块约 1500 → 600，崖壁三角面约 7.6 万 → 3 万。咬合、收进、配色的规矩不变。
  */
 
 export interface ColumnSite {
@@ -76,7 +80,7 @@ const LICHEN = new THREE.Color(0xd08c4c)
 
 export function columnWidth(seed: number): number {
   const u = seedUnit(seed)
-  return 2.2 + 2.4 * u * u * (3 - 2 * u)
+  return 3.2 + 2.8 * u * u * (3 - 2 * u)
 }
 
 const UP = new THREE.Vector3(0, 1, 0)
@@ -103,7 +107,7 @@ export function layoutColumn(site: ColumnSite, width: number, maxTop = Infinity)
     site.rim + (lift > 0.8 ? 0.2 + (lift - 0.8) * 2 : -0.2 - lift * 1.1) * relief,
   )
   const span = top - COLUMN_FOOT_Y
-  const count = Math.max(1, Math.round(span / (2.4 + seedUnit(seed + 3.7) * 1.4)))
+  const count = Math.max(1, Math.round(span / (3.6 + seedUnit(seed + 3.7) * 1.6)))
   const weights: number[] = []
   for (let k = 0; k < count; k++) weights.push(0.7 + seedUnit(seed + 5.1 + k * 1.3) * 0.6)
   const total = weights.reduce((sum, value) => sum + value, 0)
@@ -134,8 +138,8 @@ export function layoutColumn(site: ColumnSite, width: number, maxTop = Infinity)
     const h = (span * weights[k]!) / total
     const s = seed + 11 + k * 4.3
     if (k > 0) recede += seedUnit(s) < 0.2 ? -0.15 : 0.12 + seedUnit(s + 0.7) * 0.3
-    // 一层拆成 1～3 块宽窄不一的石头：接缝不再整齐地落在槽位边上。
-    const pieces = 1 + (seedUnit(s + 9.1) < 0.5 ? 1 : 0) + (seedUnit(s + 9.7) < 0.18 ? 1 : 0)
+    // 一层是一整块大石，约三成拆成两块宽窄不一的：接缝不再整齐地落在槽位边上。
+    const pieces = 1 + (seedUnit(s + 9.1) < 0.32 ? 1 : 0)
     const shares: number[] = []
     for (let p = 0; p < pieces; p++) shares.push(0.6 + seedUnit(s + 10.3 + p) * 0.8)
     const shareTotal = shares.reduce((sum, value) => sum + value, 0)
@@ -179,7 +183,7 @@ export function layoutColumn(site: ColumnSite, width: number, maxTop = Infinity)
     bottom += h
   }
   // 零碎小石：卡在崖面上、停在岩架上，打破成排的块面。
-  const debris = Math.floor(seedUnit(seed + 21.7) * 2.6)
+  const debris = Math.floor(seedUnit(seed + 21.7) * 1.5)
   for (let d = 0; d < debris; d++) {
     const ds = seed + 23 + d * 7.7
     const size = 0.45 + seedUnit(ds) * 0.75

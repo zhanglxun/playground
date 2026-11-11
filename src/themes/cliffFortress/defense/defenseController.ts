@@ -5,6 +5,11 @@ import * as THREE from 'three'
 import {
   ACTS,
   ACT_NAMES,
+  ACT_TITLES,
+  ARMOR_CLASSES,
+  actPhrase,
+  counterText,
+  materialText,
   CATEGORIES,
   CHAINS,
   CHAIN_LIST,
@@ -120,6 +125,10 @@ export interface DefenseView {
       chainName: string
       icon: string
       blurb: string
+      /** 克制说明（开火的链才有）：「🏹 穿刺 · 克 🪶 轻型 · 弱 🛡 木盾 ⚙️ 铁甲」。 */
+      combat: string
+      /** 没解锁时的说明：「第二幕（火药）解锁」。 */
+      unlockLabel: string
       cost: number
       range: number
       unlockAct: ActId
@@ -152,6 +161,9 @@ export interface DefenseView {
     kindName: string
     chainName: string
     blurb: string
+    /** 这一级的克制说明与材质：「🏹 穿刺 · 克 🪶 轻型」「🪵 木构 · 怕 🔥 火焰」；空位为空字符串。 */
+    combat: string
+    material: string
     tier: number
     tiers: number
     /** 升到下一级：名字、价格、是否还没到幕数；链顶为 null。 */
@@ -427,8 +439,11 @@ export function createDefenseController(): DefenseController {
   /** 战术对玩家揭晓了没有：侦察船回来报信，或者已经集结/出击。 */
   const tacticRevealed = () => {
     const c = sim.state.commander
+    // 出击后看得见；集结时或侦察船回报后要有信号塔以上的侦察设施才知道战术（1.18.3 §7.3）。
     return (
-      c.phase === 'muster' || c.phase === 'assault' || (c.phase === 'cruise' && c.scout === 'back')
+      c.phase === 'assault' ||
+      (sim.intelLevel() >= 2 &&
+        (c.phase === 'muster' || (c.phase === 'cruise' && c.scout === 'back')))
     )
   }
   const tacticName = (): string | null => {
@@ -448,7 +463,22 @@ export function createDefenseController(): DefenseController {
       : null
   }
 
-  const targetGates = () => sim.state.commander.prongs.map((p) => gateName(p.gate) ?? p.gate)
+  /** 进攻方向：没有侦察设施时，出击之前看不到（空数组）。 */
+  const targetGates = () =>
+    sim.targetKnown() ? sim.state.commander.prongs.map((p) => gateName(p.gate) ?? p.gate) : []
+  /** 雷达站才有：这次来袭的构成（护甲图标 + 名字 × 数量），集结时显示。 */
+  const composition = (): string | null => {
+    if (sim.intelLevel() < 3) return null
+    const counts = new Map<EnemyKind, number>()
+    const add = (k: EnemyKind) => counts.set(k, (counts.get(k) ?? 0) + 1)
+    for (const p of sim.state.commander.prongs) p.queue.forEach(add)
+    for (const e of sim.state.enemies) if (e.alive && e.role === 'assault' && !e.landed) add(e.kind)
+    counts.delete('marine')
+    if (!counts.size) return null
+    return [...counts]
+      .map(([k, n]) => `${ARMOR_CLASSES[ENEMIES[k].armorClass].icon}${ENEMIES[k].name}×${n}`)
+      .join(' ')
+  }
 
   const statusLine = (): string => {
     const s = sim.state
@@ -462,18 +492,27 @@ export function createDefenseController(): DefenseController {
     const sec = Math.max(0, Math.ceil(c.timer))
     switch (c.phase) {
       case 'prep':
-        return `整备中 · 母船在海上待命 · 布好防线点「启航」开始${ACT_NAMES[c.act]}`
+        return `整备中 · 母船在海上待命 · 布好防线点「启航」开始${ACT_TITLES[c.act]}`
       case 'cruise':
+        // 没有侦察设施：看不出母船要打哪边，只能自己盯着它往哪开。
+        if (!gates.length)
+          return c.scout === 'out'
+            ? '侦察船出动了——击沉它，海盗就摸不清你的布防'
+            : c.timer > 0
+              ? `母船巡航中 · ${sec} 秒后集结 · 造烽火台才能提前知道它打哪边`
+              : '母船正在赶往集结点 · 造烽火台才能提前知道它打哪边'
         if (c.scout === 'out') return `侦察船正摸向${gate}——击沉它，海盗就摸不清你的布防`
         return c.timer > 0
           ? `母船巡航中，主攻${gate}${split} · ${sec} 秒后集结`
           : `母船正赶往${gate}外海${split}`
       case 'muster': {
+        if (!gates.length) return `⚠ 海盗正在集结放船！${sec} 秒后进攻 · 看母船停在哪一侧`
         const tactic = tacticName()
-        const feint = feintText()
+        const feint = tactic ? feintText() : null
+        const force = composition()
         return `⚠ 海盗在${gates.join('、')}外集结，正放船下水！${sec} 秒后进攻${
           tactic && c.act >= 2 ? ` · 战术：${tactic}` : ''
-        }${feint ? `（${feint}）` : ''}`
+        }${feint ? `（${feint}）` : ''}${force ? ` · 来袭：${force}` : ''}`
       }
       case 'assault': {
         const feint = feintText()
@@ -495,8 +534,8 @@ export function createDefenseController(): DefenseController {
     const c = sim.state.commander
     const def = ACTS[c.act]
     const n = prongCount(c)
-    return `${ACT_NAMES[c.act]}：${def.assaults} 次常规进攻 + 幕末总攻，打退总攻进入${
-      c.act < 3 ? ACT_NAMES[(c.act + 1) as ActId] : '胜利'
+    return `${ACT_TITLES[c.act]}：${def.assaults} 次常规进攻 + 幕末总攻，打退总攻进入${
+      c.act < 3 ? ACT_TITLES[(c.act + 1) as ActId] : '胜利'
     } · 这次 ${n} 路${n > 1 ? '（护卫舰分兵）' : ''}`
   }
 
@@ -530,7 +569,7 @@ export function createDefenseController(): DefenseController {
             name: n.name,
             cost: n.cost,
             locked: c.act < n.unlockAct,
-            reason: c.act < n.unlockAct ? `${ACT_NAMES[n.unlockAct]}解锁` : '',
+            reason: c.act < n.unlockAct ? `${actPhrase(n.unlockAct)}解锁` : '',
             gain: def ? upgradeGain(def, n) : '',
           }
         : null
@@ -541,14 +580,14 @@ export function createDefenseController(): DefenseController {
     return {
       phase: s.phase,
       act: c.act,
-      actName: ACT_NAMES[c.act],
+      actName: ACT_TITLES[c.act],
       era: eraOf(c.act),
       assault: Math.min(c.assault + 1, actDef.assaults),
       assaults: actDef.assaults,
       climax: isClimax(c),
       commander: c.phase,
       commanderSeconds: Math.max(0, Math.ceil(c.timer)),
-      targetGate: gateName(c.targetGate),
+      targetGate: sim.targetKnown() ? gateName(c.targetGate) : null,
       targetGates: targetGates(),
       scout: c.scout,
       tactic: tacticName(),
@@ -562,10 +601,10 @@ export function createDefenseController(): DefenseController {
       canHurry: s.phase === 'play' && (c.phase === 'cruise' || c.phase === 'muster') && c.timer > 0,
       prep: c.phase === 'prep',
       canStart: s.phase === 'play' && c.phase === 'prep',
-      startLabel: `启航 · 开始${ACT_NAMES[c.act]}`,
+      startLabel: `启航 · 开始${ACT_TITLES[c.act]}`,
       fleet: {
         phaseName: PHASE_NAMES[c.phase],
-        gate: gateName(c.targetGate),
+        gate: sim.targetKnown() ? gateName(c.targetGate) : null,
         distance: fleetDistance(),
         seconds: fleetSeconds(),
       },
@@ -589,7 +628,7 @@ export function createDefenseController(): DefenseController {
           income: { ...s.income },
         }
       })(),
-      nextUnlock: next ? `${ACT_NAMES[next.unlockAct]}解锁${next.name}` : '全部工事已解锁',
+      nextUnlock: next ? `${actPhrase(next.unlockAct)}解锁${next.name}` : '全部工事已解锁',
       tutorial:
         tutorialDone || c.totalAssaults > 0
           ? null
@@ -616,6 +655,8 @@ export function createDefenseController(): DefenseController {
             chainName: ch.name,
             icon: t1.icon,
             blurb: t1.blurb,
+            combat: t1.damageType ? counterText(t1.damageType) : '',
+            unlockLabel: `${actPhrase(t1.unlockAct)}解锁`,
             cost: t1.cost,
             range: t1.range,
             unlockAct: t1.unlockAct,
@@ -624,14 +665,17 @@ export function createDefenseController(): DefenseController {
             path: ch.tiers.map((t) => t.name).join(' → '),
           }
         }),
-      })).filter((cat) => cat.items.length > 0),
+      })).filter((cat) => cat.items.length > 0 && c.act >= cat.fromAct),
       armed,
       armedName: armedDef?.name ?? '',
       armedCost: armedDef?.cost ?? 0,
       rebuildCost: sim.rebuildCost(selected ?? undefined),
       sellRefund: sim.sellRefund(selected ?? undefined),
       gateNames: sim.map.gates.filter((g) => g.act <= c.act).map((g) => g.name),
-      enemyNames: actDef.enemies.map((k) => ENEMIES[k].name),
+      // 护甲图标在前：一眼看出这一幕该用哪种伤害（1.18.3「看图标就懂」）。
+      enemyNames: [...actDef.enemies, ...actDef.raiders].map(
+        (k) => `${ARMOR_CLASSES[ENEMIES[k].armorClass].icon} ${ENEMIES[k].name}`,
+      ),
       selected:
         pad && selected
           ? {
@@ -644,6 +688,8 @@ export function createDefenseController(): DefenseController {
               kindName: def?.name ?? '',
               chainName: def ? CHAINS[def.chain].name : '',
               blurb: def?.blurb ?? '',
+              combat: def?.damageType ? counterText(def.damageType) : '',
+              material: def ? materialText(def.material) : '',
               tier: def?.tier ?? 0,
               tiers: def ? CHAINS[def.chain].tiers.at(-1)!.tier : 0,
               upgrade,
@@ -672,6 +718,10 @@ export function createDefenseController(): DefenseController {
     transport: 'steamship',
     gunboat: 'steamship',
     marine: 'marine',
+    // 1.18.3 R2：没有专门的空中单位声，暂按帆船类处理（待听评）。
+    kite: 'rowboat',
+    bomballoon: 'rowboat',
+    bombketch: 'rowboat',
   }
   const camDir = new THREE.Vector3()
   const camRight = new THREE.Vector3()
@@ -690,7 +740,10 @@ export function createDefenseController(): DefenseController {
       listener.rz = camRight.z / len
     }
     if (camera instanceof THREE.OrthographicCamera)
-      listener.range = Math.max(40, ((camera.right - camera.left) / Math.max(camera.zoom, 0.01)) * 0.8)
+      listener.range = Math.max(
+        40,
+        ((camera.right - camera.left) / Math.max(camera.zoom, 0.01)) * 0.8,
+      )
   }
   const sfxContext = (): SfxContext => {
     const towers: Record<string, { tier: TierId; x: number; z: number }> = {}
@@ -724,7 +777,13 @@ export function createDefenseController(): DefenseController {
       units.push({ id: `e${e.id}`, kind: SFX_UNIT[e.kind], x: p.x, z: p.z, speed: e.speed })
     }
     const ring = sim.map.ringPoint(s.mothership.s)
-    units.push({ id: 'mothership', kind: 'mothership', x: ring.x, z: ring.z, speed: s.mothership.v })
+    units.push({
+      id: 'mothership',
+      kind: 'mothership',
+      x: ring.x,
+      z: ring.z,
+      speed: s.mothership.v,
+    })
     s.mothership.escorts.forEach((e, k) => {
       const p = sim.map.ringPoint(e.s)
       units.push({ id: `escort${k}`, kind: 'escort', x: p.x, z: p.z, speed: e.v })
@@ -776,16 +835,17 @@ export function createDefenseController(): DefenseController {
       else if (e.type === 'actClear')
         say(
           e.act < 3
-            ? `${ACT_NAMES[e.act]}守住了！奖励 ${e.reward} 金币，进入${ACT_NAMES[(e.act + 1) as ActId]}`
+            ? `${ACT_TITLES[e.act]}守住了！奖励 ${e.reward} 金币，进入${ACT_TITLES[(e.act + 1) as ActId]}`
             : '海盗母船败退！',
         )
       else if (e.type === 'commander' && e.phase === 'muster')
         say(
-          `海盗在${targetGates().join('、') || '海岸'}外集结！${
+          `海盗在${targetGates().join('、') || '外海'}集结！${
             sim.act >= 2 && tacticName() ? `战术：${tacticName()}` : ''
           }`,
         )
-      else if (e.type === 'blast') say('火船自爆了！检查受损的工事')
+      else if (e.type === 'blast')
+        say(e.bomb ? '空袭！炸弹落在工事上——防空链能把它们打下来' : '火船自爆了！检查受损的工事')
       else if (e.type === 'scout')
         say(
           e.result === 'lost'
@@ -795,7 +855,9 @@ export function createDefenseController(): DefenseController {
       else if (e.type === 'income' && e.source === 'salvage')
         say(`巡逻艇打捞回港，入账 ${e.amount} 金币`)
       else if (e.type === 'fled')
-        say(e.looted > 0 ? `海盗船抢了 ${e.looted} 金币，掉头跑了！` : '海盗船什么也没抢到，掉头跑了')
+        say(
+          e.looted > 0 ? `海盗船抢了 ${e.looted} 金币，掉头跑了！` : '海盗船什么也没抢到，掉头跑了',
+        )
       else if (e.type === 'relief') {
         if (e.on) say('村民凑钱支援：先把防线立起来！')
       } else if (e.type === 'towerDown') say('有工事被打垮了，点它的废墟可以重建')
@@ -962,7 +1024,7 @@ export function createDefenseController(): DefenseController {
           {
             const r = sim.startAct()
             if (r.ok) sfxAction('sail')
-            result(r, `启航！${ACT_NAMES[sim.act]}开始`)
+            result(r, `启航！${ACT_TITLES[sim.act]}开始`)
           }
           break
         case 'collectPack':

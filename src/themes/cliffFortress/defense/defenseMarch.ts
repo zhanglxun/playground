@@ -30,7 +30,11 @@ export function walkY(x: number, z: number): number {
 export const ROAD_CLEARANCE = 1.3
 
 /** 点到所有开放登陆口的陆上行军路线（路点 → 总部）的最短距离。 */
-export function marchRoadDistance(x: number, z: number, layout: DefenseLayout = DEFENSE_LAYOUT): number {
+export function marchRoadDistance(
+  x: number,
+  z: number,
+  layout: DefenseLayout = DEFENSE_LAYOUT,
+): number {
   let best = Infinity
   for (const id of Object.keys(layout.march) as (keyof DefenseLayout['march'])[]) {
     if (layout.gates[id].act > 3) continue

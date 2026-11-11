@@ -1,5 +1,5 @@
 import {
-  ACT_NAMES,
+  actPhrase,
   ACTS,
   BROADSIDE,
   CHAINS,
@@ -27,6 +27,13 @@ import {
   type IncomeSource,
   type PadDef,
   type TacticId,
+  TACTIC_TUNING,
+  damageMultiplier,
+  structureMultiplier,
+  type ArmorClass,
+  type DamageType,
+  type EnemyDef,
+  type XZ,
 } from './defenseData'
 // shedSpots 虽然住在 defenseTestPads（机器人与测试共用的选址），逻辑是正式的：开局赠送的补给棚也用它。
 import { shedSpots } from './defenseTestPads'
@@ -44,7 +51,7 @@ import {
   type LogisticsState,
   type Station,
 } from './defenseLogistics'
-import { marchRoute } from './defenseMarch'
+import { HQ_POSITION, marchRoute } from './defenseMarch'
 import { GROUND_SPACING, groundPadById } from './defensePads'
 import { tierAnchor } from './tierModels'
 import { parseCheckpoint, type DefenseCheckpoint } from './defenseSave'
@@ -100,8 +107,11 @@ export interface Enemy {
   landed: boolean
   /** 这艘船的登陆兵已经放出（只放一次）。 */
   unloaded?: boolean
-  /** 覆盖数据表里的护甲（登陆兵按幕变强）。 */
-  armor?: number
+  /** 空中单位：要去炸的工事（`null` = 岛上没有工事，改炸总部）；还剩几枚炸弹。 */
+  targetPad?: string | null
+  bombs?: number
+  /** 覆盖数据表里的护甲类型（登陆兵按幕变强）。 */
+  armorClass?: ArmorClass
   landTimer: number
   /** 刚被命中的闪光 1→0，渲染用。 */
   flash: number
@@ -121,6 +131,22 @@ export interface Enemy {
   gunCooldown: number
 }
 
+/** 一个登陆口按维度分开的防守强度，见 `DefenseSim.defenseProfile`。 */
+export interface DefenseProfile {
+  /** 对轻型 / 木盾 / 铁甲的有效每秒伤害（走廊末段各采样点的平均）。 */
+  light: number
+  shield: number
+  plate: number
+  /** 对登陆兵的有效每秒伤害（行军路线上的平均）。 */
+  ground: number
+  /** 对空的有效每秒伤害。 */
+  air: number
+  /** 最强的拖慢比例（0–1）。 */
+  block: number
+  /** 最强的侦察光环（射程加成比例）。 */
+  recon: number
+}
+
 export interface Tower {
   /** 当前这一级的 id；链与级数从数据表 `TIERS[kind]` 推出。 */
   kind: TierId
@@ -137,6 +163,8 @@ export interface Tower {
 
 export interface Shell {
   weapon: WeaponKind
+  /** 伤害类型：打海盗查 `DAMAGE_MATRIX`，打工事查 `STRUCTURE_MATRIX`；缺省 = 不乘倍率。 */
+  dtype?: DamageType
   damage: number
   splash: number
   targetEnemy?: number
@@ -195,7 +223,15 @@ export type DefenseEvent =
   | { type: 'launch'; x: number; z: number; kind: EnemyKind; role: 'assault' | 'scout' }
   | { type: 'tactic'; tactics: TacticId[]; act: ActId }
   /** 火船自爆：`padId` 是被直接命中的工事（射程内没有工事时为 null）。 */
-  | { type: 'blast'; x: number; z: number; padId: string | null; radius: number }
+  | {
+      type: 'blast'
+      x: number
+      z: number
+      padId: string | null
+      radius: number
+      /** 空袭的炸弹（缺省 = 火船自爆）。 */
+      bomb?: boolean
+    }
   /** 母船舷炮开火：从 (x, z) 朝 `padId` 那座工事。 */
   | { type: 'broadside'; x: number; z: number; padId: string }
   | { type: 'scout'; result: 'back' | 'lost'; gate: string | null }
@@ -289,6 +325,18 @@ export class DefenseSim {
       enemiesAlive: () => this.state.enemies.filter((e) => e.alive && e.role === 'assault').length,
       dispatch: (kind, route, opts) => this.spawn(kind, route, opts),
       release: () => this.release(),
+      // 按缺口选战术：主攻登陆口对空火力不足 → 空袭加分；对铁甲（重炮）不足 → 炮击压制加分。第一幕不针对。
+      tacticGap: (c) => {
+        const gate = c.prongs[0]?.gate ?? c.targetGate
+        const corridor = this.map.corridors.find((k) => k.gate === gate)
+        const w = TACTIC_TUNING.gap.weight[c.act]
+        if (!corridor || w <= 0) return {}
+        const p = this.defenseProfile(corridor)
+        return {
+          airRaid: p.air < TACTIC_TUNING.gap.air ? w : 0,
+          bombard: p.plate < TACTIC_TUNING.gap.plate ? w : 0,
+        }
+      },
       onPhase: (phase, c) => {
         if (phase === 'muster') this.checkpoint = this.save()
         if (phase === 'cruise') refreshWrecks(this.state.logistics, c.act, c.totalAssaults)
@@ -384,7 +432,8 @@ export class DefenseSim {
         const pad = this.getPad(tower.padId)!
         const def = this.statsOf(tower)
         const d = Math.hypot(pad.x - p.x, pad.z - p.z)
-        if (def.weapon && !def.airOnly && d <= def.range) score += def.damage / def.interval
+        if (def.weapon && def.targets.includes('surface') && d <= def.range)
+          score += def.damage / def.interval
         // 工事链：拖慢近岸敌船，折成防守分（一道木栅 ≈ 半座箭塔）。
         if (def.block && d <= def.block.radius) score += def.block.slow * 40
       }
@@ -403,7 +452,8 @@ export class DefenseSim {
           const pad = this.getPad(tower.padId)!
           const def = this.statsOf(tower)
           const dist = Math.hypot(pad.x - p.x, pad.z - p.z)
-          if (def.weapon && !def.airOnly && dist <= def.range) sum += def.damage / def.interval
+          if (def.weapon && def.targets.includes('ground') && dist <= def.range)
+            sum += def.damage / def.interval
           if (def.block && dist <= def.block.radius) sum += def.block.slow * 40
         }
       }
@@ -491,6 +541,88 @@ export class DefenseSim {
     }
   }
 
+  /**
+   * 一个登陆口的防守「画像」（1.18.3 §7.1）：不是一个总分，而是按维度分开——对轻型 / 木盾 / 铁甲的有效火力
+   * （走廊末 40 米上能打海面的工事，每秒伤害 × 克制倍率）、对陆地的火力（行军路线上的平均值）、
+   * 对空火力、障碍强度（最强的拖慢比例）、侦察覆盖（最强的射程光环）。
+   * R1 只算不用；R2 起指挥官据此挑玩家最缺的那一维对应的战术。
+   */
+  defenseProfile(corridor: Corridor): DefenseProfile {
+    const out: DefenseProfile = {
+      light: 0,
+      shield: 0,
+      plate: 0,
+      ground: 0,
+      air: 0,
+      block: 0,
+      recon: 0,
+    }
+    const towers = [...this.state.towers.values()].filter((t) => t.state === 'ok')
+    const covering = (x: number, z: number, fn: (def: TierDef, dist: number) => void) => {
+      for (const tower of towers) {
+        const pad = this.getPad(tower.padId)!
+        fn(this.statsOf(tower), Math.hypot(pad.x - x, pad.z - z))
+      }
+    }
+    const route = buildRoute(corridor.id, corridor.points)
+    let samples = 0
+    for (let d = Math.max(0, route.length - 40); d <= route.length; d += 4) {
+      const p = routePose(route, d)
+      samples++
+      covering(p.x, p.z, (def, dist) => {
+        if (def.block && dist <= def.block.radius) out.block = Math.max(out.block, def.block.slow)
+        if (!def.weapon || !def.damageType || dist > def.range) return
+        const dps = def.damage / def.interval
+        if (def.targets.includes('surface'))
+          for (const armor of ['light', 'shield', 'plate'] as const)
+            out[armor] += dps * damageMultiplier(def.damageType, armor)
+        if (def.targets.includes('air')) out.air += dps * damageMultiplier(def.damageType, 'flyer')
+      })
+    }
+    for (const armor of ['light', 'shield', 'plate', 'air'] as const) out[armor] /= samples || 1
+    const gate = this.map.gates.find((g) => g.id === corridor.gate)
+    if (gate) {
+      const march = marchRoute(gate)
+      let n = 0
+      for (let d = 0; d <= march.length; d += 4) {
+        const p = routePose(march, d)
+        n++
+        covering(p.x, p.z, (def, dist) => {
+          if (def.block && dist <= def.block.radius) out.block = Math.max(out.block, def.block.slow)
+          if (def.weapon && def.damageType && def.targets.includes('ground') && dist <= def.range)
+            out.ground += (def.damage / def.interval) * damageMultiplier(def.damageType, 'light')
+        })
+      }
+      out.ground /= n || 1
+      for (const tower of towers) {
+        const aura = TIERS[tower.kind].aura
+        const pad = this.getPad(tower.padId)!
+        if (aura && Math.hypot(pad.x - gate.x, pad.z - gate.z) <= aura.radius + 20)
+          out.recon = Math.max(out.recon, aura.range)
+      }
+    }
+    return out
+  }
+
+  /**
+   * 侦察情报的档位（1.18.3 §7.3）：0 = 没有侦察设施；1 = 烽火台 / 灯塔（提前知道进攻方向）；
+   * 2 = 信号塔（再知道战术）；3 = 雷达站（再知道来袭的构成）。取完好的侦察链里最高的一级。
+   */
+  intelLevel(): 0 | 1 | 2 | 3 {
+    let level = 0
+    for (const tower of this.state.towers.values()) {
+      const def = TIERS[tower.kind]
+      if (def.chain !== 'recon' || tower.state !== 'ok') continue
+      level = Math.max(level, def.tier <= 2 ? 1 : def.tier === 3 ? 2 : 3)
+    }
+    return level as 0 | 1 | 2 | 3
+  }
+
+  /** 玩家此刻看不看得到进攻方向：出击后船都下水了，谁都看得见；在那之前要有侦察链。 */
+  targetKnown(): boolean {
+    return this.state.commander.phase === 'assault' || this.intelLevel() >= 1
+  }
+
   // ---------- 指令 ----------
 
   /** 一座工事此刻的有效数据：当前级的数据表 + 侦察链光环给的射程加成。 */
@@ -519,7 +651,7 @@ export class DefenseSim {
     if (!isChainId(chain)) return { ok: false, reason: '未知工事' }
     const def = CHAINS[chain].tiers[0]!
     if (this.act < def.unlockAct)
-      return { ok: false, reason: `${ACT_NAMES[def.unlockAct]}解锁${def.name}` }
+      return { ok: false, reason: `${actPhrase(def.unlockAct)}解锁${def.name}` }
     const pad = this.getPad(padId)
     if (!pad) return { ok: false, reason: '这里不能建造' }
     if (this.state.phase !== 'play') return { ok: false, reason: '本局已经结束' }
@@ -566,7 +698,7 @@ export class DefenseSim {
     const next = nextTier(tower.kind)
     if (!next) return { ok: false, reason: '已经是这条链的顶级' }
     if (this.act < next.unlockAct)
-      return { ok: false, reason: `${ACT_NAMES[next.unlockAct]}解锁${next.name}` }
+      return { ok: false, reason: `${actPhrase(next.unlockAct)}解锁${next.name}` }
     if (this.state.coins < next.cost) return { ok: false, reason: '金币不够' }
     this.state.coins -= next.cost
     const missing = tower.maxHp - tower.hp
@@ -952,7 +1084,19 @@ export class DefenseSim {
   ): boolean {
     if (this.state.enemies.length >= LIMITS.enemies) return false
     const def = ENEMIES[kind]
+    // 重型空中单位有在场上限（面数预算，1.18.3 §14.3）。
+    if (def.cap && this.state.enemies.filter((e) => e.alive && e.kind === kind).length >= def.cap)
+      return false
     const scout = opts.role === 'scout'
+    // 空中单位不走海图走廊：从带队船的位置直线飞向要炸的工事。
+    let targetPad: string | null | undefined
+    if (def.bomb) {
+      const from = routePose(route, 0)
+      targetPad = this.airTarget(from.x, from.z)
+      route = this.airRoute(from, targetPad, `air-${this.nextId}`)
+    }
+    // 远程炮船：开到外海的炮击位置停下，打完驶离。
+    const hold = opts.hold ?? def.standoff
     const hp = Math.round(def.hp * hpMultiplier(this.state.commander.totalAssaults))
     const id = this.nextId++
     const start = routePose(route, 0)
@@ -972,12 +1116,13 @@ export class DefenseSim {
       prong: opts.prong,
       wait: opts.wait,
       delay: opts.delay,
-      hold: opts.hold
-        ? { s: Math.max(0, route.length - opts.hold.back), seconds: opts.hold.seconds }
-        : undefined,
+      hold: hold ? { s: Math.max(0, route.length - hold.back), seconds: hold.seconds } : undefined,
       suppressLead: opts.suppressLead,
+      targetPad,
+      bombs: def.bomb?.count,
       landed: false,
-      landTimer: 0,
+      // 空中单位飞到位后等这么久投第一枚（撞上去的风筝不等）。
+      landTimer: def.bomb && !def.bomb.kamikaze ? 1.5 : 0,
       flash: 0,
       alive: true,
       sink: 0,
@@ -1020,7 +1165,13 @@ export class DefenseSim {
       if (enemy.suppressLead !== undefined && !enemy.landed) {
         // 掩护突击：同一路的炮艇还在赶往压制位置就先等着；都到位（或被击沉）后再等 lead 秒。
         const pending = s.enemies.some(
-          (o) => o.alive && o.prong === enemy.prong && o.hold && o.s < o.hold.s - 0.5,
+          (o) =>
+            o.alive &&
+            o.prong === enemy.prong &&
+            o.hold &&
+            o.suppressLead === undefined &&
+            !o.fleeing &&
+            o.s < o.hold.s - 0.5,
         )
         if (pending) continue
         enemy.suppressLead = Math.max(0, enemy.suppressLead - dt)
@@ -1035,10 +1186,17 @@ export class DefenseSim {
           if (enemy.s >= hold.s - 1e-6) hold.seconds = Math.max(0, hold.seconds - dt)
         }
         // 工事链的拦截：近岸时被木栅 / 石墙 / 碉堡拖慢（取最强的一个）。
-        const slow = enemy.role === 'scout' ? 0 : this.blockAt(enemyPose(enemy)).slow
+        const slow =
+          enemy.role === 'scout' || def.domain === 'air' ? 0 : this.blockAt(enemyPose(enemy)).slow
         enemy.s = Math.min(limit, enemy.s + enemy.speed * (1 - slow) * dt)
+        // 远程炮船打完了就掉头驶离（不靠岸）。
+        if (def.standoff && hold && hold.seconds <= 0) enemy.fleeing = true
       }
       const pose = enemyPose(enemy)
+      if (def.bomb) {
+        this.stepAir(enemy, pose, dt)
+        continue
+      }
       if (enemy.role === 'scout') {
         if (enemy.s >= enemy.route.length) {
           // 回到母船：报信，收起来。
@@ -1075,6 +1233,7 @@ export class DefenseSim {
                 t: 0,
                 duration: Math.max(0.15, dist / (def.weapon === 'bullet' ? 85 : 32)),
                 weapon: def.weapon,
+                dtype: def.damageType,
                 damage: def.gun.damage,
                 splash: 0,
                 targetPad: target.padId,
@@ -1144,6 +1303,102 @@ export class DefenseSim {
     }
   }
 
+  /** 空中单位挑目标：离它最近的重炮（炮击 / 重击链）优先，其次别的开火工事，再次其余；没有工事 → null（炸总部）。 */
+  private airTarget(x: number, z: number): string | null {
+    let best: string | null = null
+    let bestScore = Infinity
+    for (const tower of this.state.towers.values()) {
+      if (tower.state !== 'ok') continue
+      const def = TIERS[tower.kind]
+      const pad = this.getPad(tower.padId)!
+      const rank = def.chain === 'artillery' || def.chain === 'heavy' ? 0 : def.weapon ? 1 : 2
+      const score = rank * 1000 + Math.hypot(pad.x - x, pad.z - z)
+      if (score < bestScore) {
+        bestScore = score
+        best = tower.padId
+      }
+    }
+    return best
+  }
+
+  private airRoute(from: { x: number; z: number }, targetPad: string | null, id: string): Route {
+    const pad = targetPad ? this.getPad(targetPad) : undefined
+    const to: XZ = pad ? [pad.x, pad.z] : HQ_POSITION
+    // 起点和终点重合时航线长度为零：挪开一点。
+    const start: XZ =
+      Math.hypot(to[0] - from.x, to[1] - from.z) < 0.5 ? [to[0] - 0.5, to[1]] : [from.x, from.z]
+    return buildRoute(id, [start, to])
+  }
+
+  /**
+   * 空中单位：直线飞到目标工事头顶，按间隔投弹（目标吃全额，半径内其余按比例），投完返航；风筝是连罐撞上去。
+   * 目标中途垮了就换一个；岛上没有工事时改炸总部。
+   */
+  private stepAir(enemy: Enemy, pose: { x: number; z: number }, dt: number): void {
+    const def = ENEMIES[enemy.kind]
+    const bomb = def.bomb!
+    const s = this.state
+    const tower = enemy.targetPad ? s.towers.get(enemy.targetPad) : undefined
+    if ((enemy.targetPad && tower?.state !== 'ok') || (!enemy.targetPad && s.towers.size > 0)) {
+      const next = this.airTarget(pose.x, pose.z)
+      if (next !== (enemy.targetPad ?? null)) {
+        enemy.targetPad = next
+        enemy.route = this.airRoute(pose, next, `air-${enemy.id}-${this.nextId++}`)
+        enemy.s = 0
+        return
+      }
+    }
+    if (enemy.s < enemy.route.length) return
+    enemy.landTimer -= dt
+    if (enemy.landTimer > 0) return
+    enemy.landTimer = bomb.interval
+    enemy.bombs = (enemy.bombs ?? bomb.count) - 1
+    if (enemy.targetPad) {
+      const at = this.getPad(enemy.targetPad)!
+      for (const other of [...s.towers.values()]) {
+        if (other.state !== 'ok') continue
+        const pad = this.getPad(other.padId)!
+        const hit = other.padId === enemy.targetPad
+        if (!hit && Math.hypot(pad.x - at.x, pad.z - at.z) > bomb.radius) continue
+        this.damageTower(
+          other.padId,
+          hit ? bomb.damage : bomb.damage * bomb.splash,
+          true,
+          'blast',
+          def.damageType,
+        )
+      }
+      this.events.push({
+        type: 'blast',
+        x: at.x,
+        z: at.z,
+        padId: enemy.targetPad,
+        radius: Math.max(3, bomb.radius),
+        bomb: true,
+      })
+    } else {
+      s.coreHp -= def.landDamage
+      this.events.push({
+        type: 'raid',
+        kind: enemy.kind,
+        x: pose.x,
+        z: pose.z,
+        damage: def.landDamage,
+        stolen: 0,
+        hq: true,
+      })
+    }
+    if (bomb.kamikaze) {
+      enemy.alive = false
+      enemy.sink = 0.001
+    } else if (enemy.bombs <= 0) enemy.fleeing = true
+  }
+
+  /** 这件武器够不够得着这个敌人：作战域对得上，或者是射击链打低空的风筝。 */
+  private reaches(def: TierDef, enemy: EnemyDef): boolean {
+    return def.targets.includes(enemy.domain) || (def.lowAir && enemy.low === true)
+  }
+
   /** 船靠岸：放出登陆兵，沿这个登陆口的陆路行军路线去攻占总部。 */
   private unloadMarines(ship: Enemy, at: { x: number; z: number }): void {
     const def = ENEMIES[ship.kind]
@@ -1172,7 +1427,7 @@ export class DefenseSim {
       this.state.enemies.push({
         id,
         kind: 'marine',
-        armor: strength.armor,
+        armorClass: strength.armorClass,
         route,
         s: 0,
         hp,
@@ -1200,10 +1455,13 @@ export class DefenseSim {
     damage: number,
     lethal = true,
     cause: WeaponKind | 'blast' = 'shell',
+    dtype?: DamageType,
   ): void {
     const tower = this.state.towers.get(padId)
     if (!tower || tower.state !== 'ok') return
-    tower.hp = Math.max(lethal ? 0 : 1, tower.hp - damage)
+    // 海盗打工事按材质结算（1.18.3 §3.4）：火克木构、爆破克石构、穿甲克钢混，箭与枪弹对建筑都打折。
+    const hit = dtype ? damage * structureMultiplier(dtype, TIERS[tower.kind].material) : damage
+    tower.hp = Math.max(lethal ? 0 : 1, tower.hp - hit)
     this.events.push({ type: 'towerHit', padId, cause })
     if (tower.hp === 0) {
       tower.state = 'ruin'
@@ -1225,6 +1483,7 @@ export class DefenseSim {
         tower === target ? def.damage : def.damage * def.splash,
         true,
         'blast',
+        ENEMIES[enemy.kind].damageType,
       )
     }
     enemy.alive = false
@@ -1255,6 +1514,7 @@ export class DefenseSim {
       t: 0,
       duration: Math.max(0.5, dist / BROADSIDE.speed),
       weapon: 'shell',
+      dtype: 'blast',
       damage,
       splash: 0,
       targetPad: target.padId,
@@ -1301,15 +1561,23 @@ export class DefenseSim {
       tower.cooldown -= dt
       const def = this.statsOf(tower)
       // 不开火的（木栅、烽火台、瞭望台）与只打空中的（高射炮：空中敌人第三幕才有）不找目标。
-      if (!def.weapon || def.airOnly) continue
+      if (!def.weapon || def.targets.length === 0) continue
       const pad = this.getPad(tower.padId)!
-      // 目标：射程内沿航线走得最远的那艘（最前）。
+      // 目标：只找够得着的作战域；先挑自己克制的护甲类型（`prefer` 靠前的优先），同档里打沿航线走得最远的。
       let target: Enemy | null = null
+      let targetRank = Infinity
       for (const enemy of this.state.enemies) {
-        if (!enemy.alive || (enemy.wait > 0 && ENEMIES[enemy.kind].ground)) continue
+        const edef = ENEMIES[enemy.kind]
+        if (!enemy.alive || (enemy.wait > 0 && edef.ground)) continue
+        if (!this.reaches(def, edef)) continue
         const pose = enemyPose(enemy)
         if (Math.hypot(pose.x - pad.x, pose.z - pad.z) > def.range) continue
-        if (!target || enemy.s > target.s) target = enemy
+        const at = def.prefer.indexOf(enemy.armorClass ?? edef.armorClass)
+        const rank = at < 0 ? def.prefer.length : at
+        if (!target || rank < targetRank || (rank === targetRank && enemy.s > target.s)) {
+          target = enemy
+          targetRank = rank
+        }
       }
       if (!target) continue
       const now = enemyPose(target)
@@ -1336,11 +1604,12 @@ export class DefenseSim {
       const sy = (pad.lift ?? 0) + (anchor.headY + muzzle[1]) * scale
       this.state.shells.push({
         weapon: def.weapon,
+        dtype: def.damageType ?? undefined,
         damage: def.damage,
         splash: def.splash,
         targetEnemy: target.id,
         tier: tower.kind,
-        ey: ENEMIES[target.kind].ground ? 0.9 : -11.6,
+        ey: ENEMIES[target.kind].altitude ?? (ENEMIES[target.kind].ground ? 0.9 : -11.6),
         id: this.nextId++,
         sx,
         sy,
@@ -1371,7 +1640,7 @@ export class DefenseSim {
         continue
       }
       if (shell.targetPad) {
-        this.damageTower(shell.targetPad, shell.damage, !shell.nonLethal, shell.weapon)
+        this.damageTower(shell.targetPad, shell.damage, !shell.nonLethal, shell.weapon, shell.dtype)
         continue
       }
       let hitAny = false
@@ -1381,17 +1650,25 @@ export class DefenseSim {
         const pose = enemyPose(enemy)
         const def = ENEMIES[enemy.kind]
         if (def.ground && enemy.wait > 0) continue
+        // 溅射不跨作战域：打海面的炮弹炸不到头顶的气球，高射炮的破片也落不到船上。
+        if (shell.tier && enemy.id !== shell.targetEnemy && !this.reaches(TIERS[shell.tier], def))
+          continue
         if (Math.hypot(pose.x - shell.ex, pose.z - shell.ez) > shell.splash + def.radius) continue
         hitAny = true
         firstHit ??= enemy.kind
         enemy.flash = 1
-        enemy.hp -= Math.max(1, shell.damage - (enemy.armor ?? def.armor))
+        // 克制结算（1.18.3 §3.2）：伤害 × 伤害类型对护甲类型的倍率，最低 1 点。
+        const armor = enemy.armorClass ?? def.armorClass
+        enemy.hp -= Math.max(
+          1,
+          shell.damage * (shell.dtype ? damageMultiplier(shell.dtype, armor) : 1),
+        )
         if (enemy.hp <= 0) {
           enemy.alive = false
           enemy.sink = 0.001
           const bounty = enemy.role === 'scout' ? COMMANDER.scoutBounty : def.bounty
           this.income('bounty', bounty, pose.x, pose.z)
-          if (enemy.role !== 'scout' && !def.ground)
+          if (enemy.role !== 'scout' && def.domain === 'surface')
             dropLoot(s.logistics, enemy.id, enemy.kind, bounty, pose.x, pose.z)
           this.events.push({
             type: 'kill',

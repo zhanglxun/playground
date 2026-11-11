@@ -5055,6 +5055,12 @@ button:disabled {
   font-weight: 650;
 }
 
+/* 克制说明（伤害类型 · 克谁 · 弱谁 / 材质）：比普通说明醒目一点。 */
+.defense-scope .defense-combat {
+  color: #1f5f8b;
+  font-weight: 750;
+}
+
 .defense-pad {
   display: flex;
   flex-direction: column;

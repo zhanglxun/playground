@@ -86,7 +86,8 @@ export function DefenseHudView({
         <div className="defense-over" role="alertdialog" aria-label="总部失守">
           <strong>总部失守了</strong>
           <p>
-            最远守到：<b>{view.bestLabel}</b>。看母船往哪开，守住登陆兵去总部的必经之路（海滩、折桥、要塞门口）。
+            最远守到：<b>{view.bestLabel}</b>
+            。看母船往哪开，守住登陆兵去总部的必经之路（海滩、折桥、要塞门口）。
           </p>
           <button
             type="button"
@@ -151,7 +152,7 @@ export function DefenseBuildMenuView({
   onClose: () => void
   onCommand: DefenseHudProps['onCommand']
 }) {
-  const [tab, setTab] = useState<string>('towers')
+  const [tab, setTab] = useState<string>('fire')
   const category = view.categories.find((c) => c.id === tab) ?? view.categories[0]
   const sel = view.selected && view.selected.status !== 'empty' ? view.selected : null
   const shown = open || sel !== null
@@ -217,9 +218,12 @@ export function DefenseBuildMenuView({
                       </strong>
                       <small>
                         {item.locked
-                          ? `🔒 ${['', '第一幕', '第二幕', '第三幕'][item.unlockAct]}解锁`
+                          ? `🔒 ${item.unlockLabel}`
                           : `🪙 ${item.cost}${item.range > 0 ? ` · 射程 ${item.range}` : ''} · 建在${item.sites}`}
                       </small>
+                      {!item.locked && item.combat && (
+                        <small className="defense-combat">{item.combat}</small>
+                      )}
                       {!item.locked && <small>{item.blurb}</small>}
                     </span>
                   </button>
@@ -280,6 +284,11 @@ function DefenseDetail({
         )}
       </div>
       {sel.status === 'ok' && <p className="defense-pad-hint">{sel.blurb}</p>}
+      {sel.status === 'ok' && (sel.combat || sel.material) && (
+        <p className="defense-pad-hint defense-combat">
+          {[sel.combat, sel.material].filter(Boolean).join(' ｜ ')}
+        </p>
+      )}
       {sel.status === 'ok' && route && (
         <ol className="defense-route" aria-label="升级路线">
           {route.map((name, index) => (

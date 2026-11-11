@@ -7,7 +7,10 @@ import { CB_BUILDERS, type CbTierId } from './tiersCb'
 
 /** 重击/防空/侦察/工事四条链归 Cb；后勤两条链的模型在 tiersCc / logistics.test 里验证。 */
 const ORIGINAL = TIER_LIST.filter((t) => !['supply', 'harbor'].includes(t.chain))
-const expected = ORIGINAL.filter((t) => ['heavy', 'air', 'recon', 'works'].includes(t.chain))
+// 1.18.3 R2（Claude 集成时改）：对空排铳 volley 是 M-R2 的模型（airRemote.ts / airRemote.test.ts），不属于 Cb。
+const expected = ORIGINAL.filter(
+  (t) => ['heavy', 'air', 'recon', 'works'].includes(t.chain) && t.id !== 'volley',
+)
 const firing = new Set(expected.filter((t) => t.weapon !== null).map((t) => t.id))
 
 function inspect(g: THREE.BufferGeometry) {
@@ -48,7 +51,7 @@ describe('Cb 重击防空侦察工事链', () => {
     }
     let triangles = p.count / 3
     const bounds = base.clone()
-    if (firing.has(def.id)) {
+    if (firing.has(def.id) || def.id === 'watch') {
       expect(m.head).not.toBeNull()
       expect(m.muzzle).not.toBeNull()
       expect(m.headY).toBeGreaterThan(0)
@@ -144,7 +147,7 @@ describe('Cb 重击防空侦察工事链', () => {
     }
     for (const chain of [
       ['ballista', 'mortar', 'coastal', 'asm'],
-      ['watch', 'flak', 'sam'],
+      ['flak', 'sam'],
       ['beacon', 'lamp', 'signal', 'radar'],
       ['palisade', 'stonewall', 'bunker', 'fortress'],
     ] as const) {

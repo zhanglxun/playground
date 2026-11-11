@@ -15,6 +15,10 @@ export type EnemyKind =
   | 'raider'
   | 'transport'
   | 'fireship'
+  /** 1.18.3 R2：火焰风筝（低空）、投弹气球（高空）——从母船直线飞向工事；臼炮船——停在外海抛射，不登陆。 */
+  | 'kite'
+  | 'bomballoon'
+  | 'bombketch'
   /** 登陆兵：船靠岸后放出来，沿陆路行军去攻占总部（不由指挥官直接派出）。 */
   | 'marine'
 /** 六条升级链：射击 / 炮击 / 重击 / 防空 / 侦察（支援）/ 工事（拦截）。 */
@@ -43,6 +47,7 @@ export type TierId =
   | 'coastal'
   | 'asm'
   | 'watch'
+  | 'volley'
   | 'flak'
   | 'sam'
   | 'beacon'
@@ -65,12 +70,108 @@ export type TierId =
  */
 export type SiteKind = 'tower' | 'ground' | 'dock'
 /** 建造面板的分类标签。 */
-export type BuildCategory = 'towers' | 'air' | 'works' | 'support' | 'logistics'
+/**
+ * 六大类目（1.18.3 §4.1）：岸防火力 / 防空 / 工事障碍 / 侦察指挥 / 机动部队 / 后勤工程。
+ * 机动部队在 R5 才有内容；没有内容或还没到幕数的类目不显示。
+ */
+export type BuildCategory = 'fire' | 'air' | 'works' | 'command' | 'mobile' | 'logistics'
 export type WeaponKind = 'arrow' | 'bolt' | 'shell' | 'bullet'
 export type ActId = 1 | 2 | 3
-export type Era = '古代海防' | '火药海战' | '近现代海战'
-export const ERAS: Readonly<Record<ActId, Era>> = { 1: '古代海防', 2: '火药海战', 3: '近现代海战' }
+
+// ---------- 克制体系（1.18.3 §3）：作战域 × 伤害类型 × 护甲类型 ----------
+
+/** 作战域：武器够不够得着（硬规则）。 */
+export type Domain = 'surface' | 'ground' | 'air' | 'sub'
+/** 伤害类型：穿刺（箭、弩、枪弹）/ 爆破（石弹、炮弹）/ 穿甲（重弩、长管炮、导弹）/ 火焰 / 破片（防空专用）。 */
+export type DamageType = 'pierce' | 'blast' | 'ap' | 'fire' | 'flak'
+/** 护甲类型：轻型 / 木盾 / 铁甲 / 飞行 / 巨构（母船、护卫舰）。 */
+export type ArmorClass = 'light' | 'shield' | 'plate' | 'flyer' | 'colossus'
+/** 工事材质：木构（一、二级）/ 石构（三级）/ 钢混（四级）。 */
+export type Material = 'wood' | 'stone' | 'concrete'
+
+export const DOMAIN_NAMES: Readonly<Record<Domain, string>> = {
+  surface: '海面',
+  ground: '陆地',
+  air: '空中',
+  sub: '水下',
+}
+export const DAMAGE_TYPES: Readonly<Record<DamageType, { name: string; icon: string }>> = {
+  pierce: { name: '穿刺', icon: '🏹' },
+  blast: { name: '爆破', icon: '💣' },
+  ap: { name: '穿甲', icon: '🎯' },
+  fire: { name: '火焰', icon: '🔥' },
+  flak: { name: '破片', icon: '✴️' },
+}
+export const ARMOR_CLASSES: Readonly<Record<ArmorClass, { name: string; icon: string }>> = {
+  light: { name: '轻型', icon: '🪶' },
+  shield: { name: '木盾', icon: '🛡' },
+  plate: { name: '铁甲', icon: '⚙️' },
+  flyer: { name: '飞行', icon: '🎈' },
+  colossus: { name: '巨构', icon: '🏴' },
+}
+export const MATERIALS: Readonly<Record<Material, { name: string; icon: string }>> = {
+  wood: { name: '木构', icon: '🪵' },
+  stone: { name: '石构', icon: '🧱' },
+  concrete: { name: '钢混', icon: '🏗' },
+}
+
+/**
+ * 我方打海盗：伤害 × 这张表（取代旧的「伤害 − 护甲」）。对口约 1.25–1.5，不对口约 0.25–0.5，永不为零。
+ * 读法：穿刺克轻型 → 铁甲克穿刺 → 穿甲克铁甲；火焰克木盾与飞行；爆破克木盾、靠溅射吃扎堆。
+ */
+export const DAMAGE_MATRIX: Readonly<Record<DamageType, Readonly<Record<ArmorClass, number>>>> = {
+  pierce: { light: 1.25, shield: 0.5, plate: 0.25, flyer: 1, colossus: 0.1 },
+  blast: { light: 1, shield: 1.25, plate: 0.5, flyer: 0.5, colossus: 0.5 },
+  ap: { light: 0.75, shield: 1, plate: 1.5, flyer: 0.25, colossus: 1.25 },
+  fire: { light: 1, shield: 1.5, plate: 0.5, flyer: 1.25, colossus: 0.75 },
+  flak: { light: 0.25, shield: 0.25, plate: 0.25, flyer: 1.5, colossus: 0.1 },
+}
+/** 海盗打我方工事：伤害 × 这张表。每一幕海盗的主力伤害克上一幕的材质（火克木、爆破克石、穿甲克钢混）。 */
+export const STRUCTURE_MATRIX: Readonly<Record<DamageType, Readonly<Record<Material, number>>>> = {
+  pierce: { wood: 0.5, stone: 0.25, concrete: 0.1 },
+  fire: { wood: 1.5, stone: 0.5, concrete: 0.25 },
+  blast: { wood: 1, stone: 1.25, concrete: 0.5 },
+  ap: { wood: 1, stone: 1, concrete: 1.25 },
+  flak: { wood: 0.25, stone: 0.25, concrete: 0.1 },
+}
+/** 一种伤害的克制说明（界面用，图标 + 名字）：「🏹 穿刺 · 克 🪶 轻型 · 弱 🛡 木盾 ⚙️ 铁甲」。只列现在会遇到的护甲。 */
+export function counterText(
+  type: DamageType,
+  armors: readonly ArmorClass[] = ['light', 'shield', 'plate'],
+): string {
+  const tag = (a: ArmorClass) => `${ARMOR_CLASSES[a].icon} ${ARMOR_CLASSES[a].name}`
+  const strong = armors.filter((a) => DAMAGE_MATRIX[type][a] > 1).map(tag)
+  const weak = armors.filter((a) => DAMAGE_MATRIX[type][a] <= 0.5).map(tag)
+  return [
+    `${DAMAGE_TYPES[type].icon} ${DAMAGE_TYPES[type].name}`,
+    strong.length ? `克 ${strong.join(' ')}` : '',
+    weak.length ? `弱 ${weak.join(' ')}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+/** 一种材质怕什么（界面用）：「🪵 木构 · 怕 🔥 火焰」。 */
+export function materialText(material: Material): string {
+  const fears = (Object.keys(STRUCTURE_MATRIX) as DamageType[])
+    .filter((t) => STRUCTURE_MATRIX[t][material] > 1)
+    .map((t) => `${DAMAGE_TYPES[t].icon} ${DAMAGE_TYPES[t].name}`)
+  return `${MATERIALS[material].icon} ${MATERIALS[material].name}${fears.length ? ` · 怕 ${fears.join(' ')}` : ''}`
+}
+export const damageMultiplier = (type: DamageType, armor: ArmorClass): number =>
+  DAMAGE_MATRIX[type][armor]
+export const structureMultiplier = (type: DamageType, material: Material): number =>
+  STRUCTURE_MATRIX[type][material]
+export type Era = '古代' | '火药' | '近现代'
+export const ERAS: Readonly<Record<ActId, Era>> = { 1: '古代', 2: '火药', 3: '近现代' }
 export const ACT_NAMES: Readonly<Record<ActId, string>> = { 1: '第一幕', 2: '第二幕', 3: '第三幕' }
+/** 界面上的幕名：「第一幕 · 古代」「第二幕 · 火药」「第三幕 · 近现代」。 */
+export const ACT_TITLES: Readonly<Record<ActId, string>> = {
+  1: '第一幕 · 古代',
+  2: '第二幕 · 火药',
+  3: '第三幕 · 近现代',
+}
+/** 句子里用的幕名（后面要接动词时用括号，免得读成「火药解锁」）：「第二幕（火药）」。 */
+export const actPhrase = (act: ActId): string => `${ACT_NAMES[act]}（${ERAS[act]}）`
 export const eraOf = (act: ActId): Era => ERAS[act]
 export type XZ = readonly [x: number, z: number]
 
@@ -78,7 +179,12 @@ export interface EnemyDef {
   kind: EnemyKind
   name: string
   hp: number
-  armor: number
+  /** 作战域：在海面、陆地还是空中（决定哪些武器够得着）。 */
+  domain: Domain
+  /** 护甲类型（查 `DAMAGE_MATRIX`）；登陆兵按幕由 `MARINE_ACT` 覆盖。 */
+  armorClass: ArmorClass
+  /** 它自己的武器（或自爆）打工事时的伤害类型（查 `STRUCTURE_MATRIX`）。 */
+  damageType: DamageType
   threat: number
   /** 从第几幕起出现。 */
   unlockAct: ActId
@@ -91,7 +197,7 @@ export interface EnemyDef {
   steal: number
   /** 击沉得到的金币。 */
   bounty: number
-  /** 武装渔船会边走边打工事。 */
+  /** 武装渔船会边走边打工事。穿刺类（箭、枪弹）打木构只算一半（`STRUCTURE_MATRIX`），所以面板数值比实际高。 */
   gun?: { range: number; damage: number; interval: number }
   /** 火船：不开火，抵达最近的工事（或航线终点）时自爆，对工事造成伤害，自己随即沉没。 */
   suicide?: {
@@ -107,6 +213,26 @@ export interface EnemyDef {
   marines?: number
   /** 陆上单位（登陆兵）：走陆路，到总部后攻击总部；不是船。 */
   ground?: boolean
+  /** 低空单位（风筝）：除了防空链，射击链也够得着。 */
+  low?: boolean
+  /** 空中单位的飞行高度（台面以上，渲染与弹道用）。 */
+  altitude?: number
+  /**
+   * 空中单位的投弹：飞到目标工事头顶后每隔 `interval` 秒投一枚，共 `count` 枚，投完返航（不会赖着不走）；
+   * `kamikaze` = 连人带罐撞上去，一次就没了。目标吃全额，半径内其余工事按 `splash` 比例。岛上没有工事时改炸总部。
+   */
+  bomb?: {
+    damage: number
+    interval: number
+    count: number
+    radius: number
+    splash: number
+    kamikaze?: boolean
+  }
+  /** 远程炮船：开到离航线终点 `back` 米处停下炮击 `seconds` 秒，然后掉头驶离；不靠岸、不放兵。 */
+  standoff?: { back: number; seconds: number }
+  /** 同时在场的上限（重型空中单位面数多，见 1.18.3 §14.3）。 */
+  cap?: number
   /** 命中判定半径（炮弹落点溅射用）。 */
   radius: number
   /** 船长，渲染与溅射用。 */
@@ -118,11 +244,13 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
     kind: 'skiff',
     name: '弓手划艇',
     hp: 44,
-    armor: 0,
+    domain: 'surface',
+    armorClass: 'light',
+    damageType: 'pierce',
     threat: 2,
     unlockAct: 1,
     weapon: 'arrow',
-    gun: { range: 22, damage: 4, interval: 2.4 },
+    gun: { range: 22, damage: 8, interval: 2.4 },
     speed: 4.4,
     landDamage: 1,
     steal: 6,
@@ -135,7 +263,9 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
     kind: 'longboat',
     name: '盾牌弓船',
     hp: 100,
-    armor: 1,
+    domain: 'surface',
+    armorClass: 'shield',
+    damageType: 'pierce',
     threat: 5,
     unlockAct: 1,
     weapon: 'bolt',
@@ -146,13 +276,15 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
     marines: 2,
     radius: 1.8,
     length: 4.6,
-    gun: { range: 23, damage: 7, interval: 2.1 },
+    gun: { range: 23, damage: 14, interval: 2.1 },
   },
   raider: {
     kind: 'raider',
     name: '快艇突袭艇',
     hp: 105,
-    armor: 0,
+    domain: 'surface',
+    armorClass: 'light',
+    damageType: 'pierce',
     threat: 6,
     unlockAct: 3,
     weapon: 'bullet',
@@ -163,13 +295,15 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
     marines: 2,
     radius: 1.3,
     length: 3.4,
-    gun: { range: 18, damage: 3, interval: 0.45 },
+    gun: { range: 18, damage: 6, interval: 0.45 },
   },
   transport: {
     kind: 'transport',
     name: '装甲运输船',
     hp: 360,
-    armor: 5,
+    domain: 'surface',
+    armorClass: 'plate',
+    damageType: 'blast',
     threat: 15,
     unlockAct: 2,
     weapon: 'shell',
@@ -186,7 +320,9 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
     kind: 'fireship',
     name: '火船',
     hp: 80,
-    armor: 0,
+    domain: 'surface',
+    armorClass: 'light',
+    damageType: 'fire',
     threat: 7,
     unlockAct: 2,
     weapon: 'bolt',
@@ -202,7 +338,9 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
     kind: 'gunboat',
     name: '武装渔船',
     hp: 170,
-    armor: 3,
+    domain: 'surface',
+    armorClass: 'shield',
+    damageType: 'blast',
     threat: 8,
     unlockAct: 2,
     weapon: 'shell',
@@ -215,11 +353,73 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
     length: 5,
     gun: { range: 26, damage: 12, interval: 2.8 },
   },
+  kite: {
+    kind: 'kite',
+    name: '火焰风筝',
+    hp: 30,
+    domain: 'air',
+    armorClass: 'flyer',
+    damageType: 'fire',
+    threat: 2,
+    unlockAct: 1,
+    weapon: 'arrow',
+    speed: 5,
+    landDamage: 1,
+    steal: 0,
+    bounty: 5,
+    low: true,
+    altitude: 7,
+    bomb: { damage: 40, interval: 1, count: 1, radius: 0, splash: 0, kamikaze: true },
+    radius: 1.2,
+    length: 2.4,
+  },
+  bomballoon: {
+    kind: 'bomballoon',
+    name: '投弹气球',
+    hp: 200,
+    domain: 'air',
+    armorClass: 'flyer',
+    damageType: 'blast',
+    threat: 9,
+    unlockAct: 2,
+    weapon: 'shell',
+    speed: 2.2,
+    landDamage: 1,
+    steal: 0,
+    bounty: 24,
+    altitude: 11,
+    bomb: { damage: 50, interval: 3, count: 6, radius: 6, splash: 0.5 },
+    cap: 6,
+    radius: 2,
+    length: 4,
+  },
+  bombketch: {
+    kind: 'bombketch',
+    name: '臼炮船',
+    hp: 150,
+    domain: 'surface',
+    armorClass: 'shield',
+    damageType: 'blast',
+    threat: 9,
+    unlockAct: 2,
+    weapon: 'shell',
+    speed: 2.4,
+    landDamage: 0,
+    steal: 0,
+    bounty: 22,
+    // 射程比岸防火力的大多数级都远：停在射击链、炮击链够不着的地方打，只有重击链（和以后的舰队）能还手。
+    gun: { range: 46, damage: 22, interval: 4 },
+    standoff: { back: 32, seconds: 30 },
+    radius: 2.2,
+    length: 6,
+  },
   marine: {
     kind: 'marine',
     name: '登陆兵',
     hp: 38,
-    armor: 0,
+    domain: 'ground',
+    armorClass: 'light',
+    damageType: 'pierce',
     threat: 0,
     unlockAct: 1,
     weapon: 'arrow',
@@ -257,6 +457,16 @@ export interface TierDef {
   hp: number
   /** 只打空中目标（防空炮、防空导弹）。 */
   airOnly?: boolean
+  /** 也能打低空单位（风筝）：射击链。 */
+  lowAir: boolean
+  /** 伤害类型（由链决定，链内不变：升级只变强，不改它克谁）；不开火的为 null。 */
+  damageType: DamageType | null
+  /** 够得着的作战域。 */
+  targets: readonly Domain[]
+  /** 索敌优先打的护甲类型（靠前的优先）；其次才是「走得最远的」。 */
+  prefer: readonly ArmorClass[]
+  /** 工事材质（海盗打它时查 `STRUCTURE_MATRIX`）。 */
+  material: Material
   /** 侦察链：半径内的攻击型工事射程提高 `range`（比例），多个取最大。 */
   aura?: { radius: number; range: number }
   /** 工事链：半径内敌船航速降低 `slow`，登陆后洗劫间隔延长 `guard`（比例）；船会优先打它们。 */
@@ -271,9 +481,57 @@ export interface TierDef {
   rebuildRate: number
 }
 
-type TierSpec = Omit<TierDef, 'refundRate' | 'rebuildRate'>
+/** 每条链的战斗身份：伤害类型、够得着的域、优先打谁。链内各级共用（1.18.3 §3.2「链内类型不变」）。 */
+export const CHAIN_COMBAT: Readonly<
+  Record<
+    ChainId,
+    {
+      damageType: DamageType | null
+      targets: readonly Domain[]
+      prefer: readonly ArmorClass[]
+      /** 也够得着低空单位（风筝）。 */
+      lowAir?: boolean
+    }
+  >
+> = {
+  shot: { damageType: 'pierce', targets: ['surface', 'ground'], prefer: ['light'], lowAir: true },
+  artillery: { damageType: 'blast', targets: ['surface', 'ground'], prefer: ['shield'] },
+  // 重击链不打陆地：兵上岸之后是射击链、炮击链（以及以后的守备队）的活。
+  heavy: { damageType: 'ap', targets: ['surface'], prefer: ['plate', 'colossus'] },
+  air: { damageType: 'flak', targets: ['air'], prefer: [] },
+  recon: { damageType: null, targets: [], prefer: [] },
+  // 碉堡、堡垒的射孔机枪。
+  works: { damageType: 'pierce', targets: ['surface', 'ground'], prefer: ['light'] },
+  supply: { damageType: null, targets: [], prefer: [] },
+  harbor: { damageType: null, targets: [], prefer: [] },
+}
+/** 材质按级走：一、二级木构，三级石构，四级钢混；个别级按它的样子另定。 */
+const MATERIAL_BY_TIER: Readonly<Record<1 | 2 | 3 | 4, Material>> = {
+  1: 'wood',
+  2: 'wood',
+  3: 'stone',
+  4: 'concrete',
+}
+const MATERIAL_OVERRIDE: Partial<Record<TierId, Material>> = { stonewall: 'stone' }
+
+type TierSpec = Omit<
+  TierDef,
+  'refundRate' | 'rebuildRate' | 'damageType' | 'targets' | 'prefer' | 'material' | 'lowAir'
+>
 const tiers = (list: readonly TierSpec[]): readonly TierDef[] =>
-  list.map((t) => ({ ...t, refundRate: 0.7, rebuildRate: 0.6 }))
+  list.map((t) => {
+    const combat = CHAIN_COMBAT[t.chain]
+    return {
+      ...t,
+      damageType: t.weapon ? combat.damageType : null,
+      targets: t.weapon ? combat.targets : [],
+      prefer: t.weapon ? combat.prefer : [],
+      lowAir: t.weapon !== null && combat.lowAir === true,
+      material: MATERIAL_OVERRIDE[t.id] ?? MATERIAL_BY_TIER[t.tier],
+      refundRate: 0.7,
+      rebuildRate: 0.6,
+    }
+  })
 
 /** 全部 29 级。数值集中在这里；链内一级比一级强、一级比一级贵，升级总比拆掉重造划算。 */
 export const TIER_LIST: readonly TierDef[] = tiers([
@@ -285,7 +543,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     unlockAct: 1,
     name: '箭塔',
     icon: '🏹',
-    blurb: '古代 · 单体快射，适合拦截划艇',
+    blurb: '古代 · 穿刺快射，克轻型划艇与登陆兵；打不动木盾和铁甲',
     cost: 65,
     weapon: 'arrow',
     range: 24,
@@ -302,7 +560,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     unlockAct: 1,
     name: '连弩楼',
     icon: '🏹',
-    blurb: '古代 · 连发弩箭，射速翻倍',
+    blurb: '古代 · 连发弩箭，射速翻倍；仍是穿刺',
     cost: 85,
     weapon: 'arrow',
     range: 26,
@@ -319,7 +577,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     unlockAct: 2,
     name: '火枪塔',
     icon: '🔫',
-    blurb: '火药 · 一枪一个，能打穿轻甲',
+    blurb: '火药 · 穿刺重击，一枪一个轻型目标',
     cost: 140,
     weapon: 'bullet',
     range: 28,
@@ -336,7 +594,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     unlockAct: 3,
     name: '机枪阵地',
     icon: '🛡️',
-    blurb: '近现代 · 短程连射克快艇，难击穿装甲',
+    blurb: '近现代 · 穿刺连射，扫快艇与登陆兵；铁甲交给重击链',
     cost: 200,
     weapon: 'bullet',
     range: 27,
@@ -354,7 +612,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     unlockAct: 1,
     name: '投石机',
     icon: '🪨',
-    blurb: '古代 · 抛射巨石，范围溅射',
+    blurb: '古代 · 爆破溅射，克木盾船、滩头和扎堆的登陆兵',
     cost: 90,
     weapon: 'shell',
     range: 24,
@@ -371,7 +629,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     unlockAct: 1,
     name: '青铜炮台',
     icon: '💣',
-    blurb: '古代末 · 青铜炮，射得更快更准',
+    blurb: '古代 · 青铜炮，爆破更快更准',
     cost: 110,
     weapon: 'shell',
     range: 25,
@@ -388,7 +646,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     unlockAct: 2,
     name: '岸防炮',
     icon: '💣',
-    blurb: '火药 · 抛射炮弹，会预判航向，范围溅射',
+    blurb: '火药 · 爆破抛射，会预判航向，范围溅射',
     cost: 160,
     weapon: 'shell',
     range: 26,
@@ -405,7 +663,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     unlockAct: 3,
     name: '火箭炮阵地',
     icon: '🚀',
-    blurb: '近现代 · 齐射火箭，大范围覆盖',
+    blurb: '近现代 · 齐射火箭，大范围爆破覆盖',
     cost: 230,
     weapon: 'shell',
     range: 28,
@@ -423,7 +681,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     unlockAct: 1,
     name: '重弩塔',
     icon: '⚒️',
-    blurb: '古代 · 重弩破甲，射速慢，优先对付盾牌弓船',
+    blurb: '古代 · 穿甲重弩，优先打铁甲与大船；只打海面，够不着登陆兵',
     cost: 110,
     weapon: 'bolt',
     range: 29,
@@ -440,7 +698,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     unlockAct: 1,
     name: '重型臼炮',
     icon: '💥',
-    blurb: '古代末 · 高抛重弹，射程远',
+    blurb: '古代 · 高抛重弹砸穿甲板，穿甲、射程远；只打海面',
     cost: 130,
     weapon: 'shell',
     range: 31,
@@ -457,7 +715,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     unlockAct: 2,
     name: '加农岸炮',
     icon: '🎯',
-    blurb: '火药 · 长管重炮，一炮重创装甲船',
+    blurb: '火药 · 长管重炮，穿甲，一炮重创装甲船；只打海面',
     cost: 190,
     weapon: 'shell',
     range: 34,
@@ -474,7 +732,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     unlockAct: 3,
     name: '反舰导弹',
     icon: '🎯',
-    blurb: '近现代 · 超远射程，专克大船与母船',
+    blurb: '近现代 · 穿甲导弹，超远射程，专克铁甲与巨构；只打海面',
     cost: 280,
     weapon: 'shell',
     range: 40,
@@ -484,23 +742,41 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     splash: 1.5,
     hp: 250,
   },
-  // ---- 防空链：只打空中（空中敌人第三幕起出现；之前是摆设与瞭望） ----
+  // ---- 防空链：破片，只打空中。第一幕末有火焰风筝，第二幕起有投弹气球（1.18.3 R2） ----
   {
     id: 'watch',
     chain: 'air',
     tier: 1,
-    unlockAct: 3,
-    name: '瞭望台',
+    unlockAct: 1,
+    name: '瞭望弩台',
     icon: '🔭',
-    blurb: '防空链起点 · 第三幕敌机出现前先立起来',
+    blurb: '古代 · 塔顶一把朝天的对空弩（破片），只打空中；风筝来了靠它',
     cost: 60,
-    weapon: null,
-    range: 0,
-    damage: 0,
-    interval: 1,
-    shellSpeed: 0,
+    weapon: 'bolt',
+    range: 28,
+    damage: 14,
+    interval: 1.1,
+    shellSpeed: 44,
     splash: 0,
     hp: 110,
+    airOnly: true,
+  },
+  {
+    id: 'volley',
+    chain: 'air',
+    tier: 2,
+    unlockAct: 2,
+    name: '对空排铳',
+    icon: '🔫',
+    blurb: '火药 · 多管排铳齐射（破片），只打空中；打得动投弹气球',
+    cost: 90,
+    weapon: 'bullet',
+    range: 31,
+    damage: 16,
+    interval: 0.6,
+    shellSpeed: 70,
+    splash: 1.5,
+    hp: 160,
     airOnly: true,
   },
   {
@@ -510,10 +786,10 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     unlockAct: 3,
     name: '高射炮',
     icon: '🔫',
-    blurb: '近现代 · 只打空中，对飞机范围杀伤',
-    cost: 170,
+    blurb: '近现代 · 破片，只打空中，范围杀伤',
+    cost: 130,
     weapon: 'shell',
-    range: 30,
+    range: 34,
     damage: 30,
     interval: 0.8,
     shellSpeed: 60,
@@ -528,10 +804,10 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     unlockAct: 3,
     name: '防空导弹',
     icon: '🚀',
-    blurb: '近现代 · 只打空中，自动锁定',
-    cost: 260,
+    blurb: '近现代 · 破片导弹，只打空中，自动锁定',
+    cost: 190,
     weapon: 'shell',
-    range: 38,
+    range: 42,
     damage: 80,
     interval: 1.4,
     shellSpeed: 70,
@@ -565,7 +841,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     unlockAct: 1,
     name: '灯塔',
     icon: '🏮',
-    blurb: '古代末 · 附近工事射程 +14%',
+    blurb: '古代 · 附近工事射程 +14%',
     cost: 100,
     weapon: null,
     range: 0,
@@ -620,7 +896,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     unlockAct: 1,
     name: '木栅',
     icon: '🧱',
-    blurb: '古代 · 拖慢近岸敌船 25%，洗劫间隔 +30%',
+    blurb: '古代 · 木构：拖慢近岸敌船 25%，洗劫间隔 +30%；怕火',
     cost: 40,
     weapon: null,
     range: 0,
@@ -638,7 +914,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     unlockAct: 1,
     name: '石墙',
     icon: '🧱',
-    blurb: '古代末 · 拖慢 35%，洗劫间隔 +50%，更耐打',
+    blurb: '古代 · 石构：拖慢 35%，洗劫间隔 +50%，更耐打',
     cost: 70,
     weapon: null,
     range: 0,
@@ -824,7 +1100,7 @@ export const CHAINS: Readonly<Record<ChainId, ChainDef>> = {
     id: 'shot',
     name: '射击链',
     icon: '🏹',
-    category: 'towers',
+    category: 'fire',
     sites: ['tower', 'ground'],
     tiers: chainTiers('shot'),
   },
@@ -832,7 +1108,7 @@ export const CHAINS: Readonly<Record<ChainId, ChainDef>> = {
     id: 'artillery',
     name: '炮击链',
     icon: '💣',
-    category: 'towers',
+    category: 'fire',
     sites: ['tower', 'ground'],
     tiers: chainTiers('artillery'),
   },
@@ -840,7 +1116,7 @@ export const CHAINS: Readonly<Record<ChainId, ChainDef>> = {
     id: 'heavy',
     name: '重击链',
     icon: '⚒️',
-    category: 'towers',
+    category: 'fire',
     sites: ['tower', 'ground'],
     tiers: chainTiers('heavy'),
   },
@@ -856,7 +1132,7 @@ export const CHAINS: Readonly<Record<ChainId, ChainDef>> = {
     id: 'recon',
     name: '侦察链',
     icon: '📡',
-    category: 'support',
+    category: 'command',
     sites: ['ground'],
     tiers: chainTiers('recon'),
   },
@@ -889,12 +1165,19 @@ export const CHAIN_LIST: readonly ChainDef[] = Object.values(CHAINS)
 export const isChainId = (id: unknown): id is ChainId =>
   typeof id === 'string' && Object.hasOwn(CHAINS, id)
 
-export const CATEGORIES: readonly { id: BuildCategory; label: string; icon: string }[] = [
-  { id: 'towers', label: '防御塔', icon: '🏹' },
-  { id: 'air', label: '防空', icon: '🛩' },
-  { id: 'works', label: '工事', icon: '🧱' },
-  { id: 'support', label: '侦察支援', icon: '🔭' },
-  { id: 'logistics', label: '后勤', icon: '📦' },
+/** `fromAct`：从第几幕起显示这个标签（第一幕末就有火焰风筝，所以防空从第一幕起就在）。 */
+export const CATEGORIES: readonly {
+  id: BuildCategory
+  label: string
+  icon: string
+  fromAct: ActId
+}[] = [
+  { id: 'fire', label: '岸防火力', icon: '⚔️', fromAct: 1 },
+  { id: 'air', label: '防空', icon: '🛩', fromAct: 1 },
+  { id: 'works', label: '工事障碍', icon: '🧱', fromAct: 1 },
+  { id: 'command', label: '侦察指挥', icon: '📡', fromAct: 1 },
+  { id: 'mobile', label: '机动部队', icon: '🚤', fromAct: 2 },
+  { id: 'logistics', label: '后勤工程', icon: '📦', fromAct: 1 },
 ]
 
 /** 这一级升上去的下一级（链顶或下一级尚未解锁时仍返回下一级，是否能升由调用方按幕判断）。 */
@@ -973,13 +1256,13 @@ export const LANDING = {
  * 兵是攻占总部的唯一手段，所以它们的强度就是总部这条防线的难度。
  */
 export const MARINE_ACT: Readonly<
-  Record<ActId, { hp: number; armor: number; extra: number }>
+  Record<ActId, { hp: number; armorClass: ArmorClass; extra: number }>
 > = {
-  // 数值经整局机器人扫参定下（认真布防通关且总部满血、只走射击链第三幕败、只造箭塔第三幕败）：
-  // 护甲对射击链最狠，重击 / 炮击链单发伤害高、几乎不受影响。
-  1: { hp: 1, armor: 1, extra: 1 },
-  2: { hp: 1.9, armor: 3, extra: 2 },
-  3: { hp: 3.3, armor: 7, extra: 3 },
+  // 1.18.3 R1：登陆兵一律轻型（射击链的本职），强度只靠耐久倍率；盾兵 / 重装兵等变种随守备队一起在 R5 加。
+  // 耐久经整局机器人扫参：认真布防约 40 分钟通关、只走射击链败于第三幕、只走重击链（打不到陆地）败于第二幕。
+  1: { hp: 1, armorClass: 'light', extra: 1 },
+  2: { hp: 2.4, armorClass: 'light', extra: 2 },
+  3: { hp: 5, armorClass: 'light', extra: 3 },
 }
 
 /** 三幕的脚本：每幕几次常规进攻、兵力预算（基数 + 每次递增）、幕末高潮的倍数、这一幕会出的船。 */
@@ -989,6 +1272,8 @@ export interface ActDef {
   budget: readonly [base: number, perAssault: number]
   climax: number
   enemies: readonly EnemyKind[]
+  /** 只通过战术出场的特种单位（空袭的风筝 / 气球、炮击压制的臼炮船）：不进常规编队。 */
+  raiders: readonly EnemyKind[]
   /**
    * 每次进攻分几路（下标 = 本幕第几次进攻，最后一项是幕末总攻）。主攻由母船带，其余各路由护卫舰带；
    * 护卫舰数 = 本幕最多路数 - 1。
@@ -1004,6 +1289,8 @@ export const ACTS: Readonly<Record<ActId, ActDef>> = {
     budget: [10, 4],
     climax: 2,
     enemies: ['skiff', 'longboat'],
+    // 第一幕只在幕末总攻里放风筝：第一次看见「天上也来」。
+    raiders: ['kite'],
     prongs: [1, 1, 1, 1, 2],
     reward: 180,
   },
@@ -1013,6 +1300,7 @@ export const ACTS: Readonly<Record<ActId, ActDef>> = {
     budget: [24, 5],
     climax: 2,
     enemies: ['skiff', 'longboat', 'gunboat', 'transport', 'fireship'],
+    raiders: ['kite', 'bomballoon', 'bombketch'],
     prongs: [1, 1, 2, 1, 2, 2],
     reward: 160,
   },
@@ -1022,6 +1310,7 @@ export const ACTS: Readonly<Record<ActId, ActDef>> = {
     budget: [44, 7],
     climax: 2.2,
     enemies: ['longboat', 'gunboat', 'transport', 'raider', 'fireship'],
+    raiders: ['kite', 'bomballoon', 'bombketch'],
     // 第三幕：只有两个登陆口（海湾沙滩 + 要塞岸），常规进攻与总攻都是两路齐发。
     prongs: [2, 2, 2, 2, 2, 2],
     reward: 0,
@@ -1029,7 +1318,7 @@ export const ACTS: Readonly<Record<ActId, ActDef>> = {
 }
 
 /** 战术：蜂群 = 第一幕的默认打法（行为与 1.18.0 之前一致），其余三种第二幕起由指挥官挑选。 */
-export type TacticId = 'swarm' | 'suppress' | 'feint' | 'fireship'
+export type TacticId = 'swarm' | 'suppress' | 'feint' | 'fireship' | 'airRaid' | 'bombard'
 export interface TacticDef {
   id: TacticId
   name: string
@@ -1057,9 +1346,27 @@ export const TACTICS: Readonly<Record<TacticId, TacticDef>> = {
     unlockAct: 2,
     blurb: '点燃的空船直冲最近的工事自爆：在走廊前段击沉它们',
   },
+  airRaid: {
+    id: 'airRaid',
+    name: '空袭',
+    unlockAct: 2,
+    blurb: '风筝和投弹气球从母船直飞工事头顶，优先炸重炮：防空链打下来，箭塔只够得着风筝',
+  },
+  bombard: {
+    id: 'bombard',
+    name: '炮击压制',
+    unlockAct: 2,
+    blurb: '臼炮船停在外海抛射，不靠岸：重击链远程点掉，否则只能挨打到它打完驶离',
+  },
 }
-/** 第二幕起指挥官在这三种之间轮换（蜂群只在第一幕）。 */
-export const TACTIC_POOL: readonly TacticId[] = ['suppress', 'fireship', 'feint']
+/** 第二幕起指挥官在这五种之间轮换（蜂群只在第一幕；第一幕幕末总攻另带一批风筝）。 */
+export const TACTIC_POOL: readonly TacticId[] = [
+  'suppress',
+  'fireship',
+  'feint',
+  'airRaid',
+  'bombard',
+]
 
 /** 战术数值（秒、米）。 */
 export const TACTIC_TUNING = {
@@ -1085,6 +1392,25 @@ export const TACTIC_TUNING = {
     share: 0.4,
     minCount: 2,
   },
+  airRaid: {
+    /** 在进攻预算之外，额外给空中单位这么多比例的点数；其中气球占多少（第二幕起），风筝至少 / 至多几只。 */
+    share: 0.3,
+    balloonShare: 0.75,
+    minKites: 3,
+    maxKites: 8,
+    /** 第一幕幕末总攻：只有风筝，占预算的比例。 */
+    act1Share: 0.2,
+  },
+  bombard: {
+    /** 在进攻预算之外，额外给臼炮船这么多比例的点数，以及至少几艘。 */
+    share: 0.25,
+    minCount: 1,
+    maxCount: 3,
+  },
+  /** 幕末总攻里特种单位额外点数的折扣。 */
+  climaxExtra: 0.3,
+  /** 指挥官按防守缺口选战术（1.18.3 §7.1）：对空每秒伤害低于这个数算「没防空」，对铁甲低于这个数算「没重炮」。 */
+  gap: { air: 12, plate: 20, weight: { 1: 0, 2: 1.5, 3: 3 } as Readonly<Record<ActId, number>> },
 } as const
 
 /** 母船舷炮（第二幕加装后）：集结/出击时往岸边靠近一些，周期性炮击射程内最近的工事（只掉耐久，不会打死、不碰防线）。 */

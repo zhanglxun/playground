@@ -11,8 +11,8 @@ const noop = () => undefined
 const base: DefenseView = {
   phase: 'play',
   act: 1,
-  actName: '第一幕',
-  era: '古代海防',
+  actName: '第一幕 · 古代',
+  era: '古代',
   assault: 2,
   assaults: 4,
   climax: false,
@@ -54,9 +54,9 @@ const base: DefenseView = {
   enemiesLeft: 0,
   categories: [
     {
-      id: 'towers',
-      label: '防御塔',
-      icon: '🏹',
+      id: 'fire',
+      label: '岸防火力',
+      icon: '⚔️',
       items: [
         {
           chain: 'artillery',
@@ -64,6 +64,8 @@ const base: DefenseView = {
           chainName: '炮击链',
           icon: '🪨',
           blurb: '抛射巨石，范围溅射',
+          combat: '💣 爆破 · 克 🛡 木盾 · 弱 ⚙️ 铁甲',
+          unlockLabel: '第一幕（古代）解锁',
           cost: 90,
           range: 24,
           unlockAct: 1,
@@ -75,7 +77,7 @@ const base: DefenseView = {
     },
     {
       id: 'works',
-      label: '工事',
+      label: '工事障碍',
       icon: '🧱',
       items: [
         {
@@ -84,6 +86,8 @@ const base: DefenseView = {
           chainName: '工事链',
           icon: '🧱',
           blurb: '拖慢近岸敌船',
+          combat: '',
+          unlockLabel: '第一幕（古代）解锁',
           cost: 40,
           range: 0,
           unlockAct: 1,
@@ -117,6 +121,8 @@ const padOf = (
   kindName: '岸防炮',
   chainName: '炮击链',
   blurb: '抛射炮弹，会预判航向，范围溅射',
+  combat: '💣 爆破 · 克 🛡 木盾 · 弱 ⚙️ 铁甲',
+  material: '🧱 石构 · 怕 💣 爆破',
   tier: 3,
   tiers: 4,
   upgrade: {
@@ -207,6 +213,7 @@ describe('右抽屉：建造清单 ↔ 工事详情', () => {
     expect(html).toContain('耐久 90/120')
     expect(html).toContain('射程 30→36 · 伤害 20→34')
     expect(html).toContain('升级 火箭炮阵地 · 第三幕解锁')
+    expect(html).toContain('💣 爆破 · 克 🛡 木盾 · 弱 ⚙️ 铁甲 ｜ 🧱 石构 · 怕 💣 爆破')
     expect(html).toContain('修理 12')
     expect(html).toContain('拆除 +63 🪙')
     expect(html).toContain('aria-label="关闭"')
@@ -257,6 +264,7 @@ describe('左侧母船动向卡：启航 / 迎战按钮与折叠详情', () => {
     expect(html).toContain('跳过引导')
     expect(html).toContain('aria-expanded="false"')
     expect(html).not.toContain('古代海防')
+    expect(html).toContain('第一幕 · 古代')
   })
 })
 
@@ -303,7 +311,7 @@ describe('母船动向块', () => {
 describe('防线条信息与胶囊栈布局', () => {
   it('防线条带进攻进度与来袭数', () => {
     const html = render({ commander: 'assault', canHurry: false, enemiesLeft: 4 })
-    expect(html).toContain('第一幕 · 第 2/4 次进攻')
+    expect(html).toContain('第一幕 · 古代 · 第 2/4 次进攻')
     expect(html).toContain('来袭剩 4 艘')
   })
   it('母船动向复用左下角胶囊栈，建造栏分类复用游乐场样式', () => {
@@ -320,7 +328,7 @@ describe('建造栏后勤分类', () => {
   it('显示后勤分类与位类型文案', () => {
     const logistics: DefenseView['categories'][number] = {
       id: 'logistics',
-      label: '后勤',
+      label: '后勤工程',
       icon: '📦',
       items: [
         {
@@ -329,6 +337,8 @@ describe('建造栏后勤分类', () => {
           chainName: '补给站',
           icon: '📦',
           blurb: '被动产出金币',
+          combat: '',
+          unlockLabel: '第一幕（古代）解锁',
           cost: 60,
           range: 0,
           unlockAct: 1,
@@ -342,8 +352,11 @@ describe('建造栏后勤分类', () => {
     const html = renderToStaticMarkup(
       <DefenseBuildMenuView view={view} open onClose={noop} onCommand={noop} />,
     )
-    expect(html).toContain('后勤')
-    expect(html).toContain('防御塔')
+    expect(html).toContain('后勤工程')
+    expect(html).toContain('岸防火力')
+    // 开火的链在卡片上写明伤害类型和克谁；不开火的不写。
+    expect(html).toContain('💣 爆破 · 克 🛡 木盾 · 弱 ⚙️ 铁甲')
+    expect(html.match(/defense-combat/g)).toHaveLength(1)
   })
 })
 

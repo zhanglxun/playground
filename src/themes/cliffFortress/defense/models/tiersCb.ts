@@ -125,7 +125,12 @@ function watch(): TierModel {
   )
   for (let i = 0; i < 7; i++) parts.push(box(0.7, 0.075, 0.1, 0, 0.6 + i * 0.38, -0.9, 0xb28a54))
   for (const x of [-0.35, 0.35]) parts.push(box(0.08, 2.65, 0.08, x, 1.85, -0.9, WOOD))
-  return complete(merge(parts))
+  const base = merge(parts)
+  const bow = beam([-0.45, 0.15, 0], [0.9, 1.5, 0], 0.16, WOOD)
+  const head = merge([bow, beam([0.25, 0.85, -0.8], [0.25, 0.85, 0.8], 0.12, WOOD),
+    beam([0.1, 0.7, 0], [1.02, 1.62, 0], 0.05, BRASS)])
+  head.userData.barrelAxis = [Math.SQRT1_2, Math.SQRT1_2, 0]
+  return complete(base, head, 4.8, [1.02, 1.62, 0])
 }
 
 function flak(): TierModel {

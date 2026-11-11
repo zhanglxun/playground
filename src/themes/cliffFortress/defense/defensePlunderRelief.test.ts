@@ -74,7 +74,9 @@ describe('洗劫的刹车：保底线 + 抢够就走', () => {
     expect(fled).toHaveLength(1)
     expect(raider.trips).toBe(LANDING.plunderTrips)
     // 总共抢走的钱有上限：回数 × 每回额度。
-    expect(10_000 - sim.state.coins).toBeLessThanOrEqual(LANDING.plunderTrips * ENEMIES.longboat.steal)
+    expect(10_000 - sim.state.coins).toBeLessThanOrEqual(
+      LANDING.plunderTrips * ENEMIES.longboat.steal,
+    )
     expect(raider.fleeing).toBe(true)
     // 走出一段时间后沿航线退到起点，船不见了。
     run(sim, 10)

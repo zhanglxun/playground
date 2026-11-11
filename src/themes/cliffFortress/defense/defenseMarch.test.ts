@@ -34,14 +34,20 @@ describe('总部与登陆兵行军路线', () => {
       )
       for (let d = first + 1; d <= route.length; d += 1) {
         const p = routePose(route, d)
-        expect(islandAt(p.x, p.z) !== undefined || nearBridge(p.x, p.z, 1.6), `${g.id} @${d.toFixed(0)}m (${p.x.toFixed(1)},${p.z.toFixed(1)})`).toBe(true)
+        expect(
+          islandAt(p.x, p.z) !== undefined || nearBridge(p.x, p.z, 1.6),
+          `${g.id} @${d.toFixed(0)}m (${p.x.toFixed(1)},${p.z.toFixed(1)})`,
+        ).toBe(true)
       }
     }
   })
 
   it('桥面是桥面（不会沉进水里），平顶是平顶', () => {
     const bridge = CLIFF_LAYOUT.bridge
-    const mid = [(bridge[1]![0]! + bridge[2]![0]!) / 2, (bridge[1]![1]! + bridge[2]![1]!) / 2] as const
+    const mid = [
+      (bridge[1]![0]! + bridge[2]![0]!) / 2,
+      (bridge[1]![1]! + bridge[2]![1]!) / 2,
+    ] as const
     expect(walkY(mid[0], mid[1])).toBeGreaterThan(GROUND_Y - 0.5)
     expect(walkY(HQ_POSITION[0], HQ_POSITION[1])).toBeCloseTo(GROUND_Y, 1)
   })
@@ -54,7 +60,15 @@ describe('总部与登陆兵行军路线', () => {
     s.state.enemies.push({
       id: 900,
       kind: 'transport',
-      route: { id: 'x', points: [[gate.x - 1, gate.z], [gate.x, gate.z]], cumulative: [0, 1], length: 1 },
+      route: {
+        id: 'x',
+        points: [
+          [gate.x - 1, gate.z],
+          [gate.x, gate.z],
+        ],
+        cumulative: [0, 1],
+        length: 1,
+      },
       s: 1,
       hp: 999,
       maxHp: 999,
@@ -89,7 +103,15 @@ describe('总部与登陆兵行军路线', () => {
     s.state.enemies.push({
       id: 901,
       kind: 'longboat',
-      route: { id: 'x', points: [[gate.x - 1, gate.z], [gate.x, gate.z]], cumulative: [0, 1], length: 1 },
+      route: {
+        id: 'x',
+        points: [
+          [gate.x - 1, gate.z],
+          [gate.x, gate.z],
+        ],
+        cumulative: [0, 1],
+        length: 1,
+      },
       s: 1,
       hp: 999,
       maxHp: 999,

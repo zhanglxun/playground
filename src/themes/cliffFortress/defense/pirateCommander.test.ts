@@ -324,7 +324,7 @@ describe('指挥官的战术（第二幕起）', () => {
       ...freshCommander(),
       act: 2 as ActId,
       assault: 3,
-      actTactics: ['suppress', 'fireship', 'feint'] as TacticId[],
+      actTactics: ['suppress', 'fireship', 'feint', 'airRaid', 'bombard'] as TacticId[],
     }
     const a = pickTactics({ ...base, lastTactic: 'feint', lastHurt: false }, 1)
     expect(pickTactics({ ...base, lastTactic: 'feint', lastHurt: false }, 1)).toEqual(a)
@@ -334,20 +334,33 @@ describe('指挥官的战术（第二幕起）', () => {
     expect(pickTactics({ ...base, lastTactic: 'fireship', lastHurt: true }, 1)[0]).toBe('fireship')
   })
 
-  it('第三幕常规进攻混用两种战术；总攻：第二幕佯攻 + 火船，第三幕三种齐上', () => {
+  it('第三幕常规进攻混用两种战术；总攻：第二幕佯攻 + 火船 + 空袭，第三幕五种齐上；第一幕末带风筝；按缺口加分', () => {
     const c = { ...freshCommander(), act: 3 as ActId, assault: 2 }
     const mix = pickTactics(c, 3)
     expect(mix).toHaveLength(2)
     expect(new Set(mix).size).toBe(2)
     expect(pickTactics({ ...c, assault: ACTS[3].assaults }, 4).sort()).toEqual([
+      'airRaid',
+      'bombard',
       'feint',
       'fireship',
       'suppress',
     ])
     expect(pickTactics({ ...c, act: 2, assault: ACTS[2].assaults }, 3).sort()).toEqual([
+      'airRaid',
       'feint',
       'fireship',
     ])
+    // 第一幕：常规进攻只有蜂群，幕末总攻带一批火焰风筝。
+    expect(pickTactics({ ...c, act: 1, assault: 0 }, 1)).toEqual(['swarm'])
+    expect(pickTactics({ ...c, act: 1, assault: ACTS[1].assaults }, 2)).toEqual([
+      'swarm',
+      'airRaid',
+    ])
+    // 按缺口加分：同样的状态，缺防空时空袭被选中。
+    const fresh = { ...freshCommander(), act: 3 as ActId, assault: 0 }
+    expect(pickTactics(fresh, 1, { airRaid: 3 })).toEqual(['airRaid'])
+    expect(pickTactics(fresh, 1, { bombard: 3 })).toEqual(['bombard'])
   })
 
   it('火船不进常规编队，只在火船战术里出场并排在最前', () => {

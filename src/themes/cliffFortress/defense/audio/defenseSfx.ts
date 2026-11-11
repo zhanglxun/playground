@@ -90,7 +90,8 @@ export interface SfxFrame extends SfxContext {
   /** false：不放海浪、海鸥、雷达（复审台单独试听用）。缺省 true。 */
   ambience?: boolean
 }
-export type SfxAction = 'build' | 'upgrade' | 'repair' | 'demolish' | 'select' | 'sail' | 'boatCollect'
+export type SfxAction =
+  'build' | 'upgrade' | 'repair' | 'demolish' | 'select' | 'sail' | 'boatCollect'
 export interface DefenseSfx {
   onEvent(event: DefenseEvent, context: SfxContext): void
   /** dt is unscaled real seconds, including while the game is paused. */
@@ -107,6 +108,8 @@ export const TIER_SFX: Record<TierId, VoiceDef | null> = {
   arrow: FIRE.arrow!,
   repeater: FIRE.repeater!,
   musket: FIRE.musket!,
+  // 对空排铳：暂借火枪塔的枪声（1.18.3 R2 新增，待听评）。
+  volley: FIRE.musket!,
   machinegun: FIRE.machinegun!,
   trebuchet: FIRE.trebuchet!,
   bronze: FIRE.bronze!,
@@ -116,7 +119,7 @@ export const TIER_SFX: Record<TierId, VoiceDef | null> = {
   mortar: FIRE.mortar!,
   coastal: FIRE.coastal!,
   asm: FIRE.asm!,
-  watch: null,
+  watch: FIRE.repeater!, // 瞭望弩台的对空弩：借连弩楼的弩机声（1.18.3 R2 起才有空中目标，届时再单独配）
   flak: FIRE.flak!,
   sam: FIRE.sam!,
   beacon: null,
@@ -141,7 +144,13 @@ const FALLBACK: Record<WeaponKind, VoiceDef> = {
   bullet: FIRE.machinegun!,
 }
 /** 弹着按口径加减（dB）。 */
-const CALIBER: Partial<Record<TierId, number>> = { bronze: -2, mortar: 1, coastal: 1, asm: 2, rocket: 0 }
+const CALIBER: Partial<Record<TierId, number>> = {
+  bronze: -2,
+  mortar: 1,
+  coastal: 1,
+  asm: 2,
+  rocket: 0,
+}
 
 export interface Cue {
   key: string
@@ -154,13 +163,27 @@ export interface Cue {
   fileGain?: number
   fileRate?: number
 }
-const voice = (key: string, v: VoiceDef, position?: SfxPoint, boost = 0): Cue => ({ key, voice: v, position, boost })
-const file = (key: string, src: string, fileGain: number, fileRate = 1, position?: SfxPoint): Cue => ({ key, file: src, fileGain, fileRate, position })
+const voice = (key: string, v: VoiceDef, position?: SfxPoint, boost = 0): Cue => ({
+  key,
+  voice: v,
+  position,
+  boost,
+})
+const file = (
+  key: string,
+  src: string,
+  fileGain: number,
+  fileRate = 1,
+  position?: SfxPoint,
+): Cue => ({ key, file: src, fileGain, fileRate, position })
 export const FILE_GAIN_SCALE = 40
 
 /** Exhaustive discriminated-union switch: a new sim event makes this file fail typecheck. */
 export function eventCue(e: DefenseEvent, ctx: SfxContext): Cue | null {
-  const at = 'x' in e && typeof e.x === 'number' && 'z' in e && typeof e.z === 'number' ? { x: e.x, z: e.z } : undefined
+  const at =
+    'x' in e && typeof e.x === 'number' && 'z' in e && typeof e.z === 'number'
+      ? { x: e.x, z: e.z }
+      : undefined
   switch (e.type) {
     case 'shot': {
       const tier = ctx.towers[e.padId]?.tier
@@ -168,7 +191,8 @@ export function eventCue(e: DefenseEvent, ctx: SfxContext): Cue | null {
       return sound ? voice(`shot:${tier ?? e.weapon}`, sound, at) : null
     }
     case 'splash': {
-      const target: ImpactTarget = e.target === 'water' || e.target === 'ground' ? e.target : ENEMY_MATERIAL[e.target]
+      const target: ImpactTarget =
+        e.target === 'water' || e.target === 'ground' ? e.target : ENEMY_MATERIAL[e.target]
       if (e.tier === 'trebuchet') {
         const t = target === 'flesh' ? 'ground' : target
         return voice(`stone:${t}`, STONE_IMPACT[t]!, at)
@@ -211,7 +235,10 @@ export function eventCue(e: DefenseEvent, ctx: SfxContext): Cue | null {
     case 'broadside':
       return voice('broadside', EVENT_VOICES.broadside, at)
     case 'scout':
-      return voice(`scout:${e.result}`, e.result === 'back' ? UI_VOICES.scoutBack : UI_VOICES.scoutLost)
+      return voice(
+        `scout:${e.result}`,
+        e.result === 'back' ? UI_VOICES.scoutBack : UI_VOICES.scoutLost,
+      )
     case 'assaultClear':
       return file('assaultClear', AUDIO_EFFECTS.missionComplete, 0.017, 1)
     case 'actClear':
@@ -254,7 +281,7 @@ export function spatial(
   return {
     // 前 15% 半径内不衰减，之后按平方律到边缘归零。
     gain: d < 0.15 ? 1 : Math.pow(1 - (d - 0.15) / 0.85, 2),
-    pan: Math.max(-1, Math.min(1, (x * ctx.right.x + z * ctx.right.z) / (length * range) * 1.6)),
+    pan: Math.max(-1, Math.min(1, ((x * ctx.right.x + z * ctx.right.z) / (length * range)) * 1.6)),
     // 远处空气吸收高频：边缘约 1.5 kHz。
     lowpass: 1500 + 18500 * Math.pow(1 - d, 2),
   }
@@ -298,8 +325,12 @@ export function createDefenseSfx(host: DefenseSfxHost): DefenseSfx {
   // 免得第一轮齐射时多条新声音挤在同一帧里卡顿。
   let sampleRate = 0
   const warmQueue: (() => void)[] = [
-    ...Object.values(LOOPS).flatMap((d) => ('pcm' in d.source ? [() => void loopPcm(d.source as never, sampleRate)] : [])),
-    ...allVoices().flatMap((v) => Array.from({ length: VOICE_VARIANTS }, (_, k) => () => void voicePcm(v, k, sampleRate))),
+    ...Object.values(LOOPS).flatMap((d) =>
+      'pcm' in d.source ? [() => void loopPcm(d.source as never, sampleRate)] : [],
+    ),
+    ...allVoices().flatMap((v) =>
+      Array.from({ length: VOICE_VARIANTS }, (_, k) => () => void voicePcm(v, k, sampleRate)),
+    ),
   ]
   const warm = () => {
     if (!sampleRate || !warmQueue.length) return
@@ -316,7 +347,8 @@ export function createDefenseSfx(host: DefenseSfxHost): DefenseSfx {
   const watchdog =
     typeof setInterval !== 'undefined'
       ? setInterval(() => {
-          if (wall() - lastUpdate > 500) for (const ch of channels.values()) ch.handle?.set(0, 0, 1, 2000)
+          if (wall() - lastUpdate > 500)
+            for (const ch of channels.values()) ch.handle?.set(0, 0, 1, 2000)
         }, 250)
       : null
 
@@ -374,8 +406,10 @@ export function createDefenseSfx(host: DefenseSfxHost): DefenseSfx {
       }
     },
     onAction(action, context, position) {
-      if (action === 'boatCollect') queue(voice('boatCollect', UI_VOICES.boatCollect, position), context)
-      else if (action === 'select' || action === 'sail') queue(voice(action, UI_VOICES[action], position), context)
+      if (action === 'boatCollect')
+        queue(voice('boatCollect', UI_VOICES.boatCollect, position), context)
+      else if (action === 'select' || action === 'sail')
+        queue(voice(action, UI_VOICES[action], position), context)
       else
         queue(
           file(
@@ -413,7 +447,14 @@ export function createDefenseSfx(host: DefenseSfxHost): DefenseSfx {
       if (!ambience) {
         // 不放环境声
       } else if (gullTimer <= 0) {
-        if (!frame.combat) queue(voice('gull', UI_VOICES.gull, { x: frame.camera.x - frame.range * 0.4, z: frame.camera.z }), frame)
+        if (!frame.combat)
+          queue(
+            voice('gull', UI_VOICES.gull, {
+              x: frame.camera.x - frame.range * 0.4,
+              z: frame.camera.z,
+            }),
+            frame,
+          )
         gullTimer = 7 + (hashString(`gull${serial}`) % 900) / 100
       }
       if (ambience && radarTimer <= 0) {
@@ -423,7 +464,10 @@ export function createDefenseSfx(host: DefenseSfxHost): DefenseSfx {
       }
 
       // ---- 移动：每类单位一条持续声，按距离加权合成音量 / 声像 / 速度 ----
-      const acc = new Map<string, { loop: LoopId; rate: number; w: number; e: number; pan: number; speed: number; lp: number }>()
+      const acc = new Map<
+        string,
+        { loop: LoopId; rate: number; w: number; e: number; pan: number; speed: number; lp: number }
+      >()
       for (const u of frame.units) {
         if (u.speed <= 0.05) continue
         const map = UNIT_CHANNEL[u.kind]
@@ -432,7 +476,15 @@ export function createDefenseSfx(host: DefenseSfxHost): DefenseSfx {
         const s = Math.min(1, u.speed / def.ref)
         const g = loc.gain * Math.pow(s, 0.7)
         if (g <= 0) continue
-        const a = acc.get(map.channel) ?? { loop: map.loop, rate: map.rate, w: 0, e: 0, pan: 0, speed: 0, lp: 0 }
+        const a = acc.get(map.channel) ?? {
+          loop: map.loop,
+          rate: map.rate,
+          w: 0,
+          e: 0,
+          pan: 0,
+          speed: 0,
+          lp: 0,
+        }
         a.w += g
         a.e += g * g
         a.pan += g * loc.pan
@@ -465,12 +517,18 @@ export function createDefenseSfx(host: DefenseSfxHost): DefenseSfx {
       const batch = pending
       pending = []
       const loudness = (c: Cue, ctx: SfxContext) =>
-        (c.voice ? Math.pow(10, (c.voice.level + (c.boost ?? 0)) / 20) : c.fileGain! * 20) * spatial(c.position, ctx).gain
+        (c.voice ? Math.pow(10, (c.voice.level + (c.boost ?? 0)) / 20) : c.fileGain! * 20) *
+        spatial(c.position, ctx).gain
       batch.sort((a, b) => loudness(b.cue, b.context) - loudness(a.cue, a.context))
       for (const item of batch) {
         const c = item.cue,
           loc = spatial(c.position, item.context)
-        if (voices.length >= MAX_VOICES || loc.gain <= 0 || now - (last.get(c.key) ?? -Infinity) < 0.08) continue
+        if (
+          voices.length >= MAX_VOICES ||
+          loc.gain <= 0 ||
+          now - (last.get(c.key) ?? -Infinity) < 0.08
+        )
+          continue
         const h = hashString(`${c.key}:${serial++}`),
           rate = 0.96 + (h % 801) / 10000,
           variation = 0.89 + ((h >>> 12) % 2301) / 10000
@@ -478,13 +536,22 @@ export function createDefenseSfx(host: DefenseSfxHost): DefenseSfx {
         if (c.voice) {
           seconds = voiceSeconds(c.voice)
           played = host.playSynth(
-            playVoice(c.voice, { variant: (h >>> 20) % VOICE_VARIANTS, rate, pan: loc.pan, lowpass: loc.lowpass }),
+            playVoice(c.voice, {
+              variant: (h >>> 20) % VOICE_VARIANTS,
+              rate,
+              pan: loc.pan,
+              lowpass: loc.lowpass,
+            }),
             Math.min(4, dbToGain(c.voice.level + (c.boost ?? 0)) * loc.gain * variation),
             { compress: false },
           )
         } else {
           seconds = 1.5
-          played = host.playEffect(c.file!, Math.min(1, c.fileGain! * FILE_GAIN_SCALE * loc.gain * variation), c.fileRate! * rate)
+          played = host.playEffect(
+            c.file!,
+            Math.min(1, c.fileGain! * FILE_GAIN_SCALE * loc.gain * variation),
+            c.fileRate! * rate,
+          )
         }
         if (played) {
           last.set(c.key, now)

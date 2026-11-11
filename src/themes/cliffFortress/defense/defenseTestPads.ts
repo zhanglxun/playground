@@ -22,7 +22,8 @@ export function cellsNear(
   const out: PadDef[] = []
   for (const p of sorted) {
     if (out.length >= n) break
-    const far = (q: { x: number; z: number }) => Math.hypot(q.x - p.x, q.z - p.z) >= GROUND_SPACING + 1
+    const far = (q: { x: number; z: number }) =>
+      Math.hypot(q.x - p.x, q.z - p.z) >= GROUND_SPACING + 1
     if (out.every(far) && skip.every(far)) out.push(p)
   }
   return out
@@ -56,9 +57,15 @@ export function cellAtDistance(
   const hit = buildableCells()
     .filter((c) => {
       const d = Math.hypot(c.x - from.x, c.z - from.z)
-      return d >= min && d <= max && skip.every((q) => Math.hypot(q.x - c.x, q.z - c.z) >= GROUND_SPACING + 1)
+      return (
+        d >= min &&
+        d <= max &&
+        skip.every((q) => Math.hypot(q.x - c.x, q.z - c.z) >= GROUND_SPACING + 1)
+      )
     })
-    .sort((a, b) => Math.hypot(a.x - from.x, a.z - from.z) - Math.hypot(b.x - from.x, b.z - from.z))[0]
+    .sort(
+      (a, b) => Math.hypot(a.x - from.x, a.z - from.z) - Math.hypot(b.x - from.x, b.z - from.z),
+    )[0]
   if (!hit) throw new Error(`离 (${from.x}, ${from.z}) ${min}–${max} 的地方没有可建格`)
   return hit
 }

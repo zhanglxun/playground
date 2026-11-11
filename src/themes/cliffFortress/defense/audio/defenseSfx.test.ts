@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createDefenseSfx, eventCue, spatial, TIER_SFX, type SfxFrame } from './defenseSfx'
-import { layerSeconds, makeSeamless, renderVoice, voiceSeconds, type LoopHandle } from './defenseSounds'
+import {
+  layerSeconds,
+  makeSeamless,
+  renderVoice,
+  voiceSeconds,
+  type LoopHandle,
+} from './defenseSounds'
 import { FIRE, IMPACT, LOOPS, STONE_IMPACT, TOWER_DOWN, towerHitVoice } from './defenseVoices'
 import { TIERS, type TierId } from '../defenseData'
 import type { DefenseEvent } from '../defenseSim'
@@ -22,7 +28,7 @@ afterEach(() => vi.useRealTimers())
 
 describe('defense sound bus', () => {
   it('covers every tier; every tier with a weapon has a firing sound', () => {
-    expect(Object.keys(TIER_SFX)).toHaveLength(29)
+    expect(Object.keys(TIER_SFX)).toHaveLength(30)
     for (const tier of Object.keys(TIER_SFX) as TierId[])
       expect(TIER_SFX[tier] !== null, tier).toBe(TIERS[tier].weapon !== null)
   })
@@ -57,14 +63,27 @@ describe('defense sound bus', () => {
   })
   it('picks the impact by target material, and stone shot never explodes', () => {
     const splash = (e: Partial<DefenseEvent & { type: 'splash' }>) =>
-      eventCue({ type: 'splash', x: 0, z: 0, hit: true, weapon: 'shell', target: 'skiff', ...e } as DefenseEvent, frame)
+      eventCue(
+        {
+          type: 'splash',
+          x: 0,
+          z: 0,
+          hit: true,
+          weapon: 'shell',
+          target: 'skiff',
+          ...e,
+        } as DefenseEvent,
+        frame,
+      )
     expect(splash({ target: 'skiff' })?.voice).toBe(IMPACT.shell.wood)
     expect(splash({ target: 'gunboat' })?.voice).toBe(IMPACT.shell.metal)
     expect(splash({ target: 'water', hit: false })?.voice).toBe(IMPACT.shell.water)
     expect(splash({ target: 'skiff', tier: 'trebuchet' })?.voice).toBe(STONE_IMPACT.wood)
     expect(splash({ target: 'marine', tier: 'trebuchet' })?.voice).toBe(STONE_IMPACT.ground)
     const tower = { ...frame, towers: { p: { tier: 'palisade' as const, x: 0, z: 0 } } }
-    expect(eventCue({ type: 'towerHit', padId: 'p', cause: 'bullet' }, tower)?.key).toBe('towerHit:wood:bullet')
+    expect(eventCue({ type: 'towerHit', padId: 'p', cause: 'bullet' }, tower)?.key).toBe(
+      'towerHit:wood:bullet',
+    )
     expect(eventCue({ type: 'towerDown', padId: 'p' }, tower)?.voice).toBe(TOWER_DOWN.wood)
   })
   it('one projectile, one firing sound: repeat weapons fire exactly the rounds their cadence implies', () => {
@@ -101,7 +120,8 @@ describe('defense sound bus', () => {
       bus = createDefenseSfx(h)
     bus.onEvent(shot, frame)
     bus.update(quiet, 0.01)
-    for (const call of h.playSynth.mock.calls) expect((call as unknown[])[2]).toEqual({ compress: false })
+    for (const call of h.playSynth.mock.calls)
+      expect((call as unknown[])[2]).toEqual({ compress: false })
   })
   it('attenuates monotonically, darkens with distance and pans according to camera right', () => {
     const near = spatial({ x: 0, z: 0 }, frame),
@@ -120,7 +140,16 @@ describe('defense sound bus', () => {
       bus = createDefenseSfx(h)
     bus.update(quiet, 0)
     for (let i = 0; i < 40; i++)
-      bus.onEvent({ type: 'kill', x: i, z: 0, kind: (['skiff', 'raider', 'gunboat', 'marine'] as const)[i % 4]!, bounty: 1 }, frame)
+      bus.onEvent(
+        {
+          type: 'kill',
+          x: i,
+          z: 0,
+          kind: (['skiff', 'raider', 'gunboat', 'marine'] as const)[i % 4]!,
+          bounty: 1,
+        },
+        frame,
+      )
     for (const tier of Object.keys(TIER_SFX))
       bus.onEvent(shot, { ...frame, towers: { p: { tier: tier as TierId, x: 0, z: 0 } } })
     h.playSynth.mockClear()
@@ -133,7 +162,9 @@ describe('defense sound bus', () => {
       b2.onEvent({ type: 'income', source: 'pack', amount: 1 }, frame)
       b2.update(quiet, 0.2)
     }
-    const rates = h2.playEffect.mock.calls.map((call) => (call as unknown as [string, number, number])[2])
+    const rates = h2.playEffect.mock.calls.map(
+      (call) => (call as unknown as [string, number, number])[2],
+    )
     expect(new Set(rates).size).toBeGreaterThan(1)
     expect(rates.every((r) => r >= 0.96 && r <= 1.04)).toBe(true)
   })
@@ -158,7 +189,11 @@ describe('continuous sounds', () => {
   it('starts one loop per unit class, follows pause, and stops on silence/dispose', async () => {
     const { loopEffect } = await import('./defenseSounds')
     void loopEffect
-    const started: { key: string; stop: ReturnType<typeof vi.fn>; set: ReturnType<typeof vi.fn> }[] = []
+    const started: {
+      key: string
+      stop: ReturnType<typeof vi.fn>
+      set: ReturnType<typeof vi.fn>
+    }[] = []
     vi.doMock('./defenseSounds', async (orig) => ({
       ...(await orig<typeof import('./defenseSounds')>()),
       loopEffect: (key: string, _src: unknown, onStart: (h: LoopHandle) => void) => () => {
@@ -203,7 +238,11 @@ describe('continuous sounds', () => {
 
 describe('sound engine', () => {
   it('renders deterministic, finite, bounded voices whose length matches the spec', () => {
-    const voices = [...Object.values(FIRE), ...Object.values(IMPACT).flatMap((t) => Object.values(t)), towerHitVoice('stone', 'shell')]
+    const voices = [
+      ...Object.values(FIRE),
+      ...Object.values(IMPACT).flatMap((t) => Object.values(t)),
+      towerHitVoice('stone', 'shell'),
+    ]
     for (const v of voices) {
       const a = renderVoice(v!, 22050, 7),
         b = renderVoice(v!, 22050, 7)
@@ -216,7 +255,8 @@ describe('sound engine', () => {
         peak = Math.max(peak, Math.abs(x))
       }
       expect(peak).toBeLessThanOrEqual(budget + 1e-6)
-      if (procedural.length) expect(a.length / 22050).toBeCloseTo(Math.max(...procedural.map(layerSeconds)), 1)
+      if (procedural.length)
+        expect(a.length / 22050).toBeCloseTo(Math.max(...procedural.map(layerSeconds)), 1)
       expect(voiceSeconds(v!)).toBeGreaterThan(0)
     }
   })
@@ -230,8 +270,13 @@ describe('sound engine', () => {
         expect(pcm.length).toBeGreaterThan(8000 * 2)
         expect(Math.max(...pcm.map(Math.abs))).toBeCloseTo(1, 5)
         // 首尾衔接：循环点的跳变不大于典型相邻采样差的数倍
-        const steps = pcm.slice(1).map((v, i) => Math.abs(v - pcm[i]!)).sort()
-        expect(Math.abs(pcm[0]! - pcm[pcm.length - 1]!)).toBeLessThan(steps[Math.floor(steps.length * 0.999)]! + 1e-6)
+        const steps = pcm
+          .slice(1)
+          .map((v, i) => Math.abs(v - pcm[i]!))
+          .sort()
+        expect(Math.abs(pcm[0]! - pcm[pcm.length - 1]!)).toBeLessThan(
+          steps[Math.floor(steps.length * 0.999)]! + 1e-6,
+        )
       }
   })
 })

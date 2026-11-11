@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "themeId": "cliff-fortress",
+  "batch": "M-R3",
+  "intent": "火攻、海障及海盗破障船模型交付",
+  "assets": [
+    {
+      "id": "firearrow",
+      "registry": "TIER_MODELS",
+      "triangles": 384
+    },
+    {
+      "id": "naphtha",
+      "registry": "TIER_MODELS",
+      "triangles": 372
+    },
+    {
+      "id": "hotshot",
+      "registry": "TIER_MODELS",
+      "triangles": 376
+    },
+    {
+      "id": "incendiary",
+      "registry": "TIER_MODELS",
+      "triangles": 400
+    },
+    {
+      "id": "stakes",
+      "registry": "OBSTACLE_MODELS",
+      "triangles": 280
+    },
+    {
+      "id": "chain",
+      "registry": "OBSTACLE_MODELS",
+      "triangles": 288
+    },
+    {
+      "id": "mine",
+      "registry": "OBSTACLE_MODELS",
+      "triangles": 180
+    },
+    {
+      "id": "smartmine",
+      "registry": "OBSTACLE_MODELS",
+      "triangles": 224
+    },
+    {
+      "id": "ram",
+      "registry": "BOAT_MODELS",
+      "triangles": 224
+    },
+    {
+      "id": "sapper",
+      "registry": "BOAT_MODELS",
+      "triangles": 64
+    },
+    {
+      "id": "smokeboat",
+      "registry": "BOAT_MODELS",
+      "triangles": 132
+    }
+  ],
+  "status": {
+    "state": "delivered_pending_integration",
+    "updated": "2026-11-11",
+    "notes": [
+      "模型和注册已交付；海障面数含破损几何。",
+      "请 Claude 验证游戏中的轮廓、锚点、海位摆放及渲染预算并接入；视觉尚未人工验收。",
+      "类型检查及模型测试结果见交付汇报。"
+    ]
+  }
+}

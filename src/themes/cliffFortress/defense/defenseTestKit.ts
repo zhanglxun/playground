@@ -37,7 +37,8 @@ export function startAct(sim: DefenseSim): DefenseSim {
 /** 余钱升级时的链优先级：重击 > 炮击 > 射击（射击链被压低之后不再是首选）。 */
 const CHAIN_RANK: Record<string, number> = { heavy: 0, artillery: 1, shot: 2, works: 3 }
 
-export type Strategy = 'none' | 'arrows' | 'oneChain' | 'smart' | 'gunsOnly' | 'logisticsOnly'
+export type Strategy =
+  'none' | 'arrows' | 'oneChain' | 'heavyOnly' | 'smart' | 'noAir' | 'gunsOnly' | 'logisticsOnly'
 
 /** 战斗来源：击沉赏金、打退奖励、过幕奖励、零登陆加成、提前迎战。 */
 export const COMBAT_SOURCES: readonly IncomeSource[] = [
@@ -73,9 +74,11 @@ export function incomeShares(sim: DefenseSim): {
  * - none：一座都不建。
  * - arrows：只造一级箭塔，按登陆口轮流铺，不升级。
  * - oneChain：只走射击链（建塔 + 升级），不碰别的链。
+ * - heavyOnly：只走重击链（建塔 + 升级）。重击链打不到陆地，兵上岸就没人管（1.18.3：没有万能链）。
  * - smart：看母船的目标登陆口布防，射击 / 炮击 / 重击三条链轮着建，钱多了升级，废墟先重建，
  *   塔够多以后在拦截位立木栅；并按炮位数量逐步建补给站与码头、升级后勤（补给包、战利品由车和艇自动收，
  *   机器人不点包）。
+ * - noAir：同 smart，但一座防空也不造（1.18.3 R2 的对照：不造防空要吃空袭的亏）。
  * - gunsOnly：同 smart，但一座后勤也不造（对照用）。
  * - logisticsOnly：只造后勤（补给站、码头及其升级），不造一座炮。
  *
@@ -125,11 +128,26 @@ export function playCampaign(
     nearCache.set(gid, out)
     return out
   }
+  const airCache = new Map<string, PadDef[]>()
+  const airSpots = (gid: string) => {
+    let list = airCache.get(gid)
+    if (!list) {
+      const g = sim.map.gates.find((x) => x.id === gid)!
+      const d = (p: PadDef) => Math.hypot(g.x - p.x, g.z - p.z)
+      list = [...PADS, ...buildableCells()].filter((p) => d(p) <= 32).sort((p, q) => d(p) - d(q))
+      airCache.set(gid, list)
+    }
+    return list
+  }
   const gunSite = (p: { site: string }) => p.site === 'tower' || p.site === 'ground'
-  const careful = strategy === 'smart' || strategy === 'gunsOnly'
-  const chains: ChainId[] = careful ? ['artillery', 'heavy', 'shot'] : ['shot']
-  const upgrades = careful || strategy === 'oneChain'
-  const logistics = strategy === 'smart' || strategy === 'logisticsOnly'
+  const careful = strategy === 'smart' || strategy === 'gunsOnly' || strategy === 'noAir'
+  const chains: ChainId[] = careful
+    ? ['artillery', 'heavy', 'shot']
+    : strategy === 'heavyOnly'
+      ? ['heavy']
+      : ['shot']
+  const upgrades = careful || strategy === 'oneChain' || strategy === 'heavyOnly'
+  const logistics = strategy === 'smart' || strategy === 'noAir' || strategy === 'logisticsOnly'
   let round = 0
 
   const attack = (gid: string) =>
@@ -149,7 +167,7 @@ export function playCampaign(
 
   /** 后勤：按炮位数量逐步铺开（logisticsOnly 一路铺满）。返回有没有花钱。 */
   const buildLogistics = (): boolean => {
-    if (strategy === 'smart' && !gatesCovered()) return false
+    if ((strategy === 'smart' || strategy === 'noAir') && !gatesCovered()) return false
     const g = strategy === 'logisticsOnly' ? 99 : guns()
     const wantSheds = g >= 14 ? 4 : g >= 12 ? 3 : g >= 9 ? 2 : g >= 6 ? 1 : 0
     const wantPier = g >= 6
@@ -188,8 +206,7 @@ export function playCampaign(
     for (const tower of sim.state.towers.values())
       if (tower.state === 'ruin' && sim.rebuild(tower.padId).ok) rebuilt = true
     if (rebuilt) return true
-    if (logistics && buildLogistics()) return true
-    if (strategy === 'logisticsOnly') return false
+    if (strategy === 'logisticsOnly') return buildLogistics()
     const targets = new Set(c.prongs.map((p) => p.gate))
     const order = sim.map.gates
       .filter((g) => g.act <= sim.act)
@@ -199,6 +216,29 @@ export function playCampaign(
           attack(a.id) -
           ((targets.has(b.id) ? -100 : 0) + attack(b.id)),
       )
+    // 防空：第一幕第三次进攻起每个登陆口一座（幕末有风筝），第三幕两座（气球多了）；
+    // 建在登陆口附近，重炮挨炸之前把来袭的打下来。
+    if (careful && strategy !== 'noAir' && gatesCovered()) {
+      const want = sim.act === 1 ? (c.assault >= 2 ? 1 : 0) : sim.act === 2 ? 1 : 2
+      for (const g of order) {
+        const have = airSpots(g.id).filter((p) => {
+          const t = sim.state.towers.get(p.id)
+          return t && TIERS[t.kind].chain === 'air'
+        }).length
+        if (have >= want) continue
+        // 防空要罩得住挨炸的重炮：和炮放在一起（实测放到外圈就够不着悬停在重炮头顶的气球）。
+        // 近处的位多半已经被炮占满，所以防空的候选放宽到登陆口 32 米内的任何可建格。
+        const free = airSpots(g.id).find(
+          (p) =>
+            !sim.state.towers.has(p.id) &&
+            canBuildOn('air', p.site) &&
+            sim.placementProblem(p.id) === null,
+        )
+        if (free && sim.build(free.id, 'air').ok) return true
+      }
+    }
+    // 后勤排在防空之后：空袭会炸掉重炮，先把天上的口子堵上再攒钱。
+    if (logistics && buildLogistics()) return true
     // 铺得差不多了（塔位够三座）就先升级再扩建：升级比新建划算，也不会把炮位铺得太薄。
     const total = guns()
     if (careful && total >= 5 && sim.state.coins > 100)

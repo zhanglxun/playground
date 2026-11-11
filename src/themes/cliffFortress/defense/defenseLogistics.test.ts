@@ -65,7 +65,7 @@ describe('补给站位与码头位：从地形推导，落在陆地上', () => {
       for (let j = i + 1; j < DEPOT_PADS.length; j++)
         expect(
           Math.hypot(DEPOT_PADS[i]!.x - DEPOT_PADS[j]!.x, DEPOT_PADS[i]!.z - DEPOT_PADS[j]!.z),
-        // 桥头炮位占了北部平顶的一部分，补给站位在剩下的可建地面里仍要拉开（> 10）。
+          // 桥头炮位占了北部平顶的一部分，补给站位在剩下的可建地面里仍要拉开（> 10）。
         ).toBeGreaterThan(10)
   })
 
@@ -88,7 +88,10 @@ describe('补给站位与码头位：从地形推导，落在陆地上', () => {
     const toSegment = (p: readonly number[], a: readonly number[], b: readonly number[]) => {
       const dx = b[0]! - a[0]!,
         dz = b[1]! - a[1]!
-      const t = Math.max(0, Math.min(1, ((p[0]! - a[0]!) * dx + (p[1]! - a[1]!) * dz) / (dx * dx + dz * dz)))
+      const t = Math.max(
+        0,
+        Math.min(1, ((p[0]! - a[0]!) * dx + (p[1]! - a[1]!) * dz) / (dx * dx + dz * dz)),
+      )
       return Math.hypot(p[0]! - a[0]! - dx * t, p[1]! - a[1]! - dz * t)
     }
     for (const k of sim.map.corridors)
@@ -671,13 +674,13 @@ describe('控制器：整备期、补给包命令与视图字段', () => {
     expect(c.getView()).toMatchObject({
       prep: true,
       canStart: true,
-      startLabel: '启航 · 开始第一幕',
+      startLabel: '启航 · 开始第一幕 · 古代',
       fleet: { phaseName: '待命', gate: null, distance: 0, seconds: 0 },
     })
     expect(c.getView().status).toMatch(/整备中/)
     expect(c.getView().categories.map((x) => x.id)).toContain('logistics')
     const logistics = c.getView().categories.find((x) => x.id === 'logistics')!
-    expect(logistics.label).toBe('后勤')
+    expect(logistics.label).toBe('后勤工程')
     expect(logistics.items.map((i) => i.chain)).toEqual(['supply', 'harbor'])
     c.command({ type: 'startAct' })
     expect(c.getView()).toMatchObject({ prep: false, canStart: false, commander: 'cruise' })

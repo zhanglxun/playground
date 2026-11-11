@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
-import { BOAT_MODELS, TOWER_MODELS, getBoatModel, getTowerModel } from './index'
+import { AIR_MODELS, BOAT_MODELS, TOWER_MODELS, getBoatModel, getTowerModel } from './index'
 import { TOWER_ANCHORS } from './anchors'
 import { legacyBoatGeometry, towerBaseGeometry, towerHeadGeometry } from './legacy'
 import { ENEMIES, TOWER_LIST } from '../defenseData'
@@ -24,8 +24,11 @@ describe('海防模型契约', () => {
   it('每个玩法 id 都有模型，灰盒仅给未交付的 id 使用', () => {
     for (const def of TOWER_LIST) expect(TOWER_MODELS[def.id]).toBeTypeOf('function')
     // 登陆兵（`ground`）不是船，用甲板船员小人绘制，没有船模型。
-    for (const [id, def] of Object.entries(ENEMIES))
-      if (!def.ground) expect(BOAT_MODELS[id]).toBeTypeOf('function')
+    // 1.18.3 R2（Claude 集成时改）：空中单位（风筝、气球）走 AIR_MODELS，不是船。
+    for (const [id, def] of Object.entries(ENEMIES)) {
+      if (def.domain === 'surface') expect(BOAT_MODELS[id]).toBeTypeOf('function')
+      if (def.domain === 'air') expect(AIR_MODELS[id]).toBeTypeOf('function')
+    }
   })
   it.each(Object.keys(TOWER_MODELS))(
     '%s：三级形态、局部炮口、炮座占地、有限顶点与三角形预算',

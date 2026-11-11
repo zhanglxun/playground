@@ -29,6 +29,12 @@ const stackTop = (column: (typeof columns)[number]) =>
   )
 
 describe('崖壁石块堆（0.9.0 R3，按概念图重做）', () => {
+  it('1.18.3：块更大、数量更少——全岛石块不超过 750 块，槽位平均宽 ≥ 4', () => {
+    const total = ISLANDS.flatMap((island) => islandColumns(island)).flatMap((c) => c.chunks)
+    expect(total.length).toBeLessThanOrEqual(750)
+    expect(mean(columns.map((column) => column.width))).toBeGreaterThanOrEqual(4)
+  })
+
   it('布局确定，全岛都有石块', () => {
     expect(islandColumns(main)).toEqual(columns)
     expect(columns.length).toBeGreaterThan(80)
@@ -51,8 +57,9 @@ describe('崖壁石块堆（0.9.0 R3，按概念图重做）', () => {
         expect(widths.reduce((a, b) => a + b, 0)).toBeGreaterThan(column.width * 1.15)
       }
     }
-    // 参差不齐：相当一部分层是由两三块石头拼成的。
-    expect(split / levels).toBeGreaterThan(0.3)
+    // 参差不齐：一部分层由两块石头拼成（1.18.3 起块更大、拆得更少，约三成）。
+    expect(split / levels).toBeGreaterThan(0.2)
+    expect(split / levels).toBeLessThan(0.45)
   })
 
   it('上下咬合：最底一层都从柱脚开始；还夹着零碎小石', () => {
@@ -61,7 +68,7 @@ describe('崖壁石块堆（0.9.0 R3，按概念图重做）', () => {
         expect(chunk.position[1] - chunk.size[1] / 2).toBeLessThan(COLUMN_FOOT_Y + 0.2)
     expect(
       columns.flatMap((column) => column.chunks).filter((chunk) => chunk.debris).length,
-    ).toBeGreaterThan(columns.length * 0.5)
+    ).toBeGreaterThan(columns.length * 0.25)
   })
 
   it('崖沿：大多数石块堆藏在崖沿下（草长到崖边），约一两成探出崖沿成岩板', () => {

@@ -1,0 +1,223 @@
+{
+  "schemaVersion": 1,
+  "themeId": "cliff-fortress",
+  "intent": "1.18.4 M-R2：空中与远程第一批——海盗火焰风筝、投弹气球（复用热气球）、臼炮船；我方对空排铳（防空链二级）、阻塞气球站（可选）；并给现有瞭望台加一把对空弩。按契约交付并注册，Claude 侧灰盒会自动被替换。",
+  "scope": {
+    "host": "standard-game",
+    "pipeline": "procedural-threejs",
+    "allowedPaths": [
+      "src/themes/cliffFortress/defense/models/**（contract.ts 与 index.ts 只做加法；新增 AirUnitModel、SeaObstacleModel 契约与 AIR_MODELS / OBSTACLE_MODELS / SOLDIER_MODELS 注册表，后两个本批可先留空对象）",
+      "src/rendering/facilities/facilityModels/hotAirBalloonModel.ts（只许加 export 或新增纯函数导出，不改既有函数体与行为）",
+      "docs/planning/1.18.4-崖岛海防-任务单-M-R2-空中与远程.json 的状态回写；docs/planning/1.18.4-崖岛海防-新模型任务单与对接契约.md §6 的交付记录"
+    ],
+    "preserve": [
+      "既有 29 个链级模型、全部船模、母船、人形及其测试（瞭望台 watch 除外：按本单改造）",
+      "热气球设施在原主题里的画面与行为；其既有测试照常通过",
+      "灰盒回退"
+    ],
+    "excluded": [
+      "src/themes/cliffFortress/defense/** 中 models/ 以外的文件（Claude 所有）",
+      "src/ui/**、src/game/**、src/app/**、src/store/**、global.css",
+      "全局存档版本与云端 schema",
+      "第三方模型、贴图、新依赖、付费生成",
+      "数值（射程、伤害、耐久、航速、飞行高度由 Claude 定）",
+      "浏览器验证（画面由用户人工看）"
+    ]
+  },
+  "references": [
+    {
+      "source": "docs/planning/1.18.4-崖岛海防-新模型任务单与对接契约.md §1（契约）、§2（复用）、§3（面数）、§4.1（本批需求）；docs/planning/1.18.3-崖岛海防-战斗体系与成长体系重构-评估与规划.md §5.2、§6",
+      "observed": [
+        "id 必须与本单完全一致：kite bomballoon bombketch volley barrage",
+        "时代语言：第一幕 · 古代（木、石、麻绳、青铜）；第二幕 · 火药（铸铁、砖石、黄铜、帆布）",
+        "海盗配色：黑、暗红、旧帆布黄、骷髅标记；我方配色带青色",
+        "渲染预算很紧（最坏情形 195/225 次绘制、84,222/90,000 三角面），面数上限不得超",
+        "类型检查用 npx tsc -b（tsc --noEmit 不检查任何文件）；测试 npx vitest run src/themes/cliffFortress/defense/models"
+      ],
+      "unproven": [
+        "视觉由用户在游戏内验收；执行方不开浏览器",
+        "热气球来源模型能否干净地取出球囊与吊篮；取不出就在 models/ 里按其比例重建简化版"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "kite",
+      "kind": "prop",
+      "rootId": "defense-kite",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "海盗火焰风筝：菱形布面风筝吊一只火罐，尾巴一串布条；翼展约 2.4",
+      "layers": [
+        "布面与骨架",
+        "火罐",
+        "尾巴布条"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 40,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "≤200 三角形；rotor 为 null；hardpoint = 火罐",
+        "契约 AirUnitModel：body/rotor/rotorPivot/rotorAxis/hardpoint/length/width/height；原点在机体重心正下方的机腹处",
+        "合并非索引，仅 position/normal/color；朝向 +x、向上 +y；确定性，无随机数",
+        "单测：契约字段、无 NaN、面数、包围盒与 length/width/height 一致、hardpoint 在机腹以下或机头前端；console.info 打出实际面数",
+        "注册到 AIR_MODELS（新注册表，只做加法）"
+      ]
+    },
+    {
+      "id": "bomballoon",
+      "kind": "prop",
+      "rootId": "defense-bomballoon",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "海盗投弹气球：复用热气球的球囊与吊篮，黑帆布加骷髅标记，吊篮下挂炸弹；球囊直径约 4、总高约 6",
+      "layers": [
+        "球囊",
+        "吊绳与吊篮",
+        "炸弹"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 6,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "≤700 三角形；rotor 为 null；hardpoint = 吊篮底",
+        "复用 hotAirBalloonModel 的外形（见契约文档 §2）；改了来源文件就跑它的既有测试",
+        "契约 AirUnitModel：body/rotor/rotorPivot/rotorAxis/hardpoint/length/width/height；原点在机体重心正下方的机腹处",
+        "合并非索引，仅 position/normal/color；朝向 +x、向上 +y；确定性，无随机数",
+        "单测：契约字段、无 NaN、面数、包围盒与 length/width/height 一致、hardpoint 在机腹以下或机头前端；console.info 打出实际面数",
+        "注册到 AIR_MODELS（新注册表，只做加法）"
+      ]
+    },
+    {
+      "id": "bombketch",
+      "kind": "architecture",
+      "rootId": "defense-bombketch",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "海盗臼炮船：双桅小帆船，船中一门大口径高仰角臼炮，船身宽而短；长约 6",
+      "layers": [
+        "船体",
+        "双桅与帆",
+        "臼炮"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "契约 BoatModel，并给可选字段 guns（一个，臼炮炮口，船体局部坐标）",
+        "合并非索引，仅 position/normal/color；朝向 +x、向上 +y；确定性，无随机数",
+        "≤900 三角形；水线中心、船首 +x；mast 高于包围盒顶、wakeAnchor 在船尾",
+        "单测沿用 models.test.ts 的船模用例，并断言 guns 在船体包围盒内偏上",
+        "注册到 BOAT_MODELS"
+      ]
+    },
+    {
+      "id": "volley",
+      "kind": "architecture",
+      "rootId": "defense-volley",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "我方对空排铳（防空链二级，第二幕 · 火药）：多管排铳架在可转的仰角架上，砖石底座；比瞭望台重、比高射炮轻",
+      "layers": [
+        "砖石底座",
+        "仰角架",
+        "多管排铳"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "head 是会转的仰角架，muzzle 在管口且明显朝上（仰角 ≥ 35°）",
+        "同链底座语言与 watch / flak / sam 一致",
+        "契约 TierModel：base/head/headY/muzzle/footprint",
+        "合并非索引，仅 position/normal/color；朝向 +x、向上 +y；确定性，无随机数",
+        "≤1500 三角形（底座 + 炮头合计）",
+        "footprint ≤ 2.2，且按 0.62 缩放后能放进角楼顶（垛口内缘半径 1.75）",
+        "单测：契约字段、无 NaN、预算、包围盒；开火的 muzzle 在 head 包围盒前端",
+        "注册到 TIER_MODELS（TierId 联合类型可扩充）"
+      ]
+    },
+    {
+      "id": "barrage",
+      "kind": "architecture",
+      "rootId": "defense-barrage",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "我方阻塞气球站（可选，排在本批最后）：地面绞盘 + 一只系留小气球，细缆连到底座",
+      "layers": [
+        "绞盘底座",
+        "缆绳",
+        "小气球"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "不开火：muzzle 为 null；气球放在 head 里，headY 约 7",
+        "footprint 可放宽到 2.6（只建在地面位）",
+        "契约 TierModel：base/head/headY/muzzle/footprint",
+        "合并非索引，仅 position/normal/color；朝向 +x、向上 +y；确定性，无随机数",
+        "≤1500 三角形（底座 + 炮头合计）",
+        "单测：契约字段、无 NaN、预算、包围盒；开火的 muzzle 在 head 包围盒前端",
+        "注册到 TIER_MODELS（TierId 联合类型可扩充）"
+      ]
+    },
+    {
+      "id": "watch",
+      "kind": "architecture",
+      "rootId": "defense-watch",
+      "editUnit": "not-editable",
+      "seed": 0,
+      "grounding": "fixed-local",
+      "silhouette": "现有瞭望台改造：保留原塔身，塔顶加一把朝天的对空弩作为 head（原来是不开火的纯建筑）",
+      "layers": [
+        "原塔身（不改）",
+        "对空弩"
+      ],
+      "motion": {
+        "mode": "driven",
+        "capacity": 20,
+        "timeSource": "standard-game",
+        "space": "local"
+      },
+      "acceptance": [
+        "只加 head 与 muzzle，base 的几何与顶点色不变（加测试断言 base 与改造前逐顶点一致）",
+        "muzzle 在弩口且朝上",
+        "契约 TierModel：base/head/headY/muzzle/footprint",
+        "合并非索引，仅 position/normal/color；朝向 +x、向上 +y；确定性，无随机数",
+        "≤1500 三角形（底座 + 炮头合计）",
+        "footprint ≤ 2.2，且按 0.62 缩放后能放进角楼顶（垛口内缘半径 1.75）",
+        "单测：契约字段、无 NaN、预算、包围盒；开火的 muzzle 在 head 包围盒前端",
+        "注册到 TIER_MODELS（TierId 联合类型可扩充）"
+      ]
+    }
+  ],
+  "status": {
+    "state": "in_progress",
+    "updated": "2026-11-11",
+    "notes": [
+      "M-R2 模型与注册已实现；独立工作树类型检查及模型、热气球设施测试通过。仍需补齐 watch 底座逐顶点对照及完整契约验收，视觉待用户验收。",
+      "M-R3 至 M-R7 尚未开始。"
+    ]
+  }
+}

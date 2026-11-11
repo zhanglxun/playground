@@ -72,7 +72,7 @@ describe('分时代战斗与成长', () => {
           )
         }
     }
-    expect([eraOf(1), eraOf(2), eraOf(3)]).toEqual(['古代海防', '火药海战', '近现代海战'])
+    expect([eraOf(1), eraOf(2), eraOf(3)]).toEqual(['古代', '火药', '近现代'])
   })
 
   it('每条链：一级比一级强、一级比一级贵；升级总比拆掉重造划算', () => {
@@ -89,7 +89,7 @@ describe('分时代战斗与成长', () => {
           expect(b.damage / b.interval, `${a.id}→${b.id}`).toBeGreaterThan(a.damage / a.interval)
       }
     }
-    expect(CHAINS.air.tiers.map((t) => t.tier)).toEqual([1, 3, 4])
+    expect(CHAINS.air.tiers.map((t) => t.tier)).toEqual([1, 2, 3, 4])
   })
 
   it('沿射击链升到顶：每级受幕数限制，按下一级价格扣钱，累计投入退款，毁坏重建保留这一级', () => {
@@ -100,7 +100,10 @@ describe('分时代战斗与成长', () => {
     expect(sim.upgrade(TP['bay-1']).ok).toBe(true)
     expect(t.kind).toBe('repeater')
     // 火枪塔第二幕才解锁。
-    expect(sim.upgrade(TP['bay-1'])).toMatchObject({ ok: false, reason: '第二幕解锁火枪塔' })
+    expect(sim.upgrade(TP['bay-1'])).toMatchObject({
+      ok: false,
+      reason: '第二幕（火药）解锁火枪塔',
+    })
     sim.state.commander.act = 3
     const coins = sim.state.coins
     expect(sim.upgrade(TP['bay-1']).ok).toBe(true)
@@ -125,11 +128,18 @@ describe('分时代战斗与成长', () => {
     expect(t).toMatchObject({ kind: 'machinegun', hp: t.maxHp, state: 'ok' })
   })
 
-  it('防空链没有二级：瞭望台直接升高射炮', () => {
+  it('防空链四级：瞭望弩台（第一幕）→ 对空排铳（第二幕）→ 高射炮 → 防空导弹（第三幕）', () => {
     const sim = new DefenseSim(PADS)
-    sim.state.commander.act = 3
     sim.state.coins = 1000
-    sim.build(TP['bay-1'], 'air')
+    expect(sim.build(TP['bay-1'], 'air')).toEqual({ ok: true })
+    expect(sim.state.towers.get(TP['bay-1'])!.kind).toBe('watch')
+    expect(sim.upgrade(TP['bay-1'])).toMatchObject({
+      ok: false,
+      reason: '第二幕（火药）解锁对空排铳',
+    })
+    sim.state.commander.act = 3
+    expect(sim.upgradeTarget(TP['bay-1'])?.id).toBe('volley')
+    sim.upgrade(TP['bay-1'])
     expect(sim.upgradeTarget(TP['bay-1'])?.id).toBe('flak')
     sim.upgrade(TP['bay-1'])
     expect(sim.upgradeTarget(TP['bay-1'])?.id).toBe('sam')
@@ -154,7 +164,7 @@ describe('分时代战斗与成长', () => {
     expect(b!.hp).toBe(1e5)
   })
 
-  it('护甲逐次抵消伤害，快射机枪难打装甲船；重击链专克装甲', () => {
+  it('穿刺打铁甲只有四分之一，快射机枪难打装甲船；重击链（穿甲）专克装甲', () => {
     const run = (kind: TierId) => {
       const sim = new DefenseSim(PADS)
       sim.state.commander.act = 3

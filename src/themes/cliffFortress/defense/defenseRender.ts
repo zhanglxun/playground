@@ -13,7 +13,6 @@ import {
   type ActId,
   type WeaponKind,
   type EnemyKind,
-  type PadDef,
 } from './defenseData'
 import { PADS } from './defensePads'
 import type { LogisticsState } from './defenseLogistics'
@@ -24,7 +23,7 @@ import { seaMap, type SeaMap } from './map/seaMap'
 import { buildRoute, routePose } from './routes'
 import { COMMANDER } from './defenseData'
 import { paint } from './models/legacy'
-import { ESCORT_MODELS, MOTHERSHIP_MODELS, PIRATE_CREW, getBoatModel } from './models'
+import { AIR_MODELS, ESCORT_MODELS, MOTHERSHIP_MODELS, PIRATE_CREW, getBoatModel } from './models'
 import { getTierModel } from './tierModels'
 import {
   carGeometry,
@@ -239,13 +238,14 @@ function ruinGeometry(): THREE.BufferGeometry {
   return merged
 }
 
-interface TowerNode {
-  group: THREE.Group
-  head: THREE.Mesh
-  ruin: THREE.Mesh
-  padPlate: THREE.Mesh
-  base: THREE.Mesh
+/** 一个位此刻在世界里的位置（工事受击 / 垮塌的粒子用）。 */
+interface PadSpot {
+  x: number
+  y: number
+  z: number
 }
+/** 工事实例批次的容量：固定位 + 工事上限 + 当前选中的一格，留一点余量。 */
+export const TOWER_BATCH_CAP = LIMITS.towers + 12
 
 interface Fx {
   x: number
@@ -584,7 +584,7 @@ export function createDefenseRenderer(): DefenseRenderer {
   )
   healthBars.name = '血条'
   root.add(healthBars)
-  const nodes = new Map<string, TowerNode>()
+  const padSpots = new Map<string, PadSpot>()
   const ringRangeGeo = track(new THREE.RingGeometry(0.995, 1, 64).rotateX(-Math.PI / 2))
   const ringRangeMat = track(
     new THREE.MeshBasicMaterial({
@@ -598,29 +598,58 @@ export function createDefenseRenderer(): DefenseRenderer {
   rangeRing.visible = false
   rangeRing.name = '射程圈'
   root.add(rangeRing)
-  const makeNode = (pad: PadDef): TowerNode => {
-    const group = new THREE.Group()
-    group.name = `炮位 ${pad.id}`
-    group.position.set(pad.x, GROUND_Y + (pad.lift ?? 0), pad.z)
-    group.scale.setScalar(pad.scale ?? 1)
-    const padPlate = new THREE.Mesh(plateGeo, plateMats.free)
-    padPlate.position.y = PAD_DECAL.lift
-    group.add(padPlate)
-    const base = new THREE.Mesh(emptyGeo, vertexMat)
-    base.castShadow = true
-    base.receiveShadow = true
-    group.add(base)
-    const head = new THREE.Mesh(emptyGeo, vertexMat)
-    head.castShadow = true
-    group.add(head)
-    const ruin = new THREE.Mesh(ruinGeo, vertexMat)
-    ruin.position.y = 0.1
-    ruin.castShadow = true
-    group.add(ruin)
-    root.add(group)
-    return { group, head, ruin, padPlate, base }
+  /**
+   * 工事按「级」实例化（1.18.3 §14.3）：以前每个位各有贴花 / 底座 / 炮头 / 废墟四个网格，
+   * 57 座工事就是约 171 次绘制；现在
+   * - 贴花：每种状态材质一个批次（状态带不同的透明度，实例颜色表达不了，所以按材质分批；同屏通常 3–4 种）；
+   * - 废墟：一个批次；
+   * - 底座、炮头：每个级各一个批次，**用到才创建**，炮头每帧写实例矩阵（朝向 + 后坐力）。
+   * 绘制次数 = 在场的不同级数 × 2 + 贴花状态数 + 1，与工事座数无关。拾取走射线与台面求交，不依赖这些网格。
+   */
+  const batch = (geo: THREE.BufferGeometry, mat: THREE.Material, name: string, shadow: boolean) => {
+    const mesh = new THREE.InstancedMesh(geo, mat, TOWER_BATCH_CAP)
+    mesh.name = name
+    mesh.count = 0
+    mesh.visible = false
+    mesh.frustumCulled = false
+    mesh.castShadow = shadow
+    mesh.receiveShadow = shadow
+    root.add(mesh)
+    return mesh
   }
-  for (const pad of PADS) nodes.set(pad.id, makeNode(pad))
+  type PlateState = keyof typeof plateMats
+  const plateBatches = Object.fromEntries(
+    (Object.keys(plateMats) as PlateState[]).map((k) => [
+      k,
+      batch(plateGeo, plateMats[k], `工事/贴花/${k}`, false),
+    ]),
+  ) as Record<PlateState, THREE.InstancedMesh>
+  const ruinBatch = batch(ruinGeo, vertexMat, '工事/废墟', true)
+  const baseBatches = new Map<TierId, THREE.InstancedMesh>()
+  const headBatches = new Map<TierId, THREE.InstancedMesh>()
+  const tierBatch = (
+    map: Map<TierId, THREE.InstancedMesh>,
+    id: TierId,
+    geo: THREE.BufferGeometry,
+    label: string,
+  ) => {
+    let mesh = map.get(id)
+    if (!mesh) {
+      mesh = batch(geo, vertexMat, `工事/${label}/${id}`, true)
+      map.set(id, mesh)
+    }
+    return mesh
+  }
+  const put = (mesh: THREE.InstancedMesh) => {
+    if (mesh.count >= TOWER_BATCH_CAP) return
+    mesh.setMatrixAt(mesh.count++, m4.compose(tmpP, tmpQ, tmpS))
+  }
+  const towerBatches = () => [
+    ...Object.values(plateBatches),
+    ruinBatch,
+    ...baseBatches.values(),
+    ...headBatches.values(),
+  ]
 
   // ---- 可建区域：选了工事之后，所有还能落位的格子铺一层淡绿（一个实例化批次） ----
   const cellList = buildableCells()
@@ -650,7 +679,10 @@ export function createDefenseRenderer(): DefenseRenderer {
     for (const cell of cellList) {
       if (towerPads.some((t) => Math.hypot(t.x - cell.x, t.z - cell.z) < GROUND_SPACING - 1e-6))
         continue
-      cellMesh.setMatrixAt(n++, m4.compose(tmpP.set(cell.x, GROUND_Y + 0.12, cell.z), tmpQ.identity(), tmpS.setScalar(1)))
+      cellMesh.setMatrixAt(
+        n++,
+        m4.compose(tmpP.set(cell.x, GROUND_Y + 0.12, cell.z), tmpQ.identity(), tmpS.setScalar(1)),
+      )
     }
     cellMesh.count = n
     cellMesh.instanceMatrix.needsUpdate = true
@@ -659,7 +691,29 @@ export function createDefenseRenderer(): DefenseRenderer {
   // ---- 敌人：每种一个实例化批次，外加一批血条 ----
   // 船才有船模型；登陆兵（`ground`）单独用船员小人，见下面的 `marineMesh`。
   const boatKinds = (Object.keys(ENEMIES) as EnemyKind[]).filter((k) => !ENEMIES[k].ground)
-  const boatModels = new Map(boatKinds.map((id) => [id, getBoatModel(id)]))
+  // 空中单位（风筝、气球）走 Codex 的 `AIR_MODELS`（机腹为原点）；没注册的用灰盒。这里只取机体，
+  // 旋转件（直升机旋翼）等 R6 有了带旋翼的单位再接。`mast[1]` 借来当血条高度。
+  const airModel = (id: EnemyKind) => {
+    const build = Object.hasOwn(AIR_MODELS, id) ? AIR_MODELS[id] : undefined
+    if (!build) {
+      const geometry = new THREE.BoxGeometry(2, 1, 1).translate(0, 0.5, 0)
+      geometry.setAttribute(
+        'color',
+        new THREE.Float32BufferAttribute(
+          new Float32Array(geometry.getAttribute('position').count * 3).fill(0.55),
+          3,
+        ),
+      )
+      return { geometry: geometry.toNonIndexed(), mast: [0, 1.4, 0] as const }
+    }
+    const m = build()
+    m.rotor?.dispose()
+    return { geometry: m.body, mast: [0, m.height + 0.6, 0] as const }
+  }
+  const boatModels = new Map<
+    EnemyKind,
+    { geometry: THREE.BufferGeometry; mast: readonly number[] }
+  >(boatKinds.map((id) => [id, ENEMIES[id].domain === 'air' ? airModel(id) : getBoatModel(id)]))
   const enemyMeshes = {} as Record<EnemyKind, THREE.InstancedMesh>
   for (const kind of boatKinds) {
     const geo = track(boatModels.get(kind)!.geometry)
@@ -1076,29 +1130,11 @@ export function createDefenseRenderer(): DefenseRenderer {
           if (e.hq) burst(e.x, GROUND_Y + 2, e.z, 12, [1, 0.3, 0.2], 5, 3)
           else burst(e.x, WATER_Y + 3, e.z, 16, [1, 0.8, 0.25], 6, 3)
         else if (e.type === 'towerHit') {
-          const node = nodes.get(e.padId)
-          if (node)
-            burst(
-              node.group.position.x,
-              node.group.position.y + 2.2,
-              node.group.position.z,
-              10,
-              [1, 0.6, 0.25],
-              3,
-              2,
-            )
+          const node = padSpots.get(e.padId)
+          if (node) burst(node.x, node.y + 2.2, node.z, 10, [1, 0.6, 0.25], 3, 2)
         } else if (e.type === 'towerDown') {
-          const node = nodes.get(e.padId)
-          if (node)
-            burst(
-              node.group.position.x,
-              node.group.position.y + 1.6,
-              node.group.position.z,
-              28,
-              [0.35, 0.33, 0.3],
-              5,
-              3,
-            )
+          const node = padSpots.get(e.padId)
+          if (node) burst(node.x, node.y + 1.6, node.z, 28, [0.35, 0.33, 0.3], 5, 3)
         }
       }
     },
@@ -1107,7 +1143,8 @@ export function createDefenseRenderer(): DefenseRenderer {
       const c = state.commander
       refreshDashes(
         c.act,
-        c.prongs.map((p) => p.corridor),
+        // 没有侦察设施时，出击之前不把主攻航线标红（1.18.3 §7.3）。
+        sim.targetKnown() ? c.prongs.map((p) => p.corridor) : [],
       )
       const time = performance.now() / 1000
       updateLogistics(state.logistics, dt, time, sim.canCollectCrates())
@@ -1255,11 +1292,8 @@ export function createDefenseRenderer(): DefenseRenderer {
       const present = new Set<string>(PADS.map((p) => p.id))
       for (const id of state.towers.keys()) present.add(id)
       if (selectedPad) present.add(selectedPad)
-      for (const [id, node] of nodes)
-        if (!present.has(id)) {
-          root.remove(node.group)
-          nodes.delete(id)
-        }
+      padSpots.clear()
+      for (const mesh of towerBatches()) mesh.count = 0
       // 可建区域覆盖层：只在选了工事等着落位时显示；已建工事周围放不下的格子不画。
       cellMesh.visible = !!armed
       if (armed) {
@@ -1269,50 +1303,52 @@ export function createDefenseRenderer(): DefenseRenderer {
       for (const id of present) {
         const pad = sim.getPad(id)
         if (!pad) continue
-        let node = nodes.get(id)
-        if (!node) {
-          node = makeNode(pad)
-          nodes.set(id, node)
-        }
+        const scale = pad.scale ?? 1
+        const y = GROUND_Y + (pad.lift ?? 0)
+        padSpots.set(id, { x: pad.x, y, z: pad.z })
         const tower = state.towers.get(pad.id)
         const selected = selectedPad === pad.id
-        const free = pad.site === 'dock' ? plateMats.freeDock : plateMats.free
-        node.padPlate.material = selected
-          ? plateMats.selected
+        const plate: PlateState = selected
+          ? 'selected'
           : tower
             ? tower.state === 'ruin'
-              ? plateMats.ruin
-              : plateMats.taken
+              ? 'ruin'
+              : 'taken'
             : armed
               ? canBuildOn(armed, pad.site)
-                ? plateMats.armed
-                : plateMats.dim
-              : free
-        const alive = tower?.state === 'ok'
-        node.base.visible = alive === true
-        node.ruin.visible = tower?.state === 'ruin'
-        node.head.visible = false
-        if (alive && tower) {
+                ? 'armed'
+                : 'dim'
+              : pad.site === 'dock'
+                ? 'freeDock'
+                : 'free'
+        tmpS.setScalar(scale)
+        tmpQ.identity()
+        tmpP.set(pad.x, y + PAD_DECAL.lift * scale, pad.z)
+        put(plateBatches[plate])
+        if (tower?.state === 'ruin') {
+          tmpP.set(pad.x, y + 0.1 * scale, pad.z)
+          put(ruinBatch)
+        }
+        if (tower?.state === 'ok') {
           const model = modelOf(tower.kind)
-          node.base.geometry = model.base
           // 码头（Codex 的 C-c 模型，栈桥沿 +x 伸出）：转到朝最近的水面，按位置算一次。
-          if (pad.site === 'dock') node.base.rotation.y = dockYaw(sim, pad)
+          if (pad.site === 'dock') tmpQ.setFromAxisAngle(yAxis, dockYaw(sim, pad))
+          tmpP.set(pad.x, y, pad.z)
+          put(tierBatch(baseBatches, tower.kind, model.base, '底座'))
           if (model.head) {
-            node.head.visible = true
-            node.head.geometry = model.head
-            node.head.rotation.y = -tower.angle
             // 后坐力：炮头沿炮管反方向缩一点。
-            const back = tower.recoil * 0.35
-            node.head.position.set(
-              -Math.cos(tower.angle) * back,
-              model.headY,
-              -Math.sin(tower.angle) * back,
+            const back = tower.recoil * 0.35 * scale
+            tmpQ.setFromAxisAngle(yAxis, -tower.angle)
+            tmpP.set(
+              pad.x - Math.cos(tower.angle) * back,
+              y + model.headY * scale,
+              pad.z - Math.sin(tower.angle) * back,
             )
+            put(tierBatch(headBatches, tower.kind, model.head, '炮头'))
           }
         }
         if (tower && tower.state === 'ok' && tower.hp < tower.maxHp) {
           const f = Math.max(0.02, tower.hp / tower.maxHp)
-          const scale = pad.scale ?? 1
           tmpQ.setFromAxisAngle(yAxis, Math.PI / 4)
           tmpP.set(pad.x, GROUND_Y + (pad.lift ?? 0) + 5.2 * scale, pad.z)
           tmpS.set(f * scale, scale, scale)
@@ -1331,6 +1367,10 @@ export function createDefenseRenderer(): DefenseRenderer {
           rangeRing.position.set(pad.x, GROUND_Y + (pad.lift ?? 0) + 0.25, pad.z)
         }
       }
+      for (const mesh of towerBatches()) {
+        mesh.visible = mesh.count > 0
+        mesh.instanceMatrix.needsUpdate = true
+      }
       // 敌人
       const counts = Object.fromEntries(Object.keys(ENEMIES).map((k) => [k, 0])) as Record<
         EnemyKind,
@@ -1344,7 +1384,9 @@ export function createDefenseRenderer(): DefenseRenderer {
           // 登陆兵：还没下船（排队中）的不画；走路带轻微起伏，死了就倒下。
           if (marines >= MAX_ENEMIES || (enemy.alive && enemy.wait > 0)) continue
           const walking = enemy.alive && !enemy.landed
-          const ahead = walking ? Math.min(enemy.route.length, enemy.s + enemy.speed * extra) : enemy.s
+          const ahead = walking
+            ? Math.min(enemy.route.length, enemy.s + enemy.speed * extra)
+            : enemy.s
           const pose = enemyPose(enemy, ahead)
           const sink = enemy.alive ? 0 : enemy.sink
           tmpQ.setFromAxisAngle(yAxis, Math.atan2(-pose.dz, pose.dx))
@@ -1369,6 +1411,9 @@ export function createDefenseRenderer(): DefenseRenderer {
           continue
         }
         if (counts[enemy.kind] >= MAX_ENEMIES) continue
+        // 空中单位：还在母船上等出击的不画；飞在台面以上 `altitude`，被击落就往下掉。
+        const air = def.domain === 'air'
+        if (air && enemy.alive && enemy.wait > 0) continue
         const ahead =
           enemy.alive && enemy.fleeing
             ? Math.max(0, enemy.s - enemy.speed * extra)
@@ -1387,7 +1432,8 @@ export function createDefenseRenderer(): DefenseRenderer {
             tmpQ.multiply(new THREE.Quaternion().setFromAxisAngle(zAxis, firing * 0.1))
         }
         if (sink > 0) tmpQ.multiply(new THREE.Quaternion().setFromAxisAngle(zAxis, sink * 0.7))
-        tmpP.set(pose.x, WATER_Y + 0.1 + bob - sink * 1.6, pose.z)
+        const flyY = GROUND_Y + (def.altitude ?? 8) * (1 - sink) + bob * 3
+        tmpP.set(pose.x, air ? flyY : WATER_Y + 0.1 + bob - sink * 1.6, pose.z)
         tmpS.setScalar(1)
         const mesh = enemyMeshes[enemy.kind]
         const i = counts[enemy.kind]++
@@ -1400,7 +1446,7 @@ export function createDefenseRenderer(): DefenseRenderer {
         mesh.setColorAt(i, color)
         if (enemy.alive && hurtFrac < 0.999 && bars < barCap) {
           tmpQ.setFromAxisAngle(yAxis, Math.PI / 4)
-          tmpP.set(pose.x, WATER_Y + boatModels.get(enemy.kind)!.mast[1], pose.z)
+          tmpP.set(pose.x, (air ? flyY : WATER_Y) + boatModels.get(enemy.kind)!.mast[1]!, pose.z)
           tmpS.set(Math.max(0.05, hurtFrac) * 0.7, 1, 1)
           healthBars.setMatrixAt(bars, m4.compose(tmpP, tmpQ, tmpS))
           healthBars.setColorAt(bars, color.setRGB(1 - hurtFrac * 0.8, 0.25 + hurtFrac * 0.65, 0.2))
@@ -1502,7 +1548,9 @@ export function createDefenseRenderer(): DefenseRenderer {
       disposed = true
       disposables.forEach((d) => d.dispose())
       healthBars.dispose()
-      ;[packMesh, carMesh, boatMesh, crateMesh, wreckMesh, crateRingMesh].forEach((m) => m.dispose())
+      ;[packMesh, carMesh, boatMesh, crateMesh, wreckMesh, crateRingMesh].forEach((m) =>
+        m.dispose(),
+      )
       for (const mesh of Object.values(enemyMeshes)) mesh.dispose()
       dots.dispose()
       gateRings.dispose()

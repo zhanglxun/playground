@@ -56,7 +56,17 @@ describe('指令与经济', () => {
     expect(sim.build(TP['bay-1'])).toEqual({ ok: true })
     expect(sim.state.coins).toBe(START_COINS - TIERS.arrow.cost)
     expect(sim.build(TP['bay-1']).ok).toBe(false)
-    expect(sim.build(TP['bay-2'], 'air')).toMatchObject({ ok: false, reason: '第三幕解锁瞭望台' })
+    // 每条链的一级第一幕都能造；没到幕数的是升级（箭塔 → 连弩楼可以，再往上的火枪塔要第二幕）。
+    sim.state.coins = 1000
+    expect(sim.upgrade(TP['bay-1'])).toEqual({ ok: true })
+    expect(sim.upgrade(TP['bay-1'])).toMatchObject({
+      ok: false,
+      reason: '第二幕（火药）解锁火枪塔',
+    })
+    sim.sell(TP['bay-1'])
+    sim.state.coins = START_COINS
+    expect(sim.build(TP['bay-1'])).toEqual({ ok: true })
+    sim.state.coins = START_COINS - TIERS.arrow.cost
     // 角楼顶只能建炮；码头位只能建码头链；地面位什么都能建，但离旁边的工事要 ≥ 4。
     expect(sim.build('fort-1', 'works')).toMatchObject({
       ok: false,
@@ -134,6 +144,18 @@ describe('母船战役流程', () => {
     expect(sim.state.phase).toBe('over')
   })
 
+  it('只走重击链必败：重击链打不到陆地，兵上岸就没人管（没有万能链）', () => {
+    const { sim } = playCampaign('heavyOnly')
+    expect(sim.state.phase).toBe('over')
+    expect(sim.progress()).toBeLessThan(30)
+    const kinds = new Set(
+      [...sim.state.towers.values()]
+        .map((t) => TIERS[t.kind].chain)
+        .filter((chain) => chain !== 'supply' && chain !== 'harbor'),
+    )
+    expect([...kinds]).toEqual(['heavy'])
+  })
+
   it('只造后勤不造炮必败：后勤链不是刷钱机', () => {
     const { sim } = playCampaign('logisticsOnly')
     expect(sim.state.phase).toBe('over')
@@ -168,13 +190,16 @@ describe('母船战役流程', () => {
     expect(share.salvage).toBeLessThanOrEqual(0.3)
   })
 
-  it('认真布防整局：第一幕全是蜂群，第二幕三种战术各出现，第三幕有混用；母船舷炮只掉工事耐久', () => {
+  it('认真布防整局：第一幕蜂群（幕末带风筝），第二幕五种战术各出现，第三幕有混用；母船舷炮只掉工事耐久', () => {
     const { sim } = playCampaign('smart')
     const events = sim.drainEvents()
     const tactics = events.flatMap((e) => (e.type === 'tactic' ? [e] : []))
-    for (const e of tactics.filter((t) => t.act === 1)) expect(e.tactics).toEqual(['swarm'])
+    // 第一幕：常规进攻全是蜂群，只有幕末总攻带一批火焰风筝。
+    const act1 = tactics.filter((t) => t.act === 1)
+    for (const e of act1.slice(0, -1)) expect(e.tactics).toEqual(['swarm'])
+    expect(act1.at(-1)!.tactics).toEqual(['swarm', 'airRaid'])
     const act2 = new Set(tactics.filter((t) => t.act === 2).flatMap((t) => t.tactics))
-    expect([...act2].sort()).toEqual(['feint', 'fireship', 'suppress'])
+    expect([...act2].sort()).toEqual(['airRaid', 'bombard', 'feint', 'fireship', 'suppress'])
     expect(tactics.some((t) => t.act === 3 && t.tactics.length >= 2)).toBe(true)
     expect(events.some((e) => e.type === 'broadside')).toBe(true)
     // 火船自爆（认真布防在火船靠近前就击沉它们）见 defenseTactics.test.ts；这里不再拿一级箭塔的玩家去赌它——

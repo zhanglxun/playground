@@ -55,7 +55,7 @@ const BALLOON_ENVELOPE_PROFILE_SUBDIVISIONS = 3
  * order to land on a clean, near-horizontal edge (a lathe only creates rings
  * where the profile has points).
  */
-function buildBalloonEnvelopeProfile(radius: number, height: number): THREE.Vector2[] {
+export function buildBalloonEnvelopeProfile(radius: number, height: number): THREE.Vector2[] {
   const controls = [
     [0, 0],
     [0.22, 0.05],

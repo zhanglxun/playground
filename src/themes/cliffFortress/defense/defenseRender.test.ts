@@ -26,31 +26,35 @@ function faceNormal(g: THREE.BufferGeometry, i: number): THREE.Vector3 {
 }
 
 describe('海防渲染模型', () => {
-  it.each((Object.keys(ENEMIES) as EnemyKind[]).filter((k) => !ENEMIES[k].ground))('%s：船首朝 +x、船底朝下、面数克制', (kind) => {
-    const g = boatGeometry(kind)
-    g.computeBoundingBox()
-    const box = g.boundingBox!
-    const L = ENEMIES[kind].length
-    // 船首（含上翘的船头/斜桅）在 +x，船长与数据一致。
-    expect(box.max.x).toBeGreaterThan(L * 0.45)
-    expect(box.min.x).toBeGreaterThan(-L * 0.6)
-    // 吃水线附近以下、接近水平的面只可能是船底，绕序要朝下（单面材质才不会看穿）。
-    const p = g.getAttribute('position')
-    let bottom = 0
-    for (let i = 0; i < p.count / 3; i++) {
-      const n = faceNormal(g, i)
-      if (n.length() < 1e-6) continue
-      const cy = (p.getY(i * 3) + p.getY(i * 3 + 1) + p.getY(i * 3 + 2)) / 3
-      if (cy < 0.05 && Math.abs(n.clone().normalize().y) > 0.5) {
-        bottom++
-        expect(n.y, `tri ${i}`).toBeLessThan(0)
+  // 只查船：登陆兵是小人，风筝 / 气球是空中单位（原点在机腹，另有 models/airRemote.test 守）。
+  it.each((Object.keys(ENEMIES) as EnemyKind[]).filter((k) => ENEMIES[k].domain === 'surface'))(
+    '%s：船首朝 +x、船底朝下、面数克制',
+    (kind) => {
+      const g = boatGeometry(kind)
+      g.computeBoundingBox()
+      const box = g.boundingBox!
+      const L = ENEMIES[kind].length
+      // 船首（含上翘的船头/斜桅）在 +x，船长与数据一致。
+      expect(box.max.x).toBeGreaterThan(L * 0.45)
+      expect(box.min.x).toBeGreaterThan(-L * 0.6)
+      // 吃水线附近以下、接近水平的面只可能是船底，绕序要朝下（单面材质才不会看穿）。
+      const p = g.getAttribute('position')
+      let bottom = 0
+      for (let i = 0; i < p.count / 3; i++) {
+        const n = faceNormal(g, i)
+        if (n.length() < 1e-6) continue
+        const cy = (p.getY(i * 3) + p.getY(i * 3 + 1) + p.getY(i * 3 + 2)) / 3
+        if (cy < 0.05 && Math.abs(n.clone().normalize().y) > 0.5) {
+          bottom++
+          expect(n.y, `tri ${i}`).toBeLessThan(0)
+        }
       }
-    }
-    expect(bottom).toBeGreaterThan(0)
-    // 实例化绘制、最多 80 艘：单艘控制在 600 个三角形以内。
-    expect(p.count / 3).toBeLessThan(600)
-    g.dispose()
-  })
+      expect(bottom).toBeGreaterThan(0)
+      // 实例化绘制、最多 80 艘：单艘控制在 600 个三角形以内。
+      expect(p.count / 3).toBeLessThan(600)
+      g.dispose()
+    },
+  )
 
   it('炮管沿 +x，炮头坐在底座顶面上', () => {
     const head = towerHeadGeometry()
@@ -303,9 +307,28 @@ describe('动态实例池与渲染预算', () => {
     const tower = sim.state.towers.get(PADS[0]!.id)!
     expect(ring.scale.x).toBe(sim.statsOf(tower).range)
     expect(TIERS[tower.kind].chain).toBe(CHAINS.shot.id)
-    const model = renderer.root.getObjectByName(`炮位 ${PADS[0]!.id}`)!
+    // 工事按级实例化：第一个位的炮头是它那一级批次里的第 0 个实例，高度 = 台面 + 炮头高 × 位缩放。
     const { tierAnchor } = await import('./tierModels')
-    expect((model.children[2] as THREE.Mesh).position.y).toBe(tierAnchor(tower.kind).headY)
+    const { GROUND_Y } = await import('../cliffFortressLand')
+    const heads = renderer.root.getObjectByName(`工事/炮头/${tower.kind}`) as THREE.InstancedMesh
+    const m = new THREE.Matrix4()
+    heads.getMatrixAt(0, m)
+    const pad0 = PADS[0]!
+    expect(new THREE.Vector3().setFromMatrixPosition(m).y).toBeCloseTo(
+      GROUND_Y + (pad0.lift ?? 0) + tierAnchor(tower.kind).headY * (pad0.scale ?? 1),
+    )
+    // 57 座工事不再是 57 × 3 次绘制：底座 / 炮头各按级一个批次，贴花按状态分批，废墟一个批次。
+    let towerDraws = 0,
+      towerInstances = 0
+    renderer.root.traverseVisible((o) => {
+      if (o instanceof THREE.InstancedMesh && o.name.startsWith('工事/')) {
+        towerDraws++
+        towerInstances += o.count
+      }
+    })
+    console.info('DEFENSE_TOWER_BATCHES', towerDraws, towerInstances)
+    expect(towerDraws).toBeLessThanOrEqual(40)
+    expect(towerInstances).toBeGreaterThanOrEqual(all.length * 2)
     // More enemies fill existing batches rather than adding scene objects or materials.
     const objects = cost.objects
     sim.state.enemies.length = 1

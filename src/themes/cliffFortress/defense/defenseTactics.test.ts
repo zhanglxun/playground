@@ -1,7 +1,15 @@
 import { cellAtDistance, cellsNear } from './defenseTestPads'
 import { describe, expect, it } from 'vitest'
 
-import { BROADSIDE, COMMANDER, CORE, ENEMIES, TACTIC_TUNING, TIERS } from './defenseData'
+import {
+  BROADSIDE,
+  COMMANDER,
+  CORE,
+  ENEMIES,
+  TACTIC_TUNING,
+  TIERS,
+  structureMultiplier,
+} from './defenseData'
 import { createDefenseController } from './defenseController'
 import { PADS } from './defensePads'
 import { DefenseSim, type DefenseEvent, type Enemy } from './defenseSim'
@@ -71,8 +79,13 @@ describe('火船', () => {
     const coins = sim.state.coins
     const events = until(sim, () => !boat.alive, 2)
     expect(boat.alive).toBe(false)
-    expect(sim.state.towers.get(pads.a.id)!.hp).toBe(arrow.hp - def.damage)
-    expect(sim.state.towers.get(pads.b.id)!.hp).toBeCloseTo(arrow.hp - def.damage * def.splash)
+    // 火焰打木构工事 ×1.5（1.18.3 §3.4）。
+    const burn = structureMultiplier('fire', arrow.material)
+    expect(burn).toBe(1.5)
+    expect(sim.state.towers.get(pads.a.id)!.hp).toBe(arrow.hp - def.damage * burn)
+    expect(sim.state.towers.get(pads.b.id)!.hp).toBeCloseTo(
+      arrow.hp - def.damage * def.splash * burn,
+    )
     expect(sim.state.towers.get(pads.far.id)!.hp).toBe(arrow.hp)
     const blast = events.find((e) => e.type === 'blast')
     expect(blast).toMatchObject({ type: 'blast', padId: pads.a.id, radius: def.radius })
@@ -105,6 +118,8 @@ describe('掩护突击', () => {
   it('炮艇先开到射程外压制位置停下，运输船等炮艇到位压制开始后再冲；压制到时间炮艇才继续', () => {
     const sim = new DefenseSim(PADS)
     sim.debugJump(2, 0)
+    // 空袭与炮击压制当作已经用过：这次进攻轮到掩护突击。
+    sim.state.commander.actTactics = ['airRaid', 'bombard']
     sim.debugAssaultNow()
     const t = TACTIC_TUNING.suppress
     let time = 0
@@ -161,7 +176,9 @@ describe('佯攻', () => {
     const sim = ctl.sim
     sim.debugJump(2, 2)
     // 前两种战术已经用过，这次进攻轮到佯攻。
-    sim.state.commander.actTactics = ['suppress', 'fireship']
+    sim.state.commander.actTactics = ['suppress', 'fireship', 'airRaid', 'bombard']
+    // 集结时就要读出战术与佯攻方向：得有信号塔以上的侦察设施（1.18.3 §7.3）。
+    place(sim, cellsNear(0, 0, 1, PADS)[0]!.id, 'signal')
     sim.debugAssaultNow()
     let statusMuster = ''
     let time = 0
