@@ -33,6 +33,10 @@ export type EnemyKind =
   | 'smokeboat'
   /** 登陆兵：船靠岸后放出来，沿陆路行军去攻占总部（不由指挥官直接派出）。 */
   | 'marine'
+  /** 1.18.3 R5 登陆兵变种：盾兵（木盾）、工兵（专拆陆障）、重装兵（铁甲）。按幕混在登陆兵里放出来。 */
+  | 'shieldman'
+  | 'engineer'
+  | 'heavy'
 /** 六条升级链：射击 / 炮击 / 重击 / 防空 / 侦察（支援）/ 工事（拦截）。 */
 export type ChainId =
   | 'shot'
@@ -44,6 +48,9 @@ export type ChainId =
   /** 1.18.3 R3：火攻链（火焰，克木盾与帆船）与海障链（建在海位上拦海）。 */
   | 'flame'
   | 'obstacle'
+  /** 1.18.3 R5：守备队（机动部队，士兵站在行军路上拦登陆兵）与修理所（后勤，修工事、灭火、重建）。 */
+  | 'garrison'
+  | 'repair'
   /** 后勤：补给站链、码头链（经济系统，见 docs/planning 经济系统与打捞设计）。 */
   | 'supply'
   | 'harbor'
@@ -78,6 +85,13 @@ export type TierId =
   | 'naphtha'
   | 'hotshot'
   | 'incendiary'
+  /** 1.18.3 R5：守备队三级、修理所三级。 */
+  | 'militia'
+  | 'musketeers'
+  | 'mgsquad'
+  | 'workshop'
+  | 'engineers'
+  | 'sappercamp'
   | 'shed'
   | 'warehouse'
   | 'logistics'
@@ -281,6 +295,11 @@ export interface EnemyDef {
    * 它们从主预算里扣就会让登陆兵力变少、整局反而变容易（2026-11-11 机器人实测）。
    */
   noSlot?: boolean
+  /**
+   * 1.18.3 R5：登陆兵的近战——被守备队士兵或陆障挡住时停下来打它们。`dps` 每秒伤害（按材质 / 护甲结算），
+   * `works` 打陆障（工事链）时的额外倍数（工兵专拆陆障）。
+   */
+  melee?: { dps: number; dtype: DamageType; works?: number }
   /** 命中判定半径（炮弹落点溅射用）。 */
   radius: number
   /** 船长，渲染与溅射用。 */
@@ -484,6 +503,66 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
     ground: true,
     radius: 0.9,
     length: 1,
+    melee: { dps: 4, dtype: 'pierce' },
+  },
+  // ---- 1.18.3 R5：登陆兵变种（耐久仍按 `MARINE_ACT[幕].hp` 放大；配比见 `MARINE_ACT[幕].mix`） ----
+  shieldman: {
+    kind: 'shieldman',
+    name: '盾兵',
+    hp: 44,
+    domain: 'ground',
+    armorClass: 'shield',
+    damageType: 'pierce',
+    threat: 0,
+    unlockAct: 2,
+    weapon: 'arrow',
+    speed: 3.2,
+    landDamage: 1,
+    steal: 0,
+    bounty: 4,
+    ground: true,
+    radius: 0.9,
+    length: 1,
+    melee: { dps: 3, dtype: 'pierce' },
+  },
+  engineer: {
+    kind: 'engineer',
+    name: '工兵',
+    hp: 34,
+    domain: 'ground',
+    armorClass: 'light',
+    damageType: 'blast',
+    threat: 0,
+    unlockAct: 2,
+    weapon: 'arrow',
+    speed: 3.6,
+    landDamage: 1,
+    steal: 0,
+    bounty: 4,
+    ground: true,
+    radius: 0.9,
+    length: 1,
+    // 背炸药桶：拆木栅、石墙、碉堡格外快。
+    melee: { dps: 4, dtype: 'blast', works: 4 },
+  },
+  heavy: {
+    kind: 'heavy',
+    name: '重装兵',
+    hp: 58,
+    domain: 'ground',
+    armorClass: 'plate',
+    damageType: 'pierce',
+    threat: 0,
+    unlockAct: 3,
+    weapon: 'bullet',
+    speed: 2.8,
+    landDamage: 2,
+    steal: 0,
+    bounty: 6,
+    ground: true,
+    radius: 1,
+    length: 1,
+    melee: { dps: 7, dtype: 'pierce' },
   },
   ram: {
     kind: 'ram',
@@ -703,6 +782,24 @@ export interface TierDef {
    * 火攻链：命中后点燃目标（每秒掉血、持续 `seconds` 秒）。对木构工事还会让它停火。
    */
   ignite?: { dps: number; seconds: number }
+  /**
+   * 1.18.3 R5 守备队：营地派出 `soldiers` 名士兵，站到 `post` 米内最近的行军路上拦登陆兵
+   * （没有路在范围内就守在营地边）；每人 `hp` 耐久，射程 `range` 内每 `interval` 秒打一次 `damage`（`dtype`）。
+   */
+  garrison?: {
+    soldiers: number
+    hp: number
+    damage: number
+    interval: number
+    range: number
+    dtype: DamageType
+    post: number
+  }
+  /**
+   * 1.18.3 R5 修理所：半径内的工事每秒回 `hps` 耐久（战斗中也回）、着火立刻扑灭；
+   * `rebuild` = 打退一次进攻后，半径内的废墟按重建价的这个比例自动重建（钱不够就不建）；`fleet` = 也修战斗艇。
+   */
+  repair?: { radius: number; hps: number; rebuild?: number; fleet?: boolean }
   /** 补给站链：被动产出（金币/秒）、派出的巡逻车数与车速、补给包收益加成。 */
   supply?: { passive: number; cars: number; carSpeed: number; packBonus: number }
   /** 码头链：巡逻艇数、艇速、一次载货件数。 */
@@ -740,6 +837,9 @@ export const CHAIN_COMBAT: Readonly<
   obstacle: { damageType: null, targets: [], prefer: [] },
   supply: { damageType: null, targets: [], prefer: [] },
   harbor: { damageType: null, targets: [], prefer: [] },
+  // 1.18.3 R5：守备队的营地与修理所本身不开火（士兵的武器在 `garrison` 字段里）。
+  garrison: { damageType: null, targets: [], prefer: [] },
+  repair: { damageType: null, targets: [], prefer: [] },
 }
 /** 材质按级走：一、二级木构，三级石构，四级钢混；个别级按它的样子另定。 */
 const MATERIAL_BY_TIER: Readonly<Record<1 | 2 | 3 | 4, Material>> = {
@@ -1275,6 +1375,116 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     hp: 240,
     ignite: { dps: 20, seconds: 6 },
   },
+  // ---- 守备队（1.18.3 R5，机动部队）：营地不开火，士兵站在行军路上拦登陆兵 ----
+  {
+    id: 'militia',
+    chain: 'garrison',
+    tier: 1,
+    unlockAct: 1,
+    name: '民兵营',
+    icon: '🛡',
+    blurb: '古代 · 三名长矛民兵站到附近的行军路上，挡住登陆兵并近身刺杀（穿刺）',
+    cost: 70,
+    weapon: null,
+    range: 0,
+    damage: 0,
+    interval: 1,
+    shellSpeed: 0,
+    splash: 0,
+    hp: 180,
+    garrison: { soldiers: 3, hp: 120, damage: 9, interval: 1, range: 4, dtype: 'pierce', post: 22 },
+  },
+  {
+    id: 'musketeers',
+    chain: 'garrison',
+    tier: 2,
+    unlockAct: 2,
+    name: '火枪队营',
+    icon: '🛡',
+    blurb: '火药 · 三名火枪兵：挡路之外还能在 9 米内开枪；爆破对木盾（盾兵）更狠',
+    cost: 120,
+    weapon: null,
+    range: 0,
+    damage: 0,
+    interval: 1,
+    shellSpeed: 0,
+    splash: 0,
+    hp: 260,
+    garrison: { soldiers: 3, hp: 200, damage: 16, interval: 1.2, range: 10, dtype: 'blast', post: 24 },
+  },
+  {
+    id: 'mgsquad',
+    chain: 'garrison',
+    tier: 3,
+    unlockAct: 3,
+    name: '机枪班',
+    icon: '🛡',
+    blurb: '近现代 · 三人机枪班：12 米内连射，穿甲弹打得动重装兵',
+    cost: 190,
+    weapon: null,
+    range: 0,
+    damage: 0,
+    interval: 1,
+    shellSpeed: 0,
+    splash: 0,
+    hp: 360,
+    garrison: { soldiers: 3, hp: 300, damage: 12, interval: 0.4, range: 12, dtype: 'ap', post: 26 },
+  },
+  // ---- 修理所（1.18.3 R5，后勤）：修工事、灭火；二级起自动重建废墟，三级也修战斗艇 ----
+  {
+    id: 'workshop',
+    chain: 'repair',
+    tier: 1,
+    unlockAct: 1,
+    name: '工匠棚',
+    icon: '🔧',
+    blurb: '后勤 · 18 米内的工事每秒回 2 点耐久（战斗中也回），着火立刻扑灭',
+    cost: 80,
+    weapon: null,
+    range: 0,
+    damage: 0,
+    interval: 1,
+    shellSpeed: 0,
+    splash: 0,
+    hp: 160,
+    repair: { radius: 18, hps: 2 },
+  },
+  {
+    id: 'engineers',
+    chain: 'repair',
+    tier: 2,
+    unlockAct: 2,
+    name: '工程队',
+    icon: '🔧',
+    blurb: '后勤 · 22 米内每秒回 3 点；打退一次进攻后，范围内的废墟半价自动重建',
+    cost: 120,
+    weapon: null,
+    range: 0,
+    damage: 0,
+    interval: 1,
+    shellSpeed: 0,
+    splash: 0,
+    hp: 220,
+    repair: { radius: 22, hps: 3, rebuild: 0.5 },
+  },
+  {
+    id: 'sappercamp',
+    chain: 'repair',
+    tier: 3,
+    unlockAct: 3,
+    name: '工兵营',
+    icon: '🔧',
+    blurb: '后勤 · 28 米内每秒回 5 点、废墟半价自动重建，还修停在码头边的战斗艇',
+    cost: 170,
+    weapon: null,
+    range: 0,
+    damage: 0,
+    interval: 1,
+    shellSpeed: 0,
+    splash: 0,
+    hp: 300,
+    repair: { radius: 28, hps: 5, rebuild: 0.5, fleet: true },
+  },
   // ---- 补给站链（后勤）：被动金币 + 派巡逻车收补给包，第二幕起车更多 ----
   {
     id: 'shed',
@@ -1475,6 +1685,15 @@ export const CHAINS: Readonly<Record<ChainId, ChainDef>> = {
     sites: ['ground'],
     tiers: chainTiers('works'),
   },
+  // 1.18.3 R5：守备队（机动部队）、修理所（后勤工程）。
+  garrison: {
+    id: 'garrison',
+    name: '守备队',
+    icon: '🛡',
+    category: 'mobile',
+    sites: ['ground'],
+    tiers: chainTiers('garrison'),
+  },
   supply: {
     id: 'supply',
     name: '补给站链',
@@ -1490,6 +1709,14 @@ export const CHAINS: Readonly<Record<ChainId, ChainDef>> = {
     category: 'logistics',
     sites: ['dock'],
     tiers: chainTiers('harbor'),
+  },
+  repair: {
+    id: 'repair',
+    name: '修理所',
+    icon: '🔧',
+    category: 'logistics',
+    sites: ['ground'],
+    tiers: chainTiers('repair'),
   },
 }
 export const CHAIN_LIST: readonly ChainDef[] = Object.values(CHAINS)
@@ -1507,7 +1734,8 @@ export const CATEGORIES: readonly {
   { id: 'air', label: '防空', icon: '🛩', fromAct: 1 },
   { id: 'works', label: '工事障碍', icon: '🧱', fromAct: 1 },
   { id: 'command', label: '侦察指挥', icon: '📡', fromAct: 1 },
-  { id: 'mobile', label: '机动部队', icon: '🚤', fromAct: 2 },
+  // 1.18.3 R5：守备队第一幕就有（民兵营），机动部队标签从第一幕起显示。
+  { id: 'mobile', label: '机动部队', icon: '🚤', fromAct: 1 },
   { id: 'logistics', label: '后勤工程', icon: '📦', fromAct: 1 },
 ]
 
@@ -1612,14 +1840,103 @@ export const LANDING = {
  * 登陆兵随时代变强（古代 → 火药 → 近现代）：耐久倍率、护甲、每艘船额外多带几个兵。
  * 兵是攻占总部的唯一手段，所以它们的强度就是总部这条防线的难度。
  */
+export type GroundKind = 'marine' | 'shieldman' | 'engineer' | 'heavy'
 export const MARINE_ACT: Readonly<
-  Record<ActId, { hp: number; armorClass: ArmorClass; extra: number }>
+  Record<
+    ActId,
+    { hp: number; armorClass: ArmorClass; extra: number; mix: Readonly<Record<GroundKind, number>> }
+  >
 > = {
-  // 1.18.3 R1：登陆兵一律轻型（射击链的本职），强度只靠耐久倍率；盾兵 / 重装兵等变种随守备队一起在 R5 加。
-  // 耐久经整局机器人扫参：认真布防约 40 分钟通关、只走射击链败于第三幕、只走重击链（打不到陆地）败于第二幕。
-  1: { hp: 1, armorClass: 'light', extra: 1 },
-  2: { hp: 2.4, armorClass: 'light', extra: 2 },
-  3: { hp: 5, armorClass: 'light', extra: 3 },
+  // 1.18.3 R1：普通登陆兵一律轻型（射击链的本职），强度靠耐久倍率。
+  // 1.18.3 R5：第二幕起混入盾兵（木盾，射击链打不动）和工兵（专拆陆障），第三幕再加重装兵（铁甲）——
+  // `mix` 是每艘船放下的兵里各兵种的比例（按顺序轮着放，确定性）。
+  1: { hp: 1, armorClass: 'light', extra: 1, mix: { marine: 1, shieldman: 0, engineer: 0, heavy: 0 } },
+  2: {
+    // 1.18.3 R5：混入变种后整体耐久倍率下调（2.4 → 2.0），变种更难打，总量不变得更多。
+    hp: 2.0,
+    armorClass: 'light',
+    extra: 2,
+    mix: { marine: 0.5, shieldman: 0.3, engineer: 0.2, heavy: 0 },
+  },
+  3: {
+    // 1.18.3 R5：同上（5 → 4）。
+    hp: 4,
+    armorClass: 'light',
+    extra: 3,
+    mix: { marine: 0.5, shieldman: 0.2, engineer: 0.15, heavy: 0.15 },
+  },
+}
+
+/**
+ * 1.18.3 R5 · 海防舰队：码头链每一级附带一艘战斗艇（军港与打捞码头共用一个码头位）。
+ * 由码头推导、不单独存档、全自动：集结和出击时开到主攻走廊外段迎敌，平时停在码头边；被击沉后回港重整。
+ */
+export type FleetKind = 'guardboat' | 'gunsloop' | 'torpedoboat'
+export interface FleetDef {
+  kind: FleetKind
+  name: string
+  hp: number
+  speed: number
+  range: number
+  damage: number
+  interval: number
+  damageType: DamageType
+  splash: number
+  prefer: readonly ArmorClass[]
+}
+export const FLEET: Readonly<Record<FleetKind, FleetDef>> = {
+  guardboat: {
+    kind: 'guardboat',
+    name: '哨船',
+    hp: 180,
+    speed: 6,
+    range: 22,
+    damage: 9,
+    interval: 0.9,
+    damageType: 'pierce',
+    splash: 0,
+    prefer: ['light'],
+  },
+  gunsloop: {
+    kind: 'gunsloop',
+    name: '炮舰',
+    hp: 320,
+    speed: 5.5,
+    range: 26,
+    damage: 30,
+    interval: 2.2,
+    damageType: 'blast',
+    splash: 2,
+    prefer: ['shield'],
+  },
+  torpedoboat: {
+    kind: 'torpedoboat',
+    name: '鱼雷艇',
+    hp: 380,
+    speed: 7,
+    range: 30,
+    damage: 110,
+    interval: 4,
+    damageType: 'ap',
+    splash: 0,
+    prefer: ['plate', 'colossus'],
+  },
+}
+/** 码头链每一级对应的战斗艇。 */
+export const HARBOR_FLEET: Readonly<Partial<Record<TierId, FleetKind>>> = {
+  pier: 'guardboat',
+  shipyard: 'gunsloop',
+  portoffice: 'torpedoboat',
+}
+/** 舰队与守备队的节奏：被击沉 / 阵亡后多久回来；战斗艇在主攻走廊的哪一段迎敌（0 = 环线入口，1 = 登陆口）。 */
+export const MOBILE = {
+  boatRespawn: 35,
+  soldierRespawn: 14,
+  fleetPost: 0.55,
+  /** 登陆兵被士兵或陆障挡住的距离（米）。 */
+  blockReach: 1.8,
+  /** 陆障挡路：工事链的工事离登陆兵脚下不到这么远就得先打穿它。 */
+  worksReach: 3.6,
 }
 
 /** 三幕的脚本：每幕几次常规进攻、兵力预算（基数 + 每次递增）、幕末高潮的倍数、这一幕会出的船。 */

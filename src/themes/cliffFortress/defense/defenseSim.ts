@@ -6,6 +6,11 @@ import {
   COMMANDER,
   ECONOMY,
   ESCORT,
+  FLEET,
+  HARBOR_FLEET,
+  MOBILE,
+  type FleetKind,
+  type GroundKind,
   ESCORT_BOUNTY,
   MOTHERSHIP,
   INCOME_SOURCES,
@@ -155,6 +160,35 @@ export interface Enemy {
 }
 
 /**
+ * 机动单位（1.18.3 R5）：守备队的士兵、码头的战斗艇。由建筑推导（`syncUnits`），不单独存档，全自动。
+ * 阵亡 / 被击沉后 `down` 秒倒计时，到点在营地 / 码头边重新出现。
+ */
+export interface MobileUnit {
+  id: number
+  role: 'soldier' | 'boat'
+  /** 士兵：营地那一级（决定兵种与数值）；战斗艇：艇种。 */
+  type: TierId | FleetKind
+  /** 派出它的建筑。 */
+  owner: string
+  /** 同一座营地的第几名士兵（站位错开）。 */
+  slot: number
+  hp: number
+  maxHp: number
+  x: number
+  z: number
+  /** 朝向（弧度，绕 Y），渲染用。 */
+  yaw: number
+  cooldown: number
+  /** 阵亡 / 被击沉后的倒计时（0 = 在场）。 */
+  down: number
+  /** 正在打（渲染里换攻击姿势）。 */
+  fighting: boolean
+  /** 战斗艇沿水路走的路点（到了就清空）。 */
+  path?: XZ[]
+  pathKey?: string
+}
+
+/**
  * 烟幕（1.18.3 R3 §3.3 遮蔽）：一片烟，云里的船不能被索敌，除非侦察链揭示。
  * 烟幕船在走廊中段放烟后掉头离开——烟留在原地，船队跟着从烟里过。
  */
@@ -227,6 +261,8 @@ export interface Shell {
   targetPad?: string
   /** 1.18.3 R4：打母船（0）或护卫舰（编号 `uid`）的弹。 */
   targetShip?: number
+  /** 1.18.3 R5：海盗打我方战斗艇的弹（单位编号）。 */
+  targetUnit?: number
   /** 1.18.3 R4.3：反舰导弹的远程骚扰——命中削掉母船甲板上最多这么多艘小船。 */
   harass?: number
   /** 只掉耐久、不会把工事打成废墟（R4.5 之后舷炮也能打垮工事，目前没有弹用它）。 */
@@ -308,6 +344,10 @@ export type DefenseEvent =
   | { type: 'broadsideReady'; x: number; z: number }
   /** 1.18.3 R4.3：反舰导弹骚扰命中母船，甲板上的小船被炸掉 `boats` 艘。 */
   | { type: 'harass'; x: number; z: number; boats: number }
+  /** 1.18.3 R5：守备队士兵阵亡 / 战斗艇被击沉（过一阵在营地 / 码头边回来）。 */
+  | { type: 'unitDown'; x: number; z: number; role: 'soldier' | 'boat' }
+  /** 1.18.3 R5：修理所把一座废墟打折自动重建了。 */
+  | { type: 'autoRebuild'; padId: string; cost: number }
   /** 1.18.3 R4：护卫舰被击沉（`mother` = 决战里母船被击沉）。 */
   | { type: 'shipSunk'; x: number; z: number; mother: boolean }
   | { type: 'scout'; result: 'back' | 'lost'; gate: string | null }
@@ -333,6 +373,8 @@ export interface DefenseState {
   obstacles: Map<string, SeaObstacle>
   /** 1.18.3 R3：海面上的烟幕（烟里的船不能被索敌，除非侦察链揭示）。 */
   smokes: Smoke[]
+  /** 1.18.3 R5：守备队士兵与战斗艇（由建筑推导，不存档）。 */
+  units: MobileUnit[]
   shells: Shell[]
   /** 本局各来源的累计进账（机器人统计与界面用；不含拆除退款）。 */
   income: Record<IncomeSource, number>
@@ -473,6 +515,7 @@ export class DefenseSim {
       towers: this.starterTowers(),
       obstacles: new Map(),
       smokes: [],
+      units: [],
       shells: [],
       income: Object.fromEntries(INCOME_SOURCES.map((k) => [k, 0])) as Record<IncomeSource, number>,
       logistics: freshLogistics(this.ground),
@@ -578,6 +621,7 @@ export class DefenseSim {
     for (const tower of s.towers.values())
       if (tower.state === 'ok')
         tower.hp = Math.min(tower.maxHp, tower.hp + tower.maxHp * ECONOMY.assaultHeal)
+    this.repairRebuild()
     this.events.push({ type: 'assaultClear', act: c.act, climax, reward })
     s.best = Math.max(s.best, c.act * 10 + c.assault + 1)
     if (climax) {
@@ -1257,8 +1301,11 @@ export class DefenseSim {
     stepLogistics(s.logistics, this.logisticsContext(), dt)
     this.stepRelief(dt)
     this.stepSmokes(dt)
+    this.syncUnits()
+    this.stepRepair(dt)
     this.moveEnemies(dt)
     this.updateTowers(dt)
+    this.stepUnits(dt)
     this.updateShells(dt)
     this.settleSinking(dt)
     if (this.debugInvincible && s.coreHp < 1) s.coreHp = 1
@@ -1451,6 +1498,8 @@ export class DefenseSim {
         }
         // 破障单位（撞角船 / 破障艇）：航线上够得着自己那类海障就停下来砸（它停着也照样挨打、照样烧）。
         let held = def.breaker ? this.stepBreaker(enemy, here, dt) : false
+        // 1.18.3 R5：登陆兵被守备队士兵或陆障（工事链）挡住——停下来打穿它们才能往前走。
+        if (def.ground && def.melee) held = this.stepMelee(enemy, here, dt) || held
         // 工事链的拦截：近岸时被木栅 / 石墙 / 碉堡拖慢（取最强的一个）。
         let slow = enemy.role === 'scout' || def.domain === 'air' ? 0 : this.blockAt(here).slow
         // 海障（1.18.3 R3）只管海面上的船：暗桩减速并轻伤、铁索拦大船、水雷碰上就炸。
@@ -1514,7 +1563,34 @@ export class DefenseSim {
         enemy.gunCooldown -= dt
         if (enemy.gunCooldown <= 0) {
           const target = this.nearestTower(pose.x, pose.z, def.gun.range)
-          if (target) {
+          // 1.18.3 R5：射程里有我方战斗艇、而且比最近的工事还近，就先打它。
+          const boat = this.nearestUnit('boat', pose.x, pose.z, def.gun.range)
+          const towerD = target
+            ? Math.hypot(this.getPad(target.padId)!.x - pose.x, this.getPad(target.padId)!.z - pose.z)
+            : Infinity
+          if (boat && Math.hypot(boat.x - pose.x, boat.z - pose.z) < towerD) {
+            if (s.shells.length < LIMITS.projectiles) {
+              enemy.gunCooldown = def.gun.interval
+              const dist = Math.hypot(pose.x - boat.x, pose.z - boat.z)
+              s.shells.push({
+                id: this.nextId++,
+                sx: pose.x,
+                sy: -11,
+                sz: pose.z,
+                ex: boat.x,
+                ez: boat.z,
+                ey: -11,
+                t: 0,
+                duration: Math.max(0.15, dist / (def.weapon === 'bullet' ? 85 : 32)),
+                weapon: def.weapon,
+                dtype: def.damageType,
+                damage: def.gun.damage,
+                splash: 0,
+                targetUnit: boat.id,
+              })
+              this.events.push({ type: 'enemyShot', x: pose.x, z: pose.z, weapon: def.weapon })
+            }
+          } else if (target) {
             if (s.shells.length < LIMITS.projectiles) {
               enemy.gunCooldown = def.gun.interval
               const pad = this.getPad(target.padId)!
@@ -1718,23 +1794,37 @@ export class DefenseSim {
     }
     if (!gate) return
     const route = marchRoute(gate)
-    const mdef = ENEMIES.marine
     const strength = MARINE_ACT[this.state.commander.act]
+    // 1.18.3 R5：按这一幕的兵种配比轮着放（最大余数法，确定性）：第二幕起混入盾兵、工兵，第三幕再加重装兵。
+    const kinds = Object.keys(strength.mix) as GroundKind[]
+    const placed = Object.fromEntries(kinds.map((k) => [k, 0])) as Record<GroundKind, number>
     for (let k = 0; k < def.marines + strength.extra; k++) {
       if (this.state.enemies.length >= LIMITS.enemies) return
+      let kind: GroundKind = 'marine'
+      let gap = -Infinity
+      for (const g of kinds) {
+        const want = strength.mix[g] * (k + 1) - placed[g]
+        if (strength.mix[g] > 0 && want > gap + 1e-9) {
+          gap = want
+          kind = g
+        }
+      }
+      placed[kind]++
+      const gdef = ENEMIES[kind]
       const hp = Math.round(
-        mdef.hp * strength.hp * hpMultiplier(this.state.commander.totalAssaults),
+        gdef.hp * strength.hp * hpMultiplier(this.state.commander.totalAssaults),
       )
       const id = this.nextId++
       this.state.enemies.push({
         id,
-        kind: 'marine',
-        armorClass: strength.armorClass,
+        kind,
+        // 普通登陆兵沿用按幕的护甲（现在都是轻型）；变种用自己的护甲。
+        ...(kind === 'marine' ? { armorClass: strength.armorClass } : {}),
         route,
         s: 0,
         hp,
         maxHp: hp,
-        speed: mdef.speed * (0.9 + unit(id, 2) * 0.2),
+        speed: gdef.speed * (0.9 + unit(id, 2) * 0.2),
         // 士兵并排走，不排成一条线。
         lat: (unit(id, 1) - 0.5) * 1.6,
         phase: unit(id, 3) * Math.PI * 2,
@@ -1748,6 +1838,347 @@ export class DefenseSim {
         sink: 0,
         gunCooldown: 1,
       })
+    }
+  }
+
+  // ==================== 1.18.3 R5：机动单位（守备队士兵、战斗艇）、近战挡路、修理所 ====================
+
+  /** 士兵站岗的位置：营地 `post` 米内最近的行军路上的点（缓存；没有路在范围内就站在营地边）。 */
+  private soldierPost(padId: string, post: number): { x: number; z: number; dx: number; dz: number } {
+    const key = `${padId}:${post}`
+    let p = this.postCache.get(key)
+    if (p) return p
+    const pad = this.getPad(padId)!
+    let best = { x: pad.x + 1.5, z: pad.z, dx: 1, dz: 0 }
+    let bestD = post
+    for (const gate of this.map.gates) {
+      const route = marchRoute(gate)
+      for (let s = 0; s <= route.length; s += 1) {
+        const q = routePose(route, s)
+        const d = Math.hypot(q.x - pad.x, q.z - pad.z)
+        if (d < bestD) {
+          bestD = d
+          best = { x: q.x, z: q.z, dx: q.dx, dz: q.dz }
+        }
+      }
+    }
+    p = best
+    this.postCache.set(key, p)
+    return p
+  }
+  private readonly postCache = new Map<string, { x: number; z: number; dx: number; dz: number }>()
+
+  /** 战斗艇的码头位置（码头位旁最近的水面）。 */
+  private fleetHome(padId: string): XZ {
+    let home = this.homeCache.get(padId)
+    if (!home) {
+      const pad = this.getPad(padId)!
+      home = this.map.nearestWater(pad.x, pad.z, 14) ?? [pad.x, pad.z]
+      this.homeCache.set(padId, home)
+    }
+    return home
+  }
+  private readonly homeCache = new Map<string, XZ>()
+
+  /** 让场上的机动单位与建筑对上：营地出士兵、码头出战斗艇；建筑没了、成了废墟，单位跟着撤。 */
+  private syncUnits(): void {
+    const s = this.state
+    const want: { owner: string; role: MobileUnit['role']; type: TierId | FleetKind; slot: number; hp: number }[] = []
+    for (const tower of s.towers.values()) {
+      if (tower.state !== 'ok') continue
+      const def = TIERS[tower.kind]
+      if (def.garrison)
+        for (let k = 0; k < def.garrison.soldiers; k++)
+          want.push({ owner: tower.padId, role: 'soldier', type: tower.kind, slot: k, hp: def.garrison.hp })
+      const fleet = HARBOR_FLEET[tower.kind]
+      if (fleet) want.push({ owner: tower.padId, role: 'boat', type: fleet, slot: 0, hp: FLEET[fleet].hp })
+    }
+    const key = (u: { owner: string; slot: number; role: string }) => `${u.role}:${u.owner}:${u.slot}`
+    const have = new Map(s.units.map((u) => [key(u), u]))
+    const next: MobileUnit[] = []
+    for (const w of want) {
+      const old = have.get(key(w))
+      if (old) {
+        // 升级：换兵种 / 艇种，耐久上限跟着变（掉的血保留）。
+        if (old.type !== w.type) {
+          old.hp = Math.max(1, w.hp - (old.maxHp - old.hp))
+          old.maxHp = w.hp
+          old.type = w.type
+        }
+        next.push(old)
+        continue
+      }
+      const pad = this.getPad(w.owner)!
+      const at = w.role === 'boat' ? this.fleetHome(w.owner) : ([pad.x, pad.z] as XZ)
+      next.push({
+        id: this.nextId++,
+        role: w.role,
+        type: w.type,
+        owner: w.owner,
+        slot: w.slot,
+        hp: w.hp,
+        maxHp: w.hp,
+        x: at[0],
+        z: at[1],
+        yaw: 0,
+        cooldown: 0.5,
+        down: 0,
+        fighting: false,
+      })
+    }
+    s.units = next
+  }
+
+  /** 最近的在场机动单位（`role` 这一类，`range` 米内）。 */
+  private nearestUnit(role: MobileUnit['role'], x: number, z: number, range: number): MobileUnit | null {
+    let best: MobileUnit | null = null
+    let bestD = range
+    for (const u of this.state.units) {
+      if (u.role !== role || u.down > 0) continue
+      const d = Math.hypot(u.x - x, u.z - z)
+      if (d <= bestD) {
+        bestD = d
+        best = u
+      }
+    }
+    return best
+  }
+
+  /**
+   * 机动单位挨打：士兵持盾结阵、战斗艇是木壳，都按木盾算（穿刺只吃一半）；打倒了倒计时回来。
+   * 2026-11-11 扫参：士兵按轻型算时 8 个登陆兵一秒多砍倒一个，整队只拖得住 3–5 秒，建了不如多建一座炮。
+   */
+  private hurtUnit(u: MobileUnit, damage: number, dtype: DamageType | undefined): void {
+    const armor: ArmorClass = 'shield'
+    u.hp -= damage * (dtype ? damageMultiplier(dtype, armor) : 1)
+    if (u.hp > 0) return
+    u.hp = 0
+    u.down = u.role === 'boat' ? MOBILE.boatRespawn : MOBILE.soldierRespawn
+    u.fighting = false
+    u.path = undefined
+    u.pathKey = undefined
+    this.events.push({ type: 'unitDown', x: u.x, z: u.z, role: u.role })
+  }
+
+  /** 机动单位每步：倒计时回来、走位、开火。 */
+  private stepUnits(dt: number): void {
+    const s = this.state
+    const c = s.commander
+    for (const u of s.units) {
+      if (u.down > 0) {
+        u.down = Math.max(0, u.down - dt)
+        if (u.down > 0) continue
+        // 回来了：士兵回营地、战斗艇回码头，满血。
+        const pad = this.getPad(u.owner)!
+        const at = u.role === 'boat' ? this.fleetHome(u.owner) : ([pad.x, pad.z] as XZ)
+        u.x = at[0]
+        u.z = at[1]
+        u.hp = u.maxHp
+      }
+      u.cooldown -= dt
+      u.fighting = false
+      if (u.role === 'soldier') this.stepSoldier(u, dt)
+      else this.stepFleetBoat(u, c.phase === 'muster' || c.phase === 'assault' || c.phase === 'decisive', dt)
+    }
+  }
+
+  /** 士兵：走到行军路上的岗位站好，打射程里的登陆兵。 */
+  private stepSoldier(u: MobileUnit, dt: number): void {
+    const g = TIERS[u.type as TierId].garrison!
+    const post = this.soldierPost(u.owner, g.post)
+    // 三个人沿路的横向错开站成一排，正好把路堵住。
+    const side = (u.slot - 1) * 1.1
+    const tx = post.x - post.dz * side
+    const tz = post.z + post.dx * side
+    const d = Math.hypot(tx - u.x, tz - u.z)
+    if (d > 0.05) {
+      const step = Math.min(d, 3 * dt)
+      u.x += ((tx - u.x) / d) * step
+      u.z += ((tz - u.z) / d) * step
+      u.yaw = Math.atan2(-(tz - u.z), tx - u.x)
+    }
+    let target: Enemy | null = null
+    let bestD = g.range + 1
+    for (const e of this.state.enemies) {
+      if (!e.alive || !ENEMIES[e.kind].ground || e.wait > 0) continue
+      const p = enemyPose(e)
+      const dd = Math.hypot(p.x - u.x, p.z - u.z)
+      if (dd < bestD) {
+        bestD = dd
+        target = e
+      }
+    }
+    if (!target) return
+    u.fighting = true
+    const p = enemyPose(target)
+    u.yaw = Math.atan2(-(p.z - u.z), p.x - u.x)
+    if (u.cooldown > 0) return
+    u.cooldown = g.interval
+    target.hp -= Math.max(1, g.damage * damageMultiplier(g.dtype, this.armorOf(target)))
+    target.flash = 1
+    if (target.hp <= 0) this.sinkEnemy(target, p)
+  }
+
+  /** 战斗艇：集结 / 出击 / 决战时开到主攻走廊外段迎敌，平时回码头；打射程里的海面船。 */
+  private stepFleetBoat(u: MobileUnit, battle: boolean, dt: number): void {
+    const def = FLEET[u.type as FleetKind]
+    const c = this.state.commander
+    const corridor = battle
+      ? this.map.corridors.find((k) => k.id === (c.prongs[0]?.corridor ?? c.targetCorridor))
+      : null
+    let goal: XZ = this.fleetHome(u.owner)
+    if (corridor) {
+      const route = buildRoute(corridor.id, corridor.points)
+      const p = routePose(route, route.length * MOBILE.fleetPost)
+      goal = [p.x + (u.slot - 0.5) * 3, p.z]
+    }
+    const key = `${Math.round(goal[0])},${Math.round(goal[1])}`
+    if (u.pathKey !== key) {
+      u.pathKey = key
+      u.path = this.map.waterPath([u.x, u.z], goal) ?? [goal]
+    }
+    const next = u.path?.[0]
+    if (next) {
+      const d = Math.hypot(next[0] - u.x, next[1] - u.z)
+      const step = def.speed * dt
+      if (d <= step) {
+        u.x = next[0]
+        u.z = next[1]
+        u.path!.shift()
+      } else {
+        u.x += ((next[0] - u.x) / d) * step
+        u.z += ((next[1] - u.z) / d) * step
+        u.yaw = Math.atan2(-(next[1] - u.z), next[0] - u.x)
+      }
+    }
+    // 打射程里的海面船：按 `prefer` 排，同档打最近的。
+    let target: Enemy | null = null
+    let rank = Infinity
+    let bestD = Infinity
+    for (const e of this.state.enemies) {
+      const edef = ENEMIES[e.kind]
+      if (!e.alive || e.wait > 0 || edef.domain !== 'surface') continue
+      const p = enemyPose(e)
+      const d = Math.hypot(p.x - u.x, p.z - u.z)
+      if (d > def.range) continue
+      if (this.concealedAt(p.x, p.z)) continue
+      const at = def.prefer.indexOf(this.armorOf(e))
+      const r = at < 0 ? def.prefer.length : at
+      if (r < rank || (r === rank && d < bestD)) {
+        rank = r
+        bestD = d
+        target = e
+      }
+    }
+    if (!target || u.cooldown > 0 || this.state.shells.length >= LIMITS.projectiles) return
+    u.fighting = true
+    u.cooldown = def.interval
+    const p = enemyPose(target)
+    this.state.shells.push({
+      id: this.nextId++,
+      weapon: def.damageType === 'pierce' ? 'arrow' : 'shell',
+      dtype: def.damageType,
+      damage: def.damage,
+      splash: def.splash,
+      targetEnemy: target.id,
+      sx: u.x,
+      sy: -10.5,
+      sz: u.z,
+      ex: p.x,
+      ez: p.z,
+      ey: -11.6,
+      t: 0,
+      duration: Math.max(0.2, bestD / 40),
+    })
+    this.events.push({
+      type: 'shot',
+      weapon: def.damageType === 'pierce' ? 'arrow' : 'shell',
+      padId: u.owner,
+      x: u.x,
+      y: -10.5,
+      z: u.z,
+    })
+  }
+
+  /**
+   * 登陆兵近战（1.18.3 R5）：脚下附近有守备队士兵，或者有工事链的工事（陆障）挡在路边，就停下来打它；
+   * 打倒 / 打穿才能往前走。每秒结算一次（借 `gunCooldown` 当近战节拍）。返回 true = 这一步被挡住了。
+   */
+  private stepMelee(enemy: Enemy, at: { x: number; z: number }, dt: number): boolean {
+    const melee = ENEMIES[enemy.kind].melee!
+    const soldier = this.nearestUnit('soldier', at.x, at.z, MOBILE.blockReach)
+    let wall: Tower | null = null
+    if (!soldier) {
+      let best = MOBILE.worksReach
+      for (const tower of this.state.towers.values()) {
+        if (tower.state !== 'ok' || TIERS[tower.kind].chain !== 'works') continue
+        const pad = this.getPad(tower.padId)!
+        const d = Math.hypot(pad.x - at.x, pad.z - at.z)
+        if (d < best) {
+          best = d
+          wall = tower
+        }
+      }
+    }
+    if (!soldier && !wall) return false
+    enemy.gunCooldown -= dt
+    if (enemy.gunCooldown > 0) return true
+    enemy.gunCooldown = 1
+    if (soldier) this.hurtUnit(soldier, melee.dps, melee.dtype)
+    else this.damageTower(wall!.padId, melee.dps * (melee.works ?? 1), true, 'arrow', melee.dtype)
+    return true
+  }
+
+  /** 修理所（1.18.3 R5）：半径内的工事每秒回耐久、灭火；三级也修停在码头边的战斗艇。 */
+  private stepRepair(dt: number): void {
+    const s = this.state
+    const shops: { x: number; z: number; r: NonNullable<TierDef['repair']> }[] = []
+    for (const tower of s.towers.values()) {
+      const r = TIERS[tower.kind].repair
+      if (tower.state !== 'ok' || !r) continue
+      const pad = this.getPad(tower.padId)!
+      shops.push({ x: pad.x, z: pad.z, r })
+    }
+    if (!shops.length) return
+    for (const tower of s.towers.values()) {
+      if (tower.state !== 'ok') continue
+      const pad = this.getPad(tower.padId)!
+      let hps = 0
+      for (const shop of shops)
+        if (Math.hypot(shop.x - pad.x, shop.z - pad.z) <= shop.r.radius) hps = Math.max(hps, shop.r.hps)
+      if (!hps) continue
+      tower.burning = 0
+      tower.hp = Math.min(tower.maxHp, tower.hp + hps * dt)
+    }
+    for (const u of s.units) {
+      if (u.role !== 'boat' || u.down > 0) continue
+      for (const shop of shops)
+        if (shop.r.fleet && Math.hypot(shop.x - u.x, shop.z - u.z) <= shop.r.radius) {
+          u.hp = Math.min(u.maxHp, u.hp + shop.r.hps * dt)
+          break
+        }
+    }
+  }
+
+  /** 打退一次进攻后：二级以上修理所半径内的废墟按重建价打折自动重建（钱不够就不建）。 */
+  private repairRebuild(): void {
+    const s = this.state
+    for (const shop of s.towers.values()) {
+      const r = TIERS[shop.kind].repair
+      if (shop.state !== 'ok' || !r?.rebuild) continue
+      const at = this.getPad(shop.padId)!
+      for (const tower of s.towers.values()) {
+        if (tower.state !== 'ruin') continue
+        const pad = this.getPad(tower.padId)!
+        if (Math.hypot(pad.x - at.x, pad.z - at.z) > r.radius) continue
+        const cost = Math.round(this.rebuildCost(tower.padId) * r.rebuild)
+        if (s.coins < cost) continue
+        s.coins -= cost
+        tower.state = 'ok'
+        tower.hp = tower.maxHp
+        tower.cooldown = 0.5
+        this.events.push({ type: 'autoRebuild', padId: tower.padId, cost })
+      }
     }
   }
 
@@ -2283,6 +2714,19 @@ export class DefenseSim {
       }
       if (shell.targetPad) {
         this.damageTower(shell.targetPad, shell.damage, !shell.nonLethal, shell.weapon, shell.dtype)
+        continue
+      }
+      if (shell.targetUnit !== undefined) {
+        const unit = s.units.find((u) => u.id === shell.targetUnit && u.down <= 0)
+        if (unit) this.hurtUnit(unit, shell.damage, shell.dtype)
+        this.events.push({
+          type: 'splash',
+          x: shell.ex,
+          z: shell.ez,
+          hit: !!unit,
+          weapon: shell.weapon,
+          target: 'water',
+        })
         continue
       }
       if (shell.targetShip !== undefined) {

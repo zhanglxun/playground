@@ -152,6 +152,7 @@ export function playCampaign(
   const upgrades = careful || strategy === 'oneChain' || strategy === 'heavyOnly'
   const logistics = strategy === 'smart' || strategy === 'noAir' || strategy === 'logisticsOnly'
   let round = 0
+  const repairs = false
 
   const attack = (gid: string) =>
     near(gid).filter((p) => gunSite(p) && sim.state.towers.has(p.id)).length
@@ -274,6 +275,83 @@ export function playCampaign(
           )
           .sort((a, b) => far(a) - far(b))[0]
         if (free && sim.state.coins >= TIERS.beacon.cost + 40 && sim.build(free.id, 'recon').ok)
+          return true
+      }
+    }
+    // 1.18.3 R5：守备队——每个开放的登陆口一座（第三幕两座），建在离行军路起点（船泊位）最近的空地上，
+    // 士兵站到路上拦登陆兵（盾兵、重装兵射击链打不动，得靠人挡住再慢慢磨）。
+    if (careful && gatesCovered() && guns() >= 6) {
+      const want = 1
+      for (const g of order) {
+        const have = near(g.id).filter((p) => {
+          const t = sim.state.towers.get(p.id)
+          return t && TIERS[t.kind].chain === 'garrison'
+        }).length
+        if (have >= want) continue
+        // 士兵去离营地最近的那条行军路：只挑"最近的路就是这个口的路"的空地，否则兵会跑去别的口
+        // （实测第三幕三座守备队全站在沙滩那条路上，要塞岸一个兵都没有）。同样合格的，离这条路越近越好。
+        const own = marchRoute(sim.map.gates.find((x) => x.id === g.id)!)
+        const others = sim.map.gates.filter((x) => x.id !== g.id).map((x) => marchRoute(x))
+        const toRoute = (r: ReturnType<typeof marchRoute>, p: PadDef) => {
+          let best = Infinity
+          for (let d = 0; d <= r.length; d += 2) {
+            const q = routePose(r, d)
+            best = Math.min(best, Math.hypot(q.x - p.x, q.z - p.z))
+          }
+          return best
+        }
+        const free = near(g.id)
+          .filter(
+            (p) =>
+              !sim.state.towers.has(p.id) &&
+              canBuildOn('garrison', p.site) &&
+              sim.placementProblem(p.id) === null,
+          )
+          .map((p) => ({ p, d: toRoute(own, p), o: Math.min(Infinity, ...others.map((r) => toRoute(r, p))) }))
+          .filter((x) => x.d < x.o && x.d <= TIERS.militia.garrison!.post)
+          .sort((a, b) => a.d - b.d)[0]?.p
+        if (free && sim.state.coins >= TIERS.militia.cost + 40 && sim.build(free.id, 'garrison').ok)
+          return true
+      }
+    }
+    // 1.18.3 R5：守备队、修理所解锁了下一级就升（第三幕的机枪班是重装兵唯一的克星：穿甲 ×1.5）。
+    if (careful && sim.act >= 3)
+      for (const chain of ['garrison'] as const)
+        for (const t of ownedOf(chain)) {
+          const next = sim.upgradeTarget(t.padId)
+          if (
+            t.state === 'ok' &&
+            next &&
+            next.unlockAct <= sim.act &&
+            // 只花富余的钱：升级预留留给炮（实测留 40 时整局 0/10）。
+            sim.state.coins >= next.cost + 150 &&
+            sim.upgrade(t.padId).ok
+          )
+            return true
+        }
+    // 1.18.3 R5：修理所——第二幕起每个开放的登陆口一座，建在罩住自家工事最多的空地上（舷炮能打垮工事、回血只剩 10%）。
+    if (strategy === 'smart' && repairs && sim.act >= 2 && gatesCovered()) {
+      for (const g of order) {
+        const have = near(g.id).some((p) => {
+          const t = sim.state.towers.get(p.id)
+          return t && TIERS[t.kind].chain === 'repair'
+        })
+        if (have) continue
+        const r = TIERS.workshop.repair!.radius
+        const covered = (p: PadDef) =>
+          [...sim.state.towers.values()].filter((t) => {
+            const q = sim.getPad(t.padId)!
+            return Math.hypot(q.x - p.x, q.z - p.z) <= r
+          }).length
+        const free = near(g.id)
+          .filter(
+            (p) =>
+              !sim.state.towers.has(p.id) &&
+              canBuildOn('repair', p.site) &&
+              sim.placementProblem(p.id) === null,
+          )
+          .sort((a, b) => covered(b) - covered(a))[0]
+        if (free && sim.state.coins >= TIERS.workshop.cost + 60 && sim.build(free.id, 'repair').ok)
           return true
       }
     }

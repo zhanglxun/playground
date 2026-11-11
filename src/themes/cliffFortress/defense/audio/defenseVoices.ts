@@ -71,6 +71,8 @@ export const TIER_MATERIAL: Record<TierId, Exclude<Material, 'flesh' | 'metal'>>
   radar: 'concrete', bunker: 'concrete', fortress: 'concrete', logistics: 'concrete',
   // 1.18.3 R3：火攻链（铁与火）。
   firearrow: 'wood', naphtha: 'wood', hotshot: 'stone', incendiary: 'concrete',
+  // 1.18.3 R5：守备队营地、修理所。
+  militia: 'wood', musketeers: 'stone', mgsquad: 'concrete', workshop: 'wood', engineers: 'stone', sappercamp: 'concrete',
 }
 /** 敌方单位材质：决定被命中的声音。 */
 export const ENEMY_MATERIAL: Record<EnemyKind, Material> = {
@@ -79,6 +81,8 @@ export const ENEMY_MATERIAL: Record<EnemyKind, Material> = {
   kite: 'wood', bomballoon: 'wood', bombketch: 'wood',
   // 1.18.3 R3：撞角船包铜、破障艇与烟幕船是木壳小艇。
   ram: 'metal', sapper: 'wood', smokeboat: 'wood',
+  // 1.18.3 R5：登陆兵变种（盾兵、重装兵的受击暂借普通登陆兵的声音，待听评）。
+  shieldman: 'flesh', engineer: 'flesh', heavy: 'flesh',
 }
 
 // ---- 开火 ----
@@ -409,6 +413,7 @@ export const SINK_CLASS: Record<EnemyKind, keyof typeof SINK> = {
   kite: 'small', bomballoon: 'light', bombketch: 'large',
   // 1.18.3 R3：撞角船是铁壳大艇，破障艇与烟幕船是小木艇。
   ram: 'large', sapper: 'small', smokeboat: 'small',
+  shieldman: 'marine', engineer: 'marine', heavy: 'marine',
 }
 
 // ---- 其他战斗事件 ----

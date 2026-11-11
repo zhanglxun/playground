@@ -681,7 +681,7 @@ describe('控制器：整备期、补给包命令与视图字段', () => {
     expect(c.getView().categories.map((x) => x.id)).toContain('logistics')
     const logistics = c.getView().categories.find((x) => x.id === 'logistics')!
     expect(logistics.label).toBe('后勤工程')
-    expect(logistics.items.map((i) => i.chain)).toEqual(['supply', 'harbor'])
+    expect(logistics.items.map((i) => i.chain)).toEqual(['supply', 'harbor', 'repair'])
     c.command({ type: 'startAct' })
     expect(c.getView()).toMatchObject({ prep: false, canStart: false, commander: 'cruise' })
     for (let i = 0; i < 20 * 30; i++) c.step(0.05)

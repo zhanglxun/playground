@@ -168,6 +168,8 @@ export interface CommanderState {
   actTactics: TacticId[]
   lastTactic: TacticId | null
   lastHurt: boolean
+  /** 1.18.3 R5：这次的主战术是冲着玩家的哪个缺口来的（按缺口加了分才选上它）；null = 常规轮换。 */
+  reason?: TacticId | null
 }
 
 export const escortsFor = (act: ActId): number => Math.max(...ACTS[act].prongs) - 1
@@ -928,7 +930,9 @@ function planAssault(c: CommanderState, m: MothershipState, host: CommanderHost)
   c.targetGate = c.prongs[0]?.gate ?? null
   c.targetCorridor = c.prongs[0]?.corridor ?? null
   c.scout = 'none'
-  c.tactics = pickTactics(c, c.prongs.length, host.tacticGap?.(c))
+  const gap = host.tacticGap?.(c)
+  c.tactics = pickTactics(c, c.prongs.length, gap)
+  c.reason = (gap?.[c.tactics[0]!] ?? 0) > 0 ? c.tactics[0]! : null
   // 1.18.3 R3：第一幕也记战术（蜂群与破桩轮换），第二幕起照旧。
   if (!isClimax(c)) c.actTactics.push(c.tactics[0]!)
   host.onTactic?.(c.tactics, c)

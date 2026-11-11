@@ -31,6 +31,7 @@ import {
   type Era,
   type SiteKind,
   type TierDef,
+  type TacticId,
   type TierId,
 } from './defenseData'
 import {
@@ -461,6 +462,21 @@ export function createDefenseController(): DefenseController {
         (c.phase === 'muster' || (c.phase === 'cruise' && c.scout === 'back')))
     )
   }
+  /**
+   * 1.18.3 R5：指挥官这次为什么这么打（按缺口加分选的主战术）。出击时一律显示（船已经开过来了，看得见）；
+   * 集结时有信号塔才显示（与战术本身的情报分级一致）。
+   */
+  const REASONS: Partial<Record<TacticId, string>> = {
+    airRaid: '海盗看出主攻口对空火力薄弱',
+    bombard: '海盗看出主攻口缺打铁甲的重炮',
+    smoke: '海盗看出主攻口没有能看穿烟幕的侦察',
+    breach: '海盗看见主攻口外布了海障，派撞角船来撞',
+  }
+  const reasonText = (assault: boolean): string | null => {
+    const c = sim.state.commander
+    if (!c.reason || (!assault && !tacticRevealed())) return null
+    return REASONS[c.reason] ?? null
+  }
   const tacticName = (): string | null => {
     const c = sim.state.commander
     return tacticRevealed() && c.prongs.length
@@ -488,7 +504,8 @@ export function createDefenseController(): DefenseController {
     const add = (k: EnemyKind) => counts.set(k, (counts.get(k) ?? 0) + 1)
     for (const p of sim.state.commander.prongs) p.queue.forEach(add)
     for (const e of sim.state.enemies) if (e.alive && e.role === 'assault' && !e.landed) add(e.kind)
-    counts.delete('marine')
+    // 登陆兵（含 R5 的变种）不是船，不进来袭构成。
+    for (const k of [...counts.keys()]) if (ENEMIES[k].ground) counts.delete(k)
     if (!counts.size) return null
     return [...counts]
       .map(([k, n]) => `${ARMOR_CLASSES[ENEMIES[k].armorClass].icon}${ENEMIES[k].name}×${n}`)
@@ -526,14 +543,17 @@ export function createDefenseController(): DefenseController {
         const feint = tactic ? feintText() : null
         const force = composition()
         return `⚠ 海盗在${gates.join('、')}外集结，正放船下水！${sec} 秒后进攻${
-          tactic && c.act >= 2 ? ` · 战术：${tactic}` : ''
+          tactic && c.act >= 2 ? ` · 战术：${tactic}${reasonText(false) ? `（${reasonText(false)}）` : ''}` : ''
         }${feint ? `（${feint}）` : ''}${force ? ` · 来袭：${force}` : ''}`
       }
       case 'assault': {
         const feint = feintText()
         if (feint) return `佯攻！${feint} · 战术：${tacticName()}`
+        const why = reasonText(true)
         if (c.act >= 2 && c.tactics[0] !== 'swarm')
-          return `${isClimax(c) ? '幕末总攻' : '海盗来袭'}：${gates.join('、')} · 战术：${tacticName()}`
+          return `${isClimax(c) ? '幕末总攻' : '海盗来袭'}：${gates.join('、')} · 战术：${
+            c.tactics.map((t) => TACTICS[t].name).join(' + ')
+          }${why ? `（${why}）` : ''}`
         if (isClimax(c))
           return gates.length >= 2
             ? `全面总攻！${gates.join('、')}同时来袭，登陆兵直扑总部`
@@ -808,6 +828,10 @@ export function createDefenseController(): DefenseController {
     ram: 'motorboat',
     sapper: 'rowboat',
     smokeboat: 'rowboat',
+    // 1.18.3 R5：登陆兵变种走登陆兵的脚步声。
+    shieldman: 'marine',
+    engineer: 'marine',
+    heavy: 'marine',
   }
   const camDir = new THREE.Vector3()
   const camRight = new THREE.Vector3()

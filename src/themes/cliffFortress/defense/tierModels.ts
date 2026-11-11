@@ -25,6 +25,8 @@ const CHAIN_COLOR: Record<ChainId, number> = {
   works: 0x8a8378,
   flame: 0xb5642c,
   obstacle: 0x6b7d8c,
+  garrison: 0x5f8a6a,
+  repair: 0x9a7b4f,
   supply: 0x7d8f5a,
   harbor: 0x4f7186,
 }

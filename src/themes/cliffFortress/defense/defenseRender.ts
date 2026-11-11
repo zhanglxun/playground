@@ -31,6 +31,7 @@ import {
   MOTHERSHIP_MODELS,
   OBSTACLE_MODELS,
   PIRATE_CREW,
+  SOLDIER_MODELS,
   getBoatModel,
 } from './models'
 import { getTierModel } from './tierModels'
@@ -834,6 +835,44 @@ export function createDefenseRenderer(): DefenseRenderer {
   )
   root.add(marineMesh)
   const MARINE_SCALE = 1.25
+  // 1.18.3 R5：登陆兵变种（盾兵、工兵、重装兵）各一个批次，模型走 Codex 的 `SOLDIER_MODELS`（行进姿势）；
+  // 没注册的退回普通登陆兵的小人。用到才显示。
+  const soldierFigure = (id: string, pose: 0 | 1 | 2): THREE.BufferGeometry => {
+    const build = Object.hasOwn(SOLDIER_MODELS, id) ? SOLDIER_MODELS[id] : undefined
+    if (!build) return crew.figures[Math.min(pose, crew.figures.length - 1)]!
+    const model = build()
+    model.figures.forEach((g, i) => (i === pose ? track(g) : g.dispose()))
+    return model.figures[pose]!
+  }
+  const groupMesh = (geo: THREE.BufferGeometry, name: string, cap: number) => {
+    const mesh = new THREE.InstancedMesh(geo, vertexMat, cap)
+    mesh.count = 0
+    mesh.visible = false
+    mesh.frustumCulled = false
+    mesh.castShadow = true
+    mesh.name = name
+    root.add(mesh)
+    return mesh
+  }
+  const variantMeshes: Partial<Record<EnemyKind, THREE.InstancedMesh>> = {}
+  for (const kind of ['shieldman', 'engineer', 'heavy'] as const) {
+    const mesh = groupMesh(soldierFigure(kind, 1), `海盗/${ENEMIES[kind].name}`, MAX_ENEMIES)
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_ENEMIES * 3).fill(1), 3)
+    variantMeshes[kind] = mesh
+  }
+  // 1.18.3 R5：我方守备队士兵（民兵 / 火枪兵 / 机枪手，站岗与攻击两种姿势）与战斗艇，各一个小批次。
+  const GUARD_OF: Partial<Record<TierId, string>> = {
+    militia: 'guard1',
+    musketeers: 'guard2',
+    mgsquad: 'guard3',
+  }
+  const guardMeshes = new Map<string, THREE.InstancedMesh>()
+  for (const [tier, id] of Object.entries(GUARD_OF))
+    for (const pose of [0, 2] as const)
+      guardMeshes.set(`${tier}/${pose}`, groupMesh(soldierFigure(id!, pose), `守备队/${tier}/${pose}`, 24))
+  const fleetMeshes = new Map<string, THREE.InstancedMesh>()
+  for (const kind of ['guardboat', 'gunsloop', 'torpedoboat'] as const)
+    fleetMeshes.set(kind, groupMesh(track(getBoatModel(kind).geometry), `舰队/${kind}`, 4))
 
   // ---- 炮弹 ----
   const projectileMeshes = {} as Record<WeaponKind, THREE.InstancedMesh>
@@ -1578,6 +1617,8 @@ export function createDefenseRenderer(): DefenseRenderer {
         number
       >
       let marines = 0
+      let plain = 0
+      for (const m of Object.values(variantMeshes)) m!.count = 0
       const t = performance.now() / 1000
       for (const enemy of state.enemies) {
         const def = ENEMIES[enemy.kind]
@@ -1595,11 +1636,17 @@ export function createDefenseRenderer(): DefenseRenderer {
           const hop = walking ? Math.abs(Math.sin(t * 9 + enemy.id * 1.3)) * 0.18 : 0
           tmpP.set(pose.x, walkY(pose.x, pose.z) + hop - sink * 0.5, pose.z)
           tmpS.setScalar(MARINE_SCALE)
-          marineMesh.setMatrixAt(marines, m4.compose(tmpP, tmpQ, tmpS))
           const frac = enemy.hp / enemy.maxHp
           if (enemy.flash > 0) color.setRGB(2.2, 1.6, 1.1)
           else color.setRGB(1, 0.6 + frac * 0.4, 0.6 + frac * 0.4)
-          marineMesh.setColorAt(marines, color)
+          const variant = variantMeshes[enemy.kind]
+          if (variant) {
+            variant.setMatrixAt(variant.count, m4.compose(tmpP, tmpQ, tmpS))
+            variant.setColorAt(variant.count++, color)
+          } else {
+            marineMesh.setMatrixAt(plain, m4.compose(tmpP, tmpQ, tmpS))
+            marineMesh.setColorAt(plain++, color)
+          }
           marines++
           if (enemy.alive && frac < 0.999 && bars < barCap) {
             tmpQ.setFromAxisAngle(yAxis, Math.PI / 4)
@@ -1670,8 +1717,53 @@ export function createDefenseRenderer(): DefenseRenderer {
         healthBars.setColorAt(bars, color.setRGB(1 - frac * 0.8, 0.25 + frac * 0.65, 0.2))
         bars++
       }
-      marineMesh.count = marines
+      marineMesh.count = plain
       marineMesh.instanceMatrix.needsUpdate = true
+      for (const m of Object.values(variantMeshes)) {
+        m!.visible = m!.count > 0
+        m!.instanceMatrix.needsUpdate = true
+        if (m!.instanceColor) m!.instanceColor.needsUpdate = true
+      }
+      // 1.18.3 R5：守备队士兵、战斗艇。
+      for (const m of [...guardMeshes.values(), ...fleetMeshes.values()]) m.count = 0
+      for (const u of state.units) {
+        if (u.down > 0) continue
+        if (u.role === 'soldier') {
+          const mesh = guardMeshes.get(`${u.type}/${u.fighting ? 2 : 0}`)
+          if (!mesh || mesh.count >= 24) continue
+          tmpQ.setFromAxisAngle(yAxis, u.yaw)
+          tmpP.set(u.x, walkY(u.x, u.z), u.z)
+          tmpS.setScalar(MARINE_SCALE)
+          mesh.setMatrixAt(mesh.count++, m4.compose(tmpP, tmpQ, tmpS))
+          if (u.hp < u.maxHp && bars < barCap) {
+            const f = u.hp / u.maxHp
+            tmpQ.setFromAxisAngle(yAxis, Math.PI / 4)
+            tmpP.set(u.x, walkY(u.x, u.z) + 2.3, u.z)
+            tmpS.set(Math.max(0.05, f) * 0.45, 1, 1)
+            healthBars.setMatrixAt(bars, m4.compose(tmpP, tmpQ, tmpS))
+            healthBars.setColorAt(bars++, color.setRGB(0.3, 0.75, 0.85))
+          }
+        } else {
+          const mesh = fleetMeshes.get(u.type)
+          if (!mesh || mesh.count >= 4) continue
+          tmpQ.setFromAxisAngle(yAxis, u.yaw)
+          tmpP.set(u.x, WATER_Y + 0.05 + Math.sin(t * 1.7 + u.id) * 0.05, u.z)
+          tmpS.setScalar(1)
+          mesh.setMatrixAt(mesh.count++, m4.compose(tmpP, tmpQ, tmpS))
+          if (u.hp < u.maxHp && bars < barCap) {
+            const f = u.hp / u.maxHp
+            tmpQ.setFromAxisAngle(yAxis, Math.PI / 4)
+            tmpP.set(u.x, WATER_Y + 4, u.z)
+            tmpS.set(Math.max(0.05, f), 1, 1)
+            healthBars.setMatrixAt(bars, m4.compose(tmpP, tmpQ, tmpS))
+            healthBars.setColorAt(bars++, color.setRGB(0.3, 0.75, 0.85))
+          }
+        }
+      }
+      for (const m of [...guardMeshes.values(), ...fleetMeshes.values()]) {
+        m.visible = m.count > 0
+        m.instanceMatrix.needsUpdate = true
+      }
       if (marineMesh.instanceColor) marineMesh.instanceColor.needsUpdate = true
       // 母船、护卫舰的血条（1.18.3 R4）：画在船的上空，母船的宽一些。
       for (const b of shipBars) {

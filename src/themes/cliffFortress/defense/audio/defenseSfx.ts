@@ -142,6 +142,13 @@ export const TIER_SFX: Record<TierId, VoiceDef | null> = {
   naphtha: FIRE.bronze!,
   hotshot: FIRE.cannon!,
   incendiary: FIRE.rocket!,
+  // 1.18.3 R5：守备队营地与修理所本身不开火（士兵开火的声音按兵种走 `FIRE`，见 `eventCue` 的 shot）。
+  militia: null,
+  musketeers: null,
+  mgsquad: null,
+  workshop: null,
+  engineers: null,
+  sappercamp: null,
 }
 const FALLBACK: Record<WeaponKind, VoiceDef> = {
   arrow: FIRE.arrow!,
@@ -192,8 +199,9 @@ export function eventCue(e: DefenseEvent, ctx: SfxContext): Cue | null {
       : undefined
   switch (e.type) {
     case 'shot': {
+      // 1.18.3 R5：战斗艇开火的 padId 是它的码头（码头本身不开火，`TIER_SFX` 为 null）：按武器类别给声音。
       const tier = ctx.towers[e.padId]?.tier
-      const sound = tier ? TIER_SFX[tier] : FALLBACK[e.weapon]
+      const sound = (tier ? TIER_SFX[tier] : null) ?? FALLBACK[e.weapon]
       return sound ? voice(`shot:${tier ?? e.weapon}`, sound, at) : null
     }
     case 'splash': {
@@ -256,6 +264,11 @@ export function eventCue(e: DefenseEvent, ctx: SfxContext): Cue | null {
     case 'harass':
       return voice('harass', EVENT_VOICES.blast, at, -3)
     // 1.18.3 R4：护卫舰 / 母船沉没（借大船沉没声，待听评）。
+    // 1.18.3 R5：士兵阵亡借登陆兵倒地声、战斗艇被击沉借小船沉没声；自动重建借建造完成的提示音（都待听评）。
+    case 'unitDown':
+      return voice(`unitDown:${e.role}`, e.role === 'boat' ? SINK.light : SINK.marine, at, -2)
+    case 'autoRebuild':
+      return file('autoRebuild', AUDIO_EFFECTS.coin, 0.008, 0.8)
     case 'shipSunk':
       return voice(e.mother ? 'shipSunk:mother' : 'shipSunk', SINK.large, at, e.mother ? 3 : 0)
     case 'scout':
