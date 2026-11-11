@@ -1,0 +1,8 @@
+import {describe,expect,it} from 'vitest'
+import * as THREE from 'three'
+import {TIER_MODELS} from './index'
+import {createTierModel} from './tiers'
+function inspect(g:THREE.BufferGeometry){expect(g.index).toBeNull();expect(Object.keys(g.attributes).sort()).toEqual(['color','normal','position']);for(const a of Object.values(g.attributes))for(const x of a.array)expect(Number.isFinite(x)).toBe(true);g.computeBoundingBox();return g.getAttribute('position').count/3}
+describe('M-R7',()=>{
+ it.each([['autocannon','machinegun'],['howitzer','cannon'],['torpedo','coastal']] as const)('%s branch contract', (id,old)=>{const m=TIER_MODELS[id](),original=createTierModel(old),n=inspect(m.base)+inspect(m.head!);expect(n).toBeLessThanOrEqual(1500);expect(m.footprint).toBeLessThanOrEqual(2.2);expect(m.footprint*.62).toBeLessThan(1.75);expect(m.base.getAttribute('position').array).toEqual(original.base.getAttribute('position').array);expect(m.base.getAttribute('color').array).toEqual(original.base.getAttribute('color').array);expect(m.muzzle).not.toBeNull();const axis=new THREE.Vector3(...m.head!.userData.barrelAxis),p=new THREE.Vector3(...m.muzzle!);expect(axis.length()).toBeCloseTo(1);expect(m.head!.boundingBox!.clone().expandByScalar(.001).containsPoint(p)).toBe(true);let front=-Infinity;const vertices=m.head!.getAttribute('position');for(let i=0;i<vertices.count;i++)front=Math.max(front,new THREE.Vector3().fromBufferAttribute(vertices,i).dot(axis));expect(Math.abs(front-p.dot(axis))).toBeLessThan(.08);if(id==='autocannon')expect(axis.y).toBeGreaterThan(.6);if(id==='torpedo')expect(axis.y).toBeLessThan(0);console.info('DEFENSE_MR7_COST',id,n);m.base.dispose();m.head!.dispose();original.base.dispose();original.head?.dispose()})
+})

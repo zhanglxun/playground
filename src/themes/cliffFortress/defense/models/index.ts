@@ -1,3 +1,4 @@
+import { autocannon, howitzer, torpedo } from './tierBranches'
 import { horn, commandpost, opscenter, jammer, obsballoon, airstrip, helipad, ourbiplane, ourheli, gunheli, seabomber, lander, rocketboat, jamship, submarine } from './modernForces'
 import { guardboat, gunsloop, torpedoboat, militia, musketeers, mgsquad, workshop, engineers, sappercamp, SOLDIERS } from './mobileForces'
 import { firearrow, naphtha, hotshot, incendiary, stakes, chain, mine, smartmine, ram, sapper, smokeboat } from './fireObstacles'
@@ -61,9 +62,10 @@ export function getBoatModel(id: string): BoatModel {
 export { createMothershipModel as MOTHERSHIP_MODEL } from './mothership'
 
 /** P0-Ca: a distinct factory for each upgrade tier; old registries stay available. */
-export const TIER_MODELS: Record<import('./tiers').TierId | 'volley' | 'barrage' | 'firearrow' | 'naphtha' | 'hotshot' | 'incendiary' | 'militia' | 'musketeers' | 'mgsquad' | 'workshop' | 'engineers' | 'sappercamp' | 'horn' | 'commandpost' | 'opscenter' | 'jammer' | 'obsballoon' | 'airstrip' | 'helipad', () => import('./contract').TierModel> = {
+export const TIER_MODELS: Record<import('./tiers').TierId | 'volley' | 'barrage' | 'firearrow' | 'naphtha' | 'hotshot' | 'incendiary' | 'militia' | 'musketeers' | 'mgsquad' | 'workshop' | 'engineers' | 'sappercamp' | 'horn' | 'commandpost' | 'opscenter' | 'jammer' | 'obsballoon' | 'airstrip' | 'helipad' | 'autocannon' | 'howitzer' | 'torpedo', () => import('./contract').TierModel> = {
   volley,
   barrage,
+  autocannon, howitzer, torpedo,
   firearrow, naphtha, hotshot, incendiary, militia, musketeers, mgsquad, workshop, engineers, sappercamp, horn, commandpost, opscenter, jammer, obsballoon, airstrip, helipad,
   arrow: () => createTierModel('arrow'),
   repeater: () => createTierModel('repeater'),
