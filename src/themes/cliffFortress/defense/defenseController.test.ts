@@ -2,6 +2,9 @@ import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { createDefenseController } from './defenseController'
 import { PADS } from './defensePads'
+import { seaPads } from './defenseSeaPads'
+import { OBSTACLES } from './defenseData'
+import { seaMap } from './map/seaMap'
 
 describe('海防控制器', () => {
   it('点中炮位附近选中它，点远处取消；建造/重建/重开走同一套指令', () => {
@@ -29,6 +32,22 @@ describe('海防控制器', () => {
     expect(c.getView().selected?.status).toBe('empty')
     c.command({ type: 'restart' })
     expect(c.getView()).toMatchObject({ act: 1, commander: 'prep', selected: null })
+    c.dispose()
+  })
+
+  it('海障链走界面也建得出来：选海障链 → 点海面上的海位 → 直接建暗桩（1.18.3 R3 试玩反馈）', () => {
+    const c = createDefenseController()
+    c.command({ type: 'arm', chain: 'obstacle' })
+    expect(c.getView().armed).toBe('obstacle')
+    expect(c.getView().armedName).toBe(OBSTACLES.stakes.name)
+    expect(c.getView().armedCost).toBe(OBSTACLES.stakes.cost)
+    const pad = seaPads(seaMap())[0]!
+    const id = c.pickPad(new THREE.Ray(new THREE.Vector3(pad.x + 1, 200, pad.z), new THREE.Vector3(0, -1, 0)))
+    expect(id).toBe(pad.id)
+    const coins = c.getView().coins
+    c.select(id)
+    expect(c.getView().selected).toMatchObject({ padId: pad.id, status: 'ok', kindName: OBSTACLES.stakes.name })
+    expect(c.getView().coins).toBe(coins - OBSTACLES.stakes.cost)
     c.dispose()
   })
 

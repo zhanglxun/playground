@@ -513,7 +513,12 @@ export function composeTacticSquad(
     const t = TACTIC_TUNING.airRaid
     const air = budget * (c.act < 2 ? t.act1Share : t.share) * pile
     const spent = raiders.includes('bomballoon')
-      ? extra('bomballoon', air * t.balloonShare, 1, ENEMIES.bomballoon.cap ?? 6)
+      ? extra(
+          'bomballoon',
+          air * t.balloonShare,
+          Math.max(1, t.minBalloons[c.act]),
+          ENEMIES.bomballoon.cap ?? 6,
+        )
       : 0
     extra('kite', air - spent, t.minKites, t.maxKites)
   }

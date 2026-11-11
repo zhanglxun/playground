@@ -19,6 +19,7 @@ import {
   OBSTACLE_CHAIN,
   OBSTACLES,
   TACTICS,
+  chainFirst,
   chainFirstName,
   TIERS,
   eraOf,
@@ -611,11 +612,6 @@ export function createDefenseController(): DefenseController {
           }
         : null
     })()
-    const armedDef = armed
-      ? armed === 'obstacle'
-        ? null
-        : CHAINS[armed].tiers[0]!
-      : null
     const actDef = ACTS[c.act]
     const bonus = sim.hurryBonus()
     return {
@@ -736,8 +732,8 @@ export function createDefenseController(): DefenseController {
         }),
       })).filter((cat) => cat.items.length > 0 && c.act >= cat.fromAct),
       armed,
-      armedName: armedDef?.name ?? '',
-      armedCost: armedDef?.cost ?? 0,
+      armedName: armed ? chainFirst(armed).name : '',
+      armedCost: armed ? chainFirst(armed).cost : 0,
       rebuildCost: sim.rebuildCost(selected ?? undefined),
       sellRefund: sim.sellRefund(selected ?? undefined),
       gateNames: sim.map.gates.filter((g) => g.act <= c.act).map((g) => g.name),
@@ -1160,7 +1156,8 @@ export function createDefenseController(): DefenseController {
         case 'arm':
           if (
             command.chain !== null &&
-            (!isChainId(command.chain) || CHAINS[command.chain].tiers[0]!.unlockAct > sim.act)
+            // 海障链的一级不在 `tiers` 里（1.18.3 R3），用 `chainFirst` 取，直接取 `tiers[0]` 会抛异常、选不中。
+            (!isChainId(command.chain) || chainFirst(command.chain).unlockAct > sim.act)
           ) {
             say('这个时代还没有解锁该工事')
             break

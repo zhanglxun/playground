@@ -428,7 +428,8 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
   bomballoon: {
     kind: 'bomballoon',
     name: '投弹气球',
-    hp: 200,
+    // 2026-11-11 试玩反馈：200 血一座对空排铳 5 秒打掉，提到 250。
+    hp: 250,
     domain: 'air',
     armorClass: 'flyer',
     damageType: 'blast',
@@ -640,9 +641,10 @@ export const obstacleInvestment = (id: ObstacleKind): number =>
  * （不然每次进攻后补一颗雷要付暗桩 + 铁索 + 水雷的六成，比它炸掉的船还贵）。
  */
 export const OBSTACLE_RATES = { refund: 0.7, rebuild: 0.6, repair: 0.3 } as const
-/** 一条链"一级"的名字（海障链的一级在 `OBSTACLES` 里，不在 `tiers` 里）。 */
-export const chainFirstName = (chain: ChainId): string =>
-  chain === 'obstacle' ? OBSTACLES.stakes.name : CHAINS[chain].tiers[0]!.name
+/** 一条链"一级"的名字、价钱与解锁幕（海障链的一级在 `OBSTACLES` 里，不在 `tiers` 里）。 */
+export const chainFirst = (chain: ChainId): { name: string; cost: number; unlockAct: ActId } =>
+  chain === 'obstacle' ? OBSTACLES.stakes : CHAINS[chain].tiers[0]!
+export const chainFirstName = (chain: ChainId): string => chainFirst(chain).name
 /** 这一级海障的下一级（链顶为 null）。 */
 export const nextObstacle = (id: ObstacleKind): ObstacleDef | null => {
   const i = OBSTACLE_CHAIN.indexOf(id)
@@ -1780,6 +1782,10 @@ export const TACTIC_TUNING = {
     /** 在进攻预算之外，额外给空中单位这么多比例的点数；其中气球占多少（第二幕起），风筝至少 / 至多几只。 */
     share: 0.3,
     balloonShare: 0.75,
+    /**
+     * 气球成群来：每次空袭至少几只（按幕）。2026-11-11 试玩反馈：只来一只，一座对空排铳几秒就打掉，看不出空袭的威胁。
+     */
+    minBalloons: { 1: 0, 2: 2, 3: 2 } as Readonly<Record<ActId, number>>,
     minKites: 3,
     maxKites: 8,
     /** 第一幕幕末总攻：只有风筝，占预算的比例。 */
