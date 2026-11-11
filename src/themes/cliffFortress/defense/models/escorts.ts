@@ -47,6 +47,9 @@ export function createProceduralEscort(act: 1 | 2 | 3): BoatModel {
       pole(0.23, 0.3, 0.6, 3.9, 1.0, 0, 0x68776b),
     )
   }
+  const guns: BoatModel['guns'] = [[2.1, 0.8, -1.65], [2.1, 0.8, 1.65]]
+  if (act === 2) for (const side of [-1, 1])
+    parts.push(box(0.25, 0.25, 0.65, 2.1, 0.8, side * 1.35, 0x292a29))
   const flag = skullFlag(0.7)
   flag.translate(flagX, flagY, 0)
   parts.push(flag)
@@ -55,6 +58,7 @@ export function createProceduralEscort(act: 1 | 2 | 3): BoatModel {
   const b = geometry.boundingBox!
   return {
     geometry,
+    guns,
     length: 2 * Math.max(Math.abs(b.min.x), Math.abs(b.max.x)),
     width: 2 * Math.max(Math.abs(b.min.z), Math.abs(b.max.z)),
     mast: [flagX, b.max.y + 0.2, 0],
