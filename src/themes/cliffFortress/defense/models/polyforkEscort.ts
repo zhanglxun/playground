@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import low from './polyfork/fishing-low.json'
+import reduced from './polyfork/optimized/hanga-roa-fishing-boat-f09534.json'
 import { barrel, box, pole } from './legacy'
 import { merge } from './towers'
 import { skullFlag } from './shipGeometry'
@@ -12,13 +12,14 @@ export function createPolyforkEscort(): BoatModel {
   const flagX = -2,
     flagY = 4.5
   const flag = skullFlag(0.7).translate(flagX, flagY, 0)
-  // Offline simplified derivative of the existing Polyfork hull; no runtime decimation.
-  const simplifiedBody = new THREE.BufferGeometry()
-  for (const name of ['position', 'normal', 'color'] as const)
-    simplifiedBody.setAttribute(name, new THREE.Float32BufferAttribute(low[name], 3))
+  // Re-adapt from the original named meshes, rather than the previous
+  // combined low-resolution fishing hull that showed detached bow faces.
+  const transform = new THREE.Matrix4().makeTranslation(0, -0.3, 0)
+    .multiply(new THREE.Matrix4().makeScale(11.5 / 8.109550952911377, 1.2, 3.4 / 2.3986499309539795))
+    .multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2))
+  const simplifiedParts = Object.values(reduced.meshes).map(mesh => bakedGeometry(mesh, reduced).applyMatrix4(transform))
   const geometry = merge([
-    simplifiedBody,
-    bakedGeometry(source.meshes['outboard-mesh'], source),
+    ...simplifiedParts,
     // Keep the fishing-boat silhouette; the bow gun and radar identify its conversion.
     pole(0.055, 0.055, 1.95, flagX, 3.525, 0, 0x515d5b),
     box(0.1, 0.1, 1.4, flagX, 4.15, 0, 0xb2b9ae),

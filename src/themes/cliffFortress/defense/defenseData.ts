@@ -37,6 +37,18 @@ export type EnemyKind =
   | 'shieldman'
   | 'engineer'
   | 'heavy'
+  /**
+   * 1.18.3 R6 第三幕空中力量：武装直升机（低飞、专找防空工事扫射，也会咬我方飞机）、
+   * 水上轰炸机（高快、专炸重炮）。第三幕的空袭用它们代替风筝与气球。
+   */
+  | 'gunheli'
+  | 'seabomber'
+  /**
+   * 1.18.3 R6 第三幕的新船：装甲登陆艇（铁甲、放 6 名登陆兵，常规编队里出）、
+   * 火箭艇（停在外海齐射火箭，第三幕「炮击压制」代替臼炮船）。
+   */
+  | 'lander'
+  | 'rocketboat'
 /** 六条升级链：射击 / 炮击 / 重击 / 防空 / 侦察（支援）/ 工事（拦截）。 */
 export type ChainId =
   | 'shot'
@@ -51,6 +63,10 @@ export type ChainId =
   /** 1.18.3 R5：守备队（机动部队，士兵站在行军路上拦登陆兵）与修理所（后勤，修工事、灭火、重建）。 */
   | 'garrison'
   | 'repair'
+  /** 1.18.3 R6：航空队（机场派双翼机，直升机坪再加一架武装直升机）。 */
+  | 'aviation'
+  /** 1.18.3 R6：指挥链（号角台 → 指挥所 → 作战中心）：附近工事射速加快、集火标记、齐射。 */
+  | 'command'
   /** 后勤：补给站链、码头链（经济系统，见 docs/planning 经济系统与打捞设计）。 */
   | 'supply'
   | 'harbor'
@@ -92,6 +108,13 @@ export type TierId =
   | 'workshop'
   | 'engineers'
   | 'sappercamp'
+  /** 1.18.3 R6：航空队两级。 */
+  | 'airstrip'
+  | 'helipad'
+  /** 1.18.3 R6：指挥链三级。 */
+  | 'horn'
+  | 'commandpost'
+  | 'opscenter'
   | 'shed'
   | 'warehouse'
   | 'logistics'
@@ -300,6 +323,13 @@ export interface EnemyDef {
    * `works` 打陆障（工事链）时的额外倍数（工兵专拆陆障）。
    */
   melee?: { dps: number; dtype: DamageType; works?: number }
+  /**
+   * 1.18.3 R6 空中单位挑目标的偏好：`air` = 先找防空工事（直升机压制防空），
+   * `heavy` = 先找重炮（炮击 / 重击链，缺省就是这个）。
+   */
+  hunts?: 'air' | 'heavy'
+  /** 1.18.3 R6：空对空——`range` 米内有我方飞机就每 `interval` 秒打它 `damage`（穿刺）。 */
+  airToAir?: { range: number; damage: number; interval: number }
   /** 命中判定半径（炮弹落点溅射用）。 */
   radius: number
   /** 船长，渲染与溅射用。 */
@@ -426,7 +456,7 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
   },
   kite: {
     kind: 'kite',
-    name: '火焰风筝',
+    name: '火攻飞艇',
     hp: 30,
     domain: 'air',
     armorClass: 'flyer',
@@ -464,6 +494,95 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
     cap: 6,
     radius: 2,
     length: 4,
+  },
+  // 1.18.3 R6：第三幕的空中力量（模型 AIR_MODELS.gunheli / seabomber，带独立旋翼 / 螺旋桨）。
+  gunheli: {
+    kind: 'gunheli',
+    name: '武装直升机',
+    hp: 420,
+    domain: 'air',
+    armorClass: 'flyer',
+    damageType: 'blast',
+    threat: 10,
+    unlockAct: 3,
+    weapon: 'bullet',
+    speed: 6,
+    landDamage: 2,
+    steal: 0,
+    bounty: 30,
+    altitude: 9,
+    // 悬停在目标上空连射火箭：每 1.2 秒一轮、共 10 轮，小范围溅射。
+    bomb: { damage: 18, interval: 1.2, count: 10, radius: 3, splash: 0.5 },
+    hunts: 'air',
+    airToAir: { range: 14, damage: 12, interval: 0.8 },
+    cap: 4,
+    radius: 1.8,
+    length: 4.5,
+  },
+  seabomber: {
+    kind: 'seabomber',
+    name: '水上轰炸机',
+    hp: 260,
+    domain: 'air',
+    armorClass: 'flyer',
+    damageType: 'blast',
+    threat: 12,
+    unlockAct: 3,
+    weapon: 'shell',
+    // 2026-11-11 机器人实测：航速 9 时 62 架只打下 1 架（飞进飞出不到 10 秒），降到 7。
+    speed: 7,
+    landDamage: 3,
+    steal: 0,
+    bounty: 32,
+    altitude: 15,
+    // 高速掠过、两枚重磅炸弹，半径 7 米溅射：一次投弹能掀翻一组挤在一起的重炮。
+    bomb: { damage: 90, interval: 1.2, count: 3, radius: 7, splash: 0.5 },
+    hunts: 'heavy',
+    cap: 4,
+    radius: 2,
+    length: 5,
+  },
+  // 1.18.3 R6：第三幕的新船（模型 BOAT_MODELS.lander / rocketboat）。
+  lander: {
+    kind: 'lander',
+    name: '装甲登陆艇',
+    hp: 300,
+    domain: 'surface',
+    armorClass: 'plate',
+    damageType: 'pierce',
+    threat: 13,
+    unlockAct: 3,
+    weapon: 'bullet',
+    // 比运输船快：冲滩艇。
+    speed: 3.4,
+    landDamage: 4,
+    steal: 20,
+    bounty: 40,
+    marines: 6,
+    // 船头机枪压制岸上的工事。
+    gun: { range: 18, damage: 7, interval: 1 },
+    radius: 2.2,
+    length: 6,
+  },
+  rocketboat: {
+    kind: 'rocketboat',
+    name: '火箭艇',
+    hp: 170,
+    domain: 'surface',
+    armorClass: 'light',
+    damageType: 'blast',
+    threat: 9,
+    unlockAct: 3,
+    weapon: 'shell',
+    speed: 4.5,
+    landDamage: 0,
+    steal: 0,
+    bounty: 24,
+    // 停在外海齐射火箭：比臼炮船打得快、停得短；轻壳，射击链、战斗艇、双翼机都打得动。
+    gun: { range: 44, damage: 18, interval: 2.2 },
+    standoff: { back: 30, seconds: 22 },
+    radius: 2,
+    length: 5,
   },
   bombketch: {
     kind: 'bombketch',
@@ -800,6 +919,17 @@ export interface TierDef {
    * `rebuild` = 打退一次进攻后，半径内的废墟按重建价的这个比例自动重建（钱不够就不建）；`fleet` = 也修战斗艇。
    */
   repair?: { radius: number; hps: number; rebuild?: number; fleet?: boolean }
+  /**
+   * 1.18.3 R6 航空队：这座机场 / 直升机坪派出的飞机（每种一架；直升机坪保留机场的双翼机）。
+   * 数值在 `AIR_WING`。
+   */
+  airwing?: readonly WingKind[]
+  /**
+   * 1.18.3 R6 指挥链：`radius` 米内的开火工事射击间隔缩短 `haste`（比例，多座取最大）；
+   * `mark` = 集火标记——指挥所给半径内冲得最靠前的敌人打标记，够得着的工事都改打它，伤害 +`mark`；
+   * `salvo` = 齐射——进攻中每 `every` 秒一次，半径内工事同时开火，这一发伤害 +`bonus`。
+   */
+  command?: { radius: number; haste: number; mark?: number; salvo?: { every: number; bonus: number } }
   /** 补给站链：被动产出（金币/秒）、派出的巡逻车数与车速、补给包收益加成。 */
   supply?: { passive: number; cars: number; carSpeed: number; packBonus: number }
   /** 码头链：巡逻艇数、艇速、一次载货件数。 */
@@ -840,6 +970,9 @@ export const CHAIN_COMBAT: Readonly<
   // 1.18.3 R5：守备队的营地与修理所本身不开火（士兵的武器在 `garrison` 字段里）。
   garrison: { damageType: null, targets: [], prefer: [] },
   repair: { damageType: null, targets: [], prefer: [] },
+  // 1.18.3 R6：机场与直升机坪本身不开火（飞机的武器在 `AIR_WING`）。
+  aviation: { damageType: null, targets: [], prefer: [] },
+  command: { damageType: null, targets: [], prefer: [] },
 }
 /** 材质按级走：一、二级木构，三级石构，四级钢混；个别级按它的样子另定。 */
 const MATERIAL_BY_TIER: Readonly<Record<1 | 2 | 3 | 4, Material>> = {
@@ -1087,7 +1220,7 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     unlockAct: 1,
     name: '瞭望弩台',
     icon: '🔭',
-    blurb: '古代 · 塔顶一把朝天的对空弩（破片），只打空中；风筝来了靠它',
+    blurb: '古代 · 塔顶一把朝天的对空弩（破片），只打空中；飞艇来了靠它',
     cost: 60,
     weapon: 'bolt',
     range: 28,
@@ -1228,6 +1361,98 @@ export const TIER_LIST: readonly TierDef[] = tiers([
     hp: 200,
     aura: { radius: 30, range: 0.28 },
     reveal: 80,
+  },
+  // ---- 航空队（1.18.3 R6，近现代）：机场派双翼机巡逻截击，直升机坪再加一架武装直升机打船 ----
+  {
+    id: 'airstrip',
+    chain: 'aviation',
+    tier: 1,
+    unlockAct: 3,
+    name: '野战机场',
+    icon: '🛩',
+    blurb: '近现代 · 派一架双翼机在附近巡逻，截击直升机与轰炸机（也扫射小船）；被击落 30 秒后补机。有雷达站时巡逻半径 +40%',
+    cost: 190,
+    weapon: null,
+    range: 0,
+    damage: 0,
+    interval: 1,
+    shellSpeed: 0,
+    splash: 0,
+    hp: 260,
+    airwing: ['biplane'],
+  },
+  {
+    id: 'helipad',
+    chain: 'aviation',
+    tier: 2,
+    unlockAct: 3,
+    name: '直升机坪',
+    icon: '🚁',
+    blurb: '近现代 · 双翼机之外再派一架武装直升机，用穿甲火箭打铁甲船和上岸的重装兵',
+    cost: 220,
+    weapon: null,
+    range: 0,
+    damage: 0,
+    interval: 1,
+    shellSpeed: 0,
+    splash: 0,
+    hp: 340,
+    airwing: ['biplane', 'heli'],
+  },
+  // ---- 指挥链（1.18.3 R6）：不开火，让附近的工事打得更快、更齐 ----
+  {
+    id: 'horn',
+    chain: 'command',
+    tier: 1,
+    unlockAct: 1,
+    name: '号角台',
+    icon: '📯',
+    blurb: '古代 · 号令附近 18 米内的工事：射击间隔 -12%',
+    cost: 80,
+    weapon: null,
+    range: 0,
+    damage: 0,
+    interval: 1,
+    shellSpeed: 0,
+    splash: 0,
+    hp: 160,
+    command: { radius: 18, haste: 0.12 },
+  },
+  {
+    id: 'commandpost',
+    chain: 'command',
+    tier: 2,
+    unlockAct: 2,
+    name: '指挥所',
+    icon: '📯',
+    blurb: '火药 · 22 米内射击间隔 -16%；集火标记：给冲得最靠前的敌人打标记，附近工事一齐打它，伤害 +25%',
+    cost: 140,
+    weapon: null,
+    range: 0,
+    damage: 0,
+    interval: 1,
+    shellSpeed: 0,
+    splash: 0,
+    hp: 260,
+    command: { radius: 22, haste: 0.16, mark: 0.25 },
+  },
+  {
+    id: 'opscenter',
+    chain: 'command',
+    tier: 3,
+    unlockAct: 3,
+    name: '作战中心',
+    icon: '📯',
+    blurb: '近现代 · 26 米内射击间隔 -20%，集火 +30%；齐射：进攻中每 30 秒附近工事同时开火，这一发伤害 +50%',
+    cost: 210,
+    weapon: null,
+    range: 0,
+    damage: 0,
+    interval: 1,
+    shellSpeed: 0,
+    splash: 0,
+    hp: 360,
+    command: { radius: 26, haste: 0.2, mark: 0.3, salvo: { every: 30, bonus: 0.5 } },
   },
   // ---- 工事链（拦截）：拖慢靠岸的船、拖慢登陆后的洗劫，还吸引敌船火力 ----
   {
@@ -1710,6 +1935,22 @@ export const CHAINS: Readonly<Record<ChainId, ChainDef>> = {
     sites: ['dock'],
     tiers: chainTiers('harbor'),
   },
+  command: {
+    id: 'command',
+    name: '指挥链',
+    icon: '📯',
+    category: 'command',
+    sites: ['ground'],
+    tiers: chainTiers('command'),
+  },
+  aviation: {
+    id: 'aviation',
+    name: '航空队',
+    icon: '🛩',
+    category: 'air',
+    sites: ['ground'],
+    tiers: chainTiers('aviation'),
+  },
   repair: {
     id: 'repair',
     name: '修理所',
@@ -1798,7 +2039,7 @@ export const CORE = { maxHp: 30 }
  * 数值版本（战报用，1.18.3 战报 v1）：改了任何影响平衡的数值或规则就改这一串，
  * 战报带着它，分析时不同版本的数据分开看（照钓鱼的 `FISHING_LOG_REVISION`）。
  */
-export const DEFENSE_BALANCE_REVISION = '1.18.3-r5.1'
+export const DEFENSE_BALANCE_REVISION = '1.18.3-r6.1'
 export const START_COINS = 300
 
 /** 点燃（1.18.3 §3.3）：火焰伤害留下燃烧，持续掉血。 */
@@ -1933,6 +2174,71 @@ export const HARBOR_FLEET: Readonly<Partial<Record<TierId, FleetKind>>> = {
   shipyard: 'gunsloop',
   portoffice: 'torpedoboat',
 }
+/**
+ * 1.18.3 R6 航空队的飞机。`targets` 够得着的作战域，`prefer` 先打的护甲；`patrol` 离机场多远以内的敌人会去截
+ * （有雷达站时 ×`AIR_WING_TUNING.radarPatrol`）；`altitude` 巡航高度（台面以上）。
+ */
+export type WingKind = 'biplane' | 'heli'
+export interface WingDef {
+  kind: WingKind
+  name: string
+  hp: number
+  speed: number
+  range: number
+  damage: number
+  interval: number
+  damageType: DamageType
+  splash: number
+  targets: readonly Domain[]
+  prefer: readonly ArmorClass[]
+  /** 同样够得着时先打这几种（双翼机专截轰炸机：直升机悬停好打，不先截的话轰炸机永远没人管）。 */
+  preferKinds?: readonly EnemyKind[]
+  patrol: number
+  altitude: number
+}
+export const AIR_WING: Readonly<Record<WingKind, WingDef>> = {
+  biplane: {
+    kind: 'biplane',
+    name: '双翼机',
+    hp: 240,
+    speed: 14,
+    range: 16,
+    damage: 20,
+    interval: 0.4,
+    // 机枪（穿刺）：打飞行器 ×1、打小船 ×1.25；防空链的高射炮打飞机更狠（×1.5），飞机胜在会追。
+    damageType: 'pierce',
+    splash: 0,
+    targets: ['air', 'surface'],
+    prefer: ['flyer', 'light'],
+    preferKinds: ['seabomber'],
+    patrol: 40,
+    altitude: 12,
+  },
+  heli: {
+    kind: 'heli',
+    name: '武装直升机',
+    hp: 380,
+    speed: 8,
+    range: 20,
+    damage: 80,
+    interval: 2.4,
+    damageType: 'ap',
+    splash: 1.5,
+    targets: ['surface', 'ground'],
+    prefer: ['plate', 'colossus'],
+    patrol: 44,
+    altitude: 8,
+  },
+}
+export const AIR_WING_TUNING = {
+  /** 被击落后多久补机。 */
+  respawn: 30,
+  /** 岛上有雷达站：巡逻半径乘这个（雷达引导截击）。 */
+  radarPatrol: 1.4,
+  /** 没活干时绕机场盘旋的半径（直升机落回机坪）。 */
+  loiter: 7,
+}
+
 /** 舰队与守备队的节奏：被击沉 / 阵亡后多久回来；战斗艇在主攻走廊的哪一段迎敌（0 = 环线入口，1 = 登陆口）。 */
 export const MOBILE = {
   boatRespawn: 35,
@@ -1988,8 +2294,11 @@ export const ACTS: Readonly<Record<ActId, ActDef>> = {
     assaults: 5,
     budget: [44, 7],
     climax: 2.2,
-    enemies: ['longboat', 'gunboat', 'transport', 'raider', 'fireship'],
-    raiders: ['kite', 'bomballoon', 'bombketch', 'ram', 'sapper', 'smokeboat'],
+    // 1.18.3 R6：装甲登陆艇进常规编队（铁甲 + 6 名登陆兵）。
+    enemies: ['longboat', 'gunboat', 'transport', 'raider', 'fireship', 'lander'],
+    // 1.18.3 R6：第三幕的空袭换成武装直升机与水上轰炸机，炮击压制换成火箭艇
+    // （2026-11-11 试玩反馈：第三幕还是风筝气球，不像近现代）。
+    raiders: ['gunheli', 'seabomber', 'rocketboat', 'ram', 'sapper', 'smokeboat'],
     // 第三幕：只有两个登陆口（海湾沙滩 + 要塞岸），常规进攻与总攻都是两路齐发。
     prongs: [2, 2, 2, 2, 2, 2],
     reward: 0,
@@ -2007,6 +2316,12 @@ export type TacticId =
   /** 1.18.3 R3：破桩（撞角船开路 + 蜂群）、烟幕突击（烟幕船放烟掩护登陆）。 */
   | 'breach'
   | 'smoke'
+  /**
+   * 1.18.3 R6 第三幕：立体强攻（直升机、轰炸机、火箭艇、装甲登陆艇同时上）、
+   * 斩首（直升机群专打指挥链、雷达站、机场——玩家的「大脑」）。
+   */
+  | 'combined'
+  | 'decapitation'
 export interface TacticDef {
   id: TacticId
   name: string
@@ -2038,7 +2353,7 @@ export const TACTICS: Readonly<Record<TacticId, TacticDef>> = {
     id: 'airRaid',
     name: '空袭',
     unlockAct: 2,
-    blurb: '风筝和投弹气球从母船直飞工事头顶，优先炸重炮：防空链打下来，箭塔只够得着风筝',
+    blurb: '火攻飞艇和投弹气球从母船直飞工事头顶，优先炸重炮：防空链打下来，箭塔只够得着低空飞艇',
   },
   bombard: {
     id: 'bombard',
@@ -2058,6 +2373,18 @@ export const TACTICS: Readonly<Record<TacticId, TacticDef>> = {
     unlockAct: 2,
     blurb: '烟幕船在走廊靠岸处放烟，烟里的船不能被索敌：侦察链揭示烟幕，或先打掉烟幕船',
   },
+  combined: {
+    id: 'combined',
+    name: '立体强攻',
+    unlockAct: 3,
+    blurb: '直升机、轰炸机、火箭艇和装甲登陆艇一齐上：防空、重击、射击三条链缺一条就被撕开',
+  },
+  decapitation: {
+    id: 'decapitation',
+    name: '斩首',
+    unlockAct: 3,
+    blurb: '直升机群绕开炮台，专打指挥链、雷达站和机场：把防空和战斗机布在「大脑」旁边',
+  },
 }
 /**
  * 第二幕起指挥官在这几种之间轮换（蜂群只在第一幕；第一幕幕末总攻另带一批风筝）。
@@ -2072,6 +2399,9 @@ export const TACTIC_POOL: readonly TacticId[] = [
   'bombard',
   'smoke',
   'breach',
+  // 1.18.3 R6：第三幕才解锁。
+  'combined',
+  'decapitation',
 ]
 /** 第一幕的战术池：蜂群与破桩（撞角船开路 + 蜂群冲滩）。 */
 export const ACT1_TACTIC_POOL: readonly TacticId[] = ['swarm', 'breach']
@@ -2110,6 +2440,9 @@ export const TACTIC_TUNING = {
     minBalloons: { 1: 0, 2: 2, 3: 2 } as Readonly<Record<ActId, number>>,
     minKites: 3,
     maxKites: 8,
+    /** 第三幕：武装直升机至少 / 至多几架（轰炸机按 `minBalloons` 算「重型」那一份）。 */
+    minHelis: 2,
+    maxHelis: 4,
     /** 第一幕幕末总攻：只有风筝，占预算的比例。 */
     act1Share: 0.2,
   },
@@ -2140,6 +2473,13 @@ export const TACTIC_TUNING = {
     minCount: 1,
     maxCount: 1,
   },
+  /**
+   * 1.18.3 R6 立体强攻：空袭与炮击压制的额外点数都给，但各打 `pile` 折；
+   * 装甲登陆艇从本次预算里出 `landerShare`（至少 / 至多几艘）。
+   */
+  combined: { pile: 0.7, landerShare: 0.3, minLanders: 2, maxLanders: 4 },
+  /** 1.18.3 R6 斩首：额外点数里给直升机的比例，至少几架（上限是直升机的在场上限）。 */
+  decapitation: { share: 0.35, minHelis: 3 },
   /** 幕末总攻里特种单位额外点数的折扣。 */
   climaxExtra: 0.3,
   /** 指挥官按防守缺口选战术（1.18.3 §7.1）：对空每秒伤害低于这个数算「没防空」，对铁甲低于这个数算「没重炮」。 */

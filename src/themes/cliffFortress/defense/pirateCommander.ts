@@ -511,23 +511,44 @@ export function composeTacticSquad(
   // 幕末总攻本身预算就翻倍、几种战术齐上：特种单位的额外点数打折，免得一次把防线炸穿。
   const pile = isClimax(c) && c.act >= 2 ? TACTIC_TUNING.climaxExtra : 1
   // 空袭：气球（第二幕起）占空中预算的大头，其余给风筝；空中单位排在队首，先于船队飞到。它们不占甲板的小船位。
-  if (tactics.includes('airRaid') && raiders.includes('kite')) {
+  // 1.18.3 R6：第三幕换成水上轰炸机（重型那一份）+ 武装直升机（轻型那一份）。
+  const light: EnemyKind | null = raiders.includes('gunheli') ? 'gunheli' : raiders.includes('kite') ? 'kite' : null
+  const heavyAir: EnemyKind | null = raiders.includes('seabomber')
+    ? 'seabomber'
+    : raiders.includes('bomballoon')
+      ? 'bomballoon'
+      : null
+  // 1.18.3 R6 立体强攻 = 空袭 + 炮击压制（各打折）+ 装甲登陆艇打头。
+  const combined = tactics.includes('combined')
+  const cpile = combined && !tactics.includes('airRaid') ? TACTIC_TUNING.combined.pile : 1
+  if ((tactics.includes('airRaid') || combined) && light) {
     const t = TACTIC_TUNING.airRaid
-    const air = budget * (c.act < 2 ? t.act1Share : t.share) * pile
-    const spent = raiders.includes('bomballoon')
-      ? extra(
-          'bomballoon',
-          air * t.balloonShare,
-          Math.max(1, t.minBalloons[c.act]),
-          ENEMIES.bomballoon.cap ?? 6,
-        )
+    const air = budget * (c.act < 2 ? t.act1Share : t.share) * pile * cpile
+    const spent = heavyAir
+      ? extra(heavyAir, air * t.balloonShare, Math.max(1, t.minBalloons[c.act]), ENEMIES[heavyAir].cap ?? 6)
       : 0
-    extra('kite', air - spent, t.minKites, t.maxKites)
+    if (light === 'gunheli') extra(light, air - spent, t.minHelis, Math.min(t.maxHelis, ENEMIES.gunheli.cap ?? 4))
+    else extra(light, air - spent, t.minKites, t.maxKites)
   }
   // 炮击压制：臼炮船停在外海抛射（占小船位）。
-  if (tactics.includes('bombard') && raiders.includes('bombketch')) {
+  const gunner: EnemyKind | null = raiders.includes('rocketboat')
+    ? 'rocketboat'
+    : raiders.includes('bombketch')
+      ? 'bombketch'
+      : null
+  if ((tactics.includes('bombard') || combined) && gunner) {
     const t = TACTIC_TUNING.bombard
-    extra('bombketch', budget * t.share * pile, t.minCount, t.maxCount)
+    const bpile = combined && !tactics.includes('bombard') ? TACTIC_TUNING.combined.pile : 1
+    extra(gunner, budget * t.share * pile * bpile, t.minCount, t.maxCount)
+  }
+  if (combined && enemies.includes('lander')) {
+    const t = TACTIC_TUNING.combined
+    carve('lander', budget * t.landerShare, t.minLanders, t.maxLanders)
+  }
+  // 1.18.3 R6 斩首：一群直升机（专打指挥链、雷达站、机场，见 DefenseSim.airTarget）。
+  if (tactics.includes('decapitation') && raiders.includes('gunheli')) {
+    const t = TACTIC_TUNING.decapitation
+    extra('gunheli', budget * t.share * pile, t.minHelis, ENEMIES.gunheli.cap ?? 4)
   }
   // 破桩：撞角船在前头撞开暗桩与铁索，破障艇剪铁索、排水雷。
   if (tactics.includes('breach')) {

@@ -164,7 +164,7 @@ export function createSeaplaneDockModel({
  * （5.4 / 6.5）宽一圈：翡翠孤峰画幅 300，同样的尺寸在这里要小一倍，翼展是全景下
  * 唯一读得出来的尺寸。
  */
-function buildSeaplane(parts: FacilityModelParts, plane: THREE.Group): void {
+export function buildSeaplane(parts: FacilityModelParts, plane: THREE.Group): void {
   const hull = createMaterial(parts, 0xf5f1e8)
   const stripe = createMaterial(parts, 0x2a9d95)
   const accent = createMaterial(parts, 0xe8745a)

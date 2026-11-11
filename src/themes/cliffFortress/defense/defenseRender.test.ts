@@ -292,6 +292,24 @@ describe('动态实例池与渲染预算', () => {
         splash: 0,
       })
     fillLogistics(sim)
+    // 1.18.3 R6：航空队的飞机按渲染上限摆满（双翼机、直升机各 4 架，都在天上：旋翼批次也满）。
+    for (let i = 0; i < 8; i++)
+      sim.state.units.push({
+        id: 5000 + i,
+        role: 'plane',
+        type: i < 4 ? 'biplane' : 'heli',
+        owner: PADS[0]!.id,
+        slot: i,
+        hp: 50,
+        maxHp: 100,
+        x: i * 3,
+        z: 0,
+        yaw: 0,
+        cooldown: 0,
+        down: 0,
+        fighting: true,
+        alt: 10,
+      })
     // 1.18.3 R3：海位全铺海障——四种轮着摆、半血（出血条），多出来的位放砸坏的（断桩 / 断索）；再加两片烟。
     const { OBSTACLE_CHAIN, OBSTACLES } = await import('./defenseData')
     sim.seaPads.forEach((pad, i) => {

@@ -29,6 +29,8 @@ const CHAIN_COLOR: Record<ChainId, number> = {
   repair: 0x9a7b4f,
   supply: 0x7d8f5a,
   harbor: 0x4f7186,
+  aviation: 0x5d7a86,
+  command: 0x8e6f52,
 }
 
 function box(w: number, h: number, d: number, x: number, y: number, z: number, hex: number) {

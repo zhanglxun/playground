@@ -936,6 +936,11 @@ export function createDefenseController(): DefenseController {
     shieldman: 'marine',
     engineer: 'marine',
     heavy: 'marine',
+    // 1.18.3 R6：直升机、轰炸机暂按机动艇的发动机声（待听评）。
+    gunheli: 'motorboat',
+    seabomber: 'motorboat',
+    lander: 'motorboat',
+    rocketboat: 'motorboat',
   }
   const camDir = new THREE.Vector3()
   const camRight = new THREE.Vector3()

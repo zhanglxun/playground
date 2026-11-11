@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import airship from './polyfork/optimized/lighter-than-air-tender-0c7361.json'
+import { bakedGeometry } from './polyfork/geometry'
 import { buildBalloonEnvelopeProfile } from '../../../../rendering/facilities/facilityModels/hotAirBalloonModel'
 import { box, paint } from './legacy'
 import { merge } from './towers'
@@ -11,20 +13,39 @@ function air(parts: THREE.BufferGeometry[], hardpoint: readonly [number, number,
   const size = body.boundingBox!.getSize(new THREE.Vector3())
   return { body, rotor: null, rotorPivot: null, rotorAxis: 'y', hardpoint, length: size.x, width: size.z, height: size.y }
 }
+/** The existing low-altitude attacker now uses the Polyfork airship silhouette. */
 export function kite(): AirUnitModel {
-  const shape = new THREE.BufferGeometry()
-  shape.setAttribute('position', new THREE.Float32BufferAttribute([1,1,0, 0,1,1.2, -1,1,0, 1,1,0, -1,1,0, 0,1,-1.2, -1,1,0, 0,1,1.2, 1,1,0, 0,1,-1.2, -1,1,0, 1,1,0],3))
-  const parts = [paint(shape, 0x682c29), beam([-1,1,0],[1,1,0],0.04,0xb7a170), beam([0,1,-1.2],[0,1,1.2],0.04,0xb7a170),
-    beam([0,1,0],[0,0.2,0],0.035,0xb7a170), paint(new THREE.SphereGeometry(0.22, 6, 4).translate(0,0.18,0),0x742b19)]
-  for(let i=0;i<3;i++) parts.push(box(0.25,0.04,0.16,-1.2-i*0.3,0.9-i*0.1,0,0xb29666))
-  return air(parts,[0,-0.04,0])
+  const parts = Object.values(airship.meshes).map(mesh => bakedGeometry(mesh, airship).rotateY(Math.PI / 2).scale(.75, .75, .75))
+  const body = merge(parts)
+  body.computeBoundingBox()
+  const center = body.boundingBox!.getCenter(new THREE.Vector3())
+  body.translate(-center.x, -body.boundingBox!.min.y, -center.z)
+  body.userData.asset = {credit: airship.credit, license: airship.license, sourceUrl: airship.sourceUrl, sha256: airship.sha256}
+  body.computeBoundingBox()
+  const size = body.boundingBox!.getSize(new THREE.Vector3())
+  return {body, rotor: null, rotorPivot: null, rotorAxis:'y', hardpoint:[0,0,0], length:size.x, width:size.z, height:size.y}
 }
 export function bomballoon(): AirUnitModel {
   // The original facility's envelope profile is retained, sampled for the defense budget.
   const profile = buildBalloonEnvelopeProfile(2,3.6).filter((_,i,a)=>i%3===0 || i===a.length-1)
-  const parts = [paint(new THREE.LatheGeometry(profile,12).translate(0,2.1,0),0x292526),
+  const envelope = paint(new THREE.LatheGeometry(profile,12).translate(0,2.1,0),0x91463d)
+  // Alternate canvas panels, coloring whole triangles to keep crisp seams at low polygon count.
+  const palette = [0xb75a48, 0xe5b55f, 0x569b9a, 0xe3ce9d].map(c => new THREE.Color(c))
+  const positions = envelope.getAttribute('position'), normals = envelope.getAttribute('normal'), colors = envelope.getAttribute('color')
+  const color = new THREE.Color()
+  for (let i = 0; i < positions.count; i += 3) {
+    const x = positions.getX(i) + positions.getX(i + 1) + positions.getX(i + 2)
+    const z = positions.getZ(i) + positions.getZ(i + 1) + positions.getZ(i + 2)
+    const panel = Math.floor(((Math.atan2(z, x) + Math.PI) / (2 * Math.PI)) * 12) % 12
+    for (let j = i; j < i + 3; j++) {
+      const ny = normals.getY(j)
+      color.copy(palette[panel % palette.length]!).multiplyScalar(ny > 0.6 ? 1.1 : ny < -0.6 ? 0.65 : 0.95)
+      colors.setXYZ(j, color.r, color.g, color.b)
+    }
+  }
+  const parts = [envelope,
     paint(new THREE.CylinderGeometry(0.46,0.38,0.6,8).translate(0,0.9,0),0x8b704b),
-    paint(new THREE.SphereGeometry(0.24,6,4).translate(0,0.25,0),0x242426)]
+    paint(new THREE.SphereGeometry(0.24,6,4).translate(0,0.25,0),0xc28a43)]
   for(const x of [-0.32,0.32]) for(const z of [-0.32,0.32]) parts.push(beam([x,1.2,z],[x*1.4,2.25,z*1.4],0.035,0xb9a47c))
   parts.push(box(0.06,0.45,0.65,1.87,4.05,0,0xd9d0ad), box(0.06,0.1,0.4,1.91,3.75,0,0xd9d0ad), box(0.07,0.1,0.1,1.92,4.1,-0.16,0x242426), box(0.07,0.1,0.1,1.92,4.1,0.16,0x242426))
   return air(parts,[0,0.6,0])

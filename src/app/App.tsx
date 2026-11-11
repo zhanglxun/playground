@@ -54,6 +54,11 @@ import { AccountSettingsScreen, type AccountSettingsSection } from '../ui/Accoun
 import { AdminOverviewScreen } from '../ui/AdminOverviewScreen'
 import { Hud } from '../ui/Hud'
 import { ModelGalleryScreen } from '../ui/ModelGalleryScreen'
+import { lazy, Suspense } from 'react'
+
+const CliffCombatGallery = lazy(() =>
+  import('../ui/CliffCombatGallery').then((m) => ({ default: m.CliffCombatGallery })),
+)
 import { SceneEditorScreen } from '../ui/SceneEditorScreen'
 import { LoginScreen } from '../ui/LoginScreen'
 import { DecorationPanel } from '../ui/DecorationPanel'
@@ -182,6 +187,7 @@ export function App() {
   const [guestMode, setGuestMode] = useState(false)
   const [showAdminOverview, setShowAdminOverview] = useState(false)
   const [showModelGallery, setShowModelGallery] = useState(false)
+  const [showCombatGallery, setShowCombatGallery] = useState(false)
   const [showSceneEditor, setShowSceneEditor] = useState(false)
   const [accountSettingsSection, setAccountSettingsSection] =
     useState<AccountSettingsSection | null>(null)
@@ -963,6 +969,23 @@ export function App() {
     return <ModelGalleryScreen onBack={() => setShowModelGallery(false)} />
   }
 
+  if (!activePark && showCombatGallery && auth.session && auth.isAdmin) {
+    return (
+      <div className="model-gallery-screen">
+        <button
+          type="button"
+          className="model-gallery-back"
+          onClick={() => setShowCombatGallery(false)}
+        >
+          ← 返回
+        </button>
+        <Suspense fallback={<p>正在加载崖岛战斗模型画廊…</p>}>
+          <CliffCombatGallery />
+        </Suspense>
+      </div>
+    )
+  }
+
   if (!activePark && showSceneEditor && auth.session && auth.isAdmin) {
     return <SceneEditorScreen onBack={() => setShowSceneEditor(false)} />
   }
@@ -996,6 +1019,10 @@ export function App() {
                   setAccountSettingsSection(null)
                   setShowModelGallery(true)
                 }}
+                onOpenCombatGallery={() => {
+                  setAccountSettingsSection(null)
+                  setShowCombatGallery(true)
+                }}
                 onOpenSceneEditor={() => {
                   setAccountSettingsSection(null)
                   setShowSceneEditor(true)
@@ -1004,6 +1031,7 @@ export function App() {
                   setGuestMode(false)
                   setShowAdminOverview(false)
                   setShowModelGallery(false)
+                  setShowCombatGallery(false)
                   setShowSceneEditor(false)
                   setAccountSettingsSection(null)
                   void auth.signOut()

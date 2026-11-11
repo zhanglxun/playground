@@ -149,6 +149,13 @@ export const TIER_SFX: Record<TierId, VoiceDef | null> = {
   workshop: null,
   engineers: null,
   sappercamp: null,
+  // 1.18.3 R6：机场、直升机坪本身不开火（飞机开火走战斗艇同一套 shot 事件）。
+  airstrip: null,
+  helipad: null,
+  // 指挥链不开火。
+  horn: null,
+  commandpost: null,
+  opscenter: null,
 }
 const FALLBACK: Record<WeaponKind, VoiceDef> = {
   arrow: FIRE.arrow!,
@@ -244,6 +251,9 @@ export function eventCue(e: DefenseEvent, ctx: SfxContext): Cue | null {
         : voice('launch:assault', EVENT_VOICES.launchAssault, at)
     case 'tactic':
       return null
+    // 1.18.3 R6 指挥链齐射：借本幕的号角声（待听评）。
+    case 'salvo':
+      return voice(`salvo:${ctx.act}`, HORN[ctx.act], at)
     case 'blast':
       return voice('blast', EVENT_VOICES.blast, at)
     // 1.18.3 R3：海障被砸坏——木头断裂与铁索崩开的闷响（暂借火船自爆声，待听评）。

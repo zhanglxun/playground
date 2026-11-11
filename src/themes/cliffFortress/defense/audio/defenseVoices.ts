@@ -73,6 +73,9 @@ export const TIER_MATERIAL: Record<TierId, Exclude<Material, 'flesh' | 'metal'>>
   firearrow: 'wood', naphtha: 'wood', hotshot: 'stone', incendiary: 'concrete',
   // 1.18.3 R5：守备队营地、修理所。
   militia: 'wood', musketeers: 'stone', mgsquad: 'concrete', workshop: 'wood', engineers: 'stone', sappercamp: 'concrete',
+  // 1.18.3 R6：航空队。
+  airstrip: 'concrete', helipad: 'concrete',
+  horn: 'wood', commandpost: 'stone', opscenter: 'concrete',
 }
 /** 敌方单位材质：决定被命中的声音。 */
 export const ENEMY_MATERIAL: Record<EnemyKind, Material> = {
@@ -83,6 +86,9 @@ export const ENEMY_MATERIAL: Record<EnemyKind, Material> = {
   ram: 'metal', sapper: 'wood', smokeboat: 'wood',
   // 1.18.3 R5：登陆兵变种（盾兵、重装兵的受击暂借普通登陆兵的声音，待听评）。
   shieldman: 'flesh', engineer: 'flesh', heavy: 'flesh',
+  // 1.18.3 R6：直升机、轰炸机是金属机身。
+  gunheli: 'metal', seabomber: 'metal',
+  lander: 'metal', rocketboat: 'metal',
 }
 
 // ---- 开火 ----
@@ -414,6 +420,9 @@ export const SINK_CLASS: Record<EnemyKind, keyof typeof SINK> = {
   // 1.18.3 R3：撞角船是铁壳大艇，破障艇与烟幕船是小木艇。
   ram: 'large', sapper: 'small', smokeboat: 'small',
   shieldman: 'marine', engineer: 'marine', heavy: 'marine',
+  // 1.18.3 R6：被击落的飞机栽进海里，按轻金属快艇沉没（待听评）。
+  gunheli: 'light', seabomber: 'light',
+  lander: 'large', rocketboat: 'light',
 }
 
 // ---- 其他战斗事件 ----

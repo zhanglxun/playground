@@ -1,4 +1,5 @@
 import {
+  CHAINS,
   INCOME_SOURCES,
   OBSTACLES,
   SMOKE_DROP,
@@ -40,7 +41,16 @@ export function startAct(sim: DefenseSim): DefenseSim {
 const CHAIN_RANK: Record<string, number> = { heavy: 0, artillery: 1, shot: 2, works: 3 }
 
 export type Strategy =
-  'none' | 'arrows' | 'oneChain' | 'heavyOnly' | 'smart' | 'noAir' | 'gunsOnly' | 'logisticsOnly'
+  | 'none'
+  | 'arrows'
+  | 'oneChain'
+  | 'heavyOnly'
+  | 'smart'
+  | 'noAir'
+  | 'gunsOnly'
+  | 'logisticsOnly'
+  /** 1.18.3 R6.4：同 smart，再按情报（信号塔以上看得到战术）给这次主攻的口补对口工事。 */
+  | 'counter'
 
 /** 战斗来源：击沉赏金、打退奖励、过幕奖励、零登陆加成、提前迎战。 */
 export const COMBAT_SOURCES: readonly IncomeSource[] = [
@@ -83,6 +93,8 @@ export function incomeShares(sim: DefenseSim): {
  * - noAir：同 smart，但一座防空也不造（1.18.3 R2 的对照：不造防空要吃空袭的亏）。
  * - gunsOnly：同 smart，但一座后勤也不造（对照用）。
  * - logisticsOnly：只造后勤（补给站、码头及其升级），不造一座炮。
+ * - counter：同 smart；第二幕起把侦察升到信号塔（看得到战术），集结时按这次的战术给主攻的口补一座对口工事
+ *   （空袭 / 立体强攻 / 斩首 → 防空，炮击压制 / 掩护突击 / 立体强攻 → 重击，破桩 / 火船 → 射击）。
  *
  * 整备期里机器人先把能做的都做完，再点「启航」；整备期不计入 `seconds`（真人想等多久都行）。
  */
@@ -133,6 +145,10 @@ export function playCampaign(
     nearCache.set(gid, out)
     return out
   }
+  /** 1.18.3 R6.4 counter：已经补过对口工事的（幕:进攻:链）。 */
+  const countered = new Set<string>()
+  /** 1.18.3 R6：机场候选（两个登陆口中点附近的可建位，第三幕算一次）。 */
+  let airfield: PadDef[] | null = null
   const airCache = new Map<string, PadDef[]>()
   const airSpots = (gid: string) => {
     let list = airCache.get(gid)
@@ -145,7 +161,8 @@ export function playCampaign(
     return list
   }
   const gunSite = (p: { site: string }) => p.site === 'tower' || p.site === 'ground'
-  const careful = strategy === 'smart' || strategy === 'gunsOnly' || strategy === 'noAir'
+  const smartLike = strategy === 'smart' || strategy === 'counter'
+  const careful = smartLike || strategy === 'gunsOnly' || strategy === 'noAir'
   // 1.18.3 R3：认真玩家把四条火力链都铺开（火攻链克木盾与帆船——第二、三幕的船多是木盾）。
   const chains: ChainId[] = careful
     ? ['artillery', 'heavy', 'shot', 'flame']
@@ -153,7 +170,7 @@ export function playCampaign(
       ? ['heavy']
       : ['shot']
   const upgrades = careful || strategy === 'oneChain' || strategy === 'heavyOnly'
-  const logistics = strategy === 'smart' || strategy === 'noAir' || strategy === 'logisticsOnly'
+  const logistics = smartLike || strategy === 'noAir' || strategy === 'logisticsOnly'
   let round = 0
   const repairs = false
 
@@ -174,7 +191,7 @@ export function playCampaign(
 
   /** 后勤：按炮位数量逐步铺开（logisticsOnly 一路铺满）。返回有没有花钱。 */
   const buildLogistics = (): boolean => {
-    if ((strategy === 'smart' || strategy === 'noAir') && !gatesCovered()) return false
+    if ((smartLike || strategy === 'noAir') && !gatesCovered()) return false
     const g = strategy === 'logisticsOnly' ? 99 : guns()
     const wantSheds = g >= 14 ? 4 : g >= 12 ? 3 : g >= 9 ? 2 : g >= 6 ? 1 : 0
     const wantPier = g >= 6
@@ -209,6 +226,64 @@ export function playCampaign(
   /** 做一件事（建造 / 升级 / 重建），返回有没有做成。 */
   const decide = (): boolean => {
     const c = sim.state.commander
+    // 1.18.3 R6：航空队——第三幕一座机场，建在两个登陆口中间（飞机两头都够得着），钱富余再升直升机坪。
+    // 不造防空的对照组（noAir）也不造飞机。排在重建之前：第三幕空袭把工事炸成废墟，钱全花在重建上就永远攒不出机场。
+    if (careful && strategy !== 'noAir' && sim.act >= 3 && gatesCovered() && guns() >= 6) {
+      const owned = ownedOf('aviation')
+      if (owned.length === 0) {
+        if (!airfield) {
+          const open = sim.map.gates.filter((g) => g.act <= sim.act)
+          const mx = open.reduce((n, g) => n + g.x, 0) / open.length
+          const mz = open.reduce((n, g) => n + g.z, 0) / open.length
+          airfield = [...PADS, ...buildableCells()]
+            .filter((p) => canBuildOn('aviation', p.site))
+            .sort((a, b) => Math.hypot(a.x - mx, a.z - mz) - Math.hypot(b.x - mx, b.z - mz))
+            .slice(0, 40)
+        }
+        const free = airfield
+          .filter(
+            (p) =>
+              !sim.state.towers.has(p.id) &&
+              canBuildOn('aviation', p.site) &&
+              sim.placementProblem(p.id) === null,
+          )
+          [0]
+        if (free && sim.state.coins >= TIERS.airstrip.cost + 60 && sim.build(free.id, 'aviation').ok) return true
+      } else
+        for (const t of owned) {
+          const next = sim.upgradeTarget(t.padId)
+          if (t.state === 'ok' && next && sim.state.coins >= next.cost + 150 && sim.upgrade(t.padId).ok)
+            return true
+        }
+    }
+    // 1.18.3 R6.4 counter：看得到战术（信号塔以上）就在集结时给主攻的口补一座对口工事（每次进攻每条链一座）。
+    if (strategy === 'counter' && sim.act >= 2) {
+      for (const t of ownedOf('recon')) {
+        const next = sim.upgradeTarget(t.padId)
+        if (t.state === 'ok' && next && next.tier <= 3 && next.unlockAct <= sim.act && sim.state.coins >= next.cost + 100)
+          if (sim.upgrade(t.padId).ok) return true
+      }
+      const gate = c.prongs[0]?.gate ?? c.targetGate
+      if ((c.phase === 'muster' || c.phase === 'assault') && gate && sim.intelLevel() >= 2) {
+        const want: ChainId[] = []
+        const has = (...ids: string[]) => c.tactics.some((x) => ids.includes(x))
+        if (has('airRaid', 'combined', 'decapitation')) want.push('air')
+        if (has('bombard', 'suppress', 'combined')) want.push('heavy')
+        if (has('breach', 'fireship')) want.push('shot')
+        for (const chain of want) {
+          const key = `${sim.act}:${c.assault}:${chain}`
+          if (countered.has(key)) continue
+          const free = airSpots(gate).find(
+            (p) => !sim.state.towers.has(p.id) && canBuildOn(chain, p.site) && sim.placementProblem(p.id) === null,
+          )
+          const cost = CHAINS[chain].tiers[0]!.cost
+          if (free && sim.state.coins >= cost + 40 && sim.build(free.id, chain).ok) {
+            countered.add(key)
+            return true
+          }
+        }
+      }
+    }
     let rebuilt = false
     for (const tower of sim.state.towers.values())
       if (tower.state === 'ruin' && sim.rebuild(tower.padId).ok) rebuilt = true
@@ -317,6 +392,13 @@ export function playCampaign(
           return true
       }
     }
+    // 1.18.3 R6：第三幕来直升机和轰炸机，旧的瞭望台 / 排铳打不动：防空先升到这一幕的级（只留 60 的预备）。
+    if (careful && strategy !== 'noAir' && sim.act >= 3)
+      for (const t of ownedOf('air')) {
+        const next = sim.upgradeTarget(t.padId)
+        if (t.state === 'ok' && next && next.unlockAct <= sim.act && sim.state.coins >= next.cost + 60 && sim.upgrade(t.padId).ok)
+          return true
+      }
     // 1.18.3 R5：守备队、修理所解锁了下一级就升（第三幕的机枪班是重装兵唯一的克星：穿甲 ×1.5）。
     if (careful && sim.act >= 3)
       for (const chain of ['garrison'] as const)
@@ -333,7 +415,7 @@ export function playCampaign(
             return true
         }
     // 1.18.3 R5：修理所——第二幕起每个开放的登陆口一座，建在罩住自家工事最多的空地上（舷炮能打垮工事、回血只剩 10%）。
-    if (strategy === 'smart' && repairs && sim.act >= 2 && gatesCovered()) {
+    if (smartLike && repairs && sim.act >= 2 && gatesCovered()) {
       for (const g of order) {
         const have = near(g.id).some((p) => {
           const t = sim.state.towers.get(p.id)

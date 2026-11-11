@@ -11,7 +11,7 @@ import {
   loadRuns,
   saveRun,
 } from './defenseReportStore'
-import { playCampaign } from './defenseTestKit'
+import { playCampaign, playEnsemble } from './defenseTestKit'
 
 /** 战报（1.18.3 战报 v1）：每次进攻一份汇总 + 操作时间线；本地存储与导出。 */
 
@@ -78,11 +78,12 @@ describe('整局战报', () => {
     }
   })
 
-  it('登陆兵变种也按种类记（第三幕有重装兵就记得到）', () => {
-    const act3 = run.reports.filter((r) => r.act === 3)
+  it('登陆兵变种也按种类记（第三幕有登陆兵上岸就记得到）', () => {
+    // 默认开局这一局可能整幕没有运兵船靠岸，所以看 10 种开局合起来的第三幕。
+    const act3 = playEnsemble('smart').flatMap(({ sim }) => sim.recorder.run.reports.filter((r) => r.act === 3))
     const ground = new Set(act3.flatMap((r) => Object.keys(r.pirates)).filter((k) => ENEMIES[k as keyof typeof ENEMIES].ground))
     expect(ground.has('marine')).toBe(true)
-  })
+  }, 120_000)
 })
 
 describe('本地存储与导出', () => {

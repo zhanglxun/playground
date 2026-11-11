@@ -9,6 +9,9 @@ import {
   ESCORT,
   FLEET,
   HARBOR_FLEET,
+  AIR_WING,
+  AIR_WING_TUNING,
+  type WingKind,
   MOBILE,
   type FleetKind,
   type GroundKind,
@@ -170,9 +173,9 @@ export interface Enemy {
  */
 export interface MobileUnit {
   id: number
-  role: 'soldier' | 'boat'
-  /** 士兵：营地那一级（决定兵种与数值）；战斗艇：艇种。 */
-  type: TierId | FleetKind
+  role: 'soldier' | 'boat' | 'plane'
+  /** 士兵：营地那一级（决定兵种与数值）；战斗艇：艇种；飞机（1.18.3 R6）：机种。 */
+  type: TierId | FleetKind | WingKind
   /** 派出它的建筑。 */
   owner: string
   /** 同一座营地的第几名士兵（站位错开）。 */
@@ -191,6 +194,10 @@ export interface MobileUnit {
   /** 战斗艇沿水路走的路点（到了就清空）。 */
   path?: XZ[]
   pathKey?: string
+  /** 飞机：当前离台面的高度（起飞爬升、落回机坪；渲染用）。 */
+  alt?: number
+  /** 飞机：盘旋的相位（弧度）。 */
+  orbit?: number
 }
 
 /**
@@ -288,7 +295,19 @@ export interface Shell {
 }
 
 export type DefenseEvent =
-  | { type: 'shot'; padId: string; x: number; y: number; z: number; weapon: WeaponKind }
+  | {
+      type: 'shot'
+      padId: string
+      x: number
+      y: number
+      z: number
+      weapon: WeaponKind
+      /** 1.18.3 R6：飞机开火——我方飞机的 unit id / 海盗飞机的 enemy id（渲染按模型挂点放枪口火光）。 */
+      plane?: number
+      enemy?: number
+    }
+  /** 1.18.3 R6 指挥链：作战中心下令齐射（半径内的工事同时开火）。 */
+  | { type: 'salvo'; padId: string; x: number; z: number; towers: number }
   /**
    * 弹着：`target` 是先被命中的敌人种类，没命中时按落点是水面还是岸上（音效按它选材质）；
    * `tier` 是我方开火工事的等级（敌方弹为 undefined）。
@@ -360,7 +379,7 @@ export type DefenseEvent =
   /** 1.18.3 R4.3：反舰导弹骚扰命中母船，甲板上的小船被炸掉 `boats` 艘。 */
   | { type: 'harass'; x: number; z: number; boats: number }
   /** 1.18.3 R5：守备队士兵阵亡 / 战斗艇被击沉（过一阵在营地 / 码头边回来）。 */
-  | { type: 'unitDown'; x: number; z: number; role: 'soldier' | 'boat' }
+  | { type: 'unitDown'; x: number; z: number; role: 'soldier' | 'boat' | 'plane' }
   /** 1.18.3 R5：修理所把一座废墟打折自动重建了。 */
   | { type: 'autoRebuild'; padId: string; cost: number }
   /** 1.18.3 R4：护卫舰被击沉（`mother` = 决战里母船被击沉）。 */
@@ -495,11 +514,25 @@ export class DefenseSim {
           // 不造防空的玩家反而因为烟幕挤掉了空袭而 6/10 通关）。
           smoke: blind ? w * 0.5 : 0,
           breach: barred ? w * 0.5 : 0,
+          // 1.18.3 R6：防空和重炮都薄 → 立体强攻；玩家建了「大脑」（指挥链、信号塔以上的侦察、机场）→ 斩首。
+          combined: p.air < TACTIC_TUNING.gap.air && p.plate < TACTIC_TUNING.gap.plate ? w : 0,
+          decapitation: [...this.state.towers.values()].some((t) => {
+            const d = TIERS[t.kind]
+            return (
+              t.state === 'ok' &&
+              (d.chain === 'command' || d.chain === 'aviation' || (d.chain === 'recon' && d.tier >= 3))
+            )
+          })
+            ? w * 0.5
+            : 0,
         }
       },
       onPhase: (phase, c) => {
         if (phase === 'muster') this.checkpoint = this.save()
-        if (phase === 'muster' || phase === 'decisive') this.beginReport()
+        if (phase === 'muster') this.beginReport()
+        // 决战紧跟在第三幕总攻打退之后、同一帧里：等总攻那份按「打退」收尾后再开决战这份
+        // （在 feedRecorder 里），否则总攻那份被记成中途退出、决战那份被「打退」事件提前关掉。
+        if (phase === 'decisive') this.decisiveReportDue = true
         // 决战开始时存一次：决战里退出或失守，从决战开头重来（不用再打一遍第三幕总攻）。
         if (phase === 'decisive') this.checkpoint = this.snapshot()
         if (phase === 'cruise') refreshWrecks(this.state.logistics, c.act, c.totalAssaults)
@@ -863,7 +896,75 @@ export class DefenseSim {
       const at = this.getPad(other.padId)!
       if (Math.hypot(at.x - pad.x, at.z - pad.z) <= aura.radius) bonus = Math.max(bonus, aura.range)
     }
-    return bonus > 0 ? { ...def, range: def.range * (1 + bonus) } : def
+    // 1.18.3 R6 指挥链：半径内射击间隔缩短（多座取最大）。
+    const haste = this.commandOver(pad)?.haste ?? 0
+    if (bonus <= 0 && haste <= 0) return def
+    return { ...def, range: def.range * (1 + bonus), interval: def.interval * (1 - haste) }
+  }
+
+  /** 罩住这个位的指挥链工事里最强的那座（按级）；没有返回 null。 */
+  private commandOver(pad: { x: number; z: number }): (NonNullable<TierDef['command']> & { padId: string }) | null {
+    let best: (NonNullable<TierDef['command']> & { padId: string; tier: number }) | null = null
+    for (const other of this.state.towers.values()) {
+      const def = TIERS[other.kind]
+      if (!def.command || other.state !== 'ok') continue
+      const at = this.getPad(other.padId)!
+      if (Math.hypot(at.x - pad.x, at.z - pad.z) > def.command.radius) continue
+      if (!best || def.tier > best.tier) best = { ...def.command, padId: other.padId, tier: def.tier }
+    }
+    return best
+  }
+
+  /** 指挥链：集火标记（指挥所 → 敌人 id）、齐射计时、这一发有齐射加成的工事。不进存档。 */
+  private readonly marks = new Map<string, number>()
+  private readonly salvoClock = new Map<string, number>()
+  private readonly salvoReady = new Set<string>()
+
+  /**
+   * 指挥链每步：带 `mark` 的给半径（+30 米外沿）内冲得最靠前的敌人打标记；
+   * 带 `salvo` 的在进攻中计时，到点且附近有敌人就让半径内的开火工事立刻开火、这一发加伤害。
+   */
+  private updateCommand(dt: number): void {
+    const s = this.state
+    const battle = s.commander.phase === 'assault' || s.commander.phase === 'decisive'
+    this.marks.clear()
+    for (const tower of s.towers.values()) {
+      const cmd = TIERS[tower.kind].command
+      if (!cmd || tower.state !== 'ok' || (!cmd.mark && !cmd.salvo)) continue
+      const pad = this.getPad(tower.padId)!
+      const reach = cmd.radius + 30
+      let marked: Enemy | null = null
+      let lead = -Infinity
+      for (const e of s.enemies) {
+        if (!e.alive || e.wait > 0) continue
+        const p = enemyPose(e)
+        if (Math.hypot(p.x - pad.x, p.z - pad.z) > reach) continue
+        if (ENEMIES[e.kind].domain === 'surface' && this.concealedAt(p.x, p.z)) continue
+        const progress = e.s / Math.max(1, e.route.length)
+        if (progress > lead) {
+          lead = progress
+          marked = e
+        }
+      }
+      if (cmd.mark && marked) this.marks.set(tower.padId, marked.id)
+      if (!cmd.salvo) continue
+      const clock = (this.salvoClock.get(tower.padId) ?? 0) + (battle ? dt : 0)
+      if (clock < cmd.salvo.every || !marked) {
+        this.salvoClock.set(tower.padId, Math.min(clock, cmd.salvo.every))
+        continue
+      }
+      this.salvoClock.set(tower.padId, 0)
+      let n = 0
+      for (const other of s.towers.values()) {
+        if (other.state !== 'ok' || !TIERS[other.kind].weapon) continue
+        const at = this.getPad(other.padId)!
+        if (Math.hypot(at.x - pad.x, at.z - pad.z) > cmd.radius) continue
+        other.cooldown = 0
+        this.salvoReady.add(other.padId)
+        n++
+      }
+      if (n > 0) this.events.push({ type: 'salvo', padId: tower.padId, x: pad.x, z: pad.z, towers: n })
+    }
   }
 
   /** 这个位能建哪些链（按位类型）。 */
@@ -1363,9 +1464,17 @@ export class DefenseSim {
    * 自动重建、海障被砸、机动单位倒下、护卫舰沉没、导弹骚扰、舷炮、派船、击杀、开火；
    * 一次进攻打完 / 失守 / 通关时收尾。伤害没有事件，在各处直接记（见 `hitEnemy`）。
    */
+  /** 决战开始了、决战那份战报还没开（见 onPhase）。 */
+  private decisiveReportDue = false
+
   private feedRecorder(from: number): void {
     const rec = this.recorder
     const s = this.state
+    // 不经过总攻打退直接进的决战（读档、测试台跳过去）：这里补开。
+    if (this.decisiveReportDue && !this.events.slice(from).some((e) => e.type === 'assaultClear')) {
+      this.decisiveReportDue = false
+      this.beginReport()
+    }
     for (let i = from; i < this.events.length; i++) {
       const e = this.events[i]!
       switch (e.type) {
@@ -1401,7 +1510,7 @@ export class DefenseSim {
           rec.loss('obstaclesBroken')
           break
         case 'unitDown':
-          rec.loss(e.role === 'boat' ? 'boatDowns' : 'soldierDowns')
+          rec.loss(e.role === 'boat' ? 'boatDowns' : e.role === 'plane' ? 'planeDowns' : 'soldierDowns')
           break
         case 'shipSunk':
           if (!e.mother) rec.ship('escortsSunk')
@@ -1414,6 +1523,10 @@ export class DefenseSim {
           break
         case 'assaultClear':
           this.endReport('cleared')
+          if (this.decisiveReportDue) {
+            this.decisiveReportDue = false
+            this.beginReport()
+          }
           break
         case 'victory':
           this.endReport('victory')
@@ -1585,7 +1698,7 @@ export class DefenseSim {
     let targetPad: string | null | undefined
     if (def.bomb) {
       const from = routePose(route, 0)
-      targetPad = this.airTarget(from.x, from.z)
+      targetPad = this.airTarget(from.x, from.z, kind)
       route = this.airRoute(from, targetPad, `air-${this.nextId}`)
     }
     // 远程炮船：开到外海的炮击位置停下，打完驶离。
@@ -1889,14 +2002,23 @@ export class DefenseSim {
   }
 
   /** 空中单位挑目标：离它最近的重炮（炮击 / 重击链）优先，其次别的开火工事，再次其余；没有工事 → null（炸总部）。 */
-  private airTarget(x: number, z: number): string | null {
+  private airTarget(x: number, z: number, kind?: EnemyKind): string | null {
+    // 1.18.3 R6：武装直升机先压防空（防空链、航空队），其余先炸重炮；
+    // 斩首战术里直升机改打「大脑」：指挥链、雷达站（侦察链顶级）、机场。
+    const huntAir = kind ? ENEMIES[kind].hunts === 'air' : false
+    const brain = huntAir && this.state.commander.tactics.includes('decapitation')
     let best: string | null = null
     let bestScore = Infinity
     for (const tower of this.state.towers.values()) {
       if (tower.state !== 'ok') continue
       const def = TIERS[tower.kind]
       const pad = this.getPad(tower.padId)!
-      const rank = def.chain === 'artillery' || def.chain === 'heavy' ? 0 : def.weapon ? 1 : 2
+      const first = brain
+        ? def.chain === 'command' || def.chain === 'aviation' || (def.chain === 'recon' && def.tier >= 3)
+        : huntAir
+          ? def.chain === 'air' || def.chain === 'aviation'
+          : def.chain === 'artillery' || def.chain === 'heavy'
+      const rank = first ? 0 : def.weapon ? 1 : 2
       const score = rank * 1000 + Math.hypot(pad.x - x, pad.z - z)
       if (score < bestScore) {
         bestScore = score
@@ -1923,9 +2045,29 @@ export class DefenseSim {
     const def = ENEMIES[enemy.kind]
     const bomb = def.bomb!
     const s = this.state
+    // 1.18.3 R6 空对空：武装直升机咬住射程里的我方飞机（借 `gunCooldown` 当节拍）。
+    if (def.airToAir && !enemy.fleeing) {
+      enemy.gunCooldown -= dt
+      if (enemy.gunCooldown <= 0) {
+        const plane = this.nearestUnit('plane', pose.x, pose.z, def.airToAir.range)
+        if (plane && (plane.alt ?? 0) > 2) {
+          enemy.gunCooldown = def.airToAir.interval
+          this.hurtUnit(plane, def.airToAir.damage, 'pierce')
+          this.events.push({
+            type: 'shot',
+            weapon: 'bullet',
+            padId: plane.owner,
+            x: pose.x,
+            y: def.altitude ?? 8,
+            z: pose.z,
+            enemy: enemy.id,
+          })
+        }
+      }
+    }
     const tower = enemy.targetPad ? s.towers.get(enemy.targetPad) : undefined
     if ((enemy.targetPad && tower?.state !== 'ok') || (!enemy.targetPad && s.towers.size > 0)) {
-      const next = this.airTarget(pose.x, pose.z)
+      const next = this.airTarget(pose.x, pose.z, enemy.kind)
       if (next !== (enemy.targetPad ?? null)) {
         enemy.targetPad = next
         enemy.route = this.airRoute(pose, next, `air-${enemy.id}-${this.nextId++}`)
@@ -2091,7 +2233,7 @@ export class DefenseSim {
   /** 让场上的机动单位与建筑对上：营地出士兵、码头出战斗艇；建筑没了、成了废墟，单位跟着撤。 */
   private syncUnits(): void {
     const s = this.state
-    const want: { owner: string; role: MobileUnit['role']; type: TierId | FleetKind; slot: number; hp: number }[] = []
+    const want: { owner: string; role: MobileUnit['role']; type: MobileUnit['type']; slot: number; hp: number }[] = []
     for (const tower of s.towers.values()) {
       if (tower.state !== 'ok') continue
       const def = TIERS[tower.kind]
@@ -2100,6 +2242,10 @@ export class DefenseSim {
           want.push({ owner: tower.padId, role: 'soldier', type: tower.kind, slot: k, hp: def.garrison.hp })
       const fleet = HARBOR_FLEET[tower.kind]
       if (fleet) want.push({ owner: tower.padId, role: 'boat', type: fleet, slot: 0, hp: FLEET[fleet].hp })
+      // 1.18.3 R6 航空队：每种飞机一架（直升机坪保留机场的双翼机，占 0 号位）。
+      def.airwing?.forEach((wing, k) =>
+        want.push({ owner: tower.padId, role: 'plane', type: wing, slot: k, hp: AIR_WING[wing].hp }),
+      )
     }
     const key = (u: { owner: string; slot: number; role: string }) => `${u.role}:${u.owner}:${u.slot}`
     const have = new Map(s.units.map((u) => [key(u), u]))
@@ -2132,6 +2278,7 @@ export class DefenseSim {
         cooldown: 0.5,
         down: 0,
         fighting: false,
+        ...(w.role === 'plane' ? { alt: 0, orbit: unit(this.nextId, 5) * Math.PI * 2 } : {}),
       })
     }
     s.units = next
@@ -2157,11 +2304,17 @@ export class DefenseSim {
    * 2026-11-11 扫参：士兵按轻型算时 8 个登陆兵一秒多砍倒一个，整队只拖得住 3–5 秒，建了不如多建一座炮。
    */
   private hurtUnit(u: MobileUnit, damage: number, dtype: DamageType | undefined): void {
-    const armor: ArmorClass = 'shield'
+    // 飞机按飞行器算（防空、机枪打它都疼）。
+    const armor: ArmorClass = u.role === 'plane' ? 'flyer' : 'shield'
     u.hp -= damage * (dtype ? damageMultiplier(dtype, armor) : 1)
     if (u.hp > 0) return
     u.hp = 0
-    u.down = u.role === 'boat' ? MOBILE.boatRespawn : MOBILE.soldierRespawn
+    u.down =
+      u.role === 'boat'
+        ? MOBILE.boatRespawn
+        : u.role === 'plane'
+          ? AIR_WING_TUNING.respawn
+          : MOBILE.soldierRespawn
     u.fighting = false
     u.path = undefined
     u.pathKey = undefined
@@ -2182,12 +2335,106 @@ export class DefenseSim {
         u.x = at[0]
         u.z = at[1]
         u.hp = u.maxHp
+        if (u.role === 'plane') u.alt = 0
       }
       u.cooldown -= dt
       u.fighting = false
       if (u.role === 'soldier') this.stepSoldier(u, dt)
+      else if (u.role === 'plane') this.stepPlane(u, dt)
       else this.stepFleetBoat(u, c.phase === 'muster' || c.phase === 'assault' || c.phase === 'decisive', dt)
     }
+  }
+
+  /**
+   * 飞机（1.18.3 R6 航空队）：巡逻半径内有够得着的敌人就起飞去截（按 `prefer` 排，同档最近的），
+   * 追到射程 80% 以内绕着它打；没活干就回机场——双翼机在机场上空盘旋，直升机落回机坪。
+   * 岛上有雷达站时巡逻半径放大（雷达引导截击）。
+   */
+  private stepPlane(u: MobileUnit, dt: number): void {
+    const def = AIR_WING[u.type as WingKind]
+    const pad = this.getPad(u.owner)!
+    let radar = false
+    for (const t of this.state.towers.values()) if (t.kind === 'radar' && t.state === 'ok') radar = true
+    const patrol = def.patrol * (radar ? AIR_WING_TUNING.radarPatrol : 1)
+    let target: Enemy | null = null
+    let rank = Infinity
+    let bestD = Infinity
+    for (const e of this.state.enemies) {
+      if (!e.alive || e.wait > 0) continue
+      const edef = ENEMIES[e.kind]
+      if (!def.targets.includes(edef.domain)) continue
+      const p = enemyPose(e)
+      if (Math.hypot(p.x - pad.x, p.z - pad.z) > patrol) continue
+      if (edef.domain === 'surface' && this.concealedAt(p.x, p.z)) continue
+      const d = Math.hypot(p.x - u.x, p.z - u.z)
+      const at = def.prefer.indexOf(this.armorOf(e))
+      const r = (def.preferKinds?.includes(e.kind) ? -1 : 0) + (at < 0 ? def.prefer.length : at)
+      if (r < rank || (r === rank && d < bestD)) {
+        rank = r
+        bestD = d
+        target = e
+      }
+    }
+    const climb = 6 * dt
+    let gx: number
+    let gz: number
+    let cruise: number
+    if (target) {
+      const p = enemyPose(target)
+      // 绕目标打：半径取射程的一半，边绕边开火（双翼机绕得快，直升机几乎悬停）。
+      u.orbit = (u.orbit ?? 0) + dt * (u.type === 'biplane' ? 1.4 : 0.4)
+      const r = def.range * 0.5
+      gx = p.x + Math.cos(u.orbit) * r
+      gz = p.z + Math.sin(u.orbit) * r
+      cruise = def.altitude
+    } else if (u.type === 'biplane') {
+      u.orbit = (u.orbit ?? 0) + dt * 0.9
+      gx = pad.x + Math.cos(u.orbit) * AIR_WING_TUNING.loiter
+      gz = pad.z + Math.sin(u.orbit) * AIR_WING_TUNING.loiter
+      cruise = def.altitude
+    } else {
+      gx = pad.x
+      gz = pad.z
+      cruise = Math.hypot(pad.x - u.x, pad.z - u.z) > 1 ? def.altitude : 0
+    }
+    // 先爬升再走：直升机在机坪上要升到一半高度才动。
+    const alt = u.alt ?? 0
+    u.alt = alt < cruise ? Math.min(cruise, alt + climb) : Math.max(cruise, alt - climb)
+    const d = Math.hypot(gx - u.x, gz - u.z)
+    if (d > 0.01 && u.alt >= def.altitude * 0.5) {
+      const step = Math.min(d, def.speed * dt)
+      u.x += ((gx - u.x) / d) * step
+      u.z += ((gz - u.z) / d) * step
+      u.yaw = Math.atan2(-(gz - u.z), gx - u.x)
+    }
+    if (!target) return
+    const p = enemyPose(target)
+    const dist = Math.hypot(p.x - u.x, p.z - u.z)
+    if (dist > def.range || u.alt < def.altitude * 0.5) return
+    u.fighting = true
+    if (u.cooldown > 0 || this.state.shells.length >= LIMITS.projectiles) return
+    u.cooldown = def.interval
+    const edef = ENEMIES[target.kind]
+    const ey = edef.domain === 'air' ? (edef.altitude ?? 8) : edef.ground ? 0.9 : -11.6
+    const weapon = def.damageType === 'pierce' ? 'bullet' : 'shell'
+    this.state.shells.push({
+      id: this.nextId++,
+      weapon,
+      dtype: def.damageType,
+      damage: def.damage,
+      splash: def.splash,
+      targetEnemy: target.id,
+      source: `plane:${u.type}`,
+      sx: u.x,
+      sy: u.alt,
+      sz: u.z,
+      ex: p.x,
+      ez: p.z,
+      ey,
+      t: 0,
+      duration: Math.max(0.15, dist / 60),
+    })
+    this.events.push({ type: 'shot', weapon, padId: u.owner, x: u.x, y: u.alt, z: u.z, plane: u.id })
   }
 
   /** 士兵：走到行军路上的岗位站好，打射程里的登陆兵。 */
@@ -2829,6 +3076,7 @@ export class DefenseSim {
   }
 
   private updateTowers(dt: number): void {
+    this.updateCommand(dt)
     for (const tower of this.state.towers.values()) {
       tower.recoil = Math.max(0, tower.recoil - dt * 4)
       if (tower.state !== 'ok') continue
@@ -2862,6 +3110,21 @@ export class DefenseSim {
           targetRank = rank
         }
       }
+      // 1.18.3 R6 集火标记：罩住它的指挥所标了谁，够得着就改打谁（伤害加成在开火时算）。
+      const cmd = this.commandOver(pad)
+      let marked = false
+      const markId = cmd?.mark ? this.marks.get(cmd.padId) : undefined
+      if (markId !== undefined && target?.id !== markId) {
+        const m = this.state.enemies.find((e) => e.id === markId && e.alive)
+        if (m && this.reaches(def, ENEMIES[m.kind])) {
+          const p = enemyPose(m)
+          if (Math.hypot(p.x - pad.x, p.z - pad.z) <= def.range) {
+            target = m
+            targetRank = 0
+            marked = true
+          }
+        }
+      } else if (markId !== undefined) marked = true
       // 1.18.3 R4：母船与护卫舰（巨构）也是目标。重击链优先打它们（仅次于铁甲），别的链只在没有船可打时才打。
       // 决战之外母船船体到了保底就不再浪费炮弹。
       const ship =
@@ -2890,11 +3153,14 @@ export class DefenseSim {
       const sz =
         pad.z + (Math.sin(tower.angle) * muzzle[0] + Math.cos(tower.angle) * muzzle[2]) * scale
       const sy = (pad.lift ?? 0) + (anchor.headY + muzzle[1]) * scale
+      // 指挥链加成：打集火标记的目标 +mark，齐射这一发 +bonus。
+      const salvo = this.salvoReady.delete(tower.padId) ? (cmd?.salvo?.bonus ?? 0) : 0
+      const boost = (marked && !ship ? 1 + (cmd?.mark ?? 0) : 1) * (1 + salvo)
       this.state.shells.push({
         weapon: def.weapon,
         dtype: def.damageType ?? undefined,
         ignite: def.ignite,
-        damage: def.damage,
+        damage: def.damage * boost,
         splash: ship ? 0 : def.splash,
         ...(ship ? { targetShip: ship.id } : { targetEnemy: target!.id }),
         tier: tower.kind,

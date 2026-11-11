@@ -1,5 +1,5 @@
 import { autocannon, howitzer, torpedo } from './tierBranches'
-import { horn, commandpost, opscenter, jammer, obsballoon, airstrip, helipad, ourbiplane, ourheli, gunheli, seabomber, lander, rocketboat, jamship, submarine } from './modernForces'
+import { horn, commandpost, opscenter, jammer, obsballoon, airstrip, helipad, ourbiplane, ourheli, gunheli, seabomber, rocketboat, jamship, submarine } from './modernForces'
 import { guardboat, gunsloop, torpedoboat, militia, musketeers, mgsquad, workshop, engineers, sappercamp, SOLDIERS } from './mobileForces'
 import { firearrow, naphtha, hotshot, incendiary, stakes, chain, mine, smartmine, ram, sapper, smokeboat } from './fireObstacles'
 import { kite, bomballoon, bombketch, volley, barrage } from './airRemote'
@@ -10,6 +10,7 @@ import { createTierModel } from './tiers'
 import * as THREE from 'three'
 import { createTowerModel } from './towers'
 import { createBoatModel } from './boats'
+import { createPolyforkLandingCraft } from './polyforkLandingCraft'
 import { createFireshipModel } from './fireship'
 import { createPatrolBoat, LOGISTICS_UNIT_BUILDERS } from './logisticsUnits'
 import { paint } from './legacy'
@@ -23,7 +24,7 @@ export const TOWER_MODELS: Record<string, () => TowerModel> = {
 }
 export const BOAT_MODELS: Record<string, () => BoatModel> = {
   bombketch,
-  ram, sapper, smokeboat, guardboat, gunsloop, torpedoboat, lander, rocketboat, jamship, submarine,
+  ram, sapper, smokeboat, guardboat, gunsloop, torpedoboat, lander: createPolyforkLandingCraft, rocketboat, jamship, submarine,
   skiff: () => createBoatModel('skiff'),
   longboat: () => createBoatModel('longboat'),
   gunboat: () => createBoatModel('gunboat'),

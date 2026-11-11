@@ -15,6 +15,7 @@ import {
   type ActId,
   type WeaponKind,
   type EnemyKind,
+  type WingKind,
 } from './defenseData'
 import { PADS } from './defensePads'
 import type { LogisticsState } from './defenseLogistics'
@@ -42,7 +43,7 @@ import {
   patrolBoatGeometry,
   wreckMarkerGeometry,
 } from './defenseUnitModels'
-import type { SeaObstacleModel, TierModel } from './models/contract'
+import type { AirUnitModel, SeaObstacleModel, TierModel } from './models/contract'
 import { bowWaveKit, foamPatchKit } from '../../shared/naval/geometry'
 import { GROUND_Y, cliffHeightAt } from '../cliffFortressLand'
 
@@ -784,8 +785,47 @@ export function createDefenseRenderer(): DefenseRenderer {
   // ---- 敌人：每种一个实例化批次，外加一批血条 ----
   // 船才有船模型；登陆兵（`ground`）单独用船员小人，见下面的 `marineMesh`。
   const boatKinds = (Object.keys(ENEMIES) as EnemyKind[]).filter((k) => !ENEMIES[k].ground)
-  // 空中单位（风筝、气球）走 Codex 的 `AIR_MODELS`（机腹为原点）；没注册的用灰盒。这里只取机体，
-  // 旋转件（直升机旋翼）等 R6 有了带旋翼的单位再接。`mast[1]` 借来当血条高度。
+  // 空中单位走 Codex 的 `AIR_MODELS`（机腹为原点）；没注册的用灰盒。机体进敌人批次，
+  // 1.18.3 R6：旋翼 / 螺旋桨单独一个批次，按 `rotorPivot`、`rotorAxis` 每帧转（见 `airRotors`）。
+  // `mast[1]` 借来当血条高度；`hardpoint` 放枪口火光。
+  const airRotors = new Map<
+    string,
+    { mesh: THREE.InstancedMesh; pivot: THREE.Vector3; axis: THREE.Vector3; speed: number }
+  >()
+  const airHardpoints = new Map<string, THREE.Vector3>()
+  const rotorBatch = (id: string, m: AirUnitModel, cap: number) => {
+    airHardpoints.set(id, new THREE.Vector3(...m.hardpoint))
+    if (!m.rotor || !m.rotorPivot) {
+      m.rotor?.dispose()
+      return
+    }
+    const mesh = new THREE.InstancedMesh(track(m.rotor), vertexMat, cap)
+    mesh.count = 0
+    mesh.visible = false
+    mesh.frustumCulled = false
+    mesh.name = `旋翼/${id}`
+    root.add(mesh)
+    airRotors.set(id, {
+      mesh,
+      pivot: new THREE.Vector3(...m.rotorPivot),
+      axis: m.rotorAxis === 'y' ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0),
+      // 直升机旋翼慢一点（看得清桨叶），螺旋桨快。
+      speed: m.rotorAxis === 'y' ? 16 : 34,
+    })
+  }
+  /** 上一帧的模拟状态：事件特效要按单位 id 找飞机（挂点火光）。 */
+  let lastState: DefenseSim['state'] | null = null
+  const rotorQ = new THREE.Quaternion()
+  const rotorM = new THREE.Matrix4()
+  const rotorT = new THREE.Matrix4()
+  /** 把旋翼画在机体矩阵 `body` 上：机体 × 平移到轴心 × 绕轴转。 */
+  const placeRotor = (id: string, body: THREE.Matrix4, t: number, phase: number) => {
+    const r = airRotors.get(id)
+    if (!r || r.mesh.count >= r.mesh.instanceMatrix.count) return
+    rotorQ.setFromAxisAngle(r.axis, t * r.speed + phase)
+    rotorT.makeRotationFromQuaternion(rotorQ).setPosition(r.pivot)
+    r.mesh.setMatrixAt(r.mesh.count++, rotorM.multiplyMatrices(body, rotorT))
+  }
   const airModel = (id: EnemyKind) => {
     const build = Object.hasOwn(AIR_MODELS, id) ? AIR_MODELS[id] : undefined
     if (!build) {
@@ -800,7 +840,7 @@ export function createDefenseRenderer(): DefenseRenderer {
       return { geometry: geometry.toNonIndexed(), mast: [0, 1.4, 0] as const }
     }
     const m = build()
-    m.rotor?.dispose()
+    rotorBatch(id, m, MAX_ENEMIES)
     return { geometry: m.body, mast: [0, m.height + 0.6, 0] as const }
   }
   const boatModels = new Map<
@@ -873,6 +913,26 @@ export function createDefenseRenderer(): DefenseRenderer {
   const fleetMeshes = new Map<string, THREE.InstancedMesh>()
   for (const kind of ['guardboat', 'gunsloop', 'torpedoboat'] as const)
     fleetMeshes.set(kind, groupMesh(track(getBoatModel(kind).geometry), `舰队/${kind}`, 4))
+  // 1.18.3 R6：我方航空队（双翼机、直升机），机体与旋翼各一个小批次。
+  const PLANE_MODEL: Record<WingKind, string> = { biplane: 'ourbiplane', heli: 'ourheli' }
+  // 同时最多画几架（每种）：4 座机场就满了，再多的不画（面数预算贴线，见 defenseRender.test 最坏情形）。
+  const PLANE_CAP = 4
+  const planeMeshes = new Map<string, THREE.InstancedMesh>()
+  for (const [wing, id] of Object.entries(PLANE_MODEL)) {
+    const m = AIR_MODELS[id]!()
+    planeMeshes.set(wing, groupMesh(track(m.body), `航空队/${wing}`, PLANE_CAP))
+    rotorBatch(id, m, PLANE_CAP)
+  }
+  /** 飞机的挂点在世界里的位置（枪口火光）。 */
+  const hardpointWorld = (id: string, x: number, y: number, z: number, yaw: number) => {
+    const hp = airHardpoints.get(id)
+    if (!hp) return { x, y, z }
+    const c = Math.cos(yaw)
+    const s = Math.sin(yaw)
+    return { x: x + hp.x * c + hp.z * s, y: y + hp.y, z: z - hp.x * s + hp.z * c }
+  }
+  const planeY = (u: { x: number; z: number; alt?: number }) =>
+    Math.max(GROUND_Y + (u.alt ?? 0), walkY(u.x, u.z) + 0.25 + Math.min(u.alt ?? 0, 1))
 
   // ---- 炮弹 ----
   const projectileMeshes = {} as Record<WeaponKind, THREE.InstancedMesh>
@@ -1246,9 +1306,23 @@ export function createDefenseRenderer(): DefenseRenderer {
             burst(e.x, GROUND_Y + 0.9, e.z, n, [0.55, 1, 0.5], 3, 1.4)
           continue
         }
-        if (e.type === 'shot' && (e.weapon === 'shell' || e.weapon === 'bullet')) {
+        if (e.type === 'shot' && (e.plane !== undefined || e.enemy !== undefined)) {
+          // 1.18.3 R6：飞机开火——火光放在模型的挂点上（细圆点，不加烟）。
+          const u = e.plane !== undefined ? lastState?.units.find((x) => x.id === e.plane) : undefined
+          const en = e.enemy !== undefined ? lastState?.enemies.find((x) => x.id === e.enemy) : undefined
+          let at = { x: e.x, y: GROUND_Y + e.y, z: e.z }
+          if (u) at = hardpointWorld(PLANE_MODEL[u.type as WingKind], u.x, planeY(u), u.z, u.yaw)
+          else if (en) {
+            const p = enemyPose(en)
+            at = hardpointWorld(en.kind, p.x, GROUND_Y + e.y, p.z, Math.atan2(-p.dz, p.dx))
+          }
+          burst(at.x, at.y, at.z, 5, [1, 0.85, 0.5], 3, 1.2)
+        } else if (e.type === 'shot' && (e.weapon === 'shell' || e.weapon === 'bullet')) {
           burst(e.x, GROUND_Y + e.y, e.z, 8, [1, 0.85, 0.5], 4, 3)
           burst(e.x, GROUND_Y + e.y, e.z, 5, [0.75, 0.75, 0.75], 2, 1.4)
+        } else if (e.type === 'salvo') {
+          // 1.18.3 R6 指挥链齐射：作战中心上空一圈金色细点（号令信号）。
+          burst(e.x, GROUND_Y + 6, e.z, 14, [1, 0.85, 0.35], 5, 1.6)
         } else if (e.type === 'enemyShot') {
           burst(e.x, 1.2, e.z, 4, e.weapon === 'shell' ? [1, 0.65, 0.2] : [0.9, 0.8, 0.55], 1, 0.5)
         } else if (e.type === 'broadside' && (e.small || e.missile)) {
@@ -1307,6 +1381,7 @@ export function createDefenseRenderer(): DefenseRenderer {
     },
     update(sim, extra, dt, selectedPad, armed) {
       const state = sim.state
+      lastState = state
       const c = state.commander
       refreshDashes(
         c.act,
@@ -1619,6 +1694,7 @@ export function createDefenseRenderer(): DefenseRenderer {
       let marines = 0
       let plain = 0
       for (const m of Object.values(variantMeshes)) m!.count = 0
+      for (const r of airRotors.values()) r.mesh.count = 0
       const t = performance.now() / 1000
       for (const enemy of state.enemies) {
         const def = ENEMIES[enemy.kind]
@@ -1686,6 +1762,8 @@ export function createDefenseRenderer(): DefenseRenderer {
         const mesh = enemyMeshes[enemy.kind]
         const i = counts[enemy.kind]++
         mesh.setMatrixAt(i, m4.compose(tmpP, tmpQ, tmpS))
+        // 旋翼：被击落的停转（往下掉时不再转）。
+        if (air) placeRotor(enemy.kind, m4, enemy.alive ? t : 0, enemy.id)
         const hurtFrac = enemy.hp / enemy.maxHp
         if (enemy.flash > 0) color.setRGB(2.2, 1.6, 1.1)
         else if (enemy.role === 'scout')
@@ -1725,9 +1803,33 @@ export function createDefenseRenderer(): DefenseRenderer {
         if (m!.instanceColor) m!.instanceColor.needsUpdate = true
       }
       // 1.18.3 R5：守备队士兵、战斗艇。
-      for (const m of [...guardMeshes.values(), ...fleetMeshes.values()]) m.count = 0
+      for (const m of [...guardMeshes.values(), ...fleetMeshes.values(), ...planeMeshes.values()]) m.count = 0
       for (const u of state.units) {
         if (u.down > 0) continue
+        if (u.role === 'plane') {
+          // 1.18.3 R6：我方飞机。飞着的双翼机朝转弯内侧压一点坡度；停在机坪上的直升机旋翼慢转。
+          const mesh = planeMeshes.get(u.type)
+          if (!mesh || mesh.count >= PLANE_CAP) continue
+          const y = planeY(u)
+          tmpQ.setFromAxisAngle(yAxis, u.yaw)
+          if (u.type === 'biplane' && (u.alt ?? 0) > 2)
+            tmpQ.multiply(new THREE.Quaternion().setFromAxisAngle(xAxis, -0.35))
+          tmpP.set(u.x, y, u.z)
+          tmpS.setScalar(1)
+          m4.compose(tmpP, tmpQ, tmpS)
+          mesh.setMatrixAt(mesh.count++, m4)
+          const id = PLANE_MODEL[u.type as WingKind]
+          placeRotor(id, m4, (u.alt ?? 0) > 0.2 ? t : t * 0.15, u.id)
+          if (u.hp < u.maxHp && bars < barCap) {
+            const f = u.hp / u.maxHp
+            tmpQ.setFromAxisAngle(yAxis, Math.PI / 4)
+            tmpP.set(u.x, y + 3, u.z)
+            tmpS.set(Math.max(0.05, f) * 0.6, 1, 1)
+            healthBars.setMatrixAt(bars, m4.compose(tmpP, tmpQ, tmpS))
+            healthBars.setColorAt(bars++, color.setRGB(0.3, 0.75, 0.85))
+          }
+          continue
+        }
         if (u.role === 'soldier') {
           const mesh = guardMeshes.get(`${u.type}/${u.fighting ? 2 : 0}`)
           if (!mesh || mesh.count >= 24) continue
@@ -1760,9 +1862,13 @@ export function createDefenseRenderer(): DefenseRenderer {
           }
         }
       }
-      for (const m of [...guardMeshes.values(), ...fleetMeshes.values()]) {
+      for (const m of [...guardMeshes.values(), ...fleetMeshes.values(), ...planeMeshes.values()]) {
         m.visible = m.count > 0
         m.instanceMatrix.needsUpdate = true
+      }
+      for (const r of airRotors.values()) {
+        r.mesh.visible = r.mesh.count > 0
+        r.mesh.instanceMatrix.needsUpdate = true
       }
       if (marineMesh.instanceColor) marineMesh.instanceColor.needsUpdate = true
       // 母船、护卫舰的血条（1.18.3 R4）：画在船的上空，母船的宽一些。
@@ -1894,6 +2000,9 @@ export function createDefenseRenderer(): DefenseRenderer {
         m.dispose(),
       )
       for (const mesh of Object.values(enemyMeshes)) mesh.dispose()
+      // 1.18.3 R6：旋翼与我方飞机批次（几何已经在 `track` 里释放）。
+      for (const r of airRotors.values()) r.mesh.dispose()
+      for (const m of planeMeshes.values()) m.dispose()
       dots.dispose()
       gateRings.dispose()
       for (const g of [ship.hull, ship.rig, ship.flag, ship.sails, escortModel.geometry])

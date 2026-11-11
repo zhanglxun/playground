@@ -1,5 +1,9 @@
 import * as THREE from 'three'
+import ambulance from './polyfork/optimized/air-ambulance-helicopter-ed9acc.json'
+import { bakedGeometry } from './polyfork/geometry'
 import { createHeliKits } from '../../../coralArchipelago/rigHeli/heliModel'
+import { buildSeaplane } from '../../../../rendering/facilities/facilityModels/seaplaneDockModel'
+import { createFacilityModelParts, disposeFacilityModelParts } from '../../../../rendering/facilities/facilityModels/facilityModelCtx'
 import { buildBalloonEnvelopeProfile } from '../../../../rendering/facilities/facilityModels/hotAirBalloonModel'
 import { box, paint } from './legacy'
 import { merge } from './towers'
@@ -16,23 +20,99 @@ function air(body:THREE.BufferGeometry,rotor:THREE.BufferGeometry,pivot:Point,ax
   else {bounds.min.y=Math.min(bounds.min.y,pivot[1]-radius);bounds.max.y=Math.max(bounds.max.y,pivot[1]+radius);bounds.min.z=Math.min(bounds.min.z,pivot[2]-radius);bounds.max.z=Math.max(bounds.max.z,pivot[2]+radius)}
   const size=bounds.getSize(new THREE.Vector3());return {body,rotor,rotorPivot:pivot,rotorAxis:axis,hardpoint,length:size.x,width:size.z,height:size.y}
 }
-function kitGeometry(positions:number[],colour:number):THREE.BufferGeometry {const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));g.rotateY(Math.PI/2);return paint(g,colour)}
-function helicopter(pirate:boolean):AirUnitModel {
-  const kit=createHeliKits(), c=pirate?dark:white
-  const frame=kitGeometry(kit.body.positions,c),tail=kitGeometry(kit.tail.kit.positions,pirate?red:cyan)
-  const tp=new THREE.Vector3(...kit.tail.pivot).applyAxisAngle(new THREE.Vector3(0,1,0),Math.PI/2);tail.translate(tp.x,tp.y,tp.z)
-  frame.computeBoundingBox();const lift=-frame.boundingBox!.min.y;frame.translate(0,lift,0);tail.translate(0,lift,0)
-  const parts=[frame,tail]
-  if(pirate){
-    for(const z of [-0.8,0.8]) parts.push(box(0.9,0.25,0.3,0,0.8,z,red),box(0.08,0.18,0.19,0.5,0.8,z,0x1b1d1d))
-    parts.push(box(.35,.3,.04,-.65,1.3,.57,white),box(.08,.08,.05,-.73,1.34,.6,dark),box(.08,.08,.05,-.57,1.34,.6,dark))
-  } else parts.push(box(0.5,0.2,0.06,-0.65,1.1,0.52,cyan))
-  const body=merge(parts);body.computeBoundingBox()
-  const rotor=kitGeometry(kit.main.kit.positions,pirate?dark:cyan)
-  const p=new THREE.Vector3(...kit.main.pivot).applyAxisAngle(new THREE.Vector3(0,1,0),Math.PI/2);p.y+=lift
-  return air(body,rotor,[p.x,p.y,p.z],'y',[body.boundingBox!.max.x,0.9,0])
+function kitGeometry(positions: number[], colors: number[]): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  g.computeVertexNormals()
+  g.rotateY(Math.PI / 2)
+  return g
 }
-export const ourheli=()=>helicopter(false);export const gunheli=()=>helicopter(true)
+/** Use the same ice-helicopter geometry and vertex colours as the park model. */
+function helicopter(): AirUnitModel {
+  const kit = createHeliKits()
+  const frame = kitGeometry(kit.body.positions, kit.body.colors)
+  const tail = kitGeometry(kit.tail.kit.positions, kit.tail.kit.colors)
+  const tp = new THREE.Vector3(...kit.tail.pivot).applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2)
+  tail.translate(tp.x, tp.y, tp.z)
+  frame.computeBoundingBox()
+  const lift = -frame.boundingBox!.min.y
+  frame.translate(0, lift, 0)
+  tail.translate(0, lift, 0)
+  const body = merge([frame, tail])
+  body.computeBoundingBox()
+  const rotor = kitGeometry(kit.main.kit.positions, kit.main.kit.colors)
+  const p = new THREE.Vector3(...kit.main.pivot).applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2)
+  p.y += lift
+  return air(body, rotor, [p.x, p.y, p.z], 'y', [body.boundingBox!.max.x, body.boundingBox!.min.y, 0])
+}
+/** The player helicopter uses the Polyfork ambulance airframe and independent main rotor. */
+export function ourheli(): AirUnitModel {
+  const scale = .36
+  const pivot = new THREE.Vector3(0, 3.052999207936227, 1.6100001811981204)
+  const pieces = Object.entries(ambulance.meshes).filter(([name]) => name !== 'mesh_2-2').map(([, mesh]) => bakedGeometry(mesh, ambulance))
+  const body = merge(pieces)
+  const rotor = bakedGeometry(ambulance.meshes['mesh_2-2'], ambulance).translate(-pivot.x, -pivot.y, -pivot.z)
+  body.rotateY(Math.PI / 2).scale(scale, scale, scale)
+  rotor.rotateY(Math.PI / 2).scale(scale, scale, scale)
+  pivot.applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2).multiplyScalar(scale)
+  body.computeBoundingBox()
+  const lift = -body.boundingBox!.min.y
+  body.translate(0, lift, 0)
+  pivot.y += lift
+  body.computeBoundingBox()
+  body.userData.asset = {credit: ambulance.credit, license: ambulance.license, sourceUrl: ambulance.sourceUrl, sha256: ambulance.sha256}
+  rotor.userData.asset = {...body.userData.asset}
+  return air(body, rotor, [pivot.x,pivot.y,pivot.z], 'y', [body.boundingBox!.max.x,body.boundingBox!.min.y,0])
+}
+export const gunheli = helicopter
+
+/** Copy the original lagoon aircraft's meshes into owned, vertex-coloured geometry. */
+function seaplane(): AirUnitModel {
+  const parts = createFacilityModelParts('Combat seaplane source')
+  const plane = new THREE.Group()
+  parts.group.add(plane)
+  buildSeaplane(parts, plane)
+  parts.group.updateMatrixWorld(true)
+  const prop = parts.spinningParts.find(part => part.object.name === 'Propeller')
+  if (!prop) { disposeFacilityModelParts(parts); throw new Error('水上飞机缺少螺旋桨') }
+  const propObject = prop.object
+  const scale = 0.8
+  const rotation = new THREE.Matrix4().makeRotationY(Math.PI / 2)
+  const relative = new THREE.Matrix4()
+  function collect(root: THREE.Object3D, frame: THREE.Object3D, skip?: THREE.Object3D): THREE.BufferGeometry {
+    const inverse = new THREE.Matrix4().copy(frame.matrixWorld).invert()
+    const geometries: THREE.BufferGeometry[] = []
+    root.traverse(object => {
+      if (!(object instanceof THREE.Mesh)) return
+      for (let node: THREE.Object3D | null = object; node && node !== root; node = node.parent) if (node === skip) return
+      const mesh = object as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
+      // Tiny decorative wing lights and the propeller hub are below combat-camera
+      // resolution; omitting them keeps the source airframe within its budget.
+      if (parts.runningLights.some(light => light.material === mesh.material)) return
+      if (root === propObject && mesh.geometry.type === 'SphereGeometry') return
+      const geometry = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone()
+      relative.multiplyMatrices(inverse, mesh.matrixWorld)
+      geometry.applyMatrix4(relative).applyMatrix4(rotation).scale(scale, scale, scale)
+      geometry.deleteAttribute('uv')
+      const colour = mesh.material.color
+      const colors = new Float32Array(geometry.getAttribute('position').count * 3)
+      for (let i = 0; i < colors.length; i += 3) { colors[i] = colour.r; colors[i + 1] = colour.g; colors[i + 2] = colour.b }
+      geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+      geometries.push(geometry)
+    })
+    return merge(geometries)
+  }
+  try {
+    const body = collect(plane, plane, propObject)
+    const rotor = collect(propObject, propObject)
+    const pivot = new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().copy(plane.matrixWorld).invert().multiply(propObject.matrixWorld)).applyMatrix4(rotation).multiplyScalar(scale)
+    body.computeBoundingBox()
+    return air(body, rotor, [pivot.x, pivot.y, pivot.z], 'x', [0, body.boundingBox!.min.y, 0])
+  } finally {
+    disposeFacilityModelParts(parts)
+  }
+}
 function plane(sea:boolean):AirUnitModel {
   // Rebuild the source facility's tapered fuselage, wings and separate propeller at reduced detail.
   const c=sea?dark:white, accent=sea?red:cyan
@@ -42,7 +122,7 @@ function plane(sea:boolean):AirUnitModel {
   const rotor=merge([box(0.08,1.6,0.12,0,0,0,accent),box(0.08,0.12,1.6,0,0,0,accent)])
   return air(merge(p),rotor,[1.9,0.9,0],'x',sea?[0.1,0.2,0]:[1.85,0.9,0])
 }
-export const ourbiplane=()=>plane(false);export const seabomber=()=>plane(true)
+export const ourbiplane=()=>plane(false);export const seabomber=seaplane
 
 type Station='horn'|'commandpost'|'opscenter'|'jammer'|'obsballoon'|'airstrip'|'helipad'
 function station(id:Station):TierModel {

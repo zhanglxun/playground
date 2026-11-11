@@ -108,6 +108,8 @@ export interface BattleReport {
     obstaclesBroken: number
     soldierDowns: number
     boatDowns: number
+    /** 1.18.3 R6：我方飞机被击落几次。 */
+    planeDowns: number
   }
   mothership: {
     hullBefore: number
@@ -245,7 +247,7 @@ export class BattleRecorder {
       defense: Object.fromEntries(
         Object.entries(start.counts).map(([k, n]) => [k, { count: n, shots: 0, damage: 0, kills: 0, killsBy: {} }]),
       ),
-      losses: { towersLost: 0, autoRebuilt: 0, obstaclesBroken: 0, soldierDowns: 0, boatDowns: 0 },
+      losses: { towersLost: 0, autoRebuilt: 0, obstaclesBroken: 0, soldierDowns: 0, boatDowns: 0, planeDowns: 0 },
       mothership: {
         hullBefore: start.hull,
         hullAfter: start.hull,
