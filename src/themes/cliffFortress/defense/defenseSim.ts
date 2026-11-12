@@ -1457,6 +1457,33 @@ export class DefenseSim {
     this.tickInner(dt)
     if (playing) this.clock += dt
     this.feedRecorder(mark)
+    if (this.recorder.recording) this.samplePressure()
+  }
+
+  /** 战报：这一步场上的海盗离总部多近、走了多远、同时有几个（R6.5：分清「碾压」与「险胜」）。 */
+  private samplePressure(): void {
+    let alive = 0
+    let closest = Infinity
+    let deepest = 0
+    for (const e of this.state.enemies) {
+      if (!e.alive || e.role !== 'assault' || e.wait > 0) continue
+      alive++
+      const p = enemyPose(e)
+      closest = Math.min(closest, Math.hypot(p.x - HQ_POSITION[0], p.z - HQ_POSITION[1]))
+      if (e.route.length > 0) deepest = Math.max(deepest, Math.min(1, e.s / e.route.length))
+    }
+    this.recorder.pressure(alive, closest, deepest, this.clock)
+  }
+
+  /** 场上工事耐久之和 / 满耐久之和（废墟算 0）。 */
+  private structureHealth(): number {
+    let hp = 0
+    let max = 0
+    for (const t of this.state.towers.values()) {
+      max += t.maxHp
+      if (t.state === 'ok') hp += t.hp
+    }
+    return max > 0 ? Math.round((hp / max) * 1000) / 1000 : 1
   }
 
   /**
@@ -1549,6 +1576,7 @@ export class DefenseSim {
       coins: s.coins,
       hull: s.mothership.hp,
       sails: s.mothership.sails,
+      structure: this.structureHealth(),
     })
   }
 
@@ -1585,6 +1613,7 @@ export class DefenseSim {
         coins: s.coins,
         hull: s.mothership.hp,
         hullMax: s.mothership.maxHp,
+        structure: this.structureHealth(),
         build,
         counts,
       },
@@ -1930,6 +1959,7 @@ export class DefenseSim {
                 damage: def.gun.damage,
                 splash: 0,
                 targetPad: target.padId,
+                source: enemy.kind,
               })
               this.events.push({ type: 'enemyShot', x: pose.x, z: pose.z, weapon: def.weapon })
             }
@@ -2093,6 +2123,7 @@ export class DefenseSim {
           true,
           'blast',
           def.damageType,
+          enemy.kind,
         )
       }
       this.events.push({
@@ -2582,7 +2613,7 @@ export class DefenseSim {
     if (enemy.gunCooldown > 0) return true
     enemy.gunCooldown = 1
     if (soldier) this.hurtUnit(soldier, melee.dps, melee.dtype)
-    else this.damageTower(wall!.padId, melee.dps * (melee.works ?? 1), true, 'arrow', melee.dtype)
+    else this.damageTower(wall!.padId, melee.dps * (melee.works ?? 1), true, 'arrow', melee.dtype, enemy.kind)
     return true
   }
 
@@ -2734,7 +2765,7 @@ export class DefenseSim {
       if (tower.state !== 'ok' || TIERS[tower.kind].chain !== 'harbor') continue
       const pad = this.getPad(tower.padId)
       if (!pad || Math.hypot(pad.x - pose.x, pad.z - pose.z) > OBSTACLE.reach) continue
-      this.damageTower(tower.padId, breaker.damage * dt, true, 'blast', ENEMIES[enemy.kind].damageType)
+      this.damageTower(tower.padId, breaker.damage * dt, true, 'blast', ENEMIES[enemy.kind].damageType, enemy.kind)
       if ((tower.state as Tower['state']) === 'ruin') enemy.fleeing = true
       return true
     }
@@ -2816,12 +2847,15 @@ export class DefenseSim {
     lethal = true,
     cause: WeaponKind | 'blast' = 'shell',
     dtype?: DamageType,
+    by = 'unknown',
   ): void {
     const tower = this.state.towers.get(padId)
     if (!tower || tower.state !== 'ok') return
     // 海盗打工事按材质结算（1.18.3 §3.4）：火克木构、爆破克石构、穿甲克钢混，箭与枪弹对建筑都打折。
     const hit = dtype ? damage * structureMultiplier(dtype, TIERS[tower.kind].material) : damage
+    const was = tower.hp
     tower.hp = Math.max(lethal ? 0 : 1, tower.hp - hit)
+    this.recorder.towerHit(tower.kind, by, was - tower.hp, tower.hp / tower.maxHp)
     // 1.18.3 §3.3 点燃：海盗的火（火船、风筝、火矢）点着木构工事，烧着的这几秒停火并缓慢掉耐久；石构以上不吃。
     if (dtype === 'fire' && TIERS[tower.kind].material === 'wood' && tower.hp > 0)
       tower.burning = Math.max(tower.burning ?? 0, IGNITE.towerSeconds)
@@ -2847,6 +2881,7 @@ export class DefenseSim {
         true,
         'blast',
         ENEMIES[enemy.kind].damageType,
+        enemy.kind,
       )
     }
     enemy.alive = false
@@ -2886,6 +2921,7 @@ export class DefenseSim {
       damage,
       splash: 0,
       targetPad: target.padId,
+      source: small ? 'escort' : 'mothership',
     })
     this.events.push({
       type: 'broadside',
@@ -2933,6 +2969,7 @@ export class DefenseSim {
       damage,
       splash: 0,
       targetPad: best.padId,
+      source: 'missile',
     })
     this.events.push({ type: 'broadside', x: from[0], z: from[1], padId: best.padId, missile: true })
     return true
@@ -3083,7 +3120,9 @@ export class DefenseSim {
       // 1.18.3 R3：被点燃的木构工事停火几秒（火克木构，也逼玩家换石构）。
       if (tower.burning) {
         tower.burning = Math.max(0, tower.burning - dt)
+        const was = tower.hp
         tower.hp = Math.max(1, tower.hp - IGNITE.towerDps * dt)
+        this.recorder.towerHit(tower.kind, 'fire', was - tower.hp, tower.hp / tower.maxHp)
         continue
       }
       tower.cooldown -= dt
@@ -3197,7 +3236,7 @@ export class DefenseSim {
         continue
       }
       if (shell.targetPad) {
-        this.damageTower(shell.targetPad, shell.damage, !shell.nonLethal, shell.weapon, shell.dtype)
+        this.damageTower(shell.targetPad, shell.damage, !shell.nonLethal, shell.weapon, shell.dtype, shell.source)
         continue
       }
       if (shell.targetUnit !== undefined) {

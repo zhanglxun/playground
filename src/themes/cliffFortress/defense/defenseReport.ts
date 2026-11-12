@@ -120,6 +120,30 @@ export interface BattleReport {
     harassHits: number
     broadsides: number
   }
+  /**
+   * 工事挨的打（1.18.3 R6.5 追加；更早的战报没有这一项）。
+   * `hpBefore` / `hpAfter`：场上工事耐久之和 ÷ 满耐久之和（废墟算 0，0–1）。
+   * `byTier`：每一级被打几下、实际掉了多少耐久、这一份里最低剩几成。
+   * `byAttacker`：键是海盗种类，或 `mothership`（舷炮）、`escort`（护卫舰）、`missile`（导弹）、`fire`（燃烧）。
+   */
+  structures: {
+    hpBefore: number
+    hpAfter: number
+    byTier: Partial<Record<TierId, { hits: number; damage: number; lowest: number }>>
+    byAttacker: Record<string, { hits: number; damage: number }>
+  }
+  /**
+   * 离失守有多近（1.18.3 R6.5 追加）：每个模拟步采样一次在场的进攻海盗。
+   * `closestHq`：任何海盗离总部最近到过几米（null = 一个都没出发）；`deepest`：走得最远的航线进度（0–1）；
+   * `peakAlive`：同时在场最多几个；`firstSpawn` / `lastSeen`：第一次、最后一次有海盗在场（从这份开始算的秒）。
+   */
+  pressure: {
+    closestHq: number | null
+    deepest: number
+    peakAlive: number
+    firstSpawn: number | null
+    lastSeen: number | null
+  }
   /** 这次进攻开始时的布防：每一级几座、每种海障几个。 */
   build: Partial<Record<TierId | ObstacleKind, number>>
   /** 上一份战报结束以来玩家的操作（第一份从开局算）。 */
@@ -162,6 +186,8 @@ export interface ReportStart {
   coins: number
   hull: number
   hullMax: number
+  /** 场上工事耐久比例（见 `BattleReport.structures.hpBefore`）。 */
+  structure: number
   build: Partial<Record<TierId | ObstacleKind, number>>
   /** 每个伤害来源开局时的数量（工事按级、士兵 `soldier:<级>`、战斗艇 `boat:<艇种>`）。 */
   counts: Record<DamageSource, number>
@@ -257,6 +283,8 @@ export class BattleRecorder {
         harassHits: 0,
         broadsides: 0,
       },
+      structures: { hpBefore: start.structure, hpAfter: start.structure, byTier: {}, byAttacker: {} },
+      pressure: { closestHq: null, deepest: 0, peakAlive: 0, firstSpawn: null, lastSeen: null },
       build: { ...start.build },
       commands: [],
     }
@@ -309,6 +337,29 @@ export class BattleRecorder {
   loss(field: keyof BattleReport['losses']): void {
     if (this.cur) this.cur.losses[field]++
   }
+  /** 工事掉了耐久：`damage` 是实际掉的（已按材质结算、不超过剩余），`left` 是挨打后剩几成。 */
+  towerHit(tier: TierId, by: string, damage: number, left: number): void {
+    if (!this.cur || !(damage > 0)) return
+    const st = this.cur.structures
+    const t = (st.byTier[tier] ??= { hits: 0, damage: 0, lowest: 1 })
+    t.hits++
+    t.damage += damage
+    t.lowest = Math.min(t.lowest, Math.max(0, left))
+    const a = (st.byAttacker[by] ??= { hits: 0, damage: 0 })
+    a.hits++
+    a.damage += damage
+  }
+  /** 一步的采样：在场几个、离总部最近几米、最深进度。 */
+  pressure(alive: number, closest: number, deepest: number, now: number): void {
+    if (!this.cur || alive === 0) return
+    const p = this.cur.pressure
+    const t = round(now - this.cur.startedAt)
+    p.firstSpawn ??= t
+    p.lastSeen = t
+    p.peakAlive = Math.max(p.peakAlive, alive)
+    p.deepest = Math.max(p.deepest, deepest)
+    if (Number.isFinite(closest)) p.closestHq = Math.min(p.closestHq ?? Infinity, closest)
+  }
   ship(field: 'escortsSunk' | 'harassHits' | 'broadsides'): void {
     if (this.cur) this.cur.mothership[field]++
   }
@@ -317,7 +368,7 @@ export class BattleRecorder {
   end(
     outcome: ReportOutcome,
     now: number,
-    after: { core: number; coins: number; hull: number; sails: number } | null,
+    after: { core: number; coins: number; hull: number; sails: number; structure?: number } | null,
   ): BattleReport | null {
     const r = this.cur
     if (!r) return null
@@ -329,8 +380,16 @@ export class BattleRecorder {
       r.coins.after = after.coins
       r.mothership.hullAfter = round(after.hull)
       r.mothership.sails = round(after.sails)
+      if (after.structure !== undefined) r.structures.hpAfter = after.structure
     }
     for (const line of Object.values(r.defense)) line.damage = round(line.damage)
+    for (const t of Object.values(r.structures.byTier)) {
+      t.damage = round(t.damage)
+      t.lowest = round(t.lowest)
+    }
+    for (const a of Object.values(r.structures.byAttacker)) a.damage = round(a.damage)
+    r.pressure.deepest = round(r.pressure.deepest)
+    if (r.pressure.closestHq !== null) r.pressure.closestHq = round(r.pressure.closestHq)
     // 操作时间线：上一份结束到这一份结束之间的。
     r.commands = this.commands
     this.commands = []

@@ -122,6 +122,7 @@ const start: ReportStart = {
   coins: 300,
   hull: 3600,
   hullMax: 3600,
+  structure: 1,
   build: {},
   counts: {},
 }

@@ -78,6 +78,38 @@ describe('整局战报', () => {
     }
   })
 
+  it('工事挨的打与离失守多近（R6.5 追加）：每份都有；按级与按攻击者的掉血对得上；耐久比例在 0–1', () => {
+    let hitAny = false
+    for (const r of run.reports) {
+      const st = r.structures
+      for (const v of [st.hpBefore, st.hpAfter]) {
+        expect(v).toBeGreaterThanOrEqual(0)
+        expect(v).toBeLessThanOrEqual(1)
+      }
+      const byTier = Object.values(st.byTier).reduce((n, t) => n + t!.damage, 0)
+      const byWho = Object.values(st.byAttacker).reduce((n, a) => n + a.damage, 0)
+      expect(byTier).toBeCloseTo(byWho, 0)
+      for (const t of Object.values(st.byTier)) {
+        expect(t!.lowest).toBeGreaterThanOrEqual(0)
+        expect(t!.lowest).toBeLessThanOrEqual(1)
+      }
+      if (byTier > 0) hitAny = true
+      const p = r.pressure
+      const sent = Object.values(r.pirates).reduce((n, x) => n + x!.sent, 0)
+      if (sent > 0) {
+        expect(p.peakAlive).toBeGreaterThan(0)
+        expect(p.closestHq).not.toBeNull()
+        expect(p.lastSeen!).toBeGreaterThanOrEqual(p.firstSpawn!)
+      }
+      // 总部挨打 = 有海盗走到了总部跟前。
+      if (r.core.after < r.core.before) expect(p.closestHq!).toBeLessThan(12)
+    }
+    expect(hitAny).toBe(true)
+    // 攻击者的键只有海盗种类或几个固定名字，没有记成 unknown 的。
+    const who = new Set(run.reports.flatMap((r) => Object.keys(r.structures.byAttacker)))
+    for (const k of who) expect(k in ENEMIES || ['mothership', 'escort', 'missile', 'fire'].includes(k), k).toBe(true)
+  })
+
   it('登陆兵变种也按种类记（第三幕有登陆兵上岸就记得到）', () => {
     // 默认开局这一局可能整幕没有运兵船靠岸，所以看 10 种开局合起来的第三幕。
     const act3 = playEnsemble('smart').flatMap(({ sim }) => sim.recorder.run.reports.filter((r) => r.act === 3))
