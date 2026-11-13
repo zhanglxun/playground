@@ -2039,7 +2039,7 @@ export const CORE = { maxHp: 30 }
  * 数值版本（战报用，1.18.3 战报 v1）：改了任何影响平衡的数值或规则就改这一串，
  * 战报带着它，分析时不同版本的数据分开看（照钓鱼的 `FISHING_LOG_REVISION`）。
  */
-export const DEFENSE_BALANCE_REVISION = '1.18.3-r6.1'
+export const DEFENSE_BALANCE_REVISION = '1.18.3-r6.2'
 export const START_COINS = 300
 
 /** 点燃（1.18.3 §3.3）：火焰伤害留下燃烧，持续掉血。 */

@@ -138,7 +138,7 @@ describe('码头位与湾头码头台', () => {
 
   it('渲染器把栈桥转向海图上的下水点；码头台的朝向与它一致，下水点在栈桥尽头外', () => {
     const map = seaMap()
-    const water = map.nearestWater(dock.x, dock.z, 14)!
+    const water = map.launchWater(dock.x, dock.z, 14)!
     // 与 `defenseRender.ts` 的 `dockYaw` 同一个公式：局部 +x 指向下水点。
     const yaw = Math.atan2(-(water[1] - dock.z), water[0] - dock.x)
     const harborYaw = Math.atan2(-HARBOR.heading[1], HARBOR.heading[0])

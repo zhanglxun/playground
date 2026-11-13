@@ -36,7 +36,7 @@ export const DEFENSE_LAYOUT: DefenseLayout = {
   gates: {
     beach: { x: -0.255, z: 12.123, act: 1 },
     shoal: { x: 2.331, z: 40.995, act: 4 },
-    fortGate: { x: 0.276, z: -23.579, act: 2 },
+    fortGate: { x: 41.5, z: 43.9, act: 2 },
     lighthouse: { x: -27.067, z: 51.478, act: 4 },
   },
   hq: [53.581, 24.947],

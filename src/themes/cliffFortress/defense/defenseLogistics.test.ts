@@ -72,7 +72,7 @@ describe('补给站位与码头位：从地形推导，落在陆地上', () => {
   it('码头位：水侧最近净空 ≥ 2.5 的水格 ≤ 8，水路通母船环线，不压登陆泊位与敌船航线', () => {
     const sim = new DefenseSim(PADS)
     const dock = DOCK_PADS[0]!
-    const water = sim.map.nearestWater(dock.x, dock.z, 14)
+    const water = sim.map.launchWater(dock.x, dock.z, 14)
     expect(water).not.toBeNull()
     expect(Math.hypot(water![0] - dock.x, water![1] - dock.z)).toBeLessThanOrEqual(8)
     expect(sim.map.clearance(water![0], water![1])).toBeGreaterThanOrEqual(2.5)

@@ -2254,7 +2254,7 @@ export class DefenseSim {
     let home = this.homeCache.get(padId)
     if (!home) {
       const pad = this.getPad(padId)!
-      home = this.map.nearestWater(pad.x, pad.z, 14) ?? [pad.x, pad.z]
+      home = this.map.launchWater(pad.x, pad.z, 14) ?? [pad.x, pad.z]
       this.homeCache.set(padId, home)
     }
     return home

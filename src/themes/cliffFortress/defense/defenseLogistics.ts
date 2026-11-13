@@ -180,7 +180,7 @@ export function logisticsGround(map: SeaMap, pads: readonly PadDef[]): Logistics
   if (hit) return hit
   const docks = pads.filter((p) => p.site === 'dock')
   const dockWater: Record<string, XZ | null> = {}
-  for (const d of docks) dockWater[d.id] = map.nearestWater(d.x, d.z, 14)
+  for (const d of docks) dockWater[d.id] = map.launchWater(d.x, d.z, 14)
   const origin = docks.map((d) => dockWater[d.id]).find((w) => !!w) ?? null
   const ringPoly = map.ring.points.map((p) => [p.x, p.z] as const)
   const ringDistance = (x: number, z: number) => {

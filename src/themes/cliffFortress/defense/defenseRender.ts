@@ -604,7 +604,7 @@ export function createDefenseRenderer(): DefenseRenderer {
   const dockYaw = (sim: DefenseSim, pad: (typeof PADS)[number]): number => {
     let yaw = dockYaws.get(pad.id)
     if (yaw === undefined) {
-      const water = sim.map.nearestWater(pad.x, pad.z, 14)
+      const water = sim.map.launchWater(pad.x, pad.z, 14)
       yaw = water ? Math.atan2(-(water[1] - pad.z), water[0] - pad.x) : 0
       dockYaws.set(pad.id, yaw)
     }
