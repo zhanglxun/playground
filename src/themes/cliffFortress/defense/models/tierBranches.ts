@@ -24,7 +24,7 @@ export function howitzer():TierModel {
 }
 export function torpedo():TierModel {
   const m=foundation('coastal'),angle=-.3,tube=gunTube(2.4,.24,.28,[.25,1.2,0],angle,steel)
-  const head=merge([drum(.85,.2,.1,iron),box(1.4,.4,1.3,-.2,.4,0,olive),tube.geometry,beam([-.7,.4,-.55],[.7,.95,-.55],.09,iron),beam([-.7,.4,.55],[.7,.95,.55],.09,iron)])
+  const head=merge([drum(.85,.2,.1,iron),box(1.4,.4,1.3,-.2,.4,0,olive),tube.geometry,beam([-.7,.4,-.55],[.7,.95,-.55],.09,iron),beam([-.7,.4,.55],[.7,.95,.55],.09,iron),beam([-.9,1.55,-.32],[1.4,.84,-.32],.07,iron),beam([-.9,1.55,.32],[1.4,.84,.32],.07,iron)])
   head.userData.barrelAxis=tube.axis
   return {...m,head,muzzle:tube.muzzle}
 }

@@ -36,13 +36,26 @@ function camp(id:CampKind):TierModel {
   const parts=[box(2.5,0.2,2.3,0,0.1,0,0x8d8978),box(1.35,1.05,1.2,-0.35,0.72,0,mat),box(1.55,0.15,1.4,-0.35,1.3,0,stage===0?0xb6a077:stage===1?0x775c4b:iron)]
   if(combat){
     parts.push(beam([0.9,0.15,-0.9],[0.9,2.2,-0.9],0.045,wood),box(0.65,0.35,0.04,1.2,1.95,-0.9,cyan))
-    if(stage===0)for(const z of [-0.8,0.8])parts.push(box(2.3,0.35,0.1,0,0.4,z,wood))
+    if(stage===0){
+      for(const z of [-0.8,0.8]) parts.push(box(2.3,0.35,0.1,0,0.4,z,wood))
+      parts.push(paint(new THREE.ConeGeometry(.85,.65,4).rotateY(Math.PI/4).translate(-.35,1.65,0),0xc4ae80))
+      for(const z of [-.5,-.2,.1])parts.push(beam([.75,.25,z],[.95,1.1,z],.035,0xc4b28b))
+    }
     else if(stage===1)for(const z of [-0.6,-0.3,0])parts.push(beam([0.8,0.2,z],[1.0,1.15,z],0.04,iron))
     else {for(const z of [-0.55,0,0.55])parts.push(box(0.55,0.34,0.45,0.85,0.37,z,0xb1a17c));parts.push(beam([-0.8,1.3,0],[-0.8,2.2,0],0.035,iron))}
   }else {
     parts.push(box(0.65,0.48,0.55,0.75,0.4,0.55,stage===0?iron:wood))
     if(stage>0)parts.push(beam([0.8,0.25,-0.65],[0.8,1.9,-0.65],0.09,mat),beam([0.8,1.9,-0.65],[0.0,2.05,-0.65],0.07,mat),beam([0,2.05,-0.65],[0,1.1,-0.65],0.025,iron))
-    else parts.push(drum(0.22,0.45,0.425,0x8d7556))
+    else {
+      parts.push(drum(0.22,0.45,0.425,0x8d7556), box(.5,.16,.36,.75,.72,.55,0x4c5350), box(.2,.18,.25,.75,.55,.55,0x4c5350))
+    }
+    if(id==='sappercamp'){
+      parts.push(box(.48,.36,.42,.75,.38,-.1,0x927b59),box(.42,.32,.4,.8,.36,.65,0x57685b))
+    }
+    if(id==='engineers'){
+      parts.push(box(.75,.18,.5,.65,.36,0,wood))
+      for(const z of [-.28,.28])parts.push(paint(new THREE.CylinderGeometry(.18,.18,.08,6).rotateX(Math.PI/2).translate(.6,.22,z),iron))
+    }
   }
   return complete(merge(parts))
 }
@@ -57,7 +70,10 @@ function soldierFigure(id:Soldier,pose:0|1|2):THREE.BufferGeometry {
   if(id==='shieldman')parts.push(box(0.12,0.8,0.65,0.35,0.75,-0.35,0x8e7952))
   else if(id==='engineer')parts.push(paint(new THREE.CylinderGeometry(0.24,0.24,0.7,6).translate(-0.35,0.85,0),0x845d3c))
   else if(id==='heavy')parts.push(box(0.54,0.58,0.66,0,0.79,0,0x68716d))
-  else if(id==='guard1')parts.push(beam([0.25,0.55,0.35],[1.15,1.43,0.35],0.04,ivory))
+  else if(id==='guard1') {
+    const tip:Point=pose===2?[1.35,0.98,0.35]:[1.15,1.43,0.35]
+    parts.push(beam([0.25,0.55,0.35],tip,0.04,ivory))
+  }
   else parts.push(box(id==='guard3'?0.95:0.8,0.1,0.12,0.55,pose===2?0.95:0.7,0.35,iron))
   return merge(parts)
 }
