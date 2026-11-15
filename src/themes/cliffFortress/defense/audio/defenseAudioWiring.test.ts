@@ -161,6 +161,8 @@ describe('simulation events → sounds (real act-3 fights)', () => {
     // 强防线：我方各种武器都开火；弱防线：敌方开火、舷炮、工事受击与倒塌。
     // 岸防炮排在前面（离航线近的位）：1.18.3 R3 后整局机器人把钱分给了火攻链，不再升到岸防炮，这一声只能靠固定摆法覆盖。
     const strong = fight(['fortress', 'cannon', 'bunker', 'machinegun', 'musket', 'arrow', 'repeater', 'ballista', 'trebuchet', 'bronze', 'mortar', 'coastal', 'rocket', 'asm'], 600)
+    // 碉堡、混凝土堡垒射程短：混在长摆法里会被挤到够不着的远位，各自单独摆在最近的位上才打得到登陆兵；岸防炮要靠泊位（敌船停靠处）摆三门才打得到船。
+    const near = [fight(['bunker'], 600), fight(['fortress'], 600), fight(['cannon', 'cannon', 'cannon'], 600, 0, true)]
     const weak = fight(['bunker', 'palisade', 'stonewall', 'arrow', 'palisade', 'stonewall'], 600, 2, true)
     // 整局机器人战役（smart：三条炮链 + 后勤）：第一、二幕的敌方弓箭、母船舷炮、石砌工事受击。
     const campaign = new Set<string>()
@@ -176,9 +178,9 @@ describe('simulation events → sounds (real act-3 fights)', () => {
         if (cue) campaign.add(cue.key.split(':').slice(0, 2).join(':'))
       }
     })
-    const keys = new Set([...strong.keys, ...weak.keys, ...campaign])
+    const keys = new Set([...strong.keys, ...near.flatMap((r) => [...r.keys]), ...weak.keys, ...campaign])
     // 除了战术（内部消息）与非集结的指挥阶段，所有事件都有声音。
-    expect([...strong.unmapped, ...weak.unmapped]).toEqual([])
+    expect([...strong.unmapped, ...near.flatMap((r) => [...r.unmapped]), ...weak.unmapped]).toEqual([])
     // 火箭炮、青铜炮、重弩、连弩在这种摆法里够不着敌人；石砌工事很少被打塌。它们走同一段开火 / 倒塌代码，
     // 音色映射另有单测（defenseSfx.test.ts）。
     for (const family of ['shot:fortress', 'shot:bunker', 'shot:machinegun', 'shot:musket', 'shot:arrow', 'shot:coastal', 'shot:mortar', 'shot:cannon', 'shot:trebuchet', 'shot:asm', 'impact:shell', 'impact:bullet', 'impact:arrow', 'stone:ground', 'enemy:shell', 'enemy:arrow', 'sink:small', 'sink:large', 'sink:marine', 'towerHit:wood', 'towerHit:stone', 'towerHit:concrete', 'towerDown:wood', 'towerDown:concrete', 'launch:assault', 'landed', 'raidHq', 'broadside', 'horn:3'])
