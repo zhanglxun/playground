@@ -12,7 +12,8 @@ function fakeContext() {
   const param = (name: string) => ({
     value: 0,
     setValueAtTime(value: number, at: number) {
-      if (!Number.isFinite(value) || !Number.isFinite(at)) problems.push(`${name}: set ${value} @ ${at}`)
+      if (!Number.isFinite(value) || !Number.isFinite(at))
+        problems.push(`${name}: set ${value} @ ${at}`)
       latest = Math.max(latest, at)
     },
     exponentialRampToValueAtTime(value: number, at: number) {
@@ -47,8 +48,18 @@ function fakeContext() {
     currentTime: 10,
     sampleRate: 8000,
     createGain: () => ({ ...node(), gain: param('gain') }),
-    createBiquadFilter: () => ({ ...node(), type: '', frequency: param('frequency'), Q: param('Q') }),
-    createOscillator: () => ({ ...source(false), type: '', frequency: param('frequency'), detune: param('detune') }),
+    createBiquadFilter: () => ({
+      ...node(),
+      type: '',
+      frequency: param('frequency'),
+      Q: param('Q'),
+    }),
+    createOscillator: () => ({
+      ...source(false),
+      type: '',
+      frequency: param('frequency'),
+      detune: param('detune'),
+    }),
     createBufferSource: () => ({ ...source(true), buffer: null as unknown }),
     createBuffer: (_channels: number, length: number) => {
       const data = new Float32Array(length)

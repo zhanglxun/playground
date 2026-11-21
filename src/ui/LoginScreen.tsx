@@ -6,6 +6,12 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 
+import {
+  createLoginAmbience,
+  loadSoundPref,
+  saveSoundPref,
+  type LoginAmbience,
+} from '../audio/loginAmbience'
 import type { SupabaseAuthState } from '../auth/useSupabaseAuth'
 import type { LoginIslandScene } from '../rendering/login/LoginIslandScene'
 import {
@@ -70,6 +76,9 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
   const sceneRef = useRef<LoginIslandScene | null>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   const rippleId = useRef(0)
+  const ambienceRef = useRef<LoginAmbience | null>(null)
+  const [soundOn, setSoundOn] = useState(() => loadSoundPref(window.localStorage))
+  const [soundStarted, setSoundStarted] = useState(false)
 
   const activeMode: LoginMode = auth.passwordRecovery ? 'new-password' : mode
 
@@ -131,6 +140,29 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
       window.removeEventListener('pointerdown', finish)
     }
   }, [signedIn, onFinished])
+
+  // 海浪声：默认静音。用户点开后才创建音频（浏览器要求手势）；上次开着的，下一次第一次点击时恢复。
+  const applySound = (on: boolean): void => {
+    if (on && !ambienceRef.current) ambienceRef.current = createLoginAmbience()
+    ambienceRef.current?.setEnabled(on)
+    setSoundStarted(on)
+  }
+  const toggleSound = (): void => {
+    const next = !(soundOn && soundStarted)
+    setSoundOn(next)
+    saveSoundPref(window.localStorage, next)
+    applySound(next)
+  }
+  useEffect(() => {
+    if (!soundOn || soundStarted) return
+    const resume = () => applySound(true)
+    window.addEventListener('pointerdown', resume, { once: true })
+    return () => window.removeEventListener('pointerdown', resume)
+  }, [soundOn, soundStarted])
+  useEffect(() => () => ambienceRef.current?.dispose(), [])
+  useEffect(() => {
+    if (signedIn) ambienceRef.current?.setEnabled(false)
+  }, [signedIn])
 
   const submit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault()
@@ -234,6 +266,14 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
         <i />
         {live ? '实时场景' : '珊瑚秘湾'} · {timeOfDay.label}
       </div>
+      <button
+        type="button"
+        className="login-sound"
+        aria-pressed={soundOn && soundStarted}
+        onClick={toggleSound}
+      >
+        {soundOn && soundStarted ? '🔊 海浪声 · 开' : '🔈 海浪声 · 关'}
+      </button>
 
       <section className="login-sign" aria-label="账号登录">
         <div className="login-ropes" aria-hidden="true">

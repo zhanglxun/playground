@@ -569,3 +569,37 @@
   color: #8a5d0a;
   font-size: 0.78rem;
 }
+
+.login-sound {
+  position: absolute;
+  right: clamp(18px, 3.4vw, 44px);
+  bottom: clamp(18px, 3vw, 34px);
+  z-index: 2;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid rgb(255 255 255 / 45%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 24%);
+  backdrop-filter: blur(8px);
+  color: #fff;
+  font-size: 0.82rem;
+  text-shadow: 0 1px 6px rgb(0 50 70 / 45%);
+}
+
+.login-sound:hover {
+  background: rgb(255 255 255 / 38%);
+}
+
+.is-leaving .login-sound {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+}
+
+@media (max-width: 760px) {
+  .login-sound {
+    top: clamp(18px, 3vw, 36px);
+    right: 14px;
+    bottom: auto;
+  }
+}

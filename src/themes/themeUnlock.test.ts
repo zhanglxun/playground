@@ -112,7 +112,7 @@ describe('主题目录与解锁条件的一致性', () => {
     expect(THEME_CATALOG.find((entry) => entry.id === 'black-sand-coast')).toMatchObject({
       id: 'black-sand-coast',
       availability: 'playable',
-      unlock: { kind: 'coins-in-one-park', amount: 9_000 },
+      unlock: { kind: 'coins-in-one-park', amount: 5_000 },
     })
   })
   it('珊瑚群岛正式接入：排在珊瑚秘湾后面、带条件开放、存档照常上云', () => {
@@ -123,7 +123,7 @@ describe('主题目录与解锁条件的一致性', () => {
     expect(THEME_CATALOG.find((entry) => entry.id === 'coral-archipelago')).toMatchObject({
       title: '珊瑚群岛',
       availability: 'playable',
-      unlock: { kind: 'coins-in-one-park', amount: 2_000 },
+      unlock: { kind: 'coins-in-one-park', amount: 1_000 },
     })
   })
   it('崖岛要塞正式接入：带条件开放、存档照常上云', () => {
@@ -131,7 +131,7 @@ describe('主题目录与解锁条件的一致性', () => {
     expect(isLocalOnlyTheme('cliff-fortress')).toBe(false)
     expect(THEME_CATALOG.find((entry) => entry.id === 'cliff-fortress')).toMatchObject({
       availability: 'playable',
-      unlock: { kind: 'coins-in-one-park', amount: 28_000 },
+      unlock: { kind: 'coins-in-one-park', amount: 18_000 },
     })
   })
   it('金峰镜湖排在选择页最末，带条件开放', () => {
@@ -139,7 +139,7 @@ describe('主题目录与解锁条件的一致性', () => {
     expect(THEME_CATALOG.at(-1)).toMatchObject({
       id: 'golden-peak-lake',
       availability: 'playable',
-      unlock: { kind: 'coins-in-one-park', amount: 14_000 },
+      unlock: { kind: 'coins-in-one-park', amount: 8_000 },
     })
   })
   it('其余新增的主题都带真实条件，且都能生成一句人话', () => {

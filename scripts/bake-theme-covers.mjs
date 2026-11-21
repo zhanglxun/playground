@@ -24,6 +24,20 @@ const ids = process.argv.slice(2).length
       'golden-peak-lake',
       'cliff-fortress',
     ]
+// 默认机位对「初始公园偏空」的主题（城市类）不够好看：改为框住地标。
+// offset = 主题 initialPosition - initialTarget，保持原有视角方向，只换注视点与缩放。
+const FRAMING = {
+  sydney: { target: [-30, 0, -30], offset: [74, 70, 74], zoom: 1.7 },
+  guangzhou: { target: [26, 14, -22], offset: [74, 70, 74], zoom: 1.1 },
+  paris: { target: [58, 0, 6], offset: [0, 96, 112], zoom: 1.0 },
+  egypt: { target: [-4, 0, -6], offset: [80, 78, 90], zoom: 1.6 },
+}
+function frameQuery(id) {
+  const f = FRAMING[id]
+  if (!f) return ''
+  const pos = f.target.map((v, i) => v + f.offset[i])
+  return `&pos=${pos.join(',')}&target=${f.target.join(',')}&zoom=${f.zoom}`
+}
 const browser = await chromium.launch({
   headless: true,
   args: ['--use-angle=metal', '--enable-unsafe-swiftshader'],
@@ -33,7 +47,7 @@ const errors = []
 page.on('pageerror', (e) => errors.push(`${e.message}`))
 for (const id of ids) {
   await page.goto(
-    `http://127.0.0.1:5173/theme-scene-preview.html?theme=${id}&hour=13&freeze=1&time=6`,
+    `http://127.0.0.1:5173/theme-scene-preview.html?theme=${id}&hour=13&freeze=1&time=6${frameQuery(id)}`,
     {
       waitUntil: 'networkidle',
     },

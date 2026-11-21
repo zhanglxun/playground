@@ -22,9 +22,9 @@ test('世界书架：全部露出、新手 CTA 可点、解锁进度、护照计
   await expect(fog).toHaveCount(6)
 
   // —— 解锁梯子：文案由条件推导；一无所有时进度为 0，只有最低门槛那座带「下一座」
-  await expect(fog.filter({ hasText: '珊瑚群岛' })).toContainText('2,000 金币')
-  await expect(fog.filter({ hasText: '珊瑚群岛' })).toContainText('0 / 2,000')
-  await expect(fog.filter({ hasText: '冰川极光乐园' })).toContainText('0 / 20,000')
+  await expect(fog.filter({ hasText: '珊瑚群岛' })).toContainText('1,000 金币')
+  await expect(fog.filter({ hasText: '珊瑚群岛' })).toContainText('0 / 1,000')
+  await expect(fog.filter({ hasText: '冰川极光乐园' })).toContainText('0 / 12,000')
   await expect(page.locator('.world-next')).toHaveCount(1)
   await expect(fog.filter({ hasText: '下一座' })).toContainText('珊瑚群岛')
 

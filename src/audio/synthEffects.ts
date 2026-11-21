@@ -9,7 +9,14 @@
  */
 export type SynthEffect = (ctx: AudioContext, out: AudioNode) => void
 
-function envelope(gain: GainNode, start: number, attack: number, hold: number, release: number, peak: number) {
+function envelope(
+  gain: GainNode,
+  start: number,
+  attack: number,
+  hold: number,
+  release: number,
+  peak: number,
+) {
   gain.gain.cancelScheduledValues(start)
   gain.gain.setValueAtTime(0.0001, start)
   gain.gain.exponentialRampToValueAtTime(peak, start + attack)
@@ -18,7 +25,14 @@ function envelope(gain: GainNode, start: number, attack: number, hold: number, r
 }
 
 /** 一声低沉的汽笛：两个相差一个小三度的锯齿波叠起来，过低通，慢起慢收。 */
-function blast(ctx: AudioContext, out: AudioNode, start: number, seconds: number, pitch: number, peak: number) {
+function blast(
+  ctx: AudioContext,
+  out: AudioNode,
+  start: number,
+  seconds: number,
+  pitch: number,
+  peak: number,
+) {
   const filter = ctx.createBiquadFilter()
   filter.type = 'lowpass'
   filter.frequency.value = 1100
@@ -65,7 +79,14 @@ export const hornLeave: SynthEffect = (ctx, out) => {
 //   带噼啪声，十几秒里越来越闷、越来越远。
 
 /** 一个带泛音、指数衰减的钟声音（提示钟、报时用）。 */
-function bell(ctx: AudioContext, out: AudioNode, start: number, pitch: number, seconds: number, peak: number) {
+function bell(
+  ctx: AudioContext,
+  out: AudioNode,
+  start: number,
+  pitch: number,
+  seconds: number,
+  peak: number,
+) {
   const gain = ctx.createGain()
   gain.gain.setValueAtTime(0.0001, start)
   gain.gain.exponentialRampToValueAtTime(peak, start + 0.008)
@@ -88,7 +109,14 @@ function bell(ctx: AudioContext, out: AudioNode, start: number, pitch: number, s
 }
 
 /** 干脆的电子「嘀」：正弦 + 一点高八度，短包络。 */
-function beep(ctx: AudioContext, out: AudioNode, start: number, pitch: number, seconds: number, peak: number) {
+function beep(
+  ctx: AudioContext,
+  out: AudioNode,
+  start: number,
+  pitch: number,
+  seconds: number,
+  peak: number,
+) {
   const gain = ctx.createGain()
   envelope(gain, start, 0.004, seconds, 0.05, peak)
   gain.connect(out)
@@ -108,8 +136,17 @@ function beep(ctx: AudioContext, out: AudioNode, start: number, pitch: number, s
 }
 
 /** 噪声缓冲：`brown` 是积分过的红噪声（低沉的隆隆），否则是白噪声；`crackle` 撒上稀疏的尖脉冲（火箭的噼啪声）。 */
-function noise(ctx: AudioContext, seconds: number, kind: 'white' | 'brown' = 'white', crackle = 0): AudioBufferSourceNode {
-  const buffer = ctx.createBuffer(1, Math.max(1, Math.floor(ctx.sampleRate * seconds)), ctx.sampleRate)
+function noise(
+  ctx: AudioContext,
+  seconds: number,
+  kind: 'white' | 'brown' = 'white',
+  crackle = 0,
+): AudioBufferSourceNode {
+  const buffer = ctx.createBuffer(
+    1,
+    Math.max(1, Math.floor(ctx.sampleRate * seconds)),
+    ctx.sampleRate,
+  )
   const data = buffer.getChannelData(0)
   let last = 0
   for (let i = 0; i < data.length; i++) {
@@ -118,7 +155,8 @@ function noise(ctx: AudioContext, seconds: number, kind: 'white' | 'brown' = 'wh
       last = (last + 0.02 * white) / 1.02
       data[i] = last * 3.5
     } else data[i] = white
-    if (crackle > 0 && Math.random() < crackle) data[i] = (Math.random() < 0.5 ? -1 : 1) * (0.8 + Math.random() * 0.6)
+    if (crackle > 0 && Math.random() < crackle)
+      data[i] = (Math.random() < 0.5 ? -1 : 1) * (0.8 + Math.random() * 0.6)
   }
   const source = ctx.createBufferSource()
   source.buffer = buffer

@@ -148,7 +148,6 @@ it('does not start a parade before activation or retry browser-blocked music aut
   expect(elements[0]!.play).not.toHaveBeenCalled()
   manager.dispose()
   denied.dispose()
-
 })
 
 describe('AudioManager 合成音效', () => {
@@ -168,7 +167,14 @@ describe('AudioManager 合成音效', () => {
       close = vi.fn(async () => undefined)
       createDynamicsCompressor() {
         created.push('compressor')
-        return { threshold: { value: 0 }, ratio: { value: 0 }, knee: { value: 0 }, attack: { value: 0 }, release: { value: 0 }, ...nodes }
+        return {
+          threshold: { value: 0 },
+          ratio: { value: 0 },
+          knee: { value: 0 },
+          attack: { value: 0 },
+          release: { value: 0 },
+          ...nodes,
+        }
       }
       createWaveShaper() {
         created.push('shaper')
@@ -195,7 +201,10 @@ describe('AudioManager 合成音效', () => {
       expect(manager.playSynth(effect, 0.5, { compress: false })).toBe(true)
       expect(created).toEqual(['gain'])
       // 总音量 = 效果音量 × gain × 1.6。
-      expect(gainNode.gain.value).toBeCloseTo(manager.getSnapshot().preferences.effectsVolume * 0.5 * 1.6, 5)
+      expect(gainNode.gain.value).toBeCloseTo(
+        manager.getSnapshot().preferences.effectsVolume * 0.5 * 1.6,
+        5,
+      )
       manager.setPreferences({ effectsEnabled: false })
       expect(manager.playSynth(effect)).toBe(false)
       expect(effect).toHaveBeenCalledTimes(2)

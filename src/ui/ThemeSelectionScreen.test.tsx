@@ -65,8 +65,8 @@ describe('选场景页：世界书架', () => {
   it('14 个世界全部露出：已解锁成卡片，未解锁成「雾中的岛」并带进度', () => {
     const html = render({ unlockStats: { bestParkCoins: 500, themesVisited: 0 } })
     for (const entry of THEME_CATALOG) expect(html).toContain(entry.title)
-    expect(html).toContain('一座乐园攒到 2,000 金币后开放')
-    expect(html).toContain('500 / 2,000')
+    expect(html).toContain('一座乐园攒到 1,000 金币后开放')
+    expect(html).toContain('500 / 1,000')
     expect(html).toContain('下一座')
     // 只有金币门槛最低的那一座带「下一座」
     expect(html.match(/world-next/g)).toHaveLength(1)
