@@ -19,7 +19,7 @@ test('player starts a float on their saved parade loop, pauses, protects edits a
   await page.getByRole('button', { name: '保存游戏' }).click()
   await expect(page.getByText('游戏已保存。', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '← 主题选择' }).click()
-  await expect(page.locator('.theme-nav-item').first()).toBeVisible()
+  await expect(page.locator('.world-card').first()).toBeVisible()
   const point = await page.evaluate(async () => {
     const path = '/e2e/helpers/paradePark.ts'
     const { prepareParadePark } = (await import(path)) as typeof import('./helpers/paradePark')

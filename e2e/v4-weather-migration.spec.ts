@@ -20,7 +20,7 @@ test('v4 (pre-weather) autosave migrates cleanly and gains a weather field', asy
   await page.goto('/')
   await page.getByRole('button', { name: '先以游客模式体验' }).click()
   // 改版后选择页没有这个标题了；改用护照头部这个稳定标识
-  await expect(page.getByLabel('世界主题护照')).toBeVisible()
+  await expect(page.getByLabel('奇境乐园')).toBeVisible()
   await page.evaluate(async () => {
     // 不传版本号：打开成应用已经建好的当前版本数据库，直接往已存在的
     // game-saves store 里写旧版 V4 存档即可，见 v2-v3-migration.spec.ts 的说明。

@@ -44,7 +44,7 @@ test('冰川极光可保存、刷新恢复，并与悉尼档案隔离', async ({
   await unlockGlacierForAcceptance(page)
 
   await selectTheme(page, 'glacierAurora')
-  await expect(page.locator('.theme-nav-item.is-locked', { hasText: '冰川极光乐园' })).toHaveCount(
+  await expect(page.locator('.world-card.is-fog', { hasText: '冰川极光乐园' })).toHaveCount(
     0,
   )
 

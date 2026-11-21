@@ -3,7 +3,9 @@ import { createRoot } from 'react-dom/client'
 
 import { App } from './app/App'
 import './styles/global.css'
+import './styles/login.css'
 import './styles/theme-workbench.css'
+import './styles/home.css'
 
 const rootElement = document.querySelector<HTMLDivElement>('#root')
 

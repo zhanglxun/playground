@@ -7,7 +7,7 @@ test('migrates an M2 save and exposes a buildable ferris wheel', async ({ page }
   await page.goto('/')
   await page.getByRole('button', { name: '先以游客模式体验' }).click()
   // 改版后选择页没有这个标题了；改用护照头部这个稳定标识
-  await expect(page.getByLabel('世界主题护照')).toBeVisible()
+  await expect(page.getByLabel('奇境乐园')).toBeVisible()
   await page.evaluate(async () => {
     // 不传版本号：打开成应用已经建好的当前版本数据库，见 v2-v3-migration.spec.ts 的说明。
     const database = await new Promise<IDBDatabase>((resolve, reject) => {

@@ -112,7 +112,7 @@ describe('主题目录与解锁条件的一致性', () => {
     expect(THEME_CATALOG.find((entry) => entry.id === 'black-sand-coast')).toMatchObject({
       id: 'black-sand-coast',
       availability: 'playable',
-      unlock: { kind: 'themes-visited', count: 3 },
+      unlock: { kind: 'coins-in-one-park', amount: 9_000 },
     })
   })
   it('珊瑚群岛正式接入：排在珊瑚秘湾后面、带条件开放、存档照常上云', () => {
@@ -123,7 +123,7 @@ describe('主题目录与解锁条件的一致性', () => {
     expect(THEME_CATALOG.find((entry) => entry.id === 'coral-archipelago')).toMatchObject({
       title: '珊瑚群岛',
       availability: 'playable',
-      unlock: { kind: 'themes-visited', count: 3 },
+      unlock: { kind: 'coins-in-one-park', amount: 2_000 },
     })
   })
   it('崖岛要塞正式接入：带条件开放、存档照常上云', () => {
@@ -131,7 +131,7 @@ describe('主题目录与解锁条件的一致性', () => {
     expect(isLocalOnlyTheme('cliff-fortress')).toBe(false)
     expect(THEME_CATALOG.find((entry) => entry.id === 'cliff-fortress')).toMatchObject({
       availability: 'playable',
-      unlock: { kind: 'themes-visited', count: 3 },
+      unlock: { kind: 'coins-in-one-park', amount: 28_000 },
     })
   })
   it('金峰镜湖排在选择页最末，带条件开放', () => {
@@ -139,7 +139,7 @@ describe('主题目录与解锁条件的一致性', () => {
     expect(THEME_CATALOG.at(-1)).toMatchObject({
       id: 'golden-peak-lake',
       availability: 'playable',
-      unlock: { kind: 'themes-visited', count: 3 },
+      unlock: { kind: 'coins-in-one-park', amount: 14_000 },
     })
   })
   it('其余新增的主题都带真实条件，且都能生成一句人话', () => {
@@ -156,5 +156,13 @@ describe('主题目录与解锁条件的一致性', () => {
       expect(describeThemeUnlock(entry.unlock)).toMatch(/后开放$/)
       expect(evaluateThemeUnlock(entry.unlock, nothing).unlocked).toBe(false)
     }
+  })
+
+  it('新主题的金币门槛是一条严格递增的梯子，玩家能「逐个」解锁', () => {
+    const ladder = THEME_CATALOG.filter((entry) => entry.unlock.kind === 'coins-in-one-park')
+      .map((entry) => (entry.unlock as { amount: number }).amount)
+      .sort((a, b) => a - b)
+    expect(ladder.length).toBeGreaterThanOrEqual(5)
+    expect(new Set(ladder).size, '两座主题不该共用同一个金币门槛').toBe(ladder.length)
   })
 })

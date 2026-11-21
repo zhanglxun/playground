@@ -1,0 +1,466 @@
+/*
+ * 登录页「小岛木牌」。方向 A（潟湖晨光）：实时珊瑚秘湾当背景，登录框是挂在海边的磨砂木牌。
+ * 色值取自场景材质色（潟湖青、沙金、珊瑚红），不另起一套色板。
+ * 设计依据：docs/design/reviews/2026-11-21-产品化焕新方向评审.html §4。
+ */
+.login-screen {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: 100%;
+  overflow: hidden;
+  align-items: center;
+  justify-content: flex-end;
+  padding: clamp(20px, 4vw, 56px) clamp(20px, 7vw, 120px);
+  background: #0c7a95;
+  color: #17324d;
+}
+
+/* —— 背景：静帧 + 实时画布 + 压暗层 —— */
+.login-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  --px: 0;
+  --py: 0;
+}
+
+.login-still,
+.login-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.login-still {
+  object-fit: cover;
+  object-position: 30% 50%;
+  transform: translate(calc(var(--px) * -8px), calc(var(--py) * -5px)) scale(1.04);
+  transition:
+    opacity 1.4s ease 0.2s,
+    transform 0.5s ease-out;
+}
+
+.login-canvas {
+  opacity: 0;
+  transition: opacity 1.4s ease;
+}
+
+.is-live .login-canvas {
+  opacity: 1;
+}
+
+.is-live .login-still {
+  opacity: 0;
+}
+
+.login-veil {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgb(6 60 80 / 0%) 38%, rgb(6 60 80 / 32%) 100%);
+  pointer-events: none;
+}
+
+.login-phase-night .login-veil,
+.login-phase-dusk .login-veil {
+  background: linear-gradient(90deg, rgb(3 18 40 / 0%) 34%, rgb(3 18 40 / 42%) 100%);
+}
+
+/* —— 品牌与「此刻」 —— */
+.login-brand {
+  position: absolute;
+  top: clamp(18px, 3vw, 36px);
+  left: clamp(18px, 3.4vw, 44px);
+  z-index: 2;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  color: #fff;
+  text-shadow: 0 1px 10px rgb(0 50 70 / 55%);
+}
+
+.login-brand-mark {
+  display: grid;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 92%);
+  color: #0f8a9d;
+  font-size: 1.35rem;
+  font-weight: 800;
+  place-items: center;
+  text-shadow: none;
+}
+
+.login-brand strong {
+  display: block;
+  font-size: 1.45rem;
+  letter-spacing: 0.12em;
+  line-height: 1.2;
+}
+
+.login-brand small {
+  display: block;
+  font-size: 0.8rem;
+  letter-spacing: 0.22em;
+  opacity: 0.92;
+}
+
+.login-now {
+  position: absolute;
+  bottom: clamp(18px, 3vw, 34px);
+  left: clamp(18px, 3.4vw, 44px);
+  z-index: 2;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 7px 16px;
+  border: 1px solid rgb(255 255 255 / 45%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 24%);
+  backdrop-filter: blur(8px);
+  color: #fff;
+  font-size: 0.82rem;
+  text-shadow: 0 1px 6px rgb(0 50 70 / 45%);
+}
+
+.login-now i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #7dffd3;
+  box-shadow: 0 0 8px #7dffd3;
+}
+
+/* —— 木牌 —— */
+.login-sign {
+  position: relative;
+  z-index: 3;
+  width: min(430px, 100%);
+  margin: 40px 0 0;
+  transition:
+    opacity 0.5s ease,
+    transform 0.7s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.login-ropes span {
+  position: absolute;
+  top: -56px;
+  width: 4px;
+  height: 64px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #b79561, #8a6a3c);
+  transform-origin: bottom;
+  animation: login-sway 7s ease-in-out infinite;
+}
+
+.login-ropes span:first-child {
+  --tilt: -4deg;
+  left: 22%;
+}
+
+.login-ropes span:last-child {
+  --tilt: 4deg;
+  right: 22%;
+  animation-delay: -3s;
+}
+
+.login-panel {
+  padding: 30px 30px 24px;
+  border: 1px solid rgb(255 255 255 / 80%);
+  border-radius: 28px;
+  background: rgb(255 251 240 / 84%);
+  backdrop-filter: blur(16px) saturate(1.2);
+  box-shadow:
+    0 24px 48px rgb(0 60 80 / 30%),
+    inset 0 0 0 3px rgb(190 150 80 / 30%);
+}
+
+/* 只让麻绳轻轻晃：面板本身必须静止——持续动画的按钮会让自动化点击永远等不到「稳定」。 */
+@keyframes login-sway {
+  0%,
+  100% {
+    transform: rotate(var(--tilt, -4deg));
+  }
+  50% {
+    transform: rotate(calc(var(--tilt, -4deg) + 1.4deg));
+  }
+}
+
+.login-card-heading h1 {
+  margin: 0;
+  color: #0b5f73;
+  font-size: 1.7rem;
+  letter-spacing: 0.03em;
+  line-height: 1.25;
+}
+
+.login-card-heading p {
+  margin: 8px 0 18px;
+  color: #4a6177;
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+
+.login-form {
+  display: grid;
+  gap: 12px;
+}
+
+.login-form label {
+  display: grid;
+  gap: 6px;
+  color: #35506a;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.login-form input {
+  min-height: 48px;
+  padding: 0 14px;
+  border: 2px solid #e3d2a4;
+  border-radius: 14px;
+  background: #fffdf5;
+  box-shadow: inset 0 2px 4px rgb(150 110 40 / 12%);
+  color: #17324d;
+  font: inherit;
+}
+
+.login-form input::placeholder {
+  color: #a79a78;
+}
+
+.login-form input:focus-visible {
+  border-color: #0f8a9d;
+  outline: 3px solid rgb(15 138 157 / 25%);
+}
+
+.login-primary {
+  min-height: 52px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ff8a78, #ef6a5b);
+  box-shadow:
+    0 4px 0 #c9483a,
+    0 10px 20px rgb(239 106 91 / 35%);
+  color: #fff;
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  transition:
+    transform 0.12s ease,
+    box-shadow 0.12s ease;
+}
+
+.login-primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.login-primary:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 #c9483a;
+}
+
+.login-primary:disabled {
+  background: #cfd8dc;
+  box-shadow: none;
+  color: #78909c;
+}
+
+.login-message,
+.login-offline-notice {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #e3f4ee;
+  color: #0b5f73;
+  font-size: 0.85rem;
+}
+
+.login-error {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fde8e4;
+  color: #b13a28;
+  font-size: 0.85rem;
+}
+
+.login-links {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  gap: 8px;
+}
+
+.login-links button {
+  min-height: 44px;
+  padding: 0 4px;
+  background: transparent;
+  color: #0f8a9d;
+  font-size: 0.85rem;
+}
+
+.login-links button:hover {
+  text-decoration: underline;
+}
+
+/* 游客入口：和登录并列的第二主操作，不再沉在最底下 */
+.login-or {
+  display: flex;
+  margin: 6px 0 10px;
+  align-items: center;
+  gap: 12px;
+  color: #8a7c55;
+  font-size: 0.78rem;
+}
+
+.login-or::before,
+.login-or::after {
+  flex: 1;
+  height: 0;
+  border-top: 2px dashed #e3d2a4;
+  content: '';
+}
+
+.guest-entry {
+  display: grid;
+  gap: 6px;
+  text-align: center;
+}
+
+.guest-entry button {
+  min-height: 50px;
+  border: 2px dashed #53c5b3;
+  border-radius: 999px;
+  background: rgb(83 197 179 / 12%);
+  color: #0b5f73;
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.guest-entry button:hover {
+  background: rgb(83 197 179 / 24%);
+}
+
+.guest-entry span {
+  color: #6a7f8e;
+  font-size: 0.76rem;
+  line-height: 1.5;
+}
+
+/* 点击水面的涟漪 */
+.login-ripple {
+  position: fixed;
+  z-index: 1;
+  width: 24px;
+  height: 24px;
+  border: 2px solid rgb(255 255 255 / 80%);
+  border-radius: 50%;
+  pointer-events: none;
+  transform: translate(-50%, -50%) scale(0.3);
+  animation: login-ripple 1.5s ease-out forwards;
+}
+
+.login-ripple::after {
+  position: absolute;
+  inset: 6px;
+  border: 1px solid rgb(255 255 255 / 55%);
+  border-radius: 50%;
+  content: '';
+}
+
+@keyframes login-ripple {
+  to {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(7);
+  }
+}
+
+/* —— 登录成功：俯冲入岛 —— */
+.login-screen::after {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: #d3f3ec;
+  content: '';
+  opacity: 0;
+  pointer-events: none;
+}
+
+.is-leaving .login-sign,
+.is-leaving .login-brand,
+.is-leaving .login-now {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-14px) scale(0.97);
+  transition:
+    opacity 0.45s ease,
+    transform 0.6s ease;
+}
+
+.is-leaving .login-still {
+  transform: scale(1.9);
+  transform-origin: 52% 58%;
+  transition: transform 1.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.is-leaving::after {
+  opacity: 1;
+  transition: opacity 0.5s ease 0.8s;
+}
+
+/* —— 窄屏：木牌落到下方，占满宽度 —— */
+@media (max-width: 760px) {
+  .login-screen {
+    align-items: flex-end;
+    justify-content: center;
+    padding: 16px 12px 20px;
+  }
+
+  .login-sign {
+    margin-top: 0;
+  }
+
+  .login-panel {
+    padding: 22px 20px 16px;
+  }
+
+  .login-card-heading h1 {
+    font-size: 1.4rem;
+  }
+
+  .login-ropes span {
+    display: none;
+  }
+
+  .login-now {
+    display: none;
+  }
+
+  .login-still {
+    object-position: 50% 66%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-ropes span {
+    animation: none;
+  }
+
+  .login-still,
+  .login-canvas,
+  .login-sign,
+  .is-leaving .login-still,
+  .is-leaving::after {
+    transition-duration: 0.01s;
+    transition-delay: 0s;
+  }
+
+  .login-ripple {
+    display: none;
+  }
+}

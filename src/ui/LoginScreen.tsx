@@ -1,22 +1,126 @@
-import { useState, type FormEvent } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react'
 
-import loginPoster from '../assets/login-showcase-poster.jpg'
 import type { SupabaseAuthState } from '../auth/useSupabaseAuth'
+import type { LoginIslandScene } from '../rendering/login/LoginIslandScene'
+import { getLoginTimeOfDay, shouldRunLiveScene } from './loginTimeOfDay'
 
 type LoginMode = 'sign-in' | 'sign-up' | 'verify' | 'forgot-password' | 'new-password'
 
 interface LoginScreenProps {
   auth: SupabaseAuthState
   onTryGuest: () => void
+  /** 已登录或已选择游客：播放「俯冲入岛」转场，结束后调用 `onFinished`。 */
+  signedIn?: boolean
+  onFinished?: () => void
 }
 
-export function LoginScreen({ auth, onTryGuest }: LoginScreenProps) {
+interface Ripple {
+  id: number
+  x: number
+  y: number
+}
+
+const DIVE_MS = 1200
+
+function prefersReducedMotion(): boolean {
+  return typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    : false
+}
+
+function canRunLiveScene(): boolean {
+  const nav = navigator as Navigator & { connection?: { saveData?: boolean } }
+  return shouldRunLiveScene({
+    reducedMotion: prefersReducedMotion(),
+    saveData: Boolean(nav.connection?.saveData),
+    cores: navigator.hardwareConcurrency,
+    // 手机与小平板：触控 + 窄屏。实时场景只给桌面级设备，其余是静帧 + 轻视差。
+    narrowCoarse:
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: coarse) and (max-width: 900px)').matches,
+    hasWebGL: !/jsdom/i.test(navigator.userAgent),
+  })
+}
+
+export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: LoginScreenProps) {
   const [mode, setMode] = useState<LoginMode>('sign-in')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
+  const [timeOfDay] = useState(() => getLoginTimeOfDay())
+  const [live, setLive] = useState(false)
+  const [ripples, setRipples] = useState<Ripple[]>([])
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const sceneRef = useRef<LoginIslandScene | null>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
+  const rippleId = useRef(0)
 
   const activeMode: LoginMode = auth.passwordRecovery ? 'new-password' : mode
+
+  // —— 实时场景：静帧先出，空闲后再懒加载 3D，首帧画出来才把静帧淡掉 ——
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas || !canRunLiveScene()) return
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      void import('../rendering/login/LoginIslandScene')
+        .then(({ createLoginIslandScene }) => {
+          if (cancelled) return
+          sceneRef.current = createLoginIslandScene({
+            canvas,
+            hour: timeOfDay.hour,
+            onFirstFrame: () => setLive(true),
+            onContextLost: () => setLive(false),
+          })
+        })
+        .catch(() => {
+          // 创建失败（设备不支持等）：保持静帧，不打扰用户。
+          sceneRef.current = null
+        })
+    }, 700)
+    const onVisibility = () => sceneRef.current?.setPaused(document.hidden)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisibility)
+      sceneRef.current?.dispose()
+      sceneRef.current = null
+    }
+  }, [timeOfDay.hour])
+
+  // —— 登录成功：俯冲入岛，约 1.2 秒；点击或按键可跳过 ——
+  useEffect(() => {
+    if (!signedIn) return
+    let finished = false
+    const finish = () => {
+      if (finished) return
+      finished = true
+      onFinished?.()
+    }
+    const scene = sceneRef.current
+    const dive =
+      scene && !prefersReducedMotion()
+        ? scene.dive(DIVE_MS)
+        : new Promise<void>((resolve) =>
+            window.setTimeout(resolve, prefersReducedMotion() ? 0 : 900),
+          )
+    void dive.then(() => window.setTimeout(finish, 120))
+    const safety = window.setTimeout(finish, DIVE_MS + 1400)
+    window.addEventListener('keydown', finish)
+    window.addEventListener('pointerdown', finish)
+    return () => {
+      window.clearTimeout(safety)
+      window.removeEventListener('keydown', finish)
+      window.removeEventListener('pointerdown', finish)
+    }
+  }, [signedIn, onFinished])
 
   const submit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault()
@@ -41,43 +145,92 @@ export function LoginScreen({ auth, onTryGuest }: LoginScreenProps) {
     void auth.updatePassword(password)
   }
 
+  const handlePointerMove = (event: ReactPointerEvent<HTMLElement>): void => {
+    const x = (event.clientX / window.innerWidth) * 2 - 1
+    const y = (event.clientY / window.innerHeight) * 2 - 1
+    sceneRef.current?.setParallax(x, y)
+    const stage = stageRef.current
+    if (stage) {
+      stage.style.setProperty('--px', x.toFixed(3))
+      stage.style.setProperty('--py', y.toFixed(3))
+    }
+  }
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLElement>): void => {
+    if ((event.target as HTMLElement).closest('.login-sign')) return
+    const id = ++rippleId.current
+    setRipples((current) => [...current.slice(-3), { id, x: event.clientX, y: event.clientY }])
+    window.setTimeout(() => setRipples((current) => current.filter((r) => r.id !== id)), 1600)
+  }
+
   const title =
     activeMode === 'sign-in'
-      ? '登录你的主题乐园'
+      ? '欢迎回到你的小岛'
       : activeMode === 'sign-up'
-        ? '创建云端档案'
+        ? '在云端安一个家'
         : activeMode === 'verify'
-          ? '确认邮箱'
+          ? '查收一封瓶中信'
           : activeMode === 'forgot-password'
-            ? '重设密码'
-            : '设置新密码'
+            ? '找不到钥匙了？'
+            : '换一把新钥匙'
+
+  const subtitle =
+    activeMode === 'verify'
+      ? `瓶中信（验证码）已送往 ${email || '你的邮箱'}，填入 6 位数字就能登录。`
+      : activeMode === 'forgot-password'
+        ? '输入注册邮箱，我们会寄一封重设密码的邮件。'
+        : activeMode === 'sign-up'
+          ? '注册后，你的乐园会同步到云端，换设备也能接着玩。'
+          : activeMode === 'new-password'
+            ? '设置一个新密码，下次用它登录。'
+            : '登录后，你的乐园会在云端等你。'
 
   return (
-    <main className="login-screen">
-      <div className="login-layout">
-        <aside className="login-showcase" aria-label="主题插画展示区">
-          <img src={loginPoster} alt="世界主题乐园插画海报" className="login-showcase-img" />
-        </aside>
+    <main
+      className={`login-screen login-phase-${timeOfDay.phase}${live ? ' is-live' : ''}${
+        signedIn ? ' is-leaving' : ''
+      }`}
+      onPointerMove={handlePointerMove}
+      onPointerDown={handlePointerDown}
+    >
+      <div className="login-stage" ref={stageRef} aria-hidden="true">
+        <img className="login-still" src={timeOfDay.still} alt="" decoding="async" />
+        <canvas className="login-canvas" ref={canvasRef} />
+        <div className="login-veil" />
+      </div>
+      {ripples.map((ripple) => (
+        <span
+          key={ripple.id}
+          className="login-ripple"
+          style={{ left: ripple.x, top: ripple.y }}
+          aria-hidden="true"
+        />
+      ))}
 
-        <section className="login-card" aria-label="账号登录">
-          <div className="login-card-brand">
-            <div className="login-brand-mark" aria-hidden="true">
-              <span>TP</span>
-            </div>
-            <div>
-              <strong>世界主题护照</strong>
-              <span>Theme Park Explorer</span>
-            </div>
-          </div>
+      <header className="login-brand">
+        <span className="login-brand-mark" aria-hidden="true">
+          奇
+        </span>
+        <div>
+          <strong>奇境乐园</strong>
+          <small>口袋里的治愈小世界</small>
+        </div>
+      </header>
+
+      <div className="login-now" aria-hidden="true">
+        <i />
+        {live ? '实时场景' : '珊瑚秘湾'} · {timeOfDay.label}
+      </div>
+
+      <section className="login-sign" aria-label="账号登录">
+        <div className="login-ropes" aria-hidden="true">
+          <span />
+          <span />
+        </div>
+        <div className="login-panel">
           <div className="login-card-heading">
             <h1>{title}</h1>
-            <p>
-              {activeMode === 'verify'
-                ? `验证码已发送至 ${email || '你的邮箱'}。`
-                : activeMode === 'forgot-password'
-                  ? '输入注册邮箱，我们会发送一封重设密码邮件。'
-                  : '登录后，就可以同步属于自己的乐园档案。'}
-            </p>
+            <p>{subtitle}</p>
           </div>
 
           {!auth.enabled && (
@@ -131,9 +284,9 @@ export function LoginScreen({ auth, onTryGuest }: LoginScreenProps) {
             ) : null}
             <button type="submit" className="login-primary" disabled={!auth.enabled}>
               {activeMode === 'sign-in'
-                ? '登录'
+                ? '登录 · 回到岛上'
                 : activeMode === 'sign-up'
-                  ? '发送验证码'
+                  ? '发送验证码 · 放出漂流瓶'
                   : activeMode === 'verify'
                     ? '确认并登录'
                     : activeMode === 'forgot-password'
@@ -157,10 +310,10 @@ export function LoginScreen({ auth, onTryGuest }: LoginScreenProps) {
             {activeMode === 'sign-in' && (
               <>
                 <button type="button" onClick={() => setMode('sign-up')}>
-                  还没有账号？注册
+                  第一次来？注册
                 </button>
                 <button type="button" onClick={() => setMode('forgot-password')}>
-                  忘记密码？
+                  找不到钥匙了？
                 </button>
               </>
             )}
@@ -181,15 +334,17 @@ export function LoginScreen({ auth, onTryGuest }: LoginScreenProps) {
             )}
           </div>
 
-          <div className="guest-entry">
-            <strong>想先试试看？</strong>
-            <span>游客档案只保存在这台设备的浏览器中，不会上传到云端。</span>
-            <button type="button" onClick={onTryGuest}>
-              先以游客模式体验
-            </button>
+          <div className="login-or" aria-hidden="true">
+            <span>或者</span>
           </div>
-        </section>
-      </div>
+          <div className="guest-entry">
+            <button type="button" aria-label="先以游客模式体验" onClick={onTryGuest}>
+              先上岛逛逛
+            </button>
+            <span>无需注册。游客进度只保存在这台设备的浏览器里，不会上传云端。</span>
+          </div>
+        </div>
+      </section>
     </main>
   )
 }

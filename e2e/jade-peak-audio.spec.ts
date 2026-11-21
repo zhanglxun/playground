@@ -27,7 +27,7 @@ test('jade-peak score decodes, loops, obeys controls and releases on exit', asyn
         })),
     )
   await enterAsGuest(page)
-  await page.locator('.theme-nav-item', { hasText: '翡翠孤峰' }).first().click()
+  await page.locator('button.world-card', { hasText: '翡翠孤峰' }).first().click()
   await page.getByRole('button', { name: '＋ 新建档案' }).first().click()
   await expect(page.locator('canvas.game-canvas')).toBeVisible()
   await page.getByRole('button', { name: '打开声音设置', exact: true }).click()

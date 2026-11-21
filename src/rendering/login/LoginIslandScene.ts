@@ -1,0 +1,269 @@
+import * as THREE from 'three'
+
+import {
+  DAY_CYCLE_LIGHTS,
+  DAY_PHASES,
+  MOONLIGHT_FRACTION,
+  computePhaseWeights,
+  computeSunDirection,
+} from '../../domain/weather/dayCycle'
+import { CORAL_COVE_THEME } from '../../themes/coralCove/coralCoveTheme'
+import { EnvironmentRenderer, resolveFogView } from '../environment/EnvironmentRenderer'
+import { HorizonBackdrop } from '../environment/HorizonBackdrop'
+import { disposePreviewRenderer } from '../webglLifecycle'
+
+/**
+ * 登录页的「活背景」：珊瑚秘湾，缓慢漂移的镜头 + 本地时间决定的昼夜。
+ *
+ * 它是 `themeScenePreview.ts`（预览工具）的精简、可销毁版本——同一套天光、雾和渲染器配置，
+ * 所以这里看到的颜色就是游戏里的颜色。区别是：不带 OrbitControls、不放设施和动物群，
+ * 只跑世界自己的 `update`（小艇尾迹、鱼群、海鸟都在世界里）；渲染比例封顶、阴影图更小，
+ * 因为登录页只需要「好看」，而且要比游戏更轻。
+ *
+ * 生命周期：`dispose()` 释放几何、材质、纹理和 WebGL 上下文（登录成功后必须调用）。
+ */
+
+export interface LoginIslandSceneOptions {
+  canvas: HTMLCanvasElement
+  /** 本地时间，0–24 的小时数（含小数）。 */
+  hour: number
+  /** 画面成像的第一帧之后调用一次，调用方据此把静帧淡出。 */
+  onFirstFrame?: () => void
+  /** WebGL 上下文丢失时调用，调用方应退回静帧。 */
+  onContextLost?: () => void
+}
+
+export interface LoginIslandScene {
+  /** -1…1：指针在屏幕上的归一化位置，镜头据此做轻微视差。 */
+  setParallax(x: number, y: number): void
+  /** 登录成功的「俯冲入岛」。返回在转场结束时兑现的 Promise。 */
+  dive(durationMs: number): Promise<void>
+  setPaused(paused: boolean): void
+  dispose(): void
+}
+
+/** 与 `scripts/bake-login-stills.mjs` 的机位一致，静帧与实时画面才能无缝衔接。 */
+const BASE_TARGET = new THREE.Vector3(-6, 0, -9)
+const BASE_ZOOM = 1.12
+/** 小屋附近：俯冲的终点。 */
+const DIVE_TARGET = new THREE.Vector3(0, 0.6, -1)
+const DIVE_ZOOM = 3.1
+
+export function createLoginIslandScene(options: LoginIslandSceneOptions): LoginIslandScene {
+  const { canvas, hour } = options
+  const theme = CORAL_COVE_THEME
+  const palette = theme.weatherPalette
+  const weather = 'sunny' as const
+
+  const dayFraction = (((hour / 24) % 1) + 1) % 1
+  const daylight = Math.min(1, Math.max(0, Math.sin(((hour - 5) / 14) * Math.PI)))
+  const phase = computePhaseWeights(daylight, dayFraction)
+
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: true,
+    alpha: false,
+    powerPreference: 'low-power',
+  })
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5))
+  renderer.outputColorSpace = THREE.SRGBColorSpace
+  renderer.toneMapping = THREE.NeutralToneMapping
+  renderer.toneMappingExposure = 0.72 + daylight * 0.28
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = THREE.PCFShadowMap
+
+  const scene = new THREE.Scene()
+  const blendPhase = (channel: 'sun' | 'hemisphereSky' | 'hemisphereGround'): THREE.Color => {
+    const out = new THREE.Color(0, 0, 0)
+    for (const key of DAY_PHASES) {
+      const weight = phase[key]
+      if (weight <= 0) continue
+      const source = new THREE.Color(
+        (palette.lighting?.phases?.[key] ?? DAY_CYCLE_LIGHTS[key])[channel],
+      )
+      out.r += source.r * weight
+      out.g += source.g * weight
+      out.b += source.b * weight
+    }
+    return out
+  }
+
+  const hemisphere = new THREE.HemisphereLight(undefined, undefined, 1 + daylight * 1.3)
+  hemisphere.color.copy(blendPhase('hemisphereSky'))
+  hemisphere.groundColor.copy(blendPhase('hemisphereGround'))
+  const sunBasis = palette.sunIntensity[weather]
+  const sun = new THREE.DirectionalLight(
+    undefined,
+    Math.max(sunBasis * MOONLIGHT_FRACTION * phase.night, sunBasis * daylight),
+  )
+  sun.color.copy(blendPhase('sun'))
+  const direction = computeSunDirection(daylight, dayFraction)
+  const sunOffset = new THREE.Vector3(direction.x, direction.y, direction.z).multiplyScalar(69.5)
+  sun.position.copy(sunOffset)
+  sun.shadow.normalBias = 0.03
+  sun.shadow.radius = theme.world.environment.shadowRadius ?? 1
+  sun.castShadow = true
+  sun.shadow.mapSize.set(1024, 1024)
+  Object.assign(sun.shadow.camera, {
+    left: -90,
+    right: 90,
+    top: 90,
+    bottom: -90,
+    near: 1,
+    far: 220,
+  })
+  scene.add(hemisphere, sun, sun.target)
+
+  const environment = new EnvironmentRenderer(scene, renderer, hemisphere, sun, palette)
+  const backdrop = new HorizonBackdrop(scene, theme.world.environment)
+  const world = theme.createWorld(theme.world)
+  scene.add(world.root)
+
+  const cameraConfig = theme.world.camera
+  const halfHeight = cameraConfig.viewHeight / 2
+  const camera = new THREE.OrthographicCamera(-1, 1, halfHeight, -halfHeight, 0.1, 400)
+  const basePosition = new THREE.Vector3(...cameraConfig.initialPosition)
+  /** 相机相对注视点的偏移；漂移与视差都是绕注视点转这个偏移，不改变构图中心。 */
+  const baseOffset = basePosition.clone().sub(BASE_TARGET)
+  const target = BASE_TARGET.clone()
+  camera.zoom = BASE_ZOOM
+
+  const resize = (): void => {
+    const width = canvas.clientWidth || window.innerWidth
+    const height = canvas.clientHeight || window.innerHeight
+    renderer.setSize(width, height, false)
+    const aspect = width / height
+    camera.left = -halfHeight * aspect
+    camera.right = halfHeight * aspect
+    camera.updateProjectionMatrix()
+  }
+  resize()
+  const resizeObserver = new ResizeObserver(resize)
+  resizeObserver.observe(canvas)
+
+  // —— 视差与漂移 ——
+  const parallax = { x: 0, y: 0, sx: 0, sy: 0 }
+  let diveStart = -1
+  let diveDuration = 1
+  let diveResolve: (() => void) | null = null
+
+  const applyCamera = (elapsed: number): void => {
+    // 指针视差做指数平滑，不抖。
+    parallax.sx += (parallax.x - parallax.sx) * 0.05
+    parallax.sy += (parallax.y - parallax.sy) * 0.05
+    const drift = Math.sin(elapsed * 0.045) * 0.16
+    const yaw = drift + parallax.sx * 0.05
+    const lift = parallax.sy * 0.025
+    let focus = target
+    let zoom = BASE_ZOOM
+    if (diveStart >= 0) {
+      const u = Math.min(1, (performance.now() - diveStart) / diveDuration)
+      const e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2
+      focus = target.clone().lerp(DIVE_TARGET, e)
+      zoom = THREE.MathUtils.lerp(BASE_ZOOM, DIVE_ZOOM, e)
+      if (u >= 1 && diveResolve) {
+        diveResolve()
+        diveResolve = null
+      }
+    }
+    const offset = baseOffset.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw)
+    offset.y *= 1 + lift
+    camera.position.copy(focus).add(offset)
+    camera.zoom = zoom
+    camera.lookAt(focus)
+    camera.updateProjectionMatrix()
+    applyFog(focus)
+  }
+
+  const applyFog = (focus: THREE.Vector3): void => {
+    environment.update(
+      {
+        baseWeather: weather,
+        previousWeather: weather,
+        transitionProgress: 1,
+        daylight,
+        dayFraction,
+        clockDayFraction: dayFraction,
+        pinnedTimeOfDay: null,
+        windLevel: 'calm',
+        season: 'spring',
+        rainbowActive: false,
+        rainbowRemainingSeconds: 0,
+      },
+      resolveFogView(camera, focus),
+    )
+    backdrop.update(focus)
+    const view = resolveFogView(camera, focus)
+    const range = palette.fogRange[weather]
+    const fog = scene.fog as THREE.Fog
+    fog.near = Math.max(0, view.depth + range.near * view.span)
+    fog.far = Math.max(fog.near + 1, view.depth + range.far * view.span)
+    sun.target.position.copy(focus)
+    sun.position.copy(focus).add(sunOffset)
+  }
+
+  let elapsed = 3
+  let firstFrameReported = false
+  let disposed = false
+  let lastFrame = performance.now()
+
+  const frame = (): void => {
+    const now = performance.now()
+    // 切回标签页后不补帧，避免时间一下子跳很远。
+    elapsed += Math.min(0.1, (now - lastFrame) / 1000)
+    lastFrame = now
+    world.root.userData.coveDaylight = daylight
+    world.root.userData.worldAmbient = { dayFraction, daylight, fog: 0, rain: 0 }
+    world.update(elapsed)
+    applyCamera(elapsed)
+    renderer.render(scene, camera)
+    if (!firstFrameReported) {
+      firstFrameReported = true
+      options.onFirstFrame?.()
+    }
+  }
+
+  const onContextLost = (event: Event): void => {
+    event.preventDefault()
+    options.onContextLost?.()
+  }
+  canvas.addEventListener('webglcontextlost', onContextLost)
+
+  const start = (): void => {
+    lastFrame = performance.now()
+    renderer.setAnimationLoop(frame)
+  }
+  start()
+
+  return {
+    setParallax(x, y) {
+      parallax.x = THREE.MathUtils.clamp(x, -1, 1)
+      parallax.y = THREE.MathUtils.clamp(y, -1, 1)
+    },
+    dive(durationMs) {
+      diveDuration = Math.max(1, durationMs)
+      diveStart = performance.now()
+      return new Promise<void>((resolve) => {
+        diveResolve = resolve
+      })
+    },
+    setPaused(paused) {
+      if (disposed) return
+      if (paused) renderer.setAnimationLoop(null)
+      else start()
+    },
+    dispose() {
+      if (disposed) return
+      disposed = true
+      renderer.setAnimationLoop(null)
+      resizeObserver.disconnect()
+      canvas.removeEventListener('webglcontextlost', onContextLost)
+      diveResolve?.()
+      diveResolve = null
+      environment.dispose()
+      backdrop.dispose()
+      world.dispose()
+      disposePreviewRenderer(renderer)
+    },
+  }
+}

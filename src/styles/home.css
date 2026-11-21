@@ -1,0 +1,686 @@
+/*
+ * 选场景页「世界书架」。方向 A（潟湖晨光）为主线，吸收 C 的护照层（邮票/空白邮票），
+ * 借 B 的触控规则（大按钮、大圆角、≥44px 点击区）。
+ * 设计依据：docs/design/reviews/2026-11-21-产品化焕新方向评审.html §5–§8。
+ */
+.home-shell {
+  display: flex;
+  height: 100%;
+  min-height: 100%;
+  flex-direction: column;
+  background:
+    radial-gradient(circle at 12% 0%, rgb(255 255 255 / 70%), transparent 38%),
+    linear-gradient(180deg, #d9f3ee 0%, #bfe8e6 46%, #a4dbe0 100%);
+  color: #0b4a5c;
+  font-family:
+    ui-rounded, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif;
+}
+
+/* —— 顶栏 —— */
+.home-top {
+  display: flex;
+  flex: none;
+  padding: 14px clamp(16px, 4vw, 48px);
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.home-brand {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.home-brand-mark {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  border: 3px solid #f3dfa6;
+  border-radius: 50%;
+  background: #fff;
+  color: #0f8a9d;
+  font-size: 1.2rem;
+  font-weight: 800;
+  place-items: center;
+}
+
+.home-brand strong {
+  display: block;
+  font-size: 1.25rem;
+  letter-spacing: 0.12em;
+  line-height: 1.2;
+}
+
+.home-brand small {
+  display: block;
+  color: #3f7d8c;
+  font-size: 0.72rem;
+  letter-spacing: 0.2em;
+}
+
+.home-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.home-passport-chip,
+.home-sync {
+  display: inline-flex;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 72%);
+  align-items: center;
+  gap: 6px;
+  color: #0b5f73;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.home-passport-chip span {
+  color: #ef6a5b;
+}
+
+.home-passport-chip:hover,
+.home-sync:hover:not(:disabled) {
+  background: #fff;
+}
+
+.home-sync i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #4bd9a0;
+}
+
+.home-account .account-menu > span,
+.home-account .account-menu button {
+  min-height: 44px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 72%);
+  font-size: 0.82rem;
+}
+
+/* —— 内容区 —— */
+.home-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 4px clamp(16px, 4vw, 48px) 40px;
+  overflow-y: auto;
+}
+
+.home-hero {
+  position: relative;
+  display: flex;
+  min-height: clamp(240px, 34vh, 360px);
+  max-width: 1280px;
+  margin: 0 auto;
+  overflow: hidden;
+  border-radius: 28px;
+  background: #0d7a95;
+  box-shadow: 0 18px 40px rgb(0 70 90 / 28%);
+  align-items: flex-end;
+}
+
+.home-hero-cover {
+  position: absolute;
+  inset: 0;
+  background-position: center;
+  background-size: cover;
+}
+
+.home-hero::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgb(5 60 80 / 82%) 0%,
+    rgb(5 60 80 / 40%) 46%,
+    transparent 74%
+  );
+  content: '';
+}
+
+.home-hero-body {
+  position: relative;
+  z-index: 1;
+  max-width: 560px;
+  padding: clamp(22px, 3.4vw, 40px);
+  color: #fff;
+}
+
+.home-hero-eyebrow {
+  margin: 0;
+  font-size: 0.8rem;
+  letter-spacing: 0.14em;
+  opacity: 0.92;
+}
+
+.home-hero h1,
+.home-drawer h2 {
+  margin: 6px 0 6px;
+  font-size: clamp(1.8rem, 3.6vw, 2.6rem);
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+}
+
+.home-hero-desc,
+.home-drawer-desc {
+  margin: 0 0 18px;
+  font-size: 0.95rem;
+  line-height: 1.6;
+  opacity: 0.94;
+}
+
+.home-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.home-cta,
+.home-ghost {
+  min-height: 52px;
+  padding: 0 28px;
+  border-radius: 999px;
+  font-size: 1.02rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+
+.home-cta {
+  background: linear-gradient(180deg, #ff8a78, #ef6a5b);
+  box-shadow: 0 4px 0 #c9483a;
+  color: #fff;
+  transition: transform 0.12s ease;
+}
+
+.home-cta:hover {
+  transform: translateY(-1px);
+}
+
+.home-cta:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 #c9483a;
+}
+
+.home-ghost {
+  border: 1px solid rgb(255 255 255 / 55%);
+  background: rgb(255 255 255 / 22%);
+  backdrop-filter: blur(6px);
+  color: #fff;
+}
+
+.home-ghost:hover {
+  background: rgb(255 255 255 / 34%);
+}
+
+/* —— 世界书架 —— */
+.home-shelf {
+  max-width: 1280px;
+  margin: 34px auto 0;
+}
+
+.home-shelf h2 {
+  display: flex;
+  margin: 0 0 14px;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 1.2rem;
+  letter-spacing: 0.04em;
+}
+
+.home-shelf h2 small {
+  color: #3f7d8c;
+  font-size: 0.8rem;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+}
+
+.home-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+  gap: 18px;
+}
+
+.world-card {
+  position: relative;
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 22px;
+  aspect-ratio: 4 / 3;
+  background: #7fc4cf;
+  box-shadow: 0 10px 22px rgb(0 70 90 / 22%);
+  color: #fff;
+  text-align: left;
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+button.world-card:hover,
+button.world-card:focus-visible {
+  box-shadow: 0 16px 30px rgb(0 70 90 / 32%);
+  transform: translateY(-4px);
+}
+
+.world-cover {
+  position: absolute;
+  inset: 0;
+  background-position: center;
+  background-size: cover;
+  transition: transform 0.5s ease;
+}
+
+button.world-card:hover .world-cover {
+  transform: scale(1.06);
+}
+
+.world-card::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg, rgb(0 40 60 / 72%), rgb(0 40 60 / 0%) 58%);
+  content: '';
+}
+
+.world-meta {
+  position: absolute;
+  right: 16px;
+  bottom: 12px;
+  left: 16px;
+  z-index: 2;
+  display: grid;
+  gap: 2px;
+}
+
+.world-meta strong {
+  font-size: 1.12rem;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 6px rgb(0 40 60 / 50%);
+}
+
+.world-meta small {
+  font-size: 0.78rem;
+  opacity: 0.92;
+}
+
+/* 护照层：到访邮戳 */
+.world-stamp {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  display: grid;
+  width: 52px;
+  height: 52px;
+  border: 2px solid #ff7a68;
+  border-radius: 50%;
+  outline: 1px solid #ff7a68;
+  outline-offset: -5px;
+  background: rgb(255 255 255 / 20%);
+  color: #ff7a68;
+  font-size: 0.72rem;
+  font-weight: 900;
+  place-items: center;
+  transform: rotate(-12deg);
+  text-shadow: 0 0 3px #fff;
+}
+
+/* 雾中的岛 */
+.world-card.is-fog {
+  cursor: default;
+}
+
+.world-card.is-fog .world-cover {
+  filter: grayscale(0.7) blur(4px) brightness(1.1);
+  transform: scale(1.1);
+}
+
+.world-fog {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(160deg, rgb(232 246 244 / 66%), rgb(190 224 230 / 80%));
+}
+
+.world-card.is-fog::after {
+  background: none;
+}
+
+.world-card.is-fog .world-meta {
+  color: #2f6577;
+}
+
+.world-card.is-fog .world-meta strong {
+  text-shadow: none;
+}
+
+.world-progress {
+  color: #0f8a9d;
+  font-weight: 700;
+}
+
+.world-ring {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  display: grid;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: conic-gradient(#0f8a9d var(--ratio, 0%), rgb(15 138 157 / 18%) 0);
+  place-items: center;
+}
+
+.world-ring b {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #eef8f7;
+  color: #0b5f73;
+  font-size: 0.72rem;
+  place-items: center;
+}
+
+.world-next {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 2;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: #ef6a5b;
+  color: #fff;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.world-card.is-next {
+  box-shadow:
+    0 0 0 3px #ef6a5b,
+    0 10px 22px rgb(0 70 90 / 22%);
+}
+
+.home-foot {
+  max-width: 1280px;
+  margin: 28px auto 0;
+  color: #3f7d8c;
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+/* —— 抽屉与护照弹层 —— */
+.home-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  background: rgb(5 40 55 / 45%);
+  backdrop-filter: blur(3px);
+  justify-content: flex-end;
+}
+
+.home-drawer-backdrop.is-center {
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.home-drawer {
+  display: flex;
+  width: min(880px, 100%);
+  height: 100%;
+  overflow-y: auto;
+  background: #fffbf0;
+  box-shadow: -20px 0 50px rgb(0 40 60 / 30%);
+  color: #17324d;
+  flex-direction: column;
+  animation: home-drawer-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes home-drawer-in {
+  from {
+    opacity: 0.4;
+    transform: translateX(40px);
+  }
+}
+
+.home-drawer-cover {
+  position: relative;
+  min-height: 220px;
+  flex: none;
+  background-color: #0d7a95;
+  background-position: center;
+  background-size: cover;
+}
+
+.home-drawer-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 85%);
+  color: #17324d;
+  font-size: 1rem;
+}
+
+.home-drawer-close.is-plain {
+  position: static;
+  background: #f1e9d2;
+}
+
+.home-drawer-body {
+  padding: 24px clamp(18px, 3vw, 36px) 40px;
+}
+
+.home-drawer-body .home-hero-eyebrow {
+  color: #0f8a9d;
+}
+
+.home-drawer-body h2 {
+  color: #0b5f73;
+}
+
+.home-drawer-body .home-ghost {
+  border-color: #53c5b3;
+  background: rgb(83 197 179 / 14%);
+  color: #0b5f73;
+}
+
+/* 档案表：抽屉里改成一行一张小卡片，窄屏也放得下 */
+.home-drawer .archive-section {
+  margin-top: 26px;
+}
+
+.home-drawer .archive-table-head {
+  display: none;
+}
+
+.home-drawer .archive-row {
+  display: flex;
+  padding: 12px 16px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+
+.home-drawer .archive-name {
+  flex: 1 1 100%;
+}
+
+.home-drawer .archive-actions {
+  margin-left: auto;
+}
+
+/* 护照弹层 */
+.passport-dialog {
+  width: min(760px, 100%);
+  max-height: 100%;
+  padding: 26px clamp(18px, 3vw, 34px) 30px;
+  overflow-y: auto;
+  border-radius: 28px;
+  background:
+    radial-gradient(rgb(150 110 40 / 7%) 1px, transparent 1.5px) 0 0 / 6px 6px,
+    #f6ecd6;
+  box-shadow: 0 30px 60px rgb(0 30 50 / 40%);
+  color: #1f3a52;
+}
+
+.passport-dialog header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.passport-dialog h2 {
+  margin: 4px 0;
+  font-size: 1.8rem;
+  letter-spacing: 0.2em;
+}
+
+.passport-dialog .home-hero-eyebrow {
+  color: #b8893a;
+  font-weight: 700;
+  opacity: 1;
+}
+
+.passport-sum {
+  margin: 0;
+  color: #6b5a2b;
+  font-size: 0.9rem;
+}
+
+.passport-sum b {
+  color: #c8463b;
+}
+
+.passport-group h3 {
+  margin: 22px 0 10px;
+  color: #b8893a;
+  font-size: 0.9rem;
+  letter-spacing: 0.14em;
+}
+
+.passport-group ul {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 12px;
+  list-style: none;
+}
+
+.passport-group li {
+  position: relative;
+  display: grid;
+  min-height: 108px;
+  padding: 12px;
+  border: 2px dashed #b79a5e;
+  border-radius: 14px;
+  align-content: end;
+  gap: 2px;
+}
+
+.passport-group li.is-stamped {
+  border: 2px solid #d8c28f;
+  background: #fffdf5;
+  box-shadow: 0 4px 10px rgb(60 40 10 / 14%);
+}
+
+.passport-group li strong {
+  font-size: 1rem;
+}
+
+.passport-group li small {
+  color: #8a7c55;
+  font-size: 0.74rem;
+}
+
+.passport-seal {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  width: 46px;
+  height: 46px;
+  border: 2px solid #b79a5e;
+  border-radius: 50%;
+  color: #b79a5e;
+  font-size: 0.66rem;
+  font-weight: 900;
+  place-items: center;
+  transform: rotate(-12deg);
+}
+
+.is-stamped .passport-seal {
+  border-color: #c8463b;
+  color: #c8463b;
+  outline: 1px solid #c8463b;
+  outline-offset: -4px;
+}
+
+.is-open .passport-seal {
+  border-color: #3d8fa0;
+  color: #3d8fa0;
+}
+
+/* —— 窄屏 —— */
+@media (max-width: 640px) {
+  .home-brand small {
+    display: none;
+  }
+
+  .home-hero {
+    min-height: 280px;
+    border-radius: 22px;
+  }
+
+  .home-hero::after {
+    background: linear-gradient(0deg, rgb(5 60 80 / 82%) 0%, rgb(5 60 80 / 20%) 70%);
+  }
+
+  .home-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+  }
+
+  .world-card {
+    border-radius: 16px;
+  }
+
+  .world-meta strong {
+    font-size: 0.95rem;
+  }
+
+  .world-meta small {
+    font-size: 0.7rem;
+  }
+
+  .world-stamp,
+  .world-ring {
+    width: 42px;
+    height: 42px;
+  }
+
+  .world-ring b {
+    width: 32px;
+    height: 32px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-drawer,
+  .world-card,
+  .world-cover {
+    animation: none;
+    transition: none;
+  }
+}

@@ -20,7 +20,7 @@ test('jade-peak: water facilities are in the build menu and selecting one opens 
   page.on('pageerror', (error) => errors.push(error.message))
   await page.setViewportSize({ width: 960, height: 600 })
   await enterAsGuest(page)
-  await page.locator('.theme-nav-item', { hasText: '翡翠孤峰' }).first().click()
+  await page.locator('button.world-card', { hasText: '翡翠孤峰' }).first().click()
   await page.getByRole('button', { name: '＋ 新建档案' }).first().click()
   const canvas = page.locator('canvas.game-canvas')
   await expect(canvas).toBeVisible()

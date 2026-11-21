@@ -21,7 +21,7 @@ test('红岩峡谷：满足条件后解锁，只能在红土平原上建造', as
   await enterAsGuest(page)
 
   // —— 一开始锁着，而且卡片上那句话由解锁条件推导，不是手写文案
-  const locked = page.locator('.theme-nav-item.is-locked')
+  const locked = page.locator('.world-card.is-fog')
   await expect(locked.filter({ hasText: '红岩峡谷乐园' })).toContainText('经营过 3 个主题')
   await expect(locked.filter({ hasText: '红岩峡谷乐园' })).toContainText('0 / 3')
 

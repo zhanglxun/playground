@@ -25,8 +25,16 @@ async function enterAsGuest(page: Page): Promise<void> {
 
 /** 侧栏里点中某个主题，让右侧英雄区与档案表切到它。 */
 async function selectTheme(page: Page, title: string): Promise<void> {
-  await page.locator('.theme-nav-item', { hasText: title }).first().click()
-  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()
+  // 抽屉是模态的：要切到另一个世界，先收起当前这个。
+  const open = page.getByRole('dialog')
+  if (await open.count()) {
+    await page.keyboard.press('Escape')
+    await expect(open).toHaveCount(0)
+  }
+  await page.locator('button.world-card', { hasText: title }).first().click()
+  await expect(
+    page.getByRole('dialog').getByRole('heading', { name: title, level: 2 }),
+  ).toBeVisible()
 }
 
 async function completeCameraIntroduction(page: Page): Promise<void> {
@@ -49,11 +57,9 @@ test('环礁乐园可新建、保存、刷新恢复，且与埃及互不串场',
   await enterAsGuest(page)
 
   // —— 环礁已经是可玩主题：进「已解锁」侧栏，不再是「未解锁」占位卡
-  await expect(page.locator('.theme-nav-item.is-locked', { hasText: '环礁潟湖乐园' })).toHaveCount(
-    0,
-  )
+  await expect(page.locator('.world-card.is-fog', { hasText: '环礁潟湖乐园' })).toHaveCount(0)
   await selectTheme(page, '环礁潟湖乐园')
-  await expect(page.getByText('热带环礁 · THEME PARK')).toBeVisible()
+  await expect(page.getByRole('dialog').getByText('热带环礁', { exact: true })).toBeVisible()
 
   await page.getByRole('button', { name: '＋ 新建档案' }).first().click()
   await completeCameraIntroduction(page)

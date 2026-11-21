@@ -185,6 +185,10 @@ export function App() {
   const [guestImportAvailable, setGuestImportAvailable] = useState(false)
   const [manualSyncing, setManualSyncing] = useState(false)
   const [guestMode, setGuestMode] = useState(false)
+  // 登录页：成功后先播「俯冲入岛」再进选场景页。只在确实看过登录页时才播——
+  // 刷新后直接恢复会话的老用户不该再等一遍转场。
+  const [loginShown, setLoginShown] = useState(false)
+  const handleLoginFinished = useCallback(() => setLoginShown(false), [])
   const [showAdminOverview, setShowAdminOverview] = useState(false)
   const [showModelGallery, setShowModelGallery] = useState(false)
   const [showCombatGallery, setShowCombatGallery] = useState(false)
@@ -935,12 +939,18 @@ export function App() {
     return <main className="theme-selection-loading">正在读取账号…</main>
   }
 
-  if (auth.passwordRecovery) {
-    return <LoginScreen auth={auth} onTryGuest={() => setGuestMode(true)} />
-  }
-
-  if (!auth.session && !guestMode) {
-    return <LoginScreen auth={auth} onTryGuest={() => setGuestMode(true)} />
+  const loginVisible = auth.passwordRecovery || (!auth.session && !guestMode)
+  // 「由渲染推导的状态」：看到过登录页就记下，转场播完再清掉（React 允许在渲染里更新自己的状态）。
+  if (loginVisible && !loginShown) setLoginShown(true)
+  if (loginVisible || loginShown) {
+    return (
+      <LoginScreen
+        auth={auth}
+        onTryGuest={() => setGuestMode(true)}
+        signedIn={!loginVisible}
+        onFinished={handleLoginFinished}
+      />
+    )
   }
 
   if (!activePark && accountSettingsSection && auth.session) {
@@ -992,7 +1002,7 @@ export function App() {
 
   if (!activePark) {
     if (selectionLoading) {
-      return <main className="theme-selection-loading">正在读取主题护照……</main>
+      return <main className="theme-selection-loading">正在翻开你的世界……</main>
     }
     return (
       <>

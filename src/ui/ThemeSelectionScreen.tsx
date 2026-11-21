@@ -1,13 +1,16 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 
 import type { PlayerProfile } from '../profile'
 import type { SaveSlotSummary } from '../save'
 import type { ThemeCatalogEntry } from '../themes/themeCatalog'
+import { groupThemeEntries, pickNextUnlock } from '../themes/themeGroups'
 import {
   describeThemeUnlock,
+  evaluateThemeUnlock,
   formatThemeUnlockProgress,
   type ThemeUnlockStats,
 } from '../themes/themeUnlock'
+import { getThemeCover } from './themeCovers'
 
 interface ThemeSelectionScreenProps {
   entries: readonly ThemeCatalogEntry[]
@@ -28,6 +31,24 @@ interface ThemeSelectionScreenProps {
 
 const EMPTY_UNLOCK_STATS: ThemeUnlockStats = { bestParkCoins: 0, themesVisited: 0 }
 
+/** 首次进入时推荐的第一座岛：安静、好上手，也是登录页的背景。 */
+const STARTER_THEME_ID = 'coral-cove'
+
+function greeting(now = new Date()): string {
+  const hour = now.getHours()
+  if (hour < 5) return '夜深了，小岛主'
+  if (hour < 11) return '早上好，小岛主'
+  if (hour < 14) return '中午好，小岛主'
+  if (hour < 18) return '下午好，小岛主'
+  return '晚上好，小岛主'
+}
+
+function playableSlots(slots: readonly SaveSlotSummary[] | undefined): SaveSlotSummary[] {
+  return [...(slots ?? [])]
+    .filter((slot) => (slot.save || slot.hasPayload) && !slot.error)
+    .sort((left, right) => getLastPlayedAt(right) - getLastPlayedAt(left))
+}
+
 export function ThemeSelectionScreen({
   entries,
   profile,
@@ -46,214 +67,198 @@ export function ThemeSelectionScreen({
   const unlockedEntries = entries.filter(
     (entry) => entry.availability === 'playable' && profile.unlockedThemeIds.includes(entry.id),
   )
-  // 未解锁 = 目录里没进"已解锁"那一列的全部条目。既包含还没开发的主题（`planned`），
-  // 也包含将来上线后条件尚未达成的可玩主题——两者在这张列表里没有区别，玩家只关心
-  // "还差什么"。副标题与进度都由 `unlock` 条件推导，UI 里不再有手写的承诺文案。
+  // 未解锁 = 目录里没进"已解锁"那一列的全部条目：既包含还没开发的主题（`planned`），
+  // 也包含条件尚未达成的可玩主题。副标题与进度都由 `unlock` 条件推导，UI 里没有手写的承诺文案。
   const lockedEntries = entries.filter((entry) => !unlockedEntries.includes(entry))
-  const defaultThemeId =
-    (profile.lastPlayedThemeId &&
-    unlockedEntries.some((entry) => entry.id === profile.lastPlayedThemeId)
-      ? profile.lastPlayedThemeId
-      : unlockedEntries[0]?.id) ?? entries[0]?.id
-  const [selectedThemeId, setSelectedThemeId] = useState(defaultThemeId)
+  const unlockedIds = new Set(unlockedEntries.map((entry) => entry.id as string))
+  const groups = useMemo(() => groupThemeEntries(entries), [entries])
+  const nextUnlock = pickNextUnlock(lockedEntries)
+  const visited = new Set(profile.passportStamps)
+
+  const [openThemeId, setOpenThemeId] = useState<string | null>(null)
+  const [passportOpen, setPassportOpen] = useState(false)
   const [renameTarget, setRenameTarget] = useState<{
     themeId: string
     slotId: string
     name: string
   } | null>(null)
 
-  const selectedTheme =
-    unlockedEntries.find((entry) => entry.id === selectedThemeId) ??
-    unlockedEntries[0] ??
-    entries[0]
-  const selectedThemeKey = selectedTheme?.id ?? ''
-  const slots = [...(saveSlots[selectedThemeKey] ?? [])].sort(
-    (left, right) => getLastPlayedAt(right) - getLastPlayedAt(left),
-  )
-  const recentSlot = slots.find((slot) => (slot.save || slot.hasPayload) && !slot.error)
+  // 「继续」：所有已解锁世界里，最近玩过的那个存档。没有任何存档就是新用户。
+  const continueTarget = unlockedEntries
+    .map((entry) => ({ entry, slot: playableSlots(saveSlots[entry.id])[0] }))
+    .filter((item): item is { entry: ThemeCatalogEntry; slot: SaveSlotSummary } =>
+      Boolean(item.slot),
+    )
+    .sort((a, b) => getLastPlayedAt(b.slot) - getLastPlayedAt(a.slot))[0]
+  const starter =
+    unlockedEntries.find((entry) => entry.id === STARTER_THEME_ID) ?? unlockedEntries[0]
 
-  if (!selectedTheme) return null
+  const openTheme = openThemeId ? entries.find((entry) => entry.id === openThemeId) : undefined
+
+  useEffect(() => {
+    if (!openThemeId && !passportOpen) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || renameTarget) return
+      setOpenThemeId(null)
+      setPassportOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [openThemeId, passportOpen, renameTarget])
+
+  if (!starter) return null
+  // 抽屉/护照弹层打开时，背后的页面整体 inert：键盘焦点和读屏都不会漏到弹层后面。
+  const dialogOpen = Boolean(openTheme) || passportOpen
+  const heroEntry = continueTarget?.entry ?? starter
+  const heroCover = getThemeCover(heroEntry.id)
 
   return (
-    <main className="theme-selection-shell">
-      <div className="theme-workbench">
-        <header className="workbench-topbar">
-          <div className="workbench-brand" aria-label="世界主题护照">
-            <span className="workbench-brand-mark" aria-hidden="true" />
-            <strong>世界主题护照</strong>
+    <main className="home-shell">
+      <header className="home-top" inert={dialogOpen} aria-hidden={dialogOpen || undefined}>
+        <div className="home-brand" aria-label="奇境乐园">
+          <span className="home-brand-mark" aria-hidden="true">
+            奇
+          </span>
+          <div>
+            <strong>奇境乐园</strong>
+            <small>口袋里的治愈小世界</small>
           </div>
-          <div className="workbench-topbar-status">
-            <span>
-              {/* 分母取目录条目数。原先写死 12，而目录里只有 8 个主题——和未解锁卡片
-                  当初那两句手写文案是同一类问题：一个不跟着数据走的数字。 */}
-              已到访 <b>{profile.passportStamps.length}</b> / {entries.length}
-            </span>
-            <span>
-              徽章 <b>{profile.badges.length}</b>
-            </span>
-            {onManualSync && (
-              <button
-                type="button"
-                className="sync-status"
-                onClick={onManualSync}
-                disabled={manualSyncing}
-              >
-                <i aria-hidden="true" />
-                {manualSyncing ? '同步中…' : '已同步'}
-              </button>
-            )}
-            {accountMenu && <div className="workbench-account">{accountMenu}</div>}
-          </div>
-        </header>
-
-        <div className="workbench-body">
-          <aside className="theme-sidebar" aria-label="主题导航">
-            <label className="theme-search">
-              <span aria-hidden="true">⌕</span>
-              <input type="search" placeholder="搜索主题或档案" disabled />
-            </label>
-
-            <SidebarSection title={`已解锁 ${unlockedEntries.length}`}>
-              {unlockedEntries.map((entry) => (
-                <button
-                  type="button"
-                  className={`theme-nav-item home-theme-${entry.id} ${entry.id === selectedTheme.id ? 'is-selected' : ''}`}
-                  aria-current={entry.id === selectedTheme.id ? 'page' : undefined}
-                  key={entry.id}
-                  onClick={() => setSelectedThemeId(entry.id)}
-                >
-                  <ThemeThumbnail entry={entry} />
-                  <span className="theme-nav-copy">
-                    <strong>{entry.title}</strong>
-                    <small>
-                      {entry.cityName} · {saveSlots[entry.id]?.length ?? 0} 档案
-                    </small>
-                  </span>
-                  <i className="theme-nav-online" aria-label="可进入" />
-                </button>
-              ))}
-            </SidebarSection>
-
-            <SidebarSection
-              title={`未解锁 ${lockedEntries.length}`}
-              className="locked-theme-section"
-            >
-              {lockedEntries.map((entry) => {
-                const progress = formatThemeUnlockProgress(entry.unlock, unlockStats)
-                return (
-                  <div
-                    className="theme-nav-item is-locked"
-                    key={entry.id}
-                    aria-label={`${entry.title}，尚未解锁`}
-                  >
-                    <span className="locked-theme-icon" aria-hidden="true">
-                      {entry.icon}
-                    </span>
-                    <span className="theme-nav-copy">
-                      <strong>{entry.title}</strong>
-                      <small>{describeThemeUnlock(entry.unlock)}</small>
-                      {progress && <small className="locked-theme-progress">{progress}</small>}
-                    </span>
-                  </div>
-                )
-              })}
-            </SidebarSection>
-          </aside>
-
-          <section className="theme-dashboard" aria-label={`${selectedTheme.title}概览`}>
-            <section className={`theme-hero home-theme-${selectedTheme.id}`}>
-              <ThemeHeroArtwork entry={selectedTheme} />
-              <div className="theme-hero-content">
-                <div>
-                  <p className="theme-hero-eyebrow">{selectedTheme.cityName} · THEME PARK</p>
-                  <h1>{selectedTheme.title}</h1>
-                  <p className="theme-hero-description">
-                    {selectedTheme.description} 每个档案独立保存设施、道路、金币与任务进度。
-                  </p>
-                </div>
-                <div className="theme-hero-actions">
-                  <button
-                    type="button"
-                    className="button button-secondary"
-                    onClick={() => onNew(selectedTheme.id)}
-                  >
-                    ＋ 新建档案
-                  </button>
-                  <button
-                    type="button"
-                    className="button button-hero-primary"
-                    disabled={!recentSlot}
-                    onClick={() => recentSlot && onContinue(selectedTheme.id, recentSlot.id)}
-                  >
-                    {recentSlot ? '继续上次游玩 →' : '新建后开始 →'}
-                  </button>
-                </div>
-              </div>
-            </section>
-
-            <section className="archive-section" aria-labelledby="archive-title">
-              <div className="archive-heading">
-                <div>
-                  <h2 id="archive-title">
-                    乐园档案 <span>{slots.length}</span>
-                  </h2>
-                  <p>选择一个档案，继续经营你的主题乐园。</p>
-                </div>
-                <span className="sort-control">
-                  按最后游玩排序 <b>⌄</b>
-                </span>
-              </div>
-              {slots.length === 0 ? (
-                <div className="archive-empty">
-                  <strong>这里还没有乐园档案</strong>
-                  <span>新建一个档案，开始经营 {selectedTheme.title}。</span>
-                  <button
-                    type="button"
-                    className="button button-primary"
-                    onClick={() => onNew(selectedTheme.id)}
-                  >
-                    ＋ 新建档案
-                  </button>
-                </div>
-              ) : (
-                <div
-                  className="archive-table"
-                  role="table"
-                  aria-label={`${selectedTheme.title}档案`}
-                >
-                  <div className="archive-row archive-table-head" role="row">
-                    <span role="columnheader">档案名称</span>
-                    <span role="columnheader">金币</span>
-                    <span role="columnheader">最后游玩</span>
-                    <span role="columnheader">同步</span>
-                    <span aria-hidden="true" />
-                  </div>
-                  {slots.map((slot, index) => (
-                    <SaveSlotRow
-                      key={slot.id}
-                      slot={slot}
-                      isRecent={index === 0}
-                      onContinue={() => onContinue(selectedTheme.id, slot.id)}
-                      onRename={() =>
-                        setRenameTarget({
-                          themeId: selectedTheme.id,
-                          slotId: slot.id,
-                          name: slot.name,
-                        })
-                      }
-                      onDelete={() => onDelete(selectedTheme.id, slot.id)}
-                      onCopy={() => onCopy(selectedTheme.id, slot.id)}
-                      onResolveConflict={(choice) =>
-                        onResolveConflict(selectedTheme.id, slot.id, choice)
-                      }
-                    />
-                  ))}
-                </div>
-              )}
-            </section>
-          </section>
         </div>
+        <div className="home-top-actions">
+          <button
+            type="button"
+            className="home-passport-chip"
+            onClick={() => setPassportOpen(true)}
+            aria-label={`奇境护照，已到访 ${profile.passportStamps.length} / ${entries.length}`}
+          >
+            <span aria-hidden="true">✦</span>
+            护照 <b>{profile.passportStamps.length}</b> / {entries.length}
+          </button>
+          {onManualSync && (
+            <button
+              type="button"
+              className="home-sync"
+              onClick={onManualSync}
+              disabled={manualSyncing}
+              title="立即同步云端档案"
+            >
+              <i aria-hidden="true" />
+              {manualSyncing ? '同步中…' : '已同步'}
+            </button>
+          )}
+          {accountMenu && <div className="home-account workbench-account">{accountMenu}</div>}
+        </div>
+      </header>
+
+      <div className="home-scroll" inert={dialogOpen} aria-hidden={dialogOpen || undefined}>
+        <section
+          className="home-hero"
+          aria-label={continueTarget ? '继续上次游玩' : '开始你的第一座岛'}
+        >
+          <div
+            className="home-hero-cover"
+            style={heroCover ? { backgroundImage: `url(${heroCover})` } : undefined}
+            aria-hidden="true"
+          />
+          <div className="home-hero-body">
+            <p className="home-hero-eyebrow">
+              {greeting()} ·{' '}
+              {continueTarget
+                ? `继续上次 · ${formatRecentTime(continueTarget.slot.save?.savedAt ?? continueTarget.slot.summary?.savedAt ?? continueTarget.slot.updatedAt)}`
+                : '欢迎来到奇境乐园'}
+            </p>
+            <h1>{continueTarget ? heroEntry.title : '开始你的第一座岛'}</h1>
+            <p className="home-hero-desc">
+              {continueTarget
+                ? `${continueTarget.slot.name} · ${(continueTarget.slot.save?.resources.coins ?? continueTarget.slot.summary?.coins)?.toLocaleString('zh-CN') ?? '—'} 金币`
+                : `${starter.title}：${starter.description}`}
+            </p>
+            <div className="home-hero-actions">
+              {continueTarget ? (
+                <>
+                  <button
+                    type="button"
+                    className="home-cta"
+                    onClick={() => onContinue(heroEntry.id, continueTarget.slot.id)}
+                  >
+                    继续上次游玩 →
+                  </button>
+                  <button
+                    type="button"
+                    className="home-ghost"
+                    onClick={() => setOpenThemeId(heroEntry.id)}
+                  >
+                    管理档案
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="home-cta" onClick={() => onNew(starter.id)}>
+                  登岛开始 →
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {groups.map((group) => (
+          <section className="home-shelf" key={group.id} aria-labelledby={`shelf-${group.id}`}>
+            <h2 id={`shelf-${group.id}`}>
+              {group.title}
+              <small>{group.subtitle}</small>
+            </h2>
+            <div className="home-grid">
+              {group.entries.map((entry) =>
+                unlockedIds.has(entry.id) ? (
+                  <WorldCard
+                    key={entry.id}
+                    entry={entry}
+                    visited={visited.has(entry.id)}
+                    slotCount={saveSlots[entry.id]?.length ?? 0}
+                    onOpen={() => setOpenThemeId(entry.id)}
+                  />
+                ) : (
+                  <FogCard
+                    key={entry.id}
+                    entry={entry}
+                    stats={unlockStats}
+                    isNext={nextUnlock?.id === entry.id}
+                  />
+                ),
+              )}
+            </div>
+          </section>
+        ))}
+        <p className="home-foot">每座岛都有独立的档案：设施、道路、金币与任务进度各自保存。</p>
       </div>
+
+      {openTheme && (
+        <WorldDrawer
+          entry={openTheme}
+          slots={[...(saveSlots[openTheme.id] ?? [])].sort(
+            (left, right) => getLastPlayedAt(right) - getLastPlayedAt(left),
+          )}
+          onClose={() => setOpenThemeId(null)}
+          onNew={() => onNew(openTheme.id)}
+          onContinue={(slotId) => onContinue(openTheme.id, slotId)}
+          onRename={(slot) =>
+            setRenameTarget({ themeId: openTheme.id, slotId: slot.id, name: slot.name })
+          }
+          onDelete={(slotId) => onDelete(openTheme.id, slotId)}
+          onCopy={(slotId) => onCopy(openTheme.id, slotId)}
+          onResolveConflict={(slotId, choice) => onResolveConflict(openTheme.id, slotId, choice)}
+        />
+      )}
+
+      {passportOpen && (
+        <PassportDialog
+          groups={groups}
+          visited={visited}
+          unlockedIds={unlockedIds}
+          badgeCount={profile.badges.length}
+          onClose={() => setPassportOpen(false)}
+        />
+      )}
+
       {renameTarget && (
         <RenameParkDialog
           key={renameTarget.slotId}
@@ -269,37 +274,258 @@ export function ThemeSelectionScreen({
   )
 }
 
-function SidebarSection({
-  title,
-  className,
-  children,
+function WorldCard({
+  entry,
+  visited,
+  slotCount,
+  onOpen,
 }: {
-  title: string
-  className?: string
-  children: ReactNode
+  entry: ThemeCatalogEntry
+  visited: boolean
+  slotCount: number
+  onOpen: () => void
 }) {
+  const cover = getThemeCover(entry.id)
   return (
-    <section className={`theme-sidebar-section ${className ?? ''}`}>
-      <h2>{title}</h2>
-      <div>{children}</div>
-    </section>
+    <button
+      type="button"
+      className={`world-card home-theme-${entry.id}`}
+      onClick={onOpen}
+      aria-label={`${entry.title}，${slotCount} 个档案${visited ? '，已到访' : ''}`}
+    >
+      <span
+        className="world-cover"
+        style={cover ? { backgroundImage: `url(${cover})` } : undefined}
+        aria-hidden="true"
+      />
+      {visited && (
+        <span className="world-stamp" aria-hidden="true">
+          已到访
+        </span>
+      )}
+      <span className="world-meta">
+        <strong>{entry.title}</strong>
+        <small>
+          {entry.cityName !== entry.title ? `${entry.cityName} · ` : ''}
+          {slotCount > 0 ? `${slotCount} 个档案` : '尚未登岛'}
+        </small>
+      </span>
+    </button>
   )
 }
 
-function ThemeThumbnail({ entry }: { entry: ThemeCatalogEntry }) {
+/** 「雾中的岛」：未解锁世界留在原位，雾化的封面 + 进度环 + 一句由条件推导的话。 */
+function FogCard({
+  entry,
+  stats,
+  isNext,
+}: {
+  entry: ThemeCatalogEntry
+  stats: ThemeUnlockStats
+  isNext: boolean
+}) {
+  const cover = getThemeCover(entry.id)
+  const progress = evaluateThemeUnlock(entry.unlock, stats)
+  const ratio = progress.target > 0 ? Math.min(1, progress.current / progress.target) : 0
+  const progressText = formatThemeUnlockProgress(entry.unlock, stats)
   return (
-    <span className="theme-thumbnail" aria-hidden="true">
-      {entry.icon}
-    </span>
+    <div
+      className={`world-card is-fog${isNext ? ' is-next' : ''}`}
+      role="group"
+      aria-label={`${entry.title}，尚未解锁。${describeThemeUnlock(entry.unlock)}`}
+    >
+      <span
+        className="world-cover"
+        style={cover ? { backgroundImage: `url(${cover})` } : undefined}
+        aria-hidden="true"
+      />
+      <span className="world-fog" aria-hidden="true" />
+      {isNext && <span className="world-next">下一座</span>}
+      <span
+        className="world-ring"
+        style={{ ['--ratio' as string]: `${Math.round(ratio * 100)}%` }}
+        aria-hidden="true"
+      >
+        <b>{Math.round(ratio * 100)}%</b>
+      </span>
+      <span className="world-meta">
+        <strong>{entry.title}</strong>
+        <small>{describeThemeUnlock(entry.unlock)}</small>
+        {progressText && <small className="world-progress">{progressText}</small>}
+      </span>
+    </div>
   )
 }
 
-function ThemeHeroArtwork({ entry }: { entry: ThemeCatalogEntry }) {
+function WorldDrawer({
+  entry,
+  slots,
+  onClose,
+  onNew,
+  onContinue,
+  onRename,
+  onDelete,
+  onCopy,
+  onResolveConflict,
+}: {
+  entry: ThemeCatalogEntry
+  slots: SaveSlotSummary[]
+  onClose: () => void
+  onNew: () => void
+  onContinue: (slotId: string) => void
+  onRename: (slot: SaveSlotSummary) => void
+  onDelete: (slotId: string) => void
+  onCopy: (slotId: string) => void
+  onResolveConflict: (slotId: string, choice: 'local' | 'cloud' | 'both') => void
+}) {
+  const cover = getThemeCover(entry.id)
+  const recentSlot = slots.find((slot) => (slot.save || slot.hasPayload) && !slot.error)
   return (
-    <div className="theme-hero-artwork" aria-hidden="true">
-      <span className="theme-hero-orb" />
-      <span className="theme-hero-landmark">{entry.icon}</span>
-      <span className="theme-hero-wave" />
+    <div className="home-drawer-backdrop" onClick={onClose}>
+      <aside
+        className="home-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${entry.title}档案`}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div
+          className="home-drawer-cover"
+          style={cover ? { backgroundImage: `url(${cover})` } : undefined}
+        >
+          <button type="button" className="home-drawer-close" onClick={onClose} aria-label="关闭">
+            ✕
+          </button>
+        </div>
+        <div className="home-drawer-body">
+          <p className="home-hero-eyebrow">{entry.cityName}</p>
+          <h2>{entry.title}</h2>
+          <p className="home-drawer-desc">{entry.description}</p>
+          <div className="home-hero-actions">
+            {recentSlot ? (
+              <>
+                <button
+                  type="button"
+                  className="home-cta"
+                  onClick={() => onContinue(recentSlot.id)}
+                >
+                  继续上次游玩 →
+                </button>
+                <button type="button" className="home-ghost" onClick={onNew}>
+                  ＋ 新建档案
+                </button>
+              </>
+            ) : (
+              <button type="button" className="home-cta" onClick={onNew}>
+                ＋ 新建档案 · 登岛 →
+              </button>
+            )}
+          </div>
+
+          {slots.length > 0 && (
+            <section className="archive-section" aria-labelledby="archive-title">
+              <div className="archive-heading">
+                <div>
+                  <h2 id="archive-title">
+                    乐园档案 <span>{slots.length}</span>
+                  </h2>
+                  <p>选择一个档案，继续经营这座岛。</p>
+                </div>
+              </div>
+              <div className="archive-table" role="table" aria-label={`${entry.title}档案`}>
+                <div className="archive-row archive-table-head" role="row">
+                  <span role="columnheader">档案名称</span>
+                  <span role="columnheader">金币</span>
+                  <span role="columnheader">最后游玩</span>
+                  <span role="columnheader">同步</span>
+                  <span aria-hidden="true" />
+                </div>
+                {slots.map((slot, index) => (
+                  <SaveSlotRow
+                    key={slot.id}
+                    slot={slot}
+                    isRecent={index === 0}
+                    onContinue={() => onContinue(slot.id)}
+                    onRename={() => onRename(slot)}
+                    onDelete={() => onDelete(slot.id)}
+                    onCopy={() => onCopy(slot.id)}
+                    onResolveConflict={(choice) => onResolveConflict(slot.id, choice)}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+      </aside>
+    </div>
+  )
+}
+
+/** 奇境护照：到访过的世界盖上邮票，没去过的是空白邮票。 */
+function PassportDialog({
+  groups,
+  visited,
+  unlockedIds,
+  badgeCount,
+  onClose,
+}: {
+  groups: ReturnType<typeof groupThemeEntries>
+  visited: ReadonlySet<string>
+  unlockedIds: ReadonlySet<string>
+  badgeCount: number
+  onClose: () => void
+}) {
+  const total = groups.reduce((sum, group) => sum + group.entries.length, 0)
+  return (
+    <div className="home-drawer-backdrop is-center" onClick={onClose}>
+      <section
+        className="passport-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label="奇境护照"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <header>
+          <div>
+            <p className="home-hero-eyebrow">WONDER PASSPORT</p>
+            <h2>奇境护照</h2>
+            <p className="passport-sum">
+              邮票 <b>{visited.size}</b> / {total} · 徽章 <b>{badgeCount}</b>
+            </p>
+          </div>
+          <button
+            type="button"
+            className="home-drawer-close is-plain"
+            onClick={onClose}
+            aria-label="关闭"
+          >
+            ✕
+          </button>
+        </header>
+        {groups.map((group) => (
+          <div key={group.id} className="passport-group">
+            <h3>{group.title}</h3>
+            <ul>
+              {group.entries.map((entry) => {
+                const stamped = visited.has(entry.id)
+                const open = unlockedIds.has(entry.id)
+                return (
+                  <li
+                    key={entry.id}
+                    className={stamped ? 'is-stamped' : open ? 'is-open' : 'is-blank'}
+                  >
+                    <span className="passport-seal" aria-hidden="true">
+                      {stamped ? '已到访' : open ? '待出发' : '空白'}
+                    </span>
+                    <strong>{entry.cityName}</strong>
+                    <small>{stamped ? '已盖章' : open ? '可以出发' : '尚未解锁'}</small>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        ))}
+      </section>
     </div>
   )
 }

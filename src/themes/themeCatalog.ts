@@ -23,11 +23,18 @@ const CLIFF_FORTRESS_ENTRY: ThemeCatalogEntry = {
   title: '崖岛要塞 · 海防战',
   description: '海盗从海上来！在要塞与海湾架起岸防炮，守住码头和六边形要塞，一波比一波更猛。',
   icon: '🏰',
-  // 2026-11-10 正式接入，按新主题的标准带条件开放。
+  // 2026-11-10 正式接入。解锁梯子的最后一级（见 UNLOCK_LADDER_NOTE）。
   availability: 'playable',
-  unlock: { kind: 'themes-visited', count: 3 },
+  unlock: { kind: 'coins-in-one-park', amount: 28_000 },
 }
 
+/**
+ * 解锁梯子（2026-11-22，奇境乐园产品化 1.18.1）：新主题不再是「经营过 3 个主题」一把钥匙开所有门，
+ * 而是按**单座乐园的金币**逐级开放——2,000 → 5,000 → 9,000 → 14,000 → 20,000 → 28,000。
+ * 玩家永远看得到下一座岛离自己还有多远，选择页把它画成「雾中的岛」+ 进度环。
+ * 已经解锁过的主题不会被收回（`unlockThemes` 只并不删），老玩家不受影响；
+ * 数值是第一版，内测后按真实金币曲线再调——只改这一处，文案和进度自动跟着变。
+ */
 export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
   {
     id: 'coral-cove',
@@ -46,7 +53,7 @@ export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
     description: '珊瑚秘湾的升级版：一片海上散落着六座小岛，开船、靠岸、钓鱼，坐渡轮去小岛上建设。',
     icon: '⛵',
     availability: 'playable',
-    unlock: { kind: 'themes-visited', count: 3 },
+    unlock: { kind: 'coins-in-one-park', amount: 2_000 },
   },
   {
     id: 'jade-peak',
@@ -134,7 +141,7 @@ export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
     availability: 'playable',
     // 这是解锁系统落地后**第一个带真实条件的主题**：六个老主题一律 `always`，
     // 锁只管新的。卡片上那句「经营过 3 个主题后开放」由这个条件推导，不是手写文案。
-    unlock: { kind: 'themes-visited', count: 3 },
+    unlock: { kind: 'coins-in-one-park', amount: 5_000 },
   },
   {
     id: 'black-sand-coast',
@@ -145,7 +152,7 @@ export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
     // 第十一个可玩主题（2026-10-06）。场景仍在打磨：排在选择页最末，
     // 并像红岩峡谷一样带解锁条件，不让新玩家一进来就从这里开始。
     availability: 'playable',
-    unlock: { kind: 'themes-visited', count: 3 },
+    unlock: { kind: 'coins-in-one-park', amount: 9_000 },
   },
   // 崖岛要塞：2026-11-10 正式接入（和注册表保持一致）。
   CLIFF_FORTRESS_ENTRY,
@@ -159,6 +166,6 @@ export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
     // 第十二个可玩主题（2026-10-12）。场景仍在打磨：排在选择页最末，
     // 和黑沙岸一样带解锁条件。
     availability: 'playable',
-    unlock: { kind: 'themes-visited', count: 3 },
+    unlock: { kind: 'coins-in-one-park', amount: 14_000 },
   },
 ]

@@ -16,12 +16,12 @@ import { expect, type Page } from '@playwright/test'
  *
  * | 旧 | 新 |
  * |---|---|
- * | `getByRole('article', { name: 'X主题' })` | `.theme-nav-item` 侧栏项，按主题**标题**匹配 |
+ * | `getByRole('article', { name: 'X主题' })` | `button.world-card` 世界卡片（点开右侧抽屉），按主题**标题**匹配 |
  * | 「新建乐园」 | 「＋ 新建档案」 |
  * | 「继续乐园」 | 「继续上次游玩 →」 |
  * | 「重建乐园」/「确认重建」 | **功能已从 UI 移除**（`5eb7697` 之后），没有替代品 |
  *
- * ⚠ 侧栏按**主题标题**匹配，不是城市名：卡片上写的是「海港小小乐园」而不是「悉尼」。
+ * ⚠ 卡片按**主题标题**匹配，不是城市名：卡片上写的是「海港小小乐园」而不是「悉尼」。
  */
 export const THEME_TITLES = {
   sydney: '海港小小乐园',
@@ -43,20 +43,29 @@ export async function enterAsGuest(page: Page): Promise<void> {
   await page.goto('/')
   const guest = page.getByRole('button', { name: '先以游客模式体验' })
   if (await guest.count()) await guest.click()
-  await page.locator('.theme-nav-item').first().waitFor()
+  // 登录成功有一段约 1.2 秒的「俯冲入岛」转场，之后才是世界书架。
+  await page.locator('.world-card').first().waitFor({ timeout: 15_000 })
 }
 
-/** 在侧栏里选中某个主题，让右侧英雄区与档案表切过去。 */
+/** 点开某个世界的卡片，右侧弹出它的档案抽屉。 */
 export async function selectTheme(page: Page, theme: ThemeKey): Promise<void> {
   const title = THEME_TITLES[theme]
-  await page.locator('.theme-nav-item', { hasText: title }).first().click()
-  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()
+  // 抽屉是模态的：要切到另一个世界，先收起当前这个。
+  const open = page.getByRole('dialog')
+  if (await open.count()) {
+    await page.keyboard.press('Escape')
+    await expect(open).toHaveCount(0)
+  }
+  await page.locator('button.world-card', { hasText: title }).first().click()
+  await expect(
+    page.getByRole('dialog').getByRole('heading', { name: title, level: 2 }),
+  ).toBeVisible()
 }
 
 /** 选中主题并新建一个档案，停在刚进入乐园的那一刻。 */
 export async function createPark(page: Page, theme: ThemeKey): Promise<void> {
   await selectTheme(page, theme)
-  await page.getByRole('button', { name: '＋ 新建档案' }).first().click()
+  await page.getByRole('dialog').getByRole('button', { name: '＋ 新建档案' }).first().click()
   await expect(page.locator('canvas.game-canvas')).toBeVisible()
 }
 
@@ -80,7 +89,7 @@ export async function closeBuildMenu(page: Page): Promise<void> {
 /** 回到主题选择页。 */
 export async function backToThemeSelection(page: Page): Promise<void> {
   await page.getByRole('button', { name: '← 主题选择' }).click()
-  await page.locator('.theme-nav-item').first().waitFor()
+  await page.locator('.world-card').first().waitFor()
 }
 
 /**
@@ -100,6 +109,6 @@ export async function openTaskBoard(page: Page) {
 /** 选中主题并继续它最近的一个档案。旧写法是「继续乐园」，已改名为「继续上次游玩 →」。 */
 export async function continuePark(page: Page, theme: ThemeKey): Promise<void> {
   await selectTheme(page, theme)
-  await page.getByRole('button', { name: '继续上次游玩 →' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '继续上次游玩 →' }).click()
   await expect(page.locator('canvas.game-canvas')).toBeVisible()
 }
