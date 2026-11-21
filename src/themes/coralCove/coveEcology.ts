@@ -246,8 +246,8 @@ export function createCoveEcology(ctx: CoveModelContext, root: THREE.Group) {
           const tx = pull.x - baseX,
             tz = pull.z - baseZ,
             reach = Math.hypot(tx, tz)
-          if (reach < 11 && reach > 0.01) {
-            const amount = Math.min(reach, 2.6) * weight
+          if (reach < 14 && reach > 0.01) {
+            const amount = Math.min(reach, 3.4) * weight
             desiredX += (tx / reach) * amount
             desiredZ += (tz / reach) * amount
             pulling = true

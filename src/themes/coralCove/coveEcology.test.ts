@@ -112,3 +112,50 @@ it('populates the secondary reef with at least twenty submerged fish', () => {
   ecology.dispose()
   ctx.dispose()
 })
+
+describe('点水面：鱼群聚拢（登录页）', () => {
+  function meanFishDistance(bodies: THREE.InstancedMesh, point: { x: number; z: number }): number {
+    const distances: number[] = []
+    for (let i = 0; i < 48; i++) {
+      const x = bodies.instanceMatrix.array[i * 16 + 12]!
+      const y = bodies.instanceMatrix.array[i * 16 + 13]!
+      const z = bodies.instanceMatrix.array[i * 16 + 14]!
+      if (x < -15 && y < 0) distances.push(Math.hypot(x - point.x, z - point.z))
+    }
+    return distances.reduce((a, b) => a + b, 0) / Math.max(1, distances.length)
+  }
+
+  it('鱼群朝点击处游近，吸引结束后散开，且全程有限', () => {
+    const ctx = new CoveModelContext(),
+      root = new THREE.Group()
+    const ecology = createCoveEcology(ctx, root)
+    const bodies = root.getObjectByName('cove-ecology')!.children[0] as THREE.InstancedMesh
+    const far = { x: 60, z: 60 }
+    for (let t = 9; t <= 10; t += 0.05) ecology.update(t, far)
+    // 点击落在副礁鱼群的质心上：它们从四周朝这里聚拢。
+    const centroid = { x: 0, z: 0 }
+    let n = 0
+    for (let i = 0; i < 48; i++) {
+      const x = bodies.instanceMatrix.array[i * 16 + 12]!
+      if (x < -15 && bodies.instanceMatrix.array[i * 16 + 13]! < 0) {
+        centroid.x += x
+        centroid.z += bodies.instanceMatrix.array[i * 16 + 14]!
+        n++
+      }
+    }
+    const target = { x: centroid.x / n, z: centroid.z / n }
+    const before = meanFishDistance(bodies, target)
+    root.userData.coveAttractor = { x: target.x, z: target.z, start: 10, duration: 6 }
+    for (let t = 10; t <= 13; t += 0.05) {
+      ecology.update(t, far)
+      expect(Array.from(bodies.instanceMatrix.array).every(Number.isFinite)).toBe(true)
+    }
+    const during = meanFishDistance(bodies, target)
+    expect(during).toBeLessThan(before - 0.4)
+    for (let t = 13; t <= 24; t += 0.05) ecology.update(t, far)
+    const after = meanFishDistance(bodies, target)
+    expect(after).toBeGreaterThan(during + 0.2)
+    ecology.dispose()
+    ctx.dispose()
+  })
+})
