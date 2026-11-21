@@ -464,3 +464,108 @@
     display: none;
   }
 }
+
+/* —— 协议同意与协议弹层 —— */
+.login-form label.login-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: #4a6177;
+  font-size: 0.8rem;
+  font-weight: 400;
+  line-height: 1.55;
+}
+
+.login-consent input {
+  width: 22px;
+  min-height: 22px;
+  margin-top: 1px;
+  padding: 0;
+  flex: none;
+  accent-color: #0f8a9d;
+}
+
+.login-consent button,
+.login-legal-links button {
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  color: #0f8a9d;
+  font-size: inherit;
+}
+
+.login-consent button:hover,
+.login-legal-links button:hover {
+  text-decoration: underline;
+}
+
+.login-legal-links {
+  margin: 10px 0 0;
+  color: #8a7c55;
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.login-legal-links button {
+  min-width: 44px;
+  min-height: 32px;
+  padding: 0 6px;
+}
+
+.login-legal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  padding: 16px;
+  background: rgb(5 40 55 / 55%);
+  place-items: center;
+}
+
+.login-legal {
+  width: min(560px, 100%);
+  max-height: 100%;
+  padding: 22px 26px 26px;
+  overflow-y: auto;
+  border-radius: 24px;
+  background: #fffbf0;
+  color: #17324d;
+}
+
+.login-legal header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.login-legal h2 {
+  margin: 0;
+  color: #0b5f73;
+}
+
+.login-legal header button {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #f1e9d2;
+}
+
+.login-legal h3 {
+  margin: 16px 0 4px;
+  font-size: 0.95rem;
+}
+
+.login-legal p {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.7;
+}
+
+.login-legal .login-legal-draft {
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #fbecc8;
+  color: #8a5d0a;
+  font-size: 0.78rem;
+}

@@ -233,10 +233,30 @@ export function createCoveEcology(ctx: CoveModelContext, root: THREE.Group) {
         dz = baseZ - boat.z,
         distance = Math.hypot(dx, dz)
       const fear = Math.max(0, 1 - distance / 4)
-      const desiredX = (dx / Math.max(distance, 0.01)) * fear * 1.6
-      const desiredZ = (dz / Math.max(distance, 0.01)) * fear * 1.6
+      let desiredX = (dx / Math.max(distance, 0.01)) * fear * 1.6
+      let desiredZ = (dz / Math.max(distance, 0.01)) * fear * 1.6
+      // 登录页「点水面」：鱼群朝点击处聚拢一小会儿，再散开（`coveAttractor` 由调用方写在世界根上）。
+      const pull = root.userData.coveAttractor as
+        { x: number; z: number; start: number; duration: number } | undefined
+      let pulling = false
+      if (pull) {
+        const age = t - pull.start
+        if (age >= 0 && age < pull.duration) {
+          const weight = Math.min(1, age / 0.4) * Math.min(1, (pull.duration - age) / 1.2)
+          const tx = pull.x - baseX,
+            tz = pull.z - baseZ,
+            reach = Math.hypot(tx, tz)
+          if (reach < 11 && reach > 0.01) {
+            const amount = Math.min(reach, 2.6) * weight
+            desiredX += (tx / reach) * amount
+            desiredZ += (tz / reach) * amount
+            pulling = true
+          }
+        }
+      }
       const offset = fishOffsets[i]!
-      const blend = interactive ? 1 - Math.exp(-delta * (fear > 0 ? 4 : 1.2)) : 1
+      const smooth = interactive || pulling || Math.hypot(offset.x, offset.z) > 0.02
+      const blend = smooth ? 1 - Math.exp(-delta * (fear > 0 || pulling ? 4 : 1.2)) : 1
       offset.x += (desiredX - offset.x) * blend
       offset.z += (desiredZ - offset.z) * blend
       const { x, z } = clipSwim(habitat, baseX + offset.x, baseZ + offset.z)

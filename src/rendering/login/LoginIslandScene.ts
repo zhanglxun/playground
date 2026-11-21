@@ -36,6 +36,8 @@ export interface LoginIslandSceneOptions {
 export interface LoginIslandScene {
   /** -1…1：指针在屏幕上的归一化位置，镜头据此做轻微视差。 */
   setParallax(x: number, y: number): void
+  /** 点击水面：把屏幕坐标投到海面，鱼群朝那里聚拢几秒。 */
+  pulse(clientX: number, clientY: number): void
   /** 登录成功的「俯冲入岛」。返回在转场结束时兑现的 Promise。 */
   dive(durationMs: number): Promise<void>
   setPaused(paused: boolean): void
@@ -246,6 +248,22 @@ export function createLoginIslandScene(options: LoginIslandSceneOptions): LoginI
       return new Promise<void>((resolve) => {
         diveResolve = resolve
       })
+    },
+    pulse(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect()
+      if (rect.width === 0 || rect.height === 0) return
+      const ndc = new THREE.Vector2(
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        -(((clientY - rect.top) / rect.height) * 2 - 1),
+      )
+      const raycaster = new THREE.Raycaster()
+      raycaster.setFromCamera(ndc, camera)
+      const hit = raycaster.ray.intersectPlane(
+        new THREE.Plane(new THREE.Vector3(0, 1, 0), 0),
+        new THREE.Vector3(),
+      )
+      if (!hit) return
+      world.root.userData.coveAttractor = { x: hit.x, z: hit.z, start: elapsed, duration: 6 }
     },
     setPaused(paused) {
       if (disposed) return

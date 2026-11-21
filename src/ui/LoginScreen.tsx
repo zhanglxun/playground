@@ -8,6 +8,12 @@ import {
 
 import type { SupabaseAuthState } from '../auth/useSupabaseAuth'
 import type { LoginIslandScene } from '../rendering/login/LoginIslandScene'
+import {
+  LEGAL_DOCS,
+  hasAcceptedCurrentLegal,
+  recordLegalConsent,
+  type LegalDocId,
+} from '../legal/legalDocs'
 import { getLoginTimeOfDay, shouldRunLiveScene } from './loginTimeOfDay'
 
 type LoginMode = 'sign-in' | 'sign-up' | 'verify' | 'forgot-password' | 'new-password'
@@ -55,6 +61,10 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
   const [confirmation, setConfirmation] = useState('')
   const [timeOfDay] = useState(() => getLoginTimeOfDay())
   const [live, setLive] = useState(false)
+  const [legalAccepted, setLegalAccepted] = useState(() =>
+    hasAcceptedCurrentLegal(window.localStorage),
+  )
+  const [legalDoc, setLegalDoc] = useState<LegalDocId | null>(null)
   const [ripples, setRipples] = useState<Ripple[]>([])
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const sceneRef = useRef<LoginIslandScene | null>(null)
@@ -129,6 +139,8 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
       return
     }
     if (activeMode === 'sign-up') {
+      if (!legalAccepted) return
+      recordLegalConsent(window.localStorage)
       void auth.signUp(email, password).then((sent) => {
         if (sent) setMode('verify')
       })
@@ -158,6 +170,7 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLElement>): void => {
     if ((event.target as HTMLElement).closest('.login-sign')) return
+    sceneRef.current?.pulse(event.clientX, event.clientY)
     const id = ++rippleId.current
     setRipples((current) => [...current.slice(-3), { id, x: event.clientX, y: event.clientY }])
     window.setTimeout(() => setRipples((current) => current.filter((r) => r.id !== id)), 1600)
@@ -282,7 +295,31 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
                 />
               </label>
             ) : null}
-            <button type="submit" className="login-primary" disabled={!auth.enabled}>
+            {activeMode === 'sign-up' && (
+              <label className="login-consent">
+                <input
+                  type="checkbox"
+                  checked={legalAccepted}
+                  onChange={(event) => setLegalAccepted(event.target.checked)}
+                />
+                <span>
+                  我已阅读并同意
+                  <button type="button" onClick={() => setLegalDoc('terms')}>
+                    《用户协议》
+                  </button>
+                  与
+                  <button type="button" onClick={() => setLegalDoc('privacy')}>
+                    《隐私政策》
+                  </button>
+                  ；未满 14 周岁请在监护人陪同下注册。
+                </span>
+              </label>
+            )}
+            <button
+              type="submit"
+              className="login-primary"
+              disabled={!auth.enabled || (activeMode === 'sign-up' && !legalAccepted)}
+            >
               {activeMode === 'sign-in'
                 ? '登录 · 回到岛上'
                 : activeMode === 'sign-up'
@@ -343,8 +380,42 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
             </button>
             <span>无需注册。游客进度只保存在这台设备的浏览器里，不会上传云端。</span>
           </div>
+          <p className="login-legal-links">
+            <button type="button" onClick={() => setLegalDoc('terms')}>
+              用户协议
+            </button>
+            ·
+            <button type="button" onClick={() => setLegalDoc('privacy')}>
+              隐私政策
+            </button>
+          </p>
         </div>
       </section>
+      {legalDoc && (
+        <div className="login-legal-backdrop" onClick={() => setLegalDoc(null)}>
+          <section
+            className="login-legal"
+            role="dialog"
+            aria-modal="true"
+            aria-label={LEGAL_DOCS[legalDoc].title}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <header>
+              <h2>{LEGAL_DOCS[legalDoc].title}</h2>
+              <button type="button" onClick={() => setLegalDoc(null)} aria-label="关闭">
+                ✕
+              </button>
+            </header>
+            <p className="login-legal-draft">内测版草案，正式上线前将由法务审阅更新。</p>
+            {LEGAL_DOCS[legalDoc].sections.map((section) => (
+              <div key={section.heading}>
+                <h3>{section.heading}</h3>
+                <p>{section.body}</p>
+              </div>
+            ))}
+          </section>
+        </div>
+      )}
     </main>
   )
 }
