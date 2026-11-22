@@ -485,18 +485,8 @@ function PassportDialog({
         aria-label="奇境护照"
         onClick={(event) => event.stopPropagation()}
       >
-        <header className="passport-cover">
-          <div className="passport-cover-ring" aria-hidden="true">
-            <b>{visited.size}</b>
-            <span>/ {total}</span>
-          </div>
-          <div className="passport-cover-title">
-            <p className="home-hero-eyebrow">WONDER PASSPORT</p>
-            <h2>奇境护照</h2>
-            <p className="passport-sum">
-              邮票 <b>{visited.size}</b> / {total} · 徽章 <b>{badgeCount}</b>
-            </p>
-          </div>
+        <header className="passport-bar">
+          <h2>奇境护照</h2>
           <button
             type="button"
             className="home-drawer-close is-plain"
@@ -507,6 +497,23 @@ function PassportDialog({
           </button>
         </header>
         <div className="passport-pages">
+          <div className="passport-hero">
+            <div className="passport-booklet" aria-hidden="true">
+              <b>奇境护照</b>
+              <i>WONDER PASSPORT</i>
+              <span className="passport-booklet-ring">
+                <em>
+                  {visited.size} / {total}
+                </em>
+                <small>世界</small>
+              </span>
+            </div>
+            <p className="passport-sum">
+              邮票 <b>{visited.size}</b> / {total}
+              <br />
+              徽章 <b>{badgeCount}</b>
+            </p>
+          </div>
           {groups.map((group) => (
             <div key={group.id} className="passport-group">
               <h3>{group.title}</h3>
@@ -519,7 +526,9 @@ function PassportDialog({
                     <li
                       key={entry.id}
                       className={stamped ? 'is-stamped' : open ? 'is-open' : 'is-blank'}
-                      style={{ '--tilt': `${[-1.6, 1.2, -0.8, 1.8][index % 4]}deg` } as CSSProperties}
+                      style={
+                        { '--tilt': `${[-1.6, 1.2, -0.8, 1.8][index % 4]}deg` } as CSSProperties
+                      }
                     >
                       {open ? (
                         <>
