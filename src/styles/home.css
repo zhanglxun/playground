@@ -524,9 +524,12 @@ button.world-card:hover .world-cover {
 
 /* 护照弹层：顶部护照封面 + 手账页 */
 .passport-dialog {
+  display: flex;
   width: min(860px, 100%);
-  max-height: 100%;
-  overflow-y: auto;
+  max-height: min(100%, 820px);
+  /* 圆角由外层裁切；滚动只发生在内页，滚动条贴着页边、不会冲出圆角。 */
+  overflow: hidden;
+  flex-direction: column;
   border-radius: 28px;
   background:
     radial-gradient(rgb(150 110 40 / 7%) 1px, transparent 1.5px) 0 0 / 6px 6px,
@@ -536,10 +539,9 @@ button.world-card:hover .world-cover {
 }
 
 .passport-cover {
-  position: sticky;
-  top: 0;
   z-index: 2;
   display: flex;
+  flex: none;
   padding: 18px clamp(18px, 3vw, 32px);
   background: linear-gradient(135deg, #1b3350, #12243b);
   box-shadow: 0 8px 18px rgb(10 25 45 / 30%);
@@ -605,7 +607,26 @@ button.world-card:hover .world-cover {
 }
 
 .passport-pages {
-  padding: 6px clamp(18px, 3vw, 32px) 30px;
+  flex: 1;
+  min-height: 0;
+  margin: 0 6px 12px 0;
+  padding: 6px calc(clamp(18px, 3vw, 32px) - 6px) 18px clamp(18px, 3vw, 32px);
+  overflow-y: auto;
+  scrollbar-color: rgb(167 122 46 / 55%) transparent;
+  scrollbar-width: thin;
+}
+
+.passport-pages::-webkit-scrollbar {
+  width: 6px;
+}
+
+.passport-pages::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: rgb(167 122 46 / 55%);
+}
+
+.passport-pages::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .passport-group h3 {

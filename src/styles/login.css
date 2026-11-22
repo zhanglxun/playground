@@ -16,6 +16,22 @@
   color: #17324d;
 }
 
+.login-phase-dawn {
+  background: linear-gradient(180deg, #f4c9a6, #7cc3c9);
+}
+
+.login-phase-day {
+  background: linear-gradient(180deg, #8fd3ec, #2aa3b8);
+}
+
+.login-phase-dusk {
+  background: linear-gradient(180deg, #e98f6a, #3a5f86);
+}
+
+.login-phase-night {
+  background: linear-gradient(180deg, #0f2447, #0a4a63);
+}
+
 /* —— 背景：静帧 + 实时画布 + 压暗层 —— */
 .login-stage {
   position: absolute;
@@ -41,15 +57,27 @@
   transition:
     opacity 1.4s ease 0.2s,
     transform 0.5s ease-out;
+  animation: login-still-in 0.8s ease both;
 }
 
+@keyframes login-still-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* 3D 由模糊渐渐聚焦：模糊时画面本来就软，不会和任何「清晰图」撞出跳变。 */
 .login-canvas {
   opacity: 0;
-  transition: opacity 1.4s ease;
+  filter: blur(18px);
+  transition:
+    opacity 1.2s ease,
+    filter 1.8s ease-out;
 }
 
 .is-live .login-canvas {
   opacity: 1;
+  filter: blur(0);
 }
 
 .is-live .login-still {

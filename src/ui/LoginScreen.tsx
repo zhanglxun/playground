@@ -67,6 +67,10 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
   const [confirmation, setConfirmation] = useState('')
   const [timeOfDay] = useState(() => getLoginTimeOfDay())
   const [live, setLive] = useState(false)
+  // 静帧只做兜底：3D 在 1.5 秒内出画就完全不用它（避免「图片→3D」的清晰度跳变）；
+  // 设备跑不了实时场景、或网络慢到 3D 迟迟出不来，才淡入静帧。
+  const [stillShown, setStillShown] = useState(() => !canRunLiveScene())
+  const liveRef = useRef(false)
   const [legalAccepted, setLegalAccepted] = useState(() =>
     hasAcceptedCurrentLegal(window.localStorage),
   )
@@ -94,20 +98,31 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
           sceneRef.current = createLoginIslandScene({
             canvas,
             hour: timeOfDay.hour,
-            onFirstFrame: () => setLive(true),
-            onContextLost: () => setLive(false),
+            onFirstFrame: () => {
+              liveRef.current = true
+              setLive(true)
+            },
+            onContextLost: () => {
+              liveRef.current = false
+              setLive(false)
+              setStillShown(true)
+            },
           })
         })
         .catch(() => {
           // 创建失败（设备不支持等）：保持静帧，不打扰用户。
           sceneRef.current = null
         })
-    }, 700)
+    }, 0)
+    const fallback = window.setTimeout(() => {
+      if (!liveRef.current) setStillShown(true)
+    }, 1500)
     const onVisibility = () => sceneRef.current?.setPaused(document.hidden)
     document.addEventListener('visibilitychange', onVisibility)
     return () => {
       cancelled = true
       window.clearTimeout(timer)
+      window.clearTimeout(fallback)
       document.removeEventListener('visibilitychange', onVisibility)
       sceneRef.current?.dispose()
       sceneRef.current = null
@@ -143,9 +158,11 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
 
   // 海浪声：默认开启。先尝试直接播放；被浏览器拦下（需要手势）就在第一次点击/按键时开始。
   const applySound = (on: boolean): void => {
-    if (on && !ambienceRef.current) ambienceRef.current = createLoginAmbience()
+    if (on && !ambienceRef.current)
+      ambienceRef.current = createLoginAmbience(() => setSoundStarted(true))
     const running = ambienceRef.current?.setEnabled(on) ?? false
     setSoundStarted(on && running)
+    if (!on) setSoundStarted(false)
   }
   const toggleSound = (): void => {
     const next = !soundOn
@@ -159,9 +176,13 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
     const resume = () => applySound(true)
     window.addEventListener('pointerdown', resume)
     window.addEventListener('keydown', resume)
+    window.addEventListener('touchend', resume)
+    window.addEventListener('click', resume)
     return () => {
       window.removeEventListener('pointerdown', resume)
       window.removeEventListener('keydown', resume)
+      window.removeEventListener('touchend', resume)
+      window.removeEventListener('click', resume)
     }
   }, [soundOn, soundStarted])
   useEffect(() => () => ambienceRef.current?.dispose(), [])
@@ -268,7 +289,9 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
       onPointerCancel={() => (dragRef.current = null)}
     >
       <div className="login-stage" ref={stageRef} aria-hidden="true">
-        <img className="login-still" src={timeOfDay.still} alt="" decoding="async" />
+        {stillShown && (
+          <img className="login-still" src={timeOfDay.still} alt="" decoding="async" />
+        )}
         <canvas className="login-canvas" ref={canvasRef} />
         <div className="login-veil" />
       </div>
@@ -295,13 +318,8 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
         <i />
         {live ? '实时场景' : '珊瑚秘湾'} · {timeOfDay.label}
       </div>
-      <button
-        type="button"
-        className="login-sound"
-        aria-pressed={soundOn}
-        onClick={toggleSound}
-      >
-        {soundOn ? '🔊 海浪声 · 开' : '🔈 海浪声 · 关'}
+      <button type="button" className="login-sound" aria-pressed={soundOn} onClick={toggleSound}>
+        {soundOn ? (soundStarted ? '🔊 海浪声 · 开' : '🔈 点一下开启海浪声') : '🔈 海浪声 · 关'}
       </button>
 
       <section className="login-sign" aria-label="账号登录">

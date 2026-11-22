@@ -32,7 +32,7 @@ export interface LoginAmbience {
 }
 
 const FADE_SECONDS = 2.4
-const LEVEL = 0.2
+const LEVEL = 0.55
 const LOOP_SECONDS = 12.4
 const CROSSFADE_SECONDS = 0.6
 
@@ -49,7 +49,12 @@ function rng(seed: number): () => number {
 }
 
 /** 一阶滤波后的白噪声；`pole` 越接近 1 越低沉。 */
-function filteredNoise(length: number, seed: number, mode: 'low' | 'high', pole: number): Float32Array {
+function filteredNoise(
+  length: number,
+  seed: number,
+  mode: 'low' | 'high',
+  pole: number,
+): Float32Array {
   const rand = rng(seed)
   const out = new Float32Array(length)
   let low = 0
@@ -76,16 +81,21 @@ export function synthesizeSurf(sampleRate: number): Float32Array<ArrayBuffer> {
   for (let i = 0; i < total; i++) {
     const t = i / sampleRate
     let v = 0
-    for (let k = 0; k < rates.length; k++) v += Math.sin(2 * Math.PI * rates[k]! * t + phases[k]!) * (k === 0 ? 1 : 0.6)
+    for (let k = 0; k < rates.length; k++)
+      v += Math.sin(2 * Math.PI * rates[k]! * t + phases[k]!) * (k === 0 ? 1 : 0.6)
     const env = 0.5 + 0.5 * (v / 2.2)
-    mixed[i] = bed[i]! * 5 * 0.35 + swellBody[i]! * 4 * Math.pow(env, 2) * 0.8 + foam[i]! * 0.5 * Math.pow(env, 4) * 0.22
+    mixed[i] =
+      bed[i]! * 5 * 0.35 +
+      swellBody[i]! * 4 * Math.pow(env, 2) * 0.8 +
+      foam[i]! * 0.5 * Math.pow(env, 4) * 0.22
   }
   // 末尾 fade 段与开头交叉淡化，消除循环接缝。
   const out = new Float32Array(loop)
   for (let i = 0; i < loop; i++) {
     if (i < fade) {
       const u = i / fade
-      out[i] = mixed[i]! * Math.sin((u * Math.PI) / 2) + mixed[loop + i]! * Math.cos((u * Math.PI) / 2)
+      out[i] =
+        mixed[i]! * Math.sin((u * Math.PI) / 2) + mixed[loop + i]! * Math.cos((u * Math.PI) / 2)
     } else out[i] = mixed[i]!
   }
   let peak = 1e-9
@@ -94,7 +104,8 @@ export function synthesizeSurf(sampleRate: number): Float32Array<ArrayBuffer> {
   return out
 }
 
-export function createLoginAmbience(): LoginAmbience | null {
+/** `onRunning`：音频上下文真正开始运行（可能晚于创建——浏览器要等用户手势）时调用。 */
+export function createLoginAmbience(onRunning?: () => void): LoginAmbience | null {
   const Ctor =
     typeof window !== 'undefined'
       ? (window.AudioContext ??
@@ -108,6 +119,9 @@ export function createLoginAmbience(): LoginAmbience | null {
     return null
   }
 
+  context.onstatechange = () => {
+    if (context.state === 'running') onRunning?.()
+  }
   const surf = synthesizeSurf(context.sampleRate)
   const buffer = context.createBuffer(1, surf.length, context.sampleRate)
   buffer.copyToChannel(surf, 0)
@@ -128,7 +142,7 @@ export function createLoginAmbience(): LoginAmbience | null {
     const pan = context.createStereoPanner?.()
     if (pan) pan.pan.value = Math.random() * 1.2 - 0.6
     const out = context.createGain()
-    out.gain.value = 0.16
+    out.gain.value = 0.5
     const chain: AudioNode[] = pan ? [out, pan] : [out]
     chain.reduce((a, b) => (a.connect(b), b)).connect(master)
     const pitch = 0.9 + Math.random() * 0.25
