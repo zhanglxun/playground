@@ -141,23 +141,28 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
     }
   }, [signedIn, onFinished])
 
-  // 海浪声：默认静音。用户点开后才创建音频（浏览器要求手势）；上次开着的，下一次第一次点击时恢复。
+  // 海浪声：默认开启。先尝试直接播放；被浏览器拦下（需要手势）就在第一次点击/按键时开始。
   const applySound = (on: boolean): void => {
     if (on && !ambienceRef.current) ambienceRef.current = createLoginAmbience()
-    ambienceRef.current?.setEnabled(on)
-    setSoundStarted(on)
+    const running = ambienceRef.current?.setEnabled(on) ?? false
+    setSoundStarted(on && running)
   }
   const toggleSound = (): void => {
-    const next = !(soundOn && soundStarted)
+    const next = !soundOn
     setSoundOn(next)
     saveSoundPref(window.localStorage, next)
     applySound(next)
   }
   useEffect(() => {
     if (!soundOn || soundStarted) return
+    applySound(true)
     const resume = () => applySound(true)
-    window.addEventListener('pointerdown', resume, { once: true })
-    return () => window.removeEventListener('pointerdown', resume)
+    window.addEventListener('pointerdown', resume)
+    window.addEventListener('keydown', resume)
+    return () => {
+      window.removeEventListener('pointerdown', resume)
+      window.removeEventListener('keydown', resume)
+    }
   }, [soundOn, soundStarted])
   useEffect(() => () => ambienceRef.current?.dispose(), [])
   useEffect(() => {
@@ -189,6 +194,9 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
     void auth.updatePassword(password)
   }
 
+  const dragRef = useRef<{ x: number; y: number; moved: boolean } | null>(null)
+  const DRAG_THRESHOLD = 6
+
   const handlePointerMove = (event: ReactPointerEvent<HTMLElement>): void => {
     const x = (event.clientX / window.innerWidth) * 2 - 1
     const y = (event.clientY / window.innerHeight) * 2 - 1
@@ -198,10 +206,29 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
       stage.style.setProperty('--px', x.toFixed(3))
       stage.style.setProperty('--py', y.toFixed(3))
     }
+    // 按住拖动：自由转动镜头（水平转角度，竖直调俯瞰倾斜）。
+    const drag = dragRef.current
+    if (drag) {
+      const dx = event.clientX - drag.x
+      const dy = event.clientY - drag.y
+      if (!drag.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return
+      drag.moved = true
+      sceneRef.current?.orbit(-dx * 0.004, dy * 0.003)
+      drag.x = event.clientX
+      drag.y = event.clientY
+    }
   }
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLElement>): void => {
     if ((event.target as HTMLElement).closest('.login-sign')) return
+    dragRef.current = { x: event.clientX, y: event.clientY, moved: false }
+  }
+
+  // 没有拖动的点按才算「点水面」：鱼群缓缓游过来，并泛起涟漪。
+  const handlePointerUp = (event: ReactPointerEvent<HTMLElement>): void => {
+    const drag = dragRef.current
+    dragRef.current = null
+    if (!drag || drag.moved) return
     sceneRef.current?.pulse(event.clientX, event.clientY)
     const id = ++rippleId.current
     setRipples((current) => [...current.slice(-3), { id, x: event.clientX, y: event.clientY }])
@@ -237,6 +264,8 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
       }`}
       onPointerMove={handlePointerMove}
       onPointerDown={handlePointerDown}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={() => (dragRef.current = null)}
     >
       <div className="login-stage" ref={stageRef} aria-hidden="true">
         <img className="login-still" src={timeOfDay.still} alt="" decoding="async" />
@@ -269,10 +298,10 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
       <button
         type="button"
         className="login-sound"
-        aria-pressed={soundOn && soundStarted}
+        aria-pressed={soundOn}
         onClick={toggleSound}
       >
-        {soundOn && soundStarted ? '🔊 海浪声 · 开' : '🔈 海浪声 · 关'}
+        {soundOn ? '🔊 海浪声 · 开' : '🔈 海浪声 · 关'}
       </button>
 
       <section className="login-sign" aria-label="账号登录">

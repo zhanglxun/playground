@@ -145,14 +145,18 @@ describe('点水面：鱼群聚拢（登录页）', () => {
     }
     const target = { x: centroid.x / n, z: centroid.z / n }
     const before = meanFishDistance(bodies, target)
-    root.userData.coveAttractor = { x: target.x, z: target.z, start: 10, duration: 6 }
-    for (let t = 10; t <= 13; t += 0.05) {
+    root.userData.coveAttractor = { x: target.x, z: target.z, start: 10, duration: 10 }
+    let early = before
+    for (let t = 10; t <= 16; t += 0.05) {
       ecology.update(t, far)
       expect(Array.from(bodies.instanceMatrix.array).every(Number.isFinite)).toBe(true)
+      if (Math.abs(t - 10.5) < 0.026) early = meanFishDistance(bodies, target)
     }
     const during = meanFishDistance(bodies, target)
     expect(during).toBeLessThan(before - 0.4)
-    for (let t = 13; t <= 24; t += 0.05) ecology.update(t, far)
+    // 是游过去的，不是瞬移：半秒后只走了很小一段。
+    expect(before - early).toBeLessThan((before - during) * 0.25)
+    for (let t = 16; t <= 30; t += 0.05) ecology.update(t, far)
     const after = meanFishDistance(bodies, target)
     expect(after).toBeGreaterThan(during + 0.2)
     ecology.dispose()

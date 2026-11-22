@@ -239,31 +239,36 @@ export function createCoveEcology(ctx: CoveModelContext, root: THREE.Group) {
       const pull = root.userData.coveAttractor as
         { x: number; z: number; start: number; duration: number } | undefined
       let pulling = false
+      let pullYaw: number | null = null
       if (pull) {
         const age = t - pull.start
         if (age >= 0 && age < pull.duration) {
-          const weight = Math.min(1, age / 0.4) * Math.min(1, (pull.duration - age) / 1.2)
+          // 缓缓靠拢（约 2 秒才拉满）、再缓缓散开，鱼是游过去的，不是瞬移。
+          const weight = Math.min(1, age / 2) * Math.min(1, (pull.duration - age) / 2.6)
           const tx = pull.x - baseX,
             tz = pull.z - baseZ,
             reach = Math.hypot(tx, tz)
           if (reach < 14 && reach > 0.01) {
-            const amount = Math.min(reach, 3.4) * weight
+            const amount = Math.min(reach, 3.4) * weight * weight
             desiredX += (tx / reach) * amount
             desiredZ += (tz / reach) * amount
             pulling = true
+            if (reach > 0.8 && weight > 0.25) pullYaw = Math.atan2(tx, tz)
           }
         }
       }
       const offset = fishOffsets[i]!
       const smooth = interactive || pulling || Math.hypot(offset.x, offset.z) > 0.02
-      const blend = smooth ? 1 - Math.exp(-delta * (fear > 0 || pulling ? 4 : 1.2)) : 1
+      const blend = smooth
+        ? 1 - Math.exp(-delta * (fear > 0 ? 4 : pulling ? 0.7 : 1.2))
+        : 1
       offset.x += (desiredX - offset.x) * blend
       offset.z += (desiredZ - offset.z) * blend
       const { x, z } = clipSwim(habitat, baseX + offset.x, baseZ + offset.z)
       const ground = islandHeight(x, z)
       const y = Math.min(-0.34, ground + 0.5 + home.seed * 0.3)
       const yaw =
-        fear > 0.05 ? Math.atan2(dx, dz) : Math.atan2(Math.cos(angle), -0.8 * Math.sin(angle * 0.8))
+        fear > 0.05 ? Math.atan2(dx, dz) : pullYaw !== null ? pullYaw : Math.atan2(Math.cos(angle), -0.8 * Math.sin(angle * 0.8))
       const tint = [0xeac85c, 0x60bcba, 0xe69b77][i % 3]!
       body(x, y, z, 0.055, 0.1, 0.2, yaw, tint)
       wing(

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 
 import type { PlayerProfile } from '../profile'
 import type { SaveSlotSummary } from '../save'
@@ -461,7 +461,7 @@ function WorldDrawer({
   )
 }
 
-/** 奇境护照：到访过的世界盖上邮票，没去过的是空白邮票。 */
+/** 奇境护照：顶部是护照封面，下面按分类把到访过的世界当照片贴进手账，右下角盖邮戳。 */
 function PassportDialog({
   groups,
   visited,
@@ -485,8 +485,12 @@ function PassportDialog({
         aria-label="奇境护照"
         onClick={(event) => event.stopPropagation()}
       >
-        <header>
-          <div>
+        <header className="passport-cover">
+          <div className="passport-cover-ring" aria-hidden="true">
+            <b>{visited.size}</b>
+            <span>/ {total}</span>
+          </div>
+          <div className="passport-cover-title">
             <p className="home-hero-eyebrow">WONDER PASSPORT</p>
             <h2>奇境护照</h2>
             <p className="passport-sum">
@@ -502,29 +506,50 @@ function PassportDialog({
             ✕
           </button>
         </header>
-        {groups.map((group) => (
-          <div key={group.id} className="passport-group">
-            <h3>{group.title}</h3>
-            <ul>
-              {group.entries.map((entry) => {
-                const stamped = visited.has(entry.id)
-                const open = unlockedIds.has(entry.id)
-                return (
-                  <li
-                    key={entry.id}
-                    className={stamped ? 'is-stamped' : open ? 'is-open' : 'is-blank'}
-                  >
-                    <span className="passport-seal" aria-hidden="true">
-                      {stamped ? '已到访' : open ? '待出发' : '空白'}
-                    </span>
-                    <strong>{entry.cityName}</strong>
-                    <small>{stamped ? '已盖章' : open ? '可以出发' : '尚未解锁'}</small>
-                  </li>
-                )
-              })}
-            </ul>
-          </div>
-        ))}
+        <div className="passport-pages">
+          {groups.map((group) => (
+            <div key={group.id} className="passport-group">
+              <h3>{group.title}</h3>
+              <ul>
+                {group.entries.map((entry, index) => {
+                  const stamped = visited.has(entry.id)
+                  const open = unlockedIds.has(entry.id)
+                  const cover = getThemeCover(entry.id)
+                  return (
+                    <li
+                      key={entry.id}
+                      className={stamped ? 'is-stamped' : open ? 'is-open' : 'is-blank'}
+                      style={{ '--tilt': `${[-1.6, 1.2, -0.8, 1.8][index % 4]}deg` } as CSSProperties}
+                    >
+                      {open ? (
+                        <>
+                          <span className="passport-tape" aria-hidden="true" />
+                          <span
+                            className="passport-photo"
+                            style={cover ? { backgroundImage: `url(${cover})` } : undefined}
+                            aria-hidden="true"
+                          />
+                          <strong>{entry.cityName}</strong>
+                          <small>{stamped ? '已盖章' : '可以出发'}</small>
+                          {stamped && (
+                            <span className="passport-seal" aria-hidden="true">
+                              已到访
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <strong>{entry.cityName}</strong>
+                          <small>空白邮票 · 尚未解锁</small>
+                        </>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
       </section>
     </div>
   )

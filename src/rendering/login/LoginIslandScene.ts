@@ -36,6 +36,8 @@ export interface LoginIslandSceneOptions {
 export interface LoginIslandScene {
   /** -1…1：指针在屏幕上的归一化位置，镜头据此做轻微视差。 */
   setParallax(x: number, y: number): void
+  /** 按住拖动：在指针视差之外再手动转动镜头（弧度增量，内部限幅，松手后保持）。 */
+  orbit(deltaYaw: number, deltaPitch: number): void
   /** 点击水面：把屏幕坐标投到海面，鱼群朝那里聚拢几秒。 */
   pulse(clientX: number, clientY: number): void
   /** 登录成功的「俯冲入岛」。返回在转场结束时兑现的 Promise。 */
@@ -145,17 +147,30 @@ export function createLoginIslandScene(options: LoginIslandSceneOptions): LoginI
 
   // —— 视差与漂移 ——
   const parallax = { x: 0, y: 0, sx: 0, sy: 0 }
+  /** 拖动得到的手动转角（弧度）；与指针视差相加，各自限幅。 */
+  const manual = { yaw: 0, pitch: 0, sYaw: 0, sPitch: 0 }
+  const YAW_RANGE = 1.15
+  const PITCH_UP = 0.4
+  const PITCH_DOWN = 0.3
+  const baseElevation = Math.atan2(baseOffset.y, Math.hypot(baseOffset.x, baseOffset.z))
   let diveStart = -1
   let diveDuration = 1
   let diveResolve: (() => void) | null = null
 
   const applyCamera = (elapsed: number): void => {
-    // 指针视差做指数平滑，不抖。
+    // 指针视差与手动转角都做指数平滑，不抖。
     parallax.sx += (parallax.x - parallax.sx) * 0.05
     parallax.sy += (parallax.y - parallax.sy) * 0.05
+    manual.sYaw += (manual.yaw - manual.sYaw) * 0.08
+    manual.sPitch += (manual.pitch - manual.sPitch) * 0.08
     const drift = Math.sin(elapsed * 0.045) * 0.16
-    const yaw = drift + parallax.sx * 0.05
-    const lift = parallax.sy * 0.025
+    const yaw = drift + parallax.sx * 0.55 + manual.sYaw
+    // 俯仰：指针往下 → 更俯瞰；往上 → 更平视。限制在不穿帮的范围内。
+    const elevation = THREE.MathUtils.clamp(
+      baseElevation + parallax.sy * 0.28 + manual.sPitch,
+      baseElevation - 0.32,
+      Math.min(1.35, baseElevation + 0.45),
+    )
     let focus = target
     let zoom = BASE_ZOOM
     if (diveStart >= 0) {
@@ -168,8 +183,14 @@ export function createLoginIslandScene(options: LoginIslandSceneOptions): LoginI
         diveResolve = null
       }
     }
-    const offset = baseOffset.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw)
-    offset.y *= 1 + lift
+    const radius = baseOffset.length()
+    const flat = Math.cos(elevation) * radius
+    const baseAzimuth = Math.atan2(baseOffset.x, baseOffset.z)
+    const offset = new THREE.Vector3(
+      Math.sin(baseAzimuth + yaw) * flat,
+      Math.sin(elevation) * radius,
+      Math.cos(baseAzimuth + yaw) * flat,
+    )
     camera.position.copy(focus).add(offset)
     camera.zoom = zoom
     camera.lookAt(focus)
@@ -242,6 +263,10 @@ export function createLoginIslandScene(options: LoginIslandSceneOptions): LoginI
       parallax.x = THREE.MathUtils.clamp(x, -1, 1)
       parallax.y = THREE.MathUtils.clamp(y, -1, 1)
     },
+    orbit(deltaYaw, deltaPitch) {
+      manual.yaw = THREE.MathUtils.clamp(manual.yaw + deltaYaw, -YAW_RANGE, YAW_RANGE)
+      manual.pitch = THREE.MathUtils.clamp(manual.pitch + deltaPitch, -PITCH_DOWN, PITCH_UP)
+    },
     dive(durationMs) {
       diveDuration = Math.max(1, durationMs)
       diveStart = performance.now()
@@ -263,7 +288,7 @@ export function createLoginIslandScene(options: LoginIslandSceneOptions): LoginI
         new THREE.Vector3(),
       )
       if (!hit) return
-      world.root.userData.coveAttractor = { x: hit.x, z: hit.z, start: elapsed, duration: 6 }
+      world.root.userData.coveAttractor = { x: hit.x, z: hit.z, start: elapsed, duration: 10 }
     },
     setPaused(paused) {
       if (disposed) return
