@@ -79,6 +79,7 @@ import { FishingPanel } from '../ui/FishingPanel'
 import { BoxCeremony } from '../ui/BoxCeremony'
 import { loadBlindBox, saveBlindBox } from '../ui/blindBoxStore'
 import { AudioControls } from '../ui/AudioControls'
+import { ViewingModeBar } from '../ui/ViewingModeBar'
 import { useGameStore } from '../store/gameStore'
 
 interface ActivePark {
@@ -179,6 +180,9 @@ export function App() {
   )
   const [startupError, setStartupError] = useState<string | null>(null)
   const [buildDrawerOpen, setBuildDrawerOpen] = useState(false)
+  // 观赏模式记的是「哪一局游戏」在观赏：换乐园后旧实例不再等于 activeGame，自然退出，
+  // 不需要额外的 effect 去复位。
+  const [viewingGame, setViewingGame] = useState<Game | null>(null)
   const [gameReady, setGameReady] = useState(false)
   const [webglLost, setWebglLost] = useState(false)
   const [exitingPark, setExitingPark] = useState(false)
@@ -1122,8 +1126,21 @@ export function App() {
     setBuildDrawerOpen(true)
   }
 
+  const viewing = viewingGame !== null && viewingGame === activeGame
+  const enterViewing = (): void => {
+    const game = gameRef.current
+    if (!game) return
+    setBuildDrawerOpen(false)
+    game.enterViewingMode()
+    setViewingGame(game)
+  }
+  const exitViewing = (): void => {
+    viewingGame?.exitViewingMode()
+    setViewingGame(null)
+  }
+
   return (
-    <main className="game-shell">
+    <main className={viewing ? 'game-shell is-viewing' : 'game-shell'}>
       <div className="viewport-area">
         <canvas
           ref={canvasRef}
@@ -1228,6 +1245,23 @@ export function App() {
               不保存并返回档案列表
             </button>
           </section>
+        )}
+        {viewing ? (
+          <ViewingModeBar
+            cityName={activeTheme.branding.cityName}
+            onHourChange={(hour) => viewingGame?.setViewingHour(hour)}
+            onCapture={() => viewingGame?.capturePhoto() ?? Promise.resolve(null)}
+            onExit={exitViewing}
+          />
+        ) : (
+          <button
+            className="viewing-mode-toggle"
+            type="button"
+            disabled={!gameReady}
+            onClick={enterViewing}
+          >
+            📷 观赏
+          </button>
         )}
         {/* 抽屉打开时按钮也常驻：它是抽屉的开关，再点一次收起。海防主题的抽屉里是塔防工事。 */}
         <button

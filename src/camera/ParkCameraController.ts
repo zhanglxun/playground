@@ -33,6 +33,7 @@ export class ParkCameraController {
   private lastPosition = new THREE.Vector3()
   private followGetter: FollowTargetPositionGetter | null = null
   private readonly followSmoothedTarget = new THREE.Vector3()
+  private viewing = false
 
   constructor(
     domElement: HTMLElement,
@@ -65,11 +66,7 @@ export class ParkCameraController {
     this.controls.minZoom = config.minZoom
     this.controls.maxZoom = config.maxZoom
     this.controls.zoomToCursor = config.zoomToCursor ?? false
-    this.controls.mouseButtons.LEFT = THREE.MOUSE.PAN
-    this.controls.mouseButtons.MIDDLE = THREE.MOUSE.ROTATE
-    this.controls.mouseButtons.RIGHT = THREE.MOUSE.PAN
-    this.controls.touches.ONE = THREE.TOUCH.PAN
-    this.controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE
+    this.applyControlScheme()
     this.controls.addEventListener('change', this.clampTarget)
     this.controls.addEventListener('change', this.reportInteraction)
     this.controls.update()
@@ -184,6 +181,36 @@ export class ParkCameraController {
     return this.controls.target.clone()
   }
 
+  /**
+   * 观赏模式：左键 / 单指改成环绕，右键仍是平移，并放宽一点最大缩放。
+   * 仍是同一台正交相机——地平线夹紧、远景底板、雾都是按正交相机做的，换透视相机会让
+   * 十几个主题的世界边缘一起露馅，见 `玩法深度与长线目标-评估方案.md` §5 的实施说明。
+   */
+  setViewingMode(viewing: boolean): void {
+    if (this.viewing === viewing) return
+    this.viewing = viewing
+    this.applyControlScheme()
+    this.controls.enabled = true
+  }
+
+  isViewing(): boolean {
+    return this.viewing
+  }
+
+  private applyControlScheme(): void {
+    const scheme = cameraControlScheme(this.viewing)
+    this.controls.mouseButtons.LEFT = scheme.left
+    this.controls.mouseButtons.MIDDLE = scheme.middle
+    this.controls.mouseButtons.RIGHT = scheme.right
+    this.controls.touches.ONE = scheme.oneFinger
+    this.controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE
+    this.controls.maxZoom = this.config.maxZoom * scheme.maxZoomScale
+    if (this.camera.zoom > this.controls.maxZoom) {
+      this.camera.zoom = this.controls.maxZoom
+      this.camera.updateProjectionMatrix()
+    }
+  }
+
   setInputEnabled(enabled: boolean): void {
     this.controls.enabled = enabled
   }
@@ -225,3 +252,31 @@ export class ParkCameraController {
     this.lastPosition.copy(this.camera.position)
   }
 }
+
+/** 建造（默认）与观赏两套操作映射。抽成纯函数便于测试。 */
+export function cameraControlScheme(viewing: boolean): {
+  left: THREE.MOUSE
+  middle: THREE.MOUSE
+  right: THREE.MOUSE
+  oneFinger: THREE.TOUCH
+  maxZoomScale: number
+} {
+  return viewing
+    ? {
+        left: THREE.MOUSE.ROTATE,
+        middle: THREE.MOUSE.DOLLY,
+        right: THREE.MOUSE.PAN,
+        oneFinger: THREE.TOUCH.ROTATE,
+        maxZoomScale: VIEWING_MAX_ZOOM_SCALE,
+      }
+    : {
+        left: THREE.MOUSE.PAN,
+        middle: THREE.MOUSE.ROTATE,
+        right: THREE.MOUSE.PAN,
+        oneFinger: THREE.TOUCH.PAN,
+        maxZoomScale: 1,
+      }
+}
+
+/** 观赏模式允许比建造时多拉近这么多倍，方便给单个设施取特写。 */
+export const VIEWING_MAX_ZOOM_SCALE = 1.6

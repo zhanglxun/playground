@@ -48,6 +48,13 @@ export class WeatherSystem {
    * 见 `computeEffectiveDayFraction` 的注释。
    */
   private pinnedDayFraction: number | null = null
+  /**
+   * 观赏模式的取景时刻：优先级高于 `pinnedDayFraction`，**不进存档**。
+   *
+   * 与刻度尺钉选分开，是因为两者语义不同：钉选是玩家花快乐星买的、会存档的常驻状态；
+   * 取景是拍照时临时拖一下滑块，退出观赏模式就还原，不能覆盖玩家原来的钉选。
+   */
+  private viewingDayFraction: number | null = null
 
   private baseWeather: BaseWeather = 'sunny'
   private previousWeather: BaseWeather = 'sunny'
@@ -218,7 +225,7 @@ export class WeatherSystem {
    * 回拨全局时钟。
    */
   private computeEffectiveDayFraction(): number {
-    return this.pinnedDayFraction ?? this.computeClockDayFraction()
+    return this.viewingDayFraction ?? this.pinnedDayFraction ?? this.computeClockDayFraction()
   }
 
   private computeDaylightFor(dayFraction: number): number {
@@ -236,6 +243,18 @@ export class WeatherSystem {
    */
   setPinnedTimeOfDay(label: TimeOfDayLabel | null): void {
     this.pinnedDayFraction = label === null ? null : dayFractionForLabel(label)
+  }
+
+  /**
+   * 观赏模式取景用：把昼夜观感临时放到任意时刻（0~1 的一天进度），`null` 恢复。
+   * 只影响渲染，不进存档、不动时钟，也不改玩家的钉选。
+   */
+  setViewingDayFraction(dayFraction: number | null): void {
+    if (dayFraction === null || !Number.isFinite(dayFraction)) {
+      this.viewingDayFraction = null
+      return
+    }
+    this.viewingDayFraction = ((dayFraction % 1) + 1) % 1
   }
 
   /** 当前钉住的时段名，未钉住时为 null。 */

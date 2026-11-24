@@ -123,6 +123,8 @@ export class Game {
   private readonly loadExistingSave: boolean
   private readonly sceneManager: SceneManager
   private readonly cameraController: ParkCameraController
+  /** 进入观赏模式前网格是否开着，退出时还原。 */
+  private viewingGridWasVisible = false
   private readonly boatDriving?: BoatDrivingBinding
   private readonly boatNavigation?: BoatNavigation
   /** 海防塔防主题（崖岛要塞）的控制器；其他主题为空。 */
@@ -754,6 +756,49 @@ export class Game {
     useGameStore.getState().setFollowTarget(null)
     this.tutorialMissions.recordCameraReset()
     this.syncMissionState()
+  }
+
+  /**
+   * 观赏 / 拍照模式（`玩法深度与长线目标-评估方案.md` §5）。纯观感：不动建造状态以外的
+   * 任何玩法数据。进入时取消正在进行的放置、收起选中与网格，相机改成左键环绕。
+   */
+  enterViewingMode(): void {
+    if (this.cameraController.isViewing()) return
+    this.cancelBuilding()
+    this.selectFacility(null)
+    this.selectVisitor(null)
+    useGameStore.getState().setSelectedDecoration(null)
+    this.viewingGridWasVisible = useGameStore.getState().isGridVisible
+    this.setGridVisible(false)
+    this.cameraController.setViewingMode(true)
+  }
+
+  exitViewingMode(): void {
+    if (!this.cameraController.isViewing()) return
+    this.cameraController.setViewingMode(false)
+    this.weatherSystem.setViewingDayFraction(null)
+    if (this.viewingGridWasVisible) this.setGridVisible(true)
+    this.viewingGridWasVisible = false
+  }
+
+  /** 观赏模式下把光照临时放到某个钟点（0~24），`null` 跟随时钟。不进存档。 */
+  setViewingHour(hour: number | null): void {
+    this.weatherSystem.setViewingDayFraction(hour === null ? null : hour / 24)
+  }
+
+  /**
+   * 截下当前画面。渲染器没开 `preserveDrawingBuffer`（开了全程掉性能），所以这里先同步
+   * 渲染一帧、紧接着在同一个任务里取像素——浏览器合成之前缓冲区还在。
+   */
+  capturePhoto(): Promise<Blob | null> {
+    this.sceneManager.render(this.cameraController.camera)
+    return new Promise((resolve) => {
+      try {
+        this.canvas.toBlob((blob) => resolve(blob), 'image/png')
+      } catch {
+        resolve(null)
+      }
+    })
   }
 
   /** 玩家主动跳过引导教程：一次性发放剩余教程奖励（金币/星/设施解锁/自由建造），直接进入自由建造。 */
@@ -1849,6 +1894,8 @@ export class Game {
 
   private readonly handleCanvasClick = (event: MouseEvent): void => {
     if (this.roadDrawController.isActive()) return
+    // 观赏模式是只读镜头：点画面不选中设施 / 游客，也不触发互动。
+    if (this.cameraController.isViewing()) return
     if (this.pointerDownPosition) {
       const movedDistance = Math.hypot(
         event.clientX - this.pointerDownPosition.x,

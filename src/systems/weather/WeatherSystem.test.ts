@@ -238,3 +238,25 @@ describe('昼夜钉选', () => {
     expect(restored.getState().pinnedTimeOfDay).toBeNull()
   })
 })
+
+describe('观赏模式取景时刻', () => {
+  it('覆盖钉选与时钟，只改渲染用进度，不进存档、不改钉选', () => {
+    const system = new WeatherSystem(palette, () => 0.5)
+    system.setPinnedTimeOfDay('正午')
+    system.setViewingDayFraction(18 / 24)
+    const state = system.getState()
+    expect(state.dayFraction).toBeCloseTo(0.75)
+    expect(state.pinnedTimeOfDay).toBe('正午')
+    expect(system.getSnapshot().pinnedDayFraction).toBeCloseTo(dayFractionForLabel('正午'))
+    system.setViewingDayFraction(null)
+    expect(system.getState().dayFraction).toBeCloseTo(dayFractionForLabel('正午'))
+  })
+
+  it('越界值回卷到 0~1，非有限值等同于取消', () => {
+    const system = new WeatherSystem(palette, () => 0.5)
+    system.setViewingDayFraction(1.25)
+    expect(system.getState().dayFraction).toBeCloseTo(0.25)
+    system.setViewingDayFraction(Number.NaN)
+    expect(system.getState().dayFraction).toBe(system.getState().clockDayFraction)
+  })
+})

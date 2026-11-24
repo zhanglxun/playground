@@ -5268,3 +5268,127 @@ button:disabled {
 .defense-scope {
   color: #174a66;
 }
+
+/* ── 观赏 / 拍照模式 ───────────────────────────────────────────────
+   入口按钮挨着「← 主题选择」，同一套深青底白边。进入后画布以外的浮层一律藏起来，
+   只留底部工具条；截图只取画布，工具条不会进照片。 */
+.viewing-mode-toggle {
+  position: absolute;
+  left: 150px;
+  bottom: 18px;
+  z-index: 8;
+  padding: 0 14px;
+  border: 2px solid rgb(255 255 255 / 78%);
+  border-radius: 14px;
+  background: rgb(23 74 102 / 88%);
+  color: #fff;
+  font-weight: 850;
+}
+
+.game-shell.is-viewing > :not(.viewport-area),
+.game-shell.is-viewing .viewport-area > :not(canvas, .viewing-bar, .webgl-context-notice, .error-card) {
+  display: none !important;
+}
+
+.viewing-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  z-index: 20;
+  display: flex;
+  width: min(640px, calc(100% - 32px));
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px 12px;
+  transform: translateX(-50%);
+  border: var(--glass-border);
+  border-radius: 20px;
+  background: var(--glass-thick-bg);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: var(--glass-thick-filter);
+  -webkit-backdrop-filter: var(--glass-thick-filter);
+  color: #174a66;
+}
+
+.viewing-bar-hint {
+  margin: 0;
+  color: #4d6b7c;
+  font-size: 0.78rem;
+  text-align: center;
+}
+
+.viewing-bar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.viewing-bar-time {
+  display: flex;
+  min-width: 200px;
+  flex: 1 1 220px;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+}
+
+.viewing-bar-clock {
+  min-width: 4.5em;
+  font-variant-numeric: tabular-nums;
+}
+
+.viewing-bar-time input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  accent-color: #f0a04b;
+}
+
+.viewing-bar-follow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.viewing-bar-capture,
+.viewing-bar-exit {
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.viewing-bar-capture {
+  border: 3px solid #fff;
+  background: #f06c61;
+  color: #fff;
+}
+
+.viewing-bar-exit {
+  border: 2px solid #c9ddd9;
+  background: #fff;
+  color: #174a66;
+}
+
+.viewing-bar-notice {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 800;
+  text-align: center;
+}
+
+@media (max-width: 680px) {
+  .viewing-mode-toggle {
+    left: auto;
+    right: 16px;
+    bottom: 74px;
+  }
+
+  .viewing-bar-row > button {
+    flex: 1 1 0;
+  }
+}
