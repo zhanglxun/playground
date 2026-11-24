@@ -1,6 +1,6 @@
 # Polyfork 资产复用指南与使用登记
 
-更新：2026-11-09。首个使用场景：1.18.0 崖岛海防。管线：免费 GLB → 离线适配 → 本地网格数据 → 现有模型契约。
+更新：2026-11-24。首个使用场景：1.18.0 崖岛海防；第二批：1.18.1 悉尼港湾套件待审资产。管线：免费 GLB → 离线适配 → 本地网格数据 → 现有模型契约。
 
 ## 1. 使用范围与许可
 
@@ -20,6 +20,9 @@
 | --- | ---: | --- | ---: | --- |
 | [Pirate Galleon by Polyfork](https://polyfork.dev/asset/pirate-galleon-2e9aea)，CC BY 4.0；modified for Playground | 4,461 | 第二幕西式海盗母船 | 4,593 / 6,000 | `[-18, -1.35, -4] → [18, 14.45, 4]` |
 | [Hanga Roa Fishing Boat by Polyfork](https://polyfork.dev/asset/hanga-roa-fishing-boat-f09534)，CC BY 4.0；modified for Playground | 2,130 | 第三幕武装渔船护卫舰 | 1,426 / 1,500 | `[-5.75032, -0.30, -1.70] → [5.74968, 4.50, 1.70]` |
+| [Harbour Master's Hut by Polyfork](https://polyfork.dev/asset/harbour-master-s-hut-226f34)，CC BY 4.0；modified for Playground | 1,468 | 悉尼港湾套件 · 港务长小屋（画廊待审） | 1,468 / 1,800 | `[-1.6, 0, -1.6] → [1.6, 3.0318, 1.6]` |
+| [Promenade Shelter by Polyfork](https://polyfork.dev/asset/promenade-shelter-788f46)，CC BY 4.0；modified for Playground | 1,440 | 悉尼港湾套件 · 海滨遮阳棚（画廊待审） | 1,440 / 1,600 | `[-1.6, 0, -0.792] → [1.6, 1.9193, 0.792]` |
+| [Boardwalk Railing Run by Polyfork](https://polyfork.dev/asset/boardwalk-railing-run-4851f1)，CC BY 4.0；modified for Playground | 568 | 悉尼港湾套件 · 木栈道护栏段（画廊待审） | 568 / 700 | `[-1.6, 0, -0.1918] → [1.6, 1.04, 0.1027]` |
 
 数值来自最终工厂返回的几何。母船计入船体、帆索、已平移的旗；护卫舰计入新增武器、雷达与旗。不含实例船员、携带艇及游戏特效。护卫舰实际长度占用 `11.50064`、宽度占用 `3.40`；水线原点取近似中心，保守包围尺寸覆盖原资产约 0.00032 的前后不对称。
 
@@ -42,6 +45,18 @@
 - 新增船首枪炮座、雷达横杆与骷髅旗，共 140 面；总计 1,426 面。保留约 74 面余量。
 - 输出现有 `BoatModel`，`mast` 与 `wakeAnchor` 根据最终包围盒生成。第一、二幕护卫舰不变。
 
+### 2.3 悉尼港湾套件三件改造（M15-C2-b，画廊待审）
+
+三件资产均出自 Polyfork `coast-and-boardwalk-d883fd` 套件，经官方 API 核实免费低多边形 GLB 网格适用 **CC BY 4.0**（保留 `credit` 署名行；未使用 `.mjs` 源或 HD 版）。随目录保留完整文本 [`src/themes/sydney/harbourKit/polyfork/LICENSE-CC-BY-4.0.txt`](../../../src/themes/sydney/harbourKit/polyfork/LICENSE-CC-BY-4.0.txt)。
+
+- **统一尺度换算**：按本项目游客参考身高（`1.34` 世界单位 / 现实约 `1.70 m` ≈ `0.788`）统一等比缩放至 `0.80` 倍，且三件跨度均为 `[-1.6, 1.6]`（`3.20` 世界单位），与共用街景件 `streetKit`（立柱间距 `3.20`）一致；小屋尺寸 `3.20 × 3.03 × 3.20` 紧凑于 3×3 的 `harbour-cafe-low-poly`（主体 `4.44 × 3.10 × 4.20`、总高约 `6.3`）。三件底面均严格落在 `y = 0`。
+- **完整保留细节、不做减面**：三件源面数均已在预算内，离线脚本直接烘焙节点世界矩阵并保留 100% 原始轮廓与附件（小屋的门、旗帜、救生圈；遮阳棚的长椅与半透明玻璃围挡；护栏的立柱与系绳）。
+- **按材质合并与夜间发光拆分**：
+  - 港务长小屋：合并 `hut`、`flag-cloth`、`door-leaf`、`lifebuoy-ring` 为不透明主网格（1,442 面），按源资产 `night` 顶点色定义拆出门旁壁灯（`nightLit`，24 面，暖琥珀 `#ffd9a0`，最高自发光 `0.8`）与瞭望窗（`nightGlass`，2 面，`#ffd9a0`，最高自发光 `0.4`），共 1,468 面 / 3 DrawCall。
+  - 海滨遮阳棚：保留不透明主体（1,374 面）与半透明玻璃面板（`glazing`，60 面，`opacity: 0.3`），拆分顶棚条形灯（`nightLit`，6 面，`#ffd9a0`，最高自发光 `0.7`），共 1,440 面 / 3 DrawCall。
+  - 木栈道护栏段：先消除源资产 `origin_y = 1.2` 的栈道高程偏移使其底面落在 `y = 0`，再等比缩放 `0.80`（横杆高约 `0.83–0.93`、柱顶 `1.04`）；将 `railing` 与 `crab-line-cord` 合并为单个不透明网格（568 面 / 1 DrawCall），便于后续 C2-c 沿步道实例化。
+- **当前状态**：仅在模型画廊 `src/tools/modelGallery.ts` 的「悉尼港湾套件（待审）」分组展示，**未接入** `createSydneyWorld.ts`、未加入可建造装饰注册表；待用户画廊人工验收后再进入 C2-c。
+
 ## 3. 本地文件与复用入口
 
 路径均相对仓库根目录：
@@ -55,6 +70,12 @@
 | `src/themes/cliffFortress/defense/models/polyforkMothership.ts` | `createPolyforkMothership()`，补充项目部件和锚点 |
 | `src/themes/cliffFortress/defense/models/polyforkEscort.ts` | `createPolyforkEscort()`，补充武器、雷达、旗和占用尺寸 |
 | `src/themes/cliffFortress/defense/models/polyfork.test.ts` | 离线、署名、所有权、船员/携带艇互斥与船壳连续性验证 |
+| `src/themes/sydney/harbourKit/polyfork/bake.mjs` | 悉尼港湾套件三件的离线烘焙脚本：哈希校验、世界矩阵与尺度换算、`origin_y` 归零、按材质合并与夜间发光拆分 |
+| `src/themes/sydney/harbourKit/polyfork/geometry.ts` | 悉尼港湾套件本地网格解码器，创建调用者独立拥有的几何并写入 `userData.asset` |
+| `src/themes/sydney/harbourKit/polyfork/*.json` | 港务长小屋、海滨遮阳棚、木栈道护栏段三份离线网格 JSON 与署名/哈希记录 |
+| `src/themes/sydney/harbourKit/polyfork/LICENSE-CC-BY-4.0.txt` | 随悉尼港湾套件目录保留的完整 CC BY 4.0 许可文本 |
+| `src/themes/sydney/harbourKit/harbourKitModels.ts` | 悉尼港湾套件三件的 TypeScript 模型工厂（仅接模型画廊待审，未接场景） |
+| `src/themes/sydney/harbourKit/harbourKitModels.test.ts` | 面数预算、包围盒、底面 `y≈0`、署名 `userData`、夜间发光、离线与 `dispose` 无泄漏单测 |
 
 运行时只读本地 JSON，没有 GLTFLoader、网络请求、纹理或新增依赖；源 GLB 无需随游戏加载。GLTFLoader 只在离线脚本中使用项目已有 Three.js 的附带模块。
 
@@ -74,15 +95,36 @@ pirate-galleon-2e9aea.glb
 
 hanga-roa-fishing-boat-f09534.glb
 492b2f7ce9d60552f563a0071707dfef80015c4f9d4aef3f509783178ad0dfeb
+
+harbour-master-s-hut-226f34.glb
+49acefdb71c60faaa48554c342ba7a7559d102055170f9f50ddcd59cf141bfa1
+
+promenade-shelter-788f46.glb
+02e94a886a82e832f4a41d7a3bb01395c372d5748271206bda583c4bcccd8d0e
+
+boardwalk-railing-run-4851f1.glb
+f4efe5ba2fe596b203b00468fcf331e845af5ea729013df5efb567d804b28f23
 ```
 
-在项目根目录执行；仅下载用到的两份免费网格，不整库抓取：
+在项目根目录执行；仅下载用到的免费网格，不整库抓取：
 
 ```sh
+# 崖岛海防（第二幕母船、第三幕护卫舰）
 curl -fSL -A 'Playground-asset-authoring' https://polyfork.dev/cdn/pirate-galleon-2e9aea.glb -o /tmp/polyfork-galleon.glb
 curl -fSL -A 'Playground-asset-authoring' https://polyfork.dev/cdn/hanga-roa-fishing-boat-f09534.glb -o /tmp/polyfork-fishing.glb
 node src/themes/cliffFortress/defense/models/polyfork/bake.mjs /tmp/polyfork-galleon.glb /tmp/polyfork-fishing.glb
 npx prettier --write src/themes/cliffFortress/defense/models/polyfork/galleon.json src/themes/cliffFortress/defense/models/polyfork/fishing.json
+
+# 悉尼港湾套件（待审三件）
+TMPDIR_PF=$(mktemp -d /tmp/polyfork-sydney-XXXXXX)
+curl -fSL -A 'Playground-asset-authoring' https://polyfork.dev/cdn/harbour-master-s-hut-226f34.glb -o "$TMPDIR_PF/harbour-master-s-hut-226f34.glb"
+curl -fSL -A 'Playground-asset-authoring' https://polyfork.dev/cdn/promenade-shelter-788f46.glb -o "$TMPDIR_PF/promenade-shelter-788f46.glb"
+curl -fSL -A 'Playground-asset-authoring' https://polyfork.dev/cdn/boardwalk-railing-run-4851f1.glb -o "$TMPDIR_PF/boardwalk-railing-run-4851f1.glb"
+node src/themes/sydney/harbourKit/polyfork/bake.mjs \
+  "$TMPDIR_PF/harbour-master-s-hut-226f34.glb" \
+  "$TMPDIR_PF/promenade-shelter-788f46.glb" \
+  "$TMPDIR_PF/boardwalk-railing-run-4851f1.glb"
+npx prettier --write src/themes/sydney/harbourKit/polyfork/*.json
 ```
 
 源站文件更新时脚本会因哈希不匹配而停止。不要直接更新哈希绕过检查：先复核授权、节点、三角形数、坐标和渔船附件筛选结果，再更新配方。JSON 位置量化精度为 0.00001 项目单位，颜色按 sRGB 十六进制调色板保存，解码时转回线性色；法线按最终三角形重新计算。

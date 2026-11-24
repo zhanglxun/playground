@@ -66,6 +66,10 @@ import { EGYPT_DECORATIONS } from '../themes/egypt/egyptDecorations'
 import { GUANGZHOU_DECORATIONS } from '../themes/guangzhou/guangzhouDecorations'
 import { NEW_ZEALAND_DECORATIONS } from '../themes/newZealand/newZealandDecorations'
 import { SYDNEY_DECORATIONS } from '../themes/sydney/sydneyDecorations'
+import {
+  SYDNEY_HARBOUR_KIT_META,
+  SYDNEY_HARBOUR_KIT_MODELS,
+} from '../themes/sydney/harbourKit/harbourKitModels'
 import '../styles/modelGallery.css'
 import { RoadRenderer } from '../rendering/roads/RoadRenderer'
 import { frameOrthographicView } from './orthographicFraming'
@@ -117,8 +121,17 @@ interface DecorationGroup extends ModelGroup {
   readonly builders: Record<string, DecorationModelBuilder>
 }
 
+const SYDNEY_HARBOUR_KIT_BY_KEY = new Map(
+  SYDNEY_HARBOUR_KIT_META.map((item) => [item.key as string, item]),
+)
+
 const DECORATION_GROUPS: readonly DecorationGroup[] = (
   [
+    {
+      id: 'sydney-harbour-kit-preview',
+      label: '悉尼港湾套件（待审）',
+      builders: SYDNEY_HARBOUR_KIT_MODELS,
+    },
     {
       id: 'carnival-streetscape',
       label: '嘉年华 · 路边配套',
@@ -713,7 +726,25 @@ function describeEntry(entry: GalleryEntry): {
   }
   const road = entry.roadStyle
   const facility = entry.facilityDefinition
-  if (road) {
+  const harbourKitMeta = SYDNEY_HARBOUR_KIT_BY_KEY.get(entry.modelKey)
+  if (harbourKitMeta) {
+    primary.push(['审核阶段', 'M15-C2-b · Polyfork 离线烘焙待审（未接入场景）'])
+    primary.push(['用途', harbourKitMeta.purpose])
+    if (entry.instance) {
+      const cost = summarizeSceneCost(entry.instance.group)
+      primary.push(['主通道提交', `${cost.drawCalls}`])
+      primary.push([
+        '三角面',
+        `${cost.triangles.toLocaleString()} / 预算 ${harbourKitMeta.budgetTriangles.toLocaleString()}（原始 ${harbourKitMeta.originalTriangles.toLocaleString()}）`,
+      ])
+    }
+    primary.push([
+      '夜间发光',
+      harbourKitMeta.hasNightGlow ? '有（将时间滑块调至夜间可验收）' : '无',
+    ])
+    primary.push(['资产来源', harbourKitMeta.credit])
+    primary.push(['修改说明', harbourKitMeta.modifications])
+  } else if (road) {
     primary.push(['描述', road.description])
     primary.push(['铺设造价', `🪙 ${road.costPerCell} / 格`])
     primary.push(['拆除返还', `🪙 ${roadRefundPerCell(road.id)} / 格`])
@@ -1347,6 +1378,7 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
     // `definition` (which is the decoration side) — without this a facility's
     // panel was headed with its English modelKey instead of 旋转木马 etc.
     title.textContent =
+      SYDNEY_HARBOUR_KIT_BY_KEY.get(entry.modelKey)?.name ??
       CARNIVAL_BY_KEY.get(entry.modelKey)?.name ??
       entry.definition?.name ??
       entry.facilityDefinition?.name ??
@@ -1685,7 +1717,7 @@ export function mountModelGallery(container: HTMLElement): ModelGalleryHandle {
       const groupOn = activeGroups.has(entry.group.id)
       const keywordOn =
         keyword.length === 0 ||
-        `${entry.modelKey} ${CARNIVAL_BY_KEY.get(entry.modelKey)?.name ?? entry.definition?.name ?? entry.facilityDefinition?.name ?? ''}`
+        `${entry.modelKey} ${SYDNEY_HARBOUR_KIT_BY_KEY.get(entry.modelKey)?.name ?? CARNIVAL_BY_KEY.get(entry.modelKey)?.name ?? entry.definition?.name ?? entry.facilityDefinition?.name ?? ''}`
           .toLowerCase()
           .includes(keyword)
       entry.visible = groupOn && keywordOn
