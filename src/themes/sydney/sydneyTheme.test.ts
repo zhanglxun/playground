@@ -1,9 +1,17 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
+import { DecorationBuildSystem } from '../../domain/decorations/DecorationBuildSystem'
+import {
+  getDecorationOccupiedCells,
+  type DecorationDefinition,
+} from '../../domain/decorations/Decoration'
 import { MISSION_METRICS } from '../../domain/missions/TutorialMissionSystem'
 import { MapGrid } from '../../domain/world/MapGrid'
+import { MapOccupancy } from '../../domain/world/MapOccupancy'
 import { detectZones } from '../../domain/world/ZoneDetector'
+import { PlacedDecorationRenderer } from '../../rendering/decorations/PlacedDecorationRenderer'
+import { CURRENT_GAME_SAVE_VERSION, createGameSave, validateGameSave } from '../../save/GameSave'
 import { validateThemePack } from '../validateThemePack'
 import { getHarbourKitPoolStats } from './harbourKit/harbourKitModels'
 import { SYDNEY_BACKGROUND_ELEMENT_IDS, SYDNEY_THEME } from './sydneyTheme'
@@ -301,6 +309,154 @@ describe('Sydney signature zones', () => {
       definitions,
     )
     expect(kitFormed).toHaveLength(1)
+  })
+
+  it('港湾套件三件装饰完整走通放置、旋转、撤销、存档恢复、渲染与拆除', () => {
+    const definitions: Readonly<Record<string, DecorationDefinition>> =
+      SYDNEY_THEME.content!.decorations
+    const kitIds = ['harbour-master-hut', 'promenade-shelter', 'boardwalk-railing'] as const
+    const grid = new MapGrid(SYDNEY_THEME.world.mapGrid)
+    const occupancy = new MapOccupancy(grid)
+    let coins = 1000
+    const wallet = {
+      canAfford: (cost: number) => coins >= cost,
+      spend: (cost: number) => {
+        if (coins < cost) return false
+        coins -= cost
+        return true
+      },
+      grantCoins: (amount: number) => {
+        coins += amount
+      },
+    }
+    const buildSystem = new DecorationBuildSystem(occupancy, definitions, wallet)
+
+    for (const id of kitIds) {
+      const def = definitions[id]!
+      const startCoins = coins
+
+      // 放置后立即撤销：全额退款并清空占用
+      const placedForUndo = buildSystem.place(id, { x: 20, y: 20 }, 90)
+      expect(placedForUndo.success, `${id} 放置失败`).toBe(true)
+      if (!placedForUndo.success) continue
+      expect(coins).toBe(startCoins - def.buildCost)
+      const undone = buildSystem.undoLastBuild()
+      expect(undone).toMatchObject({ success: true, value: { refund: def.buildCost } })
+      expect(coins).toBe(startCoins)
+      expect(occupancy.getOccupant({ x: 20, y: 20 })).toBeNull()
+
+      // 放置 + 四朝向旋转移动 + 拆除返还 50%
+      const placed = buildSystem.place(id, { x: 20, y: 20 }, 0)
+      expect(placed.success, `${id} 二次放置失败`).toBe(true)
+      if (!placed.success) continue
+      for (const rotation of [90, 180, 270, 0] as const) {
+        const moved = buildSystem.move(placed.value.id, { x: 20, y: 20 }, rotation)
+        expect(moved.success, `${id} 旋转 ${rotation}° 失败`).toBe(true)
+        if (!moved.success) continue
+        const occupied = getDecorationOccupiedCells(moved.value, def)
+        expect(occupied).toHaveLength(def.footprint.width * def.footprint.height)
+        for (const cell of occupied) {
+          expect(occupancy.getOccupant(cell)?.entityId).toBe(placed.value.id)
+        }
+      }
+      const expectedRefund = Math.floor(def.buildCost * def.refundRate)
+      expect(buildSystem.demolish(placed.value.id)).toEqual({
+        success: true,
+        value: { refund: expectedRefund },
+      })
+      expect(coins).toBe(startCoins - def.buildCost + expectedRefund)
+      expect(occupancy.getOccupant({ x: 20, y: 20 })).toBeNull()
+    }
+
+    // 三件同时摆放并写入标准存档，验证不改存档版本号、JSON 往返恢复、渲染与拆除返还
+    const placedA = buildSystem.place('harbour-master-hut', { x: 18, y: 20 }, 90)
+    const placedB = buildSystem.place('promenade-shelter', { x: 21, y: 20 }, 180)
+    const placedC = buildSystem.place('boardwalk-railing', { x: 24, y: 20 }, 270)
+    expect(placedA.success && placedB.success && placedC.success).toBe(true)
+
+    const save = createGameSave({
+      themeId: SYDNEY_THEME.id,
+      themeVersion: SYDNEY_THEME.version,
+      initialSceneVersion: SYDNEY_THEME.initialState.layoutVersion,
+      resources: { coins, happyStars: 0, cleanliness: 75 },
+      facilities: [],
+      roads: SYDNEY_THEME.initialState.roads.map((coordinate) => ({
+        coordinate: { ...coordinate },
+        visitorCount: 0,
+      })),
+      missions: {
+        currentMission: null,
+        completedMissionIds: [],
+        happyStars: 0,
+        unlockedFacilityIds: [...SYDNEY_THEME.missions.initialUnlockedFacilityIds],
+        completedCarouselRides: 0,
+        completedRests: 0,
+        completedIceCreamSales: 0,
+        cleanliness: 75,
+        completedFerrisWheelRides: 0,
+        completedCoasterRides: 0,
+        experiencedEventCount: 0,
+        completedRepairs: 0,
+        parkLevel: 1,
+        freeBuildUnlocked: false,
+      },
+      visitors: [],
+      statistics: {
+        elapsedGameSeconds: 0,
+        totalVisitors: 0,
+        completedRides: 0,
+        totalRevenue: 0,
+      },
+      decorations: buildSystem.getSnapshot(),
+    })
+    expect(save.version).toBe(CURRENT_GAME_SAVE_VERSION)
+    const serialized = JSON.parse(JSON.stringify(save)) as unknown
+    expect(() => validateGameSave(serialized)).not.toThrow()
+
+    // 在全新 Occupancy / BuildSystem 中恢复存档
+    const restoredOccupancy = new MapOccupancy(grid)
+    let restoredCoins = save.resources.coins
+    const restoredSystem = new DecorationBuildSystem(restoredOccupancy, definitions, {
+      canAfford: (cost) => restoredCoins >= cost,
+      spend: (cost) => {
+        if (restoredCoins < cost) return false
+        restoredCoins -= cost
+        return true
+      },
+      grantCoins: (amount) => {
+        restoredCoins += amount
+      },
+    })
+    const dropped = restoredSystem.restore(save.decorations)
+    expect(dropped).toEqual([])
+    expect(restoredSystem.getSnapshot()).toEqual(save.decorations)
+
+    // 同步至渲染器并验证昼夜 update 与 dispose 资源释放
+    const scene = new THREE.Scene()
+    const renderer = new PlacedDecorationRenderer(
+      scene,
+      grid,
+      definitions,
+      SYDNEY_THEME.world.environment.groundSurfaceY,
+    )
+    renderer.sync(restoredSystem.getSnapshot())
+    expect(() => renderer.update(1, 0)).not.toThrow()
+    expect(() => renderer.update(2, 1)).not.toThrow()
+    renderer.dispose()
+    expect(getHarbourKitPoolStats()).toEqual({ geometryEntries: 0 })
+
+    // 逐件拆除验证 50% 退款与占用清空
+    for (const item of restoredSystem.getSnapshot()) {
+      const def = definitions[item.definitionId]!
+      const beforeDemolish = restoredCoins
+      const demolished = restoredSystem.demolish(item.id)
+      expect(demolished.success).toBe(true)
+      expect(restoredCoins).toBe(beforeDemolish + Math.round(def.buildCost * def.refundRate))
+      for (const cell of getDecorationOccupiedCells(item, def)) {
+        expect(restoredOccupancy.getOccupant(cell)).toBeNull()
+      }
+    }
+    expect(restoredSystem.getSnapshot()).toEqual([])
   })
 })
 
