@@ -180,6 +180,80 @@ export function getHarbourKitPoolStats(): { readonly geometryEntries: number } {
   return { geometryEntries: geometryPool.size }
 }
 
+export interface BoardwalkRailingPlacement {
+  readonly x: number
+  readonly y: number
+  readonly z: number
+  readonly rotationY?: number
+}
+
+export interface InstancedBoardwalkRailing {
+  readonly group: THREE.Group
+  readonly segmentCount: number
+  dispose(): void
+}
+
+/**
+ * 按材质桶创建实例化的木栈道护栏段（每材质桶一个 InstancedMesh），
+ * 复用与可建造护栏段相同的 4.0 单位几何与 CC BY 4.0 署名元数据。
+ */
+export function createInstancedBoardwalkRailing(
+  placements: readonly BoardwalkRailingPlacement[],
+  groupName = 'Sydney Harbour Waterfront Railing',
+): InstancedBoardwalkRailing {
+  const asset = boardwalkRailingRunData as BakedAssetFile
+  const group = new THREE.Group()
+  group.name = groupName
+  group.userData.asset = createAssetUserData(asset)
+  group.userData.instanceCount = placements.length
+
+  const buckets = acquireBuckets('sydney-boardwalk-railing-run', asset, BOARDWALK_RAILING_SCALE_X)
+  const materials: THREE.MeshStandardMaterial[] = []
+  const dummy = new THREE.Object3D()
+
+  for (const bucket of buckets) {
+    const { spec } = bucket
+    const material = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: spec.roughness,
+      metalness: 0,
+      transparent: spec.transparent,
+      opacity: spec.opacity,
+      depthWrite: !spec.transparent,
+    })
+    const batch = new THREE.InstancedMesh(bucket.geometry, material, placements.length)
+    batch.name = `${groupName}:${bucket.name}`
+    batch.castShadow = !spec.transparent
+    batch.receiveShadow = true
+
+    placements.forEach(({ x, y, z, rotationY = 0 }, index) => {
+      dummy.position.set(x, y, z)
+      dummy.rotation.set(0, rotationY, 0)
+      dummy.scale.set(1, 1, 1)
+      dummy.updateMatrix()
+      batch.setMatrixAt(index, dummy.matrix)
+    })
+    batch.instanceMatrix.needsUpdate = true
+    batch.computeBoundingBox()
+    batch.computeBoundingSphere()
+
+    group.add(batch)
+    materials.push(material)
+  }
+
+  let disposed = false
+  return {
+    group,
+    segmentCount: placements.length,
+    dispose() {
+      if (disposed) return
+      disposed = true
+      releaseBuckets('sydney-boardwalk-railing-run')
+      materials.forEach((material) => material.dispose())
+    },
+  }
+}
+
 /** 悉尼港湾套件三件套可建造装饰模型工厂映射。 */
 export const SYDNEY_HARBOUR_KIT_MODELS: Readonly<
   Record<SydneyHarbourKitModelKey, DecorationModelBuilder>

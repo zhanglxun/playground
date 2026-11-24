@@ -3,6 +3,11 @@ import * as THREE from 'three'
 import type { WorldDefinition, WorldRuntime } from '../types'
 import { createLighthouseBeam } from '../shared/lighthouseBeam'
 import { placeLandmark } from '../shared/landmarkPlacement'
+import {
+  BOARDWALK_RAILING_LENGTH,
+  createInstancedBoardwalkRailing,
+  type BoardwalkRailingPlacement,
+} from './harbourKit/harbourKitModels'
 import { createOperaHouseModel, type OperaHouseModel } from './opera/createOperaHouseModel'
 
 const sharedMaterials = {
@@ -1306,6 +1311,37 @@ function createHarbourTraffic(): HarbourTraffic {
   return { root: registerSceneElement(root, 'harbour-traffic'), vehicles }
 }
 
+const ISLAND_WIDTH = 104
+const ISLAND_HEIGHT = 1.4
+const ISLAND_DEPTH = 92
+const ISLAND_CENTER_Y = -0.6
+const PARK_WIDTH = 96
+const WATERFRONT_RAILING_EDGE_INSET = 0.8
+
+/**
+ * 沿岛北侧临水沙滩圈（面向海港水面、歌剧院与海港大桥）摆放连续木栈道护栏。
+ *
+ * - 只沿北岸（z = -45.2，x ∈ [-48, +48]，24 段 × 4.0 = 96 单位）连续铺设，位于可建造草地
+ *   （|z|≤42）之外、沙滩顶面（y = 0.1）之上且距临水边（z = -46）留 0.8 单位安全退距；
+ *   同时避开歌剧院底座（z ≥ -43.75）与北侧外环树干。
+ * - 不在东西两侧沙滩圈加护栏：东西两侧 x ≈ ±50..52 已有外环植被与多色树群的树干占位，
+ *   在不移动既有植被的约束下，铺设连续护栏会与树干穿插。
+ */
+function buildNorthWaterfrontRailingPlacements(
+  sandTopY: number,
+  islandNorthZ: number,
+): BoardwalkRailingPlacement[] {
+  const segmentCount = Math.floor(PARK_WIDTH / BOARDWALK_RAILING_LENGTH)
+  const startX = -(segmentCount * BOARDWALK_RAILING_LENGTH) / 2 + BOARDWALK_RAILING_LENGTH / 2
+  const z = islandNorthZ + WATERFRONT_RAILING_EDGE_INSET
+  return Array.from({ length: segmentCount }, (_, index) => ({
+    x: startX + index * BOARDWALK_RAILING_LENGTH,
+    y: sandTopY,
+    z,
+    rotationY: 0,
+  }))
+}
+
 export function createSydneyWorld(definition: Readonly<WorldDefinition>): WorldRuntime {
   const root = new THREE.Group()
   root.name = 'Sydney World'
@@ -1316,11 +1352,22 @@ export function createSydneyWorld(definition: Readonly<WorldDefinition>): WorldR
   water.position.set(0, definition.environment.waterLevel, -38)
   water.receiveShadow = true
 
-  const island = new THREE.Mesh(new THREE.BoxGeometry(104, 1.4, 92), sharedMaterials.sand)
-  island.position.y = -0.6
+  const island = new THREE.Mesh(
+    new THREE.BoxGeometry(ISLAND_WIDTH, ISLAND_HEIGHT, ISLAND_DEPTH),
+    sharedMaterials.sand,
+  )
+  island.name = 'Sydney Sand Island'
+  island.position.y = ISLAND_CENTER_Y
   island.receiveShadow = true
 
-  const park = new THREE.Mesh(new THREE.BoxGeometry(96, 0.8, 84), sharedMaterials.grass)
+  const sandTopY = island.position.y + ISLAND_HEIGHT / 2
+  const islandNorthZ = -ISLAND_DEPTH / 2
+  const waterfrontRailing = createInstancedBoardwalkRailing(
+    buildNorthWaterfrontRailingPlacements(sandTopY, islandNorthZ),
+  )
+  registerSceneElement(waterfrontRailing.group, 'sydney-harbour-railing')
+
+  const park = new THREE.Mesh(new THREE.BoxGeometry(PARK_WIDTH, 0.8, 84), sharedMaterials.grass)
   park.position.y = 0
   park.receiveShadow = true
 
@@ -1353,6 +1400,7 @@ export function createSydneyWorld(definition: Readonly<WorldDefinition>): WorldR
     island,
     park,
     path,
+    waterfrontRailing.group,
     createParkLighting(),
     createTrees(),
     createColourfulGrove(),
@@ -1408,6 +1456,7 @@ export function createSydneyWorld(definition: Readonly<WorldDefinition>): WorldR
       }
     },
     dispose() {
+      waterfrontRailing.dispose()
       opera.dispose()
       root.removeFromParent()
     },

@@ -43,6 +43,7 @@ export const SYDNEY_BACKGROUND_ELEMENT_IDS = [
   'sydney-vegetation',
   'sydney-colourful-grove',
   'sydney-park-lighting',
+  'sydney-harbour-railing',
   'harbour-traffic',
 ] as const
 
@@ -138,6 +139,7 @@ export const SYDNEY_THEME = withCarnivalFacilities({
         kind: 'vegetation',
       },
       { id: 'sydney-park-lighting', name: '海港步道路灯', kind: 'lighting' },
+      { id: 'sydney-harbour-railing', name: '港湾水边护栏', kind: 'promenade' },
       { id: 'harbour-traffic', name: '海港外围交通', kind: 'traffic' },
     ],
     protectedZones: SYDNEY_PROTECTED_ZONES,

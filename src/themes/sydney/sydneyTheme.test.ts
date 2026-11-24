@@ -5,6 +5,7 @@ import { MISSION_METRICS } from '../../domain/missions/TutorialMissionSystem'
 import { MapGrid } from '../../domain/world/MapGrid'
 import { detectZones } from '../../domain/world/ZoneDetector'
 import { validateThemePack } from '../validateThemePack'
+import { getHarbourKitPoolStats } from './harbourKit/harbourKitModels'
 import { SYDNEY_BACKGROUND_ELEMENT_IDS, SYDNEY_THEME } from './sydneyTheme'
 
 describe('Sydney theme scene inventory', () => {
@@ -139,6 +140,90 @@ describe('Sydney theme scene inventory', () => {
         expect.objectContaining({ id: 'sydney-skyline' }),
       ]),
     )
+  })
+
+  it('港湾水边护栏按材质实例化，且全部实例落在不可建造沙滩顶面、不压进水里', () => {
+    const mapGrid = new MapGrid(SYDNEY_THEME.world.mapGrid)
+    const runtime = SYDNEY_THEME.createWorld(SYDNEY_THEME.world)
+    try {
+      runtime.root.updateMatrixWorld(true)
+
+      const island = runtime.root.getObjectByName('Sydney Sand Island') as THREE.Mesh | undefined
+      expect(island).toBeDefined()
+      const islandBox = new THREE.Box3().setFromObject(island!)
+      const sandTopY = islandBox.max.y
+
+      let water: THREE.Object3D | undefined
+      let railing: THREE.Object3D | undefined
+      runtime.root.traverse((object) => {
+        if (object.userData.sceneElementId === 'sydney-harbour-water') water = object
+        if (object.userData.sceneElementId === 'sydney-harbour-railing') railing = object
+      })
+      expect(water).toBeDefined()
+      expect(railing).toBeDefined()
+      const waterLevel = new THREE.Box3().setFromObject(water!).max.y
+
+      const instancedMeshes: THREE.InstancedMesh[] = []
+      railing!.traverse((object) => {
+        if (object instanceof THREE.Mesh) {
+          expect(object).toBeInstanceOf(THREE.InstancedMesh)
+          instancedMeshes.push(object as THREE.InstancedMesh)
+        }
+      })
+      expect(instancedMeshes.length).toBeGreaterThanOrEqual(1)
+
+      const instanceMatrix = new THREE.Matrix4()
+      const worldMatrix = new THREE.Matrix4()
+      const instanceBox = new THREE.Box3()
+      let totalInstances = 0
+
+      for (const mesh of instancedMeshes) {
+        mesh.geometry.computeBoundingBox()
+        const localBox = mesh.geometry.boundingBox!
+        expect(mesh.count).toBe(24)
+
+        for (let i = 0; i < mesh.count; i += 1) {
+          mesh.getMatrixAt(i, instanceMatrix)
+          worldMatrix.multiplyMatrices(mesh.matrixWorld, instanceMatrix)
+          instanceBox.copy(localBox).applyMatrix4(worldMatrix)
+
+          // 护栏覆盖的网格单元必须出界或不可建造
+          const minGx = Math.floor((instanceBox.min.x - mapGrid.originWorldX) / mapGrid.cellSize)
+          const maxGx = Math.floor(
+            (instanceBox.max.x - 1e-6 - mapGrid.originWorldX) / mapGrid.cellSize,
+          )
+          const minGy = Math.floor((instanceBox.min.z - mapGrid.originWorldZ) / mapGrid.cellSize)
+          const maxGy = Math.floor(
+            (instanceBox.max.z - 1e-6 - mapGrid.originWorldZ) / mapGrid.cellSize,
+          )
+          for (let gy = minGy; gy <= maxGy; gy += 1) {
+            for (let gx = minGx; gx <= maxGx; gx += 1) {
+              const coord = { x: gx, y: gy }
+              if (mapGrid.isInBounds(coord)) {
+                expect(
+                  mapGrid.isBuildable(coord),
+                  `护栏实例 #${i} 覆盖的格子 (${gx}, ${gy}) 必须不可建造`,
+                ).toBe(false)
+              }
+            }
+          }
+
+          // 底面紧贴沙滩顶面高度，高于水面，且水平投影完全落在沙滩岛体内不压进水里
+          expect(instanceBox.min.y).toBeCloseTo(sandTopY, 4)
+          expect(instanceBox.min.y).toBeGreaterThan(waterLevel)
+          expect(instanceBox.min.x).toBeGreaterThanOrEqual(islandBox.min.x)
+          expect(instanceBox.max.x).toBeLessThanOrEqual(islandBox.max.x)
+          expect(instanceBox.min.z).toBeGreaterThanOrEqual(islandBox.min.z)
+          expect(instanceBox.max.z).toBeLessThanOrEqual(islandBox.max.z)
+          totalInstances += 1
+        }
+      }
+
+      expect(totalInstances).toBe(24)
+    } finally {
+      runtime.dispose()
+    }
+    expect(getHarbourKitPoolStats()).toEqual({ geometryEntries: 0 })
   })
 })
 
