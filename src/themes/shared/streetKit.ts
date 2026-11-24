@@ -65,13 +65,12 @@ interface SharedGeometryEntry {
   refs: number
 }
 
-interface SharedMaterialEntry {
-  readonly material: THREE.MeshStandardMaterial
-  refs: number
-}
-
+/**
+ * 只共享几何，**不共享材质**。建造预览（`rendering/build/PreviewAppearance.ts` 的
+ * `softenPreview`）会就地把预览件的材质改成半透明、关深度写入；材质一旦共享，放置时
+ * 已经摆好的同类件会一起变透明且回不来。几何只被读取（包围盒、描边），共享是安全的。
+ */
 const geometryPool = new Map<StreetKitKind, SharedGeometryEntry>()
-const materialPool = new Map<string, SharedMaterialEntry>()
 
 function addToBucket(
   buckets: THREE.BufferGeometry[][],
@@ -193,40 +192,10 @@ interface MaterialSpec {
   readonly emissive?: number
 }
 
-function materialKey(spec: MaterialSpec): string {
-  const emissive = spec.emissive !== undefined ? spec.emissive.toString(16) : 'none'
-  return `${spec.color.toString(16)}:${spec.roughness}:${emissive}`
-}
-
-function acquireMaterial(spec: MaterialSpec): {
-  readonly key: string
-  readonly material: THREE.MeshStandardMaterial
-} {
-  const key = materialKey(spec)
-  let entry = materialPool.get(key)
-  if (!entry) {
-    const material = new THREE.MeshStandardMaterial({
-      color: spec.color,
-      roughness: spec.roughness,
-    })
-    if (spec.emissive !== undefined) {
-      material.emissive.setHex(spec.emissive)
-    }
-    entry = { material, refs: 0 }
-    materialPool.set(key, entry)
-  }
-  entry.refs += 1
-  return { key, material: entry.material }
-}
-
-function releaseMaterial(key: string): void {
-  const entry = materialPool.get(key)
-  if (!entry) return
-  entry.refs -= 1
-  if (entry.refs <= 0) {
-    entry.material.dispose()
-    materialPool.delete(key)
-  }
+function createMaterial(spec: MaterialSpec): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({ color: spec.color, roughness: spec.roughness })
+  if (spec.emissive !== undefined) material.emissive.setHex(spec.emissive)
+  return material
 }
 
 function assemblePiece(
@@ -239,17 +208,16 @@ function assemblePiece(
   group.name = name
 
   const geometries = acquireGeometries(kind)
-  const acquired = materialSpecs.map((spec) => acquireMaterial(spec))
+  const materials = materialSpecs.map((spec) => createMaterial(spec))
 
   geometries.forEach((geometry, index) => {
-    const mesh = new THREE.Mesh(geometry, acquired[index]!.material)
+    const mesh = new THREE.Mesh(geometry, materials[index]!)
     mesh.castShadow = false
     mesh.receiveShadow = true
     group.add(mesh)
   })
 
-  const emissiveMaterial =
-    emissiveIndex !== undefined ? acquired[emissiveIndex]!.material : undefined
+  const emissiveMaterial = emissiveIndex !== undefined ? materials[emissiveIndex]! : undefined
   let disposed = false
 
   return {
@@ -263,12 +231,12 @@ function assemblePiece(
       if (disposed) return
       disposed = true
       releaseGeometries(kind)
-      acquired.forEach(({ key }) => releaseMaterial(key))
+      materials.forEach((material) => material.dispose())
     },
   }
 }
 
-/** 创建可配置配色的排队栏杆（两根立柱 + 下垂围绳），共享合并几何与材质池。 */
+/** 创建可配置配色的排队栏杆（两根立柱 + 下垂围绳），共享合并几何，材质每件独立。 */
 export function createQueueRail(
   palette: QueueRailPalette,
   name = 'street-kit-queue-rail',
@@ -284,7 +252,7 @@ export function createQueueRail(
   )
 }
 
-/** 创建可配置配色的低矮彩旗围栏（双立柱 + 上下横栏 + 栅条 + 交错彩旗），共享合并几何与材质池。 */
+/** 创建可配置配色的低矮彩旗围栏（双立柱 + 上下横栏 + 栅条 + 交错彩旗），共享合并几何，材质每件独立。 */
 export function createLowFence(
   palette: LowFencePalette,
   name = 'street-kit-low-fence',
@@ -301,7 +269,7 @@ export function createLowFence(
   )
 }
 
-/** 创建可配置配色的路边串灯（高立柱 + 垂线 + 12 枚夜间自发光灯泡），共享合并几何与材质池。 */
+/** 创建可配置配色的路边串灯（高立柱 + 垂线 + 12 枚夜间自发光灯泡），共享合并几何，材质每件独立。 */
 export function createStringLights(
   palette: StringLightsPalette,
   name = 'street-kit-string-lights',
@@ -322,13 +290,7 @@ export function createStringLights(
   )
 }
 
-/** 返回当前共享几何与材质池占用统计（主要用于测试验证无泄漏）。 */
-export function getStreetKitPoolStats(): {
-  readonly geometryEntries: number
-  readonly materialEntries: number
-} {
-  return {
-    geometryEntries: geometryPool.size,
-    materialEntries: materialPool.size,
-  }
+/** 返回当前共享几何池占用统计（主要用于测试验证无泄漏）。 */
+export function getStreetKitPoolStats(): { readonly geometryEntries: number } {
+  return { geometryEntries: geometryPool.size }
 }
