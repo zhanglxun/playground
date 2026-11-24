@@ -12,6 +12,7 @@ import { NEW_ZEALAND_FOREST_DECORATION_MODELS } from './newZealandForestModels'
 import { NEW_ZEALAND_PASTURE_DECORATION_MODELS } from './newZealandPastureModels'
 import { SYDNEY_BUSH_DECORATION_MODELS } from './sydneyBushModels'
 import { SYDNEY_HARBOUR_DECORATION_MODELS } from './sydneyHarbourModels'
+import { SYDNEY_HARBOUR_KIT_MODELS } from '../../../themes/sydney/harbourKit/harbourKitModels'
 
 /**
  * A decoration model instance built by a registry builder. `update` is
@@ -41,6 +42,7 @@ export type DecorationModelBuilder = () => DecorationModelInstance
 export const DECORATION_MODEL_REGISTRY: Record<string, DecorationModelBuilder> = {
   ...CARNIVAL_STREETSCAPE_MODELS,
   ...SYDNEY_HARBOUR_DECORATION_MODELS,
+  ...SYDNEY_HARBOUR_KIT_MODELS,
   ...SYDNEY_BUSH_DECORATION_MODELS,
   ...GUANGZHOU_WATER_TOWN_DECORATION_MODELS,
   ...GUANGZHOU_LION_DANCE_DECORATION_MODELS,

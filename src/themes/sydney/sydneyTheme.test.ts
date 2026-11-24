@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { MISSION_METRICS } from '../../domain/missions/TutorialMissionSystem'
 import { MapGrid } from '../../domain/world/MapGrid'
+import { detectZones } from '../../domain/world/ZoneDetector'
 import { validateThemePack } from '../validateThemePack'
 import { SYDNEY_BACKGROUND_ELEMENT_IDS, SYDNEY_THEME } from './sydneyTheme'
 
@@ -148,13 +149,73 @@ describe('Sydney signature zones', () => {
       'harbour-ocean',
       'australian-bush',
     ])
-    expect(Object.keys(SYDNEY_THEME.content?.decorations ?? {})).toHaveLength(15)
+    expect(Object.keys(SYDNEY_THEME.content?.decorations ?? {})).toHaveLength(18)
     expect(SYDNEY_THEME.content?.facilitySkins).toHaveProperty('ocean-ferris-wheel')
     expect(SYDNEY_THEME.content?.facilitySkins).toHaveProperty('jungle-carousel')
     for (const zone of SYDNEY_THEME.content?.zonePacks ?? []) {
       expect(zone.scope).toBe('sydney')
       expect(zone.zoneDetection).toEqual({ minCount: 4, adjacency: 8 })
     }
+  })
+
+  it('新增港湾套件三件装饰不改变旧存档海港海洋区的成形判定，且新件可参与成区', () => {
+    const harbourZone = SYDNEY_THEME.content!.zonePacks.find(({ id }) => id === 'harbour-ocean')!
+    const definitions = SYDNEY_THEME.content!.decorations
+
+    expect(harbourZone.decorations).toEqual(
+      expect.arrayContaining(['harbour-master-hut', 'promenade-shelter', 'boardwalk-railing']),
+    )
+
+    // 旧存档仅含 4 件原有海港装饰时仍判定为已成形
+    const legacyFormed = detectZones(
+      harbourZone,
+      [
+        { id: 'd1', definitionId: 'mini-lighthouse', gridPosition: { x: 10, y: 10 }, rotation: 0 },
+        { id: 'd2', definitionId: 'anchor-sculpture', gridPosition: { x: 11, y: 10 }, rotation: 0 },
+        { id: 'd3', definitionId: 'shell-bench', gridPosition: { x: 12, y: 10 }, rotation: 0 },
+        {
+          id: 'd4',
+          definitionId: 'telescope-viewpoint',
+          gridPosition: { x: 13, y: 10 },
+          rotation: 0,
+        },
+      ],
+      definitions,
+    )
+    expect(legacyFormed).toHaveLength(1)
+
+    // 新增三件套配合 1 件相邻装饰同样可成区
+    const kitFormed = detectZones(
+      harbourZone,
+      [
+        {
+          id: 'k1',
+          definitionId: 'harbour-master-hut',
+          gridPosition: { x: 10, y: 15 },
+          rotation: 0,
+        },
+        {
+          id: 'k2',
+          definitionId: 'promenade-shelter',
+          gridPosition: { x: 12, y: 15 },
+          rotation: 0,
+        },
+        {
+          id: 'k3',
+          definitionId: 'boardwalk-railing',
+          gridPosition: { x: 14, y: 15 },
+          rotation: 0,
+        },
+        {
+          id: 'k4',
+          definitionId: 'boardwalk-railing',
+          gridPosition: { x: 16, y: 15 },
+          rotation: 0,
+        },
+      ],
+      definitions,
+    )
+    expect(kitFormed).toHaveLength(1)
   })
 })
 

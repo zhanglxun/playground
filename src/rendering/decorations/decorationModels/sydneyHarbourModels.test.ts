@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 
 import { SYDNEY_DECORATIONS } from '../../../themes/sydney/sydneyDecorations'
+import { DECORATION_MODEL_REGISTRY } from './decorationModelRegistry'
 import { SYDNEY_HARBOUR_DECORATION_MODELS } from './sydneyHarbourModels'
 
 describe('Sydney harbour decoration models', () => {
@@ -9,9 +10,10 @@ describe('Sydney harbour decoration models', () => {
     const harbourModelKeys = Object.values(SYDNEY_DECORATIONS)
       .filter((decoration) => decoration.zonePackId === 'harbour-ocean')
       .map(({ modelKey }) => modelKey)
-    expect(harbourModelKeys).toHaveLength(7)
+    expect(harbourModelKeys).toHaveLength(10)
+    expect(Object.keys(SYDNEY_HARBOUR_DECORATION_MODELS)).toHaveLength(7)
     for (const key of harbourModelKeys) {
-      expect(SYDNEY_HARBOUR_DECORATION_MODELS[key], key).toBeDefined()
+      expect(DECORATION_MODEL_REGISTRY[key], key).toBeDefined()
     }
   })
 

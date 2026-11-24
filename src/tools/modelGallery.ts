@@ -128,8 +128,8 @@ const SYDNEY_HARBOUR_KIT_BY_KEY = new Map(
 const DECORATION_GROUPS: readonly DecorationGroup[] = (
   [
     {
-      id: 'sydney-harbour-kit-preview',
-      label: '悉尼港湾套件（待审）',
+      id: 'sydney-harbour-kit',
+      label: '悉尼 · 港湾套件',
       builders: SYDNEY_HARBOUR_KIT_MODELS,
     },
     {
@@ -727,24 +727,7 @@ function describeEntry(entry: GalleryEntry): {
   const road = entry.roadStyle
   const facility = entry.facilityDefinition
   const harbourKitMeta = SYDNEY_HARBOUR_KIT_BY_KEY.get(entry.modelKey)
-  if (harbourKitMeta) {
-    primary.push(['审核阶段', 'M15-C2-b · Polyfork 离线烘焙待审（未接入场景）'])
-    primary.push(['用途', harbourKitMeta.purpose])
-    if (entry.instance) {
-      const cost = summarizeSceneCost(entry.instance.group)
-      primary.push(['主通道提交', `${cost.drawCalls}`])
-      primary.push([
-        '三角面',
-        `${cost.triangles.toLocaleString()} / 预算 ${harbourKitMeta.budgetTriangles.toLocaleString()}（原始 ${harbourKitMeta.originalTriangles.toLocaleString()}）`,
-      ])
-    }
-    primary.push([
-      '夜间发光',
-      harbourKitMeta.hasNightGlow ? '有（将时间滑块调至夜间可验收）' : '无',
-    ])
-    primary.push(['资产来源', harbourKitMeta.credit])
-    primary.push(['修改说明', harbourKitMeta.modifications])
-  } else if (road) {
+  if (road) {
     primary.push(['描述', road.description])
     primary.push(['铺设造价', `🪙 ${road.costPerCell} / 格`])
     primary.push(['拆除返还', `🪙 ${roadRefundPerCell(road.id)} / 格`])
@@ -799,6 +782,19 @@ function describeEntry(entry: GalleryEntry): {
     primary.push(['夜间发光', definition.nightGlow ? '有' : '无'])
     primary.push(['互动方式', interactionLabel(definition.interaction)])
     if (definition.zonePackId) primary.push(['所属分区包', definition.zonePackId])
+    if (harbourKitMeta) {
+      primary.push(['用途', harbourKitMeta.purpose])
+      if (entry.instance) {
+        const cost = summarizeSceneCost(entry.instance.group)
+        primary.push(['主通道提交', `${cost.drawCalls}`])
+        primary.push([
+          '三角面',
+          `${cost.triangles.toLocaleString()} / 预算 ${harbourKitMeta.budgetTriangles.toLocaleString()}（原始 ${harbourKitMeta.originalTriangles.toLocaleString()}）`,
+        ])
+      }
+      primary.push(['资产来源', harbourKitMeta.credit])
+      primary.push(['修改说明', harbourKitMeta.modifications])
+    }
   } else if (!entry.error) {
     primary.push(['⚠ 提示', '未在任何主题的装饰定义中找到对应的游戏属性'])
   }

@@ -1,10 +1,14 @@
 import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
+import { disposePreviewAppearance, softenPreview } from '../../../rendering/build/PreviewAppearance'
 import { DECORATION_MODEL_REGISTRY } from '../../../rendering/decorations/decorationModels/decorationModelRegistry'
 import { summarizeSceneCost } from '../../../rendering/sceneCost'
 import {
+  BOARDWALK_RAILING_LENGTH,
   SYDNEY_HARBOUR_KIT_META,
   SYDNEY_HARBOUR_KIT_MODELS,
+  createBoardwalkRailingRunModel,
+  getHarbourKitPoolStats,
   type SydneyHarbourKitModelKey,
 } from './harbourKitModels'
 import type { AssetUserData } from './polyfork/geometry'
@@ -44,7 +48,7 @@ const EXPECTED_MODELS: readonly ExpectedSpec[] = [
     expectedTriangles: 568,
     budgetTriangles: 700,
     expectedDrawCalls: 1,
-    size: [3.2, 1.04, 0.2944],
+    size: [4.0, 1.04, 0.2944],
     hasNightGlow: false,
   },
 ]
@@ -126,7 +130,29 @@ describe('悉尼港湾套件 Polyfork 离线烘焙模型', () => {
     },
   )
 
-  it('dispose 释放全部几何与材质、重复调用幂等，且实例间相互独立', () => {
+  it('木栈道护栏段沿 X 轴拉伸至 4.0，相邻两段在 X 方向首尾无缝相接且高度厚度不变', () => {
+    const first = createBoardwalkRailingRunModel()
+    const second = createBoardwalkRailingRunModel()
+    try {
+      const singleBounds = new THREE.Box3().setFromObject(first.group)
+      expect(singleBounds.min.x).toBeCloseTo(-2.0, 5)
+      expect(singleBounds.max.x).toBeCloseTo(2.0, 5)
+      expect(singleBounds.max.y - singleBounds.min.y).toBeCloseTo(1.04, 3)
+      expect(singleBounds.max.z - singleBounds.min.z).toBeCloseTo(0.2944, 3)
+
+      second.group.position.x = BOARDWALK_RAILING_LENGTH
+      second.group.updateMatrixWorld(true)
+      const secondBounds = new THREE.Box3().setFromObject(second.group)
+      expect(secondBounds.min.x).toBeCloseTo(singleBounds.max.x, 5)
+      expect(secondBounds.max.x).toBeCloseTo(6.0, 5)
+    } finally {
+      first.dispose()
+      second.dispose()
+    }
+    expect(getHarbourKitPoolStats()).toEqual({ geometryEntries: 0 })
+  })
+
+  it('同类件共享几何池、材质每件独立，且 dispose 具备幂等与引用计数保护', () => {
     for (const meta of SYDNEY_HARBOUR_KIT_META) {
       const a = SYDNEY_HARBOUR_KIT_MODELS[meta.key]()
       const b = SYDNEY_HARBOUR_KIT_MODELS[meta.key]()
@@ -140,31 +166,100 @@ describe('悉尼港湾套件 Polyfork 离线烘焙模型', () => {
       })
 
       const bGeometries: THREE.BufferGeometry[] = []
+      const bMaterials: THREE.Material[] = []
       b.group.traverse((object) => {
-        if (object instanceof THREE.Mesh) bGeometries.push(object.geometry)
+        if (!(object instanceof THREE.Mesh)) return
+        bGeometries.push(object.geometry)
+        bMaterials.push(object.material as THREE.Material)
       })
 
-      // 每次调用返回独立几何，修改或释放 A 不影响 B
-      expect(aGeometries[0]).not.toBe(bGeometries[0])
+      // 几何共享、材质独立
+      expect(aGeometries[0]).toBe(bGeometries[0])
+      expect(aMaterials[0]).not.toBe(bMaterials[0])
 
       const geomSpies = aGeometries.map((g) => vi.spyOn(g, 'dispose'))
       const matSpies = aMaterials.map((m) => vi.spyOn(m, 'dispose'))
 
+      // 释放 A（含重复调用）只销毁 A 的材质，不提前销毁 B 仍在用的共享几何
       a.dispose()
       a.dispose()
-
-      geomSpies.forEach((spy) => expect(spy).toHaveBeenCalledTimes(1))
+      geomSpies.forEach((spy) => expect(spy).toHaveBeenCalledTimes(0))
       matSpies.forEach((spy) => expect(spy).toHaveBeenCalledTimes(1))
+      expect(getHarbourKitPoolStats().geometryEntries).toBe(1)
 
-      // B 仍然完好可读
+      // B 仍然完好可读，释放 B 后共享几何归零销毁
       expect(bGeometries[0]!.getAttribute('position').count).toBeGreaterThan(0)
       b.dispose()
+      geomSpies.forEach((spy) => expect(spy).toHaveBeenCalledTimes(1))
+      expect(getHarbourKitPoolStats().geometryEntries).toBe(0)
     }
   })
 
-  it('待审套件不接入可建造装饰注册表', () => {
+  it('对一个实例执行 softenPreview 后，另一个实例的材质不受影响', () => {
     for (const meta of SYDNEY_HARBOUR_KIT_META) {
-      expect(DECORATION_MODEL_REGISTRY[meta.key]).toBeUndefined()
+      const placed = SYDNEY_HARBOUR_KIT_MODELS[meta.key]()
+      const preview = SYDNEY_HARBOUR_KIT_MODELS[meta.key]()
+      try {
+        const initialPlacedStates: Array<{
+          name: string
+          opacity: number
+          transparent: boolean
+          depthWrite: boolean
+        }> = []
+        placed.group.traverse((object) => {
+          if (!(object instanceof THREE.Mesh)) return
+          const material = object.material as THREE.MeshStandardMaterial
+          initialPlacedStates.push({
+            name: object.name,
+            opacity: material.opacity,
+            transparent: material.transparent,
+            depthWrite: material.depthWrite,
+          })
+        })
+
+        softenPreview(preview.group)
+
+        // 确认预览件本身确实被改为半透明，避免测试空转
+        let softenedCount = 0
+        preview.group.traverse((object) => {
+          if (!(object instanceof THREE.Mesh)) return
+          const material = object.material as THREE.MeshStandardMaterial
+          expect(material.transparent).toBe(true)
+          expect(material.depthWrite).toBe(false)
+          expect(material.opacity).toBeLessThan(1)
+          softenedCount += 1
+        })
+        expect(softenedCount).toBeGreaterThan(0)
+
+        // 已摆放实例的材质保持原状：所有不透明桶 opacity=1、transparent=false、depthWrite=true
+        let checked = 0
+        placed.group.traverse((object) => {
+          if (!(object instanceof THREE.Mesh)) return
+          const material = object.material as THREE.MeshStandardMaterial
+          const before = initialPlacedStates[checked]!
+          expect(material.opacity, object.name).toBe(before.opacity)
+          expect(material.transparent, object.name).toBe(before.transparent)
+          expect(material.depthWrite, object.name).toBe(before.depthWrite)
+          if (!object.name.endsWith(':glazing')) {
+            expect(material.opacity, object.name).toBe(1)
+            expect(material.transparent, object.name).toBe(false)
+            expect(material.depthWrite, object.name).toBe(true)
+          }
+          checked += 1
+        })
+        expect(checked).toBe(initialPlacedStates.length)
+      } finally {
+        disposePreviewAppearance(preview.group)
+        placed.dispose()
+        preview.dispose()
+      }
+    }
+    expect(getHarbourKitPoolStats()).toEqual({ geometryEntries: 0 })
+  })
+
+  it('悉尼港湾套件三件均已注册进可建造装饰注册表', () => {
+    for (const meta of SYDNEY_HARBOUR_KIT_META) {
+      expect(DECORATION_MODEL_REGISTRY[meta.key]).toBe(SYDNEY_HARBOUR_KIT_MODELS[meta.key])
     }
   })
 })

@@ -24,23 +24,84 @@ export interface SydneyHarbourKitPreviewMeta {
   readonly modifications: string
 }
 
+export const BOARDWALK_RAILING_LENGTH = 4.0
+const BOARDWALK_RAILING_RAW_LENGTH = 3.2
+const BOARDWALK_RAILING_SCALE_X = BOARDWALK_RAILING_LENGTH / BOARDWALK_RAILING_RAW_LENGTH
+
 interface EmissiveBinding {
   readonly material: THREE.MeshStandardMaterial
   readonly maxIntensity: number
 }
 
-function buildBakedAssetModel(modelName: string, asset: BakedAssetFile): DecorationModelInstance {
+interface PooledBucket {
+  readonly name: string
+  readonly geometry: THREE.BufferGeometry
+  readonly spec: BakedAssetFile['meshes'][string]['material']
+}
+
+interface SharedGeometryEntry {
+  readonly buckets: readonly PooledBucket[]
+  refs: number
+}
+
+/**
+ * 只共享解码后的几何，**绝不共享材质**。
+ * 建造预览（`rendering/build/PreviewAppearance.ts` 的 `softenPreview`）会就地把预览件材质
+ * 改为半透明并关闭深度写入；材质一旦跨实例共享，预览会连带污染已摆放的同类装饰。
+ */
+const geometryPool = new Map<SydneyHarbourKitModelKey, SharedGeometryEntry>()
+
+function acquireBuckets(
+  key: SydneyHarbourKitModelKey,
+  asset: BakedAssetFile,
+  scaleX = 1,
+): readonly PooledBucket[] {
+  let entry = geometryPool.get(key)
+  if (!entry) {
+    const buckets: PooledBucket[] = []
+    for (const [bucketName, meshData] of Object.entries(asset.meshes)) {
+      const geometry = decodeBakedGeometry(meshData, asset)
+      if (scaleX !== 1) {
+        geometry.scale(scaleX, 1, 1)
+      }
+      buckets.push({
+        name: bucketName,
+        geometry,
+        spec: meshData.material,
+      })
+    }
+    entry = { buckets, refs: 0 }
+    geometryPool.set(key, entry)
+  }
+  entry.refs += 1
+  return entry.buckets
+}
+
+function releaseBuckets(key: SydneyHarbourKitModelKey): void {
+  const entry = geometryPool.get(key)
+  if (!entry) return
+  entry.refs -= 1
+  if (entry.refs <= 0) {
+    entry.buckets.forEach(({ geometry }) => geometry.dispose())
+    geometryPool.delete(key)
+  }
+}
+
+function buildBakedAssetModel(
+  modelName: SydneyHarbourKitModelKey,
+  asset: BakedAssetFile,
+  scaleX = 1,
+): DecorationModelInstance {
   const group = new THREE.Group()
   group.name = modelName
   group.userData.asset = createAssetUserData(asset)
 
-  const geometries: THREE.BufferGeometry[] = []
+  const buckets = acquireBuckets(modelName, asset, scaleX)
   const materials: THREE.MeshStandardMaterial[] = []
   const nightBindings: EmissiveBinding[] = []
 
-  for (const [bucketName, meshData] of Object.entries(asset.meshes)) {
-    const geometry = decodeBakedGeometry(meshData, asset)
-    const spec = meshData.material
+  for (const bucket of buckets) {
+    const { spec } = bucket
     const material = new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: spec.roughness,
@@ -56,13 +117,12 @@ function buildBakedAssetModel(modelName: string, asset: BakedAssetFile): Decorat
       nightBindings.push({ material, maxIntensity: spec.emissiveIntensity })
     }
 
-    const mesh = new THREE.Mesh(geometry, material)
-    mesh.name = `${modelName}:${bucketName}`
+    const mesh = new THREE.Mesh(bucket.geometry, material)
+    mesh.name = `${modelName}:${bucket.name}`
     mesh.castShadow = !spec.transparent
     mesh.receiveShadow = true
     group.add(mesh)
 
-    geometries.push(geometry)
     materials.push(material)
   }
 
@@ -72,7 +132,7 @@ function buildBakedAssetModel(modelName: string, asset: BakedAssetFile): Decorat
     dispose() {
       if (disposed) return
       disposed = true
-      geometries.forEach((geometry) => geometry.dispose())
+      releaseBuckets(modelName)
       materials.forEach((material) => material.dispose())
     },
   }
@@ -93,25 +153,34 @@ function buildBakedAssetModel(modelName: string, asset: BakedAssetFile): Decorat
   return instance
 }
 
-/** 港务长小屋（Polyfork coast-and-boardwalk 套件，CC BY 4.0，离线烘焙待审）。 */
+/** 港务长小屋（Polyfork coast-and-boardwalk 套件，CC BY 4.0，保持 0.8× 等比）。 */
 export function createHarbourMasterHutModel(): DecorationModelInstance {
   return buildBakedAssetModel('sydney-harbour-master-hut', harbourMasterHutData as BakedAssetFile)
 }
 
-/** 海滨遮阳棚（Polyfork coast-and-boardwalk 套件，CC BY 4.0，离线烘焙待审）。 */
+/** 海滨遮阳棚（Polyfork coast-and-boardwalk 套件，CC BY 4.0，保持 0.8× 等比）。 */
 export function createPromenadeShelterModel(): DecorationModelInstance {
   return buildBakedAssetModel('sydney-promenade-shelter', promenadeShelterData as BakedAssetFile)
 }
 
-/** 木栈道护栏段（Polyfork coast-and-boardwalk 套件，CC BY 4.0，离线烘焙待审）。 */
+/**
+ * 木栈道护栏段（Polyfork coast-and-boardwalk 套件，CC BY 4.0）。
+ * 仅沿长轴（X）由 3.2 拉伸至 4.0 以对齐 2×1 网格占地实现首尾无缝相接，高度与厚度不变。
+ */
 export function createBoardwalkRailingRunModel(): DecorationModelInstance {
   return buildBakedAssetModel(
     'sydney-boardwalk-railing-run',
     boardwalkRailingRunData as BakedAssetFile,
+    BOARDWALK_RAILING_SCALE_X,
   )
 }
 
-/** 仅用于模型画廊人工视觉验收，尚未接入悉尼场景或可建造装饰注册表。 */
+/** 返回当前共享几何池条目数（主要用于测试验证引用计数释放无泄漏）。 */
+export function getHarbourKitPoolStats(): { readonly geometryEntries: number } {
+  return { geometryEntries: geometryPool.size }
+}
+
+/** 悉尼港湾套件三件套可建造装饰模型工厂映射。 */
 export const SYDNEY_HARBOUR_KIT_MODELS: Readonly<
   Record<SydneyHarbourKitModelKey, DecorationModelBuilder>
 > = {
@@ -124,7 +193,7 @@ export const SYDNEY_HARBOUR_KIT_META: readonly SydneyHarbourKitPreviewMeta[] = [
   {
     key: 'sydney-harbour-master-hut',
     name: "港务长小屋 · Harbour Master's Hut",
-    purpose: '悉尼港湾样板区小屋/服务亭模块（待审）',
+    purpose: '悉尼港湾样板区小屋/服务亭模块（海港海洋区可建造装饰）',
     budgetTriangles: 1800,
     originalTriangles: harbourMasterHutData.originalTriangles,
     finalTriangles: harbourMasterHutData.finalTriangles,
@@ -136,7 +205,7 @@ export const SYDNEY_HARBOUR_KIT_META: readonly SydneyHarbourKitPreviewMeta[] = [
   {
     key: 'sydney-promenade-shelter',
     name: '海滨遮阳棚 · Promenade Shelter',
-    purpose: '悉尼港湾样板区候场遮阳/休憩棚模块（待审）',
+    purpose: '悉尼港湾样板区候场遮阳/休憩棚模块（海港海洋区可建造装饰）',
     budgetTriangles: 1600,
     originalTriangles: promenadeShelterData.originalTriangles,
     finalTriangles: promenadeShelterData.finalTriangles,
@@ -148,13 +217,13 @@ export const SYDNEY_HARBOUR_KIT_META: readonly SydneyHarbourKitPreviewMeta[] = [
   {
     key: 'sydney-boardwalk-railing-run',
     name: '木栈道护栏段 · Boardwalk Railing Run',
-    purpose: '悉尼港湾样板区路缘/水边护栏单段，后续按路径实例化（待审）',
+    purpose: '悉尼港湾路缘/水边护栏单段（沿 X 拉伸至 4.0，可首尾无缝拼接）',
     budgetTriangles: 700,
     originalTriangles: boardwalkRailingRunData.originalTriangles,
     finalTriangles: boardwalkRailingRunData.finalTriangles,
     hasNightGlow: false,
     sourcePage: boardwalkRailingRunData.sourcePage,
     credit: boardwalkRailingRunData.credit,
-    modifications: boardwalkRailingRunData.modifications,
+    modifications: `${boardwalkRailingRunData.modifications} 运行时仅沿 X 轴拉伸 1.25 倍至 4.0 单位对齐 2×1 占地，高度与厚度不变。`,
   },
 ]
