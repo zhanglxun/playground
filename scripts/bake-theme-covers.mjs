@@ -1,5 +1,5 @@
 /* global console */
-// 选场景页的世界封面：每个主题同光照（正午）、主题默认机位的截图。
+// 选场景页的世界封面：默认正午光照、主题默认机位的截图；个别主题在 FRAMING 里改取景或时刻。
 // 用法：先 `npm run dev`，再 `node scripts/bake-theme-covers.mjs [themeId ...]`。
 import { chromium } from 'playwright'
 import fs from 'node:fs'
@@ -31,13 +31,22 @@ const FRAMING = {
   guangzhou: { target: [26, 14, -22], offset: [74, 70, 74], zoom: 1.1 },
   paris: { target: [58, 0, 6], offset: [0, 96, 112], zoom: 1.0 },
   egypt: { target: [-4, 0, -6], offset: [80, 78, 90], zoom: 1.6 },
+  // 2026-11-24：自然类主题按 1.18.1 遗留补取景。岛太小的拉近，被裁的退远，招牌在傍晚的换时刻。
+  'atoll-lagoon': { target: [0, 0, 0], offset: [120, 120, 150], zoom: 1.7 },
+  'glacier-aurora': { target: [0, 8, 0], offset: [175, 83, 210], zoom: 1.8 },
+  'black-sand-coast': { target: [-6, 0, 18], offset: [36, 210, 240], zoom: 1.5, hour: 17.8 },
+  'new-zealand': { target: [22, 0, 70], offset: [74, 82, 84], zoom: 0.75 },
+  'red-rock-canyon': { target: [1.5, 0, -21.5], offset: [82, 78, 82], zoom: 1.15 },
+  // 金峰镜湖的招牌是傍晚日照金山，机位沿用默认。
+  'golden-peak-lake': { hour: 17.5 },
 }
 function frameQuery(id) {
   const f = FRAMING[id]
-  if (!f) return ''
+  if (!f?.target) return ''
   const pos = f.target.map((v, i) => v + f.offset[i])
   return `&pos=${pos.join(',')}&target=${f.target.join(',')}&zoom=${f.zoom}`
 }
+const coverHour = (id) => FRAMING[id]?.hour ?? 13
 const browser = await chromium.launch({
   headless: true,
   args: ['--use-angle=metal', '--enable-unsafe-swiftshader'],
@@ -47,7 +56,7 @@ const errors = []
 page.on('pageerror', (e) => errors.push(`${e.message}`))
 for (const id of ids) {
   await page.goto(
-    `http://127.0.0.1:5173/theme-scene-preview.html?theme=${id}&hour=13&freeze=1&time=6${frameQuery(id)}`,
+    `http://127.0.0.1:5173/theme-scene-preview.html?theme=${id}&hour=${coverHour(id)}&freeze=1&time=6${frameQuery(id)}`,
     {
       waitUntil: 'networkidle',
     },
