@@ -328,7 +328,7 @@ describe('货轮接进世界（规划 1.15.0 F1）', () => {
     expect(heli.state.phase).toBe('parked')
     expect(heli.state.rotor).toBe(0)
     world.dispose()
-  })
+  }, 30_000) // 整船网格 + 直升机 + 伞的面数统计，比全局 20 秒上限再放宽一档
 
   it('only shows the helicopter once the oil rig is open', () => {
     const world = CORAL_ARCHIPELAGO_THEME.createWorld(CORAL_ARCHIPELAGO_THEME.world)

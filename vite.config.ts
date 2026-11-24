@@ -40,5 +40,8 @@ export default defineConfig({
     include: ['src/**/*.test.{ts,tsx}'],
     // 把 `public/` 当静态服务器，这样异步加载运行时资产的主题在测试里也能建出世界。
     setupFiles: ['./src/testSetup.ts'],
+    // 整船 / 巡游车 / 世界建模这类几何统计测试单跑 1～4 秒，全量并发时会被挤过默认的 5 秒，
+    // 表现为随机的「超时」红（2026-11-24 连续两次全量各红一条不同的，单跑都过）。
+    testTimeout: 20_000,
   },
 })

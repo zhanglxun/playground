@@ -12,7 +12,7 @@ import { writeFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 const P = new URL('..', import.meta.url).pathname.replace(/\/$/, '')
 const { createDefenseSfx } = await import(`${P}/src/themes/cliffFortress/defense/audio/defenseSfx.ts`)
-const { SAMPLE_SECONDS, loadSample } = await import(`${P}/src/themes/cliffFortress/defense/audio/defenseSounds.ts`)
+const { loadSample } = await import(`${P}/src/themes/cliffFortress/defense/audio/defenseSounds.ts`)
 const { ALL_SAMPLES } = await import(`${P}/src/themes/cliffFortress/defense/audio/defenseVoices.ts`)
 const { softClipCurve } = await import(`${P}/src/audio/AudioManager.ts`)
 const { reviewSections, reviewFrame, stepItem } = await import(`${P}/src/tools/cliffAudioReviewItems.ts`)
@@ -28,6 +28,7 @@ const only = process.argv[4]
 mkdirSync(out, { recursive: true })
 const SR = 48000
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- 离线工具，条目结构来自 cliffAudioReviewItems
 async function renderItem(item: any) {
   const seconds = item.seconds + 0.5
   const ctx = new OfflineAudioContext(2, Math.ceil(SR * seconds), SR)
@@ -41,6 +42,7 @@ async function renderItem(item: any) {
   limiter.connect(shaper).connect(ctx.destination)
   let voices = 0
   const host = {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 同上
     playSynth(effect: any, gain = 1, options: { compress?: boolean } = {}) {
       const master = ctx.createGain()
       master.gain.value = Math.max(0, vol * gain) * 1.6
