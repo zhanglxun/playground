@@ -20,7 +20,16 @@ import {
   recordLegalConsent,
   type LegalDocId,
 } from '../legal/legalDocs'
-import { getLoginTimeOfDay, shouldRunLiveScene } from './loginTimeOfDay'
+import {
+  LOGIN_PHASES,
+  getLoginTimeOfDay,
+  getLoginTimeOfDayForPhase,
+  loadPhaseChoice,
+  savePhaseChoice,
+  shouldRunLiveScene,
+  type LoginPhase,
+  type LoginPhaseChoice,
+} from './loginTimeOfDay'
 
 type LoginMode = 'sign-in' | 'sign-up' | 'verify' | 'forgot-password' | 'new-password'
 
@@ -81,7 +90,18 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
-  const [timeOfDay] = useState(() => getLoginTimeOfDay())
+  const [phaseChoice, setPhaseChoice] = useState<LoginPhaseChoice>(() =>
+    loadPhaseChoice(window.localStorage),
+  )
+  const [autoTimeOfDay] = useState(() => getLoginTimeOfDay())
+  const timeOfDay = phaseChoice === 'auto' ? autoTimeOfDay : getLoginTimeOfDayForPhase(phaseChoice)
+  const choosePhase = (choice: LoginPhaseChoice): void => {
+    setPhaseChoice(choice)
+    savePhaseChoice(window.localStorage, choice)
+    // 换时段会换一块新画布重建场景：先回到「未出画」，新场景由模糊再聚焦。
+    liveRef.current = false
+    setLive(false)
+  }
   const [live, setLive] = useState(false)
   // 静帧只做兜底：3D 在 1.5 秒内出画就完全不用它（避免「图片→3D」的清晰度跳变）；
   // 设备跑不了实时场景、或网络慢到 3D 迟迟出不来，才淡入静帧。
@@ -216,8 +236,11 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
     setSoundStarted(on && running)
     if (!on) setSoundStarted(false)
   }
+  // 只在开关里改：soundOn 也只由开关改变。
+  const soundOnRef = useRef(soundOn)
   const toggleSound = (): void => {
     const next = !soundOn
+    soundOnRef.current = next
     setSoundOn(next)
     saveSoundPref(window.localStorage, next)
     applySound(next)
@@ -225,7 +248,11 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
   useEffect(() => {
     if (!soundOn || soundStarted) return
     applySound(true)
-    const resume = () => applySound(true)
+    // 点在声音开关上的那一下交给开关自己处理，否则「关」刚生效就被这里又打开。
+    const resume = (event: Event) => {
+      if ((event.target as Element | null)?.closest?.('.login-sound')) return
+      if (soundOnRef.current) applySound(true)
+    }
     window.addEventListener('pointerdown', resume)
     window.addEventListener('keydown', resume)
     window.addEventListener('touchend', resume)
@@ -302,7 +329,7 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
   }
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLElement>): void => {
-    if ((event.target as HTMLElement).closest('.login-sign')) return
+    if ((event.target as HTMLElement).closest('.login-sign, .login-now, .login-sound')) return
     dragRef.current = { x: event.clientX, y: event.clientY, moved: false }
   }
 
@@ -357,7 +384,7 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
         {stillShown && (
           <img className="login-still" src={timeOfDay.still} alt="" decoding="async" />
         )}
-        <canvas className="login-canvas" ref={canvasRef} />
+        <canvas key={timeOfDay.hour} className="login-canvas" ref={canvasRef} />
         <div className="login-veil" />
         {dragHint && (
           <div className="login-drag-hint" aria-hidden="true">
@@ -384,10 +411,25 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
         </div>
       </header>
 
-      <div className="login-now" aria-hidden="true">
-        <i />
-        {live ? '实时场景' : '珊瑚秘湾'} · {timeOfDay.label}
-      </div>
+      <label className="login-now">
+        <i aria-hidden="true" />
+        <span className="login-now-text">{live ? '实时场景' : '珊瑚秘湾'} ·</span>
+        <select
+          aria-label="切换场景时段"
+          value={phaseChoice}
+          onChange={(event) => choosePhase(event.target.value as LoginPhaseChoice)}
+        >
+          <option value="auto">此刻 · {autoTimeOfDay.label}</option>
+          {LOGIN_PHASES.map((phase: LoginPhase) => (
+            <option key={phase} value={phase}>
+              {getLoginTimeOfDayForPhase(phase).label}
+            </option>
+          ))}
+        </select>
+        <span className="login-now-caret" aria-hidden="true">
+          ▾
+        </span>
+      </label>
       <button type="button" className="login-sound" aria-pressed={soundOn} onClick={toggleSound}>
         {soundOn ? (soundStarted ? '🔊 海浪声 · 开' : '🔈 点一下开启海浪声') : '🔈 海浪声 · 关'}
       </button>

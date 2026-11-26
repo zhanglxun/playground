@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { LOGIN_SOUND_PREF_KEY, loadSoundPref, saveSoundPref, synthesizeSurf } from './loginAmbience'
+import { LOOPS, UI_VOICES } from '../themes/cliffFortress/defense/audio/defenseVoices'
+import {
+  LOGIN_SOUND_PREF_KEY,
+  loadLoginAmbiencePcm,
+  loadSoundPref,
+  saveSoundPref,
+} from './loginAmbience'
 
 describe('登录页海浪声偏好', () => {
   const store = () => {
@@ -34,19 +40,14 @@ describe('登录页海浪声偏好', () => {
   })
 })
 
-describe('岛周海浪合成', () => {
-  const pcm = synthesizeSurf(8000)
-  it('12.4 秒、归一化、无 NaN', () => {
-    expect(pcm.length).toBe(Math.round(8000 * 12.4))
-    let peak = 0
-    for (const v of pcm) {
-      expect(Number.isFinite(v)).toBe(true)
-      peak = Math.max(peak, Math.abs(v))
-    }
-    expect(peak).toBeCloseTo(1, 5)
-  })
-  it('循环接缝平滑：首尾样本差远小于整体幅度', () => {
-    const jump = Math.abs(pcm[0]! - pcm[pcm.length - 1]!)
-    expect(jump).toBeLessThan(0.3)
+describe('登录页环境声复用崖岛要塞定稿的声音', () => {
+  it('海浪就是「海浪（平静期）」surf 循环，海鸥就是 UI_VOICES.gull', async () => {
+    const { surf, gulls } = await loadLoginAmbiencePcm(8000)
+    const source = LOOPS.surf.source
+    if (!('pcm' in source)) throw new Error('surf 应为程序合成')
+    expect(Array.from(surf.slice(0, 64))).toEqual(Array.from(source.pcm(8000).slice(0, 64)))
+    expect(surf.length).toBe(Math.round(8000 * 12.4) - Math.floor(0.4 * 8000))
+    expect(gulls.length).toBeGreaterThan(0)
+    expect(UI_VOICES.gull.ideal).toContain('海鸥')
   })
 })

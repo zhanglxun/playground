@@ -30,6 +30,36 @@ export function resolveLoginPhase(hour: number): LoginPhase {
   return 'night'
 }
 
+/** 用户手动挑的时段用这几个代表时刻——和烘焙静帧的时刻一致。 */
+const PHASE_HOURS: Record<LoginPhase, number> = { dawn: 6.6, day: 13, dusk: 17.2, night: 21.5 }
+
+export const LOGIN_PHASES: readonly LoginPhase[] = ['dawn', 'day', 'dusk', 'night']
+
+export function getLoginTimeOfDayForPhase(phase: LoginPhase): LoginTimeOfDay {
+  return { phase, hour: PHASE_HOURS[phase], ...PHASES[phase] }
+}
+
+/** 时段选择：'auto' 跟随本地时间，其余为用户手动挑的时段。 */
+export type LoginPhaseChoice = 'auto' | LoginPhase
+export const LOGIN_PHASE_CHOICE_KEY = 'wonder-park:login-phase'
+
+export function loadPhaseChoice(storage: Pick<Storage, 'getItem'>): LoginPhaseChoice {
+  try {
+    const v = storage.getItem(LOGIN_PHASE_CHOICE_KEY)
+    return v && (LOGIN_PHASES as readonly string[]).includes(v) ? (v as LoginPhase) : 'auto'
+  } catch {
+    return 'auto'
+  }
+}
+
+export function savePhaseChoice(storage: Pick<Storage, 'setItem'>, choice: LoginPhaseChoice): void {
+  try {
+    storage.setItem(LOGIN_PHASE_CHOICE_KEY, choice)
+  } catch {
+    // 存储不可用：本次有效即可。
+  }
+}
+
 export function getLoginTimeOfDay(now: Date = new Date()): LoginTimeOfDay {
   const hour = now.getHours() + now.getMinutes() / 60
   const phase = resolveLoginPhase(hour)
