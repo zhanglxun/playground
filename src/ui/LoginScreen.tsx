@@ -46,6 +46,22 @@ function prefersReducedMotion(): boolean {
     : false
 }
 
+const DRAG_HINT_KEY = 'wonder-park:login-drag-hint'
+function readDragHintSeen(): boolean {
+  try {
+    return window.localStorage.getItem(DRAG_HINT_KEY) === 'seen'
+  } catch {
+    return false
+  }
+}
+function writeDragHintSeen(): void {
+  try {
+    window.localStorage.setItem(DRAG_HINT_KEY, 'seen')
+  } catch {
+    // 存储不可用：本次会话内不再出现即可。
+  }
+}
+
 function canRunLiveScene(): boolean {
   const nav = navigator as Navigator & { connection?: { saveData?: boolean } }
   return shouldRunLiveScene({
@@ -79,6 +95,9 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const sceneRef = useRef<LoginIslandScene | null>(null)
   const stageRef = useRef<HTMLDivElement>(null)
+  const signRef = useRef<HTMLElement>(null)
+  const [dragging, setDragging] = useState(false)
+  const [dragHint, setDragHint] = useState(false)
   const rippleId = useRef(0)
   const ambienceRef = useRef<LoginAmbience | null>(null)
   const [soundOn, setSoundOn] = useState(() => loadSoundPref(window.localStorage))
@@ -86,7 +105,39 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
 
   const activeMode: LoginMode = auth.passwordRecovery ? 'new-password' : mode
 
-  // —— 实时场景：静帧先出，空闲后再懒加载 3D，首帧画出来才把静帧淡掉 ——
+  // —— 构图：岛摆在登录框之外的空位中心，宽屏、窄屏都不被挡 ——
+  const updateFocus = (): void => {
+    const sign = signRef.current
+    const width = window.innerWidth
+    const height = window.innerHeight
+    if (!sign || width === 0 || height === 0) return
+    const rect = sign.getBoundingClientRect()
+    const sideBySide = rect.width < width * 0.6
+    const fx = sideBySide ? rect.left / 2 / width : 0.5
+    const fy = sideBySide ? 0.5 : Math.max(rect.top, height * 0.3) / 2 / height
+    sceneRef.current?.setFocusPoint(fx, fy)
+    stageRef.current?.style.setProperty('--focus-x', `${(fx * 100).toFixed(1)}%`)
+  }
+  useEffect(() => {
+    updateFocus()
+    const observer = new ResizeObserver(() => updateFocus())
+    observer.observe(document.documentElement)
+    if (signRef.current) observer.observe(signRef.current)
+    return () => observer.disconnect()
+  }, [])
+
+  // —— 拖动提示：3D 出画、开场引导转完后出现一次，拖过一次就不再出现 ——
+  useEffect(() => {
+    if (!live || readDragHintSeen()) return
+    const show = window.setTimeout(() => setDragHint(true), 3600)
+    const hide = window.setTimeout(() => setDragHint(false), 3600 + 6000)
+    return () => {
+      window.clearTimeout(show)
+      window.clearTimeout(hide)
+    }
+  }, [live])
+
+  // —— 实时场景：3D 立即加载，静帧只做慢网兜底 ——
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas || !canRunLiveScene()) return
@@ -108,6 +159,7 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
               setStillShown(true)
             },
           })
+          updateFocus()
         })
         .catch(() => {
           // 创建失败（设备不支持等）：保持静帧，不打扰用户。
@@ -221,11 +273,15 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
   const handlePointerMove = (event: ReactPointerEvent<HTMLElement>): void => {
     const x = (event.clientX / window.innerWidth) * 2 - 1
     const y = (event.clientY / window.innerHeight) * 2 - 1
-    sceneRef.current?.setParallax(x, y)
-    const stage = stageRef.current
-    if (stage) {
-      stage.style.setProperty('--px', x.toFixed(3))
-      stage.style.setProperty('--py', y.toFixed(3))
+    // 正在登录框里输入时画面冻结，给人「稳住了」的确定感。
+    const typing = signRef.current?.contains(document.activeElement) ?? false
+    if (!typing) {
+      sceneRef.current?.setParallax(x, y)
+      const stage = stageRef.current
+      if (stage) {
+        stage.style.setProperty('--px', x.toFixed(3))
+        stage.style.setProperty('--py', y.toFixed(3))
+      }
     }
     // 按住拖动：自由转动镜头（水平转角度，竖直调俯瞰倾斜）。
     const drag = dragRef.current
@@ -233,7 +289,12 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
       const dx = event.clientX - drag.x
       const dy = event.clientY - drag.y
       if (!drag.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return
-      drag.moved = true
+      if (!drag.moved) {
+        drag.moved = true
+        setDragging(true)
+        setDragHint(false)
+        writeDragHintSeen()
+      }
       sceneRef.current?.orbit(-dx * 0.004, dy * 0.003)
       drag.x = event.clientX
       drag.y = event.clientY
@@ -249,6 +310,7 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
   const handlePointerUp = (event: ReactPointerEvent<HTMLElement>): void => {
     const drag = dragRef.current
     dragRef.current = null
+    setDragging(false)
     if (!drag || drag.moved) return
     sceneRef.current?.pulse(event.clientX, event.clientY)
     const id = ++rippleId.current
@@ -282,11 +344,14 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
     <main
       className={`login-screen login-phase-${timeOfDay.phase}${live ? ' is-live' : ''}${
         signedIn ? ' is-leaving' : ''
-      }`}
+      }${dragging ? ' is-dragging' : ''}`}
       onPointerMove={handlePointerMove}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
-      onPointerCancel={() => (dragRef.current = null)}
+      onPointerCancel={() => {
+        dragRef.current = null
+        setDragging(false)
+      }}
     >
       <div className="login-stage" ref={stageRef} aria-hidden="true">
         {stillShown && (
@@ -294,6 +359,11 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
         )}
         <canvas className="login-canvas" ref={canvasRef} />
         <div className="login-veil" />
+        {dragHint && (
+          <div className="login-drag-hint" aria-hidden="true">
+            按住拖动，转一转小岛
+          </div>
+        )}
       </div>
       {ripples.map((ripple) => (
         <span
@@ -322,7 +392,7 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
         {soundOn ? (soundStarted ? '🔊 海浪声 · 开' : '🔈 点一下开启海浪声') : '🔈 海浪声 · 关'}
       </button>
 
-      <section className="login-sign" aria-label="账号登录">
+      <section className="login-sign" aria-label="账号登录" ref={signRef}>
         <div className="login-ropes" aria-hidden="true">
           <span />
           <span />

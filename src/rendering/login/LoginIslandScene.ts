@@ -8,6 +8,7 @@ import {
   computeSunDirection,
 } from '../../domain/weather/dayCycle'
 import { CORAL_COVE_THEME } from '../../themes/coralCove/coralCoveTheme'
+import { islandHeight } from '../../themes/coralCove/coveGeometry'
 import { EnvironmentRenderer, resolveFogView } from '../environment/EnvironmentRenderer'
 import { HorizonBackdrop } from '../environment/HorizonBackdrop'
 import { disposePreviewRenderer } from '../webglLifecycle'
@@ -36,6 +37,11 @@ export interface LoginIslandSceneOptions {
 export interface LoginIslandScene {
   /** -1…1：指针在屏幕上的归一化位置，镜头据此做轻微视差。 */
   setParallax(x: number, y: number): void
+  /**
+   * 画面里「空着的那块」的中心（屏幕比例 0–1）：岛会被平移到这里，不被登录框挡住。
+   * 侧边布局传登录框左侧空位的中心；窄屏传登录框上方空位的中心。
+   */
+  setFocusPoint(fx: number, fy: number): void
   /** 按住拖动：在指针视差之外再手动转动镜头（弧度增量，内部限幅，松手后保持）。 */
   orbit(deltaYaw: number, deltaPitch: number): void
   /** 点击水面：把屏幕坐标投到海面，鱼群朝那里聚拢几秒。 */
@@ -46,12 +52,27 @@ export interface LoginIslandScene {
   dispose(): void
 }
 
-/** 与 `scripts/bake-login-stills.mjs` 的机位一致，静帧与实时画面才能无缝衔接。 */
-const BASE_TARGET = new THREE.Vector3(-6, 0, -9)
+/** 主岛陆地的重心：镜头绕它转、构图也以它为准（采样地形高度求得，不手填坐标）。 */
+function islandCentroid(): THREE.Vector3 {
+  let sx = 0,
+    sz = 0,
+    n = 0
+  for (let x = -60; x <= 60; x += 1.5)
+    for (let z = -60; z <= 60; z += 1.5)
+      if (islandHeight(x, z) > 0.2) {
+        sx += x
+        sz += z
+        n++
+      }
+  return n > 0 ? new THREE.Vector3(sx / n, 0, sz / n) : new THREE.Vector3(-6, 0, -9)
+}
+const BASE_TARGET = islandCentroid()
 const BASE_ZOOM = 1.12
 /** 小屋附近：俯冲的终点。 */
 const DIVE_TARGET = new THREE.Vector3(0, 0.6, -1)
 const DIVE_ZOOM = 3.1
+/** 开场引导的起始偏转（弧度，约 13°）。 */
+const INTRO_YAW = 0.22
 
 export function createLoginIslandScene(options: LoginIslandSceneOptions): LoginIslandScene {
   const { canvas, hour } = options
@@ -132,14 +153,24 @@ export function createLoginIslandScene(options: LoginIslandSceneOptions): LoginI
   const target = BASE_TARGET.clone()
   camera.zoom = BASE_ZOOM
 
+  let halfWidth = halfHeight
+  /** 构图焦点（屏幕比例）；平滑跟随，窗口缩放时岛不会跳。 */
+  const focusPoint = { x: 0.5, y: 0.5, sx: 0.5, sy: 0.5 }
+  let focusSet = false
   const resize = (): void => {
     const width = canvas.clientWidth || window.innerWidth
     const height = canvas.clientHeight || window.innerHeight
     renderer.setSize(width, height, false)
-    const aspect = width / height
-    camera.left = -halfHeight * aspect
-    camera.right = halfHeight * aspect
-    camera.updateProjectionMatrix()
+    halfWidth = halfHeight * (width / height)
+  }
+  /** 平移视锥，让注视点落在屏幕的 (fx, fy) 处（正交相机，平移不变形）。 */
+  const applyFrustum = (zoom: number, fx: number, fy: number): void => {
+    const shiftX = (1 - 2 * fx) * (halfWidth / zoom)
+    const shiftY = (2 * fy - 1) * (halfHeight / zoom)
+    camera.left = -halfWidth + shiftX
+    camera.right = halfWidth + shiftX
+    camera.top = halfHeight + shiftY
+    camera.bottom = -halfHeight + shiftY
   }
   resize()
   const resizeObserver = new ResizeObserver(resize)
@@ -163,21 +194,31 @@ export function createLoginIslandScene(options: LoginIslandSceneOptions): LoginI
     parallax.sy += (parallax.y - parallax.sy) * 0.05
     manual.sYaw += (manual.yaw - manual.sYaw) * 0.08
     manual.sPitch += (manual.pitch - manual.sPitch) * 0.08
-    const drift = Math.sin(elapsed * 0.045) * 0.16
-    const yaw = drift + parallax.sx * 0.55 + manual.sYaw
+    focusPoint.sx += (focusPoint.x - focusPoint.sx) * 0.08
+    focusPoint.sy += (focusPoint.y - focusPoint.sy) * 0.08
+    // 开场引导：从一侧缓缓转到正位（约 3.2 秒），之后镜头静止，只听用户的。
+    const intro = Math.min(1, Math.max(0, (elapsed - 3) / 3.2))
+    const introYaw = INTRO_YAW * Math.pow(1 - intro, 3)
+    // 指针视差只留 2–3°：让人觉得画面是活的，又不会跟着鼠标跑。
+    const yaw = introYaw + parallax.sx * 0.045 + manual.sYaw
     // 俯仰：指针往下 → 更俯瞰；往上 → 更平视。限制在不穿帮的范围内。
     const elevation = THREE.MathUtils.clamp(
-      baseElevation + parallax.sy * 0.28 + manual.sPitch,
+      baseElevation + parallax.sy * 0.03 + manual.sPitch,
       baseElevation - 0.32,
       Math.min(1.35, baseElevation + 0.45),
     )
     let focus = target
     let zoom = BASE_ZOOM
+    let fx = focusPoint.sx
+    let fy = focusPoint.sy
     if (diveStart >= 0) {
       const u = Math.min(1, (performance.now() - diveStart) / diveDuration)
       const e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2
       focus = target.clone().lerp(DIVE_TARGET, e)
       zoom = THREE.MathUtils.lerp(BASE_ZOOM, DIVE_ZOOM, e)
+      // 俯冲时登录框已淡出，构图回到屏幕正中。
+      fx = THREE.MathUtils.lerp(fx, 0.5, e)
+      fy = THREE.MathUtils.lerp(fy, 0.5, e)
       if (u >= 1 && diveResolve) {
         diveResolve()
         diveResolve = null
@@ -194,6 +235,7 @@ export function createLoginIslandScene(options: LoginIslandSceneOptions): LoginI
     camera.position.copy(focus).add(offset)
     camera.zoom = zoom
     camera.lookAt(focus)
+    applyFrustum(zoom, fx, fy)
     camera.updateProjectionMatrix()
     applyFog(focus)
   }
@@ -262,6 +304,16 @@ export function createLoginIslandScene(options: LoginIslandSceneOptions): LoginI
     setParallax(x, y) {
       parallax.x = THREE.MathUtils.clamp(x, -1, 1)
       parallax.y = THREE.MathUtils.clamp(y, -1, 1)
+    },
+    setFocusPoint(fx, fy) {
+      focusPoint.x = THREE.MathUtils.clamp(fx, 0.25, 0.75)
+      focusPoint.y = THREE.MathUtils.clamp(fy, 0.25, 0.75)
+      // 第一次设置直接到位，免得出画时岛从正中滑过去。
+      if (!focusSet) {
+        focusSet = true
+        focusPoint.sx = focusPoint.x
+        focusPoint.sy = focusPoint.y
+      }
     },
     orbit(deltaYaw, deltaPitch) {
       manual.yaw = THREE.MathUtils.clamp(manual.yaw + deltaYaw, -YAW_RANGE, YAW_RANGE)

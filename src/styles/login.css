@@ -11,8 +11,11 @@
   overflow: hidden;
   align-items: center;
   justify-content: flex-end;
-  padding: clamp(20px, 4vw, 56px) clamp(20px, 7vw, 120px);
+  /* 超宽屏把布局收进 1600px 的居中区域：登录框靠向中线偏右，而不是贴屏幕边。 */
+  padding: clamp(20px, 4vw, 56px) max(clamp(20px, 7vw, 120px), calc((100% - 1600px) / 2));
   background: #0c7a95;
+  cursor: grab;
+  touch-action: none;
   color: #17324d;
 }
 
@@ -163,9 +166,15 @@
 }
 
 /* —— 木牌 —— */
+.login-screen.is-dragging {
+  cursor: grabbing;
+}
+
 .login-sign {
   position: relative;
   z-index: 3;
+  cursor: auto;
+  touch-action: auto;
   width: min(430px, 100%);
   margin: 40px 0 0;
   transition:
@@ -629,5 +638,44 @@
     top: clamp(18px, 3vw, 36px);
     right: 14px;
     bottom: auto;
+  }
+}
+
+/* —— 拖动提示：在岛所在的空位下方，出现一次 —— */
+.login-drag-hint {
+  position: absolute;
+  bottom: clamp(28px, 8vh, 80px);
+  left: var(--focus-x, 35%);
+  z-index: 2;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgb(8 40 56 / 46%);
+  backdrop-filter: blur(6px);
+  color: #fff;
+  font-size: 0.86rem;
+  letter-spacing: 0.06em;
+  pointer-events: none;
+  transform: translateX(-50%);
+  animation: login-hint 6s ease both;
+}
+
+@keyframes login-hint {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+  12%,
+  85% {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-drag-hint {
+    animation: none;
   }
 }
