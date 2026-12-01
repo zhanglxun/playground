@@ -75,6 +75,7 @@ import { CloudDefenseCheckpointGateway } from '../themes/cliffFortress/defense/d
 import { DefenseBuildMenu, DefenseHud } from '../ui/DefenseHud'
 import { DefenseTestEntry } from '../ui/DefenseTestBench'
 import { FishBook } from '../ui/FishBook'
+import { ThemeBook } from '../ui/ThemeBook'
 import { FishingPanel } from '../ui/FishingPanel'
 import { BoxCeremony } from '../ui/BoxCeremony'
 import { loadBlindBox, saveBlindBox } from '../ui/blindBoxStore'
@@ -441,6 +442,22 @@ export function App() {
           },
           onFishingCast: (record) =>
             fishingCastLog.record(record, { ownerScope, slotId: activePark.slotId }),
+          // 主题里的可拾取物（潮汐滩涂赶海）：和宝物一样记一条收集（`sizeCm` 1，次数即个数）。
+          onThemeFind: (collectionId, entryId) => {
+            void collectionService
+              .record({
+                ownerScope,
+                slotId: activePark.slotId,
+                collectionId,
+                entryId,
+                sizeCm: 1,
+                at: new Date().toISOString(),
+              })
+              .then(() => {
+                if (!cancelled) syncCollection()
+              })
+              .catch((error: unknown) => console.warn('赶海记录失败', error))
+          },
           onTreasureFound: (treasureId) => {
             void collectionService
               .record({
@@ -1187,6 +1204,7 @@ export function App() {
         <DefenseHud onCommand={(command) => gameRef.current?.defenseCommand(command)} />
         <DefenseTestEntry onCommand={(command) => gameRef.current?.defenseCommand(command)} />
         <FishBook loadEntries={loadFishBook} />
+        <ThemeBook loadEntries={loadFishBook} />
         <GamepadNotice />
         <ControlsHelp />
         <FishingPanel

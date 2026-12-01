@@ -17,6 +17,7 @@ import type { DecorationPreviewSnapshot } from '../input/DecorationPreviewContro
 import { PARK_RATING_THRESHOLDS } from '../domain/progression/ParkRating'
 import type { ParkRatingView } from '../systems/progression/ParkRatingSystem'
 import type { FishCatalog, FishingSnapshot, FreighterHorn } from '../themes/shared/boatFishing'
+import type { ThemeBookEntry } from '../themes/shared/themeInteractable'
 import type {
   GamepadLayout,
   GamepadLayoutPreference,
@@ -175,6 +176,9 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   /** 图鉴目录；只有带钓鱼玩法的主题才非空（图鉴入口也只在那时出现）。 */
   fishCatalog: FishCatalog | null
   fishBookOpen: boolean
+  /** 主题自己的图鉴（潮汐滩涂的赶海图鉴）；只有带可拾取物的主题才非空。 */
+  themeBook: { title: string; collectionId: string; entries: readonly ThemeBookEntry[] } | null
+  themeBookOpen: boolean
   /** 操作说明（键位表）开着没有：不暂停游戏，边看边试。 */
   controlsHelpOpen: boolean
   /** 最近一次用的是键盘鼠标还是手柄：界面上的按键提示跟着切换。 */
@@ -231,6 +235,8 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   blowHorn: (kind: FreighterHorn) => void
   setFishCatalog: (fishCatalog: FishCatalog | null) => void
   setFishBookOpen: (fishBookOpen: boolean, speciesId?: string) => void
+  setThemeBook: (themeBook: GameUiState['themeBook']) => void
+  setThemeBookOpen: (open: boolean) => void
   setInputDevice: (device: 'keyboard' | 'gamepad') => void
   /** 不传参数就是开 / 关切换。 */
   setControlsHelpOpen: (open?: boolean) => void
@@ -304,6 +310,8 @@ export const useGameStore = create<GameUiState>((set) => ({
   horn: null,
   fishCatalog: null,
   fishBookOpen: false,
+  themeBook: null,
+  themeBookOpen: false,
   lastInputDevice: 'keyboard',
   controlsHelpOpen: false,
   gamepadStatus: 'none',
@@ -409,6 +417,9 @@ export const useGameStore = create<GameUiState>((set) => ({
     ),
   setFishBookOpen: (fishBookOpen, speciesId) =>
     set({ fishBookOpen, fishBookSelection: speciesId ?? null }),
+  setThemeBook: (themeBook) =>
+    set(themeBook ? { themeBook } : { themeBook: null, themeBookOpen: false }),
+  setThemeBookOpen: (themeBookOpen) => set({ themeBookOpen }),
   setControlsHelpOpen: (open) =>
     set((state) => ({ controlsHelpOpen: open ?? !state.controlsHelpOpen })),
   setInputDevice: (lastInputDevice) =>

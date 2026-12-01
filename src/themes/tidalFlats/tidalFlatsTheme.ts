@@ -5,7 +5,8 @@ import type { ThemePack } from '../types'
 import { BLACK_SAND_COAST_THEME } from '../blackSandCoast/blackSandCoastTheme'
 import { createTidalFlatsWorld } from './createTidalFlatsWorld'
 import { floraProtectedCells } from './tidalFlora'
-import { GROUND_Y, ISLET, TIDAL_GRID, tidalHeight, tidalTerrainOverrides } from './tidalTerrain'
+import { TIDAL_FLATS_LANDMARKS } from './tidalFlatsLandmarks'
+import { GROUND_Y, TIDAL_GRID, tidalHeight, tidalTerrainOverrides } from './tidalTerrain'
 
 /**
  * 地形分类：高度场推出的水 / 背景，再叠上防风林带与石头小景占用的受保护格
@@ -36,6 +37,36 @@ const TIDAL_FLATS_MISSIONS = [
         label: '缩放镜头，看看泥滩上树枝一样的潮沟',
         metric: MISSION_METRICS.cameraZoomed,
         target: 1,
+      },
+    ],
+  },
+  {
+    id: 'tidal-flats-first-forage',
+    title: '退潮了，去赶海',
+    rewardLabel: '奖励：150 金币、1 颗快乐星星',
+    reward: { coins: 150, happyStars: 1 },
+    objectives: [
+      {
+        id: 'forage-five',
+        label: '等潮水退下去，点泥滩上发光的小圈，捡 5 样东西',
+        metric: 'tideflat:collected',
+        target: 5,
+        progress: 'fraction',
+      },
+    ],
+  },
+  {
+    id: 'tidal-flats-forage-variety',
+    title: '赶海图鉴',
+    rewardLabel: '奖励：200 金币、1 颗快乐星星',
+    reward: { coins: 200, happyStars: 1 },
+    objectives: [
+      {
+        id: 'forage-four-kinds',
+        label: '找到 4 种不同的小东西（打开赶海图鉴看看去哪儿找）',
+        metric: 'tideflat:species',
+        target: 4,
+        progress: 'fraction',
       },
     ],
   },
@@ -102,7 +133,7 @@ export const TIDAL_FLATS_THEME: ThemePack = {
       maxZoom: 20,
       zoomToCursor: true,
     },
-    landmarks: [{ id: 'tidal-flats-islet', position: [ISLET.x, 0, ISLET.z] }],
+    landmarks: TIDAL_FLATS_LANDMARKS,
     terrainHeightAt: tidalHeight,
   },
   scene: {

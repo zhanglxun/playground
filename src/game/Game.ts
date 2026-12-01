@@ -193,6 +193,9 @@ export class Game {
   private readonly defenseCloud: { port: DefenseCloudPort; saveId: string } | null
   private readonly onTreasureFound: (treasureId: string) => void
   private readonly onBoxOpened: (reveal: BoxReveal) => void
+  private readonly onThemeFind: (collectionId: string, entryId: string) => void
+  private themeInteractable?: ThemeInteractable
+  private themePickDetach?: () => void
   private readonly persistSave: (save: GameSave) => Promise<void>
   private saveAgainRequested = false
   private disposed = false
@@ -225,6 +228,8 @@ export class Game {
       defenseCloud?: { port: DefenseCloudPort; saveId: string } | null
       /** 开了一只盲盒（规划 1.15.0）：玩具记进 `toys`、彩蛋记进 `boxeggs`，由外面做。 */
       onBoxOpened?: (reveal: BoxReveal) => void
+      /** 点中主题里的可拾取物（潮汐滩涂的赶海）：记进对应图鉴由外面做。 */
+      onThemeFind?: (collectionId: string, entryId: string) => void
     } = {},
   ) {
     validateThemePack(theme)
@@ -239,6 +244,7 @@ export class Game {
     this.defenseCloud = options.defenseCloud ?? null
     this.onTreasureFound = options.onTreasureFound ?? (() => undefined)
     this.onBoxOpened = options.onBoxOpened ?? (() => undefined)
+    this.onThemeFind = options.onThemeFind ?? (() => undefined)
     this.persistSave =
       options.persistSave ?? ((save) => this.saveRepository.save(this.saveSlotId, save))
     const { world, initialState } = theme
@@ -366,6 +372,28 @@ export class Game {
         () => !this.clock.getSnapshot().isPaused,
         (id) => this.defenseCommand({ type: 'collectPack', id }),
         (id) => this.defenseCommand({ type: 'collectCrate', id }),
+      )
+    }
+    // 主题里能点的小东西（潮汐滩涂的赶海）：世界只答"点中了哪个"，收集与记分在这里。
+    const interactable = this.sceneManager.scene.children.map(getThemeInteractable).find(Boolean)
+    if (interactable) {
+      this.themeInteractable = interactable
+      useGameStore.getState().setThemeBook({
+        title: interactable.bookTitle,
+        collectionId: interactable.collectionId,
+        entries: interactable.entries,
+      })
+      this.themePickDetach = bindThemePicking(
+        canvas,
+        () => this.cameraController.camera,
+        interactable,
+        () =>
+          !this.clock.getSnapshot().isPaused &&
+          !useGameStore.getState().themeBookOpen &&
+          !this.buildPreviewController.getSnapshot().activeDefinitionId &&
+          !this.roadDrawController.isActive() &&
+          !this.decorationPreviewController.getSnapshot().activeDecorationDefinitionId,
+        (id) => this.collectThemeFind(id),
       )
     }
     const boatNavigation = this.sceneManager.scene.children.map(getBoatNavigation).find(Boolean)
@@ -975,6 +1003,32 @@ export class Game {
       const strength = arrow!.band === 'here' ? 0.35 : arrow!.band === 'close' ? 0.25 : 0.15
       playRumble(pad, [{ delay: 0, duration: 90, weak: strength, strong: strength * 0.5 }], false)
     }
+  }
+
+  /** 收下一样主题里的可拾取物：记任务指标（总数、这一种、种类数）、提示、记图鉴。 */
+  private collectThemeFind(id: string): void {
+    const interactable = this.themeInteractable
+    const find = interactable?.collect(id)
+    if (!interactable || !find) return
+    const prefix = interactable.metricPrefix
+    const foundKey = `${prefix}:found:${find.entryId}`
+    const before = this.tutorialMissions.getSnapshot().metrics ?? {}
+    const firstTime = !(before[foundKey]! > 0)
+    // 先给提示，再推任务：任务完成的提示会盖掉它（更重要）。
+    this.setActionMessage(
+      firstTime
+        ? `新发现！${find.emoji} ${find.name}，已收进${interactable.bookTitle}`
+        : `${find.emoji} ${find.name} +1`,
+    )
+    this.tutorialMissions.recordMetric(`${prefix}:collected`, 1)
+    this.tutorialMissions.recordMetric(foundKey, 1)
+    const metrics = this.tutorialMissions.getSnapshot().metrics ?? {}
+    const kinds = Object.keys(metrics).filter(
+      (key) => key.startsWith(`${prefix}:found:`) && metrics[key]! > 0,
+    ).length
+    this.tutorialMissions.setMetric(`${prefix}:species`, kinds)
+    this.syncMissionState()
+    this.onThemeFind(interactable.collectionId, find.entryId)
   }
 
   private updateBoatFishing(realSeconds: number): void {
@@ -1666,6 +1720,8 @@ export class Game {
     this.cancelBuilding()
     this.boatDriving?.dispose()
     this.defenseDetach?.()
+    this.themePickDetach?.()
+    if (this.themeInteractable) useGameStore.getState().setThemeBook(null)
     this.defenseUnsubscribe?.()
     if (this.defense) useGameStore.getState().setDefense(null)
     this.boatFishingInput?.dispose()
@@ -2439,6 +2495,11 @@ import {
 } from '../themes/cliffFortress/defense/defenseController'
 import type { DefenseCloudPort } from '../themes/cliffFortress/defense/defenseCloud'
 import { bindDefensePicking } from '../themes/cliffFortress/defense/bindDefensePicking'
+import {
+  bindThemePicking,
+  getThemeInteractable,
+  type ThemeInteractable,
+} from '../themes/shared/themeInteractable'
 import {
   CATCH_PRESENTATION,
   getBoatFishing,

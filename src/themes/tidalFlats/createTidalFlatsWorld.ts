@@ -5,6 +5,8 @@ import { placeLandmark } from '../shared/landmarkPlacement'
 import { readWorldAmbient } from '../shared/softMist'
 import { createTidalBoats } from './tidalBoats'
 import { createTidalFlora } from './tidalFlora'
+import { createTidalForaging } from './tidalForaging'
+import { attachThemeInteractable } from '../shared/themeInteractable'
 import { createTidalLife } from './tidalLife'
 import { createTidalScenery } from './tidalScenery'
 import { createTidalSurface } from './tidalSurface'
@@ -45,7 +47,10 @@ export function createTidalFlatsWorld(definition: Readonly<WorldDefinition>): Wo
   const boats = createTidalBoats()
   boats.group.userData.sceneElementId = 'tidal-flats-boats'
   const flora = createTidalFlora()
-  root.add(life.group, boats.group, flora.group)
+  const foraging = createTidalForaging()
+  root.add(life.group, boats.group, flora.group, foraging.group)
+  // 赶海：点击拾取由 Game 绑定（见 `themeInteractable.ts`）。
+  attachThemeInteractable(root, foraging)
 
   const parts: TidalPart[] = [
     {
@@ -58,6 +63,7 @@ export function createTidalFlatsWorld(definition: Readonly<WorldDefinition>): Wo
     life,
     boats,
     { update: (_state, time) => flora.update(time), dispose: () => flora.dispose() },
+    foraging,
   ]
 
   let disposed = false
