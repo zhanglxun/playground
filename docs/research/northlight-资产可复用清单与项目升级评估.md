@@ -1,6 +1,6 @@
 # Northlight 资产可复用清单与本项目资产库升级评估
 
-> **评估日期**：2026-12-01  
+> **评估日期**：2026-12-01（2026-12-01 修订：移除未排期的 Steam 商业发行假设，新增 Skill 化落地可行性评估）  
 > **参考对象**：`https://northlight-thawhouse.vercel.app/`（底层技术拆解见 [northlight-thawhouse-architecture-study.md](./northlight-thawhouse-architecture-study.md)）  
 > **评估基准**：`Three.js 0.185.1`（`WebGLRenderer` + 正交主玩法视角 / 透视观赏模式）、[`AGENTS.md`](../../AGENTS.md) 资产复用规则、[`Polyfork资产复用指南.md`](../design/specs/Polyfork资产复用指南.md)、[`建模视觉升级实施计划.md`](../planning/建模视觉升级实施计划.md) 与 [`M15-C-悉尼港湾P2-资产审计.md`](../planning/M15-C-悉尼港湾P2-资产审计.md)  
 > **文档性质**：研究与立项前评估（本轮不改动代码与既有规划文档，待确认优先级后再正式立项）
@@ -9,13 +9,14 @@
 
 ## 1. 评估结论摘要（一页看懂）
 
-**核心判断**：Northlight 中的 3D 模型与特效**不能直接复制代码迁移**，但其中的 **6 组 CC0 实拍贴图可直接商用**，且 **GPU 雪花、航标灯浮标、海鸥关节翼动画、风力机残影/对风、预烘焙体积烟雾、船只摇晃/尾迹与冰川构造手法** 对提升本项目资产精度与表现力有极高参考和重写落地价值。
+**核心判断**：Northlight 中的 3D 模型与特效**不能直接复制代码迁移**，但其中的 **6 组 CC0 实拍贴图可直接取用**，且 **GPU 雪花、航标灯浮标、海鸥关节翼动画、风力机残影/对风、预烘焙体积烟雾、船只摇晃/尾迹与冰川构造手法** 对提升本项目资产精度与表现力有极高参考和重写落地价值。
 
 ### 决定迁移方式的三条前提约束
 
-1. **版权与合规红线**
-   - `northlight.html` 末尾明确标注内嵌的 6 组实拍 PBR 贴图来自 **Poly Haven**（`snow_02`、`weathered_brown_planks`、`rough_wood`、`pine_bark`、`rusty_metal_sheet`）和 **ambientCG**（`Ice003`），均为 **CC0**，可安全用于商业发行。
-   - 但 `northlight-thawhouse.vercel.app` 的 **JS 源码（含程序化建模、Shader、音效合成代码）没有任何开源协议声明**（默认保留所有权利 / All Rights Reserved），而本项目规划了桌面商业发行（见 [Steam桌面发行与平台服务架构.md](../design/specs/Steam桌面发行与平台服务架构.md)）。因此**严禁直接拷贝其源码**，只可学习造型比例、运动数学和渲染思路后独立实现，或优先从 Polyfork 获取 CC BY 4.0 网格。
+1. **版权定位与工程复用边界**
+   - 原文档中曾提及的 `Steam桌面发行与平台服务架构.md` 仅为未排期的分离想法，已通过 `.gitignore` 从本项目 Git 版本跟踪中排除，**不再作为当前研发假设**。
+   - `northlight.html` 末尾明确标注内嵌的 6 组实拍 PBR 贴图来自 **Poly Haven**（`snow_02`、`weathered_brown_planks`、`rough_wood`、`pine_bark`、`rusty_metal_sheet`）和 **ambientCG**（`Ice003`），均为 **CC0**，可直接合规复用。
+   - Northlight 的 **JS 源码（含程序化建模、Shader、音效合成代码）本身没有开源协议声明**，且强绑定 `WebGPURenderer + three/tsl` 与单体高面数架构，与本项目 `WebGLRenderer + TypeScript + 正交俯视` 存在本质差异。因此**无论是否涉及商业发行，都不应整段拷贝其 JS 源码**，而应将其中的数学建模方法、Shader 思路与音效合成公式提炼为符合本项目工程规范的**可复用 Skill（脚本/模板/规约）**或独立重写。
 2. **项目建模优先级规则（[`AGENTS.md`](../../AGENTS.md)）**
    - 新增或替换 3D 模型必须遵守：**先检查项目现有模型 → 再优先从 Polyfork 寻找免费资产（走离线 `bake.mjs` → 本地 JSON 管线）→ 确实无合适资产再自建**；所有模型替换后必须在模型画廊或游戏内人工视觉验收。
 3. **渲染后端、视角与面数预算差异**
@@ -145,3 +146,54 @@
 ### Batch 3：冰川/极地深度精修与 CC0 微纹理试点（结合视觉升级 P2/P4）
 1. **极地科考小型风力发电机（800–1,200 面 + 旋翼扫掠模糊盘）** 与 **座头鲸 / 冰山拱门 / 木雪橇**，集中补强 `glacierAurora` 生态与生活感；其中旋翼模糊盘同时反哺直升机等现有设施。
 2. **CC0 微纹理叠加试点**：从 Poly Haven / ambientCG 取 `512px` 以内压缩贴图做双尺度旋转去重复试验，在观赏模式与近景镜头验证画质增益及打包体积/显存影响后再决定是否全量推广。
+
+---
+
+## 5. 将 Northlight 能力沉淀为可复用 Skill vs 存入 `docs/research/` 可行性评估
+
+### 5.1 结论：完全可行，且比单纯存放源码更适合长期复用
+
+Antigravity 原生支持项目工作区级别的 Skill 发现机制（目录为 `.agents/skills/<skill-name>/SKILL.md`），采用**渐进披露（Progressive Disclosure）**：平时只向模型注入各 Skill 的 `name` 与 `description`，只有在执行建模、WebGL 特效或音频合成任务触发对应 Skill 时，才按需加载正文与子目录参考资料。
+
+把 Northlight 的建模流程、Shader 公式与音效配方**抽象改写**为本项目专属 Skill，既不需要拷贝无协议原站代码，也能让后续所有主题开发直接按统一规范落地。
+
+### 5.2 Skill 标准目录模板与子目录职责映射
+
+对照 Antigravity Workspace Skill 规范，推荐子目录分工如下：
+
+```text
+.agents/skills/<skill-name>/
+├── SKILL.md          # 必填：YAML frontmatter (name, description) + 核心步骤与验收命令
+├── scripts/          # 可选：可执行辅助脚本（如面数/包围盒校验、CC0 贴图压缩、离线资源核验）
+├── examples/         # 可选：适配本项目 WebGLRenderer + TypeScript + lowPolyModelContext 的最小可运行模板
+├── resources/        # 可选：轻量参数表与资源清单（如 CC0 贴图源清单、面数预算表；不放数 MB 二进制）
+└── references/       # 可选：深度手册（数学建模公式、TSL→WebGL 对照、正交尺度避坑、Web Audio 配方）
+```
+
+### 5.3 三种落地形态对比
+
+| 维度 | 方案 A：纯 Skill 化（`.agents/skills/` 进 Git） | 方案 B：仅下载源文件放 `docs/research/` | **方案 C：混合方案（推荐）** |
+| :--- | :--- | :--- | :--- |
+| **Git 仓库体积** | 极小（仅文本模板、脚本与规约） | 大（`northlight.html` 约 4.15 MB，含 3.82 MB Base64 贴图，且为第三方整文件） | 极小（Skill 进 Git；本地参考被忽略不入库） |
+| **对日常开发的帮助** | 高（触发即读流程、WebGL 模板与预算红线） | 低（每次开发都要重新阅读 4,300 行 WebGPU 代码再手动翻译成 WebGL） | **最高**（Skill 管工程执行，本地 `_refs` 管原版细节对照） |
+| **正交视角与规范约束** | 可硬编码进工作流与验证步骤（如画廊验收、`summarizeSceneCost`） | 无约束，容易照搬万面模型或失效粒子参数 | **强约束**（遵循 `AGENTS.md` 资产优先级与项目预算） |
+| **原站细节可追溯性** | 需重新联网抓取对照原版某处细节 | 本地完整保留 | **本地保留去掉 Base64 贴图后的 `main.js`（约 316 KB）** |
+
+**推荐实施方案 C 的具体落法**：
+1. 在 `.agents/skills/` 下创建聚焦的工作区 Skill 并提交到 Git，供所有主题复用；
+2. 若希望本地长期保留一份原站代码以便随时查细节，仅把剥离 Base64 贴图后的 `main.js` 放入 `docs/research/_refs/`，并在 `.gitignore` 中忽略 `/docs/research/_refs/`（本地可查、不污染 Git 历史）。
+
+### 5.4 推荐 Skill 拆分蓝图（避免单个巨型 Skill 造成误触发）
+
+建议按职责拆分为 **2 个核心 Skill + 1 个可选 Skill**，每个 Skill 只服务明确的一类研发任务：
+
+| 建议 Skill 名称 | 负责领域 | 核心内容与子目录沉淀 |
+| :--- | :--- | :--- |
+| `three-procedural-assets` | 程序化 3D 建模、资产复用与动效规范 | 严格嵌入 [`AGENTS.md`](../../AGENTS.md) 优先级（**现有模型 → Polyfork 离线烘焙 → 自建**）；`references/` 放放样/车削/四点采波摇晃公式与正交相机 `viewScale` 避坑；`examples/` 放关节翼海鸥状态机、低面浮标、几何合批与长轴 UV 模板；`scripts/` 放面数/包围盒与画廊验收检查清单 |
+| `three-webgl-vfx` | WebGL 天气粒子与自然特效 | `examples/` 放双层 GPU Instanced 雪花（含正交尺度补偿）、预烘焙三向光照烟雾、顶点飘动旗帜、V 形船迹、旋翼扫掠模糊盘的 WebGL `ShaderMaterial` 模板；`references/` 放 TSL → WebGL GLSL 映射速查与性能守门要点 |
+| `web-audio-procedural-sfx`（可选） | 零音频文件空间声景合成 | 仅在后续扩充主题音效时创建；`references/` 沉淀自制卷积混响、风啸/海浪/冰裂/海鸥/铜钟的 Web Audio API 参数配方 |
+
+> **落地状态（2026-12-01）**：已按 **方案 C** 完成基础设施沉淀——
+> - 工作区 Skill 已落地到 [`.agents/skills/`](../../.agents/skills/)：`three-procedural-assets`、`three-webgl-vfx`、`web-audio-procedural-sfx`（随 Git 追踪复用）；
+> - 完整本地预览包（`northlight.html` 约 4.15 MB 含 Base64 贴图、`importmap.json`、`README.md`）已放置到 `docs/research/_refs/northlight/`，且 `/docs/research/_refs/` 已写入 [`.gitignore`](../../.gitignore) 忽略不入库；
+> - 下一步待确认：从第 4 节 **Batch 1**（GPU 雪花、预烘焙烟雾、飘动旗帜/船迹）开始正式排期改造业务代码。

@@ -1,0 +1,108 @@
+{
+  "budgets": {
+    "snow_particles": {
+      "label": "GPU 双层雪花粒子系统",
+      "maxTriangles": 8000,
+      "maxDrawCalls": 2,
+      "notes": "用 InstancedBufferGeometry 仅占 2 个 DrawCall（雪片 + 风雪丝），禁止 CPU 逐帧 decompose 矩阵"
+    },
+    "navigation_buoy": {
+      "label": "标准航海灯浮标（单只）",
+      "maxTriangles": 1000,
+      "maxDrawCalls": 3,
+      "notes": "建议 600-1000 面；海面多只摆放时按红/绿分组做 InstancedMesh"
+    },
+    "seabird_flock": {
+      "label": "远景群飞海鸟（单只实例几何）",
+      "maxTriangles": 120,
+      "maxDrawCalls": 2,
+      "notes": "大群绕岛飞行必须走 InstancedMesh，保持高对比黑白翼尖剪影"
+    },
+    "seabird_hero": {
+      "label": "近景/观赏模式精修海鸥（单只）",
+      "maxTriangles": 600,
+      "maxDrawCalls": 2,
+      "notes": "支持肩/肘两段折翼、effort 扇翅/滑翔切换与收翅停栖"
+    },
+    "rowboat": {
+      "label": "木划艇 / 携带艇（优先 Polyfork rowboat-c42d85）",
+      "maxTriangles": 800,
+      "maxDrawCalls": 2,
+      "notes": "优先走 Polyfork 离线 JSON 管线，保留原始船壳与木桨轮廓"
+    },
+    "escort_ship": {
+      "label": "中小型海船 / 背景渔船（对标护卫舰基线）",
+      "maxTriangles": 1800,
+      "maxDrawCalls": 4,
+      "notes": "含驾驶室与桅杆附件，参考 Polyfork 武装渔船 1426 面口径"
+    },
+    "mothership": {
+      "label": "大型地标主船（对标母船基线）",
+      "maxTriangles": 6000,
+      "maxDrawCalls": 6,
+      "notes": "参考 Polyfork 第二幕海盗母船 4593/6000 面预算"
+    },
+    "wind_turbine": {
+      "label": "极地/现代小型风力发电机（单座）",
+      "maxTriangles": 1200,
+      "maxDrawCalls": 4,
+      "notes": "含塔筒、机舱、扭转叶片与扫掠模糊盘；不替代新西兰传统荷兰风车"
+    },
+    "whale": {
+      "label": "座头鲸（远海生态奇观）",
+      "maxTriangles": 1800,
+      "maxDrawCalls": 2,
+      "notes": "放样躯干 + 独立尾鳍枢轴，配合跃水弧线与泡沫圈"
+    },
+    "iceberg": {
+      "label": "程序化冰山 / 海蚀拱门（单座）",
+      "maxTriangles": 3000,
+      "maxDrawCalls": 1,
+      "notes": "保留水线波蚀凹槽与折痕法线，同类多座可按材质合并"
+    },
+    "flag": {
+      "label": "顶点波浪飘动旗帜",
+      "maxTriangles": 300,
+      "maxDrawCalls": 1,
+      "notes": "PlaneGeometry 约 12x8 分段即可表现平滑风浪"
+    }
+  },
+  "cc0TextureSources": [
+    {
+      "id": "snow_02",
+      "provider": "Poly Haven",
+      "license": "CC0",
+      "useCase": "雪地微纹理与双尺度法线防平铺"
+    },
+    {
+      "id": "weathered_brown_planks",
+      "provider": "Poly Haven",
+      "license": "CC0",
+      "useCase": "木栈道、船板与码头木结构"
+    },
+    {
+      "id": "rough_wood",
+      "provider": "Poly Haven",
+      "license": "CC0",
+      "useCase": "木桩、长椅与建筑梁柱"
+    },
+    {
+      "id": "pine_bark",
+      "provider": "Poly Haven",
+      "license": "CC0",
+      "useCase": "针叶树树干与原木"
+    },
+    {
+      "id": "rusty_metal_sheet",
+      "provider": "Poly Haven",
+      "license": "CC0",
+      "useCase": "铁皮屋顶、浮标与渔船锈蚀"
+    },
+    {
+      "id": "Ice003",
+      "provider": "ambientCG",
+      "license": "CC0",
+      "useCase": "冰川表面裂纹与次生粗糙度"
+    }
+  ]
+}

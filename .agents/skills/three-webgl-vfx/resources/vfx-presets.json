@@ -1,0 +1,36 @@
+{
+  "windLevels": {
+    "calm": {
+      "windNormalized": 0.15,
+      "snowStreakOpacity": 0.0,
+      "snowFallSpeed": 1.35,
+      "flagWaveAmp": 0.04,
+      "flagDroop": 0.75
+    },
+    "breezy": {
+      "windNormalized": 0.48,
+      "snowStreakOpacity": 0.35,
+      "snowFallSpeed": 1.85,
+      "flagWaveAmp": 0.11,
+      "flagDroop": 0.2
+    },
+    "gusty": {
+      "windNormalized": 0.88,
+      "snowStreakOpacity": 0.85,
+      "snowFallSpeed": 2.45,
+      "flagWaveAmp": 0.18,
+      "flagDroop": 0.0
+    }
+  },
+  "snowLayers": {
+    "orthoBoxSize": [72, 24, 72],
+    "flakesCount": 2400,
+    "streaksCount": 600,
+    "drawCalls": 2
+  },
+  "rotorBlur": {
+    "fadeInAngularSpeed": 4.5,
+    "fullAngularSpeed": 13.0,
+    "ghostCount": 3
+  }
+}

@@ -80,3 +80,9 @@ nginx/
 /art/sydney-opera/editor-*.png
 /art/fish/**
 docs/test/test.md
+
+# Unscheduled / excluded separate idea docs (keep local copy, do not track)
+/docs/design/specs/Steam桌面发行与平台服务架构.md
+
+# Local external study references (complete standalone HTML demos for local preview)
+/docs/research/_refs/
