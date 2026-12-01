@@ -151,7 +151,9 @@ describe('潮沟网', () => {
 
   it('沟心低于两岸', () => {
     const { segments } = tidalCreeks()
-    const wide = segments.filter((s) => s.wa > 3 && flatU(s.ax, s.az) > 0.1 && flatU(s.ax, s.az) < 0.9)
+    const wide = segments.filter(
+      (s) => s.wa > 3 && flatU(s.ax, s.az) > 0.1 && flatU(s.ax, s.az) < 0.9,
+    )
     expect(wide.length).toBeGreaterThan(20)
     for (const s of wide.slice(0, 40)) {
       const dx = s.bx - s.ax,

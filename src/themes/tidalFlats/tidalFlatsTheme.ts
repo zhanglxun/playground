@@ -3,13 +3,7 @@ import type { MissionDefinition } from '../../domain/missions/TutorialMissionSys
 import type { ThemePack } from '../types'
 import { BLACK_SAND_COAST_THEME } from '../blackSandCoast/blackSandCoastTheme'
 import { createTidalFlatsWorld } from './createTidalFlatsWorld'
-import {
-  GROUND_Y,
-  ISLET,
-  TIDAL_GRID,
-  tidalHeight,
-  tidalTerrainOverrides,
-} from './tidalTerrain'
+import { GROUND_Y, ISLET, TIDAL_GRID, tidalHeight, tidalTerrainOverrides } from './tidalTerrain'
 
 /** 入口格：海堤后面的高地上，世界 (-20, -104)。 */
 const entrance = { x: 78, y: 36 }

@@ -110,10 +110,12 @@ export function isletHeight(x: number, z: number): number {
   if (d > ISLET.shelf + 2) return -Infinity
   // 岛身：顶部一块缓坡平台，四周陡下到礁石台。
   const crown = ISLET.top - 0.35 * (d / ISLET.radius) ** 2
-  const body = d < ISLET.radius ? crown : ISLET.top * (1 - smoothstep(d, ISLET.radius, ISLET.radius + 3.2))
+  const body =
+    d < ISLET.radius ? crown : ISLET.top * (1 - smoothstep(d, ISLET.radius, ISLET.radius + 3.2))
   // 礁石台：岛脚一圈低矮礁石，高度 0.2～0.7，夹着潮池。
   const shelf =
-    (0.45 + 0.25 * wobble(x * 1.7, z * 1.7, 0.5)) * (1 - smoothstep(d, ISLET.shelf - 4, ISLET.shelf + 1))
+    (0.45 + 0.25 * wobble(x * 1.7, z * 1.7, 0.5)) *
+    (1 - smoothstep(d, ISLET.shelf - 4, ISLET.shelf + 1))
   return Math.max(body, shelf)
 }
 
@@ -218,7 +220,8 @@ export function zoneWeights(x: number, z: number): ZoneWeights {
   // 盐沼的外缘不是一条线：碱蓬一丛丛往泥滩上伸。
   const marshEdge = mEnd - 1.2 + 2.2 * wobble(x * 1.3, z, 0.21) + 1.2 * wobble(x, z * 1.7, 0.6)
   const marsh =
-    smoothstep(s, REVETMENT - 0.4, REVETMENT + 1) * (1 - smoothstep(s, marshEdge - 0.6, marshEdge + 0.6))
+    smoothstep(s, REVETMENT - 0.4, REVETMENT + 1) *
+    (1 - smoothstep(s, marshEdge - 0.6, marshEdge + 0.6))
   const ridge = sandRidge(x, z)
   const sand = Math.min(1, smoothstep(ridge, 0.04, 0.16) + smoothstep(flatU(x, z), 1.0, 1.08))
   const islet = isletHeight(x, z)

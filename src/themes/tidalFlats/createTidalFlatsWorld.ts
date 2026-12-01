@@ -3,6 +3,9 @@ import * as THREE from 'three'
 import type { WorldDefinition, WorldRuntime } from '../types'
 import { placeLandmark } from '../shared/landmarkPlacement'
 import { readWorldAmbient } from '../shared/softMist'
+import { createTidalBoats } from './tidalBoats'
+import { createTidalLife } from './tidalLife'
+import { createTidalScenery } from './tidalScenery'
 import { createTidalSurface } from './tidalSurface'
 import { createTidalWater } from './tidalWater'
 import { createTideState, updateTideState, type TideState } from './tidalTide'
@@ -32,8 +35,27 @@ export function createTidalFlatsWorld(definition: Readonly<WorldDefinition>): Wo
   islet.name = '礁石小岛'
   placeLandmark(islet, definition, 'tidal-flats-islet')
   root.add(islet)
+  islet.updateMatrixWorld(true)
+  const scenery = createTidalScenery(islet.position.clone())
+  root.add(scenery.group)
+  islet.add(...scenery.isletParts)
+  const life = createTidalLife()
+  life.group.userData.sceneElementId = 'tidal-flats-life'
+  const boats = createTidalBoats()
+  boats.group.userData.sceneElementId = 'tidal-flats-boats'
+  root.add(life.group, boats.group)
 
-  const parts: TidalPart[] = []
+  const parts: TidalPart[] = [
+    {
+      update(state, time) {
+        const night = 1 - THREE.MathUtils.smoothstep(readWorldAmbient(root).daylight, 0.25, 0.7)
+        scenery.update(state, time, night)
+      },
+      dispose: () => scenery.dispose(),
+    },
+    life,
+    boats,
+  ]
 
   let disposed = false
   const runtime: WorldRuntime = {

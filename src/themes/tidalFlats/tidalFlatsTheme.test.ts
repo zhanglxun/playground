@@ -20,9 +20,9 @@ describe('潮汐滩涂草稿主题', () => {
   it('通过主题包校验，只在草稿层、不进正式注册表', () => {
     expect(() => validateThemePack(TIDAL_FLATS_THEME)).not.toThrow()
     expect(themeRegistry.list().some((theme) => theme.id === 'tidal-flats')).toBe(false)
-    expect(listThemesForTools(themeRegistry.list()).some((theme) => theme.id === 'tidal-flats')).toBe(
-      true,
-    )
+    expect(
+      listThemesForTools(themeRegistry.list()).some((theme) => theme.id === 'tidal-flats'),
+    ).toBe(true)
   })
 
   it('入口格可建造', () => {
@@ -68,13 +68,17 @@ describe('潮汐滩涂草稿主题', () => {
   it('销毁后释放全部几何体、材质与纹理', () => {
     const world = worldAt(18)
     const disposed = new Set<unknown>()
-    const resources = new Set<{ dispose(): void; addEventListener(t: 'dispose', f: () => void): void }>()
+    const resources = new Set<{
+      dispose(): void
+      addEventListener(t: 'dispose', f: () => void): void
+    }>()
     world.root.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return
       resources.add(o.geometry)
       for (const m of [o.material].flat()) {
         resources.add(m)
-        for (const value of Object.values(m)) if (value instanceof THREE.Texture) resources.add(value)
+        for (const value of Object.values(m))
+          if (value instanceof THREE.Texture) resources.add(value)
       }
     })
     for (const r of resources) r.addEventListener('dispose', () => disposed.add(r))

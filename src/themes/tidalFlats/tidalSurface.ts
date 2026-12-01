@@ -87,7 +87,10 @@ function surfaceColour(target: THREE.Color, x: number, z: number, h: number) {
   return { w, u }
 }
 
-function sampleAxis(fine: readonly [number, number, number][], coarse: readonly number[]): number[] {
+function sampleAxis(
+  fine: readonly [number, number, number][],
+  coarse: readonly number[],
+): number[] {
   const values = new Set<number>(coarse)
   for (const [from, to, step] of fine)
     for (let v = from; v <= to + 1e-6; v += step) values.add(Math.round(v * 1000) / 1000)
@@ -141,7 +144,10 @@ export interface TidalSurface {
 
 export function createTidalSurface(): TidalSurface {
   // 高地是平的、远处是海，只有盐沼到外缘沙脊需要细网格（潮沟壁要采得到）。
-  const xs = sampleAxis([[-190, 190, 1.25]], [-860, -420, -300, -240, -205, 205, 240, 300, 420, 860])
+  const xs = sampleAxis(
+    [[-190, 190, 1.25]],
+    [-860, -420, -300, -240, -205, 205, 240, 300, 420, 860],
+  )
   const zs = sampleAxis(
     [
       [-230, -100, 3],
@@ -164,8 +170,7 @@ export function createTidalSurface(): TidalSurface {
       const { w, u } = surfaceColour(colour, x, z, h)
       colors.push(colour.r, colour.g, colour.b)
       // 积水洼：泥滩起伏的洼处，退潮后存一汪水。
-      const pool =
-        w.mud * smoothstep(-flatUndulation(x, z), 0.05, 0.12) * smoothstep(u, 0.08, 0.2)
+      const pool = w.mud * smoothstep(-flatUndulation(x, z), 0.05, 0.12) * smoothstep(u, 0.08, 0.2)
       zoneA.push(w.upland, w.revetment, w.marsh, w.rock)
       zoneB.push(w.mud, w.sand, THREE.MathUtils.clamp(u, -1, 2), pool)
     }
@@ -343,6 +348,11 @@ export function createTidalSurface(): TidalSurface {
         float foam = smoothstep(0.42, 0.68, lace) * (waterline * (0.55 + 0.45 * rising) + residue * 0.5);
         foam *= (mud + sand + rock * 0.6) * (1.0 - smoothstep(0.5, 0.9, core));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.83, 0.77), clamp(foam, 0.0, 0.9));
+        // —— 高潮漂积线：最高潮位那一圈留下的碎海草与芦苇屑，一道断断续续的深褐细线 ——
+        float strandOffset = (y - ${HIGH_TIDE.toFixed(3)} - 0.02) / 0.035;
+        float strand = exp(-strandOffset * strandOffset) * (mud + sand + marsh * 0.5) * step(tfDepth, 0.0);
+        float flecks = step(0.55, tfNoise(p * 4.0 + 3.0)) * smoothstep(0.3, 0.7, tfNoise(p * 0.6));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.17, 0.12), strand * flecks * 0.7);
         float tfStanding = standing;
         float tfWet = wetSurface;`,
         )
@@ -404,7 +414,7 @@ export function createTidalSurface(): TidalSurface {
         }`,
         )
   }
-  material.customProgramCacheKey = () => 'tidal-flats-terrain-v1'
+  material.customProgramCacheKey = () => 'tidal-flats-terrain-v2'
   const mesh = new THREE.Mesh(geometry, material)
   mesh.receiveShadow = true
   mesh.name = '潮汐滩涂 · 高地、海堤、盐沼、泥滩与潮沟'

@@ -251,9 +251,15 @@ export function bakeCreekField(
     const halfMax = Math.max(s.wa, s.wb) / 2
     const reach = halfMax + 1.5 + 0.4 * Math.max(s.wa, s.wb)
     const x0 = Math.max(0, Math.floor((Math.min(s.ax, s.bx) - reach - area.minX) / area.cell))
-    const x1 = Math.min(width - 1, Math.ceil((Math.max(s.ax, s.bx) + reach - area.minX) / area.cell))
+    const x1 = Math.min(
+      width - 1,
+      Math.ceil((Math.max(s.ax, s.bx) + reach - area.minX) / area.cell),
+    )
     const z0 = Math.max(0, Math.floor((Math.min(s.az, s.bz) - reach - area.minZ) / area.cell))
-    const z1 = Math.min(height - 1, Math.ceil((Math.max(s.az, s.bz) + reach - area.minZ) / area.cell))
+    const z1 = Math.min(
+      height - 1,
+      Math.ceil((Math.max(s.az, s.bz) + reach - area.minZ) / area.cell),
+    )
     const vx = s.bx - s.ax,
       vz = s.bz - s.az
     const lengthSq = vx * vx + vz * vz || 1
