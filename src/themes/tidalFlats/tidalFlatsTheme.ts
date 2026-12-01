@@ -1,0 +1,145 @@
+import { MISSION_METRICS } from '../../domain/missions/TutorialMissionSystem'
+import type { MissionDefinition } from '../../domain/missions/TutorialMissionSystem'
+import type { ThemePack } from '../types'
+import { BLACK_SAND_COAST_THEME } from '../blackSandCoast/blackSandCoastTheme'
+import { createTidalFlatsWorld } from './createTidalFlatsWorld'
+import {
+  GROUND_Y,
+  ISLET,
+  TIDAL_GRID,
+  tidalHeight,
+  tidalTerrainOverrides,
+} from './tidalTerrain'
+
+/** 入口格：海堤后面的高地上，世界 (-20, -104)。 */
+const entrance = { x: 78, y: 36 }
+
+/**
+ * 引导任务（草稿期先放两条，玩法阶段 T6 再按赶海 / 退潮通道重写）。
+ */
+const TIDAL_FLATS_MISSIONS = [
+  {
+    id: 'tidal-flats-look-around',
+    title: '认识潮汐滩涂',
+    rewardLabel: '看一看退潮后的潮沟',
+    reward: { coins: 0 },
+    objectives: [
+      {
+        id: 'tidal-flats-camera',
+        label: '缩放镜头，看看泥滩上树枝一样的潮沟',
+        metric: MISSION_METRICS.cameraZoomed,
+        target: 1,
+      },
+    ],
+  },
+  {
+    id: 'tidal-flats-tide-tower',
+    title: '在海堤边看潮起潮落',
+    rewardLabel: '奖励：200 金币、1 颗快乐星星',
+    reward: { coins: 200, happyStars: 1 },
+    objectives: [
+      {
+        id: 'build-tide-tower',
+        label: '在海堤后面建一座观景塔',
+        metric: MISSION_METRICS.facilityBuilt('observation-tower'),
+        target: 1,
+      },
+      {
+        id: 'connect-tide-tower',
+        label: '修路把它连到入口',
+        metric: MISSION_METRICS.facilityConnected('observation-tower'),
+        target: 1,
+      },
+    ],
+  },
+] as const satisfies readonly MissionDefinition[]
+
+/**
+ * 潮汐滩涂（草稿，2026-12-01 立项）：海堤后的高地上建乐园，往海那边是一片每天被淹两次的
+ * 泥滩——树枝状潮沟、映着天色的湿泥、一道绯红的盐沼。
+ *
+ * 设施、模型、事件暂时沿用黑沙火山岸（同是北方海岸，水上三件 + 嘉年华都合适），
+ * 毕业前再按本主题重写展示文案。见 `docs/design/specs/潮汐滩涂-场景设计.md`。
+ */
+export const TIDAL_FLATS_THEME: ThemePack = {
+  ...BLACK_SAND_COAST_THEME,
+  id: 'tidal-flats',
+  version: 1,
+  branding: {
+    cityName: '潮汐滩涂',
+    gameTitle: '潮汐滩涂',
+    sceneAriaLabel: '海堤、绯红盐沼、树枝状潮沟与随潮水涨落的泥滩',
+    tutorialCompleteMessage: '继续在海堤后的高地上建设你的潮汐滩涂乐园。',
+  },
+  world: {
+    mapGrid: { ...TIDAL_GRID, terrainOverrides: tidalTerrainOverrides() },
+    entrance,
+    environment: {
+      groundSurfaceY: GROUND_Y,
+      waterLevel: 0,
+      backgroundColor: 0x6f8798,
+      fogNear: 520,
+      fogFar: 900,
+      shadowRadius: 3,
+    },
+    camera: {
+      boundary: 150,
+      // 从南边看过来：上方是海堤和高地，中间一道红色盐沼，下方是潮沟密布的泥滩。
+      initialPosition: [36, 210, 260],
+      initialTarget: [-10, 0, -22],
+      initialZoom: 2.2,
+      viewHeight: 300,
+      minPolarAngleDegrees: 14,
+      maxPolarAngleDegrees: 76,
+      minZoom: 1,
+      maxZoom: 20,
+      zoomToCursor: true,
+    },
+    landmarks: [{ id: 'tidal-flats-islet', position: [ISLET.x, 0, ISLET.z] }],
+    terrainHeightAt: tidalHeight,
+  },
+  scene: {
+    landmarks: [{ id: 'tidal-flats-islet', name: '礁石小岛', kind: 'natural' }],
+    ambientElements: [
+      { id: 'tidal-flats-terrain', name: '海堤、盐沼、泥滩与潮沟', kind: 'promenade' },
+      { id: 'tidal-flats-water', name: '随潮位涨落的浊水', kind: 'water' },
+    ],
+    protectedZones: [],
+  },
+  createWorld: createTidalFlatsWorld,
+  missions: {
+    definitions: TIDAL_FLATS_MISSIONS,
+    initialUnlockedFacilityIds: BLACK_SAND_COAST_THEME.missions.initialUnlockedFacilityIds,
+    referencedFacilityIds: ['observation-tower'],
+  },
+  content: { zonePacks: [], decorations: {}, facilitySkins: {} },
+  weatherPalette: {
+    ...BLACK_SAND_COAST_THEME.weatherPalette,
+    // 天色与湿泥倒影同一组色调（设计稿 §4.3）：白天冷灰蓝，夜里深靛。
+    sky: {
+      sunny: { day: 0xa9c3d2, night: 0x16233c },
+      cloudy: { day: 0xaab3b8, night: 0x1a2433 },
+      rain: { day: 0x8a979e, night: 0x141d2a },
+      fog: { day: 0xbcc4c4, night: 0x2e3a44 },
+    },
+    lighting: {
+      phases: {
+        // 地面反光取泥的暖灰褐，阴影里不会发青。
+        day: { sun: 0xfff2df, hemisphereSky: 0xd6e2ec, hemisphereGround: 0x8a7f6c },
+        dawn: { sun: 0xffcfb0, hemisphereSky: 0xd8c4cc, hemisphereGround: 0x857468 },
+        dusk: { sun: 0xffad7a, hemisphereSky: 0xb8a6c8, hemisphereGround: 0x7a6458 },
+        night: { sun: 0x8fa8d6, hemisphereSky: 0x9fb0cc, hemisphereGround: 0x4c5262 },
+      },
+    },
+  },
+  initialState: {
+    layoutVersion: 1,
+    coins: 500,
+    cleanliness: 90,
+    roads: [entrance],
+    facilities: [],
+    cameraFocusTargetId: 'tidal-flats-islet',
+    guide: { targetId: 'tidal-flats-islet', approachRoad: entrance },
+    minimumBuildableRatio: 0.6,
+  },
+}

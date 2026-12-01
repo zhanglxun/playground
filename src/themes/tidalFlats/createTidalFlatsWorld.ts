@@ -1,0 +1,65 @@
+import * as THREE from 'three'
+
+import type { WorldDefinition, WorldRuntime } from '../types'
+import { placeLandmark } from '../shared/landmarkPlacement'
+import { readWorldAmbient } from '../shared/softMist'
+import { createTidalSurface } from './tidalSurface'
+import { createTidalWater } from './tidalWater'
+import { createTideState, updateTideState, type TideState } from './tidalTide'
+
+/**
+ * 潮汐滩涂的世界。
+ *
+ * 结构：一张地表网格（高地、海堤、盐沼、泥滩、潮沟、小岛同一个高度场）+ 一片随潮位
+ * 升降的浊水海面。所有跟潮水有关的东西每帧从同一个 `TideState` 读数（设计稿 §3）。
+ *
+ * 后续阶段往这里加：盐沼植被、竹桩阵、栈道（T3），生物与搁浅的船（T4）。
+ */
+export interface TidalPart {
+  update?(state: TideState, time: number): void
+  dispose(): void
+}
+
+export function createTidalFlatsWorld(definition: Readonly<WorldDefinition>): WorldRuntime {
+  const root = new THREE.Group()
+  root.name = '潮汐滩涂'
+  const tide = createTideState()
+  const surface = createTidalSurface()
+  const water = createTidalWater()
+  root.add(surface.mesh, water.mesh)
+
+  const islet = new THREE.Group()
+  islet.name = '礁石小岛'
+  placeLandmark(islet, definition, 'tidal-flats-islet')
+  root.add(islet)
+
+  const parts: TidalPart[] = []
+
+  let disposed = false
+  const runtime: WorldRuntime = {
+    root,
+    update(time) {
+      if (disposed || !Number.isFinite(time)) return
+      updateTideState(tide, readWorldAmbient(root))
+      surface.update(tide, time)
+      water.update(tide, time)
+      for (const part of parts) part.update?.(tide, time)
+    },
+    dispose() {
+      if (disposed) return
+      disposed = true
+      surface.geometry.dispose()
+      surface.material.dispose()
+      surface.creekTexture.dispose()
+      water.geometry.dispose()
+      water.material.dispose()
+      water.heightTexture.dispose()
+      for (const part of parts) part.dispose()
+      root.removeFromParent()
+      root.clear()
+    },
+  }
+  // 建好就先按当前环境推一次，第一帧不会是"潮位 0、没有倒影"的默认值。
+  runtime.update(0)
+  return runtime
+}
