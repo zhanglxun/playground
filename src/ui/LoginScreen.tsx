@@ -264,7 +264,13 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
       window.removeEventListener('click', resume)
     }
   }, [soundOn, soundStarted])
-  useEffect(() => () => ambienceRef.current?.dispose(), [])
+  useEffect(
+    () => () => {
+      ambienceRef.current?.dispose()
+      ambienceRef.current = null
+    },
+    [],
+  )
   useEffect(() => {
     if (signedIn) ambienceRef.current?.setEnabled(false)
   }, [signedIn])
