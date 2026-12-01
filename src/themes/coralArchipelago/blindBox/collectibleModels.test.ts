@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { BOX_EGGS, MECHA_ROBOTS, TOYS } from './toyCatalog'
+import { BOX_EGGS, MECHA_PARTS, MECHA_ROBOTS, TOYS } from './toyCatalog'
 import { eggKit, toyKit, vehicleKit } from './toyModels'
-import { robotKit } from './robotModels'
+import { robotKit, robotPartKit } from './robotModels'
 
 function checkModel(kit: ReturnType<typeof toyKit>) {
   const geometry = kit.build()
@@ -31,11 +31,12 @@ describe('盲盒模型', () => {
     expect(tip).toBeGreaterThan(0)
     expect(root).toBeGreaterThan(tip * 3)
   })
-  it('六位角色都有整机和各自的变形形态', () => {
-    expect(MECHA_ROBOTS).toHaveLength(6)
+  it('21 位角色都有整机、蓝图零件和各自的变形形态', () => {
+    expect(MECHA_ROBOTS).toHaveLength(21)
     for (const robot of MECHA_ROBOTS) {
       checkModel(robotKit(robot))
       checkModel(vehicleKit(robot))
+      for (const part of MECHA_PARTS) checkModel(robotPartKit(robot, part))
     }
   })
 })

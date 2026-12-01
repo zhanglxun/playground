@@ -67,22 +67,122 @@ function DinoIcon({ kind, palette: p }: { kind: DinoKind; palette: ToyPalette })
   </g>
 }
 function RobotIcon({ robot }: { robot: MechaRobot }) {
-  const p = robot.palette, form = robot.vehicleForm
+  const p = robot.palette, form = robot.vehicleForm, id = robot.id
+  const eye = id === 'mecha-9' ? p.trim : id === 'mecha-18' ? p.trim : robot.faction === 'autobot' ? '#7ad6ff' : '#f45050'
+  const headColor =
+    form === 'truck' || form === 'jet' || form === 'muscle-car'
+      ? (id === 'mecha-7' || id === 'mecha-10' ? p.primary : p.secondary)
+      : id === 'mecha-12' || id === 'mecha-13' || id === 'mecha-16'
+        ? p.secondary
+        : id === 'mecha-15' || id === 'mecha-18' || id === 'mecha-21'
+          ? p.accent
+          : id === 'mecha-17' || id === 'mecha-20'
+            ? p.trim
+            : p.primary
+  const legColor =
+    id === 'mecha-15' || id === 'mecha-21'
+      ? p.accent
+      : id === 'mecha-17' || id === 'mecha-20'
+        ? p.trim
+        : id === 'mecha-10' || id === 'mecha-11' || id === 'mecha-13' || id === 'mecha-14' || id === 'mecha-16' || id === 'mecha-19'
+          ? p.primary
+          : p.secondary
+  const armUpper = id === 'mecha-13' ? p.secondary : p.primary
+  const armLower =
+    id === 'mecha-12'
+      ? p.accent
+      : id === 'mecha-13' || id === 'mecha-15' || id === 'mecha-17' || id === 'mecha-19' || id === 'mecha-21'
+        ? p.primary
+        : p.secondary
   return <g>
-    {form === 'jet' && <path d="M30 24 L11 15 L18 32 L30 36 M66 24 L85 15 L78 32 L66 36" fill={p.secondary} />}
+    {/* Back kibble: wings, spoilers, rotors, cannons, dino frills */}
+    {form === 'jet' && <path d="M30 24 L11 15 L18 32 L30 36 M66 24 L85 15 L78 32 L66 36" fill={id === 'mecha-8' ? p.primary : p.secondary} />}
+    {id === 'mecha-8' && <path d="M14 19 L28 26 M82 19 L68 26" stroke={p.trim} strokeWidth="2.5" />}
+    {form === 'jet' && (id === 'mecha-7' || id === 'mecha-8') && <path d="M34 21 V13 H39 V21 M57 21 V13 H62 V21" fill={p.secondary} />}
     {form === 'tank' && <path d="M73 31 H90 V36 H73 Z" fill={p.accent} />}
     {form === 'cassette' && <path d="M27 24 V13 H33 V25" fill={p.accent} />}
     {form === 'truck' && <path d="M28 26 V12 M68 26 V12" stroke={p.accent} strokeWidth="3" />}
-    <path d="M38 18 V8 H58 V18 L62 21 H34 Z" fill={form === 'truck' || form === 'jet' ? p.secondary : p.primary} />
-    <path d="M41 11 H55 V17 H41 Z" fill={p.accent}/><path d="M42 12 H54" stroke={robot.faction === 'autobot' ? '#7ad6ff' : '#f45050'} strokeWidth="2" />
-    {(form === 'truck' || form === 'jet' || form === 'cassette') && <path d="M38 10 V4 H41 V10 M55 10 V4 H58 V10" fill={p.secondary} />}
-    <path d="M34 21 H62 V40 H34 Z" fill={p.primary}/>
-    {form === 'cassette' ? <g><rect x="39" y="25" width="18" height="10" fill={p.accent}/><circle cx="44" cy="30" r="2" fill="#263039"/><circle cx="52" cy="30" r="2" fill="#263039"/></g> : form === 'jet' ? <path d="M40 24 H56 L48 35 Z" fill={p.trim}/> : form === 'tank' ? <path d="M39 25 H57 V34 H39 Z M41 28 H55 M41 31 H55" fill={p.accent} stroke={p.secondary}/> : <g fill="#8fd3ff"><rect x="37" y="24" width="9" height="8"/><rect x="50" y="24" width="9" height="8"/></g>}
-    <path d="M23 23 H34 V33 H31 V45 H24 Z M62 23 H73 V45 H66 V33 H62 Z" fill={p.primary}/>
-    <path d="M24 35 H31 V43 H24 Z M65 35 H72 V43 H65 Z" fill={p.secondary}/>
-    <path d="M36 40 H60 V45 H36 Z M36 45 H47 V57 H36 Z M49 45 H60 V57 H49 Z" fill={p.secondary}/>
-    <path d="M35 56 H47 V60 H33 Z M49 56 H61 L63 60 H49 Z" fill="#263039"/>
-    {form === 'ambulance' && <path d="M48 25 V33 M44 29 H52" stroke="#d42a2a" strokeWidth="2"/>}
+    {form === 'muscle-car' && <path d="M31 24 L13 13 L19 29 L31 33 M65 24 L83 13 L77 29 L65 33" fill={p.primary} stroke={p.secondary} strokeWidth="1" />}
+    {form === 'helicopter' && <path d="M22 10 L74 36 M74 10 L22 36" stroke={p.secondary} strokeWidth="3.5" strokeLinecap="round" />}
+    {form === 'helicopter' && <path d="M22 10 L27 12.5 M74 10 L69 12.5" stroke={p.trim} strokeWidth="3.5" />}
+    {form === 'sports-car' && <path d="M25 22 V12 H31 V22" fill={p.accent} />}
+    {form === 'super-car' && <path d="M32 21 V11 H38 V21 M58 21 V11 H64 V21" fill={p.accent} />}
+    {form === 'mecha-trex' && <path d="M31 23 L13 14 L18 33 L31 34 M65 23 L83 14 L78 33 L65 34" fill={p.primary} stroke={p.secondary} strokeWidth="1.2" />}
+    {form === 'heavy-jet' && <>
+      <path d="M30 25 L13 19 L17 34 L30 35 M66 25 L83 19 L79 34 L66 35" fill={p.primary} />
+      <rect x="27" y="7" width="4" height="17" fill={p.accent} />
+    </>}
+    {form === 'future-truck' && <path d="M34 24 L15 9 L24 28 L34 31 M62 24 L81 9 L72 28 L62 31" fill={p.accent} />}
+    {form === 'gorilla' && <path d="M29 22 V13 H34 V22 M62 22 V13 H67 V22" fill={p.secondary} />}
+    {form === 'space-jet' && <>
+      <path d="M32 23 L8 15 L15 34 L32 35 M64 23 L88 15 L81 34 L64 35" fill={p.primary} stroke={p.secondary} strokeWidth="1.5" />
+      <rect x="33" y="10" width="6" height="13" fill={p.secondary} />
+      <rect x="57" y="10" width="6" height="13" fill={p.secondary} />
+    </>}
+    {form === 'mecha-triceratops' && <path d="M32 22 L28 7 L38 4 L48 6 L58 4 L68 7 L64 22 Z" fill={p.primary} stroke={p.accent} strokeWidth="1.8" />}
+    {form === 'mecha-bronto' && <path d="M31 23 L10 16 L16 36 L31 36 M65 23 L86 16 L80 36 L65 36" fill={p.primary} stroke={p.secondary} strokeWidth="1.5" />}
+
+    {/* Head */}
+    <path d="M38 18 V8 H58 V18 L62 21 H34 Z" fill={headColor} />
+    {id === 'mecha-9' ? (
+      <>
+        <path d="M37 13 V5 H40 V13 M56 13 V5 H59 V13" fill={p.primary} />
+        <rect x="41" y="10" width="14" height="7" fill="#1d222c" />
+        <circle cx="48" cy="13.5" r="2.6" fill={p.trim} />
+      </>
+    ) : (
+      <>
+        <path d="M41 11 H55 V17 H41 Z" fill={id === 'mecha-10' ? p.secondary : id === 'mecha-17' || id === 'mecha-18' || id === 'mecha-19' || id === 'mecha-20' || id === 'mecha-21' || id === 'mecha-15' || id === 'mecha-16' ? '#c5cdd4' : p.accent} />
+        <path d="M42 12.5 H54" stroke={eye} strokeWidth="2.2" />
+      </>
+    )}
+    {(form === 'truck' || form === 'jet' || form === 'cassette' || form === 'gorilla' || form === 'space-jet') && (
+      <path d="M38 10 V4 H41 V10 M55 10 V4 H58 V10" fill={id === 'mecha-19' ? p.secondary : headColor} />
+    )}
+    {form === 'super-car' && <path d="M36 16 L34 4 L40 9 V16 M60 16 L62 4 L56 9 V16" fill={p.primary} />}
+    {form === 'hatchback' && <path d="M38 11 L30 5 L34 13 M58 11 L66 5 L62 13" fill={p.primary} stroke={p.accent} strokeWidth="1" />}
+    {form === 'muscle-car' && <path d="M39 9 L35 3 L43 8 M57 9 L61 3 L53 8" fill={p.primary} />}
+
+    {/* Torso */}
+    <path d="M34 21 H62 V40 H34 Z" fill={id === 'mecha-15' || id === 'mecha-16' || id === 'mecha-20' || id === 'mecha-21' ? p.secondary : p.primary} />
+    {form === 'cassette' ? (
+      <g><rect x="39" y="25" width="18" height="10" fill={p.accent} /><circle cx="44" cy="30" r="2" fill="#263039" /><circle cx="52" cy="30" r="2" fill="#263039" /></g>
+    ) : form === 'jet' ? (
+      <path d="M40 24 H56 L48 35 Z" fill={p.trim} />
+    ) : form === 'tank' ? (
+      <path d="M39 25 H57 V34 H39 Z M41 28 H55 M41 31 H55" fill={p.accent} stroke={p.secondary} />
+    ) : form === 'laser-cannon' ? (
+      <path d="M38 24 H58 L55 34 H41 Z" fill={p.secondary} stroke={p.accent} strokeWidth="1.2" />
+    ) : form === 'future-truck' ? (
+      <path d="M38 35 L43 24 L48 31 L53 24 L58 35 Z" fill={p.accent} />
+    ) : form === 'mecha-trex' ? (
+      <rect x="40" y="24" width="16" height="10" fill={p.primary} stroke={p.accent} strokeWidth="1" />
+    ) : form === 'heavy-jet' ? (
+      <rect x="40" y="24" width="16" height="11" fill={p.primary} />
+    ) : form === 'gorilla' ? (
+      <g fill={p.secondary}><rect x="37" y="23" width="9" height="9" /><rect x="50" y="23" width="9" height="9" /></g>
+    ) : form === 'space-jet' ? (
+      <g><rect x="37" y="23" width="22" height="10" fill={p.secondary} /><rect x="44" y="24" width="8" height="8" fill={p.trim} /></g>
+    ) : form === 'mecha-bronto' ? (
+      <rect x="36" y="33" width="24" height="7" fill={p.trim} />
+    ) : (
+      <g fill="#8fd3ff"><rect x="37" y="24" width="9" height="8" /><rect x="50" y="24" width="9" height="8" /></g>
+    )}
+
+    {/* Arms + weapons */}
+    <path d="M23 23 H34 V33 H31 V45 H24 Z M62 23 H73 V45 H66 V33 H62 Z" fill={armUpper} />
+    <path d="M24 35 H31 V43 H24 Z M65 35 H72 V43 H65 Z" fill={armLower} />
+    {id === 'mecha-9' && <rect x="66" y="37" width="6" height="12" fill={p.secondary} stroke={p.trim} strokeWidth="1" />}
+    {(id === 'mecha-7' || id === 'mecha-8') && <path d="M21 27 V40 M75 27 V40" stroke={p.accent} strokeWidth="2.5" />}
+    {form === 'hatchback' && <rect x="17" y="31" width="7" height="14" fill={p.accent} />}
+    {form === 'mecha-trex' && <path d="M21 44 L17 26 L23 28 L25 44 Z" fill={p.trim} />}
+    {form === 'future-truck' && <path d="M22 33 V44 M74 33 V44" stroke="#dce2e8" strokeWidth="2.5" />}
+    {form === 'gorilla' && <path d="M21 38 L17 48 M75 38 L79 48" stroke="#dce2e8" strokeWidth="2" />}
+
+    {/* Legs */}
+    <path d="M36 40 H60 V45 H36 Z M36 45 H47 V57 H36 Z M49 45 H60 V57 H49 Z" fill={legColor} />
+    <path d="M35 56 H47 V60 H33 Z M49 56 H61 L63 60 H49 Z" fill="#263039" />
+    {form === 'ambulance' && <path d="M48 25 V33 M44 29 H52" stroke="#d42a2a" strokeWidth="2" />}
   </g>
 }
 

@@ -24,13 +24,13 @@ const hue = (hex: string) => {
   return hsl.h * 360
 }
 
-describe('玩具表（规划 1.15.0 B1）', () => {
-  it('is built at full size: 24 transformer parts, 12 cars, 10 dinosaurs = 46 from boxes, plus 8 space toys from capsules', () => {
-    expect(BOX_TOYS).toHaveLength(46)
-    expect(TOYS).toHaveLength(54)
+describe('玩具表（规划 1.15.0 B1 + 角色扩充）', () => {
+  it('is built at full size: 84 transformer parts, 12 cars, 10 dinosaurs = 106 from boxes, plus 8 space toys from capsules', () => {
+    expect(BOX_TOYS).toHaveLength(106)
+    expect(TOYS).toHaveLength(114)
     const count = (series: string, tier?: string) =>
       TOYS.filter((toy) => toy.series === series && (!tier || toy.tier === tier)).length
-    expect(count('mecha')).toBe(24)
+    expect(count('mecha')).toBe(84)
     expect([count('car', 'common'), count('car', 'rare'), count('car', 'hidden')]).toEqual([6, 4, 2])
     expect([count('dino', 'common'), count('dino', 'rare'), count('dino', 'hidden')]).toEqual([5, 4, 1])
     expect(count('mecha', 'hidden')).toBe(0)
@@ -78,10 +78,10 @@ describe('玩具表（规划 1.15.0 B1）', () => {
 })
 
 describe('变形金刚：名字、阵营、配色、变形形态对得上（2026-11-06 用户硬要求）', () => {
-  it('has 3 Autobots and 3 Decepticons, each with 4 parts and a unique name', () => {
-    expect(MECHA_ROBOTS.filter((robot) => robot.faction === 'autobot')).toHaveLength(3)
-    expect(MECHA_ROBOTS.filter((robot) => robot.faction === 'decepticon')).toHaveLength(3)
-    expect(new Set(MECHA_ROBOTS.map((robot) => robot.robotName)).size).toBe(6)
+  it('has 12 Autobots and 9 Decepticons, each with 4 parts and a unique name', () => {
+    expect(MECHA_ROBOTS.filter((robot) => robot.faction === 'autobot')).toHaveLength(12)
+    expect(MECHA_ROBOTS.filter((robot) => robot.faction === 'decepticon')).toHaveLength(9)
+    expect(new Set(MECHA_ROBOTS.map((robot) => robot.robotName)).size).toBe(21)
     for (const robot of MECHA_ROBOTS)
       expect(TOYS.filter((toy) => toy.mecha?.robot === robot).map((toy) => toy.mecha!.part)).toEqual(
         MECHA_PARTS,
@@ -99,6 +99,21 @@ describe('变形金刚：名字、阵营、配色、变形形态对得上（2026
       威震天: ['decepticon', 'tank'],
       红蜘蛛: ['decepticon', 'jet'],
       声波: ['decepticon', 'cassette'],
+      闹翻天: ['decepticon', 'jet'],
+      惊天雷: ['decepticon', 'jet'],
+      震荡波: ['decepticon', 'laser-cannon'],
+      粉碎: ['decepticon', 'muscle-car'],
+      反弹球: ['decepticon', 'helicopter'],
+      横炮: ['autobot', 'sports-car'],
+      飞毛腿: ['autobot', 'super-car'],
+      飞过山: ['autobot', 'hatchback'],
+      钢索: ['autobot', 'mecha-trex'],
+      闪电: ['decepticon', 'heavy-jet'],
+      补天士: ['autobot', 'future-truck'],
+      擎天圣: ['autobot', 'gorilla'],
+      天火: ['autobot', 'space-jet'],
+      铁渣: ['autobot', 'mecha-triceratops'],
+      淤泥: ['autobot', 'mecha-bronto'],
     })
   })
 
@@ -111,15 +126,20 @@ describe('变形金刚：名字、阵营、配色、变形形态对得上（2026
       const size = geometry.boundingBox!.getSize(new THREE.Vector3())
       sizes.set(robot.vehicleForm, size.toArray().map((v) => v.toFixed(2)).join(','))
     }
-    // 卡车、小轿车、救护车、坦克、战机、录音机的外形尺寸各不一样（不会是同一个模型换色）。
-    expect(new Set(sizes.values()).size).toBe(6)
-    // 战机比卡车扁而宽（翼展），录音机比坦克高而薄：抽查两对。
+    // 19 种变形形态的外形尺寸各不一样（不会是同一个模型换色）。
+    expect(new Set(sizes.values()).size).toBe(19)
+    // 战机比卡车扁而宽（翼展），机械雷龙比机械三角龙高：抽查两对。
     const jet = vehicleKit(MECHA_ROBOTS.find((robot) => robot.vehicleForm === 'jet')!).build()
     const truck = vehicleKit(MECHA_ROBOTS.find((robot) => robot.vehicleForm === 'truck')!).build()
     const jetSize = jet.boundingBox!.getSize(new THREE.Vector3())
     const truckSize = truck.boundingBox!.getSize(new THREE.Vector3())
     expect(jetSize.x).toBeGreaterThan(truckSize.x)
     expect(jetSize.y).toBeLessThan(truckSize.y)
+    const bronto = vehicleKit(MECHA_ROBOTS.find((robot) => robot.vehicleForm === 'mecha-bronto')!).build()
+    const trike = vehicleKit(MECHA_ROBOTS.find((robot) => robot.vehicleForm === 'mecha-triceratops')!).build()
+    expect(bronto.boundingBox!.getSize(new THREE.Vector3()).y).toBeGreaterThan(
+      trike.boundingBox!.getSize(new THREE.Vector3()).y,
+    )
   })
 
   it('keeps faction emblems in faction colours: Autobots red, Decepticons purple', () => {
@@ -162,15 +182,37 @@ describe('变形金刚：名字、阵营、配色、变形形态对得上（2026
     expect(near(hue(named('威震天').secondary), 270)).toBe(true) // 紫
     expect(near(hue(named('红蜘蛛').secondary), 0)).toBe(true) // 红
     expect(near(hue(named('声波').primary), 228)).toBe(true) // 深蓝
+    expect(new THREE.Color(named('闹翻天').primary).getHSL({ h: 0, s: 0, l: 0 }).l).toBeLessThan(0.2) // 黑
+    expect(near(hue(named('闹翻天').secondary), 270)).toBe(true) // 紫
+    expect(near(hue(named('惊天雷').primary), 215)).toBe(true) // 蓝
+    expect(near(hue(named('震荡波').primary), 270)).toBe(true) // 紫
+    expect(near(hue(named('震荡波').trim), 50)).toBe(true) // 黄独眼
+    expect(near(hue(named('粉碎').primary), 0)).toBe(true) // 红
+    expect(near(hue(named('反弹球').primary), 215)).toBe(true) // 蓝
+    expect(near(hue(named('横炮').primary), 0)).toBe(true) // 红
+    expect(near(hue(named('飞毛腿').primary), 47)).toBe(true) // 黄
+    expect(near(hue(named('飞过山').primary), 0)).toBe(true) // 红
+    expect(near(hue(named('钢索').secondary), 45)).toBe(true) // 金胸
+    expect(near(hue(named('闪电').secondary), 270)).toBe(true) // 紫
+    expect(near(hue(named('补天士').primary), 0)).toBe(true) // 红
+    expect(near(hue(named('补天士').accent), 46)).toBe(true) // 金尾翼
+    expect(new THREE.Color(named('擎天圣').primary).getHSL({ h: 0, s: 0, l: 0 }).l).toBeLessThan(0.22) // 黑
+    expect(new THREE.Color(named('天火').primary).getHSL({ h: 0, s: 0, l: 0 }).l).toBeGreaterThan(0.9) // 白
+    expect(near(hue(named('铁渣').secondary), 0)).toBe(true) // 红胸
+    expect(near(hue(named('淤泥').secondary), 45)).toBe(true) // 金胸颈
   })
 
   it('keeps every player-visible character name inside toyNames.ts only', () => {
-    const folder = join(__dirname)
-    const sources = readdirSync(folder).filter(
-      (file) => file.endsWith('.ts') && !file.endsWith('.test.ts') && file !== 'toyNames.ts',
-    )
-    for (const file of sources) {
-      const text = readFileSync(join(folder, file), 'utf8')
+    const collect = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const full = join(dir, entry.name)
+        if (entry.isDirectory()) return collect(full)
+        return entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts') && entry.name !== 'toyNames.ts'
+          ? [full]
+          : []
+      })
+    for (const file of collect(__dirname)) {
+      const text = readFileSync(file, 'utf8')
       for (const name of [...ROBOT_NAMES, '变形金刚', '汽车人', '霸天虎'])
         expect(text.includes(name), `${file} 写死了「${name}」`).toBe(false)
     }
@@ -260,8 +302,8 @@ describe('开箱抽取（规划 §3.4）', () => {
   })
 })
 
-describe('S0：集齐 46 件要多久（规划 §12.1）', () => {
-  it('needs on the order of a hundred-plus boxes and several hours with the freighter throttle', () => {
+describe('S0：集齐 106 件要多久（规划 §12.1）', () => {
+  it('needs on the order of several hundred boxes with the freighter throttle', () => {
     const runs = Array.from({ length: 200 }, (_, i) => simulateCollection(seededRandom(1000 + i)))
     const boxes = runs.map((run) => run.boxes)
     const minutes = runs.map((run) => run.minutes)
@@ -280,9 +322,9 @@ describe('S0：集齐 46 件要多久（规划 §12.1）', () => {
     // 约 15 只一趟（3 + 12），一趟约 29 分钟：箱数和分钟数的比例就该在 0.4～0.6 只/分钟。
     expect(summary.boxesMedian / summary.minutesMedian).toBeGreaterThan(0.4)
     expect(summary.boxesMedian / summary.minutesMedian).toBeLessThan(0.65)
-    // 「100 多只箱子」那一档，不会一晚集齐，也不会无穷远。
-    expect(summary.boxesMedian).toBeGreaterThan(100)
-    expect(summary.boxesMedian).toBeLessThan(400)
+    // 角色扩充到 21 台（106 件货轮盲盒）后，保持原随机规则下在数百至一千多只箱子内可集齐。
+    expect(summary.boxesMedian).toBeGreaterThan(400)
+    expect(summary.boxesMedian).toBeLessThan(1500)
   })
 
   it('an airdrop crate is never empty and leaves the empty-streak untouched', () => {

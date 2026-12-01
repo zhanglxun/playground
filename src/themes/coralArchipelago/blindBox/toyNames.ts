@@ -19,8 +19,30 @@ export const FACTION_NAMES = {
   decepticon: '霸天虎',
 } as const
 
-/** 变形金刚：按 `MECHA_ROBOTS` 的顺序（1～6）。 */
-export const ROBOT_NAMES = ['擎天柱', '大黄蜂', '救护车', '威震天', '红蜘蛛', '声波'] as const
+/** 变形金刚：按 `MECHA_ROBOTS` 的顺序（1～21）。 */
+export const ROBOT_NAMES = [
+  '擎天柱',
+  '大黄蜂',
+  '救护车',
+  '威震天',
+  '红蜘蛛',
+  '声波',
+  '闹翻天',
+  '惊天雷',
+  '震荡波',
+  '粉碎',
+  '反弹球',
+  '横炮',
+  '飞毛腿',
+  '飞过山',
+  '钢索',
+  '闪电',
+  '补天士',
+  '擎天圣',
+  '天火',
+  '铁渣',
+  '淤泥',
+] as const
 
 export const PART_NAMES = { head: '头', torso: '身', arms: '臂', legs: '腿' } as const
 
@@ -32,6 +54,19 @@ export const VEHICLE_FORM_NAMES = {
   tank: '坦克',
   jet: '喷气战斗机',
   cassette: '录音机',
+  'laser-cannon': '激光炮',
+  'muscle-car': '肌肉跑车',
+  helicopter: '武装直升机',
+  'sports-car': '超级跑车',
+  'super-car': '改装跑车',
+  hatchback: '小跑车',
+  'mecha-trex': '机械霸王龙',
+  'heavy-jet': '重装战机',
+  'future-truck': '未来战车',
+  gorilla: '机械猩猩',
+  'space-jet': '太空战机',
+  'mecha-triceratops': '机械三角龙',
+  'mecha-bronto': '机械雷龙',
 } as const
 
 /** 赛车：`car-01` … `car-10`，加两辆隐藏款 `car-11-gold`、`car-12-gold`。 */

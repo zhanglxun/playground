@@ -204,13 +204,13 @@ describe('图鉴「盲盒」分类（规划 1.15.0 B3）', () => {
     const html = view(null)
     expect(html).toContain('盲盒')
     expect(html).toContain('变形金刚')
-    expect(html).toMatch(/变形金刚<small[^>]*>2\/24/)
+    expect(html).toMatch(/变形金刚<small[^>]*>2\/84/)
     expect(html).toMatch(/赛车<small[^>]*>1\/12/)
     expect(html).toMatch(/恐龙<small[^>]*>1\/10/)
     expect(html).toMatch(/航天<small[^>]*>0\/8/)
     expect(html).toMatch(/空箱彩蛋<small[^>]*>1\/6/)
-    // 顶上总进度：玩具 4 / 54（彩蛋不算；航天 8 件只从发射回收舱里开出来）。
-    expect(html).toContain('🎁 盲盒 4/54')
+    // 顶上总进度：玩具 4 / 114（彩蛋不算；航天 8 件只从发射回收舱里开出来）。
+    expect(html).toContain('🎁 盲盒 4/114')
   })
 
   it('opens the hidden car straight from the card, gold-framed, with how many times it was opened', () => {

@@ -1,4 +1,5 @@
 import { MeshKit } from './meshKit'
+import { CUSTOM_ROBOTS } from './robots'
 import { FACTION_EMBLEMS, type MechaPart, type MechaRobot } from './toyCatalog'
 
 const DARK = '#252c39'
@@ -85,19 +86,25 @@ function legs(k: MeshKit, r: MechaRobot) {
   }
 }
 const BUILDERS: Record<MechaPart, (kit: MeshKit, robot: MechaRobot) => void> = { head, torso, arms, legs }
+function buildPartBody(kit: MeshKit, robot: MechaRobot, part: MechaPart): void {
+  const custom = CUSTOM_ROBOTS[robot.id]
+  if (custom) custom[part](kit, robot)
+  else BUILDERS[part](kit, robot)
+}
 export function buildRobotPart(kit: MeshKit, robot: MechaRobot, part: MechaPart): void {
-  BUILDERS[part](kit, robot)
+  buildPartBody(kit, robot, part)
   const badge = FACTION_EMBLEMS[robot.faction]
-  if (part === 'head') kit.box([0, 0.28, 0.14], [0.05, 0.035, 0.012], badge)
-  if (part === 'arms') kit.box([0.3, 0.49, 0.132], [0.05, 0.05, 0.012], badge)
-  if (part === 'legs') kit.box([0, 0.57, 0.11], [0.05, 0.05, 0.012], badge)
+  const custom = CUSTOM_ROBOTS[robot.id]?.badges
+  if (part === 'head') kit.box(custom?.head ?? [0, 0.28, 0.14], [0.05, 0.035, 0.012], badge)
+  if (part === 'arms') kit.box(custom?.arms ?? [0.3, 0.49, 0.132], [0.05, 0.05, 0.012], badge)
+  if (part === 'legs') kit.box(custom?.legs ?? [0, 0.57, 0.11], [0.05, 0.05, 0.012], badge)
 }
 export function robotKit(robot: MechaRobot): MeshKit {
   const kit = new MeshKit()
-  legs(kit, robot)
-  kit.group([0, 0.62, 0], [0, 0, 0], () => torso(kit, robot))
-  kit.group([0, 0.58, 0], [0, 0, 0], () => arms(kit, robot))
-  kit.group([0, 1.12, 0], [0, 0, 0], () => head(kit, robot))
+  buildPartBody(kit, robot, 'legs')
+  kit.group([0, 0.62, 0], [0, 0, 0], () => buildPartBody(kit, robot, 'torso'))
+  kit.group([0, 0.58, 0], [0, 0, 0], () => buildPartBody(kit, robot, 'arms'))
+  kit.group([0, 1.12, 0], [0, 0, 0], () => buildPartBody(kit, robot, 'head'))
   return kit
 }
 
@@ -107,9 +114,9 @@ export function robotKit(robot: MechaRobot): MeshKit {
  */
 export function robotPartKit(robot: MechaRobot, part: MechaPart): MeshKit {
   const kit = new MeshKit()
-  if (part === 'legs') legs(kit, robot)
-  else if (part === 'torso') kit.group([0, 0.62, 0], [0, 0, 0], () => torso(kit, robot))
-  else if (part === 'arms') kit.group([0, 0.58, 0], [0, 0, 0], () => arms(kit, robot))
-  else kit.group([0, 1.12, 0], [0, 0, 0], () => head(kit, robot))
+  if (part === 'legs') buildPartBody(kit, robot, 'legs')
+  else if (part === 'torso') kit.group([0, 0.62, 0], [0, 0, 0], () => buildPartBody(kit, robot, 'torso'))
+  else if (part === 'arms') kit.group([0, 0.58, 0], [0, 0, 0], () => buildPartBody(kit, robot, 'arms'))
+  else kit.group([0, 1.12, 0], [0, 0, 0], () => buildPartBody(kit, robot, 'head'))
   return kit
 }
