@@ -4,6 +4,7 @@ import type { WorldDefinition, WorldRuntime } from '../types'
 import { placeLandmark } from '../shared/landmarkPlacement'
 import { readWorldAmbient } from '../shared/softMist'
 import { createTidalBoats } from './tidalBoats'
+import { createTidalFlora } from './tidalFlora'
 import { createTidalLife } from './tidalLife'
 import { createTidalScenery } from './tidalScenery'
 import { createTidalSurface } from './tidalSurface'
@@ -43,7 +44,8 @@ export function createTidalFlatsWorld(definition: Readonly<WorldDefinition>): Wo
   life.group.userData.sceneElementId = 'tidal-flats-life'
   const boats = createTidalBoats()
   boats.group.userData.sceneElementId = 'tidal-flats-boats'
-  root.add(life.group, boats.group)
+  const flora = createTidalFlora()
+  root.add(life.group, boats.group, flora.group)
 
   const parts: TidalPart[] = [
     {
@@ -55,6 +57,7 @@ export function createTidalFlatsWorld(definition: Readonly<WorldDefinition>): Wo
     },
     life,
     boats,
+    { update: (_state, time) => flora.update(time), dispose: () => flora.dispose() },
   ]
 
   let disposed = false

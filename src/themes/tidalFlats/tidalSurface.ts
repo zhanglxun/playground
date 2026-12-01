@@ -145,15 +145,22 @@ export interface TidalSurface {
 export function createTidalSurface(): TidalSurface {
   // 高地是平的、远处是海，只有盐沼到外缘沙脊需要细网格（潮沟壁要采得到）。
   const xs = sampleAxis(
-    [[-190, 190, 1.25]],
-    [-860, -420, -300, -240, -205, 205, 240, 300, 420, 860],
+    [
+      [-266, -190, 2],
+      [-190, 190, 1.35],
+      [190, 266, 2],
+    ],
+    [-860, -560, -420, -330, 330, 420, 560, 860],
   )
   const zs = sampleAxis(
     [
-      [-230, -100, 3],
+      [-236, -128, 6],
+      [-128, -100, 3],
       [-100, -90, 1.5],
-      [-90, 112, 1],
-      [112, 196, 2],
+      [-90, 64, 1],
+      [64, 108, 1.5],
+      // 外海海床被几乎不透明的浊水盖住，网格可以很粗。
+      [108, 196, 4],
     ],
     [-860, -520, -380, -300, 240, 300, 380, 860],
   )
@@ -195,7 +202,7 @@ export function createTidalSurface(): TidalSurface {
   const position = geometry.getAttribute('position'),
     normal = geometry.getAttribute('normal')
   for (let i = 0; i < normal.count; i++)
-    if (Math.abs(position.getX(i)) > 200 || position.getZ(i) > 200 || position.getZ(i) < -240)
+    if (Math.abs(position.getX(i)) > 270 || position.getZ(i) > 200 || position.getZ(i) < -240)
       normal.setXYZ(i, 0, 1, 0)
 
   // 潮沟图：R = 沟心剖面，G = 两岸湿泥带。细沟（几何采不到的）全靠它画出来。
@@ -317,6 +324,19 @@ export function createTidalSurface(): TidalSurface {
         if (upland > 0.001) {
           float g = tfDual(p, 0.08);
           vec3 grass = diffuseColor.rgb * (0.92 + 0.14 * g) * mix(vec3(0.96, 1.0, 0.98), vec3(1.05, 1.02, 0.9), smoothstep(0.4, 0.8, tfNoise(p * 0.03)));
+          // 草丛斑：约 0.7 单位一丛的深浅（拉近读成一簇簇草，远看是细颗粒）。
+          vec2 tuftCell = floor(p * 1.4);
+          vec2 tuftCentre = 0.25 + 0.5 * vec2(tfHash(tuftCell + 2.3), tfHash(tuftCell + 6.1));
+          float tuft = 1.0 - smoothstep(0.2, 0.42, length(fract(p * 1.4) - tuftCentre));
+          grass *= 1.0 + (tfHash(tuftCell + 4.4) < 0.5 ? -0.07 : 0.05) * tuft;
+          // 野花：白三叶与蒲公英黄，都是小圆点，只在几片区域里成片出现（宁少勿多）。
+          vec2 flowerCell = floor(p * 2.6);
+          vec2 flowerCentre = 0.2 + 0.6 * vec2(tfHash(flowerCell + 1.3), tfHash(flowerCell + 9.1));
+          float flowerDot = 1.0 - smoothstep(0.08, 0.15, length(fract(p * 2.6) - flowerCentre));
+          float meadow = smoothstep(0.58, 0.72, tfNoise(p * 0.025 + 20.0) * 0.7 + tfNoise(p * 0.08) * 0.3);
+          float roll = tfHash(flowerCell + 5.5);
+          grass = mix(grass, vec3(0.86, 0.86, 0.8), flowerDot * meadow * step(0.62, roll));
+          grass = mix(grass, vec3(0.88, 0.7, 0.16), flowerDot * meadow * step(0.9, roll) * step(roll, 0.97));
           diffuseColor.rgb = mix(diffuseColor.rgb, grass, upland);
         }
         // —— 礁石：高潮线以下是深色水渍、藤壶白点；以上有一点橙黄地衣 ——
@@ -359,8 +379,8 @@ export function createTidalSurface(): TidalSurface {
         .replace(
           '#include <roughnessmap_fragment>',
           `#include <roughnessmap_fragment>
-          roughnessFactor = mix(roughnessFactor, 0.34, tfWet);
-          roughnessFactor = mix(roughnessFactor, 0.14, tfStanding);`,
+          roughnessFactor = mix(roughnessFactor, 0.62, tfWet);
+          roughnessFactor = mix(roughnessFactor, 0.24, tfStanding);`,
         )
         .replace(
           '#include <normal_fragment_maps>',
@@ -394,7 +414,9 @@ export function createTidalSurface(): TidalSurface {
         {
           // 天色倒影：正交相机看过去的入射角是固定的，就用一个常数菲涅尔项。
           // 积水最亮，湿泥次之，干泥没有。
-          float mirrorK = 0.38 * tfWet + 0.9 * tfStanding;
+          // 2026-12-01 用户验收：湿泥在光照下发白。原因是大片湿泥同时叠了天色倒影（加法、不看
+          // 光照）和低粗糙度的太阳高光，整片泥被抬成灰白。倒影只留给积水，湿泥只给一点点。
+          float mirrorK = 0.1 * tfWet + 0.7 * tfStanding;
           totalEmissiveRadiance += tfMirror * mirrorK;
           // 水光闪点（研究报告 §5 的微晶闪烁，改成湿面上的水光）：哈希挑出约 5% 的小格子，
           // 给一个随机倾斜的小镜面，反射方向对准太阳才亮。点是圆的、很细（见粒子效果的反馈）。
@@ -414,7 +436,7 @@ export function createTidalSurface(): TidalSurface {
         }`,
         )
   }
-  material.customProgramCacheKey = () => 'tidal-flats-terrain-v3'
+  material.customProgramCacheKey = () => 'tidal-flats-terrain-v5'
   const mesh = new THREE.Mesh(geometry, material)
   mesh.receiveShadow = true
   mesh.name = '潮汐滩涂 · 高地、海堤、盐沼、泥滩与潮沟'

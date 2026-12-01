@@ -17,7 +17,7 @@ import { tidalHeight } from './tidalTerrain'
  * 湿痕都由地表着色器画（它知道精确的地面高度）。
  */
 
-const AREA = { min: -200, size: 400, resolution: 640 } as const
+const AREA = { min: -280, size: 560, resolution: 896 } as const
 
 export interface TidalWater {
   mesh: THREE.Mesh
@@ -53,7 +53,7 @@ export function createTidalWater(): TidalWater {
     color: 0x4e7a74,
     transparent: true,
     depthWrite: false,
-    roughness: 0.42,
+    roughness: 0.5,
     metalness: 0.04,
   })
   material.onBeforeCompile = (shader) => {
@@ -124,10 +124,10 @@ float twGround(vec2 p){
           '#include <emissivemap_fragment>',
           /* glsl */ `#include <emissivemap_fragment>
           // 天色倒影：平静的浅水映天最明显，深水略弱。
-          totalEmissiveRadiance += twMirror * mix(0.45, 0.28, smoothstep(0.5, 4.0, waterDepth));`,
+          totalEmissiveRadiance += twMirror * mix(0.24, 0.15, smoothstep(0.5, 4.0, waterDepth));`,
         )
   }
-  material.customProgramCacheKey = () => 'tidal-flats-water-v2'
+  material.customProgramCacheKey = () => 'tidal-flats-water-v3'
   const mesh = new THREE.Mesh(geometry, material)
   mesh.renderOrder = 3
   mesh.name = '随潮位升降的浊水海面'

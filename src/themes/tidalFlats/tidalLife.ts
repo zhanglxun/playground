@@ -149,7 +149,7 @@ export function createBirds(): Bird[] {
 export function crabPositions(): { x: number; z: number; red: boolean }[] {
   const random = createRandom(616)
   const result: { x: number; z: number; red: boolean }[] = []
-  for (let tries = 0; tries < 30000 && result.length < 460; tries++) {
+  for (let tries = 0; tries < 30000 && result.length < 380; tries++) {
     const x = -170 + random() * 340
     const z = dikeZ(x) + marshEnd(x) + random() * 50
     const u = flatU(x, z)

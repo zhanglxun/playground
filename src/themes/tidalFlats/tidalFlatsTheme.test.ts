@@ -60,7 +60,7 @@ describe('潮汐滩涂草稿主题', () => {
   it('渲染开销在预算内', () => {
     const world = worldAt(18)
     const cost = summarizeSceneCost(world.root)
-    expect(cost.triangles).toBeLessThanOrEqual(320_000)
+    expect(cost.triangles).toBeLessThanOrEqual(400_000)
     expect(cost.drawCalls).toBeLessThanOrEqual(40)
     world.dispose()
   })

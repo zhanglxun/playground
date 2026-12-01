@@ -249,15 +249,32 @@ function buildBoardwalk(
     ROOF_RED,
     0.04,
   )
+  // 檐口一圈深色封檐板 + 顶上的宝顶。
+  const eave = new THREE.CylinderGeometry(3.4 * 1.06, 3.4 * 1.08, 0.16, 4, 1, true)
+  eave.rotateY(Math.PI / 4)
+  eave.scale(1.1, 1, 0.95)
+  kit.add(roof, eave, new THREE.Matrix4().makeTranslation(px, DECK_Y + 2.6, pz), 0x6e3226, 0.02)
+  kit.add(
+    roof,
+    new THREE.SphereGeometry(0.2, 8, 6),
+    new THREE.Matrix4().makeTranslation(px, DECK_Y + 4.1, pz),
+    0x6e3226,
+    0.02,
+  )
   // 长凳。
   kit.box(wood, [px, DECK_Y + 0.45, pz + 1.2], [2.8, 0.08, 0.45], 0, WOOD, 0.1)
   for (const dx of [-1.2, 1.2])
     kit.box(wood, [px + dx, DECK_Y + 0.22, pz + 1.2], [0.1, 0.42, 0.4], 0, WOOD_DARK, 0.05)
 }
 
-/** 一块低模礁石：二十面体细分一次，顶点按噪声推拉，底部压平。 */
-function rockGeometry(random: () => number, radius: number, squash: number): THREE.BufferGeometry {
-  const geometry = new THREE.IcosahedronGeometry(radius, 1)
+/** 一块低模礁石：二十面体细分（大石两级、小石一级），顶点按噪声推拉，底部压平。 */
+function rockGeometry(
+  random: () => number,
+  radius: number,
+  squash: number,
+  detail = 1,
+): THREE.BufferGeometry {
+  const geometry = new THREE.IcosahedronGeometry(radius, detail)
   const position = geometry.getAttribute('position')
   const seed = random() * 100
   for (let i = 0; i < position.count; i++) {
@@ -288,7 +305,7 @@ function buildIslet(
     const m = new THREE.Matrix4()
       .makeRotationY(random() * Math.PI * 2)
       .setPosition(x, tidalHeight(x, z) - size * 0.15, z)
-    kit.add(rockMaterial, rockGeometry(random, size, 0.6 + random() * 0.3), m, ROCK, 0.14)
+    kit.add(rockMaterial, rockGeometry(random, size, 0.6 + random() * 0.3, 2), m, ROCK, 0.14)
   }
   for (let i = 0; i < 40; i++) {
     const angle = random() * Math.PI * 2
@@ -301,48 +318,104 @@ function buildIslet(
       .setPosition(x, tidalHeight(x, z) - 0.05, z)
     kit.add(rockMaterial, rockGeometry(random, size, 0.55), m, ROCK, 0.18)
   }
-  // 小灯塔：白身红环，八角，矮胖（儿童向，不是细高的真实比例）。
+  // 小灯塔：白身红环，十六边，矮胖（儿童向，不是细高的真实比例）。
   const tx = ISLET.x - 1.5,
     tz = ISLET.z - 1
   const base = tidalHeight(tx, tz) - 0.1
+  const SIDES = 16
   const layers: [h0: number, h1: number, r0: number, r1: number, hex: number][] = [
-    [0, 0.6, 1.7, 1.6, 0x8d8a82],
-    [0.6, 2.2, 1.35, 1.2, PAINT_WHITE],
-    [2.2, 2.9, 1.2, 1.15, ROOF_RED],
-    [2.9, 4.5, 1.15, 1.0, PAINT_WHITE],
-    [4.5, 4.75, 1.45, 1.45, 0x3c3f44],
+    [0, 0.35, 1.85, 1.8, 0x8d8a82],
+    [0.35, 0.6, 1.8, 1.62, 0x7c7972],
+    [0.6, 2.2, 1.38, 1.24, PAINT_WHITE],
+    [2.2, 2.3, 1.27, 1.26, 0x9a3f33],
+    [2.3, 2.85, 1.24, 1.19, ROOF_RED],
+    [2.85, 2.95, 1.2, 1.19, 0x9a3f33],
+    [2.95, 4.45, 1.18, 1.03, PAINT_WHITE],
+    // 外挑的走廊平台（上下两层，下层是托檐）。
+    [4.3, 4.5, 1.08, 1.5, PAINT_WHITE],
+    [4.5, 4.66, 1.52, 1.52, 0x3c3f44],
   ]
   for (const [h0, h1, r0, r1, hex] of layers) {
-    const g = new THREE.CylinderGeometry(r1, r0, h1 - h0, 8, 1)
-    kit.add(paint, g, new THREE.Matrix4().makeTranslation(tx, base + (h0 + h1) / 2, tz), hex, 0.03)
+    const g = new THREE.CylinderGeometry(r1, r0, h1 - h0, SIDES, 1)
+    kit.add(paint, g, new THREE.Matrix4().makeTranslation(tx, base + (h0 + h1) / 2, tz), hex, 0.02)
   }
-  // 灯室玻璃与红色尖顶。
-  kit.add(
-    glass,
-    new THREE.CylinderGeometry(0.75, 0.75, 1.0, 8, 1),
-    new THREE.Matrix4().makeTranslation(tx, base + 5.25, tz),
-    0xfff1c4,
-    0,
-  )
-  kit.add(
-    paint,
-    new THREE.ConeGeometry(1.0, 0.9, 8, 1),
-    new THREE.Matrix4().makeTranslation(tx, base + 6.2, tz),
-    ROOF_RED,
-    0.03,
-  )
-  for (let k = 0; k < 8; k++) {
-    const a = (k / 8) * Math.PI * 2
+  // 门（朝镜头所在的南边）与两扇小窗。
+  kit.box(paint, [tx, base + 1.15, tz + 1.3], [0.62, 1.05, 0.12], 0, 0x3a4048, 0.02)
+  kit.box(paint, [tx, base + 1.72, tz + 1.3], [0.74, 0.08, 0.14], 0, 0x9a3f33, 0.02)
+  for (const [h, a] of [
+    [1.8, 2.3],
+    [3.7, -0.6],
+  ] as const)
+    kit.box(
+      paint,
+      [tx + Math.sin(a) * 1.16, base + h, tz + Math.cos(a) * 1.16],
+      [0.34, 0.46, 0.1],
+      a,
+      0x3a4048,
+      0.02,
+    )
+  // 走廊栏杆：十六根细栏杆 + 一圈扶手。
+  for (let k = 0; k < SIDES; k++) {
+    const a = (k / SIDES) * Math.PI * 2
     kit.rod(
       paint,
-      new THREE.Vector3(tx + Math.cos(a) * 1.4, base + 4.75, tz + Math.sin(a) * 1.4),
-      new THREE.Vector3(tx + Math.cos(a) * 1.4, base + 5.3, tz + Math.sin(a) * 1.4),
-      0.04,
+      new THREE.Vector3(tx + Math.cos(a) * 1.44, base + 4.66, tz + Math.sin(a) * 1.44),
+      new THREE.Vector3(tx + Math.cos(a) * 1.44, base + 5.2, tz + Math.sin(a) * 1.44),
+      0.03,
       0x3c3f44,
       4,
       0,
     )
   }
+  const rail = new THREE.TorusGeometry(1.44, 0.04, 4, SIDES * 2)
+  rail.rotateX(Math.PI / 2)
+  kit.add(paint, rail, new THREE.Matrix4().makeTranslation(tx, base + 5.2, tz), 0x3c3f44, 0)
+  // 灯室：玻璃 + 八根窗棂，上面一圈檐、红色穹顶、通风球。
+  kit.add(
+    glass,
+    new THREE.CylinderGeometry(0.78, 0.78, 1.05, SIDES, 1),
+    new THREE.Matrix4().makeTranslation(tx, base + 5.2, tz),
+    0xfff1c4,
+    0,
+  )
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2 + Math.PI / 8
+    kit.rod(
+      paint,
+      new THREE.Vector3(tx + Math.cos(a) * 0.8, base + 4.68, tz + Math.sin(a) * 0.8),
+      new THREE.Vector3(tx + Math.cos(a) * 0.8, base + 5.72, tz + Math.sin(a) * 0.8),
+      0.035,
+      0x3c3f44,
+      4,
+      0,
+    )
+  }
+  kit.add(
+    paint,
+    new THREE.CylinderGeometry(0.98, 0.9, 0.12, SIDES, 1),
+    new THREE.Matrix4().makeTranslation(tx, base + 5.78, tz),
+    0x3c3f44,
+    0,
+  )
+  const dome = new THREE.SphereGeometry(0.92, SIDES, 6, 0, Math.PI * 2, 0, Math.PI / 2)
+  dome.scale(1, 0.75, 1)
+  kit.add(paint, dome, new THREE.Matrix4().makeTranslation(tx, base + 5.84, tz), ROOF_RED, 0.02)
+  kit.add(
+    paint,
+    new THREE.SphereGeometry(0.14, 8, 6),
+    new THREE.Matrix4().makeTranslation(tx, base + 6.62, tz),
+    0x3c3f44,
+    0,
+  )
+  kit.rod(
+    paint,
+    new THREE.Vector3(tx, base + 6.7, tz),
+    new THREE.Vector3(tx, base + 7.15, tz),
+    0.025,
+    0x3c3f44,
+    4,
+    0,
+  )
 }
 
 /**
@@ -422,7 +495,7 @@ export function stakePositions(): {
 function buildStakes(material: THREE.Material): THREE.InstancedMesh {
   const stakes = stakePositions()
   // 桩高 1、底在 0 的细圆柱，实例矩阵负责缩放与倾斜；桩脚埋进泥里 0.35。
-  const geometry = new THREE.CylinderGeometry(0.06, 0.075, 1, 6, 1)
+  const geometry = new THREE.CylinderGeometry(0.06, 0.075, 1, 8, 1)
   geometry.translate(0, 0.5, 0)
   geometry.setAttribute(
     'color',
@@ -462,7 +535,7 @@ function buildStakes(material: THREE.Material): THREE.InstancedMesh {
 export function suaedaPositions(): { x: number; z: number; size: number }[] {
   const random = createRandom(9001)
   const result: { x: number; z: number; size: number }[] = []
-  for (let tries = 0; tries < 26000 && result.length < 2600; tries++) {
+  for (let tries = 0; tries < 26000 && result.length < 1700; tries++) {
     const x = -176 + random() * 352
     const s = 4 + random() * 40
     const z = dikeZ(x) + s
@@ -495,11 +568,27 @@ function marshTuftColour(target: THREE.Color, x: number, z: number, random: () =
 
 function buildSuaeda(): THREE.InstancedMesh {
   const positions = suaedaPositions()
-  const geometry = new THREE.OctahedronGeometry(1, 0)
-  geometry.scale(1, 0.42, 1)
-  geometry.translate(0, 0.12, 0)
+  // 一丛碱蓬：起伏的半扁球（二十面体按方向推拉），顶面亮、底面暗，比八面体圆润得多。
+  const geometry = new THREE.IcosahedronGeometry(1, 0).toNonIndexed()
+  const position = geometry.getAttribute('position')
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i),
+      y = position.getY(i),
+      z = position.getZ(i)
+    const k = 1 + 0.18 * wobble(x * 3.1, z * 3.1, 1.2)
+    position.setXYZ(i, x * k, Math.max(-0.1, y * k * 0.5) + 0.1, z * k)
+  }
+  geometry.computeVertexNormals()
+  const normal = geometry.getAttribute('normal')
+  const shades = new Float32Array(normal.count * 3)
+  for (let i = 0; i < normal.count; i++) {
+    const up = normal.getY(i)
+    shades.fill(up > 0.6 ? 1.1 : up < 0 ? 0.62 : 0.86, i * 3, i * 3 + 3)
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(shades, 3))
   const material = new THREE.MeshStandardMaterial({
     name: '碱蓬',
+    vertexColors: true,
     roughness: 0.82,
     flatShading: true,
   })
@@ -527,7 +616,7 @@ function buildSuaeda(): THREE.InstancedMesh {
 export function reedPositions(): { x: number; z: number; scale: number }[] {
   const random = createRandom(515)
   const result: { x: number; z: number; scale: number }[] = []
-  for (let tries = 0; tries < 9000 && result.length < 950; tries++) {
+  for (let tries = 0; tries < 9000 && result.length < 800; tries++) {
     const x = -176 + random() * 352
     const t = random() * 0.17
     const s = 4.2 + t * (marshEnd(x) - 4)

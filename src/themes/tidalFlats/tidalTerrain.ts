@@ -69,7 +69,40 @@ export const MUD_BOTTOM = -0.72
 
 /** 海堤顶的 z：两档低频起伏，岸线不是一条直线。 */
 export function dikeZ(x: number): number {
-  return -70 + 7 * Math.sin(x * 0.017 + 0.6) + 3.5 * Math.sin(x * 0.043 - 1.2)
+  return -70 + 7 * Math.sin(x * 0.017 + 0.6) + 3.5 * Math.sin(x * 0.043 - 1.2) + bayBend(x)
+}
+
+/**
+ * 海湾两臂：格网以外（|x| > 176），海岸线往海里弯，两端收成两道起小山的岬角。
+ *
+ * 2026-12-01 用户验收：第一版岸线一直往东西两边直伸出去，镜头一拉远两端是没有潮沟、
+ * 没有布景的空白泥滩，再被雾吃掉，读成"没渲染完"。真实的滩涂多半在海湾里——两端的陆地
+ * 包过来，画面自然收口。格网以内不受影响（可建区不变）。
+ */
+export function bayBend(x: number): number {
+  const t = smoothstep(Math.abs(x), 168, 262)
+  return 190 * t * t
+}
+
+/**
+ * 缓丘起伏：三道斜向的低频正弦叠加，约 -1..1。
+ *
+ * 不用 `wobble`：它里面有一项 `x · 0.2` 的固定高频，在大尺度的丘陵上会拉出一道道
+ * 平行的竖条纹（第一版岬角小山就是这样，读成搓衣板）。
+ */
+export function rollingHills(x: number, z: number): number {
+  return (
+    0.5 * Math.sin(x * 0.021 + z * 0.013) +
+    0.3 * Math.sin(x * 0.047 - z * 0.031 + 1.7) +
+    0.2 * Math.sin(-x * 0.011 + z * 0.053 + 0.4)
+  )
+}
+
+/** 岬角上的小山（只在格网以外）。 */
+export function headlandHill(x: number, z: number): number {
+  const t = smoothstep(Math.abs(x), 192, 262)
+  if (t <= 0) return 0
+  return t * (7 + 4 * rollingHills(x, z) + 1.2 * rollingHills(z * 1.7, x * 1.7))
 }
 
 /** 岸线坐标：离海堤顶多远（往海里为正）。 */
@@ -139,7 +172,9 @@ export function baseHeight(x: number, z: number): number {
   if (s <= 0) {
     // 高地：可建区是平的。地图外很远的北边起几道缓丘，给地平线一个轮廓。
     const far = smoothstep(-z, 200, 330)
-    return GROUND_Y + far * (5 + 3 * wobble(x, z, 0.012))
+    // 小山贴着岸线收一点：离岸 6 单位以内压回地面高度，岸坡（护坡）还是同一道。
+    const hill = headlandHill(x, z) * smoothstep(-s, 2, 14)
+    return GROUND_Y + Math.max(far * (5 + 3 * rollingHills(x * 0.6, z * 0.6)), hill)
   }
   if (s < REVETMENT) {
     // 块石护坡：上缘略凸（堤顶的肩），下缘略凹落进盐沼。

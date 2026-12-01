@@ -1,9 +1,22 @@
+import type { CellTerrainOverride } from '../../domain/world/MapGrid'
 import { MISSION_METRICS } from '../../domain/missions/TutorialMissionSystem'
 import type { MissionDefinition } from '../../domain/missions/TutorialMissionSystem'
 import type { ThemePack } from '../types'
 import { BLACK_SAND_COAST_THEME } from '../blackSandCoast/blackSandCoastTheme'
 import { createTidalFlatsWorld } from './createTidalFlatsWorld'
+import { floraProtectedCells } from './tidalFlora'
 import { GROUND_Y, ISLET, TIDAL_GRID, tidalHeight, tidalTerrainOverrides } from './tidalTerrain'
+
+/**
+ * 地形分类：高度场推出的水 / 背景，再叠上防风林带与石头小景占用的受保护格
+ * （只覆盖本来可建的格子）。
+ */
+function terrainOverrides(): CellTerrainOverride[] {
+  const byCell = new Map<string, CellTerrainOverride>()
+  for (const o of floraProtectedCells()) byCell.set(`${o.coordinate.x}:${o.coordinate.y}`, o)
+  for (const o of tidalTerrainOverrides()) byCell.set(`${o.coordinate.x}:${o.coordinate.y}`, o)
+  return [...byCell.values()]
+}
 
 /** 入口格：海堤后面的高地上，世界 (-20, -104)。 */
 const entrance = { x: 78, y: 36 }
@@ -66,7 +79,7 @@ export const TIDAL_FLATS_THEME: ThemePack = {
     tutorialCompleteMessage: '继续在海堤后的高地上建设你的潮汐滩涂乐园。',
   },
   world: {
-    mapGrid: { ...TIDAL_GRID, terrainOverrides: tidalTerrainOverrides() },
+    mapGrid: { ...TIDAL_GRID, terrainOverrides: terrainOverrides() },
     entrance,
     environment: {
       groundSurfaceY: GROUND_Y,
