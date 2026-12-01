@@ -105,15 +105,15 @@ float twGround(vec2 p){
           /* glsl */ `#include <color_fragment>
           float waterDepth = twTide - twGround(twWorld.xz);
           // 茶褐橄榄（泥上的薄水）→ 灰玉（近海）→ 深海。
-          vec3 silt = vec3(0.2, 0.19, 0.11);
-          vec3 jade = vec3(0.075, 0.2, 0.18);
-          vec3 deep = vec3(0.022, 0.078, 0.115);
+          vec3 silt = vec3(0.33, 0.31, 0.2);
+          vec3 jade = vec3(0.13, 0.3, 0.28);
+          vec3 deep = vec3(0.045, 0.15, 0.21);
           vec3 tint = mix(silt, jade, smoothstep(0.2, 1.8, waterDepth));
           tint = mix(tint, deep, smoothstep(2.5, 9.0, waterDepth));
           // 泥沙羽流：浅水里一团团更黄更亮的浑水，慢慢漂。
           float plume = twNoise(twWorld.xz * 0.03 + vec2(twTime * 0.006, twTime * 0.004)) * 0.6
             + twNoise(twWorld.xz * 0.09 - twTime * 0.01) * 0.4;
-          tint = mix(tint, vec3(0.3, 0.26, 0.16), smoothstep(0.55, 0.85, plume) * (1.0 - smoothstep(0.5, 3.0, waterDepth)) * 0.6);
+          tint = mix(tint, vec3(0.42, 0.37, 0.24), smoothstep(0.55, 0.85, plume) * (1.0 - smoothstep(0.5, 3.0, waterDepth)) * 0.6);
           diffuseColor.rgb = tint;
           // 浊水很快就看不见底：40 厘米已经几乎不透明。水线边缘 2 厘米内完全透明。
           float edge = smoothstep(0.015, 0.09, waterDepth);
@@ -124,10 +124,10 @@ float twGround(vec2 p){
           '#include <emissivemap_fragment>',
           /* glsl */ `#include <emissivemap_fragment>
           // 天色倒影：平静的浅水映天最明显，深水略弱。
-          totalEmissiveRadiance += twMirror * mix(0.34, 0.2, smoothstep(0.5, 4.0, waterDepth));`,
+          totalEmissiveRadiance += twMirror * mix(0.45, 0.28, smoothstep(0.5, 4.0, waterDepth));`,
         )
   }
-  material.customProgramCacheKey = () => 'tidal-flats-water-v1'
+  material.customProgramCacheKey = () => 'tidal-flats-water-v2'
   const mesh = new THREE.Mesh(geometry, material)
   mesh.renderOrder = 3
   mesh.name = '随潮位升降的浊水海面'

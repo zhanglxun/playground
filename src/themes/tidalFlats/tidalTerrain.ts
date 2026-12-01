@@ -30,18 +30,32 @@ import {
 /** 可建地面高度：比最高潮位高 1.8。 */
 export const GROUND_Y = 3
 
-/** 潮位：一天两涨两落，0 点、12 点高潮，6 点、18 点低潮。 */
+/**
+ * 潮位：一天两涨两落，9 点、21 点高潮，3 点、15 点低潮。
+ *
+ * 2026-12-01 用户验收：第一版把低潮放在 6 点和 18 点，可本项目的昼夜是
+ * `daylight = sin((h − 5) / 14 · π)`，6 点、18 点的日照只有 0.22，整个画面像天没亮。
+ * 招牌（退潮后的潮沟与湿泥倒影）必须落在日照足的时段，所以低潮挪到 15 点（日照 0.78，
+ * 午后偏暖），上午 9 点满潮、整片水面。
+ */
+export const HIGH_TIDE_HOUR = 9
 export const TIDE = { mean: 0.25, amplitude: 0.95 } as const
 export const HIGH_TIDE = TIDE.mean + TIDE.amplitude
 export const LOW_TIDE = TIDE.mean - TIDE.amplitude
 
+/** 潮相（0..2π）：0 = 高潮，π = 低潮。 */
+export function tidePhase(dayFraction: number): number {
+  const t = 4 * Math.PI * (dayFraction - HIGH_TIDE_HOUR / 24)
+  return ((t % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)
+}
+
 export function tideLevel(dayFraction: number): number {
-  return TIDE.mean + TIDE.amplitude * Math.cos(4 * Math.PI * dayFraction)
+  return TIDE.mean + TIDE.amplitude * Math.cos(tidePhase(dayFraction))
 }
 
 /** 潮位对 dayFraction 的变化率（米 / 一整天）。负值 = 正在退潮。 */
 export function tideRate(dayFraction: number): number {
-  return -TIDE.amplitude * 4 * Math.PI * Math.sin(4 * Math.PI * dayFraction)
+  return -TIDE.amplitude * 4 * Math.PI * Math.sin(tidePhase(dayFraction))
 }
 
 const REVETMENT = 4

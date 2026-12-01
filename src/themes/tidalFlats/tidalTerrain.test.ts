@@ -21,20 +21,20 @@ import {
 } from './tidalTerrain'
 
 describe('潮位', () => {
-  it('0 点、12 点高潮，6 点、18 点低潮', () => {
-    expect(tideLevel(0)).toBeCloseTo(HIGH_TIDE, 6)
-    expect(tideLevel(0.5)).toBeCloseTo(HIGH_TIDE, 6)
-    expect(tideLevel(0.25)).toBeCloseTo(LOW_TIDE, 6)
-    expect(tideLevel(0.75)).toBeCloseTo(LOW_TIDE, 6)
+  it('9 点、21 点高潮，3 点、15 点低潮（招牌低潮落在日照足的午后）', () => {
+    expect(tideLevel(9 / 24)).toBeCloseTo(HIGH_TIDE, 6)
+    expect(tideLevel(21 / 24)).toBeCloseTo(HIGH_TIDE, 6)
+    expect(tideLevel(3 / 24)).toBeCloseTo(LOW_TIDE, 6)
+    expect(tideLevel(15 / 24)).toBeCloseTo(LOW_TIDE, 6)
     expect(HIGH_TIDE).toBeCloseTo(1.2, 6)
     expect(LOW_TIDE).toBeCloseTo(-0.7, 6)
   })
 
-  it('上午与傍晚前是退潮，下午与午夜前是涨潮', () => {
-    expect(tideRate(0.1)).toBeLessThan(0)
-    expect(tideRate(0.6)).toBeLessThan(0)
-    expect(tideRate(0.4)).toBeGreaterThan(0)
-    expect(tideRate(0.9)).toBeGreaterThan(0)
+  it('9→15 点、21→3 点退潮，其余时间涨潮', () => {
+    expect(tideRate(12 / 24)).toBeLessThan(0)
+    expect(tideRate(0)).toBeLessThan(0)
+    expect(tideRate(18 / 24)).toBeGreaterThan(0)
+    expect(tideRate(6 / 24)).toBeGreaterThan(0)
   })
 })
 

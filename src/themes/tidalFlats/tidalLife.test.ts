@@ -17,7 +17,7 @@ function stateAt(hour: number) {
 describe('沿水线觅食的鸟', () => {
   it('跟着潮水走：白鹭站在浅水里，鹬站在水线上方的湿泥上', () => {
     const life = createTidalLife()
-    for (const hour of [9, 15, 18]) {
+    for (const hour of [11, 15, 18]) {
       const state = stateAt(hour)
       life.update(state, 30)
       const visible = life.birdPositions().filter((b) => b.visible)
@@ -35,9 +35,9 @@ describe('沿水线觅食的鸟', () => {
 
   it('涨潮时鸟群往岸边退', () => {
     const life = createTidalLife()
-    life.update(stateAt(18), 0)
+    life.update(stateAt(15), 0)
     const low = life.birdPositions().reduce((sum, b) => sum + b.z, 0)
-    life.update(stateAt(12), 0)
+    life.update(stateAt(9), 0)
     const high = life.birdPositions().reduce((sum, b) => sum + b.z, 0)
     expect(high).toBeLessThan(low)
     life.dispose()
@@ -64,8 +64,8 @@ describe('招潮蟹', () => {
       }
       return out / bodies.count
     }
-    expect(count(12)).toBeLessThan(0.05)
-    expect(count(18)).toBeGreaterThan(0.85)
+    expect(count(9)).toBeLessThan(0.05)
+    expect(count(15)).toBeGreaterThan(0.85)
     life.dispose()
   })
 })

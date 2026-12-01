@@ -90,7 +90,7 @@ describe('潮汐滩涂草稿主题', () => {
 
 describe('潮相与湿痕', () => {
   it('刚露出水面的地方"露出时间"接近 0，高地永远不湿', () => {
-    // 6 点低潮前一点（退潮中），潮位正好在 0.0 附近。
+    // 退潮中，潮位正好在 0.0 附近。
     const theta = Math.acos((0 - 0.25) / 0.95)
     expect(exposedFor(0.001, theta)).toBeLessThan(0.01)
     expect(exposedFor(0.8, theta)).toBeGreaterThan(0.3)

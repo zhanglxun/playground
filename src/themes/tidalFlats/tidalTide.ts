@@ -2,7 +2,7 @@ import * as THREE from 'three'
 
 import { computeSunDirection } from '../../domain/weather/dayCycle'
 import type { WorldAmbient } from '../shared/softMist'
-import { HIGH_TIDE, LOW_TIDE, TIDE, tideLevel, tideRate } from './tidalTerrain'
+import { HIGH_TIDE, LOW_TIDE, TIDE, tideLevel, tidePhase, tideRate } from './tidalTerrain'
 
 /**
  * 潮汐滩涂的**单一数据源**：一个状态对象，每帧算一次，所有跟潮水有关的东西都读它。
@@ -39,8 +39,8 @@ const MIRROR_KEYS: readonly (readonly [hour: number, hex: number])[] = [
   [5.5, 0xe9b9a8],
   [7, 0xd9c8bc],
   [9, 0xc3d3dc],
-  [12, 0xb6cbd8],
-  [15.5, 0xd3cdb8],
+  [12, 0xbfd3df],
+  [15, 0xdcd4c0],
   [17, 0xf0b66e],
   [18, 0xe98a62],
   [19, 0x8d6f9c],
@@ -84,7 +84,7 @@ export function updateTideState(state: TideState, ambient: WorldAmbient): TideSt
   const f = ((ambient.dayFraction % 1) + 1) % 1
   state.level = tideLevel(f)
   state.rate = tideRate(f)
-  state.theta = (4 * Math.PI * f) % (Math.PI * 2)
+  state.theta = tidePhase(f)
   const normalised = state.rate / (TIDE.amplitude * 4 * Math.PI)
   state.falling = THREE.MathUtils.smoothstep(-normalised, -0.3, 0.3)
   const overcast = THREE.MathUtils.clamp(Math.max(ambient.rain, ambient.fog) * 0.8, 0, 0.8)

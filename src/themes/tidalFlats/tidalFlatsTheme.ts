@@ -71,7 +71,7 @@ export const TIDAL_FLATS_THEME: ThemePack = {
     environment: {
       groundSurfaceY: GROUND_Y,
       waterLevel: 0,
-      backgroundColor: 0x6f8798,
+      backgroundColor: 0xa3bccb,
       fogNear: 520,
       fogFar: 900,
       shadowRadius: 3,
@@ -111,8 +111,8 @@ export const TIDAL_FLATS_THEME: ThemePack = {
     ...BLACK_SAND_COAST_THEME.weatherPalette,
     // 天色与湿泥倒影同一组色调（设计稿 §4.3）：白天冷灰蓝，夜里深靛。
     sky: {
-      sunny: { day: 0xa9c3d2, night: 0x16233c },
-      cloudy: { day: 0xaab3b8, night: 0x1a2433 },
+      sunny: { day: 0xb7d0de, night: 0x16233c },
+      cloudy: { day: 0xb4bcc0, night: 0x1a2433 },
       rain: { day: 0x8a979e, night: 0x141d2a },
       fog: { day: 0xbcc4c4, night: 0x2e3a44 },
     },
