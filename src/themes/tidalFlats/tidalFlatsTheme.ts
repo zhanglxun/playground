@@ -150,7 +150,8 @@ export const TIDAL_FLATS_THEME: ThemePack = {
     initialUnlockedFacilityIds: BLACK_SAND_COAST_THEME.missions.initialUnlockedFacilityIds,
     referencedFacilityIds: ['observation-tower'],
   },
-  content: { zonePacks: [], decorations: {}, facilitySkins: {} },
+  // 嘉年华街景（共享装饰与花车皮肤）沿用黑沙岸外层 `withCarnivalFacilities` 注入的那份。
+  content: BLACK_SAND_COAST_THEME.content,
   weatherPalette: {
     ...BLACK_SAND_COAST_THEME.weatherPalette,
     // 天色与湿泥倒影同一组色调（设计稿 §4.3）：白天冷灰蓝，夜里深靛。

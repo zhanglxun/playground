@@ -5,6 +5,7 @@ import { summarizeSceneCost } from '../../rendering/sceneCost'
 import { themeRegistry } from '../index'
 import { listThemesForTools } from '../drafts'
 import { validateThemePack } from '../validateThemePack'
+import { isLocalOnlyTheme } from '../../save/localOnlyThemes'
 import { TIDAL_FLATS_THEME } from './tidalFlatsTheme'
 import { exposedFor, mirrorColourAt } from './tidalTide'
 import { HIGH_TIDE, LOW_TIDE, tideLevel } from './tidalTerrain'
@@ -17,9 +18,13 @@ function worldAt(hour: number) {
 }
 
 describe('潮汐滩涂草稿主题', () => {
-  it('通过主题包校验，只在草稿层、不进正式注册表', () => {
+  it('通过主题包校验；开发环境可玩、存档只存本机', () => {
     expect(() => validateThemePack(TIDAL_FLATS_THEME)).not.toThrow()
-    expect(themeRegistry.list().some((theme) => theme.id === 'tidal-flats')).toBe(false)
+    // vitest 跑在开发模式下：DEV_PLAYABLE_THEMES 里有它；线上构建没有（见 themes/index.ts）。
+    expect(themeRegistry.list().some((theme) => theme.id === 'tidal-flats')).toBe(
+      import.meta.env.DEV,
+    )
+    expect(isLocalOnlyTheme('tidal-flats')).toBe(true)
     expect(
       listThemesForTools(themeRegistry.list()).some((theme) => theme.id === 'tidal-flats'),
     ).toBe(true)
