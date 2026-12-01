@@ -287,7 +287,7 @@ function deckGear(kit: MeshKit): void {
       const z = 12.4 + i * 0.9
       plate(kit, [side * (hullHalfWidthAt(z) + 0.24 * Math.min(1, (z - 10) / 6) + 0.03), DECK_Y + 0.15, z], [0.22, 0.22], '#dfe9f2', side > 0 ? 'x+' : 'x-')
     }
-  // 吊机的钢索、驾驶室窗。
+  // 吊机的缆绳、驾驶室窗。
   for (const z of [0.9, 10.6]) {
     plate(kit, [0.25, DECK_Y + 2.47, z + 0.36], [0.3, 0.2], '#8fd3ff', 'z+')
   }

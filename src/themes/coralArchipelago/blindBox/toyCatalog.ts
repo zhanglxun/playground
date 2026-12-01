@@ -10,10 +10,10 @@ import {
 } from './toyNames'
 
 /**
- * 盲盒的玩具表（规划 1.15.0 B1）：按最终规模一次建全——机甲（mecha）6 台 × 4 零件 = 24、赛车 12、
- * 恐龙 10，共 46 件；空箱彩蛋 6 种另算。名字只从 `toyNames.ts` 取。
+ * 盲盒的玩具表（规划 1.15.0 B1 + 后续角色扩充）：机甲（mecha）21 台 × 4 零件 = 84、赛车 12、
+ * 恐龙 10，共 106 件货轮盲盒玩具；另加 8 件航天（回收舱）与 6 种空箱彩蛋。名字只从 `toyNames.ts` 取。
  *
- * 这一阶段的模型是占位的参数化低模（`toyModels.ts`）；精修建模、拼装台下一阶段做，**id 不会变**。
+ * 模型均为 `MeshKit` 参数化低模（`toyModels.ts` / `robotModels.ts`），**旧 id 不会变**。
  */
 
 export type ToySeries = 'mecha' | 'car' | 'dino' | 'space'
@@ -21,7 +21,26 @@ export type SpaceKind = 'rocket' | 'heavy' | 'satellite' | 'astronaut' | 'rover'
 export type ToyTier = 'common' | 'rare' | 'hidden'
 export type MechaPart = 'head' | 'torso' | 'arms' | 'legs'
 export type Faction = 'autobot' | 'decepticon'
-export type VehicleForm = 'truck' | 'compact-car' | 'ambulance' | 'tank' | 'jet' | 'cassette'
+export type VehicleForm =
+  | 'truck'
+  | 'compact-car'
+  | 'ambulance'
+  | 'tank'
+  | 'jet'
+  | 'cassette'
+  | 'laser-cannon'
+  | 'muscle-car'
+  | 'helicopter'
+  | 'sports-car'
+  | 'super-car'
+  | 'hatchback'
+  | 'mecha-trex'
+  | 'heavy-jet'
+  | 'future-truck'
+  | 'gorilla'
+  | 'space-jet'
+  | 'mecha-triceratops'
+  | 'mecha-bronto'
 export type CarBody = 'sports' | 'offroad' | 'formula' | 'rally' | 'pickup' | 'hotrod' | 'buggy'
 export type DinoKind =
   | 'trex'
@@ -51,7 +70,7 @@ export const FACTION_EMBLEMS: Record<Faction, string> = {
 }
 
 export interface MechaRobot {
-  /** 1～6，零件 id 里的编号。 */
+  /** 1～21，零件 id 里的编号。 */
   index: number
   id: string
   faction: Faction
@@ -59,17 +78,17 @@ export interface MechaRobot {
   /** 变形以后是什么：车形态的几何按它查表（`VEHICLE_FORM_BUILDERS`），名字、配色都要对得上。 */
   vehicleForm: VehicleForm
   palette: ToyPalette
-  /** 两个阵营的首领（1 号、4 号）的零件是稀有，其余普通。 */
+  /** 首领与强力角色零件是稀有，其余普通。 */
   tier: Exclude<ToyTier, 'hidden'>
 }
 
 /**
- * autobot 3 + decepticon 3，顺序同 `ROBOT_NAMES`。配色和变形形态按经典形象（G1 动画 / 玩具）：
- * 1 号红蓝重卡、2 号黄黑小轿车、3 号白红急救车；4 号银灰紫坦克（《塞伯坦之战》
- * 与《雷霆舰队》的坦克形态）、5 号红白灰战斗机、6 号深蓝灰录音机。
+ * 21 台角色，顺序同 `ROBOT_NAMES`（1～6 为首版，7～21 为后续扩充，旧 id 不变）。
+ * 配色和变形形态均按经典动画 / 电影形象设定。
  */
 export const MECHA_ROBOTS: readonly MechaRobot[] = (
   [
+    // 1–6: original roster
     {
       faction: 'autobot',
       vehicleForm: 'truck',
@@ -105,6 +124,111 @@ export const MECHA_ROBOTS: readonly MechaRobot[] = (
       vehicleForm: 'cassette',
       tier: 'common',
       palette: { primary: '#2c3f8f', secondary: '#9aa3b0', accent: '#e7c13a', trim: '#e0473a' },
+    },
+    // 7: Skywarp
+    {
+      faction: 'decepticon',
+      vehicleForm: 'jet',
+      tier: 'common',
+      palette: { primary: '#23262f', secondary: '#7d3cc4', accent: '#b9c0ca', trim: '#e8b632' },
+    },
+    // 8: Thundercracker
+    {
+      faction: 'decepticon',
+      vehicleForm: 'jet',
+      tier: 'common',
+      palette: { primary: '#2b73c9', secondary: '#262b35', accent: '#cdd4dc', trim: '#e23b32' },
+    },
+    // 9: Shockwave
+    {
+      faction: 'decepticon',
+      vehicleForm: 'laser-cannon',
+      tier: 'rare',
+      palette: { primary: '#753bb5', secondary: '#a470d8', accent: '#c5ccd4', trim: '#f7d83b' },
+    },
+    // 10: Shatter
+    {
+      faction: 'decepticon',
+      vehicleForm: 'muscle-car',
+      tier: 'common',
+      palette: { primary: '#c9262e', secondary: '#2b303a', accent: '#b4bcc6', trim: '#53a8d8' },
+    },
+    // 11: Dropkick
+    {
+      faction: 'decepticon',
+      vehicleForm: 'helicopter',
+      tier: 'common',
+      palette: { primary: '#2a60b0', secondary: '#323844', accent: '#b8c0c8', trim: '#e6493e' },
+    },
+    // 12: Sideswipe
+    {
+      faction: 'autobot',
+      vehicleForm: 'sports-car',
+      tier: 'common',
+      palette: { primary: '#dc2b26', secondary: '#252932', accent: '#f0f2f5', trim: '#8cd8f4' },
+    },
+    // 13: Sunstreaker
+    {
+      faction: 'autobot',
+      vehicleForm: 'super-car',
+      tier: 'common',
+      palette: { primary: '#f4c41c', secondary: '#23262e', accent: '#cfd5dc', trim: '#d6332c' },
+    },
+    // 14: Cliffjumper
+    {
+      faction: 'autobot',
+      vehicleForm: 'hatchback',
+      tier: 'common',
+      palette: { primary: '#d92b27', secondary: '#4d5562', accent: '#c8cfd6', trim: '#7ad0f5' },
+    },
+    // 15: Grimlock
+    {
+      faction: 'autobot',
+      vehicleForm: 'mecha-trex',
+      tier: 'rare',
+      palette: { primary: '#b4bcc6', secondary: '#e6b422', accent: '#282c36', trim: '#e85a24' },
+    },
+    // 16: Blitzwing
+    {
+      faction: 'decepticon',
+      vehicleForm: 'heavy-jet',
+      tier: 'rare',
+      palette: { primary: '#ccb47a', secondary: '#6c3ea8', accent: '#3a404c', trim: '#e8453c' },
+    },
+    // 17: Rodimus Prime
+    {
+      faction: 'autobot',
+      vehicleForm: 'future-truck',
+      tier: 'rare',
+      palette: { primary: '#d0282a', secondary: '#f27822', accent: '#f6c828', trim: '#3a3f4a' },
+    },
+    // 18: Optimus Primal
+    {
+      faction: 'autobot',
+      vehicleForm: 'gorilla',
+      tier: 'rare',
+      palette: { primary: '#262a33', secondary: '#c8cfd8', accent: '#2852a8', trim: '#4de09a' },
+    },
+    // 19: Jetfire
+    {
+      faction: 'autobot',
+      vehicleForm: 'space-jet',
+      tier: 'rare',
+      palette: { primary: '#f2f4f7', secondary: '#d42c2c', accent: '#2b313d', trim: '#5ac8fa' },
+    },
+    // 20: Slag
+    {
+      faction: 'autobot',
+      vehicleForm: 'mecha-triceratops',
+      tier: 'common',
+      palette: { primary: '#b4bcc6', secondary: '#cf2d2b', accent: '#e6b626', trim: '#2a2f3a' },
+    },
+    // 21: Sludge
+    {
+      faction: 'autobot',
+      vehicleForm: 'mecha-bronto',
+      tier: 'common',
+      palette: { primary: '#a5adb8', secondary: '#e5b524', accent: '#282d36', trim: '#cf302e' },
     },
   ] as const
 ).map((robot, i) => ({ ...robot, index: i + 1, id: `mecha-${i + 1}`, robotName: ROBOT_NAMES[i]! }))
@@ -235,10 +359,10 @@ const SPACE_TOYS: Toy[] = SPACE_ROWS.map(([kind, tier, palette], i) => {
   }
 })
 
-/** 全部玩具：机甲 24 + 赛车 12 + 恐龙 10 = 46 件货轮盲盒玩具，再加 8 件航天（只从发射回收舱开出来）。 */
+/** 全部玩具：机甲 84 + 赛车 12 + 恐龙 10 = 106 件货轮盲盒玩具，再加 8 件航天（只从发射回收舱开出来）。 */
 export const TOYS: readonly Toy[] = [...MECHA_TOYS, ...CAR_TOYS, ...DINO_TOYS, ...SPACE_TOYS]
 
-/** 货轮盲盒里开得到的 46 件（不含航天）：集齐时间模拟、发射台开放条件按它算。 */
+/** 货轮盲盒里开得到的 106 件（不含航天）：集齐时间模拟、发射台开放条件按它算。 */
 export const BOX_TOYS: readonly Toy[] = TOYS.filter((toy) => toy.series !== 'space')
 
 export const TOY_SERIES: readonly ToySeries[] = ['mecha', 'car', 'dino', 'space']

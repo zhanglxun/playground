@@ -2,6 +2,7 @@ import type * as THREE from 'three'
 import { MeshKit } from './meshKit'
 import { buildCar } from './carModels'
 import { buildRobotPart } from './robotModels'
+import { CUSTOM_ROBOTS, CUSTOM_VEHICLES } from './robots'
 import { buildDinosaur } from './dinosaurModels'
 import { buildSpace } from './spaceModels'
 import { detailVehicle } from './vehicleDetails'
@@ -96,6 +97,10 @@ export const VEHICLE_FORM_BUILDERS: Record<VehicleForm, (kit: MeshKit, p: ToyPal
     for (const x of [-0.13, 0.13]) kit.cylinder([x, 0.24, 0.1], 0.07, 0.07, 0.02, 8, p.accent, { axis: 'z', cap: DARK })
     for (let i = 0; i < 4; i++) kit.box([-0.18 + i * 0.12, 0.47, 0], [0.08, 0.05, 0.1], i === 0 ? p.trim : p.secondary)
   },
+  ...(CUSTOM_VEHICLES as Record<
+    Exclude<VehicleForm, 'truck' | 'compact-car' | 'ambulance' | 'tank' | 'jet' | 'cassette'>,
+    (kit: MeshKit, p: ToyPalette) => void
+  >),
 }
 
 // —— 空箱彩蛋 ——
@@ -175,7 +180,9 @@ export function toyKit(toy: Toy): MeshKit {
 export function vehicleKit(robot: MechaRobot): MeshKit {
   const kit = new MeshKit()
   VEHICLE_FORM_BUILDERS[robot.vehicleForm](kit, robot.palette)
-  detailVehicle(kit, robot)
+  const customDetail = CUSTOM_ROBOTS[robot.id]?.vehicleDetail
+  if (customDetail) customDetail(kit, robot)
+  else detailVehicle(kit, robot)
   return kit
 }
 
