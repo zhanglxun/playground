@@ -266,10 +266,15 @@ export function createTidalSurface(): TidalSurface {
         wet = max(wet, (mud + sand * 0.6) * (0.12 + 0.3 * lowFlat));
         wet = max(wet, bank * 0.75 * (mud + sand));
         // 积水：潮沟里留着的一线水、泥滩洼处的水洼。只在露出水面时算（水下由海面负责）。
-        float standing = max(smoothstep(0.35, 0.75, core), pool * smoothstep(0.4, 0.62, tfDual(p, 0.09) + pool * 0.4));
-        standing *= step(tfDepth, 0.0) * (1.0 - smoothstep(${HIGH_TIDE.toFixed(2)} - 0.1, ${HIGH_TIDE.toFixed(2)} + 0.15, y));
+        // 潮沟与水洼分开算：2026-12-01 第三轮验收，潮沟里的积水和水洼一样强地映天色，
+        // 一条条细沟读成发白的亮线。真实的潮沟退潮后积的是一线浑水，比两岸的湿泥还暗，
+        // 只隐约透一点天光；明亮的天色倒影只留给开阔的水洼。
+        float exposedNow = step(tfDepth, 0.0) * (1.0 - smoothstep(${HIGH_TIDE.toFixed(2)} - 0.1, ${HIGH_TIDE.toFixed(2)} + 0.15, y));
+        float creekWater = smoothstep(0.35, 0.75, core) * exposedNow;
+        float poolWater = pool * smoothstep(0.4, 0.62, tfDual(p, 0.09) + pool * 0.4) * exposedNow;
         // 刚退潮时水洼是满的，晒久了缩小（水洼边缘往里收）。
-        standing *= smoothstep(0.0, 0.25, 1.0 - exposed / 3.2 + standing * 0.4);
+        poolWater *= smoothstep(0.0, 0.25, 1.0 - exposed / 3.2 + poolWater * 0.4);
+        float standing = max(creekWater, poolWater);
         // —— 泥 ——
         if (mud > 0.001) {
           float mottle = tfDual(p, 0.35);
@@ -358,7 +363,8 @@ export function createTidalSurface(): TidalSurface {
         float wetSurface = wet * (mud + sand + rock + marsh * 0.5 + revet * 0.6);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.68, 0.69, 0.72), wetSurface);
         // 积水本身：映天的薄水，颜色往天色靠，泥色压下去。
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.62, standing);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.62, poolWater);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.125, 0.11), creekWater * 0.8);
         // —— 白沫线：涨潮推进的水线一圈蕾丝；退潮后留下几道正在消散的残迹 ——
         float lace = tfNoise(p * 1.9 + vec2(tfTime * 0.15, -tfTime * 0.1)) * 0.6 + tfNoise(p * 5.3 - tfTime * 0.2) * 0.4;
         float lineOffset = (tfDepth - 0.012) / 0.022;
@@ -374,13 +380,16 @@ export function createTidalSurface(): TidalSurface {
         float flecks = step(0.55, tfNoise(p * 4.0 + 3.0)) * smoothstep(0.3, 0.7, tfNoise(p * 0.6));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.17, 0.12), strand * flecks * 0.7);
         float tfStanding = standing;
+        float tfCreekWater = creekWater;
+        float tfPoolWater = poolWater;
         float tfWet = wetSurface;`,
         )
         .replace(
           '#include <roughnessmap_fragment>',
           `#include <roughnessmap_fragment>
           roughnessFactor = mix(roughnessFactor, 0.62, tfWet);
-          roughnessFactor = mix(roughnessFactor, 0.24, tfStanding);`,
+          roughnessFactor = mix(roughnessFactor, 0.48, tfCreekWater);
+          roughnessFactor = mix(roughnessFactor, 0.3, tfPoolWater);`,
         )
         .replace(
           '#include <normal_fragment_maps>',
@@ -405,7 +414,7 @@ export function createTidalSurface(): TidalSurface {
           if (rock > 0.001) normal = normalize(mix(normal, facetNormal, rock * 0.8));
           normal = normalize(normal + (viewMatrix * vec4(bump, 0.0)).xyz);
           // 积水是平的镜面：法线回正。
-          normal = normalize(mix(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), tfStanding * 0.9));
+          normal = normalize(mix(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), tfPoolWater * 0.9));
         }`,
         )
         .replace(
@@ -416,7 +425,7 @@ export function createTidalSurface(): TidalSurface {
           // 积水最亮，湿泥次之，干泥没有。
           // 2026-12-01 用户验收：湿泥在光照下发白。原因是大片湿泥同时叠了天色倒影（加法、不看
           // 光照）和低粗糙度的太阳高光，整片泥被抬成灰白。倒影只留给积水，湿泥只给一点点。
-          float mirrorK = 0.1 * tfWet + 0.7 * tfStanding;
+          float mirrorK = 0.1 * tfWet + 0.12 * tfCreekWater + 0.45 * tfPoolWater;
           totalEmissiveRadiance += tfMirror * mirrorK;
           // 水光闪点（研究报告 §5 的微晶闪烁，改成湿面上的水光）：哈希挑出约 5% 的小格子，
           // 给一个随机倾斜的小镜面，反射方向对准太阳才亮。点是圆的、很细（见粒子效果的反馈）。
@@ -431,12 +440,12 @@ export function createTidalSurface(): TidalSurface {
             vec2 centre = 0.25 + 0.5 * vec2(tfHash(cell + 1.9), tfHash(cell + 5.1));
             float dotShape = 1.0 - smoothstep(0.05, 0.11, length(fract(p * 7.0) - centre));
             float twinkle = 0.6 + 0.4 * sin(tfTime * 2.3 + pick * 80.0);
-            totalEmissiveRadiance += tfSunColor * spec * dotShape * twinkle * tfGlint * 3.0 * max(tfWet, tfStanding);
+            totalEmissiveRadiance += tfSunColor * spec * dotShape * twinkle * tfGlint * 3.0 * max(tfWet * (1.0 - tfCreekWater), tfPoolWater);
           }
         }`,
         )
   }
-  material.customProgramCacheKey = () => 'tidal-flats-terrain-v5'
+  material.customProgramCacheKey = () => 'tidal-flats-terrain-v6'
   const mesh = new THREE.Mesh(geometry, material)
   mesh.receiveShadow = true
   mesh.name = '潮汐滩涂 · 高地、海堤、盐沼、泥滩与潮沟'

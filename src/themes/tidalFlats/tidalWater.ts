@@ -105,7 +105,8 @@ float twGround(vec2 p){
           /* glsl */ `#include <color_fragment>
           float waterDepth = twTide - twGround(twWorld.xz);
           // 茶褐橄榄（泥上的薄水）→ 灰玉（近海）→ 深海。
-          vec3 silt = vec3(0.33, 0.31, 0.2);
+          // 浅水不能比两岸湿泥亮，否则潮沟里的水读成白线（第三轮验收）。
+          vec3 silt = vec3(0.25, 0.235, 0.155);
           vec3 jade = vec3(0.13, 0.3, 0.28);
           vec3 deep = vec3(0.045, 0.15, 0.21);
           vec3 tint = mix(silt, jade, smoothstep(0.2, 1.8, waterDepth));
@@ -127,7 +128,7 @@ float twGround(vec2 p){
           totalEmissiveRadiance += twMirror * mix(0.24, 0.15, smoothstep(0.5, 4.0, waterDepth));`,
         )
   }
-  material.customProgramCacheKey = () => 'tidal-flats-water-v3'
+  material.customProgramCacheKey = () => 'tidal-flats-water-v4'
   const mesh = new THREE.Mesh(geometry, material)
   mesh.renderOrder = 3
   mesh.name = '随潮位升降的浊水海面'
