@@ -30,7 +30,8 @@ const CLIFF_FORTRESS_ENTRY: ThemeCatalogEntry = {
 
 /**
  * 解锁梯子（2026-11-22，奇境乐园产品化 1.18.1）：新主题不再是「经营过 3 个主题」一把钥匙开所有门，
- * 而是按**单座乐园的金币余额**逐级开放——1,000 → 2,500 → 5,000 → 8,000 → 12,000 → 18,000。
+ * 而是按**单座乐园的金币余额**逐级开放——1,000 → 2,500 → 3,500 → 5,000 → 8,000 → 12,000 → 18,000
+ * （3,500 是 2026-12-02 潮汐滩涂接入时插进来的一级）。
  * 玩家永远看得到下一座岛离自己还有多远，选择页把它画成「雾中的岛」+ 进度环。
  *
  * 数值怎么定的：判据是存档摘要里的**当前余额**（不是累计收入——选择页不读存档正文，见 D5，
@@ -40,21 +41,11 @@ const CLIFF_FORTRESS_ENTRY: ThemeCatalogEntry = {
  * **这是第一版，没有用真实玩家曲线核对过**；内测后按战报/存档里的余额分布再调——只改这一处，
  * 文案和进度自动跟着变。已经解锁过的主题不会被收回（`unlockThemes` 只并不删），老玩家不受影响。
  */
-/** 只在本地开发环境出现的在建主题卡片，与 `themes/index.ts` 的 `DEV_PLAYABLE_THEMES` 对应。 */
-const DEV_PLAYABLE_CATALOG: readonly ThemeCatalogEntry[] = import.meta.env.DEV
-  ? [
-      {
-        id: 'tidal-flats',
-        cityName: '潮汐滩涂',
-        title: '潮汐滩涂（开发中）',
-        description:
-          '海堤后面建乐园，往海那边是一片每天被淹两次的泥滩：树枝状潮沟、绯红盐沼，退潮后去赶海。只存本机，不上云。',
-        icon: '🦀',
-        availability: 'playable',
-        unlock: { kind: 'always' },
-      },
-    ]
-  : []
+/**
+ * 只在本地开发环境出现的在建主题卡片，与 `themes/index.ts` 的 `DEV_PLAYABLE_THEMES` 对应。
+ * 目前没有（潮汐滩涂 2026-12-02 已毕业）。
+ */
+const DEV_PLAYABLE_CATALOG: readonly ThemeCatalogEntry[] = []
 
 export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
   ...DEV_PLAYABLE_CATALOG,
@@ -175,6 +166,17 @@ export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
     // 并像红岩峡谷一样带解锁条件，不让新玩家一进来就从这里开始。
     availability: 'playable',
     unlock: { kind: 'coins-in-one-park', amount: 5_000 },
+  },
+  {
+    id: 'tidal-flats',
+    cityName: '潮汐滩涂',
+    title: '潮汐滩涂',
+    description:
+      '海堤后面建乐园，往海那边是一片每天被淹两次的泥滩：树枝状潮沟、绯红盐沼，退潮后去赶海，坐小火车上灯塔岛。',
+    icon: '🦀',
+    // 第十五个可玩主题（2026-12-02，1.19.0）。场景和声音还在调优：带条件开放，排在黑沙岸后面。
+    availability: 'playable',
+    unlock: { kind: 'coins-in-one-park', amount: 3_500 },
   },
   // 崖岛要塞：2026-11-10 正式接入（和注册表保持一致）。
   CLIFF_FORTRESS_ENTRY,

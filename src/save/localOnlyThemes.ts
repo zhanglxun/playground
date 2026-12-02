@@ -12,8 +12,7 @@
 export const LOCAL_ONLY_THEME_IDS: ReadonlySet<string> = new Set<string>([
   // 珊瑚群岛 2026-10-27 正式接入，已移出。
   // 崖岛要塞 2026-11-10 正式接入，已移出。
-  // 潮汐滩涂 2026-12-01 起在开发环境可玩（1.19.0）。
-  'tidal-flats',
+  // 潮汐滩涂 2026-12-02 正式接入，已移出。
 ])
 
 /**

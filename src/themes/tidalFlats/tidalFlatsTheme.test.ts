@@ -18,14 +18,11 @@ function worldAt(hour: number) {
   return world
 }
 
-describe('潮汐滩涂草稿主题', () => {
-  it('通过主题包校验；开发环境可玩、存档只存本机', () => {
+describe('潮汐滩涂主题', () => {
+  it('通过主题包校验；正式注册、存档照常上云', () => {
     expect(() => validateThemePack(TIDAL_FLATS_THEME)).not.toThrow()
-    // vitest 跑在开发模式下：DEV_PLAYABLE_THEMES 里有它；线上构建没有（见 themes/index.ts）。
-    expect(themeRegistry.list().some((theme) => theme.id === 'tidal-flats')).toBe(
-      import.meta.env.DEV,
-    )
-    expect(isLocalOnlyTheme('tidal-flats')).toBe(true)
+    expect(themeRegistry.list().some((theme) => theme.id === 'tidal-flats')).toBe(true)
+    expect(isLocalOnlyTheme('tidal-flats')).toBe(false)
     expect(
       listThemesForTools(themeRegistry.list()).some((theme) => theme.id === 'tidal-flats'),
     ).toBe(true)

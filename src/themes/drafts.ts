@@ -1,6 +1,5 @@
 import type { ThemePack } from './types'
 import { CORAL_ARCHIPELAGO_THEME } from './coralArchipelago/coralArchipelagoTheme'
-import { TIDAL_FLATS_THEME } from './tidalFlats/tidalFlatsTheme'
 
 /**
  * 在建主题（草稿）——只被开发工具引用，不进 `themeRegistry`，不进 `THEME_CATALOG`。
@@ -14,9 +13,8 @@ import { TIDAL_FLATS_THEME } from './tidalFlats/tidalFlatsTheme'
 // 崖岛要塞 2026-10-03 搁置；2026-11 转型海防塔防（1.17.0 计划），MVP 起正式注册。
 // 金峰镜湖 2026-10-12 转入正式主题。
 // 珊瑚群岛 2026-10-26 立项（`0.12`），阶段 A 灰模 2026-10-27 选定散列布局。
-// 潮汐滩涂 2026-12-01 立项（`1.19.0`），见 docs/design/specs/潮汐滩涂-场景设计.md；开发环境下
-// 同时登记在 `themes/index.ts` 的 DEV_PLAYABLE_THEMES 里（能进游戏），这里留着给线上构建的工具用。
-export const DRAFT_THEMES: readonly ThemePack[] = [CORAL_ARCHIPELAGO_THEME, TIDAL_FLATS_THEME]
+// 潮汐滩涂 2026-12-01 立项（`1.19.0`），2026-12-02 转入正式主题。
+export const DRAFT_THEMES: readonly ThemePack[] = [CORAL_ARCHIPELAGO_THEME]
 
 /** 正式 + 草稿，按 id 去重——开发工具用这个列表，生产代码一律用 `themeRegistry`。 */
 export function listThemesForTools(registered: readonly ThemePack[]): ThemePack[] {

@@ -29,7 +29,7 @@ function terrainOverrides(): CellTerrainOverride[] {
 const entrance = { x: 78, y: 36 }
 
 /**
- * 引导任务（草稿期先放两条，玩法阶段 T6 再按赶海 / 退潮通道重写）。
+ * 引导任务：看潮沟 → 赶海捡 5 样 → 找到 4 种 → 海堤边的观潮塔。
  */
 const TIDAL_FLATS_MISSIONS = [
   {
@@ -99,7 +99,7 @@ const TIDAL_FLATS_MISSIONS = [
 ] as const satisfies readonly MissionDefinition[]
 
 /**
- * 潮汐滩涂（草稿，2026-12-01 立项）：海堤后的高地上建乐园，往海那边是一片每天被淹两次的
+ * 潮汐滩涂（第十五个可玩主题：2026-12-01 立项，2026-12-02 正式接入，1.19.0）：海堤后的高地上建乐园，往海那边是一片每天被淹两次的
  * 泥滩——树枝状潮沟、映着天色的湿泥、一道绯红的盐沼。
  *
  * 设施规则与模型沿用黑沙火山岸（共享设施 + 水上三件，嘉年华由 `withCarnivalFacilities`

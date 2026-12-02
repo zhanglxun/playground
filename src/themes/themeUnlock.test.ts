@@ -96,8 +96,9 @@ describe('主题目录与解锁条件的一致性', () => {
   })
   it('翡翠孤峰作为第十个主题直接开放，目录与正式注册表一致', () => {
     // 开发环境额外注册的在建主题（只存本机、线上构建里不存在）不算在正式数量里。
-    // 珊瑚群岛 2026-10-27 正式接入，第 13 个；崖岛要塞 2026-11-10，第 14 个。
-    expect(themeRegistry.list().filter(({ id }) => !isLocalOnlyTheme(id))).toHaveLength(14)
+    // 珊瑚群岛 2026-10-27 正式接入，第 13 个；崖岛要塞 2026-11-10，第 14 个；
+    // 潮汐滩涂 2026-12-02，第 15 个。
+    expect(themeRegistry.list().filter(({ id }) => !isLocalOnlyTheme(id))).toHaveLength(15)
     expect(themeRegistry.get('jade-peak').id).toBe('jade-peak')
     expect(THEME_CATALOG.find((entry) => entry.id === 'jade-peak')).toMatchObject({
       availability: 'playable',
@@ -132,6 +133,17 @@ describe('主题目录与解锁条件的一致性', () => {
     expect(THEME_CATALOG.find((entry) => entry.id === 'cliff-fortress')).toMatchObject({
       availability: 'playable',
       unlock: { kind: 'coins-in-one-park', amount: 18_000 },
+    })
+  })
+  it('潮汐滩涂正式接入：排在黑沙岸后面、带条件开放、存档照常上云', () => {
+    expect(themeRegistry.get('tidal-flats').id).toBe('tidal-flats')
+    expect(isLocalOnlyTheme('tidal-flats')).toBe(false)
+    const ids = THEME_CATALOG.map(({ id }) => id)
+    expect(ids.indexOf('tidal-flats')).toBe(ids.indexOf('black-sand-coast') + 1)
+    expect(THEME_CATALOG.find((entry) => entry.id === 'tidal-flats')).toMatchObject({
+      title: '潮汐滩涂',
+      availability: 'playable',
+      unlock: { kind: 'coins-in-one-park', amount: 3_500 },
     })
   })
   it('金峰镜湖排在选择页最末，带条件开放', () => {
