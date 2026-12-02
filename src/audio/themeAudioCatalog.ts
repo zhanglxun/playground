@@ -30,6 +30,11 @@ export const THEME_AUDIO_SCENES: Readonly<Record<string, ThemeAudioScene>> = {
     themeId: 'golden-peak-lake',
     music: { title: '翡翠孤峰 · 山岚碧潮（暂借）', day: '/audio/themes/jade-peak/day.mp3' },
   },
+  // 开发中主题，还没有专属编曲：先借珊瑚秘湾那首「潮歌」，标题照实写出处。
+  'tidal-flats': {
+    themeId: 'tidal-flats',
+    music: { title: '珊瑚秘湾 · 潮歌（暂借）', day: '/audio/themes/coral-cove/day.mp3' },
+  },
 }
 
 export const AUDIO_EFFECTS = {

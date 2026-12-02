@@ -3,8 +3,10 @@ import { MISSION_METRICS } from '../../domain/missions/TutorialMissionSystem'
 import type { MissionDefinition } from '../../domain/missions/TutorialMissionSystem'
 import type { ThemePack } from '../types'
 import { BLACK_SAND_COAST_THEME } from '../blackSandCoast/blackSandCoastTheme'
+import { withCarnivalFacilities } from '../withCarnivalFacilities'
 import { createTidalFlatsWorld } from './createTidalFlatsWorld'
 import { floraProtectedCells } from './tidalFlora'
+import { TIDAL_FLATS_EVENT_DEFINITIONS, TIDAL_FLATS_FACILITY_CATALOG } from './tidalFlatsFacilities'
 import { TIDAL_FLATS_LANDMARKS } from './tidalFlatsLandmarks'
 import { GROUND_Y, TIDAL_GRID, tidalHeight, tidalTerrainOverrides } from './tidalTerrain'
 
@@ -96,10 +98,11 @@ const TIDAL_FLATS_MISSIONS = [
  * 潮汐滩涂（草稿，2026-12-01 立项）：海堤后的高地上建乐园，往海那边是一片每天被淹两次的
  * 泥滩——树枝状潮沟、映着天色的湿泥、一道绯红的盐沼。
  *
- * 设施、模型、事件暂时沿用黑沙火山岸（同是北方海岸，水上三件 + 嘉年华都合适），
- * 毕业前再按本主题重写展示文案。见 `docs/design/specs/潮汐滩涂-场景设计.md`。
+ * 设施规则与模型沿用黑沙火山岸（共享设施 + 水上三件，嘉年华由 `withCarnivalFacilities`
+ * 注入），展示文案与事件按本主题重写（`tidalFlatsFacilities.ts`）。
+ * 见 `docs/design/specs/潮汐滩涂-场景设计.md`。
  */
-export const TIDAL_FLATS_THEME: ThemePack = {
+export const TIDAL_FLATS_THEME: ThemePack = withCarnivalFacilities({
   ...BLACK_SAND_COAST_THEME,
   id: 'tidal-flats',
   version: 1,
@@ -145,13 +148,16 @@ export const TIDAL_FLATS_THEME: ThemePack = {
     protectedZones: [],
   },
   createWorld: createTidalFlatsWorld,
+  facilities: TIDAL_FLATS_FACILITY_CATALOG,
   missions: {
     definitions: TIDAL_FLATS_MISSIONS,
-    initialUnlockedFacilityIds: BLACK_SAND_COAST_THEME.missions.initialUnlockedFacilityIds,
+    initialUnlockedFacilityIds: Object.keys(TIDAL_FLATS_FACILITY_CATALOG.definitions),
     referencedFacilityIds: ['observation-tower'],
   },
-  // 嘉年华街景（共享装饰与花车皮肤）沿用黑沙岸外层 `withCarnivalFacilities` 注入的那份。
-  content: BLACK_SAND_COAST_THEME.content,
+  events: TIDAL_FLATS_EVENT_DEFINITIONS,
+  extensions: [],
+  // 嘉年华街景（共享装饰与花车皮肤）由外层 `withCarnivalFacilities` 注入。
+  content: { zonePacks: [], decorations: {}, facilitySkins: {} },
   weatherPalette: {
     ...BLACK_SAND_COAST_THEME.weatherPalette,
     // 天色与湿泥倒影同一组色调（设计稿 §4.3）：白天冷灰蓝，夜里深靛。
@@ -181,4 +187,4 @@ export const TIDAL_FLATS_THEME: ThemePack = {
     guide: { targetId: 'tidal-flats-islet', approachRoad: entrance },
     minimumBuildableRatio: 0.6,
   },
-}
+})

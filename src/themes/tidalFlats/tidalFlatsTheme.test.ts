@@ -5,6 +5,7 @@ import { summarizeSceneCost } from '../../rendering/sceneCost'
 import { themeRegistry } from '../index'
 import { listThemesForTools } from '../drafts'
 import { validateThemePack } from '../validateThemePack'
+import { CARNIVAL_FACILITY_IDS } from '../../data/carnivalFacilities'
 import { isLocalOnlyTheme } from '../../save/localOnlyThemes'
 import { TIDAL_FLATS_THEME } from './tidalFlatsTheme'
 import { exposedFor, mirrorColourAt } from './tidalTide'
@@ -28,6 +29,33 @@ describe('潮汐滩涂草稿主题', () => {
     expect(
       listThemesForTools(themeRegistry.list()).some((theme) => theme.id === 'tidal-flats'),
     ).toBe(true)
+  })
+
+  it('设施与事件文案是滩涂自己的，没有串黑沙岸（检查清单 §5）', () => {
+    const { presentations, definitions } = TIDAL_FLATS_THEME.facilities
+    const texts = [
+      ...Object.values(presentations).flatMap((p) => [p.name, p.description]),
+      ...Object.values(definitions).flatMap((d) => [d.name, d.description]),
+      ...Object.values(TIDAL_FLATS_THEME.events ?? {}).flatMap((e) => [e.name, e.activeLabel]),
+    ].join('\n')
+    for (const word of [
+      '火山',
+      '熔岩',
+      '苔原',
+      '冰岛',
+      '玄武岩',
+      '间歇泉',
+      '冰川',
+      '海鹦',
+      '黑沙',
+      '潟湖',
+      '孤峰',
+    ])
+      expect(texts).not.toContain(word)
+    expect(presentations['observation-tower']?.name).toBe('观潮塔')
+    // 嘉年华共享件仍在（外层注入），菜单里能建花车。
+    for (const id of CARNIVAL_FACILITY_IDS) expect(definitions[id]).toBeDefined()
+    expect(Object.keys(TIDAL_FLATS_THEME.content?.decorations ?? {}).length).toBeGreaterThan(0)
   })
 
   it('入口格可建造', () => {
