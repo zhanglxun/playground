@@ -23,6 +23,7 @@ const ids = process.argv.slice(2).length
       'black-sand-coast',
       'golden-peak-lake',
       'cliff-fortress',
+      'tidal-flats',
     ]
 // 默认机位对「初始公园偏空」的主题（城市类）不够好看：改为框住地标。
 // offset = 主题 initialPosition - initialTarget，保持原有视角方向，只换注视点与缩放。
@@ -37,8 +38,10 @@ const FRAMING = {
   'black-sand-coast': { target: [-6, 0, 18], offset: [36, 210, 240], zoom: 1.5, hour: 17.8 },
   'new-zealand': { target: [22, 0, 70], offset: [74, 82, 84], zoom: 0.75 },
   'red-rock-canyon': { target: [1.5, 0, -21.5], offset: [82, 78, 82], zoom: 1.15 },
-  // 金峰镜湖的招牌是傍晚日照金山，机位沿用默认。
+  // 金峰镜湖的招牌是傍晚日照金山，镜头压低、框住盐沼—潮沟—栈桥—灯塔岛。
   'golden-peak-lake': { hour: 17.5 },
+  // 潮汐滩涂的招牌是 15 点低潮：潮沟全露、湿泥映着午后暖天色（2026-12-02），镜头压低、框住盐沼—潮沟—栈桥—灯塔岛。
+  'tidal-flats': { target: [30, 0, 0], offset: [70, 110, 230], zoom: 2.6, hour: 15 },
 }
 function frameQuery(id) {
   const f = FRAMING[id]
