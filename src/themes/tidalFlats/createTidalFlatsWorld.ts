@@ -11,6 +11,7 @@ import { createTidalLife } from './tidalLife'
 import { createTidalScenery } from './tidalScenery'
 import { createTidalSurface } from './tidalSurface'
 import { createTidalTramway } from './tidalTramway'
+import { getTidalAudioSink } from './tidalAudioBus'
 import { createTidalWater } from './tidalWater'
 import { createTideState, updateTideState, type TideState } from './tidalTide'
 
@@ -70,18 +71,37 @@ export function createTidalFlatsWorld(definition: Readonly<WorldDefinition>): Wo
   ]
 
   let disposed = false
+  // 声景按真实时间走（游戏加速时潮水快，但海鸥不该叫得更密）。
+  let lastWall: number | null = null
   const runtime: WorldRuntime = {
     root,
     update(time) {
       if (disposed || !Number.isFinite(time)) return
-      updateTideState(tide, readWorldAmbient(root))
+      const ambient = readWorldAmbient(root)
+      updateTideState(tide, ambient)
       surface.update(tide, time)
       water.update(tide, time)
       for (const part of parts) part.update?.(tide, time)
+      const sound = getTidalAudioSink()
+      if (sound) {
+        const wall = performance.now()
+        const dt = lastWall === null ? 0 : (wall - lastWall) / 1000
+        lastWall = wall
+        sound.update(
+          {
+            level: tide.level,
+            falling: tide.falling,
+            daylight: ambient.daylight,
+            rain: ambient.rain,
+          },
+          dt,
+        )
+      }
     },
     dispose() {
       if (disposed) return
       disposed = true
+      getTidalAudioSink()?.silence()
       surface.geometry.dispose()
       surface.material.dispose()
       surface.creekTexture.dispose()

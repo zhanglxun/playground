@@ -5,6 +5,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AudioManager } from '../audio/AudioManager'
 import { setDefenseAudioSink } from '../themes/cliffFortress/defense/audio/defenseAudioBus'
 import { createDefenseSfx } from '../themes/cliffFortress/defense/audio/defenseSfx'
+import { setTidalAudioSink } from '../themes/tidalFlats/tidalAudioBus'
+import { createTidalSoundscape } from '../themes/tidalFlats/tidalSoundscape'
 import * as synth from '../audio/synthEffects'
 import { AUDIO_EFFECTS, getParkMusic } from '../audio/themeAudioCatalog'
 import { useGameStore } from '../store/gameStore'
@@ -121,6 +123,16 @@ export function AudioControls({ themeId, cityName }: AudioControlsProps) {
     return () => {
       setDefenseAudioSink(null)
       sfx.dispose()
+    }
+  }, [manager])
+
+  // 潮汐滩涂的声景（海浪、海鸥、泥滩冒泡、芦苇风）：世界每帧把潮位与昼夜经 tidalAudioBus 送进来。
+  useEffect(() => {
+    const soundscape = createTidalSoundscape(manager)
+    setTidalAudioSink(soundscape)
+    return () => {
+      setTidalAudioSink(null)
+      soundscape.dispose()
     }
   }, [manager])
 
