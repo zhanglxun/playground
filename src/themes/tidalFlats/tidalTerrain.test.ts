@@ -5,6 +5,8 @@ import {
   GROUND_Y,
   HIGH_TIDE,
   ISLET,
+  LIGHTHOUSE,
+  isletBuildable,
   LOW_TIDE,
   TIDAL_GRID,
   cellCentre,
@@ -47,19 +49,21 @@ describe('可建造区', () => {
         if (tidalTerrainAt(wx, wz) !== 'buildable') continue
         buildable++
         expect(tidalHeight(wx, wz)).toBeCloseTo(GROUND_Y, 6)
-        expect(shoreAt(wx, wz)).toBeLessThan(0)
+        // 高地，或者小火车上岛以后的岛顶平台。
+        if (!isletBuildable(wx, wz)) expect(shoreAt(wx, wz)).toBeLessThan(0)
       }
     expect(GROUND_Y).toBeGreaterThan(HIGH_TIDE + 1.5)
     expect(buildable).toBeGreaterThan(600)
   })
 
-  it('盐沼、泥滩、小岛都不可建', () => {
+  it('盐沼、泥滩、小岛脚下和灯塔都不可建', () => {
     for (const x of [-120, -40, 0, 60, 140]) {
       const marshZ = dikeZ(x) + (marshEnd(x) + 4) / 2
       expect(tidalTerrainAt(x, marshZ)).not.toBe('buildable')
       expect(tidalTerrainAt(x, dikeZ(x) + marshEnd(x) + 30)).not.toBe('buildable')
     }
-    expect(tidalTerrainAt(ISLET.x, ISLET.z)).not.toBe('buildable')
+    expect(tidalTerrainAt(LIGHTHOUSE.x, LIGHTHOUSE.z)).not.toBe('buildable')
+    expect(tidalTerrainAt(ISLET.x, ISLET.z + ISLET.radius + 2)).not.toBe('buildable')
   })
 })
 

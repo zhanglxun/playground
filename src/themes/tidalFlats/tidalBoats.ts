@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 import { bakedGeometry } from '../cliffFortress/defense/models/polyfork/geometry'
 import rowboatData from '../cliffFortress/defense/models/polyfork/optimized/rowboat-c42d85.json'
@@ -146,8 +147,16 @@ export function createTidalBoats(): TidalBoats {
   const boats = moorings.map((mooring) => {
     const boat = new THREE.Group()
     boat.name = mooring.spec.id === 'rowboat' ? '划艇' : '小渔船'
-    for (const mesh of Object.values(mooring.spec.data.meshes)) {
-      const geometry = bakedGeometry(mesh, mooring.spec.data)
+    // 各部件同一个材质：合成一个网格，一条船一次绘制（原来每个部件一次）。
+    const parts = Object.values(mooring.spec.data.meshes).map((mesh) =>
+      bakedGeometry(mesh, mooring.spec.data),
+    )
+    const merged = mergeGeometries(parts, false)
+    if (merged) {
+      merged.userData.asset = parts[0]!.userData.asset
+      parts.forEach((g) => g.dispose())
+    }
+    for (const geometry of merged ? [merged] : parts) {
       geometries.push(geometry)
       const part = new THREE.Mesh(geometry, material)
       part.castShadow = true

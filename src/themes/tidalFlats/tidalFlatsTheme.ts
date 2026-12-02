@@ -8,6 +8,7 @@ import { createTidalFlatsWorld } from './createTidalFlatsWorld'
 import { floraProtectedCells } from './tidalFlora'
 import { TIDAL_FLATS_EVENT_DEFINITIONS, TIDAL_FLATS_FACILITY_CATALOG } from './tidalFlatsFacilities'
 import { TIDAL_FLATS_LANDMARKS } from './tidalFlatsLandmarks'
+import { TRAM_STATIONS, tramFerryLink } from './tidalTramway'
 import { GROUND_Y, TIDAL_GRID, tidalHeight, tidalTerrainOverrides } from './tidalTerrain'
 
 /**
@@ -18,6 +19,9 @@ function terrainOverrides(): CellTerrainOverride[] {
   const byCell = new Map<string, CellTerrainOverride>()
   for (const o of floraProtectedCells()) byCell.set(`${o.coordinate.x}:${o.coordinate.y}`, o)
   for (const o of tidalTerrainOverrides()) byCell.set(`${o.coordinate.x}:${o.coordinate.y}`, o)
+  // 小火车两头的站台格：算"码头"（游客从这里上下车），不能在上面盖东西。
+  for (const coordinate of [TRAM_STATIONS.home, TRAM_STATIONS.islet])
+    byCell.set(`${coordinate.x}:${coordinate.y}`, { coordinate, terrain: 'protected' })
   return [...byCell.values()]
 }
 
@@ -138,12 +142,15 @@ export const TIDAL_FLATS_THEME: ThemePack = withCarnivalFacilities({
     },
     landmarks: TIDAL_FLATS_LANDMARKS,
     terrainHeightAt: tidalHeight,
+    // 上岛小火车：游客坐车过泥滩（同珊瑚群岛渡轮），见 `tidalTramway.ts`。
+    ferryLinks: [tramFerryLink()],
   },
   scene: {
     landmarks: [{ id: 'tidal-flats-islet', name: '礁石小岛', kind: 'natural' }],
     ambientElements: [
       { id: 'tidal-flats-terrain', name: '海堤、盐沼、泥滩与潮沟', kind: 'promenade' },
       { id: 'tidal-flats-water', name: '随潮位涨落的浊水', kind: 'water' },
+      { id: 'tidal-flats-tramway', name: '上岛小火车与栈桥', kind: 'promenade' },
     ],
     protectedZones: [],
   },

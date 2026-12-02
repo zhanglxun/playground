@@ -5,7 +5,7 @@ import type { CellTerrainOverride } from '../../domain/world/MapGrid'
 import { wobble } from '../shared/proceduralMath'
 import { createRandom } from './tidalCreeks'
 import { distanceToBoardwalk } from './tidalScenery'
-import { TIDAL_GRID, cellCentre, dikeZ, shoreAt, tidalHeight } from './tidalTerrain'
+import { TIDAL_GRID, TRAM_X, cellCentre, dikeZ, shoreAt, tidalHeight } from './tidalTerrain'
 
 /**
  * 岸上的植被与石头（2026-12-01 用户验收第二轮："岸边草地单调，加植被和树；草坪上弄点石头"）。
@@ -296,8 +296,13 @@ export interface FloraSpot {
 export function floraSpots(): FloraSpot[] {
   const random = createRandom(1717)
   const spots: FloraSpot[] = []
-  const push = (kind: FloraSpot['kind'], x: number, z: number, scale: number) =>
-    spots.push({ kind, x, z, scale, yaw: random() * Math.PI * 2 })
+  const push = (kind: FloraSpot['kind'], x: number, z: number, scale: number) => {
+    const yaw = random() * Math.PI * 2
+    // 小火车栈桥穿过林带：树冠离线路至少 4.2，草丛 2（先取随机数，别的树位置不动）。
+    const clearance = kind === 'tuft' || kind === 'flower' ? 2 : 4.2
+    if (Math.abs(x - TRAM_X) < clearance && Math.abs(z - dikeZ(TRAM_X)) < 16) return
+    spots.push({ kind, x, z, scale, yaw })
+  }
 
   // 1) 防风林带：黑松成团、团与团之间留口子，口子里是柽柳和草丛。避开栈道上堤的地方。
   for (let x = -262; x <= 262; x += 2.6 + random() * 1.4) {

@@ -10,6 +10,7 @@ import { attachThemeInteractable } from '../shared/themeInteractable'
 import { createTidalLife } from './tidalLife'
 import { createTidalScenery } from './tidalScenery'
 import { createTidalSurface } from './tidalSurface'
+import { createTidalTramway } from './tidalTramway'
 import { createTidalWater } from './tidalWater'
 import { createTideState, updateTideState, type TideState } from './tidalTide'
 
@@ -48,7 +49,8 @@ export function createTidalFlatsWorld(definition: Readonly<WorldDefinition>): Wo
   boats.group.userData.sceneElementId = 'tidal-flats-boats'
   const flora = createTidalFlora()
   const foraging = createTidalForaging()
-  root.add(life.group, boats.group, flora.group, foraging.group)
+  const tramway = createTidalTramway()
+  root.add(life.group, boats.group, flora.group, foraging.group, tramway.group)
   // 赶海：点击拾取由 Game 绑定（见 `themeInteractable.ts`）。
   attachThemeInteractable(root, foraging)
 
@@ -64,6 +66,7 @@ export function createTidalFlatsWorld(definition: Readonly<WorldDefinition>): Wo
     boats,
     { update: (_state, time) => flora.update(time), dispose: () => flora.dispose() },
     foraging,
+    tramway,
   ]
 
   let disposed = false

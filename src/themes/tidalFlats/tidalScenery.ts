@@ -8,7 +8,9 @@ import {
   GROUND_Y,
   HIGH_TIDE,
   ISLET,
+  LIGHTHOUSE,
   creekCarve,
+  inTramCorridor,
   dikeZ,
   flatLength,
   marshEnd,
@@ -319,8 +321,8 @@ function buildIslet(
     kit.add(rockMaterial, rockGeometry(random, size, 0.55), m, ROCK, 0.18)
   }
   // 小灯塔：白身红环，十六边，矮胖（儿童向，不是细高的真实比例）。
-  const tx = ISLET.x - 1.5,
-    tz = ISLET.z - 1
+  const tx = LIGHTHOUSE.x,
+    tz = LIGHTHOUSE.z
   const base = tidalHeight(tx, tz) - 0.1
   const SIDES = 16
   const layers: [h0: number, h1: number, r0: number, r1: number, hex: number][] = [
@@ -621,7 +623,7 @@ export function reedPositions(): { x: number; z: number; scale: number }[] {
     const t = random() * 0.17
     const s = 4.2 + t * (marshEnd(x) - 4)
     const z = dikeZ(x) + s
-    if (creekCarve(x, z) > 0.05 || distanceToBoardwalk(x, z) < 2) continue
+    if (creekCarve(x, z) > 0.05 || distanceToBoardwalk(x, z) < 2 || inTramCorridor(x, z)) continue
     if (zoneWeights(x, z).marsh < 0.5) continue
     // 成片：芦苇是一片一片的，片与片之间留空。
     if (wobble(x, z, 0.07) < -0.15) continue

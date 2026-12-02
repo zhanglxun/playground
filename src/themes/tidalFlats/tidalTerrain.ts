@@ -126,7 +126,51 @@ export function flatU(x: number, z: number): number {
 }
 
 /** 礁石小岛：岛顶永远高于高潮位，脚下一圈潮池礁石。 */
-export const ISLET = { x: 70, z: 50, radius: 9, top: 3.3, shelf: 15 } as const
+export const ISLET = { x: 70, z: 50, radius: 10.5, top: GROUND_Y, shelf: 15 } as const
+
+/**
+ * 小岛上的灯塔（塔基半径 1.85）。放在地形模块里，是因为它占的格子要从岛顶可建地里扣掉。
+ */
+export const LIGHTHOUSE = { x: ISLET.x + 2, z: ISLET.z + 5, radius: 1.85 } as const
+
+/**
+ * 岛顶可建地（T7 小火车上岛）：岛顶压平在 `GROUND_Y`，和高地一样高、一样平
+ * （`groundSurfaceY` 契约），格子离岛顶边缘至少 1.2、离中心不超过 9.6
+ * （外圈那一环大礁石从 12 起），再扣掉灯塔。
+ */
+export function isletBuildable(worldX: number, worldZ: number): boolean {
+  const half = TIDAL_GRID.cellSize / 2
+  for (const dx of [-half, half])
+    for (const dz of [-half, half]) {
+      const x = worldX + dx,
+        z = worldZ + dz
+      if (Math.hypot(x - ISLET.x, z - ISLET.z) > 9.6) return false
+      if (isletShapedDistance(x, z) > ISLET.radius - 1.2) return false
+    }
+  // 灯塔：格子方块和塔基圆（外加 0.4 留白）不相交。
+  const nx = Math.max(Math.abs(worldX - LIGHTHOUSE.x) - half, 0),
+    nz = Math.max(Math.abs(worldZ - LIGHTHOUSE.z) - half, 0)
+  return Math.hypot(nx, nz) > LIGHTHOUSE.radius + 0.4
+}
+
+/**
+ * 上岛小火车的线路（T7）：一条正南北的直线栈桥，x = 71（第 123 列格子中心），从海堤后的
+ * 草地一直架到岛顶。林带树木、芦苇、竹桩都给它让出一条走廊。
+ */
+export const TRAM_X = 71
+
+/** 是不是在小火车栈桥的走廊里（林带到岛脚之间、离线路中心 3 以内）。 */
+export function inTramCorridor(x: number, z: number): boolean {
+  return Math.abs(x - TRAM_X) < 3 && z > dikeZ(TRAM_X) - 14 && z < ISLET.z
+}
+
+/** 按岛的不规则轮廓归一化的离心距离（岛顶平台是 `< ISLET.radius`）。 */
+function isletShapedDistance(x: number, z: number): number {
+  const angle = Math.atan2(z - ISLET.z, x - ISLET.x)
+  // 岛不是正圆：两档方位起伏。
+  const shape = 1 + 0.16 * Math.sin(angle * 3 + 0.7) + 0.08 * Math.sin(angle * 5 - 1.1)
+  return Math.hypot(x - ISLET.x, z - ISLET.z) / shape
+}
 
 /** 泥滩上的低频起伏（正 = 鼓、负 = 洼）。洼处退潮后存一汪水。 */
 export function flatUndulation(x: number, z: number): number {
@@ -150,15 +194,11 @@ export function sandRidge(x: number, z: number): number {
 
 /** 小岛的高度（没有岛的地方返回 -∞）。 */
 export function isletHeight(x: number, z: number): number {
-  const angle = Math.atan2(z - ISLET.z, x - ISLET.x)
-  // 岛不是正圆：两档方位起伏。
-  const shape = 1 + 0.16 * Math.sin(angle * 3 + 0.7) + 0.08 * Math.sin(angle * 5 - 1.1)
-  const d = Math.hypot(x - ISLET.x, z - ISLET.z) / shape
+  const d = isletShapedDistance(x, z)
   if (d > ISLET.shelf + 2) return -Infinity
-  // 岛身：顶部一块缓坡平台，四周陡下到礁石台。
-  const crown = ISLET.top - 0.35 * (d / ISLET.radius) ** 2
+  // 岛身：顶部一块平台（正好在 GROUND_Y，可建），四周陡下到礁石台。
   const body =
-    d < ISLET.radius ? crown : ISLET.top * (1 - smoothstep(d, ISLET.radius, ISLET.radius + 3.2))
+    d < ISLET.radius ? ISLET.top : ISLET.top * (1 - smoothstep(d, ISLET.radius, ISLET.radius + 3.2))
   // 礁石台：岛脚一圈低矮礁石，高度 0.2～0.7，夹着潮池。
   const shelf =
     (0.45 + 0.25 * wobble(x * 1.7, z * 1.7, 0.5)) *
@@ -277,13 +317,18 @@ export function zoneWeights(x: number, z: number): ZoneWeights {
   const rock = islet > -Infinity ? smoothstep(islet - baseHeight(x, z), 0.05, 0.3) : 0
   const flat = Math.max(0, 1 - upland - revetment - marsh)
   const mud = flat * (1 - sand) * (1 - rock)
+  // 岛顶平台（小火车上岛以后可建）铺草，和高地同一种地面；只有平台外沿和岛身是礁石。
+  const top =
+    islet > -Infinity
+      ? 1 - smoothstep(isletShapedDistance(x, z), ISLET.radius - 1.6, ISLET.radius - 0.3)
+      : 0
   return {
-    upland,
+    upland: Math.max(upland, top),
     revetment,
     marsh: marsh * (1 - rock),
-    mud,
-    sand: flat * sand * (1 - rock),
-    rock,
+    mud: mud * (1 - top),
+    sand: flat * sand * (1 - rock) * (1 - top),
+    rock: rock * (1 - top),
   }
 }
 
@@ -305,6 +350,12 @@ export function cellCentre(x: number, y: number): [number, number] {
 
 /** 整格四角都在 `GROUND_Y` 上才可建；全在低潮线以下记为水。 */
 export function tidalTerrainAt(worldX: number, worldZ: number): CellTerrain {
+  if (Math.hypot(worldX - ISLET.x, worldZ - ISLET.z) < ISLET.shelf + 3)
+    return isletBuildable(worldX, worldZ)
+      ? 'buildable'
+      : tidalHeight(worldX, worldZ) <= LOW_TIDE - 0.15
+        ? 'water'
+        : 'background'
   const half = TIDAL_GRID.cellSize / 2
   let lowest = Infinity,
     highest = -Infinity
