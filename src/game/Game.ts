@@ -382,6 +382,9 @@ export class Game {
         title: interactable.bookTitle,
         collectionId: interactable.collectionId,
         entries: interactable.entries,
+        groups: interactable.bookGroups,
+        eyebrow: interactable.bookEyebrow,
+        hint: interactable.bookHint,
       })
       this.themePickDetach = bindThemePicking(
         canvas,

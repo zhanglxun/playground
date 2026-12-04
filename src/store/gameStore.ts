@@ -17,7 +17,7 @@ import type { DecorationPreviewSnapshot } from '../input/DecorationPreviewContro
 import { PARK_RATING_THRESHOLDS } from '../domain/progression/ParkRating'
 import type { ParkRatingView } from '../systems/progression/ParkRatingSystem'
 import type { FishCatalog, FishingSnapshot, FreighterHorn } from '../themes/shared/boatFishing'
-import type { ThemeBookEntry } from '../themes/shared/themeInteractable'
+import type { ThemeBookEntry, ThemeBookGroup } from '../themes/shared/themeInteractable'
 import type {
   GamepadLayout,
   GamepadLayoutPreference,
@@ -177,7 +177,14 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   fishCatalog: FishCatalog | null
   fishBookOpen: boolean
   /** 主题自己的图鉴（潮汐滩涂的赶海图鉴）；只有带可拾取物的主题才非空。 */
-  themeBook: { title: string; collectionId: string; entries: readonly ThemeBookEntry[] } | null
+  themeBook: {
+    title: string
+    collectionId: string
+    entries: readonly ThemeBookEntry[]
+    groups?: readonly ThemeBookGroup[]
+    eyebrow?: string
+    hint?: string
+  } | null
   themeBookOpen: boolean
   /** 操作说明（键位表）开着没有：不暂停游戏，边看边试。 */
   controlsHelpOpen: boolean

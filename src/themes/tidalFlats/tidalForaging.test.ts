@@ -18,7 +18,7 @@ function rayThrough(x: number, y: number, z: number) {
 
 describe('赶海候选点', () => {
   const spots = forageSpots()
-  it('八种东西都有足够的候选点', () => {
+  it('每种东西都有足够的候选点', () => {
     for (const entry of TIDE_BOOK)
       expect(spots.filter((s) => s.species === entry.id).length, entry.name).toBeGreaterThanOrEqual(
         4,
@@ -81,7 +81,8 @@ describe('接入世界', () => {
     const world = TIDAL_FLATS_THEME.createWorld(TIDAL_FLATS_THEME.world)
     const interactable = getThemeInteractable(world.root)
     expect(interactable?.collectionId).toBe('tideflat')
-    expect(interactable?.entries).toHaveLength(8)
+    expect(interactable?.entries).toHaveLength(16)
+    expect(interactable?.bookGroups?.length).toBe(4)
     const metrics = TIDAL_FLATS_THEME.missions.definitions.flatMap((m) =>
       m.objectives.map((o) => o.metric),
     )

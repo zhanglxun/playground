@@ -16,7 +16,8 @@ import * as THREE from 'three'
  * - 只算主颜色通道。投影物在阴影通道里会再画一遍，这里不计入——把阴影也建模进来
  *   就得跟踪 `castShadow` 与光源数量，反而让阈值随光照配置漂移。
  * - 一个可见渲染对象 = 1 个 draw call；材质数组按组拆分，每组一次。
- * - `InstancedMesh` 无论多少实例都只算 1 次——这正是实例化要买的东西。
+ * - `InstancedMesh` 无论多少实例都只算 1 次——这正是实例化要买的东西。`BatchedMesh`
+ *   同理（一次绘制），面数只算可见实例。
  * - 不模拟视锥剔除。正交镜头下玩家随时可能把整张图拉进画面，按全量算才是上界。
  *
  * **实测校准（2026-09-05，悉尼，教程开局）**：本模块对世界子树估出 297 次 draw call，
@@ -92,6 +93,24 @@ export function summarizeSceneCost(root: THREE.Object3D): SceneCostSummary {
 
     const geometry = (object as Partial<THREE.Mesh>).geometry
     if (geometry) geometryIds.add(geometry.uuid)
+
+    if (object instanceof THREE.BatchedMesh) {
+      // 批次网格一次绘制画多种几何体：面数按「可见实例 × 各自几何体」展开，和实例网格
+      // 按 `count` 展开同一个口径（藏起来的实例不画）。
+      instancedMeshes += 1
+      for (let id = 0; id < object.maxInstanceCount; id++) {
+        let visible: boolean
+        try {
+          visible = object.getVisibleAt(id)
+        } catch {
+          continue // 还没分配或已删除的实例
+        }
+        if (!visible) continue
+        instances += 1
+        triangles += (object.getGeometryRangeAt(object.getGeometryIdAt(id))?.count ?? 0) / 3
+      }
+      return
+    }
 
     if (object instanceof THREE.InstancedMesh) {
       instancedMeshes += 1

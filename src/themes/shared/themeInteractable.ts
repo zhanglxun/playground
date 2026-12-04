@@ -21,6 +21,12 @@ export interface ThemeInteractable {
   readonly collectionId: string
   readonly bookTitle: string
   readonly entries: readonly ThemeBookEntry[]
+  /** 图鉴左侧目录的分类（按顺序）；条目用 `group` 归类。没有就只有「全部」。 */
+  readonly bookGroups?: readonly ThemeBookGroup[]
+  /** 图鉴标题上面那行小字（如 `TIDAL FLATS`）。 */
+  readonly bookEyebrow?: string
+  /** 进度旁边的一句玩法提示。 */
+  readonly bookHint?: string
   /** 任务指标前缀：`<prefix>:collected`、`<prefix>:found:<entryId>`。 */
   readonly metricPrefix: string
   /** 射线点中的可拾取物 id；没点中返回 null。 */
@@ -29,8 +35,17 @@ export interface ThemeInteractable {
   collect(id: string): ThemeFind | null
 }
 
+export interface ThemeBookGroup {
+  label: string
+  icon: string
+  /** 这一类那块地长什么样（分类页顶上一句，照着颜色去找）。 */
+  guide?: string
+}
+
 export interface ThemeBookEntry {
   id: string
+  /** 属于哪个分类（`ThemeBookGroup.label`）。 */
+  group?: string
   name: string
   emoji: string
   rarity: 'common' | 'uncommon' | 'rare'
