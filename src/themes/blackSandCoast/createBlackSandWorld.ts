@@ -354,7 +354,8 @@ function createTerrain(lavaGlow: { value: number }, clock: { value: number }) {
           float crackField = abs(bsNoise(bsWorld.xz * 0.34) - 0.5) + abs(bsNoise(bsWorld.xz * 0.9 + 7.0) - 0.5) * 0.45;
           float crack = 1.0 - smoothstep(0.012, 0.045, crackField);
           totalEmissiveRadiance += vec3(0.014, 0.021, 0.033) * materialSurface.w * bsLavaGlow * (0.7 + 0.3 * bsNoise(bsWorld.xz * 0.5));
-          totalEmissiveRadiance += vec3(1.0, 0.36, 0.06) * crack * materialSurface.w * (0.06 + 1.2 * bsLavaGlow);
+          // 夜里写到 HDR（2026-12-16 泛光轮：1.2 → 2.6），泛光把裂缝晕成一张发光的网。
+          totalEmissiveRadiance += vec3(1.0, 0.36, 0.06) * crack * materialSurface.w * (0.06 + 2.6 * bsLavaGlow);
         }`,
         )
         .replace(
@@ -388,7 +389,7 @@ function createTerrain(lavaGlow: { value: number }, clock: { value: number }) {
         }`,
         )
   }
-  material.customProgramCacheKey = () => 'black-sand-terrain-v13'
+  material.customProgramCacheKey = () => 'black-sand-terrain-v14'
   const mesh = new THREE.Mesh(geometry, material)
   mesh.receiveShadow = true
   mesh.castShadow = true
@@ -561,8 +562,15 @@ export function createBlackSandWorld(definition: Readonly<WorldDefinition>): Wor
   root.add(summit)
 
   let disposed = false
+  /**
+   * 泛光（2026-12-16 视觉轮，参照 volcano-run 的 HDR + 多级泛光思路自写）：只在夜里开。
+   * 白天被太阳照亮的白色表面在线性 HDR 里能到 2～3，所以阈值随天色从 4 降到 1——
+   * 黄昏时只有熔岩够亮，全黑时连熔岩映红的烟和岩也带一点晕。
+   */
+  const glow = { strength: 0, threshold: 4, radius: 0.55 }
   return {
     root,
+    glow,
     update(time) {
       if (disposed || !Number.isFinite(time)) return
       clock.value = time
@@ -570,6 +578,9 @@ export function createBlackSandWorld(definition: Readonly<WorldDefinition>): Wor
       const night = 1 - THREE.MathUtils.smoothstep(readWorldAmbient(root).daylight, 0.3, 0.8)
       lava.update(time, night)
       crater.update(time, night)
+      glow.strength = 0.95 * night * night
+      // 黄昏日照仍强（白色表面线性亮度 ~2.3），阈值要等天真黑下来才降。
+      glow.threshold = THREE.MathUtils.lerp(4, 1.05, THREE.MathUtils.smoothstep(night, 0.3, 1))
       details.update(night)
     },
     dispose() {

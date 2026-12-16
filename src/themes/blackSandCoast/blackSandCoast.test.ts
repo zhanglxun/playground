@@ -41,7 +41,14 @@ import { blackSandPlantSpots } from './blackSandFlora'
 import { lavaCliffColumns, rivuletPaths } from './blackSandLavaFx'
 import { HEADLAND } from './blackSandHeadland'
 import { blackSandTrailRoutes, cairnSpots } from './blackSandTrails'
-import { BURST_PERIOD, burstPower } from './blackSandCraterLava'
+import {
+  BOMB_COUNT,
+  BOMB_TRAIL,
+  BURST_PERIOD,
+  SPLASH_COUNT,
+  burstPower,
+  createCraterLava,
+} from './blackSandCraterLava'
 import { LAVA_TOWER_ID } from './blackSandFacilities'
 
 const SOUTH = Math.PI / 2
@@ -278,6 +285,48 @@ describe('黑沙火山岸 · 熔岩入海（S3）', () => {
     world.update(5)
     expect(glowMesh.visible).toBe(true)
     world.dispose()
+  })
+
+  it('泛光只在夜里开：白天强度为 0、阈值高过日照白面；入夜强度上来、阈值降到熔岩之下', () => {
+    const world = createBlackSandWorld(BLACK_SAND_COAST_THEME.world)
+    expect(world.glow).toBeDefined()
+    world.root.userData.worldAmbient = { dayFraction: 0.5, daylight: 1, fog: 0, rain: 0 }
+    world.update(5)
+    expect(world.glow!.strength).toBe(0)
+    expect(world.glow!.threshold).toBeGreaterThanOrEqual(3.9)
+    // 黄昏：日照仍强，阈值必须还在白色表面的线性亮度（~2.3）之上。
+    world.root.userData.worldAmbient = { dayFraction: 0.75, daylight: 0.55, fog: 0, rain: 0 }
+    world.update(5)
+    expect(world.glow!.threshold).toBeGreaterThan(2.5)
+    world.root.userData.worldAmbient = { dayFraction: 0.9, daylight: 0.05, fog: 0, rain: 0 }
+    world.update(5)
+    expect(world.glow!.strength).toBeGreaterThan(0.8)
+    expect(world.glow!.threshold).toBeLessThan(1.1)
+    world.dispose()
+  })
+})
+
+describe('黑沙火山岸 · 火山口粒子（细亮点 + 火山弹拖尾）', () => {
+  it('每颗火山弹的头和拖尾共用一组随机数、拖尾序号 0…BOMB_TRAIL-1', () => {
+    const crater = createCraterLava()
+    const mesh = crater.group.getObjectByName('熔岩飞溅、火山弹、火星与热光') as THREE.Mesh
+    const geometry = mesh.geometry as THREE.InstancedBufferGeometry
+    const seed = geometry.getAttribute('aSeed') as THREE.InstancedBufferAttribute
+    const lag = geometry.getAttribute('aLag') as THREE.InstancedBufferAttribute
+    for (let bomb = 0; bomb < BOMB_COUNT; bomb += 37) {
+      const head = SPLASH_COUNT + bomb * BOMB_TRAIL
+      expect(lag.getX(head)).toBe(0)
+      for (let k = 1; k < BOMB_TRAIL; k++) {
+        expect(lag.getX(head + k)).toBe(k)
+        for (let c = 0; c < 4; c++)
+          expect(seed.array[(head + k) * 4 + c]).toBe(seed.array[head * 4 + c])
+      }
+    }
+    // 相邻两颗火山弹不同。
+    const a = SPLASH_COUNT,
+      b = SPLASH_COUNT + BOMB_TRAIL
+    expect(seed.array[a * 4]).not.toBe(seed.array[b * 4])
+    crater.dispose()
   })
 })
 

@@ -14,6 +14,7 @@ import { SnowParticles } from './environment/SnowParticles'
 import { StreetlightGlowController } from './environment/StreetlightGlowController'
 import { WindSwayController } from './environment/WindSwayController'
 import { HorizonBackdrop } from './environment/HorizonBackdrop'
+import { GlowComposer } from './GlowComposer'
 import { GridOverlay } from './GridOverlay'
 import {
   MIN_SHADOW_CASTER_SIZE,
@@ -53,6 +54,9 @@ export class SceneManager {
   private readonly fireworksBurst: FireworksBurst
   private readonly seasonTintController: SeasonTintController
   private readonly horizonBackdrop: HorizonBackdrop
+  /** 只有声明了 `world.glow` 的主题才有（首帧懒建，那时画布尺寸已定）。 */
+  private glowComposer: GlowComposer | null = null
+  private canvasSize: { width: number; height: number; pixelRatio: number } | null = null
   /** 只用于挡住 `world.ready` 在 `dispose()` 之后才兑现的回调。 */
   private disposed = false
 
@@ -191,7 +195,19 @@ export class SceneManager {
   }
 
   render(camera: THREE.Camera): void {
-    this.renderer.render(this.scene, camera)
+    const glow = this.world.glow
+    if (!glow) {
+      this.renderer.render(this.scene, camera)
+      return
+    }
+    if (!this.glowComposer) {
+      this.glowComposer = new GlowComposer(this.renderer, this.scene, camera)
+      if (this.canvasSize) {
+        const { width, height, pixelRatio } = this.canvasSize
+        this.glowComposer.resize(width, height, pixelRatio)
+      }
+    }
+    this.glowComposer.render(camera, glow)
   }
 
   /**
@@ -227,6 +243,8 @@ export class SceneManager {
   resize(width: number, height: number, pixelRatio: number): void {
     this.renderer.setPixelRatio(pixelRatio)
     this.renderer.setSize(width, height, false)
+    this.canvasSize = { width, height, pixelRatio }
+    this.glowComposer?.resize(width, height, pixelRatio)
   }
 
   setGridVisible(visible: boolean): void {
@@ -251,6 +269,7 @@ export class SceneManager {
     this.rainbowEffect.dispose()
     this.fireworksBurst.dispose()
     this.world.dispose()
+    this.glowComposer?.dispose()
     this.renderer.dispose()
   }
 }

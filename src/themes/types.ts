@@ -198,6 +198,22 @@ export interface WorldRuntime {
   ready?: Promise<void>
   /** Shared vegetation/ground materials for SeasonTintController; omitted if a theme has none to register. */
   seasonalMaterials?: readonly THREE.MeshStandardMaterial[]
+  /**
+   * 泛光（只给夜里有强光源的主题，目前是黑沙火山岸的熔岩）。设了这个字段，整个主题都改走
+   * HDR 后处理通路（浮点缓冲 → 泛光 → 色调映射）；不设的主题照旧直接渲染到屏幕、零开销。
+   * `update()` 里每帧改写这三个数，`SceneManager` 每帧读。`strength` 为 0 时跳过泛光那几遍，
+   * 但仍走同一条通路，免得黄昏时色调映射来回切换、画面跳一下。
+   */
+  glow?: WorldGlow
+}
+
+export interface WorldGlow {
+  /** 泛光强度，0 = 关。 */
+  strength: number
+  /** 线性 HDR 亮度阈值；被日光照亮的白色表面能到 2～3，所以白天要么关、要么阈值抬高。 */
+  threshold: number
+  /** 泛光半径 0～1。 */
+  radius: number
 }
 
 export type WorldFactory = (definition: Readonly<WorldDefinition>) => WorldRuntime

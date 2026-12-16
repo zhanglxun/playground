@@ -19,8 +19,8 @@ import {
  * **只有一套实现，昼夜交给光照系统**：亮度读 `worldAmbient.daylight`（`SceneManager` 每帧写进
  * 世界根节点），白天细流是暗红带黑壳、白汽为主，入夜细流变亮、海面映出橙光——不分三套做。
  *
- * 游戏没有辉光后处理，所以"发光"靠三样：细流用不受光照的材质直接给亮色；海面橙光用加法混合；
- * 白汽的下半截按夜色染橙（被熔岩从下面照亮）。
+ * 发光靠三样：细流用不受光照的材质直接给亮色（夜里写到 HDR，交给本主题的泛光后处理晕开，
+ * 见 `WorldRuntime.glow`）；海面橙光用加法混合；白汽的下半截按夜色染橙（被熔岩从下面照亮）。
  */
 
 /**
@@ -208,11 +208,12 @@ function rivuletMaterial(
         float molten = smoothstep(0.25, 0.65, heat);
         vec3 day = mix(vec3(0.012, 0.011, 0.011), vec3(0.28, 0.04, 0.015), smoothstep(0.0, 0.25, heat));
         day = mix(day, hot * 1.05, molten);
-        diffuseColor.rgb = mix(day, hot * 1.5, lvGlow);
+        // 夜里写到 HDR（约 3.6 倍）：泛光后处理据此把细流晕成一道发光的河，不再是一根发亮的绳子。
+        diffuseColor.rgb = mix(day, hot * 3.6, lvGlow);
         diffuseColor.a = smoothstep(0.0, 0.35, 1.0 - across);`,
       )
   }
-  material.customProgramCacheKey = () => 'black-sand-lava-rivulet-v7'
+  material.customProgramCacheKey = () => 'black-sand-lava-rivulet-v8'
   return material
 }
 
@@ -247,10 +248,11 @@ function haloMaterial(clock: { value: number }, glow: { value: number }): THREE.
         float across = (lvUv.y - 0.5) * 2.0;
         float falloff = exp(-across * across * 4.5);
         float flicker = 0.8 + 0.2 * lvNoise(vec2(lvUv.x * 0.4 - lvTime * 0.8, 3.0));
-        diffuseColor.a = falloff * flicker * lvGlow * 0.42;`,
+        // 泛光已经负责晕开亮芯；这一层只剩"两侧黑岩被映红"，所以比 10-15 的 0.42 低。
+        diffuseColor.a = falloff * flicker * lvGlow * 0.3;`,
       )
   }
-  material.customProgramCacheKey = () => 'black-sand-lava-halo-v1'
+  material.customProgramCacheKey = () => 'black-sand-lava-halo-v2'
   return material
 }
 
@@ -286,6 +288,11 @@ interface SteamSource {
   count: number
   /** 是否被熔岩从下面照亮。 */
   lit: boolean
+  /**
+   * 火山口烟柱（而不是入海白汽）：更浓、顶部向下风铺开；颜色按高度走——夜里近火口黄橙、
+   * 往上砖红、再往上紫灰（被熔岩从下面托亮）；白天是灰，不是白。
+   */
+  plume?: boolean
 }
 
 /**
@@ -295,7 +302,7 @@ interface SteamSource {
 function createSteam(sources: readonly SteamSource[], glow: { value: number }) {
   const total = sources.reduce((sum, s) => sum + s.count, 0)
   const geometry = new THREE.PlaneGeometry(1, 1)
-  const puff = new THREE.InstancedBufferAttribute(new Float32Array(total * 2), 2)
+  const puff = new THREE.InstancedBufferAttribute(new Float32Array(total * 3), 3)
   puff.setUsage(THREE.DynamicDrawUsage)
   geometry.setAttribute('puff', puff)
   const texture = softBlobTexture()
@@ -309,7 +316,7 @@ function createSteam(sources: readonly SteamSource[], glow: { value: number }) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.lvGlow = glow
     shader.vertexShader =
-      'attribute vec2 puff; varying vec2 vPuff;\n' +
+      'attribute vec3 puff; varying vec3 vPuff;\n' +
       shader.vertexShader.replace(
         '#include <project_vertex>',
         /* glsl */ `vPuff = puff;
@@ -319,17 +326,30 @@ function createSteam(sources: readonly SteamSource[], glow: { value: number }) {
         gl_Position = projectionMatrix * mvPosition;`,
       )
     shader.fragmentShader =
-      'uniform float lvGlow; varying vec2 vPuff;\n' +
+      'uniform float lvGlow; varying vec3 vPuff;\n' +
       shader.fragmentShader.replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
-        // 下半截被熔岩照成橙色，越往上越冷白；白天几乎纯白。
-        vec3 warm = vec3(1.0, 0.55, 0.3);
-        diffuseColor.rgb = mix(vec3(0.94, 0.95, 0.96), warm, vPuff.y * lvGlow) * mix(1.0, 0.55, lvGlow * (1.0 - vPuff.y));
+        if (vPuff.z < 0.5) {
+          // 入海白汽：下半截被熔岩照成橙色，越往上越冷白；白天几乎纯白。
+          vec3 warm = vec3(1.0, 0.55, 0.3);
+          diffuseColor.rgb = mix(vec3(0.94, 0.95, 0.96), warm, vPuff.y * lvGlow) * mix(1.0, 0.55, lvGlow * (1.0 - vPuff.y));
+        } else {
+          // 火山口烟柱（2026-12-16，参照喷发夜照：近火口几乎是黄，往外橙、砖红，最后是透着紫的灰）。
+          // vPuff.y 是这团烟升了多高（0 火口 … 1 顶），白天是一柱深浅不一的灰。
+          float h = vPuff.y;
+          vec3 night = mix(vec3(2.4, 1.05, 0.28), vec3(1.25, 0.3, 0.07), smoothstep(0.0, 0.16, h));
+          night = mix(night, vec3(0.32, 0.1, 0.07), smoothstep(0.14, 0.42, h));
+          night = mix(night, vec3(0.11, 0.095, 0.13), smoothstep(0.38, 0.85, h));
+          vec3 day = mix(vec3(0.42, 0.4, 0.4), vec3(0.74, 0.73, 0.72), smoothstep(0.0, 0.7, h));
+          // 烟团内部的明暗：贴图上半亮、下半暗，读成一团团鼓起的菜花边。
+          day *= 0.85 + 0.3 * vMapUv.y;
+          diffuseColor.rgb = mix(day, night, lvGlow);
+        }
         diffuseColor.a *= vPuff.x;`,
       )
   }
-  material.customProgramCacheKey = () => 'black-sand-steam-v1'
+  material.customProgramCacheKey = () => 'black-sand-steam-v2'
   const mesh = new THREE.InstancedMesh(geometry, material, total)
   mesh.frustumCulled = false
   mesh.renderOrder = 6
@@ -344,23 +364,29 @@ function createSteam(sources: readonly SteamSource[], glow: { value: number }) {
       for (let k = 0; k < source.count; k++) {
         const seed = s * 31.7 + k * 7.3
         const phase = (time / source.life + k / source.count + seedUnit(seed) * 0.13) % 1
-        // 顺风：离岸方向（以岛心为原点往外）。
+        // 顺风：离岸方向（以岛心为原点往外）。烟柱越高被风吹得越斜（顶部向一侧铺开）。
         const out = Math.hypot(source.x, source.z) || 1
-        const drift = phase * source.rise * 0.45
+        const drift = source.plume
+          ? phase * phase * source.rise * 0.75 + (seedUnit(seed + 2) - 0.5) * source.spread * 0.5 * phase
+          : phase * source.rise * 0.45
         position.set(
           source.x + (source.x / out) * drift + Math.sin(phase * 5 + seed) * 0.8,
           source.base + phase * source.rise,
           source.z + (source.z / out) * drift + Math.cos(phase * 4 + seed) * 0.8,
         )
-        const size = source.spread * (0.35 + phase * 0.9) * (0.85 + 0.3 * seedUnit(seed + 1))
+        // 烟柱：底窄顶宽（顶部是底部的几倍宽），团的大小更参差，叠出菜花边。
+        const size = source.plume
+          ? source.spread * (0.3 + phase * 1.5) * (0.65 + 0.7 * seedUnit(seed + 1))
+          : source.spread * (0.35 + phase * 0.9) * (0.85 + 0.3 * seedUnit(seed + 1))
         scale.set(size, size, size)
         matrix.compose(position, identity, scale)
         mesh.setMatrixAt(index, matrix)
         const alpha =
           THREE.MathUtils.smoothstep(phase, 0, 0.12) *
           (1 - THREE.MathUtils.smoothstep(phase, 0.45, 1)) *
-          0.46
-        puff.setXY(index, alpha, source.lit ? Math.max(0, 1 - phase * 1.6) : 0)
+          (source.plume ? 0.62 : 0.46)
+        if (source.plume) puff.setXYZ(index, alpha, phase, 1)
+        else puff.setXYZ(index, alpha, source.lit ? Math.max(0, 1 - phase * 1.6) : 0, 0)
         index++
       }
     mesh.instanceMatrix.needsUpdate = true
@@ -528,16 +554,17 @@ export function createBlackSandLava(clock: { value: number }) {
         count: 16,
         lit: true,
       })),
-      // 火山口烟柱：熔岩湖上翻起来的一大柱，粗、高、慢；下半截被熔岩映成橙色。
+      // 火山口烟柱：熔岩湖上翻起来的一大柱，粗、高、慢；夜里被熔岩从下面托成黄橙 → 砖红 → 紫灰。
       {
         x: VOLCANO.x,
         z: VOLCANO.z,
         base: 3 + VOLCANO.height - VOLCANO.crater * 0.4,
-        rise: 34,
+        rise: 40,
         spread: 15,
-        life: 13,
-        count: 22,
+        life: 14,
+        count: 40,
         lit: true,
+        plume: true,
       },
     ],
     glow,
@@ -549,7 +576,8 @@ export function createBlackSandLava(clock: { value: number }) {
   const hotTexture = softBlobTexture(64, false)
   const hotMaterial = new THREE.MeshBasicMaterial({
     map: hotTexture,
-    color: 0xff7a22,
+    // HDR：熔岩撞上海水那一点是全岛最亮的地方之一，泛光据此晕开。
+    color: new THREE.Color(0xff7a22).multiplyScalar(2.2),
     transparent: true,
     opacity: 0,
     depthWrite: false,
