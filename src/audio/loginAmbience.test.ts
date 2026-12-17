@@ -3,9 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   LOGIN_SOUND_PREF_KEY,
   createLoginAmbience,
-  generateBeachWaveCurve,
-  generateOpenWaterImpulseChannel,
-  generateSeamlessNoiseChannel,
   loadSoundPref,
   saveSoundPref,
 } from './loginAmbience'
@@ -41,72 +38,6 @@ describe('登录页海浪声偏好', () => {
     }
     expect(loadSoundPref(broken)).toBe(true)
     expect(() => saveSoundPref(broken, true)).not.toThrow()
-  })
-})
-
-describe('程序化海浪与空间混响波形合成', () => {
-  it('generateSeamlessNoiseChannel 为白/粉/布朗噪声生成有限且无首尾突变的循环声道', () => {
-    const sampleRate = 8000
-    const length = sampleRate * 2
-    const fadeSamples = Math.floor(sampleRate * 0.4)
-
-    for (const kind of ['white', 'pink', 'brown'] as const) {
-      const pcm = generateSeamlessNoiseChannel(kind, length, fadeSamples)
-      expect(pcm.length).toBe(length)
-
-      let energy = 0
-      for (let i = 0; i < pcm.length; i += 1) {
-        const sample = pcm[i]!
-        expect(Number.isFinite(sample)).toBe(true)
-        energy += sample * sample
-      }
-      expect(energy / pcm.length).toBeGreaterThan(0.001)
-      // 淡化起点处由尾端余音主导，首尾拼接边界差值处于正常步进范围
-      expect(Math.abs(pcm[0]! - pcm[pcm.length - 1]!)).toBeLessThan(1.2)
-    }
-  })
-
-  it('generateOpenWaterImpulseChannel 生成前强后衰的 3.2 秒脉冲响应', () => {
-    const sampleRate = 8000
-    const length = Math.floor(sampleRate * 3.2)
-    const ir = generateOpenWaterImpulseChannel(length, sampleRate)
-    expect(ir.length).toBe(length)
-
-    let headEnergy = 0
-    let tailEnergy = 0
-    const windowSize = 1000
-    for (let i = 0; i < windowSize; i += 1) {
-      headEnergy += ir[i + 400]! * ir[i + 400]!
-      tailEnergy += ir[length - 1 - i]! * ir[length - 1 - i]!
-    }
-    expect(headEnergy).toBeGreaterThan(tailEnergy * 100)
-    expect(Math.abs(ir[length - 1]!)).toBeLessThan(0.001)
-  })
-
-  it('generateBeachWaveCurve 生成起止归零、峰值位于 crestRatio 且平滑过渡的沙滩浪包络', () => {
-    const curve = generateBeachWaveCurve(65, 0.42, 0.35)
-    expect(curve.length).toBe(65)
-    expect(curve[0]).toBe(0)
-    expect(curve[curve.length - 1]).toBe(0)
-
-    let peakIndex = 0
-    let peakValue = -1
-    let maxStep = 0
-    for (let i = 0; i < curve.length; i += 1) {
-      const val = curve[i]!
-      expect(val).toBeGreaterThanOrEqual(0)
-      expect(val).toBeLessThanOrEqual(0.42 + 1e-6)
-      if (val > peakValue) {
-        peakValue = val
-        peakIndex = i
-      }
-      if (i > 0) maxStep = Math.max(maxStep, Math.abs(val - curve[i - 1]!))
-    }
-
-    const expectedIndex = Math.round(0.35 * (curve.length - 1))
-    expect(Math.abs(peakIndex - expectedIndex)).toBeLessThanOrEqual(2)
-    expect(peakValue).toBeGreaterThan(0.4)
-    expect(maxStep).toBeLessThan(0.05)
   })
 })
 
@@ -234,9 +165,12 @@ describe('createLoginAmbience 生命周期与后台挂起', () => {
 
     expect(ambience!.setEnabled(true)).toBe(true)
 
-    // 模拟推进时间，触发首波海浪与海鸥事件调度而不抛错
+    // 海鸥出现前只有一个崖岛海浪循环，无额外噪声层。
     vi.advanceTimersByTime(4500)
-    expect(createOscillatorSpy).toHaveBeenCalled()
+    const ctx = mockContextRef as MockAudioContext
+    expect(ctx.createBufferSource).toHaveBeenCalledTimes(1)
+    expect(ctx.createBuffer).toHaveBeenCalledWith(1, ctx.sampleRate * 24, ctx.sampleRate)
+    expect(createOscillatorSpy).not.toHaveBeenCalled()
 
     // 切后台自动 suspend，回到前台自动 resume
     mockDocument.hidden = true
@@ -359,11 +293,14 @@ describe('createLoginAmbience 生命周期与后台挂起', () => {
     await Promise.resolve()
     await Promise.resolve()
     expect(onRunning).toHaveBeenCalled()
-    expect(masterTargetSpy).toHaveBeenCalledWith(0.85, 0, 0.55)
+    expect(masterTargetSpy).toHaveBeenCalledWith(1, 0, 0.55)
 
-    const oscCallsBeforeGull = oscSpy.mock.calls.length
-    vi.advanceTimersByTime(3000)
-    expect(oscSpy.mock.calls.length).toBeGreaterThan(oscCallsBeforeGull)
+    const sources = ref as SuspendedAudioContext
+    vi.advanceTimersByTime(1500)
+    const beforeGull = sources.createBufferSource.mock.calls.length
+    vi.advanceTimersByTime(4500)
+    const laterSources = sources.createBufferSource.mock.results.slice(beforeGull)
+    expect(laterSources.filter(({ value }) => !value.loop)).toHaveLength(1)
 
     ambience.dispose()
     vi.advanceTimersByTime(700)

@@ -1,3 +1,4 @@
+import { GULL_SECONDS, renderCoastalGull } from '../../../../audio/coastalGull'
 import type { SynthEffect } from '../../../../audio/synthEffects'
 
 /**
@@ -103,6 +104,7 @@ export interface SampleLayer extends LayerBase {
   length?: number
 }
 export type Layer =
+  | (LayerBase & { kind: 'gull' })
   | NoiseLayer
   | ToneLayer
   | PluckLayer
@@ -125,6 +127,8 @@ const T60 = 6.907755 // ln(1000)
 export function layerSeconds(layer: Layer): number {
   const at = layer.at ?? 0
   switch (layer.kind) {
+    case 'gull':
+      return at + GULL_SECONDS
     case 'noise':
     case 'tone':
       return at + (layer.attack ?? 0.002) + (layer.hold ?? 0) + layer.decay
@@ -234,6 +238,8 @@ function renderLayer(layer: Exclude<Layer, SampleLayer>, sr: number, rand: () =>
   const len = Math.max(1, Math.ceil((layerSeconds(layer) - (layer.at ?? 0)) * sr))
   const x = new Float32Array(len)
   switch (layer.kind) {
+    case 'gull':
+      return renderCoastalGull(sr, rand)
     case 'noise': {
       const attack = Math.max(0.0005, layer.attack ?? 0.002),
         hold = layer.hold ?? 0

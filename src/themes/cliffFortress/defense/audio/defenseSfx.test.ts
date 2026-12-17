@@ -269,7 +269,7 @@ describe('sound engine', () => {
       if ('pcm' in def.source) {
         const pcm = def.source.pcm(8000)
         expect(pcm.length).toBeGreaterThan(8000 * 2)
-        expect(Math.max(...pcm.map(Math.abs))).toBeCloseTo(1, 5)
+        expect(pcm.reduce((peak, v) => Math.max(peak, Math.abs(v)), 0)).toBeCloseTo(1, 5)
         // 首尾衔接：循环点的跳变不大于典型相邻采样差的数倍
         const steps = pcm
           .slice(1)

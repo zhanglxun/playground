@@ -360,6 +360,7 @@ export function createDefenseSfx(host: DefenseSfxHost): DefenseSfx {
     serial = 0,
     disposed = false,
     preloaded = false,
+    gullIndex = 0,
     gullTimer = 6,
     radarTimer = 0,
     lastUpdate = wall()
@@ -494,15 +495,17 @@ export function createDefenseSfx(host: DefenseSfxHost): DefenseSfx {
       if (!ambience) {
         // 不放环境声
       } else if (gullTimer <= 0) {
-        if (!frame.combat)
+        if (!frame.combat) {
+          const angle = 2.5 + gullIndex++ * 2.4
           queue(
             voice('gull', UI_VOICES.gull, {
-              x: frame.camera.x - frame.range * 0.4,
-              z: frame.camera.z,
+              x: frame.camera.x + frame.range * 0.4 * Math.cos(angle),
+              z: frame.camera.z + frame.range * 0.4 * Math.sin(angle),
             }),
             frame,
           )
-        gullTimer = 7 + (hashString(`gull${serial}`) % 900) / 100
+        }
+        gullTimer = 14 + (hashString(`gull${gullIndex}`) % 1300) / 100
       }
       if (ambience && radarTimer <= 0) {
         const radar = Object.values(frame.towers).find((tower) => tower.tier === 'radar')

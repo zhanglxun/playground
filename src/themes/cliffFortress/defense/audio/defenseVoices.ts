@@ -1,7 +1,7 @@
+import { cliffGull, cliffSurf, mixNorm, noiseBed, SURF_DB } from './cliffCoast'
 import type { EnemyKind, TierId, WeaponKind } from '../defenseData'
 import {
   biquad,
-  makeSeamless,
   rng,
   type BubblesLayer,
   type GrainsLayer,
@@ -454,7 +454,7 @@ export const UI_VOICES = {
   boatCollect: { level: -19, ideal: '巡逻艇捞起战利品：木箱磕船舷、出水哗啦。', method: '程序合成：木质模态 + 水沫 + 气泡。', layers: [modes(0.8, WOOD, { strike: 0.003 }), noise(0.5, 0.35, { at: 0.05, filter: 'highpass', freq: 1500 }), bubbles(0.4, 6, 0.25, [300, 900])] },
   salvageWater: { level: -22, ideal: '打捞进账附带的水声。', method: '程序合成：水沫 + 气泡。', layers: [noise(0.6, 0.35, { filter: 'highpass', freq: 1500 }), bubbles(0.5, 6, 0.25, [300, 900])] },
   radar: { level: -30, ideal: '雷达扫描：轻微电子提示。', method: '程序合成：正弦上扫。', layers: [tone(1, 840, 0.13, { freqEnd: 900 })] },
-  gull: { level: -26, ideal: '远处海鸥两声叫。', method: '程序合成：带通锯齿波快速下滑 + 颤音，两声。', layers: [0, 0.35].map((at) => tone(1, 2400, 0.25, { at, wave: 'sawtooth', freqEnd: 1500, attack: 0.02, hold: 0.05, vibrato: [30, 0.02], filter: 'bandpass', cutoff: 1800, q: 2 })) },
+  gull: cliffGull,
 } satisfies Record<string, VoiceDef>
 
 // ---- 持续声 ----
@@ -484,26 +484,6 @@ function pulseTrain(sr: number, seconds: number, hz: number, cutoff: number, see
   }
   return biquad(x, sr, 'lowpass', cutoff, undefined, 1.2)
 }
-function noiseBed(sr: number, seconds: number, filter: 'lowpass' | 'highpass' | 'bandpass', freq: number, seed: number): Float32Array {
-  const rand = rng(seed)
-  const x = new Float32Array(Math.round(sr * seconds))
-  for (let i = 0; i < x.length; i++) x[i] = rand() * 2 - 1
-  return biquad(x, sr, filter, freq)
-}
-function mixNorm(parts: readonly (readonly [Float32Array, number])[], sr: number): Float32Array {
-  const len = Math.min(...parts.map(([p]) => p.length))
-  const out = new Float32Array(len)
-  for (const [p, g] of parts) {
-    let peak = 1e-9
-    for (let i = 0; i < len; i++) peak = Math.max(peak, Math.abs(p[i]!))
-    for (let i = 0; i < len; i++) out[i] = out[i]! + (p[i]! / peak) * g
-  }
-  const seamless = makeSeamless(out, sr, 0.4)
-  let peak = 1e-9
-  for (const v of seamless) peak = Math.max(peak, Math.abs(v))
-  for (let i = 0; i < seamless.length; i++) seamless[i] = seamless[i]! / peak
-  return seamless
-}
 /** 慢速起伏（多个不相干的正弦叠加，0–1）。 */
 function swell(len: number, sr: number, rates: readonly number[], seed: number): Float32Array {
   const rand = rng(seed)
@@ -520,16 +500,10 @@ const shaped = (x: Float32Array, env: Float32Array, power = 1): Float32Array => 
 
 export const LOOPS: Record<LoopId, LoopDef> = {
   surf: {
-    level: -25, ref: 1, rate: [1, 1], cutoff: [9000, 9000],
+    level: SURF_DB, ref: 1, rate: [1, 1], cutoff: [9000, 9000],
     ideal: '岛周海浪：持续的低频涌动，浪峰处泡沫嘶声，起伏 5–10 秒，不应有明显循环点。',
-    method: '程序合成（12 秒无缝循环）：暗噪床 + 随慢速起伏调制的低通涌浪 + 浪峰高频泡沫。旧版是每 1.1 秒重触发的短片段。',
-    source: {
-      pcm: (sr) => {
-        const s = 12.4, len = Math.round(sr * s)
-        const env = swell(len, sr, [1 / 6.2, 1 / 8.1, 1 / 12.4], 11)
-        return mixNorm([[noiseBed(sr, s, 'lowpass', 180, 1), 0.35], [shaped(noiseBed(sr, s, 'lowpass', 700, 2), env, 2), 0.8], [shaped(noiseBed(sr, s, 'highpass', 2500, 3), env, 4), 0.35]], sr)
-      },
-    },
+    method: '24 秒无缝循环，四组错峰涌浪、拍岸碎沫和退水，带限噪声模拟岩岸。',
+    source: cliffSurf,
   },
   hull: {
     level: -20, ref: 6, rate: [0.9, 1.1], cutoff: [700, 2600],

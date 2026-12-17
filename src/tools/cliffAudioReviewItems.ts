@@ -135,7 +135,7 @@ export function reviewSections(): ReviewSection[] {
     title: '移动与环境 · 持续声',
     items: [
       ...moves.map(([unit, loop, title]) => ({ id: `move-${unit}`, title, ideal: LOOPS[loop].ideal, method: LOOPS[loop].method, core: true, loop: { unit, seconds: 5, loop }, seconds: 5 })),
-      { id: 'surf', title: '海浪（平静期）', ideal: LOOPS.surf.ideal, method: LOOPS.surf.method, core: false, loop: { seconds: 12, loop: 'surf' as const }, seconds: 12 },
+      { id: 'surf', title: '海浪（平静期）', ideal: LOOPS.surf.ideal, method: LOOPS.surf.method, core: false, loop: { seconds: 25, loop: 'surf' as const }, seconds: 25 },
     ],
   })
 
