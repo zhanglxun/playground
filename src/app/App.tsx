@@ -67,6 +67,7 @@ import { ThemeSelectionScreen } from '../ui/ThemeSelectionScreen'
 import { evaluateThemeUnlock, type ThemeUnlockStats } from '../themes/themeUnlock'
 import { VisitorPanel } from '../ui/VisitorPanel'
 import { BoatHud } from '../ui/BoatHud'
+import { StoryHud } from '../ui/StoryHud'
 import {
   copyDefenseCheckpoint,
   deleteDefenseCheckpoint,
@@ -94,6 +95,7 @@ export function App() {
   const placingObject = useGameStore((state) =>
     Boolean(state.activeDefinitionId || state.activeDecorationDefinitionId),
   )
+  const inStoryScene = useGameStore((state) => Boolean(state.story?.scene))
   const defenseMode = useGameStore((state) => state.defense !== null)
   const decorations = useGameStore((state) => state.decorations)
   const formedZonePackIds = useGameStore((state) => state.formedZonePackIds)
@@ -382,6 +384,16 @@ export function App() {
         return
       }
       try {
+        // 鲸屿航行时会路过玩家经营过的乐园：护照上盖过章的都算。
+        // 只是锦上添花，读不到护照不该拦着玩家进乐园。
+        const stamps = await profileRepository.load().then(
+          (profile) => profile.passportStamps,
+          () => [] as string[],
+        )
+        if (cancelled) {
+          writeLock.release()
+          return
+        }
         game = new Game(canvas, theme, {
           saveRepository,
           saveSlotId: activePark.saveStorageKey,
@@ -440,6 +452,9 @@ export function App() {
               syncCollection()
             })().catch((error: unknown) => console.warn('图鉴记录失败', error))
           },
+          visitedThemes: THEME_CATALOG.filter(({ id }) => stamps.includes(id)).map(
+            ({ id, cityName }) => ({ id, name: cityName }),
+          ),
           onFishingCast: (record) =>
             fishingCastLog.record(record, { ownerScope, slotId: activePark.slotId }),
           // 主题里的可拾取物（潮汐滩涂赶海）：和宝物一样记一条收集（`sizeCm` 1，次数即个数）。
@@ -572,6 +587,7 @@ export function App() {
     fishingCastLog,
     defenseCloudPort,
     saveRepository,
+    profileRepository,
     localSavePersistence,
     syncService,
     writeLockCoordinator,
@@ -1157,7 +1173,11 @@ export function App() {
   }
 
   return (
-    <main className={viewing ? 'game-shell is-viewing' : 'game-shell'}>
+    <main
+      className={
+        viewing ? 'game-shell is-viewing' : inStoryScene ? 'game-shell is-story' : 'game-shell'
+      }
+    >
       <div className="viewport-area">
         <canvas
           ref={canvasRef}
@@ -1200,6 +1220,7 @@ export function App() {
           weatherMagicUnlimited={import.meta.env.DEV}
         />
         <AudioControls themeId={activeTheme.id} cityName={activeTheme.branding.cityName} />
+        <StoryHud onCommand={(id) => gameRef.current?.storyCommand(id)} />
         <BoatHud onRecall={() => gameRef.current?.recallBoat()} />
         <DefenseHud onCommand={(command) => gameRef.current?.defenseCommand(command)} />
         <DefenseTestEntry onCommand={(command) => gameRef.current?.defenseCommand(command)} />

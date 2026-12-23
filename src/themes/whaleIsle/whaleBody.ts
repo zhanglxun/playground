@@ -347,6 +347,7 @@ export function createWhaleBody(): WhaleBody {
     whaleTime: { value: 0 },
     whaleGlow: { value: 0 },
     whaleAwake: { value: 0 },
+    whaleLevel: { value: 0 },
     whaleDeep: { value: new THREE.Color(DEEP_SEA) },
   }
   const material = new THREE.MeshStandardMaterial({
@@ -371,7 +372,7 @@ export function createWhaleBody(): WhaleBody {
       .replace('#include <begin_vertex>', 'vec3 transformed = whaleP;')
     shader.fragmentShader =
       `varying vec3 vStraight; varying vec3 vSeaPos; varying float vReach;
-      uniform float whaleTime; uniform float whaleGlow; uniform float whaleAwake; uniform vec3 whaleDeep;
+      uniform float whaleTime; uniform float whaleGlow; uniform float whaleAwake; uniform float whaleLevel; uniform vec3 whaleDeep;
       float whaleHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       ` + shader.fragmentShader
     shader.fragmentShader = shader.fragmentShader
@@ -397,14 +398,15 @@ export function createWhaleBody(): WhaleBody {
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.36, .42, .4), onTop * (1. - smoothstep(.84, 1.2, vent)));
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.1, .5, .5), vec3(.42, .82, .74), smoothstep(.1, .75, vent)), spring);
         // 水下：越深越融进海色。浅处先偏青，像隔着一层水。
-        float under = max(0., -vSeaPos.y);
+        float under = max(0., whaleLevel - vSeaPos.y);
         float fade = 1. - exp(-under * mix(vReach > .001 ? .9 : .42, .085, whaleAwake));
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.42, .92, 1.02), smoothstep(0., 4., under));
         // 睡着时只剩一片比海水略深的暗影：看得见，但说不清是什么。
         vec3 abyss = whaleDeep * (1. - .2 * (1. - whaleAwake) * exp(-under * .045) * (1. - step(.001, vReach)));
         diffuseColor.rgb = mix(diffuseColor.rgb, abyss, fade);
         // 出水的一圈总是湿的、更暗。
-        diffuseColor.rgb *= 1. - .22 * (1. - smoothstep(.2, 2.6, vSeaPos.y)) * step(0., vSeaPos.y);`,
+        float dry = vSeaPos.y - whaleLevel;
+        diffuseColor.rgb *= 1. - .22 * (1. - smoothstep(.2, 2.6, dry)) * step(0., dry);`,
       )
       .replace(
         '#include <lights_fragment_begin>',
@@ -441,7 +443,7 @@ export function createWhaleBody(): WhaleBody {
         totalEmissiveRadiance += vec3(.12, .8, 1.) * spark * pulse * whaleGlow * 2.3 * exp(-under * .06);`,
       )
   }
-  material.customProgramCacheKey = () => 'whale-skin-v4'
+  material.customProgramCacheKey = () => 'whale-skin-v5'
   const depth = surfaceOnlyDepth(
     (shader) => {
       applyDeform(shader)
@@ -519,6 +521,7 @@ export function createWhaleBody(): WhaleBody {
       uniforms.whaleDip.value = acting.dip
       uniforms.whaleTime.value = time
       uniforms.whaleAwake.value = acting.awake
+      uniforms.whaleLevel.value = acting.level
       uniforms.whaleGlow.value = night * (0.12 + 0.88 * acting.awake)
       origin.set(...whaleLocal(EYE.s, EYE.y, eyeN, acting))
       ds.set(...whaleLocal(EYE.s + 1, EYE.y, eyeN, acting))
@@ -532,7 +535,7 @@ export function createWhaleBody(): WhaleBody {
       dy.crossVectors(dn, ds).normalize()
       basis.makeBasis(ds, dy, dn)
       // 睡着时整只眼睛收起来，水下不留一个圆球。
-      const surfaced = THREE.MathUtils.smoothstep(origin.y, -3.6, -1)
+      const surfaced = THREE.MathUtils.smoothstep(origin.y * WHALE_SCALE - acting.level, -5.4, -1.5)
       eye.visible = acting.awake > 0.01 && surfaced > 0
       eye.scale.setScalar(Math.max(0.01, surfaced))
       eye.position.copy(origin)

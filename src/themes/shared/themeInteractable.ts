@@ -75,7 +75,7 @@ export function getThemeInteractable(root: THREE.Object3D): ThemeInteractable | 
 export function bindThemePicking(
   canvas: HTMLCanvasElement,
   getCamera: () => THREE.Camera,
-  interactable: ThemeInteractable,
+  interactable: Pick<ThemeInteractable, 'pick'>,
   enabled: () => boolean,
   onPick: (id: string) => void,
 ): () => void {

@@ -2,7 +2,15 @@ import * as THREE from 'three'
 
 import { seedUnit } from '../shared/proceduralMath'
 import type { WhaleActing } from './whaleDirector'
-import { BLOWHOLE, FLUKE_SPAN, bodyTop, flukePoint, whalePoint } from './whaleShape'
+import {
+  BLOWHOLE,
+  FLUKE_SPAN,
+  RESTING_POSE,
+  bodyHalfWidth,
+  bodyTop,
+  flukePoint,
+  whalePoint,
+} from './whaleShape'
 
 /**
  * 水花：喷水柱、尾鳍淌下的水帘、拍尾的溅射。
@@ -13,16 +21,19 @@ import { BLOWHOLE, FLUKE_SPAN, bodyTop, flukePoint, whalePoint } from './whaleSh
 const SPOUT = 1700,
   DRIP = 300,
   SPLASH = 1100
+/** 花汛航线上随风飘的花瓣。 */
+const PETALS = 420
 const GRAVITY = 15
 
 export interface WhaleSpray {
   points: THREE.Points
-  update(acting: Readonly<WhaleActing>, time: number, daylight: number): void
+  /** `petals`：花瓣的多少 0..1。 */
+  update(acting: Readonly<WhaleActing>, time: number, daylight: number, petals: number): void
   dispose(): void
 }
 
 export function createWhaleSpray(): WhaleSpray {
-  const total = SPOUT + DRIP + SPLASH
+  const total = SPOUT + DRIP + SPLASH + PETALS
   const position = new Float32Array(total * 3),
     look = new Float32Array(total * 2)
   const geometry = new THREE.BufferGeometry()
@@ -35,14 +46,14 @@ export function createWhaleSpray(): WhaleSpray {
     uniforms,
     transparent: true,
     depthWrite: false,
-    vertexShader: `attribute vec2 look; uniform float viewportHeight; varying float vAlpha;
-      void main(){ vAlpha=look.y;
+    vertexShader: `attribute vec2 look; uniform float viewportHeight; varying float vAlpha; varying float vPetal;
+      void main(){ vAlpha=abs(look.y); vPetal=step(look.y,-.0001);
         gl_Position=projectionMatrix*viewMatrix*modelMatrix*vec4(position,1.);
         gl_PointSize=clamp(look.x*projectionMatrix[1][1]*viewportHeight*.5,1.5,14.); }`,
-    fragmentShader: `uniform vec3 tone; varying float vAlpha;
+    fragmentShader: `uniform vec3 tone; varying float vAlpha; varying float vPetal;
       void main(){ float r=length(gl_PointCoord-.5)*2.;
         float a=(1.-smoothstep(.55,1.,r))*vAlpha; if(a<.01)discard;
-        gl_FragColor=vec4(tone,a);
+        gl_FragColor=vec4(tone*mix(vec3(1.),vec3(1.,.55,.7),vPetal),a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -66,14 +77,16 @@ export function createWhaleSpray(): WhaleSpray {
 
   return {
     points,
-    update(acting, time, daylight) {
+    update(acting, time, daylight, petals) {
       const spouting = acting.spoutAge >= 0 && acting.spoutAge < 5
       const dripping = acting.tail > 0.25
-      const splashing = acting.slapAge >= 0 && acting.slapAge < 4
-      points.visible = spouting || dripping || splashing
+      const splashing = acting.slapAge >= 0 && acting.slapAge < 4 && acting.lift < 0.1
+      // 整头鲸出水、落水：水花沿着身体两侧一起炸开。
+      const breaching = acting.breachAge >= 0 && acting.breachAge < 5.5
+      points.visible = spouting || dripping || splashing || breaching || petals > 0
       if (!points.visible) return
       look.fill(0)
-      uniforms.tone.value.setRGB(1, 1, 1).multiplyScalar(0.34 + 0.66 * daylight)
+      uniforms.tone.value.setRGB(1, 1, 1).multiplyScalar(0.5 + 0.5 * daylight)
 
       if (spouting) {
         const [ox, oy, oz] = whalePoint(BLOWHOLE.s, bodyTop(BLOWHOLE.s), 0, acting)
@@ -124,7 +137,27 @@ export function createWhaleSpray(): WhaleSpray {
           )
         }
       }
-      if (splashing) {
+      if (breaching) {
+        for (let i = 0; i < SPLASH; i++) {
+          const s = -104 + seedUnit(i * 1.9) * 226
+          const side = i % 3 ? 1 : -1
+          const [wx, , wz] = whalePoint(s, -8, side * (bodyHalfWidth(s) + 14), STRAIGHT)
+          const age = acting.breachAge - seedUnit(i * 4.3) * 0.9
+          if (age < 0) continue
+          const vy = 14 + Math.pow(seedUnit(i * 7.1), 1.5) * 34
+          const y = vy * age - 0.5 * GRAVITY * age * age
+          if (y < 0) continue
+          const out = 3 + seedUnit(i * 9.9) * 13
+          put(
+            SPLASH_AT + i,
+            wx + (seedUnit(i * 5.3) - 0.5) * 9 * age,
+            y,
+            wz + side * out * age,
+            0.7 + seedUnit(i * 8.7) * 1.1,
+            0.92 * (1 - THREE.MathUtils.smoothstep(age, 2.2, 4.4)),
+          )
+        }
+      } else if (splashing) {
         const flat = { ...acting, tail: 0, fluke: 0 }
         for (let i = 0; i < SPLASH; i++) {
           const v = (seedUnit(i * 1.9) * 2 - 1) * 1.02
@@ -146,6 +179,22 @@ export function createWhaleSpray(): WhaleSpray {
           )
         }
       }
+      if (petals > 0) {
+        for (let i = 0; i < PETALS; i++) {
+          // 从船头方向吹来，边走边打旋、慢慢落。
+          const life = 15 + seedUnit(i * 3.7) * 9
+          const u = THREE.MathUtils.euclideanModulo(time / life + seedUnit(i * 1.3), 1)
+          const sway = time * (0.8 + seedUnit(i * 2.9)) + i
+          put(
+            PETALS_AT + i,
+            150 - u * 300 + Math.sin(sway) * 3,
+            4 + (1 - u) * 26 * seedUnit(i * 6.1) + Math.sin(sway * 1.7) * 1.2,
+            -52 + seedUnit(i * 8.9) * 160 + Math.cos(sway * 0.7) * 4,
+            0.62 + seedUnit(i * 4.1) * 0.4,
+            -0.9 * petals * Math.sin(Math.PI * u),
+          )
+        }
+      }
       positionAttribute.needsUpdate = true
       lookAttribute.needsUpdate = true
     },
@@ -156,4 +205,6 @@ export function createWhaleSpray(): WhaleSpray {
   }
 }
 const DRIP_AT = SPOUT,
-  SPLASH_AT = SPOUT + DRIP
+  SPLASH_AT = SPOUT + DRIP,
+  PETALS_AT = SPLASH_AT + SPLASH
+const STRAIGHT = RESTING_POSE

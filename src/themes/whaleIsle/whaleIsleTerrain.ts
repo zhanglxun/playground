@@ -1,5 +1,4 @@
-import type { CellTerrainOverride } from '../../domain/world/MapGrid'
-import type { CellTerrain } from '../../domain/world/MapGrid'
+import type { CellTerrain, CellTerrainOverride, GridCoordinate } from '../../domain/world/MapGrid'
 import { smoothstep, wobble } from '../shared/proceduralMath'
 import { WHALE_SCALE, monotoneCurve, worldToPlan } from './whaleShape'
 
@@ -40,8 +39,48 @@ export function backShore(s: number): number {
   return -33 * Math.pow(1 - Math.pow(u, 3), 0.6) + Math.sin(s * 0.27 + 1) * 1
 }
 
-/** 到岸线的有符号距离（陆地为正）。两端用斜率修正，免得岛尖变成一道悬崖。 */
-export function shoreDistance(s: number, n: number): number {
+/**
+ * 升星后鲸把背抬高、露出水面的三片滩地：二星、三星、四星各一片，`(s, n, 半径)`。
+ * 每片都和主岛的岸线圆滑地长在一起；`stage` 是已经露出来的片数。
+ */
+export const LOBES = [
+  { s: -24, n: 50, r: 20.5 },
+  { s: 46, n: 34, r: 20 },
+  { s: -53, n: 30, r: 21 },
+] as const
+export const MAX_STAGE = LOBES.length
+/** 园区星级 → 露出来几片。 */
+export const stageForStars = (stars: number): number =>
+  Math.max(0, Math.min(MAX_STAGE, Math.floor(stars) - 1))
+
+/** 到岸线的有符号距离（陆地为正），含已经长出来的滩地。 */
+export function shoreDistance(s: number, n: number, stage = 0): number {
+  let e = mainShore(s, n)
+  for (let i = 0; i < stage; i++) {
+    const lobe = LOBES[i]!
+    const own = lobe.r + wobble(s, n, 0.17) * 1.1 - Math.hypot(s - lobe.s, n - lobe.n)
+    const k = 7
+    const h = Math.max(k - Math.abs(e - own), 0) / k
+    e = Math.max(e, own) + (h * h * k) / 4
+  }
+  return e
+}
+
+/**
+ * 飞天时留在岛四周的"一碗水"：到碗沿的有符号距离（碗里为正）。
+ * 海湾、栈桥和珊瑚都要留在碗里，所以那一段放得更宽。
+ */
+export function rimDistance(s: number, n: number, stage = 0): number {
+  return (
+    shoreDistance(s, n, stage) +
+    13 +
+    17 * bell(s, 10, 24) * smoothstep(n, 14, 34) +
+    wobble(s, n, 0.2)
+  )
+}
+
+/** 主岛。两端用斜率修正，免得岛尖变成一道悬崖。 */
+function mainShore(s: number, n: number): number {
   const ends = 70 - Math.abs(s + 1)
   const front = (frontShore(s) - n) * 0.92
   const back = (n - backShore(s)) * 0.92
@@ -98,8 +137,8 @@ export function ridgeWeight(s: number, n: number): number {
   return smoothstep(-n, -foot, -foot + 13) * smoothstep(64 - Math.abs(s + 1), 0, 20)
 }
 
-export function isleHeight(s: number, n: number): number {
-  const e = shoreDistance(s, n)
+export function isleHeight(s: number, n: number, stage = 0): number {
+  const e = shoreDistance(s, n, stage)
   const w = ridgeWeight(s, n)
   let h = shoreProfile(e)
   if (w > 0) {
@@ -118,9 +157,9 @@ export function isleHeight(s: number, n: number): number {
   return h < 0 ? h * WHALE_SCALE : h
 }
 
-export function isleHeightAt(x: number, z: number): number {
+export function isleHeightAt(x: number, z: number, stage = 0): number {
   const [s, n] = worldToPlan(x, z)
-  return isleHeight(s, n)
+  return isleHeight(s, n, stage)
 }
 
 export const WHALE_GRID = {
@@ -146,12 +185,13 @@ export function whaleTerrainAt(
   x: number,
   z: number,
   occupied: readonly Footprint[] = [],
+  stage = 0,
 ): CellTerrain {
   let lowest = Infinity,
     highest = -Infinity
   for (const dx of [-1, 0, 1])
     for (const dz of [-1, 0, 1]) {
-      const h = isleHeightAt(x + dx, z + dz)
+      const h = isleHeightAt(x + dx, z + dz, stage)
       lowest = Math.min(lowest, h)
       highest = Math.max(highest, h)
     }
@@ -161,11 +201,50 @@ export function whaleTerrainAt(
   return 'buildable'
 }
 
+/** 某一片滩地可能改变地形的格子；离得远的不必再算一遍。 */
+const nearLobe = (x: number, z: number, index: number): boolean => {
+  const { s, n, r } = LOBES[index]!
+  const [ps, pn] = worldToPlan(x, z)
+  return Math.hypot(ps - s, pn - n) < r + 16
+}
+
+/** 第 `stage` 片滩地露出来时新增的可建格。 */
+export function grownCells(stage: number, occupied: readonly Footprint[]): GridCoordinate[] {
+  const cells: GridCoordinate[] = []
+  if (stage < 1 || stage > MAX_STAGE) return cells
+  for (let y = 0; y < WHALE_GRID.height; y++)
+    for (let x = 0; x < WHALE_GRID.width; x++) {
+      const at = cellCentre(x, y)
+      if (!nearLobe(...at, stage - 1)) continue
+      if (
+        whaleTerrainAt(...at, occupied, stage) === 'buildable' &&
+        whaleTerrainAt(...at, occupied, stage - 1) !== 'buildable'
+      )
+        cells.push({ x, y })
+    }
+  return cells
+}
+
+/**
+ * 开局的地形。将来会长出来的格子一开始就标 `protected`、它周围的水标 `background`：
+ * 码头不能跨过它们，否则等滩地抬起来，已经建好的码头会变成非法位置、读档时被丢掉。
+ */
 export function whaleTerrainOverrides(occupied: readonly Footprint[]): CellTerrainOverride[] {
+  const future = new Set<string>()
+  for (let stage = 1; stage <= MAX_STAGE; stage++)
+    for (const { x, y } of grownCells(stage, occupied)) future.add(`${x}:${y}`)
   const result: CellTerrainOverride[] = []
   for (let y = 0; y < WHALE_GRID.height; y++)
     for (let x = 0; x < WHALE_GRID.width; x++) {
-      const terrain = whaleTerrainAt(...cellCentre(x, y), occupied)
+      const at = cellCentre(x, y)
+      let terrain = whaleTerrainAt(...at, occupied)
+      if (future.has(`${x}:${y}`)) terrain = 'protected'
+      else if (
+        terrain === 'water' &&
+        LOBES.some((_, i) => nearLobe(...at, i)) &&
+        whaleTerrainAt(...at, occupied, MAX_STAGE) !== 'water'
+      )
+        terrain = 'background'
       if (terrain !== 'buildable') result.push({ coordinate: { x, y }, terrain })
     }
   return result

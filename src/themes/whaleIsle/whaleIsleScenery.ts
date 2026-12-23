@@ -8,25 +8,14 @@ import { createLighthouseBeam } from '../shared/lighthouseBeam'
 import { LowPolyModelContext } from '../shared/lowPolyModelContext'
 import { seedUnit } from '../shared/proceduralMath'
 import { blossomTreeGeometry, lighthouseGeometries } from './polyforkModels'
-import { fogFromSurface } from './waterFog'
-import { DEEP_SEA } from './whaleBody'
 import type { WhaleActing } from './whaleDirector'
 import { TREE_KINDS, bloomDensity, isleTrees, type TreeKind } from './whaleIsleGround'
 import { VillageBuffer } from './villageModels'
 import { createWhaleSteam } from './whaleSteam'
-import { LIGHTHOUSE, facingCove, inVillage, spotToWorld } from './whaleIsleLayout'
+import { LIGHTHOUSE, PALMS, facingCove, inVillage, spotToWorld } from './whaleIsleLayout'
 import { isleHeight, isleHeightAt, ridgeWeight, shoreDistance } from './whaleIsleTerrain'
 import { WHALE_SCALE, planToWorld } from './whaleShape'
 import { createWhaleVillage } from './whaleVillage'
-
-const PALMS: readonly (readonly [number, number, number, number])[] = [
-  // s, n, 高, 弯向
-  [-44, 23, 9.4, 1.9],
-  [-40.5, 25, 7.6, 1.3],
-  [-21, 37.5, 8.6, 1.7],
-  [38, 34, 9.2, 1.2],
-  [41.5, 31, 7.4, 2],
-]
 
 /** 各种树缩到和樱花同一个尺子上；叶色往主题的草绿收一收。 */
 const TREE_SIZE: Record<Exclude<TreeKind, 'blossom'>, [number, number, number]> = {
@@ -41,64 +30,9 @@ const TREE_PAINT: Partial<Record<TreeKind, readonly [number, number]>> = {
   pine: [0x488040, 0x357a5c],
 }
 
-/** 航行时从旁边掠过的礁岛：让"岛在走"有参照。 */
-const PASSING: readonly { x: number; z: number; size: number; seed: number }[] = [
-  { x: 430, z: -150, size: 13, seed: 3 },
-  { x: 760, z: 190, size: 9, seed: 11 },
-  { x: 1080, z: -205, size: 16, seed: 23 },
-]
-const PASSING_LOOP = 1500
-
-/** 路过的礁岛：中间圆、四周一圈沙，水下慢慢淡进深海。`t` 是离中心的相对半径。 */
-function passingHeight(t: number, angle: number, size: number, seed: number): number {
-  const edge = 1 + 0.16 * Math.sin(angle * 2 + seed) + 0.09 * Math.sin(angle * 5 + seed * 2)
-  const u = t / edge
-  if (u < 0.62) return size * (0.1 + 0.34 * (0.5 + 0.5 * Math.cos((u / 0.62) * Math.PI)))
-  if (u < 1) return size * 0.1 * (1 - (u - 0.62) / 0.38)
-  return -size * 1.5 * Math.pow(u - 1, 1.5)
-}
-
-function passingIsletGeometry(size: number, seed: number): THREE.BufferGeometry {
-  const rings = 26,
-    spokes = 48
-  const position: number[] = [],
-    colour: number[] = [],
-    index: number[] = []
-  const tint = new THREE.Color()
-  const [grass, sand, shallow, deep] = [0x7fb25c, 0xf0dcaa, 0x63cbb6, DEEP_SEA].map(
-    (hex) => new THREE.Color(hex),
-  )
-  for (let i = 0; i <= rings; i++)
-    for (let j = 0; j <= spokes; j++) {
-      const t = (i / rings) * 2,
-        a = (j / spokes) * Math.PI * 2
-      const h = passingHeight(t, a, size, seed)
-      position.push(Math.cos(a) * t * size, h, Math.sin(a) * t * size)
-      tint
-        .copy(sand!)
-        .lerp(grass!, THREE.MathUtils.smoothstep(h, size * 0.09, size * 0.14))
-        .lerp(shallow!, THREE.MathUtils.smoothstep(-h, 0, 1.4))
-        .lerp(deep!, THREE.MathUtils.smoothstep(-h, 1.4, size * 0.6))
-      colour.push(tint.r, tint.g, tint.b)
-      if (i < rings && j < spokes) {
-        const b = i * (spokes + 1) + j,
-          c = b + spokes + 1
-        index.push(b, b + 1, c, b + 1, c + 1, c)
-      }
-    }
-  const g = new THREE.BufferGeometry()
-  g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3))
-  g.setAttribute('color', new THREE.Float32BufferAttribute(colour, 3))
-  g.setIndex(index)
-  g.computeVertexNormals()
-  const n = g.getAttribute('normal')
-  for (let i = 0; i < n.count; i++)
-    if (g.getAttribute('position').getY(i) < -1.5) n.setXYZ(i, 0, 1, 0)
-  return g
-}
-
 export interface IsleScenery {
   group: THREE.Group
+  setGrowth(growth: number): void
   update(acting: Readonly<WhaleActing>, time: number, night: number): void
   dispose(): void
 }
@@ -115,10 +49,6 @@ export function createIsleScenery(definition: Readonly<WorldDefinition>): IsleSc
     own.push(item)
     return item
   }
-  const smooth = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }))
-  smooth.onBeforeCompile = (shader) =>
-    fogFromSurface(shader, '(modelMatrix * vec4(transformed, 1.)).y')
-  smooth.customProgramCacheKey = () => 'whale-passing-islet-v1'
   const baked = keep(
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true }),
   )
@@ -268,30 +198,6 @@ export function createIsleScenery(definition: Readonly<WorldDefinition>): IsleSc
   tower.add(beam)
   group.add(tower)
 
-  // —— 路过的礁岛 ——
-  const passing = PASSING.map(({ x, z, size, seed }) => {
-    const islet = new THREE.Group()
-    islet.name = '路过的礁岛'
-    group.add(islet)
-    const land = new THREE.Mesh(keep(passingIsletGeometry(size, seed)), smooth)
-    land.receiveShadow = land.castShadow = true
-    islet.add(land)
-    const grove = new VillageBuffer()
-    for (let i = 0; i < 5; i++) {
-      const a = i * 2.4 + seed,
-        r = size * 0.32 * seedUnit(seed + i * 9)
-      const kind = (['oak', 'shade', 'pine'] as const)[i % 3]!
-      matrix
-        .makeRotationY(a)
-        .scale(new THREE.Vector3(...TREE_SIZE[kind]).multiplyScalar(1.35))
-        .setPosition(Math.cos(a) * r, passingHeight(r / size, a, size, seed) - 0.2, Math.sin(a) * r)
-      grove.add(kind, matrix, TREE_PAINT[kind])
-    }
-    const wood = new THREE.Mesh(keep(grove.build()), baked)
-    wood.castShadow = wood.receiveShadow = true
-    islet.add(wood)
-    return { islet, x, z }
-  })
   ctx.flush()
   group.traverse((node) => {
     if (node instanceof THREE.InstancedMesh && node.material === ctx.glow)
@@ -300,16 +206,10 @@ export function createIsleScenery(definition: Readonly<WorldDefinition>): IsleSc
 
   return {
     group,
+    setGrowth: village.setGrowth,
     update(acting, time, night) {
       village.update(acting, time, night)
       steam.update(acting, time, night)
-      for (const { islet, x, z } of passing) {
-        // 从 +x 远处来，往 -x 去；转一圈后从远处重新出现（两头都在画面外）。
-        const wrapped = THREE.MathUtils.euclideanModulo(x + 460 - acting.travel, PASSING_LOOP) - 460
-        const far = THREE.MathUtils.smoothstep(Math.abs(wrapped), 400, 460)
-        islet.position.set(wrapped, -far * 40, z)
-        islet.visible = far < 1
-      }
       glassMaterial.emissiveIntensity = night * 3
       beamMaterial.opacity = night * 0.13
       beam.visible = night > 0.02

@@ -237,3 +237,21 @@ describe('softClipCurve', () => {
     for (let i = 1; i < c.length; i++) expect(c[i]!).toBeGreaterThanOrEqual(c[i - 1]!)
   })
 })
+
+describe('同一支曲子的不同版本', () => {
+  it('同组从同一拍上接过去，不同组从头播', async () => {
+    const { manager, elements } = createManager()
+    manager.setMusicSource('/whale/sleep.mp3', 'whale-isle')
+    await manager.activate()
+    elements[0]!.currentTime = 41.5
+    manager.setMusicSource('/whale/sail.mp3', 'whale-isle')
+    await Promise.resolve()
+    expect(manager.getSnapshot().currentMusicSource).toBe('/whale/sail.mp3')
+    expect(elements[1]?.currentTime).toBe(41.5)
+
+    manager.setMusicSource('/parade.mp3')
+    await Promise.resolve()
+    expect(elements[2]?.currentTime).toBe(0)
+    manager.dispose()
+  })
+})

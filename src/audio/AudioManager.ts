@@ -38,6 +38,8 @@ interface AudioManagerOptions {
 }
 
 const CROSSFADE_MS = 1_500
+/** 同一首曲子换版本：淡得慢一些，听着像乐器进出，不像切歌。 */
+const VARIANT_CROSSFADE_MS = 3_500
 
 /**
  * 游戏音频的唯一浏览器出口。
@@ -55,6 +57,8 @@ export class AudioManager {
   private readonly effects = new Set<ManagedAudioElement>()
   private snapshot: AudioManagerSnapshot
   private targetMusicSource: string | null = null
+  private targetGroup: string | null = null
+  private currentGroup: string | null = null
   private currentMusic: ManagedAudioElement | null = null
   private fadingMusic: ManagedAudioElement | null = null
   private activated = false
@@ -85,8 +89,13 @@ export class AudioManager {
 
   readonly getSnapshot = (): AudioManagerSnapshot => this.snapshot
 
-  setMusicSource(source: string | null): void {
+  /**
+   * `group`：同组的曲子是同一首的不同版本（同速同长），互相切换时从同一拍接上、慢慢淡过去；
+   * 不同组照旧从头播。
+   */
+  setMusicSource(source: string | null, group: string | null = null): void {
     this.targetMusicSource = source
+    this.targetGroup = group
     if (!source) {
       this.stopMusic()
       return
@@ -241,6 +250,7 @@ export class AudioManager {
 
   private async transitionTo(source: string): Promise<boolean> {
     const transitionId = ++this.transitionId
+    const group = this.targetGroup
     const incoming = this.createAudio()
     incoming.src = source
     incoming.loop = true
@@ -266,18 +276,25 @@ export class AudioManager {
     }
 
     const outgoing = this.currentMusic
+    const aligned = outgoing !== null && group !== null && group === this.currentGroup
+    if (aligned) incoming.currentTime = outgoing.currentTime
+    this.currentGroup = group
     this.cancelCrossfade()
     this.fadingMusic = outgoing
     this.currentMusic = incoming
     this.updateSnapshot({ status: 'playing', currentMusicSource: source, errorMessage: null })
-    this.crossfade(incoming, outgoing)
+    this.crossfade(incoming, outgoing, aligned ? VARIANT_CROSSFADE_MS : CROSSFADE_MS)
     return true
   }
 
-  private crossfade(incoming: ManagedAudioElement, outgoing: ManagedAudioElement | null): void {
+  private crossfade(
+    incoming: ManagedAudioElement,
+    outgoing: ManagedAudioElement | null,
+    duration: number,
+  ): void {
     const startedAt = this.now()
     const step = (): void => {
-      const progress = Math.min(1, (this.now() - startedAt) / CROSSFADE_MS)
+      const progress = Math.min(1, (this.now() - startedAt) / duration)
       const targetVolume = this.snapshot.preferences.musicVolume
       incoming.volume = targetVolume * progress
       if (outgoing) outgoing.volume = targetVolume * (1 - progress)

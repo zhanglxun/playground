@@ -1,4 +1,5 @@
 import type { DefenseView } from '../themes/cliffFortress/defense/defenseController'
+import type { ThemeStoryView } from '../themes/shared/themeStory'
 import type { GuideArrow } from '../themes/shared/guideArrow'
 import type { LaunchStatus } from '../themes/shared/boatFishing'
 import type { ParadeSnapshot } from '../rendering/parade/ParadeRenderer'
@@ -173,6 +174,10 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   boxNote: BoxNote | null
   /** 货轮的汽笛：每响一次 `id` 加一（声音在 `AudioControls` 里按它响）。 */
   horn: { id: number; kind: FreighterHorn } | null
+  /** 主题剧情线（鲸屿）此刻要界面显示什么；没有剧情的主题为 null。 */
+  story: ThemeStoryView | null
+  /** 剧情里的一次性声音：每响一次 `id` 加一（在 `AudioControls` 里按名字播放）。 */
+  storySound: { id: number; name: string } | null
   /** 图鉴目录；只有带钓鱼玩法的主题才非空（图鉴入口也只在那时出现）。 */
   fishCatalog: FishCatalog | null
   fishBookOpen: boolean
@@ -242,6 +247,8 @@ interface GameUiState extends ClockSnapshot, DebugSnapshot, BuildPreviewSnapshot
   blowHorn: (kind: FreighterHorn) => void
   setFishCatalog: (fishCatalog: FishCatalog | null) => void
   setFishBookOpen: (fishBookOpen: boolean, speciesId?: string) => void
+  setStory: (story: ThemeStoryView | null) => void
+  playStorySound: (name: string) => void
   setThemeBook: (themeBook: GameUiState['themeBook']) => void
   setThemeBookOpen: (open: boolean) => void
   setInputDevice: (device: 'keyboard' | 'gamepad') => void
@@ -317,6 +324,8 @@ export const useGameStore = create<GameUiState>((set) => ({
   horn: null,
   fishCatalog: null,
   fishBookOpen: false,
+  story: null,
+  storySound: null,
   themeBook: null,
   themeBookOpen: false,
   lastInputDevice: 'keyboard',
@@ -424,6 +433,9 @@ export const useGameStore = create<GameUiState>((set) => ({
     ),
   setFishBookOpen: (fishBookOpen, speciesId) =>
     set({ fishBookOpen, fishBookSelection: speciesId ?? null }),
+  setStory: (story) => set({ story }),
+  playStorySound: (name) =>
+    set((state) => ({ storySound: { id: (state.storySound?.id ?? 0) + 1, name } })),
   setThemeBook: (themeBook) =>
     set(themeBook ? { themeBook } : { themeBook: null, themeBookOpen: false }),
   setThemeBookOpen: (themeBookOpen) => set({ themeBookOpen }),

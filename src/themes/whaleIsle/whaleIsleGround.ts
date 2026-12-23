@@ -5,10 +5,12 @@ import { fogFromSurface, surfaceOnlyDepth } from './waterFog'
 import { DEEP_SEA } from './whaleBody'
 import { VILLAGE_LAMPS, lanePresence } from './whaleIsleLayout'
 import {
+  MAX_STAGE,
   SPRING,
   bareSkin,
   isleHeight,
   ridgeWeight,
+  rimDistance,
   shoreDistance,
   springShelf,
 } from './whaleIsleTerrain'
@@ -32,8 +34,8 @@ export function bloomDensity(s: number, n: number): number {
   return smoothstep(wobble(s + 9, n * 1.4, 0.085) + 0.35 * wobble(s, n, 0.21), 0.36, 0.86)
 }
 
-function groundColour(out: THREE.Color, s: number, n: number, h: number): void {
-  const e = shoreDistance(s, n)
+function groundColour(out: THREE.Color, s: number, n: number, h: number, stage: number): void {
+  const e = shoreDistance(s, n, stage)
   if (h > 0.02) {
     const edge = e + wobble(s, n, 0.33) * 1.3 + Math.sin(s * 0.7 + n * 0.3) * 0.4
     // 山坡再靠近后岸也是草，沙子只到坡脚。
@@ -69,91 +71,161 @@ function skinUnderSand(s: number, n: number, h: number): number {
   )
 }
 
-/** 岛的地面、沙滩和水下沙坡：`(s, n)` 平面上的一张网格，弯进世界坐标。 */
-export function createIsleGround(): {
-  mesh: THREE.Mesh
-  update(time: number, night: number): void
-  dispose(): void
-} {
-  const S = { from: -88, to: 88, count: 188 },
-    N = { from: -58, to: 72, count: 140 }
-  const position: number[] = [],
-    colour: number[] = [],
-    plan: number[] = [],
-    index: number[] = []
+const S = { from: -88, to: 88, count: 188 },
+  N = { from: -58, to: 98, count: 167 }
+
+interface GroundStage {
+  /** x, y, z */
+  position: Float32Array
+  normal: Float32Array
+  colour: Float32Array
+  /** s, n, 露出鲸皮的程度（正 = 山坡上，负 = 浅湾里透出来） */
+  plan: Float32Array
+  rim: Float32Array
+  index: number[]
+}
+
+/** 露出 `stage` 片滩地时的整张地面。 */
+function buildGround(stage: number): GroundStage {
+  const columns = S.count + 1,
+    total = columns * (N.count + 1)
+  const out: GroundStage = {
+    position: new Float32Array(total * 3),
+    normal: new Float32Array(0),
+    colour: new Float32Array(total * 3),
+    plan: new Float32Array(total * 3),
+    rim: new Float32Array(total),
+    index: [],
+  }
+  const { position, colour, plan, rim, index } = out
   const tint = new THREE.Color()
-  for (let j = 0; j <= N.count; j++)
-    for (let i = 0; i <= S.count; i++) {
+  for (let j = 0, v = 0; j <= N.count; j++)
+    for (let i = 0; i <= S.count; i++, v++) {
       const s = S.from + ((S.to - S.from) * i) / S.count,
         n = N.from + ((N.to - N.from) * j) / N.count
-      const h = isleHeight(s, n)
+      const h = isleHeight(s, n, stage)
       const [x, z] = planToWorld(s, n)
-      position.push(x, h, z)
-      groundColour(tint, s, n, h)
-      colour.push(tint.r, tint.g, tint.b)
-      plan.push(s, n, h > 0 ? bareSkin(s, n) : -skinUnderSand(s, n, h))
-      if (i < S.count && j < N.count) {
-        const a = j * (S.count + 1) + i,
-          b = a + 1,
-          c = a + S.count + 1,
-          d = c + 1
-        // 全在深处的格子不画：那里本来就只剩海色，留着会盖住鲸身。
-        const deepest = Math.max(
-          h,
-          isleHeight(s + (S.to - S.from) / S.count, n),
-          isleHeight(s, n + (N.to - N.from) / N.count),
-        )
-        if (deepest < -12.5) continue
-        // 沿等高线方向剖开四边形：陡坡上交替剖分会露出一排梳齿。
-        const right = isleHeight(s + (S.to - S.from) / S.count, n),
-          below = isleHeight(s, n + (N.to - N.from) / N.count),
-          across = isleHeight(s + (S.to - S.from) / S.count, n + (N.to - N.from) / N.count)
-        const bias = Math.abs(h - across) - Math.abs(right - below)
-        if (Math.abs(bias) > 0.05 ? bias < 0 : (i + j) % 2) index.push(a, c, d, a, d, b)
-        else index.push(a, c, b, b, c, d)
-      }
+      position.set([x, h, z], v * 3)
+      groundColour(tint, s, n, h, stage)
+      tint.toArray(colour, v * 3)
+      plan.set([s, n, h > 0 ? bareSkin(s, n) : -skinUnderSand(s, n, h)], v * 3)
+      rim[v] = rimDistance(s, n, stage)
     }
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3))
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colour, 3))
-  geometry.setAttribute('plan', new THREE.Float32BufferAttribute(plan, 3))
-  geometry.setIndex(index)
-  geometry.computeVertexNormals()
+  const height = (v: number) => position[v * 3 + 1]!
+  for (let j = 0; j < N.count; j++)
+    for (let i = 0; i < S.count; i++) {
+      const a = j * columns + i,
+        b = a + 1,
+        c = a + columns,
+        d = c + 1
+      const h = height(a),
+        right = height(b),
+        below = height(c),
+        across = height(d)
+      // 全在深处的格子不画：那里本来就只剩海色，留着会盖住鲸身。
+      if (Math.max(h, right, below) < -12) continue
+      // 沿等高线方向剖开四边形：陡坡上交替剖分会露出一排梳齿。
+      const bias = Math.abs(h - across) - Math.abs(right - below)
+      if (Math.abs(bias) > 0.05 ? bias < 0 : (i + j) % 2) index.push(a, c, d, a, d, b)
+      else index.push(a, c, b, b, c, d)
+    }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.BufferAttribute(position, 3))
+  g.setIndex(index)
+  g.computeVertexNormals()
   // 水下法线放平：深处要和海床板同一个亮度才看不出边。
-  const p = geometry.getAttribute('position'),
-    nrm = geometry.getAttribute('normal')
+  const nrm = g.getAttribute('normal')
   const v = new THREE.Vector3(),
     up = new THREE.Vector3(0, 1, 0)
-  for (let i = 0; i < p.count; i++) {
-    const k = smoothstep(-p.getY(i), 2, 9)
+  for (let i = 0; i < nrm.count; i++) {
+    const k = smoothstep(-height(i), 2, 9)
     if (k > 0) {
       v.fromBufferAttribute(nrm, i).lerp(up, k).normalize()
       nrm.setXYZ(i, v.x, v.y, v.z)
     }
   }
+  out.normal = nrm.array as Float32Array
+  g.dispose()
+  return out
+}
+
+/** 岛的地面、沙滩和水下沙坡：`(s, n)` 平面上的一张网格，弯进世界坐标。 */
+export function createIsleGround(): {
+  mesh: THREE.Mesh
+  /** `growth`：已经露出来的滩地片数，小数部分是正在抬起的那一片。 */
+  setGrowth(growth: number): void
+  update(time: number, night: number, lift: number): void
+  dispose(): void
+} {
+  const stages = new Map<number, GroundStage>()
+  const stageAt = (k: number) => {
+    let found = stages.get(k)
+    if (!found) stages.set(k, (found = buildGround(k)))
+    return found
+  }
+  const first = stageAt(0)
+  const geometry = new THREE.BufferGeometry()
+  const live = (['position', 'normal', 'colour', 'plan', 'rim'] as const).map((key) => {
+    const attribute = new THREE.BufferAttribute(first[key].slice(), key === 'rim' ? 1 : 3)
+    geometry.setAttribute(key === 'colour' ? 'color' : key, attribute)
+    return [key, attribute] as const
+  })
+  geometry.setIndex(first.index)
+  let shown = 0,
+    indexed = 0
+  const setGrowth = (growth: number) => {
+    const g = Math.min(MAX_STAGE, Math.max(0, growth))
+    if (g === shown) return
+    shown = g
+    const low = Math.min(MAX_STAGE - 1, Math.floor(g))
+    const from = stageAt(low),
+      to = stageAt(low + 1),
+      k = g - low
+    for (const [key, attribute] of live) {
+      const a = from[key],
+        b = to[key],
+        out = attribute.array
+      for (let i = 0; i < out.length; i++) out[i] = a[i]! + (b[i]! - a[i]!) * k
+      attribute.needsUpdate = true
+    }
+    const wanted = k > 0 ? low + 1 : low
+    if (wanted !== indexed) {
+      indexed = wanted
+      geometry.setIndex(stageAt(wanted).index)
+    }
+    geometry.boundingSphere = null
+  }
   const clock = { value: 0 }
   const glow = { value: 0 }
+  const lifted = { value: 0 }
   // 夜里窗下和码头灯下的暖光：直接画在地面着色器里，不加真实光源。
   const lamps = [...VILLAGE_LAMPS].map(([s, n]) => new THREE.Vector2(...planToWorld(s, n)))
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 })
   material.onBeforeCompile = (shader) => {
     shader.uniforms.isleTime = clock
     shader.uniforms.isleGlow = glow
+    shader.uniforms.isleLift = lifted
+    shader.uniforms.isleDeep = { value: new THREE.Color(DEEP_SEA) }
     shader.uniforms.isleLamps = { value: lamps }
     shader.vertexShader =
-      'attribute vec3 plan; varying vec3 islePlan; varying vec3 isleWorld;\n' + shader.vertexShader
+      'attribute vec3 plan; attribute float rim; varying float isleRim; varying vec3 islePlan; varying vec3 isleWorld;\n' +
+      shader.vertexShader
     shader.vertexShader = shader.vertexShader.replace(
       '#include <begin_vertex>',
-      '#include <begin_vertex>\nislePlan=plan; isleWorld=(modelMatrix*vec4(position,1.)).xyz;',
+      '#include <begin_vertex>\nislePlan=plan; isleRim=rim; isleWorld=(modelMatrix*vec4(position,1.)).xyz;',
     )
     fogFromSurface(shader, 'isleWorld.y')
     shader.fragmentShader =
-      `uniform float isleTime; uniform float isleGlow; uniform vec2 isleLamps[${lamps.length}]; varying vec3 isleWorld; varying vec3 islePlan;
+      `uniform float isleTime; uniform float isleGlow; uniform float isleLift; uniform vec3 isleDeep; varying float isleRim; uniform vec2 isleLamps[${lamps.length}]; varying vec3 isleWorld; varying vec3 islePlan;
       float isleHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
       ` + shader.fragmentShader
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <color_fragment>',
       `#include <color_fragment>
+      // 深处只剩海色：顺着等高线收边。按格子收会留下一排锯齿，压在胸鳍和鲸身上很显眼。
+      if(isleWorld.y<-12.) discard;
+      // 飞起来以后，碗沿以外的沙坡跟着海水一起没了，露出下面真正的鲸身。
+      if(isleLift>0. && isleWorld.y<0. && isleRim<mix(-70.,0.,smoothstep(0.,.12,isleLift))) discard;
       vec2 q=isleWorld.xz*.9;
       q+=vec2(sin(q.y*.63+isleTime*.38),cos(q.x*.57-isleTime*.29))*.62;
       float cells=abs(sin(q.x+sin(q.y*.7))+sin(q.y+cos(q.x*.6)));
@@ -185,7 +257,9 @@ export function createIsleGround(): {
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.60,.48,.27),worn*.8*step(0.,isleWorld.y));
       diffuseColor.rgb=mix(diffuseColor.rgb,hide,smoothstep(.2,.75,bare+(speck-.5)*.12));
       diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.5,.74,.86),hidden*crease*.7);
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.55,.86,.82),hidden*fleck*.3);`,
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.55,.86,.82),hidden*fleck*.3);
+      // 沙坡越深越化进海色：外沿被切掉的那一圈在水下不能露出一道硬边。
+      diffuseColor.rgb=mix(diffuseColor.rgb,isleDeep,smoothstep(6.5,11.5,-isleWorld.y));`,
     )
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <emissivemap_fragment>',
@@ -195,7 +269,7 @@ export function createIsleGround(): {
       totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.62,.28)*lampLight*isleGlow*1.25;`,
     )
   }
-  material.customProgramCacheKey = () => 'whale-isle-ground-v3'
+  material.customProgramCacheKey = () => 'whale-isle-ground-v6'
   const mesh = new THREE.Mesh(geometry, material)
   mesh.name = '岛 · 草地、沙滩与水下沙坡'
   mesh.userData.sceneElementId = 'whale-isle-ground'
@@ -205,9 +279,11 @@ export function createIsleGround(): {
   mesh.castShadow = true
   return {
     mesh,
-    update: (time, night) => {
+    setGrowth,
+    update: (time, night, lift) => {
       clock.value = time
       glow.value = night
+      lifted.value = lift
     },
     dispose: () => {
       geometry.dispose()

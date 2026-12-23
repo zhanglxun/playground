@@ -149,6 +149,25 @@ describe('VisitorSystem', () => {
     expect(visitor.target?.entityId).toBe('near')
   })
 
+  it('航线偏好能把客人引向远一点的设施，撤掉后恢复', () => {
+    const near = facility({ id: 'near', gridPosition: { x: 3, y: 4 }, entranceNodeId: 'road:3:4' })
+    const far = facility({
+      id: 'far',
+      definitionId: 'ferris-wheel',
+      gridPosition: { x: 5, y: 4 },
+      entranceNodeId: 'road:5:4',
+    })
+    const pick = (taste: Parameters<VisitorSystem['setTaste']>[0]) => {
+      const { system } = setup([near, far])
+      system.setTaste(taste)
+      const visitor = system.spawnNow(0)!
+      system.update(0, 0)
+      return visitor.target?.entityId
+    }
+    expect(pick((d) => (d.type === 'ferris-wheel' ? 60 : 0))).toBe('far')
+    expect(pick((d) => (d.type === 'ferris-wheel' ? -60 : 0))).toBe('near')
+  })
+
   it('prefers a less busy facility over a closer one that already has a long queue', () => {
     const near = facility({
       id: 'near',

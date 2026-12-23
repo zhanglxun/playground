@@ -20,10 +20,12 @@ import {
   WATER_DECKS,
   WATER_HOUSES,
   facingCove,
+  growthOffset,
+  lobeDressing,
   type VillageItem,
 } from './whaleIsleLayout'
 import { HEADLANDS, PLACES, PLOTS, REEFS } from './whaleIslePlaces'
-import { GROUND_Y, frontShore, isleHeight, isleHeightAt } from './whaleIsleTerrain'
+import { GROUND_Y, LOBES, frontShore, isleHeight, isleHeightAt } from './whaleIsleTerrain'
 import { planToWorld } from './whaleShape'
 
 const WOOD = [0xb98a55, 0xa87a48, 0xc79a63, 0x9c7244] as const
@@ -40,13 +42,13 @@ const MOORED = [
 const SHOALS = [
   [8.4, 40, 2.4, 9, -1.3],
   [19, 50.6, 3.4, 12, -2.2],
-  [-6, 49.4, 3.2, 10, -2],
+  [-1, 52, 3, 10, -2],
 ] as const
 const FISH_TINTS = [0xf4b04e, 0x63c4cf, 0xf0846a, 0xe9e4c9]
 /** 海龟的巡游圈 `(s, n, 半径 s, 半径 n)`。 */
 const TURTLES = [
   [13, 55.6, 13, 4],
-  [-12, 53, 9, 3],
+  [30, 62, 9, 3],
 ] as const
 
 /** 随行的海豚 `(s, n, 起跳先后)`；一群三头，约半分钟跃一轮。 */
@@ -55,6 +57,8 @@ const DOLPHINS = [
   [24, 71, 0.7],
   [35, 73, 1.5],
 ] as const
+/** 还没露出来的东西埋多深（世界单位）。 */
+const BURIED = 34
 const LEAP_EVERY = 26,
   LEAP_LASTS = 1.9
 
@@ -97,6 +101,7 @@ function ribGeometry(height: number, half: number, side: 1 | -1): THREE.BufferGe
 
 export interface WhaleVillage {
   group: THREE.Group
+  setGrowth(growth: number): void
   update(acting: Readonly<WhaleActing>, time: number, night: number): void
   dispose(): void
 }
@@ -106,7 +111,11 @@ export function createWhaleVillage(ctx: LowPolyModelContext, root: THREE.Group):
   const group = new THREE.Group()
   group.name = '鲸背渔村'
   root.add(group)
-  const { material, update: updateMaterial } = createVillageMaterial(
+  const {
+    material,
+    update: updateMaterial,
+    setGrowth,
+  } = createVillageMaterial(
     [
       ...VILLAGE_LAMPS,
       ...LANTERNS.filter(({ y }) => y !== undefined).map(({ s, n }) => [s, n] as const),
@@ -127,9 +136,16 @@ export function createWhaleVillage(ctx: LowPolyModelContext, root: THREE.Group):
     ...REEFS,
   ]
   items.forEach((item, i) => {
-    // 桌面珊瑚这类水下件：离海面太近会露头，跟着水深缩一点。
-    const matrix = matrixOf(item)
-    buffer.add(item.model, matrix, item.paint, i * 1.37)
+    buffer.add(item.model, matrixOf(item), item.paint, i * 1.37, growthOffset(item))
+  })
+  // 将来的滩地上的东西先埋在海底下面，滩地抬起来时一起冒出来。
+  LOBES.forEach((_, k) => {
+    for (const item of lobeDressing(k)) {
+      const matrix = matrixOf({ ...item, y: isleHeight(item.s, item.n, k + 1) - 0.04 - BURIED })
+      const grow: [number, number, number] = [0, 0, 0]
+      grow[k] = BURIED
+      buffer.add(item.model, matrix, item.paint, item.s, grow)
+    }
   })
 
   // —— 鲸骨门 ——
@@ -431,10 +447,13 @@ export function createWhaleVillage(ctx: LowPolyModelContext, root: THREE.Group):
 
   return {
     group,
+    setGrowth,
     update(acting, time, night) {
-      updateMaterial(time, night)
+      updateMaterial(time, night, acting.lift)
       const rock =
-        1 + acting.speed * 0.9 + (acting.slapAge >= 0 ? 3 * Math.exp(-acting.slapAge * 0.6) : 0)
+        1 +
+        acting.speed * 0.9 * (1 - 0.6 * acting.lift) +
+        (acting.slapAge >= 0 ? 3 * Math.exp(-acting.slapAge * 0.6) : 0)
       MOORED.forEach(([s, n, heading, scale], i) => {
         const [x, z] = planToWorld(s, n)
         at.set(x, 0.05 + Math.sin(time * 1.1 + i * 2.1) * 0.1 * rock, z)
@@ -477,12 +496,19 @@ export function createWhaleVillage(ctx: LowPolyModelContext, root: THREE.Group):
         const [x2, z2] = planToWorld(s + Math.cos(a + step) * rs, n + Math.sin(a + step) * rn)
         at.set(x, -2 + Math.sin(time * 0.3 + i) * 0.4, z)
         euler.set(0, Math.atan2(x2 - x, z2 - z), 0)
-        turtles.setMatrixAt(i, matrix.compose(at, q4.setFromEuler(euler), size.setScalar(3)))
+        turtles.setMatrixAt(
+          i,
+          matrix.compose(
+            at,
+            q4.setFromEuler(euler),
+            size.setScalar(i > 0 && acting.lift > 0 ? 0.001 : 3),
+          ),
+        )
       })
       turtles.instanceMatrix.needsUpdate = true
       // 鲸走起来，海豚才跟上来：大半时间贴着水面下游，隔一阵接连跃出一次。
       const along = THREE.MathUtils.smoothstep(acting.speed, 0.4, 1)
-      dolphins.visible = along > 0
+      dolphins.visible = along > 0 && acting.lift < 0.004
       if (!dolphins.visible) return
       DOLPHINS.forEach(([s, n, delay], i) => {
         const [x, z] = planToWorld(s, n)

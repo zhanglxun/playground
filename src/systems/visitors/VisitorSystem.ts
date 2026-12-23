@@ -1,6 +1,6 @@
 import type { FacilityDefinition, FacilityInstance } from '../../domain/facilities/Facility'
 import type { GridCoordinate } from '../../domain/world/MapGrid'
-import type { VisitorInstance } from '../../domain/visitors/Visitor'
+import type { VisitorInstance, VisitorType } from '../../domain/visitors/Visitor'
 import { VisitorPool } from '../../domain/visitors/VisitorPool'
 import { RoadPathfinder } from '../pathfinding/RoadPathfinder'
 
@@ -53,6 +53,7 @@ export class VisitorSystem {
   private nextSequence = 1
   private targetVisitorBonus = 0
   private walkingSpeedMultiplier = 1
+  private taste: ((definition: FacilityDefinition, type: VisitorType) => number) | null = null
   /** 每个被困游客已经等了多久。见 `updateStranded`——刻意不进存档。 */
   private readonly strandedSeconds = new Map<string, number>()
 
@@ -107,6 +108,11 @@ export class VisitorSystem {
   setEventModifiers(targetVisitorBonus: number, walkingSpeedMultiplier: number): void {
     this.targetVisitorBonus = Math.max(0, Math.floor(targetVisitorBonus))
     this.walkingSpeedMultiplier = Math.min(Math.max(walkingSpeedMultiplier, 0.25), 2)
+  }
+
+  /** 这阵子的客人更偏爱什么（主题航线）：给设施打分时的加减分，`null` 恢复。 */
+  setTaste(taste: ((definition: FacilityDefinition, type: VisitorType) => number) | null): void {
+    this.taste = taste
   }
 
   beginRide(visitorId: string, definition?: FacilityDefinition): boolean {
@@ -485,6 +491,7 @@ export class VisitorSystem {
         ? Math.min(queueLength / definition.capacity, MAX_QUEUE_CAPACITY_MULTIPLIER) *
           QUEUE_PENALTY_PER_CAPACITY
         : 0
-    return needScore + preferenceScore + distanceScore * 0.5 - occupancyPenalty
+    const tasteScore = visitor && this.taste ? this.taste(definition, visitor.type) : 0
+    return needScore + preferenceScore + tasteScore + distanceScore * 0.5 - occupancyPenalty
   }
 }

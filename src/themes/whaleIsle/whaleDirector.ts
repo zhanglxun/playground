@@ -23,7 +23,45 @@ export interface WhaleActing extends WhalePose {
   spoutAge: number
   /** 距上一次尾鳍拍水的秒数；没拍过为负。 */
   slapAge: number
+  /** 飞天：海面落下去的程度 0..1。岛永远不动，是海在往下沉。 */
+  lift: number
+  /** 海面此刻的世界高度（= -{@link SEA_DROP} × lift）。 */
+  level: number
+  /** 距上一次整头鲸出水 / 落水的秒数；没有为负。 */
+  breachAge: number
 }
+
+/** 演出之外的即时因素：玩家点了它、乐园好不好、东西摆得匀不匀。时刻都是世界时间。 */
+export interface WhaleCues {
+  /** 被点了喷水孔。 */
+  spoutAt?: number | null
+  /** 被点了眼睛。 */
+  winkAt?: number | null
+  /** 被摸了月牙石。 */
+  nudgeAt?: number | null
+  /** 船头重（+1）还是船尾重（-1）。 */
+  lean?: number
+  /** 心情好：两次喷水之间多喷一次。 */
+  joyful?: boolean
+  /** 飞天从哪一刻开始。 */
+  flyAt?: number | null
+}
+
+/** 飞天的节拍（秒）：甩尾蓄力 → 海面落下 → 飞一整夜 → 海面升回来接住它。 */
+export const FLIGHT = { leap: 8, lift: 9, aloft: 33, sink: 286, touch: 305, end: 316 } as const
+/** 飞到最高时海面离岛多远（世界单位）。 */
+export const SEA_DROP = 150
+/** 飞天开场的镜头：退到能装下整头鲸和它脚下的云。 */
+export const FLIGHT_VIEW = { target: [4, 0, 10], zoom: 1 } as const
+
+export function flightLift(sinceFly: number): number {
+  if (!(sinceFly > FLIGHT.lift) || sinceFly >= FLIGHT.touch) return 0
+  const up = ease(sinceFly, FLIGHT.lift, FLIGHT.aloft)
+  // 落下来是越来越快、最后砸进水里，不是轻轻放下。
+  const down = Math.max(0, (sinceFly - FLIGHT.sink) / (FLIGHT.touch - FLIGHT.sink))
+  return up * (1 - Math.pow(down, 1.9))
+}
+export const isFlying = (sinceFly: number): boolean => sinceFly >= 0 && sinceFly < FLIGHT.end
 
 /** 各个节拍（秒）。海面先抖、眼睛先睁，岛才动——惊奇要一层一层给。 */
 export const BEATS = {
@@ -97,7 +135,53 @@ function sinceSpout(t: number): number {
   return t - at(k)
 }
 
-export function whaleActing(sinceWake: number, time = 0): WhaleActing {
+/** 若干个"距今多少秒"里最近的一次；都没发生过返回 -1。 */
+const latest = (...ages: number[]): number => {
+  const past = ages.filter((age) => age >= 0)
+  return past.length ? Math.min(...past) : -1
+}
+
+export function whaleActing(sinceWake: number, time = 0, cues: WhaleCues = {}): WhaleActing {
+  const base = routine(sinceWake, time)
+  const since = (at: number | null | undefined) =>
+    at === null || at === undefined ? -1 : time - at
+  const nudge = since(cues.nudgeAt)
+  // 摸了月牙石：整条脊背一颤；睡着时隔一会儿从喷水孔吐一口气。
+  if (nudge >= 0 && nudge < 4) base.tail += 0.05 * Math.sin(nudge * 7) * Math.exp(-nudge)
+  if (!base.awake) {
+    if (nudge > 1.2 && nudge < 7) base.spoutAge = nudge - 1.2
+    return base
+  }
+  const joy = cues.joyful && sinceWake > BEATS.cruise ? sinceSpout(sinceWake - 31) : -1
+  base.spoutAge = latest(base.spoutAge, joy, since(cues.spoutAt))
+  const wink = since(cues.winkAt)
+  // 被点了眼睛：先瞪大一瞬，再慢慢眨两下。
+  if (wink >= 0 && wink < 1.8) base.eye *= Math.pow(Math.cos(wink * Math.PI * 1.11), 2)
+  // 东西堆在一头，那一头就沉一点。岛不倾斜，只是头尾的姿态。
+  const lean = THREE.MathUtils.clamp(cues.lean ?? 0, -1, 1)
+  base.head -= 0.035 * lean * base.awake
+  base.tail += 0.03 * lean * base.speed
+
+  const fly = since(cues.flyAt)
+  if (!isFlying(fly)) return base
+  const lift = flightLift(fly)
+  base.lift = lift
+  base.level = -SEA_DROP * lift
+  base.breachAge = latest(fly - FLIGHT.leap, fly - FLIGHT.touch)
+  // 起跳前举尾重重一拍；胸鳍张开当翅膀，慢慢扇。
+  const show = tailShow((fly - 0.6) * 0.92) * (1 - ease(lift, 0, 0.3))
+  const air = ease(lift, 0.05, 0.5)
+  const stroke = Math.sin(fly * 0.82)
+  base.head = base.head * (1 - air) + (0.1 + 0.05 * Math.sin(fly * 0.82 + 0.8)) * air
+  base.tail = Math.max(base.tail * (1 - air), 1.1 * show) + 0.1 * Math.sin(fly * 0.82 - 1) * air
+  base.fluke = base.fluke * (1 - air) + 0.24 * Math.sin(fly * 0.82 - 2) * air
+  base.flap = base.flap * (1 - air) + (0.1 + 0.26 * stroke) * air
+  base.raised = Math.max(base.raised * (1 - air), air)
+  base.slapAge = latest(base.slapAge, fly - 7.8, fly - FLIGHT.touch)
+  return base
+}
+
+function routine(sinceWake: number, time: number): WhaleActing {
   // 沉睡时的呼吸：头尾各起伏半个单位，盯着看才会起疑。
   const breath = Math.sin(time * 0.55)
   if (!(sinceWake > 0))
@@ -114,6 +198,9 @@ export function whaleActing(sinceWake: number, time = 0): WhaleActing {
       travel: 0,
       spoutAge: -1,
       slapAge: -1,
+      lift: 0,
+      level: 0,
+      breachAge: -1,
     }
   const t = sinceWake
   const awake = ease(t, BEATS.eyeOpen, BEATS.headTop)
@@ -163,6 +250,9 @@ export function whaleActing(sinceWake: number, time = 0): WhaleActing {
     travel,
     spoutAge: sinceSpout(t),
     slapAge,
+    lift: 0,
+    level: 0,
+    breachAge: -1,
   }
 }
 
@@ -180,7 +270,26 @@ export interface WhaleController {
   wake(time: number): void
   sleep(): void
   acting(): Readonly<WhaleActing>
+  /** 点它的喷水孔 / 眼睛。 */
+  spout(): void
+  wink(): void
+  /** 摸了摸月牙石：睡着时在水下吐一口气，醒着时抖抖背。 */
+  nudge(): void
+  /** 从世界时间 `time` 起飞；`null` 立刻结束。 */
+  fly(time: number | null): void
+  /** 露出来几片滩地；`instant` 用于读档。 */
+  grow(stage: number, instant?: boolean): void
+  setRoute(route: WhaleRoute): void
+  setMood(mood: { joyful: boolean; lean: number }): void
+  /** 今天会路过的旧乐园。 */
+  setMemory(themeId: string | null): void
+  /** 旧乐园此刻的世界 x；不在画面里为 `null`。 */
+  memoryX(): number | null
 }
+
+/** 航线：0 = 还没选过。 */
+export const ROUTES = ['none', 'warm', 'fog', 'star', 'bloom'] as const
+export type WhaleRoute = (typeof ROUTES)[number]
 
 const KEY = 'whaleController'
 export function attachWhaleController(root: THREE.Object3D, controller: WhaleController): void {

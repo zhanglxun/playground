@@ -32,3 +32,8 @@ audio/
 由 `tools/generateCoralArchipelagoMusic.py` 生成（numpy + ffmpeg），不依赖第三方音源。
 36 小节摇摆 4/4，约 86 秒，立体声 160 kbps；设计与固定旋律动机见
 `docs/design/specs/珊瑚群岛-主题音乐.md`。
+
+鲸屿使用一首原创曲的六个版本（沉睡、启航、雾海、星海、花汛、飞天），运行资源为
+`themes/whale-isle/*.mp3`，一次性声音在 `effects/whale/`。都由 `tools/generateWhaleIsleMusic.py`
+生成（numpy + ffmpeg），不依赖第三方音源。六版同长、同速、同和声，换版本时接在同一拍上；
+说明见 `docs/design/specs/鲸屿-主题音乐.md`。

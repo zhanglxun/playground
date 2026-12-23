@@ -1,39 +1,23 @@
-import { MISSION_METRICS } from '../../domain/missions/TutorialMissionSystem'
-import type { MissionDefinition } from '../../domain/missions/TutorialMissionSystem'
 import { ATOLL_LAGOON_THEME } from '../atollLagoon/atollLagoonTheme'
 import type { ThemePack } from '../types'
+import { withCarnivalFacilities } from '../withCarnivalFacilities'
 import { createWhaleIsleWorld } from './createWhaleIsleWorld'
+import { WHALE_ISLE_EVENT_DEFINITIONS, WHALE_ISLE_FACILITY_CATALOG } from './whaleIsleFacilities'
 import { WHALE_ISLE_LANDMARKS } from './whaleIsleLandmarks'
 import { isleFootprints } from './whaleIsleLayout'
+import { WHALE_ISLE_MISSIONS } from './whaleIsleMissions'
 import { GROUND_Y, WHALE_GRID, isleHeightAt, whaleTerrainOverrides } from './whaleIsleTerrain'
 
 /** 穿过鲸骨门、村子靠草地那头的一格。 */
 const entrance = { x: 69, y: 24 }
 
-/** 草稿期的占位任务；正式任务链（一步步把鲸逗醒）见设计稿 §5，第二关接入。 */
-const WHALE_ISLE_MISSIONS = [
-  {
-    id: 'whale-isle-look-around',
-    title: '认识鲸屿',
-    rewardLabel: '看一看这座安静的小岛',
-    reward: { coins: 0 },
-    objectives: [
-      {
-        id: 'whale-isle-camera',
-        label: '缩放镜头，看看海湾、樱花林和岛尾的月牙石',
-        metric: MISSION_METRICS.cameraZoomed,
-        target: 1,
-      },
-    ],
-  },
-] as const satisfies readonly MissionDefinition[]
-
 /**
- * 鲸屿（草稿，2026-12-23 立项）：一座会醒来的岛。
+ * 鲸屿（2026-12-23 立项并正式接入，1.19.0，第十六个可玩主题）：一座会醒来的岛。
  *
- * 设施规则与事件暂借环礁潟湖；本主题的专属玩法见 `docs/design/specs/鲸屿-场景设计.md`。
+ * 开局它就是一座安静的小岛；乐园热闹起来，鲸就醒了，驮着乐园去航行（`whaleStory.ts`）。
+ * 设计稿：`docs/design/specs/鲸屿-场景设计.md`。
  */
-export const WHALE_ISLE_THEME: ThemePack = {
+export const WHALE_ISLE_THEME: ThemePack = withCarnivalFacilities({
   ...ATOLL_LAGOON_THEME,
   id: 'whale-isle',
   version: 1,
@@ -41,7 +25,7 @@ export const WHALE_ISLE_THEME: ThemePack = {
     cityName: '鲸屿',
     gameTitle: '鲸屿',
     sceneAriaLabel: '新月形海岛：樱花林坡、渔村、海湾码头与岛前灯塔',
-    tutorialCompleteMessage: '继续在这座小岛上建设你的乐园。',
+    tutorialCompleteMessage: '鲸会一直驮着你的乐园，去还没去过的海。',
   },
   world: {
     mapGrid: { ...WHALE_GRID, terrainOverrides: whaleTerrainOverrides(isleFootprints()) },
@@ -76,19 +60,24 @@ export const WHALE_ISLE_THEME: ThemePack = {
     protectedZones: [],
   },
   createWorld: createWhaleIsleWorld,
+  facilities: WHALE_ISLE_FACILITY_CATALOG,
+  models: {
+    ...ATOLL_LAGOON_THEME.models,
+    facilityModelKeys: [
+      ...new Set(
+        Object.values(WHALE_ISLE_FACILITY_CATALOG.definitions).map(({ modelKey }) => modelKey),
+      ),
+    ],
+  },
+  events: WHALE_ISLE_EVENT_DEFINITIONS,
   missions: {
     definitions: WHALE_ISLE_MISSIONS,
-    initialUnlockedFacilityIds: Object.keys(ATOLL_LAGOON_THEME.facilities.definitions),
+    initialUnlockedFacilityIds: Object.keys(WHALE_ISLE_FACILITY_CATALOG.definitions),
     referencedFacilityIds: [],
   },
   extensions: [],
-  content: {
-    ...ATOLL_LAGOON_THEME.content!,
-    zonePacks: ATOLL_LAGOON_THEME.content!.zonePacks.map((zone) => ({
-      ...zone,
-      scope: 'whale-isle',
-    })),
-  },
+  // 嘉年华街景（共享装饰与花车皮肤）由外层 `withCarnivalFacilities` 注入。
+  content: { zonePacks: [], decorations: {}, facilitySkins: {} },
   weatherPalette: {
     ...ATOLL_LAGOON_THEME.weatherPalette,
     lighting: {
@@ -113,4 +102,4 @@ export const WHALE_ISLE_THEME: ThemePack = {
     guide: { targetId: 'whale-isle-lighthouse', approachRoad: entrance },
     minimumBuildableRatio: 0.6,
   },
-}
+})

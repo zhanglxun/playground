@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { dayFractionForLabel, TIME_OF_DAY_LABELS } from '../../domain/weather/dayCycle'
 import { DEFAULT_WEATHER_SAVE_STATE } from '../../domain/weather/Weather'
-import { WeatherSystem } from './WeatherSystem'
+import { longNightDayFraction, WeatherSystem } from './WeatherSystem'
 import type { WeatherPalette } from '../../domain/weather/Weather'
 
 const palette: WeatherPalette = {
@@ -258,5 +258,27 @@ describe('观赏模式取景时刻', () => {
     expect(system.getState().dayFraction).toBeCloseTo(0.25)
     system.setViewingDayFraction(Number.NaN)
     expect(system.getState().dayFraction).toBe(system.getState().clockDayFraction)
+  })
+})
+
+describe('夜更长的一天', () => {
+  it('曲线单调、首尾不动，下午天黑得更早', () => {
+    expect(longNightDayFraction(0)).toBe(0)
+    expect(longNightDayFraction(1)).toBe(1)
+    let previous = 0
+    for (let clock = 0.01; clock <= 1; clock += 0.01) {
+      const value = longNightDayFraction(clock)
+      expect(value).toBeGreaterThan(previous)
+      previous = value
+    }
+    const system = new WeatherSystem(palette, () => 0.5, { dayLengthSeconds: 240 })
+    system.update(0, 240 * (17 / 24))
+    const usual = system.getState().daylight
+    system.setLongNight(true)
+    expect(system.getState().daylight).toBeLessThan(usual)
+    // 时钟本身不受影响。
+    expect(system.getState().clockDayFraction).toBeCloseTo(17 / 24, 6)
+    system.setLongNight(false)
+    expect(system.getState().daylight).toBeCloseTo(usual, 6)
   })
 })

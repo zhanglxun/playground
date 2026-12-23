@@ -61,6 +61,8 @@ function bytes(text: string): ArrayBuffer {
   return out.buffer
 }
 
+const STILL = [0, 0, 0] as const
+
 /** 所有零件往这里堆，最后合成一个网格：整座渔村一次绘制。 */
 export class VillageBuffer {
   private readonly position: number[] = []
@@ -68,12 +70,15 @@ export class VillageBuffer {
   private readonly delta: number[] = []
   /** x = 相位，y = 快慢，z = 夜里发光。 */
   private readonly beat: number[] = []
+  /** 三片滩地各自抬起来时，这个顶点跟着升降多少。 */
+  private readonly grow: number[] = []
 
   add(
     name: VillageModel,
     matrix: THREE.Matrix4,
     paint?: readonly [match: number, to: number],
     phase = 0,
+    grow: readonly [number, number, number] = STILL,
   ): void {
     const packed = data.models[name] as Packed
     const position = new Int16Array(bytes(packed.position)),
@@ -106,6 +111,7 @@ export class VillageBuffer {
           .divideScalar(data.step)
           .applyMatrix3(linear)
       this.delta.push(d.x, d.y, d.z)
+      this.grow.push(...grow)
       const tone = colour[i]!
       palette[tone]!.toArray(this.colour, this.colour.length)
       this.beat.push(
@@ -139,6 +145,7 @@ export class VillageBuffer {
       move?.(p, d)
       this.delta.push(d.x, d.y, d.z)
       this.beat.push(0, tempo, 0)
+      this.grow.push(0, 0, 0)
     }
     if (g !== geometry) g.dispose()
   }
@@ -150,6 +157,7 @@ export class VillageBuffer {
       ['color', this.colour],
       ['delta', this.delta],
       ['beat', this.beat],
+      ['grow', this.grow],
     ] as const)
       g.setAttribute(name, new THREE.Float32BufferAttribute(source, 3))
     g.computeVertexNormals()
@@ -160,7 +168,10 @@ export class VillageBuffer {
 
 export interface VillageMaterial {
   material: THREE.MeshStandardMaterial
-  update(time: number, night: number): void
+  /** `lift`：飞天的程度；海水没了以后，深处的珊瑚礁石也跟着收起来。 */
+  update(time: number, night: number, lift: number): void
+  /** 滩地抬起的进度，0..3。 */
+  setGrowth(growth: number): void
 }
 
 /** 渔村、小船、鱼和海龟共用的材质：两姿态动作、水下融色、夜里亮窗。 */
@@ -168,7 +179,9 @@ export function createVillageMaterial(lamps: readonly THREE.Vector2[]): VillageM
   const uniforms = {
     villageTime: { value: 0 },
     villageNight: { value: 0 },
+    villageLift: { value: 0 },
     villageLamps: { value: lamps },
+    villageGrown: { value: new THREE.Vector3() },
     villageDeep: { value: new THREE.Color(DEEP_SEA) },
   }
   const material = new THREE.MeshStandardMaterial({
@@ -179,7 +192,7 @@ export function createVillageMaterial(lamps: readonly THREE.Vector2[]): VillageM
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms)
     shader.vertexShader =
-      'attribute vec3 delta; attribute vec3 beat; uniform float villageTime; varying float vGlow; varying vec3 vSpot;\n' +
+      'attribute vec3 delta; attribute vec3 beat; attribute vec3 grow; uniform vec3 villageGrown; uniform float villageTime; varying float vGlow; varying vec3 vSpot;\n' +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -188,6 +201,9 @@ export function createVillageMaterial(lamps: readonly THREE.Vector2[]): VillageM
           villagePhase += float(gl_InstanceID) * 1.9;
         #endif
         transformed += delta * (.5 - .5 * cos(villageTime * beat.y + villagePhase));
+        transformed.y += dot(grow, villageGrown);
+        // 还没轮到冒出来的（抬升量很大的那些）整个收走，不在深水里露出影子。
+        transformed.y -= 900. * step(.5, dot(step(vec3(20.), grow), 1. - step(vec3(.02), villageGrown)));
         vGlow = beat.z;
         vec4 villageSpot = vec4(transformed, 1.);
         #ifdef USE_INSTANCING
@@ -197,11 +213,12 @@ export function createVillageMaterial(lamps: readonly THREE.Vector2[]): VillageM
       )
     fogFromSurface(shader, 'vSpot.y')
     shader.fragmentShader =
-      `uniform float villageNight; uniform vec2 villageLamps[${lamps.length}]; uniform vec3 villageDeep; varying float vGlow; varying vec3 vSpot;\n` +
+      `uniform float villageNight; uniform float villageLift; uniform vec2 villageLamps[${lamps.length}]; uniform vec3 villageDeep; varying float vGlow; varying vec3 vSpot;\n` +
       shader.fragmentShader
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
+          if (villageLift > 0. && vSpot.y < mix(-60., -7., smoothstep(0., .12, villageLift))) discard;
           float under = max(0., -vSpot.y);
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.72, .96, 1.), smoothstep(0., 4., under));
           diffuseColor.rgb = mix(diffuseColor.rgb, villageDeep, 1. - exp(-under * .075));`,
@@ -224,10 +241,15 @@ export function createVillageMaterial(lamps: readonly THREE.Vector2[]): VillageM
             * step(0., vSpot.y) * exp(-max(0., vSpot.y - 5.) * .16);`,
         )
   }
-  material.customProgramCacheKey = () => 'whale-village-v3'
+  material.customProgramCacheKey = () => 'whale-village-v6'
   return {
     material,
-    update(time, night) {
+    setGrowth(growth) {
+      const part = (k: number) => THREE.MathUtils.clamp(growth - k, 0, 1)
+      uniforms.villageGrown.value.set(part(0), part(1), part(2))
+    },
+    update(time, night, lift) {
+      uniforms.villageLift.value = lift
       uniforms.villageTime.value = time
       uniforms.villageNight.value = night
     },

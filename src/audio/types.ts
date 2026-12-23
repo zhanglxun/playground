@@ -19,6 +19,8 @@ export interface ThemeAudioScene {
     day: string
     night?: string
     event?: string
+    /** 同一首曲子的几个版本（同速同长），切换时从同一拍接上；键由主题剧情给。 */
+    variants?: Readonly<Record<string, { title: string; src: string }>>
   }
   ambience?: {
     day?: string

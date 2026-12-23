@@ -18,7 +18,14 @@ export const THEME_GROUPS: readonly ThemeGroup[] = [
     id: 'isles',
     title: '海岛 · 治愈',
     subtitle: '慢慢来，先从一座小岛开始',
-    themeIds: ['coral-cove', 'coral-archipelago', 'jade-peak', 'atoll-lagoon', 'tidal-flats'],
+    themeIds: [
+      'coral-cove',
+      'coral-archipelago',
+      'jade-peak',
+      'atoll-lagoon',
+      'tidal-flats',
+      'whale-isle',
+    ],
   },
   {
     id: 'cities',

@@ -9,6 +9,7 @@
 | `effects/fishing-{cast,catch-common,catch-uncommon,catch-rare,nibble-small,nibble-medium,nibble-large}.wav` | Original sample-free synthesis using `tools/generateFishingEffects.py` | Project-generated | Created for this project; no third-party recordings or samples |
 | `effects/fishing-water-{catch,struggle,thrash}.wav` | Mixkit Sound Effects: "Swimming in calm water" (1308, two excerpts), "Fish moving in water" (2921); trimmed and converted to mono wav from the preview mp3 | Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree) | Free for commercial use without attribution per Mixkit; the files must not be redistributed on their own. Licence text could not be fetched automatically — confirm before public release |
 | `effects/cliff-defense/{gun-heavy,metal-explosion,water-blast-1..4}.mp3`, `effects/cliff-defense/mothership-loop.wav` | Iwan Gabovitch (qubodup), "Tiny Naval Battle Sounds Set" **version 2** — https://opengameart.org/content/tiny-naval-battle-sounds-set (originals kept in `art/cliff-fortress/audio-candidates/qubodup-naval/` with the author's README). Processed by `tools/buildCliffDefenseAudio.py`: mono downmix, peak normalise, tail trim; the ship ambience cross-faded into a seamless loop. Source files used: GunShotGverb, ExplosionMetal, WaterSurfaceExplosion01/02/04/06, BattleShipMovementAmbient | Iwan Gabovitch, made from US-military and other public-domain recordings (per author README) | CC0 1.0 — public-domain dedication; commercial use and redistribution in the game allowed, no attribution required. Version 1's ExplosionMetal had a copyright doubt; the author replaced it in v2 (based on freesound.org/people/qubodup/sounds/67474), which is the version used here |
+| `themes/whale-isle/{sleep,sail,fog,star,bloom,fly}.mp3`, `effects/whale/*.mp3` | Original score and sample-free synthesis by `tools/generateWhaleIsleMusic.py` | Project-generated composition and effects | Created for this project; no third-party recordings, samples or sound banks; no third-party attribution required |
 | `effects/*.mp3` (top level only) | Generated locally by `tools/generateDemoAudio.sh` from sine waves | Project-generated | Internal prototype; may be replaced without attribution |
 
 The General MIDI tracks and short effects are prototypes for validating playback,
@@ -30,6 +31,13 @@ G major with a bright flat seventh, 86.400 seconds of musical content; 48 kHz st
 160 kbps. Circular note releases and reverb preserve tails across the loop. Fixed gain matches
 the existing approximately −19 LUFS music target. Rebuild with Python/numpy and ffmpeg.
 Musical identity and integration are recorded in `docs/design/specs/珊瑚群岛-主题音乐.md`.
+
+## 鲸屿 · 六个版本
+
+`themes/whale-isle/*.mp3`: one score in six arrangements, each 32 bars, 4/4, quarter = 80 BPM,
+D mixolydian, 96.000 seconds; 48 kHz stereo MP3 at 128 kbps. All share length, tempo and harmony
+so the game can cross-fade between them on the same beat. Rebuild with Python/numpy and ffmpeg.
+Details are recorded in `docs/design/specs/鲸屿-主题音乐.md`.
 
 ## 花间环游 · 花车巡游
 

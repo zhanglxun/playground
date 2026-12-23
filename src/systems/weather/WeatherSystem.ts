@@ -56,6 +56,9 @@ export class WeatherSystem {
    */
   private viewingDayFraction: number | null = null
 
+  /** 主题要求"夜更长"（鲸屿的星海航线）：只改观感，不进存档，钉选与取景优先。 */
+  private longNight = false
+
   private baseWeather: BaseWeather = 'sunny'
   private previousWeather: BaseWeather = 'sunny'
   private transitionElapsedSeconds: number
@@ -225,7 +228,12 @@ export class WeatherSystem {
    * 回拨全局时钟。
    */
   private computeEffectiveDayFraction(): number {
-    return this.viewingDayFraction ?? this.pinnedDayFraction ?? this.computeClockDayFraction()
+    const clock = this.computeClockDayFraction()
+    return (
+      this.viewingDayFraction ??
+      this.pinnedDayFraction ??
+      (this.longNight ? longNightDayFraction(clock) : clock)
+    )
   }
 
   private computeDaylightFor(dayFraction: number): number {
@@ -255,6 +263,10 @@ export class WeatherSystem {
       return
     }
     this.viewingDayFraction = ((dayFraction % 1) + 1) % 1
+  }
+
+  setLongNight(on: boolean): void {
+    this.longNight = on
   }
 
   /** 当前钉住的时段名，未钉住时为 null。 */
@@ -327,6 +339,26 @@ export class WeatherSystem {
         ? pinned
         : null
   }
+}
+
+/**
+ * "夜更长"的一天：清晨到正午照旧，之后太阳走得快，约 16 点就入夜，把省下的时间全给夜晚。
+ * 单调、连续、首尾不动（0 → 0，1 → 1），所以日出日落各只发生一次。
+ */
+export function longNightDayFraction(clock: number): number {
+  const points = [
+    [0, 0],
+    [0.5, 0.5],
+    [0.66, 0.79],
+    [1, 1],
+  ] as const
+  for (let i = 1; i < points.length; i += 1) {
+    const [x1, y1] = points[i]!
+    if (clock > x1) continue
+    const [x0, y0] = points[i - 1]!
+    return y0 + ((clock - x0) / (x1 - x0)) * (y1 - y0)
+  }
+  return clock
 }
 
 function chooseWeighted<T extends string>(weights: Record<T, number>, random: () => number): T {

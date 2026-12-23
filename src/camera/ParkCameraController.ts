@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 
 import type { WorldCameraDefinition } from '../themes/types'
 import { smoothFollowPosition } from './followSmoothing'
+import { applyShot, createShotPath, type CameraShotPath } from './cameraShot'
 import { restoreOrbitRadius } from './orbitRadius'
 
 export interface ParkCameraInteractionCallbacks {
@@ -34,6 +35,8 @@ export class ParkCameraController {
   private followGetter: FollowTargetPositionGetter | null = null
   private readonly followSmoothedTarget = new THREE.Vector3()
   private viewing = false
+  /** 镜头演出：从此刻的机位缓动到指定机位；玩家一操作就放手。 */
+  private shot: { path: CameraShotPath; elapsed: number; hold: number } | null = null
 
   constructor(
     domElement: HTMLElement,
@@ -69,6 +72,7 @@ export class ParkCameraController {
     this.applyControlScheme()
     this.controls.addEventListener('change', this.clampTarget)
     this.controls.addEventListener('change', this.reportInteraction)
+    this.controls.addEventListener('start', this.releaseShot)
     this.controls.update()
     this.lastZoom = this.camera.zoom
     this.lastPosition.copy(this.camera.position)
@@ -108,7 +112,59 @@ export class ParkCameraController {
     )
   }
 
+  /**
+   * 演一个镜头：保持当前朝向，只移动注视点、改缩放。跟随目标会先放下。
+   * 玩家拖动、滚轮或点「重置视角」都会立刻中断它——演出不该抢走控制权。
+   */
+  playShot(shot: {
+    target: readonly [number, number, number]
+    zoom: number
+    seconds: number
+    hold: number
+  }): void {
+    this.stopFollow()
+    this.shot = {
+      path: createShotPath(this.camera, this.controls.target, {
+        ...shot,
+        zoom: THREE.MathUtils.clamp(shot.zoom, this.controls.minZoom, this.controls.maxZoom),
+      }),
+      hold: shot.hold,
+      elapsed: 0,
+    }
+  }
+
+  /** 提前收场：停在当前画面，镜头交还给玩家。 */
+  endShot(): void {
+    this.shot = null
+  }
+
+  isPlayingShot(): boolean {
+    return this.shot !== null
+  }
+
+  private advanceShot(deltaSeconds: number): void {
+    const shot = this.shot
+    if (!shot) return
+    shot.elapsed += deltaSeconds
+    this.camera.zoom = applyShot(
+      shot.path,
+      shot.elapsed,
+      this.camera.position,
+      this.controls.target,
+    )
+    this.camera.updateProjectionMatrix()
+    // 演出不是玩家动的镜头，别算进"移动过镜头"。
+    this.lastZoom = this.camera.zoom
+    this.lastPosition.copy(this.camera.position)
+    if (shot.elapsed > shot.path.seconds + shot.hold) this.shot = null
+  }
+
+  private readonly releaseShot = (): void => {
+    this.shot = null
+  }
+
   update(deltaSeconds = 0): void {
+    this.advanceShot(deltaSeconds)
     this.applyHorizonClamp()
     if (this.followGetter) {
       const desired = this.followGetter()
@@ -137,6 +193,7 @@ export class ParkCameraController {
   startFollow(getPosition: FollowTargetPositionGetter): boolean {
     const initial = getPosition()
     if (!initial) return false
+    this.shot = null
     this.followGetter = getPosition
     // Ease from the camera's current look-at rather than snapping, so
     // switching targets (or entering follow for the first time) is smooth.
@@ -162,6 +219,7 @@ export class ParkCameraController {
   }
 
   reset(): void {
+    this.shot = null
     this.stopFollow()
     this.camera.position.set(...this.config.initialPosition)
     this.camera.zoom = this.config.initialZoom ?? 1
@@ -218,6 +276,7 @@ export class ParkCameraController {
   dispose(): void {
     this.controls.removeEventListener('change', this.clampTarget)
     this.controls.removeEventListener('change', this.reportInteraction)
+    this.controls.removeEventListener('start', this.releaseShot)
     this.controls.dispose()
   }
 

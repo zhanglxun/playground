@@ -5290,6 +5290,190 @@ button:disabled {
   display: none !important;
 }
 
+/* —— 主题剧情（鲸屿）：演出时界面收起来，只留画面和字幕 —— */
+.game-shell.is-story > :not(.viewport-area),
+.game-shell.is-story .viewport-area > :not(canvas, .story-scene, .webgl-context-notice, .error-card) {
+  visibility: hidden !important;
+}
+
+.story-scene {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+  padding-bottom: 6vh;
+  pointer-events: none;
+}
+
+.story-caption {
+  min-height: 1.6em;
+  max-width: min(720px, calc(100% - 48px));
+  margin: 0;
+  color: #fff;
+  font-size: clamp(18px, 2.1vw, 28px);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-align: center;
+  text-shadow:
+    0 1px 3px rgb(6 32 54 / 70%),
+    0 0 18px rgb(6 32 54 / 65%);
+  animation: story-caption-in 0.9s ease-out;
+}
+
+@keyframes story-caption-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.story-scene button {
+  padding: 5px 16px;
+  border: 1px solid rgb(255 255 255 / 50%);
+  border-radius: 999px;
+  background: rgb(10 48 78 / 40%);
+  color: #fff;
+  pointer-events: auto;
+}
+
+.story-choice {
+  position: absolute;
+  left: 50%;
+  bottom: 76px;
+  z-index: 9;
+  width: min(760px, calc(100% - 36px));
+  padding: 12px 14px 14px;
+  border: 2px solid rgb(255 255 255 / 80%);
+  border-radius: 22px;
+  background: rgb(18 66 98 / 92%);
+  color: #fff;
+  box-shadow: 0 14px 34px rgb(6 32 54 / 32%);
+  transform: translateX(-50%);
+  animation: story-choice-in 0.35s ease-out;
+}
+
+@keyframes story-choice-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 14px);
+  }
+}
+
+.story-choice header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.story-choice header strong {
+  font-size: 17px;
+}
+
+.story-choice header span {
+  opacity: 0.82;
+  font-size: 13px;
+}
+
+.story-choice header button {
+  width: 30px;
+  height: 30px;
+  margin-left: auto;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 16%);
+  color: #fff;
+  font-size: 18px;
+  line-height: 1;
+}
+
+.story-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.story-options button {
+  display: grid;
+  gap: 3px;
+  justify-items: start;
+  align-content: start;
+  padding: 10px 12px;
+  border: 2px solid transparent;
+  border-radius: 16px;
+  background: rgb(255 255 255 / 94%);
+  color: #17445f;
+  text-align: left;
+}
+
+.story-options button:hover,
+.story-options button:focus-visible {
+  border-color: #ffd166;
+}
+
+.story-options button.is-current {
+  background: #fff3cf;
+}
+
+.story-option-icon {
+  font-size: 22px;
+  line-height: 1.2;
+}
+
+.story-options small {
+  color: #4a6b7e;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.story-chips {
+  position: absolute;
+  left: 18px;
+  bottom: 66px;
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.story-chips > span,
+.story-chips > button {
+  padding: 5px 12px;
+  border: 2px solid rgb(255 255 255 / 72%);
+  border-radius: 999px;
+  background: rgb(18 66 98 / 84%);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.story-chips > button {
+  background: #3b4f9a;
+}
+
+@media (max-width: 760px) {
+  .story-choice {
+    max-height: 46vh;
+    overflow-y: auto;
+  }
+
+  .story-options {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .story-caption,
+  .story-choice {
+    animation: none;
+  }
+}
+
 .viewing-bar {
   position: absolute;
   left: 50%;

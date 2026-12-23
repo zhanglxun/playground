@@ -14,6 +14,7 @@ import { GOLDEN_PEAK_LAKE_THEME } from './goldenPeakLake/goldenPeakLakeTheme'
 import { CORAL_ARCHIPELAGO_THEME } from './coralArchipelago/coralArchipelagoTheme'
 import { CLIFF_FORTRESS_THEME } from './cliffFortress/cliffFortressTheme'
 import { TIDAL_FLATS_THEME } from './tidalFlats/tidalFlatsTheme'
+import { WHALE_ISLE_THEME } from './whaleIsle/whaleIsleTheme'
 import type { ThemePack } from './types'
 
 /**
@@ -42,6 +43,8 @@ export const themeRegistry = new ThemeRegistry([
   CLIFF_FORTRESS_THEME,
   // 2026-12-02 潮汐滩涂正式接入（1.19.0；原先只在开发环境注册、存档只存本机）。
   TIDAL_FLATS_THEME,
+  // 2026-12-23 鲸屿正式接入（1.19.0）。
+  WHALE_ISLE_THEME,
   ...DEV_PLAYABLE_THEMES,
 ])
 export {
@@ -58,5 +61,6 @@ export {
   RED_ROCK_CANYON_THEME,
   SYDNEY_THEME,
   TIDAL_FLATS_THEME,
+  WHALE_ISLE_THEME,
 }
 export type { ThemeId, ThemePack } from './types'

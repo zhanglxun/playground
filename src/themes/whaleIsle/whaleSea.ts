@@ -4,7 +4,7 @@ import { createCoastField } from '../shared/coastSea'
 import { DEEP_SEA } from './whaleBody'
 import type { WhaleActing } from './whaleDirector'
 import { fogFromSurface } from './waterFog'
-import { isleHeight } from './whaleIsleTerrain'
+import { MAX_STAGE, isleHeight, rimDistance } from './whaleIsleTerrain'
 import { BODY_TO, HEAD_JOINT, TAIL_JOINT, bodyWidthAt, whalePoint, worldToPlan } from './whaleShape'
 
 /**
@@ -17,9 +17,13 @@ import { BODY_TO, HEAD_JOINT, TAIL_JOINT, bodyWidthAt, whalePoint, worldToPlan }
  */
 const FIELD = { x0: -270, z0: -135, width: 540, height: 390, step: 3 } as const
 
-/** 离水线多远的三张场：R = 沉睡时，G = 抬头，B = 低头赶路（整个头背贴着水面）。 */
-const REACH = 40
-export function buildWaterlineField(): THREE.DataTexture {
+/**
+ * 离水线多远的三张场：R = 沉睡时，G = 抬头，B = 低头赶路（整个头背贴着水面）；
+ * A = 到飞天时那"一碗水"的碗沿的有符号距离。`stage` 是已经露出来的滩地片数。
+ */
+const REACH = 40,
+  RIM_REACH = 80
+export function buildWaterlineField(stage = 0): THREE.DataTexture {
   const columns = FIELD.width / FIELD.step,
     rows = FIELD.height / FIELD.step
   const fields = [0, 1, 2].map((awake) =>
@@ -27,7 +31,7 @@ export function buildWaterlineField(): THREE.DataTexture {
       ...FIELD,
       isLand: (x, z) => {
         const [s, n] = worldToPlan(x, z)
-        if (isleHeight(s, n) > 0) return true
+        if (isleHeight(s, n, stage) > 0) return true
         // 沉睡时头尾都在水下，水线只有岛自己的岸。
         if (!awake) return false
         // 头抬起多少，身体上对应的水线就低多少。
@@ -48,7 +52,8 @@ export function buildWaterlineField(): THREE.DataTexture {
       const o = (j * columns + i) * 4
       for (let k = 0; k < 3; k++)
         data[o + k] = Math.round(Math.min(1, fields[k]!.distanceAt(x, z) / REACH) * 255)
-      data[o + 3] = 255
+      const rim = rimDistance(...worldToPlan(x, z), stage) / RIM_REACH + 0.5
+      data[o + 3] = Math.round(THREE.MathUtils.clamp(rim, 0, 1) * 255)
     }
   const texture = new THREE.DataTexture(data, columns, rows)
   texture.minFilter = texture.magFilter = THREE.LinearFilter
@@ -58,7 +63,15 @@ export function buildWaterlineField(): THREE.DataTexture {
 
 export interface WhaleSea {
   group: THREE.Group
-  update(acting: Readonly<WhaleActing>, time: number, dusk: number, night: number): void
+  setGrowth(growth: number): void
+  /** `glow`：星海航线上水面自己会发光的程度。 */
+  update(
+    acting: Readonly<WhaleActing>,
+    time: number,
+    dusk: number,
+    night: number,
+    glow: number,
+  ): void
   dispose(): void
 }
 
@@ -73,14 +86,23 @@ export function createWhaleSea(): WhaleSea {
   const floor = new THREE.Mesh(plane, floorMaterial)
   floor.position.y = -62
   floor.name = '深海'
-  const field = buildWaterlineField()
+  const fields = new Map<number, THREE.DataTexture>()
+  const fieldAt = (stage: number) => {
+    let found = fields.get(stage)
+    if (!found) fields.set(stage, (found = buildWaterlineField(stage)))
+    return found
+  }
   const uniforms = {
     seaTime: { value: 0 },
     seaTravel: { value: 0 },
     seaSpeed: { value: 0 },
     seaAwake: { value: 0 },
     seaRaised: { value: 0 },
-    seaField: { value: field },
+    seaField: { value: fieldAt(0) },
+    seaFieldNext: { value: fieldAt(0) },
+    seaBlend: { value: 0 },
+    seaLift: { value: 0 },
+    seaGlow: { value: 0 },
     /** xy = 吻端入水点，zw = 尾鳍处的世界 xz。 */
     seaEnds: { value: new THREE.Vector4() },
     /** x = 拍水后经过的秒数（负 = 没有），y = 苏醒震颤。 */
@@ -102,7 +124,7 @@ export function createWhaleSea(): WhaleSea {
       '#include <begin_vertex>\nseaWorld=(modelMatrix*vec4(position,1.)).xyz;',
     )
     shader.fragmentShader =
-      `uniform float seaTime,seaTravel,seaSpeed,seaAwake,seaRaised; uniform sampler2D seaField;
+      `uniform float seaTime,seaTravel,seaSpeed,seaAwake,seaRaised; uniform sampler2D seaField,seaFieldNext; uniform float seaBlend,seaLift,seaGlow;
       uniform vec4 seaEnds; uniform vec2 seaSlap,seaMood; varying vec3 seaWorld;
       float seaHash(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5453);}
       float seaNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
@@ -121,6 +143,14 @@ export function createWhaleSea(): WhaleSea {
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+        // 飞天：同一种水画两片——岛四周还托着的一碗，和正在往下沉的整片海。
+        vec2 uv=(seaWorld.xz-vec2(${FIELD.x0}.,${FIELD.z0}.))/vec2(${FIELD.width}.,${FIELD.height}.);
+        float inField=step(0.,uv.x)*step(uv.x,1.)*step(0.,uv.y)*step(uv.y,1.);
+        vec4 fieldNow=mix(texture2D(seaField,uv),texture2D(seaFieldNext,uv),seaBlend);
+        float rim=mix(-${(RIM_REACH / 2).toFixed(1)},(fieldNow.a-.5)*${RIM_REACH.toFixed(1)},inField);
+        bool fallen=seaWorld.y<-.05;
+        float open=fallen?smoothstep(0.,.1,seaLift):0.;
+        if(seaLift>0. && !fallen && rim<0.) discard;
         // q：跟着海水走的坐标。岛往 +x 走，水就往 -x 流。
         vec2 q=seaWorld.xz+vec2(seaTravel,0.);
         float local=1.-smoothstep(280.,470.,length(seaWorld.xz));
@@ -141,10 +171,10 @@ export function createWhaleSea(): WhaleSea {
         diffuseColor.rgb*=1.-.85*seaMood.x;
 
         // —— 白浪：贴着水线一道道推上来 ——
-        vec2 uv=(seaWorld.xz-vec2(${FIELD.x0}.,${FIELD.z0}.))/vec2(${FIELD.width}.,${FIELD.height}.);
-        float inField=step(0.,uv.x)*step(uv.x,1.)*step(0.,uv.y)*step(uv.y,1.);
-        vec3 dist=texture2D(seaField,uv).rgb*${REACH.toFixed(1)};
+        vec3 dist=fieldNow.rgb*${REACH.toFixed(1)};
         float d=mix(dist.x,mix(dist.z,dist.y,seaRaised),seaAwake);
+        d=mix(d,40.,open);
+        float moving=seaSpeed*(1.-smoothstep(0.,.05,seaLift));
         float grain=seaFbm(seaWorld.xz*.55+vec2(seaTime*.12,-seaTime*.07));
         float along=seaNoise(seaWorld.xz*.085);
         float foam=0.;
@@ -174,9 +204,9 @@ export function createWhaleSea(): WhaleSea {
         float astern=max(0.,8.-stern.x);
         float trail=exp(-pow(stern.y/(8.+astern*.07+(churnNoise-.5)*9.),2.))*smoothstep(0.,10.,astern)*exp(-astern*.012);
         float wake=vee*smoothstep(.3,.62,froth)*1.25+trail*smoothstep(.3,.8,churnNoise*.5+froth*.5)*1.1;
-        foam+=wake*seaSpeed;
+        foam+=wake*moving;
         // 头两侧被拱开的水。
-        foam+=seaSpeed*exp(-d*.42)*smoothstep(60.,130.,seaWorld.x)*smoothstep(.3,.62,churnNoise)*.9*inField;
+        foam+=moving*exp(-d*.42)*smoothstep(60.,130.,seaWorld.x)*smoothstep(.3,.62,churnNoise)*.9*inField;
 
         // —— 拍尾：一圈一圈扩出去的白环 ——
         if(seaSlap.x>=0.){
@@ -193,7 +223,11 @@ export function createWhaleSea(): WhaleSea {
         diffuseColor.rgb+=vec3(.16,.2,.2)*max(0.,tremble);
         foam+=max(0.,tremble-.45)*.5;
 
+        // 碗沿：水正往外溢，翻成一圈白边。
+        if(seaLift>0. && !fallen) foam+=smoothstep(0.,.04,seaLift)*(1.-smoothstep(0.,3.4,rim+(froth-.5)*3.))*.95;
         foam=clamp(foam,0.,1.);
+        // 沉下去的海离得远，看不透了。
+        alpha=mix(alpha,.9*edge,open);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.95,.985,.97),foam);
         diffuseColor.a=max(alpha,foam*.93*edge);`,
       )
@@ -210,24 +244,48 @@ export function createWhaleSea(): WhaleSea {
         float west=smoothstep(-210.,260.,dot(seaWorld.xz,vec2(.35,-.94))+swell*150.);
         vec3 sunset=mix(vec3(.075,.06,.19),vec3(.56,.14,.21),smoothstep(0.,.62,west));
         sunset=mix(sunset,vec3(1.35,.42,.10),smoothstep(.5,1.,west));
-        totalEmissiveRadiance+=seaMood.x*(1.-foam)*(sunset*(.85+.3*sheen)+vec3(1.,.55,.22)*gold*(.06+.75*west*west));`,
+        totalEmissiveRadiance+=seaMood.x*(1.-foam)*(sunset*(.85+.3*sheen)+vec3(1.,.55,.22)*gold*(.06+.75*west*west));
+        // 星海：浪碎开的地方亮起来，像把星星搅进了水里。
+        float spark=step(.93,seaHash(floor(q*.8)))*(.5+.5*sin(seaTime*2.1+seaHash(floor(q*.8)+3.)*40.));
+        totalEmissiveRadiance+=seaGlow*(vec3(.05,.62,.8)*foam*1.5+vec3(.12,.75,.85)*spark*.55*local
+          +vec3(.02,.24,.32)*smoothstep(.35,.8,seaFbm(q*vec2(.03,.05)+seaTime*.02)))/max(diffuseColor.a,.3);`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
         '#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,1.,foam);',
       )
   }
-  material.customProgramCacheKey = () => 'whale-sea-v2'
+  material.customProgramCacheKey = () => 'whale-sea-v3'
   const surface = new THREE.Mesh(plane, material)
   surface.position.y = -0.02
   surface.renderOrder = 3
   surface.name = '半透明海面'
   surface.receiveShadow = true
-  group.add(floor, surface)
+  // 飞天时往下沉的那一片：同一张网格、同一个材质，着色器按高度分辨。
+  const fallen = new THREE.Mesh(plane, material)
+  fallen.renderOrder = 2
+  fallen.name = '沉下去的海'
+  fallen.visible = false
+  group.add(floor, surface, fallen)
 
+  let shown = 0
   return {
     group,
-    update(acting, time, dusk, night) {
+    setGrowth(growth) {
+      const low = Math.min(MAX_STAGE - 1, Math.max(0, Math.floor(growth)))
+      const blend = Math.min(1, Math.max(0, growth - low))
+      if (blend === uniforms.seaBlend.value && low === shown) return
+      shown = low
+      uniforms.seaBlend.value = blend
+      uniforms.seaField.value = fieldAt(low)
+      uniforms.seaFieldNext.value = blend > 0 ? fieldAt(low + 1) : fieldAt(low)
+    },
+    update(acting, time, dusk, night, glow) {
+      uniforms.seaLift.value = acting.lift
+      uniforms.seaGlow.value = glow
+      floor.position.y = -62 + acting.level
+      fallen.position.y = acting.level - 0.02
+      fallen.visible = acting.level < -0.05
       uniforms.seaMood.value.set(dusk, night)
       uniforms.seaTime.value = time
       uniforms.seaTravel.value = acting.travel
@@ -248,7 +306,7 @@ export function createWhaleSea(): WhaleSea {
       plane.dispose()
       floorMaterial.dispose()
       material.dispose()
-      field.dispose()
+      for (const field of fields.values()) field.dispose()
     },
   }
 }

@@ -1,7 +1,15 @@
 import { smoothstep } from '../shared/proceduralMath'
 import type { VillageModel } from './villageModels'
-import { GROUND_Y, frontShore, isleHeight, type Footprint } from './whaleIsleTerrain'
-import { PLACES, PLACE_LAMPS, SHED, SPRING_ITEMS, STEPS } from './whaleIslePlaces'
+import {
+  GROUND_Y,
+  LOBES,
+  MAX_STAGE,
+  frontShore,
+  isleHeight,
+  shoreDistance,
+  type Footprint,
+} from './whaleIsleTerrain'
+import { PLACES, PLACE_LAMPS, SHED, SPRING_ITEMS, STEPS, TIDE_ITEMS } from './whaleIslePlaces'
 import { PLAN_RADIUS, WHALE_SCALE, planToWorld } from './whaleShape'
 
 /**
@@ -163,6 +171,15 @@ export const RIBS: readonly (readonly [number, number, number])[] = [
   [13.4, 7.8, 4],
 ]
 
+/** 沙滩椰树：`[s, n, 高, 弯向]`。 */
+export const PALMS: readonly (readonly [number, number, number, number])[] = [
+  [-44, 23, 9.4, 1.9],
+  [-40.5, 25, 7.6, 1.3],
+  [-21, 37.5, 8.6, 1.7],
+  [38, 34, 9.2, 1.2],
+  [41.5, 31, 7.4, 2],
+]
+
 /** 灯塔立在岛的最前端——后来你才知道那是船头。 */
 export const LIGHTHOUSE = { s: 55, n: 1.5, scale: 2, radius: 8.4 } as const
 
@@ -227,11 +244,94 @@ export function isleFootprints(): Footprint[] {
     ...[...HOUSES, SHED, LIGHTHOUSE].map(({ s, n, radius }) => circle(s, n, radius)),
     ...[...LIFE, ...LANTERNS, ...PLACES]
       .filter((item) => item.y === undefined || !SPRING_ITEMS.includes(item))
+      // 潮池和海星只属于水边：滩地抬高以后它们会让位（见 `growthOffset`）。
+      .filter((item) => !TIDE_ITEMS.includes(item))
       .filter(({ y }) => y === undefined || y > GROUND_Y - 0.1)
       .map(({ s, n, model }) => circle(s, n, ROOM[model] ?? 1.5)),
+    ...PALMS.map(([s, n]) => circle(s, n, 1.5)),
     circle(STEPS.s, STEPS.n, 3),
     circle(STEPS.s, STEPS.n + 2.4, 3),
     // 主街：鲸骨门以内留给村民走。
     ...[6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26].map((n) => circle(PIER_S, n, n < 15 ? 4.6 : 2.6)),
   ]
+}
+
+/**
+ * 滩地抬起来以后，原来在那儿的东西怎么办：每片滩地给一个高度变化。
+ * 人和家什跟着地面一起上去；礁石、珊瑚、海藻、潮池本来就是水边的东西，沉到新地面下面，
+ * 新的一批会出现在新的岸线上（`lobeDressing`）。
+ */
+export function growthOffset(item: VillageItem): [number, number, number] {
+  const wet = WET.includes(item.model)
+  const offsets: [number, number, number] = [0, 0, 0]
+  if (item.y !== undefined) return offsets
+  for (let k = 0; k < MAX_STAGE; k++) {
+    const rise = isleHeight(item.s, item.n, k + 1) - isleHeight(item.s, item.n, k)
+    if (wet && rise > 0.5) offsets[k] = -16
+    else offsets[k] = rise
+  }
+  return offsets
+}
+const WET: readonly VillageModel[] = [
+  'boulder',
+  'reefRock',
+  'staghorn',
+  'tableCoral',
+  'pillarCoral',
+  'wrack',
+  'rockPool',
+  'crab',
+  'starfish',
+]
+
+/** 新滩地的水边布置：沿它朝外的那段岸线摆一圈，每片各有一件自己的事。 */
+export function lobeDressing(index: number): VillageItem[] {
+  const lobe = LOBES[index]!
+  const stage = index + 1
+  // 从滩地中心往角度 `a` 走，走到离水线 `inland` 的地方。
+  const at = (a: number, inland: number): { s: number; n: number; turn: number } => {
+    let r = lobe.r * 0.4
+    while (
+      r < 44 &&
+      shoreDistance(lobe.s + Math.cos(a) * r, lobe.n + Math.sin(a) * r, stage) > inland
+    )
+      r += 0.2
+    return {
+      s: lobe.s + Math.cos(a) * r,
+      n: lobe.n + Math.sin(a) * r,
+      turn: Math.PI / 2 - a,
+    }
+  }
+  const out = [Math.PI * 0.5, Math.PI * 0.36, Math.PI * 0.66][index]!
+  const items: VillageItem[] = [
+    { model: 'wrack', ...at(out - 0.55, 1.8), scale: 2.3 },
+    { model: 'wrack', ...at(out + 0.4, 2), scale: 2.5 },
+    { model: 'driftwood', ...at(out + 0.1, 3.4), scale: 2 },
+    { model: 'starfish', ...at(out + 0.25, 1.6), scale: 5.5, paint: [0x3058c8, 0xf08a5a] },
+    { model: 'boulder', ...at(out - 0.95, 0.4), scale: 1.6 },
+    { model: 'boulder', ...at(out - 1.05, 0.9), scale: 0.9 },
+    { model: 'staghorn', ...at(out + 0.05, -8), scale: 1.8, paint: [0xf89878, 0xf2a6c4] },
+    { model: 'tableCoral', ...at(out + 0.18, -8.6), scale: 1.7 },
+    { model: 'reefRock', ...at(out - 0.3, -8), scale: 1.6 },
+  ]
+  if (index === 0)
+    items.push(
+      { model: 'parasol', ...at(out - 0.2, 6.6), scale: 1.7 },
+      { model: 'deckChair', ...at(out - 0.16, 5.8), scale: 1.7 },
+      { model: 'deckChair', ...at(out - 0.26, 5.8), scale: 1.7 },
+      { model: 'sandcastle', ...at(out + 0.55, 4.6), scale: 2 },
+    )
+  if (index === 1)
+    items.push(
+      { model: 'rockPool', ...at(out - 0.35, 2.8), scale: 2.4 },
+      { model: 'rockPool', ...at(out - 0.75, 3), scale: 2.1 },
+      { model: 'crab', ...at(out - 0.55, 3.6), scale: 6 },
+    )
+  if (index === 2)
+    items.push(
+      { model: 'rowboat', ...at(out + 0.6, 3.6), scale: 1.6 },
+      { model: 'netRack', ...at(out + 0.32, 5.6), scale: 1.6 },
+      { model: 'mender', ...at(out + 0.44, 5.2), scale: 1.3 },
+    )
+  return items
 }

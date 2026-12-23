@@ -2,10 +2,9 @@ import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
 
 import { summarizeSceneCost } from '../../rendering/sceneCost'
-import { listThemesForTools } from '../drafts'
 import { themeRegistry } from '../index'
 import { validateThemePack } from '../validateThemePack'
-import { getWhaleController } from './whaleDirector'
+import { FLIGHT, SEA_DROP, getWhaleController } from './whaleDirector'
 import { WHALE_ISLE_THEME } from './whaleIsleTheme'
 import { CORALS, HOUSES, WATER_HOUSES } from './whaleIsleLayout'
 import { POOL, POOL_Y, REEFS, STEPS } from './whaleIslePlaces'
@@ -21,13 +20,10 @@ import {
 
 const createWorld = () => WHALE_ISLE_THEME.createWorld(WHALE_ISLE_THEME.world)
 
-describe('鲸屿主题（草稿）', () => {
-  it('通过主题包校验；只在工具里可见，还没进正式名单', () => {
+describe('鲸屿主题', () => {
+  it('通过主题包校验，已在正式名单里', () => {
     expect(() => validateThemePack(WHALE_ISLE_THEME)).not.toThrow()
-    expect(themeRegistry.list().some(({ id }) => id === 'whale-isle')).toBe(false)
-    expect(listThemesForTools(themeRegistry.list()).some(({ id }) => id === 'whale-isle')).toBe(
-      true,
-    )
+    expect(themeRegistry.list().some(({ id }) => id === 'whale-isle')).toBe(true)
   })
 
   it('可建格数量够开一座乐园，且地面严格等于 groundSurfaceY', () => {
@@ -94,13 +90,39 @@ describe('鲸屿主题（草稿）', () => {
     world.dispose()
   })
 
-  it('渲染开销在预算内', () => {
+  it('渲染开销在预算内：平时、长满三片、飞在天上都算', () => {
     const world = createWorld()
-    getWhaleController(world.root)!.wake(0)
-    world.update(12.8)
-    const cost = summarizeSceneCost(world.root)
-    expect(cost.triangles).toBeLessThan(400_000)
-    expect(cost.drawCalls).toBeLessThanOrEqual(40)
+    const whale = getWhaleController(world.root)!
+    whale.wake(0)
+    whale.setMood({ joyful: true, lean: 0 })
+    whale.setMemory('sydney')
+    whale.setRoute('warm')
+    const costs: Record<string, ReturnType<typeof summarizeSceneCost>> = {}
+    for (let t = 0; t <= 40; t += 0.25) world.update(t)
+    costs.cruise = summarizeSceneCost(world.root)
+    whale.grow(3, true)
+    world.update(41)
+    costs.grown = summarizeSceneCost(world.root)
+    whale.fly(41)
+    for (let t = 41; t <= 41 + FLIGHT.aloft + 2; t += 0.25) world.update(t)
+    costs.aloft = summarizeSceneCost(world.root)
+    for (const [when, cost] of Object.entries(costs)) {
+      expect(cost.triangles, when).toBeLessThan(400_000)
+      expect(cost.drawCalls, when).toBeLessThanOrEqual(42)
+    }
+    world.dispose()
+  })
+
+  it('飞天是海往下沉：岛和它上面的一切一寸不动，天亮后海面回到原处', () => {
+    const world = createWorld()
+    const whale = getWhaleController(world.root)!
+    whale.wake(0)
+    whale.fly(100)
+    world.update(100 + FLIGHT.aloft)
+    expect(whale.acting().level).toBeCloseTo(-SEA_DROP)
+    expect(world.root.position.y).toBe(0)
+    world.update(100 + FLIGHT.end)
+    expect(whale.acting().level).toBeCloseTo(0)
     world.dispose()
   })
 

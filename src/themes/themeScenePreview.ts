@@ -28,7 +28,13 @@ import { themeRegistry } from './index'
 import { getBoatFishing } from './shared/boatFishing'
 import { getBoatNavigation } from './shared/boatNavigation'
 import { listThemesForTools } from './drafts'
-import { BEATS, WAKE_VIEW, getWhaleController, wakePullBack } from './whaleIsle/whaleDirector'
+import {
+  BEATS,
+  WAKE_VIEW,
+  getWhaleController,
+  wakePullBack,
+  type WhaleRoute,
+} from './whaleIsle/whaleDirector'
 import type { ThemePack } from './types'
 
 /**
@@ -187,7 +193,22 @@ const backdrop = new HorizonBackdrop(scene, theme.world.environment)
 const world = theme.createWorld(theme.world)
 scene.add(world.root)
 /** `&whale=wake`：鲸屿——时间 0 就叫醒鲸，配合 `&time=秒&freeze=1` 停在演出的任意一刻。 */
-if (params.get('whale') === 'wake') getWhaleController(world.root)?.wake(0)
+const previewWhale = getWhaleController(world.root)
+if (previewWhale && params.get('whale') === 'wake') {
+  previewWhale.wake(0)
+  // `&grow=0..3`：露出几片滩地；`&growing=1`：停在升起的途中（配合 `&time=`）。
+  // `&route=warm|fog|star|bloom`、`&memory=主题id`、`&calf=1`：航线、旧乐园、小鲸。
+  // `&fly=秒`：从那一刻起飞（`FLIGHT` 的节拍从它算起）。
+  const grow = Number(params.get('grow') ?? 0)
+  if (grow) previewWhale.grow(grow, !params.has('growing'))
+  previewWhale.setRoute((params.get('route') ?? 'none') as WhaleRoute)
+  previewWhale.setMemory(params.get('memory'))
+  previewWhale.setMood({ joyful: params.has('calf'), lean: Number(params.get('lean') ?? 0) })
+  if (params.has('fly')) previewWhale.fly(Number(params.get('fly')))
+  // 慢慢变的量（花瓣、水光、小鲸、路过的岛）要走过一段时间才到位：先按秒推一遍。
+  const until = Number(params.get('time') ?? 0)
+  for (let t = Math.max(0, until - 200); t < until; t += 0.25) world.update(t)
+}
 
 /**
  * `&fishing=windup|wait|reel|catch`：带钓鱼玩法的主题（`attachBoatFishing`），把小艇停到

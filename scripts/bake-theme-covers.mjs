@@ -24,6 +24,7 @@ const ids = process.argv.slice(2).length
       'golden-peak-lake',
       'cliff-fortress',
       'tidal-flats',
+      'whale-isle',
     ]
 // 默认机位对「初始公园偏空」的主题（城市类）不够好看：改为框住地标。
 // offset = 主题 initialPosition - initialTarget，保持原有视角方向，只换注视点与缩放。
@@ -42,6 +43,8 @@ const FRAMING = {
   'golden-peak-lake': { hour: 17.5 },
   // 潮汐滩涂的招牌是 15 点低潮：潮沟全露、湿泥映着午后暖天色（2026-12-02），镜头压低、框住盐沼—潮沟—栈桥—灯塔岛。
   'tidal-flats': { target: [30, 0, 0], offset: [70, 110, 230], zoom: 2.6, hour: 15 },
+  // 鲸屿：整座岛入画、不剧透岛下面是什么；上午的光最清爽。
+  'whale-isle': { target: [2, 0, 14], offset: [-60, 150, 214], zoom: 1.85, hour: 10.5 },
 }
 function frameQuery(id) {
   const f = FRAMING[id]

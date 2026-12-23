@@ -195,6 +195,8 @@ export class Game {
   private readonly onBoxOpened: (reveal: BoxReveal) => void
   private readonly onThemeFind: (collectionId: string, entryId: string) => void
   private themeInteractable?: ThemeInteractable
+  private themeStory?: ThemeStory
+  private storyPickDetach?: () => void
   private themePickDetach?: () => void
   private readonly persistSave: (save: GameSave) => Promise<void>
   private saveAgainRequested = false
@@ -230,6 +232,8 @@ export class Game {
       onBoxOpened?: (reveal: BoxReveal) => void
       /** 点中主题里的可拾取物（潮汐滩涂的赶海）：记进对应图鉴由外面做。 */
       onThemeFind?: (collectionId: string, entryId: string) => void
+      /** 玩家经营过的主题（鲸屿航行时会路过它们）。 */
+      visitedThemes?: readonly { id: string; name: string }[]
     } = {},
   ) {
     validateThemePack(theme)
@@ -397,6 +401,27 @@ export class Game {
           !this.roadDrawController.isActive() &&
           !this.decorationPreviewController.getSnapshot().activeDecorationDefinitionId,
         (id) => this.collectThemeFind(id),
+      )
+    }
+    // 主题剧情线（鲸屿）：世界里挂着控制器，它要动世界以外的东西都经过这里的宿主。
+    this.themeStory = this.sceneManager.scene.children.map(getThemeStory).find(Boolean)
+    if (this.themeStory) {
+      const story = this.themeStory
+      story.start(this.createStoryHost(), { visitedThemes: options.visitedThemes ?? [] })
+      this.storyPickDetach = bindThemePicking(
+        canvas,
+        () => this.cameraController.camera,
+        story,
+        () =>
+          !this.clock.getSnapshot().isPaused &&
+          !this.cameraController.isViewing() &&
+          !this.buildPreviewController.getSnapshot().activeDefinitionId &&
+          !this.roadDrawController.isActive() &&
+          !this.decorationPreviewController.getSnapshot().activeDecorationDefinitionId,
+        (id) => {
+          story.touch(id)
+          this.syncMissionState()
+        },
       )
     }
     const boatNavigation = this.sceneManager.scene.children.map(getBoatNavigation).find(Boolean)
@@ -1008,6 +1033,103 @@ export class Game {
     }
   }
 
+  /** 剧情控制器能动用的东西：金币、天气、格子、镜头、界面、声音。 */
+  private createStoryHost(): StoryHost {
+    return {
+      setMetric: (metric, value) => {
+        this.tutorialMissions.setMetric(metric, value)
+        this.syncMissionState()
+      },
+      message: (text) => this.setActionMessage(text),
+      grantCoins: (amount) => {
+        this.parkBuildSystem.grantCoins(amount)
+        this.syncFacilityRuntimeState()
+      },
+      lockWeather: (baseWeather, seconds, keep) => {
+        if (keep && this.weatherSystem.getState().baseWeather !== baseWeather) return
+        this.weatherSystem.forceWeather({ baseWeather }, seconds)
+      },
+      setLongNight: (on) => this.weatherSystem.setLongNight(on),
+      openCells: (cells) => {
+        if (this.mapGrid.openCells(cells) === 0) return
+        this.sceneManager.rebuildGrid(this.mapGrid, this.theme.world.environment.groundSurfaceY)
+        useGameStore
+          .getState()
+          .setGridInfo(this.mapGrid.cellSize, this.mapGrid.countBuildableCells())
+      },
+      setVisitorTaste: (taste) => this.visitorSystem.setTaste(taste),
+      shoot: (shot) => {
+        // 玩家正在取景或摆东西时不抢镜头。
+        if (
+          this.cameraController.isViewing() ||
+          this.buildPreviewController.getSnapshot().activeDefinitionId ||
+          this.roadDrawController.isActive() ||
+          this.decorationPreviewController.getSnapshot().activeDecorationDefinitionId
+        )
+          return
+        this.cameraController.playShot(shot)
+        useGameStore.getState().setFollowTarget(null)
+      },
+      endShot: () => this.cameraController.endShot(),
+      normalSpeed: () => this.setSpeed(1),
+      publish: (view) => useGameStore.getState().setStory(view),
+      sound: (id) => useGameStore.getState().playStorySound(id),
+    }
+  }
+
+  storyCommand(id: string): void {
+    this.themeStory?.command(id)
+    this.syncMissionState()
+  }
+
+  private updateThemeStory(): void {
+    if (!this.themeStory) return
+    const facilities = this.parkBuildSystem.getSnapshot().facilities
+    const definitions = this.theme.facilities.definitions
+    const visitors = this.visitorPool.getActiveVisitors()
+    const record = (metric: string, value: number) => {
+      const best = this.tutorialMissions.getSnapshot().metrics?.[metric] ?? 0
+      if (value > best) this.tutorialMissions.setMetric(metric, value)
+    }
+    // 剧情主题的引导任务用到的几个通用指标，都只记最好成绩。
+    record(
+      'park:roads-built',
+      this.roadNetwork.getSnapshot().cells.length - this.theme.initialState.roads.length,
+    )
+    record(
+      'park:connected-rides',
+      facilities.filter(
+        ({ definitionId, entranceNodeId, status }) =>
+          definitions[definitionId]?.category === 'ride' &&
+          Boolean(entranceNodeId) &&
+          status !== 'closed',
+      ).length,
+    )
+    record('park:happy-visitors', visitors.filter(({ happiness }) => happiness >= 85).length)
+    const missions = this.tutorialMissions.getSnapshot()
+    this.themeStory.tick({
+      time: this.clock.getSnapshot().elapsedGameSeconds,
+      dayLength: this.weatherSystem.dayLengthSeconds,
+      metrics: missions.metrics ?? {},
+      completedMissionIds: missions.completedMissionIds,
+      stars: this.parkRating.getEarnedStars(),
+      happiness: visitors.length
+        ? visitors.reduce((sum, { happiness }) => sum + happiness, 0) / visitors.length
+        : null,
+      cleanliness: this.cleanliness,
+      facilities: facilities.flatMap(({ definitionId, gridPosition, rotation }) => {
+        const footprint = definitions[definitionId]?.footprint
+        if (!footprint) return []
+        const turned = rotation === 90 || rotation === 270
+        const width = turned ? footprint.height : footprint.width
+        const height = turned ? footprint.width : footprint.height
+        const { x, z } = this.mapGrid.gridToWorld(gridPosition)
+        const half = this.mapGrid.cellSize / 2
+        return [{ x: x + (width - 1) * half, z: z + (height - 1) * half, cells: width * height }]
+      }),
+    })
+  }
+
   /** 收下一样主题里的可拾取物：记任务指标（总数、这一种、种类数）、提示、记图鉴。 */
   private collectThemeFind(id: string): void {
     const interactable = this.themeInteractable
@@ -1243,6 +1365,12 @@ export class Game {
     this.paradeRenderer.stop(false)
     this.paradeRenderer.clearProblems()
     this.paradeRouteCache = null
+    // 剧情里长出来的地要先放开，建在上面的道路和设施才放得回去。
+    this.themeStory?.restore({
+      metrics: save.missions.metrics ?? {},
+      stars: earnedParkStars(this.theme.id, save.progression.badgeIds ?? []),
+      completedMissionIds: save.missions.completedMissionIds,
+    })
     const skippedRoads = this.roadNetwork.restore(
       save.roads.length > 0
         ? save.roads
@@ -1724,6 +1852,8 @@ export class Game {
     this.boatDriving?.dispose()
     this.defenseDetach?.()
     this.themePickDetach?.()
+    this.storyPickDetach?.()
+    if (this.themeStory) useGameStore.getState().setStory(null)
     if (this.themeInteractable) useGameStore.getState().setThemeBook(null)
     this.defenseUnsubscribe?.()
     if (this.defense) useGameStore.getState().setDefense(null)
@@ -1842,6 +1972,7 @@ export class Game {
     const publishUi = this.uiPublishElapsed >= 0.25
     if (publishUi) this.uiPublishElapsed %= 0.25
     if (publishUi) this.publishAnimalState()
+    if (publishUi) this.updateThemeStory()
     this.updateCleanliness(publishUi)
     this.syncVisitors(publishUi)
     this.syncFacilityRuntimeState()
@@ -2541,3 +2672,5 @@ function boatFollowPosition(navigation: BoatNavigation, focus = 0): Vector3 {
     z - Math.cos(heading) * ANGLER_BEHIND * focus,
   )
 }
+import { getThemeStory, type StoryHost, type ThemeStory } from '../themes/shared/themeStory'
+import { earnedParkStars } from '../domain/progression/ParkRating'

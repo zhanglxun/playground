@@ -8,7 +8,7 @@ import { createDefenseSfx } from '../themes/cliffFortress/defense/audio/defenseS
 import { setTidalAudioSink } from '../themes/tidalFlats/tidalAudioBus'
 import { createTidalSoundscape } from '../themes/tidalFlats/tidalSoundscape'
 import * as synth from '../audio/synthEffects'
-import { AUDIO_EFFECTS, getParkMusic } from '../audio/themeAudioCatalog'
+import { AUDIO_EFFECTS, STORY_SOUNDS, getParkMusic } from '../audio/themeAudioCatalog'
 import { useGameStore } from '../store/gameStore'
 
 interface AudioControlsProps {
@@ -102,13 +102,14 @@ export function AudioControls({ themeId, cityName }: AudioControlsProps) {
   const previousActionMessage = useRef(actionMessage)
   const previousMissionCount = useRef(completedMissionCount)
   const paradeStatus = useGameStore((state) => state.parade.status)
-  const music = getParkMusic(themeId, paradeStatus)
+  const musicVariant = useGameStore((state) => state.story?.music ?? null)
+  const music = getParkMusic(themeId, paradeStatus, musicVariant)
   const musicSource = music.source
   const musicTitle = music.title ?? `${cityName}主题音乐`
 
   useEffect(() => {
-    manager.setMusicSource(musicSource)
-  }, [manager, musicSource])
+    manager.setMusicSource(musicSource, music.group)
+  }, [manager, musicSource, music.group])
 
   useEffect(() => {
     // Preserve initial theme activation; a parade source change never activates audio.
@@ -297,6 +298,17 @@ export function AudioControls({ themeId, cityName }: AudioControlsProps) {
           manager.playSynth(synth.launchLiftoff, 1)
           break
       }
+    })
+  }, [manager])
+
+  // 主题剧情的一次性声音（鲸屿：醒来、喷水、起飞……）。
+  useEffect(() => {
+    let last = useGameStore.getState().storySound?.id ?? 0
+    return useGameStore.subscribe(({ storySound, isPaused }) => {
+      if (!storySound || storySound.id === last) return
+      last = storySound.id
+      const sound = STORY_SOUNDS[storySound.name]
+      if (sound && !isPaused && !document.hidden) manager.playEffect(sound.src, sound.gain)
     })
   }, [manager])
 

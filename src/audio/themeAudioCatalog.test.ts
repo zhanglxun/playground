@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { getThemeMusicSource, getThemeMusicTitle } from './themeAudioCatalog'
+import {
+  getParkMusic,
+  getThemeMusicSource,
+  getThemeMusicTitle,
+  STORY_SOUNDS,
+  THEME_AUDIO_SCENES,
+} from './themeAudioCatalog'
 
 describe('theme audio catalog', () => {
   it('publishes the arranged Sydney candidate', () => {
@@ -57,4 +63,31 @@ it('gives the coral archipelago its own score instead of borrowing the cove one'
   expect(existsSync(file)).toBe(true)
   expect(statSync(file).size).toBeGreaterThan(1_000_000)
   expect(statSync(file).size).toBeLessThan(2_200_000)
+})
+
+describe('鲸屿的六个版本', () => {
+  const variants = THEME_AUDIO_SCENES['whale-isle']!.music.variants!
+
+  it('文件都在，长度一致（同码率 = 同大小），否则换版本时会错拍', async () => {
+    const { statSync } = await import('node:fs')
+    const sizes = Object.values(variants).map(({ src }) => statSync(`public${src}`).size)
+    expect(sizes).toHaveLength(6)
+    expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThan(2_000)
+    for (const { src } of Object.values(STORY_SOUNDS)) {
+      expect(statSync(`public${src}`).size, src).toBeGreaterThan(1_000)
+    }
+  })
+
+  it('按剧情给的名字取版本，同属一组；没有或不认识时回到沉睡版，巡游照旧盖过它', () => {
+    expect(getParkMusic('whale-isle', 'idle', 'star')).toEqual({
+      source: variants.star!.src,
+      title: variants.star!.title,
+      group: 'whale-isle',
+    })
+    for (const name of [null, 'nope']) {
+      expect(getParkMusic('whale-isle', 'idle', name).source).toBe(variants.sleep!.src)
+    }
+    expect(getParkMusic('whale-isle', 'running', 'star').source).toContain('/parade/')
+    expect(getParkMusic('sydney', 'idle').group).toBeUndefined()
+  })
 })

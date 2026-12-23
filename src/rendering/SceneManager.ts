@@ -42,7 +42,7 @@ export class SceneManager {
   readonly scene = new THREE.Scene()
   readonly renderer: THREE.WebGLRenderer
   private readonly world: WorldRuntime
-  private readonly gridOverlay: GridOverlay
+  private gridOverlay: GridOverlay
   private readonly hemisphere: THREE.HemisphereLight
   private readonly sun: THREE.DirectionalLight
   private readonly environmentRenderer: EnvironmentRenderer
@@ -245,6 +245,16 @@ export class SceneManager {
     this.renderer.setSize(width, height, false)
     this.canvasSize = { width, height, pixelRatio }
     this.glowComposer?.resize(width, height, pixelRatio)
+  }
+
+  /** 可建造范围变了（主题中途放开了新地）：重画网格线。 */
+  rebuildGrid(mapGrid: MapGrid, groundSurfaceY: number): void {
+    const visible = this.gridOverlay.root.visible
+    this.gridOverlay.root.removeFromParent()
+    this.gridOverlay.dispose()
+    this.gridOverlay = new GridOverlay(mapGrid, groundSurfaceY)
+    this.gridOverlay.setVisible(visible)
+    this.scene.add(this.gridOverlay.root)
   }
 
   setGridVisible(visible: boolean): void {

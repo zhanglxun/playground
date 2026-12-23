@@ -126,6 +126,21 @@ export class MapGrid {
     return this.isInBounds(coordinate) && this.getTerrain(coordinate) === 'buildable'
   }
 
+  /**
+   * 中途放开一批格子（鲸屿升星后抬出水面的滩地）。只放开、不收回：玩家可能已经在上面建了东西。
+   * 返回真正变化的格数，重复调用无害。
+   */
+  openCells(coordinates: readonly GridCoordinate[]): number {
+    let opened = 0
+    for (const coordinate of coordinates) {
+      this.assertInBounds(coordinate)
+      if (this.isBuildable(coordinate)) continue
+      this.terrainOverrides.delete(this.coordinateKey(coordinate))
+      if (this.isBuildable(coordinate)) opened += 1
+    }
+    return opened
+  }
+
   forEachBuildableCell(visitor: (coordinate: GridCoordinate) => void): void {
     for (let y = 0; y < this.height; y += 1) {
       for (let x = 0; x < this.width; x += 1) {
