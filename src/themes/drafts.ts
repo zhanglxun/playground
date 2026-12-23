@@ -1,4 +1,5 @@
 import type { ThemePack } from './types'
+import { WHALE_ISLE_THEME } from './whaleIsle/whaleIsleTheme'
 import { CORAL_ARCHIPELAGO_THEME } from './coralArchipelago/coralArchipelagoTheme'
 
 /**
@@ -14,7 +15,8 @@ import { CORAL_ARCHIPELAGO_THEME } from './coralArchipelago/coralArchipelagoThem
 // 金峰镜湖 2026-10-12 转入正式主题。
 // 珊瑚群岛 2026-10-26 立项（`0.12`），阶段 A 灰模 2026-10-27 选定散列布局。
 // 潮汐滩涂 2026-12-01 立项（`1.19.0`），2026-12-02 转入正式主题。
-export const DRAFT_THEMES: readonly ThemePack[] = [CORAL_ARCHIPELAGO_THEME]
+// 鲸屿 2026-12-23 立项（`1.19.0`），第一关只做画面，等用户视觉验收。
+export const DRAFT_THEMES: readonly ThemePack[] = [CORAL_ARCHIPELAGO_THEME, WHALE_ISLE_THEME]
 
 /** 正式 + 草稿，按 id 去重——开发工具用这个列表，生产代码一律用 `themeRegistry`。 */
 export function listThemesForTools(registered: readonly ThemePack[]): ThemePack[] {

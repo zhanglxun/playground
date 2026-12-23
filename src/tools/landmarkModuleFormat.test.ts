@@ -18,6 +18,7 @@ import parisSource from '../themes/paris/parisLandmarks.ts?raw'
 import redRockCanyonSource from '../themes/redRockCanyon/redRockCanyonLandmarks.ts?raw'
 import sydneySource from '../themes/sydney/sydneyLandmarks.ts?raw'
 import tidalFlatsSource from '../themes/tidalFlats/tidalFlatsLandmarks.ts?raw'
+import whaleIsleSource from '../themes/whaleIsle/whaleIsleLandmarks.ts?raw'
 import { themeRegistry } from '../themes'
 import { listThemesForTools } from '../themes/drafts'
 import {
@@ -42,6 +43,7 @@ const SOURCES: Readonly<Record<string, string>> = {
   'golden-peak-lake': goldenPeakLakeSource,
   'coral-archipelago': coralArchipelagoSource,
   'tidal-flats': tidalFlatsSource,
+  'whale-isle': whaleIsleSource,
 }
 
 /**

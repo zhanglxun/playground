@@ -23,6 +23,10 @@
 | [Harbour Master's Hut by Polyfork](https://polyfork.dev/asset/harbour-master-s-hut-226f34)，CC BY 4.0；modified for Playground | 1,468 | 悉尼港湾套件 · 港务长小屋（画廊待审） | 1,468 / 1,800 | `[-1.6, 0, -1.6] → [1.6, 3.0318, 1.6]` |
 | [Promenade Shelter by Polyfork](https://polyfork.dev/asset/promenade-shelter-788f46)，CC BY 4.0；modified for Playground | 1,440 | 悉尼港湾套件 · 海滨遮阳棚（画廊待审） | 1,440 / 1,600 | `[-1.6, 0, -0.792] → [1.6, 1.9193, 0.792]` |
 | [Boardwalk Railing Run by Polyfork](https://polyfork.dev/asset/boardwalk-railing-run-4851f1)，CC BY 4.0；modified for Playground | 568 | 悉尼港湾套件 · 木栈道护栏段（画廊待审） | 568 / 700 | `[-1.6, 0, -0.1918] → [1.6, 1.04, 0.1027]` |
+| [Cherry Blossom Tree by Polyfork](https://polyfork.dev/asset/cherry-blossom-tree-3f7ab7)，CC BY 4.0；modified for Playground | 见烘焙脚本 | 鲸屿 · 樱花树（草稿主题，2026-12-23） | 619 / 实例化 | 见 `src/themes/whaleIsle/polyfork/cherryBlossom.json` |
+| [Harbour Lighthouse by Polyfork](https://polyfork.dev/asset/harbour-lighthouse-b80263)，CC BY 4.0；modified for Playground | 见烘焙脚本 | 鲸屿 · 船头灯塔（草稿主题，2026-12-23） | 1,363 / 单件 | 见 `src/themes/whaleIsle/polyfork/lighthouse.json` |
+| 渔村一批 26 个（房屋 5、船 3、渔具与灯 9、漂流物 2、珊瑚 3、渔夫 2、海鸥、海龟），CC BY 4.0；modified for Playground。逐件名称、来源链接、哈希见 `src/themes/whaleIsle/polyfork/bakeVillage.mjs` 与 `village.json` 的 `credit` | 见烘焙脚本 | 鲸屿 · 渔村与海湾（草稿主题，2026-12-23） | 246–4,985 / 合并为一个网格 | 位置见 `whaleIsleLayout.ts` |
+| 全岛一批 37 个（树 4、温泉 9、灯塔岬 7、沙滩营地 11、礁石与海洋生物 6），CC BY 4.0；modified for Playground。清单、来源与哈希同上 | 见烘焙脚本 | 鲸屿 · 林坡、温泉、灯塔岬与海岸（草稿主题，2026-12-23） | 190–3,795 / 树与海豚实例化，其余并入渔村网格 | 位置见 `whaleIslePlaces.ts` |
 
 数值来自最终工厂返回的几何。母船计入船体、帆索、已平移的旗；护卫舰计入新增武器、雷达与旗。不含实例船员、携带艇及游戏特效。护卫舰实际长度占用 `11.50064`、宽度占用 `3.40`；水线原点取近似中心，保守包围尺寸覆盖原资产约 0.00032 的前后不对称。
 

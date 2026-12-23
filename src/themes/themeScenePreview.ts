@@ -28,6 +28,7 @@ import { themeRegistry } from './index'
 import { getBoatFishing } from './shared/boatFishing'
 import { getBoatNavigation } from './shared/boatNavigation'
 import { listThemesForTools } from './drafts'
+import { BEATS, WAKE_VIEW, getWhaleController, wakePullBack } from './whaleIsle/whaleDirector'
 import type { ThemePack } from './types'
 
 /**
@@ -185,6 +186,8 @@ const backdrop = new HorizonBackdrop(scene, theme.world.environment)
 
 const world = theme.createWorld(theme.world)
 scene.add(world.root)
+/** `&whale=wake`：鲸屿——时间 0 就叫醒鲸，配合 `&time=秒&freeze=1` 停在演出的任意一刻。 */
+if (params.get('whale') === 'wake') getWhaleController(world.root)?.wake(0)
 
 /**
  * `&fishing=windup|wait|reel|catch`：带钓鱼玩法的主题（`attachBoatFishing`），把小艇停到
@@ -478,6 +481,23 @@ renderer.setAnimationLoop(() => {
     daylight,
     fog: Number(params.get('fog') ?? 0),
     rain: 0,
+  }
+  // 鲸屿苏醒：镜头从渔村拉远到整头鲸，演完交还给手动操作。
+  if (
+    params.get('whale') === 'wake' &&
+    !params.has('zoom') &&
+    (frozen || elapsed < BEATS.headTop + 1.5)
+  ) {
+    const k = wakePullBack(elapsed)
+    const target = new THREE.Vector3(...cameraConfig.initialTarget).lerp(
+      new THREE.Vector3(...WAKE_VIEW.target),
+      k,
+    )
+    camera.position.add(target.clone().sub(controls.target))
+    controls.target.copy(target)
+    camera.zoom =
+      cameraConfig.initialZoom! * Math.pow(WAKE_VIEW.zoom / cameraConfig.initialZoom!, k)
+    camera.updateProjectionMatrix()
   }
   driveFishing()
   driveSail(elapsed)

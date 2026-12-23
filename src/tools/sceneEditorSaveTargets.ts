@@ -31,6 +31,7 @@ export const LANDMARK_MODULE_PATHS: Readonly<Record<string, string>> = {
   'golden-peak-lake': 'src/themes/goldenPeakLake/goldenPeakLakeLandmarks.ts',
   'coral-archipelago': 'src/themes/coralArchipelago/coralArchipelagoLandmarks.ts',
   'tidal-flats': 'src/themes/tidalFlats/tidalFlatsLandmarks.ts',
+  'whale-isle': 'src/themes/whaleIsle/whaleIsleLandmarks.ts',
 }
 
 /**
