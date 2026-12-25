@@ -14,22 +14,19 @@ describe('theme audio catalog', () => {
     expect(getThemeMusicTitle('sydney')).toContain('海风启航')
   })
 
-  it('publishes a distinct arranged track for every playable theme', () => {
-    for (const themeId of [
-      'guangzhou',
-      'paris',
-      'egypt',
-      'new-zealand',
-      'atoll-lagoon',
-      'coral-cove',
-      'coral-archipelago',
-      'glacier-aurora',
-      'jade-peak',
-      'red-rock-canyon',
-    ]) {
-      expect(getThemeMusicSource(themeId)).toBe(`/audio/themes/${themeId}/day.mp3`)
-      expect(getThemeMusicTitle(themeId)).toBeTruthy()
-    }
+  it('每个可玩主题都有自己的曲子，文件在、大小在预算内，没有谁借谁的', async () => {
+    const { statSync } = await import('node:fs')
+    const { THEME_CATALOG } = await import('../themes/themeCatalog')
+    const ids = THEME_CATALOG.filter((entry) => entry.availability === 'playable').map((e) => e.id)
+    const sources = ids.map((id) => getThemeMusicSource(id))
+    expect(new Set(sources).size).toBe(ids.length)
+    ids.forEach((id, index) => {
+      expect(sources[index], id).toContain(`/audio/themes/${id}/`)
+      expect(getThemeMusicTitle(id), id).not.toContain('暂借')
+      const { size } = statSync(`public${sources[index]}`)
+      expect(size, id).toBeGreaterThan(1_000_000)
+      expect(size, id).toBeLessThan(2_200_000)
+    })
   })
 
   it('does not invent a fallback track for unknown themes', () => {

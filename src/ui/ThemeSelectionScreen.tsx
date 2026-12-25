@@ -10,6 +10,7 @@ import {
   formatThemeUnlockProgress,
   type ThemeUnlockStats,
 } from '../themes/themeUnlock'
+import { whenIdle } from './whenIdle'
 import { getThemeCover } from './themeCovers'
 
 interface ThemeSelectionScreenProps {
@@ -25,6 +26,12 @@ interface ThemeSelectionScreenProps {
   onCopy: (themeId: string, slotId: string) => void
   onManualSync?: () => void
   manualSyncing?: boolean
+  /** 正在后台查云端有没有更新：书架照常可用，只在没有本机档案时说明一句。 */
+  cloudChecking?: boolean
+  /** 玩家多半要进这个主题（继续的那座、点开的那座）：可以提前取代码了。 */
+  onThemeLikely?: (themeId: string) => void
+  /** 一进来就打开这个主题的档案页（刷新重试后接着上次）。 */
+  initialOpenThemeId?: string
   /** 未解锁卡片上的进度由它算。缺省按"一无所有"渲染，卡片仍然显示正确的条件文案。 */
   unlockStats?: ThemeUnlockStats
 }
@@ -62,6 +69,9 @@ export function ThemeSelectionScreen({
   onCopy,
   onManualSync,
   manualSyncing,
+  cloudChecking = false,
+  onThemeLikely,
+  initialOpenThemeId,
   unlockStats = EMPTY_UNLOCK_STATS,
 }: ThemeSelectionScreenProps) {
   const unlockedEntries = entries.filter(
@@ -75,7 +85,7 @@ export function ThemeSelectionScreen({
   const nextUnlock = pickNextUnlock(lockedEntries)
   const visited = new Set(profile.passportStamps)
 
-  const [openThemeId, setOpenThemeId] = useState<string | null>(null)
+  const [openThemeId, setOpenThemeId] = useState<string | null>(initialOpenThemeId ?? null)
   const [passportOpen, setPassportOpen] = useState(false)
   const [renameTarget, setRenameTarget] = useState<{
     themeId: string
@@ -105,6 +115,13 @@ export function ThemeSelectionScreen({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [openThemeId, passportOpen, renameTarget])
+
+  // 抽屉打开后等开场动画走完再取，避免解析代码时动画掉帧。
+  const likelyThemeId = openThemeId ?? (continueTarget?.entry ?? starter)?.id
+  useEffect(() => {
+    if (!likelyThemeId || !onThemeLikely) return
+    return whenIdle(() => onThemeLikely(likelyThemeId), 600)
+  }, [likelyThemeId, onThemeLikely])
 
   if (!starter) return null
   // 抽屉/护照弹层打开时，背后的页面整体 inert：键盘焦点和读屏都不会漏到弹层后面。
@@ -155,11 +172,7 @@ export function ThemeSelectionScreen({
           className="home-hero"
           aria-label={continueTarget ? '继续上次游玩' : '开始你的第一座岛'}
         >
-          <div
-            className="home-hero-cover"
-            style={heroCover ? { backgroundImage: `url(${heroCover})` } : undefined}
-            aria-hidden="true"
-          />
+          {heroCover && <img className="home-hero-cover" src={heroCover} alt="" />}
           <div className="home-hero-body">
             <p className="home-hero-eyebrow">
               {greeting()} ·{' '}
@@ -173,6 +186,11 @@ export function ThemeSelectionScreen({
                 ? `${continueTarget.slot.name} · ${(continueTarget.slot.save?.resources.coins ?? continueTarget.slot.summary?.coins)?.toLocaleString('zh-CN') ?? '—'} 金币`
                 : `${starter.title}：${starter.description}`}
             </p>
+            {cloudChecking && !continueTarget && (
+              <p className="home-hero-desc" role="status">
+                正在看看云端有没有你的乐园…
+              </p>
+            )}
             <div className="home-hero-actions">
               {continueTarget ? (
                 <>
@@ -293,11 +311,7 @@ function WorldCard({
       onClick={onOpen}
       aria-label={`${entry.title}，${slotCount} 个档案${visited ? '，已到访' : ''}`}
     >
-      <span
-        className="world-cover"
-        style={cover ? { backgroundImage: `url(${cover})` } : undefined}
-        aria-hidden="true"
-      />
+      {cover && <img className="world-cover" src={cover} alt="" loading="lazy" decoding="async" />}
       {visited && (
         <span className="world-stamp" aria-hidden="true">
           已到访
@@ -334,11 +348,7 @@ function FogCard({
       role="group"
       aria-label={`${entry.title}，尚未解锁。${describeThemeUnlock(entry.unlock)}`}
     >
-      <span
-        className="world-cover"
-        style={cover ? { backgroundImage: `url(${cover})` } : undefined}
-        aria-hidden="true"
-      />
+      {cover && <img className="world-cover" src={cover} alt="" loading="lazy" decoding="async" />}
       <span className="world-fog" aria-hidden="true" />
       {isNext && <span className="world-next">下一座</span>}
       <span
@@ -616,7 +626,11 @@ function SaveSlotRow({
           <summary aria-label={`乐园操作：${slot.name}`} title="乐园操作">
             •••
           </summary>
-          <div className="save-slot-menu">
+          {/* 书架不再因刷新而重建，选完一项要自己把菜单收起来。 */}
+          <div
+            className="save-slot-menu"
+            onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}
+          >
             <button type="button" onClick={onRename}>
               重命名
             </button>

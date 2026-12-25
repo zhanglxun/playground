@@ -22,6 +22,8 @@ export type SaveSyncResult =
 
 export interface CloudGameSavePort {
   list(themeId: string): Promise<CloudSaveSummary[]>
+  /** 一次请求取多个主题的列表。没实现的网关逐个主题取。 */
+  listThemes?(themeIds: readonly string[]): Promise<CloudSaveSummary[]>
   load(slotId: string): Promise<CloudSaveRecord | null>
   insert(write: CloudSaveWrite): Promise<CloudSaveSummary>
   conditionalUpdate(write: CloudSaveWrite, baseRevision: number): Promise<CloudSaveSummary | null>
@@ -97,7 +99,44 @@ export class SaveSyncService {
   async refreshThemeMetadata(ownerScope: string, userId: string, themeId: string): Promise<void> {
     this.assertOwner(ownerScope, userId)
     if (skipsCloudSync(themeId)) return
-    const remoteSlots = await this.cloud.list(themeId)
+    await this.applyRemoteList(ownerScope, userId, await this.cloud.list(themeId))
+  }
+
+  /**
+   * 书架用：所有主题的列表合成一次请求，再各自独立处理。返回每个主题自己的完成信号，
+   * 进某个乐园时只需要等那一个。
+   */
+  refreshThemesMetadata(
+    ownerScope: string,
+    userId: string,
+    themeIds: readonly string[],
+  ): Map<string, Promise<void>> {
+    this.assertOwner(ownerScope, userId)
+    const cloudThemeIds = themeIds.filter((themeId) => !skipsCloudSync(themeId))
+    if (!this.cloud.listThemes)
+      return new Map(
+        cloudThemeIds.map((id) => [id, this.refreshThemeMetadata(ownerScope, userId, id)]),
+      )
+    const listing = this.cloud.listThemes(cloudThemeIds)
+    return new Map(
+      cloudThemeIds.map((themeId) => [
+        themeId,
+        listing.then((remoteSlots) =>
+          this.applyRemoteList(
+            ownerScope,
+            userId,
+            remoteSlots.filter((remote) => remote.themeId === themeId),
+          ),
+        ),
+      ]),
+    )
+  }
+
+  private async applyRemoteList(
+    ownerScope: string,
+    userId: string,
+    remoteSlots: readonly CloudSaveSummary[],
+  ): Promise<void> {
     await this.downloadRemoteOnly(ownerScope, remoteSlots)
     for (const remote of remoteSlots) {
       const local = await this.localSlots.get(ownerScope, remote.id)

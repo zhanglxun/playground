@@ -7,6 +7,8 @@ import type { SaveSlot } from './SaveSlot'
 const LIST_COLUMNS =
   'id,user_id,theme_id,slot_name,payload_hash,save_version,summary,revision,saved_at,deleted_at,created_at,updated_at'
 const FULL_COLUMNS = `${LIST_COLUMNS},payload`
+/** Supabase（PostgREST）默认的单次返回行数上限。 */
+const LIST_ROW_LIMIT = 1000
 export const MAX_CLOUD_SAVE_BYTES = 1_000_000
 
 export interface CloudSaveSummary {
@@ -48,6 +50,21 @@ export class CloudGameSaveGateway {
       .order('updated_at', { ascending: false })
     if (error) throw new CloudSaveError(error.code ?? 'cloud-list-failed', error.message)
     return (data ?? []).map(toSummary)
+  }
+
+  async listThemes(themeIds: readonly string[]): Promise<CloudSaveSummary[]> {
+    if (themeIds.length === 0) return []
+    const { data, error } = await this.client
+      .from('game_saves')
+      .select(LIST_COLUMNS)
+      .in('theme_id', themeIds)
+      .order('updated_at', { ascending: false })
+    if (error) throw new CloudSaveError(error.code ?? 'cloud-list-failed', error.message)
+    const rows = data ?? []
+    // 服务端单次最多回这么多行；到顶说明可能被截断，退回逐个主题取，不漏乐园。
+    if (rows.length >= LIST_ROW_LIMIT)
+      return (await Promise.all(themeIds.map((themeId) => this.list(themeId)))).flat()
+    return rows.map(toSummary)
   }
 
   async load(slotId: string): Promise<CloudSaveRecord | null> {

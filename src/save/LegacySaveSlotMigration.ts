@@ -8,7 +8,9 @@ const migrationsInFlight = new WeakMap<SaveSlotRepository, Map<string, Promise<S
 
 export async function migrateLegacySaveSlots(input: {
   ownerScope: string
-  themes: readonly ThemePack[]
+  themeIds: readonly string[]
+  /** 只有真的发现旧存档才会调用：主题包很重，书架打开时不该为此全部加载。 */
+  loadTheme: (themeId: string) => Promise<ThemePack>
   saveRepository: GameSaveRepository
   slotRepository: SaveSlotRepository
 }): Promise<SaveSlot[]> {
@@ -28,22 +30,27 @@ export async function migrateLegacySaveSlots(input: {
 
 async function runLegacySaveSlotMigration(input: {
   ownerScope: string
-  themes: readonly ThemePack[]
+  themeIds: readonly string[]
+  /** 只有真的发现旧存档才会调用：主题包很重，书架打开时不该为此全部加载。 */
+  loadTheme: (themeId: string) => Promise<ThemePack>
   saveRepository: GameSaveRepository
   slotRepository: SaveSlotRepository
 }): Promise<SaveSlot[]> {
+  const candidates = input.themeIds.flatMap((themeId) => [
+    { themeId, legacySlotId: getThemeAutosaveSlot(themeId), name: '默认乐园' },
+    ...(themeId === 'sydney'
+      ? [{ themeId, legacySlotId: LEGACY_AUTOSAVE_SLOT, name: '旧版悉尼乐园' }]
+      : []),
+  ])
+  const existing = await input.saveRepository.findExisting(
+    candidates.map(({ legacySlotId }) => legacySlotId),
+  )
   const migrated: SaveSlot[] = []
-  for (const theme of input.themes) {
-    const candidates = [
-      { legacySlotId: getThemeAutosaveSlot(theme.id), name: '默认乐园' },
-      ...(theme.id === 'sydney'
-        ? [{ legacySlotId: LEGACY_AUTOSAVE_SLOT, name: '旧版悉尼乐园' }]
-        : []),
-    ]
-    for (const candidate of candidates) {
-      const slot = await migrateLegacySlot({ ...input, theme, ...candidate })
-      if (slot) migrated.push(slot)
-    }
+  for (const { themeId, legacySlotId, name } of candidates) {
+    if (!existing.has(legacySlotId)) continue
+    const theme = await input.loadTheme(themeId)
+    const slot = await migrateLegacySlot({ ...input, theme, legacySlotId, name })
+    if (slot) migrated.push(slot)
   }
   return migrated
 }

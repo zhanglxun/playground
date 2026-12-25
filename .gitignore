@@ -86,3 +86,5 @@ docs/test/test.md
 
 # Local external study references (complete standalone HTML demos for local preview)
 /docs/research/_refs/
+
+__pycache__/

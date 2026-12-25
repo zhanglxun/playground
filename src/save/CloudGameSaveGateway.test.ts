@@ -141,3 +141,48 @@ describe('CloudGameSaveGateway', () => {
     expect(record?.payloadWasMigrated).toBe(false)
   })
 })
+
+describe('CloudGameSaveGateway.listThemes', () => {
+  const makeClient = (total: number) => {
+    const queries: string[] = []
+    const row = (themeId: string, index: number) => ({
+      id: `${themeId}-${index}`,
+      theme_id: themeId,
+    })
+    const client = {
+      from: () => {
+        let result: unknown[] = []
+        const builder = {
+          select: () => builder,
+          in: (_: string, ids: string[]) => {
+            queries.push(`in:${ids.join(',')}`)
+            result = Array.from({ length: total }, (_unused, i) => row(ids[0]!, i))
+            return builder
+          },
+          eq: (_: string, id: string) => {
+            queries.push(`eq:${id}`)
+            result = [row(id, 0)]
+            return builder
+          },
+          order: async () => ({ data: result, error: null }),
+        }
+        return builder
+      },
+    } as unknown as SupabaseClient
+    return { client, queries }
+  }
+
+  it('多个主题合成一次查询', async () => {
+    const { client, queries } = makeClient(3)
+    const rows = await new CloudGameSaveGateway(client).listThemes(['sydney', 'paris'])
+    expect(rows).toHaveLength(3)
+    expect(queries).toEqual(['in:sydney,paris'])
+  })
+
+  it('撞到服务端单次行数上限时逐个主题重取，不漏乐园', async () => {
+    const { client, queries } = makeClient(1000)
+    const rows = await new CloudGameSaveGateway(client).listThemes(['sydney', 'paris'])
+    expect(queries).toEqual(['in:sydney,paris', 'eq:sydney', 'eq:paris'])
+    expect(rows.map((row) => row.themeId)).toEqual(['sydney', 'paris'])
+  })
+})

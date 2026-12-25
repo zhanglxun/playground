@@ -11,3 +11,11 @@ const covers = import.meta.glob('../assets/theme-covers/*.jpg', {
 export function getThemeCover(themeId: string): string | undefined {
   return covers[`../assets/theme-covers/${themeId}.jpg`]
 }
+
+/** 登录转场的一秒多里先把书架首屏的封面取好，进去就是整的，不用看着一张张冒出来。 */
+export function warmThemeCovers(themeIds: readonly string[]): void {
+  for (const themeId of themeIds) {
+    const src = getThemeCover(themeId)
+    if (src) new Image().src = src
+  }
+}

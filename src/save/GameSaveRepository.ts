@@ -6,6 +6,8 @@ export interface GameSaveRepository {
   save(slotId: string, save: GameSave): Promise<void>
   load(slotId: string): Promise<GameSave | null>
   delete(slotId: string): Promise<void>
+  /** 这些槽位里哪些真有存档：只看键，不读正文，一次事务查完。 */
+  findExisting(slotIds: readonly string[]): Promise<Set<string>>
 }
 
 interface StoredSave {
@@ -34,6 +36,10 @@ export class MemoryGameSaveRepository implements GameSaveRepository {
   async delete(slotId: string): Promise<void> {
     validateSlotId(slotId)
     this.slots.delete(slotId)
+  }
+
+  async findExisting(slotIds: readonly string[]): Promise<Set<string>> {
+    return new Set(slotIds.filter((slotId) => this.slots.has(slotId)))
   }
 }
 
@@ -72,6 +78,24 @@ export class IndexedDbGameSaveRepository implements GameSaveRepository {
   async delete(slotId: string): Promise<void> {
     validateSlotId(slotId)
     await this.request('readwrite', (store) => store.delete(slotId))
+  }
+
+  async findExisting(slotIds: readonly string[]): Promise<Set<string>> {
+    const database = await this.open()
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction(GAME_SAVES_STORE, 'readonly')
+      const store = transaction.objectStore(GAME_SAVES_STORE)
+      const existing = new Set<string>()
+      for (const slotId of slotIds) {
+        const request = store.getKey(slotId)
+        request.onsuccess = () => {
+          if (request.result !== undefined) existing.add(slotId)
+        }
+      }
+      transaction.oncomplete = () => resolve(existing)
+      transaction.onerror = () => reject(transaction.error ?? new Error('存档事务失败'))
+      transaction.onabort = () => reject(transaction.error ?? new Error('存档事务已中止'))
+    })
   }
 
   private open(): Promise<IDBDatabase> {

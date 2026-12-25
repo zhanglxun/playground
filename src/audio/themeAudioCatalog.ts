@@ -8,6 +8,7 @@ const scene = (themeId: string, title: string): ThemeAudioScene => ({
   },
 })
 
+/** 除鲸屿外，每首都由 `tools/music/<主题>.py` 生成，见 `docs/design/specs/主题配乐-编曲总览.md`。 */
 export const THEME_AUDIO_SCENES: Readonly<Record<string, ThemeAudioScene>> = {
   sydney: scene('sydney', '悉尼港 · 海风启航'),
   guangzhou: scene('guangzhou', '珠江 · 晨风'),
@@ -20,16 +21,10 @@ export const THEME_AUDIO_SCENES: Readonly<Record<string, ThemeAudioScene>> = {
   'jade-peak': scene('jade-peak', '翡翠孤峰 · 山岚碧潮'),
   'red-rock-canyon': scene('red-rock-canyon', '红岩峡谷 · 日落回声'),
   'glacier-aurora': scene('glacier-aurora', '冰川极光 · 寒光'),
-  // 还没有专属编曲：先借冰川极光那首冷色调的，标题照实写出处。
-  'black-sand-coast': {
-    themeId: 'black-sand-coast',
-    music: { title: '冰川极光 · 寒光（暂借）', day: '/audio/themes/glacier-aurora/day.mp3' },
-  },
-  // 还没有专属编曲：先借翡翠孤峰那首山岚曲，标题照实写出处。
-  'golden-peak-lake': {
-    themeId: 'golden-peak-lake',
-    music: { title: '翡翠孤峰 · 山岚碧潮（暂借）', day: '/audio/themes/jade-peak/day.mp3' },
-  },
+  'black-sand-coast': scene('black-sand-coast', '黑沙火山岸 · 熔光照岸'),
+  'golden-peak-lake': scene('golden-peak-lake', '金峰镜湖 · 日照金山'),
+  'tidal-flats': scene('tidal-flats', '潮汐滩涂 · 挽裤赶海'),
+  'cliff-fortress': scene('cliff-fortress', '崖岛要塞 · 崖岸长哨'),
   // 鲸屿：一支动机、六个版本，同速同长，按航线与时刻在同一拍上换（见 `tools/generateWhaleIsleMusic.py`）。
   'whale-isle': {
     themeId: 'whale-isle',
@@ -45,11 +40,6 @@ export const THEME_AUDIO_SCENES: Readonly<Record<string, ThemeAudioScene>> = {
         fly: { title: '鲸屿 · 飞天', src: '/audio/themes/whale-isle/fly.mp3' },
       },
     },
-  },
-  // 开发中主题，还没有专属编曲：先借珊瑚秘湾那首「潮歌」，标题照实写出处。
-  'tidal-flats': {
-    themeId: 'tidal-flats',
-    music: { title: '珊瑚秘湾 · 潮歌（暂借）', day: '/audio/themes/coral-cove/day.mp3' },
   },
 }
 

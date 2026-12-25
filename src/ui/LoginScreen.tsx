@@ -247,7 +247,8 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
   }
   useEffect(() => {
     if (!soundOn || soundStarted) return
-    applySound(true)
+    // 打开音频设备会卡住主线程一两百毫秒：等登录框画出来再开。
+    const start = window.setTimeout(() => applySound(true), 300)
     // 点在声音开关上的那一下交给开关自己处理，否则「关」刚生效就被这里又打开。
     const resume = (event: Event) => {
       if ((event.target as Element | null)?.closest?.('.login-sound')) return
@@ -258,6 +259,7 @@ export function LoginScreen({ auth, onTryGuest, signedIn = false, onFinished }: 
     window.addEventListener('touchend', resume)
     window.addEventListener('click', resume)
     return () => {
+      window.clearTimeout(start)
       window.removeEventListener('pointerdown', resume)
       window.removeEventListener('keydown', resume)
       window.removeEventListener('touchend', resume)

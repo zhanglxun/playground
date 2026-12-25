@@ -46,7 +46,8 @@ describe('migrateLegacySaveSlots', () => {
 
     const first = await migrateLegacySaveSlots({
       ownerScope: 'guest:test',
-      themes: [SYDNEY_THEME],
+      themeIds: ['sydney'],
+      loadTheme: async () => SYDNEY_THEME,
       saveRepository: saves,
       slotRepository: slots,
     })
@@ -60,7 +61,8 @@ describe('migrateLegacySaveSlots', () => {
 
     const second = await migrateLegacySaveSlots({
       ownerScope: 'guest:test',
-      themes: [SYDNEY_THEME],
+      themeIds: ['sydney'],
+      loadTheme: async () => SYDNEY_THEME,
       saveRepository: saves,
       slotRepository: slots,
     })
@@ -74,7 +76,8 @@ describe('migrateLegacySaveSlots', () => {
     await saves.save(getThemeAutosaveSlot('sydney'), makeSave())
     const input = {
       ownerScope: 'guest:concurrent',
-      themes: [SYDNEY_THEME],
+      themeIds: ['sydney'],
+      loadTheme: async () => SYDNEY_THEME,
       saveRepository: saves,
       slotRepository: slots,
     }
@@ -82,5 +85,45 @@ describe('migrateLegacySaveSlots', () => {
     await Promise.all([migrateLegacySaveSlots(input), migrateLegacySaveSlots(input)])
 
     expect(await slots.list('guest:concurrent', 'sydney')).toHaveLength(1)
+  })
+
+  it('没有旧存档时不加载任何主题包', async () => {
+    let loaded = 0
+    const result = await migrateLegacySaveSlots({
+      ownerScope: 'guest:none',
+      themeIds: ['sydney', 'paris'],
+      loadTheme: async () => {
+        loaded += 1
+        return SYDNEY_THEME
+      },
+      saveRepository: new MemoryGameSaveRepository(),
+      slotRepository: new MemorySaveSlotRepository(),
+    })
+    expect(result).toEqual([])
+    expect(loaded).toBe(0)
+  })
+
+  it('主题包取不到（断网）时旧存档原样保留，下次还能迁移', async () => {
+    const saves = new MemoryGameSaveRepository()
+    const slots = new MemorySaveSlotRepository()
+    const legacySlotId = getThemeAutosaveSlot('sydney')
+    await saves.save(legacySlotId, makeSave())
+    const input = {
+      ownerScope: 'guest:offline',
+      themeIds: ['sydney'],
+      saveRepository: saves,
+      slotRepository: slots,
+    }
+    await expect(
+      migrateLegacySaveSlots({
+        ...input,
+        loadTheme: async () => Promise.reject(new Error('offline')),
+      }),
+    ).rejects.toThrow('offline')
+    expect(await saves.load(legacySlotId)).not.toBeNull()
+    expect(await slots.listByOwner('guest:offline')).toEqual([])
+
+    const retried = await migrateLegacySaveSlots({ ...input, loadTheme: async () => SYDNEY_THEME })
+    expect(retried).toHaveLength(1)
   })
 })

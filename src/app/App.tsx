@@ -1,9 +1,5 @@
-import { watchWebGLContext } from '../rendering/webglLifecycle'
-import { SHINY_COLLECTION, discoveryCollection } from '../themes/shared/boatFishing'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { Game } from '../game/Game'
-import type { GameSpeed } from '../game/GameClock'
 import {
   CloudPlayerProfileGateway,
   createDefaultPlayerProfile,
@@ -43,68 +39,48 @@ import {
   type SaveSlotSummary,
 } from '../save'
 import { getSupabaseClient } from '../supabase/client'
-import { themeRegistry } from '../themes'
-import { THEME_CATALOG } from '../themes/themeCatalog'
-import { PlacementPanel } from '../ui/PlacementPanel'
-import { BuildMenu } from '../ui/BuildMenu'
-import { GamepadNotice } from '../ui/GamepadNotice'
-import { ControlsHelp } from '../ui/ControlsHelp'
-import { AccountMenu } from '../ui/AccountMenu'
-import { AccountSettingsScreen, type AccountSettingsSection } from '../ui/AccountSettingsScreen'
-import { AdminOverviewScreen } from '../ui/AdminOverviewScreen'
-import { Hud } from '../ui/Hud'
-import { ModelGalleryScreen } from '../ui/ModelGalleryScreen'
-import { lazy, Suspense } from 'react'
-
-const CliffCombatGallery = lazy(() =>
-  import('../ui/CliffCombatGallery').then((m) => ({ default: m.CliffCombatGallery })),
-)
-import { SceneEditorScreen } from '../ui/SceneEditorScreen'
-import { LoginScreen } from '../ui/LoginScreen'
-import { DecorationPanel } from '../ui/DecorationPanel'
-import { ObjectPanel } from '../ui/ObjectPanel'
-import { ThemeSelectionScreen } from '../ui/ThemeSelectionScreen'
-import { evaluateThemeUnlock, type ThemeUnlockStats } from '../themes/themeUnlock'
-import { VisitorPanel } from '../ui/VisitorPanel'
-import { BoatHud } from '../ui/BoatHud'
-import { StoryHud } from '../ui/StoryHud'
 import {
   copyDefenseCheckpoint,
   deleteDefenseCheckpoint,
 } from '../themes/cliffFortress/defense/defenseSave'
 import { CloudDefenseCheckpointGateway } from '../themes/cliffFortress/defense/defenseCloud'
-import { DefenseBuildMenu, DefenseHud } from '../ui/DefenseHud'
-import { DefenseTestEntry } from '../ui/DefenseTestBench'
-import { FishBook } from '../ui/FishBook'
-import { ThemeBook } from '../ui/ThemeBook'
-import { FishingPanel } from '../ui/FishingPanel'
-import { BoxCeremony } from '../ui/BoxCeremony'
-import { loadBlindBox, saveBlindBox } from '../ui/blindBoxStore'
-import { AudioControls } from '../ui/AudioControls'
-import { ViewingModeBar } from '../ui/ViewingModeBar'
-import { useGameStore } from '../store/gameStore'
+import { THEME_CATALOG } from '../themes/themeCatalog'
+import { loadThemePack, PLAYABLE_THEME_IDS } from '../themes/themeLoader'
+import { groupThemeEntries } from '../themes/themeGroups'
+import { evaluateThemeUnlock, type ThemeUnlockStats } from '../themes/themeUnlock'
+import { AccountMenu } from '../ui/AccountMenu'
+import { AccountSettingsScreen, type AccountSettingsSection } from '../ui/AccountSettingsScreen'
+import { AdminOverviewScreen } from '../ui/AdminOverviewScreen'
+import { LoginScreen } from '../ui/LoginScreen'
+import { ModelGalleryScreen } from '../ui/ModelGalleryScreen'
+import { ParkTravelOverlay } from '../ui/ParkTravelOverlay'
+import { SceneEditorScreen } from '../ui/SceneEditorScreen'
+import { ThemeSelectionScreen } from '../ui/ThemeSelectionScreen'
+import { warmThemeCovers } from '../ui/themeCovers'
+import { whenIdle } from '../ui/whenIdle'
+import {
+  describeParkLoadFailure,
+  loadParkBundle,
+  prefetchParkCode,
+  type ParkBundle,
+} from './parkBundle'
+import type { ActivePark } from './ParkScreen'
+import { clearParkResume, readParkResume, saveParkResume } from './parkResume'
 
-interface ActivePark {
+const CliffCombatGallery = lazy(() =>
+  import('../ui/CliffCombatGallery').then((m) => ({ default: m.CliffCombatGallery })),
+)
+
+/** 书架首屏大约露出这么多张卡片（四列两行）。 */
+const SHELF_FIRST_VIEW_COVERS = 8
+
+/** 正在去某个乐园的路上。`failure` 有值表示代码没取到，等玩家决定重试还是返回。 */
+interface Travel {
   themeId: string
-  slotId: string
-  saveStorageKey: string
-  loadExistingSave: boolean
+  failure: string | null
 }
 
 export function App() {
-  const placingObject = useGameStore((state) =>
-    Boolean(state.activeDefinitionId || state.activeDecorationDefinitionId),
-  )
-  const inStoryScene = useGameStore((state) => Boolean(state.story?.scene))
-  const defenseMode = useGameStore((state) => state.defense !== null)
-  const decorations = useGameStore((state) => state.decorations)
-  const formedZonePackIds = useGameStore((state) => state.formedZonePackIds)
-  const activeFacilitySkinIds = useGameStore((state) => state.activeFacilitySkinIds)
-  const animalPopulations = useGameStore((state) => state.animalPopulations)
-  const paddockReady = useGameStore((state) => state.paddockReady)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const gameRef = useRef<Game | null>(null)
-  const [activeGame, setActiveGame] = useState<Game | null>(null)
   const cloudRefreshesRef = useRef(new Map<string, Promise<void>>())
   const auth = useSupabaseAuth()
   const [saveRepository] = useState<GameSaveRepository>(() => new IndexedDbGameSaveRepository())
@@ -158,7 +134,8 @@ export function App() {
     migrateLegacyPlayerProfile(localStorage, scope)
     return scope
   })
-  const ownerScope = auth.session ? `user:${auth.session.user.id}` : guestOwnerScope
+  const userId = auth.session?.user.id
+  const ownerScope = userId ? `user:${userId}` : guestOwnerScope
   const profileRepository = useMemo(
     () =>
       new LocalStoragePlayerProfileRepository(localStorage, getScopedPlayerProfileKey(ownerScope)),
@@ -172,26 +149,33 @@ export function App() {
   }, [profileRepository])
   const [profile, setProfile] = useState<PlayerProfile>(createDefaultPlayerProfile)
   const [saveSlots, setSaveSlots] = useState<Record<string, SaveSlotSummary[] | undefined>>({})
-  const [selectionLoading, setSelectionLoading] = useState(true)
+  /**
+   * 书架数据属于哪位玩家。只有还没有这位玩家的数据时才整页显示「正在翻开」；
+   * 之后的刷新（云端列表回来、改名、令牌续期……）都在后台换数据，书架不闪、弹层不关。
+   */
+  const [loadedOwnerScope, setLoadedOwnerScope] = useState<string | null>(null)
+  const loadedOwnerRef = useRef<string | null>(null)
+  const markLoaded = useCallback((scope: string | null) => {
+    loadedOwnerRef.current = scope
+    setLoadedOwnerScope(scope)
+  }, [])
+  const refreshSeq = useRef(0)
+  /** 导入、处理冲突这类必须挡住操作的过程。 */
+  const [selectionBusy, setSelectionBusy] = useState(false)
+  const [cloudChecking, setCloudChecking] = useState(false)
+  const importingGuestRef = useRef(false)
   const [selectionError, setSelectionError] = useState<string | null>(null)
-  const [activePark, setActivePark] = useState<ActivePark | null>(null)
-  // 图鉴读当前乐园那一本；进乐园前没有可读的。
-  const activeSlotId = activePark?.slotId
-  const loadFishBook = useCallback(
-    async () => (activeSlotId ? collectionService.list(ownerScope, activeSlotId) : []),
-    [activeSlotId, collectionService, ownerScope],
-  )
-  const [startupError, setStartupError] = useState<string | null>(null)
-  const [buildDrawerOpen, setBuildDrawerOpen] = useState(false)
-  // 观赏模式记的是「哪一局游戏」在观赏：换乐园后旧实例不再等于 activeGame，自然退出，
-  // 不需要额外的 effect 去复位。
-  const [viewingGame, setViewingGame] = useState<Game | null>(null)
-  const [gameReady, setGameReady] = useState(false)
-  const [webglLost, setWebglLost] = useState(false)
-  const [exitingPark, setExitingPark] = useState(false)
+  const [activePark, setActivePark] = useState<(ActivePark & { bundle: ParkBundle }) | null>(null)
+  const [travel, setTravel] = useState<Travel | null>(null)
+  /** 每次出发、取消、换账号都加一：晚到的异步结果据此知道自己已经作废。 */
+  const travelSeq = useRef(0)
   const [guestImportAvailable, setGuestImportAvailable] = useState(false)
   const [manualSyncing, setManualSyncing] = useState(false)
-  const [guestMode, setGuestMode] = useState(false)
+  // 上一页因为代码没取到而刷新过来的：直接回到那座岛，不重走登录页。
+  const [resume] = useState(() => readParkResume(window.sessionStorage))
+  const [resumeThemeId, setResumeThemeId] = useState(resume?.themeId)
+  useEffect(() => clearParkResume(window.sessionStorage), [])
+  const [guestMode, setGuestMode] = useState(resume?.guest ?? false)
   // 登录页：成功后先播「俯冲入岛」再进选场景页。只在确实看过登录页时才播——
   // 刷新后直接恢复会话的老用户不该再等一遍转场。
   const [loginShown, setLoginShown] = useState(false)
@@ -209,23 +193,31 @@ export function App() {
   })
 
   const refreshSelection = useCallback(async () => {
-    setSelectionLoading(true)
+    // 几次刷新可能交错（本机一次、云端回来又一次）：只有最新的那次可以落到界面上。
+    const seq = ++refreshSeq.current
+    const isLatest = () => refreshSeq.current === seq
     setSelectionError(null)
     try {
-      const storedProfile = await profileRepository.load()
+      // 旧档迁移失败只提示，不连累其他乐园的列表；旧档原样留着，下次再迁。
+      let migrationError: string | null = null
       await migrateLegacySaveSlots({
         ownerScope,
-        themes: themeRegistry.list(),
+        themeIds: PLAYABLE_THEME_IDS,
+        loadTheme: loadThemePack,
         saveRepository,
         slotRepository,
+      }).catch((error: unknown) => {
+        console.warn('旧存档迁移失败，保留原档', error)
+        migrationError = `有一份旧存档暂时没能整理好（原档还在），请稍后刷新页面重试：${
+          error instanceof Error ? error.message : '未知原因'
+        }`
       })
+      const ownedSlots = await slotRepository.listByOwner(ownerScope)
       const slotsByTheme: Record<string, SaveSlotSummary[]> = {}
       await Promise.all(
-        themeRegistry.list().map(async (theme) => {
-          const slots = (await slotRepository.list(ownerScope, theme.id)).filter(
-            (slot) => !slot.deletedAt,
-          )
-          slotsByTheme[theme.id] = await Promise.all(
+        PLAYABLE_THEME_IDS.map(async (themeId) => {
+          const slots = ownedSlots.filter((slot) => slot.themeId === themeId && !slot.deletedAt)
+          slotsByTheme[themeId] = await Promise.all(
             slots.map(async (slot) => {
               if (slot.hasPayload && slot.summary) return { ...slot, save: null }
               try {
@@ -265,6 +257,8 @@ export function App() {
       )
       // —— 解锁判定。**必须放在这里**，不能放在读档之前：判据要用刚算出来的
       // `slotsByTheme`。只读摘要里的金币，不碰存档正文（选择页的快路径，见 D5）。
+      if (!isLatest()) return
+      const storedProfile = await profileRepository.load()
       const stats: ThemeUnlockStats = {
         bestParkCoins: Object.values(slotsByTheme)
           .flat()
@@ -279,48 +273,62 @@ export function App() {
         ).map(({ id }) => id),
       )
       await profileRepository.save(loadedProfile)
+      let guestImportable = false
+      if (userId) {
+        const importKey = `theme-park:guest-imported:${userId}:${guestOwnerScope}`
+        if (!localStorage.getItem(importKey)) {
+          guestImportable = (await slotRepository.listByOwner(guestOwnerScope)).some((slot) =>
+            PLAYABLE_THEME_IDS.includes(slot.themeId),
+          )
+        }
+      }
+      if (!isLatest()) return
       setUnlockStats(stats)
       setProfile(loadedProfile)
       setSaveSlots(slotsByTheme)
-      if (auth.session) {
-        const importKey = `theme-park:guest-imported:${auth.session.user.id}:${guestOwnerScope}`
-        const guestSlotCounts = await Promise.all(
-          themeRegistry
-            .list()
-            .map((theme) =>
-              slotRepository.list(guestOwnerScope, theme.id).then((slots) => slots.length),
-            ),
-        )
-        setGuestImportAvailable(!localStorage.getItem(importKey) && guestSlotCounts.some(Boolean))
-      } else {
-        setGuestImportAvailable(false)
-      }
+      setGuestImportAvailable(guestImportable)
+      if (migrationError) setSelectionError(migrationError)
+      markLoaded(ownerScope)
     } catch (error) {
+      if (!isLatest()) return
+      // 换了玩家却没读出来：不能把上一位的档案留在书架上。
+      if (loadedOwnerRef.current !== ownerScope) {
+        setSaveSlots({})
+        setProfile(createDefaultPlayerProfile())
+      }
       setSelectionError(error instanceof Error ? error.message : '无法读取玩家档案')
-    } finally {
-      setSelectionLoading(false)
+      markLoaded(ownerScope)
     }
-  }, [auth.session, guestOwnerScope, ownerScope, profileRepository, saveRepository, slotRepository])
+  }, [
+    guestOwnerScope,
+    markLoaded,
+    ownerScope,
+    profileRepository,
+    saveRepository,
+    slotRepository,
+    userId,
+  ])
 
   useEffect(() => {
     if (!activePark) queueMicrotask(() => void refreshSelection())
   }, [activePark, refreshSelection])
 
   useEffect(() => {
-    const userId = auth.session?.user.id
     if (activePark || !userId || !syncService) return
     let cancelled = false
-    const refreshes = themeRegistry.list().map((theme) => {
-      const refresh = syncService.refreshThemeMetadata(ownerScope, userId, theme.id)
-      cloudRefreshesRef.current.set(theme.id, refresh)
+    const refreshes = syncService.refreshThemesMetadata(ownerScope, userId, PLAYABLE_THEME_IDS)
+    for (const [themeId, refresh] of refreshes) {
+      cloudRefreshesRef.current.set(themeId, refresh)
       const clear = () => {
-        if (cloudRefreshesRef.current.get(theme.id) === refresh)
-          cloudRefreshesRef.current.delete(theme.id)
+        if (cloudRefreshesRef.current.get(themeId) === refresh)
+          cloudRefreshesRef.current.delete(themeId)
       }
       void refresh.then(clear, clear)
-      return refresh
+    }
+    queueMicrotask(() => {
+      if (!cancelled) setCloudChecking(true)
     })
-    void Promise.all(refreshes)
+    void Promise.all(refreshes.values())
       .then(() => {
         if (!cancelled) return refreshSelection()
       })
@@ -328,283 +336,38 @@ export function App() {
         if (!cancelled)
           setSelectionError(error instanceof Error ? error.message : '读取云端乐园失败')
       })
+      .finally(() => {
+        if (!cancelled) setCloudChecking(false)
+      })
     return () => {
       cancelled = true
+      setCloudChecking(false)
     }
-  }, [activePark, auth.session?.user.id, ownerScope, refreshSelection, syncService])
+    // `auth.session` 换新（令牌续期、切回标签页）时有意再查一次：别的设备可能刚存过档。
+  }, [activePark, auth.session, ownerScope, refreshSelection, syncService, userId])
 
+  // 换账号：路上的行程作废。
+  useEffect(
+    () => () => {
+      travelSeq.current += 1
+    },
+    [ownerScope],
+  )
+
+  const shelfReady = !activePark && loadedOwnerScope === ownerScope
+  // 趁玩家还在登录页或书架上，把游戏本体取回来，点进乐园就不用等。
   useEffect(() => {
-    if (!activePark) return
-    const canvas = canvasRef.current
-    if (!canvas) return
-    const theme = themeRegistry.get(activePark.themeId)
-    const stopWatchingContext = watchWebGLContext(
-      canvas,
-      () => {
-        console.warn('游戏画布的 WebGL 上下文已丢失，等待浏览器恢复')
-        setWebglLost(true)
-      },
-      () => {
-        console.info('游戏画布的 WebGL 上下文已恢复')
-        setWebglLost(false)
-      },
-    )
-
-    let cancelled = false
-    let writeLock: { release: () => void } | null = null
-    let game: Game | null = null
-    let blindBoxTimer = 0
-    // 只有登录账号的乐园上云；乐园还没上云时推送会被拒，条目留着下次再推。
-    const syncCollection = async () => {
-      if (!ownerScope.startsWith('user:')) return
-      const result = await collectionService.sync(ownerScope, activePark.slotId)
-      if (result.status === 'error') console.warn('图鉴同步失败，下次再试', result.error)
-    }
-
-    const flushCastLog = () => void fishingCastLog.flush(ownerScope)
-    const flushWhenHidden = () => {
-      if (!document.hidden) return
-      flushCastLog()
-      game?.flushDefenseSave()
-      if (game) saveBlindBox(ownerScope, activePark.slotId, game.saveBlindBox())
-    }
-    document.addEventListener('visibilitychange', flushWhenHidden)
-
-    void (async () => {
-      writeLock = await writeLockCoordinator.acquire(`${ownerScope}:${activePark.slotId}`)
-      // 场景只在启动时读取收集进度；先拉齐云端，海图解锁才不会晚一轮生效。
-      await syncCollection()
-      flushCastLog()
-      if (cancelled) {
-        writeLock?.release()
-        return
-      }
-      if (!writeLock) {
-        setStartupError('这个乐园正在另一个浏览器标签页中打开，请先关闭那边的标签页再回到这里。')
-        return
-      }
-      try {
-        // 鲸屿航行时会路过玩家经营过的乐园：护照上盖过章的都算。
-        // 只是锦上添花，读不到护照不该拦着玩家进乐园。
-        const stamps = await profileRepository.load().then(
-          (profile) => profile.passportStamps,
-          () => [] as string[],
-        )
-        if (cancelled) {
-          writeLock.release()
-          return
-        }
-        game = new Game(canvas, theme, {
-          saveRepository,
-          saveSlotId: activePark.saveStorageKey,
-          // 海防云存档：只有登录账号才有；游客只存本机。
-          defenseCloud: defenseCloudPort
-            ? { port: defenseCloudPort, saveId: activePark.slotId }
-            : null,
-          loadExistingSave: activePark.loadExistingSave,
-          persistSave: async (save) => {
-            await localSavePersistence.commitGameSave({
-              ownerScope,
-              slotId: activePark.slotId,
-              storageKey: activePark.saveStorageKey,
-              save,
-            })
-          },
-          onEntitySelected: () => setBuildDrawerOpen(false),
-          onSavePersisted: () => undefined,
-          onFishCaught: (fish) => {
-            const at = new Date().toISOString()
-            const record = (collectionId: string) =>
-              collectionService.record({
-                ownerScope,
-                slotId: activePark.slotId,
-                collectionId,
-                entryId: fish.speciesId,
-                sizeCm: fish.sizeCm,
-                at,
-              })
-            void (async () => {
-              // 漂流瓶、旧靴子这些怪东西记进「怪东西」那一页，贝壳这些进「小收藏」，不算鱼。
-              const result = await record(fish.collection ?? 'fish')
-              // 异色版：鱼照常记一条，再在 `shiny` 这本里记一条，点亮图鉴的「异色」小格。
-              const shiny = fish.shiny ? await record(SHINY_COLLECTION) : null
-              const keepsakeTotal = useGameStore.getState().fishCatalog?.keepsakes?.entries.length
-              const keepsakes =
-                fish.collection === 'keepsakes' && keepsakeTotal
-                  ? ([
-                      (await collectionService.list(ownerScope, activePark.slotId)).filter(
-                        (entry) => entry.collectionId === 'keepsakes',
-                      ).length,
-                      keepsakeTotal,
-                    ] as const)
-                  : undefined
-              if (cancelled) return
-              useGameStore.getState().setCatchNote({
-                isNew: result.isNew,
-                isRecord: result.isRecord,
-                catchCount: result.entry.catchCount,
-                ...(result.isRecord && result.previousBestCm !== undefined
-                  ? { previousBestCm: result.previousBestCm }
-                  : {}),
-                ...(shiny?.isNew ? { shinyNew: true } : {}),
-                ...(keepsakes ? { keepsakes } : {}),
-              })
-              syncCollection()
-            })().catch((error: unknown) => console.warn('图鉴记录失败', error))
-          },
-          visitedThemes: THEME_CATALOG.filter(({ id }) => stamps.includes(id)).map(
-            ({ id, cityName }) => ({ id, name: cityName }),
-          ),
-          onFishingCast: (record) =>
-            fishingCastLog.record(record, { ownerScope, slotId: activePark.slotId }),
-          // 主题里的可拾取物（潮汐滩涂赶海）：和宝物一样记一条收集（`sizeCm` 1，次数即个数）。
-          onThemeFind: (collectionId, entryId) => {
-            void collectionService
-              .record({
-                ownerScope,
-                slotId: activePark.slotId,
-                collectionId,
-                entryId,
-                sizeCm: 1,
-                at: new Date().toISOString(),
-              })
-              .then(() => {
-                if (!cancelled) syncCollection()
-              })
-              .catch((error: unknown) => console.warn('赶海记录失败', error))
-          },
-          onTreasureFound: (treasureId) => {
-            void collectionService
-              .record({
-                ownerScope,
-                slotId: activePark.slotId,
-                collectionId: discoveryCollection(treasureId),
-                entryId: treasureId,
-                sizeCm: 1,
-                at: new Date().toISOString(),
-              })
-              .then(() => {
-                if (!cancelled) syncCollection()
-              })
-              .catch((error: unknown) => console.warn('宝物记录失败', error))
-          },
-          // 开了一只盲盒（规划 1.15.0）：玩具记进 `toys`、彩蛋记进 `boxeggs`；`catch_count` 就是
-          // 卡片上的 ×N（不改表结构）。
-          onBoxOpened: (reveal) => {
-            void (async () => {
-              const result = await collectionService.record({
-                ownerScope,
-                slotId: activePark.slotId,
-                collectionId: reveal.collection,
-                entryId: reveal.id,
-                sizeCm: 1,
-                at: new Date().toISOString(),
-              })
-              const total = useGameStore.getState().fishCatalog?.toys?.total ?? 0
-              const got = (await collectionService.list(ownerScope, activePark.slotId)).filter(
-                (entry) => entry.collectionId === 'toys',
-              ).length
-              if (cancelled) return
-              useGameStore.getState().setBoxNote({
-                id: reveal.id,
-                isNew: result.isNew,
-                count: result.entry.catchCount,
-                toys: [got, total],
-              })
-              syncCollection()
-            })().catch((error: unknown) => console.warn('盲盒记录失败', error))
-          },
-        })
-        gameRef.current = game
-        setActiveGame(game)
-        void collectionService
-          .list(ownerScope, activePark.slotId)
-          .then((entries) => {
-            // 货轮的状态先读回来（刷新接着走），再告诉会话图鉴里有几种鱼（够了才第一次出现）。
-            game?.restoreBlindBox(loadBlindBox(ownerScope, activePark.slotId))
-            game?.setCollectedFish(
-              entries
-                .filter((entry) => entry.collectionId === 'fish')
-                .map((entry) => entry.entryId),
-            )
-            // 已有的玩具和彩蛋：没拿过的更容易开到（规划 1.15.0）。
-            game?.setCollectedToys(
-              entries
-                .filter(
-                  (entry) => entry.collectionId === 'toys' || entry.collectionId === 'boxeggs',
-                )
-                .map((entry) => entry.entryId),
-            )
-            game?.setTreasureProgress(
-              entries.find(
-                (entry) => entry.collectionId === 'oddities' && entry.entryId === 'drift-bottle',
-              )?.catchCount ?? 0,
-              // 宝物、海图碎片、到过的钓场都算「找到过」，一起交给钓鱼会话推算还剩什么。
-              entries
-                .filter(
-                  (entry) => entry.collectionId === 'treasures' || entry.collectionId === 'charts',
-                )
-                .map((entry) => entry.entryId),
-            )
-          })
-          .catch((error: unknown) => console.warn('读取图鉴失败，钓鱼不做新鱼加成', error))
-        await game.start()
-        if (!cancelled) {
-          setWebglLost(canvas.getContext('webgl2')?.isContextLost() ?? false)
-          setGameReady(true)
-        }
-        blindBoxTimer = window.setInterval(
-          () => saveBlindBox(ownerScope, activePark.slotId, game?.saveBlindBox()),
-          5000,
-        )
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'Web3D 场景启动失败'
-        setStartupError(message)
-      }
-    })()
-
-    return () => {
-      cancelled = true
-      stopWatchingContext()
-      setGameReady(false)
-      window.clearInterval(blindBoxTimer)
-      if (game) saveBlindBox(ownerScope, activePark.slotId, game.saveBlindBox())
-      game?.dispose()
-      document.removeEventListener('visibilitychange', flushWhenHidden)
-      flushCastLog()
-      useGameStore.getState().setCatchNote(null)
-      syncService?.deactivateSlot(ownerScope, activePark.slotId)
-      if (gameRef.current === game) {
-        gameRef.current = null
-        setActiveGame(null)
-      }
-      writeLock?.release()
-    }
-  }, [
-    activePark,
-    ownerScope,
-    collectionService,
-    fishingCastLog,
-    defenseCloudPort,
-    saveRepository,
-    profileRepository,
-    localSavePersistence,
-    syncService,
-    writeLockCoordinator,
-  ])
+    if (activePark || auth.loading) return
+    return whenIdle(() => prefetchParkCode(), shelfReady ? 300 : 2500)
+  }, [activePark, auth.loading, shelfReady])
 
   const runManualSync = async (): Promise<void> => {
-    const userId = auth.session?.user.id
     if (!userId || !syncService || manualSyncing) return
     setManualSyncing(true)
     setSelectionError(null)
     try {
       const [syncResults] = await Promise.all([
-        syncService.syncAll(
-          ownerScope,
-          userId,
-          themeRegistry.list().map(({ id }) => id),
-        ),
+        syncService.syncAll(ownerScope, userId, PLAYABLE_THEME_IDS),
         profileSyncService?.sync(userId),
       ])
       await refreshSelection()
@@ -617,52 +380,118 @@ export function App() {
     }
   }
 
-  const enterPark = async (slot: SaveSlot, loadExistingSave: boolean): Promise<void> => {
+  const leavePark = (): void => {
+    // 刚玩过的进度要先从本机读出来，书架再出现，免得先闪一下旧数字。
+    markLoaded(null)
+    setActivePark(null)
+  }
+
+  const cancelTravel = (): void => {
+    travelSeq.current += 1
+    setTravel(null)
+  }
+
+  /**
+   * 出发去一个乐园：先盖上「正在前往」，取齐代码，再执行 `arrive`（建档、读档、上锁）。
+   * 代码没取到就停在失败页，不会留下空档案；取消或换账号后，晚到的结果一律丢弃。
+   */
+  const travelTo = async (
+    themeId: string,
+    arrive: (bundle: ParkBundle, isCurrent: () => boolean) => Promise<void>,
+  ): Promise<void> => {
+    const seq = ++travelSeq.current
+    const isCurrent = () => travelSeq.current === seq
     setSelectionError(null)
+    // 只在刷新回来那一次自动打开，之后从乐园回来不再弹。
+    setResumeThemeId(undefined)
+    setTravel({ themeId, failure: null })
+    let bundle: ParkBundle
     try {
-      if (slot.syncState === 'conflict') {
-        throw new Error('请先处理这个乐园的存档冲突，再继续进入。')
-      }
-      const theme = themeRegistry.get(slot.themeId)
-      // If the lightweight selection refresh already knows this theme may
-      // have changed, wait only for that theme before locking it for Game.
-      // Offline/list failures still permit the validated local copy below.
-      await cloudRefreshesRef.current.get(theme.id)?.catch(() => undefined)
-      const preparedSlot = (await slotRepository.get(ownerScope, slot.id)) ?? slot
-      if (preparedSlot.syncState === 'conflict') {
-        throw new Error('云端和本机都有更新，请先处理存档冲突。')
-      }
-      const nextProfile = recordThemeVisit(profile, theme.id)
-      await profileRepository.save(nextProfile)
-      await syncService?.activateSlot(ownerScope, preparedSlot.id)
-      setProfile(nextProfile)
-      setStartupError(null)
-      setGameReady(false)
-      setBuildDrawerOpen(false)
-      setActivePark({
-        themeId: theme.id,
-        slotId: preparedSlot.id,
-        saveStorageKey: getSaveSlotStorageKey(preparedSlot.ownerScope, preparedSlot.id),
-        loadExistingSave,
-      })
+      bundle = await loadParkBundle(themeId)
     } catch (error) {
-      setSelectionError(error instanceof Error ? error.message : '无法进入主题乐园')
+      console.warn('乐园代码载入失败', error)
+      if (isCurrent()) setTravel({ themeId, failure: describeParkLoadFailure(navigator.onLine) })
+      return
+    }
+    // If the lightweight selection refresh already knows this theme may
+    // have changed, wait only for that theme before locking it for Game.
+    // Offline/list failures still permit the validated local copy below.
+    await cloudRefreshesRef.current.get(themeId)?.catch(() => undefined)
+    if (!isCurrent()) return
+    try {
+      await arrive(bundle, isCurrent)
+    } catch (error) {
+      if (isCurrent()) setSelectionError(error instanceof Error ? error.message : '无法进入乐园')
+    } finally {
+      if (isCurrent()) setTravel(null)
     }
   }
 
-  const createPark = async (themeId: string): Promise<void> => {
+  /** 先确认服务器够得着再刷新，免得把玩家丢到浏览器的断网页上。原因见 `parkResume.ts`。 */
+  const retryTravel = async (themeId: string): Promise<void> => {
+    const seq = ++travelSeq.current
+    setTravel({ themeId, failure: null })
+    const reachable = await fetch(window.location.pathname, { cache: 'no-store' }).then(
+      (response) => response.ok,
+      () => false,
+    )
+    if (travelSeq.current !== seq) return
+    if (!reachable) {
+      setTravel({ themeId, failure: describeParkLoadFailure(false) })
+      return
+    }
+    saveParkResume(window.sessionStorage, { themeId, guest: guestMode && !auth.session })
+    window.location.reload()
+  }
+
+  const enterPark = async (
+    slot: SaveSlot,
+    loadExistingSave: boolean,
+    bundle: ParkBundle,
+    isCurrent: () => boolean,
+  ): Promise<boolean> => {
+    if (slot.syncState === 'conflict') {
+      throw new Error('请先处理这个乐园的存档冲突，再继续进入。')
+    }
+    const preparedSlot = (await slotRepository.get(ownerScope, slot.id)) ?? slot
+    if (preparedSlot.syncState === 'conflict') {
+      throw new Error('云端和本机都有更新，请先处理存档冲突。')
+    }
+    await syncService?.activateSlot(ownerScope, preparedSlot.id)
+    if (!isCurrent()) {
+      syncService?.deactivateSlot(ownerScope, preparedSlot.id)
+      return false
+    }
     try {
+      const nextProfile = recordThemeVisit(await profileRepository.load(), slot.themeId)
+      await profileRepository.save(nextProfile)
+      setProfile(nextProfile)
+    } catch (error) {
+      syncService?.deactivateSlot(ownerScope, preparedSlot.id)
+      throw error
+    }
+    setActivePark({
+      themeId: slot.themeId,
+      slotId: preparedSlot.id,
+      saveStorageKey: getSaveSlotStorageKey(preparedSlot.ownerScope, preparedSlot.id),
+      loadExistingSave,
+      bundle,
+    })
+    return true
+  }
+
+  const createPark = (themeId: string): Promise<void> =>
+    travelTo(themeId, async (bundle, isCurrent) => {
       const slot = createSaveSlot({
         ownerScope,
         themeId,
         name: createDefaultSaveSlotName(themeId),
       })
       await slotRepository.save(slot)
-      await enterPark(slot, false)
-    } catch (error) {
-      setSelectionError(error instanceof Error ? error.message : '无法新建乐园')
-    }
-  }
+      const entered = await enterPark(slot, false, bundle, isCurrent)
+      // 刚建好就取消了：这份空档案里什么都没有，不留在书架上。
+      if (!entered) await slotRepository.delete(ownerScope, slot.id)
+    })
 
   const getSlot = async (themeId: string, slotId: string): Promise<SaveSlot> => {
     const slot = await slotRepository.get(ownerScope, slotId)
@@ -670,16 +499,15 @@ export function App() {
     return slot
   }
 
-  const continuePark = async (themeId: string, slotId: string): Promise<void> => {
-    try {
+  const continuePark = (themeId: string, slotId: string): Promise<void> =>
+    travelTo(themeId, async (bundle, isCurrent) => {
       let slot = await getSlot(themeId, slotId)
       const snapshot = await localSavePersistence.loadSnapshot(
         ownerScope,
         slotId,
         getSaveSlotStorageKey(ownerScope, slotId),
       )
-      if (!snapshot?.save && auth.session?.user.id && syncService) {
-        const userId = auth.session.user.id
+      if (!snapshot?.save && userId && syncService) {
         const result = await syncService.syncSlot(ownerScope, userId, slotId)
         if (result.status === 'conflict') {
           await refreshSelection()
@@ -688,14 +516,11 @@ export function App() {
         if (result.status === 'error') throw result.error
         slot = (await slotRepository.get(ownerScope, slotId)) ?? slot
       }
-      await enterPark(slot, true)
-    } catch (error) {
-      setSelectionError(error instanceof Error ? error.message : '无法进入乐园')
-    }
-  }
+      await enterPark(slot, true, bundle, isCurrent)
+    })
 
-  const copyPark = async (themeId: string, slotId: string): Promise<void> => {
-    try {
+  const copyPark = (themeId: string, slotId: string): Promise<void> =>
+    travelTo(themeId, async (bundle, isCurrent) => {
       const slot = await getSlot(themeId, slotId)
       const sourceSave = await saveRepository.load(getSaveSlotStorageKey(slot.ownerScope, slot.id))
       if (!sourceSave) throw new Error('找不到可复制的乐园进度')
@@ -736,11 +561,10 @@ export function App() {
         if (result.status === 'error')
           setSelectionError(`副本已保存在本机：${result.error.message}`)
       }
-      await enterPark(copy, true)
-    } catch (error) {
-      setSelectionError(error instanceof Error ? error.message : '无法复制乐园')
-    }
-  }
+      const entered = await enterPark(copy, true, bundle, isCurrent)
+      // 取消了进入，但副本已经建好：留在书架上。
+      if (!entered) await refreshSelection()
+    })
 
   const renamePark = async (themeId: string, slotId: string, name: string): Promise<void> => {
     try {
@@ -802,11 +626,14 @@ export function App() {
       ) {
         return
       }
-      setSelectionLoading(true)
+      const importKey = `theme-park:guest-imported:${auth.session.user.id}:${guestOwnerScope}`
+      if (importingGuestRef.current || (automatic && localStorage.getItem(importKey))) return
+      importingGuestRef.current = true
+      setSelectionBusy(true)
       try {
-        for (const theme of themeRegistry.list()) {
-          const guestSlots = await slotRepository.list(guestOwnerScope, theme.id)
-          for (const guestSlot of guestSlots) {
+        const guestSlots = await slotRepository.listByOwner(guestOwnerScope)
+        for (const themeId of PLAYABLE_THEME_IDS) {
+          for (const guestSlot of guestSlots.filter((slot) => slot.themeId === themeId)) {
             const accountSlot = createSaveSlot({
               ownerScope,
               themeId: guestSlot.themeId,
@@ -839,15 +666,13 @@ export function App() {
           await guestProfileRepository.load(),
         )
         await profileRepository.save(mergedProfile)
-        localStorage.setItem(
-          `theme-park:guest-imported:${auth.session.user.id}:${guestOwnerScope}`,
-          new Date().toISOString(),
-        )
+        localStorage.setItem(importKey, new Date().toISOString())
         await refreshSelection()
       } catch (error) {
         setSelectionError(error instanceof Error ? error.message : '无法导入游客乐园')
       } finally {
-        setSelectionLoading(false)
+        importingGuestRef.current = false
+        setSelectionBusy(false)
       }
     },
     [
@@ -870,7 +695,7 @@ export function App() {
   ): Promise<void> => {
     const userId = auth.session?.user.id
     if (!userId || !syncService) return
-    setSelectionLoading(true)
+    setSelectionBusy(true)
     setSelectionError(null)
     try {
       await getSlot(themeId, slotId)
@@ -885,39 +710,7 @@ export function App() {
     } catch (error) {
       setSelectionError(error instanceof Error ? error.message : '无法处理存档冲突')
     } finally {
-      setSelectionLoading(false)
-    }
-  }
-
-  const exitPark = async (): Promise<void> => {
-    if (exitingPark || !gameReady) return
-    setExitingPark(true)
-    const game = gameRef.current
-    game?.setPaused(true)
-    game?.setAutosaveSuspended(true)
-    try {
-      await game?.requestSaveGame()
-      const syncTarget = activePark
-      setActivePark(null)
-      if (auth.session && activePark && syncService) {
-        const userId = auth.session.user.id
-        // Navigation waits only for the final local IDB commit. Persistent
-        // dirty state lets this upload survive the game component's teardown.
-        void syncService
-          .syncSlot(ownerScope, userId, syncTarget!.slotId)
-          .then((result) => {
-            if (result.status === 'error') setSelectionError(result.error.message)
-          })
-          .catch((error: unknown) => {
-            setSelectionError(error instanceof Error ? error.message : '云同步失败')
-          })
-      }
-    } catch (error) {
-      game?.setAutosaveSuspended(false)
-      game?.setPaused(false)
-      setStartupError(error instanceof Error ? error.message : '退出前保存失败')
-    } finally {
-      setExitingPark(false)
+      setSelectionBusy(false)
     }
   }
 
@@ -932,8 +725,8 @@ export function App() {
       if (running || !navigator.onLine) return
       running = true
       try {
-        for (const theme of themeRegistry.list()) {
-          const slots = await slotRepository.list(ownerScope, theme.id)
+        for (const themeId of PLAYABLE_THEME_IDS) {
+          const slots = await slotRepository.list(ownerScope, themeId)
           for (const slot of slots) {
             if (
               !slot.dirty ||
@@ -972,6 +765,16 @@ export function App() {
     return () => window.clearTimeout(importTimer)
   }, [activePark, auth.session, guestImportAvailable, importGuestParks])
 
+  const divingIn = loginShown && !auth.loading && (Boolean(userId) || guestMode)
+  useEffect(() => {
+    if (!divingIn) return
+    warmThemeCovers(
+      groupThemeEntries(THEME_CATALOG)
+        .flatMap((group) => group.entries.map((entry) => entry.id))
+        .slice(0, SHELF_FIRST_VIEW_COVERS),
+    )
+  }, [divingIn])
+
   if (auth.loading) {
     return <main className="theme-selection-loading">正在读取账号…</main>
   }
@@ -979,6 +782,9 @@ export function App() {
   const loginVisible = auth.passwordRecovery || (!auth.session && !guestMode)
   // 「由渲染推导的状态」：看到过登录页就记下，转场播完再清掉（React 允许在渲染里更新自己的状态）。
   if (loginVisible && !loginShown) setLoginShown(true)
+  // 掉线登出时人还在乐园里：离开乐园（卸载时会释放写锁），重新登录后从书架再进。
+  if (loginVisible && activePark) setActivePark(null)
+  if (loginVisible && travel) setTravel(null)
   if (loginVisible || loginShown) {
     return (
       <LoginScreen
@@ -1038,66 +844,80 @@ export function App() {
   }
 
   if (!activePark) {
-    if (selectionLoading) {
+    if (selectionBusy || loadedOwnerScope !== ownerScope) {
       return <main className="theme-selection-loading">正在翻开你的世界……</main>
     }
     return (
       <>
-        <ThemeSelectionScreen
-          entries={THEME_CATALOG}
-          profile={profile}
-          unlockStats={unlockStats}
-          accountMenu={
-            auth.session ? (
-              <AccountMenu
-                email={auth.session.user.email}
-                displayName={getSessionDisplayName(
-                  auth.session.user.email,
-                  auth.session.user.user_metadata,
-                )}
-                isAdmin={auth.isAdmin}
-                onOpenAccountSettings={() => setAccountSettingsSection('account')}
-                onOpenSystemSettings={() => setAccountSettingsSection('system')}
-                onOpenAdmin={() => {
-                  setAccountSettingsSection(null)
-                  setShowAdminOverview(true)
-                }}
-                onOpenModelGallery={() => {
-                  setAccountSettingsSection(null)
-                  setShowModelGallery(true)
-                }}
-                onOpenCombatGallery={() => {
-                  setAccountSettingsSection(null)
-                  setShowCombatGallery(true)
-                }}
-                onOpenSceneEditor={() => {
-                  setAccountSettingsSection(null)
-                  setShowSceneEditor(true)
-                }}
-                onSignOut={() => {
-                  setGuestMode(false)
-                  setShowAdminOverview(false)
-                  setShowModelGallery(false)
-                  setShowCombatGallery(false)
-                  setShowSceneEditor(false)
-                  setAccountSettingsSection(null)
-                  void auth.signOut()
-                }}
-              />
-            ) : undefined
-          }
-          saveSlots={saveSlots}
-          onContinue={(themeId, slotId) => void continuePark(themeId, slotId)}
-          onNew={(themeId) => void createPark(themeId)}
-          onRename={(themeId, slotId, name) => renamePark(themeId, slotId, name)}
-          onDelete={(themeId, slotId) => void deletePark(themeId, slotId)}
-          onResolveConflict={(themeId, slotId, choice) =>
-            void resolveConflict(themeId, slotId, choice)
-          }
-          onCopy={(themeId, slotId) => void copyPark(themeId, slotId)}
-          onManualSync={auth.session ? () => void runManualSync() : undefined}
-          manualSyncing={manualSyncing}
-        />
+        <div className="home-stage" inert={travel !== null}>
+          <ThemeSelectionScreen
+            entries={THEME_CATALOG}
+            profile={profile}
+            unlockStats={unlockStats}
+            accountMenu={
+              auth.session ? (
+                <AccountMenu
+                  email={auth.session.user.email}
+                  displayName={getSessionDisplayName(
+                    auth.session.user.email,
+                    auth.session.user.user_metadata,
+                  )}
+                  isAdmin={auth.isAdmin}
+                  onOpenAccountSettings={() => setAccountSettingsSection('account')}
+                  onOpenSystemSettings={() => setAccountSettingsSection('system')}
+                  onOpenAdmin={() => {
+                    setAccountSettingsSection(null)
+                    setShowAdminOverview(true)
+                  }}
+                  onOpenModelGallery={() => {
+                    setAccountSettingsSection(null)
+                    setShowModelGallery(true)
+                  }}
+                  onOpenCombatGallery={() => {
+                    setAccountSettingsSection(null)
+                    setShowCombatGallery(true)
+                  }}
+                  onOpenSceneEditor={() => {
+                    setAccountSettingsSection(null)
+                    setShowSceneEditor(true)
+                  }}
+                  onSignOut={() => {
+                    setGuestMode(false)
+                    setShowAdminOverview(false)
+                    setShowModelGallery(false)
+                    setShowCombatGallery(false)
+                    setShowSceneEditor(false)
+                    setAccountSettingsSection(null)
+                    void auth.signOut()
+                  }}
+                />
+              ) : undefined
+            }
+            saveSlots={saveSlots}
+            onContinue={(themeId, slotId) => void continuePark(themeId, slotId)}
+            onNew={(themeId) => void createPark(themeId)}
+            onRename={(themeId, slotId, name) => renamePark(themeId, slotId, name)}
+            onDelete={(themeId, slotId) => void deletePark(themeId, slotId)}
+            onResolveConflict={(themeId, slotId, choice) =>
+              void resolveConflict(themeId, slotId, choice)
+            }
+            onCopy={(themeId, slotId) => void copyPark(themeId, slotId)}
+            onManualSync={auth.session ? () => void runManualSync() : undefined}
+            manualSyncing={manualSyncing || cloudChecking}
+            cloudChecking={cloudChecking}
+            onThemeLikely={prefetchParkCode}
+            initialOpenThemeId={resumeThemeId}
+          />
+        </div>
+        {travel && (
+          <ParkTravelOverlay
+            themeId={travel.themeId}
+            title={THEME_CATALOG.find(({ id }) => id === travel.themeId)?.title ?? '乐园'}
+            failure={travel.failure}
+            onRetry={() => void retryTravel(travel.themeId)}
+            onCancel={cancelTravel}
+          />
+        )}
         {selectionError && (
           <div className="theme-selection-error" role="alert">
             {selectionError}
@@ -1107,248 +927,24 @@ export function App() {
     )
   }
 
-  const activeTheme = themeRegistry.get(activePark.themeId)
-  const handleSpeedChange = (speed: GameSpeed): void => {
-    gameRef.current?.setSpeed(speed)
-  }
-  const saveAndSyncCurrentPark = async (): Promise<void> => {
-    const game = gameRef.current
-    game?.setAutosaveSuspended(true)
-    try {
-      await game?.requestSaveGame()
-      if (auth.session && syncService) {
-        const userId = auth.session.user.id
-        void syncService
-          .syncSlot(ownerScope, userId, activePark.slotId)
-          .then((result) => {
-            if (result.status === 'error') throw result.error
-            if (result.status === 'conflict') {
-              useGameStore
-                .getState()
-                .setActionMessage('已保存到本机；检测到云端冲突，请返回档案列表处理。')
-            } else if (result.status === 'synced') {
-              useGameStore.getState().setActionMessage('游戏已保存并同步到云端。')
-            }
-          })
-          .catch((error: unknown) => {
-            useGameStore
-              .getState()
-              .setActionMessage(
-                `已保存到本机；${error instanceof Error ? error.message : '云同步失败'}`,
-              )
-          })
-      }
-    } catch (error) {
-      useGameStore
-        .getState()
-        .setActionMessage(error instanceof Error ? error.message : '保存或云同步失败')
-    } finally {
-      game?.setAutosaveSuspended(false)
-    }
-  }
-  const handleDecorationDemolish = (decorationId: string): void => {
-    gameRef.current?.demolishDecoration(decorationId)
-  }
-  const handleDecorationInteract = (decorationId: string): void => {
-    gameRef.current?.interactWithDecoration(decorationId)
-  }
-  const openBuildDrawer = (): void => {
-    gameRef.current?.selectFacility(null)
-    gameRef.current?.selectVisitor(null)
-    useGameStore.getState().setSelectedDecoration(null)
-    setBuildDrawerOpen(true)
-  }
-
-  const viewing = viewingGame !== null && viewingGame === activeGame
-  const enterViewing = (): void => {
-    const game = gameRef.current
-    if (!game) return
-    setBuildDrawerOpen(false)
-    game.enterViewingMode()
-    setViewingGame(game)
-  }
-  const exitViewing = (): void => {
-    viewingGame?.exitViewingMode()
-    setViewingGame(null)
-  }
-
+  const { bundle, ...park } = activePark
   return (
-    <main
-      className={
-        viewing ? 'game-shell is-viewing' : inStoryScene ? 'game-shell is-story' : 'game-shell'
-      }
-    >
-      <div className="viewport-area">
-        <canvas
-          ref={canvasRef}
-          className="game-canvas"
-          aria-label={activeTheme.branding.sceneAriaLabel}
-          data-decoration-count={decorations.length}
-          data-formed-zones={formedZonePackIds.join(' ')}
-          data-facility-skins={activeFacilitySkinIds.join(' ')}
-          data-paddock-ready={paddockReady ? 'true' : 'false'}
-          data-animal-populations={Object.entries(animalPopulations)
-            .map(([species, count]) => `${species}:${count}`)
-            .join(' ')}
-        />
-        {webglLost && (
-          <div className="webgl-context-notice" role="alert">
-            3D 画面暂时中断，正在等待浏览器恢复。若长时间未恢复，可返回主题选择后重新进入。
-          </div>
-        )}
-        <Hud
-          branding={activeTheme.branding}
-          onGridVisibilityChange={(visible) => gameRef.current?.setGridVisible(visible)}
-          onPauseChange={(paused) => gameRef.current?.setPaused(paused)}
-          onResetCamera={() => gameRef.current?.resetCamera()}
-          onSkipTutorial={() => gameRef.current?.skipTutorial()}
-          onDefenseCommand={(command) => gameRef.current?.defenseCommand(command)}
-          onSave={() => {
-            void saveAndSyncCurrentPark()
-          }}
-          onSpeedChange={handleSpeedChange}
-          onPinTimeOfDay={(label) =>
-            // 取消固定不收费：为撤销收费是惩罚玩家。
-            gameRef.current?.castWeatherMagic(
-              { pinnedTimeOfDay: label },
-              { chargeStars: label !== null && !import.meta.env.DEV },
-            )
-          }
-          onCastWeatherMagic={(overrides) =>
-            gameRef.current?.castWeatherMagic(overrides, { chargeStars: !import.meta.env.DEV })
-          }
-          weatherMagicUnlimited={import.meta.env.DEV}
-        />
-        <AudioControls themeId={activeTheme.id} cityName={activeTheme.branding.cityName} />
-        <StoryHud onCommand={(id) => gameRef.current?.storyCommand(id)} />
-        <BoatHud onRecall={() => gameRef.current?.recallBoat()} />
-        <DefenseHud onCommand={(command) => gameRef.current?.defenseCommand(command)} />
-        <DefenseTestEntry onCommand={(command) => gameRef.current?.defenseCommand(command)} />
-        <FishBook loadEntries={loadFishBook} />
-        <ThemeBook loadEntries={loadFishBook} />
-        <GamepadNotice />
-        <ControlsHelp />
-        <FishingPanel
-          onPress={() => gameRef.current?.pressFishingAction()}
-          onRelease={() => gameRef.current?.releaseFishingAction()}
-          onCancel={() => gameRef.current?.cancelFishing()}
-          onSteer={(direction, active) => gameRef.current?.steerFishing(direction, active)}
-          onOpenBox={() => gameRef.current?.openBoxAction()}
-        />
-        <BoxCeremony onPress={() => gameRef.current?.openBoxAction()} />
-        <button
-          className="theme-exit-button"
-          type="button"
-          disabled={exitingPark || !gameReady}
-          onClick={() => void exitPark()}
-        >
-          {exitingPark ? '正在保存…' : '← 主题选择'}
-        </button>
-        <ObjectPanel
-          onStartParade={(id, reverse) => gameRef.current?.startParade(id, reverse)}
-          onStopParade={() => gameRef.current?.stopParade()}
-          skins={activeTheme.content?.facilitySkins}
-          onSkinChange={(facilityId, skinId) =>
-            gameRef.current?.setFacilitySkin(facilityId, skinId)
-          }
-          catalog={activeTheme.facilities}
-          onClose={() => gameRef.current?.selectFacility(null)}
-          onDemolish={(facilityId) => gameRef.current?.demolishFacility(facilityId)}
-          onRotate={(id, direction) => gameRef.current?.rotateFacility(id, direction)}
-          onMove={(facilityId) => gameRef.current?.startMovingFacility(facilityId)}
-          onRepair={(facilityId) => gameRef.current?.repairFacility(facilityId)}
-          onFollow={(facilityId) => gameRef.current?.startFollowingFacility(facilityId)}
-          onStopFollow={() => gameRef.current?.stopFollowing()}
-        />
-        {!placingObject && (
-          <VisitorPanel
-            definitions={activeTheme.facilities.definitions}
-            onClose={() => gameRef.current?.selectVisitor(null)}
-            onFollow={(visitorId) => gameRef.current?.startFollowingVisitor(visitorId)}
-            onStopFollow={() => gameRef.current?.stopFollowing()}
-          />
-        )}
-        <DecorationPanel
-          definitions={activeTheme.content?.decorations}
-          onClose={() => useGameStore.getState().setSelectedDecoration(null)}
-          onMove={(id) => activeGame?.startMovingDecoration(id)}
-          onRotate={(id, direction) => activeGame?.rotateDecoration(id, direction)}
-          onInteract={handleDecorationInteract}
-          onDemolish={handleDecorationDemolish}
-        />
-        {startupError && (
-          <section className="error-card" role="alert">
-            <strong>场景暂时无法启动</strong>
-            <span>{startupError}</span>
-            <button type="button" onClick={() => setActivePark(null)}>
-              不保存并返回档案列表
-            </button>
-          </section>
-        )}
-        {viewing ? (
-          <ViewingModeBar
-            cityName={activeTheme.branding.cityName}
-            onHourChange={(hour) => viewingGame?.setViewingHour(hour)}
-            onCapture={() => viewingGame?.capturePhoto() ?? Promise.resolve(null)}
-            onExit={exitViewing}
-          />
-        ) : (
-          <button
-            className="viewing-mode-toggle"
-            type="button"
-            disabled={!gameReady}
-            onClick={enterViewing}
-          >
-            📷 观赏
-          </button>
-        )}
-        {/* 抽屉打开时按钮也常驻：它是抽屉的开关，再点一次收起。海防主题的抽屉里是塔防工事。 */}
-        <button
-          className={buildDrawerOpen ? 'build-drawer-toggle is-open' : 'build-drawer-toggle'}
-          type="button"
-          aria-expanded={buildDrawerOpen}
-          data-tutorial-target="build-drawer-toggle"
-          onClick={() => (buildDrawerOpen ? setBuildDrawerOpen(false) : openBuildDrawer())}
-        >
-          🔨 建造
-        </button>
-      </div>
-      <PlacementPanel
-        definitions={activeTheme.facilities.definitions}
-        decorations={activeTheme.content?.decorations}
-        onRotate={(direction) => gameRef.current?.rotateBuildPreview(direction)}
-        onCancel={() => gameRef.current?.cancelBuilding()}
-        onContinuous={(enabled) => gameRef.current?.setContinuousBuilding(enabled)}
-      />
-      {defenseMode && (
-        <DefenseBuildMenu
-          open={buildDrawerOpen}
-          onClose={() => setBuildDrawerOpen(false)}
-          onCommand={(command) => gameRef.current?.defenseCommand(command)}
-        />
-      )}
-      {!defenseMode && (
-        <BuildMenu
-          catalog={activeTheme.facilities}
-          content={activeTheme.content}
-          open={buildDrawerOpen}
-          onClose={() => setBuildDrawerOpen(false)}
-          onCancel={() => gameRef.current?.cancelBuilding()}
-          onRotate={() => gameRef.current?.rotateBuildPreview()}
-          onSelectFacility={(definitionId) => {
-            gameRef.current?.startBuilding(definitionId)
-            setBuildDrawerOpen(false)
-          }}
-          onSelectDecoration={(definitionId) => {
-            gameRef.current?.startBuildingDecoration(definitionId)
-            setBuildDrawerOpen(false)
-          }}
-          onSelectRoad={(styleId) => gameRef.current?.startBuildingRoad(styleId)}
-          onRemoveRoad={() => gameRef.current?.startRemovingRoad()}
-          onUndo={() => gameRef.current?.undoLastBuild()}
-        />
-      )}
-    </main>
+    <bundle.ParkScreen
+      activePark={park}
+      theme={bundle.theme}
+      ownerScope={ownerScope}
+      userId={userId}
+      saveRepository={saveRepository}
+      localSavePersistence={localSavePersistence}
+      profileRepository={profileRepository}
+      collectionService={collectionService}
+      fishingCastLog={fishingCastLog}
+      defenseCloudPort={defenseCloudPort}
+      syncService={syncService}
+      writeLockCoordinator={writeLockCoordinator}
+      onExit={leavePark}
+      onExitSyncError={setSelectionError}
+    />
   )
 }
 

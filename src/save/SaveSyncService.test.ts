@@ -47,6 +47,39 @@ describe('SaveSyncService', () => {
     expect(await fixture.saves.load(getSaveSlotStorageKey(OWNER_SCOPE, slot.id))).not.toBeNull()
   })
 
+  it('书架刷新：所有主题只列一次云端，每个主题各自完成，结果与逐个刷新一致', async () => {
+    const fixture = await createFixture()
+    const paris = createSaveSlot({ ownerScope: OWNER_SCOPE, themeId: 'paris', name: '云端' })
+    const row = (id: string, themeId: string): CloudSaveRecord => {
+      const save = { ...makeSaveForSyncTest(), themeId }
+      return { ...makeRemoteRecord(id, save, null), themeId, deletedAt: null }
+    }
+    fixture.cloud.rows.set('remote-sydney', row('remote-sydney', 'sydney'))
+    fixture.cloud.rows.set(paris.id, row(paris.id, 'paris'))
+    const requests: string[][] = []
+    const cloud: CloudGameSavePort = fixture.cloud
+    cloud.listThemes = async (themeIds) => {
+      requests.push([...themeIds])
+      return [...fixture.cloud.rows.values()]
+    }
+
+    const refreshes = fixture.service.refreshThemesMetadata(OWNER_SCOPE, USER_ID, [
+      'sydney',
+      'paris',
+      'egypt',
+    ])
+    expect([...refreshes.keys()]).toEqual(['sydney', 'paris', 'egypt'])
+    await Promise.all(refreshes.values())
+
+    expect(requests).toEqual([['sydney', 'paris', 'egypt']])
+    expect(await fixture.slots.get(OWNER_SCOPE, 'remote-sydney')).toMatchObject({
+      themeId: 'sydney',
+    })
+    expect(await fixture.slots.get(OWNER_SCOPE, paris.id)).toMatchObject({ themeId: 'paris' })
+    // 本机还没上传的那座不受影响。
+    expect(await fixture.slots.get(OWNER_SCOPE, fixture.slot.id)).toMatchObject({ dirty: true })
+  })
+
   it('uploads a new local park and records the cloud revision', async () => {
     const fixture = await createFixture()
     const result = await fixture.service.syncSlot(OWNER_SCOPE, USER_ID, fixture.slot.id)
